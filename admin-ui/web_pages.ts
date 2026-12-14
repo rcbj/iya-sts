@@ -37,6 +37,7 @@ import AuditExportPage = require('./web_audit_export');
 import SignInAppearancePage = require('./web_sign_in_appearance');
 import ServiceAccountsPage = require('./web_service_accounts');
 import AuthorizationServersPage = require('./web_authorization_servers');
+import HttpStatus = require('../common/http_status');
 import AttributeSourcesPage =
   require('../attribute-sources/web_attribute_sources');
 import CachesPage = require('./web_caches');
@@ -1796,7 +1797,7 @@ class WebPages {
     if (!answer || body === null || typeof body !== 'object') {
       return false;
     }
-    if (answer.status === 200) {
+    if (answer.status === HttpStatus.OK) {
       return true;
     }
     if (Array.isArray(body)) {

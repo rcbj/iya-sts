@@ -94,6 +94,7 @@ import fedBlocks = require('../federation/federation_blocks');
 // The shapes of what this realm sends to and receives from a partner
 // (#1579): a leaf.
 import SsfModel = require('./ssf_model');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type Req = import('express').Request;
@@ -422,7 +423,8 @@ class SsfTransmitters {
     // (RFC 6750 section 3.1, invalid_token) to a token whose expires_in has
     // not run out here. A pasted bearer is the administrator's to replace,
     // so it is not asked again.
-    if (Number(answer.status) === 401 && withToken !== false &&
+    if (Number(answer.status) === HttpStatus.UNAUTHORIZED &&
+               withToken !== false &&
         this.deps.federation().signalsCredentialOf(record).method !==
           'bearer') {
       tokens.delete(this.tokenKey(record));
@@ -870,7 +872,7 @@ class SsfTransmitters {
       }
       case 'delete-stream':
         answer = await this.call(record, 'DELETE', this.streamUrl(state));
-        if (answer.ok || answer.status === 404) {
+        if (answer.ok || answer.status === HttpStatus.NOT_FOUND) {
           answer.ok = true;
           state.streamId = '';
           state.stream = null;
@@ -1277,7 +1279,7 @@ class SsfTransmitters {
                     result.description);
     }
     log.debug("Leaving SsfTransmitters.pushRoute(). 202.");
-    res.status(202).end();
+    res.status(HttpStatus.ACCEPTED).end();
     return undefined;
   }
 
@@ -1294,7 +1296,8 @@ class SsfTransmitters {
       return self.pushRoute(req, res).catch(function (e) {
         log.debug("Caught in the push route: " + ((e && e.message) || e));
         self.deps.errorCodes.mark(res, 'STS-SSF-0118');
-        return res.status(500).json({ err: 'invalid_request',
+        return res.status(HttpStatus.INTERNAL_SERVER_ERROR).json({ err:
+          'invalid_request',
                                       description: 'It could not be read.' });
       });
     });

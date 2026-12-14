@@ -74,6 +74,7 @@ const urls = require("./url_match.js");
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_saml_sso_rules");
 const S = require("./saml_wire_kit.js").samlKit(K);
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const MFA = "urn:oasis:names:tc:SAML:2.0:ac:classes:" +
@@ -238,7 +239,8 @@ async function forceAuthn() {
           "(STS-SAML-0117)", function () {
     assert.strictEqual(c.answer.screens, 1);
     assert.strictEqual(((c.answer.view || {}).demands || {}).key, true);
-    assert.strictEqual(c.answer.final.status, 403, K.shown(c.answer.final));
+    assert.strictEqual(c.answer.final.status, HttpStatus.FORBIDDEN, K.shown(c
+      .answer.final));
     assert.ok(c.rose >= 1);
   });
   f = await S.drive(D, b, saml11(false));
@@ -261,7 +263,8 @@ async function envelope() {
       return K.send(sso(o).url);
     });
     K.check("A. " + label + " is refused, " + code, function () {
-      assert.strictEqual(c.answer.status, 400, K.shown(c.answer));
+      assert.strictEqual(c.answer.status, HttpStatus.BAD_REQUEST, K.shown(c
+        .answer));
       assert.ok(c.rose >= 1, "no new " + code + " row");
     });
   };
@@ -283,7 +286,8 @@ async function envelope() {
   K.check("A. a fresh unsigned request goes on to the sign-in screen; the " +
           "SAME request again is a replay, STS-SAML-0088", function () {
     assert.ok(K.toSignIn(first), K.shown(first));
-    assert.strictEqual(again.answer.status, 400, K.shown(again.answer));
+    assert.strictEqual(again.answer.status, HttpStatus.BAD_REQUEST, K
+      .shown(again.answer));
     assert.ok(again.rose >= 1);
   });
   const unaddressed = await K.send(sso({ destination: "" }).url);
@@ -522,7 +526,7 @@ async function metadataWritten() {
                                encodeURIComponent(rp));
     const filed = await K.send(K.rb(D) + "/admin-api/applications?" +
                                "application=" + encodeURIComponent(rp));
-    if (filed.status !== 200) {
+    if (filed.status !== HttpStatus.OK) {
       await K.ok(api + "create", { identifier: rp, name: rp,
         protocols: ["saml11"], fields: { samlEntityId: [rp] } },
       "filed " + rp);
@@ -530,7 +534,8 @@ async function metadataWritten() {
     K.check("W0 (" + label + "). the relying party is on file before it is " +
             "registered (its metadata ask: " + asked.status + ")",
             function () {
-              assert.ok(asked.status === 200 || asked.status === 404);
+              assert.ok(asked.status === HttpStatus.OK || asked
+                .status === HttpStatus.NOT_FOUND);
             });
     const host = "https://rp-" + label + "-" + K.STAMP +
                  ".saml11.example.test";
@@ -552,7 +557,8 @@ async function metadataWritten() {
       : await K.send(api + "set", { json: { application: rp,
           attribute: "samlSpMetadata", value: doc } });
     K.check("W1 (" + label + "). the document is written", function () {
-      assert.strictEqual(written.status, 200, written.text.slice(0, 300));
+      assert.strictEqual(written.status, HttpStatus.OK, written.text.slice(0,
+        300));
     });
     const signIn = function (shire) {
       return b.go(K.rb(D) + "/saml11/sso?" + new URLSearchParams({
@@ -566,7 +572,7 @@ async function metadataWritten() {
     K.check("W2 (" + label + "). the artifact shire is answered on " +
             "Browser/Artifact: a 303 carrying TARGET and a 42-byte type " +
             "0x0001 SAMLart", function () {
-      assert.strictEqual(art.status, 303, K.shown(art));
+      assert.strictEqual(art.status, HttpStatus.SEE_OTHER, K.shown(art));
       assert.ok(urls.isAt(art.location, artifact), String(art.location));
       assert.ok(/[?&]TARGET=/.test(art.location));
       assert.strictEqual(raw.length, 42);
@@ -577,10 +583,10 @@ async function metadataWritten() {
     K.check("W3 (" + label + "). the POST shire is the Browser/POST form " +
             "posting to it; an unbound consumer the default (post)",
             function () {
-              assert.strictEqual(posted.status, 200, K.shown(posted));
+              assert.strictEqual(posted.status, HttpStatus.OK, K.shown(posted));
               assert.ok(/name="SAMLResponse"/.test(posted.text));
               assert.ok(posted.text.indexOf('action="' + post + '"') >= 0);
-              assert.strictEqual(plain.status, 200);
+              assert.strictEqual(plain.status, HttpStatus.OK);
               assert.ok(/name="SAMLResponse"/.test(plain.text));
             });
     return rp;
@@ -595,7 +601,8 @@ async function metadataWritten() {
                              "application=" + encodeURIComponent(rp));
   K.check("W4. a document that is refused writes nothing, STS-ADMIN-0935",
           function () {
-            assert.ok(refused.answer.status >= 400, refused.answer.text);
+            assert.ok(refused.answer.status >= HttpStatus.BAD_REQUEST, refused
+              .answer.text);
             assert.ok(refused.rose >= 1);
             assert.ok(after.text.indexOf("not-metadata") < 0);
           });
@@ -651,7 +658,7 @@ async function idpInitiatedTab() {
   K.check("Ta1. with the realm settings off, only entries whose own " +
           "override is TRUE are listed, each in its own family, by " +
           "identifier", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(keysOf(r).join(), [id("a-saml2-on") + "|saml2",
       id("c-saml11-on") + "|saml11", id("d-both-saml2-on") + "|saml2",
       id("e-saml2-no-acs") + "|saml2"].join());
@@ -692,8 +699,8 @@ async function idpInitiatedTab() {
     encodeURIComponent(id("b-saml2-plain")) + "?protocol=saml2");
   K.check("Ta4. what is listed is what the /launch door opens: a listed " +
           "row's link goes on, an unlisted entry's is refused", function () {
-    assert.ok(listedOpen.status < 400, K.shown(listedOpen));
-    assert.ok(unlisted.status >= 400, K.shown(unlisted));
+    assert.ok(listedOpen.status < HttpStatus.BAD_REQUEST, K.shown(listedOpen));
+    assert.ok(unlisted.status >= HttpStatus.BAD_REQUEST, K.shown(unlisted));
   });
   await K.set(T, "saml2.idpInitiatedSso", true);
   r = await ask();

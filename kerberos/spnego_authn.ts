@@ -148,6 +148,7 @@
 import app = require('../common/app');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
+import HttpStatus = require('../common/http_status');
 const { log, xmlEscape } = helpers;
 import config = require('../common/config');
 // THE SESSION. This is the dependency that decides where this file sits in the
@@ -632,7 +633,7 @@ class SpnegoAuthn {
     ErrorPage.send(res, {
       t: t,
       chooser: ErrorPage.chooser(t, req),
-      status: res.statusCode || 401,
+      status: res.statusCode || HttpStatus.UNAUTHORIZED,
       title: t.text('spnego.errorTitle.refused'),
       message: ErrorPage.sentence(t, [
         verdict.code ? 'spnego.refusal.' + String(verdict.code) : '',
@@ -739,7 +740,7 @@ class SpnegoAuthn {
       // THE STATUS AND THE HEADERS ARE THE REFUSAL'S, AS THEY WERE (#575):
       // 403 and `no-store`. The body is the sign-in surface's shell, whose
       // page names the setting — and so does the state it carries.
-      res.status(403).set('Cache-Control', 'no-store');
+      res.status(HttpStatus.FORBIDDEN).set('Cache-Control', 'no-store');
       this.sendShell(req, res, record, {
         door: 'spnego', kind: 'off',
         setting: 'krb5.spnegoAuthentication',
@@ -763,7 +764,7 @@ class SpnegoAuthn {
       log.info('krb5-spnego-authn: refused ?mutual=off because the test ' +
         'controls are closed.');
       errorCodes.mark(res, 'STS-KRB-0258');
-      res.status(403).set('Cache-Control', 'no-store');
+      res.status(HttpStatus.FORBIDDEN).set('Cache-Control', 'no-store');
       this.sendShell(req, res, record, {
         door: 'spnego', kind: 'mutual-closed',
         pending: this.pendingView(record)
@@ -961,7 +962,7 @@ class SpnegoAuthn {
       ErrorPage.send(res, {
         t: t,
         chooser: ErrorPage.chooser(t, req),
-        status: 403,
+        status: HttpStatus.FORBIDDEN,
         title: t.text('spnego.errorTitle.policy'),
         message: t.html('spnego.refusal.policy'),
         background: t.html('spnego.background.policy'),
@@ -1046,7 +1047,7 @@ class SpnegoAuthn {
           ErrorPage.send(res, {
             t: t,
             chooser: ErrorPage.chooser(t, req),
-            status: 500,
+            status: HttpStatus.INTERNAL_SERVER_ERROR,
             title: t.text('spnego.errorTitle.failed'),
             message: t.html('spnego.refusal.failed'),
             background: t.html('spnego.background.failed'),

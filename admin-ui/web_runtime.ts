@@ -81,6 +81,7 @@ import WebCertSignIn = require('./web_cert_sign_in');
 import WebClipboard = require('../common/web_clipboard');
 import WebPageState = require('../common/web_page_state');
 import WebTransactions = require('../common/web_transactions');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -369,7 +370,7 @@ class ConsoleRuntime extends SpaClient {
       redirect_uri: this.url('/admin/callback'), client_id: CLIENT_ID,
       code_verifier: saved.verifier, resource: this.resource()
     });
-    if (answer.status !== 200 || !answer.json.access_token) {
+    if (answer.status !== HttpStatus.OK || !answer.json.access_token) {
       this.drawProblem('Signing in failed',
         String(answer.json.error_description || answer.json.error ||
                'The token endpoint answered ' + answer.status + '.'));
@@ -424,7 +425,7 @@ class ConsoleRuntime extends SpaClient {
       grant_type: 'refresh_token', refresh_token: this.refreshToken,
       client_id: CLIENT_ID, resource: this.resource()
     });
-    if (answer.status !== 200 || !answer.json.access_token) {
+    if (answer.status !== HttpStatus.OK || !answer.json.access_token) {
       this.refreshToken = '';
       return false;
     }
@@ -762,7 +763,7 @@ class ConsoleRuntime extends SpaClient {
       redirect_uri: this.issuerUrl('/admin/callback'), client_id: CLIENT_ID,
       code_verifier: r.verifier, resource: this.resource()
     });
-    if (answer.status !== 200 || !answer.json.access_token) {
+    if (answer.status !== HttpStatus.OK || !answer.json.access_token) {
       await this.prepareReauth();
       this.drawReauthBar('Signing in failed: ' +
         String(answer.json.error_description || answer.json.error ||
@@ -1208,7 +1209,7 @@ class ConsoleRuntime extends SpaClient {
         return ABORTED;
       }
       this.keepNonce(res);
-      if (res.status !== 401) {
+      if (res.status !== HttpStatus.UNAUTHORIZED) {
         return res;
       }
       const challenge = String((res.headers && res.headers.get &&
@@ -1303,7 +1304,8 @@ class ConsoleRuntime extends SpaClient {
       // is unknown, never another throw the page did not make.
       return null;
     }
-    if (!res || typeof res.status !== 'number' || res.status !== 200) {
+    if (!res || typeof res.status !== 'number' || res
+      .status !== HttpStatus.OK) {
       return null;
     }
     let json: Json = null;
@@ -1341,7 +1343,7 @@ class ConsoleRuntime extends SpaClient {
     if (!created || typeof created.status !== 'number') {
       return created;
     }
-    if (created.status === 403 &&
+    if (created.status === HttpStatus.FORBIDDEN &&
         SpaClient.insufficientScopeOf(created).length) {
       return created;
     }
@@ -1374,10 +1376,11 @@ class ConsoleRuntime extends SpaClient {
       if (!res || typeof res.status !== 'number') {
         return res;
       }
-      if (res.status >= 200 && res.status < 300) {
+      if (res.status >= HttpStatus.OK && res
+        .status < HttpStatus.MULTIPLE_CHOICES) {
         return res;
       }
-      if (res.status === 403 &&
+      if (res.status === HttpStatus.FORBIDDEN &&
           SpaClient.insufficientScopeOf(res).length) {
         return res;
       }
@@ -1457,7 +1460,7 @@ class ConsoleRuntime extends SpaClient {
   async setLanguage(lang: string): Promise<void> {
     const answer = await this.apiJson('POST', '/admin-api/console/language',
                                       { lang: lang });
-    if (!answer || answer.status !== 200 || !answer.json) {
+    if (!answer || answer.status !== HttpStatus.OK || !answer.json) {
       const why = answer && answer.json && answer.json.errors
         ? answer.json.errors.join(' ') : 'The language could not be set.';
       this.noteOnPage('<div class="err">' + kit.esc(why) + '</div>');
@@ -1512,7 +1515,7 @@ class ConsoleRuntime extends SpaClient {
         this.apiJson('GET', '/admin-api/me')]);
       const shell = answers[0];
       this.shellRefusal = null;
-      if (!shell || shell.status !== 200) {
+      if (!shell || shell.status !== HttpStatus.OK) {
         // REFUSED, NOT A SIGN-IN BEGUN (#751): an account switched to that
         // the console will not open for — product mode before the bootstrap
         // administrator's claim (STS-ADMIN-0797), or a policy's refusal —
@@ -1529,7 +1532,7 @@ class ConsoleRuntime extends SpaClient {
       this.applyLocale(this.shell.locale);
       this.shellPrefix = this.prefix;
       const me = answers[1];
-      this.me = me && me.status === 200 ? me.json : {};
+      this.me = me && me.status === HttpStatus.OK ? me.json : {};
       // WHICH VALUES ARE DRAWN MASKED (ASVS 5.0.0 14.2.6), in this realm:
       // every renderer asks `common/web_mask.ts`, which reads this.
       WebMask.setPolicy((this.me || {}).masking);
@@ -1554,7 +1557,7 @@ class ConsoleRuntime extends SpaClient {
       // lists the management operations alone, and a form here may post to
       // one of the console's own form helpers.
       const index = await pendingIndex;
-      if (!index || index.status !== 200) {
+      if (!index || index.status !== HttpStatus.OK) {
         return false;
       }
       this.formTable = WebForms.table(index.json.operations || []);
@@ -1614,7 +1617,8 @@ class ConsoleRuntime extends SpaClient {
       return Object.assign({}, locale, { catalogs: catalogs });
     }
     const whole = await this.apiJson('GET', '/admin-api/console');
-    return whole && whole.status === 200 && whole.json && whole.json.locale
+    return whole && whole.status === HttpStatus.OK && whole.json && whole.json
+      .locale
       ? whole.json.locale : locale;
   }
 
@@ -2079,7 +2083,7 @@ class ConsoleRuntime extends SpaClient {
     if (!answer) {
       return;
     }
-    if (answer.status !== 200 || !answer.json) {
+    if (answer.status !== HttpStatus.OK || !answer.json) {
       this.draw(WebPages.titleOf(page, this.t), page.path,
         kit.warn('The management API ' +
         'answered ' + answer.status + ' for <code>' +
@@ -2327,9 +2331,11 @@ class ConsoleRuntime extends SpaClient {
       // same in both.
       const answer = await this.apiJson('GET', '/admin-api/openapi.json');
       const own = await this.apiJson('GET', '/admin-api/console/openapi.json');
-      const management = answer && answer.status === 200 && answer.json
+      const management = answer && answer.status === HttpStatus.OK && answer
+        .json
         ? answer.json : {};
-      const consoleDoc = own && own.status === 200 && own.json ? own.json
+      const consoleDoc = own && own.status === HttpStatus.OK && own.json ? own
+        .json
                                                                : {};
       this.spec = Object.assign({}, management, {
         paths: Object.assign({}, consoleDoc.paths || {},
@@ -2852,7 +2858,7 @@ class ConsoleRuntime extends SpaClient {
       return;
     }
     const json = await res.json().catch(function () {
-      return { ok: res.status < 400 };
+      return { ok: res.status < HttpStatus.BAD_REQUEST };
     });
     // FILES IN THE ANSWER (the key exports): what the server-rendered
     // console answered with an attachment, the operation answers as named
@@ -2970,7 +2976,8 @@ class ConsoleRuntime extends SpaClient {
         '/admin-api/users/begin-passkey-upgrade', {
           user: who, credentialId: String(fields.credentialId || '') });
       if (!begun) { return; }
-      if (begun.status >= 400 || !begun.json || !begun.json.ok) {
+      if (begun.status >= HttpStatus.BAD_REQUEST || !begun.json || !begun.json
+        .ok) {
         throw new Error(((begun.json && begun.json.errors) || []).join(' ') ||
                         'The upgrade could not be started.');
       }
@@ -2990,7 +2997,8 @@ class ConsoleRuntime extends SpaClient {
           user: who, upgradeId: upgradeId,
           credential: JSON.stringify(WebWebAuthn.asserted(asserted)) });
       if (!proved) { return; }
-      if (proved.status >= 400 || !proved.json || !proved.json.ok) {
+      if (proved.status >= HttpStatus.BAD_REQUEST || !proved.json || !proved
+        .json.ok) {
         throw new Error(((proved.json && proved.json.errors) || []).join(' ') ||
                         'The passkey proof was refused.');
       }
@@ -3017,7 +3025,8 @@ class ConsoleRuntime extends SpaClient {
           upgradeId: upgradeId,
           credential: JSON.stringify(WebWebAuthn.created(made)) });
       if (!finished) { return; }
-      if (finished.status >= 400 || !finished.json || !finished.json.ok) {
+      if (finished.status >= HttpStatus.BAD_REQUEST || !finished.json ||
+          !finished.json.ok) {
         throw new Error(((finished.json && finished.json.errors) || [])
           .join(' ') || 'The passkey could not be upgraded.');
       }
@@ -3057,7 +3066,8 @@ class ConsoleRuntime extends SpaClient {
       return;
     }
     const ceremony = begun.json && begun.json.ceremony;
-    if (begun.status >= 400 || !begun.json || !begun.json.ok || !ceremony) {
+    if (begun.status >= HttpStatus.BAD_REQUEST || !begun.json || !begun.json
+      .ok || !ceremony) {
       const errors = begun.json && begun.json.errors;
       await report(this, 'error', errors && errors[0]
         ? errors[0] : 'The passkey enrolment could not be started.');
@@ -3100,7 +3110,8 @@ class ConsoleRuntime extends SpaClient {
     if (!finished) {
       return;
     }
-    if (finished.status >= 400 || !finished.json || !finished.json.ok) {
+    if (finished.status >= HttpStatus.BAD_REQUEST || !finished.json || !finished
+      .json.ok) {
       const errors = finished.json && finished.json.errors;
       await report(this, 'error', errors && errors[0]
         ? errors[0] : 'The passkey could not be registered. Start again.');
@@ -3144,7 +3155,7 @@ class ConsoleRuntime extends SpaClient {
     const answer = await this.apiJson('GET',
       WebAnswers.fieldSearchPath(kind, asked, exclude));
     const found = WebAnswers.fieldSearchFound(kind, asked,
-      answer && answer.status === 200 ? answer.json : null);
+      answer && answer.status === HttpStatus.OK ? answer.json : null);
     const before = (this.view.json && this.view.json.state) || {};
     const finds = Object.assign({}, before.finds || {});
     finds[asked.attribute] = found;
@@ -3195,7 +3206,7 @@ class ConsoleRuntime extends SpaClient {
       const answer = await this.apiJson('GET',
         WebAnswers.fieldSearchPath(kind, pressed, []));
       found = WebAnswers.fieldSearchFound(kind, pressed,
-        answer && answer.status === 200 ? answer.json : null);
+        answer && answer.status === HttpStatus.OK ? answer.json : null);
     }
     this.view.json = Object.assign({}, this.view.json, {
       state: Object.assign({}, before, {
@@ -3258,7 +3269,7 @@ class ConsoleRuntime extends SpaClient {
     const answer = await this.apiJson('GET',
       WebAnswers.fieldSearchPath(kind, asked, held));
     const found = WebAnswers.fieldSearchFound(kind, asked,
-      answer && answer.status === 200 ? answer.json : null);
+      answer && answer.status === HttpStatus.OK ? answer.json : null);
     if (kind === 'destinations') {
       draft.destFind = found;
     } else {
@@ -3308,7 +3319,7 @@ class ConsoleRuntime extends SpaClient {
     const answer = await this.apiJson('GET',
       WebAnswers.fieldSearchPath('owners', asked, held));
     const found = WebAnswers.fieldSearchFound('owners', asked,
-      answer && answer.status === 200 ? answer.json : null);
+      answer && answer.status === HttpStatus.OK ? answer.json : null);
     this.view.json = Object.assign({}, this.view.json, {
       state: Object.assign({}, before, {
         [stateKey || 'groupOwners']: { find: found, notice: '',
@@ -3664,7 +3675,7 @@ class ConsoleRuntime extends SpaClient {
           (since ? '?since=' + encodeURIComponent(String(since)) : '')))
           .then(function (res: Json) {
             return res && typeof res.json === 'function' &&
-                   res.status === 200 ? res.json() : null;
+                   res.status === HttpStatus.OK ? res.json() : null;
           });
       },
       heading: this.t.text('consoleBroadcast.banner.heading'),
@@ -4476,7 +4487,7 @@ class ConsoleRuntime extends SpaClient {
       return self.apiJson('POST', '/admin-api/console/directory/reveal-value',
                           { entry: entry, attribute: attribute })
         .then(function (answer: Json): boolean {
-          return !!(answer && answer.status === 200 && answer.json &&
+          return !!(answer && answer.status === HttpStatus.OK && answer.json &&
                     answer.json.ok);
         });
     });

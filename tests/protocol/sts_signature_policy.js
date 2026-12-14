@@ -36,6 +36,7 @@
 const assert = require("assert");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -100,14 +101,15 @@ function post(url, body) {
 async function setting(key, value) {
   log.debug("Entering setting(). " + key);
   const r = await post(realmApi + "/config/set", { key: key, value: value });
-  assert.strictEqual(r.status, 200, "set " + key + ": " + r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "set " + key + ": " + r.text
+    .slice(0, 300));
   log.debug("Leaving setting().");
 }
 
 async function reset(key) {
   log.debug("Entering reset(). " + key);
   const r = await post(realmApi + "/config/reset", { key: key });
-  assert.strictEqual(r.status, 200, "reset " + key + ": " +
+  assert.strictEqual(r.status, HttpStatus.OK, "reset " + key + ": " +
                      r.text.slice(0, 300));
   log.debug("Leaving reset().");
 }
@@ -115,7 +117,7 @@ async function reset(key) {
 async function discovery() {
   log.debug("Entering discovery().");
   const r = await send(realmBase + "/.well-known/openid-configuration");
-  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.status, HttpStatus.OK);
   log.debug("Leaving discovery().");
   return r.json;
 }
@@ -162,7 +164,7 @@ async function refusedWrite(key, value, code, what) {
     after = await codeCount(realmBase, code);
   }
   check(what + " (" + code + ")", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(r.json.ok, false);
     assert.ok(after > before, code + " rows " + before + " -> " + after);
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.text), r.text.slice(0, 300));
@@ -177,7 +179,7 @@ async function client(realmApiUrl, id, extra) {
     fields: Object.assign({ oauthClientId: [id], oauthClientSecret: SECRET,
       oauthTokenEndpointAuthMethod: "client_secret_post",
       oauthGrantType: ["client_credentials"] }, extra || {}) });
-  assert.strictEqual(r.status, 200, "registered " + id + ": " +
+  assert.strictEqual(r.status, HttpStatus.OK, "registered " + id + ": " +
                      r.text.slice(0, 300));
   log.debug("Leaving client().");
 }
@@ -188,7 +190,7 @@ async function accessTokenAlg(id) {
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "client_credentials",
       client_id: id || "sp-cc", client_secret: SECRET }).toString() });
-  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   log.debug("Leaving accessTokenAlg().");
   return algOf(r.json.access_token);
 }
@@ -206,7 +208,7 @@ async function d12Sections() {
   const g3 = await post(realmApi + "/config/set", {
     key: "keys.acceptedSigningAlgorithms", value: "RS256,ES256" });
   check("G3. one that does is taken", function () {
-    assert.strictEqual(g3.status, 200, g3.text.slice(0, 300));
+    assert.strictEqual(g3.status, HttpStatus.OK, g3.text.slice(0, 300));
   });
   await reset("keys.acceptedSigningAlgorithms");
   await setting("keys.signingAlgorithms", "PS256,RS256");
@@ -219,7 +221,7 @@ async function d12Sections() {
   const g6 = await post(realmApi + "/config/set", {
     key: "oauth2.signedMetadataAlgorithm", value: "PS256" });
   check("G6. one that is, is taken", function () {
-    assert.strictEqual(g6.status, 200, g6.text.slice(0, 300));
+    assert.strictEqual(g6.status, HttpStatus.OK, g6.text.slice(0, 300));
   });
   await reset("oauth2.signedMetadataAlgorithm");
   await reset("keys.signingAlgorithms");
@@ -233,7 +235,7 @@ async function d12Sections() {
   const g9 = await post(realmApi + "/config/set", {
     key: "saml.signatureAlgorithm", value: "rsa-sha512" });
   check("G9. and may name what is in it", function () {
-    assert.strictEqual(g9.status, 200, g9.text.slice(0, 300));
+    assert.strictEqual(g9.status, HttpStatus.OK, g9.text.slice(0, 300));
   });
   await reset("saml.signatureAlgorithm");
   await reset("saml.signatureAlgorithms");
@@ -293,7 +295,7 @@ async function d12Sections() {
     "/.well-known/oauth-authorization-server");
   check("H6a. under keys.pqcOnly signed_metadata is the realm's default, " +
         "ML-DSA-87", function () {
-    assert.strictEqual(asMeta.status, 200);
+    assert.strictEqual(asMeta.status, HttpStatus.OK);
     assert.strictEqual(algOf(asMeta.json.signed_metadata), "ML-DSA-87");
   });
   await setting("oauth2.signedMetadataAlgorithm", "ML-DSA-65");
@@ -305,7 +307,7 @@ async function d12Sections() {
         "signs the authorization server and credential issuer metadata",
         function () {
     assert.strictEqual(algOf(asMeta65.json.signed_metadata), "ML-DSA-65");
-    assert.strictEqual(vciMeta65.status, 200);
+    assert.strictEqual(vciMeta65.status, HttpStatus.OK);
     assert.strictEqual(algOf(vciMeta65.json.signed_metadata), "ML-DSA-65");
   });
   // #2533: a section's Save posts every field, and one nobody touched whose
@@ -321,8 +323,9 @@ async function d12Sections() {
   check("H6c. a section posting a field unchanged is saved, though its " +
         "default is outside keys.signingAlgorithms; a changed one outside " +
         "it is still refused", function () {
-    assert.strictEqual(asIs.status, 200, asIs.text.slice(0, 300));
-    assert.notStrictEqual(moved.status, 200, moved.text.slice(0, 300));
+    assert.strictEqual(asIs.status, HttpStatus.OK, asIs.text.slice(0, 300));
+    assert.notStrictEqual(moved.status, HttpStatus.OK, moved.text.slice(0,
+      300));
   });
   await reset("oauth2.httpSignatureResponseAlg");
   await reset("oauth2.signedMetadataAlgorithm");
@@ -335,18 +338,18 @@ async function d12Sections() {
               oauthIdTokenSignedResponseAlg: "ML-DSA-65" } });
   check("H7. a post-quantum ID Token algorithm is registrable by default",
         function () {
-    assert.strictEqual(h7.status, 200, h7.text.slice(0, 300));
+    assert.strictEqual(h7.status, HttpStatus.OK, h7.text.slice(0, 300));
   });
 
   log.info("=== I. the token endpoint of a product realm ===");
   const made = await post(api + "/realms/create", { id: PRODUCT,
     domain: PRODUCT + ".example.net", name: "Signature policy product" });
-  assert.strictEqual(made.status, 200, made.text.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 300));
   const pApi = base + "/realm/" + PRODUCT + "/admin-api";
   const pBase = base + "/realm/" + PRODUCT;
   const mode = await post(api + "/realms/set", { id: PRODUCT,
     key: "global.mode", value: "product" });
-  assert.strictEqual(mode.status, 200, mode.text.slice(0, 300));
+  assert.strictEqual(mode.status, HttpStatus.OK, mode.text.slice(0, 300));
   const pq = mldsa.ml_dsa44.keygen(nodeCrypto.randomBytes(32));
   const ec = nodeCrypto.generateKeyPairSync("ec",
                                             { namedCurve: "prime256v1" });
@@ -361,7 +364,7 @@ async function d12Sections() {
                 oauthTokenEndpointAuthMethod: "private_key_jwt",
                 oauthGrantType: ["client_credentials"],
                 oauthJwks: JSON.stringify({ keys: [one[1]] }) } });
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   }
   const tokenUrl = pBase + "/oauth2/token";
   const assertion = function (id, alg, kid, signer) {
@@ -394,19 +397,20 @@ async function d12Sections() {
   const pqOn = await present("pkj-pq", pqAssertion());
   check("I1. an ML-DSA-44 private_key_jwt assertion is accepted by default",
         function () {
-    assert.strictEqual(pqOn.status, 200, pqOn.text.slice(0, 300));
+    assert.strictEqual(pqOn.status, HttpStatus.OK, pqOn.text.slice(0, 300));
   });
   const garbled = await present("pkj-pq", pqAssertion().slice(0, -8) +
                                 "AAAAAAAA");
   check("I2. and a broken one is refused (the product realm checks)",
         function () {
-    assert.strictEqual(garbled.status, 401, garbled.text.slice(0, 300));
+    assert.strictEqual(garbled.status, HttpStatus.UNAUTHORIZED, garbled.text
+      .slice(0, 300));
   });
   const authBefore = await codeCount(pBase, "STS-OAUTH-0007");
   const keysBefore = await codeCount(pBase, "STS-KEYS-0157");
   const off = await post(api + "/realms/set", { id: PRODUCT,
     key: "keys.postQuantumSigning", value: "false" });
-  assert.strictEqual(off.status, 200, off.text.slice(0, 300));
+  assert.strictEqual(off.status, HttpStatus.OK, off.text.slice(0, 300));
   const pqOff = await present("pkj-pq", pqAssertion());
   let keysAfter = await codeCount(pBase, "STS-KEYS-0157");
   for (let i = 0; i < 20 && keysAfter <= keysBefore; i += 1) {
@@ -418,7 +422,8 @@ async function d12Sections() {
   const authAfter = await codeCount(pBase, "STS-OAUTH-0007");
   check("I3. with keys.postQuantumSigning off the same assertion is refused " +
         "invalid_client, and no code is sent", function () {
-    assert.strictEqual(pqOff.status, 401, pqOff.text.slice(0, 300));
+    assert.strictEqual(pqOff.status, HttpStatus.UNAUTHORIZED, pqOff.text
+      .slice(0, 300));
     assert.strictEqual(pqOff.json.error, "invalid_client");
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(pqOff.text));
   });
@@ -429,11 +434,11 @@ async function d12Sections() {
   });
   const ecOk = await present("pkj-ec", ecAssertion());
   check("I5. an ES256 assertion is accepted", function () {
-    assert.strictEqual(ecOk.status, 200, ecOk.text.slice(0, 300));
+    assert.strictEqual(ecOk.status, HttpStatus.OK, ecOk.text.slice(0, 300));
   });
   const narrow = await post(api + "/realms/set", { id: PRODUCT,
     key: "keys.acceptedSigningAlgorithms", value: "RS256" });
-  assert.strictEqual(narrow.status, 200, narrow.text.slice(0, 300));
+  assert.strictEqual(narrow.status, HttpStatus.OK, narrow.text.slice(0, 300));
   const pdoc = (await send(pBase + "/.well-known/openid-configuration")).json;
   check("I6. with keys.acceptedSigningAlgorithms=RS256 discovery publishes " +
         "RS256 alone for client assertions", function () {
@@ -451,7 +456,8 @@ async function d12Sections() {
   }
   check("I7. an ES256 assertion is refused there, 401 invalid_client, " +
         "recorded STS-KEYS-0179 and no code sent", function () {
-    assert.strictEqual(unlisted.status, 401, unlisted.text.slice(0, 300));
+    assert.strictEqual(unlisted.status, HttpStatus.UNAUTHORIZED, unlisted.text
+      .slice(0, 300));
     assert.strictEqual(unlisted.json.error, "invalid_client");
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(unlisted.text));
     assert.ok(k179 > k179Before, k179Before + " -> " + k179);
@@ -465,7 +471,7 @@ async function test() {
   const created = await post(api + "/realms/create",
                              { id: REALM, domain: REALM + ".example.net",
                                name: "Signature policy" });
-  assert.strictEqual(created.status, 200, created.text.slice(0, 300));
+  assert.strictEqual(created.status, HttpStatus.OK, created.text.slice(0, 300));
 
   await setting("keys.signingAlgorithms", "PS256,RS256");
   let doc = await discovery();
@@ -483,7 +489,7 @@ async function test() {
   const refused = await post(realmApi + "/config/set",
     { key: "keys.acceptedSigningAlgorithms", value: "RS256" });
   check("an accept list may not refuse what the realm signs", function () {
-    assert.notStrictEqual(refused.status, 200);
+    assert.notStrictEqual(refused.status, HttpStatus.OK);
   });
   await reset("keys.signingAlgorithms");
 
@@ -531,12 +537,12 @@ async function test() {
   await setting("cose.acceptedAlgorithms", "ES256");
   const crypto = await send(realmBase + "/crypto/metadata");
   check("/crypto/metadata publishes the COSE list as configured", function () {
-    assert.strictEqual(crypto.status, 200);
+    assert.strictEqual(crypto.status, HttpStatus.OK);
     assert.deepStrictEqual(crypto.json.algorithms.cose.accepted, ["-7"]);
   });
   const report = await send(realmApi + "/crypto");
   check("the console's report says what is refused, and why", function () {
-    assert.strictEqual(report.status, 200, report.text.slice(0, 200));
+    assert.strictEqual(report.status, HttpStatus.OK, report.text.slice(0, 200));
     const rows = report.json.signaturePolicy.surfaces.cose.rows;
     assert.ok(rows.some(function (row) {
       return !row.accepts && /cose\.acceptedAlgorithms/.test(row.acceptRefusal);

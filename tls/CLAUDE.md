@@ -526,8 +526,43 @@ untouched by the deletion.
 
 `tls.certificateAlgorithms` (`STS_TLS_CERT_ALGS`) decides what this module makes
 and therefore what every socket presenting its certificate serves. It is `rsa`
-alone by default and takes any of `ml-dsa-44`, `ml-dsa-65` and `ml-dsa-87`
-beside it, comma separated.
+alone by default. Since #2681 it takes `rsa` (of `tls.selfSignedKeyBits`),
+`rsa-2048|3072|4096` (which override that size), `ec-p256|p384|p521`,
+`ed25519`, `ed448` and `ml-dsa-44|65|87`, comma separated. The one table of
+them is `common/crypto.js`'s `TLS_CERTIFICATE_ALGORITHMS` (family, slot, bits,
+curve); `config.js`'s closed list must equal its ids in order, which
+`tests/tls_certificate_algorithms.js` holds.
+
+**ONE PER KEY TYPE (#2681, STS-TLS-0103).** OpenSSL keeps one certificate per
+key type in a context (RSA, EC, Ed25519, Ed448, each ML-DSA level), and a
+second of one type REPLACES the first in silence. So the `slot` column decides:
+at most one RSA size and one curve. The row is restart-only, so the door that
+matters is `buildServerCertificates()`, which refuses the value with a fatal
+line and exits, as `checkProtocolOptions()` does;
+`certificateAlgorithmsWriteRule()` holds any write door that ever reaches the
+row to the same rule. A custom listener's `certificateAlgorithms` member is held to the same
+rule by `common/listener_map.js`.
+
+**Every non-ML-DSA leaf is built the same way as the ML-DSA one**:
+`selfSignedServerCertificate()` makes the key on node's OpenSSL and writes the
+DER; the leaf is then certified under the TLS Issuing CA like the others
+(serial prefix `04` for ML-DSA, `05` for EC and EdDSA). The key-fit check
+(`storedKeyProblem()`, STS-TLS-0048) compares the RSA size, the EC curve or the
+key type, so a stored key of the wrong kind is replaced. A worker handed the
+front's certificate presents it as its FIRST entry, whatever its key.
+
+**A custom listener issues one leaf per algorithm** (`tls/listeners.js`'s
+`certificateFor()`), each through `pki.issueTlsServerKeyPair()` in a slot of
+its own (`listener:<id>:<node>` for `ec-p256`, the slot it had before
+#2681, with `:<alg>` after it otherwise), renewed on its own, and handed to the
+factory as parallel `key`/`cert` arrays. Its default is `['ec-p256']`, what it
+always was. `presentedLeafPems()` gives OCSP stapling every issued leaf.
+`status()` still reports one certificate (the earliest expiry, the first
+serial); per-leaf status would need the model changed.
+
+**Not offered**, and the docs say so: SLH-DSA (no TLS signature scheme in
+OpenSSL 3.5), composite ML-DSA (no code point; STS-PKI-0273), Brainpool and
+DSA (#212's policy), and RSA-PSS-only keys (they would share the RSA slot).
 
 **More than one is the setting worth having.** node takes parallel `key`/`cert`
 arrays and OpenSSL serves whichever certificate matches the signature

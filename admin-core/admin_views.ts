@@ -8064,16 +8064,16 @@ class AdminViews {
    */
   kerberosTrustsJson(req): IyaApi.AdminAnswer<'getKerberosTrusts'> {
     const { log, config, realms, krb5Principals, krb5Trusts, mode,
-      adminActions } = this.deps;
+      adminActions, stsCrypto } = this.deps;
     log.debug("Entering AdminViews.kerberosTrustsJson().");
     const query = (req && req.query) || {};
     const trusts = krb5Trusts();
     const kerberos = krb5Principals.kerberosRealmOf();
-    // The codec, for the enctypes' names: a leaf, required where it is read.
-    const kcrypto = require('../kerberos/krb5_crypto');
+    // The enctypes' names, the codec's table read through crypto.js (#2647).
     const named = function (ids) {
       return (ids || []).map(function (id) {
-        return { id: Number(id), name: kcrypto.etypeName(Number(id)) };
+        return { id: Number(id),
+                 name: stsCrypto.kerberosEtypeName(Number(id)) };
       });
     };
     const decorate = function (view) {
@@ -12227,7 +12227,11 @@ class AdminViews {
           }) : [],
         origins: document.ok ? (document.document.service || [])
           .filter(function (one) { return one.type === 'LinkedDomains'; })
-          .map(function (one) { return String(one.serviceEndpoint); }) : []
+          .map(function (one) { return String(one.serviceEndpoint); }) : [],
+        // THE ALGORITHMS *Generate a key pair* OFFERS NOW (#2714): the act's
+        // own list, so the post-quantum ones are not drawn while
+        // keys.postQuantumSigning is off and the act would refuse them.
+        keyAlgorithms: adminActions.AdminActions.didKeyAlgorithms(false)
       },
       credentials: credentials,
       signals: states.signals,
@@ -13117,7 +13121,7 @@ class AdminViews {
                                    noun: 'certificates' });
     let keyAlgorithms = [];
     try {
-      keyAlgorithms = require('../common/crypto_impl/key_material').keyAlgIds();
+      keyAlgorithms = this.deps.stsCrypto.certificateKeyAlgorithmIds();
     } catch (e) {
       log.debug("Caught in AdminViews.applicationEnrollmentState(): " +
                 ((e && e.message) || e));

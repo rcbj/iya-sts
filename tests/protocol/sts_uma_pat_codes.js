@@ -31,6 +31,7 @@ const urls = require("./url_match.js");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_uma_pat_codes");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -54,7 +55,7 @@ async function coded(code, what, act, verdict) {
   const c = await K.coded(realm, code, act);
   check(what + " (" + code + ")", function () {
     (verdict || function (r) {
-      assert.ok(r.status >= 400, K.shown(r));
+      assert.ok(r.status >= HttpStatus.BAD_REQUEST, K.shown(r));
     })(c.answer);
     assert.ok(c.rose >= 1, code + " rose " + c.rose + " " +
               K.shown(c.answer));
@@ -117,7 +118,7 @@ async function pats() {
   log.info("=== P. the PAT ===");
   const unscoped = await tokenAs(RS, { grant_type: "client_credentials",
                                        resource: K.rb(realm) + "/uma" });
-  assert.strictEqual(unscoped.status, 200, K.shown(unscoped));
+  assert.strictEqual(unscoped.status, HttpStatus.OK, K.shown(unscoped));
   await coded("STS-UMA-0103", "P1. a token audienced to /uma without " +
               "uma_protection is refused", function () {
     return withPat(unscoped.json.access_token);
@@ -125,7 +126,7 @@ async function pats() {
   const itself = await tokenAs(RS2, patForm());
   log.info("the PAT of a resource server owning nothing answered " +
            itself.status);
-  if (itself.status === 200) {
+  if (itself.status === HttpStatus.OK) {
     await coded("STS-UMA-0105", "P2. a PAT taken as ITSELF by a resource " +
                 "server whose application does not own resources is refused",
                 function () {
@@ -133,15 +134,15 @@ async function pats() {
     });
   }
   const pat = await tokenAs(RS, patForm());
-  assert.strictEqual(pat.status, 200, K.shown(pat));
+  assert.strictEqual(pat.status, HttpStatus.OK, K.shown(pat));
   const live = await withPat(pat.json.access_token);
   check("P3. the PAT is accepted before it is revoked", function () {
-    assert.strictEqual(live.status, 200, K.shown(live));
+    assert.strictEqual(live.status, HttpStatus.OK, K.shown(live));
   });
   const revoked = await K.send(K.rb(realm) + "/oauth2/revoke", {
     headers: { Authorization: K.basic(RS, SECRETS[RS]) },
     form: { token: pat.json.access_token } });
-  assert.strictEqual(revoked.status, 200, K.shown(revoked));
+  assert.strictEqual(revoked.status, HttpStatus.OK, K.shown(revoked));
   await coded("STS-UMA-0106", "P4. a revoked PAT is refused", function () {
     return withPat(pat.json.access_token);
   });
@@ -150,7 +151,7 @@ async function pats() {
   const bound = await tokenAs(RS, patForm(),
                               { DPoP: K.dpop(key, "POST", htu) });
   check("P5. a PAT asked with a DPoP proof is DPoP-bound", function () {
-    assert.strictEqual(bound.status, 200, K.shown(bound));
+    assert.strictEqual(bound.status, HttpStatus.OK, K.shown(bound));
     assert.strictEqual(String(bound.json.token_type).toLowerCase(), "dpop",
                        K.shown(bound));
   });
@@ -173,7 +174,7 @@ async function claims() {
     return at({ client_id: "umpc-nobody", claims_redirect_uri: BACK,
                 ticket: "x", state: "s" });
   }, function (r) {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.location, "");
   });
   await coded("STS-UMA-0400", "C2. and so is an address the client did " +
@@ -182,14 +183,14 @@ async function claims() {
                 claims_redirect_uri: "https://elsewhere.example/cb",
                 ticket: "x", state: "s" });
   }, function (r) {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
   });
   await coded("STS-UMA-0407", "C3. an unknown ticket goes back to the " +
               "registered address, not_authorized", function () {
     return at({ client_id: CLIENT, claims_redirect_uri: BACK,
                 ticket: "umpc-no-such-ticket", state: "s-1" });
   }, function (r) {
-    assert.strictEqual(r.status, 302, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.FOUND, K.shown(r));
     assert.ok(urls.isAt(r.location, BACK) &&
               /authorization_state=not_authorized/.test(r.location) &&
               /state=s-1/.test(r.location), r.location);

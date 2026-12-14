@@ -218,6 +218,7 @@
 // `any` for the type checker (#50): scimmy's declared types are stricter than
 // the loose shapes its own documentation passes, which is what this file does.
 import scimmyModule = require('scimmy');
+import HttpStatus = require('../common/http_status');
 const SCIMMY: any = scimmyModule;
 
 import app = require('../common/app');
@@ -1013,7 +1014,8 @@ class Scim {
     // The code the throw site named. A Types.Error with none was raised inside
     // scimmy itself — its own schema coercion, filter parser or Bulk limits.
     errorCodes.mark(res, errorCodes.codeOf(error) ||
-      (error.status >= 500 ? 'STS-SCIM-0022' : 'STS-SCIM-0021'));
+      (error.status >= HttpStatus.INTERNAL_SERVER_ERROR ? 'STS-SCIM-0022' :
+       'STS-SCIM-0021'));
     // end() rather than send() — see the note on sendScim().
     res.status(error.status)
        .type('application/scim+json')
@@ -2010,10 +2012,39 @@ class Scim {
   // status. Inert anywhere a create cannot race.
   // ---------------------------------------------------------------------------
   private claimingIngress(type: string, handler: Fn): Fn {
-    const { log, directory, createClaims, SCIMMY } = this.deps;
+    const { log, SCIMMY } = this.deps;
     const { coded } = this;
     log.debug("Entering Scim.claimingIngress(). " + type);
     log.debug("Leaving Scim.claimingIngress().");
+    // A DEFECT IS A 500, NOT THE 404 SCIMMY MAKES OF IT (#1590 P1). scimmy
+    // rethrows a Types.Error untouched and flattens anything else a write
+    // handler throws into "Resource undefined not found", a 404 — and a 4xx
+    // is a refusal the operation chose, which keeps what it wrote (rcbj's
+    // Q1). An exception half-way through a create is not that: answered
+    // 500, its unit of work is rolled back.
+    const claimed = this.claimedIngress(type, handler);
+    return async (resource, data, ctx) => {
+      try {
+        return await claimed(resource, data, ctx);
+      } catch (e) {
+        log.debug("Caught in the SCIM " + type + " ingress: " +
+                  ((e && e.message) || e));
+        if (e instanceof SCIMMY.Types.Error) {
+          throw e;
+        }
+        throw coded('STS-SCIM-0020', new SCIMMY.Types.Error(500, null,
+          String((e && e.message) || e)));
+      }
+    };
+  }
+
+  // The ingress `claimingIngress()` guards: the cell, the name claim, and
+  // the handler.
+  private claimedIngress(type: string, handler: Fn): Fn {
+    const { log, directory, createClaims, SCIMMY } = this.deps;
+    const { coded } = this;
+    log.debug("Entering Scim.claimedIngress(). " + type);
+    log.debug("Leaving Scim.claimedIngress().");
     return async (resource, data, ctx) => {
       const req = (ctx || {}).req;
       // THE PERSON'S CELL (#98), before either claim below and before
@@ -2054,7 +2085,7 @@ class Scim {
       try {
         written = await handler(resource, data, ctx);
       } catch (e) {
-        log.debug("Caught in Scim.claimingIngress(): " +
+        log.debug("Caught in Scim.claimedIngress(): " +
                   ((e && e.message) || e));
         held.settle(false);
         throw e;
@@ -2417,8 +2448,12 @@ class Scim {
         let createdHere = '';
         const undoCreate = (err: any): any => {
           if (createdHere) {
+            // `undo`: a person who never stood is told nothing, and no
+            // observer hears of an account removed (#1590 P1, as a service
+            // account's compensation does): the mail it queued outlived
+            // the unit of work that rolled the create back.
             const undone = directory.deletePerson(createdHere,
-              { door: 'a SCIM create that was refused' });
+              { door: 'a SCIM create that was refused', undo: true });
             if (!undone.ok) {
               log.warn(errorCodes.tag('STS-SCIM-0090') + 'scim: a refused ' +
                        'create left ' + createdHere + ' behind: ' +
@@ -2990,7 +3025,8 @@ class Scim {
     return async (req, res) => {
       const list = await new Resource(this.queryParams(req))
         .read({ req: req });
-      this.sendScim(req, res, { operation: 'list', resourceType: type }, 200,
+      this.sendScim(req, res, { operation: 'list', resourceType: type },
+                    HttpStatus.OK,
                     list);
     };
   }
@@ -3016,7 +3052,8 @@ class Scim {
       }
       const list = await new Resource(this.searchParams(body))
         .read({ req: req });
-      this.sendScim(req, res, { operation: 'search', resourceType: type }, 200,
+      this.sendScim(req, res, { operation: 'search', resourceType: type },
+                    HttpStatus.OK,
                     list);
     };
   }
@@ -3028,7 +3065,8 @@ class Scim {
     return async (req, res) => {
       const one = await new Resource(String(req.params.id),
                                      this.queryParams(req)).read({ req: req });
-      this.sendScim(req, res, { operation: 'read', resourceType: type }, 200,
+      this.sendScim(req, res, { operation: 'read', resourceType: type },
+                    HttpStatus.OK,
                     one);
     };
   }
@@ -3080,7 +3118,8 @@ class Scim {
         throw e;
       }
       held.settle(true);
-      this.sendScim(req, res, { operation: 'create', resourceType: type }, 201,
+      this.sendScim(req, res, { operation: 'create', resourceType: type },
+                    HttpStatus.CREATED,
                     created,
                     this.locationPrefix(req, type + 's') +
                       encodeURIComponent(created.id));
@@ -3096,7 +3135,8 @@ class Scim {
       const updated = await new Resource(String(req.params.id),
                                          this.queryParams(req))
         .write(body, { req: req });
-      this.sendScim(req, res, { operation: 'replace', resourceType: type }, 200,
+      this.sendScim(req, res, { operation: 'replace', resourceType: type },
+                    HttpStatus.OK,
                     updated);
     };
   }
@@ -3202,10 +3242,11 @@ class Scim {
         .patch(body, { req: req });
       if (patched === undefined) {
         this.sendScim(req, res, { operation: 'modify', resourceType: type },
-                      204, undefined);
+                      HttpStatus.NO_CONTENT, undefined);
         return;
       }
-      this.sendScim(req, res, { operation: 'modify', resourceType: type }, 200,
+      this.sendScim(req, res, { operation: 'modify', resourceType: type },
+                    HttpStatus.OK,
                     patched);
     };
   }
@@ -3216,7 +3257,8 @@ class Scim {
     log.debug("Leaving Scim.deleteHandler().");
     return async (req, res) => {
       await new Resource(String(req.params.id)).dispose({ req: req });
-      this.sendScim(req, res, { operation: 'delete', resourceType: type }, 204,
+      this.sendScim(req, res, { operation: 'delete', resourceType: type },
+                    HttpStatus.NO_CONTENT,
                     undefined);
     };
   }
@@ -3431,7 +3473,7 @@ class Scim {
         this.sendScim(req, res,
                       { operation: 'discovery',
                         resourceType: 'ServiceProviderConfig' },
-                      200, body);
+                      HttpStatus.OK, body);
       }));
 
     app.get(BASE + '/ResourceTypes', this.handle(
@@ -3443,7 +3485,8 @@ class Scim {
         // one of its attributes (#699).
         this.sendScim(req, res,
                       { operation: 'discovery', resourceType: 'ResourceType' },
-                      200, this.deps.realmSchema.publishResourceTypes(list));
+                      HttpStatus.OK, this.deps.realmSchema
+                        .publishResourceTypes(list));
       }));
 
     app.get(BASE + '/ResourceTypes/:id', this.handle(
@@ -3453,7 +3496,8 @@ class Scim {
             String(req.params.id)).read();
         this.sendScim(req, res,
                       { operation: 'discovery', resourceType: 'ResourceType' },
-                      200, this.deps.realmSchema.publishResourceTypes(one));
+                      HttpStatus.OK, this.deps.realmSchema
+                        .publishResourceTypes(one));
       }));
 
     app.get(BASE + '/Schemas', this.handle(
@@ -3465,7 +3509,8 @@ class Scim {
         // section 7), on a copy of what scimmy drew: its definitions are the
         // process's, and it would enforce a `required` on the way out too.
         this.sendScim(req, res,
-                      { operation: 'discovery', resourceType: 'Schema' }, 200,
+                      { operation: 'discovery', resourceType: 'Schema' },
+                        HttpStatus.OK,
                       this.deps.realmSchema.publishSchemas(list));
       }));
 
@@ -3475,7 +3520,8 @@ class Scim {
         const one =
           await new SCIMMY.Resources.Schema(String(req.params.id)).read();
         this.sendScim(req, res,
-                      { operation: 'discovery', resourceType: 'Schema' }, 200,
+                      { operation: 'discovery', resourceType: 'Schema' },
+                        HttpStatus.OK,
                       this.deps.realmSchema.publishSchemas(one));
       }));
 
@@ -3486,7 +3532,7 @@ class Scim {
                                                     this.queryParams(req))
           .read({ req: req });
         this.sendScim(req, res, { operation: 'read', resourceType: 'Self' },
-                      200, one);
+                      HttpStatus.OK, one);
       }));
 
     app.put(BASE + '/Me', this.handle(
@@ -3496,7 +3542,7 @@ class Scim {
                                                         this.queryParams(req))
           .write(this.scimBody(req), { req: req });
         this.sendScim(req, res, { operation: 'replace', resourceType: 'Self' },
-                      200, updated);
+                      HttpStatus.OK, updated);
       }));
 
     app.patch(BASE + '/Me', this.handle(
@@ -3507,11 +3553,11 @@ class Scim {
           .patch(this.scimBody(req), { req: req });
         if (patched === undefined) {
           this.sendScim(req, res, { operation: 'modify', resourceType: 'Self' },
-                        204, undefined);
+                        HttpStatus.NO_CONTENT, undefined);
           return;
         }
         this.sendScim(req, res, { operation: 'modify', resourceType: 'Self' },
-                      200, patched);
+                      HttpStatus.OK, patched);
       }));
 
     app.delete(BASE + '/Me', this.handle(
@@ -3527,7 +3573,7 @@ class Scim {
         await new SCIMMY.Resources.User(this.meSubject(req))
           .dispose({ req: req });
         this.sendScim(req, res, { operation: 'delete', resourceType: 'Self' },
-                      204, undefined);
+                      HttpStatus.NO_CONTENT, undefined);
       }));
 
     app.post(BASE + '/Me', this.handle(
@@ -3555,7 +3601,7 @@ class Scim {
       const hoba = auth.schemes.filter((row) => {
         return row.id === 'hoba';
       })[0] || {};
-      res.status(200)
+      res.status(HttpStatus.OK)
          .type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify({
@@ -3642,7 +3688,7 @@ class Scim {
       log.debug("Entering POST " + HOBA_REGISTER_PATH + ".");
       if (!this.enabled()) {
         errorCodes.mark(res, 'STS-SCIM-0001');
-        res.status(501).type('application/json')
+        res.status(HttpStatus.NOT_IMPLEMENTED).type('application/json')
            .set('Cache-Control', 'no-store')
            .send(JSON.stringify({ error: 'SCIM is turned off on this service ' +
                                          '(scim.enabled), and HOBA ' +
@@ -3761,7 +3807,7 @@ class Scim {
         const list = await new SCIMMY.Messages.SearchRequest(request)
           .apply([SCIMMY.Resources.User, SCIMMY.Resources.Group], { req: req });
         this.sendScim(req, res, { operation: 'search', resourceType: 'User' },
-                      200, list);
+                      HttpStatus.OK, list);
       }));
 
     // --- bulk (section 3.7) --------------------------------------------------
@@ -3809,7 +3855,7 @@ class Scim {
         // stated on /admin/scim, because a reader adding the column up will
         // otherwise find it does not tally.
         this.sendScim(req, res, { operation: 'bulk', resourceType: 'Bulk' },
-                      200, result);
+                      HttpStatus.OK, result);
       }));
 
     // --- everything else under the base (section 3.12) -----------------------
@@ -3847,7 +3893,7 @@ class Scim {
       const info = this.description(req);
       if (DescriptionPages.asksForJson(req,
             String(req.query.format || '').toLowerCase() === 'json')) {
-        res.status(200).set('Cache-Control', 'no-store').json(info);
+        res.status(HttpStatus.OK).set('Cache-Control', 'no-store').json(info);
         log.debug("Leaving GET /scim. JSON.");
         return;
       }

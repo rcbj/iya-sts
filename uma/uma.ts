@@ -64,6 +64,7 @@ import applications = require('../common/applications');
 import DescriptionPages = require('../common/description_pages');
 import umaStore = require('./uma_store');
 import umaPat = require('./uma_pat');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -509,7 +510,8 @@ class UmaSurface {
     const malformed = function (why: string): Json {
       log.debug("Entering malformed().");
       log.debug("Leaving malformed().");
-      return { status: 400, code: 'STS-UMA-0117', error: 'invalid_request',
+      return { status: HttpStatus.BAD_REQUEST, code: 'STS-UMA-0117', error:
+        'invalid_request',
                why: why };
     };
     if (body === undefined || body === null || !items.length) {
@@ -541,7 +543,7 @@ class UmaSurface {
       const row = self.ownResource(caller, one.resource_id);
       if (!row) {
         log.debug("Leaving UmaSurface.readPermissions(). Unknown resource.");
-        return { status: 400, code: 'STS-UMA-0118',
+        return { status: HttpStatus.BAD_REQUEST, code: 'STS-UMA-0118',
                  error: 'invalid_resource_id',
                  why: 'At least one resource_id is not one this resource ' +
                       'server registered for this resource owner.' };
@@ -552,7 +554,8 @@ class UmaSurface {
       });
       if (stray.length) {
         log.debug("Leaving UmaSurface.readPermissions(). Unknown scope.");
-        return { status: 400, code: 'STS-UMA-0119', error: 'invalid_scope',
+        return { status: HttpStatus.BAD_REQUEST, code: 'STS-UMA-0119', error:
+          'invalid_scope',
                  why: 'At least one scope is not one the resource "' +
                       row._id + '" was registered with.' };
       }
@@ -631,7 +634,8 @@ class UmaSurface {
       log.debug("Leaving UmaSurface.sendMetadata(). Off.");
       return;
     }
-    res.status(200).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+                                                           'no-store')
        .send(JSON.stringify(self.metadata(req), null, 2));
     log.debug("Leaving UmaSurface.sendMetadata().");
   }
@@ -864,7 +868,8 @@ class UmaSurface {
   private unsupported(res: Res, what: string): void {
     const { log } = this.deps;
     log.debug("Entering UmaSurface.unsupported().");
-    this.fail(res, 405, 'STS-UMA-0115', 'unsupported_method_type',
+    this.fail(res, HttpStatus.METHOD_NOT_ALLOWED, 'STS-UMA-0115',
+              'unsupported_method_type',
               what + ' does not take this method.');
     log.debug("Leaving UmaSurface.unsupported().");
   }
@@ -913,7 +918,7 @@ class UmaSurface {
                   'registered the resource ' + row._id + ' with ' +
                   row.resource_scopes.length + ' scope(s).');
       const base = String(self.deps.helpers.baseUrlOf(req, 'uma') || '');
-      res.status(201).type('application/json')
+      res.status(HttpStatus.CREATED).type('application/json')
          .set('Cache-Control', 'no-store')
          .set('Location', base + RREG_PATH + '/' + row._id)
          .send(JSON.stringify({ _id: row._id,
@@ -936,7 +941,7 @@ class UmaSurface {
       }).map(function (row: Json) {
         return String(row._id);
       });
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store').send(JSON.stringify(ids));
       log.debug('Leaving GET ' + RREG_PATH + '. ' + ids.length);
     });
@@ -970,7 +975,7 @@ class UmaSurface {
         log.debug('Leaving GET ' + PATH_ID + '. Refused.');
         return;
       }
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify(UmaSurface.describe(found.row)));
       log.debug('Leaving GET ' + PATH_ID + '.');
@@ -1007,7 +1012,7 @@ class UmaSurface {
                   'updated the resource ' + row._id + (withdrawn.length
                     ? '; ' + withdrawn.length + ' scope(s) withdrawn, ' +
                       revoked + ' RPT(s) revoked' : '') + '.');
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify({ _id: row._id }));
       log.debug('Leaving PUT ' + PATH_ID + '.');
@@ -1026,7 +1031,7 @@ class UmaSurface {
                   'Resource server "' + found.caller.resourceServer + '" ' +
                   'deleted the resource ' + found.row._id + '; ' + revoked +
                   ' RPT(s) revoked.');
-      res.status(204).set('Cache-Control', 'no-store').end();
+      res.status(HttpStatus.NO_CONTENT).set('Cache-Control', 'no-store').end();
       log.debug('Leaving DELETE ' + PATH_ID + '.');
     });
     // 405 IS MIDDLEWARE AND NOT A ROUTE, for /admin/sts-metadata's reason
@@ -1092,7 +1097,7 @@ class UmaSurface {
                   'Resource server "' + caller.resourceServer + '" was ' +
                   'issued a permission ticket for ' +
                   read.permissions.length + ' resource(s).');
-      res.status(201).type('application/json')
+      res.status(HttpStatus.CREATED).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify({ ticket: made.value }));
       log.debug('Leaving POST ' + PERM_PATH + '.');
@@ -1153,7 +1158,7 @@ class UmaSurface {
       const info = self.description(req);
       if (DescriptionPages.asksForJson(req,
             String(req.query.format || '').toLowerCase() === 'json')) {
-        res.status(200).set('Cache-Control', 'no-store').json(info);
+        res.status(HttpStatus.OK).set('Cache-Control', 'no-store').json(info);
         log.debug('Leaving GET ' + BASE_PATH + '. JSON.');
         return;
       }

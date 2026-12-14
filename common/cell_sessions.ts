@@ -60,6 +60,7 @@ import realms = require('./realms');
 import cells = require('./cells');
 import errorCodes = require('./error_codes');
 import DomainMap = require('./domain_map');
+import HttpStatus = require('./http_status');
 
 const log = bunyan.createLogger({ name: 'sts-cell-sessions' });
 
@@ -470,7 +471,8 @@ class CellSessions {
     }
     require('./cell_placement').setAffinityOnAnswer(req, res, realmId, to,
       function (status: number, location: string): boolean {
-        if (status < 300 || status >= 400 || !/^https?:\/\//i.test(location)) {
+        if (status < HttpStatus.MULTIPLE_CHOICES ||
+            status >= HttpStatus.BAD_REQUEST || !/^https?:\/\//i.test(location)) {
           return false;
         }
         let there = '';

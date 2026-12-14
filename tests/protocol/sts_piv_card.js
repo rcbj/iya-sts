@@ -72,6 +72,7 @@ const names = require("./random_username.js");
 const facts = require("./service_facts.js");
 const portal = require("./portal_signin.js");
 const lab = require("./client_lab.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -157,7 +158,7 @@ async function call(method, url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, payload);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -168,7 +169,7 @@ async function tokenOf(serial) {
   log.debug("Entering tokenOf(). " + serial);
   const r = await call("GET", api + "/hardware-tokens?q=" +
                        encodeURIComponent(serial));
-  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   log.debug("Leaving tokenOf().");
   return (r.json.tokens || []).filter(function (one) {
     return String(one.serial) === String(serial);
@@ -353,7 +354,8 @@ async function kerberosSetup() {
   K.kdcPort = Number(process.env.STS_KDC_PORT ||
                      await facts.setting(api, "krb5.kdcPort") || 88);
   const ca = await est.send({ method: "GET", url: EST + "/cacerts" });
-  assert.strictEqual(ca.status, 200, "EST /cacerts answered " + ca.status);
+  assert.strictEqual(ca.status, HttpStatus.OK, "EST /cacerts answered " + ca
+    .status);
   const chain = est.parseCertsOnly(est.base64Body(ca.body)).certificates;
   await lab.put("krb/root.pem", chain[chain.length - 1]);
   await lab.put("krb/pool.pem", chain.slice(0, -1).join(""));
@@ -452,7 +454,7 @@ async function test() {
   const issued = ((enrolled.json || {}).view || {}).issued || {};
   check("the portal's enrol-piv issues an ATTESTED piv-auth certificate on " +
         "the card's key, for the token yubico/" + card.serial, function () {
-    assert.strictEqual(enrolled.status, 200,
+    assert.strictEqual(enrolled.status, HttpStatus.OK,
                        String(enrolled.text).slice(0, 400));
     assert.strictEqual(issued.attested, true, JSON.stringify(issued));
     assert.strictEqual(issued.token, "yubico/" + card.serial);
@@ -478,7 +480,7 @@ async function test() {
   let pem9c = "";
   check("EST /piv-sign/simpleenroll issues a certificate on the card's 9c " +
         "key, from the attestation in the request", function () {
-    assert.strictEqual(viaEst.status, 200,
+    assert.strictEqual(viaEst.status, HttpStatus.OK,
                        Buffer.from(viaEst.body || "").toString().slice(0, 300));
     pem9c = est.parseCertsOnly(est.base64Body(viaEst.body)).certificates[0];
     const cert = new crypto.X509Certificate(pem9c);
@@ -537,7 +539,8 @@ async function test() {
   const after = await tokenOf(card.serial);
   check("the person reports the card lost on the portal, and the register " +
         "says so", function () {
-    assert.strictEqual(lost.status, 200, String(lost.text).slice(0, 400));
+    assert.strictEqual(lost.status, HttpStatus.OK, String(lost.text).slice(0,
+      400));
     assert.strictEqual(after.status, "lost", JSON.stringify(after));
   });
   const refusedTls = await curlSignIn(chain9a);
@@ -594,7 +597,7 @@ async function test() {
     check("a stock card's attestation (f9 " + f9 + ") is refused at the " +
           "portal, " + code + " on the realm's audit, and no token is " +
           "recorded for it", function () {
-      assert.strictEqual(refused.status, 400,
+      assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST,
                          String(refused.text).slice(0, 400));
       assert.ok(seen, "no " + code + " row");
       assert.ok(!/STS-[A-Z]+-\d{4}/.test(String(refused.text)),

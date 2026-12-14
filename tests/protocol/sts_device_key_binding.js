@@ -59,6 +59,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const PORTAL_SIGNIN = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -216,7 +217,7 @@ function hiddenFields(html) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await hop(null, "POST", url, { json: payload || {} });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -247,7 +248,7 @@ async function follow(who, first) {
   for (let i = 0; i < 20; i++) {
     // THE SIGN-IN SCREEN IS A STATIC PAGE OVER `/authn-api` SINCE #571:
     // signed in through the one helper where the flow is sent to it.
-    if ((r.status === 302 || r.status === 303) &&
+    if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
         /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location)) {
       r = await signInHere(who, r.location, PERSON);
       continue;
@@ -255,7 +256,7 @@ async function follow(who, first) {
     // THE CONSENT SCREEN IS A PAGE OF THE SIGN-IN SURFACE SINCE #576:
     // answered over `/authn-api/consent` through the one helper, this jar
     // kept, and read as the 303 the form was answered with.
-    if ((r.status === 302 || r.status === 303) &&
+    if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
         authnSignin.isConsent(r.location)) {
       const answer = await authnSignin.consentFor(r.location,
                                                   who.header(r.location));
@@ -265,7 +266,7 @@ async function follow(who, first) {
             location: answer.location };
       continue;
     }
-    if (!(r.status === 302 || r.status === 303) ||
+    if (!(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) ||
         !urls.isUnder(r.location, root + "/")) {
       break;
     }
@@ -393,7 +394,8 @@ async function register(extra) {
                     EXCHANGE_GRANT],
       response_types: ["code"], scope: "openid offline_access bound_key",
       client_name: "Device " + TAG }, extra || {}) });
-  assert.strictEqual(r.status, 201, "registration: " + r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.CREATED, "registration: " + r.text
+    .slice(0, 300));
   log.debug("Leaving register().");
   return r.json;
 }
@@ -461,7 +463,8 @@ async function test() {
   }
   check("codes are issued; polling answers authorization_pending, then " +
         "slow_down", function () {
-    assert.strictEqual(started.status, 200, started.text.slice(0, 300));
+    assert.strictEqual(started.status, HttpStatus.OK, started.text.slice(0,
+      300));
     assert.ok(/^[A-Z]{4}-[A-Z]{4}$/.test(codes.user_code), codes.user_code);
     assert.strictEqual(codes.verification_uri, base + "/portal/device");
     assert.ok(codes.verification_uri_complete.indexOf("user_code=" +
@@ -483,8 +486,9 @@ async function test() {
     new URL(codes.verification_uri_complete).searchParams.get("user_code") });
   check("a wrong code finds nothing; the right one shows the client and " +
         "scopes before anything is approved", function () {
-    assert.strictEqual(wrong.status, 404, String(wrong.text).slice(0, 200));
-    assert.strictEqual(found.status, 200,
+    assert.strictEqual(wrong.status, HttpStatus.NOT_FOUND, String(wrong.text)
+      .slice(0, 200));
+    assert.strictEqual(found.status, HttpStatus.OK,
                        JSON.stringify(found.json).slice(0, 300));
     assert.ok(/id="device-request"/.test(found.html));
     assert.ok(found.html.indexOf("Device " + TAG) >= 0);
@@ -493,7 +497,8 @@ async function test() {
   const approved = await portal.act("/portal/device",
     { action: "approve", user_code: codes.user_code });
   check("the person approves", function () {
-    assert.ok(approved.status === 200 && approved.json && approved.json.ok,
+    assert.ok(approved.status === HttpStatus.OK && approved.json && approved
+      .json.ok,
               String(approved.text).slice(0, 300));
   });
 
@@ -534,7 +539,7 @@ async function test() {
         function () {
     assert.strictEqual(noHash.json.error, "invalid_dpop_proof",
                        noHash.text.slice(0, 200));
-    assert.strictEqual(issued.status, 200, issued.text.slice(0, 300));
+    assert.strictEqual(issued.status, HttpStatus.OK, issued.text.slice(0, 300));
     assert.strictEqual(issued.json.token_type, "DPoP");
     assert.strictEqual(headerOf(idToken).typ, "dpop+id_token");
     assert.deepStrictEqual(payloadOf(idToken).cnf.jwk, key.jwk);
@@ -554,7 +559,8 @@ async function test() {
         function () {
     assert.strictEqual(stolen.json.error, "invalid_dpop_proof",
                        stolen.text.slice(0, 200));
-    assert.strictEqual(renewed.status, 200, renewed.text.slice(0, 300));
+    assert.strictEqual(renewed.status, HttpStatus.OK, renewed.text.slice(0,
+      300));
     assert.deepStrictEqual(payloadOf(renewed.json.id_token).cnf.jwk,
                            key.jwk);
   });
@@ -606,7 +612,8 @@ async function test() {
     assert.ok(/[?&]error=invalid_request/.test(refused.location),
               refused.status + " " + refused.location);
     assert.ok(code, landed.status + " " + landed.location);
-    assert.strictEqual(pqIssued.status, 200, pqIssued.text.slice(0, 300));
+    assert.strictEqual(pqIssued.status, HttpStatus.OK, pqIssued.text.slice(0,
+      300));
     assert.deepStrictEqual(payloadOf(pqIssued.json.id_token).cnf.jwk,
                            pq.jwk);
     assert.strictEqual(payloadOf(pqIssued.json.access_token).cnf.jkt,
@@ -634,7 +641,7 @@ async function test() {
     assert.ok(asOff.scopes_supported.indexOf("bound_key") < 0);
     assert.ok(asOff.scopes_supported.indexOf("openid") >= 0);
     assert.ok(plainCode, plainLanded.status + " " + plainLanded.location);
-    assert.strictEqual(plainIssued.status, 200,
+    assert.strictEqual(plainIssued.status, HttpStatus.OK,
                        plainIssued.text.slice(0, 300));
     assert.ok(String(plainIssued.json.scope || "").split(" ")
       .indexOf("bound_key") < 0, plainIssued.json.scope);
@@ -657,7 +664,8 @@ async function test() {
         "no longer reported as bound_key", function () {
     assert.strictEqual(offStolen.json.error, "invalid_dpop_proof",
                        offStolen.text.slice(0, 200));
-    assert.strictEqual(offRenewed.status, 200, offRenewed.text.slice(0, 300));
+    assert.strictEqual(offRenewed.status, HttpStatus.OK, offRenewed.text
+      .slice(0, 300));
     assert.ok(String(offRenewed.json.scope || "").split(" ")
       .indexOf("bound_key") < 0, offRenewed.json.scope);
   });

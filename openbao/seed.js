@@ -155,6 +155,7 @@ const stsCrypto = require('../common/crypto');
 // This script's own logger. Its level is LOG_LEVEL, and info without one.
 const log = require('bunyan').createLogger({ name: 'sts-bao-seed',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ADDR = process.env.STS_BAO_ADDR || 'https://openbao:8200';
 const CA_FILE = process.env.STS_BAO_CA_FILE || '/openbao/file/tls/server.crt';
@@ -360,7 +361,7 @@ async function waitForListener() {
   while (Date.now() < until) {
     try {
       const answer = await call('GET', '/v1/sys/seal-status');
-      if (answer.status === 200 && answer.body) {
+      if (answer.status === HttpStatus.OK && answer.body) {
         log.debug("Leaving waitForListener().");
         return answer.body;
       }
@@ -387,7 +388,7 @@ async function waitForActive() {
   let sealed = null;
   while (Date.now() < until) {
     const health = await call('GET', '/v1/sys/health');
-    if (health.status === 200) {
+    if (health.status === HttpStatus.OK) {
       log.debug("Leaving waitForActive().");
       return;
     }
@@ -466,7 +467,7 @@ async function rootToken() {
   // ceremony with nothing on the other end of it.
   const made = await call('PUT', '/v1/sys/init',
                           { recovery_shares: 1, recovery_threshold: 1 });
-  if (made.status !== 200 || !made.body || !made.body.root_token) {
+  if (made.status !== HttpStatus.OK || !made.body || !made.body.root_token) {
     // **ANOTHER SEEDER MAY HAVE INITIALISED IT A MOMENT AGO** — two stacks
     // started together both read "not initialised". Initialisation is the
     // store's own check-and-set: exactly one of them gets a root token. The
@@ -511,13 +512,14 @@ async function rootToken() {
 async function ensureMount(token, mount, type, options) {
   log.debug("Entering ensureMount().");
   const mounts = await call('GET', '/v1/sys/mounts', undefined, token);
-  if (mounts.status === 200 && mounts.body && mounts.body[mount + '/']) {
+  if (mounts.status === HttpStatus.OK && mounts.body && mounts.body[mount +
+      '/']) {
     log.debug("Leaving ensureMount().");
     return false;
   }
   const made = await call('POST', '/v1/sys/mounts/' + mount,
                           Object.assign({ type: type }, options || {}), token);
-  if (made.status !== 204 && made.status !== 200) {
+  if (made.status !== HttpStatus.NO_CONTENT && made.status !== HttpStatus.OK) {
     refuse(made, 'the "' + mount + '" engine could not be enabled');
   }
   say('enabled the ' + type + ' engine at ' + mount + '/.');
@@ -530,7 +532,7 @@ async function ensureMount(token, mount, type, options) {
 // words that cannot be anything else.
 function upgrading(answer) {
   log.debug("Entering upgrading().");
-  if (!answer || answer.status !== 400) {
+  if (!answer || answer.status !== HttpStatus.BAD_REQUEST) {
     log.debug("Leaving upgrading().");
     return false;
   }
@@ -545,7 +547,8 @@ function casRefused(answer) {
   log.debug("Entering casRefused().");
   const said = JSON.stringify((answer && answer.body) || '');
   log.debug("Leaving casRefused().");
-  return !!answer && answer.status === 400 && /check-and-set/i.test(said);
+  return !!answer && answer.status === HttpStatus.BAD_REQUEST &&
+    /check-and-set/i.test(said);
 }
 
 // The secret as it stands: its data, its version, and whether its latest
@@ -560,7 +563,7 @@ async function readSecrets(token, at) {
   log.debug("Leaving readSecrets().");
   return {
     status: held.status,
-    data: (held.status === 200 && body.data && body.data.data) || {},
+    data: (held.status === HttpStatus.OK && body.data && body.data.data) || {},
     version: Number(metadata.version) || 0,
     deleted: !!(metadata.deletion_time || metadata.destroyed)
   };
@@ -654,7 +657,8 @@ async function ensureSecrets(token) {
             'updating it; reading it again.');
         continue;
       }
-      if (updated.status !== 200 && updated.status !== 204) {
+      if (updated.status !== HttpStatus.OK && updated
+        .status !== HttpStatus.NO_CONTENT) {
         refuse(updated, 'the secrets could not be written');
       }
       say('the key-encryption key was already in the store and was left ' +
@@ -675,7 +679,8 @@ async function ensureSecrets(token) {
           'node will use.');
       continue;
     }
-    if (created.status !== 200 && created.status !== 204) {
+    if (created.status !== HttpStatus.OK && created
+      .status !== HttpStatus.NO_CONTENT) {
       refuse(created, 'the secrets could not be written');
     }
     const confirmed = await readSecrets(token);
@@ -732,7 +737,8 @@ async function ensureDatabaseSecret(token) {
       if (casRefused(created)) {
         continue;
       }
-      if (created.status !== 200 && created.status !== 204) {
+      if (created.status !== HttpStatus.OK && created
+        .status !== HttpStatus.NO_CONTENT) {
         refuse(created, 'secret/' + DATABASE_SECRET_PATH + ' could not be ' +
                         'written');
       }
@@ -749,7 +755,8 @@ async function ensureDatabaseSecret(token) {
       if (casRefused(updated)) {
         continue;
       }
-      if (updated.status !== 200 && updated.status !== 204) {
+      if (updated.status !== HttpStatus.OK && updated
+        .status !== HttpStatus.NO_CONTENT) {
         refuse(updated, 'secret/' + DATABASE_SECRET_PATH + ' could not be ' +
                         'written');
       }
@@ -775,7 +782,8 @@ async function ensureDatabaseSecret(token) {
     if (casRefused(wrote)) {
       continue;
     }
-    if (wrote.status !== 200 && wrote.status !== 204) {
+    if (wrote.status !== HttpStatus.OK && wrote
+      .status !== HttpStatus.NO_CONTENT) {
       refuse(wrote, 'the pointer to secret/' + DATABASE_SECRET_PATH +
                     ' could not be written');
     }
@@ -800,14 +808,14 @@ async function ensurePki(token) {
              { max_lease_ttl: '87600h' }, token);
   const caFile = path.join(SEED_DIR, 'pki-ca.crt');
   const held = await call('GET', '/v1/pki/cert/ca');
-  let caPem = (held.status === 200 && held.body && held.body.data &&
+  let caPem = (held.status === HttpStatus.OK && held.body && held.body.data &&
                held.body.data.certificate) || '';
   if (!caPem) {
     const made = await call('POST', '/v1/pki/root/generate/internal',
                             { common_name: 'iya-sts secret store CA',
                               ttl: '87600h', key_type: 'rsa',
                               key_bits: 3072 }, token);
-    if (made.status !== 200 || !made.body || !made.body.data) {
+    if (made.status !== HttpStatus.OK || !made.body || !made.body.data) {
       refuse(made, 'the store\'s certificate authority could not be built');
     }
     caPem = made.body.data.certificate;
@@ -831,7 +839,7 @@ async function ensurePki(token) {
                             server_flag: false, key_type: 'rsa',
                             key_bits: 3072, max_ttl: '8760h',
                             ttl: '8760h' }, token);
-  if (role.status !== 204 && role.status !== 200) {
+  if (role.status !== HttpStatus.NO_CONTENT && role.status !== HttpStatus.OK) {
     refuse(role, 'the client certificate role could not be written');
   }
   log.debug("Leaving ensurePki().");
@@ -855,9 +863,10 @@ async function ensureTransitKey(token) {
   await ensureMount(token, 'transit', 'transit');
   const route = '/v1/transit/keys/' + TRANSIT_KEY;
   let held = await call('GET', route, undefined, token);
-  if (held.status === 404) {
+  if (held.status === HttpStatus.NOT_FOUND) {
     const made = await call('POST', route, { type: 'aes256-gcm96' }, token);
-    if (made.status !== 204 && made.status !== 200) {
+    if (made.status !== HttpStatus.NO_CONTENT && made
+      .status !== HttpStatus.OK) {
       refuse(made, 'the Transit key "' + TRANSIT_KEY + '" could not be made');
     }
     say('made the Transit key ' + TRANSIT_KEY + ' (aes256-gcm96), the ' +
@@ -865,7 +874,8 @@ async function ensureTransitKey(token) {
     held = await call('GET', route, undefined, token);
   }
   const d = (held.body && held.body.data) || {};
-  if (held.status !== 200 || d.type !== 'aes256-gcm96' || d.exportable ||
+  if (held.status !== HttpStatus.OK || d.type !== 'aes256-gcm96' || d
+    .exportable ||
       d.deletion_allowed) {
     throw new Error('the Transit key "' + TRANSIT_KEY + '" is not an ' +
                     'aes256-gcm96 key that can neither be exported nor ' +
@@ -902,7 +912,8 @@ async function writePolicy(token, name, file, what) {
   const policy = fs.readFileSync(file, 'utf8');
   const wrote = await call('PUT', '/v1/sys/policies/acl/' + name,
                            { policy: policy }, token);
-  if (wrote.status !== 204 && wrote.status !== 200) {
+  if (wrote.status !== HttpStatus.NO_CONTENT && wrote
+    .status !== HttpStatus.OK) {
     refuse(wrote, 'the ' + name + ' policy could not be written');
   }
   say('wrote the ' + name + ' policy from ' + file + ' — ' + what + '.');
@@ -949,7 +960,8 @@ async function ensureAdminSecrets(token) {
           'writing it; reading it again.');
       continue;
     }
-    if (wrote.status !== 200 && wrote.status !== 204) {
+    if (wrote.status !== HttpStatus.OK && wrote
+      .status !== HttpStatus.NO_CONTENT) {
       refuse(wrote, 'the start-up secrets could not be written');
     }
     // WHICH FIELDS, AND NEVER WHAT.
@@ -972,7 +984,8 @@ async function ensureTokenRole(token) {
                              orphan: true, renewable: false,
                              token_type: 'service',
                              token_explicit_max_ttl: '168h' }, token);
-  if (wrote.status !== 204 && wrote.status !== 200) {
+  if (wrote.status !== HttpStatus.NO_CONTENT && wrote
+    .status !== HttpStatus.OK) {
     refuse(wrote, 'the ' + ADMIN_ROLE + ' token role could not be written');
   }
   say('wrote the ' + ADMIN_ROLE + ' token role — ' + ADMIN_POLICY_NAME +
@@ -991,7 +1004,8 @@ async function ensureDatabaseRole(token) {
                              orphan: true, renewable: true,
                              token_type: 'service',
                              token_period: DATABASE_PERIOD }, token);
-  if (wrote.status !== 204 && wrote.status !== 200) {
+  if (wrote.status !== HttpStatus.NO_CONTENT && wrote
+    .status !== HttpStatus.OK) {
     refuse(wrote, 'the ' + DATABASE_ROLE + ' token role could not be ' +
                   'written');
   }
@@ -1026,7 +1040,7 @@ async function ensureDatabaseToken(token) {
     if (kept) {
       const renewed = await call('POST', '/v1/auth/token/renew-self', {},
                                  kept);
-      if (renewed.status === 200) {
+      if (renewed.status === HttpStatus.OK) {
         await proveDatabaseToken(kept);
         say('the database password\'s write token is still valid; renewed ' +
             'and kept.');
@@ -1037,7 +1051,7 @@ async function ensureDatabaseToken(token) {
     const made = await call('POST', '/v1/auth/token/create/' + DATABASE_ROLE,
                             { display_name: 'sts-database-password' }, token);
     const issued = made.body && made.body.auth && made.body.auth.client_token;
-    if (made.status !== 200 || !issued) {
+    if (made.status !== HttpStatus.OK || !issued) {
       log.warn('no write token for the database password could be made (' +
                made.status + '): this store\'s policies predate the ' +
                DATABASE_ROLE + ' role. The service\'s database password ' +
@@ -1059,7 +1073,8 @@ async function ensureDatabaseToken(token) {
           'writing it; reading it again.');
       continue;
     }
-    if (wrote.status !== 200 && wrote.status !== 204) {
+    if (wrote.status !== HttpStatus.OK && wrote
+      .status !== HttpStatus.NO_CONTENT) {
       refuse(wrote, 'the database password\'s write token could not be ' +
                     'stored');
     }
@@ -1097,7 +1112,7 @@ async function proveDatabaseToken(writeToken) {
     return ((asked.body && asked.body[one]) || []).slice().sort();
   };
   const mine = caps(own);
-  const wrong = asked.status !== 200 ||
+  const wrong = asked.status !== HttpStatus.OK ||
     mine.join(',') !== 'read,update' ||
     others.some(function (one) {
       return caps(one).join(',') !== 'deny';
@@ -1124,7 +1139,7 @@ async function ensureSeederToken(token) {
     const held = String(fs.readFileSync(file, 'utf8')).trim();
     const looked = await call('GET', '/v1/auth/token/lookup-self', undefined,
                               held);
-    if (looked.status === 200) {
+    if (looked.status === HttpStatus.OK) {
       say('the seeder token in the store\'s volume is still valid; kept.');
       log.debug("Leaving ensureSeederToken(). Kept.");
       return;
@@ -1135,7 +1150,7 @@ async function ensureSeederToken(token) {
                             period: SEEDER_PERIOD, renewable: true,
                             display_name: 'sts-seeder' }, token);
   const issued = made.body && made.body.auth && made.body.auth.client_token;
-  if (made.status !== 200 || !issued) {
+  if (made.status !== HttpStatus.OK || !issued) {
     refuse(made, 'the seeder token could not be made');
   }
   fs.mkdirSync(SEED_DIR, { recursive: true });
@@ -1153,7 +1168,7 @@ async function renewSeederToken(token) {
   log.debug("Entering renewSeederToken().");
   const renewed = await call('POST', '/v1/auth/token/renew-self', {}, token);
   log.debug("Leaving renewSeederToken(). status=" + renewed.status);
-  return renewed.status === 200;
+  return renewed.status === HttpStatus.OK;
 }
 
 // AND THE ROOT TOKEN, REVOKED (#254) — this run's last act when it held one it
@@ -1163,7 +1178,8 @@ async function revokeRoot(held) {
   log.debug("Entering revokeRoot().");
   const revoked = await call('POST', '/v1/auth/token/revoke-self', {},
                              held.token);
-  if (revoked.status !== 204 && revoked.status !== 200) {
+  if (revoked.status !== HttpStatus.NO_CONTENT && revoked
+    .status !== HttpStatus.OK) {
     refuse(revoked, 'the root token could not be revoked');
   }
   if (held.file) {
@@ -1200,7 +1216,7 @@ async function issueStartupTokens(token) {
                             token, { 'X-Vault-Wrap-TTL': STARTUP_WRAP_TTL });
     const wrapping = made.body && made.body.wrap_info &&
                      made.body.wrap_info.token;
-    if (made.status !== 200 || !wrapping) {
+    if (made.status !== HttpStatus.OK || !wrapping) {
       refuse(made, 'a start-up token for ' + node + ' could not be made');
     }
     const file = path.join(STARTUP_DIR, node + '.wrap');
@@ -1226,7 +1242,7 @@ async function issueOperatorToken(token) {
                           { ttl: OPERATOR_TTL, display_name: 'operator' },
                           token);
   const issued = made.body && made.body.auth && made.body.auth.client_token;
-  if (made.status !== 200 || !issued) {
+  if (made.status !== HttpStatus.OK || !issued) {
     refuse(made, 'the operator token could not be made');
   }
   say('an OPERATOR TOKEN for the first /admin-api token on this stack — read ' +
@@ -1238,10 +1254,11 @@ async function issueOperatorToken(token) {
 async function ensureCertAuth(token, caPem) {
   log.debug("Entering ensureCertAuth().");
   const auths = await call('GET', '/v1/sys/auth', undefined, token);
-  if (!(auths.status === 200 && auths.body && auths.body['cert/'])) {
+  if (!(auths.status === HttpStatus.OK && auths.body && auths.body['cert/'])) {
     const made = await call('POST', '/v1/sys/auth/cert', { type: 'cert' },
                             token);
-    if (made.status !== 204 && made.status !== 200) {
+    if (made.status !== HttpStatus.NO_CONTENT && made
+      .status !== HttpStatus.OK) {
       refuse(made, 'the certificate auth method could not be enabled');
     }
     say('enabled the certificate auth method.');
@@ -1256,7 +1273,8 @@ async function ensureCertAuth(token, caPem) {
                              token_policies: POLICY_NAME,
                              token_ttl: '1h',
                              token_max_ttl: '24h' }, token);
-  if (bound.status !== 204 && bound.status !== 200) {
+  if (bound.status !== HttpStatus.NO_CONTENT && bound
+    .status !== HttpStatus.OK) {
     refuse(bound, 'the client certificate could not be bound to the policy');
   }
   say('bound CN=' + COMMON_NAME + ' certificates from that CA to ' +
@@ -1322,7 +1340,7 @@ async function ensureClientCertificate(token, caPem) {
   const issued = await call('POST', '/v1/pki/issue/sts-client',
                             { common_name: COMMON_NAME, ttl: CLIENT_TTL },
                             token);
-  if (issued.status !== 200 || !issued.body || !issued.body.data) {
+  if (issued.status !== HttpStatus.OK || !issued.body || !issued.body.data) {
     refuse(issued, 'a client certificate could not be issued');
   }
   const data = issued.body.data;
@@ -1386,7 +1404,7 @@ async function proveReadOnly() {
     req.on('error', reject);
     req.end(payload);
   });
-  if (login.status !== 200 || !login.body.auth ||
+  if (login.status !== HttpStatus.OK || !login.body.auth ||
       !login.body.auth.client_token) {
     refuse(login, 'the client certificate this seeder just issued cannot log ' +
                   'in to the store it was issued by');
@@ -1397,7 +1415,7 @@ async function proveReadOnly() {
   const read = await call('GET', '/v1/secret/data/' + SECRET_PATH, undefined,
                           asService);
   const data = (read.body && read.body.data && read.body.data.data) || {};
-  if (read.status !== 200 || !data.kek || !data.databasePassword) {
+  if (read.status !== HttpStatus.OK || !data.kek || !data.databasePassword) {
     refuse(read, 'the service\'s own identity cannot read the two secrets it ' +
                  'is there to read');
   }
@@ -1405,7 +1423,7 @@ async function proveReadOnly() {
   // THE ONE THAT MATTERS. A 403 is the pass.
   const wrote = await call('POST', '/v1/secret/data/' + SECRET_PATH,
                            { data: { databasePassword: 'proof' } }, asService);
-  if (wrote.status !== 403) {
+  if (wrote.status !== HttpStatus.FORBIDDEN) {
     throw new Error('the service\'s identity was allowed to WRITE its own ' +
                     'secrets — OpenBao answered ' + wrote.status + ' where ' +
                     '403 was ' +
@@ -1420,7 +1438,7 @@ async function proveReadOnly() {
   if (data[DATABASE_POINTER]) {
     const dbRead = await call('GET', '/v1/secret/data/' +
                               DATABASE_SECRET_PATH, undefined, asService);
-    if (dbRead.status !== 200) {
+    if (dbRead.status !== HttpStatus.OK) {
       refuse(dbRead, 'the service\'s own identity cannot read secret/' +
                      DATABASE_SECRET_PATH + ', where secret/' + SECRET_PATH +
                      ' points it for the database password; a store seeded ' +
@@ -1431,7 +1449,7 @@ async function proveReadOnly() {
                                DATABASE_SECRET_PATH,
                                { data: { databasePassword: 'proof' } },
                                asService);
-    if (dbWrote.status !== 403) {
+    if (dbWrote.status !== HttpStatus.FORBIDDEN) {
       throw new Error('the service\'s identity was allowed to WRITE secret/' +
                       DATABASE_SECRET_PATH + ' (' + dbWrote.status + '); ' +
                       POLICY_FILE + ' grants it read only.');
@@ -1441,7 +1459,7 @@ async function proveReadOnly() {
   // else's path must be refused too, or "read" would mean the whole store.
   const elsewhere = await call('GET', '/v1/secret/data/somebody-else',
                                undefined, asService);
-  if (elsewhere.status !== 403) {
+  if (elsewhere.status !== HttpStatus.FORBIDDEN) {
     throw new Error('the service\'s identity could reach ' +
                     'secret/data/somebody-else (' + elsewhere.status + '). ' +
                     'The policy is meant to name two paths, not a prefix.');
@@ -1450,7 +1468,7 @@ async function proveReadOnly() {
   // running service holds must not open `/admin-api` as well.
   const startup = await call('GET', '/v1/secret/data/' + ADMIN_SECRET_PATH,
                              undefined, asService);
-  if (startup.status !== 403) {
+  if (startup.status !== HttpStatus.FORBIDDEN) {
     throw new Error('the service\'s identity could read secret/' +
                     ADMIN_SECRET_PATH + ' (' + startup.status + '), the ' +
                     'start-up secrets it must read only through a start-up ' +
@@ -1466,7 +1484,8 @@ async function proveReadOnly() {
   const ct = sealed.body && sealed.body.data && sealed.body.data.ciphertext;
   const opened = ct ? await call('POST', '/v1/transit/decrypt/' + TRANSIT_KEY,
     { ciphertext: ct, associated_data: ad }, asService) : null;
-  if (sealed.status !== 200 || !opened || opened.status !== 200) {
+  if (sealed.status !== HttpStatus.OK || !opened || opened
+    .status !== HttpStatus.OK) {
     refuse(opened || sealed, 'the service\'s identity cannot wrap and ' +
                              'unwrap with the Transit key ' + TRANSIT_KEY);
   }
@@ -1475,7 +1494,7 @@ async function proveReadOnly() {
   // deleted; a 403 is the pass, and anything else stops the stack.
   const configured = await call('POST', '/v1/transit/keys/' + TRANSIT_KEY +
                                 '/config', { exportable: true }, asService);
-  if (configured.status !== 403) {
+  if (configured.status !== HttpStatus.FORBIDDEN) {
     throw new Error('the service\'s identity was allowed to reconfigure (' +
                     configured.status + ') the Transit key its data keys ' +
                     'are wrapped under, where 403 was expected. ' +
@@ -1496,7 +1515,7 @@ async function proveReadOnly() {
   const rotateCaps = (asked.body &&
     (asked.body['transit/keys/' + TRANSIT_KEY + '/rotate'] ||
      asked.body.capabilities)) || [];
-  const canRotate = asked.status === 200 &&
+  const canRotate = asked.status === HttpStatus.OK &&
                     rotateCaps.indexOf('update') >= 0;
   if (!canRotate) {
     log.warn('the service\'s identity may not rotate the Transit key ' +

@@ -70,6 +70,7 @@
 import helpers = require('../common/helpers');
 import EntityStatement = require('./entity_statement');
 import MetadataPolicy = require('./metadata_policy');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -510,7 +511,7 @@ class TrustChain {
     }
     const accept = 'application/entity-statement+jwt';
     const answer = await fetch(url, accept);
-    if (!answer.ok || answer.status !== 200) {
+    if (!answer.ok || answer.status !== HttpStatus.OK) {
       log.debug("Leaving TrustChain.obtain(). Not fetched.");
       return { ok: false, code: CODE_CONFIGURATION, why: url + ' answered ' +
                (answer.status || 'nothing') + (answer.why ? ': ' + answer.why

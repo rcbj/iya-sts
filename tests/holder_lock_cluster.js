@@ -33,6 +33,7 @@ const HolderLock = require('../common/holder_lock');
 
 const log = require('bunyan').createLogger({ name: 'holder_lock_cluster',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // `sts_cluster_claims`, as `cluster_claims.js`' claim() and release() answer.
 function claimsDouble() {
@@ -130,7 +131,8 @@ async function run(t) {
 
   const lockA = await a.acquire(spec('Alice'));
   const refusedB = await b.acquire(spec('alice'));
-  t.check(lockA.ok && !refusedB.ok && refusedB.refusal.status === 429 &&
+  t.check(lockA.ok && !refusedB.ok && refusedB.refusal
+    .status === HttpStatus.TOO_MANY_REQUESTS &&
           refusedB.refusal.errorCode === 'STS-PKI-0317',
           'L1. a second process naming the same person (another case) is ' +
           'refused STS-PKI-0317, 429', JSON.stringify(refusedB));
@@ -179,7 +181,8 @@ async function run(t) {
   // L4: no store.
   claims.broken = true;
   const noStore = await a.acquire(spec('bob'));
-  t.check(!noStore.ok && noStore.refusal.status === 503 &&
+  t.check(!noStore.ok && noStore.refusal
+    .status === HttpStatus.SERVICE_UNAVAILABLE &&
           noStore.refusal.errorCode === 'STS-PKI-0318',
           'L4. a store that cannot be asked refuses, STS-PKI-0318, 503',
           JSON.stringify(noStore));

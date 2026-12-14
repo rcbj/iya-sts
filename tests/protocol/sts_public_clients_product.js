@@ -50,6 +50,7 @@ const authnSignin = require("./authn_signin");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -136,7 +137,7 @@ function postForm(url, fields, headers) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -284,7 +285,7 @@ async function follow(realm, b, first, who, password) {
   log.debug("Entering follow().");
   let r = first;
   for (let i = 0; i < 12; i++) {
-    if (!(r.status === 302 || r.status === 303)) {
+    if (!(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER)) {
       break;
     }
     const where = absolute(r.location);
@@ -349,7 +350,8 @@ async function codeFlow(clientId, who, extra) {
                   extra || {})));
   const done = await follow(REALM, b, first, who, PASSWORD);
   let code = null;
-  if ((done.status === 302 || done.status === 303) &&
+  if ((done.status === HttpStatus.FOUND || done
+    .status === HttpStatus.SEE_OTHER) &&
       urls.isAt(done.location, REDIRECT)) {
     code = new URL(done.location).searchParams.get("code");
   }
@@ -529,7 +531,7 @@ async function test() {
               String(flow.final.location).slice(0, 200) + " " +
               JSON.stringify(flow.final.answer || flow.final.text || "")
                 .slice(0, 400));
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     assert.ok(r.body.access_token && r.body.id_token, r.raw.slice(0, 200));
   });
   const issued = r.body || {};
@@ -558,7 +560,7 @@ async function test() {
   check("6d. UserInfo answers family_name and email from the directory, " +
         "and email_verified true for the address the administrator's " +
         "create verified", function () {
-    assert.strictEqual(info.status, 200, info.raw.slice(0, 300));
+    assert.strictEqual(info.status, HttpStatus.OK, info.raw.slice(0, 300));
     assert.strictEqual(info.body.family_name, "Public");
     assert.strictEqual(info.body.email, "alice@pcp.example");
     assert.ok(marked, person.raw.slice(0, 300));
@@ -571,7 +573,7 @@ async function test() {
     code_verifier: flow.verifier });
   check("6e. a second person's ID Token invents none of them either",
         function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     const bare = claimsOf(r.body.id_token);
     ["name", "given_name", "family_name", "email", "email_verified"]
       .forEach(function (one) {
@@ -587,12 +589,13 @@ async function test() {
   check("7a. a public client's refresh returns a NEW refresh token",
         function () {
     assert.ok(issued.refresh_token, "no refresh token was issued");
-    assert.strictEqual(once.status, 200, once.raw.slice(0, 300));
+    assert.strictEqual(once.status, HttpStatus.OK, once.raw.slice(0, 300));
     assert.ok(once.body.refresh_token &&
               once.body.refresh_token !== issued.refresh_token);
   });
   check("7b. and the spent one is refused invalid_grant", function () {
-    assert.strictEqual(twice.status, 400, twice.raw.slice(0, 300));
+    assert.strictEqual(twice.status, HttpStatus.BAD_REQUEST, twice.raw.slice(0,
+      300));
     assert.strictEqual(twice.body.error, "invalid_grant");
   });
 
@@ -603,7 +606,8 @@ async function test() {
     scope: "openid", state: "np-" + STAMP }));
   check("2a. with NO code_challenge the public client is refused " +
         "(RFC 9700 section 2.1.1, oauth2.rfc9700 off)", function () {
-    assert.strictEqual(r.status, 400, r.status + " " + r.location);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.status + " " + r
+      .location);
     assert.ok(/PKCE|code_challenge/.test(r.text), r.text.slice(0, 300));
   });
   b = browser();
@@ -613,7 +617,8 @@ async function test() {
     code_challenge: pkce().verifier, code_challenge_method: "plain" }));
   check("2b. and code_challenge_method=plain is refused: S256 only",
         function () {
-    assert.strictEqual(r.status, 400, r.status + " " + r.location);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.status + " " + r
+      .location);
     assert.ok(/S256/.test(r.text), r.text.slice(0, 300));
   });
 
@@ -622,7 +627,7 @@ async function test() {
                     client_id: "pcp-public", scope: "openid" });
   check("3a. the client credentials grant is refused to a public client " +
         "unauthorized_client (RFC 6749 section 4.4)", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
     assert.strictEqual(r.body.error, "unauthorized_client");
     assert.ok(/4\.4|public/i.test(r.body.error_description || ""),
               r.raw.slice(0, 300));
@@ -631,7 +636,7 @@ async function test() {
     token_endpoint_auth_method: "none", grant_types: ["client_credentials"],
     redirect_uris: [REDIRECT] });
   check("3b. and registering that combination is refused too", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
   });
 
   log.info("=== 4. a confidential client is unchanged ===");
@@ -641,7 +646,7 @@ async function test() {
     code_verifier: flow.verifier });
   check("4a. a confidential client presenting no credential is refused " +
         "401 invalid_client", function () {
-    assert.strictEqual(r.status, 401, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.raw.slice(0, 300));
     assert.strictEqual(r.body.error, "invalid_client");
   });
   flow = await codeFlow("pcp-confidential", ALICE);
@@ -649,7 +654,7 @@ async function test() {
     redirect_uri: REDIRECT, client_id: "pcp-confidential",
     client_secret: SECRET, code_verifier: flow.verifier });
   check("4b. and presenting its secret is issued tokens", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     assert.ok(r.body.access_token);
   });
 
@@ -673,7 +678,7 @@ async function test() {
   check("8c. an entry that declares NO method is not public: no credential " +
         "is 401 invalid_client, recorded STS-OAUTH-0553", function () {
     assert.strictEqual(undeclaredMethod, "", undeclaredMethod);
-    assert.strictEqual(r.status, 401, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.raw.slice(0, 300));
     assert.strictEqual(r.body.error, "invalid_client");
     assert.ok(c553after > c553, c553 + " -> " + c553after);
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), r.raw.slice(0, 300));

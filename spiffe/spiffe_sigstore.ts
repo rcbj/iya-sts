@@ -82,6 +82,7 @@
 
 import fs = require('fs');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 const { log } = helpers;
 import config = require('../common/config');
 import errorCodes = require('../common/error_codes');
@@ -611,19 +612,20 @@ class SigstoreVerifier {
         if (basic) headers['Authorization'] = 'Basic ' + basic;
       }
       const answer = await fetch(url, { headers: headers });
-      if (answer.status === 404) {
+      if (answer.status === HttpStatus.NOT_FOUND) {
         log.debug("Leaving SigstoreVerifier.registryGet(). 404.");
         return null;
       }
       const challenge = String((answer.headers || {})['www-authenticate'] ||
                                '');
-      if (answer.status === 401 && attempt === 0 &&
+      if (answer.status === HttpStatus.UNAUTHORIZED && attempt === 0 &&
           /^Bearer\s/i.test(challenge)) {
         auth.token = await this.bearerToken(challenge, ref.registry,
                                             ref.repository);
         continue;
       }
-      if (answer.status >= 300 && answer.status < 400 &&
+      if (answer.status >= HttpStatus.MULTIPLE_CHOICES && answer
+        .status < HttpStatus.BAD_REQUEST &&
           (answer.headers || {}).location) {
         const moved = await this.redirected(String(answer.headers.location),
                                             url);

@@ -55,6 +55,7 @@ const assert = require("assert");
 const { usernameFor } = require("./random_username.js");
 const portal = require("./portal_signin.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -322,7 +323,8 @@ async function ensurePerson(who) {
     username: who, invent: false, attributes: personAttributes(who),
     credential: "password", password: ownPassword.temporaryFor(PASSWORD)
   });
-  assert.ok(r.status === 200 && r.body && r.body.ok && r.body.passwordSet,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok && r.body
+    .passwordSet,
     "POST /admin-api/users/create should create " + who + " with a password " +
     "before they sign in; it answered " + r.status + " " +
     String(r.raw).slice(0, 300));
@@ -431,7 +433,7 @@ async function signIn(door, who, onSecondFactor) {
   await ensurePerson(who);
   const b = browser(who);
   let r = await b.go("GET", PORTAL_DOOR);
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "the portal's shell should answer " + PORTAL_DOOR + "; it answered " +
     r.status + " -> " + r.location);
   r = await b.go("GET", portalAuthorizeUrl());
@@ -449,7 +451,7 @@ async function signIn(door, who, onSecondFactor) {
   r = await authnSignin.asFormAnswer(answer, function (m, u) {
     return b.go(m, u);
   });
-  if (r.status === 200) {
+  if (r.status === HttpStatus.OK) {
     assert.ok(onSecondFactor,
       "the sign-in screen asked for something more and this call was not " +
       "expecting it: " + String(r.text).slice(0, 300));
@@ -460,7 +462,7 @@ async function signIn(door, who, onSecondFactor) {
       "which is the defect this job exists to catch. It answered " + r.status +
       " -> " + r.location);
   }
-  assert.ok(r.status === 303 || r.status === 302,
+  assert.ok(r.status === HttpStatus.SEE_OTHER || r.status === HttpStatus.FOUND,
     "the sign-in should end in a redirect; got " + r.status + " " +
     String(r.text).slice(0, 300));
   r = await b.go("GET", r.location);   // the authorization endpoint
@@ -490,7 +492,7 @@ async function pageOf(b, path) {
     b.me = (await b.portal.api("GET", "/account-api/me")).json;
   }
   const answer = await b.portal.api("GET", row.operation);
-  const text = answer.status === 200 && answer.json
+  const text = answer.status === HttpStatus.OK && answer.json
     ? drawView(b, path, answer.json) : "";
   log.debug("Leaving pageOf().");
   return { status: answer.status, json: answer.json, text: text };
@@ -566,7 +568,7 @@ async function enrollingIssuesNothing() {
 
   const enrolled = await enrolAuthenticator(b);
   check("the authenticator enrols", function () {
-    assert.ok(enrolled.response.status === 200 &&
+    assert.ok(enrolled.response.status === HttpStatus.OK &&
               enrolled.response.json && enrolled.response.json.ok === true,
       "it answered " + enrolled.response.status);
   });
@@ -617,7 +619,8 @@ async function generateThenConfirm(state) {
         "drawn in place, because a query string would put them in a browser " +
         "history entry and every proxy log on the way",
         function () {
-    assert.strictEqual(shown.status, 200, "it answered " + shown.status);
+    assert.strictEqual(shown.status, HttpStatus.OK, "it answered " + shown
+      .status);
     assert.ok(codes.length >= 8, "only " + codes.length + " codes were drawn.");
   });
   check("the page says IN TERMS that they are not saved yet — this is the " +
@@ -692,7 +695,7 @@ async function generateThenConfirm(state) {
   const confirmed = await act(b, "/portal/mfa",
     { action: "confirm-codes", handle: handle });
   check("confirming stores them", function () {
-    assert.ok(confirmed.status === 200 && confirmed.json &&
+    assert.ok(confirmed.status === HttpStatus.OK && confirmed.json &&
               confirmed.json.ok === true,
       "it answered " + confirmed.status + ": " +
       String(confirmed.text || "").slice(0, 300));
@@ -743,7 +746,7 @@ async function nothingShowsAStoredSet(state) {
   check("the OLD show-codes action is refused by the form schema rather than " +
         "quietly doing nothing — an action a page no longer offers should " +
         "not be reachable by somebody replaying an old form", function () {
-    assert.ok(asked.status >= 400,
+    assert.ok(asked.status >= HttpStatus.BAD_REQUEST,
       "show-codes answered " + asked.status + " rather than refusing.");
     assert.strictEqual(codesShownOn(asked.text).length, 0,
       "the old action drew codes.");
@@ -826,7 +829,7 @@ async function aCodeSignsThemIn(state) {
       "will find.");
     const screen = await authnSignin.step(base + "/authn/backup-code?mfa=" +
       encodeURIComponent(asked.step.id), { cookie: br.cookieHeader() });
-    assert.ok(screen.status === 200 && screen.view &&
+    assert.ok(screen.status === HttpStatus.OK && screen.view &&
               screen.view.page === "backup-code",
       "the recovery screen answered " + screen.status + " " +
       String(screen.text).slice(0, 200));
@@ -834,14 +837,14 @@ async function aCodeSignsThemIn(state) {
       const a = await authnSignin.stepAct(screen, "backup-code",
                                           { code: code });
       keepCookies(br, a);
-      return { status: a.next === "redirect" ? 303 : a.status,
+      return { status: a.next === "redirect" ? HttpStatus.SEE_OTHER : a.status,
                location: a.location, text: a.text };
     };
 
     // A WRONG CODE FIRST, because the interesting half of claim 5 is that a
     // refusal keeps the step AND spends nothing.
     const wrong = await send("AAAAA-AAAAA");
-    assert.strictEqual(wrong.status, 400,
+    assert.strictEqual(wrong.status, HttpStatus.BAD_REQUEST,
       "a wrong recovery code should be refused on this page rather than " +
       "throwing the password step away; it answered " + wrong.status);
 
@@ -866,7 +869,8 @@ async function aCodeSignsThemIn(state) {
   const page = await pageOf(b, "/portal");
   check("A RECOVERY CODE SIGNED THEM IN, in the rendering this service " +
         "printed and in the case they typed", function () {
-    assert.strictEqual(page.status, 200, "/portal answered " + page.status);
+    assert.strictEqual(page.status, HttpStatus.OK, "/portal answered " + page
+      .status);
   });
 
   check("and the session says two factors were presented — amr " +
@@ -940,7 +944,7 @@ async function anOperatorCanClearIt(state) {
   const cleared = await apiPost("/users/clear-backup-codes",
     { user: OWNER, evidence: CLEAR_EVIDENCE });
   check("POST /admin-api/users/clear-backup-codes accepts it", function () {
-    assert.strictEqual(cleared.status, 200,
+    assert.strictEqual(cleared.status, HttpStatus.OK,
       "it answered " + cleared.status + " " +
       String(cleared.raw).slice(0, 300));
     assert.strictEqual(cleared.body.ok, true,
@@ -952,7 +956,8 @@ async function anOperatorCanClearIt(state) {
   check("and clearing a set nobody holds is a 400 rather than a silent 200 — " +
         "the caller asked to clear a specific thing and it was not there",
         function () {
-    assert.strictEqual(again.status, 400, "it answered " + again.status);
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST, "it answered " +
+                       again.status);
   });
 
   const page = await pageOf(state.browser, "/portal/mfa");

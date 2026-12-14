@@ -37,6 +37,7 @@
 // One signer and one verifier for the whole service since 2026-08-27.
 import stsCrypto = require('../common/crypto');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 // THE BBS SUITE, THIS SERVICE'S OWN SINCE #663, REQUIRED AT FIRST USE
 // (#348): it requires `jsonld` at its top, and together they are resident
 // memory in every request worker that never issues or verifies a BBS
@@ -481,9 +482,39 @@ class VcDid {
       return m.id.slice(did.length + 1);
     });
     let signer: any = null;
+    // A POST-QUANTUM KEPT KEY (#2714) is an AKP JWK whose `priv` is the seed
+    // (RFC 9964 section 3); it signs, as `signJws()` takes one, with those
+    // raw octets, under its own `alg`. While keys.postQuantumSigning is off
+    // it is PASSED OVER, as every post-quantum key this realm holds is: a
+    // classical kept key the document also publishes signs instead, and
+    // with none the refusal names the switch.
+    const pqOn = stsCrypto.postQuantumSigningOn();
+    let pqPassedOver = false;
     [].concat(Array.isArray(kept) ? kept : []).some(function (jwk: any) {
       let key = null;
       let kid = '';
+      if (jwk && jwk.kty === 'AKP') {
+        if (!pqOn) {
+          pqPassedOver = true;
+          return false;
+        }
+        try {
+          key = Buffer.from(String(jwk.priv || ''), 'base64url');
+          kid = stsCrypto.jwkThumbprint({ kty: 'AKP', alg: jwk.alg,
+                                          pub: jwk.pub });
+        } catch (e) {
+          log.debug("Caught in VcDid.applicationDomainLinkage(): " +
+                    ((e && e.message) || e));
+          return false;
+        }
+        const pqNamed = published.indexOf(String(jwk.kid || '')) >= 0
+          ? String(jwk.kid) : (published.indexOf(kid) >= 0 ? kid : '');
+        if (!pqNamed || !key.length) {
+          return false;
+        }
+        signer = { key: key, kid: pqNamed, alg: String(jwk.alg) };
+        return true;
+      }
       try {
         key = stsCrypto.privateKeyFrom({ key: jwk, format: 'jwk' });
         kid = stsCrypto.jwkThumbprint(
@@ -503,6 +534,14 @@ class VcDid {
                    : (jwk.crv === 'P-384' ? 'ES384' : 'ES256'))) };
       return true;
     });
+    if (!signer && pqPassedOver) {
+      log.debug("Leaving VcDid.applicationDomainLinkage(). Only a " +
+                "post-quantum kept key, and post-quantum signing is off.");
+      return refuse('The keys this service kept for the DID of "' +
+        identifier + '" are post-quantum, and keys.postQuantumSigning is ' +
+        'off, so this realm signs nothing with them. Turn it on, or ' +
+        'generate an ES256, ES384 or EdDSA key pair.');
+    }
     if (!signer) {
       log.debug("Leaving VcDid.applicationDomainLinkage(). No kept key.");
       return refuse('None of the keys the DID document of "' + identifier +
@@ -788,7 +827,7 @@ class VcDid {
     const doc = await this.stsDidDocument(req);
     logArtifact('DID Document', 'as served', doc);
     res.set('Cache-Control', 'no-store');
-    res.status(200)
+    res.status(HttpStatus.OK)
        .type('application/did+json')
        .send(JSON.stringify(doc, null, 2));
     log.debug("Leaving VcDid.sendDidDocument(), the did:web document " +
@@ -969,7 +1008,8 @@ class VcDid {
                   "has no path.");
         res.set('Cache-Control', 'no-store');
         errorCodes.mark(res, 'STS-VC-0045');
-        return res.status(404).type('application/json').send(JSON.stringify({
+        return res.status(HttpStatus.NOT_FOUND).type('application/json')
+          .send(JSON.stringify({
           error: 'not_found',
           error_description: 'This DID (' + self.stsDid(req) + ') has no ' +
                              'path, so did:web resolves it at ' +
@@ -993,7 +1033,7 @@ class VcDid {
       // this is regenerated on every start in development mode, so a cached
       // copy verifies against nothing.
       res.set('Cache-Control', 'no-store');
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .send(JSON.stringify(doc, null, 2));
       log.debug("Leaving the DID Configuration endpoint.");
     });
@@ -1014,14 +1054,15 @@ class VcDid {
       if (!answer.ok) {
         errorCodes.mark(res, answer.code);
         // error-code: none — marked on the line above: the answer's own code
-        res.status(404).type('application/json').send(JSON.stringify({
+        res.status(HttpStatus.NOT_FOUND).type('application/json').send(JSON
+          .stringify({
           error: 'not_found', error_description: answer.why }, null, 2));
         log.debug("Leaving the application DID document endpoint. " +
                   answer.code);
         return;
       }
       logArtifact('application DID Document', 'as served', answer.document);
-      res.status(200).type('application/did+json')
+      res.status(HttpStatus.OK).type('application/did+json')
          .send(JSON.stringify(answer.document, null, 2));
       log.debug("Leaving the application DID document endpoint.");
     });

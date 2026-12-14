@@ -136,6 +136,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const fixtures = require("./oauth_fixtures.js");
 const facts = require("./service_facts.js");
+const HttpStatus = require('../../common/http_status');
 // PRODUCT mode implies RFC 9700 mode, which ENFORCES client authentication
 // where development only observes it, and allows a public client no
 // client_credentials grant. Two sections read it (set in test()).
@@ -277,7 +278,7 @@ function postJson(url, payload) {
 async function act(resource, action, payload, what) {
   log.debug("Entering act().");
   const r = await postJson(api("/" + resource + "/" + action), payload || {});
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST /admin-api/" + resource + "/" + action + " should have " + what +
     "; it answered " + r.status + " " +
     JSON.stringify((r.body && (r.body.errors || r.body.why)) ||
@@ -289,7 +290,7 @@ async function act(resource, action, payload, what) {
 async function setSetting(key, value) {
   log.debug("Entering setSetting().");
   const r = await postJson(api("/config/set"), { key: key, value: value });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "setting " + key + " in the realm should have worked; it answered " +
     r.status + " " + String(r.text).slice(0, 300));
   log.debug("Leaving setSetting().");
@@ -380,7 +381,8 @@ async function screenAct(b, location, fields) {
                                           fields, { cookie: b.cookie });
   b.cookie = answer.cookie;
   log.debug("Leaving screenAct(). " + answer.next);
-  return { status: answer.next === "redirect" ? 303 : answer.status,
+  return { status: answer.next === "redirect" ? HttpStatus.SEE_OTHER : answer
+    .status,
            location: answer.location,
            text: JSON.stringify(answer.json), answer: answer };
 }
@@ -395,7 +397,7 @@ async function arriveAt(clientId, how, state) {
   log.debug("Entering arriveAt(). client=" + clientId + ", how=" + how);
   const b = browser();
   const first = await b.go("GET", authorizeUrl(clientId, state));
-  assert.strictEqual(first.status, 302,
+  assert.strictEqual(first.status, HttpStatus.FOUND,
     "an authorization request with no session should redirect to the " +
     "sign-in screen; it answered " + first.status);
   const fields = how === "anonymous"
@@ -426,7 +428,7 @@ async function arriveAt(clientId, how, state) {
 async function sessionVia(how, state) {
   log.debug("Entering sessionVia(). how=" + how);
   const arrived = await arriveAt(APP_EVERYBODY, how, state);
-  assert.strictEqual(arrived.posted.status, 303,
+  assert.strictEqual(arrived.posted.status, HttpStatus.SEE_OTHER,
     "the EVERYBODY application must admit " + how + " — every other section " +
     "builds its session here. It answered " + arrived.posted.status + " " +
     String(arrived.posted.text).slice(0, 300));
@@ -525,7 +527,7 @@ async function createTheRealm() {
   const r = await postJson(base + "/admin-api/realms/create",
                            { id: REALM, domain: REALM + ".example.net",
                              name: "the built-in roles under test" });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "creating the realm " + REALM + " should have worked; it answered " +
     r.status + " " + String(r.text).slice(0, 300));
   log.info("Created the throwaway realm " + REALM + ".");
@@ -677,7 +679,7 @@ async function everybody() {
   // endpoint ask the gate separately.
   const token = await redeem(two.code, APP_EVERYBODY);
   check("and the code redeems for a token", function () {
-    assert.strictEqual(token.status, 200,
+    assert.strictEqual(token.status, HttpStatus.OK,
       "redeeming a code issued to an unauthenticated session under " +
       "EVERYBODY should work; it answered " + token.status + " " +
       String(token.text).slice(0, 300));
@@ -716,7 +718,7 @@ async function theUnauthenticatedSession() {
   const declined = await arriveAt(APP_EVERYBODY, "anonymous", "u1");
   check("declining returns to the caller rather than ending the flow",
         function () {
-    assert.strictEqual(declined.posted.status, 303,
+    assert.strictEqual(declined.posted.status, HttpStatus.SEE_OTHER,
       "\"Continue without signing in\" should send the browser back to the " +
       "flow it interrupted; it answered " + declined.posted.status);
     assert.ok(/\/oauth2\/authorize/.test(declined.posted.location),
@@ -806,7 +808,7 @@ async function allAuthenticatedUsers() {
   // could never be used by anybody.
   const signedIn = await arriveAt(APP_AUTH_USERS, "login", "a1");
   check("somebody can actually SIGN IN to such an application", function () {
-    assert.strictEqual(signedIn.posted.status, 303,
+    assert.strictEqual(signedIn.posted.status, HttpStatus.SEE_OTHER,
       "the sign-in screen's own role gate must not refuse a person who is " +
       "authenticating at it — that gate runs after the credential has been " +
       "accepted and before the session exists, and reading it as " +
@@ -824,7 +826,7 @@ async function allAuthenticatedUsers() {
   });
   const token = await redeem(yes.code, APP_AUTH_USERS);
   check("which redeems for a token", function () {
-    assert.strictEqual(token.status, 200,
+    assert.strictEqual(token.status, HttpStatus.OK,
       "the token endpoint asks the gate separately and must reach the same " +
       "answer; it answered " + token.status + " " +
       String(token.text).slice(0, 300));
@@ -844,7 +846,7 @@ async function allAuthenticatedUsers() {
       String(declinedHere.posted.text).slice(0, 300));
   });
   check("and mints no session at all", function () {
-    assert.notStrictEqual(declinedHere.posted.status, 303,
+    assert.notStrictEqual(declinedHere.posted.status, HttpStatus.SEE_OTHER,
       "a refusal at this door must not also start the session it refused; " +
       "it answered " + declinedHere.posted.status);
   });
@@ -889,7 +891,7 @@ async function allUnauthenticatedUsers() {
   const declined = await arriveAt(APP_UNAUTH_USER, "anonymous", "n1");
   check("declining is admitted by an application that wants exactly that",
         function () {
-    assert.strictEqual(declined.posted.status, 303,
+    assert.strictEqual(declined.posted.status, HttpStatus.SEE_OTHER,
       "the party that declined to authenticate is who this role is about, so " +
       "the SESSION door must admit them; it answered " +
       declined.posted.status + " " +
@@ -904,7 +906,7 @@ async function allUnauthenticatedUsers() {
   });
   const token = await redeem(yes.code, APP_UNAUTH_USER);
   check("and the token endpoint agrees", function () {
-    assert.strictEqual(token.status, 200,
+    assert.strictEqual(token.status, HttpStatus.OK,
       "the code carries what was true of the session when it was minted, so " +
       "the token endpoint must reach the same answer over a back channel " +
       "with no cookie on it. It answered " + token.status + " " +
@@ -965,7 +967,7 @@ async function allApplications() {
 
   const conf = await clientCredentials(CONFIDENTIAL, CLIENT_SECRET);
   check("a CONFIDENTIAL client holds ALL_APPLICATIONS", function () {
-    assert.strictEqual(conf.status, 200,
+    assert.strictEqual(conf.status, HttpStatus.OK,
       "client_credentials for a confidential client against an application " +
       "requiring ALL_APPLICATIONS should be issued; it answered " +
       conf.status + " " + String(conf.text).slice(0, 300));
@@ -982,7 +984,7 @@ async function allApplications() {
         "it answered " + pub.status + " " + String(pub.text).slice(0, 300));
     });
   } else check("and so does a PUBLIC one", function () {
-    assert.strictEqual(pub.status, 200,
+    assert.strictEqual(pub.status, HttpStatus.OK,
       "ALL_APPLICATIONS is about being an application, not about having " +
       "proved anything — a public client holds it too. It answered " +
       pub.status + " " + String(pub.text).slice(0, 300));
@@ -1069,7 +1071,7 @@ async function theApplicationAuthenticationSplit() {
   const withSecret = await clientCredentials(CONFIDENTIAL, CLIENT_SECRET);
   check("a confidential client that PRESENTS its secret is authenticated",
         function () {
-    assert.strictEqual(withSecret.status, 200,
+    assert.strictEqual(withSecret.status, HttpStatus.OK,
       "it holds ALL_AUTHENTICATED_APPLICATIONS and should be issued a " +
       "token; it answered " + withSecret.status + " " +
       String(withSecret.text).slice(0, 300));
@@ -1081,7 +1083,7 @@ async function theApplicationAuthenticationSplit() {
   // is whether the client authenticated on this call.
   const withoutSecret = await clientCredentials(CONFIDENTIAL, null);
   check("and the SAME client without it is refused", function () {
-    assert.ok(withoutSecret.status >= 400,
+    assert.ok(withoutSecret.status >= HttpStatus.BAD_REQUEST,
       "the only difference between this request and the one above is the " +
       "credential, so a token here would mean the gate is not reading the " +
       "client's authentication at all. It answered " + withoutSecret.status +
@@ -1125,7 +1127,7 @@ async function theApplicationAuthenticationSplit() {
   // rather than "a credential verified".
   const wrongSecret = await clientCredentials(CONFIDENTIAL, "not-the-secret");
   check("a WRONG secret does not make it authenticated either", function () {
-    assert.ok(wrongSecret.status >= 400,
+    assert.ok(wrongSecret.status >= HttpStatus.BAD_REQUEST,
       "presenting a credential is not the same as proving one. It answered " +
       wrongSecret.status + " " + String(wrongSecret.text).slice(0, 300));
   });
@@ -1140,7 +1142,7 @@ async function theApplicationAuthenticationSplit() {
         String(publicClient.text).slice(0, 300));
     });
   } else check("a PUBLIC client holds ALL_UNAUTHENTICATED_APPLICATIONS", function () {
-    assert.strictEqual(publicClient.status, 200,
+    assert.strictEqual(publicClient.status, HttpStatus.OK,
       "a public client proves nothing and that is correct rather than a " +
       "failure, so it holds this role; it answered " + publicClient.status +
       " " + String(publicClient.text).slice(0, 300));
@@ -1160,7 +1162,7 @@ async function theApplicationAuthenticationSplit() {
                                                       CLIENT_SECRET);
   check("and an AUTHENTICATED client is refused by the unauthenticated role",
         function () {
-    assert.ok(confidentialRefused.status >= 400,
+    assert.ok(confidentialRefused.status >= HttpStatus.BAD_REQUEST,
       "the mirror of the case above: a client that proved who it is does " +
       "NOT hold ALL_UNAUTHENTICATED_APPLICATIONS. It answered " +
       confidentialRefused.status + " " +
@@ -1187,7 +1189,7 @@ async function turningItOff() {
   // needs and it is asserted rather than assumed.
   const before = await clientCredentials(CONFIDENTIAL, CLIENT_SECRET);
   check("it is refused while enforcement is on", function () {
-    assert.ok(before.status >= 400,
+    assert.ok(before.status >= HttpStatus.BAD_REQUEST,
       "section 6 left this client narrowed to a role it does not hold, so " +
       "it should still be refused; it answered " + before.status);
   });
@@ -1195,7 +1197,7 @@ async function turningItOff() {
   await setSetting("roles.enforceIssuance", false);
   const after = await clientCredentials(CONFIDENTIAL, CLIENT_SECRET);
   check("and issued the moment enforcement is turned off", function () {
-    assert.strictEqual(after.status, 200,
+    assert.strictEqual(after.status, HttpStatus.OK,
       "turning roles.enforceIssuance off stops the question being asked at " +
       "all, which is the way back when a requirement locks something out. " +
       "It answered " + after.status + " " + String(after.text).slice(0, 300));
@@ -1217,7 +1219,7 @@ async function turningItOff() {
   await setSetting("roles.enforceIssuance", true);
   const again = await clientCredentials(CONFIDENTIAL, CLIENT_SECRET);
   check("and refused again when it is turned back on", function () {
-    assert.ok(again.status >= 400,
+    assert.ok(again.status >= HttpStatus.BAD_REQUEST,
       "the switch has to work both ways or the section above proved only " +
       "that something changed; it answered " + again.status);
   });
@@ -1233,7 +1235,7 @@ async function test() {
 
   // A SERVICE THAT IS NOT THERE IS A FAILURE AND NOT A SKIP.
   const status = await fetchJson(base + "/admin-api/status");
-  assert.strictEqual(status.status, 200,
+  assert.strictEqual(status.status, HttpStatus.OK,
     "GET /admin-api/status answered " + status.status + " at " + base +
     ". This job needs the mock and nothing else.");
 

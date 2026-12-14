@@ -98,6 +98,7 @@ import stsCrypto = require('../common/crypto');
 
 import app = require('../common/app');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 const { log } = helpers;
 import audit = require('../common/audit');
 import config = require('../common/config');
@@ -1186,11 +1187,12 @@ class Scep {
   getCaCaps(req, res, operation) {
     const { log } = this.deps;
     log.debug("Entering Scep.getCaCaps().");
-    res.status(200)
+    res.status(HttpStatus.OK)
        .type('text/plain')
        .set('Cache-Control', 'no-store')
        .send(CAPABILITIES.join('\n') + '\n');
-    this.record({ operation: operation, outcome: 'answered', status: 200 });
+    this.record({ operation: operation, outcome: 'answered', status:
+                HttpStatus.OK });
     log.debug("Leaving Scep.getCaCaps().");
   }
 
@@ -1209,9 +1211,11 @@ class Scep {
     const chain = core.caChainOf('scep');
     if (!keys.ok || !chain.ok) {
       const code = errorCodes.codeOf(keys) || 'STS-SCEP-0005';
-      this.record({ operation: operation, outcome: 'refused', status: 503,
+      this.record({ operation: operation, outcome: 'refused', status:
+                  HttpStatus.SERVICE_UNAVAILABLE,
                     errorCode: code });
-      this.scepError(res, 503, code, (keys.errors || [])[0] ||
+      this.scepError(res, HttpStatus.SERVICE_UNAVAILABLE, code, (keys.errors ||
+        [])[0] ||
                      'This realm has no SCEP Issuing CA.');
       log.debug("Leaving Scep.getCaCert(). No authority.");
       return;
@@ -1219,11 +1223,12 @@ class Scep {
     const body = cms.certsOnly([keys.certificatePem, chain.issuingPem,
                                chain.intermediatePem, chain.rootPem]
       .filter(function (one) { return !!one; }));
-    res.status(200)
+    res.status(HttpStatus.OK)
        .type('application/x-x509-ca-ra-cert')
        .set('Cache-Control', 'no-store')
        .send(body);
-    this.record({ operation: operation, outcome: 'answered', status: 200 });
+    this.record({ operation: operation, outcome: 'answered', status:
+                HttpStatus.OK });
     log.debug("Leaving Scep.getCaCert().");
   }
 
@@ -1261,18 +1266,21 @@ class Scep {
       if ((type !== 'application/x-pki-message' &&
            type !== 'application/octet-stream' && type !== '') ||
           !Buffer.isBuffer(bytes)) {
-        this.record({ operation: operation, outcome: 'refused', status: 415,
+        this.record({ operation: operation, outcome: 'refused', status:
+                    HttpStatus.UNSUPPORTED_MEDIA_TYPE,
                       errorCode: 'STS-SCEP-0007' });
-        this.scepError(res, 415, 'STS-SCEP-0007',
+        this.scepError(res, HttpStatus.UNSUPPORTED_MEDIA_TYPE, 'STS-SCEP-0007',
                        'A PKIOperation POST carries Content-Type: ' +
                        'application/x-pki-message (RFC 8894 section 4.3).');
         log.debug("Leaving Scep.messageBytes(). Content type.");
         return null;
       }
       if (bytes.length > limit) {
-        this.record({ operation: operation, outcome: 'refused', status: 413,
+        this.record({ operation: operation, outcome: 'refused', status:
+                    HttpStatus.CONTENT_TOO_LARGE,
                       errorCode: 'STS-SCEP-0008' });
-        this.scepError(res, 413, 'STS-SCEP-0008', 'The message is ' +
+        this.scepError(res, HttpStatus.CONTENT_TOO_LARGE, 'STS-SCEP-0008',
+                       'The message is ' +
                        bytes.length + ' bytes and scep.maxRequestBytes is ' +
                        limit + '.');
         log.debug("Leaving Scep.messageBytes(). Too large.");
@@ -1283,9 +1291,10 @@ class Scep {
     }
     const text = String(req.query.message || '');
     if (text.length > Math.ceil(limit / 3) * 4 + 4) {
-      this.record({ operation: operation, outcome: 'refused', status: 413,
+      this.record({ operation: operation, outcome: 'refused', status:
+                  HttpStatus.CONTENT_TOO_LARGE,
                     errorCode: 'STS-SCEP-0008' });
-      this.scepError(res, 413, 'STS-SCEP-0008',
+      this.scepError(res, HttpStatus.CONTENT_TOO_LARGE, 'STS-SCEP-0008',
                      'The message parameter is longer ' +
                      'than scep.maxRequestBytes (' + limit + ') allows.');
       log.debug("Leaving Scep.messageBytes(). Too large.");
@@ -1293,9 +1302,10 @@ class Scep {
     }
     if (!text || text.length % 4 !== 0 ||
         !/^[A-Za-z0-9+/]+={0,2}$/.test(text)) {
-      this.record({ operation: operation, outcome: 'refused', status: 400,
+      this.record({ operation: operation, outcome: 'refused', status:
+                  HttpStatus.BAD_REQUEST,
                     errorCode: 'STS-SCEP-0009' });
-      this.scepError(res, 400, 'STS-SCEP-0009',
+      this.scepError(res, HttpStatus.BAD_REQUEST, 'STS-SCEP-0009',
                      'A GET PKIOperation carries the ' +
                      'pkiMessage in the message parameter as base64 (RFC ' +
                      '8894 section 4.3), with no whitespace.');
@@ -1304,9 +1314,10 @@ class Scep {
     }
     const bytes = Buffer.from(text, 'base64');
     if (bytes.length > limit) {
-      this.record({ operation: operation, outcome: 'refused', status: 413,
+      this.record({ operation: operation, outcome: 'refused', status:
+                  HttpStatus.CONTENT_TOO_LARGE,
                     errorCode: 'STS-SCEP-0008' });
-      this.scepError(res, 413, 'STS-SCEP-0008',
+      this.scepError(res, HttpStatus.CONTENT_TOO_LARGE, 'STS-SCEP-0008',
                      'The message is ' + bytes.length +
                      ' bytes and scep.maxRequestBytes is ' + limit + '.');
       log.debug("Leaving Scep.messageBytes(). Too large.");
@@ -1406,9 +1417,11 @@ class Scep {
     log.debug("Entering Scep.pkiOperation().");
     const early = await core.throttledShared('scep', req, '');
     if (early) {
-      this.record({ operation: operation, outcome: 'refused', status: 429,
+      this.record({ operation: operation, outcome: 'refused', status:
+                  HttpStatus.TOO_MANY_REQUESTS,
                     errorCode: errorCodes.codeOf(early) });
-      this.scepError(res, 429, errorCodes.codeOf(early) || 'STS-ENROLL-0061',
+      this.scepError(res, HttpStatus.TOO_MANY_REQUESTS, errorCodes
+        .codeOf(early) || 'STS-ENROLL-0061',
                      early.why,
                      { 'Retry-After': String(core.retryAfterOf(early)) });
       log.debug("Leaving Scep.pkiOperation(). Throttled.");
@@ -1423,13 +1436,14 @@ class Scep {
     const message = cms.parsePkiMessage(bytes);
     if (!message.ok) {
       core.countFailure('scep', req, '');
-      this.record({ operation: operation, outcome: 'refused', status: 400,
+      this.record({ operation: operation, outcome: 'refused', status:
+                  HttpStatus.BAD_REQUEST,
                     errorCode: message.code });
       audit.failure(message.code, { protocol: 'SCEP',
         summary: 'a SCEP pkiMessage was refused before it could be named: ' +
                  message.why });
       // The parser's own code: STS-SCEP-0010, STS-SCEP-0011 or STS-SCEP-0012.
-      this.scepError(res, 400, message.code, message.why);
+      this.scepError(res, HttpStatus.BAD_REQUEST, message.code, message.why);
       log.debug("Leaving Scep.pkiOperation(). Unreadable.");
       return;
     }
@@ -1439,9 +1453,11 @@ class Scep {
     const keys = await ra.ensure(realms.currentId());
     if (!keys.ok) {
       const code = errorCodes.codeOf(keys) || 'STS-SCEP-0005';
-      this.record({ operation: opName, outcome: 'refused', status: 503,
+      this.record({ operation: opName, outcome: 'refused', status:
+                  HttpStatus.SERVICE_UNAVAILABLE,
                     errorCode: code });
-      this.scepError(res, 503, code, (keys.errors || [])[0]);
+      this.scepError(res, HttpStatus.SERVICE_UNAVAILABLE, code, (keys.errors ||
+        [])[0]);
       log.debug("Leaving Scep.pkiOperation(). No RA.");
       return;
     }
@@ -1453,10 +1469,11 @@ class Scep {
                                               ra: keys,
                                               urlProfile: urlProfile });
     if (result.http) {
-      this.record({ operation: opName, outcome: 'refused', status: 429,
+      this.record({ operation: opName, outcome: 'refused', status:
+                  HttpStatus.TOO_MANY_REQUESTS,
                     errorCode: errorCodes.codeOf(result.http),
                     principal: result.identity });
-      this.scepError(res, 429,
+      this.scepError(res, HttpStatus.TOO_MANY_REQUESTS,
                      errorCodes.codeOf(result.http) || 'STS-ENROLL-0061',
                      result.http.why,
                      { 'Retry-After': String(core.retryAfterOf(result.http)) });
@@ -1498,9 +1515,10 @@ class Scep {
       body = null;
     }
     if (!body) {
-      this.record({ operation: opName, outcome: 'refused', status: 500,
+      this.record({ operation: opName, outcome: 'refused', status:
+                  HttpStatus.INTERNAL_SERVER_ERROR,
                     errorCode: 'STS-SCEP-0044' });
-      this.scepError(res, 500, 'STS-SCEP-0044',
+      this.scepError(res, HttpStatus.INTERNAL_SERVER_ERROR, 'STS-SCEP-0044',
                      'The reply could not be built.');
       log.debug("Leaving Scep.pkiOperation(). No CertRep.");
       return;
@@ -1513,10 +1531,12 @@ class Scep {
       const overLimit = await core.countFailureShared('scep', req,
                                                       result.identity || '');
       if (overLimit) {
-        this.record({ operation: opName, outcome: 'refused', status: 429,
+        this.record({ operation: opName, outcome: 'refused', status:
+                    HttpStatus.TOO_MANY_REQUESTS,
                       errorCode: 'STS-ENROLL-0061',
                       principal: result.identity });
-        this.scepError(res, 429, 'STS-ENROLL-0061', overLimit.why,
+        this.scepError(res, HttpStatus.TOO_MANY_REQUESTS, 'STS-ENROLL-0061',
+                       overLimit.why,
                        { 'Retry-After': String(core.retryAfterOf(overLimit)) });
         log.debug("Leaving Scep.pkiOperation(). Past the shared throttle.");
         return;
@@ -1536,7 +1556,7 @@ class Scep {
       }
       errorCodes.mark(res, result.code);
     }
-    res.status(200)
+    res.status(HttpStatus.OK)
        .type('application/x-pki-message')
        .set('Cache-Control', 'no-store')
        .send(body);
@@ -1545,7 +1565,7 @@ class Scep {
       outcome: result.ok ? (result.issued && !result.replay ? 'issued'
                                                              : 'answered')
                               : 'refused',
-      status: 200,
+      status: HttpStatus.OK,
       profile: result.profile || null,
       principal: result.principal || result.identity || null,
       target: result.target || null,
@@ -1572,26 +1592,30 @@ class Scep {
     const urlProfile = req.params && req.params.profile
       ? String(req.params.profile) : '';
     if (urlProfile && !PROFILE_SEGMENT.test(urlProfile)) {
-      this.record({ operation: 'invalid', outcome: 'refused', status: 400,
+      this.record({ operation: 'invalid', outcome: 'refused', status:
+                  HttpStatus.BAD_REQUEST,
                     errorCode: 'STS-SCEP-0013' });
-      this.scepError(res, 400, 'STS-SCEP-0013', 'The path segment after ' +
+      this.scepError(res, HttpStatus.BAD_REQUEST, 'STS-SCEP-0013',
+                     'The path segment after ' +
                      '/enroll/scep/ names a certificate profile.');
       log.debug("Leaving Scep.handle(). Malformed profile.");
       return;
     }
     if (!mode.answersScep()) {
-      this.record({ operation: 'disabled', outcome: 'refused', status: 503,
+      this.record({ operation: 'disabled', outcome: 'refused', status:
+                  HttpStatus.SERVICE_UNAVAILABLE,
                     errorCode: 'STS-SCEP-0067' });
-      this.scepError(res, 503, 'STS-SCEP-0067',
+      this.scepError(res, HttpStatus.SERVICE_UNAVAILABLE, 'STS-SCEP-0067',
                      'SCEP is not offered in product mode unless ' +
                      'scep.allowInProduct is on.');
       log.debug("Leaving Scep.handle(). Not offered in product.");
       return;
     }
     if (!this.enabled()) {
-      this.record({ operation: 'disabled', outcome: 'refused', status: 503,
+      this.record({ operation: 'disabled', outcome: 'refused', status:
+                  HttpStatus.SERVICE_UNAVAILABLE,
                     errorCode: 'STS-SCEP-0001' });
-      this.scepError(res, 503, 'STS-SCEP-0001',
+      this.scepError(res, HttpStatus.SERVICE_UNAVAILABLE, 'STS-SCEP-0001',
                      'SCEP is turned off in this realm ' +
                      '(scep.enabled).');
       log.debug("Leaving Scep.handle(). Disabled.");
@@ -1599,9 +1623,10 @@ class Scep {
     }
     const query = validation.check(req, 'query', QUERY);
     if (!query.ok) {
-      this.record({ operation: 'invalid', outcome: 'refused', status: 400,
+      this.record({ operation: 'invalid', outcome: 'refused', status:
+                  HttpStatus.BAD_REQUEST,
                     errorCode: 'STS-SCEP-0002' });
-      this.scepError(res, 400, 'STS-SCEP-0002',
+      this.scepError(res, HttpStatus.BAD_REQUEST, 'STS-SCEP-0002',
                      'SCEP: ' + query.detail + ' The ' +
                      'operations are ' + OPERATIONS.join(', ') + '.');
       log.debug("Leaving Scep.handle(). Bad query.");
@@ -1612,9 +1637,10 @@ class Scep {
       return op.name === operation;
     })[0].methods;
     if (req.method === 'POST' && methods.indexOf('POST') < 0) {
-      this.record({ operation: operation, outcome: 'refused', status: 405,
+      this.record({ operation: operation, outcome: 'refused', status:
+                  HttpStatus.METHOD_NOT_ALLOWED,
                     errorCode: 'STS-SCEP-0003' });
-      this.scepError(res, 405, 'STS-SCEP-0003',
+      this.scepError(res, HttpStatus.METHOD_NOT_ALLOWED, 'STS-SCEP-0003',
                      operation + ' is a GET (RFC 8894 ' +
                      'section 4); only PKIOperation may be POSTed.',
                      { Allow: methods.join(', ') });
@@ -1629,12 +1655,13 @@ class Scep {
         await this.getCaCert(req, res, operation);
         break;
       case 'GetNextCACert':
-        this.record({ operation: operation, outcome: 'refused', status: 501,
+        this.record({ operation: operation, outcome: 'refused', status:
+                    HttpStatus.NOT_IMPLEMENTED,
                       errorCode: 'STS-SCEP-0004' });
-        this.scepError(res, 501, 'STS-SCEP-0004',
+        this.scepError(res, HttpStatus.NOT_IMPLEMENTED, 'STS-SCEP-0004',
                        'GetNextCACert is not implemented: ' +
-                       'this service does not pre-announce a CA rollover, and ' +
-                       'GetCACaps does not advertise it.');
+                       'this service does not pre-announce a CA rollover, ' +
+                       'and GetCACaps does not advertise it.');
         break;
       default:
         await this.pkiOperation(req, res, operation, urlProfile);

@@ -43,6 +43,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'front_process_realm_cookie_names',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // Runs in the child. Stringified, so it may use nothing from this file's scope.
 function child() {
@@ -107,7 +108,7 @@ function child() {
 
     // 1. The realm arrives with the catch-up.
     const one = await ask('/realm/' + LATE + '/fprc-probe');
-    note(one.status === 200 && one.body && one.body.realm === LATE,
+    note(one.status === HttpStatus.OK && one.body && one.body.realm === LATE,
          '1a. the request is routed in the realm the catch-up brought',
          one.status + ' ' + one.text.slice(0, 200));
     note(one.body && one.body.cookie.indexOf('sts_est_nonce=' + HANDLE) >= 0,
@@ -123,7 +124,7 @@ function child() {
 
     // 2. A realm that never arrives.
     const none = await ask('/realm/fprc-nobody/fprc-probe');
-    note(none.status === 404 && /Cannot GET/.test(none.text),
+    note(none.status === HttpStatus.NOT_FOUND && /Cannot GET/.test(none.text),
          '2. a realm that does not exist after the catch-up still falls ' +
          'through to Express\'s Cannot GET', none.status + ' ' +
          none.text.slice(0, 120));
@@ -159,7 +160,10 @@ function run(t) {
     STS_WORKERS_READ_YOUR_WRITE: 'off' });
   delete env.CONFIG_FILE;
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', 'const fs = require("fs"); (' + child.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n' + 'const fs = require("fs");\n(' + child.toString() + ')()'], {
       cwd: root, env: env, encoding: 'utf8', timeout: 120000,
       maxBuffer: 64 * 1024 * 1024 });
   let findings = null;

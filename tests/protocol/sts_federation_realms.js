@@ -112,6 +112,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const facts = require("./service_facts.js");
 const xmldsig = require("./saml_xmldsig.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -321,7 +322,8 @@ async function hop(cookies, url, options) {
   if (cookies) {
     cookies.take(r);
   }
-  const body = r.status >= 300 && r.status < 400 ? "" : await r.text();
+  const body = r.status >= HttpStatus.MULTIPLE_CHOICES && r
+    .status < HttpStatus.BAD_REQUEST ? "" : await r.text();
   const setCookies = r.headers.getSetCookie ? r.headers.getSetCookie() : [];
   log.debug("Leaving hop(). " + r.status);
   return { status: r.status, headers: r.headers, body: body, url: url,
@@ -438,7 +440,8 @@ async function toTheDoor(cookies, startUrl, username) {
   trail.first = r;
   for (let step = 0; step < 24; step += 1) {
     trail.hops.push(r.status + " " + r.url);
-    if (r.status >= 300 && r.status < 400 && r.location) {
+    if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+      .status < HttpStatus.BAD_REQUEST && r.location) {
       const next = new URL(r.location, r.url).toString();
       if (isAcs(next)) {
         log.debug("Leaving toTheDoor(). A redirect to the ACS.");
@@ -459,7 +462,7 @@ async function toTheDoor(cookies, startUrl, username) {
       r = await hop(cookies, next);
       continue;
     }
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       break;
     }
     const forms = formsIn(r.body);
@@ -530,7 +533,7 @@ async function spView(username) {
   log.debug("Entering spView(). " + username);
   const r = await api(SP, "GET", "/users?user=" +
                                   encodeURIComponent(username));
-  must(r.status === 200 && r.body,
+  must(r.status === HttpStatus.OK && r.body,
        "GET /realm/" + SP + "/admin-api/users answered " + r.status + " " +
        r.text.slice(0, 200));
   const ldap = r.body.ldap || {};
@@ -571,7 +574,7 @@ async function relationship(id) {
   log.debug("Entering relationship(). " + id);
   const r = await api(SP, "GET", "/federation?relationship=" +
                                  encodeURIComponent(id));
-  must(r.status === 200 && r.body && r.body.found,
+  must(r.status === HttpStatus.OK && r.body && r.body.found,
        "the relationship " + id + " should be registered in " + SP +
        "; GET answered " + r.status + " " + r.text.slice(0, 200));
   log.debug("Leaving relationship().");
@@ -704,7 +707,7 @@ async function ensureRealm(id) {
   log.debug("Entering ensureRealm(). " + id);
   const made = await api(null, "POST", "/realms/create",
                          { id: id, domain: id + ".example.net", name: id });
-  must(made.status === 200 ||
+  must(made.status === HttpStatus.OK ||
        /already/i.test(JSON.stringify(made.body || made.text)),
        "creating the realm " + id + " answered " + made.status + " " +
        made.text.slice(0, 300));
@@ -727,7 +730,7 @@ async function createPerson(realm, username, mailDomain, withPassword) {
     payload.password = ownPassword.temporaryFor(PASSWORD);
   }
   const r = await api(realm, "POST", "/users/create", payload);
-  must(r.status === 200 && r.body && r.body.ok,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok,
        "creating " + username + " in " + realm + " answered " + r.status +
        " " + r.text.slice(0, 300));
   if (withPassword) {
@@ -745,7 +748,7 @@ async function createApplication(realm, identifier, protocols, fields) {
   const r = await api(realm, "POST", "/applications/create",
     { identifier: identifier, name: "federation " + identifier,
       protocols: protocols, fields: fields });
-  must(r.status === 200 && r.body && r.body.ok,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok,
        "creating the application " + identifier + " in " + realm +
        " answered " + r.status + " " + r.text.slice(0, 300));
   log.debug("Leaving createApplication().");
@@ -758,20 +761,20 @@ async function createRelationship(id, protocol, peer, settings, enable) {
   log.debug("Entering createRelationship(). " + id);
   const made = await api(SP, "POST", "/federation/create",
     { id: id, role: "service-provider", protocol: protocol, peer: peer });
-  must(made.status === 200 && made.body && made.body.ok,
+  must(made.status === HttpStatus.OK && made.body && made.body.ok,
        "creating the relationship " + id + " answered " + made.status + " " +
        made.text.slice(0, 300));
   for (const field of Object.keys(settings)) {
     const set = await api(SP, "POST", "/federation/set",
                           { id: id, field: field, value: settings[field] });
-    must(set.status === 200 && set.body && set.body.ok,
+    must(set.status === HttpStatus.OK && set.body && set.body.ok,
          "setting " + field + " on " + id + " answered " + set.status + " " +
          set.text.slice(0, 300));
   }
   let enabled = null;
   if (enable) {
     enabled = await api(SP, "POST", "/federation/enable", { id: id });
-    must(enabled.status === 200 && enabled.body && enabled.body.ok,
+    must(enabled.status === HttpStatus.OK && enabled.body && enabled.body.ok,
          "enabling " + id + " answered " + enabled.status + " " +
          enabled.text.slice(0, 300));
   }
@@ -797,11 +800,12 @@ async function acsOf(id) {
 async function partnerOidc() {
   log.debug("Entering partnerOidc().");
   const r = await fetch(realmBase(IDP) + "/.well-known/openid-configuration");
-  must(r.status === 200, "the IdP realm's discovery document answered " +
+  must(r.status === HttpStatus.OK,
+       "the IdP realm's discovery document answered " +
                          r.status);
   const discovery = await r.json();
   const k = await fetch(discovery.jwks_uri);
-  must(k.status === 200, "the IdP realm's JWKS answered " + k.status);
+  must(k.status === HttpStatus.OK, "the IdP realm's JWKS answered " + k.status);
   const jwks = await k.json();
   log.debug("Leaving partnerOidc().");
   return { issuer: discovery.issuer, discovery: discovery, jwks: jwks };
@@ -816,7 +820,7 @@ async function partnerSaml(spEntityId) {
               encodeURIComponent(spEntityId);
   const r = await fetch(url);
   const xml = await r.text();
-  must(r.status === 200, "the IdP realm's SAML metadata at " + url +
+  must(r.status === HttpStatus.OK, "the IdP realm's SAML metadata at " + url +
                          " answered " + r.status + " " + xml.slice(0, 200));
   const entityId = (/entityID="([^"]+)"/.exec(xml) || [])[1] || "";
   const keyDescriptor = (/<md:KeyDescriptor[^>]*use="signing"[\s\S]*?<\/md:KeyDescriptor>/
@@ -840,7 +844,8 @@ async function spSamlMetadata(view) {
   must(url, "the SAML relationship reports no metadata URL");
   const r = await fetch(new URL(url, base).toString());
   const xml = await r.text();
-  must(r.status === 200, "the SP realm's metadata answered " + r.status);
+  must(r.status === HttpStatus.OK, "the SP realm's metadata answered " + r
+    .status);
   const entityId = (/entityID="([^"]+)"/.exec(xml) || [])[1] || "";
   const certificate = ((/X509Certificate>([^<]+)</.exec(xml) || [])[1] || "")
     .replace(/\s+/g, "");
@@ -950,7 +955,7 @@ async function setUp() {
   // application exists.
   const samlMade = await api(SP, "POST", "/federation/create",
     { id: REL.saml, role: "service-provider", protocol: "saml2" });
-  must(samlMade.status === 200 && samlMade.body && samlMade.body.ok,
+  must(samlMade.status === HttpStatus.OK && samlMade.body && samlMade.body.ok,
        "creating the SAML relationship answered " + samlMade.status + " " +
        samlMade.text.slice(0, 300));
   const samlWhere = await acsOf(REL.saml);
@@ -975,13 +980,13 @@ async function setUp() {
   for (const field of Object.keys(samlSettings)) {
     const set = await api(SP, "POST", "/federation/set",
       { id: REL.saml, field: field, value: samlSettings[field] });
-    must(set.status === 200 && set.body && set.body.ok,
+    must(set.status === HttpStatus.OK && set.body && set.body.ok,
          "setting " + field + " on " + REL.saml + " answered " + set.status +
          " " + set.text.slice(0, 300));
   }
   const samlEnabled = await api(SP, "POST", "/federation/enable",
                                 { id: REL.saml });
-  must(samlEnabled.status === 200 && samlEnabled.body.ok,
+  must(samlEnabled.status === HttpStatus.OK && samlEnabled.body.ok,
        "enabling " + REL.saml + " answered " + samlEnabled.status);
   // The same partner, the same key and issuer: only the service provider
   // differs. And the same again, never enabled.
@@ -1012,7 +1017,7 @@ async function setUp() {
     const linked = await api(SP, "POST", "/users/federation-link",
                              { user: PERSON, relationship: rel,
                                subject: subject });
-    must(linked.status === 200 && linked.body && linked.body.ok,
+    must(linked.status === HttpStatus.OK && linked.body && linked.body.ok,
          "linking " + PERSON + " through " + rel + " answered " +
          linked.status + " " + linked.text.slice(0, 300));
   }
@@ -1074,7 +1079,7 @@ async function oidcSignIn(world) {
   await check("the SP realm's login sends the browser to the IdP realm's " +
               "authorization endpoint, asking for an ID Token by form_post " +
               "with a state and a nonce", async function () {
-    assert.strictEqual(door.trail.first.status, 302);
+    assert.strictEqual(door.trail.first.status, HttpStatus.FOUND);
     assert.strictEqual(asked.origin + asked.pathname,
       world.partner.discovery.authorization_endpoint);
     assert.strictEqual(asked.searchParams.get("response_type"), "id_token");
@@ -1110,7 +1115,7 @@ async function oidcSignIn(world) {
   const r = await deliver(cookies, door);
   await check("the SP realm verifies it against the pasted keys and signs " +
               "the person in", async function () {
-    assert.strictEqual(r.status, 200, squash(r.body));
+    assert.strictEqual(r.status, HttpStatus.OK, squash(r.body));
     assert.ok(/Signed in through/.test(r.body) &&
               r.body.indexOf(PERSON) >= 0, squash(r.body));
     assert.ok(startsSession(r), "no session cookie was set: " +
@@ -1190,7 +1195,7 @@ async function provisioning() {
   if (creates) {
     await check("DYNAMIC PROVISIONING: the sign-in creates the person's " +
                 "entry in the SP realm and signs them in", async function () {
-      assert.strictEqual(r.status, 200, squash(r.body));
+      assert.strictEqual(r.status, HttpStatus.OK, squash(r.body));
       assert.ok(startsSession(r), "no session cookie");
       const view = await sessionCountReaches(CREATED, 1);
       assert.ok(view.entry, "no entry was created at " + CREATED);
@@ -1205,7 +1210,8 @@ async function provisioning() {
     });
   } else {
     await assertRefused("an unprovisioned person, where the SP realm " +
-                        "creates nobody", r, 403, /not been provisioned/,
+                        "creates nobody", r, HttpStatus.FORBIDDEN,
+                          /not been provisioned/,
                         STRANGER, 0);
     await check("and nothing was created for them", async function () {
       const view = await spView(CREATED);
@@ -1238,7 +1244,8 @@ async function oidcRefusals(world, genuine) {
     id_token: forged,
     state: new URL(begun.r.location).searchParams.get("state") });
   await assertRefused("an ID Token signed by a key the relationship does " +
-                      "not name, carrying the partner's kid", r, 401,
+                      "not name, carrying the partner's kid", r,
+                        HttpStatus.UNAUTHORIZED,
                       /did not verify/i, PERSON, before);
 
   // alg: none — refused BY NAME.
@@ -1248,7 +1255,8 @@ async function oidcRefusals(world, genuine) {
   r = await postForm(begun.cookies, acs, {
     id_token: forged,
     state: new URL(begun.r.location).searchParams.get("state") });
-  await assertRefused("an unsigned ID Token (alg: none)", r, 401,
+  await assertRefused("an unsigned ID Token (alg: none)", r,
+                      HttpStatus.UNAUTHORIZED,
                       /alg=none/i, PERSON, before);
 
   // HS256 nominated against the partner's RSA key, keyed with that key's
@@ -1263,7 +1271,8 @@ async function oidcRefusals(world, genuine) {
     id_token: forged,
     state: new URL(begun.r.location).searchParams.get("state") });
   await assertRefused("an ID Token nominating HS256 against the partner's " +
-                      "RSA key", r, 401, /did not verify/i, PERSON, before);
+                      "RSA key", r, HttpStatus.UNAUTHORIZED, /did not verify/i,
+                        PERSON, before);
 
   // A GENUINE ID Token, replayed into a sign-in that sent a different nonce.
   begun = await beginAt(REL.front);
@@ -1271,7 +1280,8 @@ async function oidcRefusals(world, genuine) {
     id_token: genuine.idToken,
     state: new URL(begun.r.location).searchParams.get("state") });
   await assertRefused("a genuine ID Token replayed into a new sign-in",
-                      r, 401, /answers a different request/i, PERSON,
+                      r, HttpStatus.UNAUTHORIZED,
+                        /answers a different request/i, PERSON,
                       before);
 
   // A GENUINE ID Token, at a relationship whose pasted keys are not the
@@ -1286,7 +1296,8 @@ async function oidcRefusals(world, genuine) {
   });
   r = await deliver(cookies, door);
   await assertRefused("a GENUINE ID Token at a relationship whose keys are " +
-                      "not the partner's", r, 401, /did not verify/i,
+                      "not the partner's", r, HttpStatus.UNAUTHORIZED,
+                        /did not verify/i,
                       PERSON, before);
   await check("and that relationship records the refusal and counts no " +
               "sign-in", async function () {
@@ -1301,20 +1312,21 @@ async function oidcRefusals(world, genuine) {
   // #580: the view in `data-sts-state` names the kind of page, and the
   // browser draws the words.
   r = await hop(jar(), realmBase(SP) + "/federation/login/" + NOBODY);
-  await assertRefused("a login at a relationship nobody configured", r, 404,
+  await assertRefused("a login at a relationship nobody configured", r,
+                      HttpStatus.NOT_FOUND,
                       /&quot;kind&quot;:&quot;noRelationship&quot;/, null, 0);
   begun = await beginAt(REL.front);
   r = await postForm(jar(), realmBase(SP) + "/federation/acs/" + NOBODY, {
     id_token: genuine.idToken,
     state: new URL(begun.r.location).searchParams.get("state") });
   await assertRefused("a genuine ID Token at an ACS nobody configured", r,
-                      404, null, PERSON, before);
+                      HttpStatus.NOT_FOUND, null, PERSON, before);
   r = await postForm(jar(), realmBase(IDP) + "/federation/acs/" + REL.front, {
     id_token: genuine.idToken,
     state: new URL(begun.r.location).searchParams.get("state") });
   await assertRefused("the same token at the same id in the partner's " +
                       "realm, which configured no such relationship", r,
-                      404, null, PERSON, before);
+                      HttpStatus.NOT_FOUND, null, PERSON, before);
   log.debug("Leaving oidcRefusals().");
 }
 
@@ -1414,20 +1426,23 @@ async function samlFederation(world) {
   // same partner, key and issuer, so the audience is the only difference.
   let r = await deliver(jar(), door, otherAcs);
   await assertRefused("the partner's genuine Response at a DIFFERENT " +
-                      "service provider of the same partner", r, 401,
+                      "service provider of the same partner", r,
+                        HttpStatus.UNAUTHORIZED,
                       /issued for somebody else/i, PERSON, before);
   r = await deliver(jar(), door, offAcs);
   await assertRefused("the same Response at a relationship that is " +
-                      "DISABLED", r, 403, /not usable|disabled/i, PERSON,
+                      "DISABLED", r, HttpStatus.FORBIDDEN,
+                        /not usable|disabled/i, PERSON,
                       before);
   const offLogin = await hop(jar(), realmBase(SP) + "/federation/login/" +
                                     REL.samlOff);
-  await assertRefused("a login at the disabled relationship", offLogin, 403,
+  await assertRefused("a login at the disabled relationship", offLogin,
+                      HttpStatus.FORBIDDEN,
                       /disabled/i, null, 0);
   r = await deliver(jar(), door, realmBase(SP) + "/federation/acs/" +
                                  NOBODY);
   await assertRefused("the same Response at an ACS nobody configured", r,
-                      404, null, PERSON, before);
+                      HttpStatus.NOT_FOUND, null, PERSON, before);
 
   // A FORGERY: right issuer, audience, recipient and InResponseTo, signed by
   // a key the relationship does not name, with that key's certificate inside.
@@ -1442,14 +1457,15 @@ async function samlFederation(world) {
     RelayState: pending.fields.RelayState || "" });
   await assertRefused("a Response signed by a key the relationship does not " +
                       "name, carrying its own certificate in KeyInfo", r,
-                      401, /signature did not verify/i, PERSON, before);
+                      HttpStatus.UNAUTHORIZED, /signature did not verify/i,
+                        PERSON, before);
 
   // AND NOW WHERE IT WAS ADDRESSED: every refusal above was about the one
   // thing that differed.
   r = await deliver(cookies, door);
   await check("the genuine Response is accepted where it was addressed, " +
               "and signs the person in", async function () {
-    assert.strictEqual(r.status, 200, squash(r.body));
+    assert.strictEqual(r.status, HttpStatus.OK, squash(r.body));
     assert.ok(/Signed in through/.test(r.body) &&
               r.body.indexOf(PERSON) >= 0, squash(r.body));
     assert.ok(startsSession(r), "no session cookie");
@@ -1459,7 +1475,7 @@ async function samlFederation(world) {
   });
   const afterAccepted = (await spView(PERSON)).sessionCount;
   r = await deliver(jar(), door);
-  await assertRefused("the same Response replayed", r, 401,
+  await assertRefused("the same Response replayed", r, HttpStatus.UNAUTHORIZED,
                       /did not ask for|did not start/i, PERSON,
                       afterAccepted);
   await check("the relationships' records: the sign-in counted where it was " +
@@ -1508,7 +1524,7 @@ async function oidcCodeFlow(world) {
     assert.strictEqual(answer.searchParams.get("iss"), world.partner.issuer);
   });
   const r = await deliver(cookies, door);
-  if (r.status === 200) {
+  if (r.status === HttpStatus.OK) {
     log.info("  the back channel reached the IdP realm's token endpoint: " +
              "the code flow completed end to end.");
     await check("the code is redeemed over the back channel and the person " +
@@ -1527,7 +1543,8 @@ async function oidcCodeFlow(world) {
              squash(r.body).slice(0, 300) + ". The service cannot redeem a " +
              "code at its own public address from where it runs; asserting " +
              "the refusal instead.");
-    await assertRefused("a code the service could not redeem", r, 502,
+    await assertRefused("a code the service could not redeem", r,
+                        HttpStatus.BAD_GATEWAY,
                         /could not be redeemed/i, PERSON, before);
     await check("and the relationship records why", async function () {
       const rel = await relationship(REL.code);
@@ -1542,7 +1559,8 @@ async function oidcCodeFlow(world) {
     "&state=" + encodeURIComponent(new URL(begun.r.location)
                                      .searchParams.get("state")));
   await assertRefused("an authorization code the partner never issued",
-                      invented, 502, /could not be redeemed/i, PERSON, now);
+                      invented, HttpStatus.BAD_GATEWAY,
+                        /could not be redeemed/i, PERSON, now);
   log.debug("Leaving oidcCodeFlow().");
 }
 

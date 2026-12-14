@@ -41,6 +41,7 @@
 // ===========================================================================
 
 const assert = require("assert");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -138,7 +139,8 @@ async function report(prefix) {
   log.debug("Entering report().");
   const path = (prefix || "") + "/admin-api/scheduler?per=200";
   const r = await api("GET", path);
-  assert.strictEqual(r.status, 200, "GET /admin-api/scheduler answered " +
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "GET /admin-api/scheduler answered " +
                      r.status + " " + r.text.slice(0, 300));
   const body = r.body;
   // EVERY NODE THAT ANSWERED A PAGE (2026-10-05). Once the job list runs to
@@ -149,7 +151,8 @@ async function report(prefix) {
   const pages = Number((body.jobsPaging || {}).pages) || 1;
   for (let page = 2; page <= pages; page++) {
     const more = await api("GET", path + "&jobsPage=" + page);
-    assert.strictEqual(more.status, 200, "GET /admin-api/scheduler page " +
+    assert.strictEqual(more.status, HttpStatus.OK,
+                       "GET /admin-api/scheduler page " +
                        page + " answered " + more.status);
     body.jobs = (body.jobs || []).concat(more.body.jobs || []);
     body.answeredNodes.push(more.body.answeredBy &&
@@ -418,11 +421,13 @@ async function thePageAndTheApiAgree(consoleClient) {
           });
         });
   check("the page's JSON lists exactly the same jobs", function () {
-    assert.strictEqual(pageJson.status, 200, "it answered " + pageJson.status);
+    assert.strictEqual(pageJson.status, HttpStatus.OK, "it answered " + pageJson
+      .status);
     assert.deepStrictEqual(pageIds, ids);
   });
   check("and every job is a row of the drawn page, by id", function () {
-    assert.strictEqual(html.status, 200, "it answered " + html.status);
+    assert.strictEqual(html.status, HttpStatus.OK, "it answered " + html
+      .status);
     json.jobs.filter(function (j) {
       return walkSetAside.indexOf(j.id + "@" + j.realm) < 0;
     }).forEach(function (j) {
@@ -533,7 +538,8 @@ async function runNow(consoleClient) {
   const queued = await api("POST", "/admin-api/scheduler/run", { job: target });
   check("POST /admin-api/scheduler/run queues a run of " + target + " (202)",
         function () {
-          assert.strictEqual(queued.status, 202, queued.text.slice(0, 300));
+          assert.strictEqual(queued.status, HttpStatus.ACCEPTED, queued.text
+            .slice(0, 300));
           assert.ok(queued.body.runId, queued.text.slice(0, 300));
         });
   const done = await until("the queued run to finish", async function () {
@@ -554,7 +560,7 @@ async function runNow(consoleClient) {
   const consoleRunId = String((viaConsole.json || {}).runId || "");
   check("the console's Run now form queues one too, and answers its run",
         function () {
-          assert.strictEqual(viaConsole.status, 202,
+          assert.strictEqual(viaConsole.status, HttpStatus.ACCEPTED,
                              viaConsole.text.slice(0, 300));
           assert.ok(consoleRunId, viaConsole.text.slice(0, 300));
         });
@@ -567,7 +573,8 @@ async function runNow(consoleClient) {
   const unknown = await api("POST", "/admin-api/scheduler/run",
                             { job: "no.such-job" });
   check("an unknown job is refused 404", function () {
-    assert.strictEqual(unknown.status, 404, unknown.text.slice(0, 300));
+    assert.strictEqual(unknown.status, HttpStatus.NOT_FOUND, unknown.text
+      .slice(0, 300));
   });
   log.debug("Leaving runNow().");
 }
@@ -580,7 +587,8 @@ async function adminReadRunsNothing() {
                                                         { grant: "read" });
   const page = await consoleClient.get("/admin/scheduler");
   check("an Admin Read session reads the page", function () {
-    assert.strictEqual(page.status, 200, "it answered " + page.status);
+    assert.strictEqual(page.status, HttpStatus.OK, "it answered " + page
+      .status);
   });
   check("and is drawn no Run now button", function () {
     assert.ok(page.text.indexOf(">Run now</button>") < 0,
@@ -590,7 +598,8 @@ async function adminReadRunsNothing() {
                                     { action: "run",
                                       job: "scheduler.history" });
   check("and its form post is refused", function () {
-    assert.strictEqual(refused.status, 403, "it answered " + refused.status +
+    assert.strictEqual(refused.status, HttpStatus.FORBIDDEN, "it answered " +
+                       refused.status +
                        " " + refused.text.slice(0, 200));
   });
   log.debug("Leaving adminReadRunsNothing().");
@@ -602,7 +611,7 @@ async function aRealmTokenIsConfined() {
   const made = await api("POST", "/admin-api/realms/create",
                          { id: REALM, domain: REALM + ".example.net",
                            name: "Scheduler test " + STAMP });
-  assert.ok(made.status === 200, "precondition: creating " + REALM +
+  assert.ok(made.status === HttpStatus.OK, "precondition: creating " + REALM +
             " answered " + made.status + " " + made.text.slice(0, 300));
   const R = "/realm/" + REALM;
   const regenerated = await api("POST", R +
@@ -627,7 +636,8 @@ async function aRealmTokenIsConfined() {
   const view = await apiAs(token, "GET", R + "/admin-api/scheduler");
   check("the realm's token reads the scheduler, confined to its realm",
         function () {
-          assert.strictEqual(view.status, 200, view.text.slice(0, 300));
+          assert.strictEqual(view.status, HttpStatus.OK, view.text.slice(0,
+            300));
           assert.strictEqual(view.body.confinedToRealm, REALM);
         });
   check("and sees the service jobs read-only", function () {
@@ -637,12 +647,14 @@ async function aRealmTokenIsConfined() {
   const refused = await apiAs(token, "POST", R + "/admin-api/scheduler/run",
                               { job: "authn.session-expiry" });
   check("Run now on a service job is refused 403", function () {
-    assert.strictEqual(refused.status, 403, refused.text.slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.FORBIDDEN, refused.text
+      .slice(0, 300));
   });
   const stepDown = await apiAs(token, "POST",
                                R + "/admin-api/scheduler/step-down", {});
   check("and so is a step-down", function () {
-    assert.strictEqual(stepDown.status, 403, stepDown.text.slice(0, 300));
+    assert.strictEqual(stepDown.status, HttpStatus.FORBIDDEN, stepDown.text
+      .slice(0, 300));
   });
   log.debug("Leaving aRealmTokenIsConfined().");
 }
@@ -653,7 +665,8 @@ async function theClusterAgrees() {
     log.info("=== 6. one node: a step-down has nobody to hand to ===");
     const refused = await api("POST", "/admin-api/scheduler/step-down", {});
     check("a step-down is refused, STS-SCHED-0010's answer", function () {
-      assert.strictEqual(refused.status, 400, refused.text.slice(0, 300));
+      assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.text
+        .slice(0, 300));
       assert.ok(/not clustered/.test(refused.text), refused.text);
     });
     log.debug("Leaving theClusterAgrees(). One node.");
@@ -704,7 +717,8 @@ async function theClusterAgrees() {
   const was = answers[0].leader.node;
   const asked = await api("POST", "/admin-api/scheduler/step-down", {});
   check("a step-down is accepted (202)", function () {
-    assert.strictEqual(asked.status, 202, asked.text.slice(0, 300));
+    assert.strictEqual(asked.status, HttpStatus.ACCEPTED, asked.text.slice(0,
+      300));
   });
   const after = await until("another node to lead", async function () {
     const r = await report();
@@ -723,7 +737,8 @@ async function theClusterAgrees() {
           // report read that job's own slots. The job runs every few
           // minutes and the stack has been up longer than one, so an
           // empty list means the report is not reading them.
-          assert.strictEqual(runs.status, 200, runs.text.slice(0, 300));
+          assert.strictEqual(runs.status, HttpStatus.OK, runs.text.slice(0,
+            300));
           const list = (runs.body && runs.body.runs) || [];
           assert.ok(list.length > 0,
                     "no succeeded run of authn.session-expiry was " +
@@ -748,7 +763,7 @@ async function aRemovedRealmsJobsGo() {
   const made = await api("POST", "/admin-api/realms/create",
                          { id: gone, domain: gone + ".example.net",
                            name: "Scheduler removal test " + STAMP });
-  assert.ok(made.status === 200, "precondition: creating " + gone +
+  assert.ok(made.status === HttpStatus.OK, "precondition: creating " + gone +
             " answered " + made.status + " " + made.text.slice(0, 300));
   await until("every node to list the new realm's jobs", async function () {
     for (let i = 0; i < 4 * EXPECTED_NODES; i++) {
@@ -764,7 +779,8 @@ async function aRemovedRealmsJobsGo() {
   });
   const removed = await api("POST", "/admin-api/realms/remove", { id: gone });
   check("the realm is removed (200)", function () {
-    assert.strictEqual(removed.status, 200, removed.text.slice(0, 300));
+    assert.strictEqual(removed.status, HttpStatus.OK, removed.text.slice(0,
+      300));
   });
   await until("no node to list a job in the removed realm", async function () {
     for (let i = 0; i < 4 * EXPECTED_NODES; i++) {
@@ -792,7 +808,8 @@ async function aRemovedRealmsJobsGo() {
   const queued = await api("POST", "/admin-api/scheduler/run",
                            { job: "signing.rotate-now", realm: gone });
   check("and a Run now in it is refused", function () {
-    assert.strictEqual(queued.status, 400, queued.text.slice(0, 300));
+    assert.strictEqual(queued.status, HttpStatus.BAD_REQUEST, queued.text
+      .slice(0, 300));
   });
   const history = jobOf(await report(), "scheduler.history");
   check("the history job is a cluster job every ten minutes", function () {

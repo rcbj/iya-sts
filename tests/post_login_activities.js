@@ -57,6 +57,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'post_login_activities',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const DAY = 24 * 60 * 60 * 1000;
@@ -611,7 +612,8 @@ function childMain() {
 
     // --- the API -----------------------------------------------------------
     let r = await call(port, 'GET', '/admin-api/post-login-activities', admin);
-    note(r.status === 200 && r.json && Array.isArray(r.json.started) &&
+    note(r.status === HttpStatus.OK && r.json && Array.isArray(r.json
+      .started) &&
          r.json.job === 'post-login.activity-mail' &&
          r.json.activities.indexOf('pqc-passkey-migration') >= 0,
          'B2. GET /admin-api/post-login-activities answers the view',
@@ -621,31 +623,34 @@ function childMain() {
     r = await call(port, 'GET', '/admin-api/post-login-activities?groups=' +
                    encodeURIComponent(tooLong), admin);
     const shown = JSON.stringify(r.json || {});
-    note(r.status === 400 && r.json && r.json.ok === false &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json.ok === false &&
          !/STS-[A-Z]+-[0-9]{4}/.test(shown) && shown.indexOf(marker) < 0,
          'B2a. a groups query longer than one request line can carry is ' +
          'refused 400, with no code and without the value', brief(r));
     r = await call(port, 'POST', '/admin-api/post-login-activities/start',
                    admin, { activity: 'pqc-passkey-migration',
                             intervalDays: 0 });
-    note(r.status === 400, 'B3. an interval of 0 is refused 400', brief(r));
+    note(r.status === HttpStatus.BAD_REQUEST,
+         'B3. an interval of 0 is refused 400', brief(r));
     r = await call(port, 'POST', '/admin-api/post-login-activities/start',
                    admin, { activity: 'pqc-passkey-migration',
                             intervalDays: 3, maxMails: 2, perRun: 500 });
     const id = r.json && r.json.started && r.json.started.id;
-    note(r.status === 200 && !!id && r.json.started.state === 'running',
+    note(r.status === HttpStatus.OK && !!id && r.json.started
+      .state === 'running',
          'B4. a post-login activity starts over the API', brief(r));
     r = await call(port, 'POST', '/admin-api/post-login-activities/start',
                    admin, { activity: 'pqc-passkey-migration' });
-    note(r.status === 400, 'B5. a second for the same people is refused',
+    note(r.status === HttpStatus.BAD_REQUEST,
+         'B5. a second for the same people is refused',
          brief(r));
     r = await call(port, 'POST', '/admin-api/post-login-activities/pause',
                    admin, { id: id });
-    note(r.status === 200 && r.json.started.state === 'paused',
+    note(r.status === HttpStatus.OK && r.json.started.state === 'paused',
          'B6. pause', brief(r));
     r = await call(port, 'POST', '/admin-api/post-login-activities/resume',
                    admin, { id: id });
-    note(r.status === 200 && r.json.started.state === 'running',
+    note(r.status === HttpStatus.OK && r.json.started.state === 'running',
          'B7. resume', brief(r));
 
     // --- the group chooser over the API (#1123) ---------------------------
@@ -735,12 +740,14 @@ function childMain() {
                  { id: id });
       r = await call(port, 'POST', '/admin-api/post-login-activities/end',
                      admin, { id: id });
-      note(r.status === 400, 'B13. an ended one cannot end again',
+      note(r.status === HttpStatus.BAD_REQUEST,
+           'B13. an ended one cannot end again',
            brief(r));
       r = await call(port, 'POST', '/admin-api/post-login-activities/start',
                      admin, { groups: [GROUP, 'pla-none-' + stamp],
                               intervalDays: 1 });
-      note(r.status === 400 && r.json && !('errorCode' in r.json) &&
+      note(r.status === HttpStatus.BAD_REQUEST && r.json && !('errorCode' in r
+        .json) &&
            /pla-none-/.test(JSON.stringify(r.json.errors)),
            'B14a. a group this realm does not have is refused, and the ' +
            'answer names no code', brief(r));
@@ -762,7 +769,7 @@ function childMain() {
       r = await call(port, 'POST', '/admin-api/post-login-activities/start',
                      admin, { groups: [GROUP, OTHER], intervalDays: 1 });
       const gid = r.json && r.json.started && r.json.started.id;
-      note(r.status === 200 && !!gid &&
+      note(r.status === HttpStatus.OK && !!gid &&
            r.json.started.groups.length === 2,
            'B14. a post-login activity over two groups starts', brief(r));
       const before = inDefault(function () {
@@ -800,7 +807,7 @@ function childMain() {
     // --- the report -------------------------------------------------------
     r = await call(port, 'GET', '/report-api/catalog/postLoginProgress',
                    reporter);
-    note(r.status === 200 && r.json && r.json.source &&
+    note(r.status === HttpStatus.OK && r.json && r.json.source &&
          (r.json.source.presets || []).length === 5,
          'B16. /report-api publishes the source and its five presets ' +
          '(one per activity since #2009 P4)',
@@ -811,17 +818,17 @@ function childMain() {
       where: { op: 'eq', field: 'username', value: B },
       limit: 10, format: 'json', mode: 'sync' });
     const got = r.json && Array.isArray(r.json.rows) ? r.json.rows : [];
-    note(r.status === 200 && got.length === 1 && got[0].mails === 1 &&
+    note(r.status === HttpStatus.OK && got.length === 1 && got[0].mails === 1 &&
          got[0].progress === 'mailed',
          'B17. the report reads the started activity\'s mail on the ' +
          'person\'s row',
          brief(r));
-    const preset = r.status === 200 ? await call(port, 'POST',
+    const preset = r.status === HttpStatus.OK ? await call(port, 'POST',
       '/report-api/queries', reporter,
       Object.assign({}, (await call(port, 'GET',
         '/report-api/catalog/postLoginProgress', reporter))
         .json.source.presets[0].document, { mode: 'sync' })) : null;
-    note(!!preset && preset.status === 200 &&
+    note(!!preset && preset.status === HttpStatus.OK &&
          Array.isArray(preset.json && preset.json.rows),
          'B18. the progress-by-activity preset runs over the API',
          preset ? brief(preset) : 'not run');
@@ -848,7 +855,10 @@ async function overHttp(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   PLA_ROOT: ROOT, PLA_OUT: out }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT

@@ -47,6 +47,7 @@
 
 const assert = require("assert");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -130,7 +131,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -140,7 +141,8 @@ async function ok(url, payload, what) {
 async function getJson(url) {
   log.debug("Entering getJson().");
   const r = await send(url);
-  assert.strictEqual(r.status, 200, "GET " + url + " answered " + r.status +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET " + url + " answered " + r
+    .status +
                      " " + String(r.raw).slice(0, 300));
   log.debug("Leaving getJson().");
   return r.body;
@@ -182,7 +184,8 @@ async function absoluteUri() {
       const grew = await codeGrew(API, "STS-CORE-0006", before);
       check(key + " refuses " + JSON.stringify(value) + " as not an " +
             "absolute URI, recorded as STS-CORE-0006", function () {
-        assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+        assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0,
+          300));
         assert.ok(r.body && r.body.ok === false &&
                   /absolute URI/.test((r.body.errors || []).join(" ")),
                   r.raw.slice(0, 300));
@@ -194,7 +197,7 @@ async function absoluteUri() {
       const r = await postJson(API + "/config/set", { key: key,
                                                       value: value });
       check(key + " takes " + value, function () {
-        assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+        assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
         assert.strictEqual(r.body.setting.value, value);
       });
     }
@@ -203,7 +206,7 @@ async function absoluteUri() {
   const plain = await postJson(API + "/config/set",
                                { key: "branding.displayName", value: ",]" });
   check("a text row without the rule takes ,]", function () {
-    assert.strictEqual(plain.status, 200, plain.raw.slice(0, 300));
+    assert.strictEqual(plain.status, HttpStatus.OK, plain.raw.slice(0, 300));
   });
   await ok(API + "/config/reset", { key: "branding.displayName" },
            "reset branding.displayName");
@@ -220,7 +223,7 @@ async function unstorable() {
     const grew = await codeGrew(API, "STS-CORE-0171", before);
     check("config/set refuses " + JSON.stringify(value) + ", naming the " +
           "setting and not the value, as STS-CORE-0171", function () {
-      assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
       const said = (r.body.errors || []).join(" ");
       assert.ok(said.indexOf(key) >= 0 && /NUL|surrogate/.test(said), said);
       assert.ok(said.indexOf(value) < 0, "the refusal quoted the value");
@@ -230,7 +233,7 @@ async function unstorable() {
   const pair = await postJson(API + "/config/set",
                               { key: key, value: "urn:x:a\ud83d\ude00b" });
   check("a whole surrogate pair is still taken", function () {
-    assert.strictEqual(pair.status, 200, pair.raw.slice(0, 300));
+    assert.strictEqual(pair.status, HttpStatus.OK, pair.raw.slice(0, 300));
   });
   await ok(API + "/config/reset", { key: key }, "reset " + key);
 
@@ -243,7 +246,8 @@ async function unstorable() {
   const listed = await getJson(root + "/realms");
   check("a realm named with a NUL is refused as STS-CORE-0171 and not made",
         function () {
-    assert.strictEqual(named.status, 400, named.raw.slice(0, 300));
+    assert.strictEqual(named.status, HttpStatus.BAD_REQUEST, named.raw.slice(0,
+      300));
     assert.ok(/NUL/.test((named.body.errors || []).join(" ")),
               named.raw.slice(0, 300));
     assert.strictEqual(grew, 1, "STS-CORE-0171 rows grew by " + grew);
@@ -256,7 +260,8 @@ async function unstorable() {
   const override = await postJson(root + "/realms/set", { id: REALM,
     key: key, value: NUL });
   check("a realm override holding a NUL is refused", function () {
-    assert.strictEqual(override.status, 400, override.raw.slice(0, 300));
+    assert.strictEqual(override.status, HttpStatus.BAD_REQUEST, override.raw
+      .slice(0, 300));
     assert.ok(/NUL|surrogate/.test((override.body.errors || []).join(" ")),
               override.raw.slice(0, 300));
   });
@@ -265,7 +270,8 @@ async function unstorable() {
   const after = await getJson(root + "/realms");
   check("a description holding a lone surrogate is refused and nothing " +
         "changes", function () {
-    assert.strictEqual(described.status, 400, described.raw.slice(0, 300));
+    assert.strictEqual(described.status, HttpStatus.BAD_REQUEST, described.raw
+      .slice(0, 300));
     assert.ok(/description/.test((described.body.errors || []).join(" ")),
               described.raw.slice(0, 300));
     const mine = (after.realms || []).filter(function (one) {

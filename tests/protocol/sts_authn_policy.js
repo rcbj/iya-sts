@@ -64,6 +64,7 @@ const urls = require("./url_match.js");
 const authnSignin = require("./authn_signin");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -196,7 +197,7 @@ function api(realm, method, p, payload) {
 async function apiOk(realm, p, payload, what) {
   log.debug("Entering apiOk(). " + p);
   const r = await api(realm, "POST", p, payload);
-  must(r.status === 200 && r.body && r.body.ok !== false,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
        (what || p) + " answered " + r.status + " " + r.raw.slice(0, 400));
   log.debug("Leaving apiOk().");
   return r.body;
@@ -313,7 +314,7 @@ function browser() {
 function sentToSignIn(r) {
   log.debug("Entering sentToSignIn().");
   log.debug("Leaving sentToSignIn().");
-  return (r.status === 302 || r.status === 303) &&
+  return (r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
     /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location);
 }
 
@@ -399,7 +400,7 @@ let REALM = "";
 async function view(realm) {
   log.debug("Entering view().");
   const r = await api(realm, "GET", "/policies");
-  must(r.status === 200 && r.body && r.body.authn,
+  must(r.status === HttpStatus.OK && r.body && r.body.authn,
        "GET /admin-api/policies: " + r.status + " " + r.raw.slice(0, 300));
   log.debug("Leaving view().");
   return r.body;
@@ -447,7 +448,7 @@ async function passwordSignIn(who) {
     { action: "login", username: who, password: PASSWORD }, b.jar,
     { headers: { "User-Agent": AGENT } });
   let landed = null;
-  if (sent.status === 303 && sent.location) {
+  if (sent.status === HttpStatus.SEE_OTHER && sent.location) {
     landed = await b.go("GET", new URL(sent.location,
                                        realmBase(REALM) + "/").toString());
   }
@@ -527,20 +528,23 @@ async function profileSections() {
   let got = await refusedWith("/policies/save-authn-policy", partial);
   await check("B1. a save that leaves a field out is refused BY NAME",
               async function () {
-    expect(got.r.status === 400 && /totpSecondFactor|Authenticator app/i
+    expect(got.r.status === HttpStatus.BAD_REQUEST &&
+           /totpSecondFactor|Authenticator app/i
       .test(sentence(got.r)), got.r.status + " " + sentence(got.r));
   });
   got = await refusedWith("/policies/save-authn-policy",
                           fullProfile(v, { requireSecondFactor: "never" }));
   await check("B3. an enum value that is not one of its values is refused",
               async function () {
-    expect(got.r.status === 400, got.r.status + " " + sentence(got.r));
+    expect(got.r.status === HttpStatus.BAD_REQUEST, got.r.status + " " +
+           sentence(got.r));
   });
   got = await refusedWith("/policies/save-authn-policy",
                           fullProfile(v, { emailCodeTtlS: 900 }));
   await check("B4. an emailed code valid for more than ten minutes is " +
               "refused", async function () {
-    expect(got.r.status === 400, got.r.status + " " + sentence(got.r));
+    expect(got.r.status === HttpStatus.BAD_REQUEST, got.r.status + " " +
+           sentence(got.r));
   });
   const noFirst = {};
   v.authn.fields.forEach(function (f) {
@@ -552,7 +556,7 @@ async function profileSections() {
                           fullProfile(v, noFirst), "STS-AUTHN-0243");
   await check("B5. a profile with no first factor is refused " +
               "(STS-AUTHN-0243)", async function () {
-    expect(got.r.status === 400 && got.recorded,
+    expect(got.r.status === HttpStatus.BAD_REQUEST && got.recorded,
            got.r.status + " " + sentence(got.r));
   });
   const noSecond = { requireSecondFactor: "always" };
@@ -566,14 +570,15 @@ async function profileSections() {
                           fullProfile(v, noSecond));
   await check("B6. a second factor required of everybody with none allowed " +
               "is refused: nobody could finish", async function () {
-    expect(got.r.status === 400 && /nobody could finish/i
+    expect(got.r.status === HttpStatus.BAD_REQUEST && /nobody could finish/i
       .test(sentence(got.r)), got.r.status + " " + sentence(got.r));
   });
   got = await refusedWith("/policies/save-authn-policy",
     Object.assign({}, whole, { profile: "other" }), "STS-AUTHN-0242");
   await check("B7. there is one profile, \"default\" (another refused, " +
               "STS-AUTHN-0242 or the request schema)", async function () {
-    expect(got.r.status === 400, got.r.status + " " + sentence(got.r));
+    expect(got.r.status === HttpStatus.BAD_REQUEST, got.r.status + " " +
+           sentence(got.r));
   });
 
   log.info("=== C. the realm's own profile, and reset ===");
@@ -583,7 +588,8 @@ async function profileSections() {
   const own = await view(REALM);
   await check("C4. the realm's own save is in force there, from: realm, " +
               "stored", async function () {
-    expect(got.r.status === 200, got.r.status + " " + sentence(got.r));
+    expect(got.r.status === HttpStatus.OK, got.r.status + " " + sentence(got
+      .r));
     expect(own.authn.profile.from === "realm" && own.authn.profile.stored &&
            own.authn.profile.totpSecondFactor === false,
            JSON.stringify(own.authn.profile).slice(0, 300));
@@ -608,7 +614,8 @@ async function profileSections() {
   const back = await view(REALM);
   await check("C5. reset removes the realm's entry and it INHERITS again",
               async function () {
-    expect(got.r.status === 200, got.r.status + " " + sentence(got.r));
+    expect(got.r.status === HttpStatus.OK, got.r.status + " " + sentence(got
+      .r));
     expect(!back.authn.profile.stored &&
            back.authn.profile.from === p.from,
            JSON.stringify(back.authn.profile).slice(0, 300));
@@ -619,7 +626,7 @@ async function profileSections() {
     fullProfile(back, { emailCodePrimary: true }), "STS-AUTHN-0244");
   await check("D1. an email row cannot be SAVED on in a realm that cannot " +
               "send mail (STS-AUTHN-0244)", async function () {
-    expect(got.r.status === 400 && got.recorded &&
+    expect(got.r.status === HttpStatus.BAD_REQUEST && got.recorded &&
            /cannot send mail/i.test(sentence(got.r)),
            got.r.status + " " + sentence(got.r));
   });
@@ -628,7 +635,7 @@ async function profileSections() {
   const cfg = await api(REALM, "GET", "/config");
   await check("E3. totp.enabled, backupCodes.enabled and authn.mfaRequired " +
               "are gone from the configuration", async function () {
-    expect(cfg.status === 200, cfg.status);
+    expect(cfg.status === HttpStatus.OK, cfg.status);
     ["totp.enabled", "backupCodes.enabled", "authn.mfaRequired"]
       .forEach(function (key) {
         expect(cfg.raw.indexOf("\"" + key + "\"") < 0, key + " is listed");
@@ -670,10 +677,12 @@ async function groupSections() {
   await apiOk(REALM, "/groups/create", { group: GROUP, members: [ALICE] },
               "the group");
   let r = await named(PWD_OK, ["password", "webauthn"], 100);
-  must(r.status === 200, "the named policy " + PWD_OK + ": " + r.status +
+  must(r.status === HttpStatus.OK, "the named policy " + PWD_OK + ": " + r
+    .status +
        " " + r.raw.slice(0, 300));
   r = await named(NO_PWD, ["webauthn"], 10);
-  must(r.status === 200, "the named policy " + NO_PWD + ": " + r.status +
+  must(r.status === HttpStatus.OK, "the named policy " + NO_PWD + ": " + r
+    .status +
        " " + r.raw.slice(0, 300));
   await apiOk(REALM, "/applications/set", { application: APP,
     attribute: "appAuthnPolicy", value: PWD_OK }, "the app names pwd-ok");
@@ -687,7 +696,7 @@ async function groupSections() {
               "references, offering default and the realm's named policies",
               async function () {
     const text = JSON.stringify(g.body || {});
-    expect(g.status === 200 && text.indexOf("stsAuthnPolicy") >= 0 &&
+    expect(g.status === HttpStatus.OK && text.indexOf("stsAuthnPolicy") >= 0 &&
            text.indexOf(NO_PWD) >= 0, g.status + " " + text.slice(0, 500));
   });
   let got = await refusedWith("/groups/set-policy", { group: GROUP,
@@ -695,7 +704,7 @@ async function groupSections() {
   "STS-LDAP-0195");
   await check("G-A2. a name the realm does not hold is refused " +
               "(STS-LDAP-0195)", async function () {
-    expect(got.r.status === 400 && got.recorded,
+    expect(got.r.status === HttpStatus.BAD_REQUEST && got.recorded,
            got.r.status + " " + sentence(got.r));
   });
   // As strings: the request schema refuses a NUMBER out of range first
@@ -706,7 +715,7 @@ async function groupSections() {
       "STS-AUTHN-0541");
     await check("G-B6. a precedence of " + bad + " (outside 1 to 1000) is " +
                 "refused (STS-AUTHN-0541)", async function () {
-      expect(got.r.status === 400 && got.recorded,
+      expect(got.r.status === HttpStatus.BAD_REQUEST && got.recorded,
              got.r.status + " " + sentence(got.r));
     });
   }
@@ -725,7 +734,8 @@ async function groupSections() {
     expect(bo.code, bo.shown);
   });
   r = await named(NO_PWD, ["webauthn"], 500);
-  must(r.status === 200, "raising the precedence: " + r.raw.slice(0, 300));
+  must(r.status === HttpStatus.OK, "raising the precedence: " + r.raw.slice(0,
+    300));
   a = await passwordSignIn(ALICE);
   await check("G-B4. once the group's precedence is raised above the " +
               "application's, the member signs in with the password",
@@ -733,7 +743,8 @@ async function groupSections() {
     expect(a.code, a.shown);
   });
   r = await named(NO_PWD, ["webauthn"], 100);
-  must(r.status === 200, "an equal precedence: " + r.raw.slice(0, 300));
+  must(r.status === HttpStatus.OK, "an equal precedence: " + r.raw.slice(0,
+    300));
   a = await passwordSignIn(ALICE);
   await check("G-B5. an equal precedence goes by name: no-pwd before " +
               "pwd-ok, so the member is refused again", async function () {
@@ -757,7 +768,7 @@ async function groupSections() {
   await check("H-E1. a named policy a group names is not deleted " +
               "(STS-AUTHN-0534), and the refusal names the group",
               async function () {
-    expect(got.r.status === 400 && got.recorded &&
+    expect(got.r.status === HttpStatus.BAD_REQUEST && got.recorded &&
            sentence(got.r).indexOf(GROUP) >= 0,
            got.r.status + " " + sentence(got.r));
   });
@@ -767,7 +778,8 @@ async function groupSections() {
                           { name: NO_PWD });
   const after = await view(REALM);
   await check("H-E2. once nothing names it, it is deleted", async function () {
-    expect(got.r.status === 200, got.r.status + " " + sentence(got.r));
+    expect(got.r.status === HttpStatus.OK, got.r.status + " " + sentence(got
+      .r));
     expect(!(after.authn.named || []).some(function (one) {
       return one.name === NO_PWD;
     }), JSON.stringify(after.authn.named).slice(0, 300));

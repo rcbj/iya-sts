@@ -38,6 +38,7 @@
 
 const assert = require("assert");
 const { Command, Option } = require("commander");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -68,14 +69,14 @@ async function test() {
   const group = ("plk-group-" + k.STAMP).slice(0, 30).toLowerCase();
   const made = await k.call(realm, "POST", "/groups/create",
                             { group: group });
-  assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   const ids = [];
 
   log.info("=== a. the view offers every activity ===");
   const view = await k.call(realm, "GET", "/post-login-activities");
   k.check("a. the view offers the three activities and answers " +
           "enabledActivities", function () {
-    assert.strictEqual(view.status, 200, view.raw.slice(0, 300));
+    assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0, 300));
     assert.deepStrictEqual(view.body.activities,
       [PASSKEY].concat(NEW_ACTIVITIES), view.raw.slice(0, 300));
     assert.ok(Array.isArray(view.body.enabledActivities),
@@ -105,7 +106,8 @@ async function test() {
       k.check("b. " + activity + " starts for the group, is listed " +
               "running under its own id, and a second for the same " +
               "people is refused (STS-AUTHN-0492)", function () {
-        assert.strictEqual(started.status, 200, started.raw.slice(0, 300));
+        assert.strictEqual(started.status, HttpStatus.OK, started.raw.slice(0,
+          300));
         assert.ok(id, started.raw.slice(0, 300));
         assert.strictEqual(started.body.started.activity, activity);
         assert.strictEqual(started.body.started.groups.length, 1);
@@ -114,7 +116,8 @@ async function test() {
         })[0];
         assert.ok(row && row.state === "running" &&
                   row.activity === activity, listed.raw.slice(0, 300));
-        assert.strictEqual(twice.status, 400, twice.raw.slice(0, 300));
+        assert.strictEqual(twice.status, HttpStatus.BAD_REQUEST, twice.raw
+          .slice(0, 300));
         assert.ok(n492 >= 1, "no audit row carries STS-AUTHN-0492");
         assert.ok(!/STS-[A-Z]+-\d{4}/.test(twice.raw), twice.raw);
       });
@@ -128,13 +131,17 @@ async function test() {
         "/post-login-activities/pause", { id: id });
       k.check("b. " + activity + " pauses, resumes and ends, and an " +
               "ended one does not pause", function () {
-        assert.strictEqual(paused.status, 200, paused.raw.slice(0, 300));
+        assert.strictEqual(paused.status, HttpStatus.OK, paused.raw.slice(0,
+          300));
         assert.strictEqual(paused.body.started.state, "paused");
-        assert.strictEqual(resumed.status, 200, resumed.raw.slice(0, 300));
+        assert.strictEqual(resumed.status, HttpStatus.OK, resumed.raw.slice(0,
+          300));
         assert.strictEqual(resumed.body.started.state, "running");
-        assert.strictEqual(ended.status, 200, ended.raw.slice(0, 300));
+        assert.strictEqual(ended.status, HttpStatus.OK, ended.raw.slice(0,
+          300));
         assert.strictEqual(ended.body.started.state, "ended");
-        assert.strictEqual(after.status, 400, after.raw.slice(0, 300));
+        assert.strictEqual(after.status, HttpStatus.BAD_REQUEST, after.raw
+          .slice(0, 300));
       });
     }
 
@@ -155,8 +162,9 @@ async function test() {
     k.check("c. the passkey migration starts for a group another " +
             "activity is running for, and a start naming no activity is " +
             "the passkey migration", function () {
-      assert.strictEqual(mail.status, 200, mail.raw.slice(0, 300));
-      assert.strictEqual(passkey.status, 200, passkey.raw.slice(0, 300));
+      assert.strictEqual(mail.status, HttpStatus.OK, mail.raw.slice(0, 300));
+      assert.strictEqual(passkey.status, HttpStatus.OK, passkey.raw.slice(0,
+        300));
       assert.strictEqual(passkey.body.started.activity, PASSKEY);
     });
 
@@ -168,7 +176,8 @@ async function test() {
     const n009 = await k.newCodes(realm, "STS-API-0009", before);
     k.check("d. an activity outside the three is refused by the request " +
             "schema (STS-API-0009)", function () {
-      assert.strictEqual(nonsense.status, 400, nonsense.raw.slice(0, 300));
+      assert.strictEqual(nonsense.status, HttpStatus.BAD_REQUEST, nonsense.raw
+        .slice(0, 300));
       assert.ok(n009 >= 1, "no audit row carries STS-API-0009");
     });
   } finally {

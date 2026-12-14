@@ -78,6 +78,7 @@ const crypto = require("crypto");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const consoleSignIn = require("./console_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -170,7 +171,7 @@ function postApi(path, payload, headers) {
 async function ok(path, payload, what) {
   log.debug("Entering ok().");
   const r = await postApi(path, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST /admin-api" + path + " should have " + what + "; it answered " +
     r.status + " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -207,7 +208,7 @@ async function parSection(query, headers) {
   log.debug("Entering parSection().");
   const r = await getApi("/oauth2/monitor" + (query ? "?" + query : ""),
                          headers);
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "GET /admin-api/oauth2/monitor" + (query ? "?" + query : "") +
     " should answer 200; it answered " + r.status + " " +
     String(r.raw).slice(0, 300));
@@ -280,7 +281,8 @@ async function setUp() {
           "client_secret_basic answers 201 with a request_uri in RFC " +
           "9126's namespace (" + i + ")",
           function () {
-            assert.strictEqual(r.status, 201, String(r.raw).slice(0, 300));
+            assert.strictEqual(r.status, HttpStatus.CREATED, String(r.raw)
+              .slice(0, 300));
             assert.ok(String(r.body.request_uri).indexOf(PREFIX) === 0,
               r.body.request_uri);
             assert.ok(r.body.expires_in > 0, String(r.body.expires_in));
@@ -289,7 +291,8 @@ async function setUp() {
   }
   const b = await push(CLIENT_B);
   check("and one from " + CLIENT_B, function () {
-    assert.strictEqual(b.status, 201, String(b.raw).slice(0, 300));
+    assert.strictEqual(b.status, HttpStatus.CREATED, String(b.raw).slice(0,
+      300));
   });
   log.debug("Leaving setUp().");
   return { a: pushed, b: b.body.request_uri,
@@ -305,7 +308,8 @@ async function theApiListsThePushes(held) {
   const whole = await getApi("/oauth2/monitor");
   check("the reply is a sectioned document naming its one action",
         function () {
-          assert.strictEqual(whole.status, 200, whole.raw.slice(0, 300));
+          assert.strictEqual(whole.status, HttpStatus.OK, whole.raw.slice(0,
+            300));
           assert.ok(Array.isArray(whole.body.sections));
           assert.deepStrictEqual(whole.body.actions,
                                  ["delete-pushed-request"]);
@@ -461,7 +465,8 @@ async function theApiWithdraws(held) {
   const read = await send(authorizeUrl(CLIENT_A, held.a[2]));
   check("a browser arriving at /oauth2/authorize with a live request_uri is " +
         "sent on to sign in, not refused", function () {
-          assert.ok(read.status === 302 || read.status === 303,
+          assert.ok(read.status === HttpStatus.FOUND || read
+            .status === HttpStatus.SEE_OTHER,
             read.status + " " + read.raw.slice(0, 300));
         });
   const afterRead = (await parSection("client_id=" +
@@ -476,7 +481,7 @@ async function theApiWithdraws(held) {
                                   { request_uri_digest: held.ad[0] });
   check("POST /admin-api/oauth2/monitor/delete-pushed-request withdraws it " +
         "and says whose it was", function () {
-          assert.strictEqual(withdrawn.status, 200, withdrawn.raw);
+          assert.strictEqual(withdrawn.status, HttpStatus.OK, withdrawn.raw);
           assert.strictEqual(withdrawn.body.ok, true);
           assert.strictEqual(withdrawn.body.client_id, CLIENT_A);
           assert.strictEqual(withdrawn.body.state, "live");
@@ -495,7 +500,7 @@ async function theApiWithdraws(held) {
   check("**and /oauth2/authorize refuses it 400 invalid_request_uri on this " +
         "server**, which is the whole of what a withdrawal is for",
         function () {
-          assert.strictEqual(refused.status, 400,
+          assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST,
             refused.status + " " + refused.location + " " +
             refused.raw.slice(0, 300));
           assert.ok(/invalid_request_uri/.test(refused.raw),
@@ -529,7 +534,8 @@ async function theConsoleWithdraws(held) {
   const anonymous = await send(base + PAGE);
   check("the page, asked with no token, is the console's document and " +
         "carries none of what the page shows", function () {
-    assert.strictEqual(anonymous.status, 200, "status " + anonymous.status);
+    assert.strictEqual(anonymous.status, HttpStatus.OK, "status " + anonymous
+      .status);
     assert.ok(/console\.js/.test(anonymous.raw), anonymous.raw.slice(0, 200));
     assert.ok(anonymous.raw.indexOf(held.a[1]) < 0 &&
               anonymous.raw.indexOf(held.ad[1]) < 0,
@@ -544,7 +550,7 @@ async function theConsoleWithdraws(held) {
   const page = await consoleClient.draw(PAGE, query);
   check("signed in, the page's operation answers 200, no-store, and the " +
         "page is drawn from it", function () {
-          assert.strictEqual(answered.status, 200,
+          assert.strictEqual(answered.status, HttpStatus.OK,
             answered.status + " " + answered.text.slice(0, 300));
           assert.ok(/no-store/.test(answered.headers.get("cache-control")));
           assert.ok(page.html.length > 200, page.html.slice(0, 200));
@@ -592,14 +598,15 @@ async function theConsoleWithdraws(held) {
   const badQuery = await consoleClient.page(PAGE, { state: "everything" });
   check("a state the page does not know is refused 400 before anything is " +
         "read", function () {
-          assert.strictEqual(badQuery.status, 400, badQuery.text.slice(0, 200));
+          assert.strictEqual(badQuery.status, HttpStatus.BAD_REQUEST, badQuery
+            .text.slice(0, 200));
         });
 
   const pressed = await consoleClient.act(PAGE, {
     action: "delete-pushed-request", request_uri_digest: held.ad[1] });
   check("pressing Withdraw is answered by the operation: 200, ok, with the " +
         "sentence the console draws in its notice", function () {
-          assert.strictEqual(pressed.status, 200,
+          assert.strictEqual(pressed.status, HttpStatus.OK,
             pressed.status + " " + pressed.text.slice(0, 300));
           assert.ok(pressed.json && pressed.json.ok === true,
                     pressed.text.slice(0, 300));
@@ -612,7 +619,7 @@ async function theConsoleWithdraws(held) {
   const refusedHere = await send(authorizeUrl(CLIENT_A, held.a[1]));
   check("and the request_uri the console withdrew is refused at " +
         "/oauth2/authorize too", function () {
-          assert.strictEqual(refusedHere.status, 400);
+          assert.strictEqual(refusedHere.status, HttpStatus.BAD_REQUEST);
           assert.ok(/invalid_request_uri/.test(refusedHere.raw));
         });
   const again = await consoleClient.act(PAGE, {
@@ -620,7 +627,8 @@ async function theConsoleWithdraws(held) {
   check("withdrawing it a second time is refused with a reason, not " +
         "answered as a success, and no error code reaches the browser",
         function () {
-          assert.strictEqual(again.status, 400, again.text.slice(0, 200));
+          assert.strictEqual(again.status, HttpStatus.BAD_REQUEST, again.text
+            .slice(0, 200));
           assert.ok(again.json && again.json.ok === false,
                     again.text.slice(0, 200));
           assert.ok(!/STS-[A-Z]+-\d{4}/.test(again.text),
@@ -639,7 +647,8 @@ async function theApiRefuses(held) {
     { request_uri_digest: digestOf(PREFIX + "never-pushed-" + STAMP) });
   check("an unknown handle is refused 400 naming why, with no error " +
         "code in the reply", function () {
-          assert.strictEqual(unknown.status, 400, unknown.raw);
+          assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown
+            .raw);
           assert.strictEqual(unknown.body.ok, false);
           assert.ok(/No pushed authorization request/.test(
             unknown.body.errors.join(" ")), unknown.raw);
@@ -649,7 +658,8 @@ async function theApiRefuses(held) {
     { request_uri_digest: "https://rp.parmon.example.test/request.jwt" });
   check("a value that is not a handle is refused 400, naming what one is",
         function () {
-          assert.strictEqual(foreign.status, 400, foreign.raw);
+          assert.strictEqual(foreign.status, HttpStatus.BAD_REQUEST, foreign
+            .raw);
           assert.ok(/43 characters of base64url/.test(foreign.raw),
                     foreign.raw);
         });
@@ -657,23 +667,24 @@ async function theApiRefuses(held) {
     { request_uri: held.a[2] });
   check("a request_uri itself is not a name the withdrawal answers to " +
         "(#614): refused 400, and the request is still held", function () {
-          assert.strictEqual(byUri.status, 400, byUri.raw);
+          assert.strictEqual(byUri.status, HttpStatus.BAD_REQUEST, byUri.raw);
         });
   const empty = await postApi("/oauth2/monitor/delete-pushed-request", {});
   check("a body with no request_uri_digest is refused 400", function () {
-    assert.strictEqual(empty.status, 400, empty.raw);
+    assert.strictEqual(empty.status, HttpStatus.BAD_REQUEST, empty.raw);
   });
   const action = await postApi("/oauth2/monitor/no-such-action", {});
   check("an unknown action is refused naming the one there is — the sentence " +
         "the parity walks read", function () {
-          assert.strictEqual(action.status, 400, action.raw);
+          assert.strictEqual(action.status, HttpStatus.BAD_REQUEST, action.raw);
           assert.ok(/Unknown action "no-such-action"\. There is one: delete-pushed-request\./
             .test(action.body.errors.join(" ")), action.raw);
         });
   const badQuery = await getApi("/oauth2/monitor?limit=100000");
   check("a limit past the ceiling is refused 400 rather than silently " +
         "clamped", function () {
-          assert.strictEqual(badQuery.status, 400, badQuery.raw.slice(0, 200));
+          assert.strictEqual(badQuery.status, HttpStatus.BAD_REQUEST, badQuery
+            .raw.slice(0, 200));
           assert.strictEqual(badQuery.body.ok, false);
         });
 
@@ -686,7 +697,7 @@ async function theApiRefuses(held) {
   // the "still held" check failed for a reason that was not anonymity (CI run
   // 36967212793). The check below finds this request by its request_uri.
   const fresh = await push(CLIENT_A);
-  assert.strictEqual(fresh.status, 201, fresh.raw);
+  assert.strictEqual(fresh.status, HttpStatus.CREATED, fresh.raw);
   const target = fresh.body.request_uri;
   const index = await getApi("");
   const none = { Authorization: "none" };
@@ -696,10 +707,12 @@ async function theApiRefuses(held) {
                                   none);
   if (index.body && index.body.protected === true) {
     check("with nothing presented, the read is refused 401", function () {
-      assert.strictEqual(anonRead.status, 401, anonRead.raw.slice(0, 200));
+      assert.strictEqual(anonRead.status, HttpStatus.UNAUTHORIZED, anonRead.raw
+        .slice(0, 200));
     });
     check("and so is the withdrawal — and it withdrew nothing", function () {
-      assert.strictEqual(anonWrite.status, 401, anonWrite.raw.slice(0, 200));
+      assert.strictEqual(anonWrite.status, HttpStatus.UNAUTHORIZED, anonWrite
+        .raw.slice(0, 200));
     });
     const still = (await parSection("client_id=" +
                                     encodeURIComponent(CLIENT_A)))

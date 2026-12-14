@@ -1899,7 +1899,7 @@ model XacmlPepListenerTuningFields {
 
 @hoisted model WithAttributeProblemKeysEtc4 { `attribute`?: string; `problem`?: string; `keys`?: (WithKidKtyAlgEtc5)[]; `certificates`?: (WithSubjectIssuerSerialHexEtc102)[] }
 
-@hoisted model WithDidUrlOkEtc6 { `did`?: NullableString; `url`?: string; `ok`?: boolean; `why`?: string; `methods`?: (WithKidKtyCrvEtc5)[]; `origins`?: (string)[] }
+@hoisted model WithDidUrlOkEtc6 { `did`?: NullableString; `url`?: string; `ok`?: boolean; `why`?: string; `methods`?: (WithKidKtyCrvEtc5)[]; `origins`?: (string)[]; @js(#{`description`:"The algorithms *Generate a key pair* offers now (#2714): ES256, ES384 and EdDSA, and the ML-DSA sets and JOSE composites while keys.postQuantumSigning is on."}) `keyAlgorithms`?: (string)[] }
 
 @hoisted model WithProvidersPagingLinkedEtc5 { `providers`?: (WithIdNameIssuerEtc6)[]; `paging`?: WithPagePagesPerEtc4; `linked`?: integer; `notice`?: string; `problem`?: string; @js(#{`description`:"Whether a new claim-source link may be started: oauth2.claimsAggregation is on and the realm has a provider (#2446). Unlink stays available."}) `enabled`?: boolean }
 
@@ -2224,7 +2224,11 @@ model XacmlPepListenerTuningFields {
 
 @hoisted model WithOkErrorsErrorEtc410 { `ok`: boolean; `errors`: (string)[]; `error`?: string; `view`?: WithProvidersConnectedNoticeEtc4 }
 
-@hoisted model WithIdRfcGrantTypeEtc5 { `id`?: string; `rfc`?: string; `grantType`?: string; `atCap`?: boolean; `keyAlgs`?: (string)[]; `held`?: WithKeysValidIssuers }
+// A key algorithm the portal's signing-key form offers, named and classified
+// (#2713): `name` is the registry's label, `family` a token the browser draws
+// from its catalog, so the answer stays language-free.
+@hoisted model PortalKeyAlgChoice { `id`: string; `name`: string; @js(#{`description`:"classical (RSA, ECDSA, EdDSA), ml-dsa, slh-dsa, or composite ML-DSA paired with ECDSA, EdDSA or RSA."}) `family`: "classical" | "ml-dsa" | "slh-dsa" | "composite-ecdsa" | "composite-eddsa" | "composite-rsa" }
+@hoisted model WithIdRfcGrantTypeEtc5 { `id`?: string; `rfc`?: string; `grantType`?: string; `atCap`?: boolean; `keyAlgs`?: (string)[]; @js(#{`description`:"The profile's `keyAlgs`, each with its name and family (#2713)."}) `keyAlgChoices`?: (PortalKeyAlgChoice)[]; @js(#{`description`:"The key algorithm an empty `key_alg` is issued with: the Issuing CA's, raised to the realm's RSA floor; empty without a hierarchy (#2713)."}) `defaultKeyAlg`?: string; `held`?: WithKeysValidIssuers }
 
 @hoisted model WithOkErrorsErrorEtc411 { `ok`: boolean; `errors`: (string)[]; `error`?: string; `view`?: WithUsernameVerifiesCredentialsTotpEtc8 }
 

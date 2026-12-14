@@ -35,6 +35,7 @@ const stsCrypto = require('../common/crypto');
 
 const log = require('bunyan').createLogger({ name: 'gnap_cells',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // The two cells. `multi` is flipped by the tests below.
 const PEER = { id: 'b', jurisdiction: 'ca', url: 'https://b.internal:9446',
@@ -98,7 +99,7 @@ function request(fields) {
 
 function response() {
   log.debug("Entering response().");
-  const res = { statusCode: 200, headers: {}, sent: null };
+  const res = { statusCode: HttpStatus.OK, headers: {}, sent: null };
   res.status = function (s) {
     res.statusCode = s;
     return res;
@@ -525,7 +526,7 @@ async function run(t) {
   t.equal(await gnapCells.placeContinuation(request({ req: {
     stsCellRelay: { from: 'c' } } }), again, moving.id), true,
           'one relayed here already is answered, not relayed again');
-  t.check(again.statusCode === 503 &&
+  t.check(again.statusCode === HttpStatus.SERVICE_UNAVAILABLE &&
           errorCodes.codeOf && errorCodes.codeOf(again) === 'STS-CELL-0160',
           'with 503 and STS-CELL-0160');
   const issued = store.newGrant({ state: store.STATE.PENDING,

@@ -38,6 +38,17 @@
 // and the aggregation document are unchanged: the aggregation still
 // names the one JOSE list, and the mdoc names its own URI.
 //
+// **ONE mdoc LIST PER MSO ALGORITHM (#2687).** An mdoc whose MSO is signed
+// with ML-DSA or a composite names `/oid4vci/status-lists/mdoc?alg=<name>`:
+// the same bitstring, signed by THAT algorithm's document signer, so a list
+// is signed in the algorithm of the mdocs that name it, as the JOSE list is
+// in the credentials' (draft-ietf-oauth-status-list section 11.3), and an
+// ES256 mdoc's list stays what a stock reader verifies. A query, not a path
+// of its own, because it is one list in several signatures and one route.
+// It answers only for an algorithm a document signer is held for, or the
+// one `oid4vci.mdocSigningAlgorithm` names, so a request cannot mint a key
+// (STS-VC-0196 otherwise), and not while the realm may not sign in it.
+//
 // **ONE INDEX PER CREDENTIAL, THE SAME IN EVERY LIST.** A credential is given
 // one random index (draft section 13.2: an index that counts up says how many
 // credentials came before), and that index is its position in the Token
@@ -87,12 +98,14 @@ import InstanceSlot = require('../common/instance_slot');
 import clusterClaims = require('../cluster/cluster_claims');
 import fedHttp = require('../federation/federation_http');
 import codec = require('./vc_status_codec');
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 // The Data Integrity signer, for the JSON-LD form of the Bitstring Status
 // List credential (#197). A library that requires nothing in this directory
 // but `vc_jsonld.ts`.
 import vcDataIntegrity = require('./vc_data_integrity');
 // The wallet compatibility mode (#657).
 import VcAlgorithms = require('./vc_algorithms');
+import HttpStatus = require('../common/http_status');
 
 type RouteApp = typeof app;
 
@@ -498,11 +511,13 @@ class VcStatus {
    * @param base - the credential issuer's URL, realm prefix included
    * @returns the URI
    */
-  tslMdocUri(base: string): string {
+  tslMdocUri(base: string, alg?: string): string {
     const { log } = this.deps;
-    log.debug("Entering VcStatus.tslMdocUri().");
+    log.debug("Entering VcStatus.tslMdocUri(). " + (alg || 'ES256'));
+    const pq = !!alg && alg !== 'ES256' && alg !== 'ESP256';
     log.debug("Leaving VcStatus.tslMdocUri().");
-    return String(base).replace(/\/+$/, '') + MDOC_TSL_PATH;
+    return String(base).replace(/\/+$/, '') + MDOC_TSL_PATH +
+      (pq ? '?alg=' + encodeURIComponent(String(alg)) : '');
   }
 
   /**
@@ -1051,16 +1066,70 @@ class VcStatus {
       return slot.token;
     }
     const signer = await this.signerAsync();
+    const refusal = this.cwtRefusal(signer.alg);
+    if (refusal) {
+      log.debug("Leaving VcStatus.tslCwt(). Not as a CWT: " + refusal.code);
+      // The refusal's own code, marked on the error here and on the
+      // response by `failed()`, which answers 406.
+      throw errorCodes.mark(Object.assign(new Error(refusal.message),
+                                          { notAcceptable: true }),
+                            refusal.code);
+    }
     const iat = Math.floor(now() / 1000);
     const token = await codec.statusListCwtAsync({
       sub: this.tslUri(this.deps.baseUrlOf(req)), iat: iat,
       exp: iat + this.lifetimeSeconds(), ttl: this.ttlSeconds(),
       bits: TSL_BITS, bytes: bytes,
       aggregationUri: this.deps.baseUrlOf(req) + AGGREGATION_PATH,
-      key: signer.key, alg: signer.alg, kid: signer.headerKid });
+      key: signer.key, alg: signer.alg, kid: signer.headerKid,
+      signContext: { chosenBy: 'oid4vci.credentialSigningAlgorithm' } });
     this.remember(slot, token);
     log.debug("Leaving VcStatus.tslCwt().");
     return token;
+  }
+
+  // ---------------------------------------------------------------------------
+  // WHY THE LIST IS NOT PUBLISHED AS A CWT IN THIS REALM (#2686), or null.
+  //
+  // The CWT is signed with the key and algorithm the credentials are
+  // (draft-ietf-oauth-status-list section 11.3, `signerAsync()`). Most of
+  // those algorithms have a COSE identifier, the five composites of
+  // draft-ietf-jose-pq-composite-sigs-07 among them since #2686, and those
+  // sign it. SLH-DSA has none (draft-ietf-cose-sphincs-plus requests one
+  // and IANA has assigned none), nor have the two -03 composites, which no
+  // COSE draft names. FALLING BACK to another algorithm was considered and
+  // refused: the list would then be signed with a key other than the
+  // credentials', which is what section 11.3 asks an issuer not to make a
+  // verifier resolve, and it would be signed in an algorithm this realm's
+  // administrator did not choose. So the CWT form is REFUSED, 406 with the
+  // code, and the JWT form, signed in the credentials' algorithm, is what
+  // this realm publishes; a verifier of these credentials reads JOSE
+  // already. The policy's own refusal (a `cose.algorithms` that names other
+  // algorithms, `keys.postQuantumSigning` off) is answered the same way,
+  // under the policy's code, rather than as a failure to build the list.
+  // ---------------------------------------------------------------------------
+  /**
+   * Says why the Token Status List is not published as a CWT in the
+   * ambient realm, signed in `alg`.
+   *
+   * @param alg - the algorithm the credentials are signed in
+   * @returns `{ code, message }`, or null where the CWT may be signed
+   */
+  cwtRefusal(alg: string): { code: string; message: string } | null {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering VcStatus.cwtRefusal(). " + alg);
+    if (codec.COSE_ALGS[String(alg)] === undefined) {
+      log.debug("Leaving VcStatus.cwtRefusal(). No COSE identifier.");
+      return { code: 'STS-VC-0189',
+               message: 'this realm signs its credentials with ' + alg +
+                 ', which has no COSE identifier, so its Token Status List ' +
+                 'is published as ' + JWT_TYPE + ' only.' };
+    }
+    const cause = stsCrypto.signaturePolicy.signCause('cose', String(alg),
+      { chosenBy: 'oid4vci.credentialSigningAlgorithm' });
+    log.debug("Leaving VcStatus.cwtRefusal(). " +
+              (cause ? cause.code : 'Signable.'));
+    return cause;
   }
 
   // The same bitstring, signed by the document signer with its
@@ -1076,25 +1145,65 @@ class VcStatus {
   async tslMdocCwt(req: any): Promise<Buffer> {
     const { log, now, baseUrlOf } = this.deps;
     log.debug("Entering VcStatus.tslMdocCwt().");
+    const alg = this.mdocListAlg(req);
     const bytes = this.tslBytes();
-    const slot = this.reuse('tsl-mdoc-cwt', bytes);
+    const slot = this.reuse('tsl-mdoc-cwt' + (alg ? '|' + alg : ''), bytes);
     if (slot.token) {
       log.debug("Leaving VcStatus.tslMdocCwt(). Reused.");
       return slot.token;
     }
     const authority = require('./mdoc_authority');
     const base = String(baseUrlOf(req) || '').replace(/\/+$/, '');
-    const ensured = await authority.ensure(helpers.stsKeysFor(), base);
+    const ensured = await authority.ensure(helpers.stsKeysFor(), base,
+                                           alg || undefined);
     const iat = Math.floor(now() / 1000);
     const token = await codec.statusListCwtAsync({
-      sub: this.tslMdocUri(base), iat: iat,
+      sub: this.tslMdocUri(base, alg), iat: iat,
       exp: iat + this.lifetimeSeconds(), ttl: this.ttlSeconds(),
       bits: TSL_BITS, bytes: bytes,
       aggregationUri: base + AGGREGATION_PATH,
-      key: ensured.dsKey, alg: 'ES256', x5chain: ensured.dsDer });
+      key: ensured.dsKey, alg: alg || 'ES256', x5chain: ensured.dsDer,
+      signContext: { chosenBy: 'oid4vci.mdocSigningAlgorithm' } });
     this.remember(slot, token);
     log.debug("Leaving VcStatus.tslMdocCwt().");
     return token;
+  }
+
+  // THE ALGORITHM AN mdoc LIST IS ASKED FOR IN (#2687), '' for the P-256
+  // document signer's, or a refusal marked `notServed`: an algorithm that is
+  // not a post-quantum mdoc one, one no document signer is held for and the
+  // realm's setting does not name (STS-VC-0196), or one the realm may not
+  // sign in now (`vc_mdoc_issue.ts`'s refusal, under its own code).
+  private mdocListAlg(req: any): string {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering VcStatus.mdocListAlg().");
+    const asked = req && req.query && req.query.alg !== undefined
+      ? String(req.query.alg) : '';
+    if (!asked || asked === 'ES256' || asked === 'ESP256') {
+      log.debug("Leaving VcStatus.mdocListAlg(). P-256.");
+      return '';
+    }
+    const authority = require('./mdoc_authority');
+    const mdocIssue = require('./vc_mdoc_issue');
+    const configured = String(this.deps.config.value(
+      'oid4vci.mdocSigningAlgorithm') || 'ES256');
+    if (!authority.isPostQuantum(asked) ||
+        (asked !== configured &&
+         !authority.holds(helpers.stsKeysFor(), asked))) {
+      log.debug("Leaving VcStatus.mdocListAlg(). Not one signed here.");
+      throw errorCodes.mark(Object.assign(new Error('no mdoc of this ' +
+        'realm is signed with ' + asked.slice(0, 40) + ', so it publishes ' +
+        'no status list signed in it.'), { notServed: true }),
+        'STS-VC-0196');
+    }
+    const refused = mdocIssue.signingRefusal(
+      mdocIssue.postQuantumAlgs()[asked]);
+    if (refused) {
+      log.debug("Leaving VcStatus.mdocListAlg(). Refused: " + refused.code);
+      throw Object.assign(refused, { notServed: true });
+    }
+    log.debug("Leaving VcStatus.mdocListAlg(). " + asked);
+    return asked;
   }
 
   // The BitstringStatusListCredential for one purpose, as a VC-JOSE-COSE
@@ -1243,6 +1352,19 @@ class VcStatus {
   // Status List Token in CWT form, signed by a certificate in the token's
   // own `x5chain` that chains to the mdoc's anchors, so the key is not known
   // until the token is in hand: `cwtKeyFor` finds it.
+  //
+  // AN mdoc THIS REALM ISSUED IS LOOKED UP, NOT FETCHED (#2716), by the
+  // rule in this file's header. `own` does not say so for an mdoc — its
+  // MSO is signed by a document signer's certificate, as a foreign one's
+  // is — so the Verifier says it separately: `ownCose`, true where the
+  // mdoc chained to one of this realm's own IACAs (`vc_verifier.ts`). Its
+  // list is the realm's bitstring under another signature, so the index is
+  // read from the entries, as `ownTsl()` reads a JOSE one. Until #2716 it
+  // was fetched from this realm's own public URL, which refused this
+  // realm's mdoc wherever the service does not trust its own listener's
+  // certificate or cannot reach its own public name — the first wallet to
+  // present one over the wire (`tests/protocol/sts_oid4vp_mdoc_pq.js`) met
+  // SELF_SIGNED_CERT_IN_CHAIN.
   // ---------------------------------------------------------------------------
   /**
    * Checks a presented credential's status: this realm's own from its store, a
@@ -1251,8 +1373,9 @@ class VcStatus {
    *
    * @param opts - `own`, `format`, `claims`, `credentialStatus`, `key`, `algs`,
    *   `policy` (`all`, `own-only` or `off`) and `exempt`; for an mdoc,
-   *   `coseReference` (`{ idx, uri }`) and `cwtKeyFor`, which answers the
-   *   key a fetched CWT is verified with
+   *   `coseReference` (`{ idx, uri }`), `cwtKeyFor`, which answers the
+   *   key a fetched CWT is verified with, and `ownCose`, true for an mdoc
+   *   that chained to this realm's own IACA, whose index is read here
    * @returns `{ checked, ok, status, detail, errorCode }`
    */
   async checkPresented(opts: { own: boolean; format: string; claims?: any;
@@ -1261,7 +1384,8 @@ class VcStatus {
                                exempt?: boolean;
                                coseReference?: { idx: number; uri: string }
                                  | null;
-                               cwtKeyFor?: (cwt: Buffer) => Promise<any>
+                               cwtKeyFor?: (cwt: Buffer) => Promise<any>;
+                               ownCose?: boolean
                              }): Promise<any> {
     const { log } = this.deps;
     log.debug("Entering VcStatus.checkPresented(). own=" + opts.own +
@@ -1295,7 +1419,8 @@ class VcStatus {
                             : await this.foreignTsl(tsl, opts));
     }
     if (cose) {
-      answers.push(await this.foreignCwt(cose, opts));
+      answers.push(opts.ownCose ? this.ownCwt(cose)
+                                : await this.foreignCwt(cose, opts));
     }
     for (let i = 0; i < bitstrings.length; i++) {
       answers.push(opts.own ? this.ownBitstring(bitstrings[i])
@@ -1386,6 +1511,24 @@ class VcStatus {
     const value = this.statusOf(ref.idx);
     const name = STATUS_NAMES[value] || String(value);
     log.debug("Leaving VcStatus.ownTsl(). " + name);
+    return { ok: value === VALID, status: name,
+             detail: 'Token Status List index ' + ref.idx + ' is ' + name };
+  }
+
+  // An mdoc's reference to this realm's own CWT list (#2716): its path
+  // must be this realm's mdoc list (the `?alg=` of a post-quantum one is a
+  // query, the same bitstring), and the answer is the entry itself.
+  private ownCwt(ref: any): any {
+    const { log } = this.deps;
+    log.debug("Entering VcStatus.ownCwt().");
+    if (!this.ownPathOk(ref.uri, MDOC_TSL_PATH)) {
+      log.debug("Leaving VcStatus.ownCwt(). Not this realm's list.");
+      return { ok: false, status: '', detail: 'its Token Status List "' +
+               ref.uri + '" is not one this realm publishes' };
+    }
+    const value = this.statusOf(ref.idx);
+    const name = STATUS_NAMES[value] || String(value);
+    log.debug("Leaving VcStatus.ownCwt(). " + name);
     return { ok: value === VALID, status: name,
              detail: 'Token Status List index ' + ref.idx + ' is ' + name };
   }
@@ -1516,12 +1659,33 @@ class VcStatus {
                      ' is ' + name };
   }
 
+  // The algorithms a fetched Token Status List CWT may be signed in: the
+  // status list's own, a provisional composite only while
+  // `keys.postQuantumSigning` is on (#2686).
+  /**
+   * Returns the algorithms a fetched Token Status List CWT may be signed in.
+   *
+   * @returns the JOSE names
+   */
+  cwtAlgorithmsAccepted(): string[] {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering VcStatus.cwtAlgorithmsAccepted().");
+    const provisional = algorithmRegistry.provisionalCoseIds().ids;
+    const pqOn = stsCrypto.signaturePolicy.postQuantumOn();
+    const out = Object.keys(codec.COSE_ALGS).filter(function (name) {
+      return pqOn || provisional[name] === undefined;
+    });
+    log.debug("Leaving VcStatus.cwtAlgorithmsAccepted(). " + out.length);
+    return out;
+  }
+
   // An mdoc's Token Status List, in CWT form (#935): fetched as
   // `application/statuslist+cwt`, its key the leaf of its own `x5chain`
   // once that chains to the mdoc's anchors (`opts.cwtKeyFor`), and read as
   // the JWT form is — `sub` the URI, the expiry, the index.
   private async foreignCwt(ref: any, opts: any): Promise<any> {
     const { log, now } = this.deps;
+    const self = this;
     log.debug("Entering VcStatus.foreignCwt().");
     const list = await this.fetchList(ref.uri, CWT_TYPE,
       async function (body: Buffer): Promise<any> {
@@ -1530,8 +1694,11 @@ class VcStatus {
                           'signed with here');
         }
         const key = await opts.cwtKeyFor(body);
+        // A COMPOSITE IS ACCEPTED WHILE `keys.postQuantumSigning` IS ON
+        // (#2686, "accept on"), as a JWS in one is; the ML-DSA rows are
+        // accepted as they were before.
         const read = await codec.readStatusListCwtAsync(body, key,
-          { algorithms: Object.keys(codec.COSE_ALGS),
+          { algorithms: self.cwtAlgorithmsAccepted(),
             now: Math.floor(now() / 1000) });
         if (read.sub !== ref.uri) {
           throw new Error('the list\'s sub is "' + read.sub + '", not "' +
@@ -1647,11 +1814,45 @@ class VcStatus {
   private failed(res: any, e: any): void {
     const { log, errorCodes } = this.deps;
     log.debug("Entering VcStatus.failed().");
+    // NOT A FAILURE (#2686): the CWT form asked for, in a realm whose
+    // credentials' algorithm cannot sign one (`cwtRefusal()`). 406, the
+    // refusal's own code, and where the list is.
+    if (e && e.notAcceptable) {
+      log.warn(errorCodes.tag(errorCodes.codeOf(e) || 'STS-VC-0189') +
+               'vc_status: the Token Status List was asked for as a CWT ' +
+               'and is not published as one here: ' + e.message);
+      if (!res.headersSent) {
+        errorCodes.mark(res, errorCodes.codeOf(e) || 'STS-VC-0189');
+        res.status(HttpStatus.NOT_ACCEPTABLE)
+          .set('Vary', 'Accept').type('text/plain')
+          .send('This issuer publishes its Token Status List as ' +
+                JWT_TYPE + ' only: the algorithm its credentials are ' +
+                'signed with is not signed as a CWT here.\n');
+      }
+      log.debug("Leaving VcStatus.failed(). Not acceptable.");
+      return;
+    }
+    // NOT SERVED (#2687): an mdoc list asked for in an algorithm no mdoc
+    // here is signed in, or one the realm may not sign in now. 404, the
+    // refusal's own code.
+    if (e && e.notServed) {
+      const code = errorCodes.codeOf(e) || 'STS-VC-0196';
+      log.warn(errorCodes.tag(code) + 'vc_status: ' + e.message);
+      if (!res.headersSent) {
+        errorCodes.mark(res, code);
+        res.status(HttpStatus.NOT_FOUND).type('text/plain')
+          .send('This issuer publishes no mdoc status list signed in that ' +
+                'algorithm.\n');
+      }
+      log.debug("Leaving VcStatus.failed(). Not served.");
+      return;
+    }
     log.error(errorCodes.tag('STS-VC-0076') + 'vc_status: a status list ' +
               'could not be served: ' + ((e && (e.stack || e.message)) || e));
     if (!res.headersSent) {
       errorCodes.mark(res, 'STS-VC-0076');
-      res.status(500).type('text/plain').send('The status list could not ' +
+      res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('text/plain')
+        .send('The status list could not ' +
                                               'be built.\n');
     }
     log.debug("Leaving VcStatus.failed().");
@@ -1665,7 +1866,8 @@ class VcStatus {
     log.debug("Entering VcStatus.historical().");
     if (req.query && req.query.time !== undefined) {
       errorCodes.mark(res, 'STS-VC-0077');
-      res.status(501).type('text/plain').send('This issuer keeps no ' +
+      res.status(HttpStatus.NOT_IMPLEMENTED).type('text/plain')
+        .send('This issuer keeps no ' +
         'historical status lists (draft-ietf-oauth-status-list section ' +
         '8.4).\n');
       log.debug("Leaving VcStatus.historical(). Refused.");
@@ -1734,7 +1936,7 @@ class VcStatus {
          accept.indexOf(CWT_TYPE) < accept.indexOf(JWT_TYPE));
       const work = cwt ? self.tslCwt(req) : self.tslJwt(req);
       work.then(function (token: any) {
-        res.status(200).set('Content-Type', cwt ? CWT_TYPE : JWT_TYPE)
+        res.status(HttpStatus.OK).set('Content-Type', cwt ? CWT_TYPE : JWT_TYPE)
           .set('Cache-Control', 'max-age=' + self.ttlSeconds())
           .set('Vary', 'Accept')
           .send(token);
@@ -1752,7 +1954,7 @@ class VcStatus {
         return;
       }
       self.tslMdocCwt(req).then(function (token: any) {
-        res.status(200).set('Content-Type', CWT_TYPE)
+        res.status(HttpStatus.OK).set('Content-Type', CWT_TYPE)
           .set('Cache-Control', 'max-age=' + self.ttlSeconds())
           .set('Vary', 'Accept')
           .send(token);
@@ -1765,7 +1967,7 @@ class VcStatus {
     });
     app.get(AGGREGATION_PATH, function (req, res) {
       log.debug('Entering GET ' + AGGREGATION_PATH + '.');
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
         .set('Cache-Control', 'max-age=' + self.ttlSeconds())
         .send(JSON.stringify({
           status_lists: [self.tslUri(self.deps.baseUrlOf(req))] }));
@@ -1776,7 +1978,8 @@ class VcStatus {
       const purpose = String(req.params.purpose || '');
       if (PURPOSES.indexOf(purpose) < 0) {
         self.deps.errorCodes.mark(res, 'STS-VC-0078');
-        res.status(404).type('text/plain').send('This issuer publishes ' +
+        res.status(HttpStatus.NOT_FOUND).type('text/plain')
+          .send('This issuer publishes ' +
           'Bitstring Status Lists for ' + PURPOSES.join(' and ') + '.\n');
         log.debug('Leaving GET ' + BITSTRING_PATH + '/:purpose. Unknown.');
         return;
@@ -1787,7 +1990,7 @@ class VcStatus {
         ? self.bitstringJwt(req, purpose)
         : self.bitstringLdp(req, purpose);
       work.then(function (body: any) {
-        res.status(200)
+        res.status(HttpStatus.OK)
           .set('Content-Type', form === 'jwt' ? VC_JWT_TYPE : form)
           .set('Cache-Control', 'max-age=' + self.ttlSeconds())
           .set('Vary', 'Accept')
@@ -1861,5 +2064,7 @@ export = {
   tslMdocCwt: slot.forward('tslMdocCwt'),
   bitstringUri: slot.forward('bitstringUri'),
   checkPresented: slot.forward('checkPresented'),
-  forgetFetched: slot.forward('forgetFetched')
+  forgetFetched: slot.forward('forgetFetched'),
+  cwtRefusal: slot.forward('cwtRefusal'),
+  cwtAlgorithmsAccepted: slot.forward('cwtAlgorithmsAccepted')
 };

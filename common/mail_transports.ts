@@ -57,6 +57,7 @@ import nodeTls = require('tls');
 import OutboundTls = require('./outbound_tls');
 import truststores = require('./truststores');
 import CloudAgent = require('./cloud_agent');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -834,10 +835,10 @@ class MailTransports {
     } else if (code === 'ETLS' || /certificate|self.signed|unable to verify|CERT_|altnames/i.test(why)) {
       out = sendError('TLS with the relay failed, and nothing is sent in ' +
                       'the clear: ' + why, 'STS-MAIL-0014', false);
-    } else if (status >= 500) {
+    } else if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
       out = sendError('the relay refused the message (' + status + '): ' +
                       why, 'STS-MAIL-0008', false);
-    } else if (status >= 400) {
+    } else if (status >= HttpStatus.BAD_REQUEST) {
       out = sendError('the relay deferred the message (' + status + '): ' +
                       why, 'STS-MAIL-0009', true);
     } else {
@@ -928,7 +929,8 @@ class MailTransports {
                                  e.statusCode || e.code)) || 0);
     const name = String((e && (e.name || e.code)) || '');
     const retry = !!(e && (e.$retryable || e.retryable)) ||
-      status === 429 || status >= 500 ||
+      status === HttpStatus.TOO_MANY_REQUESTS ||
+        status >= HttpStatus.INTERNAL_SERVER_ERROR ||
       /Throttl|TooManyRequests|ServiceUnavailable|RequestTimeout|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket/i
         .test(name + ' ' + String((e && e.message) || ''));
     const why = who + ' refused the message: ' + (name ? name + ': ' : '') +

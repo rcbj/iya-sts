@@ -49,6 +49,7 @@ const https = require('https');
 // To stderr: stdout is what the command evaluates.
 const log = require('bunyan').createLogger({ name: 'sts-startup-secrets',
   level: process.env.LOG_LEVEL || 'info', stream: process.stderr });
+const HttpStatus = require('../common/http_status');
 
 const ADDR = process.env.STS_BAO_ADDR || process.env.STS_KEYS_KEK_VAULT ||
              'https://openbao:8200';
@@ -179,7 +180,7 @@ async function main() {
                                wrapping);
   const token = unwrapped.body && unwrapped.body.auth &&
                 unwrapped.body.auth.client_token;
-  if (unwrapped.status !== 200 || !token) {
+  if (unwrapped.status !== HttpStatus.OK || !token) {
     throw new Error('the start-up token for ' + NODE + ' could not be ' +
                     'unwrapped (' + errorsOf(unwrapped) + '). It is single-' +
                     'use: either somebody else unwrapped it — and has the ' +
@@ -191,12 +192,13 @@ async function main() {
                           token);
   // Revoked whether or not the read worked: it has no other use.
   const revoked = await call('POST', '/v1/auth/token/revoke-self', {}, token);
-  if (revoked.status !== 204 && revoked.status !== 200) {
+  if (revoked.status !== HttpStatus.NO_CONTENT && revoked
+    .status !== HttpStatus.OK) {
     log.warn('startup-secrets: the start-up token could not be revoked (' +
              errorsOf(revoked) + '); it expires on its own.');
   }
   const values = (read.body && read.body.data && read.body.data.data) || null;
-  if (read.status !== 200 || !values) {
+  if (read.status !== HttpStatus.OK || !values) {
     throw new Error('the start-up token for ' + NODE + ' could not read ' +
                     'secret/' + SECRET_PATH + ' (' + errorsOf(read) + ').');
   }

@@ -36,6 +36,7 @@ const fs = require("fs");
 const path = require("path");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -102,7 +103,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -112,7 +113,8 @@ async function ok(url, payload, what) {
 async function register() {
   log.debug("Entering register().");
   const r = await send(realmApi + "/secret-destinations");
-  assert.strictEqual(r.status, 200, "GET /secret-destinations answered " +
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "GET /secret-destinations answered " +
                      r.status + " " + String(r.raw).slice(0, 300));
   log.debug("Leaving register().");
   return r;
@@ -128,7 +130,7 @@ async function fileHalf(view) {
           function () {
             assert.ok(view.providers.indexOf("file") < 0,
                       JSON.stringify(view.providers));
-            assert.strictEqual(refused.status, 400,
+            assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST,
                                String(refused.raw).slice(0, 300));
           });
     log.debug("Leaving fileHalf(). Product mode.");
@@ -177,7 +179,7 @@ async function fileHalf(view) {
                                           secretName: "not-there" });
     check("a test push to a file that does not exist is refused and " +
           "creates none", function () {
-            assert.strictEqual(missing.status, 400,
+            assert.strictEqual(missing.status, HttpStatus.BAD_REQUEST,
                                String(missing.raw).slice(0, 300));
             assert.ok(!fs.existsSync(path.join(dir, "not-there")));
           });
@@ -230,7 +232,7 @@ async function test() {
     { identifier: "aws-" + SAFE, provider: "aws" });
   check("an aws destination with no region and no credential is refused",
         function () {
-          assert.strictEqual(refused.status, 400,
+          assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST,
                              String(refused.raw).slice(0, 300));
         });
 
@@ -253,14 +255,15 @@ async function test() {
   const app = await send(realmApi + "/applications?application=" +
                          encodeURIComponent(VAULT_ID));
   check("the application's own answer carries no token", function () {
-    assert.strictEqual(app.status, 200, String(app.raw).slice(0, 300));
+    assert.strictEqual(app.status, HttpStatus.OK, String(app.raw).slice(0,
+      300));
     assert.ok(app.raw.indexOf(TOKEN) < 0);
   });
   const reveal = await postJson(realmApi + "/applications/reveal-secret",
     { application: VAULT_ID, secret: "secretDestCredential" });
   check("reveal-secret refuses a destination's write credential",
         function () {
-          assert.strictEqual(reveal.status, 400,
+          assert.strictEqual(reveal.status, HttpStatus.BAD_REQUEST,
                              String(reveal.raw).slice(0, 300));
           assert.ok(reveal.raw.indexOf(TOKEN) < 0);
         });
@@ -268,7 +271,8 @@ async function test() {
     "/secret-destinations/update-destination",
     { id: vault.id, endpoint: "http://vault.secdest.example.test:8200" });
   check("a plain http address is refused on a change", function () {
-    assert.strictEqual(plain.status, 400, String(plain.raw).slice(0, 300));
+    assert.strictEqual(plain.status, HttpStatus.BAD_REQUEST, String(plain.raw)
+      .slice(0, 300));
   });
 
   log.info("=== 3. a file destination: development only ===");

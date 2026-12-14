@@ -76,6 +76,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'risk_decisions',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -590,8 +591,10 @@ function childMain() {
     config.clearOverride('risk.mediumScorePercent');
     const kimBack = await soap('rd-kim');
     const kimRows = await assessedFor('rd-kim', 'WS-Trust');
-    note(kimFirst.status === 200 && kimHeld.status === 403 &&
-         kimHeldAgain.status === 403 && kimHeldRows.length === 3 &&
+    note(kimFirst.status === HttpStatus.OK && kimHeld
+      .status === HttpStatus.FORBIDDEN &&
+         kimHeldAgain.status === HttpStatus.FORBIDDEN && kimHeldRows
+           .length === 3 &&
          kimHeldRows[0].level === 'MEDIUM' &&
          /step-up/.test(String(kimHeldRows[0].decision)),
          'M1. WS-Trust assesses every Issue at the door and decides on it: ' +
@@ -603,7 +606,7 @@ function childMain() {
                           rows: kimHeldRows.map(function (a) {
                             return [a.level, a.decision];
                           }) }));
-    note(kimBack.status === 200 && kimRows.length === 4 &&
+    note(kimBack.status === HttpStatus.OK && kimRows.length === 4 &&
          kimRows[0].level === 'LOW' &&
          riskEngine.standingOf('default', 'rd-kim').level === 'LOW',
          'M2. a person held at MEDIUM recovers at the door the moment their ' +
@@ -683,7 +686,7 @@ function childMain() {
       if (answer.next === 'mfa') {
         const opened = await authnScreen.openStep({ port: port, jar: b.jar,
           userAgent: CHROME, at: answer.location });
-        return { status: 200, headers: {}, step: opened,
+        return { status: HttpStatus.OK, headers: {}, step: opened,
                  view: opened.view || {}, text: opened.text };
       }
       return { status: answer.status, headers: answer.headers,
@@ -701,7 +704,8 @@ function childMain() {
     };
     const follow = async function (b, first) {
       let at = first;
-      for (let i = 0; i < 4 && at.status >= 300 && at.status < 400 &&
+      for (let i = 0; i < 4 && at.status >= HttpStatus.MULTIPLE_CHOICES && at
+        .status < HttpStatus.BAD_REQUEST &&
            !urls.isAt(String(at.headers.location || ''), REDIRECT); i++) {
         at = await b.go('GET', String(at.headers.location));
       }
@@ -719,7 +723,7 @@ function childMain() {
     const bob = browser(port, CHROME);
     const bobAnswer = await signIn(bob, 'rd-bob');
     const bobAssessed = await assessmentOf('rd-bob');
-    note(bobAnswer.status === 400 &&
+    note(bobAnswer.status === HttpStatus.BAD_REQUEST &&
          /Authentication failed for rd-bob/.test(bobAnswer.text) &&
          !authn.sessionsOf('rd-bob').length,
          'F1. from a Tor exit a first sign-in is MEDIUM, and a person ' +
@@ -736,7 +740,8 @@ function childMain() {
     credentials.confirmTotpEnrolment('rd-carol', totp.codeAt(begun.secret));
     const carol = browser(port, CHROME);
     const asked = await signIn(carol, 'rd-carol');
-    note(asked.status === 200 && asked.view && asked.view.page === 'totp' &&
+    note(asked.status === HttpStatus.OK && asked.view && asked.view
+      .page === 'totp' &&
          asked.step.id,
          'F3. a person holding an authenticator app is asked for a code',
          asked.status + ' ' + String(asked.text).slice(0, 120));
@@ -790,7 +795,8 @@ function childMain() {
     const daveAnswer = await signIn(dave, 'rd-dave');
     const daveAssessed = await assessmentOf('rd-dave');
     note(daveAssessed && daveAssessed.level === 'HIGH' &&
-         daveAssessed.decision === 'refuse' && daveAnswer.status === 400 &&
+         daveAssessed.decision === 'refuse' && daveAnswer
+           .status === HttpStatus.BAD_REQUEST &&
          /Authentication failed for rd-dave/.test(daveAnswer.text) &&
          !authn.sessionsOf('rd-dave').length,
          'H1. an address on the operator\'s deny list makes a sign-in ' +
@@ -954,7 +960,8 @@ function childMain() {
     };
     await ivy.go('GET', '/admin');
     let ivyAt = await ivy.go('GET', consoleAuthorize);
-    for (let i = 0; i < 4 && ivyAt.status >= 300 && ivyAt.status < 400 &&
+    for (let i = 0; i < 4 && ivyAt.status >= HttpStatus.MULTIPLE_CHOICES &&
+         ivyAt.status < HttpStatus.BAD_REQUEST &&
          !/\/authn\/login\?/.test(String(ivyAt.headers.location || ''));
          i++) {
       ivyAt = await ivy.go('GET', pathOf(ivyAt.headers.location));
@@ -966,7 +973,8 @@ function childMain() {
       ? await sendCode(ivy, ivyAsked,
                        totp.codeAt(ivyTotp.secret, Date.now() + 30000))
       : ivyAsked;
-    for (let i = 0; i < 4 && ivyDone.status >= 300 && ivyDone.status < 400 &&
+    for (let i = 0; i < 4 && ivyDone.status >= HttpStatus.MULTIPLE_CHOICES &&
+         ivyDone.status < HttpStatus.BAD_REQUEST &&
          !/\/admin\/callback\?/.test(String(ivyDone.headers.location || ''));
          i++) {
       ivyDone = await ivy.go('GET', pathOf(ivyDone.headers.location));
@@ -1002,14 +1010,16 @@ function childMain() {
     const jay = browser(port, CHROME);
     await jay.go('GET', '/admin');
     let jayAt = await jay.go('GET', consoleAuthorize);
-    for (let i = 0; i < 4 && jayAt.status >= 300 && jayAt.status < 400 &&
+    for (let i = 0; i < 4 && jayAt.status >= HttpStatus.MULTIPLE_CHOICES &&
+         jayAt.status < HttpStatus.BAD_REQUEST &&
          !/\/authn\/login\?/.test(String(jayAt.headers.location || ''));
          i++) {
       jayAt = await jay.go('GET', pathOf(jayAt.headers.location));
     }
     const jayScreen = pathOf(jayAt.headers.location);
     let jayDone = await signInAt(jay, jayScreen, 'rd-jay');
-    for (let i = 0; i < 4 && jayDone.status >= 300 && jayDone.status < 400 &&
+    for (let i = 0; i < 4 && jayDone.status >= HttpStatus.MULTIPLE_CHOICES &&
+         jayDone.status < HttpStatus.BAD_REQUEST &&
          !/\/admin\/callback\?/.test(String(jayDone.headers.location || ''));
          i++) {
       jayDone = await jay.go('GET', pathOf(jayDone.headers.location));
@@ -1157,7 +1167,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', RD_ROOT: ROOT, RD_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

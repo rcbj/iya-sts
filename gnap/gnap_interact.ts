@@ -161,6 +161,7 @@ import ModelZod = require('../common/model_zod');
 // A refusal as a catalog sentence (#2006): a leaf library.
 import Sentence = require('../common/sentence');
 import RedirectNotice = require('../common/redirect_notice');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -460,13 +461,14 @@ class GnapInteract {
                    detailMessage: detail.message() };
     if (GnapInteract.answersJson(res)) {
       // error-code: none — marked on the first line of this helper.
-      this.answer(res, 400, { ok: false, errors: [String(detail)],
+      this.answer(res, HttpStatus.BAD_REQUEST, { ok: false, errors:
+                  [String(detail)],
                               messages: [detail.message()], view: view });
       log.debug("Leaving GnapInteract.interactionError(). JSON.");
       return;
     }
     // error-code: none — the helper's own send; every caller passes its STS-GNAP code, marked above.
-    this.sendShell(res, 400, view, '');
+    this.sendShell(res, HttpStatus.BAD_REQUEST, view, '');
     log.debug("Leaving GnapInteract.interactionError().");
   }
 
@@ -542,7 +544,7 @@ class GnapInteract {
       store.saveGrant(grant, 'interaction started by ' + mode);
       log.debug("Leaving the GNAP " + mode + " start. To the approval page.");
       return res.set('Cache-Control', 'no-store')
-                .redirect(303, '/gnap/approve/' +
+                .redirect(HttpStatus.SEE_OTHER, '/gnap/approve/' +
                                grant.interaction.approvalId);
     });
   }
@@ -881,17 +883,18 @@ class GnapInteract {
       if (GnapInteract.answersJson(res)) {
         const leaving = RedirectNotice.enabled() &&
           RedirectNotice.leaves((res as any).req, finished.redirect);
-        return this.answer(res, 200, Object.assign({ ok: true,
+        return this.answer(res, HttpStatus.OK, Object.assign({ ok: true,
           next: 'redirect', location: finished.redirect },
           leaving ? { leaving: true } : {}));
       }
       res.set('Cache-Control', 'no-store');
-      if (RedirectNotice.redirect(res, 303, finished.redirect)) {
+      if (RedirectNotice.redirect(res, HttpStatus.SEE_OTHER, finished
+        .redirect)) {
         return undefined;
       }
       // Section 11.19: 303, so a POST carrying the form is not replayed at the
       // client's callback.
-      return res.redirect(303, finished.redirect);
+      return res.redirect(HttpStatus.SEE_OTHER, finished.redirect);
     }
     // THE LANGUAGE (#539), for the client's application: the shell's
     // locale policy default. No GET draws this page again, so it travels
@@ -899,9 +902,10 @@ class GnapInteract {
     const view = this.doneView(grant, finished);
     log.debug("Leaving GnapInteract.afterDecision().");
     if (GnapInteract.answersJson(res)) {
-      return this.answer(res, 200, { ok: true, next: 'done', view: view });
+      return this.answer(res, HttpStatus.OK, { ok: true, next: 'done', view:
+                         view });
     }
-    return this.sendShell(res, 200, view,
+    return this.sendShell(res, HttpStatus.OK, view,
                           String(grant.client.identifier || ''));
   }
 
@@ -1039,10 +1043,11 @@ class GnapInteract {
           .then(function (out: any) {
             if (out && out.finished && out.finished.redirect) {
               res.set('Cache-Control', 'no-store');
-              if (RedirectNotice.redirect(res, 303, out.finished.redirect)) {
+              if (RedirectNotice.redirect(res, HttpStatus.SEE_OTHER, out
+                .finished.redirect)) {
                 return undefined;
               }
-              return res.redirect(303, out.finished.redirect);
+              return res.redirect(HttpStatus.SEE_OTHER, out.finished.redirect);
             }
             if (!out || !out.queued) {
               errorCodes.mark(res, (grant.decision && grant.decision.code) ||
@@ -1080,7 +1085,7 @@ class GnapInteract {
     }
     if (!honoured) {
       res.set('Cache-Control', 'no-store')
-         .redirect(303, authn.beginAuthentication({
+         .redirect(HttpStatus.SEE_OTHER, authn.beginAuthentication({
         returnTo: '/gnap/approve/' + grant.interaction.approvalId +
                   '?step_up_honoured=1',
         protocol: 'GNAP',
@@ -1157,7 +1162,7 @@ class GnapInteract {
   private toPage(res: Res, grant: any): void {
     const { log } = this.deps;
     log.debug("Entering GnapInteract.toPage().");
-    this.answer(res, 200, { ok: true, next: 'page',
+    this.answer(res, HttpStatus.OK, { ok: true, next: 'page',
       location: realms.currentPrefix() + '/gnap/approve/' +
                 grant.interaction.approvalId });
     log.debug("Leaving GnapInteract.toPage().");
@@ -1217,7 +1222,7 @@ class GnapInteract {
                 ((e && e.message) || e));
       const sentence = 'The transaction registry could not be reached.';
       errorCodes.mark(res, 'STS-TXN-0014');
-      this.answerTransaction(res, 503, {
+      this.answerTransaction(res, HttpStatus.SERVICE_UNAVAILABLE, {
         ok: false, errors: [sentence], error: 'transaction_unavailable',
         error_description: sentence
       });
@@ -1248,7 +1253,7 @@ class GnapInteract {
     }
     const type = String((req.headers && req.headers['content-type']) || '');
     if (!/^application\/json\s*(;|$)/i.test(type)) {
-      this.apiRefusal(res, 415, 'STS-GNAP-0410',
+      this.apiRefusal(res, HttpStatus.UNSUPPORTED_MEDIA_TYPE, 'STS-GNAP-0410',
         Sentence.say('refusals.gnap.jsonBody'));
       log.debug("Leaving GnapInteract.bound(). Not JSON.");
       return false;
@@ -1262,7 +1267,7 @@ class GnapInteract {
       own = [];
     }
     if (!origin || own.indexOf(origin) < 0) {
-      this.apiRefusal(res, 403, 'STS-GNAP-0411',
+      this.apiRefusal(res, HttpStatus.FORBIDDEN, 'STS-GNAP-0411',
         Sentence.say('refusals.gnap.wrongOrigin',
                      { carried: origin ? 'another' : 'none' }));
       log.debug("Leaving GnapInteract.bound(). Not this origin.");
@@ -1272,7 +1277,7 @@ class GnapInteract {
     const presented = String((req.headers && req.headers[CSRF_HEADER]) || '');
     if (!expected || !presented ||
         !stsCrypto.constantTimeEquals(presented, expected)) {
-      this.apiRefusal(res, 403, 'STS-GNAP-0412', expected
+      this.apiRefusal(res, HttpStatus.FORBIDDEN, 'STS-GNAP-0412', expected
         ? Sentence.say('refusals.gnap.csrfStale', { header: CSRF_HEADER })
         : Sentence.say('refusals.gnap.noSession'));
       log.debug("Leaving GnapInteract.bound(). The token.");
@@ -1313,7 +1318,7 @@ class GnapInteract {
   apiIndex(res: Res): void {
     const { log } = this.deps;
     log.debug("Entering GnapInteract.apiIndex().");
-    this.answer(res, 200, { api: 'IYA STS GNAP interaction',
+    this.answer(res, HttpStatus.OK, { api: 'IYA STS GNAP interaction',
                             operations: GnapInteract.operations() });
     log.debug("Leaving GnapInteract.apiIndex().");
   }
@@ -1357,7 +1362,7 @@ class GnapInteract {
     }
     const own = authn.preferredLanguageOf(String(session.user.username ||
                                                  ''));
-    this.answer(res, 200, Object.assign({ ok: true,
+    this.answer(res, HttpStatus.OK, Object.assign({ ok: true,
       view: this.approvalView(grant, session), csrf: this.csrfOf(req) },
       own ? { preferredLanguage: own } : {}));
     log.debug("Leaving GnapInteract.apiApprovalView().");
@@ -1394,7 +1399,7 @@ class GnapInteract {
                                             schema);
       if (!posted.ok) {
         log.debug("Leaving GnapInteract.transactions(). The body.");
-        this.apiRefusal(res, 400, 'STS-GNAP-0403',
+        this.apiRefusal(res, HttpStatus.BAD_REQUEST, 'STS-GNAP-0403',
           String(posted.detail));
         return;
       }
@@ -1410,7 +1415,7 @@ class GnapInteract {
                 ((e && e.message) || e));
       const sentence = 'The transaction registry could not be reached.';
       errorCodes.mark(res, creating ? 'STS-TXN-0001' : 'STS-TXN-0014');
-      this.answerTransaction(res, 503, {
+      this.answerTransaction(res, HttpStatus.SERVICE_UNAVAILABLE, {
         ok: false,
         errors: [sentence],
         error: 'transaction_unavailable',
@@ -1439,7 +1444,7 @@ class GnapInteract {
           }
         });
         if (allowed) {
-          this.answerTransaction(res, 200, { ok: true });
+          this.answerTransaction(res, HttpStatus.OK, { ok: true });
         }
       }
     } catch (e) {
@@ -1450,7 +1455,7 @@ class GnapInteract {
           ? 'The transaction registry could not be reached.'
           : 'The transaction registry could not be reached. Try again.';
         errorCodes.mark(res, creating ? 'STS-TXN-0001' : 'STS-TXN-0014');
-        this.answerTransaction(res, 503, {
+        this.answerTransaction(res, HttpStatus.SERVICE_UNAVAILABLE, {
           ok: false,
           errors: [sentence],
           error: 'transaction_unavailable',
@@ -1683,7 +1688,8 @@ class GnapInteract {
         }
         log.debug("Leaving GET /gnap/approve. To the sign-in screen.");
         return res.set('Cache-Control', 'no-store')
-                  .redirect(303, authn.beginAuthentication(signIn));
+                  .redirect(HttpStatus.SEE_OTHER, authn
+                    .beginAuthentication(signIn));
       }
       // An EXISTING session is being honoured: CAEP session-presented.
       notePresented(session, 'GNAP', req, grant.client.identifier);

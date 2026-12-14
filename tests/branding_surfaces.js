@@ -36,6 +36,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'branding_surfaces',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -153,14 +154,15 @@ function childMain() {
 
     // --- 1. a realm that set nothing ----------------------------------------
     let r = await call(port, '/');
-    note(r.status === 200 && r.text.indexOf('theme.css') < 0 &&
+    note(r.status === HttpStatus.OK && r.text.indexOf('theme.css') < 0 &&
          r.text.indexOf('data-sts-layout') < 0 &&
          r.text.indexOf('data-sts-brand') < 0,
          '1a. the default realm\'s front door links no theme and carries no ' +
          'brand', r.text.slice(0, 600));
     r = await call(port, '/home-api/front');
     let view = (r.json && r.json.view) || {};
-    note(r.status === 200 && view.logo && view.logo.src === '/logo.png',
+    note(r.status === HttpStatus.OK && view.logo && view.logo
+      .src === '/logo.png',
          '1b. and its view draws the service\'s own image',
          JSON.stringify(r.json));
     const plainPortal = realms.run(realms.get(realms.DEFAULT_ID), function () {
@@ -173,7 +175,7 @@ function childMain() {
          '1c. the default realm\'s portal shell links its own stylesheet ' +
          'and no theme', plainPortal.slice(0, 600));
     r = await call(port, '/logout?username=bs-ann');
-    note(r.status === 200 && r.text.indexOf('theme.css') < 0 &&
+    note(r.status === HttpStatus.OK && r.text.indexOf('theme.css') < 0 &&
          r.text.indexOf('data-sts-layout') < 0,
          '1d. the default realm\'s sign-out shell links no theme',
          r.status + ' ' + r.text.slice(0, 600));
@@ -184,7 +186,7 @@ function childMain() {
     const cardAt = r.text.indexOf(PREFIX + '/web/card.css');
     const homeAt = r.text.indexOf(PREFIX + '/home.css');
     const themeAt = r.text.indexOf(themeHref);
-    note(r.status === 200 && cardAt > 0 && themeAt > cardAt &&
+    note(r.status === HttpStatus.OK && cardAt > 0 && themeAt > cardAt &&
          homeAt > 0 && attr(r.text, 'data-sts-layout') === 'banner' &&
          attr(r.text, 'data-sts-brand-name') === 'Acme &lt;Corp&gt;' &&
          /^\/web\/branding\/logo\?v=[0-9a-f]{16}$/.test(
@@ -194,7 +196,7 @@ function childMain() {
          r.text.slice(0, 900));
     r = await call(port, PREFIX + '/home-api/front');
     view = (r.json && r.json.view) || {};
-    note(r.status === 200 && view.name && view.logo === null,
+    note(r.status === HttpStatus.OK && view.name && view.logo === null,
          '2b. its view drops the service\'s image, so the realm\'s logo in ' +
          'the brand header is the only one', JSON.stringify(r.json));
     const framed = WebHomeFront.frame('<p>body</p>',
@@ -207,7 +209,8 @@ function childMain() {
     r = await call(port, PREFIX + '/portal');
     const portalCss = r.text.indexOf(PREFIX + '/portal/portal.css');
     const portalTheme = r.text.indexOf(themeHref);
-    note(r.status === 200 && portalCss > 0 && portalTheme > portalCss &&
+    note(r.status === HttpStatus.OK && portalCss > 0 &&
+         portalTheme > portalCss &&
          attr(r.text, 'data-sts-layout') === 'banner' &&
          attr(r.text, 'data-sts-brand-alt') === 'Acme',
          '2d. the realm\'s portal shell links the theme after its own ' +
@@ -215,14 +218,14 @@ function childMain() {
          r.text.slice(0, 900));
     r = await call(port, PREFIX + '/logout?username=bs-ann');
     const signoutCss = r.text.indexOf(PREFIX + '/logout/signout.css');
-    note(r.status === 200 && signoutCss > 0 &&
+    note(r.status === HttpStatus.OK && signoutCss > 0 &&
          r.text.indexOf(themeHref) > signoutCss &&
          attr(r.text, 'data-sts-brand-name') === 'Acme &lt;Corp&gt;',
          '2e. the realm\'s sign-out shell links the theme after its own ' +
          'stylesheet and carries the brand facts', r.status + ' ' +
          r.text.slice(0, 900));
     r = await call(port, PREFIX + '/web/theme.css?v=' + theme.digest);
-    note(r.status === 200 && /--sts-accent:#0a5c36/.test(r.text),
+    note(r.status === HttpStatus.OK && /--sts-accent:#0a5c36/.test(r.text),
          '2f. and the theme it links carries the realm\'s accent', r.text);
     const darkAt = r.text.indexOf('@media (prefers-color-scheme: dark)');
     const darkHalf = darkAt < 0 ? '' : r.text.slice(darkAt);
@@ -253,10 +256,10 @@ function childMain() {
          /html\[data-sts-layout=banner\] \.sts-brand/.test(portal),
          '3c. and it carries the brand header\'s rules');
     r = await call(port, '/portal/portal.css');
-    note(r.status === 200 && r.text === portal,
+    note(r.status === HttpStatus.OK && r.text === portal,
          '3d. /portal/portal.css serves exactly that');
     r = await call(port, '/home.css');
-    note(r.status === 200 && !/#12107c/.test(literals(r.text)) &&
+    note(r.status === HttpStatus.OK && !/#12107c/.test(literals(r.text)) &&
          /html\[data-sts-layout=banner\] \.sts-brand/.test(r.text),
          '3e. the front door\'s stylesheet names the accent only through ' +
          'the custom property, and lays the brand band out', r.text);
@@ -266,7 +269,8 @@ function childMain() {
            0,
          '3e2. the front door repaints its band only in a dark scheme');
     r = await call(port, '/logout/signout.css');
-    note(r.status === 200 && /color:var\(--sts-text,#111\)/.test(r.text) &&
+    note(r.status === HttpStatus.OK && /color:var\(--sts-text,#111\)/.test(r
+      .text) &&
          /html\[data-sts-layout\] body\{background:var\(--sts-card,#fff\)/
            .test(r.text) && /\.sts-brand\{/.test(r.text) &&
          !/#12107c/.test(literals(r.text)),
@@ -339,7 +343,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   BS_ROOT: ROOT, BS_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

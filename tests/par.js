@@ -83,6 +83,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'par',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -470,7 +471,7 @@ function childMain() {
              (!pattern || pattern.test(r.json.error_description || ''));
     };
     const toSignIn = function (r) {
-      return r.status === 302 &&
+      return r.status === HttpStatus.FOUND &&
              /\/authn\/login/.test(String(r.headers.location || ''));
     };
     const authnScreen = require(ROOT + '/tests/tools/authn_screen');
@@ -493,7 +494,8 @@ function childMain() {
     };
     const codeOf = function (r, target) {
       const loc = String((r && r.headers && r.headers.location) || '');
-      if (!r || r.status !== 302 || loc.indexOf(target || REDIRECT) !== 0) {
+      if (!r || r.status !== HttpStatus.FOUND || loc.indexOf(target ||
+        REDIRECT) !== 0) {
         return null;
       }
       return new URL(loc).searchParams;
@@ -530,7 +532,7 @@ function childMain() {
     const form = pushForm();
     let r = await request(port, 'POST', '/oauth2/par', {
       headers: { authorization: basicFor('par-a') }, form: form });
-    note(r.status === 201 && /application\/json/.test(
+    note(r.status === HttpStatus.CREATED && /application\/json/.test(
            r.headers['content-type'] || '') &&
          /no-store/.test(r.headers['cache-control'] || '') &&
          /^urn:ietf:params:oauth:request_uri:[A-Za-z0-9_-]{43}$/.test(
@@ -563,7 +565,7 @@ function childMain() {
       headers: { authorization: basicFor('par-a') },
       form: { grant_type: 'authorization_code', code: params.get('code'),
               redirect_uri: REDIRECT, code_verifier: VERIFIER } });
-    note(r.status === 200 && r.json.access_token && r.json.id_token,
+    note(r.status === HttpStatus.OK && r.json.access_token && r.json.id_token,
          '3b6. the code redeems with the pushed PKCE challenge\'s verifier',
          r.status + ' ' + r.text.slice(0, 200));
     note(par.get(par.keyOf(uri)) && par.get(par.keyOf(uri)).state === 'spent',
@@ -575,17 +577,21 @@ function childMain() {
 
     // --- c. what section 2.3 refuses -----------------------------------------
     r = await request(port, 'GET', '/oauth2/par');
-    note(r.status === 405 && r.headers.allow === 'POST',
+    note(r.status === HttpStatus.METHOD_NOT_ALLOWED && r.headers
+      .allow === 'POST',
          '3c1. GET is 405 with Allow: POST', r.status + ' ' + r.headers.allow);
     r = await request(port, 'PUT', '/oauth2/par', { form: pushForm() });
-    note(r.status === 405, '3c2. and so is PUT', r.status);
+    note(r.status === HttpStatus.METHOD_NOT_ALLOWED, '3c2. and so is PUT', r
+      .status);
     config.setOverride('oauth2.parMaxBodyBytes', 1024);
     try {
       r = await push('par-a', { state: 'x'.repeat(2000) });
-      note(r.status === 413, '3c3. a push past oauth2.parMaxBodyBytes is 413',
+      note(r.status === HttpStatus.CONTENT_TOO_LARGE,
+           '3c3. a push past oauth2.parMaxBodyBytes is 413',
            r.status + ' ' + r.text.slice(0, 120));
       r = await push('par-a');
-      note(r.status === 201, '3c4. and one under it is not', r.status);
+      note(r.status === HttpStatus.CREATED, '3c4. and one under it is not', r
+        .status);
     } finally {
       config.clearOverride('oauth2.parMaxBodyBytes');
     }
@@ -608,7 +614,7 @@ function childMain() {
       raw: new URLSearchParams(pushForm()).toString() +
            '&resource=https%3A%2F%2Fapi1.par.example%2F' +
            '&resource=https%3A%2F%2Fapi2.par.example%2F' });
-    const twoResources = r.status === 201 ?
+    const twoResources = r.status === HttpStatus.CREATED ?
       par.get(par.keyOf(r.json.request_uri)) : null;
     note(twoResources && Array.isArray(twoResources.parameters.resource) &&
          twoResources.parameters.resource.length === 2,
@@ -633,12 +639,14 @@ function childMain() {
       }
       const last = statuses[3];
       note(statuses.slice(0, 3).every(function (one) {
-        return one.status === 201;
-      }) && last.status === 429 && Number(last.headers['retry-after']) > 0,
+        return one.status === HttpStatus.CREATED;
+      }) && last.status === HttpStatus.TOO_MANY_REQUESTS && Number(last
+        .headers['retry-after']) > 0,
            '3c12. the fourth push in the window is 429 with Retry-After',
            statuses.map(function (one) { return one.status; }).join(','));
       r = await push('par-b');
-      note(r.status === 201, '3c13. and another client is not affected',
+      note(r.status === HttpStatus.CREATED,
+           '3c13. and another client is not affected',
            r.status);
     } finally {
       config.clearOverride('oauth2.parRequestsPerMinute');
@@ -653,7 +661,8 @@ function childMain() {
     note(refused(r, 400, 'invalid_request', /redirect_uri/),
          '3d2. no redirect_uri is refused', r.text.slice(0, 160));
     r = await push('par-a', { redirect_uri: 'javascript:alert(1)' });
-    note(r.status === 400 && r.json.error === 'invalid_request',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_request',
          '3d3. an unusable redirect_uri is refused for its shape',
          r.text.slice(0, 160));
     r = await push('par-a', { claims: '{not json' });
@@ -668,22 +677,26 @@ function childMain() {
          '3d6. malformed authorization_details are refused',
          r.text.slice(0, 160));
     r = await push('par-a', { response_mode: 'web_message' });
-    note(r.status === 400 && r.json.error === 'invalid_request',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_request',
          '3d7. a response_mode this server does not advertise is refused',
          r.text.slice(0, 160));
     r = await push('par-a', { code_challenge_method: 'S512' });
-    note(r.status === 400, '3d8. an unadvertised code_challenge_method is ' +
+    note(r.status === HttpStatus.BAD_REQUEST,
+         '3d8. an unadvertised code_challenge_method is ' +
          'refused', r.text.slice(0, 160));
 
     // --- e. client authentication as at the token endpoint -------------------
     r = await push('par-a', {}, { secret: 'wrong-secret' });
-    listed = r.status === 201 ? par.get(par.keyOf(r.json.request_uri)) : null;
+    listed = r.status === HttpStatus.CREATED ? par.get(par.keyOf(r.json
+      .request_uri)) : null;
     note(listed && listed.client_authenticated === false,
          '3e1. development: a wrong secret is observed, not refused — the ' +
          'token endpoint\'s own behaviour — and the push is not authenticated',
          r.status + ' ' + JSON.stringify(listed || {}).slice(0, 120));
     r = await push('par-public', {}, { basic: false });
-    listed = r.status === 201 ? par.get(par.keyOf(r.json.request_uri)) : null;
+    listed = r.status === HttpStatus.CREATED ? par.get(par.keyOf(r.json
+      .request_uri)) : null;
     note(listed && listed.client_authenticated === false,
          '3e2. a public client pushes with client_id alone',
          r.status + ' ' + r.text.slice(0, 120));
@@ -702,23 +715,27 @@ function childMain() {
     };
     r = await push('par-jwt', {}, { basic: false,
                                     form: assertionForm(BASE + '/oauth2/par') });
-    listed = r.status === 201 ? par.get(par.keyOf(r.json.request_uri)) : null;
+    listed = r.status === HttpStatus.CREATED ? par.get(par.keyOf(r.json
+      .request_uri)) : null;
     note(listed && listed.client_authenticated &&
          listed.authentication_method === 'private_key_jwt',
          '3e3. private_key_jwt with the PAR endpoint URL as its audience ' +
          'authenticates (section 2)', r.status + ' ' + r.text.slice(0, 160));
     r = await push('par-jwt', {}, { basic: false, form: assertionForm(BASE) });
-    listed = r.status === 201 ? par.get(par.keyOf(r.json.request_uri)) : null;
+    listed = r.status === HttpStatus.CREATED ? par.get(par.keyOf(r.json
+      .request_uri)) : null;
     note(listed && listed.client_authenticated,
          '3e4. and with the issuer', r.status);
     r = await push('par-jwt', {}, { basic: false,
       form: assertionForm(BASE + '/oauth2/token') });
-    listed = r.status === 201 ? par.get(par.keyOf(r.json.request_uri)) : null;
+    listed = r.status === HttpStatus.CREATED ? par.get(par.keyOf(r.json
+      .request_uri)) : null;
     note(listed && listed.client_authenticated,
          '3e5. and with the token endpoint URL', r.status);
     r = await push('par-jwt', {}, { basic: false,
       form: assertionForm('https://somebody-else.example/token') });
-    listed = r.status === 201 ? par.get(par.keyOf(r.json.request_uri)) : null;
+    listed = r.status === HttpStatus.CREATED ? par.get(par.keyOf(r.json
+      .request_uri)) : null;
     note(listed && !listed.client_authenticated,
          '3e6. another audience does not authenticate (development observes)',
          r.status);
@@ -730,16 +747,18 @@ function childMain() {
     });
     r = await push('par-a', {}, { prefix: '/realm/par9700',
                                   secret: 'wrong-secret' });
-    note(r.status === 401 && r.json.error === 'invalid_client' &&
+    note(r.status === HttpStatus.UNAUTHORIZED && r.json
+      .error === 'invalid_client' &&
          /^Basic /.test(r.headers['www-authenticate'] || ''),
          '3e7. RFC 9700 mode: a wrong secret at PAR is 401 invalid_client ' +
          'with the Basic challenge', r.status + ' ' + r.text.slice(0, 160));
     r = await push('par-a', {}, { prefix: '/realm/par9700' });
-    note(r.status === 201, '3e8. and the right one is accepted',
+    note(r.status === HttpStatus.CREATED, '3e8. and the right one is accepted',
          r.status + ' ' + r.text.slice(0, 160));
     r = await request(port, 'POST', '/realm/par9700/oauth2/par', {
       form: assertionForm('https://somebody-else.example/token') });
-    note(r.status === 401 && r.json.error === 'invalid_client',
+    note(r.status === HttpStatus.UNAUTHORIZED && r.json
+      .error === 'invalid_client',
          '3e9. RFC 9700 mode: a client assertion for another audience is ' +
          'refused', r.status + ' ' + r.text.slice(0, 160));
 
@@ -749,7 +768,8 @@ function childMain() {
     });
     r = await push('par-a', { client_secret: SECRET },
                    { prefix: '/realm/par21' });
-    note(r.status === 400 && r.json.error === 'invalid_request' &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_request' &&
          /2\.4/.test(r.json.error_description || ''),
          '3e10. OAuth 2.1 mode: Basic and a body secret together are refused',
          r.status + ' ' + r.text.slice(0, 160));
@@ -760,7 +780,8 @@ function childMain() {
                        delete f.redirect_uri;
                        return f;
                      }()) });
-    listed = r.status === 201 ? realms.run(realms.get('par21'), function () {
+    listed = r.status === HttpStatus.CREATED ? realms.run(realms.get('par21'),
+      function () {
       return par.get(par.keyOf(r.json.request_uri));
     }) : null;
     note(listed && listed.redirect_uri === REDIRECT,
@@ -778,13 +799,14 @@ function childMain() {
     config.setOverride('global.mode', 'product');
     try {
       r = await push('par-public', {}, { basic: false });
-      note(r.status === 201 && r.json && r.json.request_uri,
+      note(r.status === HttpStatus.CREATED && r.json && r.json.request_uri,
            '3e12. product mode: a PUBLIC client may push without a ' +
            'credential — RFC 9126 section 2 authenticates as the token ' +
            'endpoint does, and there a public client presents nothing',
            r.status + ' ' + r.text.slice(0, 160));
       r = await push('par-a', {}, { basic: false });
-      note(r.status === 401 && r.json.error === 'invalid_client',
+      note(r.status === HttpStatus.UNAUTHORIZED && r.json
+        .error === 'invalid_client',
            '3e13. product mode: a CONFIDENTIAL client that presents no ' +
            'credential is still refused 401',
            r.status + ' ' + r.text.slice(0, 160));
@@ -805,7 +827,8 @@ function childMain() {
          '3f2. another client\'s request_uri is refused',
          r.text.slice(0, 160));
     r = await authorize({ request_uri: uri });
-    note(r.status === 400, '3f3. a request_uri with no client_id is refused',
+    note(r.status === HttpStatus.BAD_REQUEST,
+         '3f3. a request_uri with no client_id is refused',
          r.status + ' ' + r.text.slice(0, 160));
     r = await authorize({ client_id: 'par-a', request_uri: uri }, '/parAS');
     note(refused(r, 400, 'invalid_request_uri', /authorization server/),
@@ -838,14 +861,16 @@ function childMain() {
     const UNREGISTERED = 'https://rp.par.example/per-request';
     r = await push('par-a', { redirect_uri: UNREGISTERED },
                    { prefix: '/realm/par9700' });
-    note(r.status === 400 && /redirect/i.test(r.json.error_description || ''),
+    note(r.status === HttpStatus.BAD_REQUEST && /redirect/i.test(r.json
+      .error_description || ''),
          '3g1. RFC 9700 mode, setting off: an unregistered redirect_uri is ' +
          'refused at the push', r.status + ' ' + r.text.slice(0, 160));
     realms.setOverride('par9700', 'oauth2.parAllowUnregisteredRedirectUris',
                        true);
     r = await push('par-a', { redirect_uri: UNREGISTERED },
                    { prefix: '/realm/par9700' });
-    const relaxedUri = r.status === 201 ? r.json.request_uri : '';
+    const relaxedUri = r.status === HttpStatus.CREATED ? r.json.request_uri :
+      '';
     listed = relaxedUri ? realms.run(realms.get('par9700'), function () {
       return par.get(par.keyOf(relaxedUri));
     }) : null;
@@ -860,7 +885,7 @@ function childMain() {
          run.final.text.slice(0, 160));
     r = await push('par-a', { redirect_uri: UNREGISTERED },
                    { prefix: '/realm/par9700', secret: 'wrong' });
-    note(r.status === 401,
+    note(r.status === HttpStatus.UNAUTHORIZED,
          '3g4. a client whose credential fails gets no such thing',
          r.status);
     r = await push('par-a', { redirect_uri: UNREGISTERED },
@@ -870,7 +895,7 @@ function childMain() {
                        false);
     r = await authorize({ client_id: 'par-a', request_uri: laterUri },
                         '/realm/par9700');
-    note(r.status === 400 && !toSignIn(r),
+    note(r.status === HttpStatus.BAD_REQUEST && !toSignIn(r),
          '3g5. turned off after the push, the authorization endpoint refuses ' +
          'the same request_uri (section 7.4)', r.status + ' ' +
          r.text.slice(0, 160));
@@ -886,7 +911,7 @@ function childMain() {
                          true);
       r = await push('par-public9700', { redirect_uri: UNREGISTERED },
                      { prefix: '/realm/par9700', basic: false });
-      note(r.status === 400,
+      note(r.status === HttpStatus.BAD_REQUEST,
            '3g6. a PUBLIC client may not push an unregistered redirect_uri ' +
            'even with the setting on (section 7.2)', r.status + ' ' +
            r.text.slice(0, 160));
@@ -939,7 +964,7 @@ function childMain() {
       raw: JSON.stringify({ redirect_uris: [REDIRECT], client_name: 'par reg',
                             require_pushed_authorization_requests: true }) });
     const registered = r.json || {};
-    note(r.status === 201 &&
+    note(r.status === HttpStatus.CREATED &&
          registered.require_pushed_authorization_requests === true &&
          applications.clientConfigOf(registered.client_id)
            .require_pushed_authorization_requests === true,
@@ -988,7 +1013,8 @@ function childMain() {
     r = await request(port, 'POST', '/oauth2/par', {
       headers: { authorization: basicFor('par-a') },
       form: { request: object({ state: 'from-object' }) } });
-    listed = r.status === 201 ? par.get(par.keyOf(r.json.request_uri)) : null;
+    listed = r.status === HttpStatus.CREATED ? par.get(par.keyOf(r.json
+      .request_uri)) : null;
     note(listed && listed.source === 'request' &&
          listed.request_object_alg === 'ES256' &&
          listed.parameters.state === 'from-object',
@@ -1008,7 +1034,8 @@ function childMain() {
     r = await request(port, 'POST', '/oauth2/par', {
       headers: { authorization: basicFor('par-a') },
       form: { request: object({ client_id: 'par-b' }) } });
-    note(r.status === 400 && r.json.error === 'invalid_request_object',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_request_object',
          '3i4. an object naming another client_id is refused',
          r.text.slice(0, 160));
     r = await request(port, 'POST', '/oauth2/par', {
@@ -1020,7 +1047,8 @@ function childMain() {
     r = await request(port, 'POST', '/oauth2/par', {
       headers: { authorization: basicFor('par-a') },
       form: { request: object({}, { kid: 'nobody' }).slice(0, -8) + 'AAAAAAAA' } });
-    note(r.status === 400 && r.json.error === 'invalid_request_object',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_request_object',
          '3i6. an object whose signature does not verify is refused',
          r.text.slice(0, 160));
     applications.updateApplication('par-ro', {
@@ -1059,7 +1087,8 @@ function childMain() {
     };
     r = await push('par-a', {}, {
       headers: { dpop: proof('POST', BASE + '/oauth2/par') } });
-    listed = r.status === 201 ? par.get(par.keyOf(r.json.request_uri)) : null;
+    listed = r.status === HttpStatus.CREATED ? par.get(par.keyOf(r.json
+      .request_uri)) : null;
     note(listed && listed.dpop_jkt === thumbprint(dpopJwk) &&
          listed.parameters.dpop_jkt === thumbprint(dpopJwk),
          '3j1. a DPoP proof at the push binds the request to its key',
@@ -1071,7 +1100,7 @@ function childMain() {
       headers: { authorization: basicFor('par-a') },
       form: { grant_type: 'authorization_code', code: boundCode,
               redirect_uri: REDIRECT, code_verifier: VERIFIER } });
-    note(r.status === 400,
+    note(r.status === HttpStatus.BAD_REQUEST,
          '3j2. the code it bought is refused without a proof from that key',
          r.status + ' ' + r.text.slice(0, 160));
     // A CODE IS PRESENTED ONCE, WHATEVER THE OUTCOME (#424): the refusal
@@ -1087,7 +1116,7 @@ function childMain() {
                  dpop: proof('POST', BASE + '/oauth2/token') },
       form: { grant_type: 'authorization_code', code: boundCode2,
               redirect_uri: REDIRECT, code_verifier: VERIFIER } });
-    note(r.status === 200 && /dpop/i.test(r.json.token_type || ''),
+    note(r.status === HttpStatus.OK && /dpop/i.test(r.json.token_type || ''),
          '3j3. and a code bought the same way is redeemed with one',
          r.status + ' ' + r.text.slice(0, 160));
     r = await push('par-a', { dpop_jkt: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' },
@@ -1103,7 +1132,8 @@ function childMain() {
     // --- k. this service's own markers are not the client's -------------------
     r = await push('par-a', { authn_error: 'access_denied',
                               consent_error: 'access_denied' });
-    listed = r.status === 201 ? par.get(par.keyOf(r.json.request_uri)) : null;
+    listed = r.status === HttpStatus.CREATED ? par.get(par.keyOf(r.json
+      .request_uri)) : null;
     note(listed && listed.parameters.authn_error === undefined &&
          listed.parameters.consent_error === undefined,
          '3k1. a push cannot pre-load the sign-in or consent screens\' own ' +
@@ -1119,7 +1149,8 @@ function childMain() {
     config.setOverride('oauth2.pushedAuthorizationRequests', false);
     try {
       r = await push('par-a');
-      note(r.status === 404 && r.json.error === 'invalid_request',
+      note(r.status === HttpStatus.NOT_FOUND && r.json
+        .error === 'invalid_request',
            '3l1. switched off, a push is 404', r.status);
       meta = (await request(port, 'GET',
                             '/.well-known/oauth-authorization-server')).json;
@@ -1143,13 +1174,14 @@ function childMain() {
       fills.push(await push('par-a', {}, { prefix: '/realm/parfull' }));
     }
     note(fills.slice(0, 10).every(function (one) {
-      return one.status === 201;
-    }) && fills[10].status === 503 &&
+      return one.status === HttpStatus.CREATED;
+    }) && fills[10].status === HttpStatus.SERVICE_UNAVAILABLE &&
          fills[10].json.error === 'temporarily_unavailable',
          '3m1. the eleventh push to a realm holding ten is 503',
          fills.map(function (one) { return one.status; }).join(','));
     r = await push('par-a');
-    note(r.status === 201, '3m2. and another realm is unaffected', r.status);
+    note(r.status === HttpStatus.CREATED,
+         '3m2. and another realm is unaffected', r.status);
 
     // --- o. the counters ------------------------------------------------------
     const snap = monitor.snapshot();
@@ -1187,7 +1219,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', PAR_ROOT: ROOT, PAR_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

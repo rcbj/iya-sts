@@ -42,6 +42,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'page_footer',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -159,7 +160,7 @@ function childMain() {
     for (const p of SHELLS) {
       const r = await get(p, { accept: 'text/html' });
       const problems = footerProblems(r.text, v);
-      note(r.status === 200 && problems.length === 0,
+      note(r.status === HttpStatus.OK && problems.length === 0,
            'A. ' + p + ' answers its shell with exactly one footer, the ' +
            'five links exact, the two icons, this year and the version',
            r.status + ' ' + problems.join('; '));
@@ -171,7 +172,7 @@ function childMain() {
            'base-uri', csp);
     }
     const css = await get('/web/footer.css');
-    note(css.status === 200 &&
+    note(css.status === HttpStatus.OK &&
          /^text\/css/.test(String(css.headers['content-type'])) &&
          css.text === WebFooter.CSS &&
          /max-width:500px/.test(css.text),
@@ -181,7 +182,7 @@ function childMain() {
     // C. A specification's document: the OP iframe.
     config.setOverride('oauth2.sessionManagement', 'true');
     const iframe = await get('/oauth2/check_session');
-    note(iframe.status === 200 && /<html/i.test(iframe.text) &&
+    note(iframe.status === HttpStatus.OK && /<html/i.test(iframe.text) &&
          footersIn(iframe.text).length === 0 &&
          iframe.text.indexOf('footer.css') < 0,
          'C. the OP iframe at /oauth2/check_session carries no footer',
@@ -190,7 +191,8 @@ function childMain() {
 
     // D. The error page.
     const tEn = PageLocale.translatorFor({ headers: {} }, {});
-    const page = ErrorPage.document({ t: tEn, chooser: '', status: 400,
+    const page = ErrorPage.document({ t: tEn, chooser: '', status:
+                                    HttpStatus.BAD_REQUEST,
       title: 'Refused', error: 'invalid_request', message: 'No.',
       diagnostics: [] }, 7, new Date());
     note(footerProblems(page, v).length === 0 &&
@@ -200,7 +202,8 @@ function childMain() {
          'rules in its own <style>', footerProblems(page, v).join('; '));
     const tFr = PageLocale.translatorFor({ headers:
       { 'accept-language': 'fr' } }, {});
-    const pageFr = ErrorPage.document({ t: tFr, chooser: '', status: 400,
+    const pageFr = ErrorPage.document({ t: tFr, chooser: '', status:
+                                      HttpStatus.BAD_REQUEST,
       title: 'Refusé', message: 'Non.', diagnostics: [] }, 0, new Date());
     note(/À propos<\/a>/.test(footersIn(pageFr)[0] || '') &&
          /Tous droits réservés/.test(pageFr),
@@ -349,7 +352,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   PF_ROOT: ROOT, PF_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

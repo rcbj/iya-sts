@@ -26,6 +26,7 @@ const https = require("https");
 const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const kit = require("../tools/trust_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -108,7 +109,7 @@ async function setRow(setting, value) {
   log.debug("Entering setRow(). " + setting);
   const out = await send("POST", api() + "/pki/trust/set-row",
                          { setting: setting, value: value });
-  assert.strictEqual(out.status, 200, out.raw.slice(0, 300));
+  assert.strictEqual(out.status, HttpStatus.OK, out.raw.slice(0, 300));
   log.debug("Leaving setRow().");
 }
 
@@ -137,24 +138,26 @@ async function aFederatedAuthority() {
   await setRow("pki.paranoid", "on");
   const asLeaf = await federate("leaf.example", leaf);
   check("a certificate that is no authority is refused", function () {
-    assert.strictEqual(asLeaf.status, 400, asLeaf.raw.slice(0, 300));
+    assert.strictEqual(asLeaf.status, HttpStatus.BAD_REQUEST, asLeaf.raw
+      .slice(0, 300));
     assert.ok(/certificate authority/.test(asLeaf.raw),
               asLeaf.raw.slice(0, 300));
     assert.ok(!/STS-/.test(asLeaf.raw), "an error code left the service");
   });
   const asOld = await federate("old.example", expired);
   check("an expired authority is refused", function () {
-    assert.strictEqual(asOld.status, 400, asOld.raw.slice(0, 300));
+    assert.strictEqual(asOld.status, HttpStatus.BAD_REQUEST, asOld.raw.slice(0,
+      300));
     assert.ok(/expired/.test(asOld.raw), asOld.raw.slice(0, 300));
   });
   const asGood = await federate("good.example", root);
   check("a good authority is taken", function () {
-    assert.strictEqual(asGood.status, 200, asGood.raw.slice(0, 300));
+    assert.strictEqual(asGood.status, HttpStatus.OK, asGood.raw.slice(0, 300));
   });
   await setRow("pki.paranoidSpiffeSvid", false);
   const rowOff = await federate("old.example", expired);
   check("with the row off the expired one is taken", function () {
-    assert.strictEqual(rowOff.status, 200, rowOff.raw.slice(0, 300));
+    assert.strictEqual(rowOff.status, HttpStatus.OK, rowOff.raw.slice(0, 300));
   });
   log.debug("Leaving aFederatedAuthority().");
 }
@@ -200,7 +203,7 @@ async function aFidoSigner() {
   // A contract the operator accepts, which this realm's job accepts for itself.
   const terms = await send("POST", api() + "/risk/accept-terms",
                            { provider: "fido-mds3" });
-  assert.strictEqual(terms.status, 200, terms.raw.slice(0, 300));
+  assert.strictEqual(terms.status, HttpStatus.OK, terms.raw.slice(0, 300));
   const load = function (version) {
     log.debug("Entering load().");
     log.debug("Leaving load().");
@@ -218,7 +221,7 @@ async function aFidoSigner() {
   await setRow("pki.paranoidFidoMds", false);
   const loaded = await load("paranoid-" + STAMP + "-b");
   check("with the row off the same BLOB is loaded", function () {
-    assert.strictEqual(loaded.status, 200, loaded.raw.slice(0, 400));
+    assert.strictEqual(loaded.status, HttpStatus.OK, loaded.raw.slice(0, 400));
     assert.ok(!/does not verify/.test(loaded.raw), loaded.raw.slice(0, 400));
   });
   await send("POST", api() + "/risk/delete",
@@ -231,7 +234,7 @@ async function test() {
   log.info("Paranoid PKI at a federated authority, " + base);
   const made = await send("POST", "/admin-api/realms/create", {
     id: REALM, domain: REALM + ".example.net", name: REALM });
-  assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   await aFederatedAuthority();
   await aFidoSigner();
   assert.ok(checks >= 6, "only " + checks + " checks ran; a section has " +

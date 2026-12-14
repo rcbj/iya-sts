@@ -43,6 +43,7 @@
 import WebSurface = require('../common/web_surface');
 import SignoutPages = require('./web_signout_pages');
 import WebTransactions = require('../common/web_transactions');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -82,7 +83,7 @@ class SignoutSurface extends WebSurface {
     let rows = this.indexRows;
     if (!rows) {
       const index = await this.publicJson('GET', '/authn-api');
-      if (index.status !== 200 || !index.json) {
+      if (index.status !== HttpStatus.OK || !index.json) {
         return false;
       }
       rows = index.json.operations || [];
@@ -265,7 +266,7 @@ class SignoutSurface extends WebSurface {
         // the next act tries again.
         return;
       }
-      if (!index || index.status !== 200 || !index.json) {
+      if (!index || index.status !== HttpStatus.OK || !index.json) {
         return;
       }
       rows = index.json.operations || [];
@@ -285,7 +286,7 @@ class SignoutSurface extends WebSurface {
     try {
       const answer = await this.dispatch('/authn-api/transactions/status',
         { statusHandle: handle });
-      return answer && answer.status === 200 && answer.json &&
+      return answer && answer.status === HttpStatus.OK && answer.json &&
         answer.json.ok === true ? answer.json : null;
     } catch (e) {
       // The status ask is how a lost call is described. Its own failure

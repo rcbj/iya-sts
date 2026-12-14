@@ -44,6 +44,7 @@
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_xacml_pep_binding");
 const credentials = require("../tools/pep-credential.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -70,7 +71,7 @@ function act(action, body) {
 function refused(r) {
   log.debug("Entering refused().");
   log.debug("Leaving refused().");
-  return r.status === 400 && r.json && r.json.ok === false &&
+  return r.status === HttpStatus.BAD_REQUEST && r.json && r.json.ok === false &&
     Array.isArray(r.json.errors) && r.json.errors.length > 0;
 }
 
@@ -79,7 +80,7 @@ async function embedded(application) {
   log.debug("Entering embedded(). " + application);
   const r = await K.send(api("/applications?application=" +
                              encodeURIComponent(application)));
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   log.debug("Leaving embedded().");
   // The page's tabs are drawn from `page` (#446), never the entry's own
   // members, which are its attributes.
@@ -89,7 +90,7 @@ async function embedded(application) {
 async function bindingRows() {
   log.debug("Entering bindingRows().");
   const r = await K.send(api("/audit?per=500&action=xacml.pep.binding"));
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   log.debug("Leaving bindingRows().");
   return Number((r.json && r.json.matched) || 0);
 }
@@ -121,7 +122,7 @@ async function bind() {
   const listedA = await embedded(APP_A);
   check("B1. a service account in remote-peps is bound to an application, " +
         "and the application's page lists it", function () {
-    assert.strictEqual(first.status, 200, K.shown(first));
+    assert.strictEqual(first.status, HttpStatus.OK, K.shown(first));
     assert.strictEqual(first.json.ok, true, K.shown(first));
     assert.strictEqual(first.json.application, APP_A);
     assert.strictEqual(first.json.previous || "", "");
@@ -133,7 +134,7 @@ async function bind() {
   const after = await bindingRows();
   check("B2. the same binding again succeeds and changes nothing: no " +
         "audit row", function () {
-    assert.strictEqual(again.status, 200, K.shown(again));
+    assert.strictEqual(again.status, HttpStatus.OK, K.shown(again));
     assert.strictEqual(again.json.ok, true, K.shown(again));
     assert.strictEqual(again.json.previous, APP_A);
     assert.strictEqual(after, before);
@@ -144,7 +145,7 @@ async function bind() {
   const nowB = await embedded(APP_B);
   check("B3. a second application replaces the first (`pep` taken as the " +
         "name), and only the second lists it", function () {
-    assert.strictEqual(moved.status, 200, K.shown(moved));
+    assert.strictEqual(moved.status, HttpStatus.OK, K.shown(moved));
     assert.strictEqual(moved.json.application, APP_B);
     assert.strictEqual(moved.json.previous, APP_A);
     assert.deepStrictEqual(nowA, []);
@@ -241,7 +242,7 @@ async function issue() {
   const listedB = await embedded(APP_B);
   check("I3. with an application the key is certified and the PEP bound " +
         "to it in the same call", function () {
-    assert.strictEqual(both.status, 200, K.shown(both));
+    assert.strictEqual(both.status, HttpStatus.OK, K.shown(both));
     assert.strictEqual(both.json.ok, true, K.shown(both));
     assert.ok(both.json.kid, K.shown(both));
     assert.strictEqual(both.json.application, APP_A, K.shown(both));
@@ -266,7 +267,7 @@ async function deleted() {
   check("D1. deleting the application cleared the binding, with an audit " +
         "row: nothing was left to clear", function () {
     assert.ok(after > before, before + " -> " + after);
-    assert.strictEqual(cleared.status, 200, K.shown(cleared));
+    assert.strictEqual(cleared.status, HttpStatus.OK, K.shown(cleared));
     assert.strictEqual(cleared.json.ok, true, K.shown(cleared));
     assert.strictEqual(cleared.json.previous || "", "", K.shown(cleared));
   });
@@ -285,7 +286,7 @@ async function clear() {
   const listed = await embedded(APP_A);
   check("C1. the binding is removed, with an audit row, and the " +
         "application lists nobody", function () {
-    assert.strictEqual(cleared.status, 200, K.shown(cleared));
+    assert.strictEqual(cleared.status, HttpStatus.OK, K.shown(cleared));
     assert.strictEqual(cleared.json.previous, APP_A, K.shown(cleared));
     assert.strictEqual(cleared.json.application, "");
     assert.ok(mid > before, before + " -> " + mid);
@@ -294,7 +295,7 @@ async function clear() {
   const again = await act("clear-pep-application", { name: PEP });
   const after = await bindingRows();
   check("C2. a second clear succeeds and writes no audit row", function () {
-    assert.strictEqual(again.status, 200, K.shown(again));
+    assert.strictEqual(again.status, HttpStatus.OK, K.shown(again));
     assert.strictEqual(again.json.ok, true, K.shown(again));
     assert.strictEqual(again.json.previous || "", "");
     assert.strictEqual(after, mid);

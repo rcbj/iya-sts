@@ -82,6 +82,7 @@ const gnap = require('./protocol/gnap_client.js');
 
 const log = require('bunyan').createLogger({ name: 'test_peer',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const TYPE = 'urn:test:peer:type';
 
@@ -139,7 +140,7 @@ function fakeRealm(state) {
       } else if (req.url === '/oauth2/commands/callback') {
         state.callbacks.push({ authorization: req.headers.authorization,
                               body: body });
-        res.writeHead(204);
+        res.writeHead(HttpStatus.NO_CONTENT);
         res.end();
       } else if (req.url === '/gnap/resource') {
         json(200, { resource_reference: 'ref-peer-1' });
@@ -148,7 +149,7 @@ function fakeRealm(state) {
         // to it — or a refusal when the request is not signed.
         state.saml11Requests.push(body);
         const requestId = (/RequestID="([^"]+)"/.exec(body) || [])[1];
-        res.writeHead(200, { 'Content-Type': 'text/xml' });
+        res.writeHead(HttpStatus.OK, { 'Content-Type': 'text/xml' });
         res.end('<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/' +
                 'soap/envelope/"><soap:Body>' +
                 state.saml11Response(requestId) +
@@ -157,7 +158,7 @@ function fakeRealm(state) {
                  req.url === '/saml11/metadata' ||
                  req.url === '/FederationMetadata/2007-06/' +
                              'FederationMetadata.xml') {
-        res.writeHead(200, { 'Content-Type': 'application/xml' });
+        res.writeHead(HttpStatus.OK, { 'Content-Type': 'application/xml' });
         res.end('<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:' +
                 '2.0:metadata" entityID="' + state.base + '/saml2"><md:' +
                 'IDPSSODescriptor><md:KeyDescriptor use="signing"><ds:' +
@@ -253,7 +254,7 @@ async function stepUpSection(t, state, peerBase, tenant) {
   };
   let r = await at('api', token());
   const challenge = r.headers.get('www-authenticate') || '';
-  t.check(r.status === 401 &&
+  t.check(r.status === HttpStatus.UNAUTHORIZED &&
           /^Bearer error="insufficient_user_authentication"/
             .test(challenge) &&
           /, acr_values="mfa"(,|$)/.test(challenge) &&
@@ -263,7 +264,7 @@ async function stepUpSection(t, state, peerBase, tenant) {
           'A. an acr "1" token is challenged in section 3\'s shape',
           r.status + ' ' + challenge);
   r = await at('api', token({ acr: 'mfa' }));
-  t.check(r.status === 200 && r.json.met === true &&
+  t.check(r.status === HttpStatus.OK && r.json.met === true &&
           r.json.resource === 'api' && r.json.token.acr === 'mfa' &&
           r.json.token.client_id === 'c1' &&
           /^bearer$/i.test(r.json.token.scheme) &&
@@ -272,29 +273,33 @@ async function stepUpSection(t, state, peerBase, tenant) {
           'A. an mfa token within max_age is answered 200, met',
           r.status + ' ' + r.text.slice(0, 300));
   r = await at('api', token({ acr: 'mfa', auth_time: now - 4000 }));
-  t.check(r.status === 401 && /max_age="600"$/.test(
+  t.check(r.status === HttpStatus.UNAUTHORIZED && /max_age="600"$/.test(
     r.headers.get('www-authenticate') || ''),
           'A. an mfa token older than max_age is challenged',
           String(r.status));
   r = await at('api', null);
-  t.check(r.status === 401 && r.json.error === 'invalid_token' &&
+  t.check(r.status === HttpStatus.UNAUTHORIZED && r.json
+    .error === 'invalid_token' &&
           !/acr_values=/.test(r.headers.get('www-authenticate') || ''),
           'A. no token is invalid_token, with no step-up auth-params',
           String(r.status));
   r = await at('api', token({ aud: ['https://other.test/'], acr: 'mfa' }));
-  t.check(r.status === 401 && r.json.error === 'invalid_token' &&
+  t.check(r.status === HttpStatus.UNAUTHORIZED && r.json
+    .error === 'invalid_token' &&
           r.text.indexOf('api') >= 0,
           'A. another audience is invalid_token, naming the resource',
           r.text.slice(0, 200));
   r = await at('api', token({ acr: 'mfa' }, { typ: 'JWT' }));
-  t.check(r.status === 401 && r.json.error === 'invalid_token',
+  t.check(r.status === HttpStatus.UNAUTHORIZED && r.json
+    .error === 'invalid_token',
           'A. a token not typed at+jwt is refused (RFC 9068 section 4)',
           String(r.status));
   r = await at('api', token({ acr: 'mfa', iss: 'https://elsewhere.test' }));
-  t.check(r.status === 401 && r.json.error === 'invalid_token',
+  t.check(r.status === HttpStatus.UNAUTHORIZED && r.json
+    .error === 'invalid_token',
           'A. another issuer is refused', String(r.status));
   r = await at('api', token({ acr: 'mfa', cnf: { jkt: 'x' } }));
-  t.check(r.status === 401,
+  t.check(r.status === HttpStatus.UNAUTHORIZED,
           'A. a sender-constrained token is refused: no proof is checked',
           String(r.status));
   const forged = token({ acr: 'mfa' }).split('.');
@@ -302,10 +307,12 @@ async function stepUpSection(t, state, peerBase, tenant) {
                                     aud: ['https://api.test/'],
                                     exp: now + 300 }));
   r = await at('api', forged.join('.'));
-  t.check(r.status === 401, 'A. a payload that is not the signed one is ' +
+  t.check(r.status === HttpStatus.UNAUTHORIZED,
+          'A. a payload that is not the signed one is ' +
           'refused', String(r.status));
   r = await at('nobody', token({ acr: 'mfa' }));
-  t.check(r.status === 404, 'A. a resource nobody configured is 404',
+  t.check(r.status === HttpStatus.NOT_FOUND,
+          'A. a resource nobody configured is 404',
           String(r.status));
   log.debug("Leaving stepUpSection().");
 }
@@ -329,14 +336,15 @@ async function gnapSection(t, state, peerBase, port, ca, view) {
 
   let r = await gnap.rawRequest('GET', resource, {});
   const first = String(r.headers['www-authenticate'] || '');
-  t.check(r.status === 401 && /^GNAP as_uri="/.test(first) &&
+  t.check(r.status === HttpStatus.UNAUTHORIZED &&
+          /^GNAP as_uri="/.test(first) &&
           first.indexOf('as_uri="' + state.base + '/gnap"') >= 0 &&
           first.indexOf('access="ref-peer-1"') >= 0 &&
           !/error=/.test(first),
           'B. no token: the RS-first challenge (RFC 9635 9.1) with the ' +
           'registered reference and no error', first);
   r = await es.send('GET', resource, { token: 'bound' });
-  t.check(r.status === 200 && r.json.method === 'httpsig' &&
+  t.check(r.status === HttpStatus.OK && r.json.method === 'httpsig' &&
           r.json.format === 'jwt-signed' && r.json.action === 'read' &&
           r.json.token.cnf.jkt === gnapPeer.thumbprint(es.key.publicJwk) &&
           r.json.token.grant_id === 'g-bound',
@@ -344,45 +352,51 @@ async function gnapSection(t, state, peerBase, port, ca, view) {
           'accepted, and the confirmation is the key\'s RFC 7638 ' +
           'thumbprint', r.status + ' ' + r.text.slice(0, 300));
   r = await es.send('POST', resource, { token: 'bound', json: { x: 1 } });
-  t.check(r.status === 200 && r.json.action === 'write',
+  t.check(r.status === HttpStatus.OK && r.json.action === 'write',
           'B. and for write, with a body and its Content-Digest',
           r.status + ' ' + r.text.slice(0, 200));
   r = await es.send('POST', resource, { token: 'bound', json: { x: 1 },
     mutate: function (message) {
       return { body: Buffer.from(JSON.stringify({ x: 2 })) };
     } });
-  t.check(r.status === 401,
+  t.check(r.status === HttpStatus.UNAUTHORIZED,
           'B. a body changed after it was signed is refused (the digest)',
           r.status + ' ' + r.text.slice(0, 200));
   const thief = new gnap.Client({ key: gnap.newKey('ES256') });
   r = await thief.send('GET', resource, { token: 'bound' });
-  t.check(r.status === 401, 'B. the same token proved by another key is ' +
+  t.check(r.status === HttpStatus.UNAUTHORIZED,
+          'B. the same token proved by another key is ' +
           'refused', String(r.status));
   r = await es.send('GET', resource, { token: 'bound', sign: false });
-  t.check(r.status === 401, 'B. the bound token with no proof is refused',
+  t.check(r.status === HttpStatus.UNAUTHORIZED,
+          'B. the bound token with no proof is refused',
           String(r.status));
   r = await gnap.rawRequest('GET', resource,
                             { Authorization: 'Bearer bound' });
-  t.check(r.status === 401, 'B. the bound token with the Bearer scheme is ' +
+  t.check(r.status === HttpStatus.UNAUTHORIZED,
+          'B. the bound token with the Bearer scheme is ' +
           'refused', String(r.status));
   r = await es.send('GET', resource, { token: 'gone' });
-  t.check(r.status === 401 && r.json.error === 'invalid_token' &&
+  t.check(r.status === HttpStatus.UNAUTHORIZED && r.json
+    .error === 'invalid_token' &&
           /error="invalid_token"/.test(r.headers['www-authenticate']),
           'B. a token introspection calls inactive is refused',
           String(r.status));
   r = await es.send('POST', resource, { token: 'readOnly', json: {} });
-  t.check(r.status === 403 && r.json.error === 'insufficient_scope' &&
+  t.check(r.status === HttpStatus.FORBIDDEN && r.json
+    .error === 'insufficient_scope' &&
           /insufficient_scope/.test(r.headers['www-authenticate']),
           'B. write on a read-only right is 403 insufficient_scope',
           String(r.status));
   r = await gnap.rawRequest('GET', resource,
                             { Authorization: 'Bearer carry' });
-  t.check(r.status === 200 && r.json.method === 'bearer' &&
+  t.check(r.status === HttpStatus.OK && r.json.method === 'bearer' &&
           r.json.token.cnf === null && r.json.format === 'biscuit',
           'B. a bearer token with the Bearer scheme and no proof is ' +
           'accepted', r.status + ' ' + r.text.slice(0, 200));
   r = await es.send('GET', resource, { token: 'carry' });
-  t.check(r.status === 401, 'B. and refused with the GNAP scheme',
+  t.check(r.status === HttpStatus.UNAUTHORIZED,
+          'B. and refused with the GNAP scheme',
           String(r.status));
 
   for (const proof of ['jwsd', 'jws']) {
@@ -392,12 +406,12 @@ async function gnapSection(t, state, peerBase, port, ca, view) {
       access: [{ type: TYPE, actions: ['read', 'write'] }],
       format: 'jwt-signed' };
     r = await signer.send('GET', resource, { token: proof });
-    t.check(r.status === 200 && r.json.method === proof,
+    t.check(r.status === HttpStatus.OK && r.json.method === proof,
             'B. ' + proof + ': a GET proved by gnap_client.js is accepted',
             r.status + ' ' + r.text.slice(0, 200));
     r = await signer.send('POST', resource, { token: proof,
                                               json: { y: 1 } });
-    t.check(r.status === 200 && r.json.action === 'write',
+    t.check(r.status === HttpStatus.OK && r.json.action === 'write',
             'B. ' + proof + ': and a POST with a body',
             r.status + ' ' + r.text.slice(0, 200));
   }
@@ -413,19 +427,21 @@ async function gnapSection(t, state, peerBase, port, ca, view) {
                     { Authorization: 'GNAP mtls' }, null,
                     { cert: clientCert.certPem,
                       key: clientCert.privateKeyPem });
-  t.check(r.status === 200 && r.json.method === 'mtls' &&
+  t.check(r.status === HttpStatus.OK && r.json.method === 'mtls' &&
           r.json.token.cnf['x5t#S256'],
           'B. mtls: the token\'s certificate on the connection is accepted',
           r.status + ' ' + r.text.slice(0, 200));
   r = await overTls(port, ca, 'GET', tlsPath,
                     { Authorization: 'GNAP mtls' }, null, null);
-  t.check(r.status === 401, 'B. mtls: with no client certificate, refused',
+  t.check(r.status === HttpStatus.UNAUTHORIZED,
+          'B. mtls: with no client certificate, refused',
           String(r.status));
   r = await overTls(port, ca, 'GET', tlsPath,
                     { Authorization: 'GNAP mtls' }, null,
                     { cert: otherCert.certPem,
                       key: otherCert.privateKeyPem });
-  t.check(r.status === 401, 'B. mtls: with another certificate, refused',
+  t.check(r.status === HttpStatus.UNAUTHORIZED,
+          'B. mtls: with another certificate, refused',
           String(r.status));
 
   // THE SPEND, as sts_gnap_limits.js section 3 drives it.
@@ -435,33 +451,36 @@ async function gnapSection(t, state, peerBase, port, ca, view) {
     return es.send('POST', spendUrl, { token: 'spender', json: json });
   };
   r = await spend({ amount: '20', currency: 'EUR' });
-  t.check(r.status === 200 && r.json.remaining.amount === '10' &&
+  t.check(r.status === HttpStatus.OK && r.json.remaining.amount === '10' &&
           r.json.grant_id === 'g-spend' && r.json.totals.amount === '20',
           'B. spend 20 EUR of 30: 10 left, counted against the grant',
           r.status + ' ' + r.text.slice(0, 300));
   r = await spend({ amount: '20', currency: 'EUR' });
-  t.check(r.status === 403 && r.json.error === 'insufficient_scope' &&
+  t.check(r.status === HttpStatus.FORBIDDEN && r.json
+    .error === 'insufficient_scope' &&
           /insufficient_scope/.test(r.headers['www-authenticate']),
           'B. 20 more passes the limit: 403 insufficient_scope',
           r.status + ' ' + r.text.slice(0, 200));
   r = await spend({ amount: '10', currency: 'EUR', simulateFailure: true });
-  t.check(r.status === 502 && r.json.refunded === true,
+  t.check(r.status === HttpStatus.BAD_GATEWAY && r.json.refunded === true,
           'B. a failed operation is refunded', r.text.slice(0, 200));
   r = await spend({ amount: '10', currency: 'EUR' });
-  t.check(r.status === 200 && r.json.totals.amount === '30' &&
+  t.check(r.status === HttpStatus.OK && r.json.totals.amount === '30' &&
           r.json.remaining.amount === '0',
           'B. so 10 more is exactly the limit', r.text.slice(0, 200));
   r = await spend({ amount: '0.01', currency: 'EUR' });
-  t.check(r.status === 403, 'B. and a cent more is refused',
+  t.check(r.status === HttpStatus.FORBIDDEN, 'B. and a cent more is refused',
           String(r.status));
   r = await spend({ amount: '1', currency: 'USD' });
-  t.check(r.status === 403 && /EUR/.test(r.json.error_description),
+  t.check(r.status === HttpStatus.FORBIDDEN && /EUR/.test(r.json
+    .error_description),
           'B. another currency is refused, naming the allowed one',
           r.text.slice(0, 200));
   r = await gnap.rawRequest('POST', spendUrl,
                             { 'Content-Type': 'application/json' },
                             Buffer.from('{"amount":"1"}'));
-  t.check(r.status === 401, 'B. a spend with no token: the challenge',
+  t.check(r.status === HttpStatus.UNAUTHORIZED,
+          'B. a spend with no token: the challenge',
           String(r.status));
   t.equal(gnapPeer.fromUnits(gnapPeer.toUnits('0.1') +
                              gnapPeer.toUnits('0.2')), '0.3',
@@ -499,28 +518,33 @@ async function ssfSection(t, state, port, ca, view) {
       Buffer.from(body), null);
   };
   let r = await push(set({}, {}));
-  t.check(r.status === 202 && r.text === '',
+  t.check(r.status === HttpStatus.ACCEPTED && r.text === '',
           'C. a signed SET from the realm is accepted, 202 and empty',
           r.status + ' ' + r.text);
   r = await push(set({}, {}), 'Bearer wrong');
-  t.check(r.status === 401 && r.json.err === 'authentication_failed',
+  t.check(r.status === HttpStatus.UNAUTHORIZED && r.json
+    .err === 'authentication_failed',
           'C. another Authorization is authentication_failed', r.text);
   r = await push(set({ typ: 'JWT' }, {}));
-  t.check(r.status === 400 && r.json.err === 'invalid_request',
+  t.check(r.status === HttpStatus.BAD_REQUEST && r.json
+    .err === 'invalid_request',
           'C. a SET not typed secevent+jwt is refused', r.text);
   r = await push(set({}, { iss: 'https://other.test' }));
-  t.check(r.status === 400 && r.json.err === 'invalid_issuer',
+  t.check(r.status === HttpStatus.BAD_REQUEST && r.json
+    .err === 'invalid_issuer',
           'C. another issuer is invalid_issuer', r.text);
   r = await push(set({}, { aud: 'somebody-else' }));
-  t.check(r.status === 400 && r.json.err === 'invalid_audience',
+  t.check(r.status === HttpStatus.BAD_REQUEST && r.json
+    .err === 'invalid_audience',
           'C. another audience is invalid_audience', r.text);
   const tampered = set({}, {}).split('.');
   tampered[1] = b64u(JSON.stringify({ iss: state.base, aud: 'receiver-1' }));
   r = await push(tampered.join('.'));
-  t.check(r.status === 400 && r.json.err === 'invalid_key',
+  t.check(r.status === HttpStatus.BAD_REQUEST && r.json.err === 'invalid_key',
           'C. a SET whose signature does not verify is invalid_key', r.text);
   r = await push(set({}, {}), undefined, 'application/json');
-  t.check(r.status === 400, 'C. a body that is not application/' +
+  t.check(r.status === HttpStatus.BAD_REQUEST,
+          'C. a body that is not application/' +
           'secevent+jwt is refused', String(r.status));
   log.debug("Leaving ssfSection().");
 }
@@ -538,7 +562,8 @@ async function samlSection(t, state, peerBase, view) {
     view.saml.certPem, Buffer.from(u.searchParams.get('Signature'),
                                    'base64'));
   const id = (/ ID="([^"]+)"/.exec(xml) || [])[1];
-  t.check(r.status === 302 && u.pathname === '/saml2/sso' && verified &&
+  t.check(r.status === HttpStatus.FOUND && u.pathname === '/saml2/sso' &&
+          verified &&
           xml.indexOf('<saml:Issuer>' + view.saml.entityId) >= 0 &&
           xml.indexOf('AssertionConsumerServiceURL="' +
                       view.urls.saml2Acs + '"') >= 0 && !!id,
@@ -589,17 +614,18 @@ async function samlSection(t, state, peerBase, view) {
         .toString('base64'), RelayState: 'rs1' }).toString() });
   };
   r = await post(tampered);
-  t.check(r.status === 400 && !r.json.ok,
+  t.check(r.status === HttpStatus.BAD_REQUEST && !r.json.ok,
           'D. the Response with its NameID changed under the signature is ' +
           'refused', r.text.slice(0, 300));
   r = await post(signedResponse);
-  t.check(r.status === 200 && r.json.ok && r.json.nameId === 'alice' &&
+  t.check(r.status === HttpStatus.OK && r.json.ok && r.json
+    .nameId === 'alice' &&
           r.json.solicited === true && r.json.assertionSignatureValid &&
           r.json.attributes.mail[0] === 'alice@test',
           'D. the signed Response to its own request is consumed',
           r.text.slice(0, 400));
   r = await post(signedResponse);
-  t.check(r.status === 400 && /InResponseTo/.test(r.text),
+  t.check(r.status === HttpStatus.BAD_REQUEST && /InResponseTo/.test(r.text),
           'D. and the same Response again is refused: its request was ' +
           'answered', r.text.slice(0, 300));
   log.debug("Leaving samlSection().");
@@ -675,18 +701,20 @@ async function saml11Section(t, state, view) {
   };
   const bearer = 'urn:oasis:names:tc:SAML:1.0:cm:bearer';
   let r = await post(responseFor(null, bearer, 'bob'));
-  t.check(r.status === 200 && r.json.ok && r.json.nameIdentifier === 'bob' &&
+  t.check(r.status === HttpStatus.OK && r.json.ok && r.json
+    .nameIdentifier === 'bob' &&
           r.json.responseSignatureValid && r.json.assertionSignatureValid &&
           r.json.target === 'https://app.test/x',
           'F. a Browser/POST Response, signed twice, verifies through ' +
           'ResponseID and AssertionID', r.text.slice(0, 400));
   r = await post(responseFor('_nobody', bearer, 'bob'));
-  t.check(r.status === 400 && /InResponseTo/.test(r.text),
+  t.check(r.status === HttpStatus.BAD_REQUEST && /InResponseTo/.test(r.text),
           'F. one carrying InResponseTo, on a profile with no request, is ' +
           'refused', r.text.slice(0, 300));
   r = await post(responseFor(null, 'urn:oasis:names:tc:SAML:1.0:cm:' +
                                    'artifact', 'bob'));
-  t.check(r.status === 400 && /confirmation method/.test(r.text),
+  t.check(r.status === HttpStatus.BAD_REQUEST && /confirmation method/.test(r
+    .text),
           'F. one whose confirmation method is cm:artifact is refused on ' +
           'Browser/POST', r.text.slice(0, 300));
   state.saml11Response = function (requestId) {
@@ -703,7 +731,8 @@ async function saml11Section(t, state, view) {
   r = await call(acs + '?SAMLart=' + encodeURIComponent('AAEartifact') +
                  '&TARGET=x');
   const asked = state.saml11Requests[state.saml11Requests.length - 1] || '';
-  t.check(r.status === 200 && r.json.ok && r.json.nameIdentifier === 'carol' &&
+  t.check(r.status === HttpStatus.OK && r.json.ok && r.json
+    .nameIdentifier === 'carol' &&
           /<samlp:AssertionArtifact>AAEartifact</.test(asked) &&
           /Signature/.test(asked) &&
           verifiesUnder(asked, view.saml.certPem),
@@ -715,7 +744,8 @@ async function saml11Section(t, state, view) {
   // the binding registered for the shire.
   r = await call(view.urls.saml11Artifact + '?SAMLart=' +
                  encodeURIComponent('AAEartifact2') + '&TARGET=x');
-  t.check(r.status === 200 && r.json.ok && r.json.profile === 'artifact' &&
+  t.check(r.status === HttpStatus.OK && r.json.ok && r.json
+    .profile === 'artifact' &&
           r.json.nameIdentifier === 'carol',
           'F. the artifact consumer at /saml11/artifact resolves an ' +
           'artifact the same way', r.text.slice(0, 300));
@@ -764,17 +794,18 @@ async function wsfedSection(t, state, view) {
                                   wctx: 'ctx-1' }).toString() });
   };
   let r = await post(rstr('urn:test:wsfed:one'));
-  t.check(r.status === 200 && r.json.ok && r.json.subject === 'dave' &&
+  t.check(r.status === HttpStatus.OK && r.json.ok && r.json
+    .subject === 'dave' &&
           r.json.signatureValid && r.json.wctx === 'ctx-1' &&
           r.json.tokenType === 'saml11',
           'F. a WS-Federation sign-in response for this realm is accepted',
           r.text.slice(0, 300));
   r = await post(rstr('urn:test:wsfed:another'));
-  t.check(r.status === 400 && /audience/.test(r.text),
+  t.check(r.status === HttpStatus.BAD_REQUEST && /audience/.test(r.text),
           'F. one whose token is for another realm is refused',
           r.text.slice(0, 300));
   r = await post(rstr('urn:test:wsfed:one').replace('>dave<', '>eve<'));
-  t.check(r.status === 400 && !r.json.ok,
+  t.check(r.status === HttpStatus.BAD_REQUEST && !r.json.ok,
           'F. one whose subject was changed under the signature is refused',
           r.text.slice(0, 300));
   log.debug("Leaving wsfedSection().");
@@ -807,7 +838,7 @@ async function commandsSection(t, state, port, ca, view) {
     metadata: { callback_endpoint: state.base +
                                    '/oauth2/commands/callback' } }),
                      '?audsub=1');
-  t.check(r.status === 200 &&
+  t.check(r.status === HttpStatus.OK &&
           r.json.commands_supported.indexOf('suspend_async') >= 0 &&
           r.json.commands_supported.indexOf('audit_tenant') >= 0 &&
           r.json.aud_sub_required === true && r.json.roles.length === 2,
@@ -815,16 +846,18 @@ async function commandsSection(t, state, port, ca, view) {
           r.text.slice(0, 300));
   r = await send(token({}, { command: 'activate', sub: 'alice',
                              email: 'alice@example.test' }));
-  t.check(r.status === 200 && r.json.account_state === 'active' &&
+  t.check(r.status === HttpStatus.OK && r.json.account_state === 'active' &&
           /^rp-/.test(r.json.aud_sub),
           'G. activate makes the account active, with an aud_sub', r.text);
   r = await send(token({}, { command: 'activate', sub: 'alice' }));
-  t.check(r.status === 409 && r.json.error === 'incompatible_state' &&
+  t.check(r.status === HttpStatus.CONFLICT && r.json
+    .error === 'incompatible_state' &&
           r.json.account_state === 'active',
           'G. activating an active account is incompatible_state', r.text);
   r = await send(token({}, { command: 'suspend_async', sub: 'alice',
                              callback_token: 'cb-1' }));
-  t.check(r.status === 202, 'G. an _async command is answered 202',
+  t.check(r.status === HttpStatus.ACCEPTED,
+          'G. an _async command is answered 202',
           String(r.status));
   for (let i = 0; i < 40 && !state.callbacks.length; i++) {
     await new Promise(function (resolve) {
@@ -840,48 +873,56 @@ async function commandsSection(t, state, port, ca, view) {
   await send(token({}, { command: 'reactivate', sub: 'alice' }));
   await send(token({}, { command: 'activate', sub: 'bob' }));
   r = await send(token({}, { command: 'audit_tenant' }), '?drop=1');
-  t.check(r.status === 200 && /^id: 1\nevent: account-state/.test(r.text) &&
+  t.check(r.status === HttpStatus.OK && /^id: 1\nevent: account-state/.test(r
+    .text) &&
           !/command-complete/.test(r.text),
           'G. ?drop=1 closes the tenant stream after one event', r.text);
   const again = token({}, { command: 'audit_tenant' });
   r = await send(again, '?drop=1', { 'Last-Event-ID': '1' });
-  t.check(r.status === 200 && /^id: 2\nevent: account-state/.test(r.text) &&
+  t.check(r.status === HttpStatus.OK && /^id: 2\nevent: account-state/.test(r
+    .text) &&
           /id: 3\nevent: command-complete/.test(r.text),
           'G. and a resumption with Last-Event-ID completes it', r.text);
   r = await send(token({}, { command: 'metadata', metadata: {} }),
                  '?fail=1');
   const second = await send(token({}, { command: 'metadata',
                                         metadata: {} }), '?fail=1');
-  t.check(r.status === 503 && second.status === 200,
+  t.check(r.status === HttpStatus.SERVICE_UNAVAILABLE && second
+    .status === HttpStatus.OK,
           'G. ?fail=1 answers 503 once, then the command', r.status + ' ' +
           second.status);
   r = await send(token({}, { command: 'audit', sub: 'alice',
                              iss: 'https://other.test' }));
-  t.check(r.status === 401 && r.json.error === 'unrecognized_provider',
+  t.check(r.status === HttpStatus.UNAUTHORIZED && r.json
+    .error === 'unrecognized_provider',
           'G. another issuer is unrecognized_provider', r.text);
   r = await send(token({ typ: 'JWT' }, { command: 'audit', sub: 'alice' }));
-  t.check(r.status === 400 && r.json.error === 'invalid_request',
+  t.check(r.status === HttpStatus.BAD_REQUEST && r.json
+    .error === 'invalid_request',
           'G. a token not typed command+jwt is refused', r.text);
   r = await send(token({}, { command: 'audit', sub: 'alice', nonce: 'n' }));
-  t.check(r.status === 400, 'G. a Command Token with a nonce is refused',
+  t.check(r.status === HttpStatus.BAD_REQUEST,
+          'G. a Command Token with a nonce is refused',
           r.text);
   const once = token({}, { command: 'audit', sub: 'alice' });
   await send(once);
   r = await send(once);
-  t.check(r.status === 400 && /already used/.test(r.json.error_description),
+  t.check(r.status === HttpStatus.BAD_REQUEST && /already used/.test(r.json
+    .error_description),
           'G. a replayed jti is refused', r.text);
   const tampered = token({}, { command: 'audit', sub: 'alice' }).split('.');
   tampered[1] = b64u(JSON.stringify({ iss: state.base, command: 'delete' }));
   r = await send(tampered.join('.'));
-  t.check(r.status === 400 && /does not verify/.test(
+  t.check(r.status === HttpStatus.BAD_REQUEST && /does not verify/.test(
     r.json.error_description),
           'G. a token whose signature does not verify is refused', r.text);
   r = await send(token({ alg: 'HS256' }, { command: 'audit',
                                            sub: 'alice' }));
-  t.check(r.status === 400 && /asymmetric/.test(r.json.error_description),
+  t.check(r.status === HttpStatus.BAD_REQUEST && /asymmetric/.test(r.json
+    .error_description),
           'G. a symmetric alg is refused before any key', r.text);
   r = await call('http://localhost:' + port + at + '?client_id=rp-1');
-  t.check(r.status === 200 && r.json.accounts.length === 2 &&
+  t.check(r.status === HttpStatus.OK && r.json.accounts.length === 2 &&
           r.json.accounts.every(function (one) {
             return one.state === 'active';
           }), 'G. the accounts it holds are read back', r.text);
@@ -918,12 +959,12 @@ async function bclSection(t, state, port, ca, view) {
   };
   const good = token({}, {});
   let r = await send(good);
-  t.check(r.status === 200 &&
+  t.check(r.status === HttpStatus.OK &&
           /no-store/.test(String(r.headers['cache-control'])),
           'H. a Logout Token from the realm is accepted, 200 and no-store',
           r.status + ' ' + r.text);
   r = await send(good);
-  t.check(r.status === 400 && /seen before/.test(r.text),
+  t.check(r.status === HttpStatus.BAD_REQUEST && /seen before/.test(r.text),
           'H. the same jti again is refused as a replay', r.text);
   const refusals = [
     ['a token not typed logout+jwt', token({ typ: 'JWT' }, {}), /typ/],
@@ -938,21 +979,22 @@ async function bclSection(t, state, port, ca, view) {
   ];
   for (const [what, compact, why] of refusals) {
     r = await send(compact);
-    t.check(r.status === 400 && r.json && r.json.error === 'invalid_request' &&
+    t.check(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+      .error === 'invalid_request' &&
             why.test(r.json.error_description || ''),
             'H. ' + what + ' is refused', r.text);
   }
   const tampered = token({}, {}).split('.');
   tampered[1] = b64u(JSON.stringify({ iss: state.base, aud: 'rp-bcl' }));
   r = await send(tampered.join('.'));
-  t.check(r.status === 400 && /signature/.test(r.text),
+  t.check(r.status === HttpStatus.BAD_REQUEST && /signature/.test(r.text),
           'H. a token whose signature does not verify is refused', r.text);
   r = await send('a.b.c.d.e');
-  t.check(r.status === 400 && /encrypted/.test(r.text),
+  t.check(r.status === HttpStatus.BAD_REQUEST && /encrypted/.test(r.text),
           'H. an encrypted token, which the peer cannot open, is refused',
           r.text);
   r = await send(token({}, {}), 'application/json');
-  t.check(r.status === 400 && /not a form/.test(r.text),
+  t.check(r.status === HttpStatus.BAD_REQUEST && /not a form/.test(r.text),
           'H. a body that is not a form is refused', r.text);
   log.debug("Leaving bclSection().");
 }
@@ -993,10 +1035,10 @@ async function didSection(t, peerBase, port, ca, view) {
                             '/received')).json.last;
   const first = jwkOf();
   let r = await put(docOf(did, first));
-  t.check(r.status === 200 && r.json.did === did && !r.json.replaced,
+  t.check(r.status === HttpStatus.OK && r.json.did === did && !r.json.replaced,
           'I. a document is published under its DID', r.text);
   r = await overTls(port, ca, 'GET', at, {}, null, null);
-  t.check(r.status === 200 &&
+  t.check(r.status === HttpStatus.OK &&
           /application\/did\+json/.test(r.headers['content-type']) &&
           r.json.id === did &&
           r.json.verificationMethod[0].publicKeyJwk.x === first.x,
@@ -1008,15 +1050,15 @@ async function didSection(t, peerBase, port, ca, view) {
           back.json.events[0].name === 'alice',
           'I. the fetch is recorded', JSON.stringify(back.json));
   r = await put(docOf(did.replace(/alice$/, 'bob'), first));
-  t.check(r.status === 400 && /must be/.test(r.text),
+  t.check(r.status === HttpStatus.BAD_REQUEST && /must be/.test(r.text),
           'I. a document whose id is another DID is refused', r.text);
   r = await put(docOf(did, Object.assign({ d: 'secret' }, first)));
-  t.check(r.status === 400 && /private key/.test(r.text),
+  t.check(r.status === HttpStatus.BAD_REQUEST && /private key/.test(r.text),
           'I. a document carrying a private key member is refused', r.text);
   const second = jwkOf();
   r = await put(docOf(did, second));
   const again = await overTls(port, ca, 'GET', at, {}, null, null);
-  t.check(r.status === 200 && r.json.replaced === true &&
+  t.check(r.status === HttpStatus.OK && r.json.replaced === true &&
           again.json.verificationMethod[0].publicKeyJwk.x === second.x,
           'I. a replacement is served in its place', again.text);
   r = await call(peerBase + at, { method: 'DELETE' });
@@ -1024,7 +1066,8 @@ async function didSection(t, peerBase, port, ca, view) {
   back = await call(peerBase + '/peer/tenants/' + view.tenant +
                     '/received?role=did&since=' + since);
   const last = back.json.events[back.json.events.length - 1];
-  t.check(r.status === 200 && gone.status === 404 && last.found === false &&
+  t.check(r.status === HttpStatus.OK && gone.status === HttpStatus.NOT_FOUND &&
+          last.found === false &&
           last.ok === false,
           'I. a withdrawn document is a 404, recorded as not found',
           gone.text + ' ' + JSON.stringify(last));
@@ -1071,7 +1114,7 @@ async function run(t) {
                audience: 'receiver-1' },
         bcl: { clientId: 'rp-bcl' } }) });
     const view = r.json;
-    t.check(r.status === 200 && view.ok && view.gnap.key.jwk &&
+    t.check(r.status === HttpStatus.OK && view.ok && view.gnap.key.jwk &&
             !view.gnap.key.jwk.d && /BEGIN CERTIFICATE/.test(
               view.saml.certPem) && /^https:/.test(view.ssf.pushUrl),
             'a tenant is configured, and its view carries public keys only',
@@ -1086,7 +1129,7 @@ async function run(t) {
     await bclSection(t, state, running.port, ca, view);
     await didSection(t, peerBase, running.port, ca, view);
     let back = await call(peerBase + '/peer/tenants/one/received?role=ssf');
-    t.check(back.status === 200 && back.json.events.length >= 7 &&
+    t.check(back.status === HttpStatus.OK && back.json.events.length >= 7 &&
             back.json.events.every(function (row) {
               return row.role === 'ssf';
             }) && back.json.events[0].ok === true &&
@@ -1095,11 +1138,12 @@ async function run(t) {
             back.text.slice(0, 300));
     const last = back.json.last;
     back = await call(peerBase + '/peer/tenants/one/received?since=' + last);
-    t.check(back.status === 200 && back.json.events.length === 0,
+    t.check(back.status === HttpStatus.OK && back.json.events.length === 0,
             'E. and nothing after the last sequence number',
             back.text.slice(0, 200));
     back = await call(peerBase + '/peer/tenants/nobody/received');
-    t.check(back.status === 404, 'E. a tenant nobody configured is 404',
+    t.check(back.status === HttpStatus.NOT_FOUND,
+            'E. a tenant nobody configured is 404',
             String(back.status));
   } finally {
     await running.close();

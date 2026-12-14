@@ -65,13 +65,15 @@ const ROOT = path.join(__dirname, '..');
 // `exempt`: the row must have NO spelling there, for the reason given.
 const SURFACE_RULES = {
   jose: { supported: 'JWS, DPoP, JWKS (draft-ietf-jose-pq-composite-sigs)' },
-  cose: { supported: 'verification, passkeys (#2630) and the vc+cose ' +
-                     'COSE_Sign1 (#2635); a status-list CWT is exempt (E)' },
+  cose: { supported: 'verification, passkeys (#2630), the vc+cose ' +
+                     'COSE_Sign1 (#2635) and a status-list CWT (#2686)' },
   x509: { supported: 'RFC 10073' },
   httpsig: { supported: 'RFC 9421 message signatures' },
   cms: { supported: 'RFC 10082 (#2636): PKINIT and passkey evidence' },
-  xml: { exempt: 'no XML Signature identifier exists for a composite; ' +
-                 'common/crypto_impl/xmldsig.js refuses to invent one' },
+  xml: { supported: 'XML Signature on WS-Trust, SAML 2.0, SAML 1.1 and ' +
+                    'WS-Federation under PROVISIONAL identifiers (#2696, ' +
+                    'rcbj 2026-12-12), off by default and enabled per ' +
+                    'surface' },
   di: { exempt: 'the W3C quantum-resistant cryptosuites define no hybrid ' +
                 'suite' },
   tls: { exempt: 'draft-ietf-tls-composite-mldsa is a -00 working-group ' +
@@ -88,7 +90,9 @@ const FILE_EXEMPTIONS = {
     'a hybrid and is not a member kind (rcbj, 2026-12-11)',
   'common/pq_native.js': 'the ML-DSA primitive over node\'s OpenSSL; the ' +
     'composites are built on it in pq_jose.js',
-  'common/crypto_impl/xmldsig.js': 'no XML identifier exists for a composite'
+  'common/crypto_impl/xmldsig.js': 'the engine holds the standard ' +
+    'identifiers; the composites\' provisional ones (#2696) are registered ' +
+    'into it by common/crypto.js from the registry\'s PROVISIONAL_XML'
 };
 
 // The directories whose sources are this service's own code.
@@ -151,10 +155,26 @@ function hasAll(list, names) {
 
 async function run(t) {
   log.debug("Entering run().");
+  // THE TWO HYBRIDS EVERY SURFACE CARRIES, and only they. #2686 gave
+  // ML-DSA-65-ES256, ML-DSA-44-ES256 and ML-DSA-44-Ed25519 COSE identifiers
+  // and nothing else, so they are not iterated here: A2 would ask each for
+  // a `cms` spelling. RFC 10082's Table 1 does list every RFC 10073
+  // composite for CMS, but which of them this service's CMS carries is
+  // #2636's choice (the two hybrids and the RFC's own example,
+  // ML-DSA-65-ES256), and widening CMS, PKINIT, EST or an HSM is outside a
+  // COSE ticket. `hybridNames()` is an explicit list since #2686 for that
+  // reason; the COSE surfaces read `provisionalCoseIds()`, and
+  // `cose_hybrid_signing.js` and `webauthn_composite.js` hold all five.
   const HYBRIDS = registry.hybridNames();
   t.check(HYBRIDS.join(',') === 'ML-DSA-87-ES384,ML-DSA-65-ES384',
     'A0. the registry names the two hybrids, strongest first',
     JSON.stringify(HYBRIDS));
+  t.check(Object.keys(registry.provisionalCoseIds().ids).length === 5 &&
+          HYBRIDS.every(function (name) {
+            return registry.provisionalCoseIds().ids[name] !== undefined;
+          }),
+    'A0b. the COSE surfaces take five composites, the two hybrids among ' +
+    'them, without widening hybridNames()');
 
   // =========================================================================
   t.log.info('=== A. the registry\'s surfaces ===');
@@ -310,12 +330,17 @@ async function run(t) {
   [['SSH certificates',
     'the SSH drafts define ML-DSA with Ed25519 only, not P-384'],
    ['OpenPGP', 'draft-ietf-openpgp-pqc defines ML-DSA with Ed25519 and ' +
-    'Ed448, which common/crypto_impl/openpgp_pqc.js carries'],
-   ['mdoc', 'ISO 18013-5 fixes its algorithm list'],
-   ['CWT status lists', 'signed with the realm\'s status-list key, whose ' +
-    'algorithm they follow']].forEach(function (one) {
+    'Ed448, which common/crypto_impl/openpgp_pqc.js carries']]
+    .forEach(function (one) {
     t.log.info('  · exempt: ' + one[0] + ' — ' + one[1]);
   });
+  // mdoc WAS EXEMPT until #2687 (rcbj, 2026-12-12): its MSO and DeviceAuth
+  // take every hybrid now, and tests/vc_mdoc_pq.js signs and verifies each.
+  t.check(HYBRIDS.every(function (name) {
+    return registry.coseIds('cose.mdoc')
+      .indexOf(registry.byId(name).cose) >= 0;
+  }), 'E2. an mdoc\'s COSE list names the hybrids (#2687; no longer ' +
+    'exempt)');
   log.debug("Leaving run().");
 }
 

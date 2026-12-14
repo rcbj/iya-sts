@@ -53,6 +53,7 @@
 const bunyan = require('bunyan');
 const config = require('./config');
 const errorCodes = require('./error_codes');
+const HttpStatus = require('./http_status');
 
 const log = bunyan.createLogger({ name: 'sts-holder-lock' });
 config.registerLogger(log);
@@ -159,7 +160,8 @@ function create(depsIn) {
       const code = busy ? 'STS-PKI-0317' : 'STS-PKI-0318';
       log.debug("Leaving acquire(). " + (busy ? 'Busy.' : 'No store.'));
       return { ok: false, refusal: errorCodes.mark({ ok: false,
-        status: busy ? 429 : 503, errorCode: code,
+        status: busy ? HttpStatus.TOO_MANY_REQUESTS :
+          HttpStatus.SERVICE_UNAVAILABLE, errorCode: code,
         errors: [busy
           ? 'A ' + noun + ' is being issued to this holder already. Try ' +
             'again when it is done.'
@@ -278,7 +280,7 @@ function lapsedRefusal(noun) {
            String(noun || 'credential') + ' outlasted its holder\'s lock ' +
            'and was not written.');
   log.debug("Leaving lapsedRefusal().");
-  return errorCodes.mark({ ok: false, status: 503,
+  return errorCodes.mark({ ok: false, status: HttpStatus.SERVICE_UNAVAILABLE,
     errorCode: 'STS-PKI-0319',
     errors: ['Issuing the ' + String(noun || 'credential') + ' took longer ' +
              'than this service holds the holder\'s lock for, so it was ' +

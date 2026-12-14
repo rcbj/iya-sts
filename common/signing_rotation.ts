@@ -68,6 +68,7 @@ import config = require('./config');
 import realms = require('./realms');
 import errorCodes = require('./error_codes');
 import InstanceSlot = require('./instance_slot');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -824,14 +825,16 @@ class SigningRotation {
     });
     if (unknown.length) {
       log.debug("Leaving SigningRotation.requestRotation(). Unknown unit.");
-      return { ok: false, errorCode: 'STS-KEYS-0065', status: 400,
+      return { ok: false, errorCode: 'STS-KEYS-0065', status:
+        HttpStatus.BAD_REQUEST,
                why: 'Unknown signing unit(s): ' + unknown.join(', ') +
                     '. The units of this realm are ' + known.join(', ') +
                     '.' };
     }
     if (o.emergency && String(o.confirm || '') !== 'compromised') {
       log.debug("Leaving SigningRotation.requestRotation(). Unconfirmed.");
-      return { ok: false, errorCode: 'STS-KEYS-0066', status: 400,
+      return { ok: false, errorCode: 'STS-KEYS-0066', status:
+        HttpStatus.BAD_REQUEST,
                why: 'An emergency rotation revokes the keys\' certificates ' +
                     'for keyCompromise and signs everybody in the realm out; ' +
                     'confirm it by sending confirm: "compromised".' };
@@ -846,7 +849,8 @@ class SigningRotation {
     return answer.ok
       ? { ok: true, runId: answer.runId, alreadyQueued: !!answer.alreadyQueued,
           emergency: !!o.emergency, units: units }
-      : { ok: false, errorCode: answer.errorCode, status: answer.status || 400,
+      : { ok: false, errorCode: answer.errorCode, status: answer.status ||
+        HttpStatus.BAD_REQUEST,
           why: answer.why };
   }
 

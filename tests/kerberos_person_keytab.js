@@ -47,6 +47,7 @@ const nodeCrypto = require('crypto');
 
 const log = require('bunyan').createLogger({ name: 'kerberos_person_keytab',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -374,7 +375,7 @@ async function keytabChild() {
       if (String(url).slice(-5) === bad.slice(0, 5)) {
         lines.push(bad.slice(5) + ':42');
       }
-      return Promise.resolve({ ok: true, status: 200,
+      return Promise.resolve({ ok: true, status: HttpStatus.OK,
                                body: Buffer.from(lines.join('\r\n')) });
     };
     config.setOverride('risk.breachCheck', 'on');
@@ -504,7 +505,9 @@ function inAChild(t, mode) {
       STS_KEYS_KEK_FILE: kekFile
     });
   }
-  const script = 'delete process.env.CONFIG_FILE;' +
+  const script = 'const HttpStatus = require(' +
+    JSON.stringify(path.join(ROOT, 'common', 'http_status')) +
+    ');\ndelete process.env.CONFIG_FILE;' +
     '(' + keytabChild.toString() + ')().then(function (r) ' +
     '{require("fs").writeFileSync(process.env.KT_OUT, JSON.stringify(r)); ' +
     'process.exit(0); }).catch(function (e) { ' +

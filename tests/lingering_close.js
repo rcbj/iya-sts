@@ -48,6 +48,7 @@ const pool = require('../common/request_pool');
 
 const log = require('bunyan').createLogger({ name: 'lingering_close',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // How much each client tries to send, and in what pieces. Large enough that
 // most of it is still unsent when the answer comes.
@@ -65,7 +66,7 @@ function refuseEarly(armed) {
     } else {
       res.setHeader('Connection', 'close');
     }
-    res.statusCode = 303;
+    res.statusCode = HttpStatus.SEE_OTHER;
     res.setHeader('Location', '/admin/risk/upload?error=refused');
     res.setHeader('Content-Type', 'text/plain');
     res.end('refused before the body arrived');
@@ -206,22 +207,22 @@ async function checkDirect(t) {
                              port: control.address().port }));
   }
   const whole = got.filter(function (one) {
-    return one.status === 303 &&
+    return one.status === HttpStatus.SEE_OTHER &&
            one.body === 'refused before the body arrived';
   });
   t.equal(whole.length, ROUNDS, 'every answer from the lingering close is ' +
           'read whole', JSON.stringify(got.filter(function (one) {
-            return one.status !== 303;
+            return one.status !== HttpStatus.SEE_OTHER;
           })));
   t.check(got.every(function (one) {
-    return one.status !== 303 || one.connection === 'close';
+    return one.status !== HttpStatus.SEE_OTHER || one.connection === 'close';
   }), 'and says Connection: close', '');
   t.check(got.every(function (one) {
-    return one.status !== 303 || !one.writeError;
+    return one.status !== HttpStatus.SEE_OTHER || !one.writeError;
   }), 'and a client still sending after it is not reset', JSON.stringify(
     got.map(function (one) { return one.writeError; })));
   const reset = lost.filter(function (one) {
-    return one.status !== 303 || one.writeError;
+    return one.status !== HttpStatus.SEE_OTHER || one.writeError;
   });
   t.check(reset.length > 0, 'while a plain Connection: close resets it ' +
           '(the control — without it this section proves nothing)',
@@ -260,19 +261,19 @@ async function checkThroughThePool(t) {
                                 port: front.address().port }));
   }
   const whole = answers.filter(function (one) {
-    return one.status === 303 &&
+    return one.status === HttpStatus.SEE_OTHER &&
            one.body === 'refused before the body arrived';
   });
   t.equal(whole.length, ROUNDS, 'every worker\'s early answer reaches the ' +
           'client whole, not a 502 or a reset',
           JSON.stringify(answers.filter(function (one) {
-            return one.status !== 303;
+            return one.status !== HttpStatus.SEE_OTHER;
           })));
   t.check(answers.every(function (one) {
-    return one.status !== 303 || one.connection === 'close';
+    return one.status !== HttpStatus.SEE_OTHER || one.connection === 'close';
   }), 'and the client is told Connection: close', '');
   t.check(answers.every(function (one) {
-    return one.status !== 303 || !one.writeError;
+    return one.status !== HttpStatus.SEE_OTHER || !one.writeError;
   }), 'and a client still sending after it is not reset', JSON.stringify(
     answers.map(function (one) { return one.writeError; })));
   t.equal(entry.inFlight, 0, 'nothing is left in flight');
@@ -325,7 +326,7 @@ async function checkACompleteRequestIsUntouched(t) {
     });
     req.end('hi');
   });
-  t.check(answer.status === 200 && answer.body === 'ok' &&
+  t.check(answer.status === HttpStatus.OK && answer.body === 'ok' &&
           answer.connection === 'close',
           'it is answered, saying Connection: close', JSON.stringify(answer));
   t.equal(sawDestroySoon, true, 'and its socket\'s close was not replaced');
@@ -389,7 +390,7 @@ async function checkTheRace(t) {
       } else {
         res.setHeader('Connection', 'close');
       }
-      res.statusCode = 400;
+      res.statusCode = HttpStatus.BAD_REQUEST;
       res.end('refused');
     };
   };

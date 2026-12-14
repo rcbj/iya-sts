@@ -45,6 +45,7 @@ const adminActions = require('../admin-core/admin_actions');
 const log = require('bunyan').createLogger({
   name: 'rsa_floor_registration_enrollment',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const RUN = nodeCrypto.randomBytes(3).toString('hex');
 const PERSON = 'rfre-' + RUN;
@@ -201,7 +202,7 @@ async function enrollment(t) {
         'binds none', JSON.stringify(floors[0]));
     const refusal = core.rsaFloorRefusal('tls-client', 'rsa-2048');
     t.check(codeOf(refusal) === 'STS-ENROLL-0099' &&
-            Number(refusal.status) === 400 &&
+            Number(refusal.status) === HttpStatus.BAD_REQUEST &&
             /keys\.peerRsaMinBits/.test(errorsOf(refusal)),
             'B2. a 2048-bit tls-client request is refused STS-ENROLL-0099, ' +
             'naming the setting', JSON.stringify(refusal));

@@ -39,6 +39,7 @@ const path = require("path");
 const serviceTrust = require("../tools/service_trust.js");
 const testCa = require("./outbound_test_ca.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -208,7 +209,7 @@ function csrfOf(html) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await hop(null, "POST", url, { json: payload || {} });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -415,11 +416,11 @@ async function test() {
                          { json: { id: REL_ONLY } });
   check("B discovers A from the relationship's fedPeer and creates a poll " +
         "stream there", function () {
-    assert.strictEqual(stream.status, 200, stream.text.slice(0, 400));
+    assert.strictEqual(stream.status, HttpStatus.OK, stream.text.slice(0, 400));
     assert.strictEqual(stream.json.signals.config.issuer, ISSUER);
     assert.ok(stream.json.signals.streamId);
     assert.ok(stream.json.signals.pollEndpoint);
-    assert.strictEqual(only.status, 200, only.text.slice(0, 400));
+    assert.strictEqual(only.status, HttpStatus.OK, only.text.slice(0, 400));
     assert.strictEqual(only.json.signals.kind, "signals-only");
   });
 
@@ -490,7 +491,7 @@ async function test() {
   const pushStream = await hop(null, "POST",
     apiB + "/federation/signals-create-stream", { json: { id: REL_PUSH } });
   check("a push stream is created with B's endpoint", function () {
-    assert.strictEqual(pushStream.status, 200,
+    assert.strictEqual(pushStream.status, HttpStatus.OK,
                        pushStream.text.slice(0, 300));
     assert.ok(pushStream.json.signals.pushEndpointSet);
   });
@@ -510,7 +511,8 @@ async function test() {
                            "Content-Type": "application/secevent+jwt" } });
   check("the push endpoint refuses an Authorization header it did not give",
         function () {
-    assert.strictEqual(bad.status, 401, bad.text.slice(0, 200));
+    assert.strictEqual(bad.status, HttpStatus.UNAUTHORIZED, bad.text.slice(0,
+      200));
   });
 
   assert.ok(checks >= 8, "only " + checks + " checks ran");

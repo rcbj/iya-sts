@@ -50,6 +50,7 @@ const path = require('path');
 const childProcess = require('child_process');
 const nodeCrypto = require('crypto');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'script_integrity',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -194,7 +195,7 @@ function childMain() {
     };
     for (const p of Object.keys(constants)) {
       const r = await get(p, '*/*');
-      note(r.status === 200 && r.body.length > 0 &&
+      note(r.status === HttpStatus.OK && r.body.length > 0 &&
            SI.of(r.text) === sha384(r.body),
            'C. ' + p + "'s served bytes hash to the value its page draws",
            r.status);
@@ -219,7 +220,8 @@ function childMain() {
     const drawn = tagsOf(posted.text).filter(function (t) {
       return t.src;
     });
-    note(made.ok && posted.status === 200 && /<form method="post"/.test(
+    note(made.ok && posted.status === HttpStatus.OK &&
+         /<form method="post"/.test(
            posted.text) && drawn.length === 1 &&
          scriptSrc(csp).join(' ') === "'nonce-" + drawn[0].nonce + "' '" +
            drawn[0].integrity + "'" &&
@@ -420,7 +422,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   SRI_ROOT: ROOT, SRI_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

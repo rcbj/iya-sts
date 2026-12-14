@@ -37,6 +37,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'authn_api',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -94,7 +95,8 @@ function childMain() {
     let r = await screen.call({ port: port, jar: jar, method: 'GET',
                                 path: at });
     const csp = String(r.headers['content-security-policy'] || '');
-    note(/^\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(at) && r.status === 200 &&
+    note(/^\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(at) && r
+      .status === HttpStatus.OK &&
          /no-store/.test(String(r.headers['cache-control'])) &&
          r.text.indexOf('<script src="/authn/signin.js" defer integrity="') >
            0 &&
@@ -113,12 +115,14 @@ function childMain() {
          JSON.stringify(Object.keys(jar)));
     r = await screen.call({ port: port, jar: {}, method: 'GET',
                             path: '/authn/login?authn=nosuchsignin' });
-    note(r.status === 400 && r.json && r.json.error === 'invalid_request',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+      .error === 'invalid_request',
          '1d. an unknown id is refused as it always was', r.status + ' ' +
          r.text.slice(0, 200));
     r = await screen.call({ port: port, jar: {}, method: 'GET',
                             path: '/authn/signin.js' });
-    note(r.status === 200 && /javascript/.test(r.headers['content-type']) &&
+    note(r.status === HttpStatus.OK && /javascript/.test(r
+      .headers['content-type']) &&
          r.text.length > 1000 && r.text.indexOf('was not built') < 0,
          '1e. the bundle is served, built', r.status + ' ' + r.text.length);
 
@@ -131,7 +135,7 @@ function childMain() {
         return op.mirrors === m && (!action || op.action === action);
       }).length === 1;
     };
-    note(r.status === 200 && mirror('GET /authn/login') &&
+    note(r.status === HttpStatus.OK && mirror('GET /authn/login') &&
          mirror('GET /authn/select-idp') &&
          mirror('GET /authn/password-change') &&
          mirror('POST /authn/password-change', 'password-change') &&
@@ -144,7 +148,7 @@ function childMain() {
          r.text.slice(0, 400));
     r = await screen.call({ port: port, jar: {}, method: 'GET',
                             path: '/authn-api/openapi.json' });
-    note(r.status === 200 && r.json && r.json.openapi === '3.1.0' &&
+    note(r.status === HttpStatus.OK && r.json && r.json.openapi === '3.1.0' &&
          r.json.paths['/authn-api/pending/{id}/password'] &&
          r.json.paths['/authn-api/pending/{id}/password'].post.requestBody,
          '2b. the OpenAPI document is generated with the bodies',
@@ -153,7 +157,7 @@ function childMain() {
     // --- 3. the view ---------------------------------------------------------
     let opened = await screen.open({ port: port, jar: jar, at: at });
     const v = opened.view || {};
-    note(opened.status === 200 && v.screen === true &&
+    note(opened.status === HttpStatus.OK && v.screen === true &&
          typeof v.password === 'boolean' && v.keys && v.demands &&
          v.protocol === 'aa-probe' && Array.isArray(v.details) &&
          !/<[a-z]/.test(JSON.stringify(v)),
@@ -171,29 +175,36 @@ function childMain() {
     };
     r = await tryAct({ contentType: 'application/x-www-form-urlencoded',
                        body: 'username=aa-x' });
-    note(r.status === 415 && codeFree(r.text),
+    note(r.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE && codeFree(r.text),
          '4a. a body that is not JSON is refused (415)', r.status);
     r = await tryAct({ origin: null });
-    note(r.status === 403, '4b. no Origin is refused (403)', r.status);
+    note(r.status === HttpStatus.FORBIDDEN, '4b. no Origin is refused (403)', r
+      .status);
     r = await tryAct({ origin: 'https://evil.example' });
-    note(r.status === 403, '4c. another origin is refused (403)', r.status);
+    note(r.status === HttpStatus.FORBIDDEN,
+         '4c. another origin is refused (403)', r.status);
     r = await tryAct({ csrf: '' });
-    note(r.status === 403, '4d. no token is refused (403)', r.status);
+    note(r.status === HttpStatus.FORBIDDEN, '4d. no token is refused (403)', r
+      .status);
     r = await tryAct({ csrf: websecurity.tokenFor('another-session') });
-    note(r.status === 403 && codeFree(r.text),
+    note(r.status === HttpStatus.FORBIDDEN && codeFree(r.text),
          '4e. another session\'s token is refused (403)', r.status);
     r = await screen.act({ port: port, jar: {}, opened: opened, path: pw,
                            body: { username: 'aa-x' } });
-    note(r.status === 403, '4f. a browser with no session is refused, ' +
+    note(r.status === HttpStatus.FORBIDDEN,
+         '4f. a browser with no session is refused, ' +
          'whatever token it shows', r.status);
     r = await tryAct({ path: '/authn-api/pending/not*an*id/password' });
-    note(r.status === 400, '4g. a malformed id is refused', r.status);
+    note(r.status === HttpStatus.BAD_REQUEST, '4g. a malformed id is refused', r
+      .status);
     r = await tryAct({ path: '/authn-api/pending/AAAAAAAAAAAAAAAAAAAAAAAA/' +
                              'password' });
-    note(r.status === 400 && /no sign-in waiting/i.test(r.text) &&
+    note(r.status === HttpStatus.BAD_REQUEST && /no sign-in waiting/i.test(r
+      .text) &&
          codeFree(r.text), '4h. an unknown id is refused', r.text);
     r = await tryAct({ body: { username: 'aa-x', admin: '1' } });
-    note(r.status === 400, '4i. a field the operation does not take is ' +
+    note(r.status === HttpStatus.BAD_REQUEST,
+         '4i. a field the operation does not take is ' +
          'refused', r.status + ' ' + r.text.slice(0, 200));
 
     // --- 5. the acts ---------------------------------------------------------
@@ -303,7 +314,8 @@ function childMain() {
          'the code page\'s address', r.text);
     const page = await screen.openStep({ port: port, jar: tj,
                                          at: r.location });
-    note(page.shell.status === 200 && page.status === 200 && page.view &&
+    note(page.shell.status === HttpStatus.OK && page.status === HttpStatus.OK &&
+         page.view &&
          page.view.page === 'totp' && page.view.username === 'aa-tom',
          '5k. and that page is the surface\'s, drawn from its step\'s view ' +
          '(#572)', page.status + ' ' + page.text.slice(0, 200));
@@ -320,7 +332,8 @@ function childMain() {
          '5l. pwdReset answers next: password-change', r.text);
     const changeAt = r.location;
     const pc = await screen.open({ port: port, jar: pj, at: changeAt });
-    note(pc.status === 200 && pc.view && pc.view.username === 'aa-pat',
+    note(pc.status === HttpStatus.OK && pc.view && pc.view
+      .username === 'aa-pat',
          '5m. its view names the person', JSON.stringify(pc.json));
     r = await screen.changePassword({ port: port, jar: pj, at: changeAt,
       fields: { new_password: 'One-New-Pass-123!',
@@ -345,7 +358,7 @@ function childMain() {
          '5p. ticking the passkey box answers the ceremony\'s step', r.text);
     const ceremony = await screen.openStep({ port: port, jar: kj,
                                              at: r.location });
-    note(ceremony.status === 200 && ceremony.view &&
+    note(ceremony.status === HttpStatus.OK && ceremony.view &&
          ceremony.view.webauthn && ceremony.view.webauthn.mode === 'create',
          '5q. and the passkey page\'s view is its enrolment ceremony',
          ceremony.status + ' ' + ceremony.text.slice(0, 200));
@@ -373,7 +386,8 @@ function childMain() {
     // 405 since #2320 (ASVS 5.0.0 4.1.4): /authn/login is still routed for
     // GET, so a POST is a method the route does not serve. Either answer
     // means no POST handler ran, which is what this asserts.
-    note((r.status === 405 || r.status === 404) &&
+    note((r.status === HttpStatus.METHOD_NOT_ALLOWED || r
+      .status === HttpStatus.NOT_FOUND) &&
          !authn.sessionsOf('aa-old').length,
          '7. POST /authn/login is gone', r.status);
     note(typeof authnApi.operations === 'function' &&
@@ -412,7 +426,10 @@ async function run(t) {
   // with ONE session — a sign-in's answer with no account ticket on it, a
   // change of person ending the session it replaced.
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   AA_ROOT: ROOT, AA_OUT: out,
                                   STS_AUTHN_MULTIPLE_ACCOUNTS: 'false' }),

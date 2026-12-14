@@ -3581,15 +3581,43 @@ class ApplicationsPage {
     const did = facts.did;
     const url = facts.url;
     const canWrite = ctx.write;
-    const algorithms = ['ES256', 'ES384', 'EdDSA'];
+    // THE ALGORITHMS THE ANSWER OFFERS (#2714): the classical three, ES256
+    // first and checked as the default always was, and — while
+    // keys.postQuantumSigning is on — ML-DSA-44/65/87 and the seven JOSE
+    // composites, each an AKP key (RFC 9964), drawn as more radios of the
+    // same choice on a row of their own. The act refuses what the answer
+    // leaves out, so the page offers exactly what it can do.
+    const offered = Array.isArray(facts.keyAlgorithms) &&
+      facts.keyAlgorithms.length
+      ? facts.keyAlgorithms : ['ES256', 'ES384', 'EdDSA'];
+    const classical = ['ES256', 'ES384', 'EdDSA'];
+    const algorithms = offered.filter(function (alg) {
+      return classical.indexOf(alg) >= 0;
+    });
+    const pqAlgorithms = offered.filter(function (alg) {
+      return classical.indexOf(alg) < 0;
+    });
     // Each algorithm's tooltip, by a literal key apiece: the catalog test
     // reads keys out of the source, so a key built from the name would be
-    // one it could not see (#539).
+    // one it could not see (#539). A post-quantum one is ML-DSA's tooltip
+    // or a composite's, its name telling which set and which half.
     const algorithmTip = function (alg) {
+      if (/^ML-DSA-\d+$/.test(alg)) {
+        return t.html('consoleApplications.a2.tipMlDsa');
+      }
+      if (/^ML-DSA-/.test(alg)) {
+        return t.html('consoleApplications.a2.tipComposite');
+      }
       return alg === 'ES256'
         ? t.html('consoleApplications.a2.tipES256')
         : (alg === 'ES384' ? t.html('consoleApplications.a2.tipES384')
                            : t.html('consoleApplications.a2.tipEdDSA'));
+    };
+    const radio = function (alg, checked) {
+      return '<label' + kit.tip(algorithmTip(alg)) +
+        '><input type="radio" name="algorithm" value="' +
+        kit.esc(alg) + '"' + (checked ? ' checked' : '') + '> ' +
+        kit.esc(alg) + '</label>';
     };
     const anchor = where === 'credentials' ? '#credentials-did' : '#cfg-did';
     const keys = facts.methods;
@@ -3674,11 +3702,15 @@ class ApplicationsPage {
           '<span>' + t.html('consoleApplications.a2.generateKeyPair') +
           '</span> ' +
           algorithms.map(function (alg, index) {
-            return '<label' + kit.tip(algorithmTip(alg)) +
-              '><input type="radio" name="algorithm" value="' +
-              alg + '"' + (index === 0 ? ' checked' : '') + '> ' + alg +
-              '</label>';
+            return radio(alg, index === 0);
           }).join(' ') +
+          (pqAlgorithms.length
+            ? '</div><div class="formrow"><span>' +
+              t.html('consoleApplications.a2.pqKeyPair') + '</span> ' +
+              pqAlgorithms.map(function (alg) {
+                return radio(alg, false);
+              }).join(' ') + '</div><div class="formrow">'
+            : '') +
           ' <label' + kit.tip(t.html('consoleApplications.a2.replaceTip')) +
           '><input ' +
           'type="checkbox" name="replace" value="yes"> ' +

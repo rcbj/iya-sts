@@ -28,8 +28,8 @@
     "text": "Escuchas personalizadas del servicio"
   },
   "listeners.custom|description": {
-    "en": "581b3de6168d5695",
-    "text": "Escuchas HTTPS junto al puerto principal, enlazadas en cada nodo, que responden a todos los dominios bajo su prefijo: un array JSON de { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"clientAuth\", \"tls\" }. id son letras minúsculas, dígitos y guiones; publicBaseUrl el origen https bajo el que responde su balanceador de carga, sobre el que se construyen las URL de todas las aplicaciones anunciadas en ella; hostnames los nombres DNS que lleva un certificado emitido (el host de publicBaseUrl si se omite); certificateFile y privateKeyFile un certificado del operador (ambos o ninguno; sin ellos, la autoridad de certificación del dominio predeterminado emite uno y lo renueva); clientAuth none, optional (el valor predeterminado) o required, que rechaza un handshake sin un certificado de cliente que encadene al almacén de confianza; tls los ajustes TLS por escucha con sus nombres cortos (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, ...), cada uno heredando el del servicio si se omite. Vacío, el valor predeterminado, significa ninguna: el puerto principal responde a todo. No se puede eliminar una escucha que nombra listeners.applications. Ejemplo: [{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]."
+    "en": "58489abeaf4f22ee",
+    "text": "Escuchas HTTPS junto al puerto principal, enlazadas en cada nodo, que responden a todos los dominios bajo su prefijo: un array JSON de { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"certificateAlgorithms\", \"clientAuth\", \"tls\" }. id son letras minúsculas, dígitos y guiones; publicBaseUrl el origen https bajo el que responde su balanceador de carga, sobre el que se construyen las URL de todas las aplicaciones anunciadas en ella; hostnames los nombres DNS que lleva un certificado emitido (el host de publicBaseUrl si se omite); certificateFile y privateKeyFile un certificado del operador (ambos o ninguno; sin ellos, la autoridad de certificación del dominio predeterminado emite uno y lo renueva); certificateAlgorithms son entonces las claves de los certificados que emite, cualquiera de los valores de tls.certificateAlgorithms con como máximo un tamaño RSA y una curva ECDSA (ec-p256 si se omite); clientAuth none, optional (el valor predeterminado) o required, que rechaza un handshake sin un certificado de cliente que encadene al almacén de confianza; tls los ajustes TLS por escucha con sus nombres cortos (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, ...), cada uno heredando el del servicio si se omite. Vacío, el valor predeterminado, significa ninguna: el puerto principal responde a todo. No se puede eliminar una escucha que nombra listeners.applications. Ejemplo: [{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]."
   },
   "listeners.realm|label": {
     "en": "16e2d0a15946289c",
@@ -1632,8 +1632,8 @@
     "text": "Algoritmos ofrecidos"
   },
   "webauthn.algorithms|description": {
-    "en": "451d668f228090a4",
-    "text": "`pubKeyCredParams`, por orden de preferencia — los algoritmos COSE en los que este servicio aceptará una credencial. Los nombres son grafías JOSE y se asignan a identificadores COSE mediante la tabla propia de `authn/webauthn.js`, que es el módulo que verifica la firma: los poscuánticos de RFC 9964 `ML-DSA-44` (-48), `ML-DSA-65` (-49) y `ML-DSA-87` (-50); los totalmente especificados de RFC 9864 `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) y `Ed448` (-53), cuya curva se comprueba contra la clave; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); `ES256K` de RFC 8812 (-47, secp256k1); y `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) y `RS512` (-259). Una credencial cuyo algoritmo no está en esta lista se rechaza (WebAuthn Level 3 sección 7.1). Un nombre fuera de esa tabla se descarta con una advertencia en lugar de enviarse, porque ofrecer un algoritmo que este servicio no puede verificar produce una credencial que se registra y luego nunca funciona. **El valor predeterminado solicita siete, en este orden: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**; un autenticador toma el primero que admite, así que el orden es una preferencia, y cualquier otro algoritmo puede marcarse. Ciertos navegadores en Windows son incompatibles con `ES384`; desmárquelo donde se usen. `RS1` de SHA-1 (-65535) puede nombrarse, pero solo se ofrece y acepta mientras `webauthn.insecureAlgorithms` está activado (solo desarrollo); `webauthn.pqcOnly` reduce la lista a sus algoritmos poscuánticos. **Los compuestos híbridos `ML-DSA-87-ES384` y `ML-DSA-65-ES384`** (draft-ietf-jose-pq-composite-sigs-07, COSE -57 y -56) nunca se solicitan de forma predeterminada y pueden marcarse: una firma solo se verifica cuando se verifican tanto su mitad ML-DSA como su mitad ECDSA P-384. Sus identificadores COSE son la solicitud del borrador y la IANA aún no los ha asignado, y todavía pocos autenticadores crean una llave así."
+    "en": "76eceec573347508",
+    "text": "`pubKeyCredParams`, por orden de preferencia — los algoritmos COSE en los que este servicio aceptará una credencial. Los nombres son grafías JOSE y se asignan a identificadores COSE mediante la tabla propia de `authn/webauthn.js`, que es el módulo que verifica la firma: los poscuánticos de RFC 9964 `ML-DSA-44` (-48), `ML-DSA-65` (-49) y `ML-DSA-87` (-50); los totalmente especificados de RFC 9864 `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) y `Ed448` (-53), cuya curva se comprueba contra la clave; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); `ES256K` de RFC 8812 (-47, secp256k1); y `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) y `RS512` (-259). Una credencial cuyo algoritmo no está en esta lista se rechaza (WebAuthn Level 3 sección 7.1). Un nombre fuera de esa tabla se descarta con una advertencia en lugar de enviarse, porque ofrecer un algoritmo que este servicio no puede verificar produce una credencial que se registra y luego nunca funciona. **El valor predeterminado solicita siete, en este orden: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**; un autenticador toma el primero que admite, así que el orden es una preferencia, y cualquier otro algoritmo puede marcarse. Ciertos navegadores en Windows son incompatibles con `ES384`; desmárquelo donde se usen. `RS1` de SHA-1 (-65535) puede nombrarse, pero solo se ofrece y acepta mientras `webauthn.insecureAlgorithms` está activado (solo desarrollo); `webauthn.pqcOnly` reduce la lista a sus algoritmos poscuánticos. **Los cinco compuestos híbridos `ML-DSA-87-ES384` (-57), `ML-DSA-65-ES384` (-56), `ML-DSA-65-ES256` (-55), `ML-DSA-44-ES256` (-54) y `ML-DSA-44-Ed25519` (-58)** (draft-ietf-jose-pq-composite-sigs-07) nunca se solicitan de forma predeterminada y pueden marcarse: una firma solo se verifica cuando se verifican tanto su mitad ML-DSA como su mitad clásica (ECDSA P-384, ECDSA P-256 o Ed25519). Sus identificadores COSE son la solicitud del borrador y la IANA aún no los ha asignado, y todavía pocos autenticadores crean una llave así."
   },
   "webauthn.algorithms|csvValueNotes|ML-DSA-44": {
     "en": "0fed17862f33fa73",
@@ -1723,6 +1723,18 @@
     "en": "c7f28aecf84704b3",
     "text": "COSE -56 (provisional) · poscuántico híbrido: ML-DSA-65 y ECDSA P-384, ambos verificados (draft-ietf-jose-pq-composite-sigs-07)"
   },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-65-ES256": {
+    "en": "f03806072614e9ac",
+    "text": "COSE -55 (provisional) · poscuántico híbrido: ML-DSA-65 y ECDSA P-256, ambos verificados (draft-ietf-jose-pq-composite-sigs-07)"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-44-ES256": {
+    "en": "49e82058b336dc06",
+    "text": "COSE -54 (provisional) · poscuántico híbrido: ML-DSA-44 y ECDSA P-256, ambos verificados (draft-ietf-jose-pq-composite-sigs-07)"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-44-Ed25519": {
+    "en": "bebfb553f156bad3",
+    "text": "COSE -58 (provisional) · poscuántico híbrido: ML-DSA-44 y Ed25519, ambos verificados (draft-ietf-jose-pq-composite-sigs-07)"
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "Usar algoritmos inseguros (solo desarrollo)"
@@ -1736,8 +1748,8 @@
     "text": "Solicitar solo algoritmos poscuánticos"
   },
   "webauthn.pqcOnly|description": {
-    "en": "bcc393b8d8606476",
-    "text": "Activado solicita ÚNICAMENTE los algoritmos poscuánticos de llave de acceso — `ML-DSA-44` (-48), `ML-DSA-65` (-49) y `ML-DSA-87` (-50) de RFC 9964, y los compuestos híbridos `ML-DSA-87-ES384` y `ML-DSA-65-ES384` — los que de ellos nombre `webauthn.algorithms`, y los tres ML-DSA si no nombra ninguno. Una llave de acceso nueva debe ser entonces poscuántica: una creada con otro algoritmo se rechaza al registrarse (WebAuthn sección 7.1). Restringe lo que se SOLICITA: una llave clásica ya registrada sigue iniciando sesión. La mayoría de los autenticadores aún no admiten ML-DSA y no pueden registrarse mientras esto está activado."
+    "en": "b3a8ae4631520d83",
+    "text": "Activado solicita ÚNICAMENTE los algoritmos poscuánticos de llave de acceso — `ML-DSA-44` (-48), `ML-DSA-65` (-49) y `ML-DSA-87` (-50) de RFC 9964, y los cinco compuestos híbridos (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`, `ML-DSA-65-ES256`, `ML-DSA-44-ES256` y `ML-DSA-44-Ed25519`) — los que de ellos nombre `webauthn.algorithms`, y los tres ML-DSA si no nombra ninguno. Una llave de acceso nueva debe ser entonces poscuántica: una creada con otro algoritmo se rechaza al registrarse (WebAuthn sección 7.1). Restringe lo que se SOLICITA: una llave clásica ya registrada sigue iniciando sesión. La mayoría de los autenticadores aún no admiten ML-DSA y no pueden registrarse mientras esto está activado."
   },
   "webauthn.pqcAlongsideClassical|label": {
     "en": "664b4753cc8439b0",
@@ -2120,8 +2132,8 @@
     "text": "Algoritmos COSE de firma"
   },
   "cose.algorithms|description": {
-    "en": "40c6afcedd54d024",
-    "text": "Los algoritmos COSE con los que este dominio firma los CWT de listas de estado y las credenciales `vc+cose`, en orden. **Vacío, el valor por defecto, deja lo que cada caso de uso hace hoy.** Con un algoritmo híbrido (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) solo se firma donde esta lista lo nombra y `keys.postQuantumSigning` está activado, y solo lo hacen los emisores `vc+cose` híbridos de la VC API: mdoc y los CWT de listas de estado nunca usan uno. Las claves de acceso no se rigen aquí: consulte `webauthn.algorithms`."
+    "en": "dac80132fe715a07",
+    "text": "Los algoritmos COSE con los que este dominio firma los CWT de listas de estado y las credenciales `vc+cose`, en orden. **Vacío, el valor por defecto, deja lo que cada caso de uso hace hoy.** Con un algoritmo híbrido (los cinco compuestos de draft-ietf-jose-pq-composite-sigs-07, `ML-DSA-87-ES384`, `ML-DSA-65-ES384`, `ML-DSA-65-ES256`, `ML-DSA-44-ES256`, `ML-DSA-44-Ed25519`) solo se firma donde `keys.postQuantumSigning` está activado, y solo donde esta lista lo nombra o, para un CWT de lista de estado, donde lo nombra `oid4vci.credentialSigningAlgorithm`: el CWT se firma con el algoritmo de las credenciales. Los emisores `vc+cose` poscuánticos de la VC API (ML-DSA y los cinco compuestos) solo se ofrecen donde esta lista nombra su algoritmo. mdoc nunca usa un compuesto. Las claves de acceso no se rigen aquí: consulte `webauthn.algorithms`."
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
@@ -5460,8 +5472,8 @@
     "text": "Algoritmo de firma de la lista de estado de tokens de acceso"
   },
   "oauth2.accessTokenStatusListSigningAlg|description": {
-    "en": "6cbbe23648183891",
-    "text": "El algoritmo con el que se firma la lista de estado de tokens de acceso del dominio, tanto en su forma JWT como en su forma CWT, con la clave de este dominio para él; el token indica el alg y el kid, y la clave está en /oauth2/jwks. RS256 de forma predeterminada, como hasta ahora. ML-DSA-44, -65 y -87 son poscuánticos y requieren keys.postQuantumSigning activado y un servidor de recursos que los verifique; si está desactivado, o si keys.pqcOnly está activado para RS256, firma en su lugar el algoritmo predeterminado del dominio. No se ofrecen SLH-DSA ni los algoritmos ML-DSA compuestos: la forma CWT no tiene identificador para ellos. Una opción cambiada surte efecto en la siguiente obtención."
+    "en": "f456182c33ad3ba7",
+    "text": "El algoritmo con el que se firma la lista de estado de tokens de acceso del dominio, tanto en su forma JWT como en su forma CWT, con la clave de este dominio para él; el token indica el alg y el kid, y la clave está en /oauth2/jwks. RS256 de forma predeterminada, como hasta ahora. ML-DSA-44, -65 y -87 son poscuánticos y requieren keys.postQuantumSigning activado y un servidor de recursos que los verifique; si está desactivado, o si keys.pqcOnly está activado para RS256, firma en su lugar el algoritmo predeterminado del dominio. Los cinco algoritmos ML-DSA compuestos con identificador COSE se ofrecen en las mismas condiciones; SLH-DSA y los otros dos compuestos no: la forma CWT no tiene identificador para ellos. Una opción cambiada surte efecto en la siguiente obtención."
   },
   "oauth2.maxRevokedJtis|label": {
     "en": "3ab4fc47d5656fcb",
@@ -5508,32 +5520,32 @@
     "text": "Cifrado del token de actualización: gestión de claves (alg)"
   },
   "oauth2.refreshTokenEncryptionAlg|description": {
-    "en": "93e63f4a8c7ba5b2",
-    "text": "El algoritmo de gestión de claves JWE con el que se cifra todo token de actualización. Un token de actualización es un JWT firmado sellado con las claves propias de ESTE dominio y es opaco para su cliente, así que la elección es invisible fuera de este servicio. Los algoritmos RSA-OAEP usan la clave RSA del dominio, los ECDH-ES su clave EC y el resto un secreto propio del dominio. PBES2 no se ofrece: el secreto es aleatorio, así que estirarlo como una contraseña no aporta nada. Cambiarlo afecta a los tokens emitidos a partir de entonces; los ya emitidos se siguen abriendo, porque el dominio tiene una clave de cada tipo. RSA1_5 no se ofrece. Los algoritmos ML-KEM y HPKE (#82 — borradores, consulte keys.encryptionKemAlgs) sellan con un par de claves DERIVADO del secreto del dominio para ese algoritmo, nunca publicado, así que elegir uno aquí no necesita clave y no cambia nada de lo que ve un cliente; HPKE-10-KE (X-Wing) hace que un token de actualización capturado hoy esté a salvo de un futuro adversario cuántico además de uno clásico."
+    "en": "9465ee3712af3344",
+    "text": "El algoritmo de gestión de claves JWE con el que se cifra todo token de actualización. Un token de actualización es un JWT firmado sellado con las claves propias de ESTE dominio y es opaco para su cliente, así que la elección es invisible fuera de este servicio. Los algoritmos RSA-OAEP usan la clave RSA del dominio, los ECDH-ES su clave EC y el resto un secreto propio del dominio. PBES2 no se ofrece: el secreto es aleatorio, así que estirarlo como una contraseña no aporta nada. Cambiarlo afecta a los tokens emitidos a partir de entonces; los ya emitidos se siguen abriendo, porque el dominio tiene una clave de cada tipo. RSA1_5 no se ofrece. Los algoritmos ML-KEM y HPKE (#82 — borradores, consulte keys.encryptionKemAlgs) sellan con un par de claves DERIVADO del secreto del dominio para ese algoritmo, nunca publicado, así que elegir uno aquí no necesita clave y no cambia nada de lo que ve un cliente; HPKE-10-KE (X-Wing) hace que un token de actualización capturado hoy esté a salvo de un futuro adversario cuántico además de uno clásico. A256KW, el valor predeterminado, es el envoltorio de claves AES-256, que cumple CNSA 1.0; A128KW, A192KW y sus formas GCM quedan por debajo. Un servidor de autorización con nombre puede tener el suyo (refresh_token_encryption_alg)."
   },
   "oauth2.refreshTokenEncryptionEnc|label": {
     "en": "901d0b6a281af825",
     "text": "Cifrado del token de actualización: contenido (enc)"
   },
   "oauth2.refreshTokenEncryptionEnc|description": {
-    "en": "84f555c98dac2ec4",
-    "text": "El algoritmo de cifrado de contenido JWE para los tokens de actualización. Igual que el alg de arriba, se lee en cada emisión y un cambio no deja inservible ningún token ya emitido."
+    "en": "c4d43543f2ee3efa",
+    "text": "El algoritmo JWE de cifrado de contenido de los tokens de actualización. A256GCM, el valor predeterminado, es AES-256, que exige CNSA 1.0; las opciones de 128 y 192 bits quedan por debajo. Un servidor de autorización con nombre puede tener el suyo (refresh_token_encryption_enc). Como el alg anterior, se lee en cada emisión y un cambio no deja inservible ningún token ya emitido."
   },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "Cifrado del token de actualización: tamaño de clave RSA (bits)"
   },
   "oauth2.refreshTokenEncryptionKeyBits|description": {
-    "en": "12498c98e3526efc",
-    "text": "El módulo de la clave RSA con la que cada dominio cifra los tokens de actualización con RSA-OAEP. Cada dominio tiene la suya, creada con su conjunto de claves, así que un cambio llega a las claves creadas DESPUÉS y nunca a una que ya existe — rotar las claves del dominio es la forma de aplicarlo."
+    "en": "53590cbb10b71ce6",
+    "text": "El módulo de la clave RSA a la que cada dominio cifra los tokens de actualización con RSA-OAEP. 3072 de forma predeterminada en todos los modos, el mínimo de CNSA 1.0; 2048 se sigue aceptando y queda por debajo. Cada dominio tiene la suya, creada con su conjunto de claves, así que un cambio llega a las claves creadas DESPUÉS y nunca a una que ya exista: rotar las claves del dominio es la forma de aplicarlo, y un token sellado con la clave sustituida se sigue abriendo durante el periodo de gracia de la rotación."
   },
   "oauth2.refreshTokenEncryptionCurve|label": {
     "en": "181bdcb25bcbfd40",
     "text": "Cifrado del token de actualización: curva EC"
   },
   "oauth2.refreshTokenEncryptionCurve|description": {
-    "en": "af6b82e8d9ed923c",
-    "text": "La curva de la clave EC con la que cada dominio cifra los tokens de actualización con ECDH-ES. Igual que el tamaño de clave, un cambio llega a las claves creadas después."
+    "en": "909c03925d8c27e7",
+    "text": "La curva de la clave EC a la que cada dominio cifra los tokens de actualización con ECDH-ES. P-384 de forma predeterminada, la curva de CNSA 1.0; P-256 queda por debajo. Como el tamaño de clave, un cambio llega a las claves creadas después, y un token sellado con la clave que una rotación sustituye se sigue abriendo durante su periodo de gracia."
   },
   "oauth2.requireSignedRequestObject|label": {
     "en": "6ab0c82c3014c186",
@@ -6383,6 +6395,70 @@
     "en": "1b2eed0780a5fd9c",
     "text": "El SignatureMethod de toda firma XML envuelta que hace este servicio sobre una aserción o respuesta SAML 2.0 o SAML 1.1, un documento de metadatos SAML, los metadatos de WS-Federation y un AuthnRequest federado firmado — y el SigAlg de la firma en la cadena de consulta del binding HTTP Redirect. El resumen sigue al algoritmo. Los valores RSA firman con la clave XML RSA de este dominio. El resto necesitan keys.signerModel = hybrid-groups, y firman con la clave propia del grupo firmante XML: ecdsa-sha256 y ecdsa-sha384 con sus claves P-256 y P-384, y ml-dsa-44/65/87 y slh-dsa-sha2-128s con sus claves poscuánticas, bajo los identificadores del BORRADOR W3C xmldsig-more — ADVERTENCIA: un borrador, que pocos proveedores de servicios verifican todavía. En un dominio sin esa clave (o antes de que esté certificada) el dominio firma en su lugar con rsa-sha256 y lo indica una vez (#68). `rsa-sha1` está ROTO y se ofrece por el mismo motivo que rsa-1_5: proveedores de servicios desplegados aún lo exigen y una biblioteca cliente tiene derecho a probarse contra ellos. ADVERTENCIA: rsa-sha1 es SOLO PARA MODO DE DESARROLLO — en modo producto se ignora donde se lee (se usa rsa-sha256, registrado una vez, STS-CORE-0106) y definirlo se rechaza (STS-CORE-0103)."
   },
+  "wstrust.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "Algoritmo de firma XML"
+  },
+  "wstrust.signatureAlgorithm|description": {
+    "en": "746f8f38c353da24",
+    "text": "El SignatureMethod de cada firma XML que hace WS-Trust. **Vacío, el valor predeterminado, significa saml.signatureAlgorithm**, que firma cada superficie XML sin algoritmo propio. Cualquier valor que acepte saml.signatureAlgorithm, con los mismos requisitos, y dos que no acepta: ml-dsa-65-es384 y ml-dsa-87-es384, los compuestos ML-DSA + ECDSA P-384 de la RFC 10073 (#2696). ADVERTENCIA: sus identificadores XML (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) son PROVISIONALES — propios de este servicio hasta que una norma nombre uno, y cambiarán —, así que por ahora solo este servicio y el depurador los verifican. Un compuesto firma solo si wstrust.xmlComposites también lo lista, con una clave que el dominio deriva de su clave de firma XML y certifica bajo su CA emisora XML la primera vez que se pide; hasta que exista ese certificado, o si el compuesto no está listado, la superficie firma con saml.signatureAlgorithm y lo indica una vez (STS-CORE-0190)."
+  },
+  "wstrust.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Algoritmos XML compuestos (provisionales)"
+  },
+  "wstrust.xmlComposites|description": {
+    "en": "95b9bb70a70fb442",
+    "text": "Los algoritmos compuestos que usa WS-Trust (#2696), ninguno por defecto: ML-DSA-65-ES384 y ML-DSA-87-ES384 (RFC 10073) para firmar y aceptar, y ml-kem-768-x25519, ml-kem-768-p256 y ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para cifrar hacia un certificado destinatario que tenga esa clave y descifrar con una. Se habilitan aquí para WS-Trust y en ningún otro sitio; una superficie que no lista uno lo rechaza (STS-KEYS-0296). ADVERTENCIA: todo identificador XML con el que se escriben es PROVISIONAL — propio de este servicio, en el espacio de nombres de draft-eastlake-rfc9231bis-xmlsec-uris, hasta que una norma nombre uno — y cambiará. Esta lista no afecta a los algoritmos clásicos ni a los puramente poscuánticos."
+  },
+  "saml2.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "Algoritmo de firma XML"
+  },
+  "saml2.signatureAlgorithm|description": {
+    "en": "ef5a77405eab9f25",
+    "text": "El SignatureMethod de cada firma XML que hace SAML 2.0. **Vacío, el valor predeterminado, significa saml.signatureAlgorithm**, que firma cada superficie XML sin algoritmo propio. Cualquier valor que acepte saml.signatureAlgorithm, con los mismos requisitos, y dos que no acepta: ml-dsa-65-es384 y ml-dsa-87-es384, los compuestos ML-DSA + ECDSA P-384 de la RFC 10073 (#2696). ADVERTENCIA: sus identificadores XML (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) son PROVISIONALES — propios de este servicio hasta que una norma nombre uno, y cambiarán —, así que por ahora solo este servicio y el depurador los verifican. Un compuesto firma solo si saml2.xmlComposites también lo lista, con una clave que el dominio deriva de su clave de firma XML y certifica bajo su CA emisora XML la primera vez que se pide; hasta que exista ese certificado, o si el compuesto no está listado, la superficie firma con saml.signatureAlgorithm y lo indica una vez (STS-CORE-0190)."
+  },
+  "saml2.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Algoritmos XML compuestos (provisionales)"
+  },
+  "saml2.xmlComposites|description": {
+    "en": "629852e2e0430066",
+    "text": "Los algoritmos compuestos que usa SAML 2.0 (#2696), ninguno por defecto: ML-DSA-65-ES384 y ML-DSA-87-ES384 (RFC 10073) para firmar y aceptar, y ml-kem-768-x25519, ml-kem-768-p256 y ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para cifrar hacia un certificado destinatario que tenga esa clave y descifrar con una. Se habilitan aquí para SAML 2.0 y en ningún otro sitio; una superficie que no lista uno lo rechaza (STS-KEYS-0296). ADVERTENCIA: todo identificador XML con el que se escriben es PROVISIONAL — propio de este servicio, en el espacio de nombres de draft-eastlake-rfc9231bis-xmlsec-uris, hasta que una norma nombre uno — y cambiará. Esta lista no afecta a los algoritmos clásicos ni a los puramente poscuánticos."
+  },
+  "saml11.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "Algoritmo de firma XML"
+  },
+  "saml11.signatureAlgorithm|description": {
+    "en": "9f4044fc58cf0ccc",
+    "text": "El SignatureMethod de cada firma XML que hace SAML 1.1. **Vacío, el valor predeterminado, significa saml.signatureAlgorithm**, que firma cada superficie XML sin algoritmo propio. Cualquier valor que acepte saml.signatureAlgorithm, con los mismos requisitos, y dos que no acepta: ml-dsa-65-es384 y ml-dsa-87-es384, los compuestos ML-DSA + ECDSA P-384 de la RFC 10073 (#2696). ADVERTENCIA: sus identificadores XML (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) son PROVISIONALES — propios de este servicio hasta que una norma nombre uno, y cambiarán —, así que por ahora solo este servicio y el depurador los verifican. Un compuesto firma solo si saml11.xmlComposites también lo lista, con una clave que el dominio deriva de su clave de firma XML y certifica bajo su CA emisora XML la primera vez que se pide; hasta que exista ese certificado, o si el compuesto no está listado, la superficie firma con saml.signatureAlgorithm y lo indica una vez (STS-CORE-0190)."
+  },
+  "saml11.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Algoritmos XML compuestos (provisionales)"
+  },
+  "saml11.xmlComposites|description": {
+    "en": "adc978ce2f0afa49",
+    "text": "Los algoritmos compuestos que usa SAML 1.1 (#2696), ninguno por defecto: ML-DSA-65-ES384 y ML-DSA-87-ES384 (RFC 10073) para firmar y aceptar, y ml-kem-768-x25519, ml-kem-768-p256 y ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para cifrar hacia un certificado destinatario que tenga esa clave y descifrar con una. Se habilitan aquí para SAML 1.1 y en ningún otro sitio; una superficie que no lista uno lo rechaza (STS-KEYS-0296). ADVERTENCIA: todo identificador XML con el que se escriben es PROVISIONAL — propio de este servicio, en el espacio de nombres de draft-eastlake-rfc9231bis-xmlsec-uris, hasta que una norma nombre uno — y cambiará. Esta lista no afecta a los algoritmos clásicos ni a los puramente poscuánticos."
+  },
+  "wsfed.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "Algoritmo de firma XML"
+  },
+  "wsfed.signatureAlgorithm|description": {
+    "en": "59cc3e0f1f6b83a0",
+    "text": "El SignatureMethod de cada firma XML que hace WS-Federation. **Vacío, el valor predeterminado, significa saml.signatureAlgorithm**, que firma cada superficie XML sin algoritmo propio. Cualquier valor que acepte saml.signatureAlgorithm, con los mismos requisitos, y dos que no acepta: ml-dsa-65-es384 y ml-dsa-87-es384, los compuestos ML-DSA + ECDSA P-384 de la RFC 10073 (#2696). ADVERTENCIA: sus identificadores XML (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) son PROVISIONALES — propios de este servicio hasta que una norma nombre uno, y cambiarán —, así que por ahora solo este servicio y el depurador los verifican. Un compuesto firma solo si wsfed.xmlComposites también lo lista, con una clave que el dominio deriva de su clave de firma XML y certifica bajo su CA emisora XML la primera vez que se pide; hasta que exista ese certificado, o si el compuesto no está listado, la superficie firma con saml.signatureAlgorithm y lo indica una vez (STS-CORE-0190)."
+  },
+  "wsfed.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Algoritmos XML compuestos (provisionales)"
+  },
+  "wsfed.xmlComposites|description": {
+    "en": "e46faf31f2723a6f",
+    "text": "Los algoritmos compuestos que usa WS-Federation (#2696), ninguno por defecto: ML-DSA-65-ES384 y ML-DSA-87-ES384 (RFC 10073) para firmar y aceptar, y ml-kem-768-x25519, ml-kem-768-p256 y ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para cifrar hacia un certificado destinatario que tenga esa clave y descifrar con una. Se habilitan aquí para WS-Federation y en ningún otro sitio; una superficie que no lista uno lo rechaza (STS-KEYS-0296). ADVERTENCIA: todo identificador XML con el que se escriben es PROVISIONAL — propio de este servicio, en el espacio de nombres de draft-eastlake-rfc9231bis-xmlsec-uris, hasta que una norma nombre uno — y cambiará. Esta lista no afecta a los algoritmos clásicos ni a los puramente poscuánticos."
+  },
   "saml.canonicalizationAlgorithm|label": {
     "en": "49b168487cb54ffd",
     "text": "Canonicalización XML"
@@ -7024,12 +7100,60 @@
     "text": "Algoritmos del certificado de servidor"
   },
   "tls.certificateAlgorithms|description": {
-    "en": "d72109bef4da2504",
-    "text": "Qué certificados de servidor presentan el puerto principal y LDAPS: \"rsa\" (el predeterminado), y cualquiera de ml-dsa-44, ml-dsa-65 y ml-dsa-87. MÁS DE UNO ES EL AJUSTE INTERESANTE — OpenSSL 3.5 sirve el certificado que coincida con los algoritmos de firma que ofreció el CLIENTE, así que \"rsa,ml-dsa-65\" responde a un cliente normal con RSA y a uno poscuántico con ML-DSA en el mismo puerto, que es exactamente como se ejecuta una migración real. No es el predeterminado porque un certificado ML-DSA lo rechaza todo lo anterior a OpenSSL 3.5, incluido el binario openssl de estas imágenes."
+    "en": "df47aa1db59585c9",
+    "text": "Qué certificados de servidor presentan el puerto principal, LDAPS y el listener del depurador, en orden: \"rsa\" (el valor predeterminado; su tamaño es tls.selfSignedKeyBits), rsa-2048, rsa-3072 o rsa-4096 (ese tamaño, diga lo que diga tls.selfSignedKeyBits), ec-p256, ec-p384 o ec-p521 (ECDSA), ed25519 y ed448 (EdDSA), y ml-dsa-44, ml-dsa-65 y ml-dsa-87 (poscuánticos, RFC 9881). Cada uno lo emite la CA emisora TLS de este servicio. MÁS DE UNO ES LA CONFIGURACIÓN INTERESANTE: OpenSSL sirve el certificado que coincide con los algoritmos de firma que ofreció el CLIENTE, de modo que \"ec-p384,ml-dsa-87\" responde a un cliente corriente con ECDSA P-384 y a uno poscuántico con ML-DSA por el mismo puerto, que es como se hace una migración. OpenSSL guarda un certificado por tipo de clave, así que una lista puede nombrar como máximo un tamaño RSA y como máximo una curva ECDSA; dos impiden que el servicio arranque (STS-TLS-0103). No se ofrecen: SLH-DSA (OpenSSL 3.5 no tiene esquema de firma TLS para él), ML-DSA compuesto (OpenSSL no puede cargar una clave compuesta en un listener, STS-PKI-0273), brainpool y DSA (excluidos por política). El intercambio de claves es la otra mitad de una conexión poscuántica y corresponde a tls.groups. ML-DSA no es el valor predeterminado porque todo lo anterior a OpenSSL 3.5 lo rechaza. Se ignora mientras tls.certificateFile esté definido."
   },
   "tls.certificateAlgorithms|restartReason": {
     "en": "50cc7c5e884cde2f",
     "text": "los certificados se emiten cuando se enlazan las escuchas"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa": {
+    "en": "183a2ff0a97d7425",
+    "text": "RSA, de tls.selfSignedKeyBits bits · todos los clientes · el valor predeterminado"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-2048": {
+    "en": "15d17974a3ccf562",
+    "text": "RSA 2048 · todos los clientes"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-3072": {
+    "en": "ff7897ebc8bcc34d",
+    "text": "RSA 3072 · todos los clientes · el tamaño de 128 bits de seguridad"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-4096": {
+    "en": "c5ac33e003308ca0",
+    "text": "RSA 4096 · todos los clientes · negociaciones más lentas"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p256": {
+    "en": "789f883530623320",
+    "text": "ECDSA P-256 (ecdsa_secp256r1_sha256) · casi todos los clientes"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p384": {
+    "en": "4b5533be1dc7f5a9",
+    "text": "ECDSA P-384 (ecdsa_secp384r1_sha384) · casi todos los clientes · la curva de CNSA 1.0, como ES384"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p521": {
+    "en": "c5f184afc4897a90",
+    "text": "ECDSA P-521 (ecdsa_secp521r1_sha512) · menos clientes"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed25519": {
+    "en": "56f043a4a3b300cc",
+    "text": "EdDSA Ed25519 (RFC 8410) · clientes OpenSSL y Go, pocos navegadores"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed448": {
+    "en": "5b0ac7c210c9d079",
+    "text": "EdDSA Ed448 (RFC 8410) · pocos clientes"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-44": {
+    "en": "f245c47d1173dd45",
+    "text": "ML-DSA-44 (mldsa44, RFC 9881) · poscuántico · clientes OpenSSL 3.5, solo TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-65": {
+    "en": "11b9e2dc94d3c09c",
+    "text": "ML-DSA-65 (mldsa65, RFC 9881) · poscuántico · clientes OpenSSL 3.5, solo TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-87": {
+    "en": "fe14a77d93217eed",
+    "text": "ML-DSA-87 (mldsa87, RFC 9881) · poscuántico, el nivel de CNSA 2.0 · clientes OpenSSL 3.5, solo TLS 1.3"
   },
   "tls.certificateFile|label": {
     "en": "6a31c730001440c3",
@@ -7632,8 +7756,8 @@
     "text": "Algoritmo de firma de las credenciales"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "0c7bf351197fe7e1",
-    "text": "El algoritmo JWS con el que se firman las credenciales dc+sd-jwt y jwt_vc_json — incluidos los poscuánticos — y con el que se firman las listas de estado de este dominio, y el que usa la Domain Linkage Credential de la DID Configuration. El credential_signing_alg_values_supported de los metadatos lo nombra, /oauth2/jwks y /.well-known/did.json publican la clave, y el Verifier de este servicio comprueba contra él. ldp_vc es bbs-2023 y no se ve afectado. Una credencial ya emitida conserva el algoritmo con el que se firmó. oid4vc.walletCompatibility rechaza aquí uno poscuántico o compuesto. Un mso_mdoc se firma con COSE ES256 (-7) o ESP256 (-9), no con este algoritmo. ES384 por defecto (2026-12-08, #2529): CNSA 1.0 de la NSA designa ECDSA P-384 como la firma clásica; una instalación actualizada desde 1.1 conserva RS256, escrito por el script de actualización."
+    "en": "9e3df7dd005ae7aa",
+    "text": "El algoritmo JWS con el que se firman las credenciales dc+sd-jwt y jwt_vc_json — incluidos los poscuánticos — y con el que se firman las listas de estado de este dominio, y el que usa la Domain Linkage Credential de la DID Configuration. El credential_signing_alg_values_supported de los metadatos lo nombra, /oauth2/jwks y /.well-known/did.json publican la clave, y el Verifier de este servicio comprueba contra él. ldp_vc es bbs-2023 y no se ve afectado. Una credencial ya emitida conserva el algoritmo con el que se firmó. oid4vc.walletCompatibility rechaza aquí uno poscuántico o compuesto. Un mso_mdoc se firma con oid4vci.mdocSigningAlgorithm, no con este algoritmo. ES384 por defecto (2026-12-08, #2529): CNSA 1.0 de la NSA designa ECDSA P-384 como la firma clásica; una instalación actualizada desde 1.1 conserva RS256, escrito por el script de actualización."
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7682,6 +7806,14 @@
   "oid4vci.mdocIssuingAuthority|description": {
     "en": "ab81dc9a73b43680",
     "text": "El nombre en el nombre común de la CA de la autoridad emisora y el elemento issuing_authority de cada mdoc. Un inicio de sesión con billetera pide este elemento, que siempre está presente."
+  },
+  "oid4vci.mdocSigningAlgorithm|label": {
+    "en": "81d9bf54cfabb0f4",
+    "text": "Algoritmo de firma de mdoc"
+  },
+  "oid4vci.mdocSigningAlgorithm|description": {
+    "en": "32ee444928665914",
+    "text": "El algoritmo COSE con el que se firma el Mobile Security Object de un mso_mdoc que emite este dominio, y por tanto la clave que tiene su firmante del documento. ES256 (-7) por defecto, el algoritmo que verifican las billeteras ISO/IEC 18013-5; una oferta aún puede elegir ESP256 (-9) con la misma clave. Pueden elegirse ML-DSA-44, -65 y -87 (RFC 9964, COSE -48 a -50) y los compuestos ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 y ML-DSA-44-Ed25519 (draft-ietf-jose-pq-composite-sigs-07, COSE provisionales -57, -56, -55, -54 y -58): ISO/IEC 18013-5 no enumera ninguno, así que una billetera estándar no verificará ese mdoc. Una elección poscuántica la firma un firmante del documento de esa clave bajo una segunda CA emisora (IACA) ML-DSA-87, publicada en GET /oid4vci/mdoc-iaca después de la primera; los metadatos la nombran primero, antes de -7 y -9, y la lista de estado de mdoc también se firma con ella. Se rechaza, sin firmar nada en su lugar, mientras keys.postQuantumSigning esté desactivado u oid4vc.walletCompatibility esté activado."
   },
   "oid4vci.credentialCertificateHeader|label": {
     "en": "dce4ddde19bfc321",
@@ -12414,6 +12546,22 @@
   "persistence.blockReportMs|description": {
     "en": "b7495d9ad12dd1b8",
     "text": "Cuando el bucle de eventos de un hilo (el proceso frontal o un worker de solicitudes) estuvo bloqueado más de este número de milisegundos en una ventana de 10 segundos, el registro indica lo que ese hilo tenía en curso (el método y la ruta de cada solicitud, sin su cadena de consulta, y cada cuerpo de tarea del planificador con su dominio) y las más largas que terminaron en la ventana (STS-STORE-0192). Es un diagnóstico en una línea de registro y no decide nada. 0 desactiva la lista."
+  },
+  "persistence.atomicUnits|label": {
+    "en": "b524c825c786d259",
+    "text": "Revertir por completo una operación fallida"
+  },
+  "persistence.atomicUnits|description": {
+    "en": "8310454da251b474",
+    "text": "Cada solicitud HTTP, operación LDAP e intercambio KDC es una unidad de trabajo. Cuando falla (una excepción, una respuesta 5xx, un fallo de LDAP o de KDC), todo lo que cambió en memoria se restablece, y el almacén vuelve a coincidir; un rechazo que la operación eligió (un 4xx) conserva lo que escribió. Una operación que cambió lo que otra operación aún en curso había cambiado espera a esa, y se restablece y se responde con 503 y Retry-After cuando esa falla. Desactivado restablece el comportamiento anterior, en el que solo se restablecía un valor que el almacén rechazaba, y está pensado como vía de vuelta durante una versión."
+  },
+  "persistence.unitDependencyWaitMs|label": {
+    "en": "f2dd5f04426cb847",
+    "text": "Espera a una operación tras la cual esta hizo cambios (ms)"
+  },
+  "persistence.unitDependencyWaitMs|description": {
+    "en": "ec7cb53d7eb65820",
+    "text": "Cuánto espera una operación que cambió algo que otra operación aún en curso había cambiado a que esa termine antes de responderse. Pasado ese tiempo, la operación se restablece y se responde con 503 y Retry-After (STS-STORE-0196). 0 no espera. Se aplica mientras persistence.atomicUnits está activado."
   },
   "persistence.poolSize|label": {
     "en": "2475a81f21b49c54",

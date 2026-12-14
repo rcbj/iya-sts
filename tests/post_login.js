@@ -63,6 +63,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'post_login',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -372,7 +373,7 @@ function childMain() {
          'lands on the post-login step', JSON.stringify(s.answer.json));
     let opened = await openStep(s.b, s.answer);
     const v = (opened.view || {}).postLogin || {};
-    note(opened.status === 200 && v.role === undefined &&
+    note(opened.status === HttpStatus.OK && v.role === undefined &&
          v.reason === 'classical' && v.canSkip === true &&
          v.snoozeDays === 3 && v.method === 'upgrade',
          'D2. its view names the reason, the method and Skip, and no role ' +
@@ -766,7 +767,10 @@ function run(t) {
     STS_HTTPS: 'false' });
   delete env.CONFIG_FILE;
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       cwd: ROOT, env: env, encoding: 'utf8', timeout: 240000,
       maxBuffer: 256 * 1024 * 1024 });
   let findings = null;

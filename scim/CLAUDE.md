@@ -257,6 +257,12 @@ into the LDAP directory, entry for entry, with **no store of its own**.
    to the client as a missing user. `handle()` logs the original whole, which is
    the only thing that makes such a defect findable.
 
+   **A WRITE HANDLER'S IS A 500 SINCE #1590 P1**: `claimingIngress()` turns
+   anything that is not a `Types.Error` into a 500 (`STS-SCIM-0020`) before
+   scimmy sees it, because a 404 is a refusal the operation chose and commits
+   what it wrote (rcbj's Q1), and an exception half-way through a create must
+   roll its unit of work back. Egress handlers write nothing and keep the 404.
+
 
 ---
 

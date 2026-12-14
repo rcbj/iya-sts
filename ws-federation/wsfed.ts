@@ -114,6 +114,7 @@
 // ---------------------------------------------------------------------------
 
 import xmldom = require('../common/xml_parser');
+import HttpStatus = require('../common/http_status');
 const { DOMParser } = xmldom;
 // One signer and one verifier for the whole service since 2026-08-27.
 import stsCrypto = require('../common/crypto');
@@ -121,6 +122,7 @@ import ScriptIntegrity = require('../common/script_integrity');
 import RedirectNotice = require('../common/redirect_notice');
 import app = require('../common/app');
 import helpers = require('../common/helpers');
+import signaturePolicy = require('../common/signature_policy');
 import InstanceSlot = require('../common/instance_slot');
 import config = require('../common/config');
 // #523: the one name this service issues under — the metadata's entityID
@@ -936,7 +938,7 @@ class WsFederation {
               app.contentSecurityPolicy({
                 'script-src': scripts.sources() }));
     }
-    res.status(200).type('text/html').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('text/html').set('Cache-Control', 'no-store')
        .send(this.page(t.text('handoff.wsfed.signingIn.title'), inner + tag,
                        t));
     log.debug("Leaving WsFederation.sendSignInResponse().");
@@ -1035,7 +1037,8 @@ class WsFederation {
       log.debug("Leaving WsFederation.signIn(). wreqptr was used.");
       errorCodes.mark(res, 'STS-WSFED-0001');
       log.debug("Leaving WsFederation.signIn().");
-      return this.wsfedError(res, 400, 'wreqptr is not dereferenced',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                             'wreqptr is not dereferenced',
         'This request carries wreqptr, which names a URL the identity ' +
         'provider is meant to fetch the request from. This service will not ' +
         'fetch an arbitrary URL handed to it in a query parameter — that is ' +
@@ -1048,7 +1051,7 @@ class WsFederation {
       log.debug("Leaving WsFederation.signIn(). No wtrealm.");
       errorCodes.mark(res, 'STS-WSFED-0002');
       log.debug("Leaving WsFederation.signIn().");
-      return this.wsfedError(res, 400, 'wtrealm is required',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST, 'wtrealm is required',
         'A wsignin1.0 request must name the relying party it is for (section ' +
         '13.2.1). The realm becomes the assertion\'s audience restriction, ' +
         'and an assertion with no audience is one any relying party would be ' +
@@ -1072,7 +1075,8 @@ class WsFederation {
       errorCodes.mark(res, 'STS-WSFED-0021');
       log.debug("Leaving WsFederation.signIn(). The wtrealm is not " +
                 "registered.");
-      return this.wsfedError(res, 404, 'That relying party is not registered',
+      return this.wsfedError(res, HttpStatus.NOT_FOUND,
+                             'That relying party is not registered',
         'wtrealm is "' + realm + '", and no relying party is registered ' +
         'under that name in this realm. In product mode this identity ' +
         'provider issues a token only to a relying party registered ahead ' +
@@ -1093,7 +1097,8 @@ class WsFederation {
                'this relying party starts is turned off for it.');
       errorCodes.mark(res, 'STS-WSFED-0028');
       log.debug("Leaving WsFederation.signIn(). wsfed.spInitiatedSso is off.");
-      return this.wsfedError(res, 403, 'This relying party may not start a ' +
+      return this.wsfedError(res, HttpStatus.FORBIDDEN,
+                             'This relying party may not start a ' +
                                        'sign-in',
         'wtrealm is "' + realm + '". A sign-in this relying party starts ' +
         '(wa=wsignin1.0) is turned off for it — wsfed.spInitiatedSso, or ' +
@@ -1145,7 +1150,8 @@ class WsFederation {
       log.debug("Leaving WsFederation.signIn(). The wreply is not registered.");
       errorCodes.mark(res, errorCodes.codeOf(replyTo) || 'STS-WSFED-0003');
       log.debug("Leaving WsFederation.signIn().");
-      return this.wsfedError(res, 400, 'That wreply is not registered',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                             'That wreply is not registered',
                              replyTo.why);
     }
     const wreply = String(replyTo.url);
@@ -1154,7 +1160,8 @@ class WsFederation {
                 "http(s) URL.");
       errorCodes.mark(res, 'STS-WSFED-0004');
       log.debug("Leaving WsFederation.signIn().");
-      return this.wsfedError(res, 400, 'wreply must be an absolute URL',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                             'wreply must be an absolute URL',
         'wreply is "' + wreply + '". The sign-in response is a form POST to ' +
         'that address, and a relative or non-http(s) value posts back to ' +
         'this service instead — which looks exactly like a relying party ' +
@@ -1167,7 +1174,8 @@ class WsFederation {
                 "was asked for.");
       errorCodes.mark(res, 'STS-WSFED-0005');
       log.debug("Leaving WsFederation.signIn().");
-      return this.wsfedError(res, 400, 'That token type is not offered',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                             'That token type is not offered',
         'This request asked for "' + asked.error + '" (from ' + asked.from +
         '). ' +
         'This identity provider issues SAML 1.1 ' +
@@ -1190,7 +1198,8 @@ class WsFederation {
                 "service cannot perform.");
       errorCodes.mark(res, 'STS-WSFED-0006');
       log.debug("Leaving WsFederation.signIn().");
-      return this.wsfedError(res, 400, 'That authentication method is not ' +
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                             'That authentication method is not ' +
                                        'available',
         'wauth asked for "' + wauth + '". This identity provider can ' +
         'perform a password sign-in, a sign-in with a security key, a ' +
@@ -1227,7 +1236,7 @@ class WsFederation {
                 params.authn_error);
       errorCodes.mark(res, 'STS-WSFED-0007');
       log.debug("Leaving WsFederation.signIn().");
-      return this.wsfedError(res, 200, 'Sign-in cancelled',
+      return this.wsfedError(res, HttpStatus.OK, 'Sign-in cancelled',
         // Text, escaped once where it is drawn (as diagnostics, #1327).
         'The sign-in did not complete — the authentication service reported "' +
         String(params.authn_error_description || params.authn_error) +
@@ -1248,7 +1257,8 @@ class WsFederation {
       log.debug("Leaving WsFederation.signIn(). wfresh was not a number.");
       errorCodes.mark(res, 'STS-WSFED-0008');
       log.debug("Leaving WsFederation.signIn().");
-      return this.wsfedError(res, 400, 'wfresh must be a number of minutes',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                             'wfresh must be a number of minutes',
         'wfresh is "' + params.wfresh + '". Section 13.2.1 makes it the ' +
         'maximum age of the authentication in MINUTES, with 0 meaning ' +
         '"authenticate now" — it is not a number of seconds and it is not a ' +
@@ -1317,7 +1327,8 @@ class WsFederation {
                   "step-up.");
         errorCodes.mark(res, 'STS-WSFED-0030');
         log.debug("Leaving WsFederation.signIn().");
-        return this.wsfedError(res, 400, 'The class was not earned',
+        return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                               'The class was not earned',
           'wauth asked for "' + wauth + '". You were asked to sign in ' +
           'again with ' + which + ', and the session that came back ' +
           'still had not earned that class. This service will not claim ' +
@@ -1331,7 +1342,8 @@ class WsFederation {
                   "token and the session still has none after the step-up.");
         errorCodes.mark(res, 'STS-WSFED-0009');
         log.debug("Leaving WsFederation.signIn().");
-        return this.wsfedError(res, 400, 'No security key was used',
+        return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                               'No security key was used',
           'wauth asked for "' + wauth + '". You were asked to sign in again ' +
           'with a security key, and the session that came back still used ' +
           'none. This service will not claim a key that was never ' +
@@ -1345,7 +1357,7 @@ class WsFederation {
                 "the step-up.");
       errorCodes.mark(res, 'STS-WSFED-0010');
       log.debug("Leaving WsFederation.signIn().");
-      return this.wsfedError(res, 400, 'Still one factor',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST, 'Still one factor',
         'wauth asked for "' + wauth + '". You were asked to sign in again ' +
         'with a second factor, and the session that came back still has ONE ' +
         'factor. This service will not claim a second factor that did not ' +
@@ -1406,12 +1418,14 @@ class WsFederation {
         });
         authn.holdPresentation(session);
         log.debug("Leaving WsFederation.signIn(). To the consent screen.");
-        return res.set('Cache-Control', 'no-store').redirect(303, toScreen);
+        return res.set('Cache-Control', 'no-store')
+          .redirect(HttpStatus.SEE_OTHER, toScreen);
       }
       if (consentStep.action === 'refuse') {
         errorCodes.mark(res, 'STS-WSFED-0031');
         log.debug("Leaving WsFederation.signIn(). No consent.");
-        return this.wsfedError(res, 403, 'Not signed in', consentStep.why);
+        return this.wsfedError(res, HttpStatus.FORBIDDEN, 'Not signed in',
+                               consentStep.why);
       }
       log.debug("The session stands, so the sign-in response goes out now.");
       notePresented(session, 'WS-Federation', req, realm);
@@ -1538,7 +1552,7 @@ class WsFederation {
         : [{ label: 'wfresh', value: String(params.wfresh),
              note: fresh.why }])
     });
-    res.set('Cache-Control', 'no-store').redirect(303, where);
+    res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER, where);
     log.debug("Leaving WsFederation.signIn(). To the authentication service, " +
               "returning to " +
               returnTo + ".");
@@ -1628,7 +1642,7 @@ class WsFederation {
     if (!named) {
       errorCodes.mark(res, 'STS-WSFED-0002');
       log.debug("Leaving WsFederation.initiate(). No relying party named.");
-      return this.wsfedError(res, 400, 'wtrealm is required',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST, 'wtrealm is required',
         'An identity-provider-initiated sign-in names the relying party it ' +
         'is for: ' + INITIATE_PATH + '/{rp}, or ' + INITIATE_PATH +
         '?wtrealm=…, with the relying party\'s identifier or slug.');
@@ -1639,7 +1653,8 @@ class WsFederation {
                named + '" is not a registered relying party.');
       errorCodes.mark(res, 'STS-WSFED-0024');
       log.debug("Leaving WsFederation.initiate(). Not registered.");
-      return this.wsfedError(res, 404, 'That relying party is not registered',
+      return this.wsfedError(res, HttpStatus.NOT_FOUND,
+                             'That relying party is not registered',
         '"' + named + '" names no relying party registered in this realm. ' +
         'This identity provider starts a sign-in only to a registered ' +
         'relying party, in every mode, because the response goes only to ' +
@@ -1651,7 +1666,8 @@ class WsFederation {
       errorCodes.mark(res, 'STS-WSFED-0025');
       log.debug("Leaving WsFederation.initiate(). wsfed.idpInitiatedSso is " +
                 "off.");
-      return this.wsfedError(res, 403, 'This identity provider may not start ' +
+      return this.wsfedError(res, HttpStatus.FORBIDDEN,
+                             'This identity provider may not start ' +
                                        'a sign-in here',
         'A sign-in to "' + realm + '" that starts at this identity provider ' +
         'is turned off — wsfed.idpInitiatedSso, or wsfedIdpInitiatedSso on ' +
@@ -1663,7 +1679,8 @@ class WsFederation {
                realm + '" that named a wreply.');
       errorCodes.mark(res, 'STS-WSFED-0026');
       log.debug("Leaving WsFederation.initiate(). A wreply was sent.");
-      return this.wsfedError(res, 400, 'wreply is not accepted here',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                             'wreply is not accepted here',
         'An identity-provider-initiated sign-in posts only to the reply ' +
         'address registered for "' + realm + '" (wsfedReplyUrl). It is ' +
         'refused rather than ignored, so that whoever built this link learns ' +
@@ -1676,7 +1693,8 @@ class WsFederation {
       errorCodes.mark(res, 'STS-WSFED-0027');
       log.debug("Leaving WsFederation.initiate(). No registered reply " +
                 "address.");
-      return this.wsfedError(res, 400, 'No reply address is registered',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                             'No reply address is registered',
         (wreply ? 'The first wsfedReplyUrl registered for "' + realm +
                   '" is "' + wreply + '", which is not an absolute http(s) ' +
                   'URL.'
@@ -1706,7 +1724,8 @@ class WsFederation {
       errorCodes.mark(res, 'STS-WSFED-0005');
       log.debug("Leaving WsFederation.initiate(). An unsupported token " +
                 "type was asked for.");
-      return this.wsfedError(res, 400, 'That token type is not offered',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                             'That token type is not offered',
         'This link asked for "' + asked.error + '" (from ' + asked.from +
         '). This identity provider issues SAML 1.1 (' + SAML11_TOKEN_TYPE +
         ') and SAML 2.0 (' + SAML2_TOKEN_TYPE + ') assertions.');
@@ -1720,7 +1739,7 @@ class WsFederation {
       errorCodes.mark(res, 'STS-WSFED-0007');
       log.debug("Leaving WsFederation.initiate(). The sign-in did not " +
                 "complete: " + query.authn_error);
-      return this.wsfedError(res, 200, 'Sign-in cancelled',
+      return this.wsfedError(res, HttpStatus.OK, 'Sign-in cancelled',
         'The sign-in did not complete — the authentication service ' +
         'reported "' + String(query.authn_error_description ||
                               query.authn_error) +
@@ -1764,7 +1783,8 @@ class WsFederation {
             note: 'echoed back byte for byte and never interpreted.' }
         ]
       });
-      res.set('Cache-Control', 'no-store').redirect(303, where);
+      res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                    where);
       log.debug("Leaving WsFederation.initiate(). To the authentication " +
                 "service, returning to " + returnTo + ".");
       return;
@@ -1791,12 +1811,14 @@ class WsFederation {
       });
       authn.holdPresentation(session);
       log.debug("Leaving WsFederation.initiate(). To the consent screen.");
-      return res.set('Cache-Control', 'no-store').redirect(303, toScreen);
+      return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                           toScreen);
     }
     if (consentStep.action === 'refuse') {
       errorCodes.mark(res, 'STS-WSFED-0031');
       log.debug("Leaving WsFederation.initiate(). No consent.");
-      return this.wsfedError(res, 403, 'Not signed in', consentStep.why);
+      return this.wsfedError(res, HttpStatus.FORBIDDEN, 'Not signed in',
+                             consentStep.why);
     }
     // SINGLE SIGN-ON, for `signIn()`'s reason: CAEP's `session-presented`
     // is about the session, whichever door presented it.
@@ -1896,7 +1918,8 @@ class WsFederation {
       });
       log.debug("Leaving WsFederation.issueSignInResponse(). A re-prompt " +
                 "for an allowed sign-in mechanism.");
-      return res.set('Cache-Control', 'no-store').redirect(303, where);
+      return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                           where);
     }
     // A STEP-UP ON RISK IS A SIGN-IN, NOT AN ERROR (#62 P3), at the
     // identity-provider-initiated link (#712) — the authorization endpoint's
@@ -1942,7 +1965,8 @@ class WsFederation {
       });
       log.debug("Leaving WsFederation.issueSignInResponse(). A step-up on " +
                 "risk.");
-      return res.set('Cache-Control', 'no-store').redirect(303, where);
+      return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                           where);
     }
     if (!roleAnswer.allowed) {
       log.info('wsfed: the issuance policy refused a token for "' +
@@ -1961,7 +1985,8 @@ class WsFederation {
                                                : 'STS-WSFED-0018')
           : (riskStepUp ? 'STS-WSFED-0029' : 'STS-WSFED-0011')));
       log.debug("Leaving WsFederation.issueSignInResponse().");
-      return this.wsfedError(res, 403, 'Refused by policy', roleAnswer.why,
+      return this.wsfedError(res, HttpStatus.FORBIDDEN, 'Refused by policy',
+                             roleAnswer.why,
         (t) => '<p>' + t.html('wsfedErrors.policy.note') + '</p>');
     }
 
@@ -2296,7 +2321,7 @@ class WsFederation {
                          { realm: String(params.wtrealm || ''),
                            count: sessions.length }) + '</p><ul>' + links +
       '</ul>';
-    res.status(200).type('text/html').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('text/html').set('Cache-Control', 'no-store')
        .send(this.page(t.text('handoff.wsfed.chooseAccount.title'), inner,
                        t));
     log.debug("Leaving WsFederation.askWhichAccount().");
@@ -2386,7 +2411,7 @@ class WsFederation {
     // /logout's, for the same pings), and only that clause.
     res.set('Content-Security-Policy',
             app.contentSecurityPolicy({ 'img-src': '*' }));
-    res.status(200).type('text/html').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('text/html').set('Cache-Control', 'no-store')
        .send(this.page(t.text('handoff.wsfed.signedOut.title'), inner, t));
     log.debug("Leaving WsFederation.signOut(). " + names.length + " cleanup " +
                                                      "request(s) on the page.");
@@ -2424,7 +2449,8 @@ class WsFederation {
 
     if (!wa) {
       log.debug("Leaving the passive requestor endpoint. Describing itself.");
-      return this.sendPage(res, 200, 'WS-Federation passive requestor endpoint',
+      return this.sendPage(res, HttpStatus.OK,
+                           'WS-Federation passive requestor endpoint',
                            this.descriptionPage(baseUrlOf(req)));
     }
     if (wa === WA_SIGN_IN) {
@@ -2450,7 +2476,8 @@ class WsFederation {
           "implemented.");
       errorCodes.mark(res, 'STS-WSFED-0012');
       log.debug("Leaving WsFederation.passiveRequestor().");
-      return this.wsfedError(res, 501, 'That service is not implemented',
+      return this.wsfedError(res, HttpStatus.NOT_IMPLEMENTED,
+                             'That service is not implemented',
         wa === WsModel.term('wsfed.request', 'attribute')
           ? 'wattr1.0 is the attribute service (section 3.2/13.3): a relying ' +
             'party asking the identity provider for more claims about a ' +
@@ -2470,7 +2497,8 @@ class WsFederation {
     log.debug("Leaving the passive requestor endpoint. An unknown wa: " + wa);
     errorCodes.mark(res, 'STS-WSFED-0013');
     log.debug("Leaving WsFederation.passiveRequestor().");
-    return this.wsfedError(res, 400, 'Unknown wa', 'This endpoint does not ' +
+    return this.wsfedError(res, HttpStatus.BAD_REQUEST, 'Unknown wa',
+                           'This endpoint does not ' +
                                                    'understand wa="' + wa +
                                                    '".',
       (t) => '<h2>' + t.html('wsfedErrors.understands.heading') +
@@ -2626,7 +2654,8 @@ class WsFederation {
     // in development mode the key is regenerated on every start, so a cached
     // copy describes a key that is gone and the failure looks like a broken
     // signature rather than a stale document.
-    res.status(200).type('application/xml').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('application/xml').set('Cache-Control',
+                                                          'no-store')
        .send(document);
     log.debug("Leaving WsFederation.sendMetadata().");
   }
@@ -2862,6 +2891,13 @@ class WsFederation {
   registerRoutes(app: RouteApp): void {
     const { baseUrlOf, errorCodes, log, logArtifact, parseBody } = this.deps;
     log.debug("Entering WsFederation.registerRoutes().");
+    // EVERY WS-FEDERATION ROUTE IS ITS XML SURFACE (#2696): what it signs —
+    // the SAML assertion in a wresult and the metadata — follows wsfed.*.
+    // A test's stand-in registrar may have no `use`.
+    if (typeof (app as any).use === 'function') {
+      (app as any).use([PASSIVE_PATH, '/FederationMetadata'],
+        signaturePolicy.xmlSurfaceMiddleware('wsfed'));
+    }
 
     app.get('/wsfed/autopost.js', (req, res) => {
       log.debug("Serving the WS-Federation sign-in response auto-post script.");
@@ -2913,7 +2949,8 @@ class WsFederation {
       const rp = this.relyingPartyOfSegment(req.params.rp);
       if (!rp) {
         errorCodes.mark(res, 'STS-WSFED-0019');
-        res.status(404).type('text/plain').set('Cache-Control', 'no-store')
+        res.status(HttpStatus.NOT_FOUND).type('text/plain').set('Cache-Control',
+          'no-store')
            .send('There is no WS-Federation relying party registered here ' +
                  'as "' + String(req.params.rp) + '", so it has no ' +
                  'metadata of its own: a wtrealm nobody registered is ' +

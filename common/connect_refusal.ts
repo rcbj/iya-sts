@@ -40,6 +40,8 @@
 import bunyan = require('bunyan');
 import config = require('./config');
 import errorCodes = require('./error_codes');
+import HttpStatus = require('./http_status');
+import ResponseHandler = require('./response_handler');
 
 const log = bunyan.createLogger({ name: 'sts-connect-refusal' });
 config.registerLogger(log);
@@ -93,7 +95,8 @@ export = class ConnectRefusal {
     ConnectRefusal.audited(req, label);
     if (resOrSocket && typeof resOrSocket.writeHead === 'function') {
       errorCodes.mark(resOrSocket, 'STS-HTTP-0025');
-      resOrSocket.writeHead(501, {
+      ResponseHandler.prepare(req, resOrSocket);
+      resOrSocket.writeHead(HttpStatus.NOT_IMPLEMENTED, {
         'content-type': 'text/plain; charset=utf-8',
         'content-length': String(Buffer.byteLength(BODY)),
         'cache-control': 'no-store',
@@ -109,6 +112,8 @@ export = class ConnectRefusal {
       return;
     }
     errorCodes.mark(socket, 'STS-HTTP-0025');
+    // Empty when nothing is registered, so the bytes stay what they were.
+    const extra = ResponseHandler.extraLines(req);
     socket.end('HTTP/1.1 501 Not Implemented\r\n' +
                'Date: ' + new Date().toUTCString() + '\r\n' +
                'Content-Type: text/plain; charset=utf-8\r\n' +
@@ -116,6 +121,7 @@ export = class ConnectRefusal {
                'Cache-Control: no-store\r\n' +
                'Content-Security-Policy: ' + POLICY + '\r\n' +
                'X-Content-Type-Options: nosniff\r\n' +
+               extra +
                'Connection: close\r\n\r\n' + BODY);
     log.debug("Leaving ConnectRefusal.answer(). HTTP/1.1.");
   }

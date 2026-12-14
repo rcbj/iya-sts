@@ -62,6 +62,7 @@ const registry = require("./sts_applications.js");
 const consentScreen = require("./consent_screen.js");
 const portalSignin = require("./portal_signin.js");
 const walletSignin = require("./wallet_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -251,7 +252,7 @@ async function hop(who, method, url, opts) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await hop(null, "POST", url, { json: payload || {} });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -319,7 +320,7 @@ async function subjects() {
   log.debug("Entering subjects().");
   const r = await hop(null, "GET", api + "/users/self-issued-subjects?user=" +
                       encodeURIComponent(HOLDER));
-  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   log.debug("Leaving subjects().");
   return r.json.subjects || [];
 }
@@ -338,7 +339,8 @@ async function enrolByProof(who, key) {
   log.debug("Entering enrolByProof().");
   const door = (await walletSignin.start(base, who,
                                          { siop: "1", enrol: "1" })).door;
-  assert.strictEqual(door.status, 303, "the enrolment did not start: " +
+  assert.strictEqual(door.status, HttpStatus.SEE_OTHER,
+                     "the enrolment did not start: " +
                      door.status + " " + String(door.text).slice(0, 300));
   const state = walletSignin.fromWaitUrl(door.location).state;
   const waiting = await walletSignin.view(base, who, state);
@@ -353,7 +355,7 @@ async function enrolByProof(who, key) {
     form: walletSignin.answerForm(request, {
       state: request.state,
       id_token: selfIssued(key, request.client_id, request.nonce) }) });
-  assert.strictEqual(answered.status, 200, "the wallet's answer: " +
+  assert.strictEqual(answered.status, HttpStatus.OK, "the wallet's answer: " +
                      answered.text.slice(0, 300));
   const collected = await walletSignin.collect(base, who,
                                                answered.json.redirect_uri);
@@ -365,7 +367,7 @@ async function issuerMetadata() {
   log.debug("Entering issuerMetadata().");
   const r = await hop(null, "GET",
                       base + "/.well-known/openid-credential-issuer");
-  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   log.debug("Leaving issuerMetadata().");
   return r.json;
 }
@@ -395,7 +397,8 @@ async function requestCredential(meta, configId, accessToken, key, how) {
 function refusedProof(r) {
   log.debug("Entering refusedProof().");
   log.debug("Leaving refusedProof().");
-  return r.status === 400 && r.json && r.json.error === "invalid_proof" &&
+  return r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+    .error === "invalid_proof" &&
          !r.credential;
 }
 
@@ -499,7 +502,8 @@ async function test() {
   check("the proved did:jwk lands the person on /portal/self-issued and is " +
         "listed as proved by the wallet; the administrator's as by value",
         function () {
-    assert.strictEqual(enrolled.status, 303, String(enrolled.text)
+    assert.strictEqual(enrolled.status, HttpStatus.SEE_OTHER, String(enrolled
+      .text)
       .slice(0, 300));
     assert.ok(/\/portal\/self-issued\?enrolled=1/.test(enrolled.location),
               enrolled.location);
@@ -519,10 +523,10 @@ async function test() {
     { action: "prefer", subject: byValue.did });
   check("a DID enrolled by value cannot be preferred, by an administrator " +
         "or from the portal", function () {
-    assert.ok(adminPrefer.status >= 400 ||
+    assert.ok(adminPrefer.status >= HttpStatus.BAD_REQUEST ||
               (adminPrefer.json && adminPrefer.json.ok === false),
               adminPrefer.status + " " + adminPrefer.text.slice(0, 300));
-    assert.ok(portalPreferByValue.status >= 400 ||
+    assert.ok(portalPreferByValue.status >= HttpStatus.BAD_REQUEST ||
               !(portalPreferByValue.json && portalPreferByValue.json.ok),
               portalPreferByValue.status + " " +
               String(portalPreferByValue.text).slice(0, 300));
@@ -553,7 +557,7 @@ async function test() {
   });
   const info = await userinfo(released.accessToken);
   check("and in the UserInfo response", function () {
-    assert.strictEqual(info.status, 200, info.text.slice(0, 300));
+    assert.strictEqual(info.status, HttpStatus.OK, info.text.slice(0, 300));
     assert.strictEqual(info.json.did, proved.did, info.text.slice(0, 400));
   });
   const introspected = await hop(null, "POST", base + "/oauth2/introspect", {
@@ -565,7 +569,7 @@ async function test() {
       assert.strictEqual(payloadOf(released.accessToken).did, undefined,
                          JSON.stringify(payloadOf(released.accessToken)));
     }
-    assert.strictEqual(introspected.status, 200,
+    assert.strictEqual(introspected.status, HttpStatus.OK,
                        introspected.text.slice(0, 300));
     assert.strictEqual(introspected.json.active, true,
                        introspected.text.slice(0, 300));
@@ -584,7 +588,7 @@ async function test() {
     assert.ok(byClaims.idClaims, "no ID Token: " + byClaims.landed);
     assert.strictEqual(byClaims.idClaims.did, undefined,
                        JSON.stringify(byClaims.idClaims));
-    assert.strictEqual(byClaimsInfo.status, 200,
+    assert.strictEqual(byClaimsInfo.status, HttpStatus.OK,
                        byClaimsInfo.text.slice(0, 300));
     assert.strictEqual(byClaimsInfo.json.did, undefined,
                        byClaimsInfo.text.slice(0, 300));
@@ -631,7 +635,8 @@ async function test() {
     assert.ok(afterClear.idClaims, "no ID Token: " + afterClear.landed);
     assert.strictEqual(afterClear.idClaims.did, undefined,
                        JSON.stringify(afterClear.idClaims));
-    assert.strictEqual(oldInfo.status, 200, oldInfo.text.slice(0, 300));
+    assert.strictEqual(oldInfo.status, HttpStatus.OK, oldInfo.text.slice(0,
+      300));
     assert.strictEqual(oldInfo.json.did, undefined,
                        oldInfo.text.slice(0, 300));
   });
@@ -653,7 +658,7 @@ async function test() {
                                      { kid: proved.kid });
   check("a dc+sd-jwt for a proof naming the proved did:jwk by kid carries " +
         "cnf.kid, the DID URL", function () {
-    assert.strictEqual(sd.status, 200, sd.text.slice(0, 400));
+    assert.strictEqual(sd.status, HttpStatus.OK, sd.text.slice(0, 400));
     const issued = payloadOf(String(sd.credential).split("~")[0]);
     assert.deepStrictEqual(issued.cnf, { kid: proved.kid },
                            JSON.stringify(issued.cnf));
@@ -662,7 +667,7 @@ async function test() {
                                      { kid: proved.kid });
   check("a jwt_vc_json for it names the DID as sub and " +
         "credentialSubject.id, with cnf.kid", function () {
-    assert.strictEqual(jv.status, 200, jv.text.slice(0, 400));
+    assert.strictEqual(jv.status, HttpStatus.OK, jv.text.slice(0, 400));
     const issued = payloadOf(jv.credential);
     assert.strictEqual(issued.sub, proved.did, JSON.stringify(issued)
       .slice(0, 400));
@@ -697,7 +702,8 @@ async function test() {
                                            stranger, { kid: stranger.kid });
   check("a configuration bound to a key binds a kid proof to the key it " +
         "names, whoever's DID it is", function () {
-    assert.strictEqual(keyBound.status, 200, keyBound.text.slice(0, 400));
+    assert.strictEqual(keyBound.status, HttpStatus.OK, keyBound.text.slice(0,
+      400));
     const issued = payloadOf(String(keyBound.credential).split("~")[0]);
     assert.ok(issued.cnf && issued.cnf.jwk &&
               issued.cnf.jwk.x === stranger.jwk.x,
@@ -730,11 +736,12 @@ async function test() {
     await userinfo(fresh.accessToken) : null;
   check("UserInfo for a disabled account carries no did (or is refused)",
         function () {
-    assert.strictEqual(reEnrolled.status, 303, String(reEnrolled.text)
+    assert.strictEqual(reEnrolled.status, HttpStatus.SEE_OTHER,
+                       String(reEnrolled.text)
       .slice(0, 300));
     assert.strictEqual(fresh.idClaims && fresh.idClaims.did, proved.did,
                        "the control: " + JSON.stringify(fresh.idClaims));
-    assert.ok(disabledInfo.status !== 200 ||
+    assert.ok(disabledInfo.status !== HttpStatus.OK ||
               disabledInfo.json.did === undefined,
               disabledInfo.status + " " + disabledInfo.text.slice(0, 300));
   });

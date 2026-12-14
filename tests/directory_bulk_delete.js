@@ -55,6 +55,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'directory_bulk_delete',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -168,7 +169,8 @@ function childMain() {
     const idleGone = await go(port, 'DELETE', '/scim/v2/Users/' + idle.id,
                               auth);
     await sleep(100);
-    note(idleGone.status === 204 && selectiveFor('dbd-idle').length === 0,
+    note(idleGone.status === HttpStatus.NO_CONTENT && selectiveFor('dbd-idle')
+      .length === 0,
          'A2. deleting them writes no selective sign-out at all — it used to ' +
          'write one that ended 0 of 1 and was audited refused ' +
          '(STS-LOGOUT-0007)',
@@ -201,7 +203,7 @@ function childMain() {
     const statuses = ((b.json && b.json.Operations) || []).map(function (o) {
       return String(o.status);
     });
-    note(b.status === 200 &&
+    note(b.status === HttpStatus.OK &&
          statuses.join(',') ===
            '204,204,204,204,204,204,404,404,204,204,204,204,204,204',
          'B1. every operation has its own status, in order: twelve 204s, ' +
@@ -372,7 +374,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', DBD_ROOT: ROOT,
                            DBD_OUT: out }),

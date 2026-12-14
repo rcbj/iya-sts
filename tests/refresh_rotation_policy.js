@@ -40,6 +40,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'refresh_rotation_policy',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -307,10 +308,11 @@ function childMain() {
     let r = await issue();
     const reusable = (r.json && r.json.refresh_token) || '';
     r = await refresh(reusable);
-    note(r.status === 200, '3a. with rotation off a refresh token is spent ' +
+    note(r.status === HttpStatus.OK,
+         '3a. with rotation off a refresh token is spent ' +
                            'and still works', r.status);
     r = await refresh(reusable);
-    note(r.status === 200,
+    note(r.status === HttpStatus.OK,
          '3b. AND WORKS AGAIN — which is the state OAuth 2.1 section 4.3.1 ' +
          'is about, and what this service does when nobody has asked for ' +
          'anything else', r.status);
@@ -321,7 +323,7 @@ function childMain() {
     const first = (r.json && r.json.refresh_token) || '';
     r = await refresh(first);
     const second = (r.json && r.json.refresh_token) || '';
-    note(r.status === 200 && second && second !== first,
+    note(r.status === HttpStatus.OK && second && second !== first,
          '3c. with oauth2.refreshTokenRotation on, a refresh hands back a ' +
          'NEW refresh token', r.status);
     // THE REDEEMED TOKEN IS RETIRED, not merely refused on its next use: the
@@ -330,17 +332,18 @@ function childMain() {
     // and this answered `active: true` with the setting on and no mode.
     r = await post(port, '/oauth2/introspect', Object.assign({
       token: first, token_type_hint: 'refresh_token' }, client));
-    note(r.status === 200 && r.json && r.json.active === false,
+    note(r.status === HttpStatus.OK && r.json && r.json.active === false,
          '3c2. and the one it replaced introspects as inactive at once',
          r.status + ' ' + r.text.slice(0, 200));
     r = await refresh(first);
-    note(r.status === 400 && r.json && r.json.error === 'invalid_grant',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+      .error === 'invalid_grant',
          '3d. and presenting the spent one again is refused',
          r.status + ' ' + (r.json && r.json.error));
     note(r.text.indexOf('STS-OAUTH-') < 0,
          '3e. with no error code on the wire', r.text.slice(0, 200));
     r = await refresh(second);
-    note(r.status === 400,
+    note(r.status === HttpStatus.BAD_REQUEST,
          '3f. and the replay revoked the whole family, so its sibling is ' +
          'refused too — a replayed chain has been copied and this server ' +
          'cannot tell the holders apart', r.status);
@@ -374,7 +377,10 @@ function checkTheDoor(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', RRP_ROOT: ROOT, RRP_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

@@ -45,6 +45,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -114,7 +115,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -237,7 +238,7 @@ async function test() {
 
   log.info("=== 1. a JWE ===");
   const r = await issue(REALM);
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   const refresh = r.body.refresh_token;
   check("1a. the token endpoint hands out a refresh token that is a " +
         "five-part JWE", function () {
@@ -258,7 +259,7 @@ async function test() {
   const ins = await form(REALM, "/oauth2/introspect", { token: refresh });
   check("2. introspection opens it: active, a refresh_token, the right " +
         "person", function () {
-    assert.strictEqual(ins.status, 200, ins.raw.slice(0, 300));
+    assert.strictEqual(ins.status, HttpStatus.OK, ins.raw.slice(0, 300));
     assert.strictEqual(ins.body.active, true, ins.raw.slice(0, 300));
     assert.strictEqual(ins.body.token_type, "refresh_token");
     assert.strictEqual(ins.body.username, PERSON);
@@ -268,7 +269,8 @@ async function test() {
   const redeemed = await redeem(REALM, refresh);
   const next = redeemed.body && redeemed.body.refresh_token;
   check("3a. the refresh grant decrypts it and issues", function () {
-    assert.strictEqual(redeemed.status, 200, redeemed.raw.slice(0, 300));
+    assert.strictEqual(redeemed.status, HttpStatus.OK, redeemed.raw.slice(0,
+      300));
     assert.ok(redeemed.body.access_token);
   });
   check("3b. and the refresh token it hands back is encrypted too",
@@ -282,7 +284,8 @@ async function test() {
   const signed = await redeem(REALM, r.body.access_token);
   check("4a. a signed JWT presented as a refresh token is invalid_grant, " +
         "and no code is sent", function () {
-    assert.strictEqual(signed.status, 400, signed.raw.slice(0, 300));
+    assert.strictEqual(signed.status, HttpStatus.BAD_REQUEST, signed.raw
+      .slice(0, 300));
     assert.strictEqual(signed.body.error, "invalid_grant");
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(signed.raw));
   });
@@ -295,7 +298,7 @@ async function test() {
     token: r.body.access_token, token_type_hint: "refresh_token" });
   check("4c. introspection hinted refresh_token does not call it an active " +
         "refresh token", function () {
-    assert.strictEqual(signedIns.status, 200);
+    assert.strictEqual(signedIns.status, HttpStatus.OK);
     assert.ok(signedIns.body.active === false ||
               signedIns.body.token_type !== "refresh_token",
               signedIns.raw.slice(0, 300));
@@ -307,9 +310,11 @@ async function test() {
   const garbage = await redeem(REALM, "not.a.token.at.all");
   check("4d. a tampered JWE and five parts that are no JWE are " +
         "invalid_grant", function () {
-    assert.strictEqual(tampered.status, 400, tampered.raw.slice(0, 300));
+    assert.strictEqual(tampered.status, HttpStatus.BAD_REQUEST, tampered.raw
+      .slice(0, 300));
     assert.strictEqual(tampered.body.error, "invalid_grant");
-    assert.strictEqual(garbage.status, 400, garbage.raw.slice(0, 300));
+    assert.strictEqual(garbage.status, HttpStatus.BAD_REQUEST, garbage.raw
+      .slice(0, 300));
     assert.strictEqual(garbage.body.error, "invalid_grant");
   });
   const recorded238 = await rose(REALM, "STS-OAUTH-0238", c238 + 1);
@@ -323,12 +328,13 @@ async function test() {
   const across = await redeem(REALM, otherRefresh);
   check("5a. a refresh token minted in another realm does not open in this " +
         "one", function () {
-    assert.strictEqual(across.status, 400, across.raw.slice(0, 300));
+    assert.strictEqual(across.status, HttpStatus.BAD_REQUEST, across.raw
+      .slice(0, 300));
     assert.strictEqual(across.body.error, "invalid_grant");
   });
   const home = await redeem(OTHER, otherRefresh);
   check("5b. while it redeems in the realm that minted it", function () {
-    assert.strictEqual(home.status, 200, home.raw.slice(0, 300));
+    assert.strictEqual(home.status, HttpStatus.OK, home.raw.slice(0, 300));
   });
 
   log.info("=== 6. a change of algorithm strands nothing ===");
@@ -345,7 +351,7 @@ async function test() {
   check("6b. the setting put back, new tokens are A256KW again and the " +
         "RSA-OAEP-256 one still redeems", function () {
     assert.strictEqual(headerOf(afterReset).alg, "A256KW");
-    assert.strictEqual(stillRedeems.status, 200,
+    assert.strictEqual(stillRedeems.status, HttpStatus.OK,
                        stillRedeems.raw.slice(0, 300));
   });
 
@@ -355,8 +361,9 @@ async function test() {
   const revoked = await redeem(REALM, fresh);
   check("7. revocation reads an encrypted refresh token: once revoked it no " +
         "longer redeems", function () {
-    assert.strictEqual(rev.status, 200, rev.raw.slice(0, 300));
-    assert.strictEqual(revoked.status, 400, revoked.raw.slice(0, 300));
+    assert.strictEqual(rev.status, HttpStatus.OK, rev.raw.slice(0, 300));
+    assert.strictEqual(revoked.status, HttpStatus.BAD_REQUEST, revoked.raw
+      .slice(0, 300));
   });
 
   log.info("=== 8. PBES2 ===");
@@ -364,7 +371,8 @@ async function test() {
     key: "oauth2.refreshTokenEncryptionAlg", value: "PBES2-HS256+A128KW" });
   check("8. PBES2 is not a refresh-token algorithm: refused at the write",
         function () {
-    assert.strictEqual(pbes2.status, 400, pbes2.raw.slice(0, 300));
+    assert.strictEqual(pbes2.status, HttpStatus.BAD_REQUEST, pbes2.raw.slice(0,
+      300));
   });
 
   assert.ok(checks >= 17, "only " + checks + " checks ran; a section has " +

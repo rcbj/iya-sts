@@ -64,6 +64,7 @@ const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const testCa = require("./outbound_test_ca.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -138,7 +139,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -167,7 +168,7 @@ async function listener(credential, answer) {
     req.on("end", function () {
       seen.push({ method: req.method, url: req.url, body: text });
       const body = typeof answer === "function" ? answer(req) : "";
-      res.writeHead(body ? 200 : 202,
+      res.writeHead(body ? HttpStatus.OK : HttpStatus.ACCEPTED,
                     body ? { "Content-Type": "application/json" } : {});
       res.end(body);
     });
@@ -232,7 +233,7 @@ async function test() {
                                     "ssf.pushSkipTlsVerification": "true" } });
   check("a realm create naming product mode and a TLS-verification skip in " +
         "one body is refused (STS-CORE-0103)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.ok(/product mode/.test(r.text), r.text.slice(0, 300));
   });
   r = await call("GET", base + "/admin-api/realms");
@@ -257,7 +258,8 @@ async function test() {
                    { key: key, value: true });
     check("config/set " + key + "=true is refused in the product realm",
           function () {
-      assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+        300));
       assert.ok(/product mode/.test(r.text) && r.text.indexOf(key) >= 0,
                 r.text.slice(0, 300));
     });
@@ -265,7 +267,8 @@ async function test() {
                    { id: PROD, key: key, value: "true" });
     check("realms/set of it from the default realm is refused too, asked in " +
           "the product realm", function () {
-      assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+        300));
     });
     await setting(PROD, key, false);
     await setting(DEV, key, true);
@@ -279,18 +282,18 @@ async function test() {
   r = await call("POST", realmBase(PROD) + "/admin-api/config/set-many",
                  body);
   check("a set-many carrying a skip is refused WHOLE in product", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
   });
   r = await call("GET", realmBase(PROD) + "/admin-api/config");
   check("and wrote nothing — the CA file beside it was not set", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
     assert.ok(r.text.indexOf("/nonexistent-but-harmless.crt") < 0,
               "the CA file was written by a refused section");
   });
   r = await call("POST", realmBase(DEV) + "/admin-api/config/set",
                  { key: "ssf.pushAllowInsecure", value: true });
   check("a removed key is refused, naming what replaced it", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.ok(/ssf\.pushAllowHttp/.test(r.text) &&
               /ssf\.pushSkipTlsVerification/.test(r.text),
               r.text.slice(0, 300));
@@ -336,7 +339,8 @@ async function test() {
   r = await create(token, selfSigned.url + "/events");
   check("development: a push stream to a self-signed https listener is " +
         "created", function () {
-    assert.ok(r.status === 200 || r.status === 201, r.text.slice(0, 300));
+    assert.ok(r.status === HttpStatus.OK || r.status === HttpStatus.CREATED, r
+      .text.slice(0, 300));
   });
   const untrustedStream = r.json.stream_id;
   r = await verify(token, untrustedStream);
@@ -358,7 +362,7 @@ async function test() {
   r = await call("GET", realmBase(DEV) + "/admin-api/xacml/peps");
   check("product: the XACML view reports the stored nudge skip as NOT in " +
         "force", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
     const t = r.json.notify && r.json.notify.transport;
     assert.ok(t && t.skipTlsVerificationSet === true &&
               t.skipTlsVerification === false, JSON.stringify(t));
@@ -380,7 +384,7 @@ async function test() {
                          encodeURIComponent(untrustedStream));
     lastDeadLetters = d.status + " " + (String(d.text).match(
       /"(reason|errorCode)":\s*"[^"]*"/g) || []).join(" ");
-    return d.status === 200 &&
+    return d.status === HttpStatus.OK &&
       /STS-SSF-0044|STS-SSF-0158|certificate/i.test(d.text);
   });
   // IN PRODUCT THE LISTENER'S ADDRESS IS REFUSED BEFORE ANY HANDSHAKE (#1492,
@@ -406,7 +410,8 @@ async function test() {
     r = await create(token, certified.url + "/events");
     check("product: a stream to a listener this job's CA certified is " +
           "created", function () {
-      assert.ok(r.status === 200 || r.status === 201, r.text.slice(0, 300));
+      assert.ok(r.status === HttpStatus.OK || r.status === HttpStatus.CREATED, r
+        .text.slice(0, 300));
     });
     trustedStream = r.json.stream_id;
     const beforeTrusted = certified.seen.length;
@@ -416,7 +421,7 @@ async function test() {
       const d = await call("GET", realmBase(DEV) +
                            "/admin-api/ssf/dead-letters?dlstream=" +
                            encodeURIComponent(trustedStream));
-      return d.status === 200 && /STS-SSF-0158/.test(d.text);
+      return d.status === HttpStatus.OK && /STS-SSF-0158/.test(d.text);
     });
     check("product: that push is refused by its address before any " +
           "handshake, and nothing arrives", function () {
@@ -430,7 +435,7 @@ async function test() {
   r = await create(token, "http://" + HOST + ":9/events");
   check("product: a push stream to a plain-http endpoint is refused " +
         "whatever ssf.pushAllowHttp says", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.ok(/product mode/.test(r.text), r.text.slice(0, 300));
   });
   await setting(DEV, "global.mode", "development");
@@ -439,7 +444,8 @@ async function test() {
            "reset security.outboundAllowedHosts in " + DEV);
   r = await create(token, "http://" + HOST + ":9/events");
   check("development: the same stream is created with it on", function () {
-    assert.ok(r.status === 200 || r.status === 201, r.text.slice(0, 300));
+    assert.ok(r.status === HttpStatus.OK || r.status === HttpStatus.CREATED, r
+      .text.slice(0, 300));
   });
   if (trustedStream) {
     await setting(DEV, "ssf.pushSkipTlsVerification", false);
@@ -470,14 +476,14 @@ async function test() {
                  { url: prm.url + "/.well-known/oauth-protected-resource" });
   check("development: a self-signed document is refused while " +
         "federation.outboundSkipTlsVerification is off", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
   });
   await setting(DEV, "federation.outboundSkipTlsVerification", true);
   r = await call("POST", realmBase(DEV) +
                  "/admin-api/applications/load-resource-metadata",
                  { url: prm.url + "/.well-known/oauth-protected-resource" });
   check("development: and loaded with it on", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   await setting(PROD, "federation.outboundAllowHttp", true);
   r = await call("POST", realmBase(PROD) +
@@ -486,7 +492,7 @@ async function test() {
                         ":9/.well-known/oauth-protected-resource" });
   check("product: a plain-http document URL is refused whatever " +
         "federation.outboundAllowHttp says", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.ok(/product mode/.test(r.text), r.text.slice(0, 300));
   });
 

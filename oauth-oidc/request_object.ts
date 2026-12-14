@@ -196,6 +196,7 @@ import fapi = require('./fapi');
 // The shared agent, overall deadline and connect timeout every outbound call
 // takes (#2220; this fetch since #2321). A library.
 import OutboundLimits = require('../common/outbound_limits');
+import HttpStatus = require('../common/http_status');
 
 // A loose JSON-shaped object: the claims, clients, profiles and results this
 // file reads and answers. Their shapes are the libraries' own, and those
@@ -647,11 +648,12 @@ class RequestObject {
         request = (secure ? https : http).request(requestOptions,
                                                   function (response) {
           const status = response.statusCode;
-          if (status !== 200) {
+          if (status !== HttpStatus.OK) {
             response.resume();
             done(self.refusal('STS-OAUTH-0347', 'invalid_request_uri',
               'the request_uri "' + target.href + '" answered HTTP ' + status +
-              (status >= 300 && status < 400
+              (status >= HttpStatus.MULTIPLE_CHOICES &&
+               status < HttpStatus.BAD_REQUEST
                 ? ' — a redirect, which is not followed (RFC 9101 section 10.4)'
                 : '') + ', where a request object was expected.'));
             return;
@@ -1700,7 +1702,7 @@ class RequestObject {
       log.debug("Leaving RequestObject.spend(). A replay.");
       return Object.assign(self.refusal('STS-OAUTH-0374',
         'invalid_request_object', self.replayDescription(spent.existing)),
-        { status: 400 });
+        { status: HttpStatus.BAD_REQUEST });
     }
     if (spent.reason === 'full') {
       log.warn(errorCodes.tag('STS-OAUTH-0375') +
@@ -1715,7 +1717,7 @@ class RequestObject {
         'documents as it is configured to remember ' +
         '(oauth2.assertionReplayCacheSize), and it will not forget one that ' +
         'could still be replayed in order to accept this request object. ' +
-        'Retry shortly.'), { status: 503 });
+        'Retry shortly.'), { status: HttpStatus.SERVICE_UNAVAILABLE });
     }
     log.error(errorCodes.tag('STS-OAUTH-0376') +
               'request_object: the used-assertion history could not record ' +
@@ -1725,7 +1727,8 @@ class RequestObject {
     log.debug("Leaving RequestObject.spend(). The store could not be asked.");
     return Object.assign(self.refusal('STS-OAUTH-0376', 'server_error',
       'this authorization server could not record that the request object ' +
-      'has been used, so it has issued nothing on it.'), { status: 500 });
+      'has been used, so it has issued nothing on it.'), { status:
+        HttpStatus.INTERNAL_SERVER_ERROR });
   }
 
   // A pushed authorization request's URN, handed to `par.ts` where it exists.

@@ -74,6 +74,7 @@ const receivers = require('../ssf/ssf_receivers');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'ssf_receivers',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ALICE = { username: 'alice', sub: 'urn:sts:user:alice',
                 mail: 'alice@example.com' };
@@ -548,11 +549,12 @@ function run(t) {
   // -----------------------------------------------------------------------
   const noCredential = receivers.accept(receivers.ADMIN,
     { headers: {}, body: 'a.b.c' });
-  t.equal(noCredential.status, 401,
+  t.equal(noCredential.status, HttpStatus.UNAUTHORIZED,
           'a push with no authorization header is refused');
   const wrongCredential = receivers.accept(receivers.ADMIN,
     { headers: { authorization: 'Bearer not-the-one' }, body: 'a.b.c' });
-  t.equal(wrongCredential.status, 401, 'and so is one with the wrong value');
+  t.equal(wrongCredential.status, HttpStatus.UNAUTHORIZED,
+          'and so is one with the wrong value');
   t.check(wrongCredential.body.description !== noCredential.body.description,
           'AND THE TWO SAY DIFFERENT THINGS. "No header" and "the wrong ' +
           'header" send somebody to two different places — a transmitter ' +
@@ -562,14 +564,15 @@ function run(t) {
 
   const empty = receivers.accept(receivers.ADMIN,
     { headers: { authorization: bearer.admin }, body: '' });
-  t.equal(empty.status, 400, 'an empty body is refused');
+  t.equal(empty.status, HttpStatus.BAD_REQUEST, 'an empty body is refused');
   t.equal(empty.body.err, 'invalid_request',
           'in RFC 8935 section 2.4\'s shape, which is the same document this ' +
           'service\'s own transmitter reads back in pushSet()');
 
   const malformed = receivers.accept(receivers.ADMIN,
     { headers: { authorization: bearer.admin }, body: 'not-a-jws' });
-  t.equal(malformed.status, 400, 'and so is something that is not a JWS');
+  t.equal(malformed.status, HttpStatus.BAD_REQUEST,
+          'and so is something that is not a JWS');
   t.check(!!malformed.entry,
           'AND IT IS RECORDED ANYWAY. What arrived is the question being ' +
           'asked, and a receiver that dropped what it refused would leave ' +
@@ -588,7 +591,7 @@ function run(t) {
   const wrongAud = receivers.accept(receivers.ADMIN,
     { headers: { authorization: bearer.admin,
       'content-type': 'application/secevent+jwt' }, body: misaddressed });
-  t.equal(wrongAud.status, 400,
+  t.equal(wrongAud.status, HttpStatus.BAD_REQUEST,
           'a SET addressed to somebody else is refused');
   t.equal(wrongAud.body.err, 'invalid_audience',
           'WITH THE REFUSAL THE SPECIFICATION NAMES. ssf_streams.js requires ' +
@@ -614,7 +617,8 @@ function run(t) {
   const wrongIss = receivers.accept(receivers.ADMIN,
     { headers: { authorization: bearer.admin,
       'content-type': 'application/secevent+jwt' }, body: foreignIssuer });
-  t.check(wrongIss.status === 400 && wrongIss.body.err === 'invalid_issuer',
+  t.check(wrongIss.status === HttpStatus.BAD_REQUEST && wrongIss.body
+    .err === 'invalid_issuer',
           'A SET WHOSE iss IS NOT THE STREAM\'S IS REFUSED with ' +
           'invalid_issuer: section 4.1.6 says a receiver MUST check it, and ' +
           'this one did not until #144',
@@ -636,7 +640,8 @@ function run(t) {
   const noTyp = receivers.accept(receivers.ADMIN,
     { headers: { authorization: bearer.admin,
       'content-type': 'application/secevent+jwt' }, body: untyped });
-  t.check(noTyp.status === 400 && noTyp.body.err === 'invalid_request' &&
+  t.check(noTyp.status === HttpStatus.BAD_REQUEST && noTyp.body
+    .err === 'invalid_request' &&
           /secevent\+jwt/.test(noTyp.body.description),
           'AND A TOKEN THAT IS NOT typ secevent+jwt IS REFUSED (section ' +
           '4.1.1: SSF events MUST be explicitly typed)',
@@ -678,7 +683,7 @@ function run(t) {
           'everything and the rest only narrow it');
   const refused = receivers.accept(receivers.ADMIN,
     { headers: { authorization: bearer.admin }, body: 'a.b.c' });
-  t.equal(refused.status, 501,
+  t.equal(refused.status, HttpStatus.NOT_IMPLEMENTED,
           'and the endpoint answers 501 while it is off, rather than ' +
           'accepting into an inbox nothing will draw');
   config.setOverride('ssf.enabled', 'true');
@@ -725,7 +730,7 @@ function deliverSigned(t, surface, bearer, person, quiet) {
       'content-type': 'application/secevent+jwt' },
     body: token });
   if (!quiet) {
-    t.equal(taken.status, 202,
+    t.equal(taken.status, HttpStatus.ACCEPTED,
             'a properly credentialled, properly addressed SET is accepted ' +
             'with RFC 8935 section 2.3\'s 202 and an empty body');
   }

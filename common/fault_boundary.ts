@@ -66,6 +66,7 @@
 // ---------------------------------------------------------------------------
 
 import errorCodes = require('./error_codes');
+import HttpStatus = require('./http_status');
 
 interface FaultLog {
   debug(message: string): void;
@@ -249,7 +250,7 @@ class FaultBoundary {
       // failed is the operator's to read in the log above, not a caller's.
       const plain: any = new Error('Internal Server Error');
       plain.stack = plain.message;
-      plain.status = 500;
+      plain.status = HttpStatus.INTERNAL_SERVER_ERROR;
       next(plain);
     });
   }

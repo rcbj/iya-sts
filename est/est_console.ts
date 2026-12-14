@@ -45,6 +45,7 @@
 
 import config = require('../common/config');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 const { log, baseUrlOf } = helpers;
 import errorCodes = require('../common/error_codes');
 import validation = require('../common/validation');
@@ -52,7 +53,9 @@ import mode = require('../common/mode');
 import realms = require('../common/realms');
 import core = require('../common/cert_enrollment');
 import monitor = require('../common/enrollment_monitor');
-import keyMaterial = require('../common/crypto_impl/key_material');
+// The key algorithm ids and their descriptions (`key_material.js`'s), read
+// through this service's one cryptographic module since #2647. A leaf.
+import stsCrypto = require('../common/crypto');
 import adminViews = require('../admin-core/admin_views');
 import codec = require('./est_codec');
 import InstanceSlot = require('../common/instance_slot');
@@ -138,7 +141,7 @@ interface EstConsoleDeps {
   realms: typeof realms;
   core: typeof core;
   monitor: typeof monitor;
-  keyMaterial: typeof keyMaterial;
+  stsCrypto: typeof stsCrypto;
   adminViews: typeof adminViews;
   codec: typeof codec;
 }
@@ -184,7 +187,7 @@ class EstConsole {
       realms: realms,
       core: core,
       monitor: monitor,
-      keyMaterial: keyMaterial,
+      stsCrypto: stsCrypto,
       adminViews: adminViews,
       codec: codec
     };
@@ -303,7 +306,7 @@ class EstConsole {
    * @returns the view
    */
   estView(req) {
-    const { log, baseUrlOf, core, adminViews, config, keyMaterial,
+    const { log, baseUrlOf, core, adminViews, config, stsCrypto,
             codec, realms } = this.deps;
     log.debug("Entering EstConsole.estView().");
     const query = (req && req.query) || {};
@@ -405,7 +408,7 @@ class EstConsole {
         rows: certificates.slice(paging.offset, paging.offset + paging.perPage)
           .map(this.certificateRow.bind(this))
       },
-      keyAlgorithms: keyMaterial.keyAlgIds(),
+      keyAlgorithms: stsCrypto.certificateKeyAlgorithmIds(),
       revocationReasons: REVOCATION_REASONS,
       csrAttributes: {
         signatureAlgorithms: codec.SIGNATURE_ALGORITHMS
@@ -513,7 +516,8 @@ class EstConsole {
     const action = String((body && body.action) || '');
     if (!SCHEMAS[action]) {
       log.debug("Leaving EstConsole.estAction(). Unknown action.");
-      return this.refused('STS-EST-0032', 400, 'Unknown action "' +
+      return this.refused('STS-EST-0032', HttpStatus.BAD_REQUEST,
+                          'Unknown action "' +
                           action.slice(0, 60) + '". The four are: ' +
                           EST_ACTIONS.join(', ') + '.');
     }
@@ -524,7 +528,8 @@ class EstConsole {
     const posted = validation.checkParsed(fields, 'body', SCHEMAS[action]);
     if (!posted.ok) {
       log.debug("Leaving EstConsole.estAction(). Malformed.");
-      return this.refused('STS-EST-0031', 400, posted.detail);
+      return this.refused('STS-EST-0031', HttpStatus.BAD_REQUEST, posted
+        .detail);
     }
     const asked = posted.value;
     const actor = this.actorOf(ctx.req, via);
@@ -557,7 +562,7 @@ class EstConsole {
                                action === 'revoke-certificate' ? 'revoked'
                                  : (action === 'issue-server-key' ? 'issued'
                                                                   : 'answered'),
-                               status: 200, principal: actor,
+                               status: HttpStatus.OK, principal: actor,
                                profile: result.record ? result.record.profile
                                                       : null,
                                serialHex: result.serialHex ||
@@ -585,14 +590,14 @@ class EstConsole {
    * a refusal
    */
   async issueServerKey(asked, actor, via) {
-    const { log, config, core, keyMaterial } = this.deps;
+    const { log, config, core, stsCrypto } = this.deps;
     log.debug("Entering EstConsole.issueServerKey().");
     // The TARGET's switch: an application's own estServerKeyGeneration,
     // where it set one, overrides the realm's (rcbj, 2026-10-01).
     if (!core.estSwitch('serverKeyGeneration',
                         { kind: asked.kind, id: asked.identifier })) {
       log.debug("Leaving EstConsole.issueServerKey(). Off.");
-      return this.refused('STS-EST-0005', 400,
+      return this.refused('STS-EST-0005', HttpStatus.BAD_REQUEST,
                           'Server-side key generation is ' +
                           'turned off for EST for this entry ' +
                           '(est.serverKeyGeneration, or the ' +
@@ -601,12 +606,13 @@ class EstConsole {
     const profile = asked.profile ||
       core.defaultProfile(FAMILY, { kind: asked.kind, id: asked.identifier });
     const keyAlg = asked.keyAlg || 'ec-p256';
-    const described = keyMaterial.keyAlg(keyAlg) || {};
+    const described = stsCrypto.certificateKeyAlgorithm(keyAlg) || {};
     if (described.kind === 'pqc' && described.use === 'kem' &&
         profile !== 'key-encipherment') {
       log.debug("Leaving EstConsole.issueServerKey(). A KEM key for a " +
                 "signing profile.");
-      return this.refused('STS-EST-0017', 400, 'A ' + keyAlg + ' key is a ' +
+      return this.refused('STS-EST-0017', HttpStatus.BAD_REQUEST, 'A ' +
+                          keyAlg + ' key is a ' +
                           'key-encapsulation key and can be certified only ' +
                           'for key-encipherment.');
     }

@@ -40,6 +40,7 @@ const urls = require("./url_match.js");
 const assert = require("assert");
 const names = require("./random_username.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -117,7 +118,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -152,7 +153,7 @@ async function drain(token, streamId) {
   const r = await send(realmBase + "/ssf/poll", { method: "POST",
     headers: auth, body: JSON.stringify({ stream_id: streamId,
       returnImmediately: true, maxEvents: 100 }) });
-  assert.strictEqual(r.status, 200, "poll: " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "poll: " + r.raw.slice(0, 300));
   const sets = r.body.sets || {};
   const jtis = Object.keys(sets);
   if (jtis.length) {
@@ -227,7 +228,7 @@ async function issueTo(who, token, streamId) {
   log.debug("Entering issueTo().");
   const issued = await postJson(realmApi + "/pki/issue", { target: "person",
     identifier: who });
-  assert.strictEqual(issued.status, 200, issued.raw.slice(0, 400));
+  assert.strictEqual(issued.status, HttpStatus.OK, issued.raw.slice(0, 400));
   const found = await waitFor(token, streamId, "x509 create",
     function (set) {
       const ev = eventOf(set, CAEP + "credential-change");
@@ -250,7 +251,7 @@ async function issueTo(who, token, streamId) {
 async function assertionsCa() {
   log.debug("Entering assertionsCa().");
   const view = await send(realmApi + "/pki");
-  assert.strictEqual(view.status, 200, view.raw.slice(0, 300));
+  assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0, 300));
   const authorities = (view.body.revocation &&
                        view.body.revocation.authorities) || [];
   const intermediate = authorities.filter(function (one) {
@@ -298,7 +299,8 @@ async function test() {
                          RISC + "credential-compromise"] }) });
   check("a poll stream takes credential-change and credential-compromise",
     function () {
-      assert.strictEqual(created.status, 201, created.raw.slice(0, 400));
+      assert.strictEqual(created.status, HttpStatus.CREATED, created.raw
+        .slice(0, 400));
       const delivered = created.body.events_delivered || [];
       assert.ok(urls.holds(delivered, CAEP + "credential-change") &&
                 urls.holds(delivered, RISC + "credential-compromise"),
@@ -326,7 +328,8 @@ async function test() {
                                   { useCase: "assertions" });
   check("reissue-use-case answers, and says certificates held by people " +
         "were affected", function () {
-    assert.strictEqual(reissued.status, 200, reissued.raw.slice(0, 400));
+    assert.strictEqual(reissued.status, HttpStatus.OK, reissued.raw.slice(0,
+      400));
     assert.ok(/held by people were affected/.test(String(reissued.body.why)),
               String(reissued.body.why));
   });
@@ -348,7 +351,8 @@ async function test() {
     reason: "keyCompromise", note: "driven by sts_ca_hierarchy_signals" });
   check("the Issuing CA goes on its Intermediate's list, and the answer " +
         "says the people beneath it are told", function () {
-    assert.strictEqual(revoked.status, 200, revoked.raw.slice(0, 400));
+    assert.strictEqual(revoked.status, HttpStatus.OK, revoked.raw.slice(0,
+      400));
     assert.ok(/Issuing CA/.test(String(revoked.body.why)) &&
               /credential-compromise/.test(String(revoked.body.why)),
               String(revoked.body.why));
@@ -379,7 +383,8 @@ async function test() {
   const after = await assertionsCa();
   check("REISSUING THE REVOKED ISSUING CA leaves the realm publishing an " +
         "authority no list names", function () {
-    assert.strictEqual(restored.status, 200, restored.raw.slice(0, 400));
+    assert.strictEqual(restored.status, HttpStatus.OK, restored.raw.slice(0,
+      400));
     assert.notStrictEqual(normal(after.serialHex), normal(tier.serialHex),
                           "the Issuing CA was not replaced");
   });

@@ -63,6 +63,7 @@ const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const testCa = require("./outbound_test_ca.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -149,7 +150,7 @@ async function call(method, url, body) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, payload);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -187,7 +188,7 @@ async function relyingParty() {
         }
         state.received.push({ path: req.url, token: token,
                               decoded: decoded });
-        const next = state.answers.shift() || { status: 200,
+        const next = state.answers.shift() || { status: HttpStatus.OK,
           body: { sub: "$sub", account_state: "active" } };
         // "$sub" is the sub the command named: an account answer must name
         // the same one (section 7.2).
@@ -198,7 +199,7 @@ async function relyingParty() {
         if (next.stream) {
           // A streaming tenant command's answer (section 8): Server-Sent
           // Events, one `account-state` per account, then the end.
-          res.writeHead(200, { "content-type": "text/event-stream" });
+          res.writeHead(HttpStatus.OK, { "content-type": "text/event-stream" });
           res.end(next.stream.map(function (one, i) {
             return "id: " + (i + 1) + "\nevent: " + one.event + "\ndata: " +
               JSON.stringify(one.data) + "\n\n";
@@ -264,7 +265,7 @@ function accountRow(r) {
 async function tokenSection(rp) {
   log.debug("Entering tokenSection().");
   log.info("=== 1, 2. the metadata command ===");
-  rp.answers.push({ status: 200, body: {
+  rp.answers.push({ status: HttpStatus.OK, body: {
     context: { iss: RB, tenant: REALM }, commands_supported: SUPPORTED,
     command_endpoint: rp.endpoint, client_id: APP,
     roles: [{ id: "reader", display: "Reader" },
@@ -320,7 +321,7 @@ async function accountSection(rp) {
   log.debug("Entering accountSection().");
   log.info("=== 3. an account command ===");
   const before = rp.received.length;
-  rp.answers.push({ status: 200, body: { sub: "$sub",
+  rp.answers.push({ status: HttpStatus.OK, body: { sub: "$sub",
                                          account_state: "active",
                                          aud_sub: "rp-7" } });
   await ok(API + "/commands/send-account", { clientId: APP,
@@ -341,7 +342,7 @@ async function accountSection(rp) {
     assert.strictEqual(accountRow(first).state, "active",
                        JSON.stringify(accountRow(first)));
   });
-  rp.answers.push({ status: 200, body: { sub: "$sub",
+  rp.answers.push({ status: HttpStatus.OK, body: { sub: "$sub",
                                          account_state: "active" } });
   await ok(API + "/commands/send-account", { clientId: APP,
     username: PERSON, command: "audit" }, "sent audit");
@@ -383,7 +384,8 @@ async function retrySection(rp) {
   log.debug("Entering retrySection().");
   log.info("=== 4. a dead letter, retried by hand ===");
   const before = rp.received.length;
-  rp.answers.push({ status: 409, body: { error: "incompatible_state",
+  rp.answers.push({ status: HttpStatus.CONFLICT, body: { error:
+                  "incompatible_state",
                                          sub: "$sub",
                                          account_state: "active" } });
   await ok(API + "/commands/send-account", { clientId: APP,
@@ -400,7 +402,7 @@ async function retrySection(rp) {
   check("4a. incompatible_state is a dead delivery", function () {
     assert.strictEqual(row.state, "dead", JSON.stringify(row));
   });
-  rp.answers.push({ status: 200, body: { sub: "$sub",
+  rp.answers.push({ status: HttpStatus.OK, body: { sub: "$sub",
                                          account_state: "active" } });
   const retried = await ok(API + "/commands/retry-delivery",
                            { delivery: row.id },
@@ -462,7 +464,8 @@ async function actsSection() {
   log.info("=== 6. the acts ===");
   const unknown = await call("POST", API + "/commands/dance", {});
   check("6a. an unknown action is refused, naming the three", function () {
-    assert.strictEqual(unknown.status, 400, unknown.text.slice(0, 200));
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown.text
+      .slice(0, 200));
     assert.strictEqual(unknown.json.message, "Unknown action \"dance\". " +
       "The 3 are: send-account, send-tenant and retry-delivery.");
   });
@@ -470,7 +473,8 @@ async function actsSection() {
   const noEndpoint = await call("POST", API + "/commands/send-account", {
     clientId: "pcr-plain", username: "pcr-bob-" + STAMP, command: "audit" });
   check("6b. a client with no command_endpoint is refused", function () {
-    assert.strictEqual(noEndpoint.status, 400, noEndpoint.text.slice(0,
+    assert.strictEqual(noEndpoint.status, HttpStatus.BAD_REQUEST, noEndpoint
+      .text.slice(0,
                                                                      300));
     assert.strictEqual(noEndpoint.json.ok, false);
   });
@@ -491,9 +495,11 @@ async function registrationSection() {
   const query = await register("https://rp.pcr.example/c?q=1");
   check("7a. a command_endpoint with a fragment is refused; one with a " +
         "query is not", function () {
-    assert.strictEqual(fragment.status, 400, fragment.text.slice(0, 200));
+    assert.strictEqual(fragment.status, HttpStatus.BAD_REQUEST, fragment.text
+      .slice(0, 200));
     assert.strictEqual(fragment.json.error, "invalid_client_metadata");
-    assert.strictEqual(query.status, 201, query.text.slice(0, 200));
+    assert.strictEqual(query.status, HttpStatus.CREATED, query.text.slice(0,
+      200));
     assert.strictEqual(query.json.command_endpoint,
                        "https://rp.pcr.example/c?q=1");
   });

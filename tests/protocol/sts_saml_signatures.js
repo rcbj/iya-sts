@@ -77,6 +77,7 @@ const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_saml_signatures");
 const S = require("./saml_wire_kit.js").samlKit(K);
 const xmldom = require("@xmldom/xmldom");
+const HttpStatus = require('../../common/http_status');
 if (!global.DOMParser) {
   global.DOMParser = xmldom.DOMParser;
 }
@@ -130,7 +131,7 @@ async function postForm(id, xml) {
   log.debug("Entering postForm().");
   const r = await K.send(K.rb(id) + "/saml2/sso", { form: {
     SAMLRequest: Buffer.from(xml, "utf8").toString("base64") } });
-  if ((r.status === 302 || r.status === 303) &&
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
       /\/saml2\/sso\?rid=/.test(r.location)) {
     log.debug("Leaving postForm(). Through the held request.");
     return K.send(/^https?:/.test(r.location) ? r.location
@@ -179,7 +180,7 @@ async function refused(id, label, code, act) {
       return e.errorCode + ":" + e.action;
     })) + " " + K.shown(c.answer).slice(0, 300);
   K.check(label + ": refused, " + code, function () {
-    assert.ok(c.answer.status >= 400 || /status:(Requester|Responder)/
+    assert.ok(c.answer.status >= HttpStatus.BAD_REQUEST || /status:(Requester|Responder)/
       .test(S.messageOf(c.answer.text)), K.shown(c.answer));
     assert.ok(!K.toSignIn(c.answer), "sent on to the sign-in screen");
     assert.ok(c.rose >= 1, "no new " + code + " row; the realm's last " +
@@ -288,7 +289,8 @@ async function bindings(credA, credB, credEc, spP) {
     id: P, key: "saml.allowSha1Signatures", value: "true" } });
   K.check("B8. product refuses to turn saml.allowSha1Signatures on",
           function () {
-            assert.strictEqual(weak.status, 400, weak.text.slice(0, 300));
+            assert.strictEqual(weak.status, HttpStatus.BAD_REQUEST, weak.text
+              .slice(0, 300));
             assert.ok(/product mode/.test(weak.text));
           });
   const spD = await sp(D, "sha1-d", credA);
@@ -388,7 +390,8 @@ async function observed(credB) {
   const confirmed = await K.send(K.rb(D) + "/admin-api/saml2/confirm-" +
     "signing-certificate", { json: { sp: spDo } });
   K.check("D5. confirm-signing-certificate registers it", function () {
-    assert.strictEqual(confirmed.status, 200, confirmed.text.slice(0, 300));
+    assert.strictEqual(confirmed.status, HttpStatus.OK, confirmed.text.slice(0,
+      300));
   });
   taken("D6. and the next request is taken", await postForm(D,
     enveloped(request(D, spDo).xml, credB)));
@@ -456,7 +459,7 @@ async function consumption(credA, credB) {
                           { json: { sp: spM, document: doc } });
   const f = await fieldsOf(D, spM);
   K.check("G1. the document is consumed", function () {
-    assert.strictEqual(up.status, 200, up.text.slice(0, 400));
+    assert.strictEqual(up.status, HttpStatus.OK, up.text.slice(0, 400));
   });
   K.check("G2. its signing certificate is registered, its encryption " +
           "certificate the encryption certificate", function () {
@@ -507,8 +510,10 @@ async function consumption(credA, credB) {
       validUntil: new Date(Date.now() - 60000).toISOString(), acs: [] }) } });
   K.check("G6. a document for another entityID, and one already expired, " +
           "are refused", function () {
-    assert.ok(wrongEntity.status >= 400, wrongEntity.text.slice(0, 300));
-    assert.ok(expired.status >= 400, expired.text.slice(0, 300));
+    assert.ok(wrongEntity.status >= HttpStatus.BAD_REQUEST, wrongEntity.text
+      .slice(0, 300));
+    assert.ok(expired.status >= HttpStatus.BAD_REQUEST, expired.text.slice(0,
+      300));
   });
 
   log.info("=== H. using it ===");
@@ -564,7 +569,7 @@ async function lifecycle(credA) {
       signing: S.b64cert(credA.certificatePem),
       acs: [{ binding: B_POST, location: acsOf(spX), index: 0,
               isDefault: "true" }] }) } });
-  assert.strictEqual(up.status, 200, up.text.slice(0, 300));
+  assert.strictEqual(up.status, HttpStatus.OK, up.text.slice(0, 300));
   const at = K.rb(D) + "/saml2/sso";
   taken("X1. before its validUntil the service provider is answered",
         await K.send(S.redirect(at, request(D, spX).xml, { sign: credA })));
@@ -589,7 +594,8 @@ async function lifecycle(credA) {
     });
     K.check("F. product: the " + label + " path for a name that is not a " +
             "registered provider is a 404, " + code, function () {
-      assert.strictEqual(c.answer.status, 404, K.shown(c.answer));
+      assert.strictEqual(c.answer.status, HttpStatus.NOT_FOUND, K.shown(c
+        .answer));
       assert.ok(c.rose >= 1);
     });
   }

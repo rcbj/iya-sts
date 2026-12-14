@@ -45,6 +45,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const forge = require("node-forge");
 const K = require("./oauth_wire_kit.js").kit("sts_truststores");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const FLOOR = 25;
@@ -105,7 +106,8 @@ async function coded(realm, code, action, body) {
 function refused(what, out, code) {
   log.debug("Entering refused(). " + code);
   check(what + " (" + code + ")", function () {
-    assert.strictEqual(out.answer.status, 400, K.shown(out.answer));
+    assert.strictEqual(out.answer.status, HttpStatus.BAD_REQUEST, K.shown(out
+      .answer));
     assert.ok(out.rose >= 1, code + " rows: " + out.rose + "; " +
               K.shown(out.answer));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(out.answer.text), "a code was sent");
@@ -117,7 +119,7 @@ function refused(what, out, code) {
 async function view(realm) {
   log.debug("Entering view().");
   const r = await K.send(K.rb(realm) + "/admin-api/truststores");
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   log.debug("Leaving view().");
   return r.json || {};
 }
@@ -182,7 +184,7 @@ async function test() {
   const made = await act(realm, "create", { name: "partners",
                                             description: "our partners" });
   check("B1. a truststore is created", function () {
-    assert.strictEqual(made.status, 200, K.shown(made));
+    assert.strictEqual(made.status, HttpStatus.OK, K.shown(made));
   });
   refused("B2. a second of the name is refused",
           await coded(realm, "STS-PKI-0305", "create", { name: "partners" }),
@@ -191,7 +193,7 @@ async function test() {
     certificates: leaf.pem + anchor.pem + inter.pem });
   check("B3. the anchor and its intermediate are admitted, the leaf " +
         "refused by name", function () {
-    assert.strictEqual(added.status, 200, K.shown(added));
+    assert.strictEqual(added.status, HttpStatus.OK, K.shown(added));
     assert.strictEqual(added.json.added.length, 2, K.shown(added));
     assert.strictEqual(added.json.refused.length, 1, K.shown(added));
   });
@@ -211,9 +213,9 @@ async function test() {
   const bare = await act(realm, "show", { name: "partners",
                                           withPem: false });
   check("B6. show answers PEM, and none with withPem false", function () {
-    assert.strictEqual(withPem.status, 200, K.shown(withPem));
+    assert.strictEqual(withPem.status, HttpStatus.OK, K.shown(withPem));
     assert.ok(/BEGIN CERTIFICATE/.test(withPem.text));
-    assert.strictEqual(bare.status, 200, K.shown(bare));
+    assert.strictEqual(bare.status, HttpStatus.OK, K.shown(bare));
     assert.ok(!/BEGIN CERTIFICATE/.test(bare.text));
   });
 
@@ -223,7 +225,7 @@ async function test() {
   const after = await view(realm);
   check("C1. a realm use case is assigned the truststore, read back",
         function () {
-    assert.strictEqual(assigned.status, 200, K.shown(assigned));
+    assert.strictEqual(assigned.status, HttpStatus.OK, K.shown(assigned));
     const saml = useCaseIn(after, "saml-signer");
     assert.ok(saml.assigned && saml.names.join(",") === "partners,signers",
               JSON.stringify(saml));
@@ -260,14 +262,14 @@ async function test() {
   const held = storeIn(await view(realm), "partners");
   check("C6. unassigned, and a remove under the colon spelling takes the " +
         "intermediate off", function () {
-    assert.strictEqual(unassigned.status, 200, K.shown(unassigned));
-    assert.strictEqual(removed.status, 200, K.shown(removed));
+    assert.strictEqual(unassigned.status, HttpStatus.OK, K.shown(unassigned));
+    assert.strictEqual(removed.status, HttpStatus.OK, K.shown(removed));
     assert.ok(held && held.intermediates === 0, JSON.stringify(held));
   });
   const deleted = await act(realm, "delete", { name: "partners" });
   const gone = await view(realm);
   check("C7. unassigned, the truststore is deleted", function () {
-    assert.strictEqual(deleted.status, 200, K.shown(deleted));
+    assert.strictEqual(deleted.status, HttpStatus.OK, K.shown(deleted));
     assert.ok(!storeIn(gone, "partners"));
   });
 
@@ -279,7 +281,7 @@ async function test() {
     kind: "jwks", party: "client:partner-" + K.STAMP,
     jwks: { keys: [jwk] } });
   check("K1. a key set bound to one client is created", function () {
-    assert.strictEqual(keyMade.status, 200, K.shown(keyMade));
+    assert.strictEqual(keyMade.status, HttpStatus.OK, K.shown(keyMade));
   });
   const keyRow = storeIn(await view(realm), "partner-keys");
   check("K2. the view says it is a key set, whose, and its keys",
@@ -305,8 +307,8 @@ async function test() {
   const afterKeys = await view(realm);
   check("K5. client-jws is assigned the key set, and its keys replaced by " +
         "a jwks_uri, read back", function () {
-    assert.strictEqual(keyAssigned.status, 200, K.shown(keyAssigned));
-    assert.strictEqual(keyUri.status, 200, K.shown(keyUri));
+    assert.strictEqual(keyAssigned.status, HttpStatus.OK, K.shown(keyAssigned));
+    assert.strictEqual(keyUri.status, HttpStatus.OK, K.shown(keyUri));
     const row = storeIn(afterKeys, "partner-keys");
     assert.ok(row.jwksUri === "https://keys.example.net/" + K.STAMP +
               "/jwks" && row.usedBy.indexOf("client-jws") >= 0,
@@ -315,8 +317,8 @@ async function test() {
   const keyCleared = await act(realm, "unassign", { useCase: "client-jws" });
   const keyGone = await act(realm, "delete", { name: "partner-keys" });
   check("K6. unassigned, the key set is deleted", function () {
-    assert.strictEqual(keyCleared.status, 200, K.shown(keyCleared));
-    assert.strictEqual(keyGone.status, 200, K.shown(keyGone));
+    assert.strictEqual(keyCleared.status, HttpStatus.OK, K.shown(keyCleared));
+    assert.strictEqual(keyGone.status, HttpStatus.OK, K.shown(keyGone));
   });
 
   log.info("=== E. an unknown action ===");

@@ -28,8 +28,8 @@
     "text": "Die benutzerdefinierten Listener des Dienstes"
   },
   "listeners.custom|description": {
-    "en": "581b3de6168d5695",
-    "text": "HTTPS-Listener neben dem Hauptport, auf jedem Knoten gebunden, die jeden Vertrauensbereich unter seinem Präfix beantworten: ein JSON-Array aus { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"clientAuth\", \"tls\" }. id besteht aus Kleinbuchstaben, Ziffern und Bindestrichen; publicBaseUrl ist der https-Origin, unter dem sein Load-Balancer antwortet und auf dem die URLs jeder dort bekannt gegebenen Anwendung aufgebaut werden; hostnames sind die DNS-Namen, die ein ausgestelltes Zertifikat trägt (der Host von publicBaseUrl, wenn weggelassen); certificateFile und privateKeyFile sind das Zertifikat eines Betreibers (beide oder keines — ohne sie stellt die Zertifizierungsstelle des Standard-Vertrauensbereichs eines aus und erneuert es); clientAuth ist none, optional (der Standard) oder required, wodurch ein Handshake ohne ein Client-Zertifikat abgelehnt wird, das zum Truststore verkettet; tls sind die TLS-Einstellungen je Listener über ihre Kurznamen (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, ...), und jede erbt die dienstweite, wo sie weggelassen wird. Leer, der Standard, bedeutet keine: der Hauptport beantwortet alles. Ein Listener, den listeners.applications nennt, kann nicht entfernt werden. Beispiel: [{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]."
+    "en": "58489abeaf4f22ee",
+    "text": "HTTPS-Listener neben dem Hauptport, auf jedem Knoten gebunden, die jeden Vertrauensbereich unter seinem Präfix beantworten: ein JSON-Array aus { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"certificateAlgorithms\", \"clientAuth\", \"tls\" }. id besteht aus Kleinbuchstaben, Ziffern und Bindestrichen; publicBaseUrl ist der https-Origin, unter dem sein Load-Balancer antwortet und auf dem die URLs jeder dort bekannt gegebenen Anwendung aufgebaut werden; hostnames sind die DNS-Namen, die ein ausgestelltes Zertifikat trägt (der Host von publicBaseUrl, wenn weggelassen); certificateFile und privateKeyFile sind das Zertifikat eines Betreibers (beide oder keines — ohne sie stellt die Zertifizierungsstelle des Standard-Vertrauensbereichs eines aus und erneuert es); certificateAlgorithms sind dann die Schlüssel der ausgestellten Zertifikate, beliebige Werte von tls.certificateAlgorithms mit höchstens einer RSA-Größe und einer ECDSA-Kurve (ec-p256, wenn weggelassen); clientAuth ist none, optional (der Standard) oder required, wodurch ein Handshake ohne ein Client-Zertifikat abgelehnt wird, das zum Truststore verkettet; tls sind die TLS-Einstellungen je Listener über ihre Kurznamen (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, ...), und jede erbt die dienstweite, wo sie weggelassen wird. Leer, der Standard, bedeutet keine: der Hauptport beantwortet alles. Ein Listener, den listeners.applications nennt, kann nicht entfernt werden. Beispiel: [{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]."
   },
   "listeners.realm|label": {
     "en": "16e2d0a15946289c",
@@ -1632,8 +1632,8 @@
     "text": "Angebotene Algorithmen"
   },
   "webauthn.algorithms|description": {
-    "en": "451d668f228090a4",
-    "text": "`pubKeyCredParams`, in der Reihenfolge der Bevorzugung — die COSE-Algorithmen, in denen dieser Dienst Anmeldedaten annimmt. Die Namen sind JOSE-Schreibweisen und werden über die eigene Tabelle von `authn/webauthn.js` auf COSE-Bezeichner abgebildet; das ist das Modul, das die Signatur prüft: die Post-Quantum-Algorithmen `ML-DSA-44` (-48), `ML-DSA-65` (-49) und `ML-DSA-87` (-50) aus RFC 9964; die vollständig spezifizierten `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) und `Ed448` (-53) aus RFC 9864, deren Kurve am Schlüssel geprüft wird; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); `ES256K` aus RFC 8812 (-47, secp256k1); sowie `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) und `RS512` (-259). Anmeldedaten, deren Algorithmus nicht auf dieser Liste steht, werden abgelehnt (WebAuthn Level 3 section 7.1). Ein Name außerhalb dieser Tabelle wird mit einer Warnung verworfen statt gesendet, weil das Anbieten eines Algorithmus, den dieser Dienst nicht prüfen kann, Anmeldedaten erzeugt, die sich einrichten und danach nie funktionieren. **Der Standard fordert sieben an, in dieser Reihenfolge: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**; ein Authentifikator nimmt den ersten, den er unterstützt, die Reihenfolge ist also eine Bevorzugung, und jeder andere Algorithmus darf angekreuzt werden. Bestimmte Browser unter Windows sind mit `ES384` nicht vereinbar; wo sie im Einsatz sind, entfernen Sie das Häkchen. `RS1` (-65535) von SHA-1 darf genannt werden, wird aber nur angeboten und angenommen, solange `webauthn.insecureAlgorithms` eingeschaltet ist (nur Entwicklung); `webauthn.pqcOnly` engt die Liste auf ihre Post-Quantum-Algorithmen ein. **Die hybriden Komposita `ML-DSA-87-ES384` und `ML-DSA-65-ES384`** (draft-ietf-jose-pq-composite-sigs-07, COSE -57 und -56) werden standardmäßig nie angefordert und dürfen angekreuzt werden: eine Signatur gilt nur dann als geprüft, wenn sowohl ihre ML-DSA-Hälfte als auch ihre Hälfte in ECDSA P-384 gültig ist. Ihre COSE-Bezeichner sind die Anfrage des Entwurfs und von der IANA noch nicht vergeben, und bislang erzeugen erst wenige Authentifikatoren einen solchen Passkey."
+    "en": "76eceec573347508",
+    "text": "`pubKeyCredParams`, in der Reihenfolge der Bevorzugung — die COSE-Algorithmen, in denen dieser Dienst Anmeldedaten annimmt. Die Namen sind JOSE-Schreibweisen und werden über die eigene Tabelle von `authn/webauthn.js` auf COSE-Bezeichner abgebildet; das ist das Modul, das die Signatur prüft: die Post-Quantum-Algorithmen `ML-DSA-44` (-48), `ML-DSA-65` (-49) und `ML-DSA-87` (-50) aus RFC 9964; die vollständig spezifizierten `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) und `Ed448` (-53) aus RFC 9864, deren Kurve am Schlüssel geprüft wird; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); `ES256K` aus RFC 8812 (-47, secp256k1); sowie `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) und `RS512` (-259). Anmeldedaten, deren Algorithmus nicht auf dieser Liste steht, werden abgelehnt (WebAuthn Level 3 section 7.1). Ein Name außerhalb dieser Tabelle wird mit einer Warnung verworfen statt gesendet, weil das Anbieten eines Algorithmus, den dieser Dienst nicht prüfen kann, Anmeldedaten erzeugt, die sich einrichten und danach nie funktionieren. **Der Standard fordert sieben an, in dieser Reihenfolge: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**; ein Authentifikator nimmt den ersten, den er unterstützt, die Reihenfolge ist also eine Bevorzugung, und jeder andere Algorithmus darf angekreuzt werden. Bestimmte Browser unter Windows sind mit `ES384` nicht vereinbar; wo sie im Einsatz sind, entfernen Sie das Häkchen. `RS1` (-65535) von SHA-1 darf genannt werden, wird aber nur angeboten und angenommen, solange `webauthn.insecureAlgorithms` eingeschaltet ist (nur Entwicklung); `webauthn.pqcOnly` engt die Liste auf ihre Post-Quantum-Algorithmen ein. **Die fünf hybriden Komposita `ML-DSA-87-ES384` (-57), `ML-DSA-65-ES384` (-56), `ML-DSA-65-ES256` (-55), `ML-DSA-44-ES256` (-54) und `ML-DSA-44-Ed25519` (-58)** (draft-ietf-jose-pq-composite-sigs-07) werden standardmäßig nie angefordert und dürfen angekreuzt werden: eine Signatur gilt nur dann als geprüft, wenn sowohl ihre ML-DSA-Hälfte als auch ihre klassische Hälfte (ECDSA P-384, ECDSA P-256 oder Ed25519) gültig ist. Ihre COSE-Bezeichner sind die Anfrage des Entwurfs und von der IANA noch nicht vergeben, und bislang erzeugen erst wenige Authentifikatoren einen solchen Passkey."
   },
   "webauthn.algorithms|csvValueNotes|ML-DSA-44": {
     "en": "0fed17862f33fa73",
@@ -1723,6 +1723,18 @@
     "en": "c7f28aecf84704b3",
     "text": "COSE -56 (vorläufig) · hybrides Post-Quantum: ML-DSA-65 und ECDSA P-384, beide geprüft (draft-ietf-jose-pq-composite-sigs-07)"
   },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-65-ES256": {
+    "en": "f03806072614e9ac",
+    "text": "COSE -55 (vorläufig) · hybrides Post-Quantum: ML-DSA-65 und ECDSA P-256, beide geprüft (draft-ietf-jose-pq-composite-sigs-07)"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-44-ES256": {
+    "en": "49e82058b336dc06",
+    "text": "COSE -54 (vorläufig) · hybrides Post-Quantum: ML-DSA-44 und ECDSA P-256, beide geprüft (draft-ietf-jose-pq-composite-sigs-07)"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-44-Ed25519": {
+    "en": "bebfb553f156bad3",
+    "text": "COSE -58 (vorläufig) · hybrides Post-Quantum: ML-DSA-44 und Ed25519, beide geprüft (draft-ietf-jose-pq-composite-sigs-07)"
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "Unsichere Algorithmen verwenden (nur Entwicklung)"
@@ -1736,8 +1748,8 @@
     "text": "Nur Post-Quantum-Algorithmen anfordern"
   },
   "webauthn.pqcOnly|description": {
-    "en": "bcc393b8d8606476",
-    "text": "Eingeschaltet werden NUR die Post-Quantum-Passkey-Algorithmen angefordert — `ML-DSA-44` (-48), `ML-DSA-65` (-49) und `ML-DSA-87` (-50) aus RFC 9964 sowie die hybriden Komposita `ML-DSA-87-ES384` und `ML-DSA-65-ES384` —, und zwar diejenigen davon, die `webauthn.algorithms` nennt, und die drei ML-DSA, wo es keinen nennt. Ein neuer Passkey muss dann Post-Quantum sein: einer mit einem anderen Algorithmus wird bei der Registrierung abgelehnt (WebAuthn section 7.1). Es verengt das, was ANGEFORDERT wird: ein schon eingerichteter klassischer Schlüssel dient weiter zur Anmeldung. Die meisten Authentifikatoren unterstützen noch kein ML-DSA und können nicht registrieren, solange dies eingeschaltet ist."
+    "en": "b3a8ae4631520d83",
+    "text": "Eingeschaltet werden NUR die Post-Quantum-Passkey-Algorithmen angefordert — `ML-DSA-44` (-48), `ML-DSA-65` (-49) und `ML-DSA-87` (-50) aus RFC 9964 sowie die fünf hybriden Komposita (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`, `ML-DSA-65-ES256`, `ML-DSA-44-ES256` und `ML-DSA-44-Ed25519`) —, und zwar diejenigen davon, die `webauthn.algorithms` nennt, und die drei ML-DSA, wo es keinen nennt. Ein neuer Passkey muss dann Post-Quantum sein: einer mit einem anderen Algorithmus wird bei der Registrierung abgelehnt (WebAuthn section 7.1). Es verengt das, was ANGEFORDERT wird: ein schon eingerichteter klassischer Schlüssel dient weiter zur Anmeldung. Die meisten Authentifikatoren unterstützen noch kein ML-DSA und können nicht registrieren, solange dies eingeschaltet ist."
   },
   "webauthn.pqcAlongsideClassical|label": {
     "en": "664b4753cc8439b0",
@@ -2120,8 +2132,8 @@
     "text": "COSE-Algorithmen, mit denen signiert wird"
   },
   "cose.algorithms|description": {
-    "en": "40c6afcedd54d024",
-    "text": "Die COSE-Algorithmen, mit denen dieser Vertrauensbereich Statuslisten-CWTs und Credentials `vc+cose` signiert, der Reihe nach. **Leer, der Standard, belässt, was jeder Anwendungsfall heute tut.** Mit einem hybriden Algorithmus (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) wird nur signiert, wo diese Liste ihn nennt und `keys.postQuantumSigning` eingeschaltet ist, und nur von den hybriden `vc+cose`-Ausstellern der VC API: mdoc und die Statuslisten-CWTs verwenden nie einen. Passkeys werden hier nicht geregelt: siehe `webauthn.algorithms`."
+    "en": "dac80132fe715a07",
+    "text": "Die COSE-Algorithmen, mit denen dieser Vertrauensbereich Statuslisten-CWTs und Credentials `vc+cose` signiert, der Reihe nach. **Leer, der Standard, belässt, was jeder Anwendungsfall heute tut.** Mit einem hybriden Algorithmus (den fünf Komposita aus draft-ietf-jose-pq-composite-sigs-07, `ML-DSA-87-ES384`, `ML-DSA-65-ES384`, `ML-DSA-65-ES256`, `ML-DSA-44-ES256`, `ML-DSA-44-Ed25519`) wird nur signiert, wo `keys.postQuantumSigning` eingeschaltet ist, und nur, wo diese Liste ihn nennt oder, für einen Statuslisten-CWT, wo `oid4vci.credentialSigningAlgorithm` es tut: der CWT wird im Algorithmus der Credentials signiert. Die Post-Quantum-Aussteller `vc+cose` der VC API (ML-DSA und die fünf Komposita) werden nur angeboten, wo diese Liste ihren Algorithmus nennt. mdoc verwendet nie ein Kompositum. Passkeys werden hier nicht geregelt: siehe `webauthn.algorithms`."
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
@@ -5460,8 +5472,8 @@
     "text": "Signaturalgorithmus der Statusliste für Zugriffstoken"
   },
   "oauth2.accessTokenStatusListSigningAlg|description": {
-    "en": "6cbbe23648183891",
-    "text": "Der Algorithmus, mit dem die Statusliste für Zugriffstoken des Bereichs signiert wird, sowohl in ihrer JWT- als auch in ihrer CWT-Form, mit dem Schlüssel dieses Bereichs dafür; das Token nennt alg und kid, und der Schlüssel liegt in /oauth2/jwks. Standardmäßig RS256, wie bisher. ML-DSA-44, -65 und -87 sind Post-Quanten-Algorithmen und erfordern eingeschaltetes keys.postQuantumSigning und einen Ressourcenserver, der sie prüft; ist es ausgeschaltet oder ist für RS256 keys.pqcOnly eingeschaltet, signiert stattdessen der Standardalgorithmus des Bereichs. SLH-DSA und die zusammengesetzten ML-DSA-Algorithmen werden nicht angeboten: Die CWT-Form hat keinen Bezeichner für sie. Eine geänderte Auswahl wirkt beim nächsten Abruf."
+    "en": "f456182c33ad3ba7",
+    "text": "Der Algorithmus, mit dem die Statusliste für Zugriffstoken des Bereichs signiert wird, sowohl in ihrer JWT- als auch in ihrer CWT-Form, mit dem Schlüssel dieses Bereichs dafür; das Token nennt alg und kid, und der Schlüssel liegt in /oauth2/jwks. Standardmäßig RS256, wie bisher. ML-DSA-44, -65 und -87 sind Post-Quanten-Algorithmen und erfordern eingeschaltetes keys.postQuantumSigning und einen Ressourcenserver, der sie prüft; ist es ausgeschaltet oder ist für RS256 keys.pqcOnly eingeschaltet, signiert stattdessen der Standardalgorithmus des Bereichs. Die fünf zusammengesetzten ML-DSA-Algorithmen mit einem COSE-Bezeichner werden unter denselben Bedingungen angeboten; SLH-DSA und die anderen beiden zusammengesetzten Algorithmen nicht: Die CWT-Form hat keinen Bezeichner für sie. Eine geänderte Auswahl wirkt beim nächsten Abruf."
   },
   "oauth2.maxRevokedJtis|label": {
     "en": "3ab4fc47d5656fcb",
@@ -5508,32 +5520,32 @@
     "text": "Verschlüsselung des Aktualisierungstokens: Schlüsselverwaltung (alg)"
   },
   "oauth2.refreshTokenEncryptionAlg|description": {
-    "en": "93e63f4a8c7ba5b2",
-    "text": "Der JWE-Algorithmus zur Schlüsselverwaltung, unter dem jedes Aktualisierungstoken verschlüsselt wird. Ein Aktualisierungstoken ist ein signiertes JWT, das auf die eigenen Schlüssel DIESES Bereichs versiegelt ist und für seinen Client undurchsichtig, daher ist die Wahl außerhalb dieses Dienstes unsichtbar. Die Algorithmen RSA-OAEP verwenden den RSA-Schlüssel des Bereichs, die Algorithmen ECDH-ES seinen EC-Schlüssel, und die übrigen ein eigenes Geheimnis des Bereichs. PBES2 wird nicht angeboten: das Geheimnis ist zufällig, daher bringt es nichts, es wie ein Passwort zu strecken. Eine Änderung betrifft Tokens, die von da an ausgestellt werden; bereits ausgestellte Tokens lassen sich weiterhin öffnen, weil der Bereich einen Schlüssel jeder Art hält. RSA1_5 wird nicht angeboten. Die Algorithmen ML-KEM und HPKE (#82 — Entwürfe, siehe keys.encryptionKemAlgs) versiegeln auf ein Schlüsselpaar, das aus dem Geheimnis des Bereichs für diesen Algorithmus ABGELEITET wird, niemals veröffentlicht, sodass die Wahl hier keinen Schlüssel braucht und nichts ändert, was ein Client sieht; HPKE-10-KE (X-Wing) macht ein heute abgefangenes Aktualisierungstoken auch gegen einen künftigen Quanten-Gegner sicher, nicht nur gegen einen klassischen."
+    "en": "9465ee3712af3344",
+    "text": "Der JWE-Algorithmus zur Schlüsselverwaltung, unter dem jedes Aktualisierungstoken verschlüsselt wird. Ein Aktualisierungstoken ist ein signiertes JWT, das auf die eigenen Schlüssel DIESES Bereichs versiegelt ist und für seinen Client undurchsichtig, daher ist die Wahl außerhalb dieses Dienstes unsichtbar. Die Algorithmen RSA-OAEP verwenden den RSA-Schlüssel des Bereichs, die Algorithmen ECDH-ES seinen EC-Schlüssel, und die übrigen ein eigenes Geheimnis des Bereichs. PBES2 wird nicht angeboten: das Geheimnis ist zufällig, daher bringt es nichts, es wie ein Passwort zu strecken. Eine Änderung betrifft Tokens, die von da an ausgestellt werden; bereits ausgestellte Tokens lassen sich weiterhin öffnen, weil der Bereich einen Schlüssel jeder Art hält. RSA1_5 wird nicht angeboten. Die Algorithmen ML-KEM und HPKE (#82 — Entwürfe, siehe keys.encryptionKemAlgs) versiegeln auf ein Schlüsselpaar, das aus dem Geheimnis des Bereichs für diesen Algorithmus ABGELEITET wird, niemals veröffentlicht, sodass die Wahl hier keinen Schlüssel braucht und nichts ändert, was ein Client sieht; HPKE-10-KE (X-Wing) macht ein heute abgefangenes Aktualisierungstoken auch gegen einen künftigen Quanten-Gegner sicher, nicht nur gegen einen klassischen. A256KW, der Standard, ist AES-256-Schlüsselumhüllung und erfüllt CNSA 1.0; A128KW, A192KW und ihre GCM-Formen liegen darunter. Ein benannter Autorisierungsserver kann seinen eigenen haben (refresh_token_encryption_alg)."
   },
   "oauth2.refreshTokenEncryptionEnc|label": {
     "en": "901d0b6a281af825",
     "text": "Verschlüsselung des Aktualisierungstokens: Inhalt (enc)"
   },
   "oauth2.refreshTokenEncryptionEnc|description": {
-    "en": "84f555c98dac2ec4",
-    "text": "Der JWE-Algorithmus zur Inhaltsverschlüsselung für Aktualisierungstokens. Wie der alg oben wird er bei jeder Ausstellung gelesen, und eine Änderung macht kein bereits ausgestelltes Token unlesbar."
+    "en": "c4d43543f2ee3efa",
+    "text": "Der JWE-Algorithmus zur Inhaltsverschlüsselung für Aktualisierungstokens. A256GCM, der Standard, ist AES-256, wie CNSA 1.0 es verlangt; die 128- und 192-Bit-Optionen liegen darunter. Ein benannter Autorisierungsserver kann seinen eigenen haben (refresh_token_encryption_enc). Wie der alg oben wird er bei jeder Ausstellung gelesen, und eine Änderung macht kein bereits ausgestelltes Token unlesbar."
   },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "Verschlüsselung des Aktualisierungstokens: RSA-Schlüsselgröße (Bits)"
   },
   "oauth2.refreshTokenEncryptionKeyBits|description": {
-    "en": "12498c98e3526efc",
-    "text": "Der Modulus des RSA-Schlüssels, auf den jeder Bereich Aktualisierungstokens unter RSA-OAEP verschlüsselt. Jeder Bereich hat seinen eigenen, erzeugt mit seinem Schlüsselsatz, daher erreicht eine Änderung Schlüssel, die DANACH erzeugt werden, und niemals einen, der schon existiert — die Schlüssel des Bereichs zu rotieren ist der Weg, sie anzuwenden."
+    "en": "53590cbb10b71ce6",
+    "text": "Der Modulus des RSA-Schlüssels, auf den jeder Bereich Aktualisierungstokens unter RSA-OAEP verschlüsselt. Standardmäßig 3072 in jedem Modus, das Minimum von CNSA 1.0; 2048 wird weiterhin akzeptiert und liegt darunter. Jeder Bereich hat seinen eigenen, erzeugt mit seinem Schlüsselsatz, daher erreicht eine Änderung Schlüssel, die DANACH erzeugt werden, und niemals einen, der schon existiert — die Schlüssel des Bereichs zu rotieren ist der Weg, sie anzuwenden, und ein Token, das unter dem ersetzten Schlüssel versiegelt wurde, öffnet sich während der Schonfrist der Rotation weiterhin."
   },
   "oauth2.refreshTokenEncryptionCurve|label": {
     "en": "181bdcb25bcbfd40",
     "text": "Verschlüsselung des Aktualisierungstokens: EC-Kurve"
   },
   "oauth2.refreshTokenEncryptionCurve|description": {
-    "en": "af6b82e8d9ed923c",
-    "text": "Die Kurve des EC-Schlüssels, auf den jeder Bereich Aktualisierungstokens unter ECDH-ES verschlüsselt. Wie die Schlüsselgröße erreicht eine Änderung Schlüssel, die danach erzeugt werden."
+    "en": "909c03925d8c27e7",
+    "text": "Die Kurve des EC-Schlüssels, auf den jeder Bereich Aktualisierungstokens unter ECDH-ES verschlüsselt. Standardmäßig P-384, die Kurve von CNSA 1.0; P-256 liegt darunter. Wie die Schlüsselgröße erreicht eine Änderung Schlüssel, die danach erzeugt werden, und ein Token, das unter dem Schlüssel versiegelt wurde, den eine Rotation ersetzt, öffnet sich während ihrer Schonfrist weiterhin."
   },
   "oauth2.requireSignedRequestObject|label": {
     "en": "6ab0c82c3014c186",
@@ -6383,6 +6395,70 @@
     "en": "1b2eed0780a5fd9c",
     "text": "Die SignatureMethod jeder umhüllten XML-Signatur, die dieser Dienst über eine Assertion oder Antwort von SAML 2.0 oder SAML 1.1, ein SAML-Metadatendokument, die Metadaten von WS-Federation und eine signierte föderierte AuthnRequest setzt — und der SigAlg der Query-String-Signatur der HTTP-Redirect-Bindung. Der Digest folgt dem Algorithmus. Die RSA-Werte signieren mit dem RSA-XML-Schlüssel dieses Vertrauensbereichs. Der Rest braucht keys.signerModel = hybrid-groups und signiert mit dem eigenen Schlüssel der XML-Signer-Gruppe: ecdsa-sha256 und ecdsa-sha384 ihre Schlüssel P-256 und P-384, und ml-dsa-44/65/87 und slh-dsa-sha2-128s ihre Post-Quantum-Schlüssel, unter den Kennungen aus W3C xmldsig-more DRAFT — WARNUNG: ein Entwurf, den bisher wenige Dienstanbieter prüfen. In einem Vertrauensbereich ohne diesen Schlüssel (oder bevor er zertifiziert ist) signiert der Vertrauensbereich stattdessen mit rsa-sha256 und sagt das einmal (#68). `rsa-sha1` ist GEBROCHEN und wird aus demselben Grund angeboten wie rsa-1_5: Bereitgestellte Dienstanbieter verlangen es noch, und eine Client-Bibliothek darf gegen sie getestet werden. WARNUNG: rsa-sha1 gilt NUR IM ENTWICKLUNGSMODUS — im Produktmodus wird es dort ignoriert, wo es gelesen wird (benutzt wird rsa-sha256, einmal protokolliert, STS-CORE-0106), und das Setzen wird abgelehnt (STS-CORE-0103)."
   },
+  "wstrust.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML-Signaturalgorithmus"
+  },
+  "wstrust.signatureAlgorithm|description": {
+    "en": "746f8f38c353da24",
+    "text": "Die SignatureMethod jeder XML-Signatur, die WS-Trust erstellt. **Leer, der Standard, bedeutet saml.signatureAlgorithm**, das jede XML-Oberfläche ohne eigenen Algorithmus signiert. Jeder Wert, den saml.signatureAlgorithm annimmt, mit denselben Voraussetzungen, und zwei, die es nicht annimmt: ml-dsa-65-es384 und ml-dsa-87-es384, die ML-DSA + ECDSA P-384-Komposita aus RFC 10073 (#2696). WARNUNG: Ihre XML-Bezeichner (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) sind VORLÄUFIG — Bezeichner dieses Dienstes, bis ein Standard einen festlegt, und sie werden sich ändern —, daher prüfen sie bisher nur dieser Dienst und der Debugger. Ein Kompositum signiert nur, wenn wstrust.xmlComposites es ebenfalls aufführt, mit einem Schlüssel, den der Realm aus seinem XML-Signaturschlüssel ableitet und bei der ersten Anfrage unter seiner XML-Issuing-CA zertifiziert; solange dieses Zertifikat nicht existiert oder das Kompositum nicht aufgeführt ist, signiert die Oberfläche mit saml.signatureAlgorithm und meldet dies einmal (STS-CORE-0190)."
+  },
+  "wstrust.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Zusammengesetzte XML-Algorithmen (vorläufig)"
+  },
+  "wstrust.xmlComposites|description": {
+    "en": "95b9bb70a70fb442",
+    "text": "Die zusammengesetzten Algorithmen, die WS-Trust verwendet (#2696), standardmäßig keine: ML-DSA-65-ES384 und ML-DSA-87-ES384 (RFC 10073) zum Signieren und Annehmen sowie ml-kem-768-x25519, ml-kem-768-p256 und ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) zum Verschlüsseln an ein Empfängerzertifikat mit diesem Schlüssel und zum Entschlüsseln mit einem solchen. Hier für WS-Trust aktiviert und nirgendwo sonst; eine Oberfläche, die eines nicht aufführt, lehnt es ab (STS-KEYS-0296). WARNUNG: Jeder XML-Bezeichner, unter dem sie geschrieben werden, ist VORLÄUFIG — ein Bezeichner dieses Dienstes im Namensraum von draft-eastlake-rfc9231bis-xmlsec-uris, bis ein Standard einen festlegt — und wird sich ändern. Klassische und rein post-quantenkryptografische Algorithmen sind von dieser Liste nicht betroffen."
+  },
+  "saml2.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML-Signaturalgorithmus"
+  },
+  "saml2.signatureAlgorithm|description": {
+    "en": "ef5a77405eab9f25",
+    "text": "Die SignatureMethod jeder XML-Signatur, die SAML 2.0 erstellt. **Leer, der Standard, bedeutet saml.signatureAlgorithm**, das jede XML-Oberfläche ohne eigenen Algorithmus signiert. Jeder Wert, den saml.signatureAlgorithm annimmt, mit denselben Voraussetzungen, und zwei, die es nicht annimmt: ml-dsa-65-es384 und ml-dsa-87-es384, die ML-DSA + ECDSA P-384-Komposita aus RFC 10073 (#2696). WARNUNG: Ihre XML-Bezeichner (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) sind VORLÄUFIG — Bezeichner dieses Dienstes, bis ein Standard einen festlegt, und sie werden sich ändern —, daher prüfen sie bisher nur dieser Dienst und der Debugger. Ein Kompositum signiert nur, wenn saml2.xmlComposites es ebenfalls aufführt, mit einem Schlüssel, den der Realm aus seinem XML-Signaturschlüssel ableitet und bei der ersten Anfrage unter seiner XML-Issuing-CA zertifiziert; solange dieses Zertifikat nicht existiert oder das Kompositum nicht aufgeführt ist, signiert die Oberfläche mit saml.signatureAlgorithm und meldet dies einmal (STS-CORE-0190)."
+  },
+  "saml2.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Zusammengesetzte XML-Algorithmen (vorläufig)"
+  },
+  "saml2.xmlComposites|description": {
+    "en": "629852e2e0430066",
+    "text": "Die zusammengesetzten Algorithmen, die SAML 2.0 verwendet (#2696), standardmäßig keine: ML-DSA-65-ES384 und ML-DSA-87-ES384 (RFC 10073) zum Signieren und Annehmen sowie ml-kem-768-x25519, ml-kem-768-p256 und ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) zum Verschlüsseln an ein Empfängerzertifikat mit diesem Schlüssel und zum Entschlüsseln mit einem solchen. Hier für SAML 2.0 aktiviert und nirgendwo sonst; eine Oberfläche, die eines nicht aufführt, lehnt es ab (STS-KEYS-0296). WARNUNG: Jeder XML-Bezeichner, unter dem sie geschrieben werden, ist VORLÄUFIG — ein Bezeichner dieses Dienstes im Namensraum von draft-eastlake-rfc9231bis-xmlsec-uris, bis ein Standard einen festlegt — und wird sich ändern. Klassische und rein post-quantenkryptografische Algorithmen sind von dieser Liste nicht betroffen."
+  },
+  "saml11.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML-Signaturalgorithmus"
+  },
+  "saml11.signatureAlgorithm|description": {
+    "en": "9f4044fc58cf0ccc",
+    "text": "Die SignatureMethod jeder XML-Signatur, die SAML 1.1 erstellt. **Leer, der Standard, bedeutet saml.signatureAlgorithm**, das jede XML-Oberfläche ohne eigenen Algorithmus signiert. Jeder Wert, den saml.signatureAlgorithm annimmt, mit denselben Voraussetzungen, und zwei, die es nicht annimmt: ml-dsa-65-es384 und ml-dsa-87-es384, die ML-DSA + ECDSA P-384-Komposita aus RFC 10073 (#2696). WARNUNG: Ihre XML-Bezeichner (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) sind VORLÄUFIG — Bezeichner dieses Dienstes, bis ein Standard einen festlegt, und sie werden sich ändern —, daher prüfen sie bisher nur dieser Dienst und der Debugger. Ein Kompositum signiert nur, wenn saml11.xmlComposites es ebenfalls aufführt, mit einem Schlüssel, den der Realm aus seinem XML-Signaturschlüssel ableitet und bei der ersten Anfrage unter seiner XML-Issuing-CA zertifiziert; solange dieses Zertifikat nicht existiert oder das Kompositum nicht aufgeführt ist, signiert die Oberfläche mit saml.signatureAlgorithm und meldet dies einmal (STS-CORE-0190)."
+  },
+  "saml11.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Zusammengesetzte XML-Algorithmen (vorläufig)"
+  },
+  "saml11.xmlComposites|description": {
+    "en": "adc978ce2f0afa49",
+    "text": "Die zusammengesetzten Algorithmen, die SAML 1.1 verwendet (#2696), standardmäßig keine: ML-DSA-65-ES384 und ML-DSA-87-ES384 (RFC 10073) zum Signieren und Annehmen sowie ml-kem-768-x25519, ml-kem-768-p256 und ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) zum Verschlüsseln an ein Empfängerzertifikat mit diesem Schlüssel und zum Entschlüsseln mit einem solchen. Hier für SAML 1.1 aktiviert und nirgendwo sonst; eine Oberfläche, die eines nicht aufführt, lehnt es ab (STS-KEYS-0296). WARNUNG: Jeder XML-Bezeichner, unter dem sie geschrieben werden, ist VORLÄUFIG — ein Bezeichner dieses Dienstes im Namensraum von draft-eastlake-rfc9231bis-xmlsec-uris, bis ein Standard einen festlegt — und wird sich ändern. Klassische und rein post-quantenkryptografische Algorithmen sind von dieser Liste nicht betroffen."
+  },
+  "wsfed.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML-Signaturalgorithmus"
+  },
+  "wsfed.signatureAlgorithm|description": {
+    "en": "59cc3e0f1f6b83a0",
+    "text": "Die SignatureMethod jeder XML-Signatur, die WS-Federation erstellt. **Leer, der Standard, bedeutet saml.signatureAlgorithm**, das jede XML-Oberfläche ohne eigenen Algorithmus signiert. Jeder Wert, den saml.signatureAlgorithm annimmt, mit denselben Voraussetzungen, und zwei, die es nicht annimmt: ml-dsa-65-es384 und ml-dsa-87-es384, die ML-DSA + ECDSA P-384-Komposita aus RFC 10073 (#2696). WARNUNG: Ihre XML-Bezeichner (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) sind VORLÄUFIG — Bezeichner dieses Dienstes, bis ein Standard einen festlegt, und sie werden sich ändern —, daher prüfen sie bisher nur dieser Dienst und der Debugger. Ein Kompositum signiert nur, wenn wsfed.xmlComposites es ebenfalls aufführt, mit einem Schlüssel, den der Realm aus seinem XML-Signaturschlüssel ableitet und bei der ersten Anfrage unter seiner XML-Issuing-CA zertifiziert; solange dieses Zertifikat nicht existiert oder das Kompositum nicht aufgeführt ist, signiert die Oberfläche mit saml.signatureAlgorithm und meldet dies einmal (STS-CORE-0190)."
+  },
+  "wsfed.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Zusammengesetzte XML-Algorithmen (vorläufig)"
+  },
+  "wsfed.xmlComposites|description": {
+    "en": "e46faf31f2723a6f",
+    "text": "Die zusammengesetzten Algorithmen, die WS-Federation verwendet (#2696), standardmäßig keine: ML-DSA-65-ES384 und ML-DSA-87-ES384 (RFC 10073) zum Signieren und Annehmen sowie ml-kem-768-x25519, ml-kem-768-p256 und ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) zum Verschlüsseln an ein Empfängerzertifikat mit diesem Schlüssel und zum Entschlüsseln mit einem solchen. Hier für WS-Federation aktiviert und nirgendwo sonst; eine Oberfläche, die eines nicht aufführt, lehnt es ab (STS-KEYS-0296). WARNUNG: Jeder XML-Bezeichner, unter dem sie geschrieben werden, ist VORLÄUFIG — ein Bezeichner dieses Dienstes im Namensraum von draft-eastlake-rfc9231bis-xmlsec-uris, bis ein Standard einen festlegt — und wird sich ändern. Klassische und rein post-quantenkryptografische Algorithmen sind von dieser Liste nicht betroffen."
+  },
   "saml.canonicalizationAlgorithm|label": {
     "en": "49b168487cb54ffd",
     "text": "XML-Kanonisierung"
@@ -7024,12 +7100,60 @@
     "text": "Algorithmen des Serverzertifikats"
   },
   "tls.certificateAlgorithms|description": {
-    "en": "d72109bef4da2504",
-    "text": "Welche Serverzertifikate der Hauptport und LDAPS vorlegen: \"rsa\" (die Vorgabe) und beliebige von ml-dsa-44, ml-dsa-65 und ml-dsa-87. MEHR ALS EINES IST DIE INTERESSANTE EINSTELLUNG — OpenSSL 3.5 liefert das Zertifikat aus, das zu den Signaturalgorithmen passt, die der CLIENT angeboten hat, sodass \"rsa,ml-dsa-65\" einem gewöhnlichen Client mit RSA und einem Post-Quantum-Client mit ML-DSA über denselben Port antwortet, genau so, wie eine echte Migration betrieben wird. Es ist nicht die Vorgabe, weil ein ML-DSA-Zertifikat von allem abgelehnt wird, was älter als OpenSSL 3.5 ist, einschließlich der openssl-Binärdatei in diesen Images."
+    "en": "df47aa1db59585c9",
+    "text": "Welche Serverzertifikate der Hauptport, LDAPS und der Listener des Debuggers vorlegen, in Reihenfolge: \"rsa\" (die Vorgabe; seine Größe ist tls.selfSignedKeyBits), rsa-2048, rsa-3072 oder rsa-4096 (diese Größe, was immer tls.selfSignedKeyBits sagt), ec-p256, ec-p384 oder ec-p521 (ECDSA), ed25519 und ed448 (EdDSA) sowie ml-dsa-44, ml-dsa-65 und ml-dsa-87 (Post-Quanten, RFC 9881). Jedes wird von der TLS-Issuing-CA dieses Dienstes ausgestellt. MEHR ALS EINES IST DIE INTERESSANTE EINSTELLUNG — OpenSSL liefert das Zertifikat aus, das zu den Signaturalgorithmen passt, die der CLIENT angeboten hat, sodass \"ec-p384,ml-dsa-87\" einem gewöhnlichen Client mit ECDSA P-384 und einem Post-Quanten-Client mit ML-DSA über denselben Port antwortet; so läuft eine Migration. OpenSSL hält ein Zertifikat je Schlüsseltyp, daher darf eine Liste höchstens eine RSA-Größe und höchstens eine ECDSA-Kurve nennen; zwei verhindern den Start des Dienstes (STS-TLS-0103). Nicht angeboten: SLH-DSA (OpenSSL 3.5 hat kein TLS-Signaturschema dafür), zusammengesetztes ML-DSA (OpenSSL kann einen zusammengesetzten Schlüssel nicht auf einem Listener laden, STS-PKI-0273), Brainpool und DSA (aus Richtlinie ausgelassen). Der Schlüsselaustausch ist die andere Hälfte einer Post-Quanten-Verbindung und gehört zu tls.groups. ML-DSA ist nicht die Vorgabe, weil es von allem abgelehnt wird, was älter als OpenSSL 3.5 ist. Wird ignoriert, solange tls.certificateFile gesetzt ist."
   },
   "tls.certificateAlgorithms|restartReason": {
     "en": "50cc7c5e884cde2f",
     "text": "die Zertifikate werden ausgestellt, wenn die Listener gebunden werden"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa": {
+    "en": "183a2ff0a97d7425",
+    "text": "RSA, mit tls.selfSignedKeyBits Bit · jeder Client · die Vorgabe"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-2048": {
+    "en": "15d17974a3ccf562",
+    "text": "RSA 2048 · jeder Client"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-3072": {
+    "en": "ff7897ebc8bcc34d",
+    "text": "RSA 3072 · jeder Client · die Größe für 128 Bit Sicherheit"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-4096": {
+    "en": "c5ac33e003308ca0",
+    "text": "RSA 4096 · jeder Client · langsamere Handshakes"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p256": {
+    "en": "789f883530623320",
+    "text": "ECDSA P-256 (ecdsa_secp256r1_sha256) · fast jeder Client"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p384": {
+    "en": "4b5533be1dc7f5a9",
+    "text": "ECDSA P-384 (ecdsa_secp384r1_sha384) · fast jeder Client · die Kurve von CNSA 1.0, wie bei ES384"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p521": {
+    "en": "c5f184afc4897a90",
+    "text": "ECDSA P-521 (ecdsa_secp521r1_sha512) · weniger Clients"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed25519": {
+    "en": "56f043a4a3b300cc",
+    "text": "EdDSA Ed25519 (RFC 8410) · OpenSSL- und Go-Clients, wenige Browser"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed448": {
+    "en": "5b0ac7c210c9d079",
+    "text": "EdDSA Ed448 (RFC 8410) · wenige Clients"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-44": {
+    "en": "f245c47d1173dd45",
+    "text": "ML-DSA-44 (mldsa44, RFC 9881) · Post-Quanten · OpenSSL-3.5-Clients, nur TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-65": {
+    "en": "11b9e2dc94d3c09c",
+    "text": "ML-DSA-65 (mldsa65, RFC 9881) · Post-Quanten · OpenSSL-3.5-Clients, nur TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-87": {
+    "en": "fe14a77d93217eed",
+    "text": "ML-DSA-87 (mldsa87, RFC 9881) · Post-Quanten, die Stufe von CNSA 2.0 · OpenSSL-3.5-Clients, nur TLS 1.3"
   },
   "tls.certificateFile|label": {
     "en": "6a31c730001440c3",
@@ -7632,8 +7756,8 @@
     "text": "Algorithmus, mit dem Credentials signiert werden"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "0c7bf351197fe7e1",
-    "text": "Der JWS-Algorithmus, mit dem Credentials dc+sd-jwt und jwt_vc_json signiert werden — Post-Quantum-Algorithmen eingeschlossen — und der, mit dem die Statuslisten dieses Bereichs signiert werden, und der, den das Domain Linkage Credential der DID Configuration verwendet. credential_signing_alg_values_supported der Metadaten nennt ihn, /oauth2/jwks und /.well-known/did.json veröffentlichen den Schlüssel, und der Verifier dieses Dienstes prüft dagegen. ldp_vc ist bbs-2023 und ist nicht betroffen. Ein bereits ausgestelltes Credential behält den Algorithmus, mit dem es signiert wurde. oid4vc.walletCompatibility lehnt hier einen Post-Quantum- oder einen Composite-Algorithmus ab. Ein mso_mdoc wird mit COSE ES256 (-7) oder ESP256 (-9) signiert, nicht mit diesem Algorithmus. Standardmäßig ES384 (2026-12-08, #2529): CNSA 1.0 der NSA nennt ECDSA P-384 als die klassische Signatur; eine von 1.1 aktualisierte Installation behält RS256, vom Upgrade-Skript geschrieben."
+    "en": "9e3df7dd005ae7aa",
+    "text": "Der JWS-Algorithmus, mit dem Credentials dc+sd-jwt und jwt_vc_json signiert werden — Post-Quantum-Algorithmen eingeschlossen — und der, mit dem die Statuslisten dieses Bereichs signiert werden, und der, den das Domain Linkage Credential der DID Configuration verwendet. credential_signing_alg_values_supported der Metadaten nennt ihn, /oauth2/jwks und /.well-known/did.json veröffentlichen den Schlüssel, und der Verifier dieses Dienstes prüft dagegen. ldp_vc ist bbs-2023 und ist nicht betroffen. Ein bereits ausgestelltes Credential behält den Algorithmus, mit dem es signiert wurde. oid4vc.walletCompatibility lehnt hier einen Post-Quantum- oder einen Composite-Algorithmus ab. Ein mso_mdoc wird mit oid4vci.mdocSigningAlgorithm signiert, nicht mit diesem Algorithmus. Standardmäßig ES384 (2026-12-08, #2529): CNSA 1.0 der NSA nennt ECDSA P-384 als die klassische Signatur; eine von 1.1 aktualisierte Installation behält RS256, vom Upgrade-Skript geschrieben."
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7682,6 +7806,14 @@
   "oid4vci.mdocIssuingAuthority|description": {
     "en": "ab81dc9a73b43680",
     "text": "Der Name im Common Name der Issuing Authority CA und das Element issuing_authority jedes mdoc. Eine Wallet-Anmeldung verlangt dieses Element, das immer vorhanden ist."
+  },
+  "oid4vci.mdocSigningAlgorithm|label": {
+    "en": "81d9bf54cfabb0f4",
+    "text": "mdoc-Signaturalgorithmus"
+  },
+  "oid4vci.mdocSigningAlgorithm|description": {
+    "en": "32ee444928665914",
+    "text": "Der COSE-Algorithmus, mit dem das Mobile Security Object eines von diesem Vertrauensbereich ausgestellten mso_mdoc signiert wird, und damit der Schlüssel, den sein Document Signer hält. Standardmäßig ES256 (-7), der Algorithmus, den Wallets nach ISO/IEC 18013-5 prüfen; ein Angebot kann unter demselben Schlüssel weiterhin ESP256 (-9) wählen. ML-DSA-44, -65 und -87 (RFC 9964, COSE -48 bis -50) und die Composites ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 und ML-DSA-44-Ed25519 (draft-ietf-jose-pq-composite-sigs-07, vorläufige COSE -57, -56, -55, -54 und -58) können gewählt werden: ISO/IEC 18013-5 führt keinen davon, daher prüft eine Standard-Wallet ein solches mdoc nicht. Eine Post-Quantum-Wahl wird von einem Document Signer mit diesem Schlüssel unter einer zweiten, ML-DSA-87-Issuing-Authority-CA signiert, die unter GET /oid4vci/mdoc-iaca nach der ersten veröffentlicht wird; die Metadaten nennen sie zuerst, vor -7 und -9, und auch die mdoc-Statusliste wird damit signiert. Abgelehnt, und nichts an ihrer Stelle signiert, solange keys.postQuantumSigning aus oder oid4vc.walletCompatibility an ist."
   },
   "oid4vci.credentialCertificateHeader|label": {
     "en": "dce4ddde19bfc321",
@@ -12414,6 +12546,22 @@
   "persistence.blockReportMs|description": {
     "en": "b7495d9ad12dd1b8",
     "text": "Wenn die Ereignisschleife eines Threads (des Front-Prozesses oder eines Request-Workers) in einem 10-Sekunden-Fenster länger als diese Anzahl Millisekunden blockiert war, nennt das Protokoll, was dieser Thread in Bearbeitung hatte (Methode und Pfad jeder Anfrage, ohne Query-String, und jeden Job-Rumpf des Schedulers mit seinem Realm), sowie die längsten, die im Fenster abgeschlossen wurden (STS-STORE-0192). Es ist eine Diagnose in einer Protokollzeile und entscheidet nichts. 0 schaltet die Liste ab."
+  },
+  "persistence.atomicUnits|label": {
+    "en": "b524c825c786d259",
+    "text": "Eine fehlgeschlagene Operation als Ganzes zurücknehmen"
+  },
+  "persistence.atomicUnits|description": {
+    "en": "8310454da251b474",
+    "text": "Jede HTTP-Anfrage, jede LDAP-Operation und jeder KDC-Austausch ist eine Arbeitseinheit. Schlägt sie fehl (eine Ausnahme, eine 5xx-Antwort, ein LDAP- oder KDC-Fehler), wird alles, was sie im Speicher geändert hat, zurückgesetzt, und der Speicher wird wieder in Übereinstimmung gebracht; eine Ablehnung, die die Operation selbst gewählt hat (ein 4xx), behält, was sie geschrieben hat. Eine Operation, die etwas geändert hat, was eine andere, noch laufende Operation geändert hatte, wartet auf diese und wird zurückgesetzt und mit 503 und Retry-After beantwortet, wenn diese fehlschlägt. Aus stellt das frühere Verhalten wieder her, bei dem nur ein Wert zurückgesetzt wurde, den der Speicher abgelehnt hat, und ist als Weg zurück für ein Release gedacht."
+  },
+  "persistence.unitDependencyWaitMs|label": {
+    "en": "f2dd5f04426cb847",
+    "text": "Warten auf eine Operation, nach der diese geändert hat (ms)"
+  },
+  "persistence.unitDependencyWaitMs|description": {
+    "en": "ec7cb53d7eb65820",
+    "text": "Wie lange eine Operation, die etwas geändert hat, was eine andere, noch laufende Operation geändert hatte, darauf wartet, dass diese abgeschlossen wird, bevor sie beantwortet wird. Danach wird die Operation zurückgesetzt und mit 503 und Retry-After beantwortet (STS-STORE-0196). 0 wartet nicht. Gilt, solange persistence.atomicUnits eingeschaltet ist."
   },
   "persistence.poolSize|label": {
     "en": "2475a81f21b49c54",

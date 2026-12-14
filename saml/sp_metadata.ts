@@ -125,6 +125,7 @@ import audit = require('../common/audit');
 // (2026-09-17). A leaf, so this require closes no cycle.
 import stsCrypto = require('../common/crypto');
 import applications = require('../common/applications');
+import HttpStatus = require('../common/http_status');
 // The trust anchors already said to be unusable in this process, by the end
 // of their DER: a state, logged once (`noteDroppedAnchor()`), bounded.
 const droppedAnchors = new Map<string, boolean>();
@@ -724,13 +725,18 @@ class SpMetadata {
     try {
       // RSA, or ML-KEM (#2601), which `crypto.encryptElement()`
       // encapsulates to: an ML-KEM certificate is an encryption certificate
-      // and nothing else, so one in a signing slot is not a case.
-      const key = stsCrypto.parseCertificate(pem).publicKey;
+      // and nothing else, so one in a signing slot is not a case. A composite
+      // ML-KEM (#2696) too, read by crypto.js where node cannot; whether the
+      // surface encrypting uses it is asked when it does.
+      const key = stsCrypto.recipientPublicKey(pem);
       const type = String((key && key.asymmetricKeyType) || '');
-      if (type !== 'rsa' && !/^ml-kem-(512|768|1024)$/.test(type)) {
+      if (type !== 'rsa' &&
+          !/^ml-kem-(512|768|1024|768-x25519|768-p256|1024-p384)$/
+            .test(type)) {
         log.debug("Leaving SpMetadata.certificateProblem().");
-        return 'its public key is not an RSA or ML-KEM key, and XML ' +
-               'Encryption here wraps to RSA or encapsulates to ML-KEM';
+        return 'its public key is not an RSA, ML-KEM or composite ML-KEM ' +
+               'key, and XML Encryption here wraps to RSA or encapsulates ' +
+               'to ML-KEM';
       }
       log.debug("Leaving SpMetadata.certificateProblem().");
       return '';
@@ -918,7 +924,8 @@ class SpMetadata {
       // NO REDIRECT FOLLOWING, deliberately: a redirect is how a URL somebody
       // vetted becomes a URL nobody vetted, and this is one of two places in
       // this service that dials anything at all.
-      if (res.statusCode >= 300 && res.statusCode < 400) {
+      if (res.statusCode >= HttpStatus.MULTIPLE_CHOICES && res
+        .statusCode < HttpStatus.BAD_REQUEST) {
         res.resume();
         done({ ok: false, status: res.statusCode, errorCode: 'STS-SAML-0047',
                why: 'it answered ' + res.statusCode + ' with a redirect to ' +
@@ -929,7 +936,7 @@ class SpMetadata {
                     'on the entry' });
         return;
       }
-      if (res.statusCode !== 200) {
+      if (res.statusCode !== HttpStatus.OK) {
         res.resume();
         done({ ok: false, status: res.statusCode, errorCode: 'STS-SAML-0048',
                why: 'it answered ' + res.statusCode + ' rather than 200' });
@@ -954,7 +961,7 @@ class SpMetadata {
         body += chunk;
       });
       res.on('end', function () {
-        done({ ok: true, xml: body, status: 200 });
+        done({ ok: true, xml: body, status: HttpStatus.OK });
       });
     });
     request.setTimeout(self.timeoutMs(), function () {

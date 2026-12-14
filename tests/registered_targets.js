@@ -69,6 +69,7 @@ delete process.env.CONFIG_FILE;
 
 const config = require('../common/config');
 const realms = require('../common/realms');
+const HttpStatus = require('../common/http_status');
 require('../common/app');
 const applications = require('../common/applications');
 require('../ldap/ldap_server');
@@ -129,7 +130,7 @@ function request(query, form) {
 
 function fakeRes() {
   log.debug("Entering fakeRes().");
-  const res = { statusCode: 200, headers: {}, body: '', locals: {} };
+  const res = { statusCode: HttpStatus.OK, headers: {}, body: '', locals: {} };
   res.status = function (n) {
     res.statusCode = n;
     return res;
@@ -149,7 +150,7 @@ function fakeRes() {
     return res;
   };
   res.redirect = function (n, where) {
-    res.statusCode = typeof n === 'number' ? n : 302;
+    res.statusCode = typeof n === 'number' ? n : HttpStatus.FOUND;
     res.headers.location = String(typeof n === 'number' ? where : n);
     return res;
   };
@@ -363,7 +364,7 @@ async function token(t, f, base, server) {
                    await ask('product', code(f.seen)),
                    await ask('development', code(NOBODY))];
   t.check(refused.every(function (r) {
-    return r.status === 400 && r.code === 'STS-OAUTH-0951' &&
+    return r.status === HttpStatus.BAD_REQUEST && r.code === 'STS-OAUTH-0951' &&
       /invalid_target/.test(r.body);
   }), 'T4. product: a token request whose resource names no registered ' +
           'target is a 400 invalid_target (STS-OAUTH-0951)',
@@ -419,7 +420,7 @@ async function gnap(t, f, base) {
                    await judge('development', [right([f.seen])])];
   t.check(refused.every(function (r) {
     return !r.ok && r.code === 'STS-GNAP-0903' &&
-      r.error === 'invalid_request' && r.status === 400;
+      r.error === 'invalid_request' && r.status === HttpStatus.BAD_REQUEST;
   }), 'T5. product: a right whose location names no registered resource ' +
           'server (unknown, seen-only, or one of two) is refused ' +
           'invalid_request (STS-GNAP-0903)', JSON.stringify(refused));
@@ -476,7 +477,7 @@ async function nobody(t) {
   refused.push(await judge('development', one([photos(null)])));
   t.check(refused.every(function (r) {
     return !r.ok && r.code === 'STS-GNAP-0904' &&
-      r.error === 'invalid_request' && r.status === 400;
+      r.error === 'invalid_request' && r.status === HttpStatus.BAD_REQUEST;
   }), 'T6. an access token request naming no resource server — an unknown ' +
           'reference in either mode, an uncatalogued ' +
           'type with no location — is refused invalid_request ' +

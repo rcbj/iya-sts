@@ -43,6 +43,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'ssf_application_settings',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // Runs in the child. Stringified, so it may use nothing from this file's scope.
 function child() {
@@ -279,7 +280,7 @@ function child() {
       req.on('data', function () {});
       req.on('end', function () {
         hits[which] += 1;
-        res.writeHead(500);
+        res.writeHead(HttpStatus.INTERNAL_SERVER_ERROR);
         res.end();
       });
     });
@@ -335,7 +336,10 @@ function run(t) {
     SSF_APP_CHILD_OUT: out, SSF_APP_CHILD_ROOT: root, LOG_LEVEL: 'fatal' });
   delete env.CONFIG_FILE;
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + child.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + child.toString() + ')()'], {
       cwd: root, env: env, encoding: 'utf8', timeout: 180000,
       maxBuffer: 64 * 1024 * 1024 });
   let findings = null;

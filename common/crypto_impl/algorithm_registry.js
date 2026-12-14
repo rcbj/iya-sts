@@ -159,18 +159,88 @@ const RAW_SIGNATURE_FAMILIES = ['rsa-pkcs1', 'rsa-pss', 'ecdsa', 'eddsa',
 // provisional row to it.
 //
 // The bytes need no such care: section 4 is RFC 10073's SerializePublicKey
-// (the ML-DSA key, then the uncompressed P-384 point) in an AKP key's `pub`,
+// (the ML-DSA key, then the uncompressed ECDSA point) in an AKP key's `pub`,
 // and SerializeSignatureValue (the ML-DSA signature, then a DER
 // Ecdsa-Sig-Value) as the signature, with an empty context string — what
 // `pq_jose.js` already signs and verifies for the JOSE spelling.
 //
-// Only the two the WebAuthn discussion asks for (w3c/webauthn#2521) are here.
-// The draft also asks for -54 (ML-DSA-44-ES256), -55 (ML-DSA-65-ES256) and -58
-// (ML-DSA-44-Ed25519); each is one entry below and a `cose` on its row.
+// ALL FIVE OF -07's COMPOSITES SINCE #2686 (2026-12-12, rcbj): the two the
+// WebAuthn discussion asks for (w3c/webauthn#2521, #2630) and -54
+// (ML-DSA-44-ES256), -55 (ML-DSA-65-ES256) and -58 (ML-DSA-44-Ed25519),
+// strongest first. An Ed25519 half is written as RFC 10073 and section 4
+// write it, the raw 32-byte key after the ML-DSA key and the raw 64-byte
+// signature after the ML-DSA signature, which is again what `pq_jose.js`
+// signs for the JOSE spelling. The two composites -07 DROPPED
+// (ML-DSA-65-Ed25519, ML-DSA-87-Ed448, from -03) stay JOSE only: -07 asks
+// for no COSE number for either, and one invented here would be a
+// signature nothing else can verify (rcbj's decision on #2683).
+//
+// ADDING A NUMBER HERE WIDENS THE COSE SURFACES AND NOTHING ELSE: the
+// verifier's table, the passkey picker, `vc+cose`, the status-list
+// CWTs and, since #2687, an mdoc's MSO and DeviceAuth. The hybrids carried
+// to X.509, CMS, EST, PKINIT and the HSM are
+// `hybridNames()`'s own list below, which this table no longer is.
 const COMPOSITE_COSE_REVISION = 'draft-ietf-jose-pq-composite-sigs-07';
 const PROVISIONAL_COSE = Object.freeze({
   'ML-DSA-87-ES384': -57,
-  'ML-DSA-65-ES384': -56
+  'ML-DSA-65-ES384': -56,
+  'ML-DSA-65-ES256': -55,
+  'ML-DSA-44-ES256': -54,
+  'ML-DSA-44-Ed25519': -58
+});
+
+// THE COMPOSITES' XML IDENTIFIERS ARE PROVISIONAL TOO (#2696, rcbj's decision
+// of 2026-12-12), and this is the ONE place they are written. No W3C note and
+// no Internet-Draft names an XML Signature or XML Encryption identifier for a
+// composite ML-DSA signature or a composite ML-KEM yet, so these are THIS
+// SERVICE'S OWN, in draft-eastlake-rfc9231bis-xmlsec-uris' namespace and
+// spelled after its `#ml-dsa-*` and `#ml-kem-*` ones. The debugger uses the
+// same names. **When a standard names them, change the URI here and nothing
+// else** — the signature table `crypto.js` registers into `xmldsig.js`, the KEM
+// table, the per-surface settings' notes and the documentation all read it
+// from here — and add a legacy mode that still reads the old one, as #2630
+// asks for its COSE numbers. Every label that shows one says "provisional".
+//
+//   ML-DSA-65-ES384, ML-DSA-87-ES384   RFC 10073's id-MLDSA65-ECDSA-P384-SHA512
+//                                      and id-MLDSA87-ECDSA-P384-SHA512: the
+//                                      ML-DSA signature then a DER
+//                                      Ecdsa-Sig-Value, over the canonical
+//                                      SignedInfo, what `pq_jose.js` signs
+//   ml-kem-768-x25519, ml-kem-768-p256, draft-ietf-lamps-pq-composite-kem-24's
+//   ml-kem-1024-p384                   MLKEM768-X25519, MLKEM768-ECDH-P256 and
+//                                      MLKEM1024-ECDH-P384 (`pqc_x509.js`;
+//                                      not `pqc.js`'s draft -08 ones, which
+//                                      JWE keeps), used where a pure
+//                                      `#ml-kem-*` is: an EncryptedKey's
+//                                      EncryptionMethod with an HKDF
+//                                      KeyDerivationMethod, AES-256-GCM
+//
+// The two signatures are the pair #2630 and the VC API carry (category 3 and
+// 5, both over P-384, CNSA's curve). The other RFC 10073 composites are left
+// out on purpose: each would be one more identifier nobody else reads, and a
+// realm's composite XML key is derived per algorithm, so every one added is a
+// key and a certificate per realm for a signature no partner verifies yet.
+const COMPOSITE_XML_NS = 'http://www.w3.org/2026/08/xmldsig-more#';
+const COMPOSITE_XML_REVISION = Object.freeze({
+  signatures: 'RFC 10073; draft-ietf-jose-pq-composite-sigs-07',
+  kems: 'draft-ietf-lamps-pq-composite-kem-24'
+});
+const PROVISIONAL_XML = Object.freeze({
+  'ML-DSA-65-ES384': COMPOSITE_XML_NS + 'ml-dsa-65-es384',
+  'ML-DSA-87-ES384': COMPOSITE_XML_NS + 'ml-dsa-87-es384',
+  'ml-kem-768-x25519': COMPOSITE_XML_NS + 'ml-kem-768-x25519',
+  'ml-kem-768-p256': COMPOSITE_XML_NS + 'ml-kem-768-p256',
+  'ml-kem-1024-p384': COMPOSITE_XML_NS + 'ml-kem-1024-p384'
+});
+// The composite KEMs, by the key id a certificate carries: the parameter
+// sets `pqc.js` implements, and the XML Encryption method of each.
+const COMPOSITE_XML_KEMS = Object.freeze({
+  'ml-kem-768-x25519': { pqc: 'MLKEM768-X25519', mlkem: 'ML-KEM-768',
+                         trad: 'X25519' },
+  'ml-kem-768-p256': { pqc: 'MLKEM768-ECDH-P256', mlkem: 'ML-KEM-768',
+                       trad: 'P-256' },
+  'ml-kem-1024-p384': { pqc: 'MLKEM1024-ECDH-P384', mlkem: 'ML-KEM-1024',
+                        trad: 'P-384' }
 });
 
 // The rows, in preference order. Generated once from the tables they replaced
@@ -508,6 +578,7 @@ const ROWS = [
     keyKind: 'akp', pqc: 'composite',
     jose: 'ML-DSA-87-ES384',
     cose: PROVISIONAL_COSE['ML-DSA-87-ES384'],
+    xml: PROVISIONAL_XML['ML-DSA-87-ES384'],
     pki: 'mldsa87-ecdsa-p384-sha512',
     oid: '1.3.6.1.5.5.7.6.49',
     // RFC 10082 section 2: the CMS signatureAlgorithm is RFC 10073's
@@ -530,7 +601,20 @@ const ROWS = [
         ownSigner: true
       },
       cose: { name: 'ML-DSA-87-ES384', family: 'pq', hash: null, kty: 'AKP',
-              composite: true, provisional: COMPOSITE_COSE_REVISION }
+              composite: true, provisional: COMPOSITE_COSE_REVISION },
+      // #2696: verified with the key `crypto.js` reads from an RFC 10073
+      // certificate, which node's OpenSSL cannot; enabled per XML surface.
+      xml: {
+        family: 'composite',
+        hash: null,
+        keyTypes: ['ml-dsa-composite'],
+        composite: 'ML-DSA-87-ES384',
+        provisional: COMPOSITE_XML_REVISION.signatures,
+        label: 'ML-DSA-87 + ECDSA P-384 (RFC 10073 composite, category ' +
+          '5 — provisional identifier)',
+        weak: false,
+        sha1: false
+      }
     } },
   // JOSE's name since draft -07 (#2545); X.509's id-MLDSA65-ECDSA-P384-
   // SHA512, one row because the two sign under the same Label.
@@ -538,6 +622,7 @@ const ROWS = [
     keyKind: 'akp', pqc: 'composite',
     jose: 'ML-DSA-65-ES384',
     cose: PROVISIONAL_COSE['ML-DSA-65-ES384'],
+    xml: PROVISIONAL_XML['ML-DSA-65-ES384'],
     pki: 'mldsa65-ecdsa-p384-sha512',
     oid: '1.3.6.1.5.5.7.6.46',
     // RFC 10082 section 2: the CMS signatureAlgorithm is RFC 10073's
@@ -560,7 +645,20 @@ const ROWS = [
         ownSigner: true
       },
       cose: { name: 'ML-DSA-65-ES384', family: 'pq', hash: null, kty: 'AKP',
-              composite: true, provisional: COMPOSITE_COSE_REVISION }
+              composite: true, provisional: COMPOSITE_COSE_REVISION },
+      // #2696: verified with the key `crypto.js` reads from an RFC 10073
+      // certificate, which node's OpenSSL cannot; enabled per XML surface.
+      xml: {
+        family: 'composite',
+        hash: null,
+        keyTypes: ['ml-dsa-composite'],
+        composite: 'ML-DSA-65-ES384',
+        provisional: COMPOSITE_XML_REVISION.signatures,
+        label: 'ML-DSA-65 + ECDSA P-384 (RFC 10073 composite, category ' +
+          '3 — provisional identifier)',
+        weak: false,
+        sha1: false
+      }
     } },
   { id: 'ML-DSA-65-Ed25519', family: 'pq', kind: 'composite', hash: null,
     keyKind: 'akp', pqc: 'composite',
@@ -580,6 +678,7 @@ const ROWS = [
   { id: 'ML-DSA-65-ES256', family: 'pq', kind: 'composite', hash: null,
     keyKind: 'akp', pqc: 'composite',
     jose: 'ML-DSA-65-ES256',
+    cose: PROVISIONAL_COSE['ML-DSA-65-ES256'],
     pki: 'mldsa65-ecdsa-p256-sha512',
     oid: '1.3.6.1.5.5.7.6.45',
     // RFC 10082 section 2: the CMS signatureAlgorithm is RFC 10073's
@@ -600,11 +699,14 @@ const ROWS = [
         kty: 'AKP',
         alg: 'ML-DSA-65-ES256',
         ownSigner: true
-      }
+      },
+      cose: { name: 'ML-DSA-65-ES256', family: 'pq', hash: null, kty: 'AKP',
+              composite: true, provisional: COMPOSITE_COSE_REVISION }
     } },
   { id: 'ML-DSA-44-Ed25519', family: 'pq', kind: 'composite', hash: null,
     keyKind: 'akp', pqc: 'composite',
     jose: 'ML-DSA-44-Ed25519',
+    cose: PROVISIONAL_COSE['ML-DSA-44-Ed25519'],
     pki: 'mldsa44-ed25519-sha512',
     oid: '1.3.6.1.5.5.7.6.39',
     spec: 'draft-ietf-jose-pq-composite-sigs-07; RFC 10073',
@@ -615,11 +717,15 @@ const ROWS = [
         kty: 'AKP',
         alg: 'ML-DSA-44-Ed25519',
         ownSigner: true
-      }
+      },
+      cose: { name: 'ML-DSA-44-Ed25519', family: 'pq', hash: null,
+              kty: 'AKP', composite: true,
+              provisional: COMPOSITE_COSE_REVISION }
     } },
   { id: 'ML-DSA-44-ES256', family: 'pq', kind: 'composite', hash: null,
     keyKind: 'akp', pqc: 'composite',
     jose: 'ML-DSA-44-ES256',
+    cose: PROVISIONAL_COSE['ML-DSA-44-ES256'],
     pki: 'mldsa44-ecdsa-p256-sha256',
     oid: '1.3.6.1.5.5.7.6.40',
     spec: 'draft-ietf-jose-pq-composite-sigs-07; RFC 10073',
@@ -630,7 +736,9 @@ const ROWS = [
         kty: 'AKP',
         alg: 'ML-DSA-44-ES256',
         ownSigner: true
-      }
+      },
+      cose: { name: 'ML-DSA-44-ES256', family: 'pq', hash: null, kty: 'AKP',
+              composite: true, provisional: COMPOSITE_COSE_REVISION }
     } },
   { id: 'ML-DSA-44-RSA2048-PSS-SHA256', family: 'pq', kind: 'composite',
     hash: null, keyKind: 'akp', pqc: 'composite',
@@ -1544,13 +1652,37 @@ const RECORDED = {
          'ML-DSA-44-ES256', 'ML-DSA-65-ES256', 'ML-DSA-65-ES384',
          'ML-DSA-87-ES384', 'ML-DSA-44-Ed25519', 'ML-DSA-65-Ed25519',
          'ML-DSA-87-Ed448'],
-  // The two composites last (#2630), read from `PROVISIONAL_COSE` above.
+  // The composites last, read from `PROVISIONAL_COSE` above: the two of
+  // #2630, then the three #2686 added, each in that table's order.
   cose: [-7, -35, -36, -8, -257, -258, -259, -37, -38, -39, -48, -49, -50, -9,
          -51, -52, -47, -19, -53, -65535, PROVISIONAL_COSE['ML-DSA-87-ES384'],
-         PROVISIONAL_COSE['ML-DSA-65-ES384']],
+         PROVISIONAL_COSE['ML-DSA-65-ES384'],
+         PROVISIONAL_COSE['ML-DSA-65-ES256'],
+         PROVISIONAL_COSE['ML-DSA-44-ES256'],
+         PROVISIONAL_COSE['ML-DSA-44-Ed25519']],
+  // A STATUS-LIST CWT IS SIGNED IN THE CREDENTIALS' ALGORITHM (#2686), so
+  // the five composites are here too, last: a realm whose
+  // `oid4vci.credentialSigningAlgorithm` is one signs its CWT with it, as it
+  // signs the JWT form (`vc_status.ts`'s `tslCwt()`).
   'cose.status': [-7, -35, -36, -8, -47, -37, -38, -39, -257, -258, -259, -48,
-                  -49, -50],
-  'cose.mdoc': [-7, -9, -35, -51, -36, -52, -8, -19, -53, -48, -49, -50],
+                  -49, -50, PROVISIONAL_COSE['ML-DSA-87-ES384'],
+                  PROVISIONAL_COSE['ML-DSA-65-ES384'],
+                  PROVISIONAL_COSE['ML-DSA-65-ES256'],
+                  PROVISIONAL_COSE['ML-DSA-44-ES256'],
+                  PROVISIONAL_COSE['ML-DSA-44-Ed25519']],
+  // AN mdoc TAKES THE FIVE COMPOSITES TOO SINCE #2687 (rcbj, 2026-12-12,
+  // reversing #2632's exemption), last, as `cose.status` has them: ISO/IEC
+  // 18013-5 lists none of them, nor ML-DSA, so a stock wallet or reader will
+  // not verify such an mdoc, and the issuer signs one only where
+  // `oid4vci.mdocSigningAlgorithm` names it. The verifier accepts them while
+  // `keys.postQuantumSigning` is on and the wallet compatibility mode is off
+  // (`vc_mdoc.ts`'s `coseAlgs()`), as it does ML-DSA.
+  'cose.mdoc': [-7, -9, -35, -51, -36, -52, -8, -19, -53, -48, -49, -50,
+                PROVISIONAL_COSE['ML-DSA-87-ES384'],
+                PROVISIONAL_COSE['ML-DSA-65-ES384'],
+                PROVISIONAL_COSE['ML-DSA-65-ES256'],
+                PROVISIONAL_COSE['ML-DSA-44-ES256'],
+                PROVISIONAL_COSE['ML-DSA-44-Ed25519']],
   xml: ['http://www.w3.org/2000/09/xmldsig#rsa-sha1',
         'http://www.w3.org/2001/04/xmldsig-more#rsa-sha224',
         'http://www.w3.org/2007/05/xmldsig-more#rsa-sha224',
@@ -1601,7 +1733,10 @@ const RECORDED = {
         'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-192s',
         'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-192f',
         'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-256s',
-        'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-256f'],
+        'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-256f',
+        // #2696, last so that nothing recorded before moves.
+        PROVISIONAL_XML['ML-DSA-87-ES384'],
+        PROVISIONAL_XML['ML-DSA-65-ES384']],
   x509: ['sha256-rsa', 'sha384-rsa', 'sha512-rsa', 'sha256-rsapss',
          'sha384-rsapss', 'sha512-rsapss', 'sha1-rsa', 'sha256-ecdsa',
          'sha384-ecdsa', 'sha512-ecdsa', 'sha1-ecdsa', 'ed25519', 'ml-dsa-44',
@@ -1750,7 +1885,9 @@ const XML_DIGESTS_REFUSED = {
 
 const CLASSICAL_KEY_ALGORITHMS = ['rsa-2048', 'rsa-3072', 'rsa-4096', 'ec-p256',
                                   'ec-p384', 'ec-p521', 'ed25519'];
-const KEM_KEY_ALGORITHMS = ['ml-kem-512', 'ml-kem-768', 'ml-kem-1024'];
+const KEM_KEY_ALGORITHMS = ['ml-kem-512', 'ml-kem-768', 'ml-kem-1024']
+  // The composite ML-KEM keys an XML Encryption recipient may hold (#2696).
+  .concat(Object.keys(COMPOSITE_XML_KEMS));
 
 // ---------------------------------------------------------------------------
 // THE ROWS MADE UNIFORM, AND THE INDEX. Run once, at load.
@@ -1989,6 +2126,26 @@ function provisionalCoseIds() {
   return out;
 }
 
+/**
+ * The XML Signature and XML Encryption identifiers that are this service's
+ * own until a standard names them (#2696), by name, with the revisions the
+ * algorithms come from and the composite KEMs' parameter sets.
+ *
+ * @returns `{ revision, ids, kems }`: name to URI, and each KEM id's
+ *   `{ pqc, mlkem, trad }`
+ */
+function provisionalXmlIds() {
+  log.debug("Entering provisionalXmlIds().");
+  const kems = {};
+  Object.keys(COMPOSITE_XML_KEMS).forEach(function (id) {
+    kems[id] = Object.assign({}, COMPOSITE_XML_KEMS[id]);
+  });
+  const out = { revision: Object.assign({}, COMPOSITE_XML_REVISION),
+                ids: Object.assign({}, PROVISIONAL_XML), kems: kems };
+  log.debug("Leaving provisionalXmlIds().");
+  return out;
+}
+
 // THE HYBRIDS THIS SERVICE CARRIES BEYOND JOSE AND X.509 (#2632). Every
 // composite row signs JWS and X.509 already; these two are the ones rcbj chose
 // on 2026-12-11 to carry to every other surface a post-quantum signature
@@ -1997,8 +2154,16 @@ function provisionalCoseIds() {
 // hardware security module (#2637). A list that names the pure ML-DSA sets
 // reads these from here rather than spelling them, and
 // `tests/hybrid_surfaces.js` holds every surface to them or to a stated
-// exemption. They are the PROVISIONAL_COSE rows because those two were chosen
-// for the same reason: the P-384 halves, at CNSA 1.0's strength.
+// exemption. They were chosen for the P-384 halves, at CNSA 1.0's strength.
+//
+// AN EXPLICIT LIST SINCE #2686, NOT `PROVISIONAL_COSE`'s KEYS. Until then the
+// two sets were the same two names and this read that table; #2686 gave COSE
+// all five of -07's composites, and reading the table would have carried
+// ML-DSA-44-ES256, ML-DSA-65-ES256 and ML-DSA-44-Ed25519 to X.509 key lists,
+// CMS, EST's csrattrs, PKINIT and the HSM without anybody choosing it. A COSE
+// number says what a COSE verifier may read; this list says which hybrids
+// this service MAKES keys of everywhere else, and they are two decisions.
+const CARRIED_HYBRIDS = Object.freeze(['ML-DSA-87-ES384', 'ML-DSA-65-ES384']);
 /**
  * The hybrid (composite ML-DSA) algorithms carried to every post-quantum
  * signature surface, by JOSE name (#2632).
@@ -2007,7 +2172,7 @@ function provisionalCoseIds() {
  */
 function hybridNames() {
   log.debug("Entering hybridNames().");
-  const names = Object.keys(PROVISIONAL_COSE);
+  const names = CARRIED_HYBRIDS.slice();
   log.debug("Leaving hybridNames().");
   return names;
 }
@@ -2205,6 +2370,7 @@ module.exports = {
   coseNames: coseNames,
   insecureCoseIds: insecureCoseIds,
   provisionalCoseIds: provisionalCoseIds,
+  provisionalXmlIds: provisionalXmlIds,
   hybridNames: hybridNames,
   compositeJoseNames: compositeJoseNames,
   coseIds: coseIds,

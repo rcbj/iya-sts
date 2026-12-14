@@ -44,6 +44,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const authnSignin = require("./authn_signin");
 const K = require("./oauth_wire_kit.js").kit("sts_oidc_code_attempts");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const APP = "oca-app";
@@ -98,7 +99,8 @@ async function authorize(realm, b, clientId, redirect, signIn) {
     if (authnSignin.isConsent(loc)) {
       consented = true;
       r = await authnSignin.consentWithJar(loc, "allow", b.jar);
-    } else if ((r.status === 302 || r.status === 303) &&
+    } else if ((r.status === HttpStatus.FOUND || r
+      .status === HttpStatus.SEE_OTHER) &&
                urls.isUnder(loc, K.base)) {
       r = await b.go(loc);
     } else {
@@ -115,7 +117,7 @@ async function attempts(realm, application) {
   log.debug("Entering attempts().");
   const r = await K.send(K.rb(realm) + "/admin-api/applications?" +
     new URLSearchParams({ application: application }));
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   log.debug("Leaving attempts().");
   return r.json;
 }

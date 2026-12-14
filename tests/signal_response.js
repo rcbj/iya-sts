@@ -50,6 +50,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'signal_response',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -168,7 +169,7 @@ function childMain() {
 
     consoleSession('sr-erin');
     const observed = push('session-revoked', erin);
-    note(observed.status === 202 && observed.entry.verified &&
+    note(observed.status === HttpStatus.ACCEPTED && observed.entry.verified &&
          observed.entry.reactions.length === 1 &&
          observed.entry.reactions[0].observed === true &&
          endedOf(observed) === 0,
@@ -188,7 +189,8 @@ function childMain() {
          'C3. an event about somebody else ends nothing of theirs',
          JSON.stringify(other.entry.reactions));
     const forged = push('session-revoked', erin, {}, true);
-    note(forged.status === 202 && forged.entry.verified === false &&
+    note(forged.status === HttpStatus.ACCEPTED && forged.entry
+      .verified === false &&
          forged.entry.reactions.length === 0,
          'C4. an UNVERIFIED SET is accepted and recorded (the setting says ' +
          'so) and acted on in no way (#117)',
@@ -388,7 +390,7 @@ function childMain() {
         payload: { event_timestamp: Math.floor(Date.now() / 1000),
                    initiating_entity: 'admin', credential_type: 'password',
                    change_type: 'update' } })));
-    note(toReport.status === 202 && toReport.entry.verified &&
+    note(toReport.status === HttpStatus.ACCEPTED && toReport.entry.verified &&
          revokedOf(toReport) === 1 && stats.isRevoked(erinReport) &&
          !stats.isRevoked(erinPortal),
          'G5. delivered to the reports application, it revokes the token ' +
@@ -460,7 +462,7 @@ function childMain() {
     const g9Token = token('sr-erin', 'sts-user-portal');
     const g9 = pushUndated('account-credential-change-required',
       { format: 'iss_sub', iss: record.iss, sub: erin }, -10);
-    note(g9.status === 202 && g9.entry.verified &&
+    note(g9.status === HttpStatus.ACCEPTED && g9.entry.verified &&
          revokedOf(g9) === 0 && !stats.isRevoked(g9Token),
          'G9. an account-credential-change-required with no ' +
          'event_timestamp, in a SET issued BEFORE the token, leaves the ' +
@@ -505,7 +507,7 @@ function childMain() {
     const h1Set = await emitCompromise('user');
     const h1 = h1Set
       ? receivers.acceptPolled('user-portal', h1Set.token) : null;
-    note(!!h1 && h1.status === 202 && h1.entry.verified &&
+    note(!!h1 && h1.status === HttpStatus.ACCEPTED && h1.entry.verified &&
          riscRegister.ownAct(h1Set.claims.sub_id, h1Set.claims.txn) &&
          revokedOf(h1) === 0 && !stats.isRevoked(h1Token) &&
          h1.entry.reactions.length >= 1 &&
@@ -609,11 +611,11 @@ function childMain() {
       config.clearOverride('ssf.receiveRequireSignature');
       server.close();
     }
-    note(devReceive.status === 404 &&
+    note(devReceive.status === HttpStatus.NOT_FOUND &&
          /Cannot POST \/ssf\/receive/.test(devReceive.text),
          'F1. there is no /ssf/receive, in development either (#593)',
          devReceive.status + ' ' + devReceive.text.slice(0, 200));
-    note(prodInternal.status === 400 &&
+    note(prodInternal.status === HttpStatus.BAD_REQUEST &&
          prodInternal.body.err === 'invalid_key' &&
          prodInternal.entry.reactions.length === 0,
          'F2. product refuses one at the console\'s receiver with ' +
@@ -643,7 +645,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', SR_ROOT: ROOT, SR_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

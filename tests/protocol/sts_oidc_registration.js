@@ -58,6 +58,7 @@ const K = require("./oauth_wire_kit.js").kit("sts_oidc_registration");
 // An address named in an answer, parsed rather than searched for as
 // text (`url_match.js`).
 const urls = require("./url_match.js");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const FLOOR = 62;
@@ -167,7 +168,7 @@ async function rules() {
     if (!one[1]) {
       const r = await register(one[0]);
       check("1. registered: " + one[2], function () {
-        assert.strictEqual(r.status, 201, K.shown(r));
+        assert.strictEqual(r.status, HttpStatus.CREATED, K.shown(r));
       });
       continue;
     }
@@ -175,7 +176,8 @@ async function rules() {
       return register(one[0]);
     });
     check("1. refused " + one[1] + ": " + one[2], function () {
-      assert.strictEqual(c.answer.status, 400, K.shown(c.answer));
+      assert.strictEqual(c.answer.status, HttpStatus.BAD_REQUEST, K.shown(c
+        .answer));
       assert.ok(/^invalid_/.test(c.answer.json.error), K.shown(c.answer));
       assert.ok(c.rose >= 1, one[1] + " was not recorded");
     });
@@ -192,7 +194,7 @@ async function registration() {
   const minimal = r.json || {};
   check("2a. a registration is answered with section 2's defaults applied",
         function () {
-    assert.strictEqual(r.status, 201, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.CREATED, K.shown(r));
     assert.strictEqual(minimal.token_endpoint_auth_method,
                        "client_secret_basic");
     assert.deepStrictEqual(minimal.grant_types, ["authorization_code"]);
@@ -230,7 +232,7 @@ async function registration() {
   for (const one of refusals) {
     r = await register(one[0]);
     check("2a. refused " + one[1] + ": " + one[2], function () {
-      assert.strictEqual(r.status, 400, K.shown(r));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
       assert.strictEqual(r.json.error, one[1]);
       if (one[0].id_token_signed_response_alg) {
         assert.ok(/id_token_signed_response_alg/.test(
@@ -262,7 +264,7 @@ async function registration() {
   r = await register({ application_type: "native",
                        redirect_uris: ["http://127.0.0.1:9/cb"] });
   check("2a. a native client on the loopback is registered", function () {
-    assert.strictEqual(r.status, 201, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.CREATED, K.shown(r));
     assert.strictEqual(r.json.application_type, "native");
   });
 
@@ -270,7 +272,7 @@ async function registration() {
   r = await manage("GET", minimal);
   check("2b. the read returns the registration, defaults included",
         function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(r.json.client_id, minimal.client_id);
     assert.ok(r.json.grant_types && r.json.response_types);
   });
@@ -278,7 +280,8 @@ async function registration() {
     redirect_uris: ["https://rp.or.example/cb"] });
   check("2b. an update naming another client_id is refused (section 2.2)",
         function () {
-    assert.ok(r.status === 400 && r.json.error === "invalid_request",
+    assert.ok(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === "invalid_request",
               K.shown(r));
   });
   r = await manage("PUT", minimal, { client_id: minimal.client_id,
@@ -286,14 +289,15 @@ async function registration() {
     redirect_uris: ["https://rp.or.example/cb"] });
   check("2b. an update naming a client_secret it was not issued is refused",
         function () {
-    assert.ok(r.status === 400 && r.json.error === "invalid_request",
+    assert.ok(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === "invalid_request",
               K.shown(r));
   });
   r = await manage("PUT", minimal, { client_id: minimal.client_id,
     redirect_uris: ["https://rp.or.example/cb2"] });
   check("2b. a well-formed update is answered with the defaults applied",
         function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(r.json.token_endpoint_auth_method,
                        "client_secret_basic");
     assert.deepStrictEqual(r.json.redirect_uris,
@@ -304,7 +308,7 @@ async function registration() {
     { headers: { Authorization: "Bearer nope" } });
   check("2b. the management routes exist under a named authorization " +
         "server", function () {
-    assert.notStrictEqual(r.status, 404, K.shown(r));
+    assert.notStrictEqual(r.status, HttpStatus.NOT_FOUND, K.shown(r));
   });
   const doomed = (await register({ redirect_uris:
                                    ["https://rp.or.example/cb"] })).json;
@@ -313,7 +317,7 @@ async function registration() {
   r = await manage("GET", doomed);
   check("2b. a registration access token for a client that no longer " +
         "exists is 401 invalid_token (section 3)", function () {
-    assert.strictEqual(r.status, 401, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_token");
     assert.ok(/invalid_token/.test(r.headers.get("www-authenticate") || ""));
   });
@@ -327,7 +331,7 @@ async function registration() {
     code_challenge: p.challenge }));
   check("2c. a response_type the client did not register is " +
         "unauthorized_client, redirected", function () {
-    assert.strictEqual(r.status, 302, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.FOUND, K.shown(r));
     assert.ok(/error=unauthorized_client/.test(r.location), r.location);
   });
   r = await K.send(K.rb(D) + "/oauth2/token", {
@@ -336,7 +340,7 @@ async function registration() {
                                       minimal.client_secret) } });
   check("2c. a grant the client did not register is unauthorized_client",
         function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "unauthorized_client");
   });
   log.debug("Leaving registration().");
@@ -364,37 +368,37 @@ async function fetchedKeys() {
   let r = await tokenWith("or-keyed", K1);
   check("2d. an RFC 7523 assertion verifies against the fetched jwks_uri",
         function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(hits["/jwks"], 1);
   });
   r = await tokenWith("or-keyed", K1);
   check("2d. and the set is cached: a second request fetches nothing",
         function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(hits["/jwks"], 1);
   });
   served = { keys: [K1.jwk, K2.jwk] };
   r = await tokenWith("or-keyed", K2);
   check("2d. a new kid within oauth2.clientJwksRefetchS is not fetched for",
         function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(hits["/jwks"], 1);
   });
   await K.set(D, "oauth2.clientJwksRefetchS", 0);
   r = await tokenWith("or-keyed", K2);
   check("2d. past it, a kid the cached set lacks fetches the set again",
         function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(hits["/jwks"], 2);
   });
   r = await tokenWith("or-empty", K1);
   check("2d. a jwks_uri answering no key set is invalid_grant", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_grant");
   });
   r = await tokenWith("or-moved", K1);
   check("2d. a redirect is not followed (the outbound policy)", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(hits["/redirect"], 1);
     assert.strictEqual(hits["/jwks"], 2);
   });
@@ -409,7 +413,7 @@ async function fetchedKeys() {
   }
   check("2d. with federation.outboundAllowHttp off an http jwks_uri is " +
         "never dialled", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.ok(!hits["/jwks-plain"]);
   });
   log.debug("Leaving fetchedKeys().");
@@ -424,7 +428,7 @@ async function encryptionAndDisplay() {
     id_token_encrypted_response_alg: "RSA-OAEP-256" });
   check("2e. an encrypted ID Token whose jwks_uri gives no key is refused, " +
         "naming the fetch", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_client_metadata");
     assert.ok(/could not be fetched/.test(r.json.error_description));
   });
@@ -446,7 +450,7 @@ async function encryptionAndDisplay() {
   let entry = await entryOf(shown.client_id);
   check("2f. logo_uri, policy_uri and tos_uri are returned and kept as " +
         "oauthLogoUri, oauthPolicyUri and oauthTosUri", function () {
-    assert.strictEqual(r.status, 201, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.CREATED, K.shown(r));
     assert.strictEqual(shown.logo_uri, LOGO);
     assert.strictEqual(shown.policy_uri, "https://rp.or.example/privacy");
     assert.strictEqual(shown.tos_uri, "https://rp.or.example/terms");
@@ -462,7 +466,7 @@ async function encryptionAndDisplay() {
       redirect_uris: ["https://rp.or.example/cb"] }, bad));
     check("2f. refused invalid_client_metadata: " + JSON.stringify(bad),
           function () {
-      assert.strictEqual(r.status, 400, K.shown(r));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
       assert.strictEqual(r.json.error, "invalid_client_metadata");
       assert.ok(new RegExp(Object.keys(bad)[0]).test(
         r.json.error_description));
@@ -474,7 +478,7 @@ async function encryptionAndDisplay() {
   entry = await entryOf(shown.client_id);
   check("2f. an RFC 7592 update that drops policy_uri and tos_uri removes " +
         "them from the entry", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(r.json.logo_uri, LOGO);
     assert.strictEqual(r.json.tos_uri, undefined);
     assert.ok(!urls.namesAddress(entry, "https://rp.or.example/terms") &&
@@ -486,7 +490,8 @@ async function encryptionAndDisplay() {
     logo_uri: "ftp://cdn.or.example/logo.png" });
   check("2f. an RFC 7592 update with a non-https logo_uri is refused",
         function () {
-    assert.ok(r.status === 400 && r.json.error === "invalid_client_metadata",
+    assert.ok(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === "invalid_client_metadata",
               K.shown(r));
   });
   log.debug("Leaving encryptionAndDisplay().");
@@ -509,19 +514,20 @@ async function test() {
   };
   L = await K.listener({
     "/jwks": count("/jwks", function (req, res) {
-      res.writeHead(200, { "Content-Type": "application/jwk-set+json" });
+      res.writeHead(HttpStatus.OK, { "Content-Type":
+                    "application/jwk-set+json" });
       res.end(JSON.stringify(served));
     }),
     "/jwks-plain": count("/jwks-plain", function (req, res) {
-      res.writeHead(200, { "Content-Type": "application/json" });
+      res.writeHead(HttpStatus.OK, { "Content-Type": "application/json" });
       res.end(JSON.stringify(served));
     }),
     "/not-a-set": count("/not-a-set", function (req, res) {
-      res.writeHead(200, { "Content-Type": "application/json" });
+      res.writeHead(HttpStatus.OK, { "Content-Type": "application/json" });
       res.end("{\"hello\":\"world\"}");
     }),
     "/redirect": count("/redirect", function (req, res) {
-      res.writeHead(302, { Location: "/jwks" });
+      res.writeHead(HttpStatus.FOUND, { Location: "/jwks" });
       res.end();
     })
   });

@@ -75,6 +75,7 @@ const urls = require("./url_match.js");
 const assert = require("assert");
 const { Command, Option } = require("commander");
 const tokens = require("../tools/admin-api-token.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -183,7 +184,7 @@ async function withNoToken() {
   log.info("=== A call with no access token ===");
   const read = await readWith("none");
   check("an unauthenticated read is 401", function () {
-    assert.strictEqual(read.status, 401,
+    assert.strictEqual(read.status, HttpStatus.UNAUTHORIZED,
       "GET /admin-api/status with no token must be 401. It answered " +
       read.status + ": " + read.text.slice(0, 300));
   });
@@ -209,7 +210,7 @@ async function withNoToken() {
   });
   const write = await writeWith("none");
   check("an unauthenticated write is 401 too", function () {
-    assert.strictEqual(write.status, 401,
+    assert.strictEqual(write.status, HttpStatus.UNAUTHORIZED,
       "POST /admin-api/config/set with no token must be 401. It answered " +
       write.status + ": " + write.text.slice(0, 300));
   });
@@ -226,7 +227,7 @@ async function withAGarbageToken() {
   log.info("=== A token this service did not sign ===");
   const read = await readWith("Bearer not.a.jwt");
   check("a token that is not a JWS at all is 401", function () {
-    assert.strictEqual(read.status, 401,
+    assert.strictEqual(read.status, HttpStatus.UNAUTHORIZED,
       "an unreadable credential is 401 (invalid_token), not 403. It " +
       "answered " + read.status + ": " + read.text.slice(0, 300));
   });
@@ -243,7 +244,7 @@ async function withAGarbageToken() {
     })).toString("base64url") + ".AAAA";
   const forgedRead = await readWith("Bearer " + forged);
   check("a forged token with perfect claims is still 401", function () {
-    assert.strictEqual(forgedRead.status, 401,
+    assert.strictEqual(forgedRead.status, HttpStatus.UNAUTHORIZED,
       "a token carrying exactly the right audience, scopes and expiry is " +
       "worth nothing without a signature this service made — that is the " +
       "whole of what verification buys. It answered " + forgedRead.status +
@@ -276,14 +277,14 @@ async function withTheWrongAudience() {
                            fields: { oauthAudience: [audience] } })
   });
   check("the other resource is registered", function () {
-    assert.strictEqual(registered.status, 200,
+    assert.strictEqual(registered.status, HttpStatus.OK,
       "registering the application the wrong-audience token is minted for " +
       "answered " + registered.status + ": " + registered.text.slice(0, 300));
   });
   const elsewhere = await tokens.tokenFor(base, { audience: audience });
   const read = await readWith("Bearer " + elsewhere);
   check("a token for another audience is refused", function () {
-    assert.strictEqual(read.status, 403,
+    assert.strictEqual(read.status, HttpStatus.FORBIDDEN,
       "an access token is a BEARER credential: one minted for another " +
       "resource server must not be replayable here, which is the whole " +
       "purpose of `aud`. This token was signed by this service, is unexpired " +
@@ -310,13 +311,13 @@ async function theTwoScopes() {
   const readOnly = await tokens.tokenFor(base, { scope: "admin:read" });
   const read = await readWith("Bearer " + readOnly);
   check("a read-only token reads", function () {
-    assert.strictEqual(read.status, 200,
+    assert.strictEqual(read.status, HttpStatus.OK,
       "GET /admin-api/status with `admin:read` must succeed. It answered " +
       read.status + ": " + read.text.slice(0, 300));
   });
   const write = await writeWith("Bearer " + readOnly);
   check("and cannot write", function () {
-    assert.strictEqual(write.status, 403,
+    assert.strictEqual(write.status, HttpStatus.FORBIDDEN,
       "POST with `admin:read` alone must be refused 403 — 403 and not 401, " +
       "because the credential is valid and the PERMISSION is missing. It " +
       "answered " + write.status + ": " + write.text.slice(0, 300));
@@ -336,7 +337,7 @@ async function theTwoScopes() {
   const writeOnly = await tokens.tokenFor(base, { scope: "admin:write" });
   const wrote = await writeWith("Bearer " + writeOnly);
   check("a write-scoped token writes", function () {
-    assert.strictEqual(wrote.status, 200,
+    assert.strictEqual(wrote.status, HttpStatus.OK,
       "POST /admin-api/config/set with `admin:write` must succeed. It " +
       "answered " + wrote.status + ": " + wrote.text.slice(0, 300));
   });
@@ -344,7 +345,7 @@ async function theTwoScopes() {
   // "any admin scope allows anything" and every assertion above would pass.
   const refusedRead = await readWith("Bearer " + writeOnly);
   check("and a write-only token cannot read", function () {
-    assert.strictEqual(refusedRead.status, 403,
+    assert.strictEqual(refusedRead.status, HttpStatus.FORBIDDEN,
       "`admin:write` alone must not read: a split that only refuses in one " +
       "direction is one scope wearing two names. It answered " +
       refusedRead.status + ": " + refusedRead.text.slice(0, 300));
@@ -384,7 +385,7 @@ async function insideARealm() {
   const read = await readWith("Bearer " + RUN_TOKEN, prefix);
   check("a token minted at the default realm works inside a realm",
         function () {
-    assert.strictEqual(read.status, 200,
+    assert.strictEqual(read.status, HttpStatus.OK,
       "GET " + prefix + "/admin-api/status must accept the service-wide " +
       "token. This is the observable half of a deliberate decision: the " +
       "token is verified against the DEFAULT realm's signing key wherever " +
@@ -394,7 +395,7 @@ async function insideARealm() {
   });
   const refused = await readWith("none", prefix);
   check("and the realm's own /admin-api is gated too", function () {
-    assert.strictEqual(refused.status, 401,
+    assert.strictEqual(refused.status, HttpStatus.UNAUTHORIZED,
       "the gate is one middleware on the base path, so a realm prefix must " +
       "not walk around it. " + prefix + "/admin-api/status answered " +
       refused.status);
@@ -432,13 +433,13 @@ async function theRunsOwnToken() {
   });
   const read = await readWith("Bearer " + RUN_TOKEN);
   check("and it reads", function () {
-    assert.strictEqual(read.status, 200,
+    assert.strictEqual(read.status, HttpStatus.OK,
       "the run's own token must read /admin-api/status. It answered " +
       read.status + ": " + read.text.slice(0, 300));
   });
   const write = await writeWith("Bearer " + RUN_TOKEN);
   check("and it writes", function () {
-    assert.strictEqual(write.status, 200,
+    assert.strictEqual(write.status, HttpStatus.OK,
       "the run's own token carries both scopes, so it must write too. It " +
       "answered " + write.status + ": " + write.text.slice(0, 300));
   });
@@ -479,7 +480,7 @@ async function theDocumentDescribesTheGate() {
                               { headers: { Authorization: "Bearer " +
                                   RUN_TOKEN } });
   check("the OpenAPI document is served to a token holder", function () {
-    assert.strictEqual(doc.status, 200,
+    assert.strictEqual(doc.status, HttpStatus.OK,
       "GET /admin-api/openapi.json answered " + doc.status + " to the run's " +
       "own token: " + doc.text.slice(0, 200));
   });

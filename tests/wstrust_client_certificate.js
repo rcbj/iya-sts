@@ -52,6 +52,7 @@ delete process.env.CONFIG_FILE;
 const childProcess = require('child_process');
 const nodeCrypto = require('crypto');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_WSTRUST_CLIENT_CERT_CHILD';
@@ -234,7 +235,7 @@ async function childBody() {
   // A. A PERSON'S CERTIFICATE, IN PRODUCT
   // -------------------------------------------------------------------------
   let r = ask('product', {}, conn('alice'));
-  t.check(r.status === 200 && /TLSClient/.test(r.body) &&
+  t.check(r.status === HttpStatus.OK && /TLSClient/.test(r.body) &&
           />wccalice</.test(r.body),
           'A1. product: the certificate alone authenticates its person; the ' +
           'SAML 2.0 assertion is about them and says TLSClient', brief(r));
@@ -243,12 +244,12 @@ async function childBody() {
           'A2. the session it starts is the person\'s, with amr swk',
           brief(r));
   r = ask('product', { tokenType: SAML11_TYPE }, conn('alice'));
-  t.check(r.status === 200 &&
+  t.check(r.status === HttpStatus.OK &&
           /AuthenticationMethod="urn:ietf:rfc:2246"/.test(r.body),
           'A3. a SAML 1.1 assertion says urn:ietf:rfc:2246', brief(r));
   r = ask('product', { tokenType: JWT_TYPE }, conn('alice'));
   let claims = jwtClaimsOf(r.body);
-  t.check(r.status === 200 && claims &&
+  t.check(r.status === HttpStatus.OK && claims &&
           JSON.stringify(claims.amr) === '["swk"]' &&
           String(claims.sub) === String(helpers.subjectForName('wccalice')) &&
           /^urn:uuid:/.test(String(claims.sub)),
@@ -258,7 +259,7 @@ async function childBody() {
     security: '<wsse:UsernameToken><wsse:Username>wccbob</wsse:Username>' +
       '<wsse:Password>anything</wsse:Password></wsse:UsernameToken>' }, null);
   claims = jwtClaimsOf(r.body);
-  t.check(r.status === 200 && claims &&
+  t.check(r.status === HttpStatus.OK && claims &&
           JSON.stringify(claims.amr) === '["pwd"]',
           'A5. a JWT from a UsernameToken carries amr ["pwd"]',
           JSON.stringify(claims));
@@ -270,7 +271,7 @@ async function childBody() {
     security: '<wsse:UsernameToken><wsse:Username>wccbob</wsse:Username>' +
       '<wsse:Password>anything</wsse:Password></wsse:UsernameToken>' },
           conn('alice'));
-  t.check(r.status === 200 && />wccbob</.test(r.body) &&
+  t.check(r.status === HttpStatus.OK && />wccbob</.test(r.body) &&
           !/TLSClient/.test(r.body) &&
           /PasswordProtectedTransport/.test(r.body),
           'B1. a UsernameToken in the message is the requester, not the ' +
@@ -281,7 +282,8 @@ async function childBody() {
   // -------------------------------------------------------------------------
   r = ask('product', { tokenType: JWT_TYPE }, conn('svc'));
   claims = jwtClaimsOf(r.body);
-  t.check(r.status === 200 && claims && claims.client_id === 'wccsvc' &&
+  t.check(r.status === HttpStatus.OK && claims && claims
+    .client_id === 'wccsvc' &&
           /wccsvc$/.test(String(claims.sub)) &&
           JSON.stringify(claims.amr) === '["swk"]' && !r.signIn,
           'C1. an application\'s certificate is the application: its own ' +
@@ -293,7 +295,8 @@ async function childBody() {
   const failed = function (res, code) {
     log.debug("Entering failed().");
     log.debug("Leaving failed().");
-    return res.status === 500 && res.errorCode === code &&
+    return res.status === HttpStatus.INTERNAL_SERVER_ERROR && res
+      .errorCode === code &&
       /wst:FailedAuthentication/.test(String(res.body)) && !res.signIn;
   };
   const revoked = { refused: true, why: 'the test says it is revoked',
@@ -338,7 +341,7 @@ async function childBody() {
           'E2. with wstrust.acceptClientCertificate off the certificate is ' +
           'ignored (0010)', brief(r));
   r = ask('development', {}, unverified);
-  t.check(r.status === 200 && />anonymous</.test(r.body),
+  t.check(r.status === HttpStatus.OK && />anonymous</.test(r.body),
           'E3. development, with no credential it can use, is anonymous as ' +
           'before', brief(r));
 
@@ -373,7 +376,7 @@ async function childBody() {
           'precondition: the certificate is stored on wccdave',
           JSON.stringify(stored));
   r = ask('product', {}, outsideConn(first));
-  t.check(r.status === 200 && />wccdave</.test(r.body) &&
+  t.check(r.status === HttpStatus.OK && />wccdave</.test(r.body) &&
           /TLSClient/.test(r.body) && r.signIn &&
           r.signIn.username === 'wccdave',
           'F2. stored on wccdave\'s entry, it authenticates wccdave',

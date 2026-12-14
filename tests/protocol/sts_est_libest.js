@@ -77,6 +77,7 @@ const serviceTrust = require("../tools/service_trust.js");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const K = require("./enroll_clients_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -485,8 +486,8 @@ async function labelForm(realm) {
   const prefixBytes = Buffer.from(await byPrefix.arrayBuffer());
   C.check("/.well-known/est/<realm>/cacerts answers what " +
           "/realm/<realm>/.well-known/est/cacerts does", function () {
-    assert.strictEqual(byLabel.status, 200);
-    assert.strictEqual(byPrefix.status, 200);
+    assert.strictEqual(byLabel.status, HttpStatus.OK);
+    assert.strictEqual(byPrefix.status, HttpStatus.OK);
     assert.ok(labelBytes.equals(prefixBytes), "the two forms differ");
   });
   const pairAttrs = await fetch(K.base + "/.well-known/est/" + realm +
@@ -495,7 +496,7 @@ async function labelForm(realm) {
     .toString("latin1");
   C.check("the pair form /.well-known/est/<realm>/<profile>/csrattrs " +
           "answers the profile in the realm", function () {
-    assert.strictEqual(pairAttrs.status, 200, pairText.slice(0, 300));
+    assert.strictEqual(pairAttrs.status, HttpStatus.OK, pairText.slice(0, 300));
     // serverAuth's OID, 1.3.6.1.5.5.7.3.1, in DER.
     assert.ok(Buffer.from(pairText.replace(/\s+/g, ""), "base64")
                 .indexOf(Buffer.from("2b06010505070301", "hex")) >= 0,
@@ -507,8 +508,8 @@ async function labelForm(realm) {
                                   "/.well-known/est/" + realm + "/cacerts");
   C.check("a realm named twice — label and label, prefix and label — is " +
           "404, never a mix", function () {
-    assert.strictEqual(twiceLabel.status, 404);
-    assert.strictEqual(twicePrefix.status, 404);
+    assert.strictEqual(twiceLabel.status, HttpStatus.NOT_FOUND);
+    assert.strictEqual(twicePrefix.status, HttpStatus.NOT_FOUND);
   });
   const directory = await K.send(K.base + "/realms");
   C.check("GET /realms carries the realm's estLabelUrl, and none for the " +
@@ -527,7 +528,7 @@ async function labelForm(realm) {
   const view = await K.send(K.realmApi(realm) + "/est");
   C.check("/admin-api/est in the realm shows the label-form URLs",
           function () {
-    assert.strictEqual(view.status, 200, view.raw.slice(0, 300));
+    assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0, 300));
     assert.ok(view.body.labelForm && /\/\.well-known\/est\/[^/]+$/
       .test(view.body.labelForm.base) &&
       view.body.labelForm.base.slice(-realm.length - 1) === "/" + realm,
@@ -541,7 +542,8 @@ async function labelForm(realm) {
                              { id: "tls-server", domain: "tls-server-" +
                                STAMP + ".example.net", name: "clash" });
   C.check("a realm may not be called by an EST label's name", function () {
-    assert.ok(clash.status !== 200 || (clash.body && clash.body.ok === false),
+    assert.ok(clash.status !== HttpStatus.OK || (clash.body && clash.body
+      .ok === false),
               clash.raw.slice(0, 300));
     assert.ok(/EST label/.test(clash.raw), clash.raw.slice(0, 300));
   });

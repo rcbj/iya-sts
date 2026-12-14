@@ -60,6 +60,7 @@ const https = require("https");
 const K = require("./oauth_wire_kit.js").kit("sts_authzen_codes");
 const credentials = require("../tools/pep-credential.js");
 const serviceTrust = require("../tools/service_trust.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -266,34 +267,34 @@ async function catalogue() {
     return door("set-attribute", { object: "resource", property: "x1",
       attributeId: "urn:example:x1", colour: "blue" });
   }, function (r) {
-    assert.ok(r.status >= 400, K.shown(r));
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, K.shown(r));
   });
   await coded("STS-AUTHZEN-0011", "M2. a row onto urn:sts:xacml:, however " +
               "cased, is refused as reserved", function () {
     return door("set-attribute", { object: "resource", property: "x2",
       attributeId: "URN:STS:XACML:protocol" });
   }, function (r) {
-    assert.ok(r.status >= 400, K.shown(r));
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, K.shown(r));
   });
   await coded("STS-AUTHZEN-0012", "M3. a subject property under a bare " +
               "directory attribute name is refused", function () {
     return door("set-attribute", { object: "subject", property: "mail",
                                    attributeId: "mail" });
   }, function (r) {
-    assert.ok(r.status >= 400, K.shown(r));
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, K.shown(r));
   });
   await coded("STS-AUTHZEN-0030", "M4. an act the tab does not have is " +
               "refused", function () {
     return door("teleport", {});
   }, function (r) {
-    assert.ok(r.status >= 400, K.shown(r));
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, K.shown(r));
   });
   await coded("STS-AUTHZEN-0031", "M5. remove-attribute of no row is " +
               "refused", function () {
     return door("remove-attribute", { object: "resource",
                                       property: "never-declared" });
   }, function (r) {
-    assert.ok(r.status >= 400, K.shown(r));
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, K.shown(r));
   });
   const many = [];
   for (let i = 0; i < 65; i += 1) {
@@ -304,14 +305,14 @@ async function catalogue() {
     return door("set-scope", { caller: "azc-pep-" + K.STAMP,
                                applications: many });
   }, function (r) {
-    assert.ok(r.status >= 400, K.shown(r));
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, K.shown(r));
   });
   await coded("STS-AUTHZEN-0033", "M7. a scope for nobody in the realm is " +
               "refused", function () {
     return door("set-scope", { caller: "azc-nobody-" + K.STAMP,
                                applications: [APPLICATION] });
   }, function (r) {
-    assert.ok(r.status >= 400, K.shown(r));
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, K.shown(r));
   });
   log.debug("Leaving catalogue().");
 }
@@ -322,7 +323,7 @@ async function evaluation() {
   const EV = PREFIX + "/access/v1/evaluation";
   const r = await pep("POST", EV, caller, question());
   check("E0. a well-formed question is decided true", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.strictEqual(r.json.decision, true, r.text);
   });
   const cases = [
@@ -369,7 +370,7 @@ async function evaluation() {
               "may ask about none", function () {
     return pep("POST", EV, lonely, question({ context: {} }));
   }, function (one) {
-    assert.ok(one.status >= 400, one.text);
+    assert.ok(one.status >= HttpStatus.BAD_REQUEST, one.text);
   });
   await coded("STS-AUTHZEN-0028", "E14. a processing error is answered " +
               "500, never false", function () {
@@ -413,7 +414,7 @@ async function batch() {
     return pep("POST", EVS, caller, Object.assign({ evaluations: items(3) },
                                                   shared));
   }, function (one) {
-    assert.ok(one.status >= 400, one.text);
+    assert.ok(one.status >= HttpStatus.BAD_REQUEST, one.text);
   });
   await K.unset(realm, "authzen.maxEvaluations");
   await K.set(realm, "authzen.maxBodyBytes", 1024);
@@ -422,7 +423,7 @@ async function batch() {
     return pep("POST", EVS, caller, Object.assign({ evaluations: items(40) },
                                                   shared));
   }, function (one) {
-    assert.ok(one.status >= 400, one.text);
+    assert.ok(one.status >= HttpStatus.BAD_REQUEST, one.text);
   });
   await K.unset(realm, "authzen.maxBodyBytes");
   await K.set(realm, "authzen.batchEnabled", false);
@@ -438,7 +439,8 @@ async function batch() {
   });
   check("D1. the metadata naming no PDP is 404 (STS-AUTHZEN-0035)",
         function () {
-    assert.strictEqual(c.answer.status, 404, K.shown(c.answer));
+    assert.strictEqual(c.answer.status, HttpStatus.NOT_FOUND, K.shown(c
+      .answer));
     assert.ok(c.rose >= 1, "STS-AUTHZEN-0035 rose " + c.rose);
   });
   log.debug("Leaving batch().");
@@ -469,13 +471,13 @@ async function accessRequests() {
               function () {
     return pep("POST", AR, caller, { denial: denial });
   }, function (r) {
-    assert.ok(r.status >= 400, r.text);
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, r.text);
   });
   await coded("STS-AUTHZEN-0072", "R2. an access request carrying no " +
               "denial is refused", function () {
     return pep("POST", AR, caller, asked);
   }, function (r) {
-    assert.ok(r.status >= 400, r.text);
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, r.text);
   });
   await coded("STS-AUTHZEN-0074", "R3. an access request for another " +
               "subject than its denial's is refused", function () {
@@ -483,21 +485,21 @@ async function accessRequests() {
       subject: { type: "user", id: "azc-somebody-else" },
       denial: denial }));
   }, function (r) {
-    assert.ok(r.status >= 400, r.text);
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, r.text);
   });
   await coded("STS-AUTHZEN-0079", "R4. a callback that is not an https " +
               "endpoint registered for the caller is refused", function () {
     return pep("POST", AR, caller, Object.assign({}, asked, {
       denial: denial, callback: { endpoint: "http://azc.example/cb" } }));
   }, function (r) {
-    assert.ok(r.status >= 400, r.text);
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, r.text);
   });
   const key = "azc-" + K.STAMP;
   const submitted = await pep("POST", AR, caller, Object.assign({}, asked,
     { denial: denial }), { "Idempotency-Key": key });
   const task = (submitted.json || {}).task || {};
   check("R5. the submission is 202 with a pending Task Handle", function () {
-    assert.strictEqual(submitted.status, 202, submitted.text);
+    assert.strictEqual(submitted.status, HttpStatus.ACCEPTED, submitted.text);
     assert.strictEqual(task.status, "pending");
   });
   await coded("STS-AUTHZEN-0076", "R6. the Idempotency-Key reused for a " +
@@ -507,14 +509,14 @@ async function accessRequests() {
                                  business_justification: "other" } }),
                { "Idempotency-Key": key });
   }, function (r) {
-    assert.ok(r.status >= 400, r.text);
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, r.text);
   });
   await coded("STS-AUTHZEN-0080", "R7. the task asked about by a caller " +
               "who is not its requester is refused", function () {
     return pep("GET", new URL(String(task.status_endpoint)).pathname,
                lonely);
   }, function (r) {
-    assert.ok(r.status >= 400, r.text);
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, r.text);
   });
   await K.ok(api("/xacml/authzen/approve-access-request"),
              { request: task.id }, "approved the access request");
@@ -523,14 +525,14 @@ async function accessRequests() {
     return K.send(api("/xacml/authzen/approve-access-request"),
                   { json: { request: task.id } });
   }, function (r) {
-    assert.ok(r.status >= 400, K.shown(r));
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, K.shown(r));
   });
   await coded("STS-AUTHZEN-0082", "R9. cancelling a task already approved " +
               "is refused", function () {
     return pep("POST", new URL(String(task.status_endpoint)).pathname +
                "/cancel", caller, {});
   }, function (r) {
-    assert.ok(r.status >= 400, r.text);
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, r.text);
   });
   await coded("STS-AUTHZEN-0084", "R10. an approval this realm cannot " +
               "resolve is not used: the evaluation is false", function () {

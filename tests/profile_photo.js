@@ -35,6 +35,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'profile_photo',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -206,7 +207,8 @@ function childMain() {
     let answer = jpeg(96, 96);
     const host = http.createServer(function (q, s) {
       dials += 1;
-      s.statusCode = q.url === '/missing' ? 404 : 200;
+      s.statusCode = q.url === '/missing' ? HttpStatus.NOT_FOUND :
+        HttpStatus.OK;
       s.end(answer);
     });
     await new Promise(function (r) { host.listen(0, '127.0.0.1', r); });

@@ -33,6 +33,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'admin_api_delegation_map',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -160,7 +161,7 @@ function childMain() {
     const j = r.json || {};
     const nodes = Array.isArray(j.nodes) ? j.nodes : [];
     const looks = j.looks || {};
-    note(r.status === 200 && nodes.length >= 3 &&
+    note(r.status === HttpStatus.OK && nodes.length >= 3 &&
          JSON.stringify(nodes).indexOf(ALICE) >= 0 &&
          Array.isArray(j.edges) && j.edges.length >= 1,
          '1a. the answer is the graph of the act: its parties and the ' +
@@ -184,7 +185,7 @@ function childMain() {
 
     // --- 2. the document alone -----------------------------------------------
     r = await get(MAP + '?format=svg');
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          /^image\/svg\+xml/.test(String(r.headers['content-type'] || '')) &&
          r.text.indexOf('<svg') === 0 && r.text.indexOf('<a ') < 0 &&
          r.text.indexOf('href=') < 0,
@@ -194,14 +195,14 @@ function childMain() {
 
     // --- 3. the filter -------------------------------------------------------
     r = await get(MAP + '?q=' + encodeURIComponent('dm-nobody-' + stamp));
-    note(r.status === 200 && r.json && r.json.matched === 0 &&
+    note(r.status === HttpStatus.OK && r.json && r.json.matched === 0 &&
          JSON.stringify(r.json.nodes || []).indexOf(ALICE) < 0,
          '3. text matching nobody leaves no act in the picture',
          r.status + ' ' + JSON.stringify({ matched: (r.json || {}).matched }));
 
     // --- 4. a closed set -----------------------------------------------------
     r = await get(MAP + '?type=not-a-mechanism');
-    note(r.status === 400,
+    note(r.status === HttpStatus.BAD_REQUEST,
          '4. a mechanism outside its closed set is refused',
          r.status + ' ' + r.text.slice(0, 160));
 
@@ -242,7 +243,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   AG_ROOT: ROOT, AG_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

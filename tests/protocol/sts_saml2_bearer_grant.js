@@ -69,6 +69,7 @@ const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const saml = require("./saml_xmldsig.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -207,7 +208,7 @@ async function get(url) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await post(url, body);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status + " " +
     JSON.stringify((r.body && (r.body.errors || r.body.why)) || r.body)
       .slice(0, 400));
@@ -257,7 +258,8 @@ function claimsOf(token) {
 // over both produce a 400, and only the code tells them apart.
 function refused(r, code, what) {
   log.debug("Entering refused().");
-  assert.ok(r.status === 400 && r.body && r.body.error === code,
+  assert.ok(r.status === HttpStatus.BAD_REQUEST && r.body && r.body
+    .error === code,
     what + " should be refused " + code + "; it answered " + r.status + " " +
     JSON.stringify(r.body).slice(0, 300));
   assert.ok(String(r.body.error_description || "").length > 20,
@@ -505,7 +507,7 @@ async function test() {
         "entry is the whole difference, which is what makes that refusal a " +
         "gate rather than a service refusing for some other reason",
         function () {
-          assert.strictEqual(granted.status, 200,
+          assert.strictEqual(granted.status, HttpStatus.OK,
             JSON.stringify(granted.body).slice(0, 400));
           assert.ok(granted.body.access_token, "no access token came back");
         });
@@ -553,7 +555,7 @@ async function test() {
   check("an assertion in STANDARD base64 is accepted, though RFC 7522 " +
         "section 2.1 asks for base64url — a mock that refused it would send " +
         "a client author to look at their signature code", function () {
-          assert.strictEqual(standard.status, 200,
+          assert.strictEqual(standard.status, HttpStatus.OK,
             JSON.stringify(standard.body).slice(0, 300));
         });
 
@@ -567,7 +569,7 @@ async function test() {
   const spent = await tokenRequest({ grant_type: GRANT,
                                      assertion: replayableXml });
   check("an assertion is spent once", function () {
-    assert.strictEqual(spent.status, 200,
+    assert.strictEqual(spent.status, HttpStatus.OK,
       JSON.stringify(spent.body).slice(0, 300));
   });
   const replay = await tokenRequest({ grant_type: GRANT,
@@ -704,7 +706,7 @@ async function test() {
   check("something that is not an assertion at all is refused " +
         "invalid_request, because there is nothing yet to be an invalid " +
         "GRANT", function () {
-          assert.strictEqual(notXml.status, 400);
+          assert.strictEqual(notXml.status, HttpStatus.BAD_REQUEST);
           assert.ok(notXml.body.error === "invalid_request" ||
                     notXml.body.error === "invalid_grant",
             JSON.stringify(notXml.body).slice(0, 200));
@@ -759,7 +761,7 @@ async function test() {
         "endpoint in the same realm — which is what turns the two refusals " +
         "above into a rule rather than a service that has stopped working",
         function () {
-          assert.strictEqual(jwtSignedProperly.status, 200,
+          assert.strictEqual(jwtSignedProperly.status, HttpStatus.OK,
             JSON.stringify(jwtSignedProperly.body).slice(0, 300));
         });
 
@@ -783,7 +785,7 @@ async function test() {
         "Name=\"scope\"> carries gets the intersection — the issuer said " +
         "what this grant is for, and a request cannot ask the assertion to " +
         "authorize something it did not", function () {
-          assert.strictEqual(scoped.status, 200,
+          assert.strictEqual(scoped.status, HttpStatus.OK,
             JSON.stringify(scoped.body).slice(0, 300));
           const got = String(claimsOf(scoped.body.access_token).scope || "")
             .split(/\s+/).filter(Boolean).sort().join(" ");
@@ -835,7 +837,7 @@ async function test() {
         "gets a token, in a realm where authentication is REQUIRED — which " +
         "is the only state in which this section asserts anything",
         function () {
-          assert.strictEqual(authed.status, 200,
+          assert.strictEqual(authed.status, HttpStatus.OK,
             JSON.stringify(authed.body).slice(0, 400));
           assert.ok(authed.body.access_token);
         });
@@ -847,7 +849,7 @@ async function test() {
         "identifies the client, and item 3B makes its <Subject> the " +
         "client_id, so the parameter carries nothing the document does not",
         function () {
-          assert.strictEqual(noClientId.status, 200,
+          assert.strictEqual(noClientId.status, HttpStatus.OK,
             JSON.stringify(noClientId.body).slice(0, 300));
         });
 
@@ -859,7 +861,7 @@ async function test() {
   check("an assertion whose <Subject> is not the client_id is refused — item " +
         "3B, and it is the check that stops one client authenticating as " +
         "another with a perfectly valid signature of its own", function () {
-          assert.strictEqual(wrongSubject.status, 401,
+          assert.strictEqual(wrongSubject.status, HttpStatus.UNAUTHORIZED,
             JSON.stringify(wrongSubject.body).slice(0, 300));
           assert.strictEqual(wrongSubject.body.error, "invalid_client");
         });
@@ -873,7 +875,7 @@ async function test() {
         "put different documents in one parameter, and \"your assertion is " +
         "invalid\" would be the least useful true sentence available",
         function () {
-          assert.strictEqual(wrongType.status, 401);
+          assert.strictEqual(wrongType.status, HttpStatus.UNAUTHORIZED);
           assert.ok(/saml2-bearer/.test(
             String(wrongType.body.error_description)),
             String(wrongType.body.error_description).slice(0, 250));
@@ -933,7 +935,7 @@ async function test() {
   check("and the endpoint refuses it unsupported_grant_type, which is the " +
         "answer a client that read the document and a client that guessed " +
         "both get", function () {
-          assert.strictEqual(offResult.status, 400);
+          assert.strictEqual(offResult.status, HttpStatus.BAD_REQUEST);
           assert.strictEqual(offResult.body.error, "unsupported_grant_type",
             JSON.stringify(offResult.body).slice(0, 300));
         });
@@ -993,11 +995,11 @@ async function test() {
         "/admin-api's token, which the console gets through the " +
         "authorization code flow like every other page of that console",
         function () {
-          assert.ok(page.status === 200 && /<html/i.test(pageText) &&
+          assert.ok(page.status === HttpStatus.OK && /<html/i.test(pageText) &&
                     !/PRIVATE KEY|"persons"|"connections"/.test(pageText),
             "/admin/pki answered " + page.status + " with " +
             pageText.slice(0, 120));
-          assert.strictEqual(tokenless.status, 401,
+          assert.strictEqual(tokenless.status, HttpStatus.UNAUTHORIZED,
             "GET /admin-api/pki answered " + tokenless.status +
             " to a caller with no token");
         });
@@ -1031,7 +1033,7 @@ async function test() {
         "WORKING. Taking one profile's credential off must not take the " +
         "other's, and a control that cleared both would be a button whose " +
         "label said one thing and did two", function () {
-          assert.strictEqual(jwtStillWorks.status, 200,
+          assert.strictEqual(jwtStillWorks.status, HttpStatus.OK,
             JSON.stringify(jwtStillWorks.body).slice(0, 300));
         });
   const after = await get(realmApi + "/applications?application=" +
@@ -1078,7 +1080,7 @@ async function test() {
     client_assertion: bothWays });
   check("a SAML assertion authenticates the client (section 2.2)",
         function () {
-          assert.strictEqual(authFirst.status, 200,
+          assert.strictEqual(authFirst.status, HttpStatus.OK,
             JSON.stringify(authFirst.body).slice(0, 300));
         });
   const thenGrant = await tokenRequest({ grant_type: GRANT,
@@ -1095,7 +1097,7 @@ async function test() {
   const grantedFirst = await tokenRequest({ grant_type: GRANT,
                                             assertion: grantFirst });
   check("the reverse starts with a document accepted as a grant", function () {
-    assert.strictEqual(grantedFirst.status, 200,
+    assert.strictEqual(grantedFirst.status, HttpStatus.OK,
       JSON.stringify(grantedFirst.body).slice(0, 300));
   });
   // RFC 9700 mode, for the reason section 8 gives: without it a spent client
@@ -1108,7 +1110,7 @@ async function test() {
       client_assertion_type: CLIENT_TYPE, client_assertion: grantFirst });
     check("and a document spent as a grant is refused as a client " +
           "assertion, invalid_client, naming section 2.1", function () {
-            assert.strictEqual(thenClient.status, 401,
+            assert.strictEqual(thenClient.status, HttpStatus.UNAUTHORIZED,
               JSON.stringify(thenClient.body).slice(0, 300));
             assert.ok(/used already (?:—|-) under RFC 7522 section 2\.1/
                         .test(String(thenClient.body.error_description)),
@@ -1122,7 +1124,7 @@ async function test() {
   check("GET /admin-api/used-assertions lists both documents under the " +
         "SAML format with the Issuer and the section each was spent under",
         function () {
-          assert.strictEqual(samlHistory.status, 200);
+          assert.strictEqual(samlHistory.status, HttpStatus.OK);
           const rows = samlHistory.body.rows || [];
           assert.ok(rows.length >= 2 && rows.every(function (one) {
             return one.format === "saml" && one.issuer === AUTH_CLIENT;

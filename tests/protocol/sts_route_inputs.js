@@ -93,6 +93,7 @@ const { Command, Option } = require("commander");
 
 var appconfig = require(process.env.CONFIG_FILE);
 var bunyan = require("bunyan");
+const HttpStatus = require('../../common/http_status');
 var log = bunyan.createLogger({ name: "sts_route_inputs",
                                 level: appconfig.LOG_LEVEL || "info" });
 log.info("Log initialized. logLevel=" + log.level());
@@ -427,7 +428,8 @@ async function test() {
       // (an uncaught throw is express's 500).
       if (answer.status === -1) {
         timedOut.push(one);
-      } else if (answer.status >= 500 && answer.status !== 501) {
+      } else if (answer.status >= HttpStatus.INTERNAL_SERVER_ERROR && answer
+        .status !== HttpStatus.NOT_IMPLEMENTED) {
         failures.push(one.route.method + " " + one.route.path + " <- " +
                       one.label + " => " + answer.status);
       }
@@ -466,7 +468,8 @@ async function test() {
              one.label + " timed out, and asked again alone answered " +
              (again.status === -1 ? "nothing either" : again.status) + ".");
     if (again.status === -1 ||
-        (again.status >= 500 && again.status !== 501)) {
+        (again.status >= HttpStatus.INTERNAL_SERVER_ERROR && again
+          .status !== HttpStatus.NOT_IMPLEMENTED)) {
       failures.push(one.route.method + " " + one.route.path + " <- " +
                     one.label + " => " +
                     (again.status === -1 ? "TIMED OUT twice"

@@ -64,6 +64,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'ssf_transmitters',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -195,9 +196,11 @@ function childMain() {
                                    'urn:ietf:rfc:8936'] };
     let docIssuer = 'https://someone-else.test';
     const answer = function (status, json) {
-      return Promise.resolve({ ok: status >= 200 && status < 300,
+      return Promise.resolve({ ok: status >= HttpStatus.OK &&
+                             status < HttpStatus.MULTIPLE_CHOICES,
         status: status, body: Buffer.from(json ? JSON.stringify(json) : ''),
-        why: status >= 300 ? 'it answered ' + status : '' });
+        why: status >= HttpStatus.MULTIPLE_CHOICES ? 'it answered ' + status :
+          '' });
     };
     const fedHttp = { fetchPublished: function (url, opts) {
       const o = opts || {};
@@ -599,9 +602,9 @@ function childMain() {
                          headers: { authorization: 'Bearer right' },
                          body: 'x' }, disabledRel);
     setField('partner', 'fedEnabled', 'TRUE');
-    note(wrongHeader.statusCode === 401 &&
+    note(wrongHeader.statusCode === HttpStatus.UNAUTHORIZED &&
          wrongHeader.body.err === 'authentication_failed' &&
-         disabledRel.statusCode === 404,
+         disabledRel.statusCode === HttpStatus.NOT_FOUND,
          'I1. the push endpoint refuses an Authorization header it did not ' +
          'give, and a disabled relationship',
          JSON.stringify([wrongHeader.body, disabledRel.body]));
@@ -987,7 +990,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', FT_ROOT: ROOT, FT_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

@@ -67,6 +67,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const portalSignin = require("./portal_signin.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -149,7 +150,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -238,7 +239,7 @@ function pkce() {
 // Where a redirect to REDIRECT put its parameters, or null.
 function atClient(r) {
   log.debug("Entering atClient().");
-  if (!(r.status === 302 || r.status === 303) ||
+  if (!(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) ||
       !urls.isAt(r.location, REDIRECT)) {
     log.debug("Leaving atClient(). Not at the client.");
     return null;
@@ -266,7 +267,7 @@ async function follow(b, first, who, onConsent) {
   log.debug("Entering follow().");
   let r = first;
   for (let i = 0; i < 12; i++) {
-    if (!(r.status === 302 || r.status === 303)) {
+    if (!(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER)) {
       break;
     }
     const where = absolute(r.location);
@@ -324,7 +325,7 @@ function assertion(clientId, key, aud) {
 // The parameters a redirect to REDIRECT carried, query or fragment.
 function paramsAt(r) {
   log.debug("Entering paramsAt().");
-  if (!(r.status === 302 || r.status === 303) ||
+  if (!(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) ||
       !urls.isAt(r.location, REDIRECT)) {
     log.debug("Leaving paramsAt(). Not at the client.");
     return null;
@@ -599,7 +600,8 @@ async function test() {
     const answer = await postJson(base + R + "/oauth2/register",
                                   Object.assign({}, metadata, overrides));
     check(what, function () {
-      assert.strictEqual(answer.status, 400, answer.raw.slice(0, 300));
+      assert.strictEqual(answer.status, HttpStatus.BAD_REQUEST, answer.raw
+        .slice(0, 300));
     });
   };
   await refusedRegistration({ token_endpoint_auth_method: "client_secret_jwt" },
@@ -612,7 +614,7 @@ async function test() {
                             "an RS256 ID Token is refused (8.6)");
   r = await postJson(base + R + "/oauth2/register", metadata);
   check("a private_key_jwt client on ES256 is registered", function () {
-    assert.strictEqual(r.status, 201, r.raw.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.raw.slice(0, 400));
   });
   const client = r.body;
   for (const one of SCOPE.split(" ")) {
@@ -670,7 +672,8 @@ async function test() {
   r = await alice.go("GET", R + "/oauth2/authorize?" + form(params));
   check("a plain request, with no request object, is refused (item 1)",
         function () {
-    assert.strictEqual(r.status, 400, r.status + " " + r.location);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.status + " " + r
+      .location);
   });
   const byValue = async function (overrides) {
     return alice.go("GET", R + "/oauth2/authorize?" + form({
@@ -679,19 +682,22 @@ async function test() {
   };
   r = await byValue({ nbf: undefined });
   check("a request object with no nbf is refused (item 17)", function () {
-    assert.strictEqual(r.status, 400, r.status + " " + r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.status + " " + r.text
+      .slice(0, 200));
     assert.ok(/nbf/.test(r.text), r.text.slice(0, 300));
   });
   r = await byValue({ aud: "https://elsewhere.example" });
   check("a request object addressed elsewhere is refused (item 15)",
         function () {
-    assert.strictEqual(r.status, 400, r.status + " " + r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.status + " " + r.text
+      .slice(0, 200));
   });
   const now0 = Math.floor(Date.now() / 1000);
   r = await byValue({ nbf: now0, exp: now0 + 3700 });
   check("a request object living over 60 minutes is refused (item 13)",
         function () {
-    assert.strictEqual(r.status, 400, r.status + " " + r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.status + " " + r.text
+      .slice(0, 200));
   });
   const parUrl = base + R + "/oauth2/par";
   r = await send(parUrl, { method: "POST",
@@ -699,7 +705,7 @@ async function test() {
     body: form(Object.assign(clientAuth(), { request: requestObject(params,
       { code_challenge: undefined, code_challenge_method: undefined }) })) });
   check("a push without PKCE is refused (item 18)", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
   });
 
   log.info("=== e. PAR and JARM ===");
@@ -708,7 +714,7 @@ async function test() {
     body: form(Object.assign(clientAuth(),
                              { request: requestObject(params) })) });
   check("a signed request object is pushed", function () {
-    assert.strictEqual(r.status, 201, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.raw.slice(0, 300));
   });
   const consent = { shown: 0 };
   r = await follow(alice, await alice.go("GET", R + "/oauth2/authorize?" +
@@ -739,7 +745,7 @@ async function test() {
                         code_verifier: p.verifier });
   check("a token request with no DPoP proof and no certificate is refused " +
         "(item 5)", function () {
-    assert.strictEqual(t.status, 400, t.raw.slice(0, 300));
+    assert.strictEqual(t.status, HttpStatus.BAD_REQUEST, t.raw.slice(0, 300));
     assert.strictEqual(t.body.error, "invalid_request");
   });
   // That refusal SPENT the code: a code is presented once, whatever the
@@ -763,7 +769,7 @@ async function test() {
                     redirect_uri: REDIRECT, code_verifier: p.verifier }, true);
   check("with a DPoP proof it is issued: a DPoP-bound access token and an " +
         "ID Token, both signed PS256", function () {
-    assert.strictEqual(t.status, 200, t.raw.slice(0, 400));
+    assert.strictEqual(t.status, HttpStatus.OK, t.raw.slice(0, 400));
     assert.strictEqual(t.body.token_type, "DPoP");
     const at = verifyWithJwks(t.body.access_token, jwks);
     assert.strictEqual(at.header.alg, "PS256");
@@ -795,7 +801,7 @@ async function test() {
   t = await token({ grant_type: "client_credentials" }, true);
   check("a DPoP-bound request with no client certificate is refused",
         function () {
-    assert.strictEqual(t.status, 400, t.raw.slice(0, 300));
+    assert.strictEqual(t.status, HttpStatus.BAD_REQUEST, t.raw.slice(0, 300));
   });
 
   log.info("=== i. the hosted surfaces ===");
@@ -804,7 +810,7 @@ async function test() {
         "as its static runtime does — and its account API answers them",
         function () {
     assert.strictEqual(signedIn.problem, "", signedIn.problem.slice(0, 600));
-    assert.ok(signedIn.me && signedIn.me.status === 200 &&
+    assert.ok(signedIn.me && signedIn.me.status === HttpStatus.OK &&
               signedIn.me.json.user.username === ALICE,
               signedIn.me ? signedIn.me.text.slice(0, 300) : "no answer");
   });
@@ -863,7 +869,7 @@ async function test() {
       client_id: client.client_id, request: requestObject(claims) }));
     const at = paramsAt(answer);
     check(what, function () {
-      assert.ok(error === 400 ? answer.status === 400
+      assert.ok(error === 400 ? answer.status === HttpStatus.BAD_REQUEST
                               : at && at.get("error") === error,
                 answer.status + " " + answer.location + " " +
                 String(answer.text).slice(0, 200));
@@ -964,10 +970,11 @@ async function test() {
   const rsByPs = await rsaToken("PS256");
   check("k/A. a client assertion signed RS256 is refused invalid_client, " +
         "and the same client's PS256 one is taken (8.6)", function () {
-    assert.strictEqual(r.status, 201, r.raw.slice(0, 300));
-    assert.strictEqual(rsByRs.status, 401, rsByRs.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.raw.slice(0, 300));
+    assert.strictEqual(rsByRs.status, HttpStatus.UNAUTHORIZED, rsByRs.raw
+      .slice(0, 300));
     assert.strictEqual(rsByRs.body.error, "invalid_client");
-    assert.strictEqual(rsByPs.status, 200, rsByPs.raw.slice(0, 300));
+    assert.strictEqual(rsByPs.status, HttpStatus.OK, rsByPs.raw.slice(0, 300));
   });
 
   // D. THE ACCESS-TOKEN ALGORITHM: the setting holds where the profile
@@ -985,10 +992,10 @@ async function test() {
            { key: "oauth2.accessTokenSigningAlg" }, "put the choice back");
   check("k/D. oauth2.accessTokenSigningAlg ES256 holds under Advanced; RS256 " +
         "is replaced by PS256", function () {
-    assert.strictEqual(byEs.status, 200, byEs.raw.slice(0, 300));
+    assert.strictEqual(byEs.status, HttpStatus.OK, byEs.raw.slice(0, 300));
     assert.strictEqual(verifyWithJwks(byEs.body.access_token, jwks)
                          .header.alg, "ES256");
-    assert.strictEqual(byRs.status, 200, byRs.raw.slice(0, 300));
+    assert.strictEqual(byRs.status, HttpStatus.OK, byRs.raw.slice(0, 300));
     assert.strictEqual(verifyWithJwks(byRs.body.access_token, jwks)
                          .header.alg, "PS256");
   });
@@ -997,7 +1004,7 @@ async function test() {
                        value: "HS256" });
   check("k/D. a named server's access_token_signing_alg refuses HS256",
         function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
   });
 
   // C. AN ENCRYPTED JARM RESPONSE: a client registering an encryption key
@@ -1016,7 +1023,7 @@ async function test() {
   const encClient = r.body || {};
   check("k/C. a client registering RSA-OAEP-256 for its JARM responses is " +
         "registered", function () {
-    assert.strictEqual(r.status, 201, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.raw.slice(0, 300));
   });
   const encObject = function (claims) {
     const now = Math.floor(Date.now() / 1000);
@@ -1067,7 +1074,8 @@ async function test() {
   check("k/C. its response is a five-part JWE that opens with its key to a " +
         "JARM response signed PS256, carrying the code and state",
         function () {
-    assert.strictEqual(pushedEnc.status, 201, pushedEnc.raw.slice(0, 300));
+    assert.strictEqual(pushedEnc.status, HttpStatus.CREATED, pushedEnc.raw
+      .slice(0, 300));
     assert.strictEqual(jwe.split(".").length, 5, r.status + " " +
                        String(r.location).slice(0, 200));
     assert.ok(opened, String(inner).slice(0, 200));

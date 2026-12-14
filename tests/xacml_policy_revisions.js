@@ -50,6 +50,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'xacml_policy_revisions',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // Runs in the child. Stringified, so it may use nothing from this file's
 // scope; a `node -e` child is exempt from the Entering/Leaving rule.
@@ -736,7 +737,7 @@ function child() {
     const token = registry.syncToken();
     const refused = registry.heartbeat('pep-1', { syncToken: token,
                                                   policyRevision: '7' });
-    note(!refused.ok && refused.status === 400 &&
+    note(!refused.ok && refused.status === HttpStatus.BAD_REQUEST &&
          /policyRevision/.test(refused.why),
          'H1. a heartbeat whose policyRevision is not an integer is 400 ' +
          '(STS-XACML-0331) and records nothing', JSON.stringify(refused));
@@ -788,7 +789,10 @@ function run(t) {
     Object.assign(env, { REV_OUT: out, REV_ROOT: root, LOG_LEVEL: 'fatal',
                          STS_LOG_LEVEL: 'fatal' });
     const result = childProcess.spawnSync(process.execPath,
-      ['-e', '(' + child.toString() + ')()'], {
+      ['-e', 'const HttpStatus = require(' +
+        JSON.stringify(require('path').join(__dirname, '..',
+          'common', 'http_status')) +
+        ');\n(' + child.toString() + ')()'], {
         cwd: root, env: env, encoding: 'utf8', timeout: 120000,
         maxBuffer: 64 * 1024 * 1024 });
     let findings = null;

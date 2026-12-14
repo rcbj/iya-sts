@@ -56,6 +56,7 @@ delete process.env.CONFIG_FILE;
 const storeDouble = require('./tools/store_double');
 const config = require('../common/config');
 const realms = require('../common/realms');
+const HttpStatus = require('../common/http_status');
 require('../common/app');
 const applications = require('../common/applications');
 const dir = require('../ldap/ldap_server');
@@ -371,10 +372,12 @@ async function lookups(t, fx) {
   t.log.info('=== D. ownership by a lookup ===');
   const calls = [];
   const answers = {
-    'mb-alice': { ok: true, status: 200,
+    'mb-alice': { ok: true, status: HttpStatus.OK,
                   body: Buffer.from(JSON.stringify({ owner: fx.aliceDn })) },
-    'mb-none': { ok: false, status: 404, body: Buffer.alloc(0) },
-    'mb-broken': { ok: false, status: 500, body: Buffer.alloc(0) }
+    'mb-none': { ok: false, status: HttpStatus.NOT_FOUND, body: Buffer
+      .alloc(0) },
+    'mb-broken': { ok: false, status: HttpStatus.INTERNAL_SERVER_ERROR, body:
+      Buffer.alloc(0) }
   };
   const Cls = ownership.GnapOwnership;
   const own = new Cls(Object.assign(Cls.defaultDeps(), {
@@ -480,7 +483,7 @@ async function policy(t, fx) {
                             'request')) === 'kept',
           'E1. the owner may be granted it');
   let r = rights.judge(one('acct-alice'), ctx('lo-carol'), 'request');
-  t.check(code(r) === 'STS-GNAP-0861' && r.status === 403,
+  t.check(code(r) === 'STS-GNAP-0861' && r.status === HttpStatus.FORBIDDEN,
           'E2. a non-owner is refused (0861)', code(r));
   t.check(code(rights.judge(one('acct-team'), ctx('lo-bob'), 'request')) ===
           'kept', 'E3. a member of the owner group may be granted it');
@@ -552,7 +555,8 @@ async function totals(t) {
           r.remaining.count === 2, 'G1. a spend within the limits',
           shown(r));
   r = await op('50');
-  t.check(!r.ok && r.code === 'STS-GNAP-0870' && r.status === 403 &&
+  t.check(!r.ok && r.code === 'STS-GNAP-0870' && r
+    .status === HttpStatus.FORBIDDEN &&
           r.error === 'insufficient_scope',
           'G2. one past the amount is refused (0870) and counts nothing',
           shown(r));
@@ -669,7 +673,8 @@ async function sharedStore(t) {
                 } } }));
   const r = await failing.spend({ grant: 'g', right: { type: 'x',
     limits: { count: 1 } }, operation: {}, expiresAt: 0 });
-  t.check(!r.ok && r.code === 'STS-GNAP-0875' && r.status === 503,
+  t.check(!r.ok && r.code === 'STS-GNAP-0875' && r
+    .status === HttpStatus.SERVICE_UNAVAILABLE,
           'H3. a shared store that cannot be asked REFUSES (0875)',
           shown(r));
   log.debug("Leaving sharedStore().");

@@ -27,6 +27,7 @@ const nodeCrypto = require("crypto");
 
 const log = require("bunyan").createLogger({ name: "oauth_fixtures",
   level: process.env.LOG_LEVEL || "info" });
+const HttpStatus = require('../../common/http_status');
 
 // A PUBLIC client — token_endpoint_auth_method "none" — for the redirect URIs
 // given, created through `<apiBase>/applications/create` in the realm
@@ -49,7 +50,7 @@ async function publicClient(apiBase, identifier, redirectUris, extraFields) {
                            protocols: ["oauth2", "oidc"], fields: fields })
   });
   const text = await r.text();
-  if (r.status !== 200 && !/already in this registry/i.test(text)) {
+  if (r.status !== HttpStatus.OK && !/already in this registry/i.test(text)) {
     log.debug("Leaving publicClient(). Refused.");
     throw new Error("could not register the OAuth client " + identifier +
                     " at " + apiBase + ": " + r.status + " " +

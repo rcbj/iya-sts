@@ -38,6 +38,7 @@ const realms = require('../common/realms');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'ssf_spiffe_scim_hardening',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const REALM_A = 'hardening-a';
 const REALM_B = 'hardening-b';
@@ -489,7 +490,7 @@ function ssfBasic(t) {
   inMode('product', function () {
     const prod = ssfAuth.authenticate(basic('nobody-' + Date.now(), 'anything'),
                                       'write');
-    t.check(!prod.ok && prod.status === 401 &&
+    t.check(!prod.ok && prod.status === HttpStatus.UNAUTHORIZED &&
             /Authentication failed/.test(prod.description),
             'PRODUCT REFUSES AN UNVERIFIED BASIC CREDENTIAL — it never asked ' +
             'the mode, so any name with any password drove streams',
@@ -591,12 +592,12 @@ function scimHoba(t) {
     };
     inMode('product', function () {
       const taken = register({ pub: pem, username: victim });
-      t.equal(taken.status, 403,
+      t.equal(taken.status, HttpStatus.FORBIDDEN,
               'PRODUCT REFUSES A KEY FOR AN EXISTING ACCOUNT FROM SOMEBODY ' +
               'NOT SIGNED IN AS IT — one unauthenticated POST was a key that ' +
               'authenticates as the victim', JSON.stringify(taken));
       const nobody = register({ pub: pem, username: 'hoba-new-' + Date.now() });
-      t.equal(nobody.status, 404,
+      t.equal(nobody.status, HttpStatus.NOT_FOUND,
               'and never creates an account for a name nobody provisioned');
       authn.sessionOf = function () {
         log.debug("Entering sessionOf().");
@@ -605,7 +606,8 @@ function scimHoba(t) {
       };
       const own = register({ pub: pem, username: victim,
                              kid: 'hard-own-' + Date.now() });
-      t.equal(own.status, 201, 'the owner, signed in, may register their own ' +
+      t.equal(own.status, HttpStatus.CREATED,
+              'the owner, signed in, may register their own ' +
                                'key',
               JSON.stringify(own));
     });
@@ -616,10 +618,11 @@ function scimHoba(t) {
     };
     const kid = 'hard-shared-' + Date.now();
     const first = register({ pub: pem, username: victim, kid: kid });
-    t.equal(first.status, 201, 'development still registers openly');
+    t.equal(first.status, HttpStatus.CREATED,
+            'development still registers openly');
     const other = 'hoba-other-' + crypto.randomBytes(3).toString('hex');
     const clash = register({ pub: pem, username: other, kid: kid });
-    t.equal(clash.status, 409,
+    t.equal(clash.status, HttpStatus.CONFLICT,
             'IN EVERY MODE a kid already registered to another account is ' +
             'refused — which account a signature authenticated depended on ' +
             'directory order', JSON.stringify(clash));

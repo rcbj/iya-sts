@@ -65,6 +65,7 @@ import passkeyPolicy = require('../common/passkey_policy');
 import webauthnPolicy = require('../authn/webauthn_policy');
 import authn = require('../authn/authn');
 import ModelZod = require('../common/model_zod');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -465,7 +466,8 @@ class AccountKeys {
         classicalOnly: String(body.algorithms || '') === 'classical' });
       if (!begun.ok) {
         log.debug("Leaving AccountKeys.enrol(). Refused to start.");
-        return refused(400, ctx.errorCodes.codeOf(begun) || 'STS-PORTAL-0033',
+        return refused(HttpStatus.BAD_REQUEST, ctx.errorCodes.codeOf(begun) ||
+          'STS-PORTAL-0033',
           (begun.errors || ['The enrolment could not be started.'])[0]);
       }
       audit.record({
@@ -497,7 +499,7 @@ class AccountKeys {
       }
       if (!credential) {
         log.debug("Leaving AccountKeys.enrol(). No ceremony ran.");
-        return refused(400, 'STS-PORTAL-0034',
+        return refused(HttpStatus.BAD_REQUEST, 'STS-PORTAL-0034',
           'Your browser did not run the ceremony, so there is nothing to ' +
           'register. A passkey is created by the browser and there is no ' +
           'form that can do it.');
@@ -506,7 +508,8 @@ class AccountKeys {
       const rpRefusal = authn.rpIdProblem(base);
       if (rpRefusal) {
         log.debug("Leaving AccountKeys.enrol(). The RP ID does not fit.");
-        return refused(400, 'STS-PORTAL-0035', String(rpRefusal));
+        return refused(HttpStatus.BAD_REQUEST, 'STS-PORTAL-0035',
+                       String(rpRefusal));
       }
       // WHAT WAS ASKED FOR, read before the answer can drop the pending
       // enrolment: a browser that could not run the ceremony is told about
@@ -525,7 +528,7 @@ class AccountKeys {
       } catch (e) {
         log.debug("Caught in AccountKeys.enrol(): " + ((e && e.message) || e));
         log.debug("Leaving AccountKeys.enrol(). It threw.");
-        return refused(500, 'STS-PORTAL-0036',
+        return refused(HttpStatus.INTERNAL_SERVER_ERROR, 'STS-PORTAL-0036',
                        'The passkey could not be created. Try again.');
       }
       if (!done.ok) {
@@ -565,7 +568,8 @@ class AccountKeys {
               'security key".';
         }
         log.debug("Leaving AccountKeys.enrol(). Refused: " + done.reason);
-        return refused(400, ctx.errorCodes.codeOf(done) || 'STS-PORTAL-0036',
+        return refused(HttpStatus.BAD_REQUEST, ctx.errorCodes.codeOf(done) ||
+          'STS-PORTAL-0036',
                        why);
       }
       // CAEP credential-change (#145), the key described by what its
@@ -605,7 +609,8 @@ class AccountKeys {
     }
 
     log.debug("Leaving AccountKeys.enrol(). Unknown action.");
-    return refused(400, 'STS-PORTAL-0026', 'Unknown action "' + action +
+    return refused(HttpStatus.BAD_REQUEST, 'STS-PORTAL-0026',
+                   'Unknown action "' + action +
                    '". There are three: begin, finish and cancel.');
   }
 

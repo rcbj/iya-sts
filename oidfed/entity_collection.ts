@@ -111,6 +111,7 @@ import InstanceSlot = require('../common/instance_slot');
 import EntityStatement = require('./entity_statement');
 import OidfedStore = require('./oidfed_store');
 import PagePointer = require('./page_pointer');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type Req = any;
@@ -843,13 +844,14 @@ class EntityCollection {
     if (anchors.length > 1) {
       log.debug("Leaving EntityCollection.answer(). Two anchors.");
       return this.refuse('STS-OIDFED-0060', 'trust_anchor names one Trust ' +
-                         'Anchor.', 'invalid_request', 400);
+                         'Anchor.', 'invalid_request', HttpStatus.BAD_REQUEST);
     }
     if (anchors.length && anchors[0] !== selfId) {
       log.debug("Leaving EntityCollection.answer(). Another anchor.");
       return this.refuse('STS-OIDFED-0062', 'this entity collects only the ' +
                          'entities beneath itself; trust_anchor may name ' +
-                         selfId + ' alone.', 'invalid_trust_anchor', 404);
+                         selfId + ' alone.', 'invalid_trust_anchor',
+                           HttpStatus.NOT_FOUND);
     }
     const cap = Math.max(1, Number(config.value('oidfed.listPageMax')));
     const limits = values(p.limit);
@@ -857,7 +859,7 @@ class EntityCollection {
         (limits.length && !/^[1-9][0-9]{0,8}$/.test(limits[0]))) {
       log.debug("Leaving EntityCollection.answer(). A bad limit.");
       return this.refuse('STS-OIDFED-0060', 'limit is a positive integer.',
-                         'invalid_request', 400);
+                         'invalid_request', HttpStatus.BAD_REQUEST);
     }
     const limit = limits.length ? Math.min(cap, Number(limits[0])) : cap;
     const entityClaims = values(p.entity_claims);
@@ -871,13 +873,14 @@ class EntityCollection {
       log.debug("Leaving EntityCollection.answer(). Unsupported claims.");
       return this.refuse('STS-OIDFED-0061', 'this entity does not support ' +
                          'the claim' + (unknown.length > 1 ? 's ' : ' ') +
-                         unknown.join(', ') + '.', 'unsupported_claim', 400);
+                         unknown.join(', ') + '.', 'unsupported_claim',
+                           HttpStatus.BAD_REQUEST);
     }
     const queries = values(p.query);
     if (queries.length > 1) {
       log.debug("Leaving EntityCollection.answer(). Two queries.");
       return this.refuse('STS-OIDFED-0060', 'query is given once.',
-                         'invalid_request', 400);
+                         'invalid_request', HttpStatus.BAD_REQUEST);
     }
     const types = values(p.entity_type);
     const markTypes = values(p.trust_mark_type);
@@ -908,7 +911,7 @@ class EntityCollection {
       log.debug("Leaving EntityCollection.answer(). Unknown pointer.");
       return this.refuse('STS-OIDFED-0059', 'from is not, or no longer, a ' +
                          'pointer this entity returned as next.',
-                         'page_not_found', 404);
+                         'page_not_found', HttpStatus.NOT_FOUND);
     }
     const self = this;
     const body: Json = {

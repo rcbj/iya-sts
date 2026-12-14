@@ -1516,8 +1516,8 @@
     "text": "EN PUBLIK NYCKEL SOM APPLIKATIONENS DID-DOKUMENT PUBLICERAR, en JWK per värde, var och en en JsonWebKey2020-verifieringsmetod namngiven efter sin kid (dess RFC 7638-tumavtryck där den inte bär någon) och listad under authentication och assertionMethod. Endast publika medlemmar: ett värde som bär d, p, q, dp, dq, qi, oth, k eller priv avvisas. Generera ett nyckelpar på applikationens sida så lämnas den privata halvan ut en gång och behålls inte här."
   },
   "applications.schema.attributes.didPrivateKeys.what": {
-    "en": "a302dcc5f0442754",
-    "text": "DE PRIVATA HALVORNA AV DE DID-NYCKLAR SOM DEN HÄR TJÄNSTEN GENERERADE, som en JSON-matris av privata JWK:er, FÖRSEGLADE i vila under nyckelkrypteringsnyckeln precis som en applikations RFC 7523-nyckelpar. Behålls så att den här tjänsten kan signera applikationens Domain Linkage Credentials (DIF Well-Known DID Configuration) på begäran; en nyckel som klistrats in i didPublicKeyJwk för hand har ingen privat halva här och kan inte signera någon. Skrivs endast av Generera ett nyckelpar."
+    "en": "22ba739887e79f53",
+    "text": "DE PRIVATA HALVORNA AV DE DID-NYCKLAR SOM DEN HÄR TJÄNSTEN GENERERADE, som en JSON-matris av privata JWK:er (EC eller OKP, eller AKP med ML-DSA-fröet i priv för en postkvantnyckel, #2714), FÖRSEGLADE i vila under nyckelkrypteringsnyckeln precis som en applikations RFC 7523-nyckelpar. Behålls så att den här tjänsten kan signera applikationens Domain Linkage Credentials (DIF Well-Known DID Configuration) på begäran; en nyckel som klistrats in i didPublicKeyJwk för hand har ingen privat halva här och kan inte signera någon. Skrivs endast av Generera ett nyckelpar."
   },
   "applications.schema.attributes.didService.what": {
     "en": "e5ce72a596909938",

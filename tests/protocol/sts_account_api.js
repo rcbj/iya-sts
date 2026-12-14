@@ -45,6 +45,7 @@ const assert = require("assert");
 const crypto = require("crypto");
 const names = require("./random_username.js");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -168,7 +169,8 @@ function postJson(url, payload, headers) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status >= 200 && r.status < 300 && r.body &&
+  assert.ok(r.status >= HttpStatus.OK && r
+    .status < HttpStatus.MULTIPLE_CHOICES && r.body &&
             r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
@@ -368,7 +370,7 @@ async function test() {
   });
   check("1a. GET /account-api, with no token, lists the operations",
         function () {
-    assert.strictEqual(index.status, 200, index.text.slice(0, 200));
+    assert.strictEqual(index.status, HttpStatus.OK, index.text.slice(0, 200));
     assert.ok(ops.length > 40, String(ops.length));
   });
   check("1b. every operation id is unique", function () {
@@ -383,7 +385,7 @@ async function test() {
   });
   check("1c. the OpenAPI document, public, documents exactly the table's " +
         "operations", function () {
-    assert.strictEqual(doc.status, 200);
+    assert.strictEqual(doc.status, HttpStatus.OK);
     assert.strictEqual(documented, ops.length,
                        documented + " vs " + ops.length);
   });
@@ -391,7 +393,7 @@ async function test() {
   log.info("=== 2. the token's person ===");
   const me = await m.api("GET", "/account-api/me");
   check("2a. GET /account-api/me names the token's person", function () {
-    assert.strictEqual(me.status, 200, String(me.text).slice(0, 200));
+    assert.strictEqual(me.status, HttpStatus.OK, String(me.text).slice(0, 200));
     assert.strictEqual(me.json.user.username, mallory);
   });
 
@@ -409,7 +411,7 @@ async function test() {
   const forged = await send(rb + "/account-api/me", { headers: {
     authorization: "DPoP eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0." } });
   check("3a. no token: 401 with a DPoP challenge", function () {
-    assert.strictEqual(bare.status, 401);
+    assert.strictEqual(bare.status, HttpStatus.UNAUTHORIZED);
     assert.ok(/^DPoP /.test(String(bare.headers.get("www-authenticate") ||
                                    "")), bare.headers.get("www-authenticate"));
   });
@@ -417,7 +419,8 @@ async function test() {
         "a token this realm did not sign are each refused 401, code-free",
         function () {
     [asBearer, noProof, forged].forEach(function (r, i) {
-      assert.strictEqual(r.status, 401, i + " " + r.raw.slice(0, 200));
+      assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, i + " " + r.raw
+        .slice(0, 200));
       assert.ok(codeFree(r.raw), r.raw);
     });
   });
@@ -447,7 +450,8 @@ async function test() {
   const still = await locale();
   check("4a. a body field the operation does not take is refused 400, and " +
         "nothing is changed", function () {
-    assert.strictEqual(extra.status, 400, String(extra.text).slice(0, 200));
+    assert.strictEqual(extra.status, HttpStatus.BAD_REQUEST, String(extra.text)
+      .slice(0, 200));
     assert.ok(/bogus\W+is not a field/.test(JSON.stringify(extra.json)),
               JSON.stringify(extra.json));
     assert.strictEqual(still, was);
@@ -456,7 +460,8 @@ async function test() {
   const now = await locale();
   check("4b. the same body without it is accepted, and changes the language",
         function () {
-    assert.strictEqual(plain.status, 200, String(plain.text).slice(0, 200));
+    assert.strictEqual(plain.status, HttpStatus.OK, String(plain.text).slice(0,
+      200));
     assert.notStrictEqual(now, was);
   });
   const notJson = await send(rb + "/account-api/forgot-password",
@@ -472,14 +477,17 @@ async function test() {
       body: JSON.stringify({ account: mallory }) });
   check("4c. text/plain; x=json is refused 415 at an operation that takes " +
         "no token", function () {
-    assert.strictEqual(notJson.status, 415, notJson.raw.slice(0, 200));
+    assert.strictEqual(notJson.status, HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                       notJson.raw.slice(0, 200));
   });
   check("4d. a form-encoded body is refused 415", function () {
-    assert.strictEqual(asForm.status, 415, asForm.raw.slice(0, 200));
+    assert.strictEqual(asForm.status, HttpStatus.UNSUPPORTED_MEDIA_TYPE, asForm
+      .raw.slice(0, 200));
   });
   check("4e. application/json with a parameter is accepted as JSON",
         function () {
-    assert.notStrictEqual(exact.status, 415, exact.raw.slice(0, 200));
+    assert.notStrictEqual(exact.status, HttpStatus.UNSUPPORTED_MEDIA_TYPE, exact
+      .raw.slice(0, 200));
   });
 
   log.info("=== 5. SSH user certificates ===");
@@ -489,14 +497,16 @@ async function test() {
     { publicKey: publicKey, principals: [mallory] });
   check("5a. certificate issuance still requires the Account API token",
         function () {
-    assert.strictEqual(noToken.status, 401, noToken.text.slice(0, 200));
+    assert.strictEqual(noToken.status, HttpStatus.UNAUTHORIZED, noToken.text
+      .slice(0, 200));
   });
   await realmSet(REALM, "pki.personSelfService", false);
   const disabled = await m.api("POST", "/account-api/ssh/certificates",
     { publicKey: publicKey, principals: [mallory] });
   check("5b. pki.personSelfService refuses SSH certificate issuance",
         function () {
-    assert.strictEqual(disabled.status, 403, disabled.text.slice(0, 200));
+    assert.strictEqual(disabled.status, HttpStatus.FORBIDDEN, disabled.text
+      .slice(0, 200));
     assert.ok(codeFree(disabled.text), disabled.text);
   });
   await realmSet(REALM, "pki.personSelfService", true);
@@ -504,7 +514,8 @@ async function test() {
     { publicKey: publicKey, principals: ["not-" + mallory] });
   check("5c. a person cannot request an unrelated SSH principal",
         function () {
-    assert.strictEqual(unowned.status, 403, unowned.text.slice(0, 200));
+    assert.strictEqual(unowned.status, HttpStatus.FORBIDDEN, unowned.text
+      .slice(0, 200));
     assert.ok(codeFree(unowned.text), unowned.text);
   });
   log.info("=== 5d. a device-grant CLI uses its Account API token ===");
@@ -528,7 +539,7 @@ async function test() {
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: deviceForm.toString() });
   check("device authorization refuses an unregistered resource", function () {
-    assert.strictEqual(unknownResource.status, 400,
+    assert.strictEqual(unknownResource.status, HttpStatus.BAD_REQUEST,
       unknownResource.raw.slice(0, 200));
     assert.strictEqual(unknownResource.body.error, "invalid_target");
     assert.ok(codeFree(unknownResource.raw), unknownResource.raw);
@@ -544,8 +555,9 @@ async function test() {
     { user_code: deviceCodes.user_code });
   check("the portal shows the requested Account API resource before " +
         "approval", function () {
-    assert.strictEqual(started.status, 200, started.raw.slice(0, 300));
-    assert.strictEqual(shown.status, 200,
+    assert.strictEqual(started.status, HttpStatus.OK, started.raw.slice(0,
+      300));
+    assert.strictEqual(shown.status, HttpStatus.OK,
       JSON.stringify(shown.json).slice(0, 300));
     assert.ok(shown.html.indexOf("id=\"device-resources\"") >= 0);
     assert.ok(shown.html.indexOf(accountResource) >= 0);
@@ -553,7 +565,7 @@ async function test() {
   const deviceApproval = await m.act("/portal/device",
     { action: "approve", user_code: deviceCodes.user_code });
   check("the portal approves the device authorization", function () {
-    assert.strictEqual(deviceApproval.status, 200,
+    assert.strictEqual(deviceApproval.status, HttpStatus.OK,
       deviceApproval.text.slice(0, 200));
     assert.ok(deviceApproval.json && deviceApproval.json.ok);
   });
@@ -569,7 +581,8 @@ async function test() {
           "ascii").digest("base64url") }) },
     body: widenedForm.toString() });
   check("the token request cannot widen the approved resources", function () {
-    assert.strictEqual(widened.status, 400, widened.raw.slice(0, 200));
+    assert.strictEqual(widened.status, HttpStatus.BAD_REQUEST, widened.raw
+      .slice(0, 200));
     assert.strictEqual(widened.body.error, "invalid_target");
     assert.ok(codeFree(widened.raw), widened.raw);
   });
@@ -586,7 +599,7 @@ async function test() {
   const deviceClaims = deviceToken ? jwtPayload(deviceToken) : {};
   check("the device grant returns a DPoP-bound token for /account-api",
         function () {
-    assert.strictEqual(tokenAnswer.status, 200,
+    assert.strictEqual(tokenAnswer.status, HttpStatus.OK,
       tokenAnswer.raw.slice(0, 300));
     assert.strictEqual(tokenAnswer.body.token_type, "DPoP");
     assert.strictEqual(deviceClaims.aud, accountResource);
@@ -604,7 +617,7 @@ async function test() {
       principals: [mallory] }) });
   check("the device token can issue the caller's SSH certificate",
         function () {
-    assert.strictEqual(deviceIssued.status, 200,
+    assert.strictEqual(deviceIssued.status, HttpStatus.OK,
       deviceIssued.raw.slice(0, 300));
     assert.match(deviceIssued.body.certificate,
       /^ssh-ed25519-cert-v01@openssh\.com /);
@@ -613,7 +626,7 @@ async function test() {
     { publicKey: publicKey, principals: [mallory] });
   check("5e. the caller can obtain a certificate for their own UID",
         function () {
-    assert.strictEqual(issued.status, 200, issued.text.slice(0, 300));
+    assert.strictEqual(issued.status, HttpStatus.OK, issued.text.slice(0, 300));
     assert.match(issued.json.certificate,
       /^ssh-ed25519-cert-v01@openssh\.com /);
     assert.match(issued.json.serialHex, /^[0-9a-f]+$/);
@@ -631,7 +644,7 @@ async function test() {
     { serialHex: issued.json.serialHex });
   check("5f. another token subject cannot revoke the certificate",
         function () {
-    assert.strictEqual(foreignRevoke.status, 404,
+    assert.strictEqual(foreignRevoke.status, HttpStatus.NOT_FOUND,
                        foreignRevoke.text.slice(0, 200));
     assert.ok(codeFree(foreignRevoke.text), foreignRevoke.text);
   });
@@ -644,11 +657,14 @@ async function test() {
     "/pki/ssh-user-krl/" + REALM);
   check("5g. the realm CA and KRL are public, uncached, and the owner can " +
         "revoke their certificate", function () {
-    assert.strictEqual(publicCa.status, 200, publicCa.text.slice(0, 200));
+    assert.strictEqual(publicCa.status, HttpStatus.OK, publicCa.text.slice(0,
+      200));
     assert.strictEqual(publicCa.headers.get("cache-control"), "no-store");
-    assert.strictEqual(revoked.status, 200, revoked.text.slice(0, 200));
+    assert.strictEqual(revoked.status, HttpStatus.OK, revoked.text.slice(0,
+      200));
     assert.strictEqual(revoked.json.revoked, true);
-    assert.strictEqual(publicKrl.status, 200, publicKrl.text.slice(0, 200));
+    assert.strictEqual(publicKrl.status, HttpStatus.OK, publicKrl.text.slice(0,
+      200));
     assert.strictEqual(publicKrl.headers.get("cache-control"), "no-store");
   });
   log.debug("Leaving test().");

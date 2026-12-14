@@ -35,6 +35,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const testPeer = require("./test_peer.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -197,7 +198,7 @@ function csrfOf(html) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await hop(null, "POST", url, { json: payload || {} });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -298,9 +299,10 @@ async function test() {
   const failing = await register("Failing", MOCK + "?fail=1");
   check("an http command_endpoint is refused; an https one is echoed",
         function () {
-    assert.strictEqual(plain.status, 400, plain.text.slice(0, 200));
+    assert.strictEqual(plain.status, HttpStatus.BAD_REQUEST, plain.text.slice(0,
+      200));
     assert.strictEqual(plain.json.error, "invalid_client_metadata");
-    assert.strictEqual(app.status, 201, app.text.slice(0, 200));
+    assert.strictEqual(app.status, HttpStatus.CREATED, app.text.slice(0, 200));
     assert.strictEqual(app.json.command_endpoint, MOCK);
   });
   const APP = app.json.client_id;
@@ -352,7 +354,8 @@ async function test() {
         "relying party POSTed over HTTP and the realm answered 204",
         function () {
     assert.ok(called, "the peer recorded no callback");
-    assert.strictEqual(called.status, 204, JSON.stringify(called));
+    assert.strictEqual(called.status, HttpStatus.NO_CONTENT, JSON
+      .stringify(called));
     assert.strictEqual(called.answer.account_state, "suspended");
   });
   await ok(api + "/commands/send-account", { clientId: APP,
@@ -367,7 +370,7 @@ async function test() {
       return d.command === "activate" && d.state === "dead";
     })[0];
     assert.strictEqual(dead.errorCode, "STS-OAUTH-0771");
-    assert.strictEqual(dead.status, 409);
+    assert.strictEqual(dead.status, HttpStatus.CONFLICT);
   });
 
   log.info("=== 4. automatic commands ===");
@@ -443,7 +446,7 @@ async function test() {
     json: { command_requested: "metadata" },
     headers: { Authorization: "Bearer not-a-token" } });
   check("a bad callback token is 401 with a Bearer challenge", function () {
-    assert.strictEqual(r.status, 401, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text.slice(0, 200));
     assert.strictEqual(r.json.error, "invalid_token");
   });
 

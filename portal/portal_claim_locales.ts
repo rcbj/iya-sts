@@ -18,6 +18,7 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import claimLocales = require('../common/claim_locales');
 import ModelZod = require('../common/model_zod');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -88,7 +89,8 @@ class PortalClaimLocales {
     const written = claimLocales.writeCell(username, body || {});
     if (!written.ok) {
       const malformed = written.reason === 'malformed';
-      const status = written.reason === 'noslot' ? 503 : 400;
+      const status = written.reason === 'noslot' ?
+        HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST;
       log.debug("Leaving PortalClaimLocales.post(). Refused.");
       return ctx.refuse(res, status, malformed ? 'STS-ACCOUNT-0100'
                                                : 'STS-ACCOUNT-0101',

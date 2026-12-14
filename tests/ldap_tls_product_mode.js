@@ -55,6 +55,7 @@ const serviceTrust = require('./tools/service_trust');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'ldap_tls_product_mode',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -403,20 +404,22 @@ function theTruststoreIsNotATestControlInProduct(t) {
   // process has since #597 — it answers as for a path nothing is registered
   // on, Express's own 404. The doors are /admin-api/tls/trust and
   // tls.trustAnchorsFile.
-  t.check(rr.status === 404 && /Cannot POST \/tls\/trust/.test(rr.body),
+  t.check(rr.status === HttpStatus.NOT_FOUND &&
+          /Cannot POST \/tls\/trust/.test(rr.body),
           'a product service has no open door for a trust anchor: POST ' +
           '/tls/trust answers as an unrouted path', JSON.stringify(rr)
             .slice(0, 400));
   const cleared = httpProbe({ STS_MODE: 'product' }, 'POST', '/tls/trust/clear',
                             '');
   const cr = cleared.report || {};
-  t.check(cr.status === 404 && /Cannot POST/.test(cr.body),
+  t.check(cr.status === HttpStatus.NOT_FOUND && /Cannot POST/.test(cr.body),
           'and none to EMPTY it either', JSON.stringify(cr).slice(0, 200));
   // AND NOR DOES DEVELOPMENT SINCE #597: both routes were deleted, and
   // /admin-api/tls/trust (which the launchers use) is the door in either mode.
   const accepted = httpProbe({}, 'POST', '/tls/trust', pem);
   const ar = accepted.report || {};
-  t.check(ar.status === 404 && /Cannot POST \/tls\/trust/.test(ar.body),
+  t.check(ar.status === HttpStatus.NOT_FOUND &&
+          /Cannot POST \/tls\/trust/.test(ar.body),
           'nor has a development service: POST /tls/trust was deleted',
           JSON.stringify(ar).slice(0, 200));
 

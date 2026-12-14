@@ -42,6 +42,7 @@ const assert = require("assert");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -111,7 +112,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -182,7 +183,8 @@ function ssf(token) {
       const r = await call("POST", realmBase + "/ssf/poll",
                            { stream_id: id, returnImmediately: true,
                              maxEvents: 100 }, auth);
-      assert.strictEqual(r.status, 200, "poll: " + r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, "poll: " + r.text.slice(0,
+        300));
       const sets = r.json.sets || {};
       const jtis = Object.keys(sets);
       if (jtis.length) {
@@ -229,7 +231,8 @@ async function test() {
                 { ssfAllowedEvents: ["caep", "not-an-event"] }));
   check("a create carrying a value that is not caep, risc or a known event " +
         "type URI is refused, naming the value", function () {
-          assert.strictEqual(refusedCreate.status, 400, refusedCreate.text);
+          assert.strictEqual(refusedCreate.status, HttpStatus.BAD_REQUEST,
+                             refusedCreate.text);
           assert.ok(/not-an-event/.test(refusedCreate.text) &&
                     /not an event type/.test(refusedCreate.text),
                     refusedCreate.text);
@@ -248,14 +251,15 @@ async function test() {
     { application: UNDECLARED, attribute: "ssfAllowedEvents", value: "caep" });
   check("ssfAllowedEvents on an entry not declared for Shared Signals is " +
         "refused, naming the family", function () {
-    assert.strictEqual(undeclared.status, 400, undeclared.text);
+    assert.strictEqual(undeclared.status, HttpStatus.BAD_REQUEST, undeclared
+      .text);
     assert.ok(/Shared Signals/.test(undeclared.text), undeclared.text);
   });
   const badAdd = await call("POST", realmApi + "/applications/add",
     { application: LIMITED, attribute: "ssfAllowedEvents",
       value: RISC + "account-exploded" });
   check("adding an unknown event type URI is refused", function () {
-    assert.strictEqual(badAdd.status, 400, badAdd.text);
+    assert.strictEqual(badAdd.status, HttpStatus.BAD_REQUEST, badAdd.text);
   });
 
   log.info("=== 1. agreement: the stream is agreed only what the entry " +
@@ -272,7 +276,7 @@ async function test() {
         "account-disabled and SSF's verification event (which no entry has " +
         "to name), not account-purged",
         function () {
-          assert.strictEqual(r.status, 201, r.text);
+          assert.strictEqual(r.status, HttpStatus.CREATED, r.text);
           assert.deepStrictEqual(r.json.events_delivered.slice().sort(),
                                  [ACCOUNT_DISABLED, SESSION_REVOKED,
                                   VERIFICATION].sort());
@@ -280,7 +284,7 @@ async function test() {
   const limitedStream = r.json.stream_id;
   r = await free.create(asked);
   check("the control's identical request is agreed all four", function () {
-    assert.strictEqual(r.status, 201, r.text);
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.text);
     assert.deepStrictEqual(r.json.events_delivered.slice().sort(),
                            [ACCOUNT_DISABLED, ACCOUNT_PURGED, SESSION_REVOKED,
                             VERIFICATION].sort());
@@ -315,7 +319,7 @@ async function test() {
   r = await limited.read(limitedStream);
   check("the stream's configuration now reports session-revoked and " +
         "verification, and no longer account-disabled", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     const one = Array.isArray(r.json) ? r.json[0] : r.json;
     assert.deepStrictEqual(one.events_delivered.slice().sort(),
                            [SESSION_REVOKED, VERIFICATION].sort(),
@@ -348,7 +352,8 @@ async function test() {
   check("a verification event reaches a stream whose entry names only caep " +
         "(SSF's own events are always allowed)",
         function () {
-    assert.ok(r.status === 204 || r.status === 200, r.text);
+    assert.ok(r.status === HttpStatus.NO_CONTENT || r.status === HttpStatus.OK,
+              r.text);
     assert.ok(urls.holds(got, VERIFICATION), JSON.stringify(got));
   });
 
@@ -358,7 +363,7 @@ async function test() {
                                                SESSION_REVOKED] });
   check("PATCHing events_requested to account-purged and session-revoked " +
         "agrees only session-revoked", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.deepStrictEqual(r.json.events_delivered, [SESSION_REVOKED]);
   });
 
@@ -371,7 +376,7 @@ async function test() {
   check("lifting the limit does NOT hand back what was withheld when the " +
         "stream was agreed — the stored agreement is still session-revoked " +
         "alone, and the receiver has to ask again", function () {
-          assert.strictEqual(r.status, 200, r.text);
+          assert.strictEqual(r.status, HttpStatus.OK, r.text);
           const one = Array.isArray(r.json) ? r.json[0] : r.json;
           assert.deepStrictEqual(one.events_delivered, [SESSION_REVOKED],
                                  JSON.stringify(one));
@@ -380,7 +385,7 @@ async function test() {
                             events_requested: [ACCOUNT_PURGED,
                                                SESSION_REVOKED] });
   check("with no values the same PATCH is agreed both", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.deepStrictEqual(r.json.events_delivered.slice().sort(),
                            [ACCOUNT_PURGED, SESSION_REVOKED].sort());
   });

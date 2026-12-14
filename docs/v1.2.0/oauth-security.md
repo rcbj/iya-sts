@@ -1006,6 +1006,16 @@ curl -s -X POST https://sts.example/realm/certification/admin-api/config/set \
 
 ### Refresh tokens (section 2.2.2)
 
+*Every refresh token is encrypted.* It is a signed JWT sealed as a JWE to
+its own realm's keys, never published, so it is opaque to the client and
+redeems only in the realm that minted it. The JWE follows **CNSA 1.0** by
+default, in every mode: A256KW and A256GCM (AES-256), and an RSA key of 3072
+bits and an EC key on P-384 for an operator who picks RSA-OAEP or ECDH-ES
+(#2712). Post-quantum ML-KEM and HPKE algorithms are selectable and are not
+the default. A named authorization server can set its own
+`refresh_token_encryption_alg` and `refresh_token_encryption_enc`. A change
+strands no token, because a token names the algorithm it was sealed under.
+
 *Refresh tokens for public clients MUST be sender-constrained or rotate.*
 "Public" is the safe reading of a client this service cannot authenticate, so
 **rotation applies to every client**: redeeming a refresh token retires it

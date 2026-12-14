@@ -48,6 +48,7 @@ const urls = require("./url_match.js");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const kitFactory = require("./saml_peer_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 const kit = kitFactory.create("sts_saml_interop_pysaml2");
 const log = kit.log;
@@ -93,7 +94,8 @@ async function makeWorld(realmMode) {
   await kit.createPerson(realm, w.person, PASSWORD);
   const md = await peer("GET", "/metadata");
   w.sp = (/entityID="([^"]+)"/.exec(md.text) || [])[1];
-  kit.must(md.status === 200 && w.sp, "the pysaml2 SP's metadata answered " +
+  kit.must(md.status === HttpStatus.OK && w.sp,
+           "the pysaml2 SP's metadata answered " +
            md.status);
   // saml2IdpInitiatedSso: unsolicited() sends this SP an unsolicited
   // Response, and identity-provider-initiated sign-in is off until a
@@ -104,7 +106,8 @@ async function makeWorld(realmMode) {
   await kit.consumeMetadata(realm, w.sp, md.text);
   const m2 = await fetch(rb + "/saml2/metadata/" + encodeURIComponent(w.sp));
   const idpXml = await m2.text();
-  kit.must(m2.status === 200, "the identity provider metadata answered " +
+  kit.must(m2.status === HttpStatus.OK,
+           "the identity provider metadata answered " +
            m2.status);
   // THE ANCHOR STILL GOES WITH IT (#248). The metadata now publishes the
   // back channel's TLS certificate, but pysaml2's SOAP client verifies the
@@ -112,7 +115,7 @@ async function makeWorld(realmMode) {
   // metadata key for TLS, so for pysaml2 metadata cannot suffice.
   const configured = await peer("POST", "/configure", {
     idpMetadata: idpXml, caPem: await kit.stsAnchor() });
-  kit.must(configured.status === 200 && configured.body &&
+  kit.must(configured.status === HttpStatus.OK && configured.body &&
            configured.body.ok, "the pysaml2 peer would not take the " +
            "metadata: " + configured.text.slice(0, 400));
   w.idp = configured.body.idp;
@@ -148,7 +151,7 @@ async function signIn(w, b, query, opts) {
   const walked = await kit.walk(b, PEER + "/login?" + query, Object.assign({
     username: w.person, password: PASSWORD,
     stopAt: function (u, r) {
-      return urls.isAt(u, PEER + "/acs") && r.status !== 302;
+      return urls.isAt(u, PEER + "/acs") && r.status !== HttpStatus.FOUND;
     } }, opts || {}));
   const last = await peer("GET", "/last");
   log.debug("Leaving signIn().");
@@ -183,7 +186,8 @@ function expectRefused(s) {
   const status = s.walked.last ? s.walked.last.status : 0;
   kit.assert(!s.outcome.ok, "pysaml2 ACCEPTED an assertion: " +
              JSON.stringify(s.outcome).slice(0, 400));
-  kit.assert((status >= 400 && status < 500 && !resp) ||
+  kit.assert((status >= HttpStatus.BAD_REQUEST &&
+              status < HttpStatus.INTERNAL_SERVER_ERROR && !resp) ||
              (resp && !/StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"\/>/.test(resp.xml)),
              "the service did not refuse: " + kit.describeWalk(s.walked));
   log.debug("Leaving expectRefused().");
@@ -343,7 +347,7 @@ async function unsolicited(w) {
     const walked = await kit.walk(b, url, {
       username: w.person, password: PASSWORD,
       stopAt: function (u, r) {
-        return urls.isAt(u, PEER + "/acs") && r.status !== 302;
+        return urls.isAt(u, PEER + "/acs") && r.status !== HttpStatus.FOUND;
       } });
     const last = (await peer("GET", "/last")).body || {};
     await kit.check(w.mode + ": identity-provider-initiated SSO — pysaml2 " +
@@ -363,7 +367,7 @@ async function singleLogout(w) {
     await signIn(w, b, "binding=redirect&response=post");
     const walked = await kit.walk(b, PEER + "/logout", {
       stopAt: function (u, r) {
-        return urls.isAt(u, PEER + "/slo") && r.status !== 302;
+        return urls.isAt(u, PEER + "/slo") && r.status !== HttpStatus.FOUND;
       } });
     const last = (await peer("GET", "/last")).body || {};
     const again = await signIn(w, b, "binding=redirect&response=post",

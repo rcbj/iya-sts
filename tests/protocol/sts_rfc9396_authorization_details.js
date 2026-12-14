@@ -65,6 +65,7 @@ const assert = require("assert");
 const authnSignin = require("./authn_signin");
 const K = require("./oauth_wire_kit.js").kit(
   "sts_rfc9396_authorization_details");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const SECRET = "r96-client-secret-" + K.rand(10);
@@ -112,7 +113,7 @@ async function drive(b, query, decision, prefix) {
   let r = await b.go(url);
   const pages = { consent: null, consentCount: 0, signIns: 0 };
   for (let hop = 0; hop < 12; hop++) {
-    if (r.status !== 302 && r.status !== 303) {
+    if (r.status !== HttpStatus.FOUND && r.status !== HttpStatus.SEE_OTHER) {
       break;
     }
     const where = absolute(r.location);
@@ -137,7 +138,7 @@ async function drive(b, query, decision, prefix) {
   }
   const location = String(r.location || "");
   const params = urls.isAt(location, REDIRECT)
-    ? K.answerAt({ status: 302, location: location }, REDIRECT)
+    ? K.answerAt({ status: HttpStatus.FOUND, location: location }, REDIRECT)
     : new URLSearchParams();
   log.debug("Leaving drive().");
   return { r: r, location: location, query: params, pages: pages };
@@ -270,7 +271,7 @@ async function theFlow(b) {
   const at = K.decode(r.json.access_token).payload;
   K.check("b3. section 7: the token response carries authorization_details",
           function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(r.json.authorization_details[0].instructedAmount
                          .amount, "12.50");
   });
@@ -304,7 +305,7 @@ async function sectionSix(b, held) {
     refresh_token: held.refresh, authorization_details:
       JSON.stringify([payment("12.50", { actions: ["status"] })]) });
   K.check("c1. a refresh narrows the details to a subset", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.deepStrictEqual(actionsOf(r), ["status"]);
   });
   r = await token({ grant_type: "refresh_token",
@@ -312,7 +313,7 @@ async function sectionSix(b, held) {
     authorization_details: JSON.stringify(held.firstDetails) });
   K.check("c2. and the rotated refresh token kept the WHOLE grant",
           function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(actionsOf(r).length, 2);
   });
   const rotated = r.json.refresh_token;
@@ -323,7 +324,8 @@ async function sectionSix(b, held) {
   });
   K.check("c3. a refresh asking for an action the grant lacks is refused " +
           "(STS-OAUTH-0458)", function () {
-    assert.strictEqual(wider.answer.status, 400, K.shown(wider.answer));
+    assert.strictEqual(wider.answer.status, HttpStatus.BAD_REQUEST, K
+      .shown(wider.answer));
     assert.strictEqual(wider.answer.json.error,
                        "invalid_authorization_details");
     assert.ok(/not covered/.test(wider.answer.json.error_description));
@@ -333,13 +335,13 @@ async function sectionSix(b, held) {
     authorization_details: JSON.stringify([payment("99.00")]) });
   K.check("c4. a refresh asking for a different amount is refused",
           function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_authorization_details");
   });
   r = await token({ grant_type: "refresh_token", refresh_token: rotated });
   K.check("c5. a refresh naming no details carries the grant's",
           function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(K.decode(r.json.access_token).payload
       .authorization_details[0].instructedAmount.amount, "12.50");
   });
@@ -353,7 +355,7 @@ async function sectionSix(b, held) {
   r = await redeemed(flow, { authorization_details:
     JSON.stringify([payment("12.50", { actions: ["initiate"] })]) });
   K.check("c7. a code redeemed with a subset of its details", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.deepStrictEqual(actionsOf(r), ["initiate"]);
   });
   r = await token({ grant_type: "refresh_token",
@@ -361,7 +363,7 @@ async function sectionSix(b, held) {
     authorization_details: JSON.stringify(held.firstDetails) });
   K.check("c8. and its refresh token still carries the whole grant",
           function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   });
   flow = await drive(b, { authorization_details:
     JSON.stringify(held.firstDetails) });
@@ -369,7 +371,7 @@ async function sectionSix(b, held) {
     JSON.stringify([payment("13.00")]) });
   K.check("c9. a code redeemed with details it did not authorize is " +
           "refused", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_authorization_details");
   });
 
@@ -445,7 +447,7 @@ async function refusals(b) {
   K.check("e11. a detail with no locations is addressed to its resource's " +
           "permission base, and a type two applications declare belongs to " +
           "the first", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(K.decode(r.json.access_token).payload.aud,
                        "https://bank.r96.example/");
   });
@@ -455,7 +457,7 @@ async function refusals(b) {
   r = await redeemed(flow);
   K.check("e12. a resource the details' resource answers to is accepted " +
           "and becomes the audience", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(K.decode(r.json.access_token).payload.aud,
                        "https://api.bank.r96.example");
   });
@@ -486,7 +488,7 @@ async function directGrants(b) {
     authorization_details: JSON.stringify([payment("5")]) });
   K.check("f1. client_credentials with details: granted, carried and " +
           "addressed to the location", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     const cc = K.decode(r.json.access_token).payload;
     assert.strictEqual(cc.authorization_details[0].instructedAmount.amount,
                        "5");
@@ -508,7 +510,7 @@ async function directGrants(b) {
     r = await token(Object.assign({ grant_type: "client_credentials" },
                                   one[1]));
     K.check(one[0], function () {
-      assert.strictEqual(r.status, 400, K.shown(r));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
       assert.strictEqual(r.json.error, one[2]);
     });
   }
@@ -516,7 +518,7 @@ async function directGrants(b) {
     authorization_details: JSON.stringify([payment("5")]) }, LIMITED);
   K.check("f5. and a type outside the client's registered types",
           function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_authorization_details");
   });
   const claims = { iss: "r96", aud: K.rb(ID), client_id: "r96",
@@ -531,8 +533,8 @@ async function directGrants(b) {
     // so the consent screen is answered here.
     let resp = first;
     let consents = 0;
-    for (let hop = 0; hop < 8 && (resp.status === 302 ||
-         resp.status === 303); hop++) {
+    for (let hop = 0; hop < 8 && (resp.status === HttpStatus.FOUND ||
+         resp.status === HttpStatus.SEE_OTHER); hop++) {
       const where = absolute(resp.location);
       if (urls.isAt(where, REDIRECT)) {
         break;
@@ -544,7 +546,7 @@ async function directGrants(b) {
       }
       resp = await b.go(where);
     }
-    return { consents: consents, query: K.answerAt({ status: 302,
+    return { consents: consents, query: K.answerAt({ status: HttpStatus.FOUND,
       location: String(resp.location || "") }, REDIRECT) ||
       new URLSearchParams(), location: resp.location };
   })();
@@ -552,7 +554,7 @@ async function directGrants(b) {
   K.check("f6. RFC 9101: details as a JSON array inside a request object " +
           "are consented and granted", function () {
     assert.strictEqual(flow.consents, 1, String(flow.location));
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(K.decode(r.json.access_token).payload
       .authorization_details[0].instructedAmount.amount, "7.00");
   });
@@ -562,7 +564,7 @@ async function directGrants(b) {
     headers: { authorization: BASIC } });
   K.check("f7. RFC 9126: a pushed request with an unknown type is refused " +
           "at the push", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_authorization_details");
   });
   log.debug("Leaving directGrants().");
@@ -578,7 +580,7 @@ async function credentialType(b) {
   K.check("g1. openid_credential is not forced through consent and still " +
           "gets its credential_identifiers", function () {
     assert.strictEqual(flow.pages.consentCount, 0, flow.location);
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.ok(Array.isArray(r.json.authorization_details[0]
       .credential_identifiers), K.shown(r));
   });
@@ -610,7 +612,8 @@ async function registration() {
                              encodeURIComponent(reg.client_id || "x"));
   K.check("h1. RFC 7591 and 7592: authorization_details_types registered, " +
           "held and read back", function () {
-    assert.ok(r.status === 201 || r.status === 200, K.shown(r));
+    assert.ok(r.status === HttpStatus.CREATED || r.status === HttpStatus.OK, K
+      .shown(r));
     assert.deepStrictEqual(reg.authorization_details_types,
                            ["account_information"]);
     assert.deepStrictEqual(read.json.authorization_details_types,
@@ -623,7 +626,7 @@ async function registration() {
     authorization_details_types: "account_information" } });
   K.check("h2. a registration with a non-array authorization_details_types " +
           "is refused", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_client_metadata");
   });
   r = await K.send(K.rb(ID) + "/admin-api/applications/add", { json: {
@@ -631,14 +634,14 @@ async function registration() {
     value: "{\"type\":\"x\",\"schema\":{\"type\":\"nope\"}}" } });
   K.check("h3. the console's write refuses a definition whose schema does " +
           "not compile", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.ok(/does not compile/.test(r.text), r.text.slice(0, 300));
   });
   r = await K.send(K.rb(ID) + "/admin-api/applications/add", { json: {
     application: "r96", attribute: "oauthAuthorizationDetailsTypes",
     value: "has space" } });
   K.check("h4. and a client type name with a space", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
   });
   await K.ok(K.rb(ID) + "/admin-api/applications/add", {
     application: "r96-shop", attribute: "oauthAuthorizationDetailsType",
@@ -668,7 +671,7 @@ async function typeAcr() {
   let r = await redeemed(flow);
   K.check("i1. a type needing acr 1 is granted on a password session, and " +
           "the ID Token carries the acr met", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(K.decode(r.json.id_token).payload.acr, "1");
   });
   r = await b.go(K.rb(ID) + "/oauth2/authorize?" + new URLSearchParams({
@@ -695,7 +698,8 @@ async function typeAcr() {
   });
   K.check("i4. a grant with no person behind it meets no type's acr " +
           "(STS-OAUTH-0937)", function () {
-    assert.strictEqual(cc.answer.status, 400, K.shown(cc.answer));
+    assert.strictEqual(cc.answer.status, HttpStatus.BAD_REQUEST, K.shown(cc
+      .answer));
     assert.strictEqual(cc.answer.json.error, "invalid_authorization_details");
     assert.ok(/authentication level 1/.test(
       cc.answer.json.error_description || ""), K.shown(cc.answer));

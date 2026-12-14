@@ -106,6 +106,7 @@
 const helpers = require('./helpers');
 // Every listener's origin is this service's own (#472). A LEAF.
 const listenerMap = require('./listener_map');
+const HttpStatus = require('./http_status');
 const { log } = helpers;
 const config = require('./config');
 const mode = require('./mode');
@@ -657,7 +658,7 @@ function preflight() {
         next();
         return;
       }
-      res.statusCode = 204;
+      res.statusCode = HttpStatus.NO_CONTENT;
       res.setHeader('Content-Length', '0');
       res.end();
       return;
@@ -677,7 +678,7 @@ function preflight() {
     if (decision.code) {
       errorCodes.mark(res, decision.code);
     }
-    res.statusCode = 204;
+    res.statusCode = HttpStatus.NO_CONTENT;
     res.setHeader('Content-Length', '0');
     res.end();
   };

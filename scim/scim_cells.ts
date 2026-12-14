@@ -83,6 +83,7 @@ import cells = require('../common/cells');
 import cellRouting = require('../common/cell_routing');
 import cellPlacement = require('../common/cell_placement');
 import errorCodes = require('../common/error_codes');
+import HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'sts-scim-cells' });
 
@@ -273,7 +274,8 @@ class ScimCells {
       const home = ScimCells.createHome(body);
       if (home.error) {
         log.debug("Leaving ScimCells.cellsOf(). The home is refused.");
-        return { cells: [], refusal: { status: 400, scimType: 'invalidValue',
+        return { cells: [], refusal: { status: HttpStatus.BAD_REQUEST, scimType:
+          'invalidValue',
           code: 'STS-CELL-0140',
           detail: 'This person cannot be homed where asked: ' + home.error +
                   '. The home cell is ' + USER_EXTENSION + ':' + HOME_CELL +
@@ -401,7 +403,7 @@ class ScimCells {
                ' names people homed in cells ' + placed.cells.join(', ') +
                ' and is refused whole (#98).');
       log.debug("Leaving ScimCells.place(). Spans cells.");
-      return { relayed: false, refusal: { status: 400,
+      return { relayed: false, refusal: { status: HttpStatus.BAD_REQUEST,
         scimType: 'invalidValue',
         code: bulk ? 'STS-CELL-0144' : 'STS-CELL-0143',
         detail: bulk
@@ -453,7 +455,8 @@ class ScimCells {
       // client can PUT. Naming the cell the person is already in is fine.
       if (asked && asked !== here) {
         log.debug("Leaving ScimCells.ingressRefusal(). A re-home.");
-        return { status: 400, scimType: 'mutability', code: 'STS-CELL-0145',
+        return { status: HttpStatus.BAD_REQUEST, scimType: 'mutability', code:
+          'STS-CELL-0145',
           detail: USER_EXTENSION + ':' + HOME_CELL + ' names another ' +
                   'region, and a person is moved between regions only by ' +
                   'an administrator\'s re-homing, never by a SCIM write. ' +
@@ -465,7 +468,8 @@ class ScimCells {
     const home = ScimCells.createHome(data);
     if (home.error) {
       log.debug("Leaving ScimCells.ingressRefusal(). Home refused.");
-      return { status: 400, scimType: 'invalidValue', code: 'STS-CELL-0140',
+      return { status: HttpStatus.BAD_REQUEST, scimType: 'invalidValue', code:
+        'STS-CELL-0140',
         detail: 'This person cannot be homed where asked: ' + home.error +
                 '.' };
     }
@@ -474,7 +478,8 @@ class ScimCells {
       // settings disagree with this one's, or inside a BulkRequest that
       // arrived relayed. Refused rather than made in the wrong region.
       log.debug("Leaving ScimCells.ingressRefusal(). Not its home.");
-      return { status: 400, scimType: 'invalidValue', code: 'STS-CELL-0141',
+      return { status: HttpStatus.BAD_REQUEST, scimType: 'invalidValue', code:
+        'STS-CELL-0141',
         detail: 'This person is homed in region "' + home.cell + '", and ' +
                 'the request was answered by another. Nothing was created; ' +
                 'send it again.' };
@@ -488,13 +493,15 @@ class ScimCells {
                 'could not be asked to claim a login name: ' +
                 ((e && e.message) || e) + '. The create is refused.');
       log.debug("Leaving ScimCells.ingressRefusal(). The index failed.");
-      return { status: 500, scimType: null, code: 'STS-CELL-0146',
+      return { status: HttpStatus.INTERNAL_SERVER_ERROR, scimType: null, code:
+        'STS-CELL-0146',
         detail: 'The login name could not be reserved just now; nothing ' +
                 'was created. Try again.' };
     }
     if (!claimed.ok) {
       log.debug("Leaving ScimCells.ingressRefusal(). Homed elsewhere.");
-      return { status: 409, scimType: 'uniqueness', code: 'STS-CELL-0142',
+      return { status: HttpStatus.CONFLICT, scimType: 'uniqueness', code:
+        'STS-CELL-0142',
         detail: 'A person called "' + name + '" already exists in this ' +
                 'realm, in another region of this service. Nothing was ' +
                 'created.' };

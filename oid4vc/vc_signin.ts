@@ -177,6 +177,7 @@ import personDid = require('./person_did');
 import audit = require('../common/audit');
 // A refusal as a catalog sentence (#2006): a leaf library.
 import Sentence = require('../common/sentence');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -592,7 +593,7 @@ class VcSignin {
     log.debug("Entering VcSignin.unbuildable().");
     errorCodes.mark(res, String((e && e.code) || 'STS-VC-0112'));
     // error-code: none — marked on the line above with the builder's code.
-    this.refuse(res, 500,
+    this.refuse(res, HttpStatus.INTERNAL_SERVER_ERROR,
       Sentence.say('refusals.wallet.cannotSignRequest',
                    { reason: String((e && e.message) || e) }),
       this.refusedView(
@@ -605,7 +606,8 @@ class VcSignin {
     log.debug("Entering VcSignin.closed().");
     log.info('oid4vp-signin: refused because oid4vp.signIn is off.');
     errorCodes.mark(res, 'STS-VC-0052');
-    this.refuse(res, 403, Sentence.say('refusals.wallet.signInOff'),
+    this.refuse(res, HttpStatus.FORBIDDEN, Sentence
+      .say('refusals.wallet.signInOff'),
       this.refusedView(Sentence.say('refusals.wallet.heading.signInOff'), ctx));
     log.debug("Leaving VcSignin.closed().");
   }
@@ -617,7 +619,7 @@ class VcSignin {
     const checked = validation.checkParsed(value || {}, where, schema);
     if (!checked.ok) {
       errorCodes.mark(res, 'STS-VC-0069');
-      this.refuse(res, 400,
+      this.refuse(res, HttpStatus.BAD_REQUEST,
         Sentence.say('refusals.wallet.notSignInRequest',
                      { detail: String(checked.detail || '') }));
       log.debug("Leaving VcSignin.parsed(). Refused.");
@@ -719,7 +721,8 @@ class VcSignin {
       enrolFor = this.personOf(req);
       if (!selfIssued || !enrolFor || query.mfa) {
         errorCodes.mark(res, 'STS-VC-0093');
-        this.refuse(res, 403, Sentence.say('refusals.wallet.enrolNeedsSession'),
+        this.refuse(res, HttpStatus.FORBIDDEN, Sentence
+          .say('refusals.wallet.enrolNeedsSession'),
           this.refusedView(
             Sentence.say('refusals.wallet.heading.signInBeforeEnrolling'),
             { enrol: true }));
@@ -739,7 +742,7 @@ class VcSignin {
             error: Sentence.say('refusals.wallet.didActNeedsEnrolment') };
       if (problem) {
         errorCodes.mark(res, problem.code);
-        this.refuse(res, 403, problem.error,
+        this.refuse(res, HttpStatus.FORBIDDEN, problem.error,
           this.refusedView(
             Sentence.say('refusals.wallet.heading.didActNotStarted'),
             { enrol: true }, { retry: ENROL_HOME }));
@@ -757,7 +760,7 @@ class VcSignin {
     }
     if (selfIssued && ctx.mfaId) {
       errorCodes.mark(res, 'STS-VC-0093');
-      this.refuse(res, 400,
+      this.refuse(res, HttpStatus.BAD_REQUEST,
         Sentence.say('refusals.wallet.selfIssuedNotSecondFactor'),
         this.refusedView(
           Sentence.say('refusals.wallet.heading.notSecondFactor'), ctx));
@@ -766,7 +769,8 @@ class VcSignin {
     }
     if (!enrolFor && !ctx.record) {
       errorCodes.mark(res, 'STS-VC-0053');
-      this.refuse(res, 400, Sentence.say('refusals.wallet.nothingWaiting'),
+      this.refuse(res, HttpStatus.BAD_REQUEST, Sentence
+        .say('refusals.wallet.nothingWaiting'),
         this.refusedView(
           Sentence.say('refusals.wallet.heading.nothingWaiting'), null));
       log.debug("Leaving VcSignin.startable(). No pending record.");
@@ -846,7 +850,7 @@ class VcSignin {
     const wallet = verifier.vpWalletFor(req, String(query.wallet || ''));
     if (wallet.error) {
       errorCodes.mark(res, 'STS-VC-0033');
-      this.refuse(res, 400, wallet.error,
+      this.refuse(res, HttpStatus.BAD_REQUEST, wallet.error,
         this.refusedView(
           Sentence.say('refusals.wallet.heading.walletNotRegistered'), ctx));
       log.debug("Leaving VcSignin.start(). The wallet was refused.");
@@ -951,7 +955,8 @@ class VcSignin {
         String(tx.signIn.mfaId || '') !== ctx.mfaId ||
         !!tx.signIn.enrol !== !!ctx.enrol) {
       errorCodes.mark(res, 'STS-VC-0056');
-      this.refuse(res, 400, Sentence.say('refusals.wallet.neverStarted'),
+      this.refuse(res, HttpStatus.BAD_REQUEST, Sentence
+        .say('refusals.wallet.neverStarted'),
         this.refusedView(
           Sentence.say('refusals.wallet.heading.noSuchSignIn'), ctx, {
           retry: record && !ctx.enrol && !ctx.mfaId
@@ -967,7 +972,8 @@ class VcSignin {
                this.tagOf(tx.state) + ' was asked about by a browser that ' +
                'did not start it. Refused.');
       errorCodes.mark(res, 'STS-VC-0055');
-      this.refuse(res, 403, Sentence.say('refusals.wallet.otherBrowser'),
+      this.refuse(res, HttpStatus.FORBIDDEN, Sentence
+        .say('refusals.wallet.otherBrowser'),
         this.refusedView(
           Sentence.say('refusals.wallet.heading.otherBrowser'), null));
       log.debug("Leaving VcSignin.admitted(). Wrong browser.");
@@ -977,7 +983,8 @@ class VcSignin {
     // of a finished sign-in: `completeAuthentication()` spent it.
     if (tx.signIn.completed) {
       errorCodes.mark(res, 'STS-VC-0062');
-      this.refuse(res, 400, Sentence.say('refusals.wallet.alreadyUsed'),
+      this.refuse(res, HttpStatus.BAD_REQUEST, Sentence
+        .say('refusals.wallet.alreadyUsed'),
         this.refusedView(
           Sentence.say('refusals.wallet.heading.alreadyUsed'), ctx));
       log.debug("Leaving VcSignin.admitted(). Already completed.");
@@ -992,7 +999,8 @@ class VcSignin {
       if (this.personOf(req).toLowerCase() !==
           String(tx.signIn.enrol.username).toLowerCase()) {
         errorCodes.mark(res, 'STS-VC-0093');
-        this.refuse(res, 403, Sentence.say('refusals.wallet.enrolSignedOut'),
+        this.refuse(res, HttpStatus.FORBIDDEN, Sentence
+          .say('refusals.wallet.enrolSignedOut'),
           this.refusedView(
             Sentence.say('refusals.wallet.heading.signedOut'), ctx,
                            { retry: ENROL_HOME }));
@@ -1005,7 +1013,8 @@ class VcSignin {
     }
     if (!record || (!ctx.mfaId && !authn.pendingFor(record.id))) {
       errorCodes.mark(res, 'STS-VC-0053');
-      this.refuse(res, 400, Sentence.say('refusals.wallet.requestExpired'),
+      this.refuse(res, HttpStatus.BAD_REQUEST, Sentence
+        .say('refusals.wallet.requestExpired'),
         this.refusedView(
           Sentence.say('refusals.wallet.heading.nothingToSignInTo'), null));
       log.debug("Leaving VcSignin.admitted(). The pending record is gone.");
@@ -1143,7 +1152,7 @@ class VcSignin {
           stsCrypto.constantTimeEquals(this.hashOf(body.response_code),
                                        tx.signIn.responseCodeHash))) {
       errorCodes.mark(res, 'STS-VC-0065');
-      this.refuse(res, 403,
+      this.refuse(res, HttpStatus.FORBIDDEN,
         Sentence.say('refusals.wallet.responseCodeMismatch'),
         this.refusedView(
           Sentence.say('refusals.wallet.heading.responseCodeNotThis'), ctx));
@@ -1214,7 +1223,7 @@ class VcSignin {
                ' was posted from origin "' + posted + '", not "' + origin +
                '". Refused.');
       errorCodes.mark(res, 'STS-VC-0074');
-      this.refuse(res, 403,
+      this.refuse(res, HttpStatus.FORBIDDEN,
         Sentence.say('refusals.wallet.answerWrongOrigin',
                      { origin: String(origin) }),
         this.refusedView(
@@ -1225,7 +1234,8 @@ class VcSignin {
     const response = body.response;
     if (!response || (typeof response === 'string' && !response.trim())) {
       errorCodes.mark(res, 'STS-VC-0081');
-      this.refuse(res, 400, Sentence.say('refusals.wallet.dcApiEmpty'));
+      this.refuse(res, HttpStatus.BAD_REQUEST, Sentence
+        .say('refusals.wallet.dcApiEmpty'));
       log.debug("Leaving VcSignin.dcApi(). Nothing was posted.");
       return;
     }
@@ -1344,7 +1354,8 @@ class VcSignin {
                             String(outcome.reason || ''), false);
       }
       errorCodes.mark(res, outcome.errorCode || 'STS-VC-0061');
-      this.refuse(res, 403, VcSignin.revived(outcome.reasonMessage,
+      this.refuse(res, HttpStatus.FORBIDDEN, VcSignin.revived(outcome
+        .reasonMessage,
                                              String(outcome.reason || '')) ||
                   outcome.reason ||
                   Sentence.say('refusals.wallet.nobodySignedIn'),
@@ -1382,7 +1393,8 @@ class VcSignin {
                   'than finished unproven.');
       }
       errorCodes.mark(res, store ? 'STS-VC-0063' : 'STS-VC-0062');
-      this.refuse(res, store ? 503 : 400, store
+      this.refuse(res, store ? HttpStatus.SERVICE_UNAVAILABLE :
+                  HttpStatus.BAD_REQUEST, store
         ? Sentence.say('refusals.wallet.notFinishedTryShortly')
         : Sentence.say('refusals.wallet.alreadyUsed'),
         this.refusedView(store
@@ -1414,7 +1426,7 @@ class VcSignin {
       if (!done.ok) {
         errorCodes.mark(res, done.code);
         // error-code: none — marked on the line above: the library's code
-        this.refuse(res, 400, done.error,
+        this.refuse(res, HttpStatus.BAD_REQUEST, done.error,
           this.refusedView(
             Sentence.say('refusals.wallet.heading.didNotChanged'), ctx));
         log.debug("Leaving VcSignin.finish(). The DID act was refused.");
@@ -1446,7 +1458,7 @@ class VcSignin {
       if (!enrolled.ok) {
         errorCodes.mark(res, enrolled.code === 'STS-VC-0179'
           ? 'STS-VC-0179' : 'STS-VC-0094');
-        this.refuse(res, 400, enrolled.error,
+        this.refuse(res, HttpStatus.BAD_REQUEST, enrolled.error,
           this.refusedView(
             Sentence.say('refusals.wallet.heading.keyNotEnrolled'), ctx));
         log.debug("Leaving VcSignin.finish(). Enrolment refused.");
@@ -1470,7 +1482,7 @@ class VcSignin {
         errorCodes.mark(res, finished.refused === 'policy' ? 'STS-VC-0064' :
                              (finished.refused === 'passwordless'
                                ? 'STS-AUTHN-0640' : 'STS-VC-0084'));
-        this.refuse(res, 403, finished.why,
+        this.refuse(res, HttpStatus.FORBIDDEN, finished.why,
           this.refusedView(
             Sentence.say('refusals.wallet.heading.nobodySignedIn'), ctx));
         log.debug("Leaving VcSignin.finish(). Second factor refused.");
@@ -1506,7 +1518,7 @@ class VcSignin {
                                                       assessed);
     if (second.refused && second.onRisk) {
       errorCodes.mark(res, second.errorCode || 'STS-RISK-0016');
-      this.refuse(res, 403,
+      this.refuse(res, HttpStatus.FORBIDDEN,
         Sentence.say('refusals.wallet.authenticationFailed'),
         this.refusedView(
           Sentence.say('refusals.wallet.heading.nobodySignedIn'), ctx));
@@ -1515,7 +1527,7 @@ class VcSignin {
     }
     if (second.refused) {
       errorCodes.mark(res, 'STS-VC-0064');
-      this.refuse(res, 403, second.refused,
+      this.refuse(res, HttpStatus.FORBIDDEN, second.refused,
         this.refusedView(
           Sentence.say('refusals.wallet.heading.policyRefused'), null));
       log.debug("Leaving VcSignin.finish(). Refused by policy.");
@@ -1568,7 +1580,7 @@ class VcSignin {
       log.info('oid4vp-signin: the issuance policy refused a session for ' +
                username + ' after a verified presentation.');
       errorCodes.mark(res, 'STS-VC-0064');
-      this.refuse(res, 403,
+      this.refuse(res, HttpStatus.FORBIDDEN,
         Sentence.say('refusals.wallet.policyRefusedVerified'),
         this.refusedView(
           Sentence.say('refusals.wallet.heading.policyRefused'), null));

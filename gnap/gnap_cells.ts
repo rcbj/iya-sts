@@ -113,6 +113,7 @@ import proof = require('./gnap_proof');
 // has loaded it (through `gnap_grants.ts`) before this module, so the
 // require closes no cycle and moves nothing.
 import gnapSubject = require('./gnap_subject');
+import HttpStatus = require('../common/http_status');
 
 const log = helpers.log;
 
@@ -342,7 +343,8 @@ class GnapCells {
         // the move. One hop is all a relay gets, so the client is asked to
         // try again: by then every cell has been told (`gnap-grant-moved`).
         errorCodes.mark(res, 'STS-CELL-0160');
-        res.status(503).set('retry-after', '5').set('Cache-Control',
+        res.status(HttpStatus.SERVICE_UNAVAILABLE).set('retry-after', '5')
+          .set('Cache-Control',
                                                      'no-store')
            .type('application/json')
            .send(JSON.stringify({ error: { code: 'too_fast',

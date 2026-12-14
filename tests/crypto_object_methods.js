@@ -119,7 +119,6 @@ const PENDING = {
     'check for /admin/crypto-metadata)',
   'common/credential_signer.js': 'P1 (a credential signer\'s key exports)',
   'common/helpers.js': 'P1 (the realm keys\' JWK and PEM exports)',
-  'common/passkey_evidence.ts': 'P1 (an RFC 3161 token\'s CMS verify)',
   'oid4vc/mdoc_authority.ts': 'P1 (the mdoc authority key\'s JWK)',
   'spiffe/spiffe_ca.ts': 'P1 (X509-SVID key exports)'
 };

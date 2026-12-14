@@ -38,6 +38,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'api_resource_objects',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -195,7 +196,7 @@ function childMain() {
           token: 'x', scope: 'openid', login_hint: 'nobody',
           response_type: 'code', redirect_uri: 'https://rp.example/cb' });
         await settle();
-        note(r.status === 401 && r.json &&
+        note(r.status === HttpStatus.UNAUTHORIZED && r.json &&
              r.json.error === 'invalid_client' && coded() === before + 1,
              'C. ' + endpoint + ' refuses ' + pair[0] + ' as a client ' +
              '(STS-OAUTH-0985)', brief(r));
@@ -207,7 +208,8 @@ function childMain() {
       { authorization: 'Basic ' +
           Buffer.from('sts-management-api:anything').toString('base64') });
     await settle();
-    note(r.status === 401 && r.json && r.json.error === 'invalid_client' &&
+    note(r.status === HttpStatus.UNAUTHORIZED && r.json && r.json
+      .error === 'invalid_client' &&
          /^Basic/i.test(String(r.headers['www-authenticate'] || '')) &&
          coded() === before + 1,
          'C. named as the Basic user, the resource is refused with a Basic ' +
@@ -217,7 +219,7 @@ function childMain() {
       client_id: 'sts-report-api', response_type: 'code', scope: 'openid',
       redirect_uri: 'https://rp.example/cb', state: 's' }).toString());
     await settle();
-    note(r.status === 400 && !r.headers.location &&
+    note(r.status === HttpStatus.BAD_REQUEST && !r.headers.location &&
          coded() === before + 1,
          'C. the authorization endpoint answers 400 for a resource and does ' +
          'not redirect', brief(r));
@@ -235,24 +237,26 @@ function childMain() {
     };
     r = await tokenFor('admin:read admin:write', '/admin-api');
     const adminToken = (r.json || {}).access_token;
-    note(r.status === 200 && !!adminToken &&
+    note(r.status === HttpStatus.OK && !!adminToken &&
          String(r.json.scope) === 'admin:read admin:write',
          'D. sts-api-client is issued an /admin-api token', brief(r));
     if (adminToken) {
       r = await request(port, 'GET', '/admin-api/me', null,
                         { authorization: 'Bearer ' + adminToken });
-      note(r.status === 200, 'D. and /admin-api accepts it', brief(r));
+      note(r.status === HttpStatus.OK, 'D. and /admin-api accepts it',
+           brief(r));
     }
     r = await tokenFor('report:use', '/report-api');
     const reportToken = (r.json || {}).access_token;
-    note(r.status === 200 && !!reportToken &&
+    note(r.status === HttpStatus.OK && !!reportToken &&
          String(r.json.scope) === 'report:use',
          'D. sts-api-client is issued a /report-api token with report:use',
          brief(r));
     if (reportToken) {
       r = await request(port, 'GET', '/report-api', null,
                         { authorization: 'Bearer ' + reportToken });
-      note(r.status === 200, 'D. and /report-api accepts it', brief(r));
+      note(r.status === HttpStatus.OK, 'D. and /report-api accepts it',
+           brief(r));
     }
 
     server.close();
@@ -277,7 +281,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   AG_ROOT: ROOT, AG_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

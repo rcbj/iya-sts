@@ -84,6 +84,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const facts = require("./service_facts.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -259,7 +260,8 @@ async function hop(cookies, url, options) {
   if (cookies) {
     cookies.take(r);
   }
-  const body = r.status >= 300 && r.status < 400 ? "" : await r.text();
+  const body = r.status >= HttpStatus.MULTIPLE_CHOICES && r
+    .status < HttpStatus.BAD_REQUEST ? "" : await r.text();
   log.debug("Leaving hop(). " + r.status);
   return { status: r.status, location: r.headers.get("location") || "",
            body: body, url: url };
@@ -271,7 +273,8 @@ async function follow(cookies, url) {
   log.debug("Entering follow().");
   const origin = new URL(base).origin;
   let r = await hop(cookies, url);
-  for (let n = 0; r.status >= 300 && r.status < 400 && n < 12; n += 1) {
+  for (let n = 0; r.status >= HttpStatus.MULTIPLE_CHOICES && r
+    .status < HttpStatus.BAD_REQUEST && n < 12; n += 1) {
     if (!r.location) {
       break;
     }
@@ -501,7 +504,7 @@ async function createApplication(identifier, protocol, fields) {
     { identifier: identifier, name: "idp-initiated " + identifier,
       protocols: [protocol],
       fields: Object.assign(registered, fields || {}) });
-  must(r.status === 200 && r.body && r.body.ok,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok,
        "creating the application " + identifier + " answered " + r.status +
        " " + r.text.slice(0, 300));
   log.debug("Leaving createApplication().");
@@ -513,7 +516,7 @@ async function setUp() {
   const made = await api(null, "POST", "/realms/create",
     { id: REALM, domain: REALM + ".example.net",
       name: "identity-provider-initiated SAML " + STAMP });
-  must(made.status === 200 ||
+  must(made.status === HttpStatus.OK ||
        /already/i.test(JSON.stringify(made.body || made.text)),
        "creating the realm " + REALM + " answered " + made.status + " " +
        made.text.slice(0, 300));
@@ -523,7 +526,7 @@ async function setUp() {
                   sn: PERSON, displayName: "Initiation " + PERSON,
                   mail: PERSON + "@" + REALM + ".example.net" },
     credential: "password", password: ownPassword.temporaryFor(PASSWORD) });
-  must(person.status === 200 && person.body && person.body.ok &&
+  must(person.status === HttpStatus.OK && person.body && person.body.ok &&
        !person.body.credentialError,
        "creating " + PERSON + " with a password answered " + person.status +
        " " + person.text.slice(0, 300));
@@ -541,7 +544,8 @@ async function setUp() {
   const passkeyOnly = await api(REALM, "POST",
     "/policies/save-named-authn-policy",
     { name: "passkey-only", mechanisms: ["webauthn"] });
-  must(passkeyOnly.status === 200 && passkeyOnly.body && passkeyOnly.body.ok,
+  must(passkeyOnly.status === HttpStatus.OK && passkeyOnly.body && passkeyOnly
+    .body.ok,
        "saving the named authentication policy answered " +
        passkeyOnly.status + " " + passkeyOnly.text.slice(0, 300));
   const w = {
@@ -576,7 +580,7 @@ async function sectionA(w) {
   await check("A1. a registered service provider with no override is " +
               "REFUSED by default — 403, and no sign-in screen first",
               async function () {
-    assert.strictEqual(refused.status, 403, brief(refused));
+    assert.strictEqual(refused.status, HttpStatus.FORBIDDEN, brief(refused));
     assert.ok(!refused.location, brief(refused));
     assert.ok(!/SAMLResponse|signin\.js/.test(refused.body), brief(refused));
   });
@@ -585,7 +589,8 @@ async function sectionA(w) {
   await check("A2. one whose entry sets saml2IdpInitiatedSso TRUE sends a " +
               "browser with no session to the sign-in screen",
               async function () {
-    assert.ok(toScreen.status === 303 || toScreen.status === 302,
+    assert.ok(toScreen.status === HttpStatus.SEE_OTHER || toScreen
+      .status === HttpStatus.FOUND,
               brief(toScreen));
     assert.ok(/\/authn\/login\?/.test(toScreen.location), brief(toScreen));
   });
@@ -599,7 +604,7 @@ async function sectionA(w) {
     assert.ok(!signedIn.refused, "the sign-in screen refused: " +
               JSON.stringify((signedIn.refused || {}).json || "")
                 .slice(0, 300));
-    assert.strictEqual(signedIn.r.status, 200, brief(signedIn.r));
+    assert.strictEqual(signedIn.r.status, HttpStatus.OK, brief(signedIn.r));
     assert.ok(/<samlp:Response\b/.test(first), first.slice(0, 300));
     assert.ok(/StatusCode Value="[^"]*:Success"/.test(first),
               first.slice(0, 400));
@@ -614,7 +619,7 @@ async function sectionA(w) {
   const second = messageOf(again.body);
   await check("A4. with the session, the link is answered at once — no " +
               "screen", async function () {
-    assert.strictEqual(again.status, 200, brief(again));
+    assert.strictEqual(again.status, HttpStatus.OK, brief(again));
     assert.ok(/StatusCode Value="[^"]*:Success"/.test(second),
               second.slice(0, 400));
     assert.ok(!/InResponseTo=/.test(second), "an InResponseTo was sent");
@@ -622,7 +627,8 @@ async function sectionA(w) {
   const stillRefused = await hop(w.cookies, unsolicited(w.spOff));
   await check("A5. and the service provider that did not opt in is still " +
               "refused with a session — 403", async function () {
-    assert.strictEqual(stillRefused.status, 403, brief(stillRefused));
+    assert.strictEqual(stillRefused.status, HttpStatus.FORBIDDEN,
+                       brief(stillRefused));
     assert.ok(!/SAMLResponse/.test(stillRefused.body), brief(stillRefused));
   });
 
@@ -636,7 +642,7 @@ async function sectionA(w) {
   await check("A6. the person's logout inventory names that service " +
               "provider in its saml2-sp family, and not the refused one",
               async function () {
-    assert.strictEqual(held.status, 200, held.text.slice(0, 300));
+    assert.strictEqual(held.status, HttpStatus.OK, held.text.slice(0, 300));
     const labels = rowsOf(held, "saml2-sp").map(function (row) {
       return row.label;
     });
@@ -650,25 +656,25 @@ async function sectionA(w) {
   const set = await api(REALM, "POST", "/config/set",
                         { key: "saml2.idpInitiatedSso", value: true });
   try {
-    must(set.status === 200 && set.body && set.body.ok !== false,
+    must(set.status === HttpStatus.OK && set.body && set.body.ok !== false,
          "setting saml2.idpInitiatedSso answered " + set.status + " " +
          set.text.slice(0, 300));
     const realmOn = await eventually(function () {
       return hop(w.cookies, unsolicited(w.spOff));
     }, function (answer) {
-      return answer.status === 200;
+      return answer.status === HttpStatus.OK;
     });
     await check("A7. the realm setting saml2.idpInitiatedSso on answers a " +
                 "service provider whose entry says nothing",
                 async function () {
-      assert.strictEqual(realmOn.status, 200, brief(realmOn));
+      assert.strictEqual(realmOn.status, HttpStatus.OK, brief(realmOn));
       assert.ok(/StatusCode Value="[^"]*:Success"/.test(
         messageOf(realmOn.body)), brief(realmOn));
     });
   } finally {
     const reset = await api(REALM, "POST", "/config/reset",
                             { key: "saml2.idpInitiatedSso" });
-    if (reset.status !== 200) {
+    if (reset.status !== HttpStatus.OK) {
       log.error("saml2.idpInitiatedSso was not reset in " + REALM + ": " +
                 reset.status + " " + reset.text.slice(0, 200));
     }
@@ -676,11 +682,11 @@ async function sectionA(w) {
   const realmOff = await eventually(function () {
     return hop(w.cookies, unsolicited(w.spOff));
   }, function (answer) {
-    return answer.status === 403;
+    return answer.status === HttpStatus.FORBIDDEN;
   });
   await check("A8. reset, that service provider is refused again",
               async function () {
-    assert.strictEqual(realmOff.status, 403, brief(realmOff));
+    assert.strictEqual(realmOff.status, HttpStatus.FORBIDDEN, brief(realmOff));
   });
   log.debug("Leaving sectionA().");
 }
@@ -700,7 +706,7 @@ async function sectionB(w) {
               "sets saml2SpInitiatedSso FALSE is answered RequestDenied, " +
               "naming the request — with no sign-in screen",
               async function () {
-    assert.strictEqual(denied.r.status, 200, brief(denied.r));
+    assert.strictEqual(denied.r.status, HttpStatus.OK, brief(denied.r));
     assert.ok(!/signin\.js/.test(denied.r.body), brief(denied.r));
     assert.ok(/status:RequestDenied"/.test(deniedXml),
               deniedXml.slice(0, 400));
@@ -713,7 +719,7 @@ async function sectionB(w) {
   await check("B2. another service provider's request is answered — " +
               "service-provider-initiated is on by default",
               async function () {
-    assert.strictEqual(answered.r.status, 200, brief(answered.r));
+    assert.strictEqual(answered.r.status, HttpStatus.OK, brief(answered.r));
     assert.ok(/StatusCode Value="[^"]*:Success"/.test(answeredXml),
               answeredXml.slice(0, 400));
     assert.ok(answeredXml.indexOf('InResponseTo="' + open.id + '"') >= 0,
@@ -735,14 +741,14 @@ async function sectionC(w) {
   await check("C1. a link with only a TARGET, for a relying party that did " +
               "not opt in, is REFUSED by default — 403, no sign-in screen",
               async function () {
-    assert.strictEqual(refused.status, 403, brief(refused));
+    assert.strictEqual(refused.status, HttpStatus.FORBIDDEN, brief(refused));
     assert.ok(!refused.location, brief(refused));
     assert.ok(!/SAMLResponse/.test(refused.body), brief(refused));
   });
   const opted = await follow(w.cookies, sso11(w.rpOn));
   await check("C2. answered for one whose entry sets saml11IdpInitiatedSso " +
               "TRUE", async function () {
-    assert.strictEqual(opted.r.status, 200, brief(opted.r));
+    assert.strictEqual(opted.r.status, HttpStatus.OK, brief(opted.r));
     assert.ok(/name="SAMLResponse"/.test(opted.r.body), brief(opted.r));
     assert.ok(/name="TARGET"/.test(opted.r.body), brief(opted.r));
   });
@@ -756,7 +762,7 @@ async function sectionC(w) {
   });
   await check("C3. and the person's logout inventory lists the SAML 1.1 " +
               "assertion issued for that relying party", async function () {
-    assert.strictEqual(held.status, 200, held.text.slice(0, 300));
+    assert.strictEqual(held.status, HttpStatus.OK, held.text.slice(0, 300));
     const rows = rowsOf(held, "issued").filter(function (row) {
       return /SAML 1\.1/.test(String(row.kind || ""));
     }).map(function (row) {
@@ -771,7 +777,7 @@ async function sectionC(w) {
   await check("C4. a request carrying shire — the relying party's own " +
               "start — is answered by default, whatever the other switch " +
               "says", async function () {
-    assert.strictEqual(shire.r.status, 200, brief(shire.r));
+    assert.strictEqual(shire.r.status, HttpStatus.OK, brief(shire.r));
     assert.ok(/name="SAMLResponse"/.test(shire.r.body), brief(shire.r));
   });
   const before114 = await codeRows("STS-SAML-0114");
@@ -781,7 +787,7 @@ async function sectionC(w) {
                  before114);
   await check("C5. and REFUSED for one whose entry sets " +
               "saml11SpInitiatedSso FALSE — 403", async function () {
-    assert.strictEqual(closed.status, 403, brief(closed));
+    assert.strictEqual(closed.status, HttpStatus.FORBIDDEN, brief(closed));
     assert.ok(!/name="SAMLResponse"/.test(closed.body), brief(closed));
   });
   log.debug("Leaving sectionC().");
@@ -797,7 +803,8 @@ async function sectionE(w) {
   await check("E1. a session signed in on a password, for a service " +
               "provider that allows only webauthn, is sent to sign in " +
               "again", async function () {
-    assert.ok(reprompt.status === 303 || reprompt.status === 302,
+    assert.ok(reprompt.status === HttpStatus.SEE_OTHER || reprompt
+      .status === HttpStatus.FOUND,
               brief(reprompt));
     assert.ok(/\/authn\//.test(reprompt.location), brief(reprompt));
   });
@@ -809,7 +816,7 @@ async function sectionE(w) {
   const backXml = messageOf(back.body);
   await check("E2. back from that one trip still on a password: " +
               "RequestDenied, not another trip", async function () {
-    assert.strictEqual(back.status, 200, brief(back));
+    assert.strictEqual(back.status, HttpStatus.OK, brief(back));
     assert.ok(/status:RequestDenied"/.test(backXml), backXml.slice(0, 400));
     assert.ok(!/InResponseTo=/.test(backXml), "an InResponseTo was sent");
   });

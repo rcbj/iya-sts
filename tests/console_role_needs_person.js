@@ -37,6 +37,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'console_role_needs_person',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -158,7 +159,7 @@ function childMain() {
     let r = await call(port, '/realm/' + R + '/admin-api/rbac/grant',
                        { username: GHOST_API, role: 'read' });
     const said = (r.json.errors || []).join(' ');
-    note(r.status === 400 && r.json.ok === false &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json.ok === false &&
          r.json.reason === 'noSuchPerson' &&
          said.indexOf('"' + GHOST_API + '"') >= 0,
          '3a. POST /admin-api/rbac/grant for a name with no entry answers ' +
@@ -176,7 +177,8 @@ function childMain() {
     });
     r = await call(port, '/realm/' + R + '/admin-api/rbac/grant',
                    { username: PERSON_API, role: 'read' });
-    note(r.status === 200 && r.json.ok === true && r.json.changed === true &&
+    note(r.status === HttpStatus.OK && r.json.ok === true && r.json
+      .changed === true &&
          rbac.rolesOf(PERSON_API, R).groups.length === 1,
          '3d. and the same door grants the role to a person who exists',
          r.status + ' ' + r.text.slice(0, 400));
@@ -204,7 +206,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   CR_ROOT: ROOT, CR_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

@@ -52,6 +52,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const forge = require("node-forge");
 const K = require("./oauth_wire_kit.js").kit("sts_signer_trust");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const FLOOR = 21;
@@ -102,7 +103,8 @@ async function coded(realm, code, path, body) {
 function refused(what, out, code) {
   log.debug("Entering refused(). " + code);
   check(what + " (" + code + ")", function () {
-    assert.strictEqual(out.answer.status, 400, K.shown(out.answer));
+    assert.strictEqual(out.answer.status, HttpStatus.BAD_REQUEST, K.shown(out
+      .answer));
     assert.ok(out.rose >= 1, code + " rows: " + out.rose + "; " +
               K.shown(out.answer));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(out.answer.text), "a code was sent");
@@ -136,14 +138,14 @@ async function truststore() {
     { json: { certificates: anchor.pem, purposes: ["saml-signer"] } });
   check("A1. a self-signed CA is admitted as an anchor, with the purposes " +
         "given", function () {
-    assert.strictEqual(added.status, 200, K.shown(added));
+    assert.strictEqual(added.status, HttpStatus.OK, K.shown(added));
     const text = JSON.stringify(added.json);
     assert.ok(/anchor/.test(text) && /saml-signer/.test(text), text);
   });
   const under = await K.send(K.rb(realm) + "/admin-api/pki/trust/add",
     { json: { certificates: inter.pem } });
   check("A2. a CA it issued is admitted as an intermediate", function () {
-    assert.strictEqual(under.status, 200, K.shown(under));
+    assert.strictEqual(under.status, HttpStatus.OK, K.shown(under));
     assert.ok(/intermediate/.test(JSON.stringify(under.json)));
   });
   const leaf = cert({ cn: "a leaf " + K.STAMP, signer: anchor });
@@ -188,7 +190,7 @@ async function truststore() {
   const afterRemove = await listed(realm);
   check("A11. a remove under the colon spelling takes the intermediate off",
         function () {
-    assert.strictEqual(removed.status, 200, K.shown(removed));
+    assert.strictEqual(removed.status, HttpStatus.OK, K.shown(removed));
     assert.ok(afterRemove.indexOf(plain(inter.fingerprint)) < 0 &&
               afterRemove.indexOf(inter.fingerprint.toLowerCase()) < 0);
   });
@@ -253,7 +255,8 @@ async function pinned() {
     certificatePem: certOver(keyPem(2048)) } });
   check("B4. a certificate that is not over the key is refused, and says " +
         "so", function () {
-    assert.strictEqual(foreign.status, 400, K.shown(foreign));
+    assert.strictEqual(foreign.status, HttpStatus.BAD_REQUEST, K
+      .shown(foreign));
     assert.ok(/does not belong to that certificate/.test(foreign.text),
               K.shown(foreign));
   });
@@ -279,7 +282,7 @@ async function pinned() {
   const published = await kids(on);
   check("B7. an RS256 key is pinned under an sts-pinned- kid, published at " +
         "once in the JWK Set", function () {
-    assert.strictEqual(pin.status, 200, K.shown(pin));
+    assert.strictEqual(pin.status, HttpStatus.OK, K.shown(pin));
     assert.ok(/^sts-pinned-/.test(kid), kid);
     assert.ok(published.indexOf(kid) >= 0, JSON.stringify(published));
   });
@@ -290,7 +293,7 @@ async function pinned() {
   });
   check("B8. turning pki.pinnedSigners off while a pinned key is held is " +
         "refused (STS-PKI-0215)", function () {
-    assert.strictEqual(offWhileHeld.answer.status, 400,
+    assert.strictEqual(offWhileHeld.answer.status, HttpStatus.BAD_REQUEST,
                        K.shown(offWhileHeld.answer));
     assert.ok(offWhileHeld.rose >= 1, "rows: " + offWhileHeld.rose);
   });
@@ -298,7 +301,7 @@ async function pinned() {
     { json: { useCase: "jose", slot: "RS256" } });
   const after = await kids(on);
   check("B9. unpinned, the kid is gone from the JWK Set", function () {
-    assert.strictEqual(unpin.status, 200, K.shown(unpin));
+    assert.strictEqual(unpin.status, HttpStatus.OK, K.shown(unpin));
     assert.ok(after.indexOf(kid) < 0, JSON.stringify(after));
   });
   log.debug("Leaving pinned().");

@@ -33,6 +33,7 @@
 // ===========================================================================
 
 const assert = require("assert");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -125,7 +126,8 @@ async function finished(runId, limitMs) {
 async function report() {
   log.debug("Entering report().");
   const r = await api("GET", "/admin-api/encryption?per=500");
-  assert.strictEqual(r.status, 200, "GET /admin-api/encryption answered " +
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "GET /admin-api/encryption answered " +
                      r.status + ": " + r.text.slice(0, 300));
   log.debug("Leaving report().");
   return r.body;
@@ -157,7 +159,8 @@ async function main() {
   });
   const unknown = await api("POST", "/admin-api/encryption/nonsense", {});
   check("an unknown action is 400 naming both", function () {
-    assert.strictEqual(unknown.status, 400, unknown.text.slice(0, 300));
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown.text
+      .slice(0, 300));
     assert.ok(/rotate-data-keys/.test(unknown.text) &&
               /reencrypt-data-keys/.test(unknown.text) &&
               /count-data-keys/.test(unknown.text) &&
@@ -174,7 +177,8 @@ async function main() {
   const kek = await api("POST", "/admin-api/encryption/rotate-kek", {});
   if (dk.lifecycle.kekRotation) {
     check("a key-encryption key in a KMS: its rotation is queued", function () {
-      assert.strictEqual(kek.status, 202, kek.text.slice(0, 300));
+      assert.strictEqual(kek.status, HttpStatus.ACCEPTED, kek.text.slice(0,
+        300));
     });
     const kekRun = await finished(kek.body.runId);
     check("and the rotation run succeeds", function () {
@@ -183,7 +187,8 @@ async function main() {
   } else {
     check("a key-encryption key read into the process is not rotated from " +
           "here, and the refusal says how", function () {
-      assert.strictEqual(kek.status, 400, kek.text.slice(0, 300));
+      assert.strictEqual(kek.status, HttpStatus.BAD_REQUEST, kek.text.slice(0,
+        300));
       assert.ok(/previousKek|derived per run/.test(kek.text), kek.text);
     });
   }
@@ -194,15 +199,18 @@ async function main() {
     const re = await api("POST", "/admin-api/encryption/reencrypt-data-keys",
                          {});
     check("a rotation is refused 400, saying why", function () {
-      assert.strictEqual(rot.status, 400, rot.text.slice(0, 300));
+      assert.strictEqual(rot.status, HttpStatus.BAD_REQUEST, rot.text.slice(0,
+        300));
       assert.ok(/derived per run/.test(rot.text), rot.text);
     });
     check("and so is a re-encryption pass", function () {
-      assert.strictEqual(re.status, 400, re.text.slice(0, 300));
+      assert.strictEqual(re.status, HttpStatus.BAD_REQUEST, re.text.slice(0,
+        300));
     });
     const cnt = await api("POST", "/admin-api/encryption/count-data-keys", {});
     check("and so is a count", function () {
-      assert.strictEqual(cnt.status, 400, cnt.text.slice(0, 300));
+      assert.strictEqual(cnt.status, HttpStatus.BAD_REQUEST, cnt.text.slice(0,
+        300));
     });
     log.info("sts_data_keys: " + checks + " check(s) passed (data keys are " +
              "derived here: " + dk.lifecycle.offReason + ").");
@@ -220,12 +228,13 @@ async function main() {
   const nobody = await api("POST", "/admin-api/encryption/rotate-data-keys",
                            { realm: "no-such-realm-" + Date.now() });
   check("a realm no key serves is 400", function () {
-    assert.strictEqual(nobody.status, 400, nobody.text.slice(0, 300));
+    assert.strictEqual(nobody.status, HttpStatus.BAD_REQUEST, nobody.text
+      .slice(0, 300));
   });
   const rot = await api("POST", "/admin-api/encryption/rotate-data-keys",
                         { realm: slot.realm, cls: slot.cls });
   check("a rotation answers 202 with a run", function () {
-    assert.strictEqual(rot.status, 202, rot.text.slice(0, 300));
+    assert.strictEqual(rot.status, HttpStatus.ACCEPTED, rot.text.slice(0, 300));
     assert.ok(rot.body.runId, rot.text);
   });
   const run = await finished(rot.body.runId);
@@ -252,7 +261,7 @@ async function main() {
   log.info("=== 3. a re-encryption pass ===");
   const re = await api("POST", "/admin-api/encryption/reencrypt-data-keys", {});
   check("a re-encryption pass answers 202", function () {
-    assert.strictEqual(re.status, 202, re.text.slice(0, 300));
+    assert.strictEqual(re.status, HttpStatus.ACCEPTED, re.text.slice(0, 300));
   });
   const reRun = await finished(re.body.runId, WHOLE_STORE_MS);
   check("and its run succeeds", function () {
@@ -277,11 +286,13 @@ async function main() {
   const cnt = await api("POST", "/admin-api/encryption/count-data-keys", {});
   if (!dk.lifecycle.counting) {
     check("where the store cannot count, a count is refused 400", function () {
-      assert.strictEqual(cnt.status, 400, cnt.text.slice(0, 300));
+      assert.strictEqual(cnt.status, HttpStatus.BAD_REQUEST, cnt.text.slice(0,
+        300));
     });
   } else {
     check("a count answers 202", function () {
-      assert.strictEqual(cnt.status, 202, cnt.text.slice(0, 300));
+      assert.strictEqual(cnt.status, HttpStatus.ACCEPTED, cnt.text.slice(0,
+        300));
     });
     const cntRun = await finished(cnt.body.runId, WHOLE_STORE_MS);
     check("and its run succeeds", function () {

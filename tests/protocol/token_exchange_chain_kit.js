@@ -108,6 +108,7 @@ var log = bunyan.createLogger({
     }
   })()
 });
+const HttpStatus = require('../../common/http_status');
 
 const EXCHANGE_GRANT = "urn:ietf:params:oauth:grant-type:token-exchange";
 const ACCESS_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:access_token";
@@ -257,7 +258,8 @@ async function call(method, target, body, headers) {
 async function adminJson(base, path) {
   log.debug("Entering adminJson(). " + path);
   const r = await call("GET", base + "/admin-api" + path);
-  assert.strictEqual(r.status, 200, "GET /admin-api" + path + " answered " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET /admin-api" + path +
+                     " answered " +
     r.status + ": " + r.text.slice(0, 300) + ". A 401 is the management " +
     "API without its access token — STS_ADMIN_API_TOKEN, which " +
     "tools/attach-admin-token.js presents.");
@@ -268,7 +270,7 @@ async function adminJson(base, path) {
 async function adminOk(base, path, body, what) {
   log.debug("Entering adminOk(). " + path);
   const r = await call("POST", base + "/admin-api" + path, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving adminOk().");
   return r.json;
@@ -282,14 +284,14 @@ async function adminOk(base, path, body, what) {
 async function isProduct(base) {
   log.debug("Entering isProduct().");
   const r = await call("GET", base + "/admin-api/mode");
-  if (r.status === 404) {
+  if (r.status === HttpStatus.NOT_FOUND) {
     const product = await registry.isProduct(base);
     capture.set({ service: base,
                   mode: product ? "product" : "development" });
     log.debug("Leaving isProduct(). From global.mode: " + product);
     return product;
   }
-  assert.ok(r.status === 200 && r.json &&
+  assert.ok(r.status === HttpStatus.OK && r.json &&
             typeof r.json.isProduct === "boolean",
     "GET /admin-api/mode should answer 200 with `isProduct` and answered " +
     r.status + ": " + r.text.slice(0, 300));
@@ -484,7 +486,7 @@ async function provisionGroupAndRole(base, cast) {
   const tolerant = async function (path, body) {
     log.debug("Entering tolerant(). " + path);
     const r = await call("POST", base + "/admin-api" + path, body);
-    assert.ok(r.status === 200 || /already|exists/i.test(r.text),
+    assert.ok(r.status === HttpStatus.OK || /already|exists/i.test(r.text),
               path + ": " + r.status + " " + r.text.slice(0, 300));
     log.debug("Leaving tolerant().");
   };
@@ -817,7 +819,8 @@ async function signIn(base, cast) {
     grant_type: "authorization_code", code: granted.code,
     redirect_uri: cast.redirectUri, code_verifier: granted.verifier,
     client_id: cast.webapp.identifier, resource: resource });
-  assert.strictEqual(r.status, 200, cast.webapp.identifier + "'s code " +
+  assert.strictEqual(r.status, HttpStatus.OK, cast.webapp.identifier +
+                     "'s code " +
                      "redeemed: " + r.text.slice(0, 400));
   assert.ok(r.json.access_token, r.text.slice(0, 400));
   log.info("[sign-in] " + cast.user + " signed in to " +
@@ -837,7 +840,7 @@ async function clientCredentials(base, cast, tier) {
   const r = await tokenRequest(base, {
     grant_type: "client_credentials", scope: COMMON_SCOPE },
     basicAuth(tier.identifier, secretOf(cast, tier.identifier)));
-  assert.strictEqual(r.status, 200, tier.identifier + "'s client_" +
+  assert.strictEqual(r.status, HttpStatus.OK, tier.identifier + "'s client_" +
                      "credentials grant: " + r.text.slice(0, 400));
   captureJwt({
     hop: capture.hop(stemOf(cast, tier.identifier), "authorization server"),
@@ -870,7 +873,8 @@ async function exchange(base, cast, tier, subjectToken, actorToken,
     actor_token_type: actorToken ? ACCESS_TOKEN_TYPE : "",
     audience: next.audience, scope: scope },
     basicAuth(tier.identifier, secretOf(cast, tier.identifier)));
-  assert.strictEqual(r.status, 200, tier.identifier + "'s exchange for " +
+  assert.strictEqual(r.status, HttpStatus.OK, tier.identifier +
+                     "'s exchange for " +
                      next.audience + ": " + r.text.slice(0, 500));
   assert.strictEqual(r.json.issued_token_type, ACCESS_TOKEN_TYPE,
                      r.text.slice(0, 400));
@@ -897,7 +901,8 @@ async function introspect(base, cast, token, asTier) {
     { "Content-Type": "application/x-www-form-urlencoded",
       Authorization: basicAuth(caller.identifier,
                                secretOf(cast, caller.identifier)) });
-  assert.strictEqual(r.status, 200, "introspection: " + r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "introspection: " + r.text
+    .slice(0, 300));
   log.debug("Leaving introspect(). active=" + r.json.active);
   return r.json;
 }

@@ -43,6 +43,7 @@ const urls = require("./url_match.js");
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js")
   .kit("sts_rfc9101_request_object_jti");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const SECRET = "jti-client-secret-" + K.rand(16);
@@ -101,7 +102,7 @@ function byValue(clientId, object, extra) {
 function refusedAsUsed(r) {
   log.debug("Entering refusedAsUsed().");
   log.debug("Leaving refusedAsUsed().");
-  return r.status === 400 && !!r.json &&
+  return r.status === HttpStatus.BAD_REQUEST && !!r.json &&
     r.json.error === "invalid_request_object" &&
     /used already/.test(r.json.error_description || "");
 }
@@ -123,7 +124,8 @@ function held(first) {
 async function resume(b, back) {
   log.debug("Entering resume().");
   let r = await b.go(back);
-  for (let hops = 0; hops < 8 && (r.status === 302 || r.status === 303) &&
+  for (let hops = 0; hops < 8 && (r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
        (/^\//.test(r.location) || urls.isUnder(r.location, K.base));
        hops++) {
     r = await b.go(r.location);
@@ -156,7 +158,8 @@ async function test() {
     .json.issuer;
   await K.person(D, PERSON, PASSWORD);
   L = await K.listener({ "/ro/one": function (req, res) {
-    res.writeHead(200, { "Content-Type": "application/oauth-authz-req+jwt" });
+    res.writeHead(HttpStatus.OK, { "Content-Type":
+                  "application/oauth-authz-req+jwt" });
     res.end(served);
   } });
   try {
@@ -298,7 +301,7 @@ async function sections() {
   const pushed = objectFor("jti-a");
   r = await push(pushed);
   check("g1. a pushed object with a jti is kept", function () {
-    assert.strictEqual(r.status, 201, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.CREATED, K.shown(r));
   });
   const viaUrn = await authorize({ client_id: "jti-a",
                                    request_uri: r.json.request_uri });
@@ -310,7 +313,7 @@ async function sections() {
   });
   r = await push(pushed);
   check("g3. the same object pushed again is refused", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_request_object");
     assert.ok(/used already/.test(r.json.error_description || ""));
   });
@@ -323,7 +326,7 @@ async function sections() {
   r = await push(spentFirst);
   check("g5. an object spent at the authorization endpoint is refused at " +
         "the push", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_request_object");
   });
 
@@ -338,7 +341,7 @@ async function sections() {
   check("h1. the used-assertion history lists each spent object as a " +
         "spent request-object row, and an object with no jti not at all",
         function () {
-    assert.strictEqual(listed.status, 200, K.shown(listed));
+    assert.strictEqual(listed.status, HttpStatus.OK, K.shown(listed));
     assert.ok(ids.indexOf(one.claims.jti) >= 0, JSON.stringify(
       Object.keys(listed.json || {})) + " " + JSON.stringify(rows[0]));
     assert.ok(ids.indexOf(pushed.claims.jti) >= 0);

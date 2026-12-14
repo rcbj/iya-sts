@@ -53,6 +53,7 @@ delete process.env.CONFIG_FILE;
 const childProcess = require('child_process');
 const nodeCrypto = require('crypto');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_WSTRUST_DECRYPTION_KEY_CHILD';
@@ -331,7 +332,8 @@ async function childBody() {
           applications.wstrustDecryptionKeyOf(APP).certificate ===
             state.certificatePem &&
           (badAlg.errors || []).join(' ').indexOf('It issues rsa-3072, ' +
-            'ec-p256, ec-p384, ml-kem-512, ml-kem-768, ml-kem-1024.') >= 0,
+            'ec-p256, ec-p384, ml-kem-512, ml-kem-768, ml-kem-1024, ' +
+            'ml-kem-768-x25519, ml-kem-768-p256, ml-kem-1024-p384.') >= 0,
           'G7. a key type outside the set is STS-ADMIN-0945, the refusal ' +
           'names every type issued (ec-p384 among them), and the key pair ' +
           'held is kept', JSON.stringify(badAlg));
@@ -461,12 +463,13 @@ async function childBody() {
   const issuedTo = function (r) {
     log.debug("Entering issuedTo().");
     log.debug("Leaving issuedTo().");
-    return r.status === 200 && />wdkalice</.test(String(r.body));
+    return r.status === HttpStatus.OK && />wdkalice</.test(String(r.body));
   };
   const refused = function (r, code) {
     log.debug("Entering refused(). " + code);
     log.debug("Leaving refused().");
-    return r.status === 500 && r.errorCode === code &&
+    return r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+      .errorCode === code &&
       /FailedCheck/.test(String(r.body));
   };
   const appPem = state.certificatePem;

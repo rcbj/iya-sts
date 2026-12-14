@@ -45,6 +45,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'internal_signals_poll',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // Runs in the child. Stringified, so it may use nothing from this file's scope.
 function child() {
@@ -126,7 +127,8 @@ function child() {
       headers: { authorization: 'Bearer anything',
                  'content-type': 'application/secevent+jwt' },
       body: 'x.y.z', res: {} });
-    note(pushed.status === 400 && pushed.body.err === 'invalid_request' &&
+    note(pushed.status === HttpStatus.BAD_REQUEST && pushed.body
+      .err === 'invalid_request' &&
          /poll/.test(pushed.body.description),
          'P2. a push to the receive endpoint of a poll stream is refused',
          JSON.stringify(pushed));
@@ -225,7 +227,8 @@ function child() {
     const other = await transport.pollOwn(url, asked,
                                           tokenFor(receivers.PORTAL), 1);
     const own = await transport.pollOwn(url, asked, tokenFor(ADMIN), 1);
-    note(none.status === 401 && other.status === 401 && own.status === 200 &&
+    note(none.status === HttpStatus.UNAUTHORIZED && other
+      .status === HttpStatus.UNAUTHORIZED && own.status === HttpStatus.OK &&
          own.json && typeof own.json.sets === 'object',
          'P5. /ssf/poll for the console\'s stream refuses no credential and ' +
          'the portal\'s, and answers the console\'s own',
@@ -321,7 +324,10 @@ async function run(t) {
     STS_LOG_LEVEL: 'fatal', STS_PORT: String(port), STS_HTTPS: 'false' });
   const result = await new Promise(function (resolve) {
     childProcess.execFile(process.execPath,
-      ['-e', '(' + child.toString() + ')()'], {
+      ['-e', 'const HttpStatus = require(' +
+        JSON.stringify(require('path').join(__dirname, '..',
+          'common', 'http_status')) +
+        ');\n(' + child.toString() + ')()'], {
         cwd: root, env: env, encoding: 'utf8', timeout: 180000,
         maxBuffer: 64 * 1024 * 1024 }, function (error, stdout, stderr) {
         resolve({ status: error ? error.code : 0, stderr: stderr });

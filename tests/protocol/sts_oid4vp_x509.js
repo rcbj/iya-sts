@@ -45,6 +45,7 @@ const crypto = require("crypto");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -131,7 +132,7 @@ async function set(key, value) {
   log.debug("Entering set(). " + key);
   const r = await hop("POST", api + "/config/set", { key: key,
                                                      value: value });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             "setting " + key + " was refused: " + r.status + " " +
             r.text.slice(0, 300));
   log.debug("Leaving set().");
@@ -147,7 +148,8 @@ async function rootFor(intermediate) {
   assert.ok(found, "the Intermediate names no caIssuers: " + access);
   const at = new URL(found[1]);
   const r = await hop("GET", root + at.pathname);
-  assert.strictEqual(r.status, 200, "the Root could not be fetched from " +
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "the Root could not be fetched from " +
                      at.pathname + ": " + r.status);
   log.debug("Leaving rootFor().");
   return new crypto.X509Certificate(r.buffer);
@@ -216,11 +218,11 @@ async function start(query) {
   const out = { status: r.status, text: r.text, clientId: "", jwt: "",
                 type: "" };
   const walletUrl = (r.json && r.json.walletUrl) || "";
-  if (r.status === 200 && walletUrl) {
+  if (r.status === HttpStatus.OK && walletUrl) {
     const handed = new URL(walletUrl, base).searchParams;
     out.clientId = handed.get("client_id") || "";
     const ro = await hop("GET", handed.get("request_uri"));
-    out.jwt = ro.status === 200 ? ro.text : "";
+    out.jwt = ro.status === HttpStatus.OK ? ro.text : "";
     out.type = ro.type;
   }
   log.debug("Leaving start(). " + r.status);
@@ -234,7 +236,7 @@ async function test() {
            (product ? "product" : "development") + ") ===");
   const created = await hop("POST", root + "/admin-api/realms/create",
     { id: REALM, domain: REALM + ".example.net", name: "x509 " + STAMP });
-  assert.ok(created.status === 200 && created.json &&
+  assert.ok(created.status === HttpStatus.OK && created.json &&
             created.json.ok !== false,
             "the realm was not created: " + created.status + " " +
             created.text.slice(0, 300));
@@ -251,7 +253,7 @@ async function test() {
     check("product mode: x509_san_dns is refused until a name is " +
           "configured — the Host header is never certified — while " +
           "x509_hash answers", function () {
-      assert.strictEqual(doc.status, 200, doc.text.slice(0, 400));
+      assert.strictEqual(doc.status, HttpStatus.OK, doc.text.slice(0, 400));
       assert.strictEqual(doc.json.x509_san_dns, null, doc.text.slice(0, 400));
       assert.ok(/x509_san_dns/.test(JSON.stringify(doc.json.refused)),
                 doc.text.slice(0, 400));
@@ -263,7 +265,7 @@ async function test() {
   }
   check("/oid4vp/verifier-certificate names both Client Identifiers, the " +
         "x5c and the anchor, no-store", function () {
-    assert.strictEqual(doc.status, 200, doc.text.slice(0, 400));
+    assert.strictEqual(doc.status, HttpStatus.OK, doc.text.slice(0, 400));
     assert.ok(/no-store/.test(doc.cache), doc.cache);
     assert.strictEqual(doc.json.x509_san_dns.client_id,
                        "x509_san_dns:" + HOST);
@@ -308,7 +310,7 @@ async function test() {
     check(prefix + ": a started verification hands the wallet a client_id " +
           "and a request_uri, and the Request Object is served typed",
           function () {
-      assert.strictEqual(s.status, 200, s.text.slice(0, 400));
+      assert.strictEqual(s.status, HttpStatus.OK, s.text.slice(0, 400));
       assert.ok(s.clientId.indexOf(prefix + ":") === 0, s.clientId);
       assert.ok(s.jwt, "no Request Object");
       assert.ok(/application\/oauth-authz-req\+jwt/.test(s.type), s.type);
@@ -365,7 +367,8 @@ async function test() {
   const byRealm = await start({ by: "reference", format: "dc+sd-jwt" });
   check("with oid4vp.clientIdPrefix x509_hash, a signed request names no " +
         "prefix and carries the x509_hash Client Identifier", function () {
-    assert.strictEqual(byRealm.status, 200, byRealm.text.slice(0, 400));
+    assert.strictEqual(byRealm.status, HttpStatus.OK, byRealm.text.slice(0,
+      400));
     assert.strictEqual(byRealm.clientId, hashed.clientId);
   });
 
@@ -378,11 +381,13 @@ async function test() {
         "request, and says so; x509_hash still answers", function () {
     // 400, a refusal of the prefix this start NAMED (STS-VC-0111), in both
     // modes; it was a 500, whose detail product mode hides.
-    assert.strictEqual(refused.status, 400, refused.text.slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.text
+      .slice(0, 300));
     assert.ok(/not the host of the Response URI/.test(refused.text),
               refused.text.slice(0, 300));
     assert.strictEqual(refusedDoc.json.x509_san_dns, null);
-    assert.strictEqual(stillHash.status, 200, stillHash.text.slice(0, 300));
+    assert.strictEqual(stillHash.status, HttpStatus.OK, stillHash.text.slice(0,
+      300));
   });
   await set("oid4vp.x509DnsName", product && !pinned ? HOST : "");
   await set("oid4vp.clientIdPrefix", "pre-registered");

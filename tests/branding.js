@@ -37,6 +37,7 @@ delete process.env.CONFIG_FILE;
 
 const log = require('bunyan').createLogger({ name: 'branding',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const realms = require('../common/realms');
 const config = require('../common/config');
@@ -106,7 +107,8 @@ function webp(width, height) {
 // A response that records what a route did to it.
 function response() {
   log.debug("Entering response().");
-  const res = { statusCode: 200, headers: {}, body: null, ended: false };
+  const res = { statusCode: HttpStatus.OK, headers: {}, body: null, ended:
+    false };
   res.status = function (code) {
     res.statusCode = code;
     return res;
@@ -332,7 +334,7 @@ function sectionE(t) {
   const html = Branding.setLogo(Buffer.from('<html><script>x</script></html>',
                                             'utf8'),
                                 { alt: 'Acme', actor: 'test' });
-  t.check(!html.ok && html.status === 415 &&
+  t.check(!html.ok && html.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE &&
           errorCodes.codeOf(html) === 'STS-AUTHN-0545',
           'E2. bytes that are not PNG, JPEG or WebP are refused, whatever ' +
           'was declared');
@@ -342,7 +344,7 @@ function sectionE(t) {
   const huge = Branding.setLogo(Buffer.concat([png(64, 32),
                                                Buffer.alloc(300000)]),
                                 { alt: 'Acme', actor: 'test' });
-  t.check(!huge.ok && huge.status === 413 &&
+  t.check(!huge.ok && huge.status === HttpStatus.CONTENT_TOO_LARGE &&
           errorCodes.codeOf(huge) === 'STS-AUTHN-0546',
           'E4. a logo over branding.logoMaxBytes is refused');
   t.check(Branding.sniff(jpeg(300, 120)).type === 'image/jpeg' &&
@@ -392,7 +394,7 @@ function sectionF(t) {
           String(pinned.body) === theme.css,
           'F1. theme.css is cached for good only under its own digest');
   const logo = call(r['/web/branding/logo'], {});
-  t.check(logo.statusCode === 200 &&
+  t.check(logo.statusCode === HttpStatus.OK &&
           logo.headers['content-type'] === 'image/png' &&
           logo.headers['x-content-type-options'] === 'nosniff' &&
           /sandbox/.test(logo.headers['content-security-policy']) &&
@@ -401,14 +403,15 @@ function sectionF(t) {
           'sandboxed');
   const again = call(r['/web/branding/logo'], {},
                      { 'if-none-match': logo.headers.etag });
-  t.equal(again.statusCode, 304, 'F3. and answers 304 to its own ETag');
+  t.equal(again.statusCode, HttpStatus.NOT_MODIFIED,
+          'F3. and answers 304 to its own ETag');
   const bad = call(r['/web/branding/preview'], { accent: 'url(x)' });
-  t.check(bad.statusCode === 400 &&
+  t.check(bad.statusCode === HttpStatus.BAD_REQUEST &&
           errorCodes.codeOf(bad) === 'STS-AUTHN-0550',
           'F4. a preview of a colour that is not one is refused');
   const preview = call(r['/web/branding/preview'],
                        { layout: 'banner', accent: '#8ab4f8' });
-  t.check(preview.statusCode === 200 &&
+  t.check(preview.statusCode === HttpStatus.OK &&
           /data-sts-layout="banner"/.test(String(preview.body)) &&
           /theme\.css\?preview=1&amp;accent=%238ab4f8&amp;layout=banner/
             .test(String(preview.body)) &&
@@ -416,7 +419,7 @@ function sectionF(t) {
           'F5. a preview draws the pending layout and colours, with no ' +
           'script');
   const forced = call(r['/web/theme.css'], { preview: '1', scheme: 'dark' });
-  t.check(forced.statusCode === 200 &&
+  t.check(forced.statusCode === HttpStatus.OK &&
           /^:root\{color-scheme:dark;/.test(String(forced.body)) &&
           /--sts-card:#1e1e2a/.test(String(forced.body)) &&
           !/@media/.test(String(forced.body)),
@@ -429,7 +432,7 @@ function sectionF(t) {
           !/@media/.test(String(lightOn.body)),
           'F5c. scheme=light paints the saved light palette');
   const badDark = call(r['/web/branding/preview'], { darkText: '#222222' });
-  t.check(badDark.statusCode === 400 &&
+  t.check(badDark.statusCode === HttpStatus.BAD_REQUEST &&
           errorCodes.codeOf(badDark) === 'STS-AUTHN-0550' &&
           /branding\.darkTextColor/.test(String(badDark.body)) &&
           /branding\.darkCardColor/.test(String(badDark.body)),
@@ -438,7 +441,7 @@ function sectionF(t) {
   t.check(Branding.removeLogo('test').removed && !Branding.logoRecord(),
           'F6. the logo is removed');
   const gone = call(r['/web/branding/logo'], {});
-  t.check(gone.statusCode === 404 &&
+  t.check(gone.statusCode === HttpStatus.NOT_FOUND &&
           errorCodes.codeOf(gone) === 'STS-AUTHN-0549',
           'F7. and a realm with none answers 404');
   t.check(Branding.saveSettings({ 'branding.logoAlt': '' }).ok,

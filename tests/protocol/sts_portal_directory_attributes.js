@@ -61,6 +61,7 @@ const { usernameFor } = require("./random_username.js");
 const nodeCrypto = require("crypto");
 const portalSignin = require("./portal_signin.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 // ---------------------------------------------------------------------------
 // THIRTY LINES OF RFC 4226 OVER RFC 6238, carried rather than required from
@@ -241,7 +242,8 @@ async function ensurePerson(who) {
     username: who, invent: false, attributes: personAttributes(who),
     credential: "password", password: ownPassword.temporaryFor(PASSWORD)
   });
-  assert.ok(r.status === 200 && r.body && r.body.ok && r.body.passwordSet,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok && r.body
+    .passwordSet,
     "POST /admin-api/users/create should create " + who + " with a password " +
     "before they sign in; it answered " + r.status + " " +
     String(r.raw).slice(0, 300));
@@ -287,7 +289,7 @@ async function signIn(who, password) {
       }
       const t = table.messages.WebTranslator.fromData(this.me &&
                                                        this.me.locale);
-      const html = answer.status === 200 && answer.json
+      const html = answer.status === HttpStatus.OK && answer.json
         ? row.render(answer.json, { t: t, query: query || {}, prefix: "",
                                     origin: base, me: this.me,
                                     locale: this.me && this.me.locale,
@@ -373,7 +375,8 @@ async function itDrawsTheDirectory() {
   const b = await signIn(OWNER);
   const before = await b.draw("/portal");
   check("the Overview draws the directory section", function () {
-    assert.strictEqual(before.status, 200, "/portal answered " + before.status);
+    assert.strictEqual(before.status, HttpStatus.OK, "/portal answered " +
+                       before.status);
     assert.ok(sectionOf(before.text),
       "there is no 'Your directory entry' section on the page: " +
       String(before.text).slice(0, 400));
@@ -453,7 +456,7 @@ async function itReadsTheEntryAndNotTheSession(b) {
 
   const found = await scim("GET",
     "/Users?filter=" + encodeURIComponent('userName eq "' + OWNER + '"'));
-  assert.strictEqual(found.status, 200,
+  assert.strictEqual(found.status, HttpStatus.OK,
     "SCIM search answered " + found.status + " " +
     String(found.raw).slice(0, 300));
   const id = ((found.body.Resources || [])[0] || {}).id;
@@ -469,7 +472,8 @@ async function itReadsTheEntryAndNotTheSession(b) {
     ]
   });
   check("SCIM writes three attributes onto the entry", function () {
-    assert.ok(patched.status === 200 || patched.status === 204,
+    assert.ok(patched.status === HttpStatus.OK || patched
+      .status === HttpStatus.NO_CONTENT,
       "the PATCH answered " + patched.status + " " +
       String(patched.raw).slice(0, 300));
   });
@@ -610,7 +614,7 @@ async function theCredentialsAreNotOnIt(b) {
   });
   check("an activation link is issued, so `stsActivationToken` is on the entry",
         function () {
-    assert.strictEqual(issued.status, 200,
+    assert.strictEqual(issued.status, HttpStatus.OK,
       "issuing one answered " + issued.status);
   });
 
@@ -657,7 +661,7 @@ async function theCredentialsAreNotOnIt(b) {
         "writes `stsTotpCredential` — a shared secret this service can read " +
         "back, and the one thing on that entry a leak would really cost",
         function () {
-    assert.ok(confirmed.status === 200 && confirmed.json &&
+    assert.ok(confirmed.status === HttpStatus.OK && confirmed.json &&
               confirmed.json.ok === true,
       "the confirmation answered " + confirmed.status + " " +
       String(confirmed.text).slice(0, 300));
@@ -676,7 +680,7 @@ async function theCredentialsAreNotOnIt(b) {
         "without this the section below passes because there was nothing to " +
         "leak, which is how its first version passed against a page that " +
         "dumped the entry", function () {
-    assert.strictEqual(held.status, 200,
+    assert.strictEqual(held.status, HttpStatus.OK,
       "/admin-api/users answered " + held.status);
     const factors = one.factors || one.mfa || one;
     assert.strictEqual(factors.totp, true,
@@ -749,7 +753,7 @@ async function oneUserCannotReadAnother() {
     const refused = await intruder.draw("/portal", asked);
     check("a signed-in person naming somebody else in `" + name + "` is " +
           "refused, and is shown nothing of theirs", function () {
-      assert.strictEqual(refused.status, 400,
+      assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST,
         "/portal answered " + refused.status);
       assert.deepStrictEqual(Object.keys(refused.json).sort(),
                              ["errors", "ok"],
@@ -760,7 +764,7 @@ async function oneUserCannotReadAnother() {
   }
   const theirs = await intruder.draw("/portal");
   check("and with nothing named they get THEIR OWN entry", function () {
-    assert.strictEqual(theirs.status, 200,
+    assert.strictEqual(theirs.status, HttpStatus.OK,
       "/portal answered " + theirs.status);
     assert.ok(String(theirs.text).indexOf(INTRUDER) >= 0,
       "the page does not name the person who is signed in.");

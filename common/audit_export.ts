@@ -102,6 +102,7 @@ import mode = require('./mode');
 import OutboundTls = require('./outbound_tls');
 import realms = require('./realms');
 import version = require('./version');
+import HttpStatus = require('./http_status');
 
 const log = bunyan.createLogger({ name: 'sts-audit-export' });
 config.registerLogger(log);
@@ -1467,7 +1468,8 @@ class AuditExport {
         request = (secure ? httpsMod : httpMod).request(options,
                                                          function (response) {
           const status = response.statusCode || 0;
-          if (status >= 300 && status < 400) {
+          if (status >= HttpStatus.MULTIPLE_CHOICES &&
+              status < HttpStatus.BAD_REQUEST) {
             response.destroy();
             done({
               ok: false, status: status, code: 'STS-AUDIT-0014',
@@ -1506,7 +1508,8 @@ class AuditExport {
               }
             }
             done({
-              ok: status >= 200 && status < 300,
+              ok: status >= HttpStatus.OK &&
+                status < HttpStatus.MULTIPLE_CHOICES,
               status: status,
               code: '',
               why: overflow ? 'the response was longer than ' + BODY_CAP +
@@ -1597,7 +1600,8 @@ class AuditExport {
     const status = posted.status || 0;
     const retryAfterMs = posted.retryAfterMs || 0;
     if (posted.code === 'STS-AUDIT-0014' ||
-        (status >= 300 && status < 400)) {
+        (status >= HttpStatus.MULTIPLE_CHOICES &&
+         status < HttpStatus.BAD_REQUEST)) {
       log.debug("Leaving AuditExport.classifyHttp(). Redirect.");
       return {
         ok: false, kind: 'pause', disposition: 'failed',
@@ -1614,7 +1618,7 @@ class AuditExport {
         retryAfterMs: 0, ackId: null
       };
     }
-    if (status >= 200 && status < 300) {
+    if (status >= HttpStatus.OK && status < HttpStatus.MULTIPLE_CHOICES) {
       const collector = posted.json && posted.json.code;
       if (collector) {
         log.debug("Leaving AuditExport.classifyHttp(). Collector code.");
@@ -1638,7 +1642,7 @@ class AuditExport {
         why: '', retryAfterMs: 0, ackId: null
       };
     }
-    if (status === 400) {
+    if (status === HttpStatus.BAD_REQUEST) {
       log.debug("Leaving AuditExport.classifyHttp(). Rejected.");
       return {
         ok: false, kind: 'permanent', disposition: 'failed',
@@ -1647,7 +1651,7 @@ class AuditExport {
         retryAfterMs: 0, ackId: null
       };
     }
-    if (status === 401 || status === 403) {
+    if (status === HttpStatus.UNAUTHORIZED || status === HttpStatus.FORBIDDEN) {
       log.debug("Leaving AuditExport.classifyHttp(). Credentials.");
       return {
         ok: false, kind: 'pause', disposition: 'failed',
@@ -1656,7 +1660,9 @@ class AuditExport {
         retryAfterMs: 0, ackId: null
       };
     }
-    if (status === 429 || status === 408 || status >= 500 || status === 0) {
+    if (status === HttpStatus.TOO_MANY_REQUESTS ||
+        status === HttpStatus.REQUEST_TIMEOUT ||
+          status >= HttpStatus.INTERNAL_SERVER_ERROR || status === 0) {
       log.debug("Leaving AuditExport.classifyHttp(). Transient.");
       return {
         ok: false, kind: 'transient', disposition: 'failed',

@@ -58,6 +58,7 @@
 import bunyan = require('bunyan');
 
 import InstanceSlot = require('./instance_slot');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -329,12 +330,14 @@ class Transactions {
     const caller = input && input.caller;
     if (!caller) {
       log.debug("Leaving Transactions.create(). No caller.");
-      return this.refusal(401, 'STS-TXN-0022', 'transaction_unauthenticated',
+      return this.refusal(HttpStatus.UNAUTHORIZED, 'STS-TXN-0022',
+                          'transaction_unauthenticated',
         'Sign in is required.');
     }
     if (!caller.sub) {
       log.debug("Leaving Transactions.create(). No subject.");
-      return this.refusal(403, 'STS-TXN-0004', 'transaction_forbidden',
+      return this.refusal(HttpStatus.FORBIDDEN, 'STS-TXN-0004',
+                          'transaction_forbidden',
         'That operation cannot be started.');
     }
     const operationId = String((input.body && input.body.operation) || '');
@@ -343,7 +346,8 @@ class Transactions {
     if (!decl || (asked !== 'api' && asked !== 'navigation') ||
         String(decl.type || '') !== asked) {
       log.debug("Leaving Transactions.create(). Not a protected operation.");
-      return this.refusal(403, 'STS-TXN-0004', 'transaction_forbidden',
+      return this.refusal(HttpStatus.FORBIDDEN, 'STS-TXN-0004',
+                          'transaction_forbidden',
         'That operation cannot be started.');
     }
     const need = Array.isArray(input.requiredScopes)
@@ -354,7 +358,8 @@ class Transactions {
       return have.indexOf(scope) < 0;
     })) {
       log.debug("Leaving Transactions.create(). Scope.");
-      return this.refusal(403, 'STS-TXN-0004', 'insufficient_scope',
+      return this.refusal(HttpStatus.FORBIDDEN, 'STS-TXN-0004',
+                          'insufficient_scope',
         'The token does not allow that operation.', {
           wwwAuthenticate: 'DPoP error="insufficient_scope", scope="' +
             need.join(' ') + '"'
@@ -364,7 +369,8 @@ class Transactions {
                               input.body && input.body.resource);
     if (wide) {
       log.debug("Leaving Transactions.create(). Too wide.");
-      return this.refusal(403, 'STS-TXN-0004', 'transaction_forbidden',
+      return this.refusal(HttpStatus.FORBIDDEN, 'STS-TXN-0004',
+                          'transaction_forbidden',
         'That operation cannot be started.');
     }
     const binds = this.bindList(decl);
@@ -373,13 +379,15 @@ class Transactions {
     const sessionId = this.sessionOf(caller);
     if (!sessionId) {
       log.debug("Leaving Transactions.create(). No session.");
-      return this.refusal(403, 'STS-TXN-0004', 'transaction_forbidden',
+      return this.refusal(HttpStatus.FORBIDDEN, 'STS-TXN-0004',
+                          'transaction_forbidden',
         'That operation cannot be started.');
     }
     const rate = await this.chargeCreate(input.req, caller);
     if (!rate.ok) {
       log.debug("Leaving Transactions.create(). Rate.");
-      return this.refusal(429, 'STS-TXN-0005', 'transaction_rate',
+      return this.refusal(HttpStatus.TOO_MANY_REQUESTS, 'STS-TXN-0005',
+                          'transaction_rate',
         'Too many transactions were created. Try again later.', {
           retryAfterS: rate.retryAfterS || 1
         });
@@ -409,12 +417,14 @@ class Transactions {
                 ((err && err.message) || err));
       this.noteUnavailable(err);
       log.debug("Leaving Transactions.create(). Registry down.");
-      return this.refusal(503, 'STS-TXN-0001', 'transaction_unavailable',
+      return this.refusal(HttpStatus.SERVICE_UNAVAILABLE, 'STS-TXN-0001',
+                          'transaction_unavailable',
         'The transaction registry could not be reached.');
     }
     if (live >= cap) {
       log.debug("Leaving Transactions.create(). Live cap.");
-      return this.refusal(503, 'STS-TXN-0002', 'transaction_unavailable',
+      return this.refusal(HttpStatus.SERVICE_UNAVAILABLE, 'STS-TXN-0002',
+                          'transaction_unavailable',
         'The transaction registry is full for this realm. Try again later.',
         { retryAfterS: 60 });
     }
@@ -445,7 +455,8 @@ class Transactions {
                   ((err && err.message) || err));
         this.noteUnavailable(err);
         log.debug("Leaving Transactions.create(). Insert failed.");
-        return this.refusal(503, 'STS-TXN-0001', 'transaction_unavailable',
+        return this.refusal(HttpStatus.SERVICE_UNAVAILABLE, 'STS-TXN-0001',
+                            'transaction_unavailable',
           'The transaction registry could not be reached.');
       }
       if (!inserted) {
@@ -473,7 +484,8 @@ class Transactions {
       };
     }
     log.debug("Leaving Transactions.create(). Conflicts.");
-    return this.refusal(503, 'STS-TXN-0006', 'transaction_unavailable',
+    return this.refusal(HttpStatus.SERVICE_UNAVAILABLE, 'STS-TXN-0006',
+                        'transaction_unavailable',
       'A transaction identifier could not be stored.');
   }
 
@@ -491,7 +503,8 @@ class Transactions {
     const caller = input && input.caller;
     if (!caller) {
       log.debug("Leaving Transactions.statusOf(). No caller.");
-      return this.refusal(401, 'STS-TXN-0022', 'transaction_unauthenticated',
+      return this.refusal(HttpStatus.UNAUTHORIZED, 'STS-TXN-0022',
+                          'transaction_unauthenticated',
         'Sign in is required.');
     }
     const handle = String((input.body && input.body.statusHandle) || '');
@@ -507,7 +520,8 @@ class Transactions {
                 ((err && err.message) || err));
       this.noteUnavailable(err);
       log.debug("Leaving Transactions.statusOf(). Registry down.");
-      return this.refusal(503, 'STS-TXN-0014', 'transaction_unavailable',
+      return this.refusal(HttpStatus.SERVICE_UNAVAILABLE, 'STS-TXN-0014',
+                          'transaction_unavailable',
         'The transaction registry could not be reached. Try again.');
     }
     if (!this.owned(row, caller)) {
@@ -533,7 +547,8 @@ class Transactions {
     const caller = input && input.caller;
     if (!caller) {
       log.debug("Leaving Transactions.revoke(). No caller.");
-      return this.refusal(401, 'STS-TXN-0022', 'transaction_unauthenticated',
+      return this.refusal(HttpStatus.UNAUTHORIZED, 'STS-TXN-0022',
+                          'transaction_unauthenticated',
         'Sign in is required.');
     }
     const handle = String((input.body && input.body.statusHandle) || '');
@@ -553,7 +568,8 @@ class Transactions {
                 ((err && err.message) || err));
       this.noteUnavailable(err);
       log.debug("Leaving Transactions.revoke(). Registry down.");
-      return this.refusal(503, 'STS-TXN-0014', 'transaction_unavailable',
+      return this.refusal(HttpStatus.SERVICE_UNAVAILABLE, 'STS-TXN-0014',
+                          'transaction_unavailable',
         'The transaction registry could not be reached. Try again.');
     }
     if (affected > 0) {
@@ -574,7 +590,8 @@ class Transactions {
                 ((err && err.message) || err));
       this.noteUnavailable(err);
       log.debug("Leaving Transactions.revoke(). Registry down.");
-      return this.refusal(503, 'STS-TXN-0014', 'transaction_unavailable',
+      return this.refusal(HttpStatus.SERVICE_UNAVAILABLE, 'STS-TXN-0014',
+                          'transaction_unavailable',
         'The transaction registry could not be reached. Try again.');
     }
     if (!this.owned(row, caller)) {
@@ -604,7 +621,8 @@ class Transactions {
     }
     const method = String(input.method || '').toUpperCase();
     if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
-      this.sendRefusal(input, 405, 'STS-TXN-0015', 'transaction_method',
+      this.sendRefusal(input, HttpStatus.METHOD_NOT_ALLOWED, 'STS-TXN-0015',
+                       'transaction_method',
         'This method cannot redeem a transaction.');
       log.debug("Leaving Transactions.enforce(). Safe method.");
       return false;
@@ -638,26 +656,29 @@ class Transactions {
     }
     const caller = input.caller;
     if (!caller || !caller.sub) {
-      this.sendRefusal(input, 401, 'STS-TXN-0022',
+      this.sendRefusal(input, HttpStatus.UNAUTHORIZED, 'STS-TXN-0022',
         'transaction_unauthenticated', 'Sign in is required.');
       log.debug("Leaving Transactions.enforce(). No caller.");
       return false;
     }
     if (header === '') {
-      this.sendRefusal(input, 400, 'STS-TXN-0007', 'transaction_required',
+      this.sendRefusal(input, HttpStatus.BAD_REQUEST, 'STS-TXN-0007',
+                       'transaction_required',
         'This operation needs a transaction identifier.');
       log.debug("Leaving Transactions.enforce(). Missing.");
       return false;
     }
     if (!ID_PATTERN.test(header)) {
-      this.sendRefusal(input, 400, 'STS-TXN-0023', 'transaction_malformed',
+      this.sendRefusal(input, HttpStatus.BAD_REQUEST, 'STS-TXN-0023',
+                       'transaction_malformed',
         'The transaction identifier is not valid.');
       log.debug("Leaving Transactions.enforce(). Malformed.");
       return false;
     }
     if (this.failClosed()) {
       this.noteUnavailable(new Error('no registry on this worker'));
-      this.sendRefusal(input, 503, 'STS-TXN-0014', 'transaction_unavailable',
+      this.sendRefusal(input, HttpStatus.SERVICE_UNAVAILABLE, 'STS-TXN-0014',
+                       'transaction_unavailable',
         'The transaction registry could not be reached. Try the same ' +
         'identifier again.');
       log.debug("Leaving Transactions.enforce(). Fail closed.");
@@ -680,7 +701,8 @@ class Transactions {
         channel: 'http', target: idHash, actor: expected.subject,
         errorCode: 'STS-TXN-0014', detail: this.detail(expected, '')
       });
-      this.sendRefusal(input, 503, 'STS-TXN-0014', 'transaction_unavailable',
+      this.sendRefusal(input, HttpStatus.SERVICE_UNAVAILABLE, 'STS-TXN-0014',
+                       'transaction_unavailable',
         'The transaction registry could not be reached. Try the same ' +
         'identifier again.');
       log.debug("Leaving Transactions.enforce(). Unavailable.");
@@ -1346,7 +1368,8 @@ class Transactions {
       log.debug("Caught in Transactions.classify(): " +
                 ((err && err.message) || err));
       this.noteUnavailable(err);
-      this.sendRefusal(input, 503, 'STS-TXN-0014', 'transaction_unavailable',
+      this.sendRefusal(input, HttpStatus.SERVICE_UNAVAILABLE, 'STS-TXN-0014',
+                       'transaction_unavailable',
         'The transaction registry could not be reached. Try the same ' +
         'identifier again.');
       log.debug("Leaving Transactions.classify(). Unavailable.");
@@ -1358,7 +1381,8 @@ class Transactions {
       // fire for every mistyped, guessed or long-purged identifier.
       this.auditRefusal('transaction.unknown', 'STS-TXN-0008', idHash,
                         expected, {});
-      this.sendRefusal(input, 400, 'STS-TXN-0008', 'transaction_unknown',
+      this.sendRefusal(input, HttpStatus.BAD_REQUEST, 'STS-TXN-0008',
+                       'transaction_unknown',
         'No such transaction.');
       log.debug("Leaving Transactions.classify(). Unknown.");
       return;
@@ -1369,7 +1393,8 @@ class Transactions {
     if (row.redemption === 'TOMBSTONE') {
       this.auditRefusal('transaction.replay', 'STS-TXN-0010', idHash,
                         expected, { concurrent: false });
-      this.sendRefusal(input, 409, 'STS-TXN-0010', 'transaction_replay',
+      this.sendRefusal(input, HttpStatus.CONFLICT, 'STS-TXN-0010',
+                       'transaction_replay',
         'This transaction was already used. It cannot be used again.');
       log.debug("Leaving Transactions.classify(). Tombstone.");
       return;
@@ -1377,7 +1402,8 @@ class Transactions {
     if (row.type !== expected.type) {
       this.auditRefusal('transaction.context', 'STS-TXN-0013', idHash,
                         expected, { field: 'type' });
-      this.sendRefusal(input, 403, 'STS-TXN-0013', 'transaction_type',
+      this.sendRefusal(input, HttpStatus.FORBIDDEN, 'STS-TXN-0013',
+                       'transaction_type',
         'This transaction is the wrong kind.');
       log.debug("Leaving Transactions.classify(). Type.");
       return;
@@ -1386,7 +1412,8 @@ class Transactions {
     if (field) {
       this.auditRefusal('transaction.context', 'STS-TXN-0012', idHash,
                         expected, { field: field });
-      this.sendRefusal(input, 403, 'STS-TXN-0012', 'transaction_context',
+      this.sendRefusal(input, HttpStatus.FORBIDDEN, 'STS-TXN-0012',
+                       'transaction_context',
         'This transaction is for a different operation.');
       log.debug("Leaving Transactions.classify(). " + field);
       return;
@@ -1394,7 +1421,8 @@ class Transactions {
     if (row.redemption === 'REVOKED') {
       this.auditRefusal('transaction.context', 'STS-TXN-0011', idHash,
                         expected, {});
-      this.sendRefusal(input, 400, 'STS-TXN-0011', 'transaction_revoked',
+      this.sendRefusal(input, HttpStatus.BAD_REQUEST, 'STS-TXN-0011',
+                       'transaction_revoked',
         'This transaction was revoked.');
       log.debug("Leaving Transactions.classify(). Revoked.");
       return;
@@ -1404,7 +1432,8 @@ class Transactions {
         (row.redemption === 'ISSUED' && row.expiresAt <= now)) {
       this.auditRefusal('transaction.context', 'STS-TXN-0009', idHash,
                         expected, {});
-      this.sendRefusal(input, 400, 'STS-TXN-0009', 'transaction_expired',
+      this.sendRefusal(input, HttpStatus.BAD_REQUEST, 'STS-TXN-0009',
+                       'transaction_expired',
         'This transaction has expired.');
       log.debug("Leaving Transactions.classify(). Expired.");
       return;
@@ -1414,7 +1443,8 @@ class Transactions {
         Math.abs(now - row.redeemedAt) <= CONCURRENT_MS;
       this.auditRefusal('transaction.replay', 'STS-TXN-0010', idHash,
                         expected, { concurrent: concurrent });
-      this.sendRefusal(input, 409, 'STS-TXN-0010', 'transaction_replay',
+      this.sendRefusal(input, HttpStatus.CONFLICT, 'STS-TXN-0010',
+                       'transaction_replay',
         'This transaction was already used. It cannot be used again.');
       log.debug("Leaving Transactions.classify(). Replay.");
       return;
@@ -1422,7 +1452,8 @@ class Transactions {
     this.noteUnavailable(new Error('issued row did not redeem'));
     this.auditRefusal('transaction.unavailable', 'STS-TXN-0014', idHash,
                       expected, {});
-    this.sendRefusal(input, 503, 'STS-TXN-0014', 'transaction_unavailable',
+    this.sendRefusal(input, HttpStatus.SERVICE_UNAVAILABLE, 'STS-TXN-0014',
+                     'transaction_unavailable',
       'The transaction registry could not be reached. Try the same ' +
       'identifier again.');
     log.debug("Leaving Transactions.classify(). Still issued.");
@@ -1624,7 +1655,8 @@ class Transactions {
       this.audit({
         action: failed ? 'transaction.failed' : 'transaction.completed',
         outcome: !failed ? 'success' :
-          (status >= 400 && status < 500 ? 'refused' : 'error'),
+          (status >= HttpStatus.BAD_REQUEST &&
+           status < HttpStatus.INTERNAL_SERVER_ERROR ? 'refused' : 'error'),
         channel: 'http', target: idHash,
         // error-code: none — the operation's own row carries its code
         errorCode: '',
@@ -1817,7 +1849,8 @@ class Transactions {
     const { log } = this.deps;
     log.debug("Entering Transactions.unknownStatus().");
     log.debug("Leaving Transactions.unknownStatus().");
-    return this.refusal(404, 'STS-TXN-0017', 'transaction_unknown',
+    return this.refusal(HttpStatus.NOT_FOUND, 'STS-TXN-0017',
+                        'transaction_unknown',
       'No such transaction.');
   }
 
@@ -1828,7 +1861,8 @@ class Transactions {
     const { log } = this.deps;
     log.debug("Entering Transactions.unknownRevoke().");
     log.debug("Leaving Transactions.unknownRevoke().");
-    return this.refusal(404, 'STS-TXN-0016', 'transaction_unknown',
+    return this.refusal(HttpStatus.NOT_FOUND, 'STS-TXN-0016',
+                        'transaction_unknown',
       'No such transaction.');
   }
 
@@ -1848,21 +1882,25 @@ class Transactions {
         detail: this.detail(row, row.redemptionId)
       });
       log.debug("Leaving Transactions.revokeRefusal(). Redeemed.");
-      return this.refusal(409, 'STS-TXN-0016', 'transaction_replay',
+      return this.refusal(HttpStatus.CONFLICT, 'STS-TXN-0016',
+                          'transaction_replay',
         'This transaction was already used. It cannot be used again.');
     }
     if (row.redemption === 'EXPIRED') {
       log.debug("Leaving Transactions.revokeRefusal(). Expired.");
-      return this.refusal(400, 'STS-TXN-0016', 'transaction_expired',
+      return this.refusal(HttpStatus.BAD_REQUEST, 'STS-TXN-0016',
+                          'transaction_expired',
         'This transaction has expired.');
     }
     if (row.redemption === 'REVOKED') {
       log.debug("Leaving Transactions.revokeRefusal(). Revoked.");
-      return this.refusal(400, 'STS-TXN-0016', 'transaction_revoked',
+      return this.refusal(HttpStatus.BAD_REQUEST, 'STS-TXN-0016',
+                          'transaction_revoked',
         'This transaction was revoked.');
     }
     log.debug("Leaving Transactions.revokeRefusal(). Unavailable.");
-    return this.refusal(503, 'STS-TXN-0014', 'transaction_unavailable',
+    return this.refusal(HttpStatus.SERVICE_UNAVAILABLE, 'STS-TXN-0014',
+                        'transaction_unavailable',
       'The transaction registry could not be reached. Try again.');
   }
 

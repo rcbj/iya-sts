@@ -55,6 +55,7 @@
 const assert = require("assert");
 const ldap = require("ldapjs");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -144,7 +145,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -183,7 +184,7 @@ async function sawCode(code, before) {
 async function realmRow(id) {
   log.debug("Entering realmRow(). " + id);
   const r = await send(base + "/admin-api/realms?per=500");
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   const all = (r.body && r.body.realms) || [];
   log.debug("Leaving realmRow().");
   return { row: all.filter(function (one) {
@@ -204,7 +205,7 @@ async function configRows(realm) {
   log.debug("Entering configRows().");
   const r = await send(base + (realm ? "/realm/" + realm : "") +
                        "/admin-api/config");
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   const rows = [];
   (r.body.groups || []).forEach(function (g) {
     (g.settings || []).forEach(function (s) {
@@ -271,7 +272,8 @@ async function theRealmLayer() {
     id: badId, overrides: { "realms.pathSegment": "zone" } });
   check("a create carrying a realms.* override is refused, and no realm is " +
         "made", function () {
-    assert.strictEqual(badCreate.status, 400, badCreate.raw.slice(0, 300));
+    assert.strictEqual(badCreate.status, HttpStatus.BAD_REQUEST, badCreate.raw
+      .slice(0, 300));
     assert.ok(errorsOf(badCreate).indexOf(ON_ONE_REALM) >= 0,
               errorsOf(badCreate));
   });
@@ -285,7 +287,7 @@ async function theRealmLayer() {
     const r = await postJson(base + "/admin-api/realms/set",
                              { id: made, key: pair[0], value: pair[1] });
     check("realms/set REFUSES " + pair[0] + " on a realm", function () {
-      assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
       assert.ok(errorsOf(r).indexOf(ON_ONE_REALM) >= 0, errorsOf(r));
     });
   }
@@ -333,9 +335,11 @@ async function theRealmLayer() {
     // the like) are refused as "cannot be set on one realm" instead. Both
     // are a refusal on the realm layer, which is the claim.
     const why = errorsOf(r);
-    if (r.status === 400 && why.indexOf(RESTART_REFUSAL) >= 0) {
+    if (r.status === HttpStatus.BAD_REQUEST && why
+      .indexOf(RESTART_REFUSAL) >= 0) {
       restartSentence += 1;
-    } else if (!(r.status === 400 && why.indexOf(ON_ONE_REALM) >= 0)) {
+    } else if (!(r.status === HttpStatus.BAD_REQUEST && why
+      .indexOf(ON_ONE_REALM) >= 0)) {
       leaked.push(s.key + " (" + r.status + " " + why.slice(0, 80) + ")");
     }
   }
@@ -350,13 +354,14 @@ async function theRealmLayer() {
     { id: made, key: "global.https", value: "true" });
   check("a realm may NOT carry global.https — it binds no socket",
         function () {
-    assert.strictEqual(https.status, 400, https.raw.slice(0, 300));
+    assert.strictEqual(https.status, HttpStatus.BAD_REQUEST, https.raw.slice(0,
+      300));
   });
   const rfcOn = await postJson(base + "/admin-api/realms/set",
     { id: made, key: "oauth2.fapi", value: "off" });
   check("while a realmRuntime row (oauth2.fapi) is accepted on it",
         function () {
-    assert.strictEqual(rfcOn.status, 200, rfcOn.raw.slice(0, 300));
+    assert.strictEqual(rfcOn.status, HttpStatus.OK, rfcOn.raw.slice(0, 300));
   });
 
   const disc = await send(base + "/realm/" + made +
@@ -365,7 +370,7 @@ async function theRealmLayer() {
   check("THE READING END: a realm in RFC 9700 mode keeps the process's " +
         "scheme in its issuer — it inherits no claim about a socket it " +
         "does not bind", function () {
-    assert.strictEqual(disc.status, 200, disc.raw.slice(0, 300));
+    assert.strictEqual(disc.status, HttpStatus.OK, disc.raw.slice(0, 300));
     assert.strictEqual(new URL(disc.body.issuer).protocol,
                        new URL(plain.body.issuer).protocol);
     assert.strictEqual(disc.body.issuer, plain.body.issuer + "/realm/" + made);
@@ -388,7 +393,7 @@ async function theDomain() {
                              { id: shapeId, domain: d });
     check("A. the domain " + JSON.stringify(d.slice(0, 24)) + " is refused " +
           "400, naming the rule", function () {
-      assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
       assert.ok(/is a DNS name of at least two labels/.test(errorsOf(r)),
                 errorsOf(r));
       assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), "a code was sent");
@@ -484,12 +489,14 @@ async function theDomain() {
     { id: "rd-home-" + STAMP, domain: home });
   check("D. a domain another realm has is refused, naming that realm",
         function () {
-    assert.strictEqual(twin.status, 400, twin.raw.slice(0, 300));
+    assert.strictEqual(twin.status, HttpStatus.BAD_REQUEST, twin.raw.slice(0,
+      300));
     assert.ok(errorsOf(twin).indexOf("\"" + own + "\" realm's") >= 0,
               errorsOf(twin));
   });
   check("D. and so is the default realm's own (global.domain)", function () {
-    assert.strictEqual(asHome.status, 400, asHome.raw.slice(0, 300));
+    assert.strictEqual(asHome.status, HttpStatus.BAD_REQUEST, asHome.raw
+      .slice(0, 300));
     assert.ok(/"default" realm's \(global\.domain\)/.test(errorsOf(asHome)),
               errorsOf(asHome));
   });
@@ -506,14 +513,15 @@ async function theDomain() {
   const nested = await postJson(base + "/admin-api/realms/create",
     { id: child, domain: "dev." + ownDomain });
   check("D. ONE INSIDE ANOTHER'S IS ALLOWED", function () {
-    assert.strictEqual(nested.status, 200, nested.raw.slice(0, 300));
+    assert.strictEqual(nested.status, HttpStatus.OK, nested.raw.slice(0, 300));
   });
 
   const before101 = await codeCount("STS-CORE-0101");
   const moved = await postJson(base + "/admin-api/realms/update",
     { id: own, domain: "elsewhere-" + STAMP + ".net" });
   check("E. the domain is FIXED once the realm exists", function () {
-    assert.strictEqual(moved.status, 400, moved.raw.slice(0, 300));
+    assert.strictEqual(moved.status, HttpStatus.BAD_REQUEST, moved.raw.slice(0,
+      300));
     assert.ok(/is fixed when the realm is created/.test(errorsOf(moved)),
               errorsOf(moved));
   });
@@ -526,7 +534,7 @@ async function theDomain() {
         function () {
     assert.ok(saw101, "no STS-CORE-0101 row was recorded");
     assert.strictEqual(afterMove.domain, ownDomain);
-    assert.strictEqual(same.status, 200, same.raw.slice(0, 300));
+    assert.strictEqual(same.status, HttpStatus.OK, same.raw.slice(0, 300));
     assert.strictEqual(afterMove.name, "Renamed " + STAMP);
   });
 

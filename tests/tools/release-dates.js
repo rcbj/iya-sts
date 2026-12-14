@@ -36,6 +36,7 @@ const childProcess = require('child_process');
 const fs = require('fs');
 const https = require('https');
 const path = require('path');
+const HttpStatus = require('../../common/http_status');
 
 const log = {
   debug: function (message) {
@@ -124,7 +125,7 @@ function lastRelease(name) {
       });
       res.on('end', function () {
         try {
-          if (res.statusCode !== 200) {
+          if (res.statusCode !== HttpStatus.OK) {
             throw new Error('HTTP ' + res.statusCode);
           }
           const doc = JSON.parse(text);

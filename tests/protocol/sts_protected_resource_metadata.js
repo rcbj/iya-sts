@@ -85,6 +85,7 @@ const names = require("./random_username.js");
 // An address named in an answer, parsed rather than searched for as
 // text (`url_match.js`).
 const urls = require("./url_match.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -173,7 +174,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -225,7 +226,7 @@ async function load(realm, body) {
   log.debug("Entering load().");
   const r = await postJson(rb(realm) + LOAD, body);
   r.code = "";
-  if (r.status !== 200) {
+  if (r.status !== HttpStatus.OK) {
     r.code = await lastCode(realm, LOAD);
   }
   log.debug("Leaving load(). " + r.status + " " + r.code);
@@ -251,7 +252,7 @@ function listener() {
     if (state.handler) {
       state.handler(req, res);
     } else {
-      res.writeHead(404);
+      res.writeHead(HttpStatus.NOT_FOUND);
       res.end();
     }
   });
@@ -271,7 +272,7 @@ async function membersSection() {
   log.info("=== A. the section 2 members ===");
   const good = await load(DEV, { document: JSON.stringify(GOOD) });
   check("A. a document with every kind of member parses", function () {
-    assert.strictEqual(good.status, 200, good.raw.slice(0, 400));
+    assert.strictEqual(good.status, HttpStatus.OK, good.raw.slice(0, 400));
     assert.strictEqual(good.body.ok, true);
   });
   check("A. a member RFC 9728 does not define is listed as an extension, " +
@@ -334,7 +335,7 @@ async function membersSection() {
     const r = await load(DEV, body);
     check("A. REFUSED: " + row[2] + " (" + row[1] + "), 400 with a sentence " +
           "and no code in it", function () {
-      assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
       assert.strictEqual(r.body.ok, false);
       assert.ok((r.body.errors || []).length >= 1, r.raw.slice(0, 300));
       assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), r.raw.slice(0, 300));
@@ -347,7 +348,8 @@ async function membersSection() {
   await reset(DEV, "federation.maxResponseBytes");
   check("A. a document over federation.maxResponseBytes is refused " +
         "(STS-REG-0076)", function () {
-    assert.strictEqual(big.status, 400, big.raw.slice(0, 300));
+    assert.strictEqual(big.status, HttpStatus.BAD_REQUEST, big.raw.slice(0,
+      300));
     assert.strictEqual(big.code, "STS-REG-0076");
   });
   log.debug("Leaving membersSection().");
@@ -371,7 +373,7 @@ async function wellKnownSection(server) {
   for (const c of cases) {
     const r = await load(DEV, { document: JSON.stringify({ resource: c[0] }) });
     check("B. section 3.1's well-known URL: " + c[2], function () {
-      assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
       assert.strictEqual(r.body.resourceCheck.wellKnownUrl, c[1]);
     });
   }
@@ -387,10 +389,10 @@ async function wellKnownSection(server) {
     log.debug("Entering B handler(). " + req.url);
     if (req.url === "/.well-known/oauth-protected-resource/api" ||
         req.url === "/.well-known/oauth-protected-resource/other") {
-      res.writeHead(200, { "content-type": "application/json" });
+      res.writeHead(HttpStatus.OK, { "content-type": "application/json" });
       res.end(JSON.stringify({ resource: origin + "/api" }));
     } else {
-      res.writeHead(404);
+      res.writeHead(HttpStatus.NOT_FOUND);
       res.end();
     }
     log.debug("Leaving B handler().");
@@ -402,7 +404,8 @@ async function wellKnownSection(server) {
     "/.well-known/oauth-protected-resource/other" });
   check("B. a FETCHED document matching its well-known URL matches",
         function () {
-    assert.strictEqual(matched.status, 200, matched.raw.slice(0, 300));
+    assert.strictEqual(matched.status, HttpStatus.OK, matched.raw.slice(0,
+      300));
     assert.strictEqual(matched.body.source, "url");
     assert.strictEqual(matched.body.resourceCheck.checked, true);
     assert.strictEqual(matched.body.resourceCheck.matches, true);
@@ -410,7 +413,7 @@ async function wellKnownSection(server) {
   check("B. one describing ANOTHER resource on the same host does not — the " +
         "attack section 3.3 exists for (development imports it, warned)",
         function () {
-    assert.strictEqual(other.status, 200, other.raw.slice(0, 300));
+    assert.strictEqual(other.status, HttpStatus.OK, other.raw.slice(0, 300));
     assert.strictEqual(other.body.resourceCheck.checked, true);
     assert.strictEqual(other.body.resourceCheck.matches, false);
     assert.ok(warned(other, /section 3\.3/), JSON.stringify(
@@ -435,7 +438,7 @@ async function internalSection(server) {
       "/.well-known/oauth-protected-resource" });
     check("C. product: a fetch from " + host + " is refused as internal " +
           "(STS-REG-0080)", function () {
-      assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
       assert.strictEqual(r.code, "STS-REG-0080", r.raw.slice(0, 300));
     });
   }
@@ -542,19 +545,22 @@ async function modeSection(server) {
   const devHttp = await load(DEV, { document: httpDoc });
   check("F. development: a non-https resource is imported with a warning",
         function () {
-    assert.strictEqual(devHttp.status, 200, devHttp.raw.slice(0, 300));
+    assert.strictEqual(devHttp.status, HttpStatus.OK, devHttp.raw.slice(0,
+      300));
     assert.ok(warned(devHttp, /https scheme/),
               JSON.stringify(devHttp.body.warnings));
   });
   const prodHttp = await load(PROD, { document: httpDoc });
   check("F. product: a non-https resource is REFUSED (STS-REG-0088)",
         function () {
-    assert.strictEqual(prodHttp.status, 400, prodHttp.raw.slice(0, 300));
+    assert.strictEqual(prodHttp.status, HttpStatus.BAD_REQUEST, prodHttp.raw
+      .slice(0, 300));
     assert.strictEqual(prodHttp.code, "STS-REG-0088");
   });
   const prodGood = await load(PROD, { document: JSON.stringify(GOOD) });
   check("F. product: a pasted conforming document is fine", function () {
-    assert.strictEqual(prodGood.status, 200, prodGood.raw.slice(0, 300));
+    assert.strictEqual(prodGood.status, HttpStatus.OK, prodGood.raw.slice(0,
+      300));
   });
   // The section 3.3 mismatch's development half is section B's "another
   // resource". Its product half needs a fetch product will make, and product
@@ -568,25 +574,29 @@ async function fetchSection(server) {
   log.info("=== G. the fetch ===");
   const none = await load(DEV, {});
   check("G. no source is refused (STS-REG-0074)", function () {
-    assert.strictEqual(none.status, 400, none.raw.slice(0, 300));
+    assert.strictEqual(none.status, HttpStatus.BAD_REQUEST, none.raw.slice(0,
+      300));
     assert.strictEqual(none.code, "STS-REG-0074");
   });
   const two = await load(DEV, { document: "{}", url: "https://x.example" });
   check("G. two sources are refused rather than one being chosen " +
         "(STS-REG-0075)", function () {
-    assert.strictEqual(two.status, 400, two.raw.slice(0, 300));
+    assert.strictEqual(two.status, HttpStatus.BAD_REQUEST, two.raw.slice(0,
+      300));
     assert.strictEqual(two.code, "STS-REG-0075");
   });
   const uploaded = await load(DEV, { file: { name: "prm.json",
     text: JSON.stringify(GOOD) } });
   check("G. an upload loads and is named", function () {
-    assert.strictEqual(uploaded.status, 200, uploaded.raw.slice(0, 300));
+    assert.strictEqual(uploaded.status, HttpStatus.OK, uploaded.raw.slice(0,
+      300));
     assert.strictEqual(uploaded.body.source, "upload");
     assert.strictEqual(uploaded.body.filename, "prm.json");
   });
   const asObject = await load(DEV, { document: GOOD });
   check("G. a JSON caller may send the document as an object", function () {
-    assert.strictEqual(asObject.status, 200, asObject.raw.slice(0, 300));
+    assert.strictEqual(asObject.status, HttpStatus.OK, asObject.raw.slice(0,
+      300));
     assert.strictEqual(asObject.body.source, "pasted");
   });
 
@@ -597,21 +607,21 @@ async function fetchSection(server) {
     log.debug("Entering G handler(). " + req.url);
     switch (req.url) {
       case "/.well-known/oauth-protected-resource/api":
-        res.writeHead(200, { "content-type": "application/json" });
+        res.writeHead(HttpStatus.OK, { "content-type": "application/json" });
         res.end(local);
         break;
       case "/moved":
-        res.writeHead(302, { location: "/.well-known/" +
+        res.writeHead(HttpStatus.FOUND, { location: "/.well-known/" +
                                        "oauth-protected-resource/api" });
         res.end();
         break;
       case "/big":
-        res.writeHead(200, { "content-type": "application/json" });
+        res.writeHead(HttpStatus.OK, { "content-type": "application/json" });
         res.end(JSON.stringify({ resource: origin + "/api",
                                  resource_name: "x".repeat(5000) }));
         break;
       default:
-        res.writeHead(404);
+        res.writeHead(HttpStatus.NOT_FOUND);
         res.end();
         break;
     }
@@ -623,7 +633,8 @@ async function fetchSection(server) {
   const fetched = await load(DEV, { url: wellKnown });
   check("G. development: a document is fetched from this job's listener and " +
         "matches its well-known URL", function () {
-    assert.strictEqual(fetched.status, 200, fetched.raw.slice(0, 300));
+    assert.strictEqual(fetched.status, HttpStatus.OK, fetched.raw.slice(0,
+      300));
     assert.strictEqual(fetched.body.source, "url");
     assert.strictEqual(fetched.body.url, wellKnown);
     assert.strictEqual(fetched.body.resourceCheck.matches, true);
@@ -631,12 +642,14 @@ async function fetchSection(server) {
   });
   const moved = await load(DEV, { url: origin + "/moved" });
   check("G. a redirect is not followed (STS-REG-0082)", function () {
-    assert.strictEqual(moved.status, 400, moved.raw.slice(0, 300));
+    assert.strictEqual(moved.status, HttpStatus.BAD_REQUEST, moved.raw.slice(0,
+      300));
     assert.strictEqual(moved.code, "STS-REG-0082");
   });
   const missing = await load(DEV, { url: origin + "/nothing" });
   check("G. a 404 is refused (STS-REG-0083)", function () {
-    assert.strictEqual(missing.status, 400, missing.raw.slice(0, 300));
+    assert.strictEqual(missing.status, HttpStatus.BAD_REQUEST, missing.raw
+      .slice(0, 300));
     assert.strictEqual(missing.code, "STS-REG-0083");
   });
   await setting(DEV, "federation.maxResponseBytes", 1024);
@@ -644,7 +657,8 @@ async function fetchSection(server) {
   await reset(DEV, "federation.maxResponseBytes");
   check("G. a body over the cap is refused while it is read (STS-REG-0084)",
         function () {
-    assert.strictEqual(big.status, 400, big.raw.slice(0, 300));
+    assert.strictEqual(big.status, HttpStatus.BAD_REQUEST, big.raw.slice(0,
+      300));
     assert.strictEqual(big.code, "STS-REG-0084");
   });
   await setting(DEV, "federation.outbound", false);
@@ -653,7 +667,8 @@ async function fetchSection(server) {
   await reset(DEV, "federation.outbound");
   check("G. federation.outbound off: refused (STS-REG-0078), and nothing " +
         "was dialled", function () {
-    assert.strictEqual(off.status, 400, off.raw.slice(0, 300));
+    assert.strictEqual(off.status, HttpStatus.BAD_REQUEST, off.raw.slice(0,
+      300));
     assert.strictEqual(off.code, "STS-REG-0078");
     assert.strictEqual(server.hits - before, 0);
   });
@@ -662,7 +677,7 @@ async function fetchSection(server) {
   const insecureOff = await load(DEV, { url: wellKnown });
   check("G. plain http with federation.outboundAllowHttp off is refused " +
         "before anything is dialled (STS-REG-0079)", function () {
-    assert.strictEqual(insecureOff.status, 400,
+    assert.strictEqual(insecureOff.status, HttpStatus.BAD_REQUEST,
                        insecureOff.raw.slice(0, 300));
     assert.strictEqual(insecureOff.code, "STS-REG-0079");
     assert.strictEqual(server.hits - before, 0);
@@ -679,7 +694,8 @@ async function fetchSection(server) {
   check("G. PRODUCT: plain http is refused whatever " +
         "federation.outboundAllowHttp says (STS-REG-0079, naming product " +
         "mode), and nothing is dialled", function () {
-    assert.strictEqual(plain.status, 400, plain.raw.slice(0, 300));
+    assert.strictEqual(plain.status, HttpStatus.BAD_REQUEST, plain.raw.slice(0,
+      300));
     assert.strictEqual(plain.code, "STS-REG-0079");
     assert.ok(/product mode/.test(plain.raw), plain.raw.slice(0, 300));
   });
@@ -687,14 +703,16 @@ async function fetchSection(server) {
                                                            "https:") });
   check("G. PRODUCT: the same listener over https is refused as an " +
         "internal address (STS-REG-0080)", function () {
-    assert.strictEqual(secure.status, 400, secure.raw.slice(0, 300));
+    assert.strictEqual(secure.status, HttpStatus.BAD_REQUEST, secure.raw
+      .slice(0, 300));
     assert.strictEqual(secure.code, "STS-REG-0080");
   });
   const byName = await load(PROD, { url: "https://localhost:" + server.port +
                                          "/x" });
   check("G. PRODUCT: and a NAME resolving to loopback is refused the same " +
         "way", function () {
-    assert.strictEqual(byName.status, 400, byName.raw.slice(0, 300));
+    assert.strictEqual(byName.status, HttpStatus.BAD_REQUEST, byName.raw
+      .slice(0, 300));
     assert.strictEqual(byName.code, "STS-REG-0080");
   });
   check("G. PRODUCT: NO REQUEST REACHED THIS JOB'S LISTENER, which is the " +
@@ -736,12 +754,12 @@ async function createSection() {
     const id = "prm-refused-" + i;
     const r = await postJson(api + "/create", { identifier: id, name: id,
       protocols: ["oauth2"], fields: cases[i][0] });
-    const code = r.status === 200 ? "" :
+    const code = r.status === HttpStatus.OK ? "" :
       await lastCode(DEV, "/admin-api/applications/create");
     const read = await send(api + "?application=" + id);
     check("J. a CREATE refuses " + cases[i][2] + " (" + cases[i][1] + ") " +
           "and writes nothing", function () {
-      assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
       assert.strictEqual(code, cases[i][1], r.raw.slice(0, 300));
       assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), r.raw.slice(0, 300));
       // `?application=` answers the one application's view, `found` false
@@ -760,7 +778,7 @@ async function createSection() {
                 ".well-known/oauth-protected-resource" } });
   check("J. a create carrying everything an import proposes is accepted",
         function () {
-    assert.strictEqual(made.status, 200, made.raw.slice(0, 400));
+    assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 400));
   });
   const read = await send(api + "?application=prm-created");
   check("J. the document and the permissions are on the entry", function () {
@@ -773,7 +791,8 @@ async function createSection() {
   const badCode = await lastCode(DEV, "/admin-api/applications/set");
   check("J. an UPDATE refuses a document with no resource too " +
         "(STS-REG-0089)", function () {
-    assert.strictEqual(badUpdate.status, 400, badUpdate.raw.slice(0, 300));
+    assert.strictEqual(badUpdate.status, HttpStatus.BAD_REQUEST, badUpdate.raw
+      .slice(0, 300));
     assert.strictEqual(badCode, "STS-REG-0089");
   });
   const coded = await postJson(api + "/add", { application: "prm-created",
@@ -782,7 +801,8 @@ async function createSection() {
   check("J. an UPDATE refuses a permission description that contains an " +
         "operator error code (STS-REG-0367), without repeating the code",
         function () {
-    assert.strictEqual(coded.status, 400, coded.raw.slice(0, 300));
+    assert.strictEqual(coded.status, HttpStatus.BAD_REQUEST, coded.raw.slice(0,
+      300));
     assert.strictEqual(codedCode, "STS-REG-0367");
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(coded.raw), coded.raw.slice(0, 300));
   });
@@ -792,7 +812,8 @@ async function createSection() {
   const nameCode = await lastCode(DEV, "/admin-api/applications/add");
   check("J. an UPDATE refuses a permission name that is an operator error " +
         "code (STS-REG-0367)", function () {
-    assert.strictEqual(codedName.status, 400, codedName.raw.slice(0, 300));
+    assert.strictEqual(codedName.status, HttpStatus.BAD_REQUEST, codedName.raw
+      .slice(0, 300));
     assert.strictEqual(nameCode, "STS-REG-0367");
   });
   const after = await send(api + "?application=prm-created");

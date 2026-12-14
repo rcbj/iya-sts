@@ -51,6 +51,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'oauth_model_wire',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 const wireRandom = require('./protocol/wire_random.js');
 
 const ROOT = path.join(__dirname, '..');
@@ -208,7 +209,7 @@ function childMain() {
         received.push({ method: req.method,
                         type: String(req.headers['content-type'] || ''),
                         body: text });
-        res.writeHead(200, { 'cache-control': 'no-store' });
+        res.writeHead(HttpStatus.OK, { 'cache-control': 'no-store' });
         res.end();
       });
     });
@@ -1164,7 +1165,10 @@ function capture() {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', OW_ROOT: ROOT, OW_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

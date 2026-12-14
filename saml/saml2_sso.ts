@@ -171,6 +171,7 @@ import ClosedSets = require('../common/closed_sets');
 import stsCrypto = require('../common/crypto');
 import app = require('../common/app');
 import helpers = require('../common/helpers');
+import signaturePolicy = require('../common/signature_policy');
 import InstanceSlot = require('../common/instance_slot');
 // The input validator. A LEAF (rule 3): it registers no route and closes no
 // cycle.
@@ -255,6 +256,7 @@ import capabilities = require('../cluster/cluster_capabilities');
 // THE ARTIFACT STORE'S ROW ON `/admin/caches` AND ITS BOUND (#614): a leaf
 // over `config`, so this require closes no cycle and moves no route.
 import cacheRegistry = require('../common/cache_registry');
+import HttpStatus = require('../common/http_status');
 
 // --- the vocabulary --------------------------------------------------------
 // EVERY URI BELOW IS A TERM OF `models/saml/saml2.tsp` (#1579), asked for by
@@ -729,6 +731,13 @@ class Saml2Sso {
     const resolveArtifact = this.resolveArtifact.bind(this);
     const singleLogout = this.singleLogout.bind(this);
     log.debug("Entering Saml2Sso.registerRoutes().");
+    // EVERY /saml2 ROUTE IS THE SAML 2.0 XML SURFACE (#2696): what it signs,
+    // verifies, encrypts and decrypts follows saml2.*.
+    // A test's stand-in registrar may have no `use`.
+    if (typeof (app as any).use === 'function') {
+      (app as any).use([BASE_PATH],
+        signaturePolicy.xmlSurfaceMiddleware('saml2'));
+    }
     // **THIS IS THE FIFTH SCRIPTED PAGE IN THIS SERVICE AND THE ARGUMENT IS
     // MADE AGAIN RATHER THAN BY ANALOGY**, which is what the root CLAUDE.md
     // asks for. `app.js` sets `script-src 'none'` on every response, and the
@@ -771,7 +780,7 @@ class Saml2Sso {
       const view = self.descriptionView(req);
       if (DescriptionPages.asksForJson(req,
             String(req.query.format || '').toLowerCase() === 'json')) {
-        res.status(200).set('Cache-Control', 'no-store').json(view);
+        res.status(HttpStatus.OK).set('Cache-Control', 'no-store').json(view);
         log.debug("Leaving the SAML 2.0 description page. JSON.");
         return;
       }
@@ -975,7 +984,7 @@ class Saml2Sso {
       return false;
     }
     errorCodes.mark(res, 'STS-SAML-0082');
-    res.status(404)
+    res.status(HttpStatus.NOT_FOUND)
        .type('text/plain')
        .set('Cache-Control', 'no-store')
        // The name as ClosedSets.saidName() says one: a caller's markup is
@@ -1652,7 +1661,8 @@ class Saml2Sso {
                                               username: username });
     const code = String(errorCodes.codeOf(res) || '');
     const signOut = String(req.path || '').indexOf(SLO_PATH) >= 0;
-    const heading = status === 503 ? t.text('samlErrors.title.busy')
+    const heading = status === HttpStatus.SERVICE_UNAVAILABLE ? t
+      .text('samlErrors.title.busy')
       : (signOut ? t.text('samlErrors.title.signOut')
                  : t.text('samlErrors.title.signIn'));
     ErrorPage.send(res, {
@@ -2620,7 +2630,7 @@ class Saml2Sso {
               app.contentSecurityPolicy({
                 'script-src': scripts.sources() }));
     }
-    res.status(200)
+    res.status(HttpStatus.OK)
        .type('text/html')
        .set('Cache-Control', 'no-store')
        .send(this.page(title, inner, t));
@@ -2804,7 +2814,7 @@ class Saml2Sso {
              config.value('saml2.maxArtifacts') + ') unresolved artifacts, ' +
              'and a full store refuses rather than forget one.');
     errorCodes.mark(res, 'STS-SAML-0110');
-    this.samlError(res, 503, 'Busy — SAML 2.0',
+    this.samlError(res, HttpStatus.SERVICE_UNAVAILABLE, 'Busy — SAML 2.0',
       'This service is holding as many unresolved SAML artifacts as it is ' +
       'configured to (saml2.maxArtifacts), so it cannot issue another one ' +
       'until some are resolved or expire. Nothing was sent to the service ' +
@@ -2903,8 +2913,9 @@ class Saml2Sso {
       // A browser document navigation stops on the notice instead
       // (ASVS 5.0.0 3.7.3, #2518). Off, or not a browser, the 303 is
       // the binding's hop.
-      if (!RedirectNotice.redirect(res, 303, url)) {
-        res.set('Cache-Control', 'no-store').redirect(303, url);
+      if (!RedirectNotice.redirect(res, HttpStatus.SEE_OTHER, url)) {
+        res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                      url);
       }
       log.debug("Leaving Saml2Sso.deliver(). By artifact.");
       return;
@@ -2932,8 +2943,9 @@ class Saml2Sso {
                  'ProtocolBinding=HTTP-POST or HTTP-Artifact instead.');
       }
       // The same notice as the artifact hop (ASVS 5.0.0 3.7.3, #2518).
-      if (!RedirectNotice.redirect(res, 303, url)) {
-        res.set('Cache-Control', 'no-store').redirect(303, url);
+      if (!RedirectNotice.redirect(res, HttpStatus.SEE_OTHER, url)) {
+        res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                      url);
       }
       log.debug("Leaving Saml2Sso.deliver(). By redirect.");
       return;
@@ -3144,7 +3156,8 @@ class Saml2Sso {
                 "expired.");
       errorCodes.mark(res, 'STS-SAML-0001');
       log.debug("Leaving Saml2Sso.singleSignOnChecked().");
-      return this.samlError(res, 400, 'This sign-in request has expired',
+      return this.samlError(res, HttpStatus.BAD_REQUEST,
+                            'This sign-in request has expired',
         'A request is held for ' + config.value('saml2.requestTtlMin') + ' ' +
         'minute(s) (saml2.requestTtlMin) while the browser is at the sign-in ' +
         'screen. Start the AuthnRequest again from the service provider.');
@@ -3155,7 +3168,8 @@ class Saml2Sso {
       log.debug("Leaving Saml2Sso.singleSignOnChecked(). " +
                 "No SAMLRequest, so it " +
                 "describes itself.");
-      return this.sendPage(res, 200, 'SAML 2.0 Single Sign-On service',
+      return this.sendPage(res, HttpStatus.OK,
+                           'SAML 2.0 Single Sign-On service',
                            this.describeSsoPage(base, scoped));
     }
 
@@ -3178,7 +3192,8 @@ class Saml2Sso {
                 "read.");
       errorCodes.mark(res, 'STS-SAML-0002');
       log.debug("Leaving Saml2Sso.singleSignOnChecked().");
-      return this.samlError(res, 400, 'That is not an AuthnRequest',
+      return this.samlError(res, HttpStatus.BAD_REQUEST,
+                            'That is not an AuthnRequest',
         request.why + '. The Single Sign-On service reads ' +
         '<samlp:AuthnRequest> (saml-core-2.0-os section 3.4.1); a ' +
         '<samlp:LogoutRequest> goes to ' +
@@ -3217,7 +3232,8 @@ class Saml2Sso {
         errorCodes.mark(res, 'STS-SAML-0103');
         log.debug("Leaving Saml2Sso.singleSignOnChecked(). The service " +
                   "provider is not registered.");
-        return this.samlError(res, 403, 'That service provider is not ' +
+        return this.samlError(res, HttpStatus.FORBIDDEN,
+                              'That service provider is not ' +
                               'registered',
           (named ? 'The AuthnRequest\'s Issuer is "' + named + '", and no '
                  : 'The AuthnRequest names no Issuer, so no ') +
@@ -3254,7 +3270,8 @@ class Saml2Sso {
         errorCodes.mark(res, checked.refusal.errorCode || 'STS-SAML-0061');
         log.debug("Leaving Saml2Sso.singleSignOnChecked(). The signature was " +
                   "refused.");
-        return this.samlError(res, 403, checked.refusal.title ||
+        return this.samlError(res, HttpStatus.FORBIDDEN, checked.refusal
+          .title ||
                               'That AuthnRequest\'s signature is not accepted',
                               checked.refusal.why, undefined,
         { sp: request.issuer || scoped.entityId, relayState: relayState });
@@ -3320,7 +3337,8 @@ class Saml2Sso {
         log.debug("Leaving Saml2Sso.singleSignOnChecked(). " +
                   refusal.errorCode);
         // error-code: none — marked above: refusal.errorCode is 0085–0089.
-        return this.samlError(res, 400, refusal.title, refusal.why, undefined,
+        return this.samlError(res, HttpStatus.BAD_REQUEST, refusal.title,
+                              refusal.why, undefined,
           { sp: request.issuer || scoped.entityId, relayState: relayState });
       }
     }
@@ -3352,7 +3370,7 @@ class Saml2Sso {
                 "Held and redirected so the " +
                 "session cookie is visible.");
       return res.set('Cache-Control', 'no-store')
-                .redirect(303,
+                .redirect(HttpStatus.SEE_OTHER,
                           req.path + '?rid=' + encodeURIComponent(record.id));
     }
 
@@ -3364,7 +3382,8 @@ class Saml2Sso {
                 "issuer.");
       errorCodes.mark(res, 'STS-SAML-0003');
       log.debug("Leaving Saml2Sso.singleSignOnChecked().");
-      return this.samlError(res, 400, 'The AuthnRequest names no issuer',
+      return this.samlError(res, HttpStatus.BAD_REQUEST,
+                            'The AuthnRequest names no issuer',
         'A <saml:Issuer> is what says which service provider this request is ' +
         'from, and it becomes the assertion\'s audience restriction. An ' +
         'assertion with no audience is one any service provider would be ' +
@@ -3413,7 +3432,8 @@ class Saml2Sso {
       errorCodes.mark(res, consumedAcs.errorCode || 'STS-SAML-0070');
       log.debug("Leaving Saml2Sso.singleSignOnChecked(). Not a registered " +
                 "assertion consumer service.");
-      return this.samlError(res, 400, 'That assertion consumer service is ' +
+      return this.samlError(res, HttpStatus.BAD_REQUEST,
+                            'That assertion consumer service is ' +
                                       'not registered', consumedAcs.why,
         undefined,
         { sp: spEntityId, acs: request.acsUrl, relayState: relayState });
@@ -3437,7 +3457,8 @@ class Saml2Sso {
                 "service is not registered.");
       errorCodes.mark(res, errorCodes.codeOf(acsWhere) || 'STS-SAML-0005');
       log.debug("Leaving Saml2Sso.singleSignOnChecked().");
-      return this.samlError(res, 400, 'That assertion consumer service is ' +
+      return this.samlError(res, HttpStatus.BAD_REQUEST,
+                            'That assertion consumer service is ' +
                                       'not registered', acsWhere.why, undefined,
         { sp: spEntityId, acs: request.acsUrl, relayState: relayState });
     }
@@ -3447,7 +3468,8 @@ class Saml2Sso {
                 "absolute.");
       errorCodes.mark(res, 'STS-SAML-0006');
       log.debug("Leaving Saml2Sso.singleSignOnChecked().");
-      return this.samlError(res, 400, 'The assertion consumer service URL ' +
+      return this.samlError(res, HttpStatus.BAD_REQUEST,
+                            'The assertion consumer service URL ' +
                                       'must be absolute',
         'It is "' + acsUrl + '". The response is delivered to that address ' +
         'by form POST, by redirect or as an artifact, and a relative value ' +
@@ -3461,7 +3483,7 @@ class Saml2Sso {
                 "ProtocolBinding was asked for.");
       errorCodes.mark(res, 'STS-SAML-0007');
       log.debug("Leaving Saml2Sso.singleSignOnChecked().");
-      return this.samlError(res, 400,
+      return this.samlError(res, HttpStatus.BAD_REQUEST,
                             'That response binding is not implemented',
         'This request asked for ProtocolBinding="' + wanted.error + '". This ' +
         'identity provider delivers a response over HTTP POST, HTTP Redirect ' +
@@ -3815,7 +3837,8 @@ class Saml2Sso {
                 "To the sign-in screen, " +
                 "returning to " +
                 returnTo + ".");
-      return res.set('Cache-Control', 'no-store').redirect(303, where);
+      return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                           where);
     }
 
     // BACK FROM THE ONE TRIP, and what it did not achieve is REPORTED rather
@@ -3975,7 +3998,8 @@ class Saml2Sso {
       });
       log.debug("Leaving Saml2Sso.singleSignOnChecked(). A re-prompt for " +
                 "an allowed sign-in mechanism.");
-      return res.set('Cache-Control', 'no-store').redirect(303, whereAgain);
+      return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                           whereAgain);
     }
     if (!roleAnswer.allowed) {
       log.info('saml2: the issuance policy refused an assertion for "' +
@@ -4045,7 +4069,8 @@ class Saml2Sso {
       this.deps.authn.holdPresentation(session);
       log.debug("Leaving Saml2Sso.singleSignOnChecked(). To the consent " +
                 "screen.");
-      return res.set('Cache-Control', 'no-store').redirect(303, toScreen);
+      return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                           toScreen);
     }
     if (consentStep.action === 'refuse') {
       pendingRequests.delete(String(params.rid || ''));
@@ -4159,7 +4184,8 @@ class Saml2Sso {
     if (!spEntityId) {
       errorCodes.mark(res, 'STS-SAML-0092');
       log.debug("Leaving Saml2Sso.unsolicitedSignOn(). No service provider.");
-      return this.samlError(res, 400, 'Which service provider?',
+      return this.samlError(res, HttpStatus.BAD_REQUEST,
+                            'Which service provider?',
         'An unsolicited sign-in names the service provider it is for, as ' +
         'providerId or as the path segment, because that entityID is the ' +
         'assertion\'s audience.');
@@ -4179,7 +4205,8 @@ class Saml2Sso {
       log.info('saml2: refused an identity-provider-initiated sign-in to "' +
                spEntityId + '": saml2.idpInitiatedSso is off for it.');
       log.debug("Leaving Saml2Sso.unsolicitedSignOn(). Turned off.");
-      return this.samlError(res, 403, 'Identity-provider-initiated sign-in ' +
+      return this.samlError(res, HttpStatus.FORBIDDEN,
+                            'Identity-provider-initiated sign-in ' +
                                       'is turned off for this service provider',
         'saml2.idpInitiatedSso is off for "' + spEntityId + '" (the realm ' +
         'setting, or saml2IdpInitiatedSso on its entry), so this identity ' +
@@ -4197,7 +4224,8 @@ class Saml2Sso {
     if (askedFor && !asked) {
       errorCodes.mark(res, 'STS-SAML-0093');
       log.debug("Leaving Saml2Sso.unsolicitedSignOn(). Unknown binding.");
-      return this.samlError(res, 400, 'That binding is not one a Response ' +
+      return this.samlError(res, HttpStatus.BAD_REQUEST,
+                            'That binding is not one a Response ' +
                                       'goes on',
         'binding="' + askedFor + '": an unsolicited Response goes on ' +
         'HTTP-POST, HTTP-POST-SimpleSign or HTTP-Artifact — never ' +
@@ -4213,7 +4241,8 @@ class Saml2Sso {
     if (consumed.consumed && !consumed.ok) {
       errorCodes.mark(res, consumed.errorCode || 'STS-SAML-0070');
       log.debug("Leaving Saml2Sso.unsolicitedSignOn(). Not registered ACS.");
-      return this.samlError(res, 400, 'That assertion consumer service is ' +
+      return this.samlError(res, HttpStatus.BAD_REQUEST,
+                            'That assertion consumer service is ' +
                                       'not registered', consumed.why, undefined,
         { sp: spEntityId, acs: shire, binding: asked });
     }
@@ -4231,7 +4260,8 @@ class Saml2Sso {
     if (!acsUrl || !/^https?:\/\//i.test(acsUrl)) {
       errorCodes.mark(res, errorCodes.codeOf(where) || 'STS-SAML-0005');
       log.debug("Leaving Saml2Sso.unsolicitedSignOn(). No ACS.");
-      return this.samlError(res, 400, 'There is nowhere to send it',
+      return this.samlError(res, HttpStatus.BAD_REQUEST,
+                            'There is nowhere to send it',
         where.ok ? 'This service provider has no registered assertion ' +
                    'consumer service and the link named no shire.'
                  : String(where.why || ''), undefined,
@@ -4276,7 +4306,8 @@ class Saml2Sso {
       });
       log.debug("Leaving Saml2Sso.unsolicitedSignOn(). To the sign-in " +
                 "screen.");
-      return res.set('Cache-Control', 'no-store').redirect(303, where2);
+      return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                           where2);
     }
     this.recordServiceProvider({
       identifier: spEntityId, kind: 'saml2-service-provider',
@@ -4326,7 +4357,8 @@ class Saml2Sso {
       });
       log.debug("Leaving Saml2Sso.unsolicitedSignOn(). A re-prompt for an " +
                 "allowed sign-in mechanism.");
-      return res.set('Cache-Control', 'no-store').redirect(303, whereAgain);
+      return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                           whereAgain);
     }
     // A STEP-UP ON RISK IS A SIGN-IN, NOT AN ERROR (#62 P3, #711) — exactly
     // the authorization endpoint's branch (oauth-oidc/oauth2.ts): the policy
@@ -4355,7 +4387,8 @@ class Saml2Sso {
         protocol: 'SAML 2.0'
       });
       log.debug("Leaving Saml2Sso.unsolicitedSignOn(). A step-up on risk.");
-      return res.set('Cache-Control', 'no-store').redirect(303, stepUp);
+      return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                           stepUp);
     }
     if (!roleAnswer.allowed) {
       // A realm being removed (#262) is its own code; a mechanism (#457,
@@ -4415,7 +4448,8 @@ class Saml2Sso {
       this.deps.authn.holdPresentation(session);
       log.debug("Leaving Saml2Sso.unsolicitedSignOn(). To the consent " +
                 "screen.");
-      return res.set('Cache-Control', 'no-store').redirect(303, toScreen);
+      return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                           toScreen);
     }
     if (consentStep.action === 'refuse') {
       errorCodes.mark(res, 'STS-SAML-0120');
@@ -4529,7 +4563,7 @@ class Saml2Sso {
       const envelope = self.soapEnvelope(response.xml);
       logArtifact('SAML 2.0 attribute query Response', 'as returned over ' +
                   'SOAP', envelope);
-      res.status(200)
+      res.status(HttpStatus.OK)
          .type('text/xml; charset=utf-8')
          .set('Cache-Control', 'no-store')
          .send(envelope);
@@ -5155,7 +5189,7 @@ class Saml2Sso {
       // is a SAML-layer refusal, and collapsing the two makes a service
       // provider's client throw a transport error where it should be reading a
       // status code.
-      res.status(200)
+      res.status(HttpStatus.OK)
          .type('text/xml; charset=utf-8')
          .set('Cache-Control', 'no-store')
          .send(envelope);
@@ -5762,7 +5796,8 @@ class Saml2Sso {
                                'STS-SAML-0061');
           log.debug("Leaving Saml2Sso.singleLogout(). A LogoutResponse's " +
                     "signature was refused.");
-          return this.samlError(res, 403, checkedAnswer.refusal.title ||
+          return this.samlError(res, HttpStatus.FORBIDDEN, checkedAnswer.refusal
+            .title ||
                                 'That LogoutResponse\'s signature is not ' +
                                 'accepted',
                                 checkedAnswer.refusal.why, undefined,
@@ -5775,7 +5810,7 @@ class Saml2Sso {
       // data and stays as it was written. No language chooser: drawing it
       // again would mean the LogoutResponse arriving again.
       const t = PageLocale.forPage({ application: answerFrom || '' });
-      return this.sendPage(res, 200,
+      return this.sendPage(res, HttpStatus.OK,
         t.text('handoff.saml2.logoutResponse.title'),
         '<h1>' + t.html('handoff.saml2.logoutResponse.heading') +
         '</h1><div class="ok">' + t.html('handoff.saml2.logoutResponse.ok') +
@@ -5807,7 +5842,8 @@ class Saml2Sso {
       log.debug("Leaving Saml2Sso.singleLogout(). " + readLogout.detail);
       errorCodes.mark(res, 'STS-SAML-0019');
       log.debug("Leaving Saml2Sso.singleLogout().");
-      return this.samlError(res, 400, 'That is not a LogoutRequest',
+      return this.samlError(res, HttpStatus.BAD_REQUEST,
+                            'That is not a LogoutRequest',
                             readLogout.detail);
     }
     const doc = readLogout.value;
@@ -5816,7 +5852,8 @@ class Saml2Sso {
       log.debug("Leaving Saml2Sso.singleLogout(). It is not a LogoutRequest.");
       errorCodes.mark(res, 'STS-SAML-0019');
       log.debug("Leaving Saml2Sso.singleLogout().");
-      return this.samlError(res, 400, 'That is not a LogoutRequest',
+      return this.samlError(res, HttpStatus.BAD_REQUEST,
+                            'That is not a LogoutRequest',
         'This endpoint reads <samlp:LogoutRequest> (saml-core-2.0-os section ' +
         '3.7.1). An <samlp:AuthnRequest> goes to ' + SSO_PATH + '.');
     }
@@ -5835,7 +5872,8 @@ class Saml2Sso {
       errorCodes.mark(res, 'STS-SAML-0104');
       log.debug("Leaving Saml2Sso.singleLogout(). The service provider is " +
                 "not registered.");
-      return this.samlError(res, 403, 'That service provider is not ' +
+      return this.samlError(res, HttpStatus.FORBIDDEN,
+                            'That service provider is not ' +
                             'registered',
         (spEntityId ? 'The LogoutRequest\'s Issuer is "' + spEntityId +
                       '", and no '
@@ -5857,7 +5895,8 @@ class Saml2Sso {
       errorCodes.mark(res, checkedLogout.refusal.errorCode || 'STS-SAML-0061');
       log.debug("Leaving Saml2Sso.singleLogout(). The signature was " +
                 "refused.");
-      return this.samlError(res, 403, checkedLogout.refusal.title ||
+      return this.samlError(res, HttpStatus.FORBIDDEN, checkedLogout.refusal
+        .title ||
                             'That LogoutRequest\'s signature is not accepted',
                             checkedLogout.refusal.why + ' The session was ' +
                             'NOT ended.', undefined, { sp: spEntityId });
@@ -5881,7 +5920,7 @@ class Saml2Sso {
       log.debug("Leaving Saml2Sso.singleLogout(). Its envelope was " +
                 "refused.");
       // error-code: none — marked above: STS-SAML-0085, 0086 or 0087.
-      return this.samlError(res, 400, logoutEnvelope.title,
+      return this.samlError(res, HttpStatus.BAD_REQUEST, logoutEnvelope.title,
                             logoutEnvelope.why + ' The session was NOT ' +
                             'ended.', undefined, { sp: spEntityId });
     }
@@ -5920,7 +5959,7 @@ class Saml2Sso {
         errorCodes.mark(res, errorCodes.codeOf(decrypted) === 'STS-KEYS-0070'
           ? 'STS-KEYS-0070' : 'STS-SAML-0020');
         log.debug("Leaving Saml2Sso.singleLogout().");
-        return this.samlError(res, 400,
+        return this.samlError(res, HttpStatus.BAD_REQUEST,
                               'That EncryptedID could not be decrypted',
           // Plain text since #1327: the detail is shown as data, escaped
           // once by the page (it was escaped twice before).
@@ -6037,7 +6076,8 @@ class Saml2Sso {
       const t = PageLocale.forPage({
         application: spEntityId,
         username: (session && session.user && session.user.username) || '' });
-      return this.sendPage(res, 200, t.text('handoff.saml2.signedOut.title'),
+      return this.sendPage(res, HttpStatus.OK, t
+        .text('handoff.saml2.signedOut.title'),
         '<h1>' + t.html('handoff.common.signedOut') + '</h1>' +
         '<div class="ok">' + (session
           ? t.html('handoff.saml2.sessionEnded', { username:
@@ -6324,7 +6364,8 @@ class Saml2Sso {
         t.html('handoff.common.relayState',
                { relayState: String(params.RelayState) }) +
         '</div></div>' : '');
-    this.sendPage(res, 200, t.text('handoff.saml2.signedOut.title'), inner,
+    this.sendPage(res, HttpStatus.OK, t.text('handoff.saml2.signedOut.title'),
+                                             inner,
                   t);
     log.debug("Leaving Saml2Sso.identityProviderInitiatedLogout(). " +
               names.length + " " +
@@ -6689,7 +6730,7 @@ class Saml2Sso {
     // Signed off the event loop for a realm key in the HSM (#1955 P8
     // follow-up).
     const document = await this.metadataForAsync(base, scoped.entityId);
-    res.status(200)
+    res.status(HttpStatus.OK)
        .type('application/samlmetadata+xml')
        .set('Cache-Control', 'no-store')
        .send(document);

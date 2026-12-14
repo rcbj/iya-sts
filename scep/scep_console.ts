@@ -48,6 +48,7 @@
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 const { log, baseUrlOf } = helpers;
 import config = require('../common/config');
 import errorCodes = require('../common/error_codes');
@@ -635,7 +636,7 @@ class ScepConsole {
       const url = baseUrlOf(ctx.req, 'scep') + '/enroll/scep/' + made.profile;
       const plainUrl = this.plainUrlOf(made.profile);
       monitor.record('scep', { operation: 'create-challenge',
-                               outcome: 'credential', status: 200,
+                               outcome: 'credential', status: HttpStatus.OK,
                                profile: made.profile,
                                principal: actor || ctx.via || '',
                                target: core.entryUri(made.target) });
@@ -685,7 +686,7 @@ class ScepConsole {
                             done.errors);
       }
       monitor.record('scep', { operation: 'revoke-certificate',
-                               outcome: 'revoked', status: 200,
+                               outcome: 'revoked', status: HttpStatus.OK,
                                principal: actor || ctx.via || '',
                                target: core.entryUri(done.entry),
                                serialHex: done.serialHex });

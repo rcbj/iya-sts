@@ -49,6 +49,7 @@ const registry = require("./sts_applications.js");
 const facts = require("./service_facts.js");
 const testCa = require("./outbound_test_ca.js");
 const portalSignin = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -170,7 +171,7 @@ async function hop(who, method, url, opts) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await hop(null, "POST", url, { json: payload || {} });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -185,7 +186,8 @@ async function sweepNow() {
   log.debug("Entering sweepNow().");
   const queued = await hop(null, "POST", api + "/scheduler/run",
                            { json: { job: "oauth2.ciba-sweep" } });
-  assert.ok((queued.status === 200 || queued.status === 202) &&
+  assert.ok((queued.status === HttpStatus.OK || queued
+    .status === HttpStatus.ACCEPTED) &&
             queued.json && queued.json.runId,
             "oauth2.ciba-sweep did not run: " + queued.status + " " +
             queued.text.slice(0, 300));
@@ -277,20 +279,20 @@ async function lifeSection(product, browser) {
                              "carrier-pigeon" });
   check("7.1a. registration: an unknown delivery mode is refused " +
         "invalid_client_metadata", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(r.json.error, "invalid_client_metadata");
   });
   r = await register({ backchannel_token_delivery_mode: "ping" });
   check("7.1b. and ping with no client_notification_endpoint (section 4)",
         function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(r.json.error, "invalid_client_metadata");
   });
   r = await register({ backchannel_token_delivery_mode: "ping",
     backchannel_client_notification_endpoint: "https://rp.ciba.example/n",
     backchannel_user_code_parameter: true });
   check("7.1c. a ping client's members are kept and read back", function () {
-    assert.strictEqual(r.status, 201, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.text.slice(0, 300));
     assert.strictEqual(r.json.backchannel_token_delivery_mode, "ping");
     assert.strictEqual(r.json.backchannel_client_notification_endpoint,
                        "https://rp.ciba.example/n");
@@ -307,8 +309,10 @@ async function lifeSection(product, browser) {
            "put the bound back");
   check("7.2b. past the per-person bound, access_denied (403, CIBA Core " +
         "section 13)", function () {
-    assert.strictEqual(firstOne.status, 200, firstOne.text.slice(0, 300));
-    assert.strictEqual(second.status, 403, second.text.slice(0, 300));
+    assert.strictEqual(firstOne.status, HttpStatus.OK, firstOne.text.slice(0,
+      300));
+    assert.strictEqual(second.status, HttpStatus.FORBIDDEN, second.text.slice(0,
+      300));
     assert.strictEqual(second.json.error, "access_denied");
   });
   const otherId = firstOne.json.auth_req_id;
@@ -515,7 +519,7 @@ async function test() {
   const id = r.json && r.json.auth_req_id;
   check("the acknowledgement: auth_req_id, expires_in and interval",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     // 32 random octets, and in the `cells` mode the minting cell's
     // twelve-character locator after them (common/cell_locator.ts, stamp()).
     assert.ok(/^[A-Za-z0-9_-]{43}(?:[A-Za-z0-9_-]{12})?$/.test(id), id);
@@ -533,10 +537,10 @@ async function test() {
   const approved = await answerOnPortal(browser, id, "approve");
   check("the person sees the request with its binding message on " +
         "/portal/ciba, and approves it", function () {
-    assert.strictEqual(approved.page.status, 200,
+    assert.strictEqual(approved.page.status, HttpStatus.OK,
                        approved.page.text.slice(0, 300));
     assert.ok(approved.page.text.indexOf(binding) >= 0, "no binding message");
-    assert.strictEqual(approved.answer.status, 200,
+    assert.strictEqual(approved.answer.status, HttpStatus.OK,
                        approved.answer.text.slice(0, 300));
     assert.ok(approved.answer.json && approved.answer.json.ok,
               approved.answer.text.slice(0, 300));
@@ -545,7 +549,7 @@ async function test() {
   const tokens = await token("ciba-poll", id);
   const again = await token("ciba-poll", id);
   check("the tokens, once: an ID Token for the person", function () {
-    assert.strictEqual(tokens.status, 200, tokens.text.slice(0, 300));
+    assert.strictEqual(tokens.status, HttpStatus.OK, tokens.text.slice(0, 300));
     assert.ok(/^urn:uuid:/.test(payloadOf(tokens.json.id_token).sub));
     assert.strictEqual(again.json.error, "invalid_grant", again.text);
   });
@@ -573,9 +577,9 @@ async function test() {
         "another, and the right one is accepted", function () {
     assert.strictEqual(missing.json.error, "missing_user_code",
                        missing.text);
-    assert.strictEqual(set.status, 200, set.text.slice(0, 300));
+    assert.strictEqual(set.status, HttpStatus.OK, set.text.slice(0, 300));
     assert.strictEqual(wrong.json.error, "invalid_user_code", wrong.text);
-    assert.strictEqual(right.status, 200, right.text.slice(0, 300));
+    assert.strictEqual(right.status, HttpStatus.OK, right.text.slice(0, 300));
   });
 
   log.info("=== 6. ping and push ===");
@@ -596,7 +600,7 @@ async function test() {
         req.on("end", function () {
           received.push({ path: req.url, auth: req.headers.authorization,
                           body: text ? JSON.parse(text) : {} });
-          res.writeHead(204);
+          res.writeHead(HttpStatus.NO_CONTENT);
           res.end();
         });
       });
@@ -625,7 +629,7 @@ async function test() {
       assert.ok(pinged, JSON.stringify(received));
       assert.strictEqual(pinged.auth, "Bearer nt-ping");
       assert.strictEqual(pinged.body.auth_req_id, pingId);
-      assert.strictEqual(pingTokens.status, 200, pingTokens.text);
+      assert.strictEqual(pingTokens.status, HttpStatus.OK, pingTokens.text);
     });
     r = await authorize("ciba-push", { login_hint: HOLDER,
                                        client_notification_token: "nt-push" });

@@ -96,6 +96,7 @@ import vcConfigs = require('./vc_configs');
 // spendPreAuthorizedCode() and checkTxCode(). A LIBRARY that registers no
 // route and requires persistence lazily, so it closes no cycle.
 import clusterClaims = require('../cluster/cluster_claims');
+import HttpStatus = require('../common/http_status');
 
 
 // The parts of a `realms.map()` store this module uses.
@@ -1227,7 +1228,8 @@ class VcOffers {
         return vciError(res, 404, 'invalid_request', 'No such Credential ' +
                         'Offer, or it has expired.');
       }
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .send(JSON.stringify(record.offer, null, 2));
       log.debug("Leaving the credential offer retrieval endpoint.");
     });

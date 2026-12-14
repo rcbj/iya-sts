@@ -44,6 +44,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'oidcc_conformance_defaults',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -216,14 +217,16 @@ function childMain() {
     };
     const offJwks = await get(port, '/oauth2/jwks');
     const onJwks = await get(port, prefix + '/oauth2/jwks');
-    note(offJwks.status === 200 && okpSigning(offJwks.json.keys).length === 0 &&
+    note(offJwks.status === HttpStatus.OK && okpSigning(offJwks.json.keys)
+      .length === 0 &&
          offJwks.json.keys[0].kty === 'RSA',
          'E10. the default realm\'s JWKS carries no OKP signing key, its RSA ' +
          'key still first', JSON.stringify((offJwks.json.keys || [])
            .map(function (k) {
              return k.kty + '/' + (k.crv || '') + '/' + (k.use || '');
            })));
-    note(onJwks.status === 200 && okpSigning(onJwks.json.keys).length > 0,
+    note(onJwks.status === HttpStatus.OK && okpSigning(onJwks.json.keys)
+      .length > 0,
          'E11. a realm with keys.eddsaSigning on publishes its OKP keys',
          onJwks.status + ' ' + okpSigning(onJwks.json.keys).length);
     const offDisc = (await get(port,
@@ -343,7 +346,10 @@ function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', OCD_ROOT: ROOT, OCD_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

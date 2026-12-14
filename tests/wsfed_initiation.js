@@ -57,6 +57,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'wsfed_initiation',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -193,32 +194,36 @@ function childMain() {
     // --- a. off by default, and registered only ------------------------------
     const anon = browser(port);
     let r = await anon.go('GET', link(RP_PLAIN));
-    note(r.status === 403 && await refusedWith('STS-WSFED-0025'),
+    note(r.status === HttpStatus.FORBIDDEN &&
+         await refusedWith('STS-WSFED-0025'),
          'a1. the link is REFUSED 403 for a registered relying party with ' +
          'no override: wsfed.idpInitiatedSso is off by default ' +
          '(STS-WSFED-0025)', r.status);
     r = await anon.go('GET', link('urn:wsfed-initiation:nobody'));
-    note(r.status === 404 && await refusedWith('STS-WSFED-0024'),
+    note(r.status === HttpStatus.NOT_FOUND &&
+         await refusedWith('STS-WSFED-0024'),
          'a2. a relying party nobody registered is 404 (STS-WSFED-0024)',
          r.status);
     r = await anon.go('GET', link(RP_CLOSED));
-    note(r.status === 403,
+    note(r.status === HttpStatus.FORBIDDEN,
          'a3. an entry\'s wsfedIdpInitiatedSso FALSE refuses it too',
          r.status);
 
     // --- b. the wreply and the registered reply address ----------------------
     r = await anon.go('GET', link(RP_OPEN,
                                   { wreply: 'https://evil.example/wsfed' }));
-    note(r.status === 400 && await refusedWith('STS-WSFED-0026') &&
+    note(r.status === HttpStatus.BAD_REQUEST &&
+         await refusedWith('STS-WSFED-0026') &&
          r.text.indexOf('evil.example') < 0,
          'b1. with wsfedIdpInitiatedSso TRUE, a wreply on the link is ' +
          'REFUSED 400 (STS-WSFED-0026), not followed', r.status);
     r = await anon.go('GET', link(RP_OPEN, { wreply: '' }));
-    note(r.status === 400,
+    note(r.status === HttpStatus.BAD_REQUEST,
          'b2. an EMPTY wreply is refused too — the parameter, not its value',
          r.status);
     r = await anon.go('GET', link(RP_NOREPLY));
-    note(r.status === 400 && await refusedWith('STS-WSFED-0027'),
+    note(r.status === HttpStatus.BAD_REQUEST &&
+         await refusedWith('STS-WSFED-0027'),
          'b3. a relying party with no registered wsfedReplyUrl is refused ' +
          '(STS-WSFED-0027)', r.status);
 
@@ -226,7 +231,8 @@ function childMain() {
     const alice = browser(port);
     const first = await alice.go('GET', link(RP_OPEN, { wctx: WCTX }));
     const location = String(first.headers.location || '');
-    note(first.status === 303 && /\/authn\/login/.test(location),
+    note(first.status === HttpStatus.SEE_OTHER &&
+         /\/authn\/login/.test(location),
          'c1. with no session the link goes to the sign-in screen (303)',
          first.status + ' ' + location);
     const page = await authnScreen.open({ port: port, jar: alice.jar,
@@ -240,7 +246,7 @@ function childMain() {
          'c2. the sign-in returns to the link itself', back);
     const answered = back ? await alice.go('GET', back) : posted;
     const form = formOf(answered);
-    note(answered.status === 200 && form.wresult &&
+    note(answered.status === HttpStatus.OK && form.wresult &&
          form.action === REPLY_OPEN,
          'c3. the sign-in response is a form POST to the REGISTERED ' +
          'wsfedReplyUrl', answered.status + ' ' + form.action);
@@ -285,7 +291,7 @@ function childMain() {
     // --- d. the ?wtrealm= form, on a session that exists ---------------------
     r = await alice.go('GET', '/wsfed/initiate?' + new URLSearchParams(
       { wtrealm: RP_OPEN, wctx: 'second' }).toString());
-    note(r.status === 200 && formOf(r).action === REPLY_OPEN &&
+    note(r.status === HttpStatus.OK && formOf(r).action === REPLY_OPEN &&
          formOf(r).wctx === 'second',
          'd1. /wsfed/initiate?wtrealm= answers at once on a live session, ' +
          'to the same registered address', r.status + ' ' + formOf(r).action);
@@ -293,11 +299,11 @@ function childMain() {
     // --- e. the realm switch, and an entry's override over it ----------------
     config.setOverride('wsfed.idpInitiatedSso', true);
     r = await alice.go('GET', link(RP_PLAIN));
-    note(r.status === 200 && formOf(r).action === REPLY_PLAIN,
+    note(r.status === HttpStatus.OK && formOf(r).action === REPLY_PLAIN,
          'e1. wsfed.idpInitiatedSso on opens the link for an entry with no ' +
          'override', r.status + ' ' + formOf(r).action);
     r = await alice.go('GET', link(RP_CLOSED));
-    note(r.status === 403,
+    note(r.status === HttpStatus.FORBIDDEN,
          'e2. and an entry\'s wsfedIdpInitiatedSso FALSE still closes it',
          r.status);
     config.clearOverride('wsfed.idpInitiatedSso');
@@ -308,15 +314,16 @@ function childMain() {
         wreply: reply, wctx: 'sp' }).toString();
     };
     r = await alice.go('GET', signInUrl(RP_IDP_ONLY, REPLY_IDP_ONLY));
-    note(r.status === 403 && await refusedWith('STS-WSFED-0028'),
+    note(r.status === HttpStatus.FORBIDDEN &&
+         await refusedWith('STS-WSFED-0028'),
          'f1. a wsignin1.0 for an entry with wsfedSpInitiatedSso FALSE is ' +
          'refused 403 (STS-WSFED-0028)', r.status);
     r = await alice.go('GET', signInUrl(RP_PLAIN, REPLY_PLAIN));
-    note(r.status === 200 && formOf(r).action === REPLY_PLAIN,
+    note(r.status === HttpStatus.OK && formOf(r).action === REPLY_PLAIN,
          'f2. one for an entry without it is answered (on by default)',
          r.status);
     r = await alice.go('GET', link(RP_IDP_ONLY));
-    note(r.status === 200 && formOf(r).action === REPLY_IDP_ONLY,
+    note(r.status === HttpStatus.OK && formOf(r).action === REPLY_IDP_ONLY,
          'f3. and the identity-provider-initiated link still signs in to ' +
          'the relying party whose own start is off', r.status);
 
@@ -333,7 +340,8 @@ function childMain() {
     new URL(stepTo, 'http://127.0.0.1').searchParams.forEach(function (v) {
       record = record || authn.pendingFor(v);
     });
-    note(r.status === 303 && /\/authn\/login/.test(stepTo) && record &&
+    note(r.status === HttpStatus.SEE_OTHER && /\/authn\/login/.test(stepTo) &&
+      record &&
          /sts_risk_retry=1/.test(String(record.returnTo)) &&
          String(record.returnTo).indexOf('/wsfed/initiate/') === 0 &&
          record.forceMfa === true &&
@@ -345,12 +353,14 @@ function childMain() {
            record.returnTo, forceMfa: record.forceMfa }));
     r = await alice.go('GET', link(RP_OPEN, { wctx: 'risk',
                                               sts_risk_retry: '1' }));
-    note(r.status === 403 && await refusedWith('STS-WSFED-0029'),
+    note(r.status === HttpStatus.FORBIDDEN &&
+         await refusedWith('STS-WSFED-0029'),
          'g2. a request carrying the marker that is still denied is ' +
          'refused 403 rather than sent round again (STS-WSFED-0029)',
          r.status);
     r = await alice.go('GET', signInUrl(RP_PLAIN, REPLY_PLAIN));
-    note(r.status === 403 && await refusedWith('STS-WSFED-0011'),
+    note(r.status === HttpStatus.FORBIDDEN &&
+         await refusedWith('STS-WSFED-0011'),
          'g3. the relying party\'s own wsignin1.0 is unchanged: refused on ' +
          'risk (STS-WSFED-0011), no step-up', r.status);
     delete held.risk;
@@ -425,7 +435,8 @@ function childMain() {
       const returned = String(signed.location || '')
         .replace(/^https?:\/\/[^/]+/, '');
       const issued = returned ? await paula.go('GET', returned) : signed;
-      note(issued.status === 200 && formOf(issued).action === REPLY_OPEN &&
+      note(issued.status === HttpStatus.OK && formOf(issued)
+        .action === REPLY_OPEN &&
            formOf(issued).wctx === 'product',
            'g0c (product). with the real password the person is signed in ' +
            'and the link answers, to the registered address',
@@ -448,7 +459,8 @@ function childMain() {
                           stepUrlP.hash.slice(1)).forEach(function (v) {
         recordP = recordP || authn.pendingFor(v);
       });
-      note(heldP && r.status === 303 && /\/authn\/login/.test(stepToP) &&
+      note(heldP && r.status === HttpStatus.SEE_OTHER &&
+           /\/authn\/login/.test(stepToP) &&
            recordP &&
            /sts_risk_retry=1/.test(String(recordP.returnTo)) &&
            String(recordP.returnTo).indexOf('/wsfed/initiate/') === 0 &&
@@ -462,13 +474,15 @@ function childMain() {
       before = await codeCount('STS-WSFED-0029');
       r = await paula.go('GET', link(RP_OPEN, { wctx: 'risk',
                                                 sts_risk_retry: '1' }));
-      note(r.status === 403 && await codeCount('STS-WSFED-0029') > before,
+      note(r.status === HttpStatus.FORBIDDEN &&
+           await codeCount('STS-WSFED-0029') > before,
            'g2 (product). a request carrying the marker that is still ' +
            'denied is refused 403 rather than sent round again ' +
            '(STS-WSFED-0029)', r.status);
       before = await codeCount('STS-WSFED-0011');
       r = await paula.go('GET', signInUrl(RP_PLAIN, REPLY_PLAIN));
-      note(r.status === 403 && await codeCount('STS-WSFED-0011') > before,
+      note(r.status === HttpStatus.FORBIDDEN &&
+           await codeCount('STS-WSFED-0011') > before,
            'g3 (product). the relying party\'s own wsignin1.0 is unchanged: ' +
            'refused on risk (STS-WSFED-0011), no step-up', r.status);
       if (heldP) {
@@ -505,7 +519,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', WI_ROOT: ROOT, WI_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

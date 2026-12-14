@@ -36,6 +36,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'est_handlers',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -94,7 +95,8 @@ async function childMain() {
 
   function fakeRes() {
     log.debug("Entering fakeRes().");
-    const res = { headers: {}, body: null, statusCode: 200, locals: {},
+    const res = { headers: {}, body: null, statusCode: HttpStatus.OK, locals:
+      {},
                   headersSent: false };
     res.set = function (k, v) {
       res.headers[String(k).toLowerCase()] = v;
@@ -221,7 +223,8 @@ async function childMain() {
 
   // --- 1. cacerts -----------------------------------------------------------
   const ca = await call(A, 'cacerts');
-  note(ca.status === 200 && /certs-only/.test(ca.headers['content-type']) &&
+  note(ca.status === HttpStatus.OK && /certs-only/.test(ca
+    .headers['content-type']) &&
        ca.headers['content-transfer-encoding'] === 'base64',
        '/cacerts answers 200 certs-only, base64', ca.status + ' ' +
        JSON.stringify(ca.headers));
@@ -247,7 +250,7 @@ async function childMain() {
   } catch (e) {
     note(false, 'the issued certificate parses', e.message);
   }
-  note(issued.status === 200 && aliceCert &&
+  note(issued.status === HttpStatus.OK && aliceCert &&
        aliceCert.subjectAltName.indexOf('urn:sts:person:' + WHO) >= 0,
        'a person enrolls for themselves (development mode)',
        issued.status + ' ' + String(issued.body).slice(0, 200));
@@ -257,7 +260,8 @@ async function childMain() {
   // --- 3. refusals and their codes -------------------------------------------
   const noCred = await call(A, 'simpleenroll', { headers: PKCS10,
     body: b64Body(aliceCsr.der) });
-  note(noCred.status === 401 && noCred.code === 'STS-EST-0009' &&
+  note(noCred.status === HttpStatus.UNAUTHORIZED && noCred
+    .code === 'STS-EST-0009' &&
        noCred.headers['www-authenticate'] === 'Basic realm="EST"',
        'no credential: 401, STS-EST-0009, the Basic challenge',
        noCred.status + ' ' + noCred.code);
@@ -266,52 +270,59 @@ async function childMain() {
   const wrongType = await call(A, 'simpleenroll', { headers: {
     'Content-Type': 'text/plain' }, basic: [WHO, 'x'],
     body: b64Body(aliceCsr.der) });
-  note(wrongType.status === 415 && wrongType.code === 'STS-EST-0006',
+  note(wrongType.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE && wrongType
+    .code === 'STS-EST-0006',
        'a body that is not application/pkcs10: 415, STS-EST-0006',
        wrongType.status + ' ' + wrongType.code);
   const badB64 = await call(A, 'simpleenroll', { headers: PKCS10,
     basic: [WHO, 'x'], body: Buffer.from('MII@@@', 'latin1') });
-  note(badB64.status === 400 && badB64.code === 'STS-EST-0008',
+  note(badB64.status === HttpStatus.BAD_REQUEST && badB64
+    .code === 'STS-EST-0008',
        'illegal base64: 400, STS-EST-0008', badB64.status + ' ' + badB64.code);
   const tooBig = await call(A, 'simpleenroll', { headers: Object.assign({
     'Content-Length': '999999' }, PKCS10), basic: [WHO, 'x'],
     body: Buffer.alloc(10) });
-  note(tooBig.status === 413 && tooBig.code === 'STS-EST-0007',
+  note(tooBig.status === HttpStatus.CONTENT_TOO_LARGE && tooBig
+    .code === 'STS-EST-0007',
        'a declared length over est.maxRequestBytes: 413 before the body is ' +
        'read', tooBig.status + ' ' + tooBig.code);
   const unknownLabel = await call(A, 'cacerts', { label: 'nope' });
-  note(unknownLabel.status === 404 && unknownLabel.code === 'STS-EST-0002',
+  note(unknownLabel.status === HttpStatus.NOT_FOUND && unknownLabel
+    .code === 'STS-EST-0002',
        'an unknown label: 404, STS-EST-0002', unknownLabel.code);
   const refusedLabel = await call(A, 'simpleenroll', { label: 'kdc',
     headers: PKCS10, basic: [WHO, 'x'], body: b64Body(aliceCsr.der) });
-  note(refusedLabel.status === 403 && refusedLabel.code === 'STS-ENROLL-0002',
+  note(refusedLabel.status === HttpStatus.FORBIDDEN && refusedLabel
+    .code === 'STS-ENROLL-0002',
        'a refused profile as a label: 403, the core\'s code',
        refusedLabel.code);
   const fullcmc = await call(A, 'fullcmc', {});
-  note(fullcmc.status === 501 && fullcmc.code === 'STS-EST-0004',
+  note(fullcmc.status === HttpStatus.NOT_IMPLEMENTED && fullcmc
+    .code === 'STS-EST-0004',
        '/fullcmc: 501, STS-EST-0004', fullcmc.code);
   const query = await call(A, 'cacerts', { query: { x: '1' } });
-  note(query.status === 400 && query.code === 'STS-EST-0019',
+  note(query.status === HttpStatus.BAD_REQUEST && query.code === 'STS-EST-0019',
        'a query string: 400, STS-EST-0019', query.status + ' ' + query.code);
   const bearer = await call(A, 'simpleenroll', { headers: Object.assign({
     Authorization: 'Bearer abc' }, PKCS10), body: b64Body(aliceCsr.der) });
-  note(bearer.status === 401 && bearer.code === 'STS-EST-0013',
+  note(bearer.status === HttpStatus.UNAUTHORIZED && bearer
+    .code === 'STS-EST-0013',
        'a Bearer header: 401, STS-EST-0013', bearer.code);
   const wrongMethodRes = fakeRes();
   est.handlers.wrongMethod({ name: 'simpleenroll', method: 'POST' })(
     fakeReq({ method: 'GET' }), wrongMethodRes);
-  note(wrongMethodRes.statusCode === 405 &&
+  note(wrongMethodRes.statusCode === HttpStatus.METHOD_NOT_ALLOWED &&
        wrongMethodRes.headers.allow === 'POST' &&
        errorCodes.codeOf(wrongMethodRes) === 'STS-EST-0003',
        'the wrong method: 405 with Allow, STS-EST-0003');
 
   // --- 4. transport ---------------------------------------------------------
   const plainDev = await call(A, 'cacerts', { encrypted: false });
-  note(plainDev.status === 200,
+  note(plainDev.status === HttpStatus.OK,
        'development mode answers a request that did not arrive over TLS',
        plainDev.status);
   const plainProduct = await call(P, 'cacerts', { encrypted: false });
-  note(plainProduct.status === 403 &&
+  note(plainProduct.status === HttpStatus.FORBIDDEN &&
        plainProduct.code === 'STS-ENROLL-0060',
        'PRODUCT MODE REFUSES a request that did not arrive over TLS',
        plainProduct.status + ' ' + plainProduct.code);
@@ -329,12 +340,14 @@ async function childMain() {
   const bobCsr = await csr('ec-p256', 'CN=' + WHO + 'b', []);
   const bobWrong = await call(P, 'simpleenroll', { headers: PKCS10,
     basic: [WHO + 'b', 'not-the-password'], body: b64Body(bobCsr.der) });
-  note(bobWrong.status === 401 && /^STS-ENROLL-001[45]$/.test(bobWrong.code),
+  note(bobWrong.status === HttpStatus.UNAUTHORIZED &&
+       /^STS-ENROLL-001[45]$/.test(bobWrong.code),
        'product mode: a wrong password is refused 401', bobWrong.status + ' ' +
        bobWrong.code);
   const bobRight = await call(P, 'simpleenroll', { headers: PKCS10,
     basic: [WHO + 'b', strong], body: b64Body(bobCsr.der) });
-  note(bobRight.status === 200, 'product mode: the right password is issued',
+  note(bobRight.status === HttpStatus.OK,
+       'product mode: the right password is issued',
        bobRight.status + ' ' + String(bobRight.body).slice(0, 300));
 
   // --- 5b. a realm in the EST label position (#251) -------------------------
@@ -365,15 +378,17 @@ async function childMain() {
        'left for est.ts to refuse — never a mix',
        JSON.stringify(prefixed && prefixed.rest));
   const twice = await call(A, 'cacerts', { label: B });
-  note(twice.status === 404 && twice.code === 'STS-EST-0022',
+  note(twice.status === HttpStatus.NOT_FOUND && twice.code === 'STS-EST-0022',
        'a label naming a realm after the realm was named is 404 ' +
        'STS-EST-0022', twice.status + ' ' + twice.code);
   const selfTwice = await call(A, 'cacerts', { label: A });
-  note(selfTwice.status === 404 && selfTwice.code === 'STS-EST-0022',
+  note(selfTwice.status === HttpStatus.NOT_FOUND && selfTwice
+    .code === 'STS-EST-0022',
        'even when it names the same realm again',
        selfTwice.status + ' ' + selfTwice.code);
   const nosuchLabel = await call(A, 'cacerts', { label: 'nosuch' });
-  note(nosuchLabel.status === 404 && nosuchLabel.code === 'STS-EST-0002',
+  note(nosuchLabel.status === HttpStatus.NOT_FOUND && nosuchLabel
+    .code === 'STS-EST-0002',
        'an unknown label is still STS-EST-0002', nosuchLabel.code);
   // EVERY NAME est.ts READS AS A LABEL IS RESERVED (#2662): its `known`
   // test is the issued profiles, the device's and the refused ones, and
@@ -447,7 +462,8 @@ async function childMain() {
                               attributes: { mail: 'nonce@esth.test' } });
   });
   const nonceNoCred = await call(A, 'nonce');
-  note(nonceNoCred.status === 401 && nonceNoCred.code === 'STS-EST-0009',
+  note(nonceNoCred.status === HttpStatus.UNAUTHORIZED && nonceNoCred
+    .code === 'STS-EST-0009',
        '/nonce is authenticated as an enrollment is: 401, STS-EST-0009',
        nonceNoCred.status + ' ' + nonceNoCred.code);
   const gotNonce = await call(A, 'nonce', { label: 'device',
@@ -462,7 +478,7 @@ async function childMain() {
                                       [])[0] || '');
   const handle = (/^sts_est_nonce=(est\.[A-Za-z0-9_-]{43});/
     .exec(cookieLine) || [])[1] || '';
-  note(gotNonce.status === 200 &&
+  note(gotNonce.status === HttpStatus.OK &&
        gotNonce.headers['content-type'] === FRESH &&
        gotNonce.headers['cache-control'] === 'no-store' &&
        Buffer.from(String(nonceBody.nonce || ''), 'base64url').length ===
@@ -500,7 +516,7 @@ async function childMain() {
        JSON.stringify([foreignSpend, ownSpend, againSpend]));
   const reused = await call(A, 'nonce', { label: 'device', basic: [NONCER, 'x'],
     headers: { Cookie: 'other=1; sts_est_nonce=' + handle } });
-  note(reused.status === 200 && String([].concat(
+  note(reused.status === HttpStatus.OK && String([].concat(
          reused.headers['set-cookie'] || [])[0]).indexOf(
          'sts_est_nonce=' + handle + ';') === 0,
        'a request carrying the cookie keeps its handle (one nonce per ' +
@@ -508,7 +524,7 @@ async function childMain() {
   const posted = await call(A, 'nonce', { method: 'POST', label: 'device',
     basic: [NONCER, 'x'], headers: { 'Content-Type': FRESH },
     body: JSON.stringify({ len: 48 }) });
-  note(posted.status === 200 && Buffer.from(String(JSON.parse(
+  note(posted.status === HttpStatus.OK && Buffer.from(String(JSON.parse(
          String(posted.body)).nonce), 'base64url').length === 48,
        'POST { len: 48 }: a 48-octet nonce', posted.status + ' ' +
        String(posted.body).slice(0, 200));
@@ -539,7 +555,7 @@ async function childMain() {
   }
   const noneNeeded = await call(A, 'nonce', { label: 'tls-client',
                                               basic: [NONCER, 'x'] });
-  note(noneNeeded.status === 200 &&
+  note(noneNeeded.status === HttpStatus.OK &&
        JSON.parse(String(noneNeeded.body)).nonce === '' &&
        !noneNeeded.headers['set-cookie'],
        'under a label that reads no attestation: 200 and the empty nonce ' +
@@ -552,7 +568,7 @@ async function childMain() {
     })[0])(fakeReq({ method: 'PUT', path: '/.well-known/est/nonce' }),
            nonceWrongMethod);
   });
-  note(nonceWrongMethod.statusCode === 405 &&
+  note(nonceWrongMethod.statusCode === HttpStatus.METHOD_NOT_ALLOWED &&
        nonceWrongMethod.headers.allow === 'GET, HEAD, POST',
        '/nonce\'s wrong method: 405, Allow: GET, HEAD, POST',
        nonceWrongMethod.headers.allow);
@@ -560,7 +576,7 @@ async function childMain() {
   // --- 6. the realm boundary ------------------------------------------------
   const inB = await call(B, 'simpleenroll', { headers: PKCS10,
     basic: [WHO, 'x'], body: b64Body(aliceCsr.der) });
-  note(inB.status === 401,
+  note(inB.status === HttpStatus.UNAUTHORIZED,
        'a realm A person\'s credential is refused at realm B', inB.status);
   const held = { A: 0, B: 0, monitorA: 0, monitorB: 0 };
   await inRealm(A, function () {
@@ -586,7 +602,8 @@ async function childMain() {
   await inRealm(A, function () {
     config.clearOverride('est.enabled');
   });
-  note(off.status === 503 && off.code === 'STS-EST-0001',
+  note(off.status === HttpStatus.SERVICE_UNAVAILABLE && off
+    .code === 'STS-EST-0001',
        'est.enabled off: 503, STS-EST-0001', off.status + ' ' + off.code);
 
   // --- 8. serverkeygen asking for an encrypted key ---------------------------
@@ -605,7 +622,8 @@ async function childMain() {
   const decryptCsr = Buffer.from(request.toSchema(true).toBER(false));
   const encrypted = await call(A, 'serverkeygen', { headers: PKCS10,
     basic: [WHO, 'x'], body: b64Body(decryptCsr) });
-  note(encrypted.status === 501 && encrypted.code === 'STS-EST-0018',
+  note(encrypted.status === HttpStatus.NOT_IMPLEMENTED && encrypted
+    .code === 'STS-EST-0018',
        'a /serverkeygen template asking for DecryptKeyIdentifier: 501, ' +
        'STS-EST-0018', encrypted.status + ' ' + encrypted.code + ' ' +
        String(encrypted.body).slice(0, 200));
@@ -626,12 +644,13 @@ async function childMain() {
       config.clearOverride('est.serverKeyGeneration');
     });
   }
-  note(anonymousKeygen.status === 401 &&
+  note(anonymousKeygen.status === HttpStatus.UNAUTHORIZED &&
        anonymousKeygen.code !== 'STS-EST-0005',
        'est.serverKeyGeneration off: an anonymous /serverkeygen is asked ' +
        'for a credential, not told the switch (#36)',
        anonymousKeygen.status + ' ' + anonymousKeygen.code);
-  note(knownKeygen.status === 501 && knownKeygen.code === 'STS-EST-0005',
+  note(knownKeygen.status === HttpStatus.NOT_IMPLEMENTED && knownKeygen
+    .code === 'STS-EST-0005',
        'and an authenticated person is refused by it: 501, STS-EST-0005',
        knownKeygen.status + ' ' + knownKeygen.code);
 
@@ -642,7 +661,7 @@ async function childMain() {
                              [{ kind: 'uri', value: 'urn:sts:person:' + WHO }]);
   const renewed = await call(A, 'simplereenroll', { headers: PKCS10,
     peer: peerDer, body: b64Body(renewCsr.der) });
-  note(renewed.status === 200,
+  note(renewed.status === HttpStatus.OK,
        'a re-enrollment authenticated by the client certificate is issued',
        renewed.status + ' ' + String(renewed.body).slice(0, 300));
   let oldStatus = '';
@@ -659,11 +678,13 @@ async function childMain() {
   const otherSubject = await csr('ec-p256', 'CN=mallory',
                                  [{ kind: 'uri',
                                     value: 'urn:sts:person:' + WHO }]);
-  const renewedCert = renewed.status === 200 ? certsOf(renewed.body)[0] : null;
+  const renewedCert = renewed.status === HttpStatus.OK ? certsOf(renewed
+    .body)[0] : null;
   const differs = await call(A, 'simplereenroll', { headers: PKCS10,
     peer: renewedCert ? renewedCert.raw : peerDer,
     body: b64Body(otherSubject.der) });
-  note(differs.status === 400 && differs.code === 'STS-EST-0016',
+  note(differs.status === HttpStatus.BAD_REQUEST && differs
+    .code === 'STS-EST-0016',
        'a re-enrollment whose subject differs from the client certificate: ' +
        '400, STS-EST-0016', differs.status + ' ' + differs.code);
 

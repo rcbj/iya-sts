@@ -65,6 +65,7 @@ const net = require("net");
 const ldapjs = require("ldapjs");
 const serviceTrust = require("../tools/service_trust.js");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -146,7 +147,7 @@ function post(path, payload) {
 async function ok(promise, what) {
   log.debug("Entering ok().");
   const r = await promise;
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     what + ": answered " + r.status + " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
   return r.body;
@@ -190,7 +191,7 @@ function act(action, payload) {
 async function view() {
   log.debug("Entering view().");
   const r = await send(API + "/audit-export");
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving view().");
   return r.body;
 }
@@ -289,24 +290,24 @@ function webhook() {
         got.ok.push({ body: body, type: req.headers["content-type"],
                       trace: req.headers["x-trace"],
                       auth: req.headers.authorization });
-        res.writeHead(200).end("{}");
+        res.writeHead(HttpStatus.OK).end("{}");
       } else if (at === "/template") {
         got.template.push(body);
-        res.writeHead(200).end("{}");
+        res.writeHead(HttpStatus.OK).end("{}");
       } else if (at === "/redirect") {
         got.redirect += 1;
-        res.writeHead(302, { Location: "/ok" }).end();
+        res.writeHead(HttpStatus.FOUND, { Location: "/ok" }).end();
       } else if (at === "/bad") {
         got.bad += 1;
-        res.writeHead(400).end("no");
+        res.writeHead(HttpStatus.BAD_REQUEST).end("no");
       } else if (at === "/deny" && got.denying) {
         got.deny += 1;
-        res.writeHead(401).end("no");
+        res.writeHead(HttpStatus.UNAUTHORIZED).end("no");
       } else if (at === "/deny") {
         got.after.push(body);
-        res.writeHead(200).end("{}");
+        res.writeHead(HttpStatus.OK).end("{}");
       } else {
-        res.writeHead(404).end();
+        res.writeHead(HttpStatus.NOT_FOUND).end();
       }
     });
   });
@@ -325,7 +326,8 @@ async function acts() {
     return act("explode", { id: "x" });
   });
   check("A1. an unknown act is refused", function () {
-    assert.ok(unknown.out.status === 400 || unknown.out.status === 404,
+    assert.ok(unknown.out.status === HttpStatus.BAD_REQUEST || unknown.out
+      .status === HttpStatus.NOT_FOUND,
               unknown.out.raw.slice(0, 300));
     log.info("    (an unknown act recorded STS-AUDIT-0001: " +
              unknown.recorded + ")");
@@ -334,7 +336,8 @@ async function acts() {
                                    host: "siem.example" });
   check("A2. an id outside the register shape is refused by the schema",
         function () {
-    assert.strictEqual(badId.status, 400, badId.raw.slice(0, 300));
+    assert.strictEqual(badId.status, HttpStatus.BAD_REQUEST, badId.raw.slice(0,
+      300));
     assert.ok(/"id" must match pattern/.test(errorsOf(badId)),
               errorsOf(badId));
   });
@@ -350,14 +353,15 @@ async function acts() {
     return act("add", { id: "siem", type: "syslog", host: "siem.example" });
   });
   check("A4. a duplicate id is STS-AUDIT-0001", function () {
-    assert.ok(duplicate.out.status === 400 && duplicate.recorded,
+    assert.ok(duplicate.out.status === HttpStatus.BAD_REQUEST && duplicate
+      .recorded,
               duplicate.out.raw.slice(0, 300));
   });
   const missing = await recording("STS-AUDIT-0002", function () {
     return act("update", { id: "missing" });
   });
   check("A5. an unknown id is STS-AUDIT-0002", function () {
-    assert.ok(missing.out.status === 400 && missing.recorded,
+    assert.ok(missing.out.status === HttpStatus.BAD_REQUEST && missing.recorded,
               missing.out.raw.slice(0, 300));
   });
   const TOKEN = "tok-keep-me-" + STAMP;
@@ -375,7 +379,7 @@ async function acts() {
   });
   const kept = await act("update", { id: "hec", token: "" });
   check("A8. an empty token on update keeps the stored one", function () {
-    assert.strictEqual(kept.status, 200, kept.raw.slice(0, 300));
+    assert.strictEqual(kept.status, HttpStatus.OK, kept.raw.slice(0, 300));
     assert.strictEqual(rowOf(kept.body ? { destinations:
       [kept.body.destination] } : {}, "hec").tokenSet, true);
   });
@@ -422,7 +426,8 @@ async function acts() {
                           path: one[0] });
     });
     check("A14/A15. " + one[1] + " is STS-AUDIT-0004", function () {
-      assert.ok(r.out.status === 400 && r.recorded, r.out.raw.slice(0, 300));
+      assert.ok(r.out.status === HttpStatus.BAD_REQUEST && r.recorded, r.out.raw
+        .slice(0, 300));
     });
   }
   const badMode = await recording("STS-AUDIT-0001", function () {
@@ -430,7 +435,7 @@ async function acts() {
                         path: "/tmp/sts-audit-mode.ndjson", mode: "999" });
   });
   check("A16. a mode that is not octal is STS-AUDIT-0001", function () {
-    assert.ok(badMode.out.status === 400 && badMode.recorded,
+    assert.ok(badMode.out.status === HttpStatus.BAD_REQUEST && badMode.recorded,
               badMode.out.raw.slice(0, 300));
   });
   const disabled = await ok(act("disable", { id: "siem" }), "disabled");
@@ -449,7 +454,7 @@ async function acts() {
   const after = await view();
   check("A19. remove drops the destination: a second remove is " +
         "STS-AUDIT-0002", function () {
-    assert.ok(gone.out.status === 400 && gone.recorded,
+    assert.ok(gone.out.status === HttpStatus.BAD_REQUEST && gone.recorded,
               gone.out.raw.slice(0, 300));
     assert.strictEqual(rowOf(after, "siem"), null);
   });
@@ -464,7 +469,8 @@ async function refusals() {
                         url: "https://169.254.169.254/latest" });
   });
   check("P1. a metadata address is refused (STS-AUDIT-0005)", function () {
-    assert.ok(metadata.out.status === 400 && metadata.recorded,
+    assert.ok(metadata.out.status === HttpStatus.BAD_REQUEST && metadata
+      .recorded,
               metadata.out.raw.slice(0, 300));
   });
   const userinfo = await recording("STS-AUDIT-0005", function () {
@@ -473,7 +479,8 @@ async function refusals() {
   });
   check("P8. a URL with userinfo is refused (STS-AUDIT-0005), and the " +
         "refusal does not repeat the password", function () {
-    assert.ok(userinfo.out.status === 400 && userinfo.recorded,
+    assert.ok(userinfo.out.status === HttpStatus.BAD_REQUEST && userinfo
+      .recorded,
               userinfo.out.raw.slice(0, 300));
     assert.ok(userinfo.out.raw.indexOf("user:pass") < 0);
   });
@@ -483,7 +490,7 @@ async function refusals() {
   });
   check("P7. plain http is refused while auditExport.allowHttp is off",
         function () {
-    assert.ok(plain.out.status === 400 && plain.recorded,
+    assert.ok(plain.out.status === HttpStatus.BAD_REQUEST && plain.recorded,
               plain.out.raw.slice(0, 300));
   });
   const privateHost = await recording("STS-AUDIT-0005", function () {
@@ -491,7 +498,8 @@ async function refusals() {
   });
   check("P5. a private address is refused while " +
         "allowPrivateDestinations is off", function () {
-    assert.ok(privateHost.out.status === 400 && privateHost.recorded,
+    assert.ok(privateHost.out.status === HttpStatus.BAD_REQUEST && privateHost
+      .recorded,
               privateHost.out.raw.slice(0, 300));
   });
   await ok(post("/config/set", { key: "auditExport.allowPrivateDestinations",
@@ -506,8 +514,10 @@ async function refusals() {
   });
   check("P11. private destinations can be allowed, which still refuses " +
         "metadata", function () {
-    assert.strictEqual(nowPrivate.status, 200, nowPrivate.raw.slice(0, 300));
-    assert.ok(stillMeta.out.status === 400 && stillMeta.recorded,
+    assert.strictEqual(nowPrivate.status, HttpStatus.OK, nowPrivate.raw.slice(0,
+      300));
+    assert.ok(stillMeta.out.status === HttpStatus.BAD_REQUEST && stillMeta
+      .recorded,
               stillMeta.out.raw.slice(0, 300));
   });
   await ok(act("remove", { id: "private" }), "removed it");
@@ -782,7 +792,7 @@ async function addresses() {
     body: new URLSearchParams({ grant_type: "password", username: PERSON,
       password: "development-checks-none", client_id: CLIENT,
       client_secret: CLIENT + "-secret" }).toString() });
-  assert.strictEqual(grant.status, 200, grant.raw.slice(0, 300));
+  assert.strictEqual(grant.status, HttpStatus.OK, grant.raw.slice(0, 300));
   let authn = null;
   for (let i = 0; i < 20 && !authn; i += 1) {
     authn = (await auditRows("category=authentication"))
@@ -874,7 +884,7 @@ async function test() {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id: REALM, domain: REALM + ".example.net",
                            name: "Audit export " + STAMP }) });
-  assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   const tcp = await syslogCollector();
   const udp = await udpCollector();
   const peer = await webhook();

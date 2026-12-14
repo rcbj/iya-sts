@@ -33,6 +33,7 @@ const kit = require('./wallet_kit');
 
 const log = require('bunyan').createLogger({ name: 'portal_wallet_signing_alg',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function childMain() {
   /* eslint-disable no-console */
@@ -178,8 +179,8 @@ function childMain() {
     const didAsk = await alice.act('/portal/wallet',
       { configuration: 'IdentityCredentialDid', mode: 'cross-device',
         signingAlg: notDid });
-    note(hs.status === 400 && hs.json.ok === false &&
-         didAsk.status === 400 && didAsk.json.ok === false,
+    note(hs.status === HttpStatus.BAD_REQUEST && hs.json.ok === false &&
+         didAsk.status === HttpStatus.BAD_REQUEST && didAsk.json.ok === false,
          '3. an algorithm the configuration does not allow is refused, for ' +
          'dc+sd-jwt (HS256) and for the DID-named one (' + notDid + ')',
          brief(hs) + ' / ' + brief(didAsk));

@@ -66,6 +66,7 @@ const authnSignin = require("./authn_signin");
 const xmldsig = require("./saml_xmldsig.js");
 const K = require("./oauth_wire_kit.js").kit("sts_federation_signout_codes");
 const S = require("./saml_wire_kit.js").samlKit(K);
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const RSA_SHA256 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
@@ -268,13 +269,14 @@ async function liveIn(w, b) {
   const r = await b.go(K.rb(w.SP) + "/logout",
                        { headers: { accept: "application/json" } });
   log.debug("Leaving liveIn(). " + r.status);
-  return r.status === 200;
+  return r.status === HttpStatus.OK;
 }
 
 async function follow(b, r) {
   log.debug("Entering follow().");
   let out = r;
-  for (let i = 0; i < 3 && out.status >= 300 && out.status < 400 &&
+  for (let i = 0; i < 3 && out.status >= HttpStatus.MULTIPLE_CHOICES && out
+    .status < HttpStatus.BAD_REQUEST &&
        out.location; i += 1) {
     out = await b.go(new URL(out.location, K.base).toString());
   }
@@ -418,7 +420,8 @@ async function defaults(w) {
   });
   K.check(tag(w, "0b. fedSloBinding refuses a binding that is not Redirect " +
           "or POST (STS-FED-0133)"), function () {
-    assert.strictEqual(bad.answer.status, 400, bad.answer.text.slice(0, 200));
+    assert.strictEqual(bad.answer.status, HttpStatus.BAD_REQUEST, bad.answer
+      .text.slice(0, 200));
     assert.ok(bad.rose >= 1);
   });
   const off = await K.coded(w.SP, "STS-FED-0132", function () {
@@ -428,10 +431,11 @@ async function defaults(w) {
     ? "REFUSED in product (STS-FED-0132)" : "allowed in development")),
   function () {
     if (w.product) {
-      assert.strictEqual(off.answer.status, 400, off.answer.text);
+      assert.strictEqual(off.answer.status, HttpStatus.BAD_REQUEST, off.answer
+        .text);
       assert.ok(off.rose >= 1);
     } else {
-      assert.strictEqual(off.answer.status, 200, off.answer.text);
+      assert.strictEqual(off.answer.status, HttpStatus.OK, off.answer.text);
       assert.strictEqual(off.rose, 0);
     }
   });
@@ -448,7 +452,7 @@ async function backChannel(w) {
   const signed = await oidcSignIn(w, sid);
   K.check(tag(w, "B0. (a federated sign-in through the OpenID Connect " +
           "partner written here, with a sid)"), function () {
-    assert.ok(signed.r.status < 400, K.shown(signed.r));
+    assert.ok(signed.r.status < HttpStatus.BAD_REQUEST, K.shown(signed.r));
   });
   assert.ok(await liveIn(w, signed.b), "the federated session is not live");
   const rogue = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -481,7 +485,7 @@ async function backChannel(w) {
     const live = await liveIn(w, signed.b);
     K.check(tag(w, one[0] + ": 400 (" + one[2] + "), ending nothing"),
             function () {
-              assert.strictEqual(got.answer.status, 400,
+              assert.strictEqual(got.answer.status, HttpStatus.BAD_REQUEST,
                                  got.answer.text.slice(0, 200));
               assert.ok(got.rose >= 1, "no " + one[2] + " row");
               assert.ok(live, "the session ended");
@@ -494,7 +498,8 @@ async function backChannel(w) {
   let live = await liveIn(w, signed.b);
   K.check(tag(w, "B10. fedAcceptSignout off refuses a genuine token " +
           "(STS-FED-0123) and ends nothing"), function () {
-    assert.strictEqual(got.answer.status, 400, got.answer.text);
+    assert.strictEqual(got.answer.status, HttpStatus.BAD_REQUEST, got.answer
+      .text);
     assert.ok(got.rose >= 1);
     assert.ok(live);
   });
@@ -509,9 +514,9 @@ async function backChannel(w) {
   K.check(tag(w, "B11. a genuine Logout Token matching nothing answers 200 " +
           "(STS-FED-0122); the same token again is a replay, 400 " +
           "invalid_request, no-store (STS-FED-0120)"), function () {
-    assert.strictEqual(first.answer.status, 200, first.answer.text);
+    assert.strictEqual(first.answer.status, HttpStatus.OK, first.answer.text);
     assert.ok(first.rose >= 1);
-    assert.strictEqual(second.answer.status, 400);
+    assert.strictEqual(second.answer.status, HttpStatus.BAD_REQUEST);
     assert.strictEqual((second.answer.json || {}).error, "invalid_request");
     assert.ok(second.rose >= 1);
     assert.ok(/no-store/.test(String(second.answer.headers
@@ -525,7 +530,7 @@ async function backChannel(w) {
   K.check(tag(w, "B12. a genuine token naming the session's sid ends it, " +
           "200, and the partner's sign-out is its own audit row"),
   function () {
-    assert.strictEqual(matched.status, 200, matched.text);
+    assert.strictEqual(matched.status, HttpStatus.OK, matched.text);
     assert.ok(!live, "the session is still live");
     assert.ok(/federation\.signout/.test(rows.text), rows.text.slice(0, 300));
   });
@@ -561,7 +566,7 @@ async function frontChannel(w) {
   K.check(tag(w, "F2. iss and sid end the matched session; the page may be " +
           "framed by the partner's origin and nobody else, and runs no " +
           "script"), function () {
-    assert.strictEqual(front.status, 200, K.shown(front));
+    assert.strictEqual(front.status, HttpStatus.OK, K.shown(front));
     assert.ok(!after, "the session is still live");
     assert.ok(csp.indexOf("frame-ancestors " + PARTNER_OIDC) >= 0, csp);
     assert.ok(!/frame-ancestors 'none'/.test(csp) &&
@@ -599,9 +604,9 @@ async function frontChannel(w) {
   });
   K.check(tag(w, "R2. the return from the partner is matched once; the same " +
           "state again is refused (STS-FED-0134)"), function () {
-    assert.strictEqual(first.status, 200, K.shown(first));
+    assert.strictEqual(first.status, HttpStatus.OK, K.shown(first));
     assert.ok(/Signed out/.test(first.text) || /signed/i.test(first.text));
-    assert.strictEqual(twice.answer.status, 400);
+    assert.strictEqual(twice.answer.status, HttpStatus.BAD_REQUEST);
     assert.ok(twice.rose >= 1);
   });
   log.debug("Leaving frontChannel().");
@@ -615,7 +620,7 @@ async function saml(w) {
   K.check(tag(w, "S0. the relationship's metadata publishes " +
           "SingleLogoutService on the Redirect and POST bindings"),
   function () {
-    assert.strictEqual(w.metadata.status, 200);
+    assert.strictEqual(w.metadata.status, HttpStatus.OK);
     assert.ok(w.metadata.text.indexOf("<md:SingleLogoutService Binding=\"" +
       "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect\" Location=\"" +
       slo + "\"/>") >= 0, w.metadata.text.slice(0, 400));
@@ -646,7 +651,8 @@ async function saml(w) {
     const live = await liveIn(w, signed.b);
     K.check(tag(w, one[0] + " is refused 403 (" + one[2] + "), and ends " +
             "nothing"), function () {
-      assert.strictEqual(got.answer.status, 403, K.shown(got.answer));
+      assert.strictEqual(got.answer.status, HttpStatus.FORBIDDEN, K.shown(got
+        .answer));
       assert.ok(got.rose >= 1, "no " + one[2] + " row");
       assert.ok(live);
     });
@@ -656,7 +662,7 @@ async function saml(w) {
   K.check(tag(w, "S6. a refused sign-out is the shared error page, in " +
           "French for a browser that asks, with its incident ID and the " +
           "English detail as data"), function () {
-    assert.strictEqual(shown.status, 403);
+    assert.strictEqual(shown.status, HttpStatus.FORBIDDEN);
     assert.ok(/<html lang="fr"/.test(shown.text), shown.text.slice(0, 200));
     assert.ok(shown.text.indexOf(
       "La déconnexion du partenaire a été refusée") > 0);
@@ -676,7 +682,8 @@ async function saml(w) {
   K.check(tag(w, "S7. an unknown SessionIndex is answered with a SIGNED " +
           "LogoutResponse, Requester/UnknownPrincipal, RelayState returned, " +
           "and ends nothing (STS-FED-0122)"), function () {
-    assert.strictEqual(unknown.answer.status, 303, K.shown(unknown.answer));
+    assert.strictEqual(unknown.answer.status, HttpStatus.SEE_OTHER, K
+      .shown(unknown.answer));
     assert.ok(ua && ua.verified, JSON.stringify(ua && ua.sigAlg));
     assert.strictEqual(ua.to, PARTNER_SLO);
     assert.ok(ua.codes.indexOf("Requester") >= 0 &&
@@ -692,7 +699,8 @@ async function saml(w) {
   live = await liveIn(w, signed.b);
   K.check(tag(w, "S8. a signed LogoutRequest naming the session ends it and " +
           "is answered with a signed Success LogoutResponse"), function () {
-    assert.strictEqual(accepted.status, 303, K.shown(accepted));
+    assert.strictEqual(accepted.status, HttpStatus.SEE_OTHER, K
+      .shown(accepted));
     assert.ok(answer && answer.verified);
     assert.strictEqual(answer.codes[0], "Success");
     assert.ok(new RegExp("InResponseTo=\"" + valid.id + "\"")
@@ -704,7 +712,7 @@ async function saml(w) {
   });
   K.check(tag(w, "S9. the same LogoutRequest again is a replay, 403 " +
           "(STS-FED-0120)"), function () {
-    assert.strictEqual(replay.answer.status, 403);
+    assert.strictEqual(replay.answer.status, HttpStatus.FORBIDDEN);
     assert.ok(replay.rose >= 1);
   });
   // The service-provider-initiated round trip.
@@ -738,9 +746,9 @@ async function saml(w) {
     K.check(tag(w, "S11. the partner's signed LogoutResponse is matched by " +
             "InResponseTo and RelayState once; again it is refused " +
             "(STS-FED-0124)"), function () {
-      assert.strictEqual(confirmed.status, 200, K.shown(confirmed));
+      assert.strictEqual(confirmed.status, HttpStatus.OK, K.shown(confirmed));
       assert.ok(/confirmed/.test(confirmed.text));
-      assert.strictEqual(twice.answer.status, 400);
+      assert.strictEqual(twice.answer.status, HttpStatus.BAD_REQUEST);
       assert.ok(twice.rose >= 1);
     });
   }
@@ -761,7 +769,8 @@ async function saml(w) {
   K.check(tag(w, "S12. a partner's non-Success LogoutResponse is the " +
           "outcome page (STS-FED-0125), 200, in French with the StatusCode " +
           "and StatusMessage as sent, and not the error page"), function () {
-    assert.strictEqual(outcome.answer.status, 200, K.shown(outcome.answer));
+    assert.strictEqual(outcome.answer.status, HttpStatus.OK, K.shown(outcome
+      .answer));
     assert.ok(outcome.rose >= 1);
     assert.ok(/<html lang="fr"/.test(outcome.answer.text));
     assert.ok(/Déconnecté ici, mais pas chez le partenaire/
@@ -779,7 +788,8 @@ async function saml(w) {
   K.check(tag(w, "S13. a wsignoutcleanup1.0 with nothing to end is the " +
           "outcome page (STS-FED-0122), 200, in French, not the error page"),
   function () {
-    assert.strictEqual(nothing.answer.status, 200, K.shown(nothing.answer));
+    assert.strictEqual(nothing.answer.status, HttpStatus.OK, K.shown(nothing
+      .answer));
     assert.ok(nothing.rose >= 1);
     assert.ok(/<html lang="fr"/.test(nothing.answer.text));
     assert.ok(/<h1>Rien à déconnecter<\/h1>/.test(nothing.answer.text));
@@ -791,7 +801,8 @@ async function saml(w) {
   });
   K.check(tag(w, "S14. an assertion whose SessionNotOnOrAfter has passed " +
           "starts no session (401, STS-FED-0131)"), function () {
-    assert.strictEqual(late.answer.r.status, 401, K.shown(late.answer.r));
+    assert.strictEqual(late.answer.r.status, HttpStatus.UNAUTHORIZED, K
+      .shown(late.answer.r));
     assert.ok(late.rose >= 1);
   });
   await K.set(w.SP, "oauth2.clockSkewS", 0);

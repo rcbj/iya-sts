@@ -71,6 +71,7 @@ import InstanceSlot = require('./instance_slot');
 import audit = require('./audit');
 import errorCodes = require('./error_codes');
 import accessGate = require('./access_gate');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -167,14 +168,16 @@ class PivEnrolment {
     const profile = String(s.profile || '');
     if (!require('./piv_attestation').isPivProfile(profile)) {
       log.debug("Leaving PivEnrolment.enrol(). Not a PIV profile.");
-      return this.refuse('STS-PIV-0009', 400, 'The form issues one of the ' +
+      return this.refuse('STS-PIV-0009', HttpStatus.BAD_REQUEST,
+                         'The form issues one of the ' +
         'four PIV slot profiles (piv-auth, piv-sign, piv-key-management, ' +
         'piv-card-auth); "' + profile.slice(0, 64) + '" is not one.');
     }
     const der = PivEnrolment.requestDer(s.csr);
     if (!der) {
       log.debug("Leaving PivEnrolment.enrol(). No request.");
-      return this.refuse('STS-PIV-0009', 400, 'Paste the certificate ' +
+      return this.refuse('STS-PIV-0009', HttpStatus.BAD_REQUEST,
+                         'Paste the certificate ' +
         'request (PEM) the YubiKey signed: ykman piv certificates request.');
     }
     const csr = await enrollment.parseCsr(der, {});
@@ -257,7 +260,8 @@ class PivEnrolment {
     const admin = s.door !== 'portal';
     if (!admin && actor !== username) {
       log.debug("Leaving PivEnrolment.recover(). Not the holder.");
-      return this.refuse('STS-PIV-0022', 404, 'No escrowed key of yours is ' +
+      return this.refuse('STS-PIV-0022', HttpStatus.NOT_FOUND,
+                         'No escrowed key of yours is ' +
         'held for that certificate.');
     }
     if (admin) {
@@ -290,7 +294,8 @@ class PivEnrolment {
         this.recordAudit('failure', actor, username, s.serialHex,
                          String(s.door || 'admin-api'), 'STS-PIV-0023');
         log.debug("Leaving PivEnrolment.recover(). The policy refused it.");
-        return this.refuse('STS-PIV-0023', 403, 'Recovering another ' +
+        return this.refuse('STS-PIV-0023', HttpStatus.FORBIDDEN,
+                           'Recovering another ' +
           'person\'s escrowed key needs the PIV_KEY_RECOVERY role (the ' +
           'group roles.pivKeyRecoveryGroup names), which the access-control ' +
           'policy did not find: ' + why);
@@ -344,7 +349,7 @@ class PivEnrolment {
     })[0];
     if (!escrowed) {
       log.debug("Leaving PivEnrolment.attach(). Not an escrowed one.");
-      return this.refuse('STS-PIV-0025', 404, 'Certificate ' +
+      return this.refuse('STS-PIV-0025', HttpStatus.NOT_FOUND, 'Certificate ' +
         serial.slice(0, 64) + ' is not an unrevoked escrowed certificate ' +
         'of yours.');
     }

@@ -52,6 +52,7 @@ const { usernameFor, passwordFor } = require("./random_username.js");
 const gnap = require("./gnap_client.js");
 const flowLib = require("./gnap_flow.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -128,14 +129,14 @@ async function drain(send, streamId) {
   log.debug("Entering drain().");
   const r = await send({ stream_id: streamId, returnImmediately: true,
                          maxEvents: 100 });
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
                      "the poll answers: " + r.text.slice(0, 300));
   const sets = r.json.sets || {};
   const jtis = Object.keys(sets);
   if (jtis.length) {
     const acked = await send({ stream_id: streamId, returnImmediately: true,
                                ack: jtis, maxEvents: 0 });
-    assert.strictEqual(acked.status, 200,
+    assert.strictEqual(acked.status, HttpStatus.OK,
                        "the acknowledgement is accepted: " +
                        acked.text.slice(0, 300));
     const after = await send({ stream_id: streamId, returnImmediately: true,
@@ -288,7 +289,7 @@ async function test() {
                          { token: ssfToken, json: streamBody });
   check("POST /ssf/stream with the GNAP scheme and an HTTP signature creates " +
         "a stream", function () {
-    assert.strictEqual(r.status, 201, r.text);
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.text);
     assert.ok(r.json.stream_id);
     assert.deepStrictEqual(r.json.events_delivered.slice().sort(),
                            [REVOKED, CLAIMS].sort());
@@ -303,24 +304,24 @@ async function test() {
                                                                streamBody });
   check("a GNAP token carrying only ssf.read cannot create a stream (403 " +
         "access_denied)", function () {
-    assert.strictEqual(r.status, 403, r.text);
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text);
     assert.ok(/ssf\.manage/.test(r.text), r.text);
   });
   r = await web.send("POST", h.realmBase + "/ssf/stream",
                      { token: ssfToken, json: streamBody, sign: false });
   check("the GNAP token without its key proof is refused (401)", function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
   });
   r = await other.send("POST", h.realmBase + "/ssf/stream",
                        { token: ssfToken, json: streamBody });
   check("the GNAP token proved by ANOTHER application's key is refused (401)",
         function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
   });
   r = await gnap.rawRequest("GET", h.realmBase + "/ssf/stream", {});
   check("a 401 from the SSF endpoints offers the GNAP scheme with as_uri",
         function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
     const challenge = [].concat(r.headers["www-authenticate"] || []).join(", ");
     assert.ok(challenge.indexOf("GNAP as_uri=\"" + h.GRANT + "\"") >= 0,
               challenge);
@@ -347,7 +348,7 @@ async function test() {
     Buffer.from(JSON.stringify(streamBody)));
   check("an unscoped control stream is created with an application's token",
         function () {
-    assert.strictEqual(r.status, 201, r.text);
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.text);
   });
   const controlStream = r.json.stream_id;
   const pollControl = async function (body) {
@@ -368,7 +369,7 @@ async function test() {
   const doomed = await h.redirectGrant(web, OWNER);
   r = await web.send("DELETE", doomed.released.continue.uri,
                      { token: doomed.released.continue.access_token.value });
-  assert.strictEqual(r.status, 204, r.text);
+  assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
   let webSets = await drainUntil(pollWeb, webStream,
                                  hears(REVOKED, OWNER, "gnap-grant:"));
   let controlSets = await drainUntil(pollControl, controlStream,
@@ -395,7 +396,7 @@ async function test() {
   r = await other.send("DELETE", strangers.released.continue.uri,
                        { token:
                            strangers.released.continue.access_token.value });
-  assert.strictEqual(r.status, 204, r.text);
+  assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
   // THE CONTROL FIRST, and until it hears: once the event about the stranger
   // has reached a poll, the web application's stream is given the settle
   // window to receive it too — so its silence below is silence and not an
@@ -445,7 +446,7 @@ async function test() {
                                .toString("utf8")).jti;
   r = await web.send("DELETE", token.manage.uri,
                      { token: token.manage.access_token.value });
-  assert.strictEqual(r.status, 204, r.text);
+  assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
   webSets = await drainUntil(pollWeb, webStream,
                              hears(REVOKED, OWNER, "gnap-token:"));
   check("revoking a token at its manage URI emits session-revoked whose " +
@@ -459,7 +460,7 @@ async function test() {
   r = await web.send("PATCH", modifying.released.continue.uri, {
     token: modifying.released.continue.access_token.value,
     json: { access_token: { access: narrowed } } });
-  assert.strictEqual(r.status, 200, r.text);
+  assert.strictEqual(r.status, HttpStatus.OK, r.text);
   webSets = await drainUntil(pollWeb, webStream,
                              hears(CLAIMS, OWNER, "gnap-grant:"));
   check("modifying a grant emits token-claims-change carrying the new access",
@@ -496,7 +497,7 @@ async function test() {
   r = await web.send("GET", h.RS,
                      { token: byAdmin.released.access_token.value });
   check("…and the grant's token stops working", function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
   });
 
   // =========================================================================
@@ -507,7 +508,7 @@ async function test() {
   const quiet = await h.redirectGrant(web, OWNER);
   r = await web.send("DELETE", quiet.released.continue.uri,
                      { token: quiet.released.continue.access_token.value });
-  assert.strictEqual(r.status, 204, r.text);
+  assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
   await h.setting("gnap.caepEvents", true);
   // A SECOND revocation with the setting back on, drained together with the
   // first: delivery is not awaited by the revoking request, so "nothing
@@ -515,7 +516,7 @@ async function test() {
   const loud = await h.redirectGrant(web, OWNER);
   r = await web.send("DELETE", loud.released.continue.uri,
                      { token: loud.released.continue.access_token.value });
-  assert.strictEqual(r.status, 204, r.text);
+  assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
   const quietId = "gnap-grant:" + quiet.released.continue.uri.split("/").pop();
   const loudId = "gnap-grant:" + loud.released.continue.uri.split("/").pop();
   webSets = await drainUntil(pollWeb, webStream, hears(REVOKED, OWNER, loudId));
@@ -546,7 +547,8 @@ async function test() {
     access: [{ type: "https://rs.signals.gnap.test/photos",
                actions: ["read"], locations: [RS_URI] }],
     resource_server: { key: rsClient.keyObject() } } });
-  assert.strictEqual(r.status, 200, "registered a resource set: " + r.text);
+  assert.strictEqual(r.status, HttpStatus.OK, "registered a resource set: " + r
+    .text);
   const rsReference = r.json.resource_reference;
   // Its own ssf grant, approved by a person of its own — so the web
   // application rule, which also applies to an entry with a finish URI, is
@@ -558,7 +560,7 @@ async function test() {
                           { token: rsSsfToken, json: streamBody });
   check("a registered resource server creates a stream with its own GNAP " +
         "token", function () {
-    assert.strictEqual(r.status, 201, r.text);
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.text);
   });
   const rsStream = r.json.stream_id;
   const pollRs = function (body) {
@@ -587,11 +589,11 @@ async function test() {
   r = await web.send("DELETE", notForRs.released.access_token.manage.uri,
                      { token: notForRs.released.access_token.manage
                                       .access_token.value });
-  assert.strictEqual(r.status, 204, r.text);
+  assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
   r = await web.send("DELETE", forRs.released.access_token.manage.uri,
                      { token: forRs.released.access_token.manage
                                    .access_token.value });
-  assert.strictEqual(r.status, 204, r.text);
+  assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
   controlSets = await drainUntil(pollControl, controlStream, function (sets) {
     return about(sets, REVOKED, OWNER, "gnap-token:" + notForRsJti).length &&
            about(sets, REVOKED, OWNER, "gnap-token:" + forRsJti).length;
@@ -619,7 +621,7 @@ async function test() {
   });
   r = await web.send("DELETE", forRs.released.continue.uri,
                      { token: forRs.released.continue.access_token.value });
-  assert.strictEqual(r.status, 204, r.text);
+  assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
   const forRsGrant = "gnap-grant:" + forRs.released.continue.uri
     .split("/").pop();
   rsSets = await drainUntil(pollRs, rsStream,
@@ -640,7 +642,7 @@ async function test() {
     const id = "gnap-grant:" + grant.released.continue.uri.split("/").pop();
     let before = await web.send("GET", h.RS,
                                 { token: grant.released.access_token.value });
-    if (before.status === 401) {
+    if (before.status === HttpStatus.UNAUTHORIZED) {
       before = await other.send("GET", h.RS,
                                 { token: grant.released.access_token.value });
     }
@@ -671,9 +673,11 @@ async function test() {
                                                        .value });
     check("…and its access token, which worked before, stops working at " +
           "the resource server", function () {
-      assert.strictEqual(before.status, 200, before.text);
-      assert.strictEqual(afterWeb.status, 401, afterWeb.text);
-      assert.strictEqual(afterOther.status, 401, afterOther.text);
+      assert.strictEqual(before.status, HttpStatus.OK, before.text);
+      assert.strictEqual(afterWeb.status, HttpStatus.UNAUTHORIZED, afterWeb
+        .text);
+      assert.strictEqual(afterOther.status, HttpStatus.UNAUTHORIZED, afterOther
+        .text);
     });
     log.debug("Leaving endedFromOutside().");
   };

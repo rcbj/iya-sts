@@ -217,6 +217,7 @@ const { URL } = require('url');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'pep-credential',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../../common/http_status');
 
 const REPO = process.env.MOCK_STS_DIR ||
              path.join(__dirname, '..', '..');
@@ -391,7 +392,8 @@ function send(where, type, body, extraHeaders, verify) {
       let text = '';
       response.on('data', function (chunk) { text += chunk; });
       response.on('end', function () {
-        resolve({ ok: response.statusCode >= 200 && response.statusCode < 300,
+        resolve({ ok: response.statusCode >= HttpStatus.OK && response
+          .statusCode < HttpStatus.MULTIPLE_CHOICES,
                   status: response.statusCode, body: text });
       });
     });
@@ -570,7 +572,7 @@ function removeAnchor(url, pem) {
     log.debug("Entering attempt(). try " + tries);
     log.debug("Leaving attempt().");
     return once().then(function (answer) {
-      const notHeld = !answer.ok && answer.status === 400 &&
+      const notHeld = !answer.ok && answer.status === HttpStatus.BAD_REQUEST &&
                       NOT_HELD.test(String(answer.body || ''));
       if (notHeld && !wasConfirmed) {
         // NOT HELD IS DONE (#1307), for an add never confirmed: it timed
@@ -1000,7 +1002,7 @@ async function storeOnEntry(api, base, prefix, username, leafPem, attributes) {
                '/admin-api/users';
   const listed = await api.get(root + '/certificates?user=' +
                                encodeURIComponent(username));
-  if (listed.status !== 200) {
+  if (listed.status !== HttpStatus.OK) {
     const made = await api.post(root + '/create', {
       username: username, invent: false,
       attributes: Object.assign({ cn: username, givenName: 'Certificate',
@@ -1008,7 +1010,7 @@ async function storeOnEntry(api, base, prefix, username, leafPem, attributes) {
                                   mail: username + '@certificate-holder.test',
                                   displayName: username }, attributes || {})
     });
-    if (made.status !== 200) {
+    if (made.status !== HttpStatus.OK) {
       log.debug("Leaving storeOnEntry(). The create was refused.");
       throw new Error('POST ' + prefix + '/admin-api/users/create for ' +
         username + ' answered ' + made.status + ' ' +
@@ -1021,7 +1023,7 @@ async function storeOnEntry(api, base, prefix, username, leafPem, attributes) {
     /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/);
   const stored = await api.post(root + '/add-certificate', {
     user: username, certificate: leaf ? leaf[0] : String(leafPem || '') });
-  if (stored.status !== 200 || !stored.body || !stored.body.ok) {
+  if (stored.status !== HttpStatus.OK || !stored.body || !stored.body.ok) {
     log.debug("Leaving storeOnEntry(). The store was refused.");
     throw new Error('POST ' + prefix + '/admin-api/users/add-certificate ' +
       'for ' + username + ' answered ' + stored.status + ' ' +
@@ -1045,7 +1047,7 @@ async function forgetStored(api, base, list) {
       const r = await api.post(String(base || '').replace(/\/+$/, '') +
         one.prefix + '/admin-api/users/remove-certificate',
         { user: one.user, sha256: one.sha256 });
-      if (r.status !== 200) {
+      if (r.status !== HttpStatus.OK) {
         problems.push(one.user + ': ' + r.status);
       }
     } catch (e) {
@@ -1122,7 +1124,7 @@ async function issueAssertionCredential(api, base, prefix, name, csrPem,
   // only that one, is asked again for up to a minute.
   const deadline = Date.now() + 60000;
   let r = await api.post(url, payload);
-  while (r.status === 400 && Date.now() < deadline &&
+  while (r.status === HttpStatus.BAD_REQUEST && Date.now() < deadline &&
          /no certificate authority yet/.test(String(r.text ||
            JSON.stringify(r.body || {})))) {
     await new Promise(function (resolve) {
@@ -1130,7 +1132,7 @@ async function issueAssertionCredential(api, base, prefix, name, csrPem,
     });
     r = await api.post(url, payload);
   }
-  if (r.status !== 200 || !r.body || !r.body.ok) {
+  if (r.status !== HttpStatus.OK || !r.body || !r.body.ok) {
     log.debug("Leaving issueAssertionCredential(). Refused.");
     throw new Error('POST ' + prefix + '/admin-api/xacml/' +
       'issue-pep-credential for ' + name + ' answered ' + r.status + ' ' +
@@ -1330,7 +1332,7 @@ async function pepAccessToken(realmBase, name, privateKeyPem, scope,
     });
   };
   let answer = await ask('');
-  if (answer.status === 400 && answer.body &&
+  if (answer.status === HttpStatus.BAD_REQUEST && answer.body &&
       answer.body.error === 'use_dpop_nonce' && answer.nonce) {
     answer = await ask(answer.nonce);
   }

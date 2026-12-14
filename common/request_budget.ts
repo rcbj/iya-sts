@@ -19,6 +19,7 @@ import errorCodes = require('./error_codes');
 import clientAddress = require('./client_address');
 import helpers = require('./helpers');
 import SurfaceRefusals = require('./surface_refusals');
+import HttpStatus = require('./http_status');
 
 import CommonProperties = require('./properties');
 const WINDOW_MS = CommonProperties.WINDOW_MS;
@@ -85,7 +86,7 @@ class RequestBudget {
         return;
       }
       // error-code: none — marked three statements up (STS-CORE-0172).
-      res.status(429).type('text/plain')
+      res.status(HttpStatus.TOO_MANY_REQUESTS).type('text/plain')
         .send('Too many requests from this address.\n');
     };
   }

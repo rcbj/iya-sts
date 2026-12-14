@@ -68,6 +68,7 @@ const assert = require("assert");
 const crypto = require("crypto");
 const names = require("./random_username.js");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -138,7 +139,8 @@ function postJson(url, payload, headers) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status >= 200 && r.status < 300 && r.body &&
+  assert.ok(r.status >= HttpStatus.OK && r
+    .status < HttpStatus.MULTIPLE_CHOICES && r.body &&
             r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
@@ -389,7 +391,7 @@ async function sectionScreen(rb, app) {
   const cookies = shell.headers.getSetCookie();
   check("A1. /authn/login answers the shell: the bundle, the card, the " +
         "notice, no form, no-store", function () {
-    assert.strictEqual(shell.status, 200);
+    assert.strictEqual(shell.status, HttpStatus.OK);
     assert.ok(/no-store/.test(String(shell.headers.get("cache-control"))));
     assert.ok(/<script src="(\/realm\/[^/"]+)?\/authn\/signin\.js" defer integrity="/
       .test(text), text.slice(0, 600));
@@ -412,14 +414,15 @@ async function sectionScreen(rb, app) {
   const unknown = await send(rb + "/authn/login?authn=nosuchsignin");
   check("A4. an unknown id is refused invalid_request, code-free",
         function () {
-    assert.strictEqual(unknown.status, 400, unknown.raw.slice(0, 200));
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown.raw
+      .slice(0, 200));
     assert.strictEqual(unknown.body && unknown.body.error,
                        "invalid_request");
     assert.ok(codeFree(unknown.raw));
   });
   const bundle = await send(base + "/authn/signin.js");
   check("A5. the bundle is served, built", function () {
-    assert.strictEqual(bundle.status, 200);
+    assert.strictEqual(bundle.status, HttpStatus.OK);
     assert.ok(/javascript/.test(bundle.headers.get("content-type")));
     assert.ok(bundle.raw.length > 1000 &&
               bundle.raw.indexOf("was not built") < 0);
@@ -436,7 +439,7 @@ async function sectionScreen(rb, app) {
   }
   check("B1. the index names the operation each page and control is",
         function () {
-    assert.strictEqual(index.status, 200);
+    assert.strictEqual(index.status, HttpStatus.OK);
     ["GET /authn/login", "GET /authn/select-idp",
      "GET /authn/password-change"].forEach(function (m) {
       assert.ok(mirror(m), m);
@@ -469,7 +472,7 @@ async function sectionScreen(rb, app) {
   const doc = await send(rb + "/authn-api/openapi.json");
   check("B4. the OpenAPI document is 3.1.0 and carries the bodies",
         function () {
-    assert.strictEqual(doc.status, 200);
+    assert.strictEqual(doc.status, HttpStatus.OK);
     assert.strictEqual(doc.body.openapi, "3.1.0");
     const pw = doc.body.paths["/authn-api/pending/{id}/password"];
     assert.ok(pw && pw.post && pw.post.requestBody);
@@ -486,7 +489,7 @@ async function sectionScreen(rb, app) {
     }).join("; ") });
   const v = opened.view || {};
   check("C1. the view is facts and no markup", function () {
-    assert.strictEqual(opened.status, 200);
+    assert.strictEqual(opened.status, HttpStatus.OK);
     assert.strictEqual(v.screen, true);
     assert.strictEqual(typeof v.password, "boolean");
     assert.ok(v.keys && v.demands && Array.isArray(v.details));
@@ -524,7 +527,7 @@ async function sectionScreen(rb, app) {
   refusals.field = await tryAct({ body: { username: user("x"),
                                           password: "p", admin: "1" } });
   check("D1. a body that is not JSON is refused 415", function () {
-    assert.strictEqual(refusals.form.status, 415);
+    assert.strictEqual(refusals.form.status, HttpStatus.UNSUPPORTED_MEDIA_TYPE);
   });
   check("D2. no Origin, another origin, no token, another session's token " +
         "and no session are each refused 403", function () {
@@ -536,11 +539,11 @@ async function sectionScreen(rb, app) {
   });
   check("D3. a malformed id, an unknown id (no sign-in waiting) and a " +
         "field the operation does not take are refused 400", function () {
-    assert.strictEqual(refusals.malformed.status, 400);
-    assert.strictEqual(refusals.unknown.status, 400);
+    assert.strictEqual(refusals.malformed.status, HttpStatus.BAD_REQUEST);
+    assert.strictEqual(refusals.unknown.status, HttpStatus.BAD_REQUEST);
     assert.ok(/no sign-in waiting/i.test(refusals.unknown.text),
               refusals.unknown.text);
-    assert.strictEqual(refusals.field.status, 400,
+    assert.strictEqual(refusals.field.status, HttpStatus.BAD_REQUEST,
                        refusals.field.text.slice(0, 200));
   });
   check("D4. no refusal carries an error code", function () {
@@ -554,7 +557,7 @@ async function sectionScreen(rb, app) {
     username: ann, password: "invalid" }, { screen: opened });
   check("E1. a refused password answers next: refused, English and " +
         "code-free, and sets no session cookie", function () {
-    assert.strictEqual(wrong.status, 400, wrong.text);
+    assert.strictEqual(wrong.status, HttpStatus.BAD_REQUEST, wrong.text);
     assert.strictEqual(wrong.next, "refused");
     assert.ok(new RegExp("Authentication failed for " + ann)
       .test(wrong.errors.join(" ")), wrong.text);
@@ -581,7 +584,7 @@ async function sectionScreen(rb, app) {
   await back.text();
   check("E3. and the authorization request answers its client a code",
         function () {
-    assert.strictEqual(back.status, 302);
+    assert.strictEqual(back.status, HttpStatus.FOUND);
     assert.ok(/^https:\/\/rp\.example\/[^?]+\/cb\?code=/.test(
       String(back.headers.get("location"))) ||
       /\/oauth2\/consent/.test(String(back.headers.get("location"))),
@@ -592,8 +595,9 @@ async function sectionScreen(rb, app) {
   const spentView = await authnSignin.screen(rb, at, { cookie: right.cookie });
   check("E4. and the pending sign-in is spent: its act and its view are " +
         "refused 400 to the browser now signed in", function () {
-    assert.strictEqual(spent.status, 400, spent.text);
-    assert.strictEqual(spentView.status, 400, JSON.stringify(spentView.json));
+    assert.strictEqual(spent.status, HttpStatus.BAD_REQUEST, spent.text);
+    assert.strictEqual(spentView.status, HttpStatus.BAD_REQUEST, JSON
+      .stringify(spentView.json));
   });
 
   const cancelled = await authnSignin.submit(rb, await pending(rb, app),
@@ -634,7 +638,7 @@ async function sectionScreen(rb, app) {
   }
   await realmSet(REALM, "security.rateLimitPerIdentity", 50);
   check("E8. the sign-in rate limit answers 429, code-free", function () {
-    assert.strictEqual(last.status, 429, last.text);
+    assert.strictEqual(last.status, HttpStatus.TOO_MANY_REQUESTS, last.text);
     assert.strictEqual(last.next, "refused");
     assert.ok(codeFree(last.text));
   });
@@ -651,14 +655,14 @@ async function sectionScreen(rb, app) {
   const pcView = await authnSignin.screen(rb, pc.location,
     { cookie: pc.cookie, page: "password-change" });
   check("E10. its view names the person", function () {
-    assert.strictEqual(pcView.status, 200);
+    assert.strictEqual(pcView.status, HttpStatus.OK);
     assert.strictEqual(pcView.view && pcView.view.username, "admin");
   });
   const pcBad = await authnSignin.changePassword(rb, pc.location,
     { new_password: "One-New-Pass-" + STAMP + "!",
       confirm_password: "Another-" + STAMP + "!" }, { cookie: pc.cookie });
   check("E11. a mismatch is refused, the step kept", function () {
-    assert.strictEqual(pcBad.status, 400, pcBad.text);
+    assert.strictEqual(pcBad.status, HttpStatus.BAD_REQUEST, pcBad.text);
     assert.ok(/not the same/.test(pcBad.errors.join(" ")), pcBad.text);
   });
   const fresh = "One-New-Pass-" + STAMP + "-Long.Enough!";
@@ -682,14 +686,14 @@ async function sectionScreen(rb, app) {
         "view is its enrolment ceremony", function () {
     assert.strictEqual(pk.answer.next, "mfa", pk.answer.text);
     assert.strictEqual(pk.answer.step, "webauthn");
-    assert.strictEqual(pk.opened.status, 200, pk.opened.text);
+    assert.strictEqual(pk.opened.status, HttpStatus.OK, pk.opened.text);
     assert.strictEqual(pk.opened.view.webauthn.mode, "create");
   });
   const armed = await authnSignin.stepAct(pk.opened, "webauthn/options", {});
   const c = armed.json || {};
   check("F1. its ceremony is armed: challenge, RP ID, user and its handle",
         function () {
-    assert.strictEqual(armed.status, 200, armed.text);
+    assert.strictEqual(armed.status, HttpStatus.OK, armed.text);
     assert.strictEqual(c.mode, "create");
     assert.ok(c.challenge && c.rpId && c.user && c.user.id && c.options);
     assert.strictEqual(c.user.name, kim);
@@ -700,10 +704,11 @@ async function sectionScreen(rb, app) {
     { credential: "{\"error\":\"NotAllowedError\",\"message\":\"declined\"}" });
   check("F2. a result with no ceremony in it is refused, and the browser's " +
         "refusal is said as given, the step kept", function () {
-    assert.strictEqual(noCeremony.status, 400, noCeremony.text);
+    assert.strictEqual(noCeremony.status, HttpStatus.BAD_REQUEST, noCeremony
+      .text);
     assert.ok(/did not run the ceremony/.test(noCeremony.errors.join(" ")),
               noCeremony.text);
-    assert.strictEqual(declined.status, 400, declined.text);
+    assert.strictEqual(declined.status, HttpStatus.BAD_REQUEST, declined.text);
     assert.ok(/NotAllowedError/.test(declined.errors.join(" ")),
               declined.text);
   });
@@ -729,7 +734,7 @@ async function sectionSteps(rb, app) {
   });
   const skip = await authnSignin.stepAct(s.opened, "skip", {});
   check("F4. Ignore is refused on a required step", function () {
-    assert.strictEqual(skip.status, 400, skip.text);
+    assert.strictEqual(skip.status, HttpStatus.BAD_REQUEST, skip.text);
     assert.ok(/cannot be ignored/.test(skip.errors.join(" ")), skip.text);
   });
   const begun = await authnSignin.stepAct(s.opened, "setup/totp", {});
@@ -757,7 +762,7 @@ async function sectionSteps(rb, app) {
                                              { code: good });
   check("F7. a wrong first code is refused, the secret kept; the right one " +
         "enrols the app and signs in", function () {
-    assert.strictEqual(bad.status, 400, bad.text);
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, bad.text);
     assert.strictEqual(bad.next, "refused");
     assert.strictEqual(enrolled.next, "redirect", enrolled.text);
     assert.ok(/\/oauth2\/authorize\?/.test(enrolled.location));
@@ -787,7 +792,7 @@ async function sectionSteps(rb, app) {
   check("F9. and that page is the surface's shell, drawn from its step's " +
         "view", function () {
     assert.strictEqual(t.opened.shellStatus, 200);
-    assert.strictEqual(t.opened.status, 200, t.opened.text);
+    assert.strictEqual(t.opened.status, HttpStatus.OK, t.opened.text);
     assert.strictEqual(t.opened.view.page, "totp");
     assert.strictEqual(t.opened.view.username, tom);
   });
@@ -803,11 +808,13 @@ async function sectionSteps(rb, app) {
   check("F10. a page its step cannot be drawn on is refused code-free, at " +
         "the view and at the shell, and a page that is not one is refused",
         function () {
-    assert.ok(wrongPage.status >= 400 && wrongPage.status < 500,
+    assert.ok(wrongPage.status >= HttpStatus.BAD_REQUEST && wrongPage
+      .status < HttpStatus.INTERNAL_SERVER_ERROR,
               wrongPage.status + " " + wrongPage.raw.slice(0, 200));
     assert.ok(codeFree(wrongPage.raw));
-    assert.strictEqual(noPage.status, 400, noPage.raw.slice(0, 200));
-    assert.strictEqual(wrongShell.status, 400,
+    assert.strictEqual(noPage.status, HttpStatus.BAD_REQUEST, noPage.raw
+      .slice(0, 200));
+    assert.strictEqual(wrongShell.status, HttpStatus.BAD_REQUEST,
                        wrongShell.status + " " + wrongShell.raw.slice(0, 200));
   });
   const oldPost = await send(stepBase + "/authn/totp", { method: "POST",
@@ -817,8 +824,10 @@ async function sectionSteps(rb, app) {
   const oldScript = await send(base + "/authn/webauthn.js");
   check("F11. the old step form POST and /authn/webauthn.js are gone",
         function () {
-    assert.strictEqual(oldPost.status, 404, String(oldPost.status));
-    assert.strictEqual(oldScript.status, 404, String(oldScript.status));
+    assert.strictEqual(oldPost.status, HttpStatus.NOT_FOUND, String(oldPost
+      .status));
+    assert.strictEqual(oldScript.status, HttpStatus.NOT_FOUND, String(oldScript
+      .status));
   });
   const totpPath = "/authn-api/mfa/" + encodeURIComponent(t.opened.id) +
                    "/totp";
@@ -841,13 +850,14 @@ async function sectionSteps(rb, app) {
                                       { code: "1", admin: "1" });
   check("F12. a step's act is bound as the screen's: 415, 403, 403, 403, " +
         "400, 400, 400, all code-free", function () {
-    assert.strictEqual(b.form.status, 415, b.form.text);
-    assert.strictEqual(b.noOrigin.status, 403);
-    assert.strictEqual(b.evil.status, 403);
-    assert.strictEqual(b.otherToken.status, 403);
-    assert.strictEqual(b.malformed.status, 400);
-    assert.strictEqual(b.unknown.status, 400);
-    assert.strictEqual(b.field.status, 400, b.field.text);
+    assert.strictEqual(b.form.status, HttpStatus.UNSUPPORTED_MEDIA_TYPE, b.form
+      .text);
+    assert.strictEqual(b.noOrigin.status, HttpStatus.FORBIDDEN);
+    assert.strictEqual(b.evil.status, HttpStatus.FORBIDDEN);
+    assert.strictEqual(b.otherToken.status, HttpStatus.FORBIDDEN);
+    assert.strictEqual(b.malformed.status, HttpStatus.BAD_REQUEST);
+    assert.strictEqual(b.unknown.status, HttpStatus.BAD_REQUEST);
+    assert.strictEqual(b.field.status, HttpStatus.BAD_REQUEST, b.field.text);
     Object.keys(b).forEach(function (one) {
       assert.ok(codeFree(b[one].text), one + " " + b[one].text);
     });
@@ -858,7 +868,8 @@ async function sectionSteps(rb, app) {
     { code: nextCode === "000000" ? "111111" : "000000" });
   check("F13. a wrong code is refused, English and code-free, with no " +
         "session cookie", function () {
-    assert.strictEqual(wrongCode.status, 400, wrongCode.text);
+    assert.strictEqual(wrongCode.status, HttpStatus.BAD_REQUEST, wrongCode
+      .text);
     assert.strictEqual(wrongCode.next, "refused");
     assert.ok(codeFree(wrongCode.text));
     assert.ok(!sessionCookieIn(wrongCode.headers.getSetCookie().filter(
@@ -876,7 +887,8 @@ async function sectionSteps(rb, app) {
     assert.strictEqual(rightCode.next, "redirect", rightCode.text);
     assert.ok(/\/oauth2\/authorize\?/.test(rightCode.location));
     assert.ok(sessionCookieIn(rightCode.headers.getSetCookie()));
-    assert.strictEqual(spentStep.status, 400, spentStep.text);
+    assert.strictEqual(spentStep.status, HttpStatus.BAD_REQUEST, spentStep
+      .text);
   });
 
   // A session refused at the end of a step: disabled in between.
@@ -892,7 +904,8 @@ async function sectionSteps(rb, app) {
            "enabled " + dan);
   check("F15. a session refused at the end of the step answers the " +
         "sign-in screen's address", function () {
-    assert.strictEqual(refusedAtEnd.status, 400, refusedAtEnd.text);
+    assert.strictEqual(refusedAtEnd.status, HttpStatus.BAD_REQUEST, refusedAtEnd
+      .text);
     assert.strictEqual(refusedAtEnd.next, "refused");
     assert.ok(/\/authn\/login[?#]authn=/.test(
       String(refusedAtEnd.json && refusedAtEnd.json.location)),
@@ -902,7 +915,7 @@ async function sectionSteps(rb, app) {
     String(refusedAtEnd.json.location), rb).toString(),
     { cookie: d.opened.cookie });
   check("F16. and the screen's view says why", function () {
-    assert.strictEqual(drawnBack.status, 200);
+    assert.strictEqual(drawnBack.status, HttpStatus.OK);
     assert.ok(/Authentication failed/.test(String(drawnBack.view &&
       drawnBack.view.error)), JSON.stringify(drawnBack.view));
   });
@@ -923,7 +936,8 @@ async function sectionSteps(rb, app) {
   check("F17. while the step is open the pending sign-in is the step's; " +
         "Start over answers the sign-in screen for the SAME request and " +
         "starts no session", function () {
-    assert.ok(whileOpen.status >= 400, String(whileOpen.status));
+    assert.ok(whileOpen.status >= HttpStatus.BAD_REQUEST, String(whileOpen
+      .status));
     assert.strictEqual(so.next, "redirect", so.text);
     assert.ok(new RegExp("/authn/login\\?authn=" + soId.replace(
       /[-_]/g, "[-_]") + "$").test(so.location), so.location);
@@ -934,7 +948,7 @@ async function sectionSteps(rb, app) {
                                             { cookie: soAnswer.cookie });
   check("F18. the pending sign-in is back under its id, and the screen " +
         "draws for it with no sentence on it", function () {
-    assert.strictEqual(soScreen.status, 200);
+    assert.strictEqual(soScreen.status, HttpStatus.OK);
     assert.ok(soScreen.view && !soScreen.view.error,
               JSON.stringify(soScreen.view && soScreen.view.error));
   });
@@ -943,10 +957,10 @@ async function sectionSteps(rb, app) {
                                             { code: totp(samSecret, 1) });
   check("F19. a second Start over from the ended step is refused, and the " +
         "old step takes no code", function () {
-    assert.strictEqual(so2.status, 400, so2.text);
+    assert.strictEqual(so2.status, HttpStatus.BAD_REQUEST, so2.text);
     assert.strictEqual(so2.next, "refused");
     assert.ok(codeFree(so2.text));
-    assert.strictEqual(oldStep.status, 400, oldStep.text);
+    assert.strictEqual(oldStep.status, HttpStatus.BAD_REQUEST, oldStep.text);
   });
   const re = await authnSignin.submit(rb, so.location, { action: "login",
     username: sam, password: PW }, { screen: soScreen });
@@ -1052,7 +1066,7 @@ async function sectionConsent(rb) {
   const csp = String(shell.headers.get("content-security-policy") || "");
   check("G1. /oauth2/consent answers the shell: its script, the card, the " +
         "notice, no form, with frame-ancestors kept", function () {
-    assert.strictEqual(shell.status, 200);
+    assert.strictEqual(shell.status, HttpStatus.OK);
     assert.ok(/<script src="(\/realm\/[^/"]+)?\/oauth2\/consent\.js"/.test(
       shellText), shellText.slice(0, 500));
     assert.ok(shellText.indexOf("<noscript>") > 0);
@@ -1068,7 +1082,7 @@ async function sectionConsent(rb) {
   });
   const script = await send(base + "/oauth2/consent.js");
   check("G3. the script is served", function () {
-    assert.strictEqual(script.status, 200);
+    assert.strictEqual(script.status, HttpStatus.OK);
     assert.ok(/javascript/.test(script.headers.get("content-type")));
   });
   const cBase = opened.base;
@@ -1082,14 +1096,15 @@ async function sectionConsent(rb) {
   check("G4. a malformed id, an unknown one, no session and another " +
         "person's session are refused 400 invalid_request", function () {
     [malformed, unknown, noSession, anothers].forEach(function (r, i) {
-      assert.strictEqual(r.status, 400, i + " " + r.raw.slice(0, 200));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, i + " " + r.raw
+        .slice(0, 200));
       assert.ok(/invalid_request/.test(r.raw), i + " " + r.raw.slice(0, 200));
     });
   });
   const v = opened.view || {};
   check("G5. the view is facts and no markup, with a CSRF token",
         function () {
-    assert.strictEqual(opened.status, 200, opened.text);
+    assert.strictEqual(opened.status, HttpStatus.OK, opened.text);
     assert.ok(opened.csrf);
     assert.ok(!/<[a-z]/.test(JSON.stringify(v)), JSON.stringify(v));
     assert.ok(JSON.stringify(v).indexOf(app) >= 0, JSON.stringify(v));
@@ -1105,7 +1120,8 @@ async function sectionConsent(rb) {
     encodeURIComponent(opened.id), { headers: { cookie: b.cookie,
                                                 accept: "application/json" } });
   check("G7. the view is refused to another person's session", function () {
-    assert.ok(viewToOther.status >= 400 && viewToOther.status < 500,
+    assert.ok(viewToOther.status >= HttpStatus.BAD_REQUEST && viewToOther
+      .status < HttpStatus.INTERNAL_SERVER_ERROR,
               viewToOther.status + " " + viewToOther.raw.slice(0, 200));
   });
   const plainAuth = await fetch(new URL(b.location).toString(),
@@ -1156,14 +1172,16 @@ async function sectionConsent(rb) {
   check("G10. an answer is bound: 415, 403 ×4, and a malformed id, an " +
         "unknown field, an action neither allow nor deny and another " +
         "person's answer refused 400, all code-free", function () {
-    assert.strictEqual(r.form.status, 415, r.form.text);
+    assert.strictEqual(r.form.status, HttpStatus.UNSUPPORTED_MEDIA_TYPE, r.form
+      .text);
     ["noOrigin", "evil", "noToken", "otherToken"].forEach(function (k) {
       assert.strictEqual(r[k].status, 403, k + " " + r[k].text);
     });
     ["malformed", "field", "neither"].forEach(function (k) {
       assert.strictEqual(r[k].status, 400, k + " " + r[k].text);
     });
-    assert.ok(r.anothers.status >= 400 && r.anothers.status < 500,
+    assert.ok(r.anothers.status >= HttpStatus.BAD_REQUEST && r.anothers
+      .status < HttpStatus.INTERNAL_SERVER_ERROR,
               r.anothers.text);
     Object.keys(r).forEach(function (k) {
       assert.ok(codeFree(r[k].text), k + " " + r[k].text);
@@ -1176,7 +1194,7 @@ async function sectionConsent(rb) {
     assert.strictEqual(allowed.next, "redirect", allowed.text);
     assert.ok(/\/oauth2\/authorize\?/.test(allowed.location),
               allowed.location);
-    assert.ok(replay.status >= 400, replay.text);
+    assert.ok(replay.status >= HttpStatus.BAD_REQUEST, replay.text);
   });
   const denyOpen = await authnSignin.consentPage(b.location,
                                                  { cookie: b.cookie });
@@ -1192,7 +1210,8 @@ async function sectionConsent(rb) {
                cookie: b.cookie },
     body: "consent=" + encodeURIComponent(denyOpen.id) + "&action=allow" });
   check("G13. POST /oauth2/consent is gone", function () {
-    assert.strictEqual(oldPost.status, 404, String(oldPost.status));
+    assert.strictEqual(oldPost.status, HttpStatus.NOT_FOUND, String(oldPost
+      .status));
   });
   log.debug("Leaving sectionConsent().");
 }
@@ -1206,13 +1225,13 @@ async function sectionAudit(rb, app) {
     body: "authn_id=" + encodeURIComponent(authnSignin.pendingIdOf(at)) +
           "&username=" + user("old") + "&password=x&action=login" });
   check("H1. POST /authn/login is gone", function () {
-    assert.strictEqual(old.status, 404, String(old.status));
+    assert.strictEqual(old.status, HttpStatus.NOT_FOUND, String(old.status));
   });
   const rows = await send(rb + "/admin-api/audit?per=500");
   const text = rows.raw;
   check("H2. the audit log names the operations and never a pending, step " +
         "or consent id (" + seenIds.length + " ids looked for)", function () {
-    assert.strictEqual(rows.status, 200);
+    assert.strictEqual(rows.status, HttpStatus.OK);
     assert.ok(/\/authn-api\//.test(text), "no /authn-api row at all");
     seenIds.forEach(function (id) {
       assert.ok(text.indexOf(id) < 0, "the id " + id.slice(0, 6) +
@@ -1233,7 +1252,7 @@ async function sectionArming(app) {
   // The address bucket is the process's: a run just before this one may
   // have left it full, so wait out what it says first.
   const first = await authnSignin.passkeyOptions(rb, opened);
-  if (first.status === 429) {
+  if (first.status === HttpStatus.TOO_MANY_REQUESTS) {
     const wait = Number(first.headers.get("retry-after") || 60);
     log.info("the address bucket is still full; waiting " + wait + " s");
     await sleep((wait + 1) * 1000);
@@ -1247,7 +1266,8 @@ async function sectionArming(app) {
   check("I1. arming the passkey ceremony is rate limited per address: 429 " +
         "with a Retry-After, code-free", function () {
     assert.strictEqual(arms[0].status, 200, arms[0].text);
-    assert.strictEqual(last.status, 429, arms.map(function (one) {
+    assert.strictEqual(last.status, HttpStatus.TOO_MANY_REQUESTS, arms
+      .map(function (one) {
       return one.status;
     }).join(","));
     assert.strictEqual(last.next, "refused");

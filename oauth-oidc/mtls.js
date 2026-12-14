@@ -85,6 +85,7 @@ const stsCrypto = require('../common/crypto');
 const { log, b64u } = require('../common/helpers');
 const config = require('../common/config');
 const errorCodes = require('../common/error_codes');
+const HttpStatus = require('../common/http_status');
 
 // RFC 8705 section 3.1's confirmation member. Spelt out as a constant because
 // the `#` in it is legal in a JSON member name and looks like a mistake every
@@ -559,7 +560,7 @@ function declaredRefusal(opts) {
   if (CERTIFICATE_METHODS.indexOf(method) >= 0 && !observation.authenticated) {
     log.debug("Leaving declaredRefusal(). The declared method did not " +
               "authenticate.");
-    return { status: 401, error: 'invalid_client',
+    return { status: HttpStatus.UNAUTHORIZED, error: 'invalid_client',
              errorCode: observation.errorCode || 'STS-OAUTH-0488',
              description: 'RFC 8705 section 2: this client\'s entry declares ' +
                'token_endpoint_auth_method=' + method + ', so its TLS client ' +
@@ -573,7 +574,7 @@ function declaredRefusal(opts) {
       !presentedThumbprint(o.request)) {
     log.debug("Leaving declaredRefusal(). Bound tokens declared, no " +
               "certificate.");
-    return { status: 400, error: 'invalid_request',
+    return { status: HttpStatus.BAD_REQUEST, error: 'invalid_request',
              errorCode: 'STS-OAUTH-0487',
              description: 'RFC 8705 section 3.4: this client registered ' +
                'tls_client_certificate_bound_access_tokens=true, and this ' +

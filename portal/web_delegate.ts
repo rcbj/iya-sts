@@ -29,6 +29,7 @@
 
 import kit = require('./web_portal_kit');
 import WebSafeDom = require('../common/web_safe_dom');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type PortalPage = import('../types/account-api').PortalPage;
@@ -210,7 +211,7 @@ class DelegatePages {
    */
   static results(q: string, answer: Json, t: Json): string {
     const json = (answer && answer.json) || {};
-    if (!answer || answer.status !== 200) {
+    if (!answer || answer.status !== HttpStatus.OK) {
       return '<div class="err">' + kit.esc((json.errors || []).join(' ') ||
         t.text('portalDelegate.searchFailed')) + '</div>';
     }

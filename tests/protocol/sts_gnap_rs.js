@@ -73,6 +73,7 @@ const gnap = require("./gnap_client.js");
 const serviceTrust = require("../tools/service_trust.js");
 const flowLib = require("./gnap_flow.js");
 const testPeer = require("./test_peer.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -465,7 +466,8 @@ function introspect(rs, token, extra) {
 async function statusBit(ref, jwks) {
   log.debug("Entering statusBit().");
   const r = await gnap.rawRequest("GET", ref.uri, {});
-  assert.strictEqual(r.status, 200, "the status list answers: " + r.text);
+  assert.strictEqual(r.status, HttpStatus.OK, "the status list answers: " + r
+    .text);
   const v = verifyJws(r.text, jwks);
   assert.strictEqual(v.header.typ, "statuslist+jwt", "section 5.1's typ");
   assert.strictEqual(v.claims.sub, ref.uri, "the list's sub is the uri the " +
@@ -555,7 +557,7 @@ async function test() {
         format] } });
     check("registering a resource set that only accepts " + format + " " +
         "answers a reference", function () {
-      assert.strictEqual(r.status, 200, r.text);
+      assert.strictEqual(r.status, HttpStatus.OK, r.text);
       assert.ok(r.json.resource_reference, r.text);
       assert.strictEqual(r.json.introspection_endpoint,
                          h.realmBase + "/gnap/introspect");
@@ -610,7 +612,7 @@ async function test() {
   let macaroonRoot;
   check("registration wrote the macaroon root key onto the resource server's " +
         "own entry", function () {
-    assert.strictEqual(entry.status, 200, entry.raw.slice(0, 300));
+    assert.strictEqual(entry.status, HttpStatus.OK, entry.raw.slice(0, 300));
     assert.ok(entry.body && entry.body.value, entry.raw.slice(0, 300));
     macaroonRoot = Buffer.from(String(entry.body.value), "base64url");
     assert.strictEqual(macaroonRoot.length, 32);
@@ -630,7 +632,7 @@ async function test() {
         "no-store", function () {
     assert.ok(material && material.biscuit && material.zcap,
               JSON.stringify(material));
-    assert.strictEqual(controllerDoc.status, 200, controllerDoc.text);
+    assert.strictEqual(controllerDoc.status, HttpStatus.OK, controllerDoc.text);
     assert.strictEqual(controllerDoc.headers["cache-control"], "no-store");
   });
   const rootRaw = Buffer.from(String(material.biscuit.root_public_key).replace(
@@ -646,7 +648,7 @@ async function test() {
     r = await introspect(rsKey, token.value);
     check(format + ": introspection by its resource server is active with " +
                    "the section 2.1 model", function () {
-      assert.strictEqual(r.status, 200, r.text);
+      assert.strictEqual(r.status, HttpStatus.OK, r.text);
       assert.strictEqual(r.json.active, true, r.text);
       assert.strictEqual(r.json.format, format);
       assert.strictEqual(r.json.aud, RS_ID);
@@ -812,7 +814,7 @@ async function test() {
     check(format + ": a token issued for one resource server is refused at " +
                    "another (the test peer's)",
           function () {
-            assert.strictEqual(r.status, 401, r.text);
+            assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
           });
   }
 
@@ -841,7 +843,7 @@ async function test() {
     r = await client.send("GET", h.RS, { token: first.value });
     check(format + ": the resource server ACCEPTS it for read, and says " +
                    "which format it judged", function () {
-      assert.strictEqual(r.status, 200, r.text);
+      assert.strictEqual(r.status, HttpStatus.OK, r.text);
       assert.strictEqual(r.json.format, format);
       assert.strictEqual(r.json.method, "httpsig");
       assert.deepStrictEqual(r.json.token.cnf, { jkt: clientJkt });
@@ -873,18 +875,18 @@ async function test() {
                           { token: first.value, json: { write: format } });
     check(format + ": and for write, which the grant also carries",
           function () {
-      assert.strictEqual(r.status, 200, r.text);
+      assert.strictEqual(r.status, HttpStatus.OK, r.text);
       assert.strictEqual(r.json.action, "write");
     });
     r = await thief.send("GET", h.RS, { token: first.value });
     check(format + ": the same value proved by another key is refused (401)",
           function () {
-      assert.strictEqual(r.status, 401, r.text);
+      assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
     });
     r = await client.send("GET", h.RS, { token: first.value, sign: false });
     check(format + ": the bound value with no proof is refused (401)",
           function () {
-      assert.strictEqual(r.status, 401, r.text);
+      assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
     });
 
     r = await client.send("PATCH", life.released.continue.uri, {
@@ -893,54 +895,54 @@ async function test() {
                                          actions: ["read"] }] } } });
     check(format + ": modifying the grant to read only issues a new token",
           function () {
-      assert.strictEqual(r.status, 200, r.text);
+      assert.strictEqual(r.status, HttpStatus.OK, r.text);
       assert.notStrictEqual(r.json.access_token.value, first.value);
     });
     const narrowed = r.json.access_token;
     r = await client.send("GET", h.RS, { token: narrowed.value });
     check(format + ": the narrowed token is re-minted in the same format and " +
                    "reads", function () {
-      assert.strictEqual(r.status, 200, r.text);
+      assert.strictEqual(r.status, HttpStatus.OK, r.text);
       assert.strictEqual(r.json.format, format);
     });
     r = await client.send("POST", h.RS,
                           { token: narrowed.value, json: { write: format } });
     check(format + ": and may not write — 403 insufficient_scope, decided on " +
                    "the format's own access", function () {
-      assert.strictEqual(r.status, 403, r.text);
+      assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text);
       assert.strictEqual(r.json.error, "insufficient_scope");
     });
     r = await client.send("GET", h.RS, { token: first.value });
     check(format + ": the token from before the modification no longer works",
           function () {
-      assert.strictEqual(r.status, 401, r.text);
+      assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
     });
 
     r = await client.send("POST", narrowed.manage.uri,
                           { token: narrowed.manage.access_token.value });
     check(format + ": rotating it answers a new value in the same format",
           function () {
-      assert.strictEqual(r.status, 200, r.text);
+      assert.strictEqual(r.status, HttpStatus.OK, r.text);
       assert.notStrictEqual(r.json.access_token.value, narrowed.value);
     });
     const rotated = r.json.access_token;
     r = await client.send("GET", h.RS, { token: rotated.value });
     check(format + ": the rotated value is accepted, as " + format,
           function () {
-      assert.strictEqual(r.status, 200, r.text);
+      assert.strictEqual(r.status, HttpStatus.OK, r.text);
       assert.strictEqual(r.json.format, format);
     });
     r = await client.send("GET", h.RS, { token: narrowed.value });
     check(format + ": and the value it replaced is refused", function () {
-      assert.strictEqual(r.status, 401, r.text);
+      assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
     });
     r = await client.send("DELETE", rotated.manage.uri,
                           { token: rotated.manage.access_token.value });
-    assert.strictEqual(r.status, 204, r.text);
+    assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
     r = await client.send("GET", h.RS, { token: rotated.value });
     check(format + ": revoked at its manage URI, it is refused at the RS",
           function () {
-      assert.strictEqual(r.status, 401, r.text);
+      assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
     });
 
     const carried = await h.redirectGrant(client, OWNER,
@@ -950,7 +952,7 @@ async function test() {
                                                carried.released.access_token.value });
     check(format + ": a BEARER token in this format works with the Bearer " +
                    "scheme and no proof", function () {
-      assert.strictEqual(r.status, 200, r.text);
+      assert.strictEqual(r.status, HttpStatus.OK, r.text);
       assert.strictEqual(r.json.format, format);
       assert.strictEqual(r.json.token.cnf, null);
     });
@@ -965,7 +967,7 @@ async function test() {
                           { token: brief.released.access_token.value });
     check(format + ": a token past its one-second lifetime is refused",
           function () {
-      assert.strictEqual(r.status, 401, r.text);
+      assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
     });
   }
   await h.ok(h.realmApi + "/config/reset", { key: "gnap.accessTokenFormat" },
@@ -980,7 +982,7 @@ async function test() {
   r = await introspect(stranger, issued["jwt-signed"]);
   check("another resource server introspecting the token is told only " +
         "active: false", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.deepStrictEqual(r.json, { active: false });
   });
   r = await introspect(rsKey, issued["jwt-signed"], { proof: "mtls" });
@@ -1036,7 +1038,7 @@ async function test() {
     access_token: { access: [references["jwt-signed"]] } } });
   check("the resource server derives a token from the one it was handed, " +
         "with no interaction", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.json.access_token && r.json.access_token.value, r.text);
     assert.ok(!r.json.interact);
     assert.notStrictEqual(r.json.access_token.value, upstreamValue);
@@ -1130,7 +1132,7 @@ async function test() {
     resource_server: { key: rs2Key.keyObject() } } });
   check("the downstream resource server registers a set (which writes its " +
         "macaroon root key)", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
   });
   const rs2Entry = await macaroonRootOf(h, RS2_ID);
   const rs2MacaroonRoot = Buffer.from(String(rs2Entry.body.value),
@@ -1165,7 +1167,7 @@ async function test() {
                                                 : "";
     check(format + ": the resource server derives a token for the " +
           "downstream one", function () {
-      assert.strictEqual(r.status, 200, r.text);
+      assert.strictEqual(r.status, HttpStatus.OK, r.text);
       assert.ok(value, r.text);
     });
     switch (format) {
@@ -1251,7 +1253,7 @@ async function test() {
   r = await client.send("DELETE", manage.uri,
                         { token: manage.access_token.value });
   check("the client revokes its token at the manage URI", function () {
-    assert.strictEqual(r.status, 204, r.text);
+    assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
   });
   r = await introspect(rsKey, upstreamValue);
   check("…and the resource server's introspection now says active: false",
@@ -1303,7 +1305,7 @@ async function test() {
                             { token: mtlsFlow.released.access_token.value });
   check("a certificate key proved by mutual TLS obtains a token and presents " +
         "it at the RS", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.strictEqual(r.json.method, "mtls");
   });
   r = await gnap.rawRequest("GET", h.RS_TLS,
@@ -1311,7 +1313,7 @@ async function test() {
     null, { ca: h.peerCaPem });
   check("the same token on a connection with no client certificate is refused",
         function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
   });
   const otherPair = forge.pki.rsa.generateKeyPair(2048);
   const otherCert = forge.pki.createCertificate();
@@ -1328,7 +1330,7 @@ async function test() {
             key: forge.pki.privateKeyToPem(otherPair.privateKey),
             ca: h.peerCaPem });
   check("…and on a connection presenting a DIFFERENT certificate", function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
   });
   r = await gnap.rawRequest("POST", h.GRANT,
                             { "Content-Type": "application/json" },
@@ -1357,7 +1359,7 @@ async function test() {
   const listUri = h.realmBase + "/status-lists/access-tokens";
   check("the aggregation lists the realm's one access-token list",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.deepStrictEqual(r.json.status_lists, [listUri]);
   });
   for (const format of ["jwt-signed", "jwt-encrypted"]) {
@@ -1384,7 +1386,7 @@ async function test() {
     });
     r = await client.send("DELETE", token.manage.uri,
                           { token: token.manage.access_token.value });
-    assert.strictEqual(r.status, 204, r.text);
+    assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
     const after = await statusBitBecomes(ref, jwks, 1);
     check(format + ": revoked at its manage URI, its bit is 1 — a resource " +
           "server checking on its own now refuses it", function () {
@@ -1400,13 +1402,13 @@ async function test() {
   r = await gnap.rawRequest("GET", revocationsUri, {});
   check("a live biscuit's authority revocation identifier, computed here, is " +
         "not on the revoked list", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(Array.isArray(r.json.revocation_ids), r.text);
     assert.ok(r.json.revocation_ids.indexOf(revocationId) < 0, r.text);
   });
   r = await client.send("DELETE", biscuitToken.manage.uri,
                         { token: biscuitToken.manage.access_token.value });
-  assert.strictEqual(r.status, 204, r.text);
+  assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
   let listed = [];
   const biscuitDeadline = Date.now() + 15000;
   for (;;) {
@@ -1436,7 +1438,7 @@ async function test() {
         "endpoint refuses", function () {
     assert.strictEqual(offDoc.introspection_endpoint, undefined,
                        JSON.stringify(offDoc));
-    assert.strictEqual(r.status, 404, r.text);
+    assert.strictEqual(r.status, HttpStatus.NOT_FOUND, r.text);
   });
   await h.setting("gnap.introspection", true);
   await h.setting("gnap.resourceRegistration", false);
@@ -1444,7 +1446,7 @@ async function test() {
     access: ["x"], resource_server: { key: rsKey.keyObject() } } });
   check("with gnap.resourceRegistration off registration answers 404",
         function () {
-    assert.strictEqual(r.status, 404, r.text);
+    assert.strictEqual(r.status, HttpStatus.NOT_FOUND, r.text);
   });
   await h.setting("gnap.resourceRegistration", true);
 

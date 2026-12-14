@@ -45,6 +45,7 @@ import config = require('./config');
 import errorCodes = require('./error_codes');
 import lingeringClose = require('./lingering_close');
 import AlertClose = require('../tls/alert_close');
+import ResponseHandler = require('./response_handler');
 
 const log = bunyan.createLogger({ name: 'sts-parser-refusal' });
 config.registerLogger(log);
@@ -103,8 +104,16 @@ class ParserRefusal {
     ParserRefusal.record(status, label);
     ParserRefusal.release(socket);
     lingeringClose.lingerOn(socket);
-    socket.write('HTTP/1.1 ' + status + '\r\nConnection: close\r\n' +
-                 'Content-Length: 0\r\n\r\n');
+    // Plug-ins for a parser refusal run first. The built-in writes the
+    // same status line as before; extraLines() is empty until one is
+    // registered, so those bytes do not change.
+    const req = { method: '', url: '', socket: socket };
+    ResponseHandler.offer('parser', err, req, socket, function () {
+      const extra = ResponseHandler.extraLines(req);
+      socket.write('HTTP/1.1 ' + status + '\r\nConnection: close\r\n' +
+                   'Content-Length: 0\r\n' + extra + '\r\n');
+      return true;
+    });
     socket.destroySoon();
     log.debug("Leaving ParserRefusal.answer().");
   }

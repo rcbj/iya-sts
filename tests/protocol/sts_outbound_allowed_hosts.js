@@ -42,6 +42,7 @@ const assert = require("assert");
 const net = require("net");
 const K = require("./oauth_wire_kit.js").kit("sts_outbound_allowed_hosts");
 const P = require("./oidc_partner_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const RELATIONSHIP = "oah-partner";
@@ -61,7 +62,7 @@ async function setList(value) {
   log.debug("Entering setList(). " + value);
   const r = await api("/config/set",
                       { key: "security.outboundAllowedHosts", value: value });
-  assert.strictEqual(r.status, 200, "config/set " + value + ": " +
+  assert.strictEqual(r.status, HttpStatus.OK, "config/set " + value + ": " +
                      r.text.slice(0, 300));
   log.debug("Leaving setList().");
 }
@@ -71,7 +72,7 @@ async function makeRelationship() {
   const base = OP.base;
   const made = await api("/federation/create", { id: RELATIONSHIP,
     role: "service-provider", protocol: "oidc", peer: base });
-  assert.strictEqual(made.status, 200, made.text.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 300));
   const fields = { fedClientId: "oah-client",
     fedClientSecret: "oah-secret-" + K.STAMP, fedSsoUrl: base + "authorize",
     fedTokenUrl: base + "token", fedJwksUri: base + "jwks",
@@ -79,10 +80,11 @@ async function makeRelationship() {
   for (const field of Object.keys(fields)) {
     const r = await api("/federation/set", { id: RELATIONSHIP, field: field,
                                              value: fields[field] });
-    assert.strictEqual(r.status, 200, field + ": " + r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, field + ": " + r.text.slice(0,
+      300));
   }
   const on = await api("/federation/enable", { id: RELATIONSHIP });
-  assert.strictEqual(on.status, 200, on.text.slice(0, 300));
+  assert.strictEqual(on.status, HttpStatus.OK, on.text.slice(0, 300));
   log.debug("Leaving makeRelationship().");
 }
 
@@ -119,7 +121,7 @@ async function test() {
       const refused = await checkPartner();
       K.check("2a. check-partner is refused, naming " +
               "security.outboundAllowedHosts", function () {
-        assert.strictEqual(refused.r.status >= 400, true,
+        assert.strictEqual(refused.r.status >= HttpStatus.BAD_REQUEST, true,
                            K.shown(refused.r));
         assert.ok(/security\.outboundAllowedHosts/.test(refused.r.text),
                   refused.r.text.slice(0, 300));
@@ -133,7 +135,7 @@ async function test() {
     await setList(isAddress ? "elsewhere.example.test" : host);
     const dialled = await checkPartner();
     K.check("3a. check-partner reads the partner's key set", function () {
-      assert.strictEqual(dialled.r.status, 200, K.shown(dialled.r));
+      assert.strictEqual(dialled.r.status, HttpStatus.OK, K.shown(dialled.r));
       assert.strictEqual(dialled.r.json && dialled.r.json.ok, true,
                          dialled.r.text.slice(0, 300));
       assert.ok(dialled.r.json.keys >= 1, dialled.r.text.slice(0, 300));
@@ -149,7 +151,7 @@ async function test() {
       const spelled = await checkPartner();
       K.check("4. an upper-case entry with a trailing dot names it too",
               function () {
-                assert.strictEqual(spelled.r.status, 200,
+                assert.strictEqual(spelled.r.status, HttpStatus.OK,
                                    K.shown(spelled.r));
                 assert.ok(spelled.reached.indexOf("/op/jwks") >= 0,
                           JSON.stringify(spelled.reached));

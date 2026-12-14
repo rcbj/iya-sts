@@ -58,6 +58,7 @@ const portalSignin = require("./portal_signin.js");
 // THE WALLET'S PAGES OVER `/authn-api/wallet` (#574): the start, the wait
 // page's view and the collection, bound as the pages bind them.
 const walletSignin = require("./wallet_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -233,7 +234,7 @@ function pkce() {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await hop(null, "POST", url, { json: payload || {} });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -253,7 +254,8 @@ async function walletRequest(who, waitUrl) {
   const ro = requestUri ? await hop(null, "GET", requestUri) : null;
   log.debug("Leaving walletRequest().");
   return { waiting: waiting, jwt: ro ? ro.text : "",
-           request: ro && ro.status === 200 ? payloadOf(ro.text) : null };
+           request: ro && ro.status === HttpStatus.OK ? payloadOf(ro.text) :
+             null };
 }
 
 // An authorization request to the sign-in screen — a static surface (#571),
@@ -282,7 +284,7 @@ async function startSignIn(who) {
   const door = started ? started.door : null;
   const out = { pair: pair, screen: screen, screenView: screenView,
                 link: link, door: door, started: started };
-  if (door && door.status === 303) {
+  if (door && door.status === HttpStatus.SEE_OTHER) {
     out.waitUrl = door.location;
     Object.assign(out, await walletRequest(who, door.location));
   }
@@ -358,7 +360,7 @@ async function test() {
   check("/.well-known/openid-federation is a self-signed " +
         "entity-statement+jwt naming the realm and its verifier metadata",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     const ec = payloadOf(r.text);
     assert.strictEqual(headerOf(r.text).typ, "entity-statement+jwt");
     assert.strictEqual(ec.iss, base);
@@ -376,7 +378,7 @@ async function test() {
                 encodeURIComponent(HOLDER));
   check("the enrolled key is listed as its RFC 9278 thumbprint URI",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.deepStrictEqual(r.json.subjects.map(function (one) {
       return one.subject;
     }), ["urn:ietf:params:oauth:jwk-thumbprint:sha-256:" + key.thumbprint]);
@@ -386,7 +388,8 @@ async function test() {
     "/users/enrol-self-issued-subject", { json: { user: HOLDER,
       subject: key.thumbprint } });
   check("enrolling it twice is refused", function () {
-    assert.strictEqual(again.status, 400, again.text.slice(0, 300));
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST, again.text.slice(0,
+      300));
   });
 
   log.info("=== 3. the sign-in ===");
@@ -412,7 +415,8 @@ async function test() {
     s.request.client_id, s.request.nonce));
   check("the wallet's ID Token is accepted and it is sent back with a " +
         "response_code", function () {
-    assert.strictEqual(answered.status, 200, answered.text.slice(0, 400));
+    assert.strictEqual(answered.status, HttpStatus.OK, answered.text.slice(0,
+      400));
     assert.ok(/response_code=/.test(answered.json.redirect_uri),
               answered.text);
   });
@@ -423,7 +427,7 @@ async function test() {
   check("the waiting authorization request completes, for the person who " +
         "enrolled the key", function () {
     assert.ok(done.code, "no code: landed at " + done.landed);
-    assert.strictEqual(done.tokens.status, 200, done.tokens.text);
+    assert.strictEqual(done.tokens.status, HttpStatus.OK, done.tokens.text);
     assert.ok(/^urn:uuid:/.test(String(claims.sub)), JSON.stringify(claims));
   });
 
@@ -437,8 +441,9 @@ async function test() {
     unknown.json && unknown.json.redirect_uri ? unknown.json.redirect_uri
                                               : t.waitUrl);
   check("a key nobody enrolled verifies and signs nobody in", function () {
-    assert.strictEqual(unknown.status, 200, unknown.text.slice(0, 300));
-    assert.strictEqual(unknownPage.status, 403,
+    assert.strictEqual(unknown.status, HttpStatus.OK, unknown.text.slice(0,
+      300));
+    assert.strictEqual(unknownPage.status, HttpStatus.FORBIDDEN,
                        unknownPage.text.replace(/\s+/g, " ").slice(0, 300));
     assert.ok(/not enrolled/.test(unknownPage.text),
               "the page says why");
@@ -448,7 +453,8 @@ async function test() {
                                                     "another-nonce"));
   check("an ID Token for another nonce is refused invalid_request",
         function () {
-    assert.strictEqual(replay.status, 400, replay.text.slice(0, 300));
+    assert.strictEqual(replay.status, HttpStatus.BAD_REQUEST, replay.text
+      .slice(0, 300));
     assert.strictEqual(replay.json.error, "invalid_request");
   });
 
@@ -456,11 +462,12 @@ async function test() {
   const nobody = (await walletSignin.start(base, jar(),
                                           { siop: "1", enrol: "1" })).door;
   check("a browser with no session cannot start an enrolment", function () {
-    assert.strictEqual(nobody.status, 403, nobody.text.slice(0, 300));
+    assert.strictEqual(nobody.status, HttpStatus.FORBIDDEN, nobody.text.slice(0,
+      300));
   });
   const door = (await walletSignin.start(base, browser,
                                          { siop: "1", enrol: "1" })).door;
-  const enrolReq = door.status === 303 ?
+  const enrolReq = door.status === HttpStatus.SEE_OTHER ?
     await walletRequest(browser, door.location) : {};
   const second = walletKey();
   const proved = enrolReq.request ? await answer(enrolReq.request,
@@ -473,10 +480,12 @@ async function test() {
                 encodeURIComponent(HOLDER));
   check("the signed-in person proves a new key with their wallet, lands on " +
         "/portal/self-issued, and it is enrolled for them", function () {
-    assert.strictEqual(door.status, 303, door.text.slice(0, 300));
+    assert.strictEqual(door.status, HttpStatus.SEE_OTHER, door.text.slice(0,
+      300));
     assert.ok(enrolReq.request, "no enrolment request");
-    assert.strictEqual(proved.status, 200, proved.text.slice(0, 300));
-    assert.strictEqual(collected.status, 303, collected.text.slice(0, 300));
+    assert.strictEqual(proved.status, HttpStatus.OK, proved.text.slice(0, 300));
+    assert.strictEqual(collected.status, HttpStatus.SEE_OTHER, collected.text
+      .slice(0, 300));
     assert.ok(/\/portal\/self-issued\?enrolled=1/.test(collected.location),
               collected.location);
     assert.ok(r.json.subjects.some(function (one) {
@@ -535,7 +544,7 @@ async function test() {
                     second.thumbprint;
   check("/portal/self-issued lists both keys, with a Remove each and the " +
         "Enrol a wallet link", function () {
-    assert.strictEqual(page.status, 200, JSON.stringify(page.json)
+    assert.strictEqual(page.status, HttpStatus.OK, JSON.stringify(page.json)
       .slice(0, 300));
     assert.ok(page.html.indexOf(secondUri) >= 0, "the proved key is listed");
     assert.ok(page.html.indexOf(key.thumbprint) >= 0,
@@ -552,7 +561,8 @@ async function test() {
   const signIns = await portal.draw("/portal/sign-ins", {});
   check("Recent sign-ins lists the self-issued sign-in as SIOPv2, not as " +
         "an OpenID4VP presentation", function () {
-    assert.strictEqual(signIns.status, 200, JSON.stringify(signIns.json)
+    assert.strictEqual(signIns.status, HttpStatus.OK, JSON.stringify(signIns
+      .json)
       .slice(0, 300));
     assert.ok(signIns.html.indexOf("SIOPv2 (a self-issued ID)") >= 0,
               "no SIOPv2 sign-in listed: " + signIns.html.slice(0, 600));
@@ -564,7 +574,7 @@ async function test() {
   r = await hop(null, "GET", api + "/users/self-issued-subjects?user=" +
                 encodeURIComponent(HOLDER));
   check("the person removes their own key from the portal", function () {
-    assert.strictEqual(gone.status, 200, gone.text.slice(0, 300));
+    assert.strictEqual(gone.status, HttpStatus.OK, gone.text.slice(0, 300));
     assert.ok(gone.json && gone.json.ok, gone.text.slice(0, 300));
     assert.ok(!r.json.subjects.some(function (one) {
       return one.subject === secondUri;
@@ -584,8 +594,9 @@ async function test() {
     removed.json && removed.json.redirect_uri ? removed.json.redirect_uri
                                               : w.waitUrl);
   check("a removed key signs nobody in", function () {
-    assert.strictEqual(removed.status, 200, removed.text.slice(0, 300));
-    assert.strictEqual(removedPage.status, 403,
+    assert.strictEqual(removed.status, HttpStatus.OK, removed.text.slice(0,
+      300));
+    assert.strictEqual(removedPage.status, HttpStatus.FORBIDDEN,
                        removedPage.text.replace(/\s+/g, " ").slice(0, 300));
     assert.ok(/not enrolled/.test(removedPage.text), "the page says why");
   });
@@ -607,14 +618,14 @@ async function test() {
                                 encodeURIComponent(q.get("state"))) : null;
   check("a by-value request (redirect_uri: client, form_post) is answered " +
         "through the browser and verified; it signs nobody in", function () {
-    assert.strictEqual(start.status, 200, start.text.slice(0, 300));
+    assert.strictEqual(start.status, HttpStatus.OK, start.text.slice(0, 300));
     assert.ok(/^siopv2:\/\/\?/.test(start.json.requestUri),
               "an ID Token alone is offered as siopv2://: " +
               start.json.requestUri);
     assert.strictEqual(q.get("response_type"), "id_token");
     assert.ok(/^redirect_uri:/.test(q.get("client_id")));
     assert.strictEqual(q.get("response_mode"), "form_post");
-    assert.strictEqual(posted.status, 200, posted.text.slice(0, 300));
+    assert.strictEqual(posted.status, HttpStatus.OK, posted.text.slice(0, 300));
     assert.ok(!posted.location, "sent nowhere: " + posted.location);
     assert.strictEqual(verdict.json.verdict.ok, true,
                        JSON.stringify(verdict.json.verdict).slice(0, 600));

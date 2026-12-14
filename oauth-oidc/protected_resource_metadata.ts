@@ -121,6 +121,7 @@ import version = require('../common/version');
 // The shared agent, overall deadline and connect timeout every outbound call
 // takes (#2220; this import since #2321). A library.
 import OutboundLimits = require('../common/outbound_limits');
+import HttpStatus = require('../common/http_status');
 
 type Req = any;
 type Res = any;
@@ -827,7 +828,8 @@ class ProtectedResourceMetadata {
         const cap = self.maxBytes();
         const timeoutMs = Number(config.value('federation.outboundTimeoutMs'));
         const request = agent.get(asked, options, function (res) {
-          if (res.statusCode >= 300 && res.statusCode < 400) {
+          if (res.statusCode >= HttpStatus.MULTIPLE_CHOICES && res
+            .statusCode < HttpStatus.BAD_REQUEST) {
             res.resume();
             done(self.refusal('STS-REG-0082', 'It answered ' + res.statusCode +
               ' with a redirect to "' + (res.headers.location ||
@@ -837,7 +839,7 @@ class ProtectedResourceMetadata {
               { status: res.statusCode }));
             return;
           }
-          if (res.statusCode !== 200) {
+          if (res.statusCode !== HttpStatus.OK) {
             res.resume();
             done(self.refusal('STS-REG-0083', 'It answered ' + res.statusCode +
                          ' rather than 200.', { status: res.statusCode }));
@@ -856,7 +858,7 @@ class ProtectedResourceMetadata {
             chunks.push(chunk);
           });
           res.on('end', function () {
-            done({ ok: true, status: 200, url: asked,
+            done({ ok: true, status: HttpStatus.OK, url: asked,
                    contentType: String(res.headers['content-type'] || ''),
                    text: Buffer.concat(chunks).toString('utf8') });
           });

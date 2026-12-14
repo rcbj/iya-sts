@@ -76,7 +76,6 @@ const signaturePolicy = require('./signature_policy');
 // development mode, so requiring it changes nothing about how a development
 // service starts.
 const keystore = require('./keystore');
-const pqJose = require('./pq_jose');
 // A leaf (bunyan only): the hybrid names the federation key list carries.
 const algorithmRegistry = require('./crypto_impl/algorithm_registry');
 const signerGroups = require('./signer_groups');
@@ -982,9 +981,9 @@ function makeRefreshTokenEncryptionKeys(madeRsa, madeEc) {
   log.debug("Entering makeRefreshTokenEncryptionKeys().");
   const bits = rsaBitsFor('oauth2.refreshTokenEncryptionKeyBits');
   const curveName = String(config.value('oauth2.refreshTokenEncryptionCurve') ||
-                           'P-256');
+                           'P-384');
   const curve = REFRESH_TOKEN_CURVES[curveName] ||
-                REFRESH_TOKEN_CURVES['P-256'];
+                REFRESH_TOKEN_CURVES['P-384'];
   const rsa = madeRsa ||
               stsCrypto.generateKeyPairSync('rsa', { modulusLength: bits });
   const ec = madeEc ||
@@ -1026,10 +1025,10 @@ async function makeRefreshTokenEncryptionKeysAsync(realmId) {
                 realms.get(realms.DEFAULT_ID);
   const sizes = realms.run(realm, function () {
     const curveName = String(
-      config.value('oauth2.refreshTokenEncryptionCurve') || 'P-256');
+      config.value('oauth2.refreshTokenEncryptionCurve') || 'P-384');
     return { bits: rsaBitsFor('oauth2.refreshTokenEncryptionKeyBits'),
              curve: REFRESH_TOKEN_CURVES[curveName] ||
-                    REFRESH_TOKEN_CURVES['P-256'] };
+                    REFRESH_TOKEN_CURVES['P-384'] };
   });
   const pairs = await Promise.all([
     generateRsaPairAsync(sizes.bits),
@@ -1571,7 +1570,7 @@ function pqKeyFrom(alg, pair) {
   return {
     alg: alg,
     privateKey: pair.priv,
-    publicJwk: pqJose.akpPublicJwk(alg, pair.pub,
+    publicJwk: stsCrypto.akpPublicJwk(alg, pair.pub,
       'sts-' + alg.toLowerCase() + '-' +
       stsCrypto.sha256Hex(Buffer.from(material)).slice(0, 8))
   };
@@ -4650,7 +4649,12 @@ function vcApiKeyFor(curve) {
 // ---------------------------------------------------------------------------
 // THE VC-API'S HYBRID KEYS (#2635): an ML-DSA-87-ES384 and an ML-DSA-65-ES384
 // key, what the VC API's two hybrid `vc+cose` issuers sign with, and only
-// where an administrator lists the algorithm in `cose.algorithms`.
+// where an administrator lists the algorithm in `cose.algorithms`. SINCE
+// #2686 A KEY FOR EVERY POST-QUANTUM `vc+cose` ISSUER: the three other
+// composites with a COSE identifier, and RFC 9964's ML-DSA three, made the
+// same way (`pq_jose.js`'s generateFromSeed() reads an ML-DSA key from the
+// first 32 bytes, its seed). The info string names the algorithm, so the
+// two keys made before #2686 are the bytes they were.
 //
 // **DERIVED, NOT MADE.** Each is the output of HKDF-SHA-384 over the VC API's
 // own P-384 private key, with an `info` naming the algorithm and this
@@ -4680,7 +4684,11 @@ function vcApiKeyFor(curve) {
 // cannot be derived (`pq_jose.generateFromSeed()`), and a key made and
 // stored for it would be a member of the key set of its own, which this
 // does not add.
-/** The post-quantum algorithms the VC API has a key of. */
+/**
+ * The post-quantum algorithms the VC API has a key of: every JOSE composite
+ * (a superset of the five with a COSE identifier its `vc+cose` issuers use,
+ * #2686) and each ML-DSA set.
+ */
 const VC_API_COMPOSITES = ['ML-DSA-87-ES384', 'ML-DSA-65-ES384']
   .concat(algorithmRegistry.compositeJoseNames().filter(function (alg) {
     return alg !== 'ML-DSA-87-ES384' && alg !== 'ML-DSA-65-ES384';
@@ -4692,7 +4700,7 @@ const vcApiCompositeCache = new WeakMap();
 
 /**
  * Returns the realm's VC-API key for a post-quantum algorithm (#2635,
- * #2685), derived from its VC-API P-384 key.
+ * #2685, #2686), derived from its VC-API P-384 key.
  *
  * @param alg - one of `VC_API_COMPOSITES`: a JOSE composite or an ML-DSA set
  * @returns `{ alg, privateKey, publicJwk }`, the private key the raw bytes
@@ -4718,9 +4726,9 @@ function vcApiCompositeKeyFor(alg) {
     const material = stsCrypto.hkdf('sha384',
       Buffer.from(base.export({ format: 'jwk' }).d, 'base64url'),
       Buffer.alloc(0), 'iya-sts vc-api composite key v1 ' + alg, 96);
-    const pair = pqJose.generateFromSeed(alg, material);
+    const pair = stsCrypto.generatePqJoseKeyFromSeed(alg, material);
     material.fill(0);
-    const publicJwk = pqJose.akpPublicJwk(alg, pair.pub);
+    const publicJwk = stsCrypto.akpPublicJwk(alg, pair.pub);
     publicJwk.kid = 'sts-vcapi-' + alg.toLowerCase() + '-' +
       stsCrypto.jwkThumbprint(publicJwk, { truncate: 16 });
     out = { alg: alg, privateKey: pair.priv, publicJwk: publicJwk };
@@ -4975,6 +4983,191 @@ function xmlViewOf(keys, member) {
 // signature under the wrong key is refused by every verifier, a signature
 // under the default algorithm by none.
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// A REALM'S COMPOSITE XML SIGNING KEYS (#2696): ML-DSA-65-ES384 and
+// ML-DSA-87-ES384, what an XML surface signs with where its
+// `<surface>.signatureAlgorithm` names one and its `xmlComposites` lists it.
+//
+// **DERIVED, NOT MADE**, as the VC API's hybrid keys are (#2635,
+// `vcApiCompositeKeyFor()`, whose argument holds here word for word): HKDF-
+// SHA-384 over the realm's XML signing key, with an `info` naming the
+// algorithm and this purpose, made a key pair by `pq_jose.js`'s
+// generateFromSeed(). So it is sealed, stored and agreed where its input is,
+// the SAME in every worker and every node without a lock, claim or
+// compare-and-set, and replaced when that key rotates (the cache below is
+// keyed on the very view a rotation replaces, and the kid changes, so the
+// certificate is asked for again). A key held in an HSM cannot be read to
+// derive from, and such a realm has no composite XML key: its surfaces sign
+// with `saml.signatureAlgorithm` and say so once.
+//
+// **ITS CERTIFICATE IS MADE WHEN FIRST ASKED**, by `pki.js`'s
+// `certifyXmlComposite()`, and until it exists the surface signs with the
+// realm-wide algorithm: a signature whose KeyInfo carried no certificate
+// could be checked by nobody. Each process certifies a key at most once at a
+// time; two processes certifying at once make two certificates over one key,
+// both valid, the later one held.
+// ---------------------------------------------------------------------------
+// The XML key view a derivation read -> alg -> the derived key.
+const xmlCompositeCache = new WeakMap();
+// `realm|alg|kid` -> the certification in flight, so that one process asks
+// once at a time.
+const xmlCompositeCertifying = new Map();
+// What a surface said it could not sign with, once per process.
+const xmlCompositeSaid = new Set();
+
+/**
+ * Returns a key set's derived composite XML signing key (#2696).
+ *
+ * @param keys - the realm's key set
+ * @param alg - `ML-DSA-65-ES384` or `ML-DSA-87-ES384`
+ * @returns `{ alg, privateKey, publicJwk }`, or null where the realm's XML
+ *   key cannot be read to derive from (an HSM key)
+ */
+function xmlCompositeKeyFor(keys, alg) {
+  log.debug("Entering xmlCompositeKeyFor(). " + alg);
+  const base = xmlKeyFor(keys);
+  let byAlg = xmlCompositeCache.get(base);
+  if (!byAlg) {
+    byAlg = new Map();
+    xmlCompositeCache.set(base, byAlg);
+  }
+  let out = byAlg.get(alg) || null;
+  if (!out) {
+    let secret;
+    try {
+      secret = Buffer.from(String(base.privateKey.export({ format: 'jwk' }).d),
+                           'base64url');
+    } catch (e) {
+      log.debug("Caught in xmlCompositeKeyFor(): " + ((e && e.message) || e));
+      log.debug("Leaving xmlCompositeKeyFor(). The XML key is not readable.");
+      return null;
+    }
+    const material = stsCrypto.hkdf('sha384', secret, Buffer.alloc(0),
+      'iya-sts xml composite key v1 ' + alg, 96);
+    secret.fill(0);
+    const pair = stsCrypto.generatePqJoseKeyFromSeed(alg, material);
+    material.fill(0);
+    const publicJwk = stsCrypto.akpPublicJwk(alg, pair.pub);
+    publicJwk.kid = 'sts-xml-' + alg.toLowerCase() + '-' +
+      stsCrypto.jwkThumbprint(publicJwk, { truncate: 16 });
+    out = { alg: alg, privateKey: pair.priv, publicJwk: publicJwk };
+    byAlg.set(alg, out);
+  }
+  log.debug("Leaving xmlCompositeKeyFor().");
+  return out;
+}
+
+/**
+ * Certifies a key set's composite XML signing key, once at a time per
+ * process (#2696).
+ *
+ * @param keys - the realm's key set; the ambient realm's when absent
+ * @param alg - `ML-DSA-65-ES384` or `ML-DSA-87-ES384`
+ * @returns a promise of `pki.js`'s answer, or a refusal where no key can be
+ *   derived
+ */
+function certifyXmlCompositeKey(keys, alg) {
+  log.debug("Entering certifyXmlCompositeKey(). " + alg);
+  const keySet = keys || stsKeysFor();
+  const derived = xmlCompositeKeyFor(keySet, alg);
+  if (!derived) {
+    log.debug("Leaving certifyXmlCompositeKey(). No key.");
+    return Promise.resolve(errorCodes.mark({ ok: false,
+      errors: ['The realm\'s XML signing key cannot be read to derive a ' +
+               alg + ' key from.'] }, 'STS-PKI-0330'));
+  }
+  const handle = keySet.realm + '|' + alg + '|' + derived.publicJwk.kid;
+  let pending = xmlCompositeCertifying.get(handle);
+  if (!pending) {
+    pending = require('./pki').certifyXmlComposite(keySet.realm, alg,
+                                                    derived.publicJwk)
+      .then(function (done) {
+        xmlCompositeCertifying.delete(handle);
+        return done;
+      }, function (e) {
+        log.debug("Caught in certifyXmlCompositeKey(): " +
+                  ((e && e.message) || e));
+        xmlCompositeCertifying.delete(handle);
+        log.error(errorCodes.tag('STS-PKI-0330') + 'helpers: the ' + alg +
+                  ' XML signing key could not be certified: ' +
+                  ((e && e.message) || e));
+        return { ok: false, errors: [String((e && e.message) || e)] };
+      });
+    xmlCompositeCertifying.set(handle, pending);
+  }
+  log.debug("Leaving certifyXmlCompositeKey().");
+  return pending;
+}
+
+/**
+ * The signer view of a composite XML key, or null — and the reason said once
+ * — where the surface may not sign with it, it cannot be derived, or it is
+ * not certified yet (when it asks for the certificate).
+ *
+ * @param keys - the realm's key set
+ * @param surface - the ambient XML surface
+ * @param alg - the composite's JOSE name
+ * @returns the view, or null
+ */
+function xmlCompositeView(keys, surface, alg) {
+  log.debug("Entering xmlCompositeView(). " + surface + " " + alg);
+  const say = function (reason) {
+    const said = keys.realm + '|' + surface + '|' + alg + '|' + reason;
+    if (!xmlCompositeSaid.has(said)) {
+      xmlCompositeSaid.add(said);
+      log.warn(errorCodes.tag('STS-CORE-0190') + 'helpers: ' + surface +
+               '.signatureAlgorithm is ' + alg + ' in the "' + keys.realm +
+               '" realm, and ' + reason + '; ' + surface + ' signs with ' +
+               'saml.signatureAlgorithm instead.');
+    }
+  };
+  const refused = signaturePolicy.xmlCompositeCause(alg);
+  if (refused) {
+    say(surface + '.xmlComposites does not list it');
+    log.debug("Leaving xmlCompositeView(). Not enabled here.");
+    return null;
+  }
+  const derived = xmlCompositeKeyFor(keys, alg);
+  if (!derived) {
+    say('its XML signing key cannot be read to derive one from');
+    log.debug("Leaving xmlCompositeView(). No key.");
+    return null;
+  }
+  let held = null;
+  try {
+    held = require('./pki').publishedCertificateFor(keys.realm, 'xml',
+      'xml/' + alg, derived.publicJwk.kid);
+  } catch (e) {
+    log.debug("Caught in xmlCompositeView(): " + ((e && e.message) || e));
+    held = null;
+  }
+  if (!held) {
+    certifyXmlCompositeKey(keys, alg);
+    say('its certificate is being made');
+    log.debug("Leaving xmlCompositeView(). Not certified yet.");
+    return null;
+  }
+  const view = {
+    kid: derived.publicJwk.kid, group: 'xml', alg: alg, kind: 'pq',
+    composite: true,
+    certPem: held.certificatePem,
+    certB64: stsCrypto.stripPem(held.certificatePem),
+    certChainPem: held.chainPem.slice(),
+    selfSignedCertPem: held.certificatePem,
+    selfSignedCertB64: stsCrypto.stripPem(held.certificatePem)
+  };
+  Object.defineProperty(view, 'privateKey', {
+    enumerable: false, configurable: true,
+    get: function () {
+      log.debug("Entering get().");
+      log.debug("Leaving get().");
+      return derived.privateKey;
+    }
+  });
+  log.debug("Leaving xmlCompositeView(). kid=" + view.kid);
+  return view;
+}
+
 const xmlFallbackSaid = new Set();
 
 /**
@@ -5000,7 +5193,24 @@ function xmlAlgorithmWithinList(asked) {
 function xmlSignatureChoice() {
   log.debug("Entering xmlSignatureChoice().");
   const keys = stsKeysFor();
+  // THE SURFACE'S OWN ALGORITHM FIRST (#2696): `<surface>.signatureAlgorithm`
+  // on the ambient XML surface, empty meaning `saml.signatureAlgorithm`. A
+  // composite is signed with only where the surface lists it and its key is
+  // certified; otherwise the realm-wide algorithm signs, said once.
+  const surface = signaturePolicy.xmlSurface();
+  const own = surface
+    ? String(mode.valueInForce(surface + '.signatureAlgorithm') || '') : '';
+  const ownRow = own ? signaturePolicy.xmlRowNamed(own) : null;
+  if (ownRow && ownRow.pqc === 'composite') {
+    const compositeView = xmlCompositeView(keys, surface, ownRow.id);
+    if (compositeView) {
+      log.debug("Leaving xmlSignatureChoice(). " + own + " on " + surface +
+                ".");
+      return { name: own, view: compositeView };
+    }
+  }
   const asked = xmlAlgorithmWithinList(String(
+    (own && !(ownRow && ownRow.pqc === 'composite') ? own : '') ||
     mode.valueInForce('saml.signatureAlgorithm') || 'rsa-sha256'));
   const rsaView = function () {
     log.debug("Entering rsaView().");
@@ -5387,6 +5597,20 @@ function ownXmlSigningCertificates(keySet) {
       seen.add(one.kid);
       extra.push({ kid: one.kid, certPem: held.certificatePem,
                    role: one.role, chainPem: held.chainPem.slice() });
+    }
+  });
+  // THE COMPOSITE XML KEYS (#2696) the ambient XML surface enables and the
+  // realm has certified: what this service signed with them is its own too.
+  signaturePolicy.xmlComposites().filter(function (name) {
+    return /^ML-DSA-/.test(name);
+  }).forEach(function (alg) {
+    const derived = xmlCompositeKeyFor(keys, alg);
+    const held = derived ? pki.publishedCertificateFor(keys.realm, 'xml',
+      'xml/' + alg, derived.publicJwk.kid) : null;
+    if (held && !seen.has(derived.publicJwk.kid)) {
+      seen.add(derived.publicJwk.kid);
+      extra.push({ kid: derived.publicJwk.kid, certPem: held.certificatePem,
+                   role: 'composite', chainPem: held.chainPem.slice() });
     }
   });
   const choice = xmlSignatureChoice();
@@ -6882,7 +7106,7 @@ async function mintStandbyKey(unitRow, role, realmId) {
         })[0]));
     } else {
       primary = pqGroupMember(unitRow.group, pairSpec.slot, pairSpec.slot,
-        null, await pqJose.generateAsync(pairSpec.slot));
+        null, await stsCrypto.generatePqJoseKeyAsync(pairSpec.slot));
     }
     const asEntry = function (member) {
       return Object.assign({}, base, {
@@ -6895,7 +7119,7 @@ async function mintStandbyKey(unitRow, role, realmId) {
     if (pairSpec.pq) {
       entry.partner = asEntry(pqGroupMember(unitRow.group, pairSpec.pq.slot,
         pairSpec.pq.alg, unitRow.slot,
-        await pqJose.generateAsync(pairSpec.pq.alg)));
+        await stsCrypto.generatePqJoseKeyAsync(pairSpec.pq.alg)));
     }
     log.debug("Leaving mintStandbyKey(). Group " + entry.kid);
     return entry;
@@ -6965,7 +7189,7 @@ async function makeFederationKey(alg) {
   }
   let entry;
   if (/^ML-DSA-/.test(alg)) {
-    entry = pqKeyFrom(alg, await pqJose.generateAsync(alg));
+    entry = pqKeyFrom(alg, await stsCrypto.generatePqJoseKeyAsync(alg));
   } else {
     const spec = curveSpecFor({ alg: alg, crv: alg === 'EdDSA' ? 'Ed25519'
                                                                 : '' });
@@ -8483,7 +8707,7 @@ function pqPairFor(alg, hsm, realmId) {
       });
     }
     log.debug("Leaving pqPairFor(). The composite in software.");
-    return pqJose.generate(alg);
+    return stsCrypto.generatePqJoseKey(alg);
   }
   const spec = { kty: 'AKP', alg: alg };
   if (hsm && hsm.token.canGenerate(spec)) {
@@ -8502,7 +8726,7 @@ function pqPairFor(alg, hsm, realmId) {
     }
   }
   log.debug("Leaving pqPairFor(). Software.");
-  return pqJose.generate(alg);
+  return stsCrypto.generatePqJoseKey(alg);
 }
 
 // The same off the event loop: the token's async generation, or the
@@ -8521,7 +8745,7 @@ function pqPairForAsync(alg, hsm, realmId) {
         realms.run(realmForKeys(realmId), function () {
           compositeInSoftware(alg, e);
         });
-        return pqJose.generateAsync(alg);
+        return stsCrypto.generatePqJoseKeyAsync(alg);
       });
   }
   const spec = { kty: 'AKP', alg: alg };
@@ -8537,11 +8761,11 @@ function pqPairForAsync(alg, hsm, realmId) {
         realms.run(realmForKeys(realmId), function () {
           curveInSoftware({ alg: alg }, e);
         });
-        return pqJose.generateAsync(alg);
+        return stsCrypto.generatePqJoseKeyAsync(alg);
       });
   }
   log.debug("Leaving pqPairForAsync(). Software.");
-  return pqJose.generateAsync(alg);
+  return stsCrypto.generatePqJoseKeyAsync(alg);
 }
 
 function pqKeysFor(keys) {
@@ -8552,7 +8776,7 @@ function pqKeysFor(keys) {
     pqKeysCount.miss();
     const started = Date.now();
     const hsm = pqHsmFor(keys);
-    keys.pqKeys = pqJose.PQ_ALGS.map(function (alg) {
+    keys.pqKeys = stsCrypto.PQ_JOSE_ALGS.map(function (alg) {
       return pqKeyFrom(alg, pqPairFor(alg, hsm, keys.realm));
     });
     log.info('The post-quantum signing keys were generated for the "' +
@@ -8653,7 +8877,7 @@ function pqKeysForAsync(keys) {
   } else {
     pqKeysCount.miss();
     const hsm = pqHsmFor(keys);
-    generation = Promise.all(pqJose.PQ_ALGS.map(function (alg) {
+    generation = Promise.all(stsCrypto.PQ_JOSE_ALGS.map(function (alg) {
       return pqPairForAsync(alg, hsm, keys.realm).then(function (pair) {
         return pqKeyFrom(alg, pair);
       });
@@ -8854,7 +9078,7 @@ function pqGroupMember(groupId, slot, alg, pairedSlot, raw) {
   return {
     group: groupId, slot: signerGroups.slotOf(groupId, slot), alg: alg,
     kind: 'pq', pairedSlot: pairedSlot, privateKey: raw.priv,
-    publicJwk: pqJose.akpPublicJwk(alg, raw.pub, kid)
+    publicJwk: stsCrypto.akpPublicJwk(alg, raw.pub, kid)
   };
 }
 
@@ -8879,16 +9103,18 @@ function makeSignerGroupsAsync() {
             return classicalGroupMember(grp.id, pair, made);
           }));
       } else {
-        jobs.push(pqJose.generateAsync(pair.slot).then(function (raw) {
-          return pqGroupMember(grp.id, pair.slot, pair.slot, null, raw);
-        }));
+        jobs.push(stsCrypto.generatePqJoseKeyAsync(pair.slot)
+          .then(function (raw) {
+            return pqGroupMember(grp.id, pair.slot, pair.slot, null, raw);
+          }));
       }
       if (pair.pq) {
         const pq = pair.pq;
-        jobs.push(pqJose.generateAsync(pq.alg).then(function (raw) {
-          return pqGroupMember(grp.id, pq.slot, pq.alg,
-                               signerGroups.slotOf(grp.id, pair.slot), raw);
-        }));
+        jobs.push(stsCrypto.generatePqJoseKeyAsync(pq.alg)
+          .then(function (raw) {
+            return pqGroupMember(grp.id, pq.slot, pq.alg,
+                                 signerGroups.slotOf(grp.id, pair.slot), raw);
+          }));
       }
     });
   });
@@ -11004,6 +11230,8 @@ module.exports = {
   credentialPublishedJwks: credentialPublishedJwks,
   credentialVerificationKeys: credentialVerificationKeys,
   xmlSignatureChoice: xmlSignatureChoice,
+  xmlCompositeKeyFor: xmlCompositeKeyFor,
+  certifyXmlCompositeKey: certifyXmlCompositeKey,
   ownXmlSigningCertificates: ownXmlSigningCertificates,
   ownXmlEncryptionCertificates: ownXmlEncryptionCertificates,
   // For tests/signer_groups.js (#68): a token's header, and the public JWK

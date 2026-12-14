@@ -47,6 +47,7 @@ const crypto = require('crypto');
 const log = require('bunyan').createLogger({
   name: 'dual_control',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ldap = require('../ldap/ldap_server');
 const audit = require('../common/audit');
@@ -266,7 +267,7 @@ async function run(t) {
     const held = tryGrant(callerOf(alice), carol);
     const id = held.got.body && held.got.body.approval &&
       held.got.body.approval.id;
-    t.check(held.answered === true && held.got.status === 202 &&
+    t.check(held.answered === true && held.got.status === HttpStatus.ACCEPTED &&
             held.got.body.pending === true && /^dc_/.test(String(id)) &&
             String(held.got.headers.location || '').indexOf(
               '/admin-api/approvals?id=' + id) >= 0 &&
@@ -294,7 +295,7 @@ async function run(t) {
     // C. who may not decide
     const self = await decide(callerOf(alice), 'approve', id);
     t.check(self.result && self.result.errorCode === 'STS-ADMIN-0971' &&
-            self.result.status === 403 && !holdsWrite(carol),
+            self.result.status === HttpStatus.FORBIDDEN && !holdsWrite(carol),
             'C1. the requester cannot approve their own act (STS-ADMIN-0971)',
             JSON.stringify(self.result));
     const machine = await decide({ kind: 'application', name: 'sts-api-client',
@@ -379,7 +380,7 @@ async function run(t) {
 
     const again = await decide(callerOf(bob), 'approve', id);
     t.check(again.result && again.result.errorCode === 'STS-ADMIN-0978' &&
-            again.result.status === 409,
+            again.result.status === HttpStatus.CONFLICT,
             'E1. a decided act cannot be decided again (STS-ADMIN-0978)',
             JSON.stringify(again.result));
 
@@ -405,7 +406,7 @@ async function run(t) {
             JSON.stringify(withdrawn.result));
     const unknown = await decide(callerOf(bob), 'approve', 'dc_nothing');
     t.check(unknown.result && unknown.result.errorCode === 'STS-ADMIN-0970' &&
-            unknown.result.status === 404,
+            unknown.result.status === HttpStatus.NOT_FOUND,
             'E5. an unknown id is 404 (STS-ADMIN-0970)',
             JSON.stringify(unknown.result));
 
@@ -417,7 +418,8 @@ async function run(t) {
       const stale = await decide(
         callerOf(bob, ['ADMIN_WRITE'],
                  Math.floor(Date.now() / 1000) - 3600), 'approve', fourth);
-      t.check(stale.result === null && stale.got.status === 401 &&
+      t.check(stale.result === null && stale.got
+        .status === HttpStatus.UNAUTHORIZED &&
               /insufficient_user_authentication/.test(
                 String(stale.got.headers['www-authenticate'] || '')) &&
               !holdsWrite(dave) &&
@@ -465,7 +467,8 @@ async function run(t) {
     const otherHeld = adminApi.holdForSecondAdministrator(
       settingEntry, String(settingEntry.route || settingEntry.path),
       otherReq, otherRes.res);
-    t.check(offHeld === true && offRes.captured.status === 202 &&
+    t.check(offHeld === true && offRes.captured
+      .status === HttpStatus.ACCEPTED &&
             otherHeld === false && config.value('admin.dualControl') === true,
             'J. turning admin.dualControl off is held itself; another ' +
             'setting is not', JSON.stringify({ offHeld: offHeld,
@@ -495,7 +498,7 @@ async function run(t) {
   const idF = heldF.request && heldF.request.id;
   now += (lib.lifetimeS() + 5) * 1000;
   const late = await lib.approve(idF, callerOf(bob), function () {
-    return Promise.resolve({ status: 200, body: { ok: true } });
+    return Promise.resolve({ status: HttpStatus.OK, body: { ok: true } });
   });
   t.check(heldF.held === true && late.errorCode === 'STS-ADMIN-0974' &&
           lib.get(idF).status === 'expired',

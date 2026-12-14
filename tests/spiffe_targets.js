@@ -33,6 +33,7 @@ const SpiffeTargets = require('../cluster/spiffe_targets');
 const log = require('bunyan').createLogger({
   name: 'spiffe_targets',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -705,14 +706,14 @@ async function metadata(t) {
   t.log.info('=== the task metadata ===');
   const server = await listen(function (req, res) {
     if (req.url === '/task') {
-      res.writeHead(200, { 'content-type': 'application/json' });
+      res.writeHead(HttpStatus.OK, { 'content-type': 'application/json' });
       res.end(JSON.stringify({
         Cluster: 'arn:aws:ecs:us-east-1:1:cluster/' + PREFIX,
         Containers: [{ Networks: [{ IPv4Addresses: [SELF] }] }]
       }));
       return;
     }
-    res.writeHead(503);
+    res.writeHead(HttpStatus.SERVICE_UNAVAILABLE);
     res.end('no');
   });
   try {

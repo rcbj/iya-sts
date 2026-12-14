@@ -47,6 +47,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const gnap = require("./gnap_client.js");
 const testPeer = require("./test_peer.js");
+const HttpStatus = require('../../common/http_status');
 
 // The access type the peer's resource server serves, declared in the realm
 // by the job (`usePeer()`); the peer's default, so a tenant configured
@@ -210,7 +211,7 @@ function harness(options) {
   self.ok = async function (url, body, what) {
     log.debug("Entering ok().");
     const r = await self.apiPost(url, body);
-    assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+    assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
       what + ": " + url + " answered " + r.status + " " +
       String(r.raw).slice(0, 400));
     log.debug("Leaving ok().");
@@ -380,7 +381,8 @@ function harness(options) {
     const j = r.json || {};
     log.debug("Leaving asPage().");
     return j.location
-      ? { status: 303, location: String(j.location), text: r.text, json: j }
+      ? { status: HttpStatus.SEE_OTHER, location: String(j.location), text: r
+        .text, json: j }
       : { status: r.status, location: "", text: r.text, json: j,
           view: j.view || null };
   };
@@ -389,13 +391,14 @@ function harness(options) {
   self.reachApproval = async function (b, startUrl, who) {
     log.debug("Entering reachApproval().");
     let r = await b.go("GET", startUrl);
-    assert.ok(r.status === 303 && /\/gnap\/approve\//.test(r.location),
+    assert.ok(r.status === HttpStatus.SEE_OTHER &&
+              /\/gnap\/approve\//.test(r.location),
       "an interaction start URI forwards to the approval page; got " +
       r.status + " " + r.location +
       " " + r.text.slice(0, 200));
     const approve = r.location;
     r = await b.go("GET", approve);
-    if (r.status === 303 && /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location)) {
+    if (r.status === HttpStatus.SEE_OTHER && /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location)) {
       // THE SCREEN OVER `/authn-api` (#571), through the one helper, with
       // this browser's cookies kept in its jar.
       const signedIn = await authnSignin.submit(realmBase, r.location,
@@ -416,11 +419,12 @@ function harness(options) {
     // THE PAGE'S VIEW (#578): where the GET answered the shell with
     // nothing in it, the page is drawn from `/gnap-api`; where it carried a
     // view, that is the page.
-    const state = r.status === 200 || r.status === 400
+    const state = r.status === HttpStatus.OK || r
+      .status === HttpStatus.BAD_REQUEST
       ? self.stateOf(r.text) : null;
     let view = state;
     let csrf = "";
-    if (r.status === 200 && !state) {
+    if (r.status === HttpStatus.OK && !state) {
       const asked = await b.json("GET", self.apiOf(approve));
       view = (asked.json && asked.json.view) || null;
       csrf = (asked.json && asked.json.csrf) || "";
@@ -440,13 +444,14 @@ function harness(options) {
     const page = approval.page;
     const view = approval.view;
     if (action === "allow" &&
-        ((page.status === 303 && /hash=/.test(page.location)) ||
-         (page.status === 200 && view && view.kind === "done" &&
+        ((page.status === HttpStatus.SEE_OTHER && /hash=/.test(page
+          .location)) ||
+         (page.status === HttpStatus.OK && view && view.kind === "done" &&
           view.approved))) {
       log.debug("Leaving answer().");
       return page;
     }
-    assert.ok(page.status === 200 && view && view.kind === "approve",
+    assert.ok(page.status === HttpStatus.OK && view && view.kind === "approve",
       "the approval page is drawn; got " + page.status + " " +
       JSON.stringify(view || page.text.slice(0, 300)));
     const rights = [];
@@ -532,7 +537,7 @@ function harness(options) {
     const body = self.grantBody(client, extra);
     const url = (opts && opts.grant) || GRANT;
     let r = await client.send("POST", url, { json: body });
-    assert.strictEqual(r.status, 200,
+    assert.strictEqual(r.status, HttpStatus.OK,
                        "the grant request is accepted: " +
                        r.text.slice(0, 400));
     const pending = r.json;
@@ -571,7 +576,7 @@ function harness(options) {
                             { token: again.access_token.value,
                               json: { interact_ref: finished.ref } });
     }
-    assert.strictEqual(r.status, 200,
+    assert.strictEqual(r.status, HttpStatus.OK,
                        "the continuation releases the grant: " +
                        r.text.slice(0, 400));
     log.debug("Leaving redirectGrant().");
@@ -588,7 +593,7 @@ function harness(options) {
       attributes: { cn: "GNAP " + who, sn: who, givenName: "GNAP",
                     displayName: "GNAP " + who,
                     mail: who + "@gnap.test" } });
-    assert.ok(r.status === 200 && r.body.ok,
+    assert.ok(r.status === HttpStatus.OK && r.body.ok,
               "created " + who + ": " + r.raw.slice(0, 300));
     await ownPassword.ownPassword(realmBase, who, PASSWORD,
       function (one, value) {

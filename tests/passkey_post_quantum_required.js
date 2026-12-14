@@ -54,6 +54,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'passkey_post_quantum_required',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -258,7 +259,8 @@ function childMain() {
       return { s: s, step: step };
     };
     const signedIn = function (posted) {
-      return posted.status === 302 || posted.status === 303;
+      return posted.status === HttpStatus.FOUND || posted
+        .status === HttpStatus.SEE_OTHER;
     };
     const refusedAct = function (posted) {
       return posted.apiStatus === 400 && posted.next === 'refused';
@@ -603,7 +605,10 @@ function run(t) {
     STS_HTTPS: 'false' });
   delete env.CONFIG_FILE;
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       cwd: ROOT, env: env, encoding: 'utf8', timeout: 180000,
       maxBuffer: 256 * 1024 * 1024 });
   let findings = null;

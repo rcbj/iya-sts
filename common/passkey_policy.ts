@@ -388,6 +388,9 @@ import issuanceGate = require('./issuance_gate');
 // THE BUILT-IN DEFAULT OF `recoveryAssurance` (#724), which differs by mode.
 // A leaf over `config` and `error_codes`, both already below this module.
 import mode = require('./mode');
+// THE COMPOSITES' NAMES (#2686): the registry is a leaf of the crypto layer,
+// already below `config`, so requiring it moves nothing.
+import algorithmRegistry = require('./crypto_impl/algorithm_registry');
 // THE AMBIENT SELECTION (#535), for the rest of a request.
 // The selection every policy kind shares (#1235, rule 3cx): a leaf.
 import PolicySelection = require('./policy_selection');
@@ -747,8 +750,10 @@ const POST_QUANTUM_DEFAULT_ALGORITHMS: ReadonlyArray<string> =
 /**
  * EVERY post-quantum WebAuthn signature algorithm, as JOSE names: the
  * ML-DSA three and the hybrid composites of
- * draft-ietf-jose-pq-composite-sigs-07 (#2630), ML-DSA-87-ES384 and
- * ML-DSA-65-ES384. A composite is post-quantum because its ML-DSA half must
+ * draft-ietf-jose-pq-composite-sigs-07 — ML-DSA-87-ES384 and ML-DSA-65-ES384
+ * (#2630), and since #2686 ML-DSA-65-ES256, ML-DSA-44-ES256 and
+ * ML-DSA-44-Ed25519, every composite the registry gives a COSE identifier,
+ * read from it. A composite is post-quantum because its ML-DSA half must
  * verify too, so it counts wherever a post-quantum passkey is asked for (the
  * `postQuantumRequired` rule, `webauthn.pqcOnly`, the post-quantum lane, the
  * report). It is NOT in `POST_QUANTUM_DEFAULT_ALGORITHMS`: its COSE
@@ -758,8 +763,8 @@ const POST_QUANTUM_DEFAULT_ALGORITHMS: ReadonlyArray<string> =
  * `PQC_ALGS`.
  */
 const POST_QUANTUM_ALGORITHMS: ReadonlyArray<string> =
-  Object.freeze(['ML-DSA-87-ES384', 'ML-DSA-65-ES384'].concat(
-    POST_QUANTUM_DEFAULT_ALGORITHMS));
+  Object.freeze(Object.keys(algorithmRegistry.provisionalCoseIds().ids)
+    .concat(POST_QUANTUM_DEFAULT_ALGORITHMS));
 /**
  * What `attestationAlgorithms` may list (#941): `post-quantum` allows any
  * post-quantum signature (ML-DSA, SLH-DSA, composite ML-DSA), the others
@@ -1679,7 +1684,8 @@ class PasskeyPolicy {
   /**
    * Says whether a signature algorithm is post-quantum (#718): one of RFC
    * 9964's ML-DSA-44, ML-DSA-65 and ML-DSA-87, or a hybrid composite of one
-   * (ML-DSA-87-ES384, ML-DSA-65-ES384; #2630), by its JOSE name.
+   * with a COSE identifier (the five of draft -07; #2630, #2686), by its
+   * JOSE name.
    *
    * @param algorithm - the algorithm's JOSE name
    * @returns true where it is
@@ -2445,9 +2451,20 @@ class PasskeyPolicy {
       return ok;
     };
     const statements = Array.isArray(f.statements) ? f.statements : [];
+    // A STATEMENT'S FAMILY FROM THE REGISTRY (#2686): a composite statement
+    // (ML-DSA-87-ES384, ML-DSA-44-Ed25519, ...) is `Composite ML-DSA`, as a
+    // composite certificate's is, so `composite-ml-dsa` allows it. Read as
+    // a prefix it was `ML-DSA`, and that value refused it.
+    const familyOf = function (name: string): string {
+      log.debug("Entering attestationAlgorithmAllowed() familyOf().");
+      const row = algorithmRegistry.byId(String(name));
+      const out = row && row.pqc === 'composite' ? 'Composite ML-DSA'
+        : (/^ML-DSA-/.test(String(name)) ? 'ML-DSA' : '');
+      log.debug("Leaving attestationAlgorithmAllowed() familyOf(). " + out);
+      return out;
+    };
     const out = statements.every(function (name: string) {
-      return one(name, /^ML-DSA-/.test(String(name)) ? 'ML-DSA' : '',
-                 PasskeyPolicy.isPostQuantum(name));
+      return one(name, familyOf(name), PasskeyPolicy.isPostQuantum(name));
     }) && certificates.every(function (c: Record<string, any>) {
       return one(String((c && c.algorithm) || ''),
                  String((c && c.family) || ''),

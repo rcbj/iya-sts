@@ -35,6 +35,7 @@ const kit = require('./wallet_kit');
 
 const log = require('bunyan').createLogger({ name: 'preauth_offer_scopes',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const STAMP = nodeCrypto.randomBytes(4).toString('hex');
 
@@ -105,7 +106,7 @@ function childMain() {
 
     // --- 1. no client named: the offer's scope, and the register row -----
     const first = await redeem(SD);
-    note(first.status === 200 &&
+    note(first.status === HttpStatus.OK &&
          words(first.claims.scope).indexOf(sdScope) >= 0,
          '1a. PRODUCT: a pre-authorized code redeemed naming no client is ' +
          'issued the offered configuration\'s scope (' + sdScope + ')',
@@ -124,7 +125,7 @@ function childMain() {
 
     // --- 2. the scope is the offer's, never more ---------------------------
     if (otherId) {
-      note(first.status === 200 &&
+      note(first.status === HttpStatus.OK &&
            words(first.claims.scope).indexOf(otherScope) < 0,
            '2a. an offer for ' + SD + ' does not carry ' + otherId + '\'s ' +
            'scope (' + otherScope + ')', JSON.stringify(first.claims.scope));
@@ -152,9 +153,10 @@ function childMain() {
     // --- 3. a wallet that names a client is that client --------------------
     w.provision();
     const named = await redeem(SD, w.client);
-    note((named.status === 200 &&
+    note((named.status === HttpStatus.OK &&
           words(named.claims.scope).indexOf(sdScope) < 0) ||
-         (named.status === 400 && /invalid_scope/.test(named.text)),
+         (named.status === HttpStatus.BAD_REQUEST && /invalid_scope/.test(named
+           .text)),
          '3. a wallet naming a client that declares nothing is still ' +
          'narrowed by that declaration: no ' + sdScope,
          named.status + ' ' + JSON.stringify(named.claims.scope) + ' ' +

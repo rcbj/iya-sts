@@ -72,6 +72,7 @@ import gnapRights = require('./gnap_rights');
 // Who owns an identifier (#432 phase 5): a registration's owners are checked
 // against the directory.
 import ownership = require('./gnap_ownership');
+import HttpStatus = require('../common/http_status');
 
 interface GnapRsDeps {
   config: typeof config;
@@ -123,7 +124,7 @@ class GnapRs {
     log.debug("Entering GnapRs.refusal().");
     const out = { ok: false, errorCode: code, why: why,
                   gnapError: gnapError || 'invalid_request',
-                  status: status || 400 };
+                  status: status || HttpStatus.BAD_REQUEST };
     log.debug("Leaving GnapRs.refusal().");
     return errorCodes.mark(out, code);
   }
@@ -193,7 +194,7 @@ class GnapRs {
       log.debug("Leaving GnapRs.introspect(). Off.");
       return this.refusal('STS-GNAP-0520', 'introspection is not offered by ' +
                                            'this authorization server.',
-                          'invalid_request', 404);
+                          'invalid_request', HttpStatus.NOT_FOUND);
     }
     const body: any = proof.readBody(req);
     if (!body.ok) {
@@ -211,7 +212,7 @@ class GnapRs {
       log.debug("Leaving GnapRs.introspect(). Resource server refused.");
       return Object.assign(caller,
                            { gnapError: 'invalid_resource_server',
-                             status: 400 });
+                             status: HttpStatus.BAD_REQUEST });
     }
     const rs = caller.app;
     monitor.record(rs.identifier, 'rs.introspection', {});
@@ -262,7 +263,7 @@ class GnapRs {
       log.info('gnap: introspection by ' + rs.identifier +
                ' answered inactive: ' + inactiveWhy);
       log.debug("Leaving GnapRs.introspect(). Inactive.");
-      return { ok: true, status: 200, body: { active: false } };
+      return { ok: true, status: HttpStatus.OK, body: { active: false } };
     }
     monitor.record(rs.identifier, 'rs.introspection_active', {});
     // FILTERED PER RESOURCE SERVER (#432 phase 4; RFC 9767 section 3.3 lets
@@ -312,7 +313,7 @@ class GnapRs {
       }
     });
     log.debug("Leaving GnapRs.introspect(). Active.");
-    return { ok: true, status: 200, body: answer };
+    return { ok: true, status: HttpStatus.OK, body: answer };
   }
 
   // -------------------------------------------------------------------------
@@ -333,7 +334,7 @@ class GnapRs {
       log.debug("Leaving GnapRs.register(). Off.");
       return this.refusal('STS-GNAP-0530', 'resource registration is not ' +
                           'offered by this authorization server.',
-                          'invalid_request', 404);
+                          'invalid_request', HttpStatus.NOT_FOUND);
     }
     const body: any = proof.readBody(req);
     if (!body.ok) {
@@ -353,7 +354,7 @@ class GnapRs {
       log.debug("Leaving GnapRs.register(). Resource server refused.");
       return Object.assign(caller,
                            { gnapError: 'invalid_resource_server',
-                             status: 400 });
+                             status: HttpStatus.BAD_REQUEST });
     }
     const rs = caller.app;
     const enabled = grants.capabilityList(req, null,
@@ -449,7 +450,7 @@ class GnapRs {
                 formats: (formats || []).join(','),
                 owners: ownerIds.length } });
     log.debug("Leaving GnapRs.register(). reference=" + row.reference);
-    return { ok: true, status: 200, body: response };
+    return { ok: true, status: HttpStatus.OK, body: response };
   }
 
   // -------------------------------------------------------------------------
@@ -578,7 +579,7 @@ class GnapRs {
       log.debug("Leaving GnapRs.presentation(). No token.");
       return this.refusal('STS-GNAP-0540', 'no GNAP access token was ' +
                           'presented.',
-                          'invalid_token', 401);
+                          'invalid_token', HttpStatus.UNAUTHORIZED);
     }
     const value = (gnapMatch || bearerMatch)[1];
     const record: any = store.tokenByValue(value);
@@ -588,7 +589,7 @@ class GnapRs {
       return this.refusal('STS-GNAP-0541',
                           'the access token is ' + (problem === 'unknown'
         ? 'not one this authorization server issued' : problem) + '.',
-                          'invalid_token', 401);
+                          'invalid_token', HttpStatus.UNAUTHORIZED);
     }
     // #432: the check at use, synchronous like the rest of this half
     // (`ssf/ssf_auth.ts` calls it that way).
@@ -598,7 +599,8 @@ class GnapRs {
       return this.refusal(ended.code === 'STS-GNAP-0730' ? 'STS-GNAP-0734'
                                                          : 'STS-GNAP-0735',
                           'the access token is no longer active: ' +
-                          ended.why + '.', 'invalid_token', 401);
+                          ended.why + '.', 'invalid_token',
+                            HttpStatus.UNAUTHORIZED);
     }
     const bearer = (record.flags || []).indexOf('bearer') >= 0;
     // Section 7.2: a bearer token "MUST be sent using the Authorization
@@ -610,7 +612,7 @@ class GnapRs {
                 "scheme.");
       return this.refusal('STS-GNAP-0542', 'a bearer GNAP token is presented ' +
                           'with the Bearer scheme (RFC 9635 section ' +
-                          '7.2).', 'invalid_request', 401);
+                          '7.2).', 'invalid_request', HttpStatus.UNAUTHORIZED);
     }
     if (!bearer && !gnapMatch) {
       log.debug("Leaving GnapRs.presentation(). Bound token under the " +
@@ -618,7 +620,8 @@ class GnapRs {
       return this.refusal('STS-GNAP-0543', 'this access token is bound to a ' +
                           'key and is presented with the GNAP scheme and ' +
                           'proof of that key ' +
-                          '(RFC 9635 section 7.2).', 'invalid_request', 401);
+                          '(RFC 9635 section 7.2).', 'invalid_request',
+                            HttpStatus.UNAUTHORIZED);
     }
     let presentedKey = null;
     let method = 'bearer';
@@ -632,7 +635,7 @@ class GnapRs {
         log.debug("Leaving GnapRs.presentation(). Key or body unusable.");
         return this.refusal('STS-GNAP-0544', 'the token\'s key or the ' +
                             'request content cannot be read.',
-                            'invalid_request', 401);
+                            'invalid_request', HttpStatus.UNAUTHORIZED);
       }
       const verified: any = proof.verifyRequest(req, body, descriptor,
                                                 { accessToken: value });
@@ -644,7 +647,8 @@ class GnapRs {
         return this.refusal(errorCodes.codeOf(verified) || 'STS-GNAP-0545',
                             'the ' +
                             'key proof does not verify: ' +
-                            verified.why, 'invalid_token', 401);
+                            verified.why, 'invalid_token',
+                              HttpStatus.UNAUTHORIZED);
       }
       presentedKey = keys.confirmationOf(descriptor);
       method = descriptor.proof.method;
@@ -696,7 +700,7 @@ class GnapRs {
       return this.refusal(errorCodes.codeOf(once) || 'STS-GNAP-0716',
                           'the key ' +
                           'proof does not verify: ' + once.why,
-                          'invalid_token', 401);
+                          'invalid_token', HttpStatus.UNAUTHORIZED);
     }
     const record = presented.record;
     const value = presented.value;
@@ -722,7 +726,8 @@ class GnapRs {
       return this.refusal(errorCodes.codeOf(checked) || 'STS-GNAP-0546',
                           checked.why,
                           shortfall ? 'insufficient_scope' : 'invalid_token',
-                          shortfall ? 403 : 401);
+                          shortfall ? HttpStatus.FORBIDDEN :
+                            HttpStatus.UNAUTHORIZED);
     }
     log.debug("Leaving GnapRs.authenticate(). " + record.format + " via " +
               method);

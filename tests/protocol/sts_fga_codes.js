@@ -50,6 +50,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_fga_codes");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -84,7 +85,8 @@ async function coded(code, what, act, verdict) {
   const c = await K.coded(realm, code, act);
   check(what + " (" + code + ")", function () {
     (verdict || function (r) {
-      assert.ok(r.status >= 400 || (r.json && r.json.ok === false),
+      assert.ok(r.status >= HttpStatus.BAD_REQUEST || (r.json && r.json
+        .ok === false),
                 K.shown(r));
     })(c.answer);
     assert.ok(c.rose >= 1, code + " rose " + c.rose);
@@ -173,7 +175,7 @@ async function switchAndTypes() {
     return K.send(api("/applications/remove-access-type-row"), { json: {
       application: DOCS, type: TYPE, path: "never-mapped" } });
   }, function (r) {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json && r.json.ok, false, K.shown(r));
     assert.strictEqual(r.json && r.json.field, "path", K.shown(r));
   });
@@ -184,7 +186,7 @@ async function switchAndTypes() {
       application: DOCS, type: TYPE, path: "classification",
       attributeId: "urn:example:c", category: "not-a-category" } });
   }, function (r) {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.ok(r.json && typeof r.json.field === "string", K.shown(r));
   });
   const after0139 = await K.codeCount(realm, "STS-API-0139");
@@ -201,7 +203,7 @@ async function issuance(policy) {
   const r = await tokenFor(["read"]);
   check("I0. the enforcing application's default policy issues a read",
         function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   });
   await K.ok(api("/xacml/disable"), { name: policy },
              "disabled the application's policy");
@@ -209,7 +211,7 @@ async function issuance(policy) {
               "token endpoint answers server_error", function () {
     return tokenFor(["read"]);
   }, function (one) {
-    assert.ok(one.status >= 400, K.shown(one));
+    assert.ok(one.status >= HttpStatus.BAD_REQUEST, K.shown(one));
   });
   await K.ok(api("/xacml/enable"), { name: policy },
              "enabled the application's policy again");
@@ -247,7 +249,7 @@ async function policies() {
   const made = await K.send(api("/applications/create"), { json: {
     identifier: extra, name: extra, protocols: ["oauth2"],
     fields: { oauthClientId: [extra] } } });
-  assert.strictEqual(made.status, 200, K.shown(made));
+  assert.strictEqual(made.status, HttpStatus.OK, K.shown(made));
   const extraFga = await fgaOf(extra);
   check("P5. past xacml.maxApplicationPolicies the application is made " +
         "and its policy is not", function () {
@@ -282,7 +284,7 @@ async function names() {
   });
   check("N1. XACML → Policies answers 200 with those applications' " +
         "policies, and STS-API-0140 is not recorded", function () {
-    assert.strictEqual(c.answer.status, 200, K.shown(c.answer));
+    assert.strictEqual(c.answer.status, HttpStatus.OK, K.shown(c.answer));
     assert.strictEqual(c.rose, 0);
     assert.ok(/constructor/.test(c.answer.text));
   });

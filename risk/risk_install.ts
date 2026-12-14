@@ -107,6 +107,7 @@ import riskStore = require('./risk_store');
 import riskDatasets = require('./risk_datasets');
 import riskTerms = require('./risk_terms');
 import stsCrypto = require('../common/crypto');
+import HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'sts-risk-install',
                                   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -246,7 +247,8 @@ class RiskInstall {
       // outside the four families asks.
       https.get(url, OutboundTls.verifiedOptions(null), function (res) {
         const status = res.statusCode || 0;
-        if (status >= 300 && status < 400 && res.headers.location) {
+        if (status >= HttpStatus.MULTIPLE_CHOICES &&
+            status < HttpStatus.BAD_REQUEST && res.headers.location) {
           res.resume();
           if (left <= 0) {
             reject(new Error('too many redirects from ' + url));
@@ -256,7 +258,7 @@ class RiskInstall {
           RiskInstall.download(next, target, left - 1).then(resolve, reject);
           return;
         }
-        if (status !== 200) {
+        if (status !== HttpStatus.OK) {
           res.resume();
           reject(new Error(url + ' answered ' + status));
           return;
@@ -309,14 +311,15 @@ class RiskInstall {
       // outside the four families asks.
       https.get(url, OutboundTls.verifiedOptions(null), function (res) {
         const status = res.statusCode || 0;
-        if (status >= 300 && status < 400 && res.headers.location &&
+        if (status >= HttpStatus.MULTIPLE_CHOICES &&
+            status < HttpStatus.BAD_REQUEST && res.headers.location &&
             left > 0) {
           res.resume();
           RiskInstall.fetchText(new URL(String(res.headers.location), url)
             .toString(), left - 1).then(resolve, reject);
           return;
         }
-        if (status !== 200) {
+        if (status !== HttpStatus.OK) {
           res.resume();
           reject(new Error(url + ' answered ' + status));
           return;

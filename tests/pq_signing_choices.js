@@ -29,7 +29,11 @@
 //      access token's algorithm; with keys.postQuantumSigning off the realm's
 //      default signs. Then the access-token status list, GET /gnap/keys and
 //      a GNAP JWT, a software statement and signed_metadata, each under
-//      ML-DSA-65, the published alg and kid the ones that signed.
+//      ML-DSA-65, the published alg and kid the ones that signed. And
+//      (#2712) a named authorization server's own refresh_token_signing_alg
+//      (ML-DSA-65, ML-DSA-65-ES384) inside its own refresh_token_encryption
+//      alg and enc (ML-KEM-768, HPKE-10-KE), verified the same way and
+//      redeemed at its own token endpoint.
 //
 // **SECTION D IS IN A CHILD** for `tests/refresh_token_encryption.js`'s
 // reason: the whole protocol stack in `run.js`'s one process changes what
@@ -47,6 +51,7 @@ const nobleDsa = require('@noble/post-quantum/ml-dsa.js');
 
 const log = require('bunyan').createLogger({ name: 'pq_signing_choices',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -54,6 +59,11 @@ const COMPOSITES = ['ML-DSA-44-ES256', 'ML-DSA-65-ES256', 'ML-DSA-65-ES384',
                     'ML-DSA-87-ES384', 'ML-DSA-44-Ed25519',
                     'ML-DSA-65-Ed25519', 'ML-DSA-87-Ed448'];
 const ML_DSA = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'];
+// The composites with a provisional COSE number (#2686), which the status
+// list's CWT form can sign; the two -03 composites have none.
+const COSE_COMPOSITES = ['ML-DSA-44-ES256', 'ML-DSA-65-ES256',
+                         'ML-DSA-65-ES384', 'ML-DSA-87-ES384',
+                         'ML-DSA-44-Ed25519'];
 
 // The settings rows by key.
 function rowOf(config, key) {
@@ -127,11 +137,16 @@ function checkSettings(t, config) {
   t.check(!!status && status.dflt === 'RS256' &&
           ML_DSA.every(function (alg) {
             return status.enumValues.indexOf(alg) >= 0;
+          }) && COSE_COMPOSITES.every(function (alg) {
+            return status.enumValues.indexOf(alg) >= 0;
           }) && status.enumValues.every(function (alg) {
-            return COMPOSITES.indexOf(alg) < 0 && !/^SLH-DSA/.test(alg);
+            return (COMPOSITES.indexOf(alg) < 0 ||
+                    COSE_COMPOSITES.indexOf(alg) >= 0) &&
+              !/^SLH-DSA/.test(alg);
           }),
-          'A5. the status list offers ML-DSA, no composite and no SLH-DSA ' +
-          '(the CWT form has no identifier for them), RS256 by default',
+          'A5. the status list offers ML-DSA and the five composites with a ' +
+          'COSE identifier (#2686), not SLH-DSA or the two -03 composites, ' +
+          'which the CWT form has no identifier for; RS256 by default',
           status && status.enumValues.join(', '));
   const metadata = rowOf(config, 'oauth2.signedMetadataAlgorithm');
   t.check(ML_DSA.concat(COMPOSITES).every(function (alg) {
@@ -224,7 +239,10 @@ function checkDidKeys(t, stsCrypto) {
         ? nobleVerifies(alg, jws, pair.publicJwk.pub)
         : stsCrypto.verifyCompactJws(jws, pair.publicJwk,
           { algorithms: [alg] }).claims.sub === 'c';
-      if (!ok || pair.publicJwk.kty !== 'AKP' || pair.privateKeyPem !== null ||
+      // Since #2714 the pair carries a seed-form PKCS#8 PEM too, for an
+      // application's DID key (tests/application_did_pq.js reads it).
+      if (!ok || pair.publicJwk.kty !== 'AKP' ||
+          !/^-----BEGIN PRIVATE KEY-----/.test(String(pair.privateKeyPem)) ||
           pair.kid !== stsCrypto.jwkThumbprint(pair.publicJwk)) {
         failures.push(alg);
       }
@@ -378,7 +396,7 @@ function childMain() {
     let r = await issue();
     const accessAlg = r.json && hdr(r.json.access_token).alg;
     const defaultInner = r.json && rt.open(r.json.refresh_token);
-    note(r.status === 200 && hdr(defaultInner).alg === accessAlg,
+    note(r.status === HttpStatus.OK && hdr(defaultInner).alg === accessAlg,
          'D1. by default the inner JWS is signed with the access token\'s ' +
          'algorithm, as before', r.status + ' ' + accessAlg + ' / ' +
          (defaultInner && hdr(defaultInner).alg));
@@ -405,7 +423,8 @@ function childMain() {
       const innerHeader = inner ? hdr(inner) : {};
       const published = innerHeader.kid ? await keyFor(innerHeader.kid) : null;
       const verified = published ? independent(inner, published) : false;
-      note(r.status === 200 && outer.alg === one[1] && outer.cty === 'JWT' &&
+      note(r.status === HttpStatus.OK && outer.alg === one[1] && outer
+        .cty === 'JWT' &&
            innerHeader.alg === one[0] && !!published &&
            published.alg === one[0] && verified !== false,
            'D2. ' + one[0] + ' inside ' + one[1] + '/' + one[2] + ': the ' +
@@ -416,7 +435,7 @@ function childMain() {
            JSON.stringify(innerHeader) + ' published=' + !!published +
            ' verified=' + verified);
       const redeemed = refresh ? await redeem(refresh) : { status: 0 };
-      note(redeemed.status === 200 && redeemed.json &&
+      note(redeemed.status === HttpStatus.OK && redeemed.json &&
            hdr(rt.open(redeemed.json.refresh_token)).alg === one[0],
            'D3. and the refresh grant redeems it, handing back one signed ' +
            'the same way', redeemed.status + ' ' +
@@ -431,7 +450,7 @@ function childMain() {
     set('oauth2.refreshTokenEncryptionAlg', 'A256KW');
     set('oauth2.refreshTokenEncryptionEnc', 'A256GCM');
     const old = previous ? await redeem(previous) : { status: 0 };
-    note(old.status === 200 && old.json &&
+    note(old.status === HttpStatus.OK && old.json &&
          hdr(rt.open(old.json.refresh_token)).alg === 'ES256',
          'D4. an ML-DSA-65 refresh token issued before the choice changed ' +
          'to ES256 still redeems, and its successor is ES256',
@@ -442,7 +461,7 @@ function childMain() {
     set('keys.postQuantumSigning', false);
     r = await issue();
     const offAlg = r.json ? hdr(rt.open(r.json.refresh_token)).alg : '';
-    note(r.status === 200 && offAlg && !/ML-DSA/.test(offAlg),
+    note(r.status === HttpStatus.OK && offAlg && !/ML-DSA/.test(offAlg),
          'D5. with keys.postQuantumSigning off an ML-DSA choice signs with ' +
          'the realm\'s default instead', r.status + ' ' + offAlg);
     config.clearOverride('keys.postQuantumSigning');
@@ -461,27 +480,82 @@ function childMain() {
          'is refused STS-ADMIN-1120, and ML-DSA-65 is kept',
          JSON.stringify(member) + ' ' + JSON.stringify(kept));
 
+    // D6b. THE NAMED SERVER END TO END (#2712, the gap #2700 left): its own
+    // refresh_token_signing_alg inside its own refresh_token_encryption_alg
+    // and _enc, issued and redeemed at /{id}/oauth2/token, the inner
+    // signature verified independently against /oauth2/jwks. The realm's
+    // settings are at their defaults here, so every difference is the
+    // server's.
+    const named = [['ML-DSA-65', 'ML-KEM-768', 'A256GCM'],
+                   ['ML-DSA-65-ES384', 'HPKE-10-KE', 'A256GCM']];
+    for (const one of named) {
+      servers.setMember('pq-named', 'refresh_token_signing_alg', one[0]);
+      servers.setMember('pq-named', 'refresh_token_encryption_alg', one[1]);
+      servers.setMember('pq-named', 'refresh_token_encryption_enc', one[2]);
+      r = await request(port, 'POST', '/pq-named/oauth2/token',
+        Object.assign({ grant_type: 'password', username: 'pq-alice',
+                        password: 'anything',
+                        scope: 'openid offline_access' }, client));
+      const refresh = r.json && r.json.refresh_token;
+      const outer = refresh ? hdr(refresh) : {};
+      const inner = refresh ? rt.open(refresh) : '';
+      const innerHeader = inner ? hdr(inner) : {};
+      const published = innerHeader.kid ? await keyFor(innerHeader.kid) : null;
+      const verified = published ? independent(inner, published) : false;
+      note(r.status === HttpStatus.OK &&
+           outer.alg === one[1] && outer.enc === one[2] &&
+           outer.cty === 'JWT' && innerHeader.alg === one[0] &&
+           !!published && published.alg === one[0] && verified === true,
+           'D6b. the named server seals ' + one[0] + ' inside ' + one[1] +
+           '/' + one[2] + ', and the inner signature verifies against ' +
+           '/oauth2/jwks by noble' + (/ES384/.test(one[0]) ? ' and node' : ''),
+           r.status + ' outer=' + JSON.stringify(outer) + ' inner=' +
+           JSON.stringify(innerHeader) + ' verified=' + verified);
+      const redeemed = refresh ? await request(port, 'POST',
+        '/pq-named/oauth2/token', Object.assign({
+          grant_type: 'refresh_token', refresh_token: refresh }, client))
+        : { status: 0, text: '' };
+      const nextOuter = redeemed.json ? hdr(redeemed.json.refresh_token) : {};
+      note(redeemed.status === HttpStatus.OK && nextOuter.alg === one[1] &&
+           hdr(rt.open(redeemed.json.refresh_token)).alg === one[0],
+           'D6c. and it redeems there, its successor sealed the same way',
+           redeemed.status + ' ' + String(redeemed.text).slice(0, 160));
+    }
+    const atRealm = await issue();
+    note(atRealm.status === HttpStatus.OK &&
+         hdr(atRealm.json.refresh_token).alg === 'A256KW' &&
+         hdr(atRealm.json.refresh_token).enc === 'A256GCM',
+         'D6d. while the realm\'s own server still seals A256KW / A256GCM',
+         atRealm.status + ' ' + (atRealm.json &&
+           JSON.stringify(hdr(atRealm.json.refresh_token))));
+    ['refresh_token_signing_alg', 'refresh_token_encryption_alg',
+     'refresh_token_encryption_enc'].forEach(function (name) {
+      servers.resetMember('pq-named', name);
+    });
+
     // D7. The access-token status list, both forms.
     set('oauth2.accessTokenStatusListSigningAlg', 'ML-DSA-65');
     const list = await request(port, 'GET',
                                '/status-lists/access-tokens');
-    const listHeader = list.status === 200 ? hdr(list.text) : {};
+    const listHeader = list.status === HttpStatus.OK ? hdr(list.text) : {};
     const listKey = listHeader.kid ? await keyFor(listHeader.kid) : null;
-    note(list.status === 200 && listHeader.alg === 'ML-DSA-65' && listKey &&
+    note(list.status === HttpStatus.OK && listHeader.alg === 'ML-DSA-65' &&
+         listKey &&
          independent(list.text.trim(), listKey) === true,
          'D7. the status list is signed ML-DSA-65, by the key its kid names ' +
          'in /oauth2/jwks, verified by noble',
          list.status + ' ' + JSON.stringify(listHeader));
     const cwt = await request(port, 'GET', '/status-lists/access-tokens',
       null, { accept: 'application/statuslist+cwt' });
-    note(cwt.status === 200, 'D8. and the CWT form is served under it',
+    note(cwt.status === HttpStatus.OK,
+         'D8. and the CWT form is served under it',
          cwt.status + ' ' + String(cwt.text).slice(0, 120));
     config.clearOverride('oauth2.accessTokenStatusListSigningAlg');
 
     // D9. GNAP: GET /gnap/keys names what signs, default and chosen.
     let keys = await request(port, 'GET', '/gnap/keys');
     const defaultGnap = keys.json && keys.json.jwt;
-    note(keys.status === 200 && defaultGnap && defaultGnap.kid &&
+    note(keys.status === HttpStatus.OK && defaultGnap && defaultGnap.kid &&
          !!(await keyFor(defaultGnap.kid)),
          'D9. GET /gnap/keys names the realm default and a kid in ' +
          '/oauth2/jwks', keys.status + ' ' + JSON.stringify(defaultGnap));
@@ -553,7 +627,10 @@ function checkEndpoints(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', PQ_ROOT: ROOT,
         PQ_OUT: out,
         PQ_NOBLE: require.resolve('@noble/post-quantum/ml-dsa.js') }),

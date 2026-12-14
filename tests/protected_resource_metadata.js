@@ -48,6 +48,7 @@ const http = require('http');
 
 const log = require('bunyan').createLogger({
   name: 'protected_resource_metadata', level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // A setting changed for the length of one call and put back with clear, never
 // with a second set — tests/CLAUDE.md's rule about `source: override`.
@@ -356,21 +357,23 @@ module.exports = {
         server.handler = function (req, res) {
           switch (req.url) {
             case '/.well-known/oauth-protected-resource/api':
-              res.writeHead(200, { 'content-type': 'application/json' });
+              res.writeHead(HttpStatus.OK, { 'content-type':
+                            'application/json' });
               res.end(local);
               break;
             case '/moved':
-              res.writeHead(302, { location: '/.well-known/' +
+              res.writeHead(HttpStatus.FOUND, { location: '/.well-known/' +
                                              'oauth-protected-resource/api' });
               res.end();
               break;
             case '/big':
-              res.writeHead(200, { 'content-type': 'application/json' });
+              res.writeHead(HttpStatus.OK, { 'content-type':
+                            'application/json' });
               res.end(JSON.stringify({ resource: origin + '/api',
                                        resource_name: 'x'.repeat(5000) }));
               break;
             default:
-              res.writeHead(404);
+              res.writeHead(HttpStatus.NOT_FOUND);
               res.end();
               break;
           }

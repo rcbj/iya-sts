@@ -51,6 +51,7 @@
 const urls = require("./url_match.js");
 const assert = require("assert");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -131,7 +132,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -163,7 +164,7 @@ async function entry(identifier) {
   log.debug("Entering entry().");
   const r = await send(RB + "/admin-api/applications?application=" +
                        encodeURIComponent(identifier));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   const e = r.body.application || r.body.entry || r.body;
   log.debug("Leaving entry().");
   return e;
@@ -196,7 +197,7 @@ async function mode(value) {
   // registered is refused in product and accepted in development.
   for (let i = 0; i < 60; i += 1) {
     const probe = await sight(RP, NEVER);
-    if ((value === "product") === (probe.status === 400)) {
+    if ((value === "product") === (probe.status === HttpStatus.BAD_REQUEST)) {
       break;
     }
     await sleep(250);
@@ -229,7 +230,7 @@ async function refusedWith(path, payload, code, what) {
   const r = await postJson(RB + "/admin-api" + path, payload);
   const saw = await sawCode(code, before);
   check(what + " (" + code + ")", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
     assert.ok(r.body && r.body.ok === false, r.raw.slice(0, 300));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), "a code was sent");
     assert.ok(saw, "no " + code + " row was recorded");
@@ -263,7 +264,7 @@ async function test() {
   const seen = await entry(RP);
   check("A. development accepts the shire a request named and writes it on " +
         "the entry", function () {
-    assert.ok(learnt.status < 400, learnt.status + " " +
+    assert.ok(learnt.status < HttpStatus.BAD_REQUEST, learnt.status + " " +
               textOf(learnt.raw).slice(0, 200));
     assert.ok(urls.holds(acsOf(seen), LEARNT), JSON.stringify(acsOf(seen)));
   });
@@ -277,14 +278,15 @@ async function test() {
   });
   check("A. a sighting that repeats a REGISTERED address does not demote it",
         function () {
-    assert.ok(again.status < 400, String(again.status));
+    assert.ok(again.status < HttpStatus.BAD_REQUEST, String(again.status));
     assert.strictEqual(observedOf(seen, REGISTERED), null);
   });
   const forged = await postJson(RB + "/admin-api/applications/add",
     { application: RP, attribute: "appReturnAddressObserved",
       value: ACS + " " + NEVER });
   check("A. the mark is DERIVED: a write may not assert one", function () {
-    assert.strictEqual(forged.status, 400, forged.raw.slice(0, 300));
+    assert.strictEqual(forged.status, HttpStatus.BAD_REQUEST, forged.raw
+      .slice(0, 300));
   });
 
   log.info("=== B. product withholds a marked address ===");
@@ -297,19 +299,22 @@ async function test() {
   await mode("development");
   check("B. product REFUSES the observed address, saying it was learnt in " +
         "development and how to confirm it", function () {
-    assert.strictEqual(refused.status, 400, String(refused.status));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, String(refused
+      .status));
     assert.ok(/nobody has confirmed it/.test(textOf(refused.raw)) &&
               /confirm-address/.test(textOf(refused.raw)),
               textOf(refused.raw).slice(0, 400));
   });
   check("B. while the registered address is still delivered to", function () {
-    assert.ok(delivered.status < 400, delivered.status + " " +
+    assert.ok(delivered.status < HttpStatus.BAD_REQUEST, delivered.status +
+              " " +
               textOf(delivered.raw).slice(0, 200));
   });
   check("B. an entry holding ONLY an observed address refuses a request " +
         "naming none with the way to confirm it, not 'nothing registered'",
         function () {
-    assert.strictEqual(onlyNone.status, 400, String(onlyNone.status));
+    assert.strictEqual(onlyNone.status, HttpStatus.BAD_REQUEST, String(onlyNone
+      .status));
     assert.ok(/confirm-address/.test(textOf(onlyNone.raw)),
               textOf(onlyNone.raw).slice(0, 400));
   });
@@ -357,7 +362,7 @@ async function test() {
   const believed = await sight(RP, LEARNT);
   await mode("development");
   check("C. and product delivers to it now", function () {
-    assert.ok(believed.status < 400, believed.status + " " +
+    assert.ok(believed.status < HttpStatus.BAD_REQUEST, believed.status + " " +
               textOf(believed.raw).slice(0, 200));
   });
   await refusedWith("/applications/confirm-address", { application: RP,
@@ -383,7 +388,8 @@ async function test() {
   await mode("development");
   check("D. product refuses it as an address that is not on the entry, not " +
         "as an observed one", function () {
-    assert.strictEqual(gone.status, 400, String(gone.status));
+    assert.strictEqual(gone.status, HttpStatus.BAD_REQUEST, String(gone
+      .status));
     assert.ok(!/nobody has confirmed it/.test(textOf(gone.raw)),
               textOf(gone.raw).slice(0, 300));
   });

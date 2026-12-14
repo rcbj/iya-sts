@@ -50,6 +50,7 @@ const config = require('../common/config');
 // the form sent to the operation that mirrors it (`web_forms.ts`).
 const consolePage = require('./tools/console_page')
   .consolePage(require('path').join(__dirname, '..'));
+const HttpStatus = require('../common/http_status');
 const WebForms = require('../admin-ui/web_forms');
 const adminApi = require('../mgmt-api/admin_api');
 const SettingsForms = require('../admin-ui/web_settings');
@@ -154,8 +155,9 @@ async function runBody(t) {
   })) === '["webauthn.insecureAlgorithms:RS1"]' &&
           JSON.stringify((rules.aloneWhileOn || []).map(function (rule) {
             return rule.setting + ':' + rule.values.slice().sort().join('|');
-          })) === '["webauthn.pqcOnly:ML-DSA-44|ML-DSA-65|ML-DSA-65-ES384|' +
-                  'ML-DSA-87|ML-DSA-87-ES384"]',
+          })) === '["webauthn.pqcOnly:ML-DSA-44|ML-DSA-44-ES256|' +
+                  'ML-DSA-44-Ed25519|ML-DSA-65|ML-DSA-65-ES256|' +
+                  'ML-DSA-65-ES384|ML-DSA-87|ML-DSA-87-ES384"]',
           '8. the setting describes Select all\'s two rules',
           JSON.stringify(rules));
   t.check(other.selectAll === undefined,
@@ -184,9 +186,11 @@ async function runBody(t) {
           plain.join(','));
   t.check(pick({ 'webauthn.insecureAlgorithms': true }).indexOf('RS1') >= 0,
           '8. with insecure algorithms on, it ticks RS1 too');
-  // The hybrid composites are post-quantum too (#2630).
+  // The hybrid composites are post-quantum too (#2630), all five of draft
+  // -07 since #2686.
   t.equal(pick({ 'webauthn.pqcOnly': true }).join(','),
-          'ML-DSA-87,ML-DSA-65,ML-DSA-44,ML-DSA-87-ES384,ML-DSA-65-ES384',
+          'ML-DSA-87,ML-DSA-65,ML-DSA-44,ML-DSA-87-ES384,ML-DSA-65-ES384,' +
+          'ML-DSA-65-ES256,ML-DSA-44-ES256,ML-DSA-44-Ed25519',
           '8. with post-quantum only on, it ticks the post-quantum ones ' +
           'alone');
   const locked = JSON.parse(JSON.stringify(described));
@@ -201,7 +205,7 @@ async function runBody(t) {
     t.log.info('=== 3. a save stores the ticked values in number order ===');
     const saved = await post(fieldsFor({ 'ES256': 3, 'ML-DSA-65': 1,
                                    'Ed25519': 2 }));
-    t.check(saved.status === 200,
+    t.check(saved.status === HttpStatus.OK,
             '3. the save is accepted', saved.status + ' ' +
             saved.body.slice(0, 200));
     t.equal(config.text(KEY), 'ML-DSA-65,Ed25519,ES256',
@@ -225,7 +229,7 @@ async function runBody(t) {
     t.log.info('=== 5. ticking nothing is refused ===');
     const before = config.text(KEY);
     const empty = await post(fieldsFor({}));
-    t.check(empty.status === 400 &&
+    t.check(empty.status === HttpStatus.BAD_REQUEST &&
             /choose at least one/.test(empty.body) &&
             config.text(KEY) === before,
             '5. a save ticking nothing is refused and changes nothing',
@@ -233,7 +237,8 @@ async function runBody(t) {
 
     t.log.info('=== 6. a value outside the list is refused ===');
     const outside = await post(fieldsFor({ 'ES256': 1, 'NOT-AN-ALG': 2 }));
-    t.check(outside.status === 400 && config.text(KEY) === before,
+    t.check(outside.status === HttpStatus.BAD_REQUEST && config
+      .text(KEY) === before,
             '6. a value outside the closed list is refused by the ' +
             'setting\'s own check, and nothing changes',
             outside.status + ' ' + outside.body.slice(0, 200));

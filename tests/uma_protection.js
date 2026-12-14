@@ -39,6 +39,7 @@ delete process.env.CONFIG_FILE;
 const childProcess = require('child_process');
 const http = require('http');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_UMA_PROTECTION_CHILD';
@@ -227,19 +228,22 @@ async function childBody() {
   // --- P. the PAT's doors ------------------------------------------------
   let since = marks.length;
   let r = await request(port, 'POST', RREG, description);
-  t.check(r.status === 401 && markedSince(since, 'STS-UMA-0100') &&
+  t.check(r.status === HttpStatus.UNAUTHORIZED && markedSince(since,
+    'STS-UMA-0100') &&
           /^Bearer realm="[^"]+"/.test(String(r.headers['www-authenticate'])),
           'P1. no PAT is 401 (STS-UMA-0100) with a Bearer challenge',
           brief(r));
   since = marks.length;
   r = await request(port, 'POST', RREG, description, bearer('x.y.z'));
-  t.check(r.status === 401 && markedSince(since, 'STS-UMA-0101') &&
+  t.check(r.status === HttpStatus.UNAUTHORIZED && markedSince(since,
+    'STS-UMA-0101') &&
           r.json && r.json.error === 'invalid_token',
           'P2. a token that does not verify is 401 invalid_token', brief(r));
   since = marks.length;
   r = await request(port, 'POST', RREG, description,
                     bearer(elsewhere.token || 'none'));
-  t.check(r.status === 401 && (markedSince(since, 'STS-UMA-0102') ||
+  t.check(r.status === HttpStatus.UNAUTHORIZED && (markedSince(since,
+    'STS-UMA-0102') ||
                                markedSince(since, 'STS-UMA-0101')),
           'P3. an access token not audienced to /uma is 401', brief(r));
   if (!noGrant.token) {
@@ -248,20 +252,23 @@ async function childBody() {
   } else {
     since = marks.length;
     r = await request(port, 'POST', RREG, description, bearer(noGrant.token));
-    t.check(r.status === 403 && markedSince(since, 'STS-UMA-0103'),
+    t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+      'STS-UMA-0103'),
             'P4. a PAT whose client holds no delegated permission grant of ' +
             'uma_protection is 403 (STS-UMA-0103)', brief(r));
   }
   since = marks.length;
   r = await request(port, 'POST', RREG, description,
                     bearer(notRs.token || 'none'));
-  t.check(r.status === 403 && markedSince(since, 'STS-UMA-0104'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-UMA-0104'),
           'P5. a client not declared for uma is no resource server: 403 ' +
           '(STS-UMA-0104)', brief(r) + ' / token ' + brief(notRs.r));
   since = marks.length;
   r = await request(port, 'POST', RREG, description,
                     bearer(plain.token || 'none'));
-  t.check(r.status === 403 && markedSince(since, 'STS-UMA-0105'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-UMA-0105'),
           'P6. a client_credentials PAT whose application lacks ' +
           'umaOwnsResources owns nothing: 403 (STS-UMA-0105)', brief(r));
 
@@ -270,7 +277,7 @@ async function childBody() {
                     Object.assign({ owner: 'somebody-else' }, description),
                     bearer(owns.token));
   const id = r.json && r.json._id;
-  t.check(r.status === 201 && !!id &&
+  t.check(r.status === HttpStatus.CREATED && !!id &&
           /\/uma\/rreg\/[A-Za-z0-9_-]+$/.test(String(r.headers.location)) &&
           /\/admin\/uma\?owner=uma-rs-owns$/.test(
             String(r.json.user_access_policy_uri)) &&
@@ -289,29 +296,31 @@ async function childBody() {
           'sent', JSON.stringify(stored));
   r = await request(port, 'GET', RREG + '/' + id, undefined,
                     bearer(owns.token));
-  t.check(r.status === 200 && r.json && r.json._id === id &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json._id === id &&
           r.json.resource_scopes.join() === 'read,write' &&
           r.json.name === 'Photo 1' && r.json.owner === undefined,
           'R3. read answers the description, and an unknown member was not ' +
           'stored', brief(r));
   r = await request(port, 'GET', RREG, undefined, bearer(owns.token));
-  t.check(r.status === 200 && Array.isArray(r.json) &&
+  t.check(r.status === HttpStatus.OK && Array.isArray(r.json) &&
           r.json.indexOf(id) >= 0,
           'R4. list answers this resource server\'s _ids', brief(r));
   r = await request(port, 'GET', RREG, undefined, bearer(other.token));
-  t.check(r.status === 200 && Array.isArray(r.json) &&
+  t.check(r.status === HttpStatus.OK && Array.isArray(r.json) &&
           r.json.indexOf(id) < 0,
           'R5. another resource server lists none of them', brief(r));
   since = marks.length;
   r = await request(port, 'GET', RREG + '/' + id, undefined,
                     bearer(other.token));
-  t.check(r.status === 404 && markedSince(since, 'STS-UMA-0114') &&
+  t.check(r.status === HttpStatus.NOT_FOUND && markedSince(since,
+                                                           'STS-UMA-0114') &&
           r.json.error === 'not_found',
           'R6. another resource server reading it is not_found (404)',
           brief(r));
   since = marks.length;
   r = await request(port, 'POST', RREG, { name: 'x' }, bearer(owns.token));
-  t.check(r.status === 400 && markedSince(since, 'STS-UMA-0111') &&
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-UMA-0111') &&
           r.json.error === 'invalid_request',
           'R7. no resource_scopes is invalid_request (STS-UMA-0111)',
           brief(r));
@@ -321,13 +330,15 @@ async function childBody() {
   since = marks.length;
   r = await request(port, 'POST', RREG,
                     { resource_scopes: ['a', 'b', 'c'] }, bearer(owns.token));
-  t.check(r.status === 400 && markedSince(since, 'STS-UMA-0112'),
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-UMA-0112'),
           'R8. more scopes than uma.maxResourceScopes is refused', brief(r));
   since = marks.length;
   r = await request(port, 'POST', RREG,
                     { resource_scopes: ['a'], icon_uri: 'http://x/i.png' },
                     bearer(owns.token));
-  t.check(r.status === 400 && markedSince(since, 'STS-UMA-0113'),
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-UMA-0113'),
           'R9. an icon_uri that is not https is refused', brief(r));
   r = await request(port, 'PUT', RREG + '/' + id,
                     { resource_scopes: ['read'], name: 'Photo one' },
@@ -335,7 +346,7 @@ async function childBody() {
   const updated = inRealm(function () {
     return umaStore.resource(id);
   });
-  t.check(r.status === 200 && r.json._id === id &&
+  t.check(r.status === HttpStatus.OK && r.json._id === id &&
           updated.resource_scopes.join() === 'read' &&
           updated.name === 'Photo one' && !updated.icon_uri &&
           updated.owner === 'uma-rs-owns',
@@ -343,7 +354,8 @@ async function childBody() {
           brief(r) + ' ' + JSON.stringify(updated));
   since = marks.length;
   r = await request(port, 'PATCH', RREG + '/' + id, {}, bearer(owns.token));
-  t.check(r.status === 405 && markedSince(since, 'STS-UMA-0115') &&
+  t.check(r.status === HttpStatus.METHOD_NOT_ALLOWED && markedSince(since,
+    'STS-UMA-0115') &&
           r.json.error === 'unsupported_method_type',
           'R11. an unsupported method is 405 unsupported_method_type',
           brief(r));
@@ -353,7 +365,8 @@ async function childBody() {
   since = marks.length;
   r = await request(port, 'POST', RREG, { resource_scopes: ['read'] },
                     bearer(owns.token));
-  t.check(r.status === 400 && markedSince(since, 'STS-UMA-0116'),
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-UMA-0116'),
           'R12. past uma.maxResourcesPerOwner a registration is refused',
           brief(r));
   inRealm(function () {
@@ -375,7 +388,8 @@ async function childBody() {
   const row = inRealm(function () {
     return ticket ? umaStore.ticket(ticket) : null;
   });
-  t.check(r.status === 201 && !!ticket && row && row.state === 'issued' &&
+  t.check(r.status === HttpStatus.CREATED && !!ticket && row && row
+    .state === 'issued' &&
           row.permissions.length === 2 &&
           row.permissions[1].resource_scopes.join() === 'view,print' &&
           row.owner === 'uma-rs-owns' && row.key !== ticket,
@@ -385,7 +399,7 @@ async function childBody() {
   r = await request(port, 'POST', PERM,
                     { resource_id: id, resource_scopes: ['read'] },
                     bearer(owns.token));
-  t.check(r.status === 201 && r.json && r.json.ticket &&
+  t.check(r.status === HttpStatus.CREATED && r.json && r.json.ticket &&
           r.json.ticket !== ticket,
           'T2. a single object is a permission request too, with a ticket ' +
           'of its own', brief(r));
@@ -393,14 +407,16 @@ async function childBody() {
   r = await request(port, 'POST', PERM,
                     { resource_id: 'nothing', resource_scopes: ['read'] },
                     bearer(owns.token));
-  t.check(r.status === 400 && markedSince(since, 'STS-UMA-0118') &&
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-UMA-0118') &&
           r.json.error === 'invalid_resource_id',
           'T3. an unregistered resource is invalid_resource_id', brief(r));
   since = marks.length;
   r = await request(port, 'POST', PERM,
                     { resource_id: id, resource_scopes: ['write'] },
                     bearer(owns.token));
-  t.check(r.status === 400 && markedSince(since, 'STS-UMA-0119') &&
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-UMA-0119') &&
           r.json.error === 'invalid_scope',
           'T4. a scope the resource was not registered with (write, ' +
           'withdrawn by R10) is invalid_scope', brief(r));
@@ -408,19 +424,22 @@ async function childBody() {
   r = await request(port, 'POST', PERM,
                     { resource_id: id, resource_scopes: ['read'] },
                     bearer(other.token));
-  t.check(r.status === 400 && markedSince(since, 'STS-UMA-0118'),
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-UMA-0118'),
           'T5. another resource server\'s resource is invalid_resource_id',
           brief(r));
   since = marks.length;
   r = await request(port, 'POST', PERM, '[]', bearer(owns.token));
-  t.check(r.status === 400 && markedSince(since, 'STS-UMA-0117') &&
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-UMA-0117') &&
           r.json.error === 'invalid_request',
           'T6. an empty array is invalid_request', brief(r));
 
   // --- W. discovery ----------------------------------------------------
   r = await request(port, 'GET', PREFIX + '/.well-known/uma2-configuration');
   const doc = r.json || {};
-  t.check(r.status === 200 && r.headers['cache-control'] === 'no-store' &&
+  t.check(r.status === HttpStatus.OK && r
+    .headers['cache-control'] === 'no-store' &&
           doc.permission_endpoint === base + '/uma/perm' &&
           doc.resource_registration_endpoint === base + '/uma/rreg' &&
           Array.isArray(doc.uma_profiles_supported) &&
@@ -457,15 +476,16 @@ async function childBody() {
   t.check(!unrouted.length, 'W3. every advertised UMA URL is a registered ' +
           'route', unrouted.join(', '));
   r = await request(port, 'GET', '/.well-known/uma2-configuration' + PREFIX);
-  t.check(r.status === 200 && r.json &&
+  t.check(r.status === HttpStatus.OK && r.json &&
           r.json.permission_endpoint === doc.permission_endpoint,
           'W4. the inserted form answers the same document', brief(r));
   since = marks.length;
   r = await request(port, 'GET', '/.well-known/uma2-configuration/nowhere');
-  t.check(r.status === 404 && markedSince(since, 'STS-UMA-0120'),
+  t.check(r.status === HttpStatus.NOT_FOUND && markedSince(since,
+                                                           'STS-UMA-0120'),
           'W5. a path naming no realm is 404', brief(r));
   r = await request(port, 'GET', PREFIX + '/uma?format=json');
-  t.check(r.status === 200 && r.json && r.json.enabled === true &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.enabled === true &&
           r.json.resourceServers.indexOf('uma-rs-owns') >= 0 &&
           r.json.resourceServers.indexOf('uma-not-rs') < 0,
           'W6. the description lists the resource servers declared for uma',
@@ -474,7 +494,7 @@ async function childBody() {
   // --- R13. delete, after the tickets ------------------------------------
   r = await request(port, 'DELETE', RREG + '/' + id, undefined,
                     bearer(owns.token));
-  t.check(r.status === 204 && !inRealm(function () {
+  t.check(r.status === HttpStatus.NO_CONTENT && !inRealm(function () {
     return umaStore.resource(id);
   }), 'R13. delete is 204 and the registration is gone', brief(r));
 
@@ -487,7 +507,9 @@ async function childBody() {
   const off2 = await request(port, 'GET',
                              PREFIX + '/.well-known/uma2-configuration');
   const off3 = await request(port, 'POST', PERM, {}, bearer(owns.token));
-  t.check(r.status === 501 && off2.status === 501 && off3.status === 501 &&
+  t.check(r.status === HttpStatus.NOT_IMPLEMENTED && off2
+    .status === HttpStatus.NOT_IMPLEMENTED && off3
+      .status === HttpStatus.NOT_IMPLEMENTED &&
           markedSince(since, 'STS-UMA-0108'),
           'O1. uma.enabled off answers 501 on every route, discovery ' +
           'included (STS-UMA-0108)', brief(r) + ' / ' + brief(off2));

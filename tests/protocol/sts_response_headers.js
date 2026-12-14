@@ -45,6 +45,7 @@
 
 const assert = require("assert");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -119,7 +120,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -155,14 +156,14 @@ async function sectionHsts() {
   const unrouted = await send(base + "/realm/" + PROD + "/no/such/path");
   check("product over TLS sends HSTS on a route and on the framework's 404",
         function () {
-    assert.strictEqual(route.status, 200);
+    assert.strictEqual(route.status, HttpStatus.OK);
     assert.strictEqual(header(route, "strict-transport-security"), HSTS);
-    assert.strictEqual(unrouted.status, 404);
+    assert.strictEqual(unrouted.status, HttpStatus.NOT_FOUND);
     assert.strictEqual(header(unrouted, "strict-transport-security"), HSTS);
   });
   const dev = await send(base + "/realm/" + DEV + "/healthcheck");
   check("never in development", function () {
-    assert.strictEqual(dev.status, 200);
+    assert.strictEqual(dev.status, HttpStatus.OK);
     assert.strictEqual(dev.headers.get("strict-transport-security"), null);
   });
   log.debug("Leaving sectionHsts().");
@@ -188,7 +189,7 @@ async function sectionCharset() {
   const jose = await send(base + "/realm/" + DEV +
                           "/.well-known/openid-federation");
   check("a JOSE type is left alone", function () {
-    assert.strictEqual(jose.status, 200);
+    assert.strictEqual(jose.status, HttpStatus.OK);
     assert.strictEqual(header(jose, "content-type"),
                        "application/entity-statement+jwt");
   });
@@ -224,7 +225,7 @@ async function sectionCrossSite() {
   refusals.push(r);
   check("the language chooser refuses another Origin, saying why",
         function () {
-    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN);
     assert.strictEqual(r.raw,
                        "The language is chosen from a page of this service.");
     assert.strictEqual(r.headers.get("set-cookie"), null);
@@ -232,41 +233,42 @@ async function sectionCrossSite() {
   r = await language(DEV, { Origin: "null", "Sec-Fetch-Site": "cross-site" });
   refusals.push(r);
   check("and a null Origin from another site", function () {
-    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN);
   });
   r = await language(DEV, { Origin: "null" });
   refusals.push(r);
   check("and a null Origin nothing vouches for", function () {
-    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN);
   });
   r = await language(DEV, { Origin: "null", "Sec-Fetch-Site": "same-origin" });
   check("it takes this service's own form under no-referrer", function () {
-    assert.strictEqual(r.status, 303);
+    assert.strictEqual(r.status, HttpStatus.SEE_OTHER);
   });
   r = await language(DEV, { Origin: own });
   check("its own Origin", function () {
-    assert.strictEqual(r.status, 303);
+    assert.strictEqual(r.status, HttpStatus.SEE_OTHER);
     assert.strictEqual(header(r, "location"), "/realm/" + DEV + "/");
   });
   r = await language(DEV, {});
   check("and a program with neither header", function () {
-    assert.strictEqual(r.status, 303);
+    assert.strictEqual(r.status, HttpStatus.SEE_OTHER);
   });
   r = await signOut(DEV, { Origin: "https://evil.example" });
   refusals.push(r);
   check("the JSON sign-out refuses another Origin", function () {
-    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN);
   });
   r = await signOut(DEV, { "Sec-Fetch-Site": "cross-site" });
   refusals.push(r);
   check("and a cross-site fetch", function () {
-    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN);
   });
   r = await signOut(DEV, { Origin: own });
   const program = await signOut(DEV, {});
   check("it answers its own Origin and a program", function () {
-    assert.notStrictEqual(r.status, 403, r.raw.slice(0, 200));
-    assert.notStrictEqual(program.status, 403, program.raw.slice(0, 200));
+    assert.notStrictEqual(r.status, HttpStatus.FORBIDDEN, r.raw.slice(0, 200));
+    assert.notStrictEqual(program.status, HttpStatus.FORBIDDEN, program.raw
+      .slice(0, 200));
   });
   check("no refusal carries an error code", function () {
     refusals.forEach(function (one) {
@@ -375,7 +377,7 @@ async function sectionQualys() {
     const r = await send(base + "/realm/" + DEV + p);
     check(p + " answers COOP same-origin-allow-popups and CORP same-origin",
           function () {
-      assert.strictEqual(r.status, 200);
+      assert.strictEqual(r.status, HttpStatus.OK);
       assert.strictEqual(header(r, "cross-origin-opener-policy"),
                          "same-origin-allow-popups");
       assert.strictEqual(header(r, "cross-origin-resource-policy"),
@@ -385,7 +387,7 @@ async function sectionQualys() {
   const front = await send(base + "/realm/" + DEV + "/");
   check("a surface not asked to be isolated (the front door) answers neither",
         function () {
-    assert.strictEqual(front.status, 200);
+    assert.strictEqual(front.status, HttpStatus.OK);
     assert.strictEqual(front.headers.get("cross-origin-opener-policy"), null);
     assert.strictEqual(front.headers.get("cross-origin-resource-policy"),
                        null);
@@ -410,7 +412,7 @@ async function sectionQualys() {
   const devSaml = await send(base + "/realm/" + DEV +
                              "/saml2/metadata/z--%3E%3Cqss%3E");
   check("in development SAML describes itself to anybody", function () {
-    assert.strictEqual(devSaml.status, 200);
+    assert.strictEqual(devSaml.status, HttpStatus.OK);
     assert.ok(/<md:EntityDescriptor/.test(devSaml.raw));
   });
   const vc = await send(base + "/realm/" + DEV + "/vc-api/issuers",
@@ -425,7 +427,7 @@ async function sectionQualys() {
     }
   }
   check("the switched-off VC API's 501 is audited as refused", function () {
-    assert.strictEqual(vc.status, 501);
+    assert.strictEqual(vc.status, HttpStatus.NOT_IMPLEMENTED);
     assert.ok(row && row.outcome === "refused", JSON.stringify(row));
   });
   log.debug("Leaving sectionQualys().");
@@ -444,7 +446,8 @@ async function sectionBodies() {
       check("POST " + p + " with " + body + " is refused as {} is (" +
             empty.status + "), never a 500", function () {
         assert.strictEqual(r.status, empty.status, r.raw.slice(0, 300));
-        assert.ok(r.status >= 400 && r.status < 500);
+        assert.ok(r.status >= HttpStatus.BAD_REQUEST && r
+          .status < HttpStatus.INTERNAL_SERVER_ERROR);
       });
     }
   }
@@ -470,23 +473,23 @@ async function sectionHealth() {
   const plain = await send(plainBase + "/healthcheck");
   check("/healthcheck answers 200 on the main port and through the " +
         "revocation listener", function () {
-    assert.strictEqual(main.status, 200);
+    assert.strictEqual(main.status, HttpStatus.OK);
     assert.deepStrictEqual(main.body, { message: "Success" });
-    assert.strictEqual(plain.status, 200);
+    assert.strictEqual(plain.status, HttpStatus.OK);
     assert.deepStrictEqual(plain.body, { message: "Success" });
   });
   const other = await send(plainBase + "/oauth2/jwks");
   // A new realm's Intermediate CA is built in the background, so its
   // certificate is waited for rather than asked for once.
   let ca = await send(plainBase + "/pki/ca/" + DEV + "/intermediate.cer");
-  for (let i = 0; i < 50 && ca.status === 404; i += 1) {
+  for (let i = 0; i < 50 && ca.status === HttpStatus.NOT_FOUND; i += 1) {
     await sleep(200);
     ca = await send(plainBase + "/pki/ca/" + DEV + "/intermediate.cer");
   }
   check("the revocation listener still refuses a path that is neither it " +
         "nor /pki/..., and serves /pki/...", function () {
-    assert.strictEqual(other.status, 404);
-    assert.strictEqual(ca.status, 200);
+    assert.strictEqual(other.status, HttpStatus.NOT_FOUND);
+    assert.strictEqual(ca.status, HttpStatus.OK);
     assert.strictEqual(header(ca, "content-type"), "application/pkix-cert");
   });
   let after = before;

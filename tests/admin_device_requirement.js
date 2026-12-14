@@ -53,6 +53,7 @@ const os = require('os');
 const path = require('path');
 const log = require('bunyan').createLogger({ name: 'admin_device_requirement',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -428,7 +429,7 @@ function childMain() {
         const answered = drawn.json && drawn.json.decisions &&
           drawn.json.decisions.adminDevice || {};
         const html = String(drawn.html || '');
-        note(drawn.status === 200 && answered.armAfterDays === 3 &&
+        note(drawn.status === HttpStatus.OK && answered.armAfterDays === 3 &&
              answered.armsAt === started.armsAt &&
              answered.armsInSeconds === 2 * 86400 - 2 * 3600 &&
              html.indexOf('Arms by itself on ' + started.armsAt) >= 0 &&
@@ -527,7 +528,10 @@ function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', ADR_ROOT: ROOT,
                                   ADR_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

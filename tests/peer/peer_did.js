@@ -37,6 +37,7 @@
 // ===========================================================================
 
 const util = require("./peer_util.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = util.logger("peer_did");
 
@@ -88,7 +89,8 @@ function document(tenant, request, name, secureHost) {
   configure(tenant);
   if (!NAME.test(name)) {
     log.debug("Leaving document(). Bad name.");
-    return { status: 400, body: { ok: false, error: "a document name is 1 " +
+    return { status: HttpStatus.BAD_REQUEST, body: { ok: false, error:
+      "a document name is 1 " +
                                   "to 60 of A-Z a-z 0-9 . _ -" } };
   }
   const docs = tenant.did.documents;
@@ -99,21 +101,24 @@ function document(tenant, request, name, secureHost) {
                            "is published as " + name });
     if (!held) {
       log.debug("Leaving document(). Not published.");
-      return { status: 404, body: { ok: false, error: "no document " +
+      return { status: HttpStatus.NOT_FOUND, body: { ok: false, error:
+        "no document " +
                                     name } };
     }
     log.debug("Leaving document(). Served.");
-    return { status: 200, body: JSON.stringify(held),
+    return { status: HttpStatus.OK, body: JSON.stringify(held),
              headers: { "Content-Type": "application/did+json" } };
   }
   if (request.method === "DELETE") {
     const had = docs.delete(name);
     log.debug("Leaving document(). Withdrawn: " + had);
-    return { status: had ? 200 : 404, body: { ok: had } };
+    return { status: had ? HttpStatus.OK : HttpStatus.NOT_FOUND, body: { ok:
+      had } };
   }
   if (request.method !== "PUT") {
     log.debug("Leaving document(). Method.");
-    return { status: 405, body: { ok: false, error: "PUT, GET or DELETE" } };
+    return { status: HttpStatus.METHOD_NOT_ALLOWED, body: { ok: false, error:
+      "PUT, GET or DELETE" } };
   }
   let doc;
   try {
@@ -122,19 +127,22 @@ function document(tenant, request, name, secureHost) {
     log.debug("Caught in document(): " + ((e && e.message) || e));
     // Said to the job, which sent it.
     log.debug("Leaving document(). Bad JSON.");
-    return { status: 400, body: { ok: false, error: "the body is not " +
+    return { status: HttpStatus.BAD_REQUEST, body: { ok: false, error:
+      "the body is not " +
                                   "JSON: " + e.message } };
   }
   const wanted = didFor(secureHost, tenant.id, name);
   if (!doc || typeof doc !== "object" || Array.isArray(doc) ||
       doc.id !== wanted) {
     log.debug("Leaving document(). Wrong id.");
-    return { status: 400, body: { ok: false, error: "the document's id " +
+    return { status: HttpStatus.BAD_REQUEST, body: { ok: false, error:
+      "the document's id " +
       "must be " + wanted + ", the DID this path resolves from" } };
   }
   if (holdsPrivateKey(doc)) {
     log.debug("Leaving document(). A private key.");
-    return { status: 400, body: { ok: false, error: "the document carries " +
+    return { status: HttpStatus.BAD_REQUEST, body: { ok: false, error:
+      "the document carries " +
                                   "a private key member (d)" } };
   }
   if (!docs.has(name) && docs.size >= MAX_DOCUMENTS) {
@@ -145,7 +153,7 @@ function document(tenant, request, name, secureHost) {
   log.info("peer: " + tenant.id + " did " + (replaced ? "replaced " :
            "published ") + name);
   log.debug("Leaving document().");
-  return { status: 200, body: { ok: true, did: wanted,
+  return { status: HttpStatus.OK, body: { ok: true, did: wanted,
                                 replaced: replaced } };
 }
 

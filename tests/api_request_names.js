@@ -33,6 +33,7 @@ const path = require('path');
 const log = require('bunyan').createLogger({
   name: 'api_request_names',
   level: process.env.STS_LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const VALUE = 'SECRETvalue';
@@ -50,7 +51,8 @@ function childMain() {
     require(ROOT_DIR + '/common/protocol_stack');
     const errorCodes = require(ROOT_DIR + '/common/error_codes');
     const fakeRes = function () {
-      return { locals: {}, headersSent: false, statusCode: 200, body: '',
+      return { locals: {}, headersSent: false, statusCode: HttpStatus.OK, body:
+        '',
                status: function (s) {
                  this.statusCode = s;
                  return this;
@@ -85,7 +87,7 @@ function childMain() {
     };
     ops.forEach(function (o) {
       o.handler = function (req, res) {
-        res.status(200).send('handled');
+        res.status(HttpStatus.OK).send('handled');
         return undefined;
       };
     });
@@ -136,7 +138,7 @@ function childMain() {
     const handled = [];
     const stub = function (req, res) {
       handled.push(req.path);
-      res.status(200).send('handled');
+      res.status(HttpStatus.OK).send('handled');
     };
     AuthnApi.operations().forEach(function (o) {
       authn[o.handler] = stub;
@@ -240,7 +242,10 @@ function loadReport() {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', 'const fs = require("fs");\n(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n' + 'const fs = require("fs");\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   RN_ROOT: ROOT, RN_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT,
@@ -297,7 +302,8 @@ function sharedCheck(t) {
 
 function refusedRow(row, name, code) {
   log.debug("Entering refusedRow().");
-  const ok = row && row.status === 400 && row.code === code &&
+  const ok = row && row.status === HttpStatus.BAD_REQUEST && row
+    .code === code &&
              row.body.indexOf(name) >= 0 && row.body.indexOf('STS-') < 0 &&
              row.body.indexOf('SECRETvalue') < 0;
   log.debug("Leaving refusedRow().");
@@ -448,7 +454,7 @@ async function run(t) {
           JSON.stringify(R.accountUnknown));
   t.check(refusedRow(R.accountBare, 'sts_garbage', 'STS-ACCOUNT-0020'),
           'and on a route with none', JSON.stringify(R.accountBare));
-  t.check(R.accountWrongType.status === 400 &&
+  t.check(R.accountWrongType.status === HttpStatus.BAD_REQUEST &&
           R.accountWrongType.body.indexOf('page') >= 0 &&
           R.accountWrongType.body.indexOf('SECRET') < 0 &&
           R.accountWrongType.body.indexOf('STS-') < 0 &&
@@ -459,16 +465,16 @@ async function run(t) {
           'a nested value is 0021', JSON.stringify(R.accountNested));
   t.check(refusedRow(R.accountHeader, 'x-sts-garbage', 'STS-ACCOUNT-0022'),
           'an unknown header is 0022', JSON.stringify(R.accountHeader));
-  t.check(R.accountDeclared.status === 200 &&
+  t.check(R.accountDeclared.status === HttpStatus.OK &&
           R.accountDeclared.body === 'handled',
           'a declared query reaches the operation',
           JSON.stringify(R.accountDeclared));
-  t.check(R.accountEmpty.status === 200, 'an empty value is absent',
+  t.check(R.accountEmpty.status === HttpStatus.OK, 'an empty value is absent',
           JSON.stringify(R.accountEmpty));
-  t.check(R.accountBrowser.status === 200,
+  t.check(R.accountBrowser.status === HttpStatus.OK,
           'DPoP, X-Requested-With, Sec-* and a proxy\'s header pass',
           JSON.stringify(R.accountBrowser));
-  t.check(R.accountPost.status === 400 &&
+  t.check(R.accountPost.status === HttpStatus.BAD_REQUEST &&
           R.accountPost.code === 'STS-ACCOUNT-0020',
           'a POST refuses an unknown query parameter',
           JSON.stringify(R.accountPost));
@@ -486,23 +492,23 @@ async function run(t) {
           'an unknown header is 0554', JSON.stringify(R.authnHeader));
   t.check(refusedRow(R.authnNested, 'page', 'STS-AUTHN-0554'),
           'a nested value is 0553', JSON.stringify(R.authnNested));
-  t.check(R.authnDeclared.status === 200, 'a declared query is taken',
+  t.check(R.authnDeclared.status === HttpStatus.OK, 'a declared query is taken',
           JSON.stringify(R.authnDeclared));
-  t.check(R.authnWebView.status === 200,
+  t.check(R.authnWebView.status === HttpStatus.OK,
           'a WebView\'s X-Requested-With and a browser\'s headers do not ' +
           'break a sign-in', JSON.stringify(R.authnWebView));
-  t.check(R.authnStepHeaders.status === 200 &&
-          R.authnStepHeadersPost.status === 200,
+  t.check(R.authnStepHeaders.status === HttpStatus.OK &&
+          R.authnStepHeadersPost.status === HttpStatus.OK,
           'the sign-in pages\' X-Step-Id and X-Step-Query are declared',
           JSON.stringify([R.authnStepHeaders, R.authnStepHeadersPost]));
   t.check(refusedRow(R.authnCsrfGet, 'x-csrf-token', 'STS-AUTHN-0555'),
           'a GET does not take X-CSRF-Token', JSON.stringify(R.authnCsrfGet));
-  t.check(R.authnCsrfPost.status === 200, 'a POST does',
+  t.check(R.authnCsrfPost.status === HttpStatus.OK, 'a POST does',
           JSON.stringify(R.authnCsrfPost));
   t.check(refusedRow(R.authnPostUnknown, 'sts_garbage', 'STS-AUTHN-0553'),
           'and a POST refuses an unknown query parameter',
           JSON.stringify(R.authnPostUnknown));
-  t.check(R.authnWalletOk.status === 200,
+  t.check(R.authnWalletOk.status === HttpStatus.OK,
           'the wallet start takes every name its runtime sends',
           JSON.stringify(R.authnWalletOk));
   // The operation's own closed model has to admit the refusal, or the answer
@@ -518,7 +524,7 @@ async function run(t) {
   t.check(refusedRow(R.authnWalletUnknown, 'state', 'STS-AUTHN-0553'),
           'and refuses a name its view does not take',
           JSON.stringify(R.authnWalletUnknown));
-  t.check(R.authnLogoutOk.status === 200,
+  t.check(R.authnLogoutOk.status === HttpStatus.OK,
           'the sign-out view takes username, account and login_hint',
           JSON.stringify(R.authnLogoutOk));
   t.check(refusedRow(R.authnAccountsUnknown, 'username', 'STS-AUTHN-0553'),

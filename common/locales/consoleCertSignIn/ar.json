@@ -56,6 +56,8 @@
   "listener.clientAuthDefault": "متروك (optional)",
   "listener.clientAuthNote": "none لا يطلب شهادة؛ optional يطلبها ويقبل مصافحة بدونها؛ required يرفض مصافحة بلا شهادة تتسلسل إلى مخزن ثقة العملاء.",
   "listener.filesNote": "الملفان معًا أو لا شيء: بدونهما تصدر جهة إصدار الشهادات في هذا النطاق شهادة المستمع وتجدّدها.",
+  "listener.certificateAlgorithms": "خوارزميات الشهادة",
+  "listener.certificateAlgorithmsNote": "من دون ملفات شهادة: شهادة صادرة واحدة لكل مفتاح، وحجم RSA واحد ومنحنى ECDSA واحد على الأكثر — rsa، rsa-2048، rsa-3072، rsa-4096، ec-p256، ec-p384، ec-p521، ed25519، ed448، ml-dsa-44، ml-dsa-65، ml-dsa-87. الفراغ يعني ec-p256. يتسلّم كل عميل الشهادة التي تقبلها خوارزميات التوقيع لديه.",
   "listener.tlsHeading": "إعدادات TLS خاصة به",
   "listener.tlsNote": "إعداد TLS لكل مستمع باسمه المختصر (minVersion، disableTls12، tls13CipherSuites، pqcOnly، sessionTimeoutS، …) وقيمته. الإعداد المتروك يرث إعداد الخدمة كلها.",
   "listener.tlsName": "الإعداد",

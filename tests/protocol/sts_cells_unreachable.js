@@ -50,6 +50,7 @@ const assert = require("assert");
 const { Command, Option } = require("commander");
 const expectation = require("./expectation.js");
 const kit = require("./cells_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -90,7 +91,7 @@ function check(what, fn) {
 async function projectionsAt(realmBase) {
   log.debug("Entering projectionsAt().");
   const view = await kit.api(realmBase, "GET", "/cells");
-  assert.strictEqual(view.status, 200, view.raw.slice(0, 300));
+  assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0, 300));
   log.debug("Leaving projectionsAt().");
   return Number((view.body && view.body.sessions &&
                  view.body.sessions.projections) || 0);
@@ -115,11 +116,12 @@ async function setUp(cells) {
                     const got = await kit.api(realm.b, "GET",
                       "/applications?application=" +
                       encodeURIComponent(CLIENT));
-                    return got.status === 200 && got.body && got.body.found;
+                    return got.status === HttpStatus.OK && got.body && got.body
+                      .found;
                   });
   const made = await kit.createPerson(realm.b, PERSON, PASSWORD, "");
   check("the person is created at cell B, homed there", function () {
-    assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+    assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
     assert.ok(made.body && made.body.dn, "no dn: " + made.raw.slice(0, 300));
   });
   await kit.homed(realm.a, REALM, cells.ids.b, 1);
@@ -139,10 +141,12 @@ async function heldAtA(realm) {
   const start = kit.authorizeUrl(realm.a, CLIENT, REDIRECT, pair,
                                  "ur-" + STAMP);
   const atA = await kit.signInScreen(jar, start, PERSON, PASSWORD);
-  assert.strictEqual(atA.posted.status, 303, atA.posted.status + " " +
+  assert.strictEqual(atA.posted.status, HttpStatus.SEE_OTHER, atA.posted
+    .status + " " +
     kit.said(atA.posted.text));
   const atHome = await kit.signInScreen(jar, start, PERSON, PASSWORD);
-  assert.ok(atHome.posted.status >= 300 && atHome.posted.status < 400,
+  assert.ok(atHome.posted.status >= HttpStatus.MULTIPLE_CHOICES && atHome.posted
+    .status < HttpStatus.BAD_REQUEST,
     atHome.posted.status + " " + kit.said(atHome.posted.text));
   const flow = await kit.drive(jar, atHome.posted.location, REDIRECT);
   assert.ok(flow.code, "no code; the flow stopped at " +
@@ -160,7 +164,7 @@ async function heldAtA(realm) {
     grant_type: "authorization_code", code: second.code,
     redirect_uri: REDIRECT, client_id: CLIENT,
     code_verifier: again.verifier });
-  assert.strictEqual(tokens.status, 200, tokens.raw.slice(0, 300));
+  assert.strictEqual(tokens.status, HttpStatus.OK, tokens.raw.slice(0, 300));
   log.debug("Leaving heldAtA().");
   return tokens.body;
 }
@@ -173,7 +177,8 @@ async function newSignInAtA(realm, state) {
   const start = kit.authorizeUrl(realm.a, CLIENT, REDIRECT, kit.pkce(),
                                  state);
   const signed = await kit.signInScreen(jar, start, PERSON, PASSWORD);
-  assert.strictEqual(signed.posted.status, 303, signed.posted.status + " " +
+  assert.strictEqual(signed.posted.status, HttpStatus.SEE_OTHER, signed.posted
+    .status + " " +
     kit.said(signed.posted.text));
   const relayed = await kit.browse(jar, signed.posted.location ||
                                    start);
@@ -223,7 +228,8 @@ async function whileCut(cells, realm, dn, held) {
   const closed = await refresh(realm, held);
   check("a refresh at cell A is refused invalid_grant, naming the " +
         "unreachable home", function () {
-          assert.strictEqual(closed.status, 400, closed.raw.slice(0, 300));
+          assert.strictEqual(closed.status, HttpStatus.BAD_REQUEST, closed.raw
+            .slice(0, 300));
           assert.strictEqual(closed.body && closed.body.error,
                              "invalid_grant", closed.raw.slice(0, 300));
           assert.ok(/cannot be reached/.test(String(
@@ -233,7 +239,8 @@ async function whileCut(cells, realm, dn, held) {
   check("a new sign-in at cell A restarts at home and is answered 503 " +
         "with a Retry-After", function () {
           assert.ok(signIn.pinned, "the login did not pin the browser home");
-          assert.strictEqual(signIn.answer.status, 503,
+          assert.strictEqual(signIn.answer.status,
+                             HttpStatus.SERVICE_UNAVAILABLE,
             signIn.answer.status + " " + kit.said(signIn.answer.text));
           assert.ok(/cannot reach the region/.test(signIn.answer.text),
                     kit.said(signIn.answer.text));
@@ -255,13 +262,15 @@ async function whileCut(cells, realm, dn, held) {
   const open = await refresh(realm, held);
   check("the same refresh token, not spent by the refusal, is answered on " +
         "home's last confirmation", function () {
-          assert.strictEqual(open.status, 200, open.raw.slice(0, 300));
+          assert.strictEqual(open.status, HttpStatus.OK, open.raw.slice(0,
+            300));
           assert.ok(open.body && open.body.refresh_token, open.raw);
         });
   const stillRefused = await newSignInAtA(realm, "ur4-" + STAMP);
   check("a new sign-in is still 503: fail-open covers a session held here " +
         "and nothing that needs home", function () {
-          assert.strictEqual(stillRefused.answer.status, 503,
+          assert.strictEqual(stillRefused.answer.status,
+                             HttpStatus.SERVICE_UNAVAILABLE,
             stillRefused.answer.status + " " +
             kit.said(stillRefused.answer.text));
         });
@@ -291,7 +300,8 @@ async function test() {
   const first = await refresh(realm, tokens.refresh_token);
   check("a refresh at cell A of a session held there is confirmed at home " +
         "and answered", function () {
-          assert.strictEqual(first.status, 200, first.raw.slice(0, 300));
+          assert.strictEqual(first.status, HttpStatus.OK, first.raw.slice(0,
+            300));
           assert.ok(first.body && first.body.refresh_token, first.raw);
         });
   const bound = await kit.ldapBind(cells.a, made.dn, PASSWORD);
@@ -311,7 +321,8 @@ async function test() {
   check("restored — fail-closed again, the link up — a refresh is " +
         "confirmed at home and answered", function () {
           assert.strictEqual(mode, "fail-closed");
-          assert.strictEqual(back.status, 200, back.raw.slice(0, 300));
+          assert.strictEqual(back.status, HttpStatus.OK, back.raw.slice(0,
+            300));
         });
 
   assert.ok(checks >= 13, "only " + checks + " checks ran; a section has " +

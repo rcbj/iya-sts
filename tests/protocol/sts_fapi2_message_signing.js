@@ -45,6 +45,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const portalSignin = require("./portal_signin.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -127,7 +128,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -216,7 +217,7 @@ function pkce() {
 // Where a redirect to REDIRECT put its parameters, or null.
 function atClient(r) {
   log.debug("Entering atClient().");
-  if (!(r.status === 302 || r.status === 303) ||
+  if (!(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) ||
       !urls.isAt(r.location, REDIRECT)) {
     log.debug("Leaving atClient(). Not at the client.");
     return null;
@@ -244,7 +245,7 @@ async function follow(b, first, who, onConsent) {
   log.debug("Entering follow().");
   let r = first;
   for (let i = 0; i < 12; i++) {
-    if (!(r.status === 302 || r.status === 303)) {
+    if (!(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER)) {
       break;
     }
     const where = absolute(r.location);
@@ -302,7 +303,7 @@ function assertion(clientId, key, aud) {
 // The parameters a redirect to REDIRECT carried, query or fragment.
 function paramsAt(r) {
   log.debug("Entering paramsAt().");
-  if (!(r.status === 302 || r.status === 303) ||
+  if (!(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) ||
       !urls.isAt(r.location, REDIRECT)) {
     log.debug("Leaving paramsAt(). Not at the client.");
     return null;
@@ -473,7 +474,8 @@ async function test() {
     request_object_signing_alg: "ES256", jwks: { keys: [pub] },
     grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"], scope: SCOPE });
-  assert.strictEqual(r.status, 201, "registration: " + r.raw.slice(0, 400));
+  assert.strictEqual(r.status, HttpStatus.CREATED, "registration: " + r.raw
+    .slice(0, 400));
   const client = r.body;
   for (const one of SCOPE.split(" ")) {
     await ok(realmApi + "/consent/grant-global-consent",
@@ -521,18 +523,18 @@ async function test() {
   log.info("=== c. the push ===");
   r = await push(params);
   check("a push of plain parameters is refused (5.3.2 item 1)", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
   });
   r = await push({ request: requestObject(params,
                                           { response_mode: undefined }) });
   check("a signed object asking for no JARM mode is refused (5.4.2 item 1)",
         function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
     assert.ok(/JWT-secured|JARM/.test(r.raw), r.raw.slice(0, 300));
   });
   r = await push({ request: requestObject(params, { nbf: undefined }) });
   check("a signed object with no nbf is refused (5.3.2 item 3)", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
   });
 
   // D12 (#444): fapi2_message_signing_units.js B and C, the rest of the
@@ -543,32 +545,32 @@ async function test() {
                                                      exp: nowC + 3700 }) });
   check("c. a signed object whose exp is over 60 minutes after its nbf is " +
         "refused (5.3.2 item 4)", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
   });
   r = await push({ request: requestObject(params,
                                           { aud: "https://else.example" }) });
   check("c. a signed object whose aud is not the issuer is refused (5.3.2 " +
         "item 2)", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
   });
   r = await push({ request: requestObject(params,
                                           { response_mode: "query" }) });
   check("c. a plain response mode is refused like none (5.4.2 item 1)",
         function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
   });
   r = await push({ request: requestObject(params,
                                           { response_type: "code id_token" })
                  });
   check("c. the Security Profile's code-only rule still holds (5.3.2.2 " +
         "item 1)", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
   });
   r = await push({ request: requestObject(params,
                                           { response_mode: "form_post.jwt" })
                  });
   check("c. any JARM mode is taken: form_post.jwt is pushed", function () {
-    assert.strictEqual(r.status, 201, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.raw.slice(0, 300));
   });
   // ON THE WIRE THE GENERAL GATES ANSWER FIRST: the units file asks
   // fapi.js alone, which names 0585 and 0582 and a second 0591, but a
@@ -594,7 +596,7 @@ async function test() {
   log.info("=== d. the flow ===");
   r = await push({ request: requestObject(params) });
   check("a signed request object is pushed", function () {
-    assert.strictEqual(r.status, 201, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.raw.slice(0, 300));
   });
   const alice = browser("alice");
   r = await follow(alice, await alice.go("GET", R + "/oauth2/authorize?" +
@@ -628,7 +630,7 @@ async function test() {
       code: claims.code, redirect_uri: REDIRECT,
       code_verifier: p.verifier })) });
   check("the code is redeemed for a DPoP-bound token", function () {
-    assert.strictEqual(t.status, 200, t.raw.slice(0, 400));
+    assert.strictEqual(t.status, HttpStatus.OK, t.raw.slice(0, 400));
     assert.strictEqual(t.body.token_type, "DPoP");
   });
 
@@ -641,7 +643,8 @@ async function test() {
                              { token: t.body.access_token })) });
   check("an RFC 9701 introspection response is a JWT signed PS256 that " +
         "verifies here (5.5)", function () {
-    assert.strictEqual(introspect.status, 200, introspect.raw.slice(0, 300));
+    assert.strictEqual(introspect.status, HttpStatus.OK, introspect.raw.slice(0,
+      300));
     const opened = verifyWithJwks(introspect.raw.trim(), jwks);
     assert.strictEqual(opened.header.alg, "PS256");
     assert.strictEqual(opened.header.typ, "token-introspection+jwt");
@@ -653,7 +656,7 @@ async function test() {
   check("the portal signs its person in under the profile, as its static " +
         "runtime does — and its account API answers them", function () {
     assert.strictEqual(signedIn.problem, "", signedIn.problem.slice(0, 600));
-    assert.ok(signedIn.me && signedIn.me.status === 200 &&
+    assert.ok(signedIn.me && signedIn.me.status === HttpStatus.OK &&
               signedIn.me.json.user.username === ALICE,
               signedIn.me ? signedIn.me.text.slice(0, 300) : "no answer");
   });

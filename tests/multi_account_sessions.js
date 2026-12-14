@@ -66,6 +66,7 @@ const AccountSets = require('../authn/account_sets');
 // for. Its level is LOG_LEVEL, which is also what the harness reads.
 const log = require('bunyan').createLogger({ name: 'multi_account_sessions',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // ---------------------------------------------------------------------------
 // A browser: a cookie jar, and the requests and responses it makes. A
@@ -76,7 +77,7 @@ const log = require('bunyan').createLogger({ name: 'multi_account_sessions',
 function fakeRes() {
   log.debug("Entering fakeRes().");
   const res = { cookies: [], locals: {}, headersSent: false,
-                statusCode: 200, body: null, where: '' };
+                statusCode: HttpStatus.OK, body: null, where: '' };
   res.set = function (name, value) {
     log.debug("Entering set().");
     log.debug("Leaving set().");
@@ -283,7 +284,8 @@ function partOff(t) {
   t.equal(authn.accountChoiceNeeded(req), null,
           'accountChoiceNeeded() is null with the setting off');
   const answered = accountsListAnswer(b);
-  t.check(answered.status === 200 && answered.json.enabled === false &&
+  t.check(answered.status === HttpStatus.OK && answered.json
+    .enabled === false &&
           !('anotherAccount' in answered.json),
           'accountsList() off: enabled false and no anotherAccount',
           answered.text.slice(0, 300));
@@ -541,7 +543,8 @@ function partOn(t) {
   const stranger = b.req('/authn-api/pending/' + id4 + '/accounts/select');
   authn.accountsAct(stranger, stranger.res, record4,
                     { action: 'select', account: 'urn:uuid:nobody' });
-  t.equal(stranger.res.statusCode, 409, 'choosing an account the browser ' +
+  t.equal(stranger.res.statusCode, HttpStatus.CONFLICT,
+          'choosing an account the browser ' +
           'does not hold is refused (409, STS-AUTHN-0345)');
   t.check(!!authn.pendingForAccounts(id4), 'and the picker can be drawn ' +
           'again');
@@ -562,7 +565,8 @@ function partOn(t) {
   const forgetLive = b.req('/authn-api/pending/' + id4 + '/accounts/forget');
   authn.accountsAct(forgetLive, forgetLive.res, record4,
                     { action: 'forget', account: aliceKey });
-  t.equal(forgetLive.res.statusCode, 409, 'a signed-in account cannot be ' +
+  t.equal(forgetLive.res.statusCode, HttpStatus.CONFLICT,
+          'a signed-in account cannot be ' +
           'forgotten (STS-AUTHN-0347)');
   const forget = b.req('/authn-api/pending/' + id4 + '/accounts/forget');
   authn.accountsAct(forget, forget.res, record4,
@@ -627,7 +631,7 @@ function partOn(t) {
   // `?accounts=another`, which the portal's runtime turns into its own
   // authorization request with prompt=login.
   const answered = accountsListAnswer(b);
-  t.check(answered.status === 200 && answered.json.ok === true &&
+  t.check(answered.status === HttpStatus.OK && answered.json.ok === true &&
           answered.json.enabled === true &&
           answered.json.anotherAccount ===
             'https://sts.example.test/portal?accounts=another' &&
@@ -736,7 +740,8 @@ function partUnread(t) {
     t.equal(authn.refuseAccountsUnread(view, view.res), true,
             'the picker refuses to draw');
     const answer = answerOf(view.res) || {};
-    t.check(view.res.statusCode === 503 && headers['retry-after'] === '5' &&
+    t.check(view.res.statusCode === HttpStatus.SERVICE_UNAVAILABLE &&
+            headers['retry-after'] === '5' &&
             headers['cache-control'] === 'no-store' &&
             answer.error === 'unavailable' &&
             !/STS-[A-Z]+-\d{4}/.test(String(view.res.body)) &&
@@ -753,7 +758,8 @@ function partUnread(t) {
     };
     authn.accountsAct(act, act.res, authn.pendingForAccounts(id),
                       { action: 'select', account: 'urn:uuid:anyone' });
-    t.equal(act.res.statusCode, 503, 'and so does a choice made at it');
+    t.equal(act.res.statusCode, HttpStatus.SERVICE_UNAVAILABLE,
+            'and so does a choice made at it');
     t.equal(act.res.cookies.length, 0, 'nothing is written: no cookie, ' +
             'no set made around the session cookie');
   } finally {
@@ -793,17 +799,18 @@ function partEnrolHint(t) {
                code: errorCodes.codeOf(req.res) || '' };
     };
     const bare = ask('/authn-api/wallet?siop=1&enrol=1');
-    t.check(bare.status === 403 && bare.code === 'STS-VC-0093',
+    t.check(bare.status === HttpStatus.FORBIDDEN && bare.code === 'STS-VC-0093',
             '12a. with two accounts live, an enrolment naming neither is ' +
             'refused, STS-VC-0093', bare.status + ' ' + bare.code);
     const hinted = ask('/authn-api/wallet?siop=1&enrol=1&login_hint=' +
                        'mas-enrol-alice');
-    t.check(hinted.status === 200 && hinted.code !== 'STS-VC-0093',
+    t.check(hinted.status === HttpStatus.OK && hinted.code !== 'STS-VC-0093',
             '12b. naming one of them as login_hint, it is admitted',
             hinted.status + ' ' + hinted.code);
     const stranger = ask('/authn-api/wallet?siop=1&enrol=1&login_hint=' +
                          'mas-enrol-carol');
-    t.check(stranger.status === 403 && stranger.code === 'STS-VC-0093',
+    t.check(stranger.status === HttpStatus.FORBIDDEN && stranger
+      .code === 'STS-VC-0093',
             '12c. a login_hint naming nobody signed in here is refused, ' +
             'never another account in its place',
             stranger.status + ' ' + stranger.code);
@@ -876,7 +883,7 @@ function partBadCookie(t) {
     actThrew = String((e && e.name) || e);
   }
   const answer = answerOf(act.res) || {};
-  t.check(!actThrew && act.res.statusCode === 200 &&
+  t.check(!actThrew && act.res.statusCode === HttpStatus.OK &&
           answer.next === 'redirect',
           '13f. the picker\'s act answers a select rather than throwing',
           actThrew || (act.res.statusCode + ' ' + JSON.stringify(answer)));

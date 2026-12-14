@@ -297,8 +297,10 @@ class PasskeyEvidence {
       // pkijs will not verify an id-ct-TSTInfo token until the stamped
       // bytes are supplied, and it reports that as a missing detached
       // input. The imprint check above is the same comparison; this
-      // argument is what lets the CMS signature and the chain run.
-      const verified = await signed.verify({ signer: 0,
+      // argument is what lets the CMS signature and the chain run. The
+      // verification is pkijs's own `SignedData.verify()`, asked through
+      // `common/crypto.js` (#2647): this file parses, crypto.js verifies.
+      const verified = await crypto.verifySignedDataObject(signed, { signer: 0,
         data: bytes(data), trustedCerts: trust, checkChain: true,
         checkDate: info.genTime });
       if (verified !== true) {
@@ -368,16 +370,18 @@ class PasskeyEvidence {
       throw new Error('The timestamp token does not carry its signer\'s ' +
                       'certificate.');
     }
-    const engine = new pkijs.CertificateChainValidationEngine({
-      trustedCerts: trust,
-      certs: (signed.certificates || []).filter(function (one: any) {
-        return one instanceof pkijs.Certificate;
-      }),
-      checkDate: at
-    });
     let chained: any = null;
     try {
-      chained = await engine.verify();
+      // pkijs's chain engine, asked through crypto.js (#2647): this file
+      // parsed the token, and a `.verify()` here would be a cryptographic
+      // call outside the layer.
+      chained = await crypto.verifyPkijsCertificateChain({
+        trustedCerts: trust,
+        certs: (signed.certificates || []).filter(function (one: any) {
+          return one instanceof pkijs.Certificate;
+        }),
+        checkDate: at
+      });
     } catch (e) {
       log.debug('Caught in PasskeyEvidence.verifyCompositeToken(): ' +
                 ((e && e.message) || e));

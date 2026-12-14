@@ -46,6 +46,7 @@ const { usernameFor } = require("./random_username.js");
 const gnap = require("./gnap_client.js");
 const flowLib = require("./gnap_flow.js");
 const portalSignin = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -185,7 +186,7 @@ async function test() {
   let r = await noInteraction(plain, [{ type: NEVER }]);
   check("1. a never type is issued to an untrusted client with nobody asked",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.json.access_token && r.json.access_token.value, r.text);
     assert.ok(!r.json.interact, r.text);
   });
@@ -196,7 +197,7 @@ async function test() {
   log.info("=== 2. the trusted client ===");
   r = await noInteraction(trusted, [{ type: DFLT, actions: ["read"] }]);
   check("2a. the trusted client skips a default type", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.json.access_token && r.json.access_token.value, r.text);
   });
   r = await noInteraction(trusted, [{ type: ALWAYS }]);
@@ -212,7 +213,7 @@ async function test() {
     access_token: { access: [{ type: ALWAYS }] } }) });
   check("2d. with interaction offered, the always type goes to the page",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.json.interact && r.json.interact.redirect, r.text);
     assert.ok(!r.json.access_token, r.text);
   });
@@ -220,7 +221,7 @@ async function test() {
                                                 r.json.interact.redirect,
                                                 OWNER);
   check("2e. and the approval page is drawn for the person", function () {
-    assert.strictEqual(trustedApproval.page.status, 200,
+    assert.strictEqual(trustedApproval.page.status, HttpStatus.OK,
                        trustedApproval.page.text.slice(0, 300));
     // The page is drawn from its view since #578.
     assert.ok(trustedApproval.view &&
@@ -245,7 +246,7 @@ async function test() {
     log.debug("Entering again().");
     const res = await rememberer.send("POST", h.GRANT, { json: h.grantBody(
       rememberer, { access_token: { access: access } }) });
-    assert.strictEqual(res.status, 200, res.text);
+    assert.strictEqual(res.status, HttpStatus.OK, res.text);
     const approval = await h.reachApproval(b, res.json.interact.redirect,
                                            OWNER);
     log.debug("Leaving again().");
@@ -254,14 +255,16 @@ async function test() {
   let page = await again([{ type: ALWAYS }]);
   check("3a. an always type's remembered approval does not skip the page",
         function () {
-    assert.strictEqual(page.status, 200, page.status + " " + page.location);
+    assert.strictEqual(page.status, HttpStatus.OK, page.status + " " + page
+      .location);
     assert.ok(page.view && page.view.kind === "approve",
               JSON.stringify(page.view) + " " + page.text.slice(0, 300));
   });
   page = await again([{ type: DFLT, actions: ["read"] }]);
   check("3b. control: a default type's remembered approval skips it",
         function () {
-    assert.ok(page.status === 303 && /hash=/.test(page.location),
+    assert.ok(page.status === HttpStatus.SEE_OTHER && /hash=/.test(page
+      .location),
               page.status + " " + page.location);
   });
 
@@ -272,14 +275,14 @@ async function test() {
   const stepper = new gnap.Client({ key: gnap.newKey("ES256") });
   r = await stepper.send("POST", h.GRANT, { json: h.grantBody(stepper, {
     access_token: { access: [{ type: MFA }] } }) });
-  assert.strictEqual(r.status, 200, r.text);
+  assert.strictEqual(r.status, HttpStatus.OK, r.text);
   const stepPending = r.json;
   const sb = h.browser();
   const stepApproval = await h.reachApproval(sb, stepPending.interact.redirect,
                                              OWNER);
   check("4a. a password session is sent to sign in again instead of being " +
         "shown the page", function () {
-    assert.ok(stepApproval.page.status === 303 &&
+    assert.ok(stepApproval.page.status === HttpStatus.SEE_OTHER &&
               /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(stepApproval.page.location),
               stepApproval.page.status + " " + stepApproval.page.location +
               " " + stepApproval.page.text.slice(0, 200));
@@ -312,7 +315,7 @@ async function test() {
   r = await noInteraction(absent, [{ type: DFLT, actions: ["read"] },
                                    { type: NEVER }], naming);
   check("5a. no interaction and a named owner: the grant waits", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.json.continue && !r.json.access_token && !r.json.interact,
               r.text);
   });
@@ -327,39 +330,40 @@ async function test() {
   page = await portal(ownerBrowser, OWNER, "/portal/ciba");
   const waiting = waitingOn(page);
   check("5c. the request is listed on the owner's /portal/ciba", function () {
-    assert.strictEqual(page.status, 200, page.text.slice(0, 300));
+    assert.strictEqual(page.status, HttpStatus.OK, page.text.slice(0, 300));
     assert.ok(/Access requests/.test(page.text), page.text.slice(0, 300));
     assert.ok(waiting.id, "no gnap-approve form");
     assert.ok(!/<script/i.test(page.text), "a script on the page");
   });
   const otherPage = await portal(h.browser(), OTHER, "/portal/ciba");
   check("5d. and on nobody else's", function () {
-    assert.strictEqual(otherPage.status, 200, otherPage.text.slice(0, 300));
+    assert.strictEqual(otherPage.status, HttpStatus.OK, otherPage.text.slice(0,
+      300));
     assert.ok(otherPage.text.indexOf(waiting.id) < 0);
   });
   r = await answer(OWNER, { action: "gnap-approve", id: waiting.id,
                             right: "t0r0" });
   check("5e. the owner approves the first right only", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(/Approved/.test(String(r.json && r.json.message)), r.text);
   });
   await pause((Number(cont.wait) || 0) * 1000 + 200);
   r = await absent.send("POST", cont.uri, { token: cont.access_token.value });
   check("5f. the client's next poll collects a token carrying what the " +
         "owner left ticked", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     const access = r.json.access_token.access;
     assert.strictEqual(access.length, 1, r.text);
     assert.strictEqual(access[0].type, DFLT, r.text);
   });
   // A denial.
   r = await noInteraction(absent, [{ type: NEVER }], naming);
-  assert.strictEqual(r.status, 200, r.text);
+  assert.strictEqual(r.status, HttpStatus.OK, r.text);
   cont = r.json.continue;
   page = await portal(ownerBrowser, OWNER, "/portal/ciba");
   const second = waitingOn(page);
   r = await answer(OWNER, { action: "gnap-deny", id: second.id });
-  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   await pause((Number(cont.wait) || 0) * 1000 + 200);
   r = await absent.send("POST", cont.uri, { token: cont.access_token.value });
   check("5g. a request the owner denies is user_denied", function () {
@@ -370,7 +374,7 @@ async function test() {
   const body = h.grantBody(named, Object.assign({
     access_token: { access: [{ type: DFLT, actions: ["read"] }] } }, naming));
   r = await named.send("POST", h.GRANT, { json: body });
-  assert.strictEqual(r.status, 200, r.text);
+  assert.strictEqual(r.status, HttpStatus.OK, r.text);
   const crossPending = r.json;
   const cross = await h.reachApproval(h.browser(),
                                       crossPending.interact.redirect, OTHER);
@@ -380,7 +384,7 @@ async function test() {
     json: { interact_ref: crossFinish.ref } });
   check("5h. another person signing in at the page sends the grant to its " +
         "owner, and the client is told to keep waiting", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.json.continue && !r.json.access_token, r.text);
   });
   cont = r.json.continue;
@@ -393,11 +397,11 @@ async function test() {
   });
   r = await answer(OWNER, { action: "gnap-approve", id: third.id,
                             right: "t0r0" });
-  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   await pause((Number(cont.wait) || 0) * 1000 + 200);
   r = await named.send("POST", cont.uri, { token: cont.access_token.value });
   check("5j. and the owner's approval releases it", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.json.access_token && r.json.access_token.value, r.text);
   });
   await h.setting("gnap.ownerApproval", false);
@@ -410,7 +414,8 @@ async function test() {
                                { key: "gnap.allowCrossUser", value: "true" });
   check("6. setting gnap.allowCrossUser is refused: there is no such " +
         "setting", function () {
-    assert.ok(gone.status >= 400 && gone.status < 500,
+    assert.ok(gone.status >= HttpStatus.BAD_REQUEST && gone
+      .status < HttpStatus.INTERNAL_SERVER_ERROR,
               gone.status + " " + String(gone.raw).slice(0, 300));
   });
 

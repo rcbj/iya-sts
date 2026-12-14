@@ -50,6 +50,7 @@ const chrome = require("selenium-webdriver/chrome");
 const browserFlags = require("./browser_flags.js");
 const consoleSteps = require("./console_steps.js");
 const ownPassword = require("./own_password.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -409,7 +410,7 @@ async function test() {
     attributes: { cn: USER, givenName: "Xpath", sn: "Builder",
                   mail: USER + "@xpath-builder.test" },
     credential: "password", password: temporary });
-  assert.ok(created.status === 200, created.raw.slice(0, 300));
+  assert.ok(created.status === HttpStatus.OK, created.raw.slice(0, 300));
   await ownPassword.chooseOwn(base, USER, temporary, PASSWORD,
     function (who, value) {
       log.debug("Entering setPassword().");
@@ -419,7 +420,7 @@ async function test() {
     });
   const granted = await api("POST", "/admin-api/rbac/grant",
                             { username: USER, role: "write" });
-  assert.strictEqual(granted.status, 200, granted.raw.slice(0, 300));
+  assert.strictEqual(granted.status, HttpStatus.OK, granted.raw.slice(0, 300));
   // An application declared for WS-Trust, one map already holding a value
   // and one holding an expression the builder will write, so the append
   // and the no-duplicate rules have something to keep.
@@ -429,7 +430,7 @@ async function test() {
               wstrustSignResponseElements: ["//wst:Lifetime"],
               wstrustEncryptResponseElements: [ON_SAMPLE["s:Body"] + "/*"] }
   });
-  assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
 
   const options = new chrome.Options();
   options.addArguments("--headless=new", "--no-sandbox",
@@ -608,7 +609,7 @@ async function test() {
                       'button[type="submit"]:not(.default-submit):not([name])');
     const read = await api("GET", "/admin-api/applications?application=" +
                                   encodeURIComponent(APP));
-    assert.strictEqual(read.status, 200, read.raw.slice(0, 300));
+    assert.strictEqual(read.status, HttpStatus.OK, read.raw.slice(0, 300));
     const stored = function (name) {
       const value = memberOf(read.json, name);
       return value === undefined ? [] : [].concat(value);

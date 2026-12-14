@@ -84,6 +84,7 @@ const { usernameFor, runStamp } = require("./random_username.js");
 const consoleSignIn = require("./console_signin.js");
 const facts = require("./service_facts.js");
 const credentials = require("../tools/pep-credential.js");
+const HttpStatus = require('../../common/http_status');
 // CAs this job posts. Removed when it finishes, pass or fail (#335). The
 // truststore is service-wide and holds 32. tests/CLAUDE.md.
 const addedAnchors = [];
@@ -225,7 +226,8 @@ async function consoleOverSession(realmBase, cookieHeader) {
   const pkce = newPkce();
   let at = await call("GET", consoleAuthorizeUrl(realmBase, pkce),
                       { headers: { Cookie: cookieHeader } });
-  for (let i = 0; i < 5 && (at.status === 302 || at.status === 303) &&
+  for (let i = 0; i < 5 && (at.status === HttpStatus.FOUND || at
+    .status === HttpStatus.SEE_OTHER) &&
        !/\/admin\/callback\?/.test(at.location); i++) {
     at = await call("GET", new URL(at.location, base).toString(),
                     { headers: { Cookie: cookieHeader } });
@@ -266,7 +268,7 @@ async function consoleOverSession(realmBase, cookieHeader) {
         client_id: "sts-admin-console", code_verifier: pkce.verifier,
         resource: base + realmBase + "/admin-api" }).toString() });
     nonce = minted.headers.get("dpop-nonce") || nonce;
-    if (!(minted.status === 400 && minted.body &&
+    if (!(minted.status === HttpStatus.BAD_REQUEST && minted.body &&
           minted.body.error === "use_dpop_nonce")) {
       break;
     }
@@ -285,7 +287,7 @@ async function consoleOverSession(realmBase, cookieHeader) {
           Authorization: "DPoP " + token, DPoP: proof(method, url, token),
           Accept: "application/json" } });
         nonce = reply.headers.get("dpop-nonce") || nonce;
-        if (!(reply.status === 401 && /use_dpop_nonce/.test(
+        if (!(reply.status === HttpStatus.UNAUTHORIZED && /use_dpop_nonce/.test(
           reply.headers.get("www-authenticate") || ""))) {
           break;
         }
@@ -311,8 +313,8 @@ async function consolePage(consoleClient, path) {
 function refusedAccess(reply) {
   log.debug("Entering refusedAccess().");
   log.debug("Leaving refusedAccess().");
-  return reply.status === 403 ||
-         (reply.status === 400 && reply.body &&
+  return reply.status === HttpStatus.FORBIDDEN ||
+         (reply.status === HttpStatus.BAD_REQUEST && reply.body &&
           /invalid_scope|access_denied/.test(String(reply.body.error)));
 }
 
@@ -476,7 +478,7 @@ async function signInWithCertificate(commonName) {
   credentials.recordAnchor(addedAnchors, pki.caPem);
   const added = await api("POST", "/admin-api/tls/trust/add",
                           { certificates: pki.caPem });
-  assert.strictEqual(added.status, 200,
+  assert.strictEqual(added.status, HttpStatus.OK,
     "adding this job's CA through POST /admin-api/tls/trust/add answered " +
     added.status + " " + added.text.slice(0, 200));
   // Its add answered 2xx, so a later "not held" is a node behind (#1307).
@@ -544,7 +546,8 @@ async function theRosterViewSaysWhichModeItIsIn() {
   const roster = await api("GET", R + "/admin-api/rbac");
   check("the realm's bootstrap administrator is seeded and has not claimed " +
         "its console", function () {
-    assert.strictEqual(roster.status, 200, "it answered " + roster.status);
+    assert.strictEqual(roster.status, HttpStatus.OK, "it answered " + roster
+      .status);
     assert.ok(roster.body.bootstrap && roster.body.bootstrap.seeded &&
               !roster.body.bootstrap.claimedAt,
               JSON.stringify(roster.body.bootstrap));
@@ -594,7 +597,7 @@ async function aPersonHoldingNoRole() {
     });
   } else {
     check("DEVELOPMENT: let in by the open window", function () {
-      assert.strictEqual(reply.status, 200,
+      assert.strictEqual(reply.status, HttpStatus.OK,
                          "it answered " + reply.status + " " +
                          reply.text.slice(0, 200));
     });
@@ -619,7 +622,7 @@ async function aCertificateSignIn() {
     attributes: { cn: "Certificate " + HOLDER, givenName: "Certificate",
                   sn: HOLDER, displayName: "Certificate " + HOLDER,
                   mail: HOLDER + "@console-bootstrap.test" } });
-  assert.ok(made.status === 200 || (made.body && made.body.existing),
+  assert.ok(made.status === HttpStatus.OK || (made.body && made.body.existing),
             "creating " + HOLDER + " answered " + made.status + " " +
             made.text.slice(0, 200));
   const service = await api("GET", "/admin-api/rbac");
@@ -635,7 +638,8 @@ async function aCertificateSignIn() {
     check("DEVELOPMENT: a certificate holder holding no role is let in " +
           "exactly while the default realm's window is open", function () {
       assert.strictEqual(reply.status,
-                         service.body.openToAnyone ? 200 : 403,
+                         service.body.openToAnyone ? HttpStatus.OK :
+                           HttpStatus.FORBIDDEN,
                          "it answered " + reply.status + " with " +
                          "openToAnyone " + service.body.openToAnyone);
     });
@@ -702,7 +706,8 @@ async function thePasswordClaimsIt(created, visitorClient) {
   const reply = await consolePage(consoleClient, "/admin-api/rbac");
   check("the bootstrap administrator is let in holding both roles",
     function () {
-      assert.strictEqual(reply.status, 200, "it answered " + reply.status +
+      assert.strictEqual(reply.status, HttpStatus.OK, "it answered " + reply
+        .status +
                          " " + reply.text.slice(0, 200));
       // The console's two roles; the API's `you` also names the computed
       // built-in roles every person holds, which are not console roles.
@@ -759,7 +764,7 @@ async function aProductRealmInADevelopmentProcess() {
     overrides: { "global.mode": "product",
                  "global.publicBaseUrl": base,
                  "authn.allowOptionalSecondFactor": "true" } });
-  assert.strictEqual(made.status, 200, "creating " + PRODUCT_REALM +
+  assert.strictEqual(made.status, HttpStatus.OK, "creating " + PRODUCT_REALM +
                      " answered " + made.status + " " +
                      made.text.slice(0, 300));
   const QR = "/realm/" + PRODUCT_REALM;
@@ -768,7 +773,7 @@ async function aProductRealmInADevelopmentProcess() {
   check("5. the mode is asked in the roster's realm: the product realm's " +
         "window is closed while the development realm's opens",
         function () {
-    assert.strictEqual(roster.status, 200, roster.text.slice(0, 200));
+    assert.strictEqual(roster.status, HttpStatus.OK, roster.text.slice(0, 200));
     assert.strictEqual(roster.body.openToAnyone, false,
                        JSON.stringify(roster.body.openToAnyone));
     assert.strictEqual(roster.body.windowOpens, false);
@@ -882,7 +887,8 @@ async function signInThroughAnotherClient(realmBase, user, password,
   // THE CONSENT SCREEN, which product draws for a client that is not one of
   // this service's own (`/oauth2/consent`, #576): Allow, as a person would.
   let at = await hop(answered.location || authorize);
-  for (let i = 0; i < 6 && (at.status === 302 || at.status === 303) &&
+  for (let i = 0; i < 6 && (at.status === HttpStatus.FOUND || at
+    .status === HttpStatus.SEE_OTHER) &&
        !urls.isAt(String(at.headers.get("location") || ""), callback);
        i++) {
     const next = new URL(at.headers.get("location"), base).toString();
@@ -918,7 +924,7 @@ async function theClaimAtIssuance() {
   const made = await api("POST", "/admin-api/realms/create", {
     id: CLAIM_REALM, domain: CLAIM_REALM + ".example.net",
     name: "Claim at issuance " + STAMP });
-  assert.strictEqual(made.status, 200, "creating " + CLAIM_REALM +
+  assert.strictEqual(made.status, HttpStatus.OK, "creating " + CLAIM_REALM +
                      " answered " + made.status + " " +
                      made.text.slice(0, 300));
   const CR = "/realm/" + CLAIM_REALM;
@@ -935,7 +941,8 @@ async function theClaimAtIssuance() {
                                          "urn:sts:admin-api:admin:write"],
               oauthRedirectUri: ["https://" + OTHER_CLIENT +
                                  ".example/cb"] } });
-  assert.strictEqual(created.status, 200, "creating the other client " +
+  assert.strictEqual(created.status, HttpStatus.OK,
+                     "creating the other client " +
                      "answered " + created.status + " " +
                      created.text.slice(0, 300));
   const pending = await api("GET", CR + "/admin-api/rbac");
@@ -956,7 +963,7 @@ async function theClaimAtIssuance() {
         function () {
     assert.ok(other.code, "the other client's request got no code: " +
               other.where);
-    assert.strictEqual(other.minted.status, 200,
+    assert.strictEqual(other.minted.status, HttpStatus.OK,
                        other.minted.text.slice(0, 300));
     assert.ok(!/admin:(read|write)/.test(otherScope), otherScope);
     assert.ok(!afterOther.body.bootstrap.claimedAt,
@@ -978,7 +985,7 @@ async function theClaimAtIssuance() {
     assert.strictEqual(roster.body.bootstrapPasswordRequired, false);
   });
   check("6.4 and is issued both admin scopes", function () {
-    assert.strictEqual(me.status, 200, me.text.slice(0, 300));
+    assert.strictEqual(me.status, HttpStatus.OK, me.text.slice(0, 300));
     assert.ok((me.body.scopes || []).indexOf("admin:read") >= 0 &&
               (me.body.scopes || []).indexOf("admin:write") >= 0,
               JSON.stringify(me.body.scopes));
@@ -1002,7 +1009,8 @@ async function testBody() {
   const created = await api("POST", "/admin-api/realms/create",
                             { id: REALM, domain: REALM + ".example.net",
                               name: "Console bootstrap " + STAMP });
-  assert.strictEqual(created.status, 200, "creating the realm " + REALM +
+  assert.strictEqual(created.status, HttpStatus.OK, "creating the realm " +
+                     REALM +
                      " answered " + created.status + " " +
                      created.text.slice(0, 300));
 

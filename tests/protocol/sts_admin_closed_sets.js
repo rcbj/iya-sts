@@ -57,6 +57,7 @@
 // ===========================================================================
 
 const assert = require("assert");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -188,16 +189,19 @@ async function pepAuditToken() {
     username: who, invent: false,
     attributes: { cn: who, givenName: "Closed", sn: "Sets",
                   mail: who + "@closed-sets.test", displayName: who } });
-  assert.ok(made.status === 200, "creating " + who + ": " + made.status +
+  assert.ok(made.status === HttpStatus.OK, "creating " + who + ": " + made
+    .status +
             " " + made.text.slice(0, 300));
   const joined = await postJson(API + "/groups/add-member",
                                 { group: "remote-peps", member: who });
-  assert.ok(joined.status === 200, "adding " + who + " to remote-peps: " +
+  assert.ok(joined.status === HttpStatus.OK, "adding " + who +
+            " to remote-peps: " +
             joined.status + " " + joined.text.slice(0, 300));
   const issued = await postJson(API + "/pki/issue",
                                 { target: "person", identifier: who });
   const key = issued.body && issued.body.privateKeyPem;
-  assert.ok(issued.status === 200 && key, "issuing " + who + " a key " +
+  assert.ok(issued.status === HttpStatus.OK && key, "issuing " + who +
+            " a key " +
             "pair: " + issued.status + " " + issued.text.slice(0, 200));
   const client = await postJson(API + "/applications/create", {
     identifier: id, kind: "oauth2-client", name: id, protocols: ["oauth2"],
@@ -207,7 +211,8 @@ async function pepAuditToken() {
               oauthDelegatedPermission: [
                 "urn:sts:admin-api:xacml:pep-audit"],
               oauthGlobalConsent: ["xacml:pep-audit"] } });
-  assert.ok(client.status === 200 || client.status === 201,
+  assert.ok(client.status === HttpStatus.OK || client
+    .status === HttpStatus.CREATED,
             "registering " + id + ": " + client.status + " " +
             client.text.slice(0, 300));
   const crypto = require("crypto");
@@ -239,7 +244,7 @@ async function pepAuditToken() {
       assertion: head + "." + claims + "." + signature, client_id: id,
       scope: "xacml:pep-audit", resource: API }).toString()
   });
-  assert.ok(r.status === 200 && r.body && r.body.access_token,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.access_token,
             "a xacml:pep-audit token for " + who + ": " + r.status + " " +
             r.text.slice(0, 300));
   log.debug("Leaving pepAuditToken().");
@@ -267,13 +272,13 @@ async function tokenForScope(scope) {
     fields: { oauthClientId: [id], oauthAllowedScope: [scope],
               oauthClientSecret: secret,
               oauthTokenEndpointAuthMethod: "client_secret_post" } });
-  assert.ok(made.status === 200 || made.status === 201,
+  assert.ok(made.status === HttpStatus.OK || made.status === HttpStatus.CREATED,
             "registering a client that declares " + scope + ": " +
             made.status + " " + made.text.slice(0, 300));
   if (NATIVE_ROLE_OF[scope]) {
     const member = await postJson(API + "/roles/add-member", {
       role: NATIVE_ROLE_OF[scope], kind: "application", member: id });
-    assert.ok(member.status === 200,
+    assert.ok(member.status === HttpStatus.OK,
               "adding the client to " + NATIVE_ROLE_OF[scope] + ": " +
               member.status + " " + member.text.slice(0, 300));
   }
@@ -283,7 +288,7 @@ async function tokenForScope(scope) {
                                 client_id: id, client_secret: secret,
                                 scope: scope, resource: API }).toString()
   });
-  assert.ok(r.status === 200 && r.body && r.body.access_token,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.access_token,
             "a " + scope + " token: " + r.status + " " +
             r.text.slice(0, 300));
   scopeTokens[scope] = r.body.access_token;
@@ -416,7 +421,7 @@ function mirroredPages(op) {
 async function theDocument() {
   log.debug("Entering theDocument().");
   const r = await call("GET", API + "/openapi.json");
-  assert.strictEqual(r.status, 200, "GET /admin-api/openapi.json: " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET /admin-api/openapi.json: " +
                                     r.text.slice(0, 300));
   const ops = [];
   Object.keys(r.body.paths || {}).forEach(function (path) {
@@ -464,7 +469,7 @@ async function theBodies(doc) {
       const bad = await postJson(url, bodyAt(f.path, OUTSIDE), token);
       const said = errorsOf(bad);
       check(where + " refuses a value outside its set", function () {
-        assert.strictEqual(bad.status, 400, where + ": " +
+        assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, where + ": " +
                            bad.text.slice(0, 400));
         assert.ok(refusalNames(said, spelt(f.path), f.values),
                   where + ": the refusal should name the field and all " +
@@ -480,7 +485,8 @@ async function theBodies(doc) {
       const good = await postJson(url, body, token);
       const goodSaid = errorsOf(good);
       check(where + " accepts " + JSON.stringify(f.values[0]), function () {
-        assert.strictEqual(good.status, 400, where + ": the extra member " +
+        assert.strictEqual(good.status, HttpStatus.BAD_REQUEST, where +
+                           ": the extra member " +
                            "should have been refused: " +
                            good.text.slice(0, 400));
         // Named in either wording: the validator quotes it, and the narrow
@@ -526,7 +532,7 @@ async function theQueries(doc) {
                                        : await postJson(url, {});
       const said = errorsOf(bad);
       check(where + " refuses a value outside its set", function () {
-        assert.strictEqual(bad.status, 400, where + ": " +
+        assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, where + ": " +
                            bad.text.slice(0, 400));
         assert.ok(SENTENCE.test(said) &&
                   said.indexOf('"' + p.name + '"') >= 0 &&
@@ -542,7 +548,7 @@ async function theQueries(doc) {
                                 encodeURIComponent(String(v)));
         check(where + "=" + v + " is not refused as outside the set",
               function () {
-                assert.ok(!(good.status === 400 &&
+                assert.ok(!(good.status === HttpStatus.BAD_REQUEST &&
                             SENTENCE.test(errorsOf(good))),
                           where + "=" + v + ": " + good.text.slice(0, 400));
               });
@@ -593,7 +599,7 @@ async function theConsole(doc, consoleClient) {
         const said = errorsOf({ body: r.json });
         const where = "POST " + page + " action=" + action + " " + f.path[0];
         check(where + " refuses a value outside its set", function () {
-          assert.strictEqual(r.status, 400, where + ": " +
+          assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, where + ": " +
                              r.text.slice(0, 400));
           assert.ok(refusalNames(said, spelt(f.path), f.values),
                     where + ": the refusal should name the field and all " +
@@ -631,7 +637,7 @@ async function theSettings(consoleClient) {
   log.debug("Entering theSettings().");
   log.info("=== 4. every runtime setting of type enum ===");
   const listed = await call("GET", API + "/config");
-  assert.strictEqual(listed.status, 200, listed.text.slice(0, 300));
+  assert.strictEqual(listed.status, HttpStatus.OK, listed.text.slice(0, 300));
   const all = settingsOf(listed.body);
   // An `enum` row, and a `csv` row whose entries are held to `csvValues`;
   // for the second the probe is a list with one entry outside the set,
@@ -649,7 +655,8 @@ async function theSettings(consoleClient) {
     body[s.key] = s.type === "csv" ? s.csvValues[0] + "," + OUTSIDE : OUTSIDE;
     const r = await postJson(API + "/config/set-many", body);
     check("set-many refuses " + s.key + "=" + OUTSIDE, function () {
-      assert.ok(r.status >= 400 && r.status < 500, s.key + ": " +
+      assert.ok(r.status >= HttpStatus.BAD_REQUEST && r
+        .status < HttpStatus.INTERNAL_SERVER_ERROR, s.key + ": " +
                 r.text.slice(0, 300));
       assert.ok(r.text.indexOf(s.key) >= 0, s.key + ": the refusal should " +
                 "name the setting: " + r.text.slice(0, 300));

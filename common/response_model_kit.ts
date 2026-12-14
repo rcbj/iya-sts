@@ -37,11 +37,14 @@
 // **`nullable()` IS WRITTEN WHEREVER A MEMBER CAN BE NULL**, which is common in
 // these views. A nullable schema is `type: ['x', 'null']`, OpenAPI 3.1's form.
 //
-// A LIBRARY of static helpers (rule 3) with no dependency: it may be required
-// from anywhere, including a browser-free schema module required at any point
-// in the require order. It logs nothing, because each helper runs only while a
-// document's tables are built and a line per schema would drown that log.
+// A LIBRARY of static helpers (rule 3). Its one dependency is `http_status`,
+// which requires nothing, so it may be required from anywhere, including a
+// browser-free schema module required at any point in the require order. It
+// logs nothing, because each helper runs only while a document's tables are
+// built and a line per schema would drown that log.
 // ---------------------------------------------------------------------------
+
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -304,7 +307,8 @@ class ResponseModelKit {
       delete operation.responses['400'].content;
     }
     Object.keys(operation.responses).forEach(function (status) {
-      if (Number(status) >= 300 && !operation.responses[status].content) {
+      if (Number(status) >= HttpStatus.MULTIPLE_CHOICES && !operation
+        .responses[status].content) {
         operation.responses[status].content = {
           'application/json': { schema: error } };
       }

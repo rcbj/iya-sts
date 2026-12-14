@@ -83,6 +83,7 @@
 const crypto = require("crypto");
 const util = require("./companion_util.js");
 const { PepAppIdentity } = require("./pep_app_identity.js");
+const HttpStatus = require('../common/http_status');
 
 const log = util.logger("iya-sts-companion-pep-app");
 
@@ -402,7 +403,7 @@ class PepApp {
     }
     // THE IDENTITY THE PROXY FORWARDED (D11): a Bearer JWT decoded and
     // checked, and the SAML session the ACS opened, when there is one.
-    let status = page === "item-created" ? 201 : 200;
+    let status = page === "item-created" ? HttpStatus.CREATED : HttpStatus.OK;
     const headers = { "Content-Type": "application/json",
                       "Cache-Control": "no-store",
                       "X-Content-Type-Options": "nosniff",
@@ -414,7 +415,7 @@ class PepApp {
     if (page === "saml-acs") {
       const accepted = this.identity.acs(bytes);
       status = accepted.status;
-      echo.ok = accepted.status === 200;
+      echo.ok = accepted.status === HttpStatus.OK;
       if (accepted.saml) {
         echo.saml = accepted.saml;
         headers["Set-Cookie"] = accepted.cookie;

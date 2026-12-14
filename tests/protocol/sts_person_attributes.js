@@ -28,6 +28,7 @@
 const assert = require("assert");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -90,7 +91,7 @@ async function call(method, url, body) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -100,7 +101,8 @@ async function refused(url, body, what, pattern) {
   log.debug("Entering refused().");
   const r = await call("POST", url, body);
   check(what, function () {
-    assert.strictEqual(r.status, 400, r.status + " " + r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.status + " " + r.text
+      .slice(0, 300));
     assert.ok(r.json && r.json.ok === false &&
               pattern.test((r.json.errors || []).join(" ")),
               r.text.slice(0, 400));
@@ -111,7 +113,7 @@ async function refused(url, body, what, pattern) {
 async function editorOf(api, who) {
   log.debug("Entering editorOf().");
   const r = await call("GET", api + "/users?user=" + encodeURIComponent(who));
-  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   log.debug("Leaving editorOf().");
   return r.json && r.json.attributeEditor;
 }

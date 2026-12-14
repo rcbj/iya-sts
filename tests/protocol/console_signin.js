@@ -72,6 +72,7 @@ const ownPassword = require("./own_password");
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'console_signin',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../../common/http_status');
 
 // The jar, and the two things a caller does with it.
 function jar() {
@@ -202,7 +203,7 @@ async function ensureConsoleAccount(base, user, say) {
                   mail: String(user) + "@" + domain },
     credential: "password", password: ownPassword.temporaryFor(password)
   });
-  if (created.status === 200 && created.body && created.body.ok) {
+  if (created.status === HttpStatus.OK && created.body && created.body.ok) {
     await ownPassword.ownPassword(base, user, password, setPassword);
     consoleSettled[settledKey] = true;
     say("[console] created " + user + " with a password of its own and its " +
@@ -420,7 +421,8 @@ async function ensureCompliantDevice(base, user, key, say) {
   const created = await apiCall("POST", "/devices/create", {
     owner: name, label: DEVICE_LABEL, keyKind: "jwk",
     key: key.publicJwk });
-  assert.ok(created.status === 200 && created.body && created.body.ok &&
+  assert.ok(created.status === HttpStatus.OK && created.body && created.body
+    .ok &&
             created.body.device,
     "registering " + name + "'s console device through POST " +
     "/admin-api/devices/create answered " + created.status + " " +
@@ -428,7 +430,7 @@ async function ensureCompliantDevice(base, user, key, say) {
   const marked = await apiCall("POST", "/devices/set-compliance", {
     id: created.body.device.id, status: "compliant",
     reason: "console_signin.js: the device management's report" });
-  assert.ok(marked.status === 200 && marked.body && marked.body.ok,
+  assert.ok(marked.status === HttpStatus.OK && marked.body && marked.body.ok,
     "marking " + name + "'s console device compliant through POST " +
     "/admin-api/devices/set-compliance answered " + marked.status + " " +
     JSON.stringify(marked.body).slice(0, 300));
@@ -492,7 +494,8 @@ async function signInToTheConsole(base, user, log2, options) {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username: user, role: role })
       });
-      assert.ok(r.status === 200, "granting Admin " + role + " to " + user +
+      assert.ok(r.status === HttpStatus.OK, "granting Admin " + role + " to " +
+                user +
         " through POST /admin-api/rbac/grant answered " + r.status + " " +
         (await r.text()).slice(0, 200));
     }
@@ -518,7 +521,7 @@ async function signInToTheConsole(base, user, log2, options) {
   // `?realm=default` past the realm chooser a bare `/admin` draws on the
   // default realm once realms exist; under a realm's prefix it is ignored.
   const shell = await fetchKeeping(base + "/admin?realm=default");
-  assert.ok(shell.status === 200,
+  assert.ok(shell.status === HttpStatus.OK,
     "GET " + base + "/admin should answer the console's shell; it answered " +
     shell.status);
 
@@ -585,7 +588,8 @@ async function signInToTheConsole(base, user, log2, options) {
     let at = null;
     let location = signedIn.location;
     for (let i = 0; i < 5 && !/\/admin\/callback\?/.test(location) &&
-         (!at || at.status === 302 || at.status === 303); i++) {
+         (!at || at.status === HttpStatus.FOUND || at
+           .status === HttpStatus.SEE_OTHER); i++) {
       at = await fetchKeeping(fromLocation(location));
       location = at.headers.get("location") || "";
     }
@@ -614,11 +618,13 @@ async function signInToTheConsole(base, user, log2, options) {
       tokenAnswer = { status: r.status, json: await r.json().catch(function () {
         return {};
       }) };
-      if (!(r.status === 400 && tokenAnswer.json.error === "use_dpop_nonce")) {
+      if (!(r.status === HttpStatus.BAD_REQUEST && tokenAnswer.json
+        .error === "use_dpop_nonce")) {
         break;
       }
     }
-    assert.ok(tokenAnswer.status === 200 && tokenAnswer.json.access_token &&
+    assert.ok(tokenAnswer.status === HttpStatus.OK && tokenAnswer.json
+      .access_token &&
               /^dpop$/i.test(String(tokenAnswer.json.token_type || "")),
       "the console's code should redeem for a DPoP-bound access token; the " +
       "token endpoint answered " + tokenAnswer.status + " " +
@@ -649,11 +655,12 @@ async function signInToTheConsole(base, user, log2, options) {
                  json: await r.json().catch(function () {
                    return {};
                  }) };
-      if (!(r.status === 400 && answer.json.error === "use_dpop_nonce")) {
+      if (!(r.status === HttpStatus.BAD_REQUEST && answer.json
+        .error === "use_dpop_nonce")) {
         break;
       }
     }
-    if (answer.status === 200 && answer.json.access_token) {
+    if (answer.status === HttpStatus.OK && answer.json.access_token) {
       token = answer.json.access_token;
       refreshToken = answer.json.refresh_token || refreshToken;
     }
@@ -700,17 +707,18 @@ async function signInToTheConsole(base, user, log2, options) {
       const challenge = String(r.headers.get("www-authenticate") || "");
       // AN EXPIRED TOKEN IS RENEWED AND THE REQUEST SENT AGAIN, as the
       // console does: a long job outlives the access token's lifetime.
-      if (r.status === 401 && /invalid_token/.test(challenge) &&
+      if (r.status === HttpStatus.UNAUTHORIZED &&
+          /invalid_token/.test(challenge) &&
           refreshToken && !stepped) {
         stepped = true;
         const renewed = await refresh();
-        if (renewed.status === 200) {
+        if (renewed.status === HttpStatus.OK) {
           continue;
         }
       }
       // A SIGN-IN TOO OLD FOR THIS OPERATION (#1538, #2161) is made again,
       // as the console's popup makes it, and the request sent again.
-      if (r.status === 401 &&
+      if (r.status === HttpStatus.UNAUTHORIZED &&
           /insufficient_user_authentication/.test(challenge) &&
           !stepped) {
         stepped = true;
@@ -731,7 +739,8 @@ async function signInToTheConsole(base, user, log2, options) {
       // a write), which is asked no more in this process: a job sending a
       // reader's writes on purpose is not signed in again for each.
       const wanted = (challenge.match(/scope="([^"]*)"/) || [])[1] || "";
-      if (r.status === 403 && /insufficient_scope/.test(challenge) &&
+      if (r.status === HttpStatus.FORBIDDEN &&
+          /insufficient_scope/.test(challenge) &&
           !stepped && wanted && !notIssued[wanted]) {
         stepped = true;
         say("[console] " + user + " authorizes again: " + method + " " +
@@ -748,7 +757,8 @@ async function signInToTheConsole(base, user, log2, options) {
         }
         continue;
       }
-      if (!(r.status === 401 && /use_dpop_nonce/.test(challenge))) {
+      if (!(r.status === HttpStatus.UNAUTHORIZED &&
+            /use_dpop_nonce/.test(challenge))) {
         break;
       }
     }
@@ -782,7 +792,8 @@ async function signInToTheConsole(base, user, log2, options) {
       answer = { status: r.status, json: json, text: text,
                  headers: r.headers };
       const challenge = String(r.headers.get("www-authenticate") || "");
-      if (!(r.status === 401 && /use_dpop_nonce/.test(challenge))) {
+      if (!(r.status === HttpStatus.UNAUTHORIZED &&
+            /use_dpop_nonce/.test(challenge))) {
         break;
       }
     }
@@ -823,7 +834,7 @@ async function signInToTheConsole(base, user, log2, options) {
     log.debug("Entering operations().");
     if (!index) {
       const answer = await api("GET", "/admin-api");
-      assert.ok(answer.status === 200 && answer.json &&
+      assert.ok(answer.status === HttpStatus.OK && answer.json &&
                 Array.isArray(answer.json.operations),
         "GET /admin-api should answer the index of operations; it answered " +
         answer.status);
@@ -884,7 +895,8 @@ async function signInToTheConsole(base, user, log2, options) {
       // Each member is asked as the runtime asks it (`composeRequests()`,
       // 2026-10-12): under the names its own operation reads, which on
       // Protocols → Cert issuance are not the page's.
-      if (known && known.compose && answer.status === 200 && answer.json) {
+      if (known && known.compose && answer.status === HttpStatus.OK && answer
+        .json) {
         const members = table.composeRequests(known, asked);
         const answers = await Promise.all(members.map(function (one) {
           const search = new URLSearchParams(one.params).toString();
@@ -972,7 +984,8 @@ async function signInToTheConsole(base, user, log2, options) {
       // the drawing sees them: `json` stays the operation's own answer.
       let drawnFrom = answer.json;
       const known = table.pageFor(path);
-      if (known && known.assets && answer.status === 200 && answer.json) {
+      if (known && known.assets && answer.status === HttpStatus.OK && answer
+        .json) {
         drawnFrom = Object.assign({}, answer.json);
         for (const member of Object.keys(known.assets)) {
           const held = await staticAsset(known.assets[member]);
@@ -981,7 +994,7 @@ async function signInToTheConsole(base, user, log2, options) {
           }
         }
       }
-      const html = answer.status === 200 && answer.json
+      const html = answer.status === HttpStatus.OK && answer.json
         ? table.render(path, drawnFrom,
                        table.kit.context(asked, this.mayWrite,
                                          this.translator || undefined,

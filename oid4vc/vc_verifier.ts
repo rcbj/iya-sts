@@ -108,6 +108,7 @@ import realms = require('../common/realms');
 // One signer and one verifier for the whole service since 2026-08-27.
 import stsCrypto = require('../common/crypto');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 // THE BBS SUITE, THIS SERVICE'S OWN SINCE #663, REQUIRED AT FIRST USE
 // (#348): it requires `jsonld` at its top, and together they are resident
 // memory in every request worker that never issues or verifies a BBS
@@ -1564,13 +1565,43 @@ class VcVerifier {
     const configured = truststores.configuredPems('vc-issuer-mdoc')
       .join('\n');
     const authority = require('./mdoc_authority');
-    const own = String(authority.currentPem() || '');
+    // Every IACA this realm minted: the P-256 one, and the ML-DSA-87 one
+    // its post-quantum document signers chain to (#2687).
+    const own = String(authority.currentPems() || '');
     let out = configured;
     if (own) {
       out = configured ? configured + '\n' + own : own;
     }
     log.debug("Leaving VcVerifier.mdocAnchors(). " +
               (own ? "With this realm's IACA." : "Configured only."));
+    return out;
+  }
+
+  // Whether the anchor an mdoc chained to is one of the IACAs this realm
+  // minted (#2716) — the P-256 one or the ML-DSA-87 one — compared as DER,
+  // so the PEM's line breaks do not matter. A configured anchor that is a
+  // copy of this realm's own is still this realm's.
+  private ownMdocAnchor(anchorPem: unknown): boolean {
+    const { log } = this.deps;
+    log.debug("Entering VcVerifier.ownMdocAnchor().");
+    const derOf = function derOf(pem: unknown): string {
+      log.debug("Entering derOf().");
+      const out = String(pem || '').replace(/-----[^-]+-----/g, '')
+        .replace(/\s+/g, '');
+      log.debug("Leaving derOf().");
+      return out;
+    };
+    const anchor = derOf(anchorPem);
+    if (!anchor) {
+      log.debug("Leaving VcVerifier.ownMdocAnchor(). No anchor.");
+      return false;
+    }
+    const authority = require('./mdoc_authority');
+    const own = String(authority.currentPems() || '')
+      .split(/(?=-----BEGIN CERTIFICATE-----)/)
+      .map(derOf);
+    const out = own.indexOf(anchor) >= 0;
+    log.debug("Leaving VcVerifier.ownMdocAnchor(). " + out);
     return out;
   }
 
@@ -2831,7 +2862,7 @@ class VcVerifier {
     const checked = validation.checkParsed(asked || {}, where, OID4VC_QUERY);
     if (!checked.ok) {
       log.debug("Leaving VcVerifier.startVerification(). " + checked.detail);
-      return { ok: false, status: 400, code: 'STS-VC-0032',
+      return { ok: false, status: HttpStatus.BAD_REQUEST, code: 'STS-VC-0032',
                error: String(checked.detail) };
     }
     const given: any = checked.value;
@@ -2880,7 +2911,8 @@ class VcVerifier {
       const refusedAsked = !!clientIdPrefix &&
         (code === 'STS-VC-0110' || code === 'STS-VC-0111');
       log.debug("Leaving VcVerifier.startVerification(). Not built.");
-      return { ok: false, status: refusedAsked ? 400 : 500,
+      return { ok: false, status: refusedAsked ? HttpStatus.BAD_REQUEST :
+        HttpStatus.INTERNAL_SERVER_ERROR,
                code: code,
                error: String((e && e.message) || e) };
     }
@@ -2889,7 +2921,7 @@ class VcVerifier {
     if (walletChoice.error) {
       log.debug("Leaving VcVerifier.startVerification(). " +
                 walletChoice.error);
-      return { ok: false, status: 400, code: 'STS-VC-0033',
+      return { ok: false, status: HttpStatus.BAD_REQUEST, code: 'STS-VC-0033',
                error: walletChoice.error };
     }
     // A WEB WALLET where one is named or configured; otherwise the wallet
@@ -4755,7 +4787,10 @@ class VcVerifier {
       coseReference: mdoc ? verified.statusReference : null,
       cwtKeyFor: mdoc ? (cwt: Buffer): Promise<any> => {
         return this.mdoc().statusListKey(cwt, anchorsPem);
-      } : undefined
+      } : undefined,
+      // THIS REALM'S OWN mdoc IS LOOKED UP, NOT FETCHED (#2716): it chained
+      // to one of the IACAs this realm minted (`vc_status.ts`, ownCwt()).
+      ownCose: mdoc && this.ownMdocAnchor(verified.anchorCertificatePem)
     });
     // WHY THIS REALM'S OWN CREDENTIAL IS NO LONGER GOOD (#653). The list
     // says only INVALID; the issued register says what made it so — a
@@ -4924,7 +4959,8 @@ class VcVerifier {
       record.signIn.via = 'dc_api';
       vpTransactions.set(String(record.state), record);
       log.debug("Leaving VcVerifier.answerDcApi(). The wallet refused.");
-      return { ok: true, status: 200, errorCode: 'STS-VC-0037', why: '' };
+      return { ok: true, status: HttpStatus.OK, errorCode: 'STS-VC-0037', why:
+        '' };
     }
     if (dc.responseMode === 'dc_api.jwt') {
       if (typeof data.response !== 'string') {
@@ -4973,7 +5009,8 @@ class VcVerifier {
     const outcome = this.recordAnswer(record, result, 'dc_api');
     log.debug("Leaving VcVerifier.answerDcApi(). " +
               (outcome.ok ? "Signs in." : outcome.errorCode));
-    return { ok: true, status: 200, errorCode: outcome.errorCode, why: '' };
+    return { ok: true, status: HttpStatus.OK, errorCode: outcome.errorCode, why:
+      '' };
   }
 
   // -------------------------------------------------------------------------
@@ -5231,7 +5268,8 @@ class VcVerifier {
       if (!next) {
         // The starter named no page (#594): the browser that posted is
         // told, in plain text, that the answer arrived, and sent nowhere.
-        res.status(200).type('text/plain').set('Cache-Control', 'no-store')
+        res.status(HttpStatus.OK).type('text/plain').set('Cache-Control',
+                                                         'no-store')
            .send('The Verifier received your wallet\'s answer. You may ' +
                  'close this page.');
         log.debug("Leaving VcVerifier.answerSelfIssued(). form_post, no " +
@@ -5245,18 +5283,19 @@ class VcVerifier {
       // sends no `Sec-Fetch-*` is sent on with the 303 at once. Cancel
       // stays on this realm's front door; the verdict is recorded either
       // way, so Cancel only declines the visit to the starter's page.
-      if (RedirectNotice.redirect(res, 303, next)) {
+      if (RedirectNotice.redirect(res, HttpStatus.SEE_OTHER, next)) {
         log.debug("Leaving VcVerifier.answerSelfIssued(). form_post, " +
                   "held on the leaving notice, ok=" + ok);
         return;
       }
-      res.redirect(303, next);
+      res.redirect(HttpStatus.SEE_OTHER, next);
       log.debug("Leaving VcVerifier.answerSelfIssued(). form_post, ok=" + ok);
       return;
     }
     if (!ok) {
       errorCodes.mark(res, 'STS-VC-0090');
-      res.status(400).type('application/json').send(JSON.stringify({
+      res.status(HttpStatus.BAD_REQUEST).type('application/json').send(JSON
+        .stringify({
         error: 'invalid_request',
         error_description: 'The self-issued answer was refused: ' +
           checks.filter(function (c: any) {
@@ -5268,7 +5307,7 @@ class VcVerifier {
       log.debug("Leaving VcVerifier.answerSelfIssued(). Refused.");
       return;
     }
-    res.status(200).type('application/json').send(JSON.stringify(
+    res.status(HttpStatus.OK).type('application/json').send(JSON.stringify(
       this.responseAnswer(next)));
     log.debug("Leaving VcVerifier.answerSelfIssued(). Accepted.");
   }
@@ -5468,7 +5507,7 @@ class VcVerifier {
                           'Object.');
       }
       this.noteFetch(state, record, req);
-      res.status(200)
+      res.status(HttpStatus.OK)
          .type('application/oauth-authz-req+jwt')
          .send(record.requestObject);
       log.debug("Leaving the request object endpoint. Served a signed " +
@@ -5532,11 +5571,13 @@ class VcVerifier {
         errorCodes.mark(res, refusals[0].code);
         // error-code: none — marked on the line above with the refusal's own
         // code, STS-VC-0110 to STS-VC-0113.
-        res.status(409).type('application/json').send(JSON.stringify(out));
+        res.status(HttpStatus.CONFLICT).type('application/json').send(JSON
+          .stringify(out));
         log.debug("Leaving the verifier certificate endpoint. Neither.");
         return;
       }
-      res.status(200).type('application/json').send(JSON.stringify(out));
+      res.status(HttpStatus.OK).type('application/json').send(JSON
+        .stringify(out));
       log.debug("Leaving the verifier certificate endpoint.");
     });
 
@@ -5641,7 +5682,7 @@ class VcVerifier {
         // outstanding for ever.
         vpTransactions.set(state, record);
         errorCodes.mark(res, 'STS-VC-0037');
-        res.status(200).type('application/json').send(JSON.stringify(
+        res.status(HttpStatus.OK).type('application/json').send(JSON.stringify(
           this.responseAnswer(this.afterResponseUri(req, record, ''))));
         log.debug("Leaving the OID4VP response endpoint. The wallet refused: " +
                   body.error);
@@ -5676,7 +5717,8 @@ class VcVerifier {
           vpTransactions.set(state, record);  // through the store, as above
         }
         errorCodes.mark(res, 'STS-VC-0038');
-        res.status(400).type('application/json').send(JSON.stringify({
+        res.status(HttpStatus.BAD_REQUEST).type('application/json').send(JSON
+          .stringify({
           error: 'invalid_request',
           error_description: 'vp_token is not the JSON object OID4VP ' +
               'section 8.1 defines: ' + answer.why
@@ -5741,7 +5783,8 @@ class VcVerifier {
         errorCodes.mark(res, (verified.revocationRefused && failed.length === 1)
           ? 'STS-PKI-0129' : verified.statusRefused ?
           (verified.statusErrorCode || 'STS-VC-0072') : 'STS-VC-0041');
-        res.status(400).type('application/json').send(JSON.stringify({
+        res.status(HttpStatus.BAD_REQUEST).type('application/json').send(JSON
+          .stringify({
           error: 'invalid_request',
           error_description: 'The presentation was refused: ' +
             failedText +
@@ -5816,7 +5859,7 @@ class VcVerifier {
                     'in — a wallet signs in at /authn/wallet.')
         });
       }
-      res.status(200).type('application/json').send(JSON.stringify(
+      res.status(HttpStatus.OK).type('application/json').send(JSON.stringify(
         this.responseAnswer(this.afterResponseUri(req, record,
                                                   responseCode))));
       log.debug("Leaving the OID4VP response endpoint. Accepted.");

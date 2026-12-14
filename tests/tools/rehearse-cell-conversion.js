@@ -44,6 +44,7 @@ const kit = require("../protocol/cells_kit");
 const trust = require("./trust");
 const log = require("bunyan").createLogger({ name: "rehearse-cells",
   level: process.env.LOG_LEVEL || "info" });
+const HttpStatus = require('../../common/http_status');
 
 const A = "https://sts:8081";
 const B = "https://sts2:8081";
@@ -75,13 +76,14 @@ async function signIn(base, redeemAt, username, password) {
   // A PERSON HOMED ELSEWHERE: 303 back to the authorization request with the
   // `sts_cell` pin and no session (sts_cells_traveller.js); the request is
   // made again with the pin and the cell relays it home.
-  if (posted.status === 303 && posted.location === start &&
+  if (posted.status === HttpStatus.SEE_OTHER && posted.location === start &&
       jar.get("sts_cell")) {
     restarted = true;
     const again = await kit.signInScreen(jar, start, username, password);
     posted = again.posted;
   }
-  if (!(posted.status >= 300 && posted.status < 400 && posted.location)) {
+  if (!(posted.status >= HttpStatus.MULTIPLE_CHOICES && posted
+    .status < HttpStatus.BAD_REQUEST && posted.location)) {
     log.debug("Leaving signIn(). Refused.");
     return { ok: false, status: posted.status, said: kit.said(posted.text),
              restarted: restarted };
@@ -97,7 +99,8 @@ async function signIn(base, redeemAt, username, password) {
     grant_type: "authorization_code", code: flow.code,
     redirect_uri: REDIRECT, client_id: CLIENT,
     code_verifier: pair.verifier });
-  assert.strictEqual(tokens.status, 200, "redeeming " + username + "'s " +
+  assert.strictEqual(tokens.status, HttpStatus.OK, "redeeming " + username +
+                     "'s " +
     "code answered " + tokens.status + ": " + tokens.raw.slice(0, 300));
   const claims = kit.claimsOf(tokens.body.id_token);
   log.debug("Leaving signIn().");
@@ -120,7 +123,7 @@ async function historyOf(base, sub) {
   log.debug("Entering historyOf().");
   const got = await kit.api(base, "GET", "/risk?subject=" +
                             encodeURIComponent(sub) + "&per=200");
-  assert.strictEqual(got.status, 200, "the risk view answered " +
+  assert.strictEqual(got.status, HttpStatus.OK, "the risk view answered " +
     got.status + ": " + got.raw.slice(0, 300));
   const rows = (got.body.assessments && got.body.assessments.rows) || [];
   log.debug("Leaving historyOf(). " + rows.length);
@@ -133,7 +136,7 @@ async function seed(dir) {
   log.debug("Entering seed().");
   const made = await kit.api(A, "POST", "/realms/create", {
     id: REALM, domain: REALM + ".example.net", name: "Rehearsal" });
-  assert.ok(made.status === 200, "creating the realm answered " +
+  assert.ok(made.status === HttpStatus.OK, "creating the realm answered " +
     made.status + ": " + made.raw.slice(0, 300));
   const record = { realms: {}, anchor: "sts-certificate.pem" };
   const bases = realmsAt(A);
@@ -142,7 +145,8 @@ async function seed(dir) {
     await kit.publicClient(base, CLIENT, REDIRECT);
     for (const person of PEOPLE) {
       const out = await kit.createPerson(base, person, PASSWORD, "");
-      assert.strictEqual(out.status, 200, "creating " + person + " in " +
+      assert.strictEqual(out.status, HttpStatus.OK, "creating " + person +
+                         " in " +
         realm + " answered " + out.status + ": " + out.raw.slice(0, 300));
     }
     const app = await kit.api(base, "GET", "/applications?application=" +
@@ -152,7 +156,8 @@ async function seed(dir) {
     const group = await kit.api(base, "POST", "/groups/create", {
       group: GROUP, members: [PEOPLE[0], PEOPLE[1]].concat(appDn ? [appDn]
                                                                  : []) });
-    assert.strictEqual(group.status, 200, "creating the group answered " +
+    assert.strictEqual(group.status, HttpStatus.OK,
+                       "creating the group answered " +
       group.status + ": " + group.raw.slice(0, 300));
     const people = {};
     for (const person of PEOPLE) {
@@ -174,7 +179,8 @@ async function seed(dir) {
         dataset: "iplist.operator-deny", realm: "default",
         format: "ip-list", version: "rehearsal-1",
         content: "198.51.100.0/25\n198.51.100.128/25\n203.0.113.7\n" });
-      assert.strictEqual(list.status, 200, "importing the synthetic deny " +
+      assert.strictEqual(list.status, HttpStatus.OK,
+                         "importing the synthetic deny " +
         "list answered " + list.status + ": " + list.raw.slice(0, 300));
     }
     for (const person of PEOPLE) {

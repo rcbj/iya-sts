@@ -61,6 +61,7 @@ import listenerMap = require('../common/listener_map');
 import ShellDocument = require('../common/shell_document');
 import ScriptIntegrity = require('../common/script_integrity');
 import kit = require('./web_portal_kit');
+import HttpStatus = require('../common/http_status');
 
 // One response's script set (`ShellDocument.scripts()`).
 type ShellScripts = ReturnType<typeof ShellDocument.scripts>;
@@ -353,7 +354,7 @@ class Portal {
     target.post(BASE + '/signals/receive', function (req: Json, res: Json) {
       log.debug('Entering POST ' + BASE + '/signals/receive.');
       const taken = signals.accept(signals.PORTAL, req);
-      if (taken.status >= 400) {
+      if (taken.status >= HttpStatus.BAD_REQUEST) {
         errorCodes.mark(res, errorCodes.codeOf(taken) ||
                              String(taken.errorCode || '') ||
                              'STS-PORTAL-0038');
@@ -398,7 +399,8 @@ class Portal {
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         errorCodes.mark(res, 'STS-PORTAL-0246');
-        res.status(404).type('text/plain').set('Cache-Control', 'no-store')
+        res.status(HttpStatus.NOT_FOUND).type('text/plain').set('Cache-Control',
+          'no-store')
            .send('The user portal is a static application: what it does is ' +
                  'done through /account-api, and nothing is posted here.');
         log.debug("Leaving the portal shell. Not a GET.");
@@ -414,7 +416,8 @@ class Portal {
       // The remembered realm, the same line the console's gate writes.
       realmChooser.writeCookie(res, choice);
       if (choice && choice.kind === 'redirect') {
-        res.set('Cache-Control', 'no-store').redirect(303, choice.location);
+        res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                      choice.location);
         log.debug("Leaving the portal shell. To the chosen realm.");
         return;
       }
@@ -422,7 +425,8 @@ class Portal {
         if (choice.error) {
           errorCodes.mark(res, 'STS-PORTAL-0074');
         }
-        res.status(choice.error ? 400 : 200).set('Cache-Control', 'no-store')
+        res.status(choice.error ? HttpStatus.BAD_REQUEST : HttpStatus.OK)
+          .set('Cache-Control', 'no-store')
            .type('text/html')
            .send(realmChooser.page(req, 'portal', choice.error));
         log.debug("Leaving the portal shell. The realm chooser.");

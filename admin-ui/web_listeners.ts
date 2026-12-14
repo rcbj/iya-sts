@@ -139,8 +139,9 @@ class ListenersPage {
       '</h2>' +
       kit.note('<p>' + t.html('consoleListeners.defArray') +
         ' <code>{ "id", "port", "publicBaseUrl", ' +
-        '"hostnames", "certificateFile", "privateKeyFile", "clientAuth", ' +
-        '"tls" }</code>. ' + t.html('consoleListeners.defClientAuth') + ' ' +
+        '"hostnames", "certificateFile", "privateKeyFile", ' +
+        '"certificateAlgorithms", "clientAuth", "tls" }</code>. ' +
+        t.html('consoleListeners.defClientAuth') + ' ' +
         t.html('consoleListeners.defFiles', { whose: whose }) + ' ' +
         t.html('consoleListeners.defTls') + ' ' +
         t.html('consoleListeners.defAnswers', { whose: whose }) + '</p>',

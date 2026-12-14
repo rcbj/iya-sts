@@ -86,6 +86,7 @@ import mode = require('../common/mode');
 import realms = require('../common/realms');
 import cacheRegistry = require('../common/cache_registry');
 import stsCrypto = require('../common/crypto');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -1696,7 +1697,7 @@ class PepProxy {
       body.password.length <= 1024 ? body.password : null;
     if (!username || password === null) {
       log.debug("Leaving PepProxy.basic(). Malformed.");
-      return { status: 400, code: 'STS-XACML-0204',
+      return { status: HttpStatus.BAD_REQUEST, code: 'STS-XACML-0204',
                body: { error: 'invalid_request',
                        error_description: 'A Basic validation is ' +
                          '{ "username", "password" }: two strings, the ' +
@@ -1707,7 +1708,8 @@ class PepProxy {
     const blocked = websecurity.doorBlocked('xacml-pep-basic', req, username);
     if (blocked) {
       log.debug("Leaving PepProxy.basic(). Blocked.");
-      return { status: 429, code: 'STS-XACML-0205', actor: username,
+      return { status: HttpStatus.TOO_MANY_REQUESTS, code: 'STS-XACML-0205',
+        actor: username,
                reason: 'too many failed attempts',
                // THE SAME SHAPE AS THE DOORS' SHARED LIMITER'S 429 (#1830):
                // until then this was `{ valid, retryAfterS }` and the
@@ -1727,7 +1729,7 @@ class PepProxy {
       // ONE ANSWER FOR EVERY REFUSAL: no such person, a wrong password, a
       // disabled account and a second factor owed are told apart in the log
       // and the audit row only.
-      return { status: 200, actor: username,
+      return { status: HttpStatus.OK, actor: username,
                code: errorCodes.codeOf(checked) || 'STS-XACML-0206',
                reason: String((checked && checked.reason) || 'refused'),
                body: { valid: false } };
@@ -1741,7 +1743,8 @@ class PepProxy {
       answer.sub = sub;
     }
     answer.ticket = this.issueTicket(String(pep || ''), username, sub);
-    return { status: 200, actor: username, reason: 'valid', body: answer };
+    return { status: HttpStatus.OK, actor: username, reason: 'valid', body:
+      answer };
   }
 
   /**
@@ -1757,7 +1760,7 @@ class PepProxy {
     const token = this.member(body, 'token', 16384);
     if (!token) {
       log.debug("Leaving PepProxy.introspect(). Malformed.");
-      return { status: 400, code: 'STS-XACML-0207',
+      return { status: HttpStatus.BAD_REQUEST, code: 'STS-XACML-0207',
                body: { error: 'invalid_request',
                        error_description: 'An introspection is { "token" ' +
                          '}: one non-empty string of at most 16384 ' +
@@ -1766,7 +1769,8 @@ class PepProxy {
     const read = this.deps.loadOauth2().introspectionFor(token) || {};
     if (read.active !== true) {
       log.debug("Leaving PepProxy.introspect(). Inactive.");
-      return { status: 200, reason: 'inactive', body: { active: false } };
+      return { status: HttpStatus.OK, reason: 'inactive', body: { active:
+        false } };
     }
     // THE CLOSED SET D4 NAMES, copied member by member so nothing the
     // authorization server's answer grows later reaches the PEP by accident.
@@ -1778,7 +1782,8 @@ class PepProxy {
       }
     });
     log.debug("Leaving PepProxy.introspect(). Active.");
-    return { status: 200, actor: String(read.username || read.sub || ''),
+    return { status: HttpStatus.OK, actor: String(read.username || read.sub ||
+                                                  ''),
              reason: 'active', body: answer };
   }
 
@@ -1812,7 +1817,7 @@ class PepProxy {
     const { log } = this.deps;
     log.debug("Entering PepProxy.samlRefusal(). " + code);
     log.debug("Leaving PepProxy.samlRefusal().");
-    return { status: 200, code: code, reason: reason,
+    return { status: HttpStatus.OK, code: code, reason: reason,
              body: { valid: false } };
   }
 
@@ -1833,7 +1838,7 @@ class PepProxy {
     const audience = this.member(body, 'audience', TEXT_MAX);
     if (!encoded || !audience || !/^[A-Za-z0-9+/=\s]+$/.test(encoded)) {
       log.debug("Leaving PepProxy.saml(). Malformed.");
-      return { status: 400, code: 'STS-XACML-0208',
+      return { status: HttpStatus.BAD_REQUEST, code: 'STS-XACML-0208',
                body: { error: 'invalid_request',
                        error_description: 'A SAML validation is { ' +
                          '"assertion", "audience" }: the assertion the ' +
@@ -1843,7 +1848,7 @@ class PepProxy {
       .toString('utf8');
     if (!xml || xml.length > SAML_MAX_BYTES) {
       log.debug("Leaving PepProxy.saml(). Size.");
-      return { status: 400, code: 'STS-XACML-0208',
+      return { status: HttpStatus.BAD_REQUEST, code: 'STS-XACML-0208',
                body: { error: 'invalid_request',
                        error_description: 'The assertion is empty or ' +
                          'larger than ' + SAML_MAX_BYTES + ' bytes.' } };
@@ -1955,7 +1960,7 @@ class PepProxy {
       ? String(statement.getAttribute('SessionIndex') || '') : '';
     const username = this.usernameOf(root) || nameId;
     log.debug("Leaving PepProxy.saml(). Valid.");
-    return { status: 200, actor: username, reason: 'valid',
+    return { status: HttpStatus.OK, actor: username, reason: 'valid',
              body: { valid: true, subject: nameId, username: username,
                      issuer: issuer, notOnOrAfter: notOnOrAfterText,
                      sessionIndex: sessionIndex } };
@@ -2042,7 +2047,8 @@ class PepProxy {
       if (!row || String(row.pep || '') !== pep ||
           !(Number(row.exp) * 1000 > now())) {
         log.debug("Leaving PepProxy.subjectOf(). Ticket refused.");
-        return this.identityRefusal(403, 'STS-XACML-0232', 'access_denied',
+        return this.identityRefusal(HttpStatus.FORBIDDEN, 'STS-XACML-0232',
+                                    'access_denied',
           'The ticket is not one this service handed this PEP, or it has ' +
           'expired (' + TICKET_LIFETIME_S + ' s): validate the Basic ' +
           'credential again.');
@@ -2066,7 +2072,8 @@ class PepProxy {
         });
       if (read.active !== true || !read.username || !forThisApplication) {
         log.debug("Leaving PepProxy.subjectOf(). Token refused.");
-        return this.identityRefusal(403, 'STS-XACML-0231', 'access_denied',
+        return this.identityRefusal(HttpStatus.FORBIDDEN, 'STS-XACML-0231',
+                                    'access_denied',
           read.active !== true
             ? 'The access token is not an active token of this realm.'
             : (!read.username
@@ -2097,17 +2104,19 @@ class PepProxy {
     const audience = values('samlEntityId')[0] || '';
     if (!audience) {
       log.debug("Leaving PepProxy.subjectOf(). No entity ID.");
-      return this.identityRefusal(422, 'STS-XACML-0233',
+      return this.identityRefusal(HttpStatus.UNPROCESSABLE_CONTENT,
+                                  'STS-XACML-0233',
         'invalid_request', 'The route\'s application "' +
         route.application + '" has no SAML entity ID (samlEntityId), so no ' +
         'assertion is addressed to it.');
     }
     const checked = this.saml({ assertion: evidence.value,
                                 audience: audience }, base);
-    if (checked.status !== 200 || !checked.body ||
+    if (checked.status !== HttpStatus.OK || !checked.body ||
         checked.body.valid !== true) {
       log.debug("Leaving PepProxy.subjectOf(). Assertion refused.");
-      return this.identityRefusal(403, 'STS-XACML-0231', 'access_denied',
+      return this.identityRefusal(HttpStatus.FORBIDDEN, 'STS-XACML-0231',
+                                  'access_denied',
         'The SAML assertion does not validate: ' +
         String(checked.reason || 'refused') + '.');
     }
@@ -2215,7 +2224,8 @@ class PepProxy {
             return IDENTITY_CLAIMS.indexOf(String(one)) < 0;
           })))) {
       log.debug("Leaving PepProxy.identity(). Malformed.");
-      return this.identityRefusal(400, 'STS-XACML-0229', 'invalid_request',
+      return this.identityRefusal(HttpStatus.BAD_REQUEST, 'STS-XACML-0229',
+                                  'invalid_request',
         'An identity request is { "route", "evidence": { "kind", "value" }, ' +
         '"claims"? }: the kind one of ' + kinds.join(', ') + ', claims a ' +
         'list of ' + IDENTITY_CLAIMS.join(', ') + '.');
@@ -2227,14 +2237,16 @@ class PepProxy {
     })[0] : null;
     if (!proxy || !route || PepProxy.isPublic(route)) {
       log.debug("Leaving PepProxy.identity(). Not this PEP's route.");
-      return this.identityRefusal(403, 'STS-XACML-0230', 'access_denied',
+      return this.identityRefusal(HttpStatus.FORBIDDEN, 'STS-XACML-0230',
+                                  'access_denied',
         'Route "' + routeId + '" is not a non-public route of this PEP\'s ' +
         'proxy configuration.');
     }
     const one = this.resolveRoute(route, proxy);
     if (!one.resolved.usable) {
       log.debug("Leaving PepProxy.identity(). Route unusable.");
-      return this.identityRefusal(422, 'STS-XACML-0233', 'invalid_request',
+      return this.identityRefusal(HttpStatus.UNPROCESSABLE_CONTENT,
+                                  'STS-XACML-0233', 'invalid_request',
         'Route "' + routeId + '" is not usable: ' + one.resolved.why);
     }
     const entry = this.deps.loadApplications().get(route.application) || {};
@@ -2254,21 +2266,23 @@ class PepProxy {
           return headerClaims.indexOf(c) < 0;
         }))) {
       log.debug("Leaving PepProxy.identity(). Claims not the route's.");
-      return this.identityRefusal(400, 'STS-XACML-0229', 'invalid_request',
+      return this.identityRefusal(HttpStatus.BAD_REQUEST, 'STS-XACML-0229',
+                                  'invalid_request',
         '`claims` narrows a headers route to claims its headers name (' +
         (headerClaims.join(', ') || 'none') + ').', subject.username);
     }
     if (how === 'headers') {
       const wanted = body.claims !== undefined ? body.claims : headerClaims;
       log.debug("Leaving PepProxy.identity(). Claims.");
-      return { status: 200, actor: subject.username,
+      return { status: HttpStatus.OK, actor: subject.username,
                reason: 'claims for route ' + routeId + ' by ' +
                  subject.mechanism,
                body: { claims: this.claimsFor(subject, wanted) } };
     }
     if (!subject.sub) {
       log.debug("Leaving PepProxy.identity(). Nobody in the directory.");
-      return this.identityRefusal(422, 'STS-XACML-0233', 'invalid_request',
+      return this.identityRefusal(HttpStatus.UNPROCESSABLE_CONTENT,
+                                  'STS-XACML-0233', 'invalid_request',
         'The directory holds no entry for the person the evidence names, ' +
         'so nothing is issued about them.', subject.username);
     }
@@ -2291,15 +2305,17 @@ class PepProxy {
     if (!built.ok) {
       log.debug("Leaving PepProxy.identity(). No Response.");
       return built.policy
-        ? this.identityRefusal(403, 'STS-XACML-0234', 'access_denied',
+        ? this.identityRefusal(HttpStatus.FORBIDDEN, 'STS-XACML-0234',
+                               'access_denied',
             'The issuance policy refused an assertion for this person: ' +
             String(built.why || ''), subject.username)
-        : this.identityRefusal(422, 'STS-XACML-0235', 'invalid_request',
+        : this.identityRefusal(HttpStatus.UNPROCESSABLE_CONTENT,
+                               'STS-XACML-0235', 'invalid_request',
             'No assertion could be issued: ' + String(built.why || ''),
             subject.username);
     }
     log.debug("Leaving PepProxy.identity(). A SAML Response.");
-    return { status: 200, actor: subject.username,
+    return { status: HttpStatus.OK, actor: subject.username,
              reason: 'issued a SAML Response for route ' + routeId,
              body: { samlResponse: Buffer.from(String(built.xml), 'utf8')
                        .toString('base64'),
@@ -2343,7 +2359,8 @@ class PepProxy {
     }) || {};
     if (!answer.allowed) {
       log.debug("Leaving PepProxy.issueToken(). Refused by policy.");
-      return this.identityRefusal(403, 'STS-XACML-0234', 'access_denied',
+      return this.identityRefusal(HttpStatus.FORBIDDEN, 'STS-XACML-0234',
+                                  'access_denied',
         'The issuance policy refused an access token for this person: ' +
         String(answer.why || ''), subject.username);
     }
@@ -2361,14 +2378,15 @@ class PepProxy {
       log.debug("Caught in PepProxy.issueToken(): " +
                 ((e && e.message) || e));
       log.debug("Leaving PepProxy.issueToken(). Not issued.");
-      return this.identityRefusal(422, 'STS-XACML-0235', 'invalid_request',
+      return this.identityRefusal(HttpStatus.UNPROCESSABLE_CONTENT,
+                                  'STS-XACML-0235', 'invalid_request',
         'No access token could be issued: ' + ((e && e.message) || e),
         subject.username);
     }
     const read = oauth2.introspectionFor(token) || {};
     const nowS = Math.floor(this.deps.now() / 1000);
     log.debug("Leaving PepProxy.issueToken(). Issued.");
-    return { status: 200, actor: subject.username,
+    return { status: HttpStatus.OK, actor: subject.username,
              reason: 'issued an access token for route ' + route.id,
              body: { accessToken: token, tokenType: 'Bearer',
                      expiresIn: Math.max(0, (Number(read.exp) || nowS) -
@@ -2387,7 +2405,7 @@ class PepProxy {
     const sid = this.member(body, 'sid', 512);
     if (!sid) {
       log.debug("Leaving PepProxy.session(). Malformed.");
-      return { status: 400, code: 'STS-XACML-0214',
+      return { status: HttpStatus.BAD_REQUEST, code: 'STS-XACML-0214',
                body: { error: 'invalid_request',
                        error_description: 'A session check is { "sid" }: ' +
                          'the sid of the ID Token the proxy signed the ' +
@@ -2403,7 +2421,7 @@ class PepProxy {
     const live = this.deps.loadOauth2().sessionIsLive(sid);
     if (!live) {
       log.debug("Leaving PepProxy.session(). Not live.");
-      return { status: 200, reason: 'ended', body: { live: false } };
+      return { status: HttpStatus.OK, reason: 'ended', body: { live: false } };
     }
     const held = authn.sessionById(sid) || {};
     const user = held.user || {};
@@ -2420,7 +2438,7 @@ class PepProxy {
       answer.name = String(user.name);
     }
     log.debug("Leaving PepProxy.session(). Live.");
-    return { status: 200, actor: String(user.username || ''),
+    return { status: HttpStatus.OK, actor: String(user.username || ''),
              reason: 'live', body: answer };
   }
 }

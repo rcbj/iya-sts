@@ -62,6 +62,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'mode_weak_settings',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -433,7 +434,7 @@ function childMain() {
            out.view.developmentOnlySettings.length >= wanted.length,
            'C. modeView() is the report', JSON.stringify(out.view &&
                                                          out.view.mode));
-      note(out.api.status === 200 && out.api.json &&
+      note(out.api.status === HttpStatus.OK && out.api.json &&
            out.api.json.mode === 'development' &&
            Array.isArray(out.api.json.requirements) &&
            out.api.json.requirements.length === out.ids.length &&
@@ -446,7 +447,7 @@ function childMain() {
            out.routes.indexOf('/admin-api/mode') >= 0,
            'C. the console\'s shell and GET /admin-api/mode are registered',
            out.routes.join(', '));
-      note(out.page.status !== 404,
+      note(out.page.status !== HttpStatus.NOT_FOUND,
            'C. GET /admin/mode answers (the console\'s shell)',
            out.page.status + ' ' + out.page.text.slice(0, 200));
       server.close();
@@ -470,7 +471,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'warn', STS_LOG_LEVEL: 'warn',
                                   MW_ROOT: ROOT, MW_OUT: out,
                                   MW_MARKED: JSON.stringify(MARKED) }),

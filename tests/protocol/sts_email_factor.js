@@ -52,6 +52,7 @@ const { usernameFor } = require("./random_username.js");
 const nodeCrypto = require("crypto");
 const portal = require("./portal_signin.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -126,7 +127,7 @@ async function call(method, url, body) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -365,7 +366,7 @@ async function stepAct(b, page, op, body) {
     { cookie: b.cookieHeader(), headers: { "User-Agent": AGENT } });
   keep(b, r.headers.getSetCookie());
   log.debug("Leaving stepAct(). " + r.next);
-  return { status: r.next === "redirect" ? 303 : r.status,
+  return { status: r.next === "redirect" ? HttpStatus.SEE_OTHER : r.status,
            location: r.location, text: r.text, json: r.json,
            errors: r.errors, next: r.next };
 }
@@ -389,7 +390,8 @@ async function screenAct(b, screen, fields) {
 // Follows a finished sign-in's redirects back into the portal.
 async function finish(b, r) {
   log.debug("Entering finish().");
-  for (let hop = 0; hop < 6 && (r.status === 302 || r.status === 303); hop++) {
+  for (let hop = 0; hop < 6 && (r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER); hop++) {
     r = await b.go("GET", r.location);
   }
   log.debug("Leaving finish().");
@@ -443,7 +445,7 @@ async function thePoliciesPage() {
   // asserts is that the password and authentication policies are kinds
   // there, first and in that order — the kinds after them are other jobs'.
   check("0. the policies are on one resource, as kinds", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.deepStrictEqual(r.json.kinds.map(function (k) {
       return k.id;
     }).slice(0, 2), ["password", "authn"]);
@@ -469,7 +471,8 @@ async function thePoliciesPage() {
     Object.assign({}, fields, { emailCodePrimary: true }));
   check("0. a save turning one on is REFUSED while the realm cannot send " +
         "mail", function () {
-    assert.strictEqual(refused.status, 400, refused.text.slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.text
+      .slice(0, 300));
     assert.ok(/cannot send mail/.test(refused.text), refused.text);
   });
   // INHERITANCE: the default realm's profile, then this realm's own.
@@ -481,7 +484,7 @@ async function thePoliciesPage() {
     r = await call("GET", realmBase() + "/admin-api/policies");
     check("0. a realm with no profile of its own FOLLOWS the default realm's",
           function () {
-      assert.strictEqual(defaultSaved.status, 200,
+      assert.strictEqual(defaultSaved.status, HttpStatus.OK,
                          defaultSaved.text.slice(0, 300));
       assert.strictEqual(r.json.authn.profile.from, "default-realm");
       assert.strictEqual(r.json.authn.profile.emailCodeTtlS, 240);
@@ -514,13 +517,13 @@ async function aCodeAsTheSecondFactor(fields) {
                                            { cookie: b.cookieHeader() });
   const drawn = await p.draw("/portal/mfa");
   check("1. /portal/mfa offers email as a second factor", function () {
-    assert.strictEqual(drawn.status, 200,
+    assert.strictEqual(drawn.status, HttpStatus.OK,
                        JSON.stringify(drawn.json).slice(0, 200));
     assert.ok(/id="email-factor-code"/.test(drawn.html), "no email option");
   });
   r = await p.act("/portal/mfa", { action: "email-factor-on", kind: "code" });
   check("1. and the person turns it on", function () {
-    assert.ok(r.status === 200 && r.json && r.json.ok === true,
+    assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok === true,
               String(r.text).slice(0, 300));
   });
   const seen = (await inbox(address)).map(function (m) {
@@ -532,7 +535,7 @@ async function aCodeAsTheSecondFactor(fields) {
     { action: "login", username: who, password: PASSWORD });
   const step1 = r;
   check("1. the next sign-in mails a code and asks for it", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(r.view.state === "code" && r.view.kind === "code" &&
               r.step.id, r.text.slice(0, 300));
   });
@@ -546,12 +549,13 @@ async function aCodeAsTheSecondFactor(fields) {
   r = await stepAct(c, step1, "email/code",
                     { code: code === "000000" ? "111111" : "000000" });
   check("1. a wrong code keeps the step and counts down", function () {
-    assert.strictEqual(r.status, 400);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST);
     assert.ok(/more attempt/.test(r.errors.join(" ")), r.text.slice(0, 300));
   });
   r = await stepAct(c, step1, "email/code", { code: code });
   check("1. the right code signs in", function () {
-    assert.ok(r.status === 302 || r.status === 303,
+    assert.ok(r.status === HttpStatus.FOUND || r
+      .status === HttpStatus.SEE_OTHER,
               r.status + " " + r.text.slice(0, 300));
   });
   await finish(c, r);
@@ -620,7 +624,7 @@ async function aCodeAsTheFirstFactor() {
   r = await toSignIn(d);
   r = await screenAct(d, r, { action: "email-code", username: nobody });
   check("2. an unknown name gets the SAME page — no enumeration", function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     assert.strictEqual(sameness(r.view, nobody), page);
   });
   log.debug("Leaving aCodeAsTheFirstFactor().");
@@ -640,7 +644,7 @@ async function aLink() {
   const mfaId = r.step ? r.step.id : "";
   check("3. the waiting page, which asks again every few seconds (its " +
         "<meta> refresh, a poll in the browser since #573)", function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     assert.ok(r.view.state === "wait" && r.view.seconds > 0,
               r.text.slice(0, 300));
     // Product mode prefixes every `sts_` cookie on the wire
@@ -662,7 +666,7 @@ async function aLink() {
   const other = browser("elsewhere");
   r = await openStep(other, link);
   check("3. opened in ANOTHER browser it signs nobody in", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.ok(r.view.state === "end" &&
               /where you started/.test(r.view.title), r.text.slice(0, 300));
   });
@@ -676,7 +680,7 @@ async function aLink() {
                                  encodeURIComponent(mfaId));
   check("3. in the browser that started it the link's page draws Continue " +
         "and spends nothing", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(r.view.state === "open" && t, r.text.slice(0, 300));
     assert.strictEqual((b.jar.sts_session || b.jar["__Host-sts_session"]) || "", before,
                        "the GET changed the session");
@@ -685,7 +689,8 @@ async function aLink() {
   });
   r = await stepAct(b, opened, "email-link/open", { t: t });
   check("3. and Continue signs in", function () {
-    assert.ok(r.status === 302 || r.status === 303,
+    assert.ok(r.status === HttpStatus.FOUND || r
+      .status === HttpStatus.SEE_OTHER,
               r.status + " " + r.text.slice(0, 300));
     assert.ok((b.jar.sts_session || b.jar["__Host-sts_session"]) && (b.jar.sts_session || b.jar["__Host-sts_session"]) !== before,
               "no new session cookie");

@@ -50,6 +50,7 @@
 const assert = require("assert");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -112,7 +113,7 @@ async function realm(id) {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id: id, domain: id + ".example.net",
                            name: "policy export and import (#1713)" }) });
-  assert.strictEqual(made.status, 200, "creating the realm " + id +
+  assert.strictEqual(made.status, HttpStatus.OK, "creating the realm " + id +
     " answered " + made.status + " " + (await made.text()).slice(0, 300));
   log.debug("Leaving realm().");
 }
@@ -122,7 +123,7 @@ async function realm(id) {
 async function passwordProfile(id, minLength) {
   log.debug("Entering passwordProfile().");
   const policies = await call(id, "GET", "/policies");
-  assert.ok(policies.status === 200 && policies.body.password &&
+  assert.ok(policies.status === HttpStatus.OK && policies.body.password &&
             Array.isArray(policies.body.password.fields),
             "GET /policies answered " + policies.status + " " +
             String(policies.raw).slice(0, 300));
@@ -152,12 +153,14 @@ async function selections() {
                               { profile: "ptx-strict", precedence: 40 });
   const saved = await call(EXPORTER, "POST",
                            "/policies/save-password-policy", named);
-  assert.strictEqual(saved.status, 200, "saving a named password policy " +
+  assert.strictEqual(saved.status, HttpStatus.OK,
+                     "saving a named password policy " +
                      "answered " + saved.status + " " +
                      String(saved.raw).slice(0, 400));
   const view = await call(EXPORTER, "GET", "/policies/transfer");
   check("E. THE VIEW LISTS WHAT AN EXPORT MAY SELECT", function () {
-    assert.strictEqual(view.status, 200, String(view.raw).slice(0, 300));
+    assert.strictEqual(view.status, HttpStatus.OK, String(view.raw).slice(0,
+      300));
     const names = (view.body.policies || []).map(function (one) {
       return one.kind + "/" + one.name;
     });
@@ -170,7 +173,8 @@ async function selections() {
     { policies: [{ kind: "password", name: "ptx-strict" }] });
   check("E. AN EXPORT OF ONE POLICY CARRIES THAT ONE AND SAYS SO",
         function () {
-    assert.strictEqual(one.status, 200, String(one.raw).slice(0, 400));
+    assert.strictEqual(one.status, HttpStatus.OK, String(one.raw).slice(0,
+      400));
     const payload = JSON.parse(Buffer.from(one.body.document.payload,
                                            "base64url").toString("utf8"));
     assert.strictEqual(payload.kinds.length, 1, JSON.stringify(payload.kinds));
@@ -186,7 +190,8 @@ async function selections() {
     { policies: [{ kind: "password", name: "ptx-no-such-policy" }] });
   check("E. AN EXPORT NAMING A POLICY THE REALM DOES NOT STORE IS REFUSED, " +
         "AND NOTHING IS EXPORTED", function () {
-    assert.strictEqual(unknown.status, 400, String(unknown.raw).slice(0, 300));
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, String(unknown
+      .raw).slice(0, 300));
     assert.ok(!unknown.body.document && Array.isArray(unknown.body.missing),
               String(unknown.raw).slice(0, 300));
   });
@@ -196,7 +201,8 @@ async function selections() {
                           { document: whole.body.document });
   check("E. INSPECT LISTS EVERY PROFILE, MARKING ONE IT WOULD REPLACE",
         function () {
-    assert.strictEqual(seen.status, 200, String(seen.raw).slice(0, 300));
+    assert.strictEqual(seen.status, HttpStatus.OK, String(seen.raw).slice(0,
+      300));
     const byName = {};
     (seen.body.profiles || []).forEach(function (one) {
       byName[one.kind + "/" + one.name] = one;
@@ -210,14 +216,16 @@ async function selections() {
   const lowered = await call(IMPORTER, "POST",
                              "/policies/save-password-policy",
                              await passwordProfile(IMPORTER, 11));
-  assert.strictEqual(lowered.status, 200, String(lowered.raw).slice(0, 300));
+  assert.strictEqual(lowered.status, HttpStatus.OK, String(lowered.raw).slice(0,
+    300));
   const picked = await call(IMPORTER, "POST", "/policies/transfer/import",
     { document: whole.body.document,
       policies: [{ kind: "password", name: "ptx-strict" }] });
   const after = await call(IMPORTER, "GET", "/policies/transfer");
   const length = await minLengthIn(IMPORTER);
   check("E. AN IMPORT OF A SELECTION WRITES ONLY WHAT IT NAMES", function () {
-    assert.strictEqual(picked.status, 200, String(picked.raw).slice(0, 400));
+    assert.strictEqual(picked.status, HttpStatus.OK, String(picked.raw).slice(0,
+      400));
     assert.deepStrictEqual(picked.body.imported,
                            [{ kind: "password", names: ["ptx-strict"] }]);
     assert.ok((after.body.policies || []).some(function (one) {
@@ -232,7 +240,8 @@ async function selections() {
       policies: [{ kind: "password", name: "default" }] });
   check("E. AN IMPORT NAMING A PROFILE THE EXPORT DOES NOT CARRY IS REFUSED",
         function () {
-    assert.strictEqual(missing.status, 400, String(missing.raw).slice(0, 300));
+    assert.strictEqual(missing.status, HttpStatus.BAD_REQUEST, String(missing
+      .raw).slice(0, 300));
     assert.ok(Array.isArray(missing.body.missing) && !missing.body.needsTrust,
               String(missing.raw).slice(0, 300));
   });
@@ -272,7 +281,8 @@ async function refusedWith(id, path, payload, code, what) {
     }
   }
   check("F. " + what + " (400, " + code + " on the audit row)", function () {
-    assert.strictEqual(r.status, 400, String(r.raw).slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, String(r.raw).slice(0,
+      300));
     assert.ok(codes.indexOf(code) >= 0, "recorded: " + codes.join(","));
     assert.ok(String(r.raw).indexOf("STS-") < 0, "a code was sent");
   });
@@ -340,15 +350,17 @@ async function theCodes(doc, third) {
                                     { document: signed }) : null;
     check("G. pki.policyExportAlgorithm " + alg + " exports with that alg, " +
           "trusted by its own realm, the view naming it", function () {
-      assert.strictEqual(set.status, 200, String(set.raw).slice(0, 300));
+      assert.strictEqual(set.status, HttpStatus.OK, String(set.raw).slice(0,
+        300));
       assert.ok(String(view.raw).indexOf(alg) >= 0 &&
                 String(view.raw).indexOf("PRIVATE KEY") < 0,
                 String(view.raw).slice(0, 300));
-      assert.strictEqual(exported.status, 200,
+      assert.strictEqual(exported.status, HttpStatus.OK,
                          String(exported.raw).slice(0, 300));
       assert.strictEqual(JSON.parse(Buffer.from(signed.protected,
         "base64url").toString("utf8")).alg, alg);
-      assert.strictEqual(own.status, 200, String(own.raw).slice(0, 300));
+      assert.strictEqual(own.status, HttpStatus.OK, String(own.raw).slice(0,
+        300));
       assert.strictEqual(own.body.origin, "own");
     });
   }
@@ -363,7 +375,8 @@ async function test() {
   await realm(IMPORTER);
   const saved = await call(EXPORTER, "POST", "/policies/save-password-policy",
                            await passwordProfile(EXPORTER, 15));
-  assert.strictEqual(saved.status, 200, "saving the exporter's password " +
+  assert.strictEqual(saved.status, HttpStatus.OK,
+                     "saving the exporter's password " +
                      "profile answered " + saved.status + " " +
                      String(saved.raw).slice(0, 400));
 
@@ -372,7 +385,7 @@ async function test() {
   const doc = exported.body && exported.body.document;
   check("A. AN EXPORT IS A FLATTENED JWS CARRYING ITS WHOLE CHAIN",
         function () {
-    assert.strictEqual(exported.status, 200, String(exported.raw)
+    assert.strictEqual(exported.status, HttpStatus.OK, String(exported.raw)
       .slice(0, 400));
     assert.ok(doc && doc.protected && doc.payload && doc.signature,
               JSON.stringify(doc).slice(0, 300));
@@ -389,7 +402,8 @@ async function test() {
   const own = await call(EXPORTER, "POST", "/policies/transfer/inspect",
                          { document: doc });
   check("B. ITS OWN REALM TRUSTS IT, AFTER THE FULL CHECKS", function () {
-    assert.strictEqual(own.status, 200, String(own.raw).slice(0, 400));
+    assert.strictEqual(own.status, HttpStatus.OK, String(own.raw).slice(0,
+      400));
     assert.strictEqual(own.body.origin, "own");
     assert.strictEqual(own.body.trusted, true);
     assert.strictEqual(own.body.verdict.inForce, true,
@@ -402,7 +416,8 @@ async function test() {
   const refused = await call(IMPORTER, "POST", "/policies/transfer/import",
                              { document: altered, trustSigner: true });
   check("C. AN ALTERED EXPORT IS REFUSED, AND NOTHING IS ASKED", function () {
-    assert.strictEqual(refused.status, 400, String(refused.raw).slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, String(refused
+      .raw).slice(0, 300));
     assert.ok(!refused.body.needsTrust, JSON.stringify(refused.body)
       .slice(0, 300));
   });
@@ -415,12 +430,14 @@ async function test() {
       issuerFingerprint: "AB".repeat(32) });
   check("D. ANOTHER REALM IS ASKED FIRST, AND A YES IS ABOUT ONE CHAIN",
         function () {
-    assert.strictEqual(asked.status, 400, String(asked.raw).slice(0, 300));
+    assert.strictEqual(asked.status, HttpStatus.BAD_REQUEST, String(asked.raw)
+      .slice(0, 300));
     assert.strictEqual(asked.body.needsTrust, true);
     assert.ok(shown && shown.origin === "foreign" &&
               shown.realm === EXPORTER && shown.issuerFingerprint,
               JSON.stringify(shown).slice(0, 300));
-    assert.strictEqual(wrong.status, 400, String(wrong.raw).slice(0, 300));
+    assert.strictEqual(wrong.status, HttpStatus.BAD_REQUEST, String(wrong.raw)
+      .slice(0, 300));
   });
 
   const yes = await call(IMPORTER, "POST", "/policies/transfer/import",
@@ -432,7 +449,8 @@ async function test() {
                            { document: doc });
   check("D. THE YES IMPORTS, TRUSTS THAT CHAIN FOR POLICY IMPORTS, AND THE " +
         "NEXT IMPORT ASKS NOTHING", function () {
-    assert.strictEqual(yes.status, 200, String(yes.raw).slice(0, 400));
+    assert.strictEqual(yes.status, HttpStatus.OK, String(yes.raw).slice(0,
+      400));
     assert.strictEqual(yes.body.trustAdded.length, 3,
                        JSON.stringify(yes.body.trustAdded).slice(0, 300));
     assert.ok(String(trust.raw).indexOf(shown.issuerFingerprint) >= 0 &&
@@ -440,7 +458,8 @@ async function test() {
               String(trust.raw).slice(0, 300));
     assert.strictEqual(length, 15, "the importer's minimum length is " +
                        length);
-    assert.strictEqual(again.status, 200, String(again.raw).slice(0, 300));
+    assert.strictEqual(again.status, HttpStatus.OK, String(again.raw).slice(0,
+      300));
     assert.strictEqual(again.body.origin, "trusted");
   });
   await selections();

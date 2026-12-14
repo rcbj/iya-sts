@@ -46,6 +46,7 @@ import WebSurface = require('../common/web_surface');
 import WebPage = require('../common/web_page');
 import WebTransactions = require('../common/web_transactions');
 import GnapInteractPages = require('./web_gnap_interact_pages');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -154,7 +155,7 @@ class GnapInteractSurface extends WebSurface {
       this.env.location.assign(String(json.location));
       return;
     }
-    if ((answer.status !== 200 || json.ok === false) && !json.view) {
+    if ((answer.status !== HttpStatus.OK || json.ok === false) && !json.view) {
       this.view = null;
       this.drawProblem(this.refusal('refusals.web.notDrawnTitle', {},
                                     'This page could not be drawn'),
@@ -229,7 +230,7 @@ class GnapInteractSurface extends WebSurface {
     let rows = this.indexRows;
     if (!rows) {
       const index = await this.publicJson('GET', this.options.api);
-      if (index.status !== 200 || !index.json) {
+      if (index.status !== HttpStatus.OK || !index.json) {
         return false;
       }
       rows = index.json.operations || [];
@@ -399,7 +400,7 @@ class GnapInteractSurface extends WebSurface {
         // the next act tries again.
         return;
       }
-      if (!index || index.status !== 200 || !index.json) {
+      if (!index || index.status !== HttpStatus.OK || !index.json) {
         return;
       }
       rows = index.json.operations || [];
@@ -419,7 +420,7 @@ class GnapInteractSurface extends WebSurface {
     try {
       const answer = await this.dispatch('/gnap-api/transactions/status',
         { statusHandle: handle });
-      return answer && answer.status === 200 && answer.json &&
+      return answer && answer.status === HttpStatus.OK && answer.json &&
         answer.json.ok === true ? answer.json : null;
     } catch (e) {
       // The status ask is how a lost call is described. Its own failure

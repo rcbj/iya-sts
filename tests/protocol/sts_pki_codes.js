@@ -33,6 +33,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const forge = require("node-forge");
 const K = require("./oauth_wire_kit.js").kit("sts_pki_codes");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const FLOOR = 8;
@@ -46,7 +47,7 @@ function check(what, fn) {
 function refused(what, out, code) {
   log.debug("Entering refused(). " + code);
   check(what + " (" + code + ")", function () {
-    assert.ok(out.answer.status >= 400, K.shown(out.answer));
+    assert.ok(out.answer.status >= HttpStatus.BAD_REQUEST, K.shown(out.answer));
     assert.ok(out.rose >= 1, code + " rows: " + out.rose + "; " +
               K.shown(out.answer));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(out.answer.text), "a code was sent");
@@ -95,7 +96,8 @@ async function build() {
   check("A1. an alternative key algorithm that is no post-quantum " +
         "signature algorithm is refused, the values it takes named",
         function () {
-    assert.strictEqual(alt.answer.status, 400, K.shown(alt.answer));
+    assert.strictEqual(alt.answer.status, HttpStatus.BAD_REQUEST, K.shown(alt
+      .answer));
     assert.ok(/ml-dsa-65/.test(alt.answer.text), K.shown(alt.answer));
     assert.ok(alt.rose >= 1, "STS-API-0009 rows: " + alt.rose);
   });
@@ -147,7 +149,7 @@ async function pins() {
               privateKeyPem: signer.privatePem } });
   const kid = String((pinned.json && pinned.json.kid) || "");
   check("C1. the RS256 key is pinned", function () {
-    assert.strictEqual(pinned.status, 200, K.shown(pinned));
+    assert.strictEqual(pinned.status, HttpStatus.OK, K.shown(pinned));
     assert.ok(/^sts-pinned-/.test(kid), kid);
   });
   const id = "pkc-" + K.STAMP;
@@ -165,7 +167,7 @@ async function pins() {
   })[0];
   check("C2. with pki.pinnedSignerLeadMinutes 0 the next access token is " +
         "signed by the pinned key at once", function () {
-    assert.strictEqual(token.status, 200, K.shown(token));
+    assert.strictEqual(token.status, HttpStatus.OK, K.shown(token));
     assert.strictEqual(kidOf(at), kid, "signed by " + kidOf(at));
   });
   check("C3. and it verifies under the published JWK", function () {

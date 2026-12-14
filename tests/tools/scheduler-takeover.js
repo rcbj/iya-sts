@@ -47,6 +47,7 @@ const trust = require('./trust.js');
 
 const log = require('bunyan').createLogger({ name: 'scheduler-takeover',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../../common/http_status');
 
 async function request(url, options, body) {
   log.debug('Entering request().');
@@ -104,7 +105,7 @@ async function patiently(url, options, body) {
   for (let i = 0; i < 12; i++) {
     try {
       const r = await request(url, options, body);
-      if (r.status < 500) {
+      if (r.status < HttpStatus.INTERNAL_SERVER_ERROR) {
         log.debug('Leaving patiently().');
         return r;
       }
@@ -128,7 +129,7 @@ async function report(base, job) {
   log.debug('Entering report().');
   const r = await patiently(base + '/admin-api/scheduler?per=500' +
                             (job ? '&job=' + encodeURIComponent(job) : ''));
-  if (r.status !== 200 || !r.json) {
+  if (r.status !== HttpStatus.OK || !r.json) {
     log.debug('Leaving report(). Refused.');
     throw new Error('GET /admin-api/scheduler answered ' + r.status + ' ' +
                     r.text.slice(0, 300));
@@ -144,7 +145,7 @@ async function runById(base, runId) {
   log.debug('Entering runById(). ' + runId);
   const r = await patiently(base + '/admin-api/scheduler?run=' +
                             encodeURIComponent(runId));
-  if (r.status !== 200 || !r.json) {
+  if (r.status !== HttpStatus.OK || !r.json) {
     log.debug('Leaving runById(). Refused.');
     throw new Error('GET /admin-api/scheduler?run= answered ' + r.status +
                     ' ' + r.text.slice(0, 300));
@@ -248,7 +249,8 @@ async function after(base, stopped) {
   const queued = await patiently(base + '/admin-api/scheduler/run',
     { method: 'POST', headers: { 'content-type': 'application/json' } },
     JSON.stringify({ job: 'scheduler.history' }));
-  if (queued.status !== 202 || !queued.json || !queued.json.runId) {
+  if (queued.status !== HttpStatus.ACCEPTED || !queued.json || !queued.json
+    .runId) {
     fail('queueing a run of scheduler.history answered ' + queued.status +
          ' ' + queued.text.slice(0, 300));
   }

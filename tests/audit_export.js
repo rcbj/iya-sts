@@ -30,6 +30,7 @@ delete process.env.CONFIG_FILE;
 
 const childProcess = require('child_process');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_AUDIT_EXPORT_CHILD';
@@ -158,7 +159,8 @@ function fakeTransport(script) {
           destroy: function () {},
           on: function (ev, fn) {
             if (ev === 'data' && answered.body != null &&
-                !(status >= 300 && status < 400)) {
+                !(status >= HttpStatus.MULTIPLE_CHOICES &&
+                  status < HttpStatus.BAD_REQUEST)) {
               const raw = typeof answered.body === 'string'
                 ? answered.body : JSON.stringify(answered.body);
               fn(Buffer.from(raw));
@@ -381,16 +383,19 @@ async function staticForms(AuditExport, base, t) {
           'S10. any other path gains /ack, and the query is dropped',
           AuditExport.ackUrl(other));
   const rejected = AuditExport.classifyHttp(
-    { status: 400, json: null, retryAfterMs: 0 }, false);
+    { status: HttpStatus.BAD_REQUEST, json: null, retryAfterMs: 0 }, false);
   const redirected = AuditExport.classifyHttp(
-    { status: 302, code: 'STS-AUDIT-0014', why: 'redirect',
+    { status: HttpStatus.FOUND, code: 'STS-AUDIT-0014', why: 'redirect',
       retryAfterMs: 0, json: null }, false);
   const collectorCode = AuditExport.classifyHttp(
-    { status: 200, json: { code: 4, ackId: 9 }, retryAfterMs: 0 }, true);
+    { status: HttpStatus.OK, json: { code: 4, ackId: 9 }, retryAfterMs: 0 },
+      true);
   const waiting = AuditExport.classifyHttp(
-    { status: 200, json: { code: 0, ackId: 9 }, retryAfterMs: 0 }, true);
+    { status: HttpStatus.OK, json: { code: 0, ackId: 9 }, retryAfterMs: 0 },
+      true);
   const limited = AuditExport.classifyHttp(
-    { status: 429, json: null, retryAfterMs: 2000, why: 'slow' }, false);
+    { status: HttpStatus.TOO_MANY_REQUESTS, json: null, retryAfterMs: 2000, why:
+      'slow' }, false);
   t.check(rejected.kind === 'permanent' &&
           rejected.code === 'STS-AUDIT-0015' &&
           redirected.kind === 'pause' &&
@@ -1312,7 +1317,7 @@ async function httpDelivery(AuditExport, base, codes, t) {
   log.debug("Entering httpDelivery().");
   const redirect = fakeTransport(function () {
     return {
-      status: 302,
+      status: HttpStatus.FOUND,
       headers: { location: 'https://evil.example/taken' }
     };
   });
@@ -1377,7 +1382,7 @@ async function httpDelivery(AuditExport, base, codes, t) {
           'H1b. the pinned lookup answers a list to { all: true } and the ' +
           'address otherwise, always the checked one', JSON.stringify(asked));
   const rejected = fakeTransport(function () {
-    return { status: 400, body: 'no' };
+    return { status: HttpStatus.BAD_REQUEST, body: 'no' };
   });
   const rejector = makeExporter(AuditExport, base, {
     dns: scriptedDns(dnsTable), https: rejected
@@ -1393,9 +1398,9 @@ async function httpDelivery(AuditExport, base, codes, t) {
   const hec = fakeTransport(function (one) {
     const target = String(one.options.path || '');
     if (target.indexOf('/ack') >= 0) {
-      return { status: 200, body: { acks: { '7': acked } } };
+      return { status: HttpStatus.OK, body: { acks: { '7': acked } } };
     }
-    return { status: 200, body: { code: 0, ackId: 7 } };
+    return { status: HttpStatus.OK, body: { code: 0, ackId: 7 } };
   });
   const rows = fakeAudit([auditRow(1), auditRow(2)]);
   const cursors = memoryMap();

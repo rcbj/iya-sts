@@ -55,6 +55,7 @@ const childProcess = require('child_process');
 const https = require('https');
 const nodeCrypto = require('crypto');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_XACML_PEP_PROXY_CHILD';
@@ -660,13 +661,13 @@ async function childBody() {
   config.setOverride('xacml.pepAuthentication', 'either');
   let r = await request(port, 'POST', PREFIX + '/xacml/pep/register',
                         pepCred, { version: 'test' });
-  t.check(r.status === 201 || r.status === 200,
+  t.check(r.status === HttpStatus.CREATED || r.status === HttpStatus.OK,
           'B1. the PEP registers in the realm, its identity a service ' +
           'account (#1760: the mTLS door is no service-account door)',
           brief(r));
   const NAME = r.json ? r.json.name : '';
   const before = await request(port, 'GET', PULL, pepCred);
-  t.check(before.status === 200 && before.json &&
+  t.check(before.status === HttpStatus.OK && before.json &&
           before.json.configured === false && !before.json.proxy &&
           before.json.pep === NAME && closedTo(before.json, 'pull') &&
           before.headers['cache-control'] === 'no-store',
@@ -686,7 +687,7 @@ async function childBody() {
   const row = inRealm(function () {
     return peps.read(NAME);
   });
-  t.check(r.status === 200 && row && row.proxy &&
+  t.check(r.status === HttpStatus.OK && row && row.proxy &&
           JSON.parse(row.proxy).routes.length === 2 && row.decisions === 3,
           'B2. a re-registration and a heartbeat keep xacmlPepProxy', row &&
           String(row.proxy).slice(0, 120));
@@ -699,7 +700,8 @@ async function childBody() {
   const hosted = inRealm(function () {
     return peps.read(NAME);
   });
-  t.check(r.status === 200 && hosted && hosted.hostname === 'xacml-pep' &&
+  t.check(r.status === HttpStatus.OK && hosted && hosted
+    .hostname === 'xacml-pep' &&
           hosted.proxy === row.proxy,
           'B2h. a heartbeat carrying a hostname is kept', brief(r));
   r = await request(port, 'POST', PREFIX + '/xacml/pep/heartbeat', pepCred,
@@ -707,7 +709,8 @@ async function childBody() {
   const refusedHost = inRealm(function () {
     return peps.read(NAME);
   });
-  t.check(r.status === 400 && refusedHost.hostname === 'xacml-pep' &&
+  t.check(r.status === HttpStatus.BAD_REQUEST && refusedHost
+    .hostname === 'xacml-pep' &&
           refusedHost.decisions === 3,
           'B2h. an IP literal as a hostname is refused 400 and writes ' +
           'nothing', brief(r));
@@ -743,7 +746,7 @@ async function childBody() {
   });
   const held = health && health.signals;
   const keys = held ? Object.keys(held).sort().join(',') : '';
-  t.check(r.status === 200 && held && keys ===
+  t.check(r.status === HttpStatus.OK && held && keys ===
             'at,healthy,librarySessions,mostConsecutiveFailures,' +
             'oldestSuccessAgeMs,pollIntervalMs,receivers,sessionsEnded,' +
             'setsAccepted,setsRefused,stale,staleAfterMs' &&
@@ -771,7 +774,7 @@ async function childBody() {
   health = inRealm(function () {
     return peps.read(NAME);
   });
-  t.check(r.status === 200 && health && health.signals &&
+  t.check(r.status === HttpStatus.OK && health && health.signals &&
           health.signals.receivers === 2 && health.decisions === 5,
           'B7. a heartbeat without signals (an older PEP, or the pull\'s ' +
           'own) keeps the last snapshot', JSON.stringify(health &&
@@ -792,7 +795,7 @@ async function childBody() {
   health = inRealm(function () {
     return peps.read(NAME);
   });
-  t.check(r.status === 200 && health && health.signals === null &&
+  t.check(r.status === HttpStatus.OK && health && health.signals === null &&
           health.proxy,
           'B9. a heartbeat with signals: null clears it, and keeps the ' +
           'proxy', JSON.stringify(health && health.signals));
@@ -840,7 +843,8 @@ async function childBody() {
   // -------------------------------------------------------------------------
   let since = marks.length;
   r = await request(port, 'GET', PULL, null);
-  t.check(r.status === 403 && markedSince(since, 'STS-XACML-0007'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-XACML-0007'),
           'C2. the pull is behind the gate: no certificate is 403 ' +
           '(STS-XACML-0007)', brief(r));
   const pulled = await request(port, 'GET', PULL, pepCred);
@@ -850,7 +854,7 @@ async function childBody() {
           'C1b. the pull names this service\'s cookies, which the proxy ' +
           'never forwards upstream', JSON.stringify(body.realm &&
             body.realm.serviceCookiePrefixes));
-  t.check(pulled.status === 200 && body.configured === true &&
+  t.check(pulled.status === HttpStatus.OK && body.configured === true &&
           body.proxy && body.proxy.upstream === example().upstream &&
           closedTo(body, 'pull') && closedTo(body.realm, 'realm') &&
           body.realm.signingCertificates.length > 0 &&
@@ -872,9 +876,11 @@ async function childBody() {
           'C4. the ETag is the sync token', pulled.headers.etag);
   r = await request(port, 'GET', PULL + '?since=' +
                     encodeURIComponent(body.syncToken), pepCred);
-  t.check(r.status === 304, 'C5. an unchanged pull answers 304', brief(r));
+  t.check(r.status === HttpStatus.NOT_MODIFIED,
+          'C5. an unchanged pull answers 304', brief(r));
   r = await request(port, 'GET', PULL + '?since=stale-token', pepCred);
-  t.check(r.status === 200, 'C6. a stale since is answered whole', brief(r));
+  t.check(r.status === HttpStatus.OK, 'C6. a stale since is answered whole',
+          brief(r));
   inRealm(function () {
     store.write('ppx-root', xml.writePolicy(alfa.parse([
       'namespace ppx {',
@@ -898,7 +904,8 @@ async function childBody() {
   });
   r = await request(port, 'GET', PULL + '?since=' +
                     encodeURIComponent(body.syncToken), pepCred);
-  t.check(r.status === 200 && r.json && r.json.syncToken !== body.syncToken &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.syncToken !== body
+    .syncToken &&
           r.json.proxy.upstreamTimeoutMs === 5000,
           'C8. a configuration change moves the token', brief(r));
   // AN LDAPMODIFY WRITES A VALUE THE GRAMMAR REFUSES.
@@ -906,7 +913,7 @@ async function childBody() {
     peps.setProxy(NAME, JSON.stringify({ upstream: 'ftp://nope' }));
   });
   r = await request(port, 'GET', PULL, pepCred);
-  t.check(r.status === 200 && r.json && r.json.configured === false &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.configured === false &&
           !r.json.proxy && /does not validate/.test(r.json.note),
           'C9. a stored value that does not validate is pulled as ' +
           'configured: false', brief(r));
@@ -918,7 +925,7 @@ async function childBody() {
     peps.setProxy(NAME, JSON.stringify(storedReserved));
   });
   r = await request(port, 'GET', PULL, pepCred);
-  t.check(r.status === 200 && r.json && r.json.configured === false &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.configured === false &&
           !r.json.proxy && /does not validate/.test(r.json.note),
           'C9b. a stored route under /.iya-pep/ is pulled as configured: ' +
           'false (STS-XACML-0200 in the log)', brief(r));
@@ -935,14 +942,15 @@ async function childBody() {
     since = marks.length;
     r = await request(port, 'POST', PREFIX + '/xacml/pep/' + doors[i], null,
                       {});
-    t.check(r.status === 403 && markedSince(since, 'STS-XACML-0007'),
+    t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+      'STS-XACML-0007'),
             'D1.' + (i + 1) + ' /xacml/pep/' + doors[i] + ' with no ' +
             'certificate is 403 (STS-XACML-0007)', brief(r));
   }
   const BASIC = PREFIX + '/xacml/pep/basic';
   r = await request(port, 'POST', BASIC, pepCred,
                     { username: 'ppxalice', password: 'anything' });
-  t.check(r.status === 200 && r.json && r.json.valid === true &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.valid === true &&
           r.json.username === 'ppxalice' && /^urn:uuid:/.test(r.json.sub) &&
           closedTo(r.json, 'basic') &&
           r.headers['cache-control'] === 'no-store',
@@ -951,12 +959,12 @@ async function childBody() {
   since = marks.length;
   r = await request(port, 'POST', BASIC, pepCred,
                     { username: 'ppxalice', password: 'invalid' });
-  t.check(r.status === 200 && r.json &&
+  t.check(r.status === HttpStatus.OK && r.json &&
           JSON.stringify(r.json) === '{"valid":false}',
           'D3. Basic: the reserved password is { valid: false } and nothing ' +
           'else', brief(r));
   r = await request(port, 'POST', BASIC, pepCred, { username: 'ppxalice' });
-  t.check(r.status === 400 && closedTo(r.json, 'error'),
+  t.check(r.status === HttpStatus.BAD_REQUEST && closedTo(r.json, 'error'),
           'D4. Basic: a body with no password is 400', brief(r));
 
   const INTROSPECT = PREFIX + '/xacml/pep/introspect';
@@ -966,7 +974,7 @@ async function childBody() {
     { 'content-type': 'application/x-www-form-urlencoded' });
   const accessToken = tokenAnswer.json && tokenAnswer.json.access_token;
   r = await request(port, 'POST', INTROSPECT, pepCred, { token: accessToken });
-  t.check(accessToken && r.status === 200 && r.json &&
+  t.check(accessToken && r.status === HttpStatus.OK && r.json &&
           r.json.active === true && r.json.client_id === 'ppx-client' &&
           closedTo(r.json, 'introspect'),
           'D7. introspection: a token this realm issued is active, with ' +
@@ -974,10 +982,12 @@ async function childBody() {
           brief(tokenAnswer));
   r = await request(port, 'POST', INTROSPECT, pepCred,
                     { token: 'not.a.token' });
-  t.check(r.status === 200 && JSON.stringify(r.json) === '{"active":false}',
+  t.check(r.status === HttpStatus.OK && JSON.stringify(r
+    .json) === '{"active":false}',
           'D8. introspection: a forged token is { active: false }', brief(r));
   r = await request(port, 'POST', INTROSPECT, pepCred, {});
-  t.check(r.status === 400, 'D9. introspection: no token is 400', brief(r));
+  t.check(r.status === HttpStatus.BAD_REQUEST,
+          'D9. introspection: no token is 400', brief(r));
 
   const SAML = PREFIX + '/xacml/pep/saml';
   const issuer = body.realm.issuer;
@@ -992,7 +1002,7 @@ async function childBody() {
   };
   r = await request(port, 'POST', SAML, pepCred,
                     { assertion: b64(signed), audience: AUDIENCE });
-  t.check(r.status === 200 && r.json && r.json.valid === true &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.valid === true &&
           r.json.subject && r.json.issuer === issuer &&
           r.json.sessionIndex === 'sx-1' && r.json.notOnOrAfter &&
           closedTo(r.json, 'saml'),
@@ -1104,14 +1114,15 @@ async function childBody() {
                               { key: 'ppx-key-1', cookie: false });
   });
   r = await request(port, 'POST', SESSION, pepCred, { sid: started.id });
-  t.check(r.status === 200 && r.json && r.json.live === true &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.live === true &&
           r.json.username === 'ppxalice' && closedTo(r.json, 'session'),
           'D16. session: a live session is live, with its person', brief(r));
   inRealm(function () {
     authn.endSessionById(started.id, 'test');
   });
   r = await request(port, 'POST', SESSION, pepCred, { sid: started.id });
-  t.check(r.status === 200 && JSON.stringify(r.json) === '{"live":false}',
+  t.check(r.status === HttpStatus.OK && JSON.stringify(r
+    .json) === '{"live":false}',
           'D17. session: after a sign-out it is { live: false }', brief(r));
 
   // -------------------------------------------------------------------------
@@ -1148,7 +1159,7 @@ async function childBody() {
   });
   r = await request(port, 'GET', PULL + '?since=' +
                     encodeURIComponent(String(tokenBefore)), pepCred);
-  t.check(rotated && rotated.ok && r.status === 200 && r.json &&
+  t.check(rotated && rotated.ok && r.status === HttpStatus.OK && r.json &&
           r.json.syncToken !== tokenBefore &&
           r.json.realm.clients['ppx-web'].clientSecret !== WEB_SECRET,
           'E3. a regenerated secret moves the token and reaches the pull',
@@ -1373,7 +1384,7 @@ async function childBody() {
   r = await request(port, 'POST', BASIC, pepCred,
                     { username: 'ppxalice', password: 'anything' });
   const ticket = r.json && r.json.ticket;
-  t.check(r.status === 200 && typeof ticket === 'string' &&
+  t.check(r.status === HttpStatus.OK && typeof ticket === 'string' &&
           /^[A-Za-z0-9_-]{43}$/.test(ticket) && closedTo(r.json, 'basic'),
           'H3. a valid Basic answers an opaque ticket', brief(r));
   const heldTicket = inRealm(function () {
@@ -1390,7 +1401,7 @@ async function childBody() {
   // MODE HEADERS.
   r = await request(port, 'POST', IDENTITY, pepCred,
     { route: 'api', evidence: { kind: 'ticket', value: ticket } });
-  t.check(r.status === 200 && r.json && r.json.claims &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.claims &&
           r.json.claims.username === 'ppxalice' &&
           Array.isArray(r.json.claims.groups) &&
           Object.keys(r.json).join(',') === 'claims' &&
@@ -1402,14 +1413,15 @@ async function childBody() {
   r = await request(port, 'POST', IDENTITY, pepCred,
     { route: 'api', evidence: { kind: 'ticket', value: ticket } ,
       claims: ['username'] });
-  t.check(r.status === 200 && r.json &&
+  t.check(r.status === HttpStatus.OK && r.json &&
           JSON.stringify(Object.keys(r.json.claims)) === '["username"]',
           'H6. headers: `claims` narrows to the route\'s claims', brief(r));
   since = marks.length;
   r = await request(port, 'POST', IDENTITY, pepCred,
     { route: 'api', evidence: { kind: 'ticket', value: ticket },
       claims: ['email'] });
-  t.check(r.status === 400 && markedSince(since, 'STS-XACML-0229') &&
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-XACML-0229') &&
           closedTo(r.json, 'error'),
           'H7. headers: a claim the route\'s headers do not name is 400 ' +
           '(STS-XACML-0229)', brief(r));
@@ -1422,7 +1434,8 @@ async function childBody() {
     return require(ROOT + '/oauth-oidc/oauth2').introspectionFor(issued);
   }) : {};
   const issuedAud = [].concat(issuedRead.aud || []);
-  t.check(r.status === 200 && r.json && r.json.tokenType === 'Bearer' &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json
+    .tokenType === 'Bearer' &&
           r.json.expiresIn > 0 && issuedRead.active === true &&
           issuedRead.username === 'ppxalice' &&
           issuedRead.client_id === 'ppx-api' &&
@@ -1437,7 +1450,7 @@ async function childBody() {
   // The token is evidence too: the headers route accepts it.
   r = await request(port, 'POST', IDENTITY, pepCred,
     { route: 'api', evidence: { kind: 'access_token', value: issued } });
-  t.check(r.status === 200 && r.json && r.json.claims &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.claims &&
           r.json.claims.username === 'ppxalice',
           'H9. an access token for the application is evidence for its ' +
           'headers route', brief(r));
@@ -1445,20 +1458,23 @@ async function childBody() {
   r = await request(port, 'POST', IDENTITY, pepCred,
     { route: 'api', evidence: { kind: 'access_token',
                                 value: 'eyJhbGciOiJub25lIn0.e30.' } });
-  t.check(r.status === 403 && markedSince(since, 'STS-XACML-0231'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-XACML-0231'),
           'H10. a forged access token is 403 (STS-XACML-0231)', brief(r));
   since = marks.length;
   r = await request(port, 'POST', IDENTITY, pepCred,
     { route: 'api', evidence: { kind: 'access_token',
                                 value: String(accessToken || '') } });
-  t.check(r.status === 403 && markedSince(since, 'STS-XACML-0231'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-XACML-0231'),
           'H11. a token of another client, about nobody, is 403 ' +
           '(STS-XACML-0231)', brief(r));
 
   since = marks.length;
   r = await request(port, 'POST', IDENTITY, pepCred,
     { route: 'sso', evidence: { kind: 'access_token', value: issued } });
-  t.check(r.status === 403 && markedSince(since, 'STS-XACML-0231'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-XACML-0231'),
           'H11b. a person\'s token for another application is 403 ' +
           '(STS-XACML-0231)', brief(r));
 
@@ -1471,7 +1487,7 @@ async function childBody() {
     { route: 'sso', evidence: { kind: 'saml_assertion', value: b64(forSp) } });
   const response = r.json && r.json.samlResponse
     ? Buffer.from(r.json.samlResponse, 'base64').toString('utf8') : '';
-  t.check(r.status === 200 && r.json && r.json.acsUrl === ACS &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.acsUrl === ACS &&
           r.json.notOnOrAfter && /<samlp:Response[^>]*Destination="/
             .test(response) && destinationOf(response) === ACS &&
           /Signature/.test(response) && response.indexOf('ppxalice') >= 0 &&
@@ -1482,20 +1498,22 @@ async function childBody() {
           'Response to its ACS, InResponseTo absent', brief(r).slice(0, 300));
   r = await request(port, 'POST', IDENTITY, pepCred,
     { route: 'sso', evidence: { kind: 'ticket', value: ticket } });
-  t.check(r.status === 200 && r.json && r.json.samlResponse,
+  t.check(r.status === HttpStatus.OK && r.json && r.json.samlResponse,
           'H13. saml: a ticket answers a Response too', brief(r).slice(0, 200));
   since = marks.length;
   r = await request(port, 'POST', IDENTITY, pepCred,
     { route: 'sso', evidence: { kind: 'saml_assertion',
                                 value: b64(signed) } });
-  t.check(r.status === 403 && markedSince(since, 'STS-XACML-0231'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-XACML-0231'),
           'H14. an assertion for another audience is 403 (STS-XACML-0231)',
           brief(r));
   since = marks.length;
   r = await request(port, 'POST', IDENTITY, pepCred,
     { route: 'sso', evidence: { kind: 'saml_assertion',
       value: b64(forSp.replace('ppxalice', 'ppxmallory')) } });
-  t.check(r.status === 403 && markedSince(since, 'STS-XACML-0231'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-XACML-0231'),
           'H15. an altered assertion is 403 (STS-XACML-0231)', brief(r));
 
   // A ROUTE AND A TICKET OF ANOTHER PEP.
@@ -1522,20 +1540,22 @@ async function childBody() {
   since = marks.length;
   r = await request(port, 'POST', IDENTITY, pepCred,
     { route: 'theirs', evidence: { kind: 'ticket', value: ticket } });
-  t.check(OTHER && OTHER !== NAME && r.status === 403 &&
+  t.check(OTHER && OTHER !== NAME && r.status === HttpStatus.FORBIDDEN &&
           markedSince(since, 'STS-XACML-0230'),
           'H16. a route of another PEP is 403 (STS-XACML-0230)',
           OTHER + ' ' + brief(r));
   since = marks.length;
   r = await request(port, 'POST', IDENTITY, otherCred,
     { route: 'theirs', evidence: { kind: 'ticket', value: ticket } });
-  t.check(r.status === 403 && markedSince(since, 'STS-XACML-0232'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-XACML-0232'),
           'H17. a ticket handed to another PEP is 403 (STS-XACML-0232)',
           brief(r));
   since = marks.length;
   r = await request(port, 'POST', IDENTITY, pepCred,
     { route: 'public', evidence: { kind: 'ticket', value: ticket } });
-  t.check(r.status === 403 && markedSince(since, 'STS-XACML-0230'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-XACML-0230'),
           'H18. a public route forwards nobody: 403 (STS-XACML-0230)',
           brief(r));
 
@@ -1552,25 +1572,28 @@ async function childBody() {
                              evidence: { kind: 'ticket', value: ticket } },
                            NAME, peps.read(NAME), base);
   });
-  t.check(expiredTicket.status === 403 &&
+  t.check(expiredTicket.status === HttpStatus.FORBIDDEN &&
           expiredTicket.code === 'STS-XACML-0232',
           'H19. a ticket past 120 s is refused (STS-XACML-0232)',
           JSON.stringify(expiredTicket));
   since = marks.length;
   r = await request(port, 'POST', IDENTITY, pepCred,
     { route: 'api', evidence: { kind: 'ticket', value: 'not-a-ticket' } });
-  t.check(r.status === 403 && markedSince(since, 'STS-XACML-0232'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-XACML-0232'),
           'H20. a ticket nobody was handed is 403 (STS-XACML-0232)',
           brief(r));
   since = marks.length;
   r = await request(port, 'POST', IDENTITY, pepCred,
     { route: 'api', evidence: { kind: 'password', value: 'x' } });
-  t.check(r.status === 400 && markedSince(since, 'STS-XACML-0229'),
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-XACML-0229'),
           'H21. an unknown evidence kind is 400 (STS-XACML-0229)', brief(r));
   since = marks.length;
   r = await request(port, 'POST', IDENTITY, null,
     { route: 'api', evidence: { kind: 'ticket', value: ticket } });
-  t.check(r.status === 403 && markedSince(since, 'STS-XACML-0007'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-XACML-0007'),
           'H22. the identity door is behind the gate (STS-XACML-0007)',
           brief(r));
 
@@ -1585,13 +1608,15 @@ async function childBody() {
   since = marks.length;
   r = await request(port, 'POST', IDENTITY, pepCred,
     { route: 'jwt', evidence: { kind: 'ticket', value: carolTicket } });
-  t.check(r.status === 403 && markedSince(since, 'STS-XACML-0234'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-XACML-0234'),
           'H23. jwt: the issuance policy\'s refusal is 403 (STS-XACML-0234)',
           brief(r));
   since = marks.length;
   r = await request(port, 'POST', IDENTITY, pepCred,
     { route: 'sso', evidence: { kind: 'ticket', value: carolTicket } });
-  t.check(r.status === 403 && markedSince(since, 'STS-XACML-0234'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-XACML-0234'),
           'H24. saml: the issuance policy\'s refusal is 403 (STS-XACML-0234)',
           brief(r));
 
@@ -1665,7 +1690,7 @@ async function childBody() {
     { route: 'api', evidence: { kind: 'access_token', value: issued },
       claims: ['amr'] });
   t.check(how.active === true && how.amr.length > 0 &&
-          r.status === 200 && r.json && r.json.claims &&
+          r.status === HttpStatus.OK && r.json && r.json.claims &&
           JSON.stringify(r.json.claims.amr) === JSON.stringify(how.amr),
           'H31. an access token\'s own amr is the claim the identity door ' +
           'answers', brief(r) + ' ' + JSON.stringify(how));
@@ -1684,14 +1709,16 @@ async function childBody() {
   const pepSettings = require(ROOT + '/xacml/xacml_pep_settings');
   const SETTINGS_PULL = PREFIX + '/xacml/pep/settings';
   let sp = await request(port, 'GET', SETTINGS_PULL, pepCred);
-  t.check(sp.status === 200 && sp.json && sp.json.configured === false &&
+  t.check(sp.status === HttpStatus.OK && sp.json && sp.json
+    .configured === false &&
           sp.json.settings === undefined && sp.json.pep === NAME &&
           sp.headers['cache-control'] === 'no-store' &&
           sp.headers.etag === '"' + sp.json.syncToken + '"',
           'S1. a PEP with no managed settings pulls configured: false, ' +
           'no-store, with an ETag', brief(sp));
   r = await request(port, 'GET', SETTINGS_PULL, null);
-  t.check(r.status === 401 || r.status === 403,
+  t.check(r.status === HttpStatus.UNAUTHORIZED || r
+    .status === HttpStatus.FORBIDDEN,
           'S2. the settings pull is behind the PEP gate', brief(r));
   const setS = inRealm(function () {
     return adminActions.xacmlAction({ action: 'set-pep-settings', name: NAME,
@@ -1708,7 +1735,8 @@ async function childBody() {
           'else', JSON.stringify(setS));
   const firstToken = sp.json && sp.json.syncToken;
   sp = await request(port, 'GET', SETTINGS_PULL, pepCred);
-  t.check(sp.status === 200 && sp.json && sp.json.configured === true &&
+  t.check(sp.status === HttpStatus.OK && sp.json && sp.json
+    .configured === true &&
           sp.json.settings && sp.json.settings.bias === 'permit-biased' &&
           sp.json.settings.pip === false &&
           Object.keys(sp.json.settings).length === 6 &&
@@ -1717,7 +1745,7 @@ async function childBody() {
           brief(sp));
   r = await request(port, 'GET', SETTINGS_PULL + '?since=' +
                     encodeURIComponent(sp.json.syncToken), pepCred);
-  t.check(r.status === 304,
+  t.check(r.status === HttpStatus.NOT_MODIFIED,
           'S5. ?since= the token it holds answers 304', brief(r));
   // Every refusal, by its code; nothing is written by any of them.
   const settingRefusals = [
@@ -1864,7 +1892,7 @@ async function childBody() {
     return peps.read(NAME);
   });
   const inUse = row2 && row2.settingsInUse;
-  t.check(r.status === 200 && row2 && row2.settings &&
+  t.check(r.status === HttpStatus.OK && row2 && row2.settings &&
           JSON.parse(row2.settings).pollIntervalMs === 8000 && inUse &&
           Object.keys(inUse.values).sort().join(',') ===
             'bias,notifyUrl,pollIntervalMs' &&
@@ -2052,7 +2080,7 @@ async function childBody() {
           'L1. set-pep-listener defines one from the form, normalised',
           JSON.stringify(setL));
   sp = await request(port, 'GET', SETTINGS_PULL, pepCred);
-  t.check(sp.status === 200 && Array.isArray(sp.json.listeners) &&
+  t.check(sp.status === HttpStatus.OK && Array.isArray(sp.json.listeners) &&
           sp.json.listeners.length === 1 && sp.json.listeners[0].id === 'pub' &&
           !/privateKey/.test(sp.text),
           'L2. the settings pull carries the definition, and no key',
@@ -2144,7 +2172,7 @@ async function childBody() {
     return peps.read(NAME);
   });
   const lu = row2 && row2.listenersInUse;
-  t.check(r.status === 200 && lu && lu.listeners.length === 2 &&
+  t.check(r.status === HttpStatus.OK && lu && lu.listeners.length === 2 &&
           lu.listeners[1].reason === 'other' &&
           lu.listeners[1].certificate.subject === 'CN=ppxpep' &&
           lu.listeners[1].certificate.issuer === '' &&
@@ -2220,7 +2248,7 @@ async function childBody() {
     .map(function (one) {
       return one.id + '=' + one.enable;
     }).join(',');
-  t.check(r.status === 200 && offRow.listenersInUse &&
+  t.check(r.status === HttpStatus.OK && offRow.listenersInUse &&
           offRow.listenersInUse.listeners[0].reason === 'http-off' &&
           offRow.listenersInUse.listeners[0].state === 'off' &&
           onOff && onOff.ok &&
@@ -2246,7 +2274,7 @@ async function childBody() {
                                 { listener: 'pub', csr: csrPem });
   const leaf = issuedL.json && issuedL.json.certificatePem
     ? new nodeCrypto.X509Certificate(issuedL.json.certificatePem) : null;
-  t.check(issuedL.status === 200 && issuedL.json.issued === true &&
+  t.check(issuedL.status === HttpStatus.OK && issuedL.json.issued === true &&
           !('ok' in issuedL.json) &&
           issuedL.headers['cache-control'] === 'no-store' &&
           !/PRIVATE KEY/.test(issuedL.text) && leaf &&
@@ -2270,7 +2298,7 @@ async function childBody() {
           'with no ok member', certWrong.join('; '));
   const againL = await request(port, 'POST', CERT, pepCred,
                                { listener: 'pub', csr: csrPem });
-  t.check(againL.status === 200 && againL.json.issued === false &&
+  t.check(againL.status === HttpStatus.OK && againL.json.issued === false &&
           againL.json.serialHex === issuedL.json.serialHex,
           'L10. the same key again is answered the certificate held',
           brief(againL));
@@ -2280,8 +2308,10 @@ async function childBody() {
                                 { listener: 'pub', csr: 'not a request' });
   const anonL = await request(port, 'POST', CERT, null,
                               { listener: 'pub', csr: csrPem });
-  t.check(noSuchL.status === 400 && badCsrL.status === 400 &&
-          (anonL.status === 401 || anonL.status === 403),
+  t.check(noSuchL.status === HttpStatus.BAD_REQUEST && badCsrL
+    .status === HttpStatus.BAD_REQUEST &&
+          (anonL.status === HttpStatus.UNAUTHORIZED || anonL
+            .status === HttpStatus.FORBIDDEN),
           'L11. an unknown listener and an unreadable request are 400, and ' +
           'the door is behind the PEP gate',
           JSON.stringify([noSuchL.status, badCsrL.status, anonL.status]));
@@ -2614,7 +2644,7 @@ async function childBody() {
   });
   const streams = sview.peps[0].signals && sview.peps[0].signals.streams;
   const startedAgo = streams && Date.now() - Date.parse(streams[0].startedAt);
-  t.check(r.status === 200 && streams && streams.length === 2 &&
+  t.check(r.status === HttpStatus.OK && streams && streams.length === 2 &&
           startedAgo > 55000 && startedAgo < 120000 &&
           streams[0].polls === 7 && !('url' in streams[0]) &&
           streams[1].clientId === '' && streams[1].streamId === '' &&
@@ -2655,13 +2685,14 @@ async function childBody() {
   since = marks.length;
   r = await request(port, 'POST', BASIC, pepCred,
                     { username: 'ppxbob', password: PASSWORD });
-  t.check(r.status === 200 && JSON.stringify(r.json) === '{"valid":false}',
+  t.check(r.status === HttpStatus.OK && JSON.stringify(r
+    .json) === '{"valid":false}',
           'G1. product: the person\'s own password is { valid: false } at ' +
           'a door that cannot ask for the second factor everybody owes',
           brief(r));
   r = await request(port, 'POST', BASIC, pepCred,
     { username: 'ppxbob', password: String(prepared.app.password || '') });
-  t.check(r.status === 200 && r.json && r.json.valid === true &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.valid === true &&
           r.json.username === 'ppxbob',
           'G2. product: an app password scoped to xacml-pep is valid',
           brief(r));
@@ -2669,13 +2700,14 @@ async function childBody() {
   for (let i = 0; i < 200 && !blocked; i++) {
     const one = await request(port, 'POST', BASIC, pepCred,
                               { username: 'ppxbob', password: 'wrong-' + i });
-    if (one.status === 429) {
+    if (one.status === HttpStatus.TOO_MANY_REQUESTS) {
       blocked = one;
     } else if (JSON.stringify(one.json) !== '{"valid":false}') {
       blocked = { status: -1, text: one.text, json: null, headers: {} };
     }
   }
-  t.check(blocked && blocked.status === 429 && blocked.json &&
+  t.check(blocked && blocked.status === HttpStatus.TOO_MANY_REQUESTS && blocked
+    .json &&
           blocked.json.error === 'too_many_requests' &&
           blocked.json.retryAfterS > 0 &&
           closedTo(blocked.json, 'tooMany') &&
@@ -2684,7 +2716,7 @@ async function childBody() {
           'retryAfterS', blocked ? brief(blocked) : 'never blocked');
   r = await request(port, 'POST', BASIC, pepCred,
     { username: 'ppxbob', password: String(prepared.app.password || '') });
-  t.check(r.status === 429,
+  t.check(r.status === HttpStatus.TOO_MANY_REQUESTS,
           'G4. product: a right app password is still blocked while the ' +
           'door is', brief(r));
   inRealm(function () {

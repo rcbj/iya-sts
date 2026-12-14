@@ -57,12 +57,12 @@ Every post-quantum signature algorithm the service has a name for, on each surfa
 | SLH-DSA-SHA2-128f | SLH-DSA (FIPS 205) | — | — | [yes](#xml-signature) | [yes](#x509-certificates) | — | — | — | — |
 | SLH-DSA-SHA2-128s | SLH-DSA (FIPS 205) | `SLH-DSA-SHA2-128s` | — | [yes](#xml-signature) | [yes](#x509-certificates) | — | [yes](#http-message-signatures) | — | — |
 | ML-DSA-87-Ed448 | Composite ML-DSA | `ML-DSA-87-Ed448` | — | — | [yes](#x509-certificates) | — | [yes](#http-message-signatures) | — | — |
-| ML-DSA-87-ES384 | Composite ML-DSA | `ML-DSA-87-ES384` | `-57` | — | [yes](#x509-certificates) | [yes](#cms) | [yes](#http-message-signatures) | — | — |
-| ML-DSA-65-ES384 | Composite ML-DSA | `ML-DSA-65-ES384` | `-56` | — | [yes](#x509-certificates) | [yes](#cms) | [yes](#http-message-signatures) | — | — |
+| ML-DSA-87-ES384 | Composite ML-DSA | `ML-DSA-87-ES384` | `-57` | [yes](#xml-signature) | [yes](#x509-certificates) | [yes](#cms) | [yes](#http-message-signatures) | — | — |
+| ML-DSA-65-ES384 | Composite ML-DSA | `ML-DSA-65-ES384` | `-56` | [yes](#xml-signature) | [yes](#x509-certificates) | [yes](#cms) | [yes](#http-message-signatures) | — | — |
 | ML-DSA-65-Ed25519 | Composite ML-DSA | `ML-DSA-65-Ed25519` | — | — | [yes](#x509-certificates) | — | [yes](#http-message-signatures) | — | — |
-| ML-DSA-65-ES256 | Composite ML-DSA | `ML-DSA-65-ES256` | — | — | [yes](#x509-certificates) | [yes](#cms) | [yes](#http-message-signatures) | — | — |
-| ML-DSA-44-Ed25519 | Composite ML-DSA | `ML-DSA-44-Ed25519` | — | — | [yes](#x509-certificates) | — | [yes](#http-message-signatures) | — | — |
-| ML-DSA-44-ES256 | Composite ML-DSA | `ML-DSA-44-ES256` | — | — | [yes](#x509-certificates) | — | [yes](#http-message-signatures) | — | — |
+| ML-DSA-65-ES256 | Composite ML-DSA | `ML-DSA-65-ES256` | `-55` | — | [yes](#x509-certificates) | [yes](#cms) | [yes](#http-message-signatures) | — | — |
+| ML-DSA-44-Ed25519 | Composite ML-DSA | `ML-DSA-44-Ed25519` | `-58` | — | [yes](#x509-certificates) | — | [yes](#http-message-signatures) | — | — |
+| ML-DSA-44-ES256 | Composite ML-DSA | `ML-DSA-44-ES256` | `-54` | — | [yes](#x509-certificates) | — | [yes](#http-message-signatures) | — | — |
 | ML-DSA-44-RSA2048-PSS-SHA256 | Composite ML-DSA | — | — | — | [yes](#x509-certificates) | — | — | — | — |
 | ML-DSA-44-RSA2048-PKCS15-SHA256 | Composite ML-DSA | — | — | — | [yes](#x509-certificates) | — | — | — | — |
 | ML-DSA-65-RSA3072-PSS-SHA512 | Composite ML-DSA | — | — | — | [yes](#x509-certificates) | — | — | — | — |
@@ -123,8 +123,11 @@ The composite numbers are provisional: they are the ones draft-ietf-jose-pq-comp
 | ML-DSA-87 | ML-DSA (FIPS 204) | `-50` | yes | yes | yes | RFC 9964; FIPS 204 |
 | ML-DSA-65 | ML-DSA (FIPS 204) | `-49` | yes | yes | yes | RFC 9964; FIPS 204 |
 | ML-DSA-44 | ML-DSA (FIPS 204) | `-48` | yes | yes | yes | RFC 9964; FIPS 204 |
-| ML-DSA-87-ES384 | Composite ML-DSA | `-57` | yes | — | — | draft-ietf-jose-pq-composite-sigs-07; RFC 10073 |
-| ML-DSA-65-ES384 | Composite ML-DSA | `-56` | yes | — | — | draft-ietf-jose-pq-composite-sigs-07; RFC 10073 |
+| ML-DSA-87-ES384 | Composite ML-DSA | `-57` | yes | yes | yes | draft-ietf-jose-pq-composite-sigs-07; RFC 10073 |
+| ML-DSA-65-ES384 | Composite ML-DSA | `-56` | yes | yes | yes | draft-ietf-jose-pq-composite-sigs-07; RFC 10073 |
+| ML-DSA-65-ES256 | Composite ML-DSA | `-55` | yes | yes | yes | draft-ietf-jose-pq-composite-sigs-07; RFC 10073 |
+| ML-DSA-44-Ed25519 | Composite ML-DSA | `-58` | yes | yes | yes | draft-ietf-jose-pq-composite-sigs-07; RFC 10073 |
+| ML-DSA-44-ES256 | Composite ML-DSA | `-54` | yes | yes | yes | draft-ietf-jose-pq-composite-sigs-07; RFC 10073 |
 | ES512 | Classical | `-36` | yes | yes | yes | RFC 7518 section 3.4; RFC 9053 |
 | ES384 | Classical | `-35` | yes | yes | yes | RFC 7518 section 3.4; RFC 9053 |
 | ES256 | Classical | `-7` | yes | yes | yes | RFC 7518 section 3.4; RFC 9053 |
@@ -166,6 +169,8 @@ A weak algorithm (SHA-1, RIPEMD-160) is refused in product mode, and accepted in
 | SLH-DSA-SHA2-192s | SLH-DSA (FIPS 205) | `http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-192s` | yes | FIPS 205; draft-eastlake-rfc9231bis-xmlsec-uris |
 | SLH-DSA-SHA2-128f | SLH-DSA (FIPS 205) | `http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-128f` | yes | FIPS 205; draft-eastlake-rfc9231bis-xmlsec-uris |
 | SLH-DSA-SHA2-128s | SLH-DSA (FIPS 205) | `http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-128s` | yes | FIPS 205; draft-eastlake-rfc9231bis-xmlsec-uris |
+| ML-DSA-87-ES384 | Composite ML-DSA | `http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384` | yes | draft-ietf-jose-pq-composite-sigs-07; RFC 10073 |
+| ML-DSA-65-ES384 | Composite ML-DSA | `http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384` | yes | draft-ietf-jose-pq-composite-sigs-07; RFC 10073 |
 | ES512 | Classical | `http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512` | yes | RFC 7518 section 3.4; RFC 9053 |
 | ES384 | Classical | `http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384` | yes | RFC 7518 section 3.4; RFC 9053 |
 | ES256 | Classical | `http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256` | yes | RFC 7518 section 3.4; RFC 9053 |

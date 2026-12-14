@@ -68,6 +68,7 @@ const childProcess = require("child_process");
 // xmldsig.js reaches for the bare DOM globals a node process lacks
 // (sts_wstrust_signed_requests.js's note).
 const xmldom = require("@xmldom/xmldom");
+const HttpStatus = require('../../common/http_status');
 if (!global.DOMParser) {
   global.DOMParser = xmldom.DOMParser;
 }
@@ -257,7 +258,8 @@ async function refusal(id, label, opts, code, fault, query) {
     const r = got.answer;
     K.check(code + " (" + label + "), SOAP " + (soap11 ? "1.1" : "1.2") +
             " is wst:" + fault, function () {
-      assert.ok(r.status >= 400, r.status + " " + r.text.slice(0, 300));
+      assert.ok(r.status >= HttpStatus.BAD_REQUEST, r.status + " " + r.text
+        .slice(0, 300));
       assert.ok(W.carries(r.text, soap11, fault, ns),
                 "not wst:" + fault + " in its place: " + r.text.slice(0, 500));
       assert.ok(got.rose >= 1, "no new " + code + " row in " + id);
@@ -408,7 +410,8 @@ async function faults(P, D) {
       "/PublicKey</wst:KeyType>" });
   K.check("E1. the RSTR states Bearer when PublicKey was asked for",
           function () {
-            assert.strictEqual(asked.status, 200, asked.text.slice(0, 300));
+            assert.strictEqual(asked.status, HttpStatus.OK, asked.text.slice(0,
+              300));
             assert.ok(asked.text.indexOf(W.WST + "/Bearer</wst:KeyType>") >
                       0, asked.text.slice(0, 400));
             assert.ok(asked.text.indexOf("/PublicKey") < 0);
@@ -427,7 +430,8 @@ async function faults(P, D) {
           "wst:InvalidRequest (STS-WSTRUST-0081), and nothing is issued",
           function () {
             assert.ok(certificate, "no certificate in the request");
-            assert.strictEqual(unsignedAsk.status, 500,
+            assert.strictEqual(unsignedAsk.status,
+                               HttpStatus.INTERNAL_SERVER_ERROR,
                                unsignedAsk.text.slice(0, 300));
             assert.ok(W.carries(unsignedAsk.text, false, "InvalidRequest",
                                 W.WST) &&
@@ -449,7 +453,8 @@ async function faults(P, D) {
   K.check("E3. a signed request's own token is the recipient; the " +
           "AppliesTo's application chooses the cipher; the answer announces " +
           "its EncryptedKey in a security header", function () {
-    assert.strictEqual(encrypted.status, 200, encrypted.text.slice(0, 300));
+    assert.strictEqual(encrypted.status, HttpStatus.OK, encrypted.text.slice(0,
+      300));
     assert.ok(/EncryptedData/.test(encrypted.text) &&
               !/EncryptedAssertion/.test(encrypted.text) &&
               /xmlenc11#aes128-gcm/.test(encrypted.text),
@@ -607,13 +612,14 @@ async function integrity(P, D) {
           "signed, unsigned, is wsse:FailedCheck (STS-WSTRUST-0084)",
           function () {
             const r = unsigned.answer;
-            assert.strictEqual(r.status, 500, r.text.slice(0, 300));
+            assert.strictEqual(r.status, HttpStatus.INTERNAL_SERVER_ERROR, r
+              .text.slice(0, 300));
             assert.ok(/FailedCheck/.test(r.text), r.text.slice(0, 400));
             assert.ok(unsigned.rose >= 1, "no new STS-WSTRUST-0084 row");
           });
   const signed = await post(P, signedRst(holder, BACK));
   K.check("I2. product: the same request signed is answered", function () {
-    assert.strictEqual(signed.status, 200, signed.text.slice(0, 400));
+    assert.strictEqual(signed.status, HttpStatus.OK, signed.text.slice(0, 400));
   });
   await add(P, "wstrustSignRequestElements", SIGN_BODY);
   await add(P, "wstrustSignRequestElements", SIGN_HEADER);
@@ -627,7 +633,7 @@ async function integrity(P, D) {
             "Timestamp and wsa:Action" + (inclusive ? ", with its " +
             "InclusiveNamespaces PrefixList," : ",") + " passes the " +
             "Header and Body presets", function () {
-              assert.strictEqual(r.status, 200, r.text.slice(0, 500));
+              assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 500));
             });
   }
   const headerless = await K.coded(P, "STS-WSTRUST-0085", function () {
@@ -638,7 +644,8 @@ async function integrity(P, D) {
   K.check("I4. product: a wsa:Action the signature does not cover is " +
           "wsse:FailedCheck (STS-WSTRUST-0085)", function () {
     const r = headerless.answer;
-    assert.strictEqual(r.status, 500, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.INTERNAL_SERVER_ERROR, r.text
+      .slice(0, 300));
     assert.ok(/FailedCheck/.test(r.text) && headerless.rose >= 1,
               r.text.slice(0, 400));
   });
@@ -658,7 +665,8 @@ async function integrity(P, D) {
                                         trustPems: [trust] });
     K.check("I5. " + m + ": WSS4J verifies the signed answer over its " +
             "Body and Timestamp against /sts/cert", function () {
-              assert.strictEqual(asked.status, 200, asked.text.slice(0, 300));
+              assert.strictEqual(asked.status, HttpStatus.OK, asked.text
+                .slice(0, 300));
               assert.ok(trust, "no certificate at /sts/cert");
               assert.ok(got.ok && signedBy(got, "Body") &&
                         signedBy(got, "Timestamp"),
@@ -689,7 +697,8 @@ async function integrity(P, D) {
         K.check("I6. development, " + order + ": WSS4J processes the " +
                 "header in that order, decrypts the Body and verifies",
                 function () {
-                  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+                  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0,
+                    300));
                   assert.ok(both.ok && orderOf(both) === expect &&
                             signedBy(both, "Body"),
                             JSON.stringify(both).slice(0, 800));
@@ -789,15 +798,17 @@ async function reserved(P, D) {
     K.check("R (" + m + "). a UsernameToken with `invalid` is a wrong " +
             "password's fault" + (product ? ", byte for byte" : ""),
             function () {
-              assert.strictEqual(ok.status, 200, ok.text.slice(0, 300));
-              assert.strictEqual(ws.status, 500);
+              assert.strictEqual(ok.status, HttpStatus.OK, ok.text.slice(0,
+                300));
+              assert.strictEqual(ws.status, HttpStatus.INTERNAL_SERVER_ERROR);
               assert.ok(W.carries(ws.text, false, "FailedAuthentication",
                                   W.WST), ws.text.slice(0, 300));
               if (product) {
                 assert.strictEqual(bad.status, ws.status);
                 assert.strictEqual(bad.text, ws.text);
               } else {
-                assert.strictEqual(bad.status, 200, "development checks " +
+                assert.strictEqual(bad.status, HttpStatus.OK,
+                                   "development checks " +
                                    "no other password: " + bad.status);
               }
             });
@@ -842,7 +853,8 @@ async function jwtShape(id, product) {
                               "wf-front");
   K.check("S4 (" + m + "). no person entry named after the application " +
           "was made", function () {
-    assert.ok(nobody.status === 404 || nobody.status === 400,
+    assert.ok(nobody.status === HttpStatus.NOT_FOUND || nobody
+      .status === HttpStatus.BAD_REQUEST,
               nobody.status + " " + nobody.text.slice(0, 200));
   });
   const wrongSecret = await W.post(id, { security: W.usernameToken(
@@ -856,7 +868,7 @@ async function jwtShape(id, product) {
                         wrongSecret.status + " " +
                         wrongSecret.text.slice(0, 300));
             } else {
-              assert.strictEqual(wrongSecret.status, 200);
+              assert.strictEqual(wrongSecret.status, HttpStatus.OK);
             }
           });
   const frontSigned = await tokenFor(id, "wf-front");
@@ -941,11 +953,12 @@ async function jwtShape(id, product) {
     if (product) {
       assert.ok(W.carries(r3.text, false, "FailedAuthentication", W.WST),
                 r3.status + " " + r3.text.slice(0, 300));
-      assert.ok(r3.status >= 400 && k2.status >= 400,
+      assert.ok(r3.status >= HttpStatus.BAD_REQUEST && k2
+        .status >= HttpStatus.BAD_REQUEST,
                 r3.status + " " + k2.status + " " + k2.text.slice(0, 300));
     } else {
-      assert.strictEqual(r3.status, 200, r3.text.slice(0, 300));
-      assert.strictEqual(k2.status, 200, k2.text.slice(0, 300));
+      assert.strictEqual(r3.status, HttpStatus.OK, r3.text.slice(0, 300));
+      assert.strictEqual(k2.status, HttpStatus.OK, k2.text.slice(0, 300));
     }
   });
   const r4 = await W.post(id, { body: W.onBehalfOf(ownJwt), appliesTo: BACK,
@@ -966,12 +979,13 @@ async function jwtShape(id, product) {
           "as her credential: " + (product ? "refused, STS-WSTRUST-0032"
                                            : "accepted"), function () {
     if (product) {
-      assert.ok(t1.answer.status === 500 && W.carries(t1.answer.text, false,
+      assert.ok(t1.answer.status === HttpStatus.INTERNAL_SERVER_ERROR && W
+        .carries(t1.answer.text, false,
                 "FailedAuthentication", W.WST) && t1.rose >= 1,
                 t1.answer.status + " " + t1.rose + " " +
                 t1.answer.text.slice(0, 300));
     } else {
-      assert.strictEqual(t1.answer.status, 200);
+      assert.strictEqual(t1.answer.status, HttpStatus.OK);
     }
   });
   const t2 = await W.post(id, { security: W.usernameToken("wf-alice",
@@ -981,8 +995,8 @@ async function jwtShape(id, product) {
   K.check("T2/T3 (" + m + "). an RST addressed to the IdP's own name is " +
           "issued, and that token is accepted as the person's credential",
           function () {
-            assert.strictEqual(t2.status, 200, t2.text.slice(0, 300));
-            assert.strictEqual(t3.status, 200, t3.text.slice(0, 300));
+            assert.strictEqual(t2.status, HttpStatus.OK, t2.text.slice(0, 300));
+            assert.strictEqual(t3.status, HttpStatus.OK, t3.text.slice(0, 300));
           });
   log.debug("Leaving jwtShape().");
 }
@@ -998,7 +1012,7 @@ async function saml11(id, product) {
     K.check("T1 (" + m + "). an RST for " + type.replace(/.*[#:]/, "") +
             " is a signed SAML 1.1 assertion: Major 1 Minor 1, the " +
             "subject, the AppliesTo as audience, am:password", function () {
-      assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
       const a = W.tokenOf(r, "SAML 1.1").inner;
       assert.ok(/MajorVersion="1"/.test(a) && /MinorVersion="1"/.test(a), a
         .slice(0, 300));
@@ -1131,7 +1145,8 @@ async function scopeWarnings(id, product) {
   K.check("W1 (" + m + "). both written; the reply warns of the undeclared " +
           "and the protected scope, saying WARNING and how to resolve it",
           function () {
-            assert.strictEqual(added.status, 200, added.text.slice(0, 300));
+            assert.strictEqual(added.status, HttpStatus.OK, added.text.slice(0,
+              300));
             assert.ok(added2.json && added2.json.ok, added2.text);
             assert.ok(/api\.unknown/.test(said) && /admin:write/.test(said),
                       said);
@@ -1173,7 +1188,7 @@ async function scopeWarnings(id, product) {
       fields: { wstrustJwtScope: [] } } });
   K.check("W5 (" + m + "). with the field empty there is no warning",
           function () {
-            assert.strictEqual(emptied.status, 200, emptied.text);
+            assert.strictEqual(emptied.status, HttpStatus.OK, emptied.text);
             assert.ok(!emptied.json.warnings ||
                       emptied.json.warnings.length === 0, emptied.text);
           });

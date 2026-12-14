@@ -74,6 +74,7 @@ const ownPassword = require("./own_password");
 const wire = require("./krb5_wire.js");
 const { declineToRun } = require("./expectation.js");
 const portal = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -233,7 +234,7 @@ async function ensurePerson(who) {
     password: ownPassword.temporaryFor(PASSWORD),
     attributes: { cn: "FAST " + who, givenName: "FAST", sn: who,
                   displayName: "FAST " + who, mail: who + "@fast.test" } });
-  assert.ok(r.status === 200 && r.body && r.body.ok,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok,
             "POST /admin-api/users/create " + who + ": " + r.status + " " +
             String(r.raw).slice(0, 300));
   // Temporary, then the person's own (#2160, `own_password.js`): the KDC
@@ -255,7 +256,8 @@ async function enrolAuthenticator(who) {
   const p = await portal.signInToThePortal(base, who, null,
                                            { password: PASSWORD });
   let r = await p.act("/portal/mfa", { action: "start" });
-  assert.strictEqual(r.status, 200, "starting the enrolment answered " +
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "starting the enrolment answered " +
                      r.status + ": " + String(r.text).slice(0, 300));
   const page = await p.page("/portal/mfa");
   const secret = String(((page.json || {}).setup || {}).grouped || "")
@@ -275,7 +277,7 @@ async function enrolAuthenticator(who) {
   const step = stepNow();
   r = await p.act("/portal/mfa", { action: "confirm",
                                    code: codeAtStep(secret, step) });
-  assert.ok(r.status === 200 && r.json && r.json.ok === true,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok === true,
             "the confirmation answered " + r.status + ": " +
             String(r.text).slice(0, 300));
   log.debug("Leaving enrolAuthenticator().");
@@ -339,7 +341,7 @@ async function setUp(tcp) {
                                 { spn: spn });
   check("POST /admin-api/kerberos/principals/create-service makes " + spn +
         " and hands over its keytab once", function () {
-          assert.ok(created.status === 200 && created.body.ok &&
+          assert.ok(created.status === HttpStatus.OK && created.body.ok &&
                     created.body.keytab,
                     created.status + " " + String(created.raw).slice(0, 300));
         });
@@ -609,7 +611,7 @@ async function spnegoCountsIt(tcp, otpTgt) {
     })[0] || "").replace(/^(?:__Host-)?sts_session=([^;.]*).*$/, "$1");
   check("the SPNEGO sign-in succeeds and the page says two factors: amr " +
         "pwd and otp, acr mfa", function () {
-          assert.strictEqual(r.status, 200, body.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.OK, body.slice(0, 300));
           assert.ok(cookie, "no session cookie");
           const view = spnegoState(body);
           assert.ok(view && JSON.stringify(view.amr) === '["pwd","otp"]' &&

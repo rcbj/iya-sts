@@ -62,6 +62,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_federation_fapi_client");
 const P = require("./oidc_partner_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 let SP = null;
@@ -79,7 +80,8 @@ async function setField(id, field, value) {
   log.debug("Entering setField(). " + id + " " + field);
   const r = await api("/federation/set", { id: id, field: field,
                                            value: String(value) });
-  assert.strictEqual(r.status, 200, "setting " + field + " on " + id + ": " +
+  assert.strictEqual(r.status, HttpStatus.OK, "setting " + field + " on " + id +
+                     ": " +
                      r.text.slice(0, 300));
   log.debug("Leaving setField().");
 }
@@ -93,7 +95,7 @@ async function make(id, fields) {
   const base = OP.base;
   const made = await api("/federation/create", { id: id,
     role: "service-provider", protocol: "oidc", peer: base });
-  assert.strictEqual(made.status, 200, made.text.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 300));
   const all = Object.assign({ fedClientId: "frp-client",
     fedClientSecret: "frp-secret-" + K.STAMP, fedAutocreateUsers: "TRUE",
     fedSsoUrl: base + "authorize", fedTokenUrl: base + "token",
@@ -105,7 +107,7 @@ async function make(id, fields) {
     }
   }
   const on = await api("/federation/enable", { id: id });
-  assert.strictEqual(on.status, 200, on.text.slice(0, 300));
+  assert.strictEqual(on.status, HttpStatus.OK, on.text.slice(0, 300));
   log.debug("Leaving make().");
   return id;
 }
@@ -199,7 +201,8 @@ async function runJob(job) {
   log.debug("Entering runJob(). " + job);
   const r = await K.send(K.rb(SP) + "/admin-api/scheduler/run",
                          { json: { job: job, realm: SP } });
-  assert.ok((r.status === 200 || r.status === 202) && r.json && r.json.ok,
+  assert.ok((r.status === HttpStatus.OK || r.status === HttpStatus.ACCEPTED) &&
+             r.json && r.json.ok,
             job + " did not run: " + K.shown(r));
   let detail = null;
   for (let i = 0; i < 100; i += 1) {
@@ -241,7 +244,8 @@ async function security() {
   K.check("P2. 2-security pushes the request and sends the browser only " +
           "client_id and request_uri; the push asks code, S256, no request " +
           "object, response_mode none", function () {
-    assert.strictEqual(started.status, 302, started.text.slice(0, 300));
+    assert.strictEqual(started.status, HttpStatus.FOUND, started.text.slice(0,
+      300));
     assert.strictEqual(Array.from(started.params.keys()).sort().join(","),
                        "client_id,request_uri", started.location);
     assert.strictEqual(started.params.get("client_id"), "frp-client");
@@ -291,7 +295,7 @@ async function security() {
   K.check("P5. the code is redeemed with private_key_jwt and DPoP, and " +
           "UserInfo asked as DPoP with the token's ath, htm GET and the " +
           "same key", function () {
-    assert.ok(r.status < 400, K.shown(r));
+    assert.ok(r.status < HttpStatus.BAD_REQUEST, K.shown(r));
     assert.ok(form.get("client_assertion") && !form.get("client_secret"));
     assert.ok(token.dpop);
     assert.strictEqual(user.auth.indexOf("DPoP "), 0, user.auth);
@@ -307,7 +311,8 @@ async function security() {
   });
   K.check("P6. 2-security with fedDiscovery off is refused (STS-FED-0243) " +
           "and nothing is dialled", function () {
-    assert.strictEqual(got.answer.status, 502, got.answer.text.slice(0,
+    assert.strictEqual(got.answer.status, HttpStatus.BAD_GATEWAY, got.answer
+      .text.slice(0,
                                                                      200));
     assert.ok(got.rose >= 1);
     assert.ok(!dialled(/openid-configuration|\/par$/),
@@ -323,7 +328,7 @@ async function security() {
   });
   K.check("P7. a discovery document with no PAR endpoint is refused " +
           "(STS-FED-0243)", function () {
-    assert.strictEqual(got.answer.status, 502);
+    assert.strictEqual(got.answer.status, HttpStatus.BAD_GATEWAY);
     assert.ok(got.rose >= 1);
   });
   const secAnswer = async function (extra, query, code) {
@@ -347,7 +352,8 @@ async function security() {
   got = await secAnswer({}, "", "STS-FED-0249");
   K.check("P8. a 2-security answer naming no issuer is refused " +
           "(STS-FED-0249) and the code is not redeemed", function () {
-    assert.strictEqual(got.answer.status, 401, K.shown(got.answer));
+    assert.strictEqual(got.answer.status, HttpStatus.UNAUTHORIZED, K.shown(got
+      .answer));
     assert.ok(got.rose >= 1);
     assert.ok(!dialled(/\/token$/));
   });
@@ -355,7 +361,8 @@ async function security() {
     encodeURIComponent(OP.base + "someone-else/"), "STS-FED-0238");
   K.check("P9. a 2-security answer naming another issuer is still refused " +
           "(STS-FED-0238)", function () {
-    assert.strictEqual(got.answer.status, 401, K.shown(got.answer));
+    assert.strictEqual(got.answer.status, HttpStatus.UNAUTHORIZED, K.shown(got
+      .answer));
     assert.ok(got.rose >= 1);
     assert.ok(!dialled(/\/token$/));
   });
@@ -363,7 +370,8 @@ async function security() {
     encodeURIComponent(OP.base), "STS-FED-0251");
   K.check("P10. a 2-security token response answered Bearer is refused " +
           "(STS-FED-0251) and UserInfo never asked with it", function () {
-    assert.strictEqual(got.answer.status, 502, K.shown(got.answer));
+    assert.strictEqual(got.answer.status, HttpStatus.BAD_GATEWAY, K.shown(got
+      .answer));
     assert.ok(got.rose >= 1);
     assert.ok(dialled(/\/token$/) && !dialled(/\/userinfo$/));
   });
@@ -371,7 +379,7 @@ async function security() {
     encodeURIComponent(OP.base));
   K.check("P11. token_type is compared without case: dpop signs in and " +
           "UserInfo is asked as DPoP", function () {
-    assert.ok(got.answer.status < 400, K.shown(got.answer));
+    assert.ok(got.answer.status < HttpStatus.BAD_REQUEST, K.shown(got.answer));
     assert.strictEqual((callsTo(/\/userinfo$/)[0] || { auth: "" }).auth
       .indexOf("DPoP "), 0);
   });
@@ -392,7 +400,8 @@ async function advanced() {
   K.check("A1. 1-advanced forces code id_token by form_post (a query mode " +
           "cleared), keeps openid in the scope, and does not push",
           function () {
-            assert.strictEqual(started.status, 302, started.text.slice(0,
+            assert.strictEqual(started.status, HttpStatus.FOUND, started.text
+              .slice(0,
                                                                      200));
             assert.strictEqual(started.params.get("response_type"),
                                "code id_token");
@@ -431,7 +440,7 @@ async function advanced() {
   K.check("A3. 1-advanced with the right s_hash redeems with " +
           "private_key_jwt and no DPoP, and UserInfo stays bearer",
           function () {
-            assert.ok(r.status < 400, K.shown(r));
+            assert.ok(r.status < HttpStatus.BAD_REQUEST, K.shown(r));
             assert.ok(new URLSearchParams(token.body)
               .get("client_assertion"));
             assert.ok(!token.dpop, token.dpop);
@@ -456,14 +465,16 @@ async function advanced() {
   let got = await advHash({});
   K.check("A4. 1-advanced: a front ID Token with no s_hash is refused " +
           "(STS-FED-0248) and the code not redeemed", function () {
-    assert.strictEqual(got.answer.status, 401, K.shown(got.answer));
+    assert.strictEqual(got.answer.status, HttpStatus.UNAUTHORIZED, K.shown(got
+      .answer));
     assert.ok(got.rose >= 1);
     assert.ok(!dialled(/\/token$/));
   });
   got = await advHash({ s_hash: P.halfHash("another state") });
   K.check("A5. an s_hash of another state is refused (STS-FED-0248)",
           function () {
-            assert.strictEqual(got.answer.status, 401, K.shown(got.answer));
+            assert.strictEqual(got.answer.status, HttpStatus.UNAUTHORIZED, K
+              .shown(got.answer));
             assert.ok(got.rose >= 1);
           });
   log.debug("Leaving advanced().");
@@ -485,7 +496,8 @@ async function messageSigning() {
   const req = P.jwtParts(par.get("request"));
   K.check("M1. message signing puts the request object in the push (code, " +
           "response_mode jwt), not on the browser URL", function () {
-    assert.strictEqual(started.status, 302, started.text.slice(0, 200));
+    assert.strictEqual(started.status, HttpStatus.FOUND, started.text.slice(0,
+      200));
     assert.ok(started.location.indexOf("request=") < 0);
     assert.ok(req, par.toString().slice(0, 200));
     assert.strictEqual(req.header.alg, "PS256");
@@ -505,7 +517,7 @@ async function messageSigning() {
   const token = callsTo(/\/token$/)[0] || { body: "", dpop: "" };
   K.check("M2. a JARM response is opened and the code inside redeemed with " +
           "DPoP, UserInfo as DPoP", function () {
-    assert.ok(r.status < 400, K.shown(r));
+    assert.ok(r.status < HttpStatus.BAD_REQUEST, K.shown(r));
     assert.ok(/code=c-jarm/.test(token.body), token.body.slice(0, 200));
     assert.ok(token.dpop);
     assert.strictEqual((callsTo(/\/userinfo$/)[0] || { auth: "" }).auth
@@ -544,7 +556,8 @@ async function messageSigning() {
   });
   K.check("M3. a JARM response signed by another key is refused " +
           "(STS-FED-0246) and the code not redeemed", function () {
-    assert.strictEqual(got.answer.status, 401, K.shown(got.answer));
+    assert.strictEqual(got.answer.status, HttpStatus.UNAUTHORIZED, K.shown(got
+      .answer));
     assert.ok(got.rose >= 1);
     assert.ok(!dialled(/\/token$/));
     assert.ok(got.answer.text.indexOf("did not verify") >= 0);
@@ -555,7 +568,8 @@ async function messageSigning() {
   });
   K.check("M4. a JARM response with no state is refused (STS-FED-0246)",
           function () {
-            assert.strictEqual(got.answer.status, 401, K.shown(got.answer));
+            assert.strictEqual(got.answer.status, HttpStatus.UNAUTHORIZED, K
+              .shown(got.answer));
             assert.ok(got.rose >= 1);
             assert.ok(!dialled(/\/token$/));
             assert.ok(got.answer.text.indexOf("no state") >= 0);
@@ -566,7 +580,8 @@ async function messageSigning() {
   });
   K.check("M5. a JARM response carrying the partner's error is that error " +
           "(STS-FED-0025) and redeems no code", function () {
-    assert.strictEqual(got.answer.status, 400, K.shown(got.answer));
+    assert.strictEqual(got.answer.status, HttpStatus.BAD_REQUEST, K.shown(got
+      .answer));
     assert.ok(got.rose >= 1);
     assert.ok(!dialled(/\/token$/));
     assert.ok(got.answer.text.indexOf("access_denied") >= 0);
@@ -577,7 +592,8 @@ async function messageSigning() {
   });
   K.check("M6. a JARM response with no exp is refused (STS-FED-0250)",
           function () {
-            assert.strictEqual(got.answer.status, 401, K.shown(got.answer));
+            assert.strictEqual(got.answer.status, HttpStatus.UNAUTHORIZED, K
+              .shown(got.answer));
             assert.ok(got.rose >= 1);
             assert.ok(!dialled(/\/token$/));
             assert.ok(got.answer.text.indexOf("no exp") >= 0);
@@ -586,7 +602,7 @@ async function messageSigning() {
     code: "c-jarm-kept", exp: exp() }));
   K.check("M7. the same sign-in still redeems a good JARM response",
           function () {
-            assert.ok(r.status < 400, K.shown(r));
+            assert.ok(r.status < HttpStatus.BAD_REQUEST, K.shown(r));
             assert.ok(/code=c-jarm-kept/.test(
               (callsTo(/\/token$/)[0] || { body: "" }).body));
           });
@@ -606,7 +622,8 @@ async function nonces() {
   });
   K.check("N1. a push the partner refuses stays 502 (STS-FED-0244), is not " +
           "sent again, and the browser is not redirected", function () {
-    assert.strictEqual(got.answer.status, 502, got.answer.text.slice(0, 200));
+    assert.strictEqual(got.answer.status, HttpStatus.BAD_GATEWAY, got.answer
+      .text.slice(0, 200));
     assert.ok(got.rose >= 1);
     assert.ok(String(got.answer.location).indexOf("request_uri") < 0);
     assert.strictEqual(callsTo(/\/par$/).length, 1);
@@ -618,7 +635,7 @@ async function nonces() {
   K.check("N2. the first push answered use_dpop_nonce is sent again with " +
           "that nonce, and that one redirects", function () {
     assert.strictEqual(pushes.length, 2);
-    assert.strictEqual(started.status, 302);
+    assert.strictEqual(started.status, HttpStatus.FOUND);
     assert.ok(started.location.indexOf("request_uri=") >= 0);
     assert.strictEqual(nonceOf(pushes[0]), "");
     assert.strictEqual(nonceOf(pushes[1]), "nonce-from-the-partner");
@@ -630,7 +647,7 @@ async function nonces() {
   K.check("N3. a partner that answers use_dpop_nonce again is not asked a " +
           "third time", function () {
     assert.strictEqual(pushes.length, 2, String(pushes.length));
-    assert.strictEqual(started.status, 502);
+    assert.strictEqual(started.status, HttpStatus.BAD_GATEWAY);
   });
   // Every request signed afresh, and UserInfo's own challenge.
   const NJTI = await make("ffc-jti", Object.assign({ fedFapi: "2-security",
@@ -675,7 +692,7 @@ async function nonces() {
   K.check("N4. the push, the token request and the refresh are each " +
           "answered use_dpop_nonce and sent again, and no client assertion " +
           "jti is seen twice", function () {
-    assert.ok(r.status < 400, K.shown(r));
+    assert.ok(r.status < HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(par.length, 2);
     assert.strictEqual(token.length, 2);
     assert.strictEqual(refresh.length, 2, String(refresh.length));
@@ -713,7 +730,7 @@ async function nonces() {
   K.check("N6. message signing's retried push carries a new request " +
           "object and a new client assertion, each with a jti of its own",
           function () {
-            assert.strictEqual(started.status, 302);
+            assert.strictEqual(started.status, HttpStatus.FOUND);
             assert.strictEqual(callsTo(/\/par$/).length, 2);
             assert.strictEqual(kinds("request").length, 2);
             assert.ok(distinct(kinds("request")));
@@ -739,7 +756,7 @@ async function registrations() {
   K.check("R1. message signing registers private_key_jwt, PS256, DPoP and " +
           "a signed authorization response, a pushed request and code",
           function () {
-            assert.strictEqual(started.status, 302);
+            assert.strictEqual(started.status, HttpStatus.FOUND);
             assert.strictEqual(op.registrations, before + 1);
             assert.strictEqual(reg.token_endpoint_auth_method,
                                "private_key_jwt");
@@ -763,7 +780,7 @@ async function registrations() {
   key = ((reg.jwks || {}).keys || [])[0] || {};
   K.check("R2. 1-advanced registers the request object and the hybrid " +
           "response, and not DPoP, JARM or a pushed request", function () {
-    assert.strictEqual(started.status, 302);
+    assert.strictEqual(started.status, HttpStatus.FOUND);
     assert.strictEqual(reg.token_endpoint_auth_method, "private_key_jwt");
     assert.strictEqual(reg.request_object_signing_alg, "PS256");
     assert.strictEqual(JSON.stringify(reg.response_types),
@@ -893,7 +910,7 @@ async function mutualTls(ADV) {
   K.check("T1. 1-advanced presents the relationship's client certificate " +
           "at the token endpoint, beside private_key_jwt and no DPoP",
           function () {
-            assert.ok(got.r.status < 400, K.shown(got.r));
+            assert.ok(got.r.status < HttpStatus.BAD_REQUEST, K.shown(got.r));
             assert.ok(view.held, JSON.stringify(view).slice(0, 300));
             assert.ok(got.token.cert);
             assert.strictEqual(got.token.cert, view.x5tS256);
@@ -936,7 +953,7 @@ async function mutualTls(ADV) {
   K.check("T4. tls_client_auth sends the client_id over the certificate " +
           "and no assertion, secret or Basic header", function () {
     assert.ok(ready.ready, JSON.stringify(ready.missing));
-    assert.ok(got.r.status < 400, K.shown(got.r));
+    assert.ok(got.r.status < HttpStatus.BAD_REQUEST, K.shown(got.r));
     assert.strictEqual(got.token.cert, view.x5tS256);
     assert.strictEqual(form.get("client_id"), "frp-client");
     assert.ok(!form.get("client_assertion") && !form.get("client_secret"));
@@ -999,7 +1016,7 @@ async function mutualTls(ADV) {
   K.check("T8. the token request goes to the discovery document's " +
           "mtls_endpoint_aliases with the client certificate, and (the " +
           "control for T9) the UserInfo alias is asked", function () {
-    assert.ok(r.status < 400, K.shown(r));
+    assert.ok(r.status < HttpStatus.BAD_REQUEST, K.shown(r));
     assert.ok(aliasToken.cert);
     assert.strictEqual(aliasToken.cert, aliasView.x5tS256);
     assert.ok(aliasAskedUserinfo);
@@ -1024,7 +1041,7 @@ async function mutualTls(ADV) {
   K.check("T9. with fedUserinfo off 1-advanced signs the person in on the " +
           "ID Tokens, dials the token alias with its certificate and asks " +
           "no UserInfo", function () {
-    assert.ok(nr.status < 400, K.shown(nr));
+    assert.ok(nr.status < HttpStatus.BAD_REQUEST, K.shown(nr));
     assert.ok(ntoken.cert && ntoken.cert === nview.x5tS256);
     assert.ok(!dialled(/userinfo/));
   });
@@ -1034,14 +1051,15 @@ async function mutualTls(ADV) {
   K.check("T10. 1-advanced with the fragment mode and a stored response " +
           "type of code answers the bare GET with the fragment page",
           function () {
-            assert.strictEqual(page.status, 200, K.shown(page));
+            assert.strictEqual(page.status, HttpStatus.OK, K.shown(page));
             assert.ok(/fragment\.js" integrity="/.test(page.text));
             assert.ok(page.text.indexOf("id=\"fed-fragment\"") > 0);
           });
   page = await K.send(acs(ADV));
   K.check("T11. 1-advanced without the fragment mode never answers with " +
           "the page", function () {
-    assert.ok(page.status !== 200 || page.text.indexOf("fragment.js") < 0);
+    assert.ok(page.status !== HttpStatus.OK || page.text
+      .indexOf("fragment.js") < 0);
   });
   log.debug("Leaving mutualTls().");
 }

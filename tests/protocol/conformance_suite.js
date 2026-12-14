@@ -35,6 +35,7 @@ const nodeCrypto = require("crypto");
 const os = require("os");
 const bunyan = require("bunyan");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 const log = bunyan.createLogger({ name: "conformance_suite",
                                   level: process.env.LOG_LEVEL || "info" });
@@ -118,7 +119,8 @@ async function send(url, options) {
   // token good for an hour, and the OpenID Connect plans take longer: a
   // management call that is refused 401 mints a fresh one through the
   // preload's refresh() and is made again, once.
-  if (r.status === 401 && /\/admin-api(\/|$)/.test(String(url)) &&
+  if (r.status === HttpStatus.UNAUTHORIZED &&
+      /\/admin-api(\/|$)/.test(String(url)) &&
       globalThis.stsAdminApiToken &&
       typeof globalThis.stsAdminApiToken.refresh === "function") {
     log.info("The /admin-api token was refused; minting a fresh one.");
@@ -144,7 +146,7 @@ async function ok(url, payload, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -271,7 +273,7 @@ async function waitForSuite() {
   for (let i = 0; i < 120; i++) {
     try {
       const r = await suite("GET", "api/plan?length=1");
-      if (r.status === 200) {
+      if (r.status === HttpStatus.OK) {
         log.debug("Leaving waitForSuite(). Up.");
         return;
       }
@@ -308,14 +310,16 @@ async function runModule(planId, module, onWaiting, seconds) {
   // the same: INTERRUPTED -> INTERRUPTED". t-jwt-cl lost every module after
   // one timed out that way. The stop is waited on below, and a creation that
   // still meets it is made again once.
-  if (created.status !== 201 && created.status !== 200 &&
+  if (created.status !== HttpStatus.CREATED && created
+    .status !== HttpStatus.OK &&
       /setStatus\(\) called/.test(created.raw)) {
     log.info("The suite was still stopping a module; creating " +
              module.testModule + " again.");
     await waitMs(5000);
     created = await suite("POST", "api/runner?" + q);
   }
-  assert.ok(created.status === 201 || created.status === 200,
+  assert.ok(created.status === HttpStatus.CREATED || created
+    .status === HttpStatus.OK,
             "creating " + module.testModule + ": " + created.raw.slice(0, 300));
   const id = created.body.id;
   let info = null;
@@ -400,7 +404,8 @@ async function runPlan(planName, variant, configuration, label, onWaiting) {
     (variant ? "&variant=" + encodeURIComponent(JSON.stringify(variant))
              : ""),
     configuration);
-  assert.ok(created.status === 201 || created.status === 200,
+  assert.ok(created.status === HttpStatus.CREATED || created
+    .status === HttpStatus.OK,
             "creating " + planName + ": " + created.raw.slice(0, 400));
   const results = [];
   const modules = created.body.modules || [];
@@ -810,7 +815,8 @@ function keyRotationOperator(api) {
     const rotated = await send(api + "/keys/rotate", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: "{}" });
-    assert.strictEqual(rotated.status, 202, "the key rotation: " +
+    assert.strictEqual(rotated.status, HttpStatus.ACCEPTED,
+                       "the key rotation: " +
                        rotated.raw.slice(0, 300));
     // THE RUN'S OWN STATE, then a NEW signing key in the published JWKS.
     // This matched a final-looking word anywhere in the answer until

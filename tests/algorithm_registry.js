@@ -43,14 +43,29 @@ const PINS = {
   // Moved on 2026-12-11 (#2630), deliberately: the two hybrid composites,
   // ML-DSA-87-ES384 and ML-DSA-65-ES384, at their provisional identifiers.
   // It was '3b673fd284d9fa76f59338cc19adb10c'.
-  coseTable: '7ae4ff9ffc795a2cbcaf1d8c3a29fd22',
+  // Moved on 2026-12-12 (#2686), deliberately: ML-DSA-65-ES256,
+  // ML-DSA-44-ES256 and ML-DSA-44-Ed25519, the other three composites of
+  // draft -07, at their provisional identifiers.
+  // It was '7ae4ff9ffc795a2cbcaf1d8c3a29fd22'.
+  coseTable: '51ac704f70839cfad779626ec041fb94',
   // Moved on 2026-12-11 (#2630), deliberately, for the same two.
   // It was '85ff1cb6ef8e0f9e30028dbf072411be'.
-  coseNames: 'e0772870f67b9e1dcbb7a70fad3615a9',
+  // Moved on 2026-12-12 (#2686), deliberately, for the same three.
+  // It was 'e0772870f67b9e1dcbb7a70fad3615a9'.
+  coseNames: '95d81255d3a87644cc7f0a5af1d23fd8',
   insecureCoseIds: '16664fafdd5eaab7c6b4ead9656ff7c0',
-  coseStatus: 'e9068b40e23af5709dfc807f2f637597',
-  coseMdoc: '1cbe09c75ffedeffcc47a0bc8e3bedfa',
-  xmlSignatureMethods: '682b1645360a11078960c86e44f21c74',
+  // Moved on 2026-12-12 (#2686), deliberately: all five composites, since a
+  // Status List Token is signed in the credentials' algorithm.
+  // It was 'e9068b40e23af5709dfc807f2f637597'.
+  coseStatus: 'ce643c2533164a123d754a71cc2d9002',
+  // Moved on 2026-12-12 (#2687), deliberately: all five composites, since an
+  // mdoc's MSO and DeviceAuth may be signed in one.
+  // It was '1cbe09c75ffedeffcc47a0bc8e3bedfa'.
+  coseMdoc: 'b51cc185b4365d8ffa5682f3464d5fc3',
+  // Moved on 2026-12-12 (#2696), deliberately: ML-DSA-65-ES384 and
+  // ML-DSA-87-ES384 at their provisional XML identifiers.
+  // It was '682b1645360a11078960c86e44f21c74'.
+  xmlSignatureMethods: 'c0767e2ebc2b441ba2a494f39596a878',
   xmlSignaturesRefused: '1c5e033a2191d97f2fe56b562d204e29',
   xmlDigestMethods: 'accf42b61b00d4c0bac63ec97446db15',
   xmlDigestsRefused: 'f9415e7e4b824267e1a21b891e8f3d8e',
@@ -78,7 +93,11 @@ const PINS = {
   // Moved on 2026-12-08 (#2545), deliberately: RFC 10073's two brainpool
   // composites.
   // It was '8151f8f7dfd775d0dc9b55cfda36e3b8'.
-  pkiKeyAlgorithms: 'e0a667bc6d885226fc2ca46f7fda9832'
+  // Moved on 2026-12-12 (#2696), deliberately: the three composite ML-KEMs
+  // of draft-ietf-lamps-pq-composite-kem-24, an application's XML
+  // Encryption key.
+  // It was 'e0a667bc6d885226fc2ca46f7fda9832'.
+  pkiKeyAlgorithms: 'e3a45f81f72e7a065b5dadfcc097316b'
 };
 
 // The settings that name JOSE algorithms in a list of their own.
@@ -202,9 +221,9 @@ module.exports = {
     t.check(views.coseMdoc.every(function (id) {
       return registry.bySpelling('cose', id).keyKind !== 'rsa';
     }), 'mdoc takes no RSA (ISO/IEC 18013-5)');
-    t.check(views.coseMdoc.length === 12 &&
-      Object.keys(views.coseStatus).length === 14 &&
-      Object.keys(views.coseTable).length === 22,
+    t.check(views.coseMdoc.length === 17 &&
+      Object.keys(views.coseStatus).length === 19 &&
+      Object.keys(views.coseTable).length === 25,
     'the three COSE sets stay different sizes on purpose');
 
     // 3. The engines' own tables.

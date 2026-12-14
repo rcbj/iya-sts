@@ -32,6 +32,7 @@
 import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
 import InstanceSlot = require('../common/instance_slot');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -149,12 +150,13 @@ class ReportTransactions {
       helpers.log.debug("Leaving ReportTransactions.answer(). Refused.");
       // error-code: none — the code is the registry's, on the decision.
       errorCodes.mark(res, String(refused.code || 'STS-TXN-0001'));
-      ReportTransactions.send(res, Number(refused.status) || 500,
+      ReportTransactions.send(res, Number(refused.status) ||
+                                          HttpStatus.INTERNAL_SERVER_ERROR,
         ReportTransactions.errorBody(refused.error, refused.errors));
       return;
     }
     helpers.log.debug("Leaving ReportTransactions.answer().");
-    ReportTransactions.send(res, 200, decision.body);
+    ReportTransactions.send(res, HttpStatus.OK, decision.body);
   }
 
   /**
@@ -170,7 +172,7 @@ class ReportTransactions {
     log.debug("Entering ReportTransactions.unavailable().");
     errorCodes.mark(res, code);
     // STS-TXN-0001 on create, STS-TXN-0014 on status and revoke.
-    ReportTransactions.send(res, 503,
+    ReportTransactions.send(res, HttpStatus.SERVICE_UNAVAILABLE,
       ReportTransactions.errorBody('transaction_unavailable', [sentence]));
     log.debug("Leaving ReportTransactions.unavailable().");
   }
@@ -192,7 +194,8 @@ class ReportTransactions {
     helpers.log.debug("Entering ReportTransactions.refuse().");
     // error-code: none — the code is the registry's, passed in `code`.
     errorCodes.mark(res, String(code || 'STS-TXN-0014'));
-    ReportTransactions.send(res, Number(status) || 500,
+    ReportTransactions.send(res, Number(status) ||
+                                        HttpStatus.INTERNAL_SERVER_ERROR,
       ReportTransactions.errorBody(extra && extra.error, errors));
     helpers.log.debug("Leaving ReportTransactions.refuse().");
   }
@@ -295,7 +298,7 @@ class ReportTransactions {
    */
   static probe(res: Json): void {
     helpers.log.debug("Entering ReportTransactions.probe().");
-    ReportTransactions.send(res, 200, { ok: true });
+    ReportTransactions.send(res, HttpStatus.OK, { ok: true });
     helpers.log.debug("Leaving ReportTransactions.probe().");
   }
 }

@@ -412,6 +412,27 @@ factor beside). A new socket listener owes the same call — `ldap/CLAUDE.md`,
 *And caught up with the OTHER NODES first*.
 It does not make CONCURRENT requests serialisable — that is `cluster_claims.js`.
 
+### And it decides every operation's unit of work (#1590 P1)
+
+**The barrier runs in every process, store or not, while
+`persistence.atomicUnits` is on**: each HTTP request, LDAP operation
+(`answerAfterCommit()`) and KDC exchange (`writePosition()`,
+`settleAnswered()`, `abandon()`, `commitAnswered()`) is one unit in
+`persistence/write_scope.js`, rolled back on a failure and committed
+otherwise (rcbj's Q1). An exception or a `next(err)` marks the response
+(`noteFailure()`, from `app.js`'s body handler and the `failureMarker()`
+`protocol_stack.ts` installs after every route), so the rollback does not
+depend on the status a later handler chose. A unit that wrote on top of
+another open one waits for it before its answer, and is refused 503 with
+`Retry-After` (LDAP `unavailable`, `KDC_ERR_SVC_UNAVAILABLE`) when that one
+fails, the wait runs out or the write closed a cycle. A response that
+closes unanswered commits, so no unit outlives its connection. Where rule 2
+holds the unit ends after its commit: a value the store dropped rolls it
+back, a transient failure keeps it (#351) until P4. `persistence/CLAUDE.md`,
+*ONE BUSINESS OPERATION IS ONE UNIT OF WORK*, has the rest. **No member was
+added to `stats`**: `/admin-api/cluster`'s model is closed; the counts are
+`unitReport()` and `write_scope.unitStats()`.
+
 ### And the replication change underneath it
 
 `persistence_replication.js` used to stop at the first hole in `seq` (a

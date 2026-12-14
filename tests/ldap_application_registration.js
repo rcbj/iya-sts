@@ -34,6 +34,7 @@ delete process.env.CONFIG_FILE;
 
 const config = require('../common/config');
 const realms = require('../common/realms');
+const HttpStatus = require('../common/http_status');
 require('../common/app');
 const applications = require('../common/applications');
 const ldap = require('../ldap/ldap_server');
@@ -200,11 +201,12 @@ function modifyDoesNotStamp(t, m, adminDn) {
 function served(t, ldapAdded, seenOnly) {
   log.debug("Entering served().");
   const ok = issue('product', ldapAdded);
-  t.check(ok.status === 200 && !ok.errorCode,
+  t.check(ok.status === HttpStatus.OK && !ok.errorCode,
           'R5. product: a WS-Trust Issue for the LDAP-added application is ' +
           'issued', JSON.stringify(ok));
   const refused = issue('product', seenOnly);
-  t.check(refused.status === 500 && refused.errorCode === 'STS-WSTRUST-0030',
+  t.check(refused.status === HttpStatus.INTERNAL_SERVER_ERROR && refused
+    .errorCode === 'STS-WSTRUST-0030',
           'R5b. product: the seen-only application, modified over LDAP, is ' +
           'still refused (STS-WSTRUST-0030)', JSON.stringify(refused));
   log.debug("Leaving served().");

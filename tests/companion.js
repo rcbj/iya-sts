@@ -79,6 +79,7 @@ const net = require('net');
 const http = require('http');
 const path = require('path');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'companion',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -112,7 +113,7 @@ function standIn() {
     adminApi: async function (method, where, json) {
       calls.push({ method: method, where: where, json: json });
       if (method === 'GET' && where === '/verifier-request') {
-        return { status: 200, json: { format: 'dc+sd-jwt',
+        return { status: HttpStatus.OK, json: { format: 'dc+sd-jwt',
           formats: [{ id: 'dc+sd-jwt', label: 'SD-JWT VC' }],
           requested: ['given_name'] } };
       }
@@ -120,7 +121,7 @@ function standIn() {
         n += 1;
         const state = 'state-' + n;
         const query = 'client_id=x&state=' + state;
-        return { status: 200, json: { ok: true, state: state,
+        return { status: HttpStatus.OK, json: { ok: true, state: state,
           wallet: 'https://wallet.example/present',
           walletUrl: 'https://wallet.example/present?' + query,
           requestUri: 'openid4vp://?' + query,
@@ -130,10 +131,10 @@ function standIn() {
       if (method === 'GET' && m) {
         const state = decodeURIComponent(m[1]);
         const verdict = verdicts[state] || null;
-        return { status: 200, json: { found: true, state: state,
+        return { status: HttpStatus.OK, json: { found: true, state: state,
           received: !!verdict, verdict: verdict } };
       }
-      return { status: 404, json: null, text: 'no' };
+      return { status: HttpStatus.NOT_FOUND, json: null, text: 'no' };
     }
   };
   log.debug("Leaving standIn().");
@@ -253,14 +254,15 @@ async function kerberosDemonstration(t) {
     asked.push({ method: method, where: where, json: json });
     if (where === '/kerberos/principals/create-service') {
       // Held from an earlier start: the companion keeps nothing.
-      return { status: 400, json: { ok: false }, text: 'already holds' };
+      return { status: HttpStatus.BAD_REQUEST, json: { ok: false }, text:
+        'already holds' };
     }
     if (where === '/kerberos/principals/rotate-service') {
-      return { status: 200, text: '', json: { ok: true,
+      return { status: HttpStatus.OK, text: '', json: { ok: true,
         principal: json.spn + '@EXAMPLE.COM', kvno: 4, etypes: [18, 17],
         keytabKvnos: [4, 3], keytab: KEYTAB.toString('base64') } };
     }
-    return { status: 404, json: null, text: 'no' };
+    return { status: HttpStatus.NOT_FOUND, json: null, text: 'no' };
   };
   // The acceptor: a token whose first byte names what happens.
   const seen = [];
@@ -297,7 +299,7 @@ async function kerberosDemonstration(t) {
     let r = await hit(port, 'GET', '/spnego');
     const file = path.join(dir, 'companion.keytab');
     const mode = fs.statSync(file).mode & 0o777;
-    t.check(r.status === 200 &&
+    t.check(r.status === HttpStatus.OK &&
             r.text.indexOf('HTTP/companion.test@EXAMPLE.COM') >= 0 &&
             asked.length === 2 &&
             asked[0].where === '/kerberos/principals/create-service' &&
@@ -313,7 +315,8 @@ async function kerberosDemonstration(t) {
             mode.toString(8));
     r = await hit(port, 'GET', '/spnego?format=json');
     let j = JSON.parse(r.text);
-    t.check(r.status === 200 && j.protectedResource === '/spnego/protected' &&
+    t.check(r.status === HttpStatus.OK && j
+      .protectedResource === '/spnego/protected' &&
             j.servicePrincipalName === 'HTTP/companion.test@EXAMPLE.COM' &&
             j.realm === 'EXAMPLE.COM' && j.kvno === 4 &&
             j.signInResource === STS + '/authn/spnego' &&
@@ -323,7 +326,8 @@ async function kerberosDemonstration(t) {
 
     // --- 8c. the RFC 4559 exchange ----------------------------------------
     r = await hit(port, 'GET', '/spnego/protected');
-    t.check(r.status === 401 && r.headers['www-authenticate'] ===
+    t.check(r.status === HttpStatus.UNAUTHORIZED && r
+      .headers['www-authenticate'] ===
               'Negotiate' && r.headers['cache-control'] === 'no-store' &&
             !/<script/i.test(r.text),
             '8c. without a ticket: 401 and a bare Negotiate challenge',
@@ -341,7 +345,7 @@ async function kerberosDemonstration(t) {
         });
       }).on('error', reject);
     });
-    t.check(asBasic.status === 401 &&
+    t.check(asBasic.status === HttpStatus.UNAUTHORIZED &&
             asBasic.headers['www-authenticate'] === 'Negotiate' &&
             /<code>Basic<\/code>/.test(asBasic.text),
             '8d. a wrong scheme: 401 Negotiate, and the page names it',
@@ -364,7 +368,7 @@ async function kerberosDemonstration(t) {
     };
     const accepted = Buffer.from('6001060100', 'hex');
     r = await negotiate(accepted);
-    t.check(r.status === 200 && r.headers['www-authenticate'] ===
+    t.check(r.status === HttpStatus.OK && r.headers['www-authenticate'] ===
               'Negotiate ' + Buffer.from('a1-acceptor-token')
                 .toString('base64') &&
             r.text.indexOf('alice@EXAMPLE.COM&lt;b&gt;') >= 0 &&
@@ -373,7 +377,8 @@ async function kerberosDemonstration(t) {
             'WWW-Authenticate, the client named (escaped)', r.status + ' ' +
             r.headers['www-authenticate']);
     r = await negotiate(Buffer.from('6003060100', 'hex'));
-    t.check(r.status === 401 && r.headers['www-authenticate'] ===
+    t.check(r.status === HttpStatus.UNAUTHORIZED && r
+      .headers['www-authenticate'] ===
               'Negotiate' &&
             /Clock skew too great &lt;x&gt;/.test(r.text),
             '8f. a refused token: 401 Negotiate, and MIT\'s reason on the ' +
@@ -408,7 +413,8 @@ async function kerberosDemonstration(t) {
               error));
     r = await hit(port, 'GET', '/krb5/service');
     j = JSON.parse(r.text);
-    t.check(r.status === 200 && j.listening === true && j.port === tcp &&
+    t.check(r.status === HttpStatus.OK && j.listening === true && j
+      .port === tcp &&
             j.principal === 'HTTP/companion.test@EXAMPLE.COM' &&
             j.lastExchange && j.lastExchange.ok === false,
             '8j. /krb5/service describes the socket and its last exchange',
@@ -499,7 +505,7 @@ async function urlAndKeytabFailure(t) {
     return 'json';
   } } });
   const json = JSON.parse(res.body);
-  t.check(res.status === 503 &&
+  t.check(res.status === HttpStatus.SERVICE_UNAVAILABLE &&
           json.problem === 'the keytab could not be prepared' &&
           res.body.indexOf('secret detail') < 0 &&
           res.body.indexOf('at hidden') < 0,
@@ -509,7 +515,8 @@ async function urlAndKeytabFailure(t) {
   await demo.advertPage(res, { query: { get: function () {
     return '';
   } } });
-  t.check(res.status === 503 && res.body.indexOf('secret detail') < 0 &&
+  t.check(res.status === HttpStatus.SERVICE_UNAVAILABLE && res.body
+    .indexOf('secret detail') < 0 &&
           res.body.indexOf('the keytab could not be prepared') >= 0,
           'the HTML page says the same fixed sentence', res.body.slice(0, 400));
   log.debug("Leaving urlAndKeytabFailure().");
@@ -530,7 +537,7 @@ async function run(t) {
     let r = await hit(port, 'GET', '/', { jar: jar });
     const policy = String(r.headers['content-security-policy'] || '');
     const set = [].concat(r.headers['set-cookie'] || []).join(' ');
-    t.check(r.status === 200 && /href="\/issuer"/.test(r.text) &&
+    t.check(r.status === HttpStatus.OK && /href="\/issuer"/.test(r.text) &&
             /href="\/verifier"/.test(r.text) &&
             /default-src 'none'/.test(policy) &&
             /frame-ancestors 'none'/.test(policy) &&
@@ -545,7 +552,7 @@ async function run(t) {
 
     // --- 2 -----------------------------------------------------------------
     r = await hit(port, 'GET', '/issuer', { jar: jar });
-    t.check(r.status === 200 && /Diploma/.test(r.text) &&
+    t.check(r.status === HttpStatus.OK && /Diploma/.test(r.text) &&
             /href="\/issuer\/offer\?configuration=IdentityCredential"/
               .test(r.text) &&
             r.text.indexOf('href="' + STS + '/portal/wallet"') >= 0,
@@ -562,7 +569,8 @@ async function run(t) {
       offer = JSON.parse(new URL(uri.replace('openid-credential-offer://',
         'https://x.invalid/')).searchParams.get('credential_offer'));
     }
-    t.check(r.status === 200 && offer && offer.credential_issuer === STS &&
+    t.check(r.status === HttpStatus.OK && offer && offer
+      .credential_issuer === STS &&
             JSON.stringify(offer.credential_configuration_ids) ===
               '["IdentityCredential"]' &&
             offer.grants && offer.grants.authorization_code &&
@@ -574,14 +582,14 @@ async function run(t) {
             'issuer_state, drawn as an SVG QR code', JSON.stringify(offer));
     r = await hit(port, 'GET', '/issuer/offer?configuration=Nope',
                   { jar: jar });
-    t.check(r.status === 400,
+    t.check(r.status === HttpStatus.BAD_REQUEST,
             '3b. a configuration the issuer does not offer is refused',
             r.status);
 
     // --- 4 -----------------------------------------------------------------
     r = await hit(port, 'GET', '/verifier', { jar: jar });
     const csrf = csrfOf(r.text);
-    t.check(r.status === 200 && !!csrf && /given_name/.test(r.text),
+    t.check(r.status === HttpStatus.OK && !!csrf && /given_name/.test(r.text),
             '4a. the bar door says what it asks for and carries the form\'s ' +
             'token', r.status);
     const before = sts.calls.length;
@@ -594,7 +602,8 @@ async function run(t) {
     const foreign = r.status;
     r = await hit(port, 'POST', '/verifier/start', { jar: {},
       form: { mode: 'same-device', csrf: csrf } });
-    t.check(noToken === 403 && foreign === 403 && r.status === 403 &&
+    t.check(noToken === 403 && foreign === 403 && r
+      .status === HttpStatus.FORBIDDEN &&
             sts.calls.length === before,
             '4b. a start without the token, from another origin, or from ' +
             'another browser is refused and asks the service nothing',
@@ -605,7 +614,7 @@ async function run(t) {
       origin: PUBLIC, form: { mode: 'same-device', csrf: csrf,
                               format: 'dc+sd-jwt', by: 'reference' } });
     let asked = sts.calls[sts.calls.length - 1];
-    t.check(r.status === 303 &&
+    t.check(r.status === HttpStatus.SEE_OTHER &&
             r.headers.location === 'https://wallet.example/present?' +
               'client_id=x&state=state-1' &&
             asked.where === '/verifications/start' &&
@@ -618,8 +627,10 @@ async function run(t) {
       form: { mode: 'cross-device', csrf: csrf } });
     asked = sts.calls[sts.calls.length - 1];
     const waited = await hit(port, 'GET', '/verifier/wait', { jar: jar });
-    t.check(r.status === 303 && r.headers.location === '/verifier/wait' &&
-            !('redirect_uri' in asked.json) && waited.status === 200 &&
+    t.check(r.status === HttpStatus.SEE_OTHER && r.headers
+      .location === '/verifier/wait' &&
+            !('redirect_uri' in asked.json) && waited
+              .status === HttpStatus.OK &&
             /<meta http-equiv="refresh"/.test(waited.text) &&
             /<svg/.test(waited.text) &&
             waited.text.indexOf('openid4vp://?client_id=x&amp;state=' +
@@ -632,14 +643,14 @@ async function run(t) {
                                 checks: [] };
     r = await hit(port, 'GET', '/verifier/done', { jar: jar });
     const other = await hit(port, 'GET', '/verifier/done', { jar: {} });
-    t.check(r.status === 200 && /id="accepted"/.test(r.text) &&
-            /Ada/.test(r.text) && other.status === 200 &&
+    t.check(r.status === HttpStatus.OK && /id="accepted"/.test(r.text) &&
+            /Ada/.test(r.text) && other.status === HttpStatus.OK &&
             /id="nothing"/.test(other.text) && !/Ada/.test(other.text),
             '6. the completion page shows the verdict to the browser that ' +
             'started it, and to no other', r.status + ' ' + other.status);
     r = await hit(port, 'GET', '/healthz');
     const demos = JSON.parse(r.text).demos;
-    t.check(r.status === 200 && demos[0] === 'oid4vc' &&
+    t.check(r.status === HttpStatus.OK && demos[0] === 'oid4vc' &&
             demos.indexOf('social') >= 0,
             '7. /healthz says the companion is up and what it plays', r.text);
     // No jar: the request carries no session cookie. The dummy answers
@@ -654,7 +665,8 @@ async function run(t) {
       log.debug("Caught in run(): " + ((e && e.message) || e));
       tokenError = '';
     }
-    t.check(r.status === 400 && tokenError === 'invalid_grant' &&
+    t.check(r.status === HttpStatus.BAD_REQUEST &&
+            tokenError === 'invalid_grant' &&
             r.text.indexOf('<') < 0,
             '7b. a token post under /social is the dummy, not the CSRF page',
             r.status + ' ' + r.text.slice(0, 200));
@@ -708,12 +720,12 @@ async function payrollApplication(t) {
   let verified = true;
   sts.request = async function (method, where, opts) {
     if (where === '/oauth2/userinfo') {
-      return { status: 200, text: '{}',
+      return { status: HttpStatus.OK, text: '{}',
                json: { sub: 'urn:uuid:alice', name: 'Alice Demo' } };
     }
     exchanged.push({ method: method, where: where,
                      form: (opts && opts.form) || {} });
-    return { status: 200, text: '{}',
+    return { status: HttpStatus.OK, text: '{}',
              json: { access_token: 'at', token_type: 'Bearer',
                      id_token: 'header.payload.signature' } };
   };
@@ -740,9 +752,9 @@ async function payrollApplication(t) {
   try {
     const first = await signIn();
     const q = first.at.searchParams;
-    t.check(first.home.status === 200 &&
+    t.check(first.home.status === HttpStatus.OK &&
             first.home.text.indexOf('action="/payroll/login"') >= 0 &&
-            first.r.status === 303 &&
+            first.r.status === HttpStatus.SEE_OTHER &&
             first.at.origin + first.at.pathname === STS + '/oauth2/authorize' &&
             q.get('client_id') === 'payroll' &&
             q.get('redirect_uri') === PUBLIC + '/payroll/callback' &&
@@ -764,7 +776,8 @@ async function payrollApplication(t) {
     const challenge = nodeCrypto.createHash('sha256')
       .update(String(sent.form.code_verifier || '')).digest('base64url');
     const page = await hit(port, 'GET', '/payroll', { jar: jar });
-    t.check(r.status === 303 && r.headers.location === '/payroll' &&
+    t.check(r.status === HttpStatus.SEE_OTHER && r.headers
+      .location === '/payroll' &&
             sent.where === '/oauth2/token' && sent.form.code === 'c1' &&
             sent.form.client_id === 'payroll' &&
             sent.form.redirect_uri === PUBLIC + '/payroll/callback' &&
@@ -777,13 +790,14 @@ async function payrollApplication(t) {
             'UserInfo gave for that subject and the ID Token\'s amr',
             JSON.stringify(sent));
     r = await hit(port, 'GET', back, { jar: jar });
-    t.check(r.status === 400 && exchanged.length === 1,
+    t.check(r.status === HttpStatus.BAD_REQUEST && exchanged.length === 1,
             '11c. the same state a second time exchanges nothing',
             r.status + ' ' + exchanged.length);
     r = await hit(port, 'POST', '/payroll/logout',
                   { jar: jar, form: { csrf: csrfOf(page.text) } });
     const out = await hit(port, 'GET', '/payroll', { jar: jar });
-    t.check(r.status === 303 && out.text.indexOf('Alice Demo') < 0 &&
+    t.check(r.status === HttpStatus.SEE_OTHER && out.text
+      .indexOf('Alice Demo') < 0 &&
             out.text.indexOf('action="/payroll/login"') >= 0,
             '11d. the sign-out forgets the person', out.text.slice(0, 200));
     verified = false;
@@ -800,9 +814,10 @@ async function payrollApplication(t) {
       'state=' + encodeURIComponent(again.at.searchParams.get('state')),
       { jar: jar });
     const still = await hit(port, 'GET', '/payroll', { jar: jar });
-    t.check(r.status === 502 && /signature/.test(r.text) &&
+    t.check(r.status === HttpStatus.BAD_GATEWAY && /signature/.test(r.text) &&
             unsigned.text.indexOf('Alice Demo') < 0 &&
-            foreign.status === 502 && /nonce/.test(foreign.text) &&
+            foreign.status === HttpStatus.BAD_GATEWAY && /nonce/.test(foreign
+              .text) &&
             still.text.indexOf('Alice Demo') < 0,
             '11e. an ID Token whose signature does not verify, or whose ' +
             'nonce is another request\'s, signs nobody in',
@@ -866,7 +881,7 @@ async function pepApplication(t) {
                       { 'x-remote-user': 'pep-admin-person',
                         authorization: 'Bearer abc' });
     const e = r.json || {};
-    t.check(r.status === 200 && e.app === 'pep-app' &&
+    t.check(r.status === HttpStatus.OK && e.app === 'pep-app' &&
             e.page === 'protected' && e.method === 'GET' &&
             e.path === '/pep-app/protected/x' &&
             JSON.stringify(e.query) === JSON.stringify({ a: ['1', '2'],
@@ -877,7 +892,7 @@ async function pepApplication(t) {
             '9a. a /pep-app page echoes the method, path, query and every ' +
             'header it received, and sets no session cookie', r.text);
     r = await raw(port, 'GET', '/pep-app/public/../protected');
-    t.check(r.status === 200 && !!r.json &&
+    t.check(r.status === HttpStatus.OK && !!r.json &&
             r.json.path === '/pep-app/public/../protected' &&
             r.json.page === 'public',
             '9b. the path echoed is the raw one, dot segments as sent',
@@ -888,13 +903,14 @@ async function pepApplication(t) {
                     'content-length': body.length }, body);
     const digest = require('crypto').createHash('sha256').update(body)
       .digest('hex');
-    t.check(r.status === 201 && !!r.json && r.json.page === 'item-created' &&
+    t.check(r.status === HttpStatus.CREATED && !!r.json && r.json
+      .page === 'item-created' &&
             !!r.json.body && r.json.body.length === body.length &&
             r.json.body.sha256 === digest,
             '9c. a POST to /pep-app/api/items needs no form token and ' +
             'echoes the body\'s length and SHA-256', r.text);
     r = await raw(port, 'GET', '/pep-app/public/hop');
-    t.check(r.status === 200 &&
+    t.check(r.status === HttpStatus.OK &&
             /x-upstream-secret/i.test(String(r.headers.connection)) &&
             r.headers['x-upstream-secret'] === 'only-for-the-next-hop' &&
             r.headers['x-upstream-visible'] === 'end-to-end',
@@ -903,7 +919,7 @@ async function pepApplication(t) {
     const started = Date.now();
     r = await raw(port, 'GET', '/pep-app/slow?ms=300');
     const took = Date.now() - started;
-    t.check(r.status === 200 && !!r.json && r.json.waitedMs === 300 &&
+    t.check(r.status === HttpStatus.OK && !!r.json && r.json.waitedMs === 300 &&
             took >= 280,
             '9e. /pep-app/slow waits what it was asked', took + 'ms');
     // 9g (2026-11-16): /pep-app/whoami names the identity the proxy
@@ -915,7 +931,7 @@ async function pepApplication(t) {
       'x-iya-auth': 'basic', 'x-forwarded-host': 'pep-1:9643',
       'x-forwarded-proto': 'https' });
     const who = (r.json && r.json.whoami) || {};
-    t.check(r.status === 200 && r.json.page === 'whoami' &&
+    t.check(r.status === HttpStatus.OK && r.json.page === 'whoami' &&
             who.user === 'alice' && who.subject === 'urn:uuid:1' &&
             who.mechanism === 'basic' && who.via.host === 'pep-1' &&
             who.via.port === 9643 && who.via.proto === 'https',
@@ -923,7 +939,7 @@ async function pepApplication(t) {
             'listener it came through', r.text);
     r = await raw(port, 'GET', '/pep-app/_hits');
     const hits = (r.json && r.json.byPath) || {};
-    t.check(r.status === 200 && hits['/pep-app/protected/x'] === 1 &&
+    t.check(r.status === HttpStatus.OK && hits['/pep-app/protected/x'] === 1 &&
             hits['/pep-app/api/items'] === 1 && r.json.total === 6 &&
             !('/pep-app/_hits' in hits),
             '9f. /pep-app/_hits counts each path that reached the ' +
@@ -1001,7 +1017,7 @@ async function pepApplicationIdentity(t) {
   const jwk = Object.assign(pair.publicKey.export({ format: 'jwk' }),
                             { kid: 'k1', alg: 'RS256', use: 'sig' });
   const jwks = http.createServer(function (req, res) {
-    res.writeHead(200, { 'content-type': 'application/json' });
+    res.writeHead(HttpStatus.OK, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ keys: [jwk] }));
   });
   await new Promise(function (resolve) {
@@ -1025,7 +1041,7 @@ async function pepApplicationIdentity(t) {
       { 'content-type': 'application/json' }, JSON.stringify({
         audience: AUD, certificates: [publicPem],
         jwksUrl: 'http://127.0.0.1:' + jwks.address().port + '/jwks' }));
-    t.check(r.status === 200 && !!r.json && r.json.certificates === 1,
+    t.check(r.status === HttpStatus.OK && !!r.json && r.json.certificates === 1,
             '10a. /pep-app/saml/_setup takes the audience, the signing ' +
             'certificate and the JWKS', r.text);
     const token = rs256(pair.privateKey, 'k1',
@@ -1034,7 +1050,7 @@ async function pepApplicationIdentity(t) {
     r = await raw(port, 'GET', '/pep-app/api/items',
                   { authorization: 'Bearer ' + token });
     const jwt = (r.json || {}).jwt || {};
-    t.check(r.status === 200 && jwt.verified === true &&
+    t.check(r.status === HttpStatus.OK && jwt.verified === true &&
             jwt.payload.sub === 'urn:uuid:1' && jwt.header.kid === 'k1' &&
             jwt.expired === false,
             '10b. a Bearer JWT is decoded and verified against the JWKS',
@@ -1045,7 +1061,7 @@ async function pepApplicationIdentity(t) {
       '.' + parts[2];
     r = await raw(port, 'GET', '/pep-app/api/items',
                   { authorization: 'Bearer ' + forged });
-    t.check(r.status === 200 && !!r.json && !!r.json.jwt &&
+    t.check(r.status === HttpStatus.OK && !!r.json && !!r.json.jwt &&
             r.json.jwt.verified === false &&
             r.json.jwt.payload.sub === 'urn:uuid:2',
             '10c. a JWT whose payload was changed is echoed as not verified',
@@ -1057,7 +1073,7 @@ async function pepApplicationIdentity(t) {
     let dialled = 0;
     const elsewhereServer = http.createServer(function (req, res) {
       dialled += 1;
-      res.writeHead(200, { 'content-type': 'application/json' });
+      res.writeHead(HttpStatus.OK, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ keys: [] }));
     });
     await new Promise(function (resolve) {
@@ -1096,7 +1112,7 @@ async function pepApplicationIdentity(t) {
     };
     r = await post(good);
     const set = [].concat(r.headers['set-cookie'] || []).join(' ');
-    t.check(r.status === 200 && !!r.json && r.json.ok === true &&
+    t.check(r.status === HttpStatus.OK && !!r.json && r.json.ok === true &&
             r.json.saml.nameId === 'alice' &&
             r.json.saml.attributes.mail[0] === 'alice@example.test' &&
             /pep_app_saml=[^;]+; Path=\/pep-app; HttpOnly/.test(set),
@@ -1104,7 +1120,7 @@ async function pepApplicationIdentity(t) {
             'sets pep_app_saml', r.status + ' ' + r.text + ' ' + set);
     const cookie = set.split(';')[0];
     r = await raw(port, 'GET', '/pep-app/protected', { cookie: cookie });
-    t.check(r.status === 200 && !!r.json && !!r.json.saml &&
+    t.check(r.status === HttpStatus.OK && !!r.json && !!r.json.saml &&
             r.json.saml.nameId === 'alice',
             '10e. every echo carries the SAML session its cookie names',
             r.text);
@@ -1113,7 +1129,8 @@ async function pepApplicationIdentity(t) {
     r = await post(signedResponse(privatePem, 'https://other.test', 'alice'));
     const elsewhere = r.status;
     r = await post('<x/>');
-    t.check(tampered === 403 && elsewhere === 403 && r.status === 403 &&
+    t.check(tampered === 403 && elsewhere === 403 && r
+      .status === HttpStatus.FORBIDDEN &&
             !r.headers['set-cookie'],
             '10f. a tampered response, one for another audience and an ' +
             'unsigned one are refused and open no session',

@@ -43,6 +43,7 @@ const kit = require('./wallet_kit');
 
 const log = require('bunyan').createLogger({ name: 'authn_api_wallet',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function childMain() {
   const ROOT = process.env.WSI_ROOT;
@@ -126,7 +127,7 @@ function childMain() {
     const shell = await w.request('GET', '/authn/wallet?authn=' + shellId,
                                   { browser: shellWho });
     const csp = String(shell.headers['content-security-policy'] || '');
-    note(shell.status === 200 &&
+    note(shell.status === HttpStatus.OK &&
          /<script src="\/authn\/signin\.js"/.test(shell.text) &&
          /<noscript>/.test(shell.text) && !/<form/.test(shell.text) &&
          /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(csp) &&
@@ -137,13 +138,14 @@ function childMain() {
          'arrival cookie and starts nothing', shell.status + ' ' + csp);
     const waitShell = await w.request('GET', '/authn/wallet/wait?authn=x&' +
                                       'state=y', { browser: w.browser() });
-    note(waitShell.status === 200 &&
+    note(waitShell.status === HttpStatus.OK &&
          /<script src="\/authn\/signin\.js"/.test(waitShell.text),
          '2b. /authn/wallet/wait answers the same shell', waitShell.status);
     const oldScript = await w.request('GET', '/authn/wallet.js');
     const oldForm = await w.request('POST', '/authn/wallet/dc-api',
                                     { form: { authn: 'x', state: 'y' } });
-    note(oldScript.status === 404 && oldForm.status === 404,
+    note(oldScript.status === HttpStatus.NOT_FOUND && oldForm
+      .status === HttpStatus.NOT_FOUND,
          '2c. /authn/wallet.js and the form POST /authn/wallet/dc-api are ' +
          'gone', oldScript.status + ' ' + oldForm.status);
 
@@ -156,7 +158,7 @@ function childMain() {
                     { browser: viewWho });
     const opened = await w.request('GET', '/authn-api/wallet?authn=' + viewId,
                                    { browser: viewWho });
-    note(opened.status === 200 && opened.json &&
+    note(opened.status === HttpStatus.OK && opened.json &&
          opened.json.view && opened.json.view.wallet === 'start' &&
          opened.json.view.kind === 'wallet' &&
          typeof opened.json.csrf === 'string' && opened.json.csrf.length > 0 &&
@@ -168,7 +170,8 @@ function childMain() {
          'token, and sets no binding cookie', opened.status);
     const nothing = await w.request('GET', '/authn-api/wallet?authn=' +
                                     'nothing-pending', { browser: viewWho });
-    note(nothing.status === 400 && nothing.code === 'STS-VC-0053' &&
+    note(nothing.status === HttpStatus.BAD_REQUEST && nothing
+      .code === 'STS-VC-0053' &&
          nothing.json && nothing.json.next === 'refused' &&
          nothing.json.view && nothing.json.view.wallet === 'refused' &&
          codeFree(nothing),
@@ -183,7 +186,8 @@ function childMain() {
     const asForm = await w.request('POST', '/authn-api/wallet', {
       browser: viewWho, headers: { origin: w.origin, 'x-csrf-token': csrf },
       form: { authn: viewId } });
-    note(asForm.status === 415 && asForm.code === 'STS-AUTHN-0325' &&
+    note(asForm.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE && asForm
+      .code === 'STS-AUTHN-0325' &&
          codeFree(asForm),
          '4a. a form body is refused, STS-AUTHN-0325',
          asForm.status + ' ' + asForm.code);
@@ -194,16 +198,20 @@ function childMain() {
                                 { authn: viewId },
                                 { origin: 'https://attacker.example',
                                   csrf: csrf });
-    note(noOrigin.status === 403 && noOrigin.code === 'STS-AUTHN-0326' &&
-         foreign.status === 403 && foreign.code === 'STS-AUTHN-0326',
+    note(noOrigin.status === HttpStatus.FORBIDDEN && noOrigin
+      .code === 'STS-AUTHN-0326' &&
+         foreign.status === HttpStatus.FORBIDDEN && foreign
+           .code === 'STS-AUTHN-0326',
          '4b. no Origin, or another site\'s, is refused, STS-AUTHN-0326',
          noOrigin.status + ' ' + foreign.status);
     const noToken = await w.act(viewWho, '/authn-api/wallet',
                                 { authn: viewId }, { csrf: '' });
     const wrongToken = await w.act(viewWho, '/authn-api/wallet',
                                    { authn: viewId }, { csrf: 'x' + csrf });
-    note(noToken.status === 403 && noToken.code === 'STS-AUTHN-0327' &&
-         wrongToken.status === 403 && wrongToken.code === 'STS-AUTHN-0327' &&
+    note(noToken.status === HttpStatus.FORBIDDEN && noToken
+      .code === 'STS-AUTHN-0327' &&
+         wrongToken.status === HttpStatus.FORBIDDEN && wrongToken
+           .code === 'STS-AUTHN-0327' &&
          !viewWho.cookies.sts_wallet_binding,
          '4c. no CSRF token, or another browser\'s, is refused, ' +
          'STS-AUTHN-0327, and nothing is started',
@@ -211,7 +219,8 @@ function childMain() {
     const extra = await w.act(viewWho, '/authn-api/wallet',
                               { authn: viewId, returnTo: '/elsewhere' },
                               { csrf: csrf });
-    note(extra.status === 400 && extra.code === 'STS-VC-0069' &&
+    note(extra.status === HttpStatus.BAD_REQUEST && extra
+      .code === 'STS-VC-0069' &&
          codeFree(extra),
          '4d. a field the operation does not take — a returnTo — is ' +
          'refused, STS-VC-0069', extra.status + ' ' + extra.code);
@@ -226,20 +235,23 @@ function childMain() {
     const who = w.browser();
     const s = await w.start(who, w.pendingSignIn());
     const arrival = who.cookies.sts_session;
-    note(s.started.status === 303 && !!who.cookies.sts_wallet_binding &&
+    note(s.started.status === HttpStatus.SEE_OTHER && !!who.cookies
+      .sts_wallet_binding &&
          /^\/authn\/wallet\/wait(?:\?app=[^#]*)?[?#]authn=[^&]+&state=/.test(s.waitPath) &&
          !s.started.answer.setCookie.some(function (c) {
            return /^sts_session=/.test(c);
          }),
          '5b. the start sets the binding cookie, names the wait page, and ' +
          'sets no session cookie', s.started.status + ' ' + s.waitPath);
-    note(s.waiting.status === 200 && s.view && s.view.wallet === 'wait' &&
+    note(s.waiting.status === HttpStatus.OK && s.view && s.view
+      .wallet === 'wait' &&
          s.view.state === s.state && !!s.dcRequest && !!s.walletUrl &&
          s.view.pollSeconds > 0 && codeFree(s.waiting),
          '5c. the wait view carries the request, the same-device link and ' +
          'the poll\'s interval', s.waiting.status);
     const early = await w.collect(who, s);
-    note(early.status === 200 && early.json && early.json.next === 'wait' &&
+    note(early.status === HttpStatus.OK && early.json && early.json
+      .next === 'wait' &&
          early.json.expiresIn > 0 && who.cookies.sts_session === arrival,
          '5d. the poll answers wait while the wallet has not answered, and ' +
          'changes no session', early.status + ' ' + early.text);
@@ -247,7 +259,8 @@ function childMain() {
                                       s.requestObject.nonce, aud));
     const done = await w.collect(who, s);
     const session = w.sessionOf(who);
-    note(done.status === 303 && done.headers.location === '/wsi/after' &&
+    note(done.status === HttpStatus.SEE_OTHER && done.headers
+      .location === '/wsi/after' &&
          done.json.next === 'redirect' && w.sessionCookie(done) &&
          session && session.user.username === 'aw-alice' &&
          who.cookies.sts_session !== arrival,
@@ -256,7 +269,8 @@ function childMain() {
          'request', done.status + ' ' + done.text);
     await w.refreshCsrf(who);
     const again = await w.collect(who, s);
-    note(again.status === 400 && again.code === 'STS-VC-0062' &&
+    note(again.status === HttpStatus.BAD_REQUEST && again
+      .code === 'STS-VC-0062' &&
          !w.sessionCookie(again) && codeFree(again),
          '5f. and a second collection is refused, STS-VC-0062',
          again.status + ' ' + again.code);
@@ -300,7 +314,8 @@ function childMain() {
                     { browser: enrolWho });
     const enrol = await w.request('GET', '/authn-api/wallet?siop=1&enrol=1',
                                   { browser: enrolWho });
-    note(enrol.status === 403 && enrol.code === 'STS-VC-0093' &&
+    note(enrol.status === HttpStatus.FORBIDDEN && enrol
+      .code === 'STS-VC-0093' &&
          enrol.json && enrol.json.view &&
          enrol.json.view.backKind === 'portal',
          '7a. an enrolment from a browser holding no sign-on session is ' +
@@ -315,7 +330,8 @@ function childMain() {
     const hinted = await w.act(enrolWho, '/authn-api/wallet',
                                { siop: '1', enrol: '1',
                                  login_hint: 'aw-nobody' });
-    note(hinted.status === 403 && hinted.code === 'STS-VC-0093',
+    note(hinted.status === HttpStatus.FORBIDDEN && hinted
+      .code === 'STS-VC-0093',
          '7a-ii. a start carrying login_hint is not refused for the field; ' +
          'naming nobody signed in here it meets the enrolment\'s refusal, ' +
          'STS-VC-0093', hinted.status + ' ' + hinted.code);
@@ -323,7 +339,8 @@ function childMain() {
       m.config.clearOverride('oid4vp.signInSelfIssued');
     });
     const step = await w.start(w.browser(), null, { mfa: 'no-such-step' });
-    note(step.started.status === 400 && step.started.code === 'STS-VC-0053',
+    note(step.started.status === HttpStatus.BAD_REQUEST && step.started
+      .code === 'STS-VC-0053',
          '7b. a start naming a second-factor step nobody holds is refused, ' +
          'STS-VC-0053', step.started.status + ' ' + step.started.code);
   }

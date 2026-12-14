@@ -56,6 +56,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'backchannel_logout',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -258,7 +259,7 @@ async function library(t) {
       const devAnswer = await fedHttp.deliverForm(
         { id: 'bcl-lib', oauthBackchannelLogoutUri: address },
         'oauthBackchannelLogoutUri', { logout_token: 'x' });
-      t.check(devAnswer.ok === true && devAnswer.status === 200,
+      t.check(devAnswer.ok === true && devAnswer.status === HttpStatus.OK,
               '1d2. CONTROL: development mode dials the same address',
               JSON.stringify(devAnswer));
       const wrongName = await fedHttp.deliverForm(
@@ -473,14 +474,14 @@ function childMain() {
     };
     const codeOf = function (r) {
       const loc = String((r && r.headers && r.headers.location) || '');
-      return r && r.status === 302 && urls.isAt(loc, REDIRECT)
+      return r && r.status === HttpStatus.FOUND && urls.isAt(loc, REDIRECT)
         ? new URL(loc).searchParams.get('code') : null;
     };
     // Authorize one client for this browser, signing in first if needed, and
     // redeem the code. Answers the token response.
     const authorize = async function (b, clientId, username) {
       let r = await b.go('GET', authorizeQuery(clientId));
-      if (r.status === 302 &&
+      if (r.status === HttpStatus.FOUND &&
           /\/authn\/login/.test(String(r.headers.location || ''))) {
         // THE SCREEN OVER `/authn-api` (#571), in this browser's jar.
         const sent = await authnScreen.submit({ port: port, jar: b.jar,
@@ -545,7 +546,7 @@ function childMain() {
     const alice = browser(port);
     r = await authorize(alice, 'bcl-ok', 'bcl-alice');
     const idToken = partOf(r.json.id_token, 1);
-    note(r.status === 200 && !!idToken.sid,
+    note(r.status === HttpStatus.OK && !!idToken.sid,
          '2b1. the ID Token issued on the session carries sid',
          r.status + ' ' + JSON.stringify(idToken).slice(0, 200));
     let since = backchannel.mark();
@@ -553,7 +554,8 @@ function childMain() {
       function (form) {
         return alice.go('POST', '/oauth2/logout', { form: form });
       });
-    note(r.status === 200, '2c0. /oauth2/logout answers at once', r.status);
+    note(r.status === HttpStatus.OK, '2c0. /oauth2/logout answers at once', r
+      .status);
     let rows = await settled(idToken.sid, since, 1);
     const okPosts = postsTo('/bc/ok');
     note(okPosts.length === 1 && okPosts[0].method === 'POST' &&
@@ -592,7 +594,7 @@ function childMain() {
     note(verified, '2c4. its signature verifies against the realm JWKS ' +
          '(kid ' + head.kid + ')', JSON.stringify(jwk || {}).slice(0, 120));
     note(rows.length === 1 && rows[0].state === 'sent' &&
-         rows[0].attempts === 1 && rows[0].status === 200,
+         rows[0].attempts === 1 && rows[0].status === HttpStatus.OK,
          '2c5. the delivery ends sent, after one attempt',
          JSON.stringify(rows));
     note(auditRows('bcl-ok').length === 1 &&
@@ -600,7 +602,8 @@ function childMain() {
          '2c6. ONE logout.backchannel audit row records it',
          JSON.stringify(auditRows('bcl-ok')).slice(0, 300));
     r = await alice.go('GET', authorizeQuery('bcl-ok'));
-    note(r.status === 302 && /\/authn\/login/.test(r.headers.location),
+    note(r.status === HttpStatus.FOUND && /\/authn\/login/.test(r.headers
+      .location),
          '2c7. and the session is gone', r.status);
 
     // --- d. the console's global logout: retry, 400, 5xx --------------------
@@ -626,7 +629,8 @@ function childMain() {
     rows.forEach(function (row) { byClient[row.clientId] = row; });
     const flaky = byClient['bcl-flaky'] || {};
     note(flaky.state === 'sent' && flaky.attempts === 3 &&
-         flaky.status === 204 && postsTo('/bc/flaky').length === 3,
+         flaky.status === HttpStatus.NO_CONTENT && postsTo('/bc/flaky')
+           .length === 3,
          '2d3. 503, 503, 204: retried and SENT on the third attempt (204 ' +
          'is success, section 2.8)', JSON.stringify(flaky));
     const refuse = byClient['bcl-refuse'] || {};
@@ -718,7 +722,7 @@ function childMain() {
     config.setOverride('oauth2.frontchannelLogout', false);
     const frank = browser(port);
     r = await authorize(frank, 'bcl-off', 'bcl-frank');
-    note(r.status === 200 && !('sid' in partOf(r.json.id_token, 1)),
+    note(r.status === HttpStatus.OK && !('sid' in partOf(r.json.id_token, 1)),
          '2g3. with BOTH off the ID Token carries no sid',
          JSON.stringify(partOf(r.json.id_token, 1)).slice(0, 200));
     config.clearOverride('oauth2.frontchannelLogout');
@@ -749,7 +753,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', BCL_ROOT: ROOT, BCL_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

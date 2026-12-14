@@ -64,6 +64,7 @@ const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -170,7 +171,7 @@ async function ok(url, payload, what) {
   const r = await call(null, "POST", url, {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -195,7 +196,7 @@ async function signIn(username, jarIn) {
   log.debug("Entering signIn(). " + username);
   const jar = jarIn || {};
   const first = await call(jar, "GET", "/logout");
-  assert.ok(first.status === 302 &&
+  assert.ok(first.status === HttpStatus.FOUND &&
             /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(first.location),
             "GET /logout with no session: " + first.status + " " +
             first.location);
@@ -269,7 +270,7 @@ async function shellSection() {
   const csp = String(r.headers.get("content-security-policy") || "");
   check("1a. a browser's GET /logout answers the shell: no-store, the " +
         "bundle, the stylesheet, the noscript, no form", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(/no-store/.test(String(r.headers.get("cache-control"))));
     assert.ok(r.text.indexOf('<script src="/realm/' + REALM +
               '/logout/signout.js" defer integrity="') > 0 ||
@@ -292,19 +293,19 @@ async function shellSection() {
                        encodeURIComponent("lobob-" + STAMP));
   check("1d. ?username= (open in development) answers the shell and mints " +
         "the arrival cookie the act is bound to", function () {
-    assert.strictEqual(n.status, 200, n.text.slice(0, 200));
+    assert.strictEqual(n.status, HttpStatus.OK, n.text.slice(0, 200));
     assert.ok(!!named.sts_session, JSON.stringify(Object.keys(named)));
   });
   const js = await call(null, "GET", "/logout/signout.js");
   check("1e. the bundle is served, built", function () {
-    assert.strictEqual(js.status, 200);
+    assert.strictEqual(js.status, HttpStatus.OK);
     assert.ok(/javascript/.test(js.headers.get("content-type")));
     assert.ok(js.text.length > 1000 && js.text.indexOf("was not built") < 0);
   });
   const css = await call(null, "GET", "/logout/signout.css");
   check("1f. the stylesheet is served, with the account control's rules " +
         "(#561)", function () {
-    assert.strictEqual(css.status, 200);
+    assert.strictEqual(css.status, HttpStatus.OK);
     assert.ok(/text\/css/.test(css.headers.get("content-type")));
     assert.ok(css.text.indexOf("button.global{") >= 0);
     assert.ok(css.text.indexOf("details.sts-accounts{") >= 0);
@@ -353,7 +354,7 @@ async function viewSection(s) {
   const v = (r.json && r.json.view) || {};
   check("3a. the inventory as facts: the caller's own session a terminable " +
         "row, its name, naming open, and a csrf token", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(v.state, "inventory");
     assert.strictEqual(v.username, "loann-" + STAMP);
     assert.strictEqual(v.naming, "open");
@@ -372,7 +373,7 @@ async function viewSection(s) {
                                                             STAMP));
   check("3c. a name, where naming is open, is whom the view is about",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.view.username, "lobob-" + STAMP);
     assert.strictEqual(r.json.view.named, true);
   });
@@ -381,7 +382,7 @@ async function viewSection(s) {
                                                               STAMP));
   check("3d. with naming closed, somebody else's name is refused (403), " +
         "saying why and naming no code", function () {
-    assert.strictEqual(r.status, 403, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text.slice(0, 300));
     assert.strictEqual(r.json.ok, false);
     assert.strictEqual(r.json.view.state, "refused");
     assert.ok(/logout\.anyUser is off/.test((r.json.errors || []).join(" ")),
@@ -391,12 +392,12 @@ async function viewSection(s) {
   r = await view(s.ann.jar, "?username=" + encodeURIComponent("loann-" +
                                                               STAMP));
   check("3e. and the caller's own name is honoured", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.view.username, "loann-" + STAMP);
   });
   r = await view({});
   check("3f. with no session and no name, nobody (401)", function () {
-    assert.strictEqual(r.status, 401, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text.slice(0, 300));
     assert.strictEqual(r.json.view.state, "nobody");
     assert.ok(codeFree(r.text));
   });
@@ -414,33 +415,34 @@ async function bindingSection(s) {
   let r = await act(jar, "scope=global", { csrf: csrf,
     contentType: "application/x-www-form-urlencoded" });
   check("4a. a body that is not JSON is refused (415)", function () {
-    assert.strictEqual(r.status, 415, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.UNSUPPORTED_MEDIA_TYPE, r.text
+      .slice(0, 200));
   });
   r = await act(jar, {}, { csrf: csrf, origin: "https://evil.example" });
   check("4b. another origin is refused (403)", function () {
-    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN);
   });
   r = await act(jar, {}, { csrf: csrf, origin: null });
   check("4c. no Origin is refused (403)", function () {
-    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN);
   });
   r = await act(jar, {}, {});
   check("4d. no token is refused (403)", function () {
-    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN);
   });
   r = await act(jar, {}, { csrf: otherCsrf });
   check("4e. another session's token is refused (403), naming no code",
         function () {
-    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN);
     assert.ok(codeFree(r.text));
   });
   r = await act(jar, { scope: "global", admin: "1" }, { csrf: csrf });
   check("4f. a field the act does not take is refused (400)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 200));
   });
   r = await act(jar, { scope: "Global" }, { csrf: csrf });
   check("4g. a scope outside the closed set is refused (400)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 200));
     assert.ok(codeFree(r.text));
   });
   const still = await alive(jar, sessionIdOf(jar));
@@ -462,7 +464,7 @@ async function resultSection(s) {
   const answer = r.json || {};
   check("5a. the answer is the result's view, naming the session ended",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(answer.ok, true);
     assert.strictEqual(answer.next, "signed-out");
     assert.ok(!answer.form);
@@ -476,7 +478,8 @@ async function resultSection(s) {
   check("5b. the browser's own session ended, and its cookie was cleared " +
         "on the answer", function () {
     assert.ok(!jar.sts_session, JSON.stringify(jar));
-    assert.strictEqual(after.status, 401, after.text.slice(0, 200));
+    assert.strictEqual(after.status, HttpStatus.UNAUTHORIZED, after.text
+      .slice(0, 200));
   });
   check("5c. the answer tells the browser to drop storage, and not cookies " +
         "(#1440)", function () {
@@ -495,7 +498,8 @@ async function fanOutSection(css) {
     wa: "wsignin1.0", wtrealm: WTREALM, wreply: WREPLY }).toString());
   check("6.0 (the WS-Federation sign-in answered on the live session)",
         function () {
-    assert.strictEqual(r.status, 200, r.status + " " + r.location + " " +
+    assert.strictEqual(r.status, HttpStatus.OK, r.status + " " + r.location +
+                       " " +
                        r.text.slice(0, 300));
     assert.ok(/wresult/.test(r.text), r.text.slice(0, 300));
   });
@@ -504,7 +508,7 @@ async function fanOutSection(css) {
   const fanned = r.json || {};
   check("6a. a sign-out that fans out answers the signed-out document's " +
         "form, and clears the cookie", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(fanned.next, "signed-out");
     assert.ok(!fanned.view);
     assert.strictEqual(fanned.form.method, "POST");
@@ -532,7 +536,7 @@ async function fanOutSection(css) {
   const cleanup = WREPLY + "?wa=wsignoutcleanup1.0";
   check("6b. the signed-out document is the server-drawn page, carrying the " +
         "relying party's wsignoutcleanup1.0 image and no script", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(/^<!doctype html>/i.test(r.text));
     assert.ok(r.text.indexOf('<img src="' + cleanup) > 0,
               r.text.slice(0, 1200));
@@ -553,26 +557,26 @@ async function fanOutSection(css) {
   r = await postDoc(fanned.form.fields.result, { origin: null });
   check("6f. posted with no Origin, it is refused (403), drawing nothing",
         function () {
-    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN);
     assert.ok(codeFree(r.text));
     assert.ok(r.text.indexOf("<img") < 0);
   });
   r = await postDoc(fanned.form.fields.result,
                     { origin: "https://evil.example" });
   check("6g. from another origin, refused (403)", function () {
-    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN);
   });
   r = await postDoc(fanned.form.fields.result,
                     { origin: "null", site: "same-origin" });
   check("6g2. a navigation's null Origin, the browser saying it is " +
         "same-origin, is drawn", function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     assert.ok(r.text.indexOf('<img src="' + cleanup) > 0);
   });
   r = await postDoc(fanned.form.fields.result,
                     { origin: "null", site: "cross-site" });
   check("6g3. and refused (403) where it says cross-site", function () {
-    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN);
   });
   const sealed = String(fanned.form.fields.result);
   const forged = sealed.slice(0, sealed.lastIndexOf(".") + 1) +
@@ -580,13 +584,13 @@ async function fanOutSection(css) {
   r = await postDoc(forged);
   check("6h. a result this service did not MAC is refused (400)",
         function () {
-    assert.strictEqual(r.status, 400);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST);
     assert.ok(codeFree(r.text));
     assert.ok(r.text.indexOf("<img") < 0);
   });
   r = await postDoc(undefined);
   check("6i. no result at all is refused (400)", function () {
-    assert.strictEqual(r.status, 400);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST);
   });
   log.debug("Leaving fanOutSection().");
 }
@@ -602,7 +606,7 @@ async function jsonDoorSection() {
   const kept = await alive(dee.jar, sid);
   check("7a. a form posted to /logout ends nothing and is sent to the page " +
         "(303)", function () {
-    assert.strictEqual(r.status, 303, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.SEE_OTHER, r.text.slice(0, 200));
     assert.ok(/\/logout$/.test(r.location), r.location);
     assert.ok(kept);
   });
@@ -610,7 +614,7 @@ async function jsonDoorSection() {
     accept: "application/json" } });
   check("7b. GET /logout asking for JSON answers the inventory as it did",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
     assert.strictEqual(r.json.username, "lodee-" + STAMP);
     assert.ok(Array.isArray(r.json.families));
   });
@@ -618,7 +622,7 @@ async function jsonDoorSection() {
     "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify({ scope: "global" }) });
   check("7c. POST /logout with JSON signs out as it did", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.scope, "global");
     assert.strictEqual(r.json.ownSessionEnded, true);
     assert.ok(!dee.jar.sts_session);
@@ -627,7 +631,7 @@ async function jsonDoorSection() {
     "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify({ scope: "nowhere", username: "lo-x" }) });
   check("7d. and its refusal of a body is JSON invalid_request", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 200));
     assert.strictEqual(r.json.error, "invalid_request");
   });
   log.debug("Leaving jsonDoorSection().");
@@ -641,7 +645,7 @@ async function walkSection() {
                                            { cookie: cookieOf(eve.jar) });
   check("8a. the page's walk — shell, view, act — signs out everywhere",
         function () {
-    assert.strictEqual(walked.status, 200, String(walked.text)
+    assert.strictEqual(walked.status, HttpStatus.OK, String(walked.text)
       .slice(0, 200));
     assert.strictEqual(walked.json.view.scope, "global");
   });
@@ -668,7 +672,7 @@ async function reauthSection() {
   const owed = r.json || {};
   check("9a. a stale sign-in ending another session proceeds, with no " +
         "sign-in prompt and no code", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(owed.ok, true);
     assert.notStrictEqual(owed.view && owed.view.state, "reauthenticate");
     assert.ok(!(owed.view && owed.view.signIn));
@@ -687,7 +691,7 @@ async function reauthSection() {
                            select: ["session:" + thirdSession] }) });
   check("9c. the JSON door ends another stale session and does not ask",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.notStrictEqual(r.json.error, "reauthentication_required");
   });
   const thirdGone = !(await alive(fay.jar, thirdSession));
@@ -699,7 +703,7 @@ async function reauthSection() {
   r = await act(fay.jar, { scope: "selected", select: [] },
                 { csrf: (await view(fay.jar)).json.csrf });
   check("9e. an empty selection on a stale sign-in proceeds", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.ok, true);
     assert.notStrictEqual(r.json.view && r.json.view.state, "reauthenticate");
     assert.ok(!fay.jar.sts_session);
@@ -707,7 +711,7 @@ async function reauthSection() {
   r = await act(gus.jar, { scope: "global" },
                 { csrf: (await view(gus.jar)).json.csrf });
   check("9f. signing yourself out everywhere proceeds", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.ok, true);
     assert.ok(!gus.jar.sts_session);
   });

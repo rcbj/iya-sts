@@ -12,6 +12,7 @@
 import errorCodes = require('./error_codes');
 import helpers = require('./helpers');
 import mode = require('./mode');
+import HttpStatus = require('./http_status');
 
 const PATHS = /^\/(?:saml2|saml11|wsfed)(?:\/|$)/;
 
@@ -52,7 +53,7 @@ class ProtocolRepeats {
         return;
       }
       errorCodes.mark(res, 'STS-CORE-0173');
-      res.status(400).type('text/plain')
+      res.status(HttpStatus.BAD_REQUEST).type('text/plain')
         .send('A parameter may be given only once.\n');
     };
   }

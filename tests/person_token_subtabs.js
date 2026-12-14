@@ -37,6 +37,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'person_token_subtabs',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -101,7 +102,7 @@ function childMain() {
     const at = ids.map(function (id) {
       return html.indexOf('href="#' + id + '"');
     });
-    t.check(drawn.status === 200 && at.every(function (n, i) {
+    t.check(drawn.status === HttpStatus.OK && at.every(function (n, i) {
       return n >= 0 && (i === 0 || n > at[i - 1]);
     }) && html.indexOf('href="#ucred-kerberos"') < at[0],
             'A3. the Credentials tab draws Hardware tokens, OATH tokens, ' +
@@ -224,7 +225,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', 'const fs = require("fs");\n(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n' + 'const fs = require("fs");\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', PT_ROOT: ROOT, PT_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

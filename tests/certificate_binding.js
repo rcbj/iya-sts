@@ -66,6 +66,7 @@ const pkivia = require('./piv_attestation_kit');
 
 const log = require('bunyan').createLogger({ name: 'certificate_binding',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const RUN = nodeCrypto.randomBytes(3).toString('hex');
 const P_FED = '2.16.840.1.101.3.2.1.3.13';
@@ -852,7 +853,7 @@ async function checkHandoff(t) {
   t.check(ho.offer({}, 'P1', '') === null,
           '7c. a browser with no session is offered none');
   const answer = function () {
-    const res = { headers: {}, statusCode: 200, body: '', where: '',
+    const res = { headers: {}, statusCode: HttpStatus.OK, body: '', where: '',
       status: function (s) {
         this.statusCode = s;
         return this;
@@ -877,15 +878,17 @@ async function checkHandoff(t) {
   const unknown = answer();
   await ho.continueHandoff({ query: { h: 'x'.repeat(43) }, sid: 'S1' },
                            unknown);
-  t.check(unknown.statusCode === 400 && code(unknown) === 'STS-TLS-0074',
+  t.check(unknown.statusCode === HttpStatus.BAD_REQUEST &&
+          code(unknown) === 'STS-TLS-0074',
           '7d. an unknown handoff is refused 400 (STS-TLS-0074)');
   const stranger = answer();
   await ho.continueHandoff({ query: { h: offer.id }, sid: 'S2' }, stranger);
-  t.check(stranger.statusCode === 403 && code(stranger) === 'STS-TLS-0075',
+  t.check(stranger.statusCode === HttpStatus.FORBIDDEN &&
+          code(stranger) === 'STS-TLS-0075',
           '7e. another browser\'s request is refused 403 (STS-TLS-0075)');
   const good = answer();
   await ho.continueHandoff({ query: { h: offer.id }, sid: 'S1' }, good);
-  t.check(good.statusCode === 303 && /\/authn\/login\?authn=P1$/
+  t.check(good.statusCode === HttpStatus.SEE_OTHER && /\/authn\/login\?authn=P1$/
     .test(good.where), '7f. the certificate is presented and the browser ' +
           'sent back to the screen', good.where);
   t.check(ho.resultFor({ sid: 'S2' }, 'P1', offer.id, false) === null,
@@ -901,13 +904,14 @@ async function checkHandoff(t) {
           '7j. once');
   const again = answer();
   await ho.continueHandoff({ query: { h: offer.id }, sid: 'S1' }, again);
-  t.equal(again.statusCode, 400, '7k. a used handoff is not presented again');
+  t.equal(again.statusCode, HttpStatus.BAD_REQUEST,
+          '7k. a used handoff is not presented again');
   presented = { ok: false, code: 'STS-AUTHN-0468', why: 'not stored' };
   const second = ho.offer({ sid: 'S1' }, 'P1', offer.id);
   const refused = answer();
   await ho.continueHandoff({ query: { h: second.id }, sid: 'S1' }, refused);
   const what = ho.resultFor({ sid: 'S1' }, 'P1', second.id, false);
-  t.check(refused.statusCode === 303 && what && !what.ok &&
+  t.check(refused.statusCode === HttpStatus.SEE_OTHER && what && !what.ok &&
           what.code === 'STS-AUTHN-0468', '7l. a refused certificate goes ' +
           'back to the screen with its refusal');
   log.debug("Leaving checkHandoff().");

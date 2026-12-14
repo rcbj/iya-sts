@@ -107,6 +107,7 @@ const ldapjs = require("ldapjs");
 const bulk = require("./bulk_load.js");
 const facts = require("./service_facts.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -169,7 +170,7 @@ async function createTheBinder(where) {
                   mail: BIND_USER + "@bulk-load.test" },
     credential: "password", password: ownPassword.temporaryFor(BIND_PASSWORD)
   });
-  assert.ok(made.status === 200 && made.body && made.body.ok &&
+  assert.ok(made.status === HttpStatus.OK && made.body && made.body.ok &&
             made.body.passwordSet,
     "POST /admin-api/users/create should create the bind identity " +
     BIND_USER + " with a password; it answered " + made.status + " " +
@@ -449,7 +450,7 @@ function dnOf(entry) {
 async function containers() {
   log.debug("Entering containers().");
   const reply = await http.get(http.api("/groups"));
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "GET /admin-api/groups answered " + reply.status + ". It is where this " +
     "job reads the containers it writes into.");
   const info = reply.body || {};
@@ -768,7 +769,7 @@ async function itReadsBackWhatItWrote(client, people, groups, catalogue,
                                         encodeURIComponent(one.username) +
                                         "&per=5"));
   check("a person's entry carries the fields this job sent", function () {
-    assert.strictEqual(entry.status, 200,
+    assert.strictEqual(entry.status, HttpStatus.OK,
       "GET /admin-api/ldap/directory answered " + entry.status + ".");
     const rows = (entry.body && entry.body.entries) || [];
     const found = rows.filter(function (row) {
@@ -808,7 +809,8 @@ async function itReadsBackWhatItWrote(client, people, groups, catalogue,
     const reply = await http.get(http.api("/groups?group=" +
                                           encodeURIComponent(group.dn)));
     const held = (reply.body && reply.body.group) || {};
-    if (reply.status !== 200 || held.memberCount !== SIZES.PER_GROUP ||
+    if (reply.status !== HttpStatus.OK || held.memberCount !== SIZES
+      .PER_GROUP ||
         held.presentCount !== SIZES.PER_GROUP || held.danglingCount !== 0) {
       wrongCounts.push(group.displayName + " -> " + reply.status +
                        " memberCount=" + held.memberCount +
@@ -858,7 +860,7 @@ async function test() {
   if (SECURE) {
     const granted = await http.postJson(http.api("/rbac/grant"),
                                         { username: BIND_USER, role: "write" });
-    assert.ok(granted.status === 200 && granted.body &&
+    assert.ok(granted.status === HttpStatus.OK && granted.body &&
               granted.body.ok !== false,
       "POST /admin-api/rbac/grant should give " + BIND_USER + " Admin " +
       "Write, which a product-mode directory asks of an LDAP add; it " +

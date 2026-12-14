@@ -89,6 +89,7 @@ import fedHttp = require('../federation/federation_http');
 import clusterClaims = require('../cluster/cluster_claims');
 import outbound = require('./outbound_delivery');
 import Classes = require('../common/domain_classes');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type Req = import('express').Request;
@@ -836,11 +837,11 @@ class ProviderCommands {
       body = null;
     }
     const isAccount = ProviderCommands.isAccountCommand(row.command);
-    if (status === 202 && /_async$/.test(String(row.command))) {
+    if (status === HttpStatus.ACCEPTED && /_async$/.test(String(row.command))) {
       log.debug("Leaving ProviderCommands.judge(). Accepted; a callback.");
       return { ok: true, patch: { awaitingCallback: true } };
     }
-    if (status === 200 || status === 204) {
+    if (status === HttpStatus.OK || status === HttpStatus.NO_CONTENT) {
       if (row.command === 'metadata') {
         if (!body || !Array.isArray(body.commands_supported) ||
             body.commands_supported.indexOf('metadata') < 0 ||
@@ -1185,7 +1186,7 @@ class ProviderCommands {
         log.debug("Leaving ProviderCommands.executeRun(). " + run.state);
         return run;
       }
-      if (!result.ok && result.status && result.status !== 200) {
+      if (!result.ok && result.status && result.status !== HttpStatus.OK) {
         let body: Json = null;
         try {
           body = result.body ? JSON.parse(String(result.body)) : null;
@@ -1307,7 +1308,8 @@ class ProviderCommands {
     const held: Json = key ? callbacks.get(key) : null;
     if (!held || Number(held.expiresAt) <= now()) {
       log.debug("Leaving ProviderCommands.acceptCallback(). Invalid token.");
-      return { status: 401, error: 'invalid_token', code: 'STS-OAUTH-0779',
+      return { status: HttpStatus.UNAUTHORIZED, error: 'invalid_token', code:
+        'STS-OAUTH-0779',
                description: 'The callback token is unknown or expired.' };
     }
     const b = body || {};
@@ -1315,7 +1317,7 @@ class ProviderCommands {
       const asked = String(b.command_requested);
       if (asked !== 'metadata' && asked !== 'audit_tenant') {
         log.debug("Leaving ProviderCommands.acceptCallback(). Unknown ask.");
-        return { status: 400, error: 'invalid_request',
+        return { status: HttpStatus.BAD_REQUEST, error: 'invalid_request',
                  code: 'STS-OAUTH-0780', description: 'command_requested ' +
                  'must be metadata or audit_tenant.' };
       }
@@ -1326,8 +1328,9 @@ class ProviderCommands {
             actor: '', trigger: 'the relying party asked' });
       log.debug("Leaving ProviderCommands.acceptCallback(). Requested " +
                 asked);
-      return started.ok ? { status: 204 }
-        : { status: 400, error: 'invalid_request', code: 'STS-OAUTH-0780',
+      return started.ok ? { status: HttpStatus.NO_CONTENT }
+        : { status: HttpStatus.BAD_REQUEST, error: 'invalid_request', code:
+          'STS-OAUTH-0780',
             description: String(started.message || '') };
     }
     if (held.purpose === 'result' &&
@@ -1339,10 +1342,11 @@ class ProviderCommands {
       // Once: the result is in.
       callbacks.delete(key);
       log.debug("Leaving ProviderCommands.acceptCallback(). A result.");
-      return { status: 204 };
+      return { status: HttpStatus.NO_CONTENT };
     }
     log.debug("Leaving ProviderCommands.acceptCallback(). Malformed.");
-    return { status: 400, error: 'invalid_request', code: 'STS-OAUTH-0780',
+    return { status: HttpStatus.BAD_REQUEST, error: 'invalid_request', code:
+      'STS-OAUTH-0780',
              description: held.purpose === 'result'
                ? 'An async result names the command\'s sub and an ' +
                  'account_state of ' + STATES.join(', ') + '.'
@@ -1368,15 +1372,16 @@ class ProviderCommands {
     const answer = this.enabled()
       ? this.acceptCallback(bearer ? bearer[1] : '', body || {},
                             helpers.baseUrlOf(req))
-      : { status: 404, error: 'invalid_request', code: 'STS-OAUTH-0776',
+      : { status: HttpStatus.NOT_FOUND, error: 'invalid_request', code:
+        'STS-OAUTH-0776',
           description: 'OpenID Provider Commands are off.' };
-    if (answer.status === 204) {
+    if (answer.status === HttpStatus.NO_CONTENT) {
       log.debug("Leaving ProviderCommands.callbackRoute(). 204.");
-      res.status(204).end();
+      res.status(HttpStatus.NO_CONTENT).end();
       return undefined;
     }
     errorCodes.mark(res, answer.code);
-    if (answer.status === 401) {
+    if (answer.status === HttpStatus.UNAUTHORIZED) {
       res.set('WWW-Authenticate', 'Bearer error="invalid_token", ' +
               'error_description="' + answer.description + '"');
     }

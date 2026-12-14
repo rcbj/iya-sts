@@ -23,6 +23,7 @@ delete process.env.CONFIG_FILE;
 
 const log = require('bunyan').createLogger({ name: 'portal_offers',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function translator() {
   return {
@@ -848,7 +849,7 @@ async function run(t) {
       });
       t.check(!walletView.threw && walletView.enabled === false &&
         walletOffer.code === 'STS-PORTAL-0639' &&
-        walletOffer.status === 403 && !walletOffer.body.view &&
+        walletOffer.status === HttpStatus.FORBIDDEN && !walletOffer.body.view &&
         walletRemove.code === 'STS-PORTAL-0639',
         'C1. wallet off is enabled false, and offer and remove are refused',
         walletView.threw || walletOffer.code);
@@ -942,7 +943,8 @@ async function run(t) {
       const sshOff = await call(function () {
         return issue.handler({}, {}, caller, { body: {} });
       });
-      t.check(sshOff.code === 'STS-PORTAL-0639' && sshOff.status === 403 &&
+      t.check(sshOff.code === 'STS-PORTAL-0639' && sshOff
+        .status === HttpStatus.FORBIDDEN &&
         !sshOff.body.view,
         'C10. SSH user certificates off refuses a new certificate',
         sshOff.code || sshOff.threw);
@@ -1051,7 +1053,7 @@ async function run(t) {
         const offWhere = String(offRes.headers.location || '');
         t.check(!(offThrew && offThrew.threw) &&
           errorCodes.codeOf(offRes) === 'STS-PORTAL-0639' &&
-          offRes.statusCode === 303 &&
+          offRes.statusCode === HttpStatus.SEE_OTHER &&
           offWhere.indexOf('/portal/claim-sources?problem=') > 0 &&
           offRes.cookies.length === 1 &&
           /Max-Age=0/.test(offRes.cookies[0]),
@@ -1075,7 +1077,7 @@ async function run(t) {
       set('profilePhoto.selfService', false);
       const own = photo.setOwn({}, user, Buffer.from('no'));
       t.check(at(Offers.decide({}), 'cards', 'photoUpload') === false &&
-        own.code === 'STS-PORTAL-0634' && own.status === 403,
+        own.code === 'STS-PORTAL-0634' && own.status === HttpStatus.FORBIDDEN,
         'C16. photo self-service off hides the card and refuses the upload',
         own.code);
       config.clearOverride('profilePhoto.selfService');

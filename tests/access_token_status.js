@@ -55,6 +55,7 @@ const kit = require('./wallet_kit');
 
 const log = require('bunyan').createLogger({ name: 'access_token_status',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function childMain() {
   /* eslint-disable no-console */
@@ -129,8 +130,8 @@ function childMain() {
     const r1Again = await w.request('GET', PATH);
     const hotMs = Date.now() - hotAt;
     const packedHot = m.cacheRegistry.detail(PACKED).summary;
-    const v1 = r1.status === 200 ? verified(r1.text) : { ok: false };
-    note(r1.status === 200 && v1.ok &&
+    const v1 = r1.status === HttpStatus.OK ? verified(r1.text) : { ok: false };
+    note(r1.status === HttpStatus.OK && v1.ok &&
          /^application\/statuslist\+jwt/
            .test(String(r1.headers['content-type'])) &&
          v1.header.typ === 'statuslist+jwt' &&
@@ -148,7 +149,7 @@ function childMain() {
     note(packedCold.misses === packedBefore.misses + 1 &&
          packedHot.misses === packedCold.misses &&
          packedHot.hits === packedCold.hits + 1 &&
-         r1Again.status === 200 && r1Again.text === r1.text,
+         r1Again.status === HttpStatus.OK && r1Again.text === r1.text,
          '1a-ii. the next fetch serves the same token without packing the ' +
          'list again (#885)',
          JSON.stringify({ coldMs: coldMs, hotMs: hotMs,
@@ -165,19 +166,20 @@ function childMain() {
     } catch (e) {
       cwtRead = null;
     }
-    note(cwt.status === 200 &&
+    note(cwt.status === HttpStatus.OK &&
          /^application\/statuslist\+cwt/
            .test(String(cwt.headers['content-type'])) &&
          cwtRead && cwtRead.tag === 18 && cwtRead.value.length === 4,
          '1c. the same list as a COSE_Sign1 when Accept asks for the CWT',
          cwt.status);
     const agg = await w.request('GET', '/status-lists');
-    note(agg.status === 200 && agg.json &&
+    note(agg.status === HttpStatus.OK && agg.json &&
          JSON.stringify(agg.json.status_lists) ===
            JSON.stringify([w.base + PATH]),
          '1d. the aggregation names the one list', agg.text.slice(0, 200));
     const hist = await w.request('GET', PATH + '?time=1700000000');
-    note(hist.status === 501 && hist.code === 'STS-OAUTH-0819',
+    note(hist.status === HttpStatus.NOT_IMPLEMENTED && hist
+      .code === 'STS-OAUTH-0819',
          '1e. a historical list is 501, STS-OAUTH-0819', hist.status + ' ' +
          hist.code);
     const meta = await w.request('GET',
@@ -210,7 +212,7 @@ function childMain() {
          'with every leased block wasted', String(ats.LIST_SIZE));
     const revoked = await w.request('POST', '/oauth2/revoke', {
       form: Object.assign({ token: got.token }, w.client) });
-    note(revoked.status === 200, '2c. /oauth2/revoke accepts it',
+    note(revoked.status === HttpStatus.OK, '2c. /oauth2/revoke accepts it',
          revoked.status + ' ' + revoked.text.slice(0, 200));
     const packedRevokeBefore = m.cacheRegistry.detail(PACKED).summary;
     const revokedBit = await bitAt(ref.idx);
@@ -953,8 +955,9 @@ function childMain() {
     const passed = await get('/pass');
     const refused = await get('/refuse');
     server.close();
-    note(outside === false && passed.status === 200 &&
-         passed.body === 'token' && refused.status === 503 &&
+    note(outside === false && passed.status === HttpStatus.OK &&
+         passed.body === 'token' && refused
+           .status === HttpStatus.SERVICE_UNAVAILABLE &&
          !/token/.test(refused.body) && checksRan === 2,
          '3aa. a check handed to a held response runs after its commit: ' +
          'passing lets the answer go, refusing answers 503 without the ' +
@@ -1153,7 +1156,7 @@ function childMain() {
       bis.value);
     });
     let list = await w.request('GET', '/gnap/biscuit/revocations');
-    note(list.status === 200 && list.json &&
+    note(list.status === HttpStatus.OK && list.json &&
          list.json.revocation_ids.indexOf(bis.revocationIds[0]) < 0,
          '5b. a live biscuit is not on /gnap/biscuit/revocations',
          list.text.slice(0, 200));
@@ -1162,7 +1165,7 @@ function childMain() {
                               'the test');
     });
     list = await w.request('GET', '/gnap/biscuit/revocations');
-    note(list.status === 200 && list.json.revocation_ids.indexOf(
+    note(list.status === HttpStatus.OK && list.json.revocation_ids.indexOf(
       bis.revocationIds[0]) >= 0 && list.json.ttl === 60 &&
          String(list.headers['cache-control']) === 'max-age=60',
          '5c. and once revoked its authority block\'s identifier is, with a ' +

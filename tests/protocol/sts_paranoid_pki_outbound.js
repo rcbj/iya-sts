@@ -30,6 +30,7 @@ const http = require("http");
 const https = require("https");
 const { Command, Option } = require("commander");
 const kit = require("../tools/trust_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -118,7 +119,7 @@ async function listener(cert, root) {
     { key: cert.key, cert: cert.pem + root.pem },
     function (req, res) {
       out.asked += 1;
-      res.writeHead(200, { "Content-Type": "application/json" });
+      res.writeHead(HttpStatus.OK, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ resource: "https://api.paranoid.example",
                                authorization_servers: [base] }));
     });
@@ -142,7 +143,7 @@ async function setRow(setting, value) {
   log.debug("Entering setRow(). " + setting);
   const out = await send("POST", api() + "/pki/trust/set-row",
                          { setting: setting, value: value });
-  assert.strictEqual(out.status, 200, out.raw.slice(0, 300));
+  assert.strictEqual(out.status, HttpStatus.OK, out.raw.slice(0, 300));
   log.debug("Leaving setRow().");
 }
 
@@ -155,11 +156,11 @@ async function test() {
     // own host, which product refuses to dial for a reason of its own
     // (`sts_outbound_tls.js` holds that), and the master is set by hand here.
     overrides: { "global.mode": "development" } });
-  assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
 
   const root = await kit.mint({ cn: "paranoid outbound " + STAMP, ca: true });
   const crls = http.createServer(function (req, res) {
-    res.writeHead(200, { "Content-Type": "application/pkix-crl" });
+    res.writeHead(HttpStatus.OK, { "Content-Type": "application/pkix-crl" });
     res.end(crls.body);
   });
   await new Promise(function (resolve) {
@@ -185,22 +186,24 @@ async function test() {
     await setRow("pki.paranoid", "on");
     const before = await load(good);
     check("before it is added, the server is not trusted", function () {
-      assert.strictEqual(before.status, 400, before.raw.slice(0, 300));
+      assert.strictEqual(before.status, HttpStatus.BAD_REQUEST, before.raw
+        .slice(0, 300));
       assert.strictEqual(good.asked, 0);
     });
     const added = await send("POST", api() + "/pki/trust/add",
                              { certificates: root.pem });
-    assert.strictEqual(added.status, 200, added.raw.slice(0, 300));
+    assert.strictEqual(added.status, HttpStatus.OK, added.raw.slice(0, 300));
     const reached = await load(good);
     check("with it added, the same server is reached", function () {
-      assert.strictEqual(reached.status, 200, reached.raw.slice(0, 400));
+      assert.strictEqual(reached.status, HttpStatus.OK, reached.raw.slice(0,
+        400));
       assert.strictEqual(good.asked, 1);
     });
 
     log.info("=== b. what paranoid refuses ===");
     const refusedRevoked = await load(revoked);
     check("a revoked server is refused, and asked nothing", function () {
-      assert.strictEqual(refusedRevoked.status, 400,
+      assert.strictEqual(refusedRevoked.status, HttpStatus.BAD_REQUEST,
                          refusedRevoked.raw.slice(0, 300));
       assert.strictEqual(revoked.asked, 0);
       assert.ok(!/STS-[A-Z]+-[0-9]{4}/.test(refusedRevoked.raw));
@@ -208,7 +211,8 @@ async function test() {
     const refusedEku = await load(wrongEku);
     check("an EKU that omits serverAuth is refused, and asked nothing",
           function () {
-      assert.strictEqual(refusedEku.status, 400, refusedEku.raw.slice(0, 300));
+      assert.strictEqual(refusedEku.status, HttpStatus.BAD_REQUEST, refusedEku
+        .raw.slice(0, 300));
       assert.strictEqual(wrongEku.asked, 0);
     });
 
@@ -219,17 +223,19 @@ async function test() {
     const unnamed = await load(appliance);
     check("a self-signed server nobody named is refused, and asked nothing",
           function () {
-      assert.strictEqual(unnamed.status, 400, unnamed.raw.slice(0, 300));
+      assert.strictEqual(unnamed.status, HttpStatus.BAD_REQUEST, unnamed.raw
+        .slice(0, 300));
       assert.strictEqual(appliance.asked, 0);
     });
     const accepted = await send("POST", api() + "/pki/trust/add",
                                 { certificates: self.pem, kind: "accepted" });
     check("the operator accepts it by name", function () {
-      assert.strictEqual(accepted.status, 200, accepted.raw.slice(0, 300));
+      assert.strictEqual(accepted.status, HttpStatus.OK, accepted.raw.slice(0,
+        300));
     });
     const reachedNamed = await load(appliance);
     check("and that server, and only that one, is reached", function () {
-      assert.strictEqual(reachedNamed.status, 200,
+      assert.strictEqual(reachedNamed.status, HttpStatus.OK,
                          reachedNamed.raw.slice(0, 400));
       assert.strictEqual(appliance.asked, 1);
     });
@@ -240,10 +246,12 @@ async function test() {
       })[0];
     const removed = await send("POST", api() + "/pki/trust/remove",
                                { fingerprint: row.fingerprint256 });
-    assert.strictEqual(removed.status, 200, removed.raw.slice(0, 300));
+    assert.strictEqual(removed.status, HttpStatus.OK, removed.raw.slice(0,
+      300));
     const again = await load(appliance);
     check("removing the row takes it back", function () {
-      assert.strictEqual(again.status, 400, again.raw.slice(0, 300));
+      assert.strictEqual(again.status, HttpStatus.BAD_REQUEST, again.raw
+        .slice(0, 300));
       assert.strictEqual(appliance.asked, 1);
     });
     appliance.server.close();
@@ -254,13 +262,15 @@ async function test() {
     check("with the row off the signer truststore is out of it too, so this " +
           "server is untrusted rather than revoked, which is how it was",
           function () {
-      assert.strictEqual(offNoStore.status, 400, offNoStore.raw.slice(0, 300));
+      assert.strictEqual(offNoStore.status, HttpStatus.BAD_REQUEST, offNoStore
+        .raw.slice(0, 300));
     });
     await setRow("pki.paranoidOutboundTls", true);
     await setRow("pki.paranoid", "off");
     const masterOff = await load(good);
     check("and with the master off", function () {
-      assert.strictEqual(masterOff.status, 400, masterOff.raw.slice(0, 300));
+      assert.strictEqual(masterOff.status, HttpStatus.BAD_REQUEST, masterOff.raw
+        .slice(0, 300));
     });
   } finally {
     [good, revoked, wrongEku].forEach(function (one) {

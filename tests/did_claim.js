@@ -39,6 +39,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'did_claim',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -230,8 +231,10 @@ function childMain() {
     });
     const viewed = {};
     getOp.handler({}, viewed, { username: ALICE }, { query: {} });
-    note(bobTries.status === 400 && bobTries.code === 'STS-PORTAL-0615' &&
-         aliceTyped.status === 400 && alicePrefers.status === 200 &&
+    note(bobTries.status === HttpStatus.BAD_REQUEST && bobTries
+      .code === 'STS-PORTAL-0615' &&
+         aliceTyped.status === HttpStatus.BAD_REQUEST && alicePrefers
+           .status === HttpStatus.OK &&
          siop.preferredSubjectOf(ALICE).subject === proved2 &&
          siop.preferredSubjectOf(BOB) === null &&
          portalRows.length >= 3 &&
@@ -247,7 +250,8 @@ function childMain() {
          JSON.stringify([bobTries, aliceTyped, alicePrefers.status,
                          portalRows.length]));
     const cleared = portal(ALICE, { action: 'unprefer', subject: '' });
-    note(cleared.status === 200 && siop.preferredSubjectOf(ALICE) === null,
+    note(cleared.status === HttpStatus.OK && siop
+      .preferredSubjectOf(ALICE) === null,
          'P6. the portal clears the mark');
 
     // The console's and `/admin-api`'s act.
@@ -446,7 +450,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', DC_ROOT: ROOT, DC_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

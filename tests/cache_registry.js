@@ -59,6 +59,7 @@ const WorkerChannel = require('../common/worker_channel');
 const log = require('bunyan').createLogger({
   name: 'cache_registry',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // Every store `docs/v1.2.0/caches.md` names that this process holds in memory,
 // by the module that registers it — the caches and the replay stores alike.
@@ -374,7 +375,7 @@ async function claimSix(t) {
   log.debug("Entering claimSix().");
   t.log.info('=== 6. the page ===');
   const list = await consolePage.draw('/admin/caches', {});
-  t.check(list.status === 200 &&
+  t.check(list.status === HttpStatus.OK &&
           list.html.indexOf('href="/admin/caches?cache=test.paged"') >= 0 &&
           list.html.indexOf('Hit ratio') >= 0 &&
           list.html.indexOf('common/secrets.js') >= 0 &&

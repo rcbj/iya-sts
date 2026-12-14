@@ -72,6 +72,7 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import LazyModule = require('../common/lazy_module');
 import SpiffeModel = require('./spiffe_model');
+import HttpStatus = require('../common/http_status');
 const { log } = helpers;
 // ---------------------------------------------------------------------------
 // THE gRPC RUNTIME AND ITS PROTO LOADER ARE REQUIRED AT FIRST USE (#348).
@@ -1344,7 +1345,8 @@ class SpiffeGrpc {
       // on one row keyed "undefined undefined" with status 0xx; the type
       // checker (#50) found it.
       stats.recordCall({ method: 'GRPC', path: 'grpc:' + method, matched: true,
-                         status: ok ? 200 : 500, durationMs: 0 });
+                         status: ok ? HttpStatus.OK :
+                           HttpStatus.INTERNAL_SERVER_ERROR, durationMs: 0 });
     } catch (e) {
       // Statistics must never be able to fail a call — the same rule the JWT
       // recorder follows in helpers.js.

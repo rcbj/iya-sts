@@ -1421,6 +1421,16 @@ const JOBS = [
   // name that is not the Response URI's host. `local: true`: this
   // repository's Verifier.
   { file: 'sts_oid4vp_x509.js',          browser: false },
+  // A POST-QUANTUM mdoc OVER THE WIRE (#2716, after #2687): a throwaway
+  // development realm's oid4vci.mdocSigningAlgorithm set to ML-DSA-65 and
+  // then ML-DSA-87-ES384; an mso_mdoc issued through OpenID4VCI to a device
+  // key of the same algorithm, its MSO and its x5chain to the ML-DSA-87
+  // IACA checked independently, presented by OpenID4VP with a DeviceAuth in
+  // that algorithm and accepted; refused under the wallet compatibility mode
+  // and with keys.postQuantumSigning off; the ES256 default before and
+  // after. The wallet is mdoc_wallet_kit.js (LOCAL_HELPERS). `local: true`:
+  // this repository's issuer and Verifier.
+  { file: 'sts_oid4vp_mdoc_pq.js',       browser: false, local: true },
   // OPENID CONNECT NATIVE SSO AND THE DEVICE REGISTER (#130, 2026-09-23):
   // the device secret and its ou=devices entry, the section 4 exchange and
   // its refusals, RFC 8693's token types, a session ending, revocation.
@@ -1939,6 +1949,15 @@ const JOBS = [
   // key set read; another spelling of it still naming it. The realm is
   // removed on a pass.
   { file: 'sts_outbound_allowed_hosts.js', browser: false, local: true },
+  // #2715 (follow-up of #2694): fedFapiSigningAlg and fedDpopAlg as the
+  // partner sees them — oidc_partner_kit.js's stand-in as a FAPI 2.0
+  // authorization server and, on the same listener, a Bluesky server,
+  // directory and data server (OUTBOUND_TEST_HOST). Under the default,
+  // ML-DSA-65 and ML-DSA-65-ES256, the client assertion, request object and
+  // every DPoP proof verified by the job's own code (node crypto, noble);
+  // STS-FED-0270 for a Bluesky server not listing the choice. The realm is
+  // removed on a pass.
+  { file: 'sts_federation_signing_algs.js', browser: false, local: true },
   // #104 (2026-09-23): the deliberate defects and the loosening SPIFFE
   // switches — refused on write in a product realm, and ignored where they
   // are read once a realm holding them is switched to product (the ID
@@ -2328,6 +2347,12 @@ const JOBS = [
   // change (tests/refresh_token_encryption.js).
   { file: 'sts_refresh_token_encryption.js', browser: false, local: true,
     optIn: '444' },
+  // #2712: a named authorization server's own refresh_token_signing_alg,
+  // refresh_token_encryption_alg and _enc (ML-DSA-65 in ML-KEM-768, the
+  // composite ML-DSA-65-ES384 in HPKE-10-KE) at its own token and
+  // introspection endpoints, their refusals by code, and the realm's
+  // CNSA 1.0 default beside them. Not a #444 job, so it runs by default.
+  { file: 'sts_named_server_refresh_tokens.js', browser: false, local: true },
   // D12 (#444): /admin-api/keys/history through a rotation and an emergency
   // rotation — retired, dropped with the certificate kept, no private
   // material (tests/signing_history.js).
@@ -3493,6 +3518,11 @@ const LOCAL_HELPERS = [
   // the act, with the CSRF binding — what every job that signs somebody in
   // at /authn/login goes through since the screen became a static surface.
   'authn_signin.js',
+  // #2716: an ISO/IEC 18013-5 mdoc holder — CBOR, enough DER for a
+  // certificate chain, ES256, ML-DSA and composite device keys through
+  // pqc.js, the OpenID4VP session transcript and the DeviceResponse — for
+  // sts_oid4vp_mdoc_pq.js. Requires nothing of the service.
+  'mdoc_wallet_kit.js',
   // The wallet's pages over `/authn-api/wallet` (#574): the start, the wait
   // page's view, the collection and the Digital Credentials API's answer,
   // with the same binding — what `sts_oid4vp_wallet.js` and `sts_siop.js`

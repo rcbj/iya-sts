@@ -44,6 +44,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'realm_removal_signals',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -91,7 +92,7 @@ function childMain() {
       req.on('data', function (c) { text += c; });
       req.on('end', function () {
         received.push({ path: req.url, set: payloadOf(text) });
-        res.writeHead(202).end();
+        res.writeHead(HttpStatus.ACCEPTED).end();
       });
     });
     await new Promise(function (r) { receiver.listen(0, '127.0.0.1', r); });
@@ -266,7 +267,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', RRS_ROOT: ROOT,
                            RRS_OUT: out }),

@@ -38,6 +38,7 @@ const Formats = require('../report/formats');
 
 const log = require('bunyan').createLogger({ name: 'report_query',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const limits = Limits.fixed({
   syncMaxRows: 5,
@@ -2643,7 +2644,7 @@ function groups(t) {
   for (let i = 1; i <= 120; i++) {
     many.push({ username: 'u' + i, role: i % 2 ? 'primary' : 'mfa' });
   }
-  runtime.showRun({ status: 200, json: { fields: ['username', 'role'],
+  runtime.showRun({ status: HttpStatus.OK, json: { fields: ['username', 'role'],
     rows: many } });
   t.equal((painted.match(/<tr><td>/g) || []).length, 50,
     'Run draws the first fifty rows, not every row');

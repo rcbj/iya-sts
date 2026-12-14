@@ -40,6 +40,7 @@ const path = require('path');
 const os = require('os');
 const fs = require('fs');
 const childProcess = require('child_process');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -74,7 +75,9 @@ function inAChild(t, childMain, name, extraEnv) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(path.join(ROOT, 'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', WSI_ROOT: ROOT,
                                   WSI_OUT: out }, extraEnv || {}),
       encoding: 'utf8', timeout: 480000, cwd: ROOT,
@@ -589,7 +592,7 @@ async function boot() {
     const j = r.json || {};
     const where = j.location || (j.ok && j.go) || '';
     if (j.ok && where) {
-      return Object.assign({}, r, { status: 303, answer: r,
+      return Object.assign({}, r, { status: HttpStatus.SEE_OTHER, answer: r,
         headers: Object.assign({}, r.headers, { location: where }) });
     }
     return Object.assign({}, r, { answer: r });
@@ -631,7 +634,7 @@ async function boot() {
     if (!started.ok) {
       return { status: started.status, json: started, headers: {} };
     }
-    return { status: 302, json: started,
+    return { status: HttpStatus.FOUND, json: started,
              headers: { location: started.walletUrl } };
   }
 
@@ -649,13 +652,13 @@ async function boot() {
                                 { browser: who });
     const opened = await request('GET', p + '/authn-api/wallet?' + q,
                                  { browser: who });
-    if (opened.status !== 200 || !opened.json || !opened.json.ok) {
+    if (opened.status !== HttpStatus.OK || !opened.json || !opened.json.ok) {
       return { started: formLike(opened), shell: shell, opened: opened };
     }
     who.csrf = opened.json.csrf;
     const startedRaw = await act(who, p + '/authn-api/wallet', fields);
     const started = formLike(startedRaw);
-    if (started.status !== 303) {
+    if (started.status !== HttpStatus.SEE_OTHER) {
       return { started: started, shell: shell, opened: opened };
     }
     const state = startedRaw.json.state;

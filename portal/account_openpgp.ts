@@ -42,6 +42,7 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import openpgpKeys = require('../common/openpgp_keys');
 import ModelZod = require('../common/model_zod');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -220,8 +221,9 @@ class AccountOpenPgp {
     if (!done || !done.ok) {
       const code = ctx.errorCodes.codeOf(done) || 'STS-OPENPGP-0025';
       const status = code === 'STS-OPENPGP-0019' ||
-        code === 'STS-OPENPGP-0020' ? 500
-        : (code === 'STS-OPENPGP-0013' ? 404 : 400);
+        code === 'STS-OPENPGP-0020' ? HttpStatus.INTERNAL_SERVER_ERROR
+        : (code === 'STS-OPENPGP-0013' ? HttpStatus.NOT_FOUND :
+           HttpStatus.BAD_REQUEST);
       log.debug("Leaving AccountOpenPgp.act(). Refused " + code + ".");
       return ctx.refuse(res, status, code,
                         (done && (done.errors || [done.error])) ||

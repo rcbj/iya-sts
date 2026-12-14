@@ -109,6 +109,7 @@ import gnapRights = require('./gnap_rights');
 import gnapRequest = require('./gnap_request');
 // #432 phase 5: a right's limits as a form the owner can lower here too.
 import LimitsForm = require('../common/limits_form');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -443,7 +444,7 @@ class GnapApproval {
       log.debug("Leaving GnapApproval.queue(). Nobody of that name.");
       return this.refusal('STS-GNAP-0901', 'the user the request names is ' +
         'not known to this authorization server (RFC 9635 section 2.4).',
-        'unknown_user', 400);
+        'unknown_user', HttpStatus.BAD_REQUEST);
     }
     const max = Number(config.value('gnap.ownerApprovalMaxPending')) || 5;
     if (this.pendingCount(username) >= max) {
@@ -451,7 +452,7 @@ class GnapApproval {
       return this.refusal('STS-GNAP-0897', 'the resource owner already has ' +
         max + ' requests waiting for their approval ' +
         '(gnap.ownerApprovalMaxPending); try again later (RFC 9635 section ' +
-        '1.4).', 'request_denied', 403);
+        '1.4).', 'request_denied', HttpStatus.FORBIDDEN);
     }
     const cells = this.deps.cells();
     if (cells.isMulti()) {
@@ -463,7 +464,7 @@ class GnapApproval {
           'in another cell than the one holding this client instance, so ' +
           'a request waiting here could never reach their portal; ask ' +
           'without an instance identifier, or with interaction.',
-          'request_denied', 403);
+          'request_denied', HttpStatus.FORBIDDEN);
       }
     }
     const lifetime = this.lifetimeS();

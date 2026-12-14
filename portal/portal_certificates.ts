@@ -42,6 +42,7 @@ import InstanceSlot = require('../common/instance_slot');
 import core = require('../common/cert_enrollment');
 import monitor = require('../common/enrollment_monitor');
 import ModelZod = require('../common/model_zod');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -282,7 +283,7 @@ class PortalCertificates {
                       (made.errors || ['Not made.'])[0]);
       }
       monitor.record(family, { operation: 'portal.' + action,
-                               outcome: 'credential', status: 200,
+                               outcome: 'credential', status: HttpStatus.OK,
                                principal: entry.id,
                                profile: made.profile || null });
       log.info('portal: ' + entry.id + ' made themselves a ' +
@@ -346,7 +347,8 @@ class PortalCertificates {
                              : (revoked.errors || ['Not revoked.'])[0]);
       }
       monitor.record(revoked.family, { operation: 'portal.revoke',
-                                       outcome: 'revoked', status: 200,
+                                       outcome: 'revoked', status:
+                                         HttpStatus.OK,
                                        principal: entry.id,
                                        serialHex: revoked.serialHex });
       log.debug("Leaving PortalCertificates.act(). Revoked.");

@@ -53,6 +53,7 @@
 const assert = require("assert");
 const names = require("./random_username.js");
 const consoleSignIn = require("./console_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -132,7 +133,7 @@ async function call(method, url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, payload);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -143,7 +144,7 @@ async function ok(url, payload, what) {
 async function adminDevice() {
   log.debug("Entering adminDevice().");
   const r = await call("GET", REALM_BASE + "/admin-api/device-registration");
-  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   const state = r.json && r.json.decisions && r.json.decisions.adminDevice;
   assert.ok(state, "GET /admin-api/device-registration carries no " +
             "decisions.adminDevice: " + r.text.slice(0, 300));
@@ -174,7 +175,8 @@ async function codeRows() {
   for (let i = 0; i < 20; i += 1) {
     const r = await call("GET", REALM_BASE + "/admin-api/audit?per=500&" +
                          "code=STS-DEVICE-0054");
-    assert.strictEqual(r.status, 200, "GET audit answered " + r.status);
+    assert.strictEqual(r.status, HttpStatus.OK, "GET audit answered " + r
+      .status);
     found = (r.json && r.json.events) || [];
     if (found.length >= 2) {
       break;
@@ -211,7 +213,7 @@ async function unarmed() {
   const after = await adminDevice();
   check("1b. an administrator with NO registered device is admitted to " +
         "the console, and that does not arm the realm", function () {
-    assert.strictEqual(me.status, 200, me.text.slice(0, 300));
+    assert.strictEqual(me.status, HttpStatus.OK, me.text.slice(0, 300));
     assert.strictEqual(after.armed, false, JSON.stringify(after));
   });
   log.debug("Leaving unarmed().");
@@ -259,7 +261,7 @@ async function refusals() {
   const again = await refusedSignIn(LAPSED);
   check("3b. once the device is reported non-compliant, the refresh grant " +
         "and a new sign-in are both refused, with the sentence", function () {
-    assert.strictEqual(renewed.status, 400,
+    assert.strictEqual(renewed.status, HttpStatus.BAD_REQUEST,
                        JSON.stringify(renewed.json || {}).slice(0, 300));
     assert.strictEqual((renewed.json || {}).error, "access_denied",
                        JSON.stringify(renewed.json));
@@ -287,10 +289,10 @@ async function admitted(armer) {
   const after = await armer.api("GET", "/admin-api/me");
   check("4. the compliant administrator reads /admin-api with the " +
         "console's token, and the refresh grant renews it", function () {
-    assert.strictEqual(me.status, 200, me.text.slice(0, 300));
-    assert.strictEqual(renewed.status, 200,
+    assert.strictEqual(me.status, HttpStatus.OK, me.text.slice(0, 300));
+    assert.strictEqual(renewed.status, HttpStatus.OK,
                        JSON.stringify(renewed.json || {}).slice(0, 300));
-    assert.strictEqual(after.status, 200, after.text.slice(0, 300));
+    assert.strictEqual(after.status, HttpStatus.OK, after.text.slice(0, 300));
   });
   log.debug("Leaving admitted().");
 }
@@ -301,7 +303,7 @@ async function programs() {
   const listed = await call("GET", REALM_BASE + "/admin-api/devices?per=10");
   check("5a. the management credential's calls into the armed realm are " +
         "answered", function () {
-    assert.strictEqual(listed.status, 200, listed.text.slice(0, 300));
+    assert.strictEqual(listed.status, HttpStatus.OK, listed.text.slice(0, 300));
   });
   const secret = programSecret();
   if (!secret) {
@@ -322,7 +324,7 @@ async function programs() {
   const answer = await r.json().catch(function () {
     return {};
   });
-  if (r.status === 401) {
+  if (r.status === HttpStatus.UNAUTHORIZED) {
     // The realm's own management client holds a secret other than the run's;
     // 5a is the evidence that the program is not asked.
     log.info("  the realm's sts-api-client does not hold the run's secret " +
@@ -333,7 +335,8 @@ async function programs() {
   check("5b. a client-credentials token for the management API is issued " +
         "in the armed realm: a program is never asked about a device",
         function () {
-    assert.strictEqual(r.status, 200, JSON.stringify(answer).slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, JSON.stringify(answer).slice(0,
+      300));
     assert.ok(answer.access_token, JSON.stringify(answer).slice(0, 300));
   });
   log.debug("Leaving programs().");
@@ -351,7 +354,7 @@ async function recovery() {
   const me = await back.api("GET", "/admin-api/me");
   check("6a. the program marks the device compliant again, and that " +
         "administrator signs in", function () {
-    assert.strictEqual(me.status, 200, me.text.slice(0, 300));
+    assert.strictEqual(me.status, HttpStatus.OK, me.text.slice(0, 300));
   });
   await ok(REALM_BASE + "/admin-api/config/set",
            { key: SETTING, value: "off" },
@@ -362,7 +365,7 @@ async function recovery() {
   const state = await adminDevice();
   check("6b. the program sets the requirement off, and the administrator " +
         "with no device signs in; the realm stays armed", function () {
-    assert.strictEqual(bareMe.status, 200, bareMe.text.slice(0, 300));
+    assert.strictEqual(bareMe.status, HttpStatus.OK, bareMe.text.slice(0, 300));
     assert.strictEqual(state.inForce, false, JSON.stringify(state));
     assert.strictEqual(state.armed, true, JSON.stringify(state));
   });

@@ -59,6 +59,7 @@ const stsCrypto = require('../common/crypto');
 const realms = require('../common/realms');
 const errorCodes = require('../common/error_codes');
 const capabilities = require('./cluster_capabilities');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'sts-cluster-claims' });
 config.registerLogger(log);
@@ -721,7 +722,8 @@ function releaseUnlessSucceeded(res, handle) {
   res.once('finish', function () {
     if (!settled) {
       settled = true;
-      if (!(res.statusCode >= 200 && res.statusCode < 400)) {
+      if (!(res.statusCode >= HttpStatus.OK && res
+        .statusCode < HttpStatus.BAD_REQUEST)) {
         release(handle);
       }
     }

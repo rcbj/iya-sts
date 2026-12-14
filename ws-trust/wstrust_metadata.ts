@@ -102,6 +102,7 @@ import WsModel = require('./ws_model');
 import WsTrustCapabilities = require('./wstrust_capabilities');
 import WsEncryption = require('./ws_encryption');
 import stsCrypto = require('../common/crypto');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -323,7 +324,7 @@ class WsTrustMetadata {
     const base = helpers.baseUrlOf(req);
     const body = this.document(base, IssuerNames.issuer(base),
                                 this.liveFlags());
-    res.status(200);
+    res.status(HttpStatus.OK);
     res.set('Content-Type', 'application/wsdl+xml; charset=utf-8');
     res.set('Cache-Control', 'no-store');
     res.send(body);
@@ -340,7 +341,7 @@ class WsTrustMetadata {
   static sendCapabilities(req, res): void {
     log.debug("Entering WsTrustMetadata.sendCapabilities().");
     const base = helpers.baseUrlOf(req);
-    res.status(200);
+    res.status(HttpStatus.OK);
     res.set('Content-Type', 'application/xml; charset=utf-8');
     res.set('Cache-Control', 'no-store');
     res.send(WsTrustCapabilities.document(base, IssuerNames.issuer(base),
@@ -356,7 +357,7 @@ class WsTrustMetadata {
    */
   static sendCapabilitySchema(req, res): void {
     log.debug("Entering WsTrustMetadata.sendCapabilitySchema().");
-    res.status(200);
+    res.status(HttpStatus.OK);
     res.set('Content-Type', 'application/xml; charset=utf-8');
     res.set('Cache-Control', 'no-store');
     res.send(WsTrustCapabilities.schema());

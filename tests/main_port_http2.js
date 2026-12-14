@@ -89,6 +89,7 @@ const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
 const lingeringClose = require('../common/lingering_close');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'main_port_http2',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -219,7 +220,7 @@ function childMain() {
     ];
     const tokens = {};
     const framed = await overHttp2('POST', '/oauth2/token', form, true);
-    note(framed.status === 200 && /access_token/.test(framed.body),
+    note(framed.status === HttpStatus.OK && /access_token/.test(framed.body),
          '1. a token request over HTTP/2 WITH a content-length is answered',
          framed.status + ' ' + framed.body.slice(0, 200));
     for (const ask of asks) {
@@ -283,7 +284,7 @@ function childMain() {
       many.push(overHttp2('GET', '/.well-known/openid-configuration'));
     }
     const answered = await Promise.all(many);
-    note(answered.every(function (r) { return r.status === 200; }),
+    note(answered.every(function (r) { return r.status === HttpStatus.OK; }),
          '3. ten requests in flight together on one HTTP/2 session are ' +
          'each answered',
          answered.map(function (r) { return r.status; }).join(','));
@@ -323,11 +324,11 @@ function childMain() {
          offWhat);
     const stillOne = await overHttp1('GET',
                                      '/.well-known/openid-configuration');
-    note(stillOne.status === 200,
+    note(stillOne.status === HttpStatus.OK,
          '6. and HTTP/1.1 is answered on it', stillOne.status);
     const openSession = await overHttp2('GET',
                                         '/.well-known/openid-configuration');
-    note(openSession.status === 200,
+    note(openSession.status === HttpStatus.OK,
          '6. while the HTTP/2 session opened before keeps answering',
          openSession.status + ' ' + openSession.body.slice(0, 120));
     note(tlsServer.httpPolicyFor('debugger').http2 === false,
@@ -420,7 +421,7 @@ function childMain() {
       echoed = { unreadable: proxied.text.slice(0, 300) };
     }
     const names = Object.keys(echoed.headers || {});
-    note(proxied.status === 200 && echoed.method === 'POST' &&
+    note(proxied.status === HttpStatus.OK && echoed.method === 'POST' &&
          echoed.url === '/oauth2/token?x=1' && echoed.body === sent,
          '7. an HTTP/2 POST with no length reaches the worker through the ' +
          'pool: method, path and body whole',
@@ -603,16 +604,17 @@ function childMain() {
     const hosted = http2.connect('https://127.0.0.1:' + port, tls);
     hosted.on('error', function () {});
     const differs = await withHost(hosted, 'evil.example', authority);
-    note(differs.status === 400 && lastRes && lastRes[MARK] === 'STS-HTTP-0024',
+    note(differs.status === HttpStatus.BAD_REQUEST && lastRes &&
+         lastRes[MARK] === 'STS-HTTP-0024',
          '9. :authority and host naming different hosts is refused 400 ' +
          'with STS-HTTP-0024', differs.status + ' ' +
          (lastRes && lastRes[MARK]) + ' ' + differs.body.slice(0, 120));
     const same = await withHost(hosted, authority.toUpperCase(),
                               authority);
-    note(same.status === 200,
+    note(same.status === HttpStatus.OK,
          '9. the same host in another case is not a difference', same.status);
     const fromAuthority = await withHost(hosted, undefined);
-    note(fromAuthority.status === 200 && lastRes &&
+    note(fromAuthority.status === HttpStatus.OK && lastRes &&
          lastRes.req && lastRes.req.headers.host === authority,
          '9. with no host, the host is the :authority',
          fromAuthority.status + ' ' +
@@ -638,7 +640,8 @@ function childMain() {
     rawSession.on('error', function () {});
     const proxiedBad = await withHost(rawSession, 'evil.example',
                                       '127.0.0.1:' + raw.address().port);
-    note(proxiedBad.status === 400 && lastRes[MARK] === 'STS-HTTP-0024',
+    note(proxiedBad.status === HttpStatus.BAD_REQUEST &&
+         lastRes[MARK] === 'STS-HTTP-0024',
          '9. request_pool.proxy() refuses the same request 400 with ' +
          'STS-HTTP-0024', proxiedBad.status + ' ' + lastRes[MARK]);
     rawSession.close();
@@ -801,7 +804,7 @@ function childMain() {
     const dbgGood = await toDebugger(dbgSession);
     const reached = apiSeen[apiSeen.length - 1] || { headers: {} };
     const reachedNames = Object.keys(reached.headers);
-    note(dbgGood.status === 200 && reached.url === '/samlacs' &&
+    note(dbgGood.status === HttpStatus.OK && reached.url === '/samlacs' &&
          reached.body === 'SAMLResponse=abc',
          '12. an HTTP/2 POST to the debugger\'s /api reaches the api process ' +
          'with the prefix stripped and its body whole',
@@ -815,14 +818,15 @@ function childMain() {
          reached.headers.host);
     const seenBefore = apiSeen.length;
     const dbgBad = await toDebugger(dbgSession, 'evil.example');
-    note(dbgBad.status === 400 && dbgRes && dbgRes[MARK] === 'STS-HTTP-0024' &&
+    note(dbgBad.status === HttpStatus.BAD_REQUEST && dbgRes &&
+         dbgRes[MARK] === 'STS-HTTP-0024' &&
          apiSeen.length === seenBefore,
          '12. :authority and host naming different hosts is refused 400 ' +
          'with STS-HTTP-0024 on the debugger listener, and never reaches ' +
          'the api', dbgBad.status + ' ' + (dbgRes && dbgRes[MARK]) + ' ' +
          (apiSeen.length - seenBefore) + ' forwarded');
     const dbgSame = await toDebugger(dbgSession, dbgAuthority.toUpperCase());
-    note(dbgSame.status === 200,
+    note(dbgSame.status === HttpStatus.OK,
          '12. the same host in another case is forwarded', dbgSame.status);
     // And the forwarder asks it ITSELF (debugger_server.ts forward()),
     // because the api believes the host it is sent: here a host that
@@ -923,7 +927,7 @@ function childMain() {
     };
     for (const target of ['example.com:443', '127.0.0.1:' + freshPort]) {
       const answer = await connectTo(target);
-      note(answer.status === 501 &&
+      note(answer.status === HttpStatus.NOT_IMPLEMENTED &&
            answer.headers['cache-control'] === 'no-store' &&
            /frame-ancestors 'none'/.test(
              String(answer.headers['content-security-policy'])) &&
@@ -1000,7 +1004,7 @@ function childMain() {
       });
       st.end();
     });
-    note(star.status === 204 && starUrl === '*' &&
+    note(star.status === HttpStatus.NO_CONTENT && starUrl === '*' &&
          /frame-ancestors 'none'/.test(
            String(star.headers['content-security-policy'])),
          '14. OPTIONS * over HTTP/2 reaches the application as * and is ' +
@@ -1166,7 +1170,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   AG_ROOT: ROOT, AG_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

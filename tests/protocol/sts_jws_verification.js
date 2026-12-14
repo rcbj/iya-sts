@@ -36,6 +36,7 @@ const assert = require("assert");
 const crypto = require("crypto");
 const registry = require("./sts_applications.js");
 const paths = require("./module_paths");
+const HttpStatus = require('../../common/http_status');
 // The DEBUGGER's post-quantum engine, used to SIGN what the mock then verifies
 // with its own — see signerFor(). Loaded through module_paths so its requires
 // resolve from a checkout and from the tests image alike.
@@ -517,7 +518,7 @@ async function everyAdvertisedProofAlgorithmWorks() {
         proof: { proof_type: "jwt", jwt: proof } })
     });
     var body = await response.text();
-    assert.strictEqual(response.status, 200,
+    assert.strictEqual(response.status, HttpStatus.OK,
       alg + ": a proof of possession signed with an ADVERTISED algorithm must " +
       "be accepted. This is the exact failure found on 2026-08-28, when the " +
       "issuer advertised eleven and accepted two. Got " + response.status +
@@ -544,7 +545,7 @@ async function everyAdvertisedProofAlgorithmWorks() {
     body: JSON.stringify({ credential_configuration_id: configId,
       proof: { proof_type: "jwt", jwt: mismatched } })
   });
-  assert.notStrictEqual(refused.status, 200,
+  assert.notStrictEqual(refused.status, HttpStatus.OK,
     "a proof signed by a key OTHER than the one in its own header must be " +
     "refused; accepting it would make the proof prove nothing at all.");
 

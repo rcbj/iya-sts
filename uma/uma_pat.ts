@@ -48,6 +48,7 @@ import errorCodes = require('../common/error_codes');
 import applications = require('../common/applications');
 import mtls = require('../oauth-oidc/mtls');
 import scopePolicy = require('../common/scope_policy');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -232,7 +233,7 @@ class UmaPat {
     const challenge = 'Bearer realm="' + realm + '"' +
       (error ? ', error="' + error + '"' : '');
     // error-code: none — marked on the line above.
-    UmaPat.send(res, 401, error, why, challenge);
+    UmaPat.send(res, HttpStatus.UNAUTHORIZED, error, why, challenge);
     log.debug("Leaving UmaPat.unauthenticated().");
     return null;
   }
@@ -244,7 +245,7 @@ class UmaPat {
     log.debug("Entering UmaPat.forbidden(). " + code);
     errorCodes.mark(res, code);
     // error-code: none — marked on the line above.
-    UmaPat.send(res, 403, error, why, challenge);
+    UmaPat.send(res, HttpStatus.FORBIDDEN, error, why, challenge);
     log.debug("Leaving UmaPat.forbidden().");
     return null;
   }
@@ -291,7 +292,8 @@ class UmaPat {
           res.set('Retry-After', String(limited.retryAfterS));
           self.deps.errorCodes.mark(res, 'STS-OAUTH-0983');
           // error-code: none — marked on the line above.
-          UmaPat.send(res, 429, '', 'Too many attempts. Wait ' +
+          UmaPat.send(res, HttpStatus.TOO_MANY_REQUESTS, '',
+                      'Too many attempts. Wait ' +
                       limited.retryAfterS + ' seconds and try again.');
           log.debug("Leaving UmaPat.authenticate(). Too many handles.");
           return null;

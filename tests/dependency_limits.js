@@ -49,6 +49,7 @@ const http = require('http');
 const net = require('net');
 const path = require('path');
 const EventEmitter = require('events');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -126,7 +127,7 @@ async function outbound(t) {
 
   // A6. The overall deadline, against a server that never finishes.
   const server = http.createServer(function (req, res) {
-    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.writeHead(HttpStatus.OK, { 'content-type': 'text/plain' });
     const drip = setInterval(function () {
       res.write('.');
     }, 20);
@@ -249,7 +250,8 @@ async function malware(t) {
             setTimeout(resolve, 100);
           });
           const second = await MalwareScan.refusal(Buffer.from('two'));
-          t.check(!!second && second.status === 503 &&
+          t.check(!!second && second
+            .status === HttpStatus.SERVICE_UNAVAILABLE &&
                   second.code === 'STS-CORE-0182',
                   'B1. a scan past malwareScan.concurrency running and ' +
                   'malwareScan.queueLimit waiting is refused 503 ' +
@@ -399,7 +401,7 @@ async function stores(t) {
       const strict = limits.vault({ request: function () {
         denied++;
         return Promise.reject(Object.assign(new Error('permission denied'),
-          { response: { statusCode: 403 } }));
+          { response: { statusCode: HttpStatus.FORBIDDEN } }));
       } });
       await strict.request({ path: '/x', method: 'GET' }).catch(function () {
         return null;
@@ -434,7 +436,7 @@ async function cells(t) {
   const one = new channel.CellChannel();
   /** @type {any} */ (one).dial = function () {
     const response = new EventEmitter();
-    /** @type {any} */ (response).statusCode = 200;
+    /** @type {any} */ (response).statusCode = HttpStatus.OK;
     /** @type {any} */ (response).destroy = function () {};
     setImmediate(function () {
       for (let i = 0; i < 5; i++) {
@@ -511,7 +513,7 @@ async function sizes(t) {
 async function dripServer(type) {
   log.debug('Entering dripServer().');
   const server = http.createServer(function (req, res) {
-    res.writeHead(200, { 'content-type': type });
+    res.writeHead(HttpStatus.OK, { 'content-type': type });
     const drip = setInterval(function () {
       res.write('.');
     }, 20);

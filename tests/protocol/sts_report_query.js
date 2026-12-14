@@ -69,6 +69,7 @@ const reportSignin = require("./report_signin.js");
 const consoleSignin = require("./console_signin.js");
 const authnSignin = require("./authn_signin.js");
 const fixtures = require("./oauth_fixtures.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -147,7 +148,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -180,7 +181,7 @@ async function api(session, method, path, body) {
       json = null;
     }
     r = { status: raw.status, text: text, json: json };
-    if (!(raw.status === 401 && /use_dpop_nonce/.test(
+    if (!(raw.status === HttpStatus.UNAUTHORIZED && /use_dpop_nonce/.test(
       String(raw.headers.get("www-authenticate") || "") + text))) {
       break;
     }
@@ -368,7 +369,8 @@ async function test() {
   const statement = await ask("SELECT SENTINEL_SQL_MARKER FROM users");
   check("1. a statement is refused 400 invalid_query, and the refusal does " +
         "not repeat it", function () {
-    assert.strictEqual(statement.status, 400, brief(statement));
+    assert.strictEqual(statement.status, HttpStatus.BAD_REQUEST,
+                       brief(statement));
     assert.strictEqual(statement.json.error, "invalid_query");
     assert.ok(statement.text.indexOf("SENTINEL_SQL_MARKER") < 0,
               statement.text);
@@ -376,7 +378,7 @@ async function test() {
   const second = await ask({ sources: ["users"], source: "users",
                              select: ["username"] });
   check("1. a second source key is invalid_query", function () {
-    assert.strictEqual(second.status, 400, brief(second));
+    assert.strictEqual(second.status, HttpStatus.BAD_REQUEST, brief(second));
     assert.strictEqual(second.json.error, "invalid_query");
   });
   const arraySource = await ask({ source: ["users"], select: ["username"] });
@@ -391,7 +393,7 @@ async function test() {
                                     limit: 10000000 }));
   check("1. a credential id is an unknown field (400 unknown_field), even " +
         "beside an absurd limit", function () {
-    assert.strictEqual(secret.status, 400, brief(secret));
+    assert.strictEqual(secret.status, HttpStatus.BAD_REQUEST, brief(secret));
     assert.strictEqual(secret.json.error, "unknown_field");
   });
   const extra = await ask(people({ extra: 1 }));
@@ -404,13 +406,13 @@ async function test() {
   });
   const filipino = await ask(people({ locale: "fil", limit: 1 }));
   check("1. fil is a language tag the document takes", function () {
-    assert.strictEqual(filipino.status, 200, brief(filipino));
+    assert.strictEqual(filipino.status, HttpStatus.OK, brief(filipino));
   });
   const like = await ask(people({ where: { op: "like", field: "username",
                                            value: "a" } }));
   check("1. an operator the type does not list is 400 " +
         "unsupported_operation", function () {
-    assert.strictEqual(like.status, 400, brief(like));
+    assert.strictEqual(like.status, HttpStatus.BAD_REQUEST, brief(like));
     assert.strictEqual(like.json.error, "unsupported_operation");
   });
   const format = await ask(people({ format: "xml" }));
@@ -422,7 +424,7 @@ async function test() {
   const nowhere = await ask({ source: "nope", select: ["x"] });
   check("1. a source the catalog does not publish is 404 unknown_source",
         function () {
-    assert.strictEqual(nowhere.status, 404, brief(nowhere));
+    assert.strictEqual(nowhere.status, HttpStatus.NOT_FOUND, brief(nowhere));
     assert.strictEqual(nowhere.json.error, "unknown_source");
   });
 
@@ -430,20 +432,22 @@ async function test() {
   const omitted = await ask(people({}));
   check("1. an omitted limit is the sync cap: five rows, json, answered " +
         "at once", function () {
-    assert.strictEqual(omitted.status, 200, brief(omitted));
+    assert.strictEqual(omitted.status, HttpStatus.OK, brief(omitted));
     assert.strictEqual(omitted.json.rows.length, 5, brief(omitted));
     assert.strictEqual(omitted.json.source, "users");
     assert.deepStrictEqual(omitted.json.fields, ["username"]);
   });
   const overSync = await ask(people({ mode: "sync", limit: 6 }));
   check("1. sync over the cap is 400 result_too_large", function () {
-    assert.strictEqual(overSync.status, 400, brief(overSync));
+    assert.strictEqual(overSync.status, HttpStatus.BAD_REQUEST,
+                       brief(overSync));
     assert.strictEqual(overSync.json.error, "result_too_large");
   });
   const becomesJob = await ask(people({ mode: "auto", limit: 6 }));
   check("1. auto over the sync cap is still a query: a job, queued " +
         "because of the limit", function () {
-    assert.strictEqual(becomesJob.status, 202, brief(becomesJob));
+    assert.strictEqual(becomesJob.status, HttpStatus.ACCEPTED,
+                       brief(becomesJob));
     assert.strictEqual(becomesJob.json.job.queuedBecause, "limit");
   });
   const overAuto = await ask(people({ mode: "auto", limit: 21 }));
@@ -476,7 +480,7 @@ async function test() {
   check("1. the queued job completes and its result is the six rows",
         function () {
     assert.strictEqual(done.json.job.status, "completed", brief(done));
-    assert.strictEqual(result.status, 200, brief(result));
+    assert.strictEqual(result.status, HttpStatus.OK, brief(result));
     assert.strictEqual(result.json.rows.length, 6, brief(result));
   });
 
@@ -485,7 +489,7 @@ async function test() {
     select: ["username", "displayName"], format: "csv",
     where: { op: "eq", field: "username", value: QUOTED } });
   check("2. CSV quotes the way RFC 4180 quotes, with CRLF", function () {
-    assert.strictEqual(csv.status, 200, brief(csv));
+    assert.strictEqual(csv.status, HttpStatus.OK, brief(csv));
     assert.strictEqual(csv.text, "username,displayName\r\n" + QUOTED +
                        ",\"a,b say \"\"hi\"\"\"\r\n", JSON.stringify(csv.text));
   });
@@ -508,7 +512,8 @@ async function test() {
   };
   const english = await pdfOf(ADMIN);
   check("2. the body is a PDF 1.4 file", function () {
-    assert.strictEqual(english.status, 200, english.text.slice(0, 200));
+    assert.strictEqual(english.status, HttpStatus.OK, english.text.slice(0,
+      200));
     assert.strictEqual(english.bytes.slice(0, 8).toString("utf8"),
                        "%PDF-1.4");
     assert.ok(/application\/pdf/.test(english.type), english.type);
@@ -604,7 +609,7 @@ async function test() {
     where: { op: "eq", field: "actor", value: USER } });
   check("3. the realm's own sign-ins are authActivity rows: the person, " +
         "the reports client, the UTC day and an ISO time", function () {
-    assert.strictEqual(attempts.status, 200, brief(attempts));
+    assert.strictEqual(attempts.status, HttpStatus.OK, brief(attempts));
     const row = attempts.json.rows[0];
     assert.ok(row, brief(attempts));
     assert.strictEqual(row.outcome, "success");
@@ -617,7 +622,7 @@ async function test() {
   const events = await ask({ source: "auditEvents",
     select: ["actor", "outcome"], limit: 5 });
   check("3. auditEvents answers the same ring", function () {
-    assert.strictEqual(events.status, 200, brief(events));
+    assert.strictEqual(events.status, HttpStatus.OK, brief(events));
     assert.ok(events.json.rows.length >= 1, brief(events));
   });
   const mechanisms = await ask({ source: "authMechanisms",
@@ -625,7 +630,7 @@ async function test() {
     where: { op: "eq", field: "application", value: "realm" } });
   check("3. authMechanisms lists the realm's mechanisms, password enabled",
         function () {
-    assert.strictEqual(mechanisms.status, 200, brief(mechanisms));
+    assert.strictEqual(mechanisms.status, HttpStatus.OK, brief(mechanisms));
     const password = mechanisms.json.rows.filter(function (row) {
       return row.id === "password";
     })[0];
@@ -637,7 +642,7 @@ async function test() {
     where: { op: "eq", field: "username", value: ADMIN } });
   check("3. a person's password is one credentialHolders row, and no hash " +
         "reaches it", function () {
-    assert.strictEqual(holders.status, 200, brief(holders));
+    assert.strictEqual(holders.status, HttpStatus.OK, brief(holders));
     assert.ok(holders.json.rows.some(function (row) {
       return row.mechanism === "password";
     }), brief(holders));
@@ -689,18 +694,18 @@ async function test() {
     scheduleEnabled: false });
   check("4. a parameterised definition is stored, with its next run",
         function () {
-    assert.strictEqual(who.status, 200, brief(who));
+    assert.strictEqual(who.status, HttpStatus.OK, brief(who));
     assert.ok(who.json.definition.nextRunAt, brief(who));
   });
   check("4. a save without values still type-checks, and stores no " +
         "parameters", function () {
-    assert.strictEqual(theirs.status, 200, brief(theirs));
+    assert.strictEqual(theirs.status, HttpStatus.OK, brief(theirs));
     assert.ok(!theirs.json.definition.parameters ||
               Object.keys(theirs.json.definition.parameters).length === 0,
               brief(theirs));
   });
   check("4. a schedule that is off has no next run", function () {
-    assert.strictEqual(off.status, 200, brief(off));
+    assert.strictEqual(off.status, HttpStatus.OK, brief(off));
     assert.strictEqual(off.json.definition.nextRunAt, null, brief(off));
   });
   const WHO = who.json.definition.id;
@@ -708,7 +713,7 @@ async function test() {
   const ran = await api(user, "POST", "/definitions/" +
                         plain.json.definition.id + "/run", {});
   check("4. a saved definition's run is queued as a job (202)", function () {
-    assert.strictEqual(ran.status, 202, brief(ran));
+    assert.strictEqual(ran.status, HttpStatus.ACCEPTED, brief(ran));
     assert.strictEqual(ran.json.job.definitionId, plain.json.definition.id);
   });
   const lockedDoc = await api(owner, "POST", "/definitions", {
@@ -830,13 +835,14 @@ async function test() {
                                  encodeURIComponent(ownerSub));
   check("4. report:use may not ask for another owner (403 forbidden)",
         function () {
-    assert.strictEqual(refusedOwner.status, 403, brief(refusedOwner));
+    assert.strictEqual(refusedOwner.status, HttpStatus.FORBIDDEN,
+                       brief(refusedOwner));
     assert.strictEqual(refusedOwner.json.error, "forbidden");
   });
   const self = await api(user, "GET", "/schedules?owner=" +
                          encodeURIComponent(who.json.definition.owner));
   check("4. naming oneself is allowed", function () {
-    assert.strictEqual(self.status, 200, brief(self));
+    assert.strictEqual(self.status, HttpStatus.OK, brief(self));
     assert.strictEqual(self.json.total, 2, brief(self));
   });
   const schedPage = await api(admin, "GET", "/schedules?per=1&page=2");
@@ -881,7 +887,8 @@ async function test() {
     assert.ok(jobPage.json.total >= 2 && jobPage.json.jobs.length === 1,
               brief(jobPage));
     assert.ok(jobPage.json.pages >= 2, brief(jobPage));
-    assert.ok(cursor && cursor.status === 200, cursor && brief(cursor));
+    assert.ok(cursor && cursor.status === HttpStatus.OK, cursor &&
+              brief(cursor));
     assert.strictEqual(cursor.json.page, undefined, brief(cursor));
   });
   void plain;

@@ -27,6 +27,7 @@ const bunyan = require('bunyan');
 const sshUserCa = require('../common/ssh_user_ca');
 const errorCodes = require('../common/error_codes');
 const pkiService = require('../pki/pki_service');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({
   name: 'ssh_user_ca',
@@ -307,7 +308,7 @@ async function checkPublication(t) {
   });
   const unknownScope = responseStub();
   await publicService.sshUserCaFor(unknownScope, 'missing');
-  t.equal(unknownScope.statusCode, 404,
+  t.equal(unknownScope.statusCode, HttpStatus.NOT_FOUND,
           '7a. an unknown realm cannot trigger CA creation');
   t.equal(fetched, 0,
           '7b. the public CA endpoint validates the realm before reading PKI');
@@ -322,7 +323,7 @@ async function checkPublication(t) {
   for (const path of ['/pki/ssh-user-ca/default', '/pki/ssh-user-krl/a']) {
     const plain = responseStub();
     publicService.revocationOnly({ url: path }, plain);
-    t.check(plain.statusCode === 404 && handed === 0 &&
+    t.check(plain.statusCode === HttpStatus.NOT_FOUND && handed === 0 &&
             marks.indexOf('STS-SSHCA-0001') >= 0,
             '7e. THE PLAIN-HTTP LISTENER DOES NOT SERVE ' + path +
             ': an unsigned trust anchor over HTTP is anybody\'s');

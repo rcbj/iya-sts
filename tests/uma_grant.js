@@ -40,6 +40,7 @@ delete process.env.CONFIG_FILE;
 const childProcess = require('child_process');
 const http = require('http');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_UMA_GRANT_CHILD';
@@ -287,7 +288,8 @@ async function childBody() {
   let since = marks.length;
   let r = await ask('ug-client', { ticket: await ticketFor(pat,
     { resource_id: photo, resource_scopes: ['view'] }), pct: bobPct });
-  t.check(r.status === 403 && r.json && r.json.error === 'request_denied' &&
+  t.check(r.status === HttpStatus.FORBIDDEN && r.json && r.json
+    .error === 'request_denied' &&
           markedSince(since, 'STS-UMA-0210'),
           'G1. FGA disabled, UMA enabled: with no owner document there is ' +
           'no consent — request_denied', brief(r));
@@ -305,7 +307,7 @@ async function childBody() {
   const rptRow = inRealm(function () {
     return store.rpt(rc.jti);
   });
-  t.check(r.status === 200 && !!rpt && rc.scope === undefined &&
+  t.check(r.status === HttpStatus.OK && !!rpt && rc.scope === undefined &&
           JSON.stringify(rc.permissions) ===
             JSON.stringify([{ resource_id: photo,
                               resource_scopes: ['view'] }]) &&
@@ -322,7 +324,8 @@ async function childBody() {
   since = marks.length;
   r = await ask('ug-client', { ticket: first });
   const rotated = r.json && r.json.ticket;
-  t.check(r.status === 403 && r.json.error === 'need_info' && !!rotated &&
+  t.check(r.status === HttpStatus.FORBIDDEN && r.json.error === 'need_info' &&
+          !!rotated &&
           rotated !== first && markedSince(since, 'STS-UMA-0209') &&
           r.json.required_claims[0].name ===
             'urn:oasis:names:tc:xacml:1.0:subject:subject-id' &&
@@ -331,19 +334,21 @@ async function childBody() {
           'subject-id in required_claims', brief(r));
   since = marks.length;
   r = await ask('ug-other', { ticket: rotated, pct: bobPct });
-  t.check(r.status === 400 && r.json.error === 'invalid_grant' &&
+  t.check(r.status === HttpStatus.BAD_REQUEST && r.json
+    .error === 'invalid_grant' &&
           markedSince(since, 'STS-UMA-0203'),
           'G5. a valid ticket presented by the wrong client fails',
           brief(r));
   since = marks.length;
   r = await ask('ug-client', { ticket: first, pct: bobPct });
-  t.check(r.status === 400 && r.json.error === 'invalid_grant',
+  t.check(r.status === HttpStatus.BAD_REQUEST && r.json
+    .error === 'invalid_grant',
           'G6. a ticket already used (rotated away) fails', brief(r));
   const excess = await ticketFor(pat, { resource_id: photo,
                                         resource_scopes: ['view', 'edit'] });
   r = await ask('ug-client', { ticket: excess, pct: bobPct });
   const ec = claimsOf(r.json && r.json.access_token);
-  t.check(r.status === 200 && ec.permissions &&
+  t.check(r.status === HttpStatus.OK && ec.permissions &&
           ec.permissions[0].resource_scopes.join() === 'view',
           'G7. requested permissions exceeding the owner\'s grant: the RPT ' +
           'does not include the excess (a partial RPT)', brief(r));
@@ -356,21 +361,24 @@ async function childBody() {
   inRealm(function () {
     config.setOverride('uma.partialRpt', true);
   });
-  t.check(r.status === 403 && r.json.error === 'request_denied',
+  t.check(r.status === HttpStatus.FORBIDDEN && r.json
+    .error === 'request_denied',
           'G8. with uma.partialRpt off, any refused permission refuses all',
           brief(r));
   since = marks.length;
   r = await ask('ug-client', { ticket: await ticketFor(pat,
     { resource_id: photo, resource_scopes: ['view'] }), pct: bobPct,
     scope: 'delete' });
-  t.check(r.status === 400 && r.json.error === 'invalid_scope' &&
+  t.check(r.status === HttpStatus.BAD_REQUEST && r.json
+    .error === 'invalid_scope' &&
           markedSince(since, 'STS-UMA-0205'),
           'G9. a scope matching no resource in the ticket is invalid_scope',
           brief(r));
   r = await ask('ug-client', { ticket: await ticketFor(pat,
     { resource_id: photo, resource_scopes: ['view'] }), pct: bobPct,
     scope: 'print' });
-  t.check(r.status === 200 && claimsOf(r.json.access_token).permissions[0]
+  t.check(r.status === HttpStatus.OK && claimsOf(r.json.access_token)
+    .permissions[0]
             .resource_scopes.join() === 'view,print',
           'G10. section 3.3.4: a scope the resource was registered with is ' +
           'added to the ticket\'s', brief(r));
@@ -378,14 +386,16 @@ async function childBody() {
   r = await ask('ug-undeclared', { ticket: await ticketFor(pat,
     { resource_id: photo, resource_scopes: ['view'] }),
     pct: undeclaredPct });
-  t.check(r.status === 400 || (r.status === 403 &&
+  t.check(r.status === HttpStatus.BAD_REQUEST || (r
+    .status === HttpStatus.FORBIDDEN &&
           r.json.error === 'request_denied'),
           'G11. a client that did not register the UMA grant is refused',
           brief(r));
   const catPct = pctFor(cat, 'ug-client');
   r = await ask('ug-client', { ticket: await ticketFor(pat,
     { resource_id: photo, resource_scopes: ['view'] }), pct: catPct });
-  t.check(r.status === 403 && r.json.error === 'request_denied',
+  t.check(r.status === HttpStatus.FORBIDDEN && r.json
+    .error === 'request_denied',
           'G12. somebody the owner did not share with is denied', brief(r));
 
   // --- N. introspection with the PAT ---------------------------------------
@@ -399,17 +409,18 @@ async function childBody() {
     return out;
   };
   r = await introspect(pat, rpt);
-  t.check(r.status === 200 && r.json.active === true &&
+  t.check(r.status === HttpStatus.OK && r.json.active === true &&
           r.json.scope === undefined && r.json.permissions &&
           r.json.permissions[0].resource_id === photo &&
           r.json.permissions[0].exp > 0,
           'N1. introspection with the PAT answers permissions and no scope',
           brief(r));
   r = await introspect(pat2, rpt);
-  t.check(r.status === 200 && r.json.active === false,
+  t.check(r.status === HttpStatus.OK && r.json.active === false,
           'N2. another resource server\'s PAT sees it inactive', brief(r));
   r = await introspect('not-a-pat', rpt);
-  t.check(r.status === 401, 'N3. a PAT that does not verify is 401',
+  t.check(r.status === HttpStatus.UNAUTHORIZED,
+          'N3. a PAT that does not verify is 401',
           brief(r));
   // KEYCLOAK'S WAY (#1196, rcbj 2026-10-30): keycloak-authz-client
   // introspects an RPT with its client credentials and the hint
@@ -427,7 +438,7 @@ async function childBody() {
     return out;
   };
   r = await asClient('ug-rs');
-  t.check(r.status === 200 && r.json.active === true &&
+  t.check(r.status === HttpStatus.OK && r.json.active === true &&
           Array.isArray(r.json.permissions) &&
           r.json.permissions[0].resource_id === photo &&
           r.json.scope === undefined,
@@ -435,7 +446,7 @@ async function childBody() {
           'credentials and Keycloak\'s hint, is answered the permissions',
           brief(r));
   r = await asClient('ug-rs2');
-  t.check(r.status === 200 && r.json.permissions === undefined,
+  t.check(r.status === HttpStatus.OK && r.json.permissions === undefined,
           'N7. another client\'s credentials are answered no permissions',
           brief(r));
 
@@ -445,7 +456,7 @@ async function childBody() {
     rpt: rpt });
   const up = claimsOf(r.json && r.json.access_token);
   const oldGone = await introspect(pat, rpt);
-  t.check(r.status === 200 && r.json.upgraded === true &&
+  t.check(r.status === HttpStatus.OK && r.json.upgraded === true &&
           up.permissions[0].resource_scopes.sort().join() === 'print,view' &&
           oldGone.json.active === false,
           'U1. an upgrade adds what is decided again, says upgraded, and ' +
@@ -466,7 +477,8 @@ async function childBody() {
   r = await ask('ug-client', { ticket: await ticketFor(pat2,
     { resource_id: other, resource_scopes: ['view'] }), pct: bobPct,
     rpt: otherRpt });
-  t.check(r.status === 400 && markedSince(since, 'STS-UMA-0204'),
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-UMA-0204'),
           'U2. an RPT of another resource server cannot be upgraded with ' +
           'this ticket', brief(r));
 
@@ -512,12 +524,13 @@ async function childBody() {
           'Z3. after the owner withdraws, AuthZEN answers false at once',
           JSON.stringify(accessOf('ug-bob', 'view')));
   r = await introspect(pat, otherRpt);
-  t.check(r.status === 200 && r.json.active === false,
+  t.check(r.status === HttpStatus.OK && r.json.active === false,
           'N4. a resource owner revokes a share: the RPT that carried it is ' +
           'inactive', brief(r));
   r = await ask('ug-client', { ticket: await ticketFor(pat,
     { resource_id: photo, resource_scopes: ['view'] }), pct: bobPct });
-  t.check(r.status === 403 && r.json.error === 'request_denied',
+  t.check(r.status === HttpStatus.FORBIDDEN && r.json
+    .error === 'request_denied',
           'N5. and the next request is denied', brief(r));
 
   // --- F. FGA ------------------------------------------------------------
@@ -528,12 +541,14 @@ async function childBody() {
   });
   r = await ask('ug-client', { ticket: await ticketFor(pat,
     { resource_id: photo, resource_scopes: ['edit'] }), pct: bobPct });
-  t.check(r.status === 403 && r.json.error === 'request_denied',
+  t.check(r.status === HttpStatus.FORBIDDEN && r.json
+    .error === 'request_denied',
           'F1. FGA enabled with the default-permit policy: an absent UMA ' +
           'share does not become consent', brief(r));
   r = await ask('ug-client', { ticket: await ticketFor(pat,
     { resource_id: photo, resource_scopes: ['view'] }), pct: bobPct });
-  t.check(r.status === 200, 'F2. FGA default-permit and a share: issued',
+  t.check(r.status === HttpStatus.OK,
+          'F2. FGA default-permit and a share: issued',
           brief(r));
   let denyWrite = null;
   inRealm(function () {
@@ -549,7 +564,8 @@ async function childBody() {
   });
   r = await ask('ug-client', { ticket: await ticketFor(pat,
     { resource_id: photo, resource_scopes: ['view'] }), pct: bobPct });
-  t.check(r.status === 403 && r.json.error === 'request_denied',
+  t.check(r.status === HttpStatus.FORBIDDEN && r.json
+    .error === 'request_denied',
           'F3. FGA enabled with a custom deny policy: an owner\'s share does ' +
           'not override the FGA denial', brief(r) + ' ' +
           JSON.stringify(denyWrite).slice(0, 400));
@@ -569,7 +585,8 @@ async function childBody() {
     applications.updateApplication('ug-client', { mode: 'remove',
       attribute: 'appRequiredRole', value: 'nobody-holds-this' });
   });
-  t.check(r.status === 403 && r.json.error === 'request_denied' &&
+  t.check(r.status === HttpStatus.FORBIDDEN && r.json
+    .error === 'request_denied' &&
           markedSince(since, 'STS-UMA-0217'),
           'I1. coarse-grained token issuance denied: an otherwise valid UMA ' +
           'authorization does not produce an RPT', brief(r));
@@ -586,7 +603,8 @@ async function childBody() {
   inRealm(function () {
     xstore.remove('uma-authorization');
   });
-  t.check(r.status === 500 && r.json.error === 'server_error' &&
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r.json
+    .error === 'server_error' &&
           markedSince(since, 'STS-UMA-0211'),
           'X1. the XACML policy unavailable (a disabled realm entry): no ' +
           'default-permit substitute — server_error', brief(r));
@@ -603,7 +621,8 @@ async function childBody() {
   since = marks.length;
   r = await ask('ug-client', { ticket: await ticketFor(pat,
     { resource_id: photo, resource_scopes: ['view'] }), pct: bobPct });
-  t.check(r.status === 403 && r.json.error === 'request_denied',
+  t.check(r.status === HttpStatus.FORBIDDEN && r.json
+    .error === 'request_denied',
           'X2. a mandatory obligation that cannot be enforced: no ' +
           'unrestricted grant is reported', brief(r));
 
@@ -614,14 +633,15 @@ async function childBody() {
       authorization: basic('ug-client') });
   const after = await ask('ug-client', { ticket: await ticketFor(pat,
     { resource_id: photo, resource_scopes: ['view'] }), pct: bobPct });
-  t.check(r.status === 200 && after.status === 400 &&
+  t.check(r.status === HttpStatus.OK && after
+    .status === HttpStatus.BAD_REQUEST &&
           after.json.error === 'invalid_grant',
           'R1. a PCT revoked at /oauth2/revoke is not accepted again',
           brief(r) + ' / ' + brief(after));
   r = await request(port, 'GET', PREFIX + '/.well-known/uma2-configuration');
   const meta = await request(port, 'GET', PREFIX +
                              '/.well-known/openid-configuration');
-  t.check(r.status === 200 &&
+  t.check(r.status === HttpStatus.OK &&
           r.json.grant_types_supported.indexOf(GRANT) >= 0 &&
           meta.json.grant_types_supported.indexOf(GRANT) >= 0,
           'R2. the grant is advertised now it is performed', brief(r));

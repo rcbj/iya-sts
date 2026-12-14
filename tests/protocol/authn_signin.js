@@ -70,6 +70,7 @@
 
 const log = require("bunyan").createLogger({ name: "authn_signin",
   level: process.env.LOG_LEVEL || "info" });
+const HttpStatus = require('../../common/http_status');
 
 /**
  * The pending sign-in's id in a screen address, or the id itself.
@@ -786,7 +787,7 @@ function responseLike(answer) {
                                                : JSON.stringify(answer.json);
   log.debug("Leaving responseLike().");
   return {
-    status: goes ? 303 : answer.status,
+    status: goes ? HttpStatus.SEE_OTHER : answer.status,
     headers: answer.headers,
     answer: answer,
     text: async function () {
@@ -864,7 +865,7 @@ async function asFormAnswer(answer, go) {
   log.debug("Entering asFormAnswer(). " + answer.next);
   if (answer.next === "redirect" && answer.location) {
     log.debug("Leaving asFormAnswer(). A redirect.");
-    return { status: 303, location: answer.location, text: "",
+    return { status: HttpStatus.SEE_OTHER, location: answer.location, text: "",
              answer: answer };
   }
   if ((answer.next === "mfa" || answer.next === "password-change") &&
@@ -965,7 +966,7 @@ async function signOut(base, fields, options) {
       }
     };
   };
-  if (seen.status !== 200 || !json) {
+  if (seen.status !== HttpStatus.OK || !json) {
     log.debug("Leaving signOut(). The view: " + seen.status);
     return { status: seen.status, text: seenText, json: json,
              view: json && json.view, csrf: "", act: null, document: false,
@@ -1204,7 +1205,7 @@ async function consentWithJar(where, decision, jar, options) {
   });
   const goes = answer.next === "redirect" && !!answer.location;
   log.debug("Leaving consentWithJar(). " + answer.next);
-  return { status: goes ? 303 : answer.status,
+  return { status: goes ? HttpStatus.SEE_OTHER : answer.status,
            location: goes ? answer.location : "",
            text: typeof answer.text === "string" ? answer.text
                                                  : JSON.stringify(answer.json),

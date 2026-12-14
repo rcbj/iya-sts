@@ -54,6 +54,7 @@ const pool = require('../common/request_pool');
 const log = require('bunyan').createLogger({
   name: 'request_proxy_last_write',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // How long a write after a socket's first is held back: the "preemption".
 // The worker answers and closes in a few milliseconds.
@@ -238,7 +239,7 @@ async function run(t) {
   try {
     // L1. One chunk: the CI failure's shape.
     const one = await send(port, 'POST', 'n=1', 1, 0);
-    t.check(one.status === 200 && one.body === 'got POST n=1',
+    t.check(one.status === HttpStatus.OK && one.body === 'got POST n=1',
             'L1. a one-chunk body is answered by the worker, not a 502 ' +
             '(write EPIPE)', one.status + ' ' + one.body);
     await sleep(20);
@@ -249,7 +250,7 @@ async function run(t) {
     // L2. Three chunks, read separately by the front.
     const body = 'grant_type=refresh_token&refresh_token=' + 'r'.repeat(60);
     const three = await send(port, 'POST', body, 3, 30);
-    t.check(three.status === 200 && three.body === 'got POST ' + body,
+    t.check(three.status === HttpStatus.OK && three.body === 'got POST ' + body,
             'L2. a body in three chunks is answered whole',
             three.status + ' ' + three.body.slice(0, 80));
     await sleep(20);
@@ -257,7 +258,7 @@ async function run(t) {
 
     // L3. No body at all.
     const get = await send(port, 'GET', null, 0, 0);
-    t.check(get.status === 200 && get.body === 'got GET ',
+    t.check(get.status === HttpStatus.OK && get.body === 'got GET ',
             'L3. a request with no body is answered as before',
             get.status + ' ' + get.body);
     await sleep(DELAY_MS + 50);

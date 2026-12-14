@@ -61,6 +61,7 @@ const authnSignin = require("./authn_signin");
 
 const log = require('bunyan').createLogger({ name: 'own_password',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../../common/http_status');
 
 // A BROWSER'S User-Agent on every request of the sign-in, as
 // `passkey_wire_kit.js` sends: the person chooses their password at a
@@ -145,7 +146,7 @@ function answeredOk(answer) {
     log.debug("Leaving answeredOk(). Nothing to read.");
     return true;
   }
-  if (typeof answer.status === "number" && answer.status !== 200) {
+  if (typeof answer.status === "number" && answer.status !== HttpStatus.OK) {
     log.debug("Leaving answeredOk(). Status " + answer.status + ".");
     return false;
   }
@@ -185,7 +186,7 @@ async function changeTo(base, username, temporary, password) {
   // second factor offered, a client the person holds no role for) is not
   // this helper's business. A refused password is 400.
   log.debug("Leaving changeTo(). " + changed.status);
-  return { asked: true, chosen: changed.status === 200,
+  return { asked: true, chosen: changed.status === HttpStatus.OK,
            status: changed.status,
            errors: changed.errors || (changed.json && changed.json.errors) ||
                    null };

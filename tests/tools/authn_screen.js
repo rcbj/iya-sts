@@ -33,6 +33,7 @@
 const http = require('http');
 const log = require('bunyan').createLogger({ name: 'authn_screen',
   level: process.env.STS_LOG_LEVEL || 'info' });
+const HttpStatus = require('../../common/http_status');
 
 /**
  * One request to the in-process service, keeping the jar.
@@ -292,7 +293,7 @@ async function act(o) {
   const goes = !!j.location && ['redirect', 'mfa', 'password-change']
     .indexOf(j.next) >= 0;
   log.debug("Leaving act(). " + r.status + " " + j.next);
-  return { status: goes ? 303 : r.status, apiStatus: r.status,
+  return { status: goes ? HttpStatus.SEE_OTHER : r.status, apiStatus: r.status,
            json: r.json, text: r.text, next: String(j.next || ''),
            location: String(j.location || ''), errors: j.errors || [],
            step: j.step || '', id: j.id || '', form: j.form || null,
@@ -640,7 +641,7 @@ async function signOut(o) {
   const view = await call(Object.assign({ method: 'GET',
     path: prefix + '/authn-api/logout' + q,
     headers: { accept: 'application/json' } }, common));
-  if (view.status !== 200 || !view.json) {
+  if (view.status !== HttpStatus.OK || !view.json) {
     log.debug("Leaving signOut(). The view: " + view.status);
     return { status: view.status, text: view.text, json: view.json,
              view: view.json && view.json.view, act: null, document: false,

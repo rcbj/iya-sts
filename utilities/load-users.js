@@ -39,6 +39,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { execFileSync } = require("child_process");
+const HttpStatus = require('../common/http_status');
 
 const HERE = __dirname;
 const env = process.env;
@@ -216,8 +217,10 @@ async function main() {
   if (wanted > max) {
     const set = await api("POST", "/config/set",
                           { key: "ldap.maxEntries", value: wanted });
-    if (set.status !== 200) throw new Error("raising ldap.maxEntries: " +
-                                            set.status + " " + set.text.slice(0, 300));
+    if (set.status !== HttpStatus.OK) {
+      throw new Error("raising ldap.maxEntries: " + set.status + " " +
+                      set.text.slice(0, 300));
+    }
     log("ldap.maxEntries " + max + " -> " + wanted);
   }
 
@@ -232,7 +235,7 @@ async function main() {
                     mail: state.bindUser + "@load.example" },
       credential: "password", password: state.bindPassword
     });
-    if (made.status !== 200 || !made.json || !made.json.ok) {
+    if (made.status !== HttpStatus.OK || !made.json || !made.json.ok) {
       throw new Error("creating the bind identity: " + made.status + " " +
                       made.text.slice(0, 300));
     }
@@ -241,7 +244,7 @@ async function main() {
   }
   const grant = await api("POST", "/rbac/grant",
                           { username: state.bindUser, role: "write" });
-  if (grant.status !== 200) throw new Error("granting Admin Write: " +
+  if (grant.status !== HttpStatus.OK) throw new Error("granting Admin Write: " +
                                             grant.status + " " + grant.text.slice(0, 300));
   log("Bind identity " + state.bindDn + " holds Admin Write for the run.");
 

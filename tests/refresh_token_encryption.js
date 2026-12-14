@@ -25,7 +25,12 @@
 //   6. THE ENDPOINTS, in a child process on an ephemeral port: the token
 //      endpoint hands out a JWE, the refresh grant redeems it, introspection
 //      and revocation read it, the SIGNED JWT inside it is refused on its own
-//      at both, and a token minted in one realm is refused in another.
+//      at both, and a token minted in one realm is refused in another;
+//      a named authorization server's own alg and enc seal its tokens
+//      (#2712);
+//   7. the CNSA 1.0 defaults (A256KW, A256GCM, RSA 3072, P-384, #2712), and
+//      a realm whose keys were made under the old ones (2048, P-256) still
+//      opening its tokens after the move and after a rotation.
 //
 // **SECTION 6 IS IN A CHILD** for `tests/oauth_oid4vc_hardcoded.js`'s reason:
 // loading the whole protocol stack into `run.js`'s one process builds a
@@ -45,6 +50,7 @@ const childProcess = require('child_process');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'refresh_token_encryption',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -163,7 +169,7 @@ function childMain() {
 
     let r = await issue('');
     const refresh = r.json && r.json.refresh_token;
-    note(r.status === 200 && typeof refresh === 'string' &&
+    note(r.status === HttpStatus.OK && typeof refresh === 'string' &&
          refresh.split('.').length === 5,
          '6a. the token endpoint hands out a refresh token that is a ' +
          'five-part JWE',
@@ -184,7 +190,7 @@ function childMain() {
         refresh);
     const plain = await post(port, '/oauth2/token', Object.assign({
       grant_type: 'refresh_token', refresh_token: inner }, client));
-    note(plain.status === 400 && plain.json &&
+    note(plain.status === HttpStatus.BAD_REQUEST && plain.json &&
          plain.json.error === 'invalid_grant',
          '6d. the SIGNED JWT inside it, presented on its own, is refused as ' +
          'invalid_grant',
@@ -197,7 +203,8 @@ function childMain() {
     const redeemed = await post(port, '/oauth2/token', Object.assign({
       grant_type: 'refresh_token', refresh_token: refresh }, client));
     const next = redeemed.json && redeemed.json.refresh_token;
-    note(redeemed.status === 200 && redeemed.json && redeemed.json.access_token,
+    note(redeemed.status === HttpStatus.OK && redeemed.json && redeemed.json
+      .access_token,
          '6f. the refresh grant decrypts it and issues', redeemed.status + ' ' +
          redeemed.text.slice(0, 160));
     note(typeof next === 'string' && next.split('.').length === 5 &&
@@ -211,7 +218,8 @@ function childMain() {
     const bad = await post(port, '/oauth2/token', Object.assign({
       grant_type: 'refresh_token', refresh_token: tampered.join('.') },
                                                                 client));
-    note(bad.status === 400 && bad.json && bad.json.error === 'invalid_grant',
+    note(bad.status === HttpStatus.BAD_REQUEST && bad.json && bad.json
+      .error === 'invalid_grant',
          '6h. a tampered refresh token is invalid_grant',
          bad.status + ' ' + bad.text.slice(0, 160));
 
@@ -219,8 +227,8 @@ function childMain() {
     const otherRefresh = other.json && other.json.refresh_token;
     const across = await post(port, '/oauth2/token', Object.assign({
       grant_type: 'refresh_token', refresh_token: otherRefresh }, client));
-    note(other.status === 200 && typeof otherRefresh === 'string' &&
-         across.status === 400 &&
+    note(other.status === HttpStatus.OK && typeof otherRefresh === 'string' &&
+         across.status === HttpStatus.BAD_REQUEST &&
          across.json && across.json.error === 'invalid_grant',
          '6i. a refresh token minted in another realm does not open in this ' +
          'one',
@@ -228,7 +236,7 @@ function childMain() {
          across.text.slice(0, 160));
     const home = await post(port, '/realm/rtrealm/oauth2/token', Object.assign({
       grant_type: 'refresh_token', refresh_token: otherRefresh }, client));
-    note(home.status === 200,
+    note(home.status === HttpStatus.OK,
          '6j. while it redeems in the realm that minted it',
          home.status + ' ' + home.text.slice(0, 160));
 
@@ -236,11 +244,61 @@ function childMain() {
       await post(port, '/oauth2/revoke', { token: next });
       const revoked = await post(port, '/oauth2/token', Object.assign({
         grant_type: 'refresh_token', refresh_token: next }, client));
-      note(revoked.status === 400,
+      note(revoked.status === HttpStatus.BAD_REQUEST,
            '6k. revocation reads an encrypted refresh token: once revoked it ' +
            'no longer redeems',
            revoked.status + ' ' + revoked.text.slice(0, 160));
     }
+
+    // A NAMED AUTHORIZATION SERVER'S OWN JWE (#2712): its two members
+    // refuse what the realm settings do not offer, each under its own code,
+    // and seal its refresh tokens when set; removing them follows the realm.
+    const servers = require(ROOT_DIR + '/oauth-oidc/authorization_servers');
+    const codes = require(ROOT_DIR + '/common/error_codes');
+    servers.create({ id: 'rt-named' });
+    const badAlg = servers.setMember('rt-named',
+      'refresh_token_encryption_alg', 'PBES2-HS256+A128KW');
+    const badEnc = servers.setMember('rt-named',
+      'refresh_token_encryption_enc', 'A512GCM');
+    note(badAlg.ok === false && codes.codeOf(badAlg) === 'STS-ADMIN-1130' &&
+         badEnc.ok === false && codes.codeOf(badEnc) === 'STS-ADMIN-1131',
+         '6l. a named server\'s refresh_token_encryption_alg and _enc refuse ' +
+         'a value the realm settings do not offer (STS-ADMIN-1130, -1131)',
+         JSON.stringify([badAlg, badEnc]).slice(0, 300));
+    const okAlg = servers.setMember('rt-named',
+      'refresh_token_encryption_alg', 'ECDH-ES+A256KW');
+    const okEnc = servers.setMember('rt-named',
+      'refresh_token_encryption_enc', 'A192GCM');
+    const named = await issue('/rt-named');
+    const namedRefresh = named.json && named.json.refresh_token;
+    const namedHeader = namedRefresh ? JSON.parse(Buffer.from(
+      namedRefresh.split('.')[0], 'base64url').toString('utf8')) : {};
+    note(okAlg.ok && okEnc.ok && named.status === HttpStatus.OK &&
+         namedHeader.alg === 'ECDH-ES+A256KW' && namedHeader.enc === 'A192GCM',
+         '6m. a named server\'s refresh tokens are sealed under its own alg ' +
+         'and enc',
+         named.status + ' ' + JSON.stringify(namedHeader));
+    const namedRedeemed = await post(port, '/rt-named/oauth2/token',
+      Object.assign({ grant_type: 'refresh_token',
+                      refresh_token: namedRefresh }, client));
+    note(namedRedeemed.status === HttpStatus.OK,
+         '6n. and redeem there', namedRedeemed.status + ' ' +
+         namedRedeemed.text.slice(0, 160));
+    servers.resetMember('rt-named', 'refresh_token_encryption_alg');
+    servers.resetMember('rt-named', 'refresh_token_encryption_enc');
+    const followed = await issue('/rt-named');
+    const followedHeader = followed.json && followed.json.refresh_token
+      ? JSON.parse(Buffer.from(followed.json.refresh_token.split('.')[0],
+                               'base64url').toString('utf8')) : {};
+    const stillOpens = await post(port, '/rt-named/oauth2/token',
+      Object.assign({ grant_type: 'refresh_token',
+                      refresh_token: namedRedeemed.json &&
+                        namedRedeemed.json.refresh_token }, client));
+    note(followedHeader.alg === 'A256KW' && followedHeader.enc === 'A256GCM' &&
+         stillOpens.status === HttpStatus.OK,
+         '6o. with the members reset it follows the realm (A256KW / ' +
+         'A256GCM), and a token sealed under its old choice still redeems',
+         JSON.stringify(followedHeader) + ' / ' + stillOpens.status);
 
     server.close();
     fs.writeFileSync(OUT, JSON.stringify(findings));
@@ -454,6 +512,107 @@ function run(t) {
   }
 
   // -------------------------------------------------------------------------
+  t.log.info('=== 7. the CNSA 1.0 defaults, and keys made before them ===');
+  // rcbj, 2026-12-12 (#2712): the JWE defaults follow CNSA 1.0 — AES-256,
+  // RSA 3072 or larger, ECDH on P-384 — in EVERY mode, and stay classical.
+  const row = function (key) {
+    log.debug("Entering row().");
+    log.debug("Leaving row().");
+    return settingRow(key) || {};
+  };
+  t.equal([row('oauth2.refreshTokenEncryptionAlg').dflt,
+           row('oauth2.refreshTokenEncryptionEnc').dflt,
+           row('oauth2.refreshTokenEncryptionKeyBits').dflt,
+           row('oauth2.refreshTokenEncryptionCurve').dflt].join(' '),
+          'A256KW A256GCM 3072 P-384',
+          '7a. the four defaults are CNSA 1.0\'s, as literals (no ' +
+          'development-mode weakening)');
+  t.check(row('oauth2.refreshTokenEncryptionKeyBits').min === 2048 &&
+          (row('oauth2.refreshTokenEncryptionCurve').enumValues || [])
+            .indexOf('P-256') >= 0 &&
+          /below/.test(row('oauth2.refreshTokenEncryptionKeyBits')
+                         .description) &&
+          /below/.test(row('oauth2.refreshTokenEncryptionCurve').description),
+          '7b. 2048 and P-256 stay selectable, and each description says ' +
+          'they are below CNSA 1.0');
+  t.check(!/^(ML-KEM|HPKE)/.test(String(config.value(
+            'oauth2.refreshTokenEncryptionAlg'))),
+          '7c. the default is not post-quantum or hybrid');
+  const jwkBits = function (jwk) {
+    log.debug("Entering jwkBits().");
+    log.debug("Leaving jwkBits().");
+    return Buffer.from(String(jwk.n || ''), 'base64url').length * 8;
+  };
+  const fresh = helpers.makeRefreshTokenEncryptionKeys();
+  t.equal(jwkBits(fresh.rsa.publicJwk) + ' ' + fresh.ec.publicJwk.crv,
+          '3072 P-384', '7d. a key set made now holds RSA 3072 and EC P-384');
+
+  // A REALM WHOSE KEYS WERE MADE UNDER THE OLD DEFAULTS (2048, P-256): its
+  // tokens still open after the settings move, because nothing remakes a
+  // key that exists, and after a ROTATION, because the set it replaces is
+  // retired and still opens what it sealed.
+  const realmOld = 'rt-old-' + Date.now().toString(36);
+  config.setOverride('oauth2.refreshTokenEncryptionKeyBits', '2048');
+  config.setOverride('oauth2.refreshTokenEncryptionCurve', 'P-256');
+  let oldSealed = [];
+  let oldKeys = null;
+  try {
+    realms.create({ id: realmOld });
+    oldKeys = helpers.refreshTokenKeysFor(helpers.stsKeysFor.of(realmOld));
+    oldSealed = ['RSA-OAEP-256', 'ECDH-ES', 'ECDH-ES+A256KW', 'A256KW']
+      .map(function (alg) {
+        return rt.seal(INNER, helpers.stsKeysFor.of(realmOld),
+                       { alg: alg, enc: 'A256GCM' });
+      });
+  } finally {
+    config.clearOverride('oauth2.refreshTokenEncryptionKeyBits');
+    config.clearOverride('oauth2.refreshTokenEncryptionCurve');
+  }
+  try {
+    t.equal(jwkBits(oldKeys.rsa.publicJwk) + ' ' + oldKeys.ec.publicJwk.crv,
+            '2048 P-256', '7e. the old realm\'s keys were made under the ' +
+            'old defaults');
+    const now = helpers.refreshTokenKeysFor(helpers.stsKeysFor.of(realmOld));
+    t.check(now.rsa.publicJwk.kid === oldKeys.rsa.publicJwk.kid &&
+            now.ec.publicJwk.kid === oldKeys.ec.publicJwk.kid,
+            '7f. moving the defaults remakes no key the realm holds');
+    const openAll = function () {
+      log.debug("Entering openAll().");
+      const out = oldSealed.map(function (one) {
+        try {
+          return rt.open(one, helpers.stsKeysFor.of(realmOld)) === INNER;
+        } catch (e) {
+          log.debug("Caught in openAll(): " + ((e && e.message) || e));
+          return e.message;
+        }
+      });
+      log.debug("Leaving openAll().");
+      return out;
+    };
+    t.equal(JSON.stringify(openAll()), '[true,true,true,true]',
+            '7g. and every token sealed under them still opens');
+    const turned = helpers.rotateRefreshTokenKeys(realmOld, 3600 * 1000,
+                                                  '#2712 test');
+    const after = helpers.refreshTokenKeysFor(helpers.stsKeysFor.of(realmOld));
+    t.check(turned.ok && jwkBits(after.rsa.publicJwk) === 3072 &&
+            after.ec.publicJwk.crv === 'P-384' &&
+            after.rsa.publicJwk.kid !== oldKeys.rsa.publicJwk.kid,
+            '7h. a rotation makes the realm a CNSA 1.0 set (RSA 3072, P-384)',
+            JSON.stringify(turned) + ' ' + jwkBits(after.rsa.publicJwk) +
+            ' ' + after.ec.publicJwk.crv);
+    t.equal(JSON.stringify(openAll()), '[true,true,true,true]',
+            '7i. and a token sealed under the retired 2048 / P-256 set ' +
+            'still opens at refresh, under every kind of key');
+    const sealedNow = rt.seal(INNER, helpers.stsKeysFor.of(realmOld),
+                              { alg: 'ECDH-ES', enc: 'A256GCM' });
+    t.check(headerOf(sealedNow).kid === after.ec.publicJwk.kid &&
+            rt.open(sealedNow, helpers.stsKeysFor.of(realmOld)) === INNER,
+            '7j. while a new one is sealed under the new P-384 key');
+  } finally {
+    realms.remove(realmOld);
+  }
+
+  // -------------------------------------------------------------------------
   t.log.info('=== 6. the endpoints, in a child process ===');
   const out = path.join(os.tmpdir(), 'rt-enc-' + process.pid + '-' +
                         require('crypto').randomBytes(8).toString('hex') +
@@ -465,7 +624,10 @@ function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', RT_ROOT: ROOT, RT_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

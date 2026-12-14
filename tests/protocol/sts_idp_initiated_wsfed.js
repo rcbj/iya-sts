@@ -86,6 +86,7 @@ const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -190,7 +191,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -358,7 +359,7 @@ async function sectionA() {
   check("a1. the link is REFUSED 403 for a registered relying party with no " +
         "override: wsfed.idpInitiatedSso is off by default (STS-WSFED-0025)",
         function () {
-    assert.strictEqual(r.status, 403, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text.slice(0, 300));
     assert.ok(offRecorded, "no audit row carries STS-WSFED-0025");
   });
   before = await codeCount("STS-WSFED-0024");
@@ -366,13 +367,13 @@ async function sectionA() {
   const unknownRecorded = await recorded("STS-WSFED-0024", before);
   check("a2. a relying party nobody registered is 404 (STS-WSFED-0024)",
         function () {
-    assert.strictEqual(r.status, 404, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.NOT_FOUND, r.text.slice(0, 300));
     assert.ok(unknownRecorded, "no audit row carries STS-WSFED-0024");
   });
   r = await anon.go("GET", link(RP_CLOSED));
   check("a3. an entry's wsfedIdpInitiatedSso FALSE refuses it too",
         function () {
-    assert.strictEqual(r.status, 403, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text.slice(0, 300));
   });
   log.debug("Leaving sectionA().");
 }
@@ -388,7 +389,7 @@ async function sectionB() {
   const wreplyRecorded = await recorded("STS-WSFED-0026", before);
   check("b1. with wsfedIdpInitiatedSso TRUE, a wreply on the link is " +
         "REFUSED 400 (STS-WSFED-0026), not followed", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.ok(r.text.indexOf("evil-" + TAG) < 0,
               "the refusal page names the address it was handed");
     assert.ok(!r.location, "a refusal redirected: " + r.location);
@@ -397,14 +398,14 @@ async function sectionB() {
   r = await anon.go("GET", link(RP_OPEN, { wreply: "" }));
   check("b2. an EMPTY wreply is refused too — the parameter, not its value",
         function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
   });
   before = await codeCount("STS-WSFED-0027");
   r = await anon.go("GET", link(RP_NOREPLY));
   const noReplyRecorded = await recorded("STS-WSFED-0027", before);
   check("b3. a relying party with no registered wsfedReplyUrl is refused " +
         "(STS-WSFED-0027)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.ok(noReplyRecorded, "no audit row carries STS-WSFED-0027");
   });
   log.debug("Leaving sectionB().");
@@ -428,7 +429,8 @@ async function sectionC(product) {
     check("c0. (product) a wrong password at the screen the link sends a " +
           "person to is refused, and nothing goes back to the link",
           function () {
-      assert.strictEqual(started.status, 303, "the link answered " +
+      assert.strictEqual(started.status, HttpStatus.SEE_OTHER,
+                         "the link answered " +
                          started.status);
       assert.notStrictEqual(refused.answer.next, "redirect",
                             JSON.stringify(refused.answer.json)
@@ -441,7 +443,8 @@ async function sectionC(product) {
   const first = await person.go("GET", link(RP_OPEN, { wctx: WCTX }));
   check("c1. with no session the link goes to the sign-in screen (303)",
         function () {
-    assert.strictEqual(first.status, 303, first.text.slice(0, 300));
+    assert.strictEqual(first.status, HttpStatus.SEE_OTHER, first.text.slice(0,
+      300));
     assert.ok(/\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(first.location), first.location);
   });
   const signedIn = await authnSignin.signInWithJar(realmBase(),
@@ -450,7 +453,7 @@ async function sectionC(product) {
     { ignoreOffer: true });
   const back = pathOf(signedIn.location);
   check("c2. the sign-in returns to the link itself", function () {
-    assert.strictEqual(signedIn.status, 303,
+    assert.strictEqual(signedIn.status, HttpStatus.SEE_OTHER,
                        signedIn.status + " " + signedIn.text.slice(0, 300));
     assert.strictEqual(back.indexOf(realmPath("/wsfed/initiate/" +
                                               encodeURIComponent(RP_OPEN))),
@@ -460,7 +463,8 @@ async function sectionC(product) {
   const form = formOf(answered);
   check("c3. the sign-in response is a form POST to the REGISTERED " +
         "wsfedReplyUrl", function () {
-    assert.strictEqual(answered.status, 200, answered.text.slice(0, 300));
+    assert.strictEqual(answered.status, HttpStatus.OK, answered.text.slice(0,
+      300));
     assert.ok(form.wresult, "no wresult on the form");
     assert.strictEqual(form.action, REPLY_OPEN);
   });
@@ -483,7 +487,8 @@ async function sectionC(product) {
   check("c5. the person's sign-out inventory (GET /logout, JSON) lists the " +
         "relying party, its cleanup going to the registered reply URL",
         function () {
-    assert.strictEqual(inventory.status, 200, inventory.text.slice(0, 300));
+    assert.strictEqual(inventory.status, HttpStatus.OK, inventory.text.slice(0,
+      300));
     assert.ok(rows.some(function (row) {
       return row.label === RP_OPEN &&
         urls.namesAddress(String(row.detail || ""), REPLY_OPEN);
@@ -502,7 +507,7 @@ async function sectionD(person) {
   const form = formOf(r);
   check("d1. /wsfed/initiate?wtrealm= answers at once on a live session, " +
         "to the same registered address", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(form.action, REPLY_OPEN);
     assert.strictEqual(form.wctx, "second");
   });
@@ -519,13 +524,13 @@ async function sectionE(person) {
     const form = formOf(r);
     check("e1. wsfed.idpInitiatedSso on opens the link for an entry with no " +
           "override", function () {
-      assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
       assert.strictEqual(form.action, REPLY_PLAIN);
     });
     r = await person.go("GET", link(RP_CLOSED));
     check("e2. and an entry's wsfedIdpInitiatedSso FALSE still closes it",
           function () {
-      assert.strictEqual(r.status, 403, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text.slice(0, 300));
     });
   } finally {
     // RESTORED whatever happened above: the realm is left standing, and a
@@ -537,7 +542,8 @@ async function sectionE(person) {
   const after = await person.go("GET", link(RP_PLAIN));
   check("e3. reset, the setting is off again and the link is refused",
         function () {
-    assert.strictEqual(after.status, 403, after.text.slice(0, 300));
+    assert.strictEqual(after.status, HttpStatus.FORBIDDEN, after.text.slice(0,
+      300));
   });
   log.debug("Leaving sectionE().");
 }
@@ -551,21 +557,21 @@ async function sectionF(person) {
   const spOffRecorded = await recorded("STS-WSFED-0028", before);
   check("f1. a wsignin1.0 for an entry with wsfedSpInitiatedSso FALSE is " +
         "refused 403 (STS-WSFED-0028)", function () {
-    assert.strictEqual(r.status, 403, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text.slice(0, 300));
     assert.ok(spOffRecorded, "no audit row carries STS-WSFED-0028");
   });
   r = await person.go("GET", signInUrl(RP_PLAIN, REPLY_PLAIN));
   let form = formOf(r);
   check("f2. one for an entry without it is answered (on by default)",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(form.action, REPLY_PLAIN);
   });
   r = await person.go("GET", link(RP_IDP_ONLY));
   form = formOf(r);
   check("f3. and the identity-provider-initiated link still signs in to " +
         "the relying party whose own start is off", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(form.action, REPLY_IDP_ONLY);
   });
   log.debug("Leaving sectionF().");

@@ -8,6 +8,7 @@
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'scim_monitor',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 //
 // File: scim_monitor.js
 //
@@ -104,11 +105,13 @@ module.exports = {
     // THE GATE, AND ONE ANONYMOUS. Four requests is the smallest set that
     // separates every figure on the page from every other.
     // ---------------------------------------------------------------------
-    stats.recordScim({ operation: 'create', resourceType: 'User', status: 201,
+    stats.recordScim({ operation: 'create', resourceType: 'User', status:
+                     HttpStatus.CREATED,
                        ok: true, authScheme: 'basic', principal: 'alice',
                        ms: 10, bytes: 100, method: 'POST',
                        path: '/scim/v2/Users' });
-    stats.recordScim({ operation: 'read', resourceType: 'User', status: 404,
+    stats.recordScim({ operation: 'read', resourceType: 'User', status:
+                     HttpStatus.NOT_FOUND,
                        ok: false, scimType: '', authScheme: 'basic',
                        principal: 'alice', ms: 30, bytes: 200, method: 'GET',
                        path: '/scim/v2/Users/nobody' });
@@ -116,12 +119,13 @@ module.exports = {
     // when its gate turns somebody away — but this passes a principal as well,
     // because the assertion below is that the counter refuses to use it rather
     // than that the caller was careful.
-    stats.recordScim({ operation: 'list', resourceType: 'User', status: 401,
+    stats.recordScim({ operation: 'list', resourceType: 'User', status:
+                     HttpStatus.UNAUTHORIZED,
                        ok: false, scimType: '', authScheme: 'refused',
                        principal: 'mallory', ms: 1, bytes: 300, method: 'GET',
                        path: '/scim/v2/Users' });
     stats.recordScim({ operation: 'discovery', resourceType: 'Schema',
-                       status: 200, ok: true, authScheme: 'anonymous',
+                       status: HttpStatus.OK, ok: true, authScheme: 'anonymous',
                        principal: '', ms: 1, bytes: 400, method: 'GET',
                        path: '/scim/v2/Schemas' });
 
@@ -227,7 +231,8 @@ module.exports = {
     // AN APPLICATION IS TOLD FROM A PERSON, because a `client_id` and a
     // username look alike and only the credential knows which it was.
     // ---------------------------------------------------------------------
-    stats.recordScim({ operation: 'list', resourceType: 'User', status: 200,
+    stats.recordScim({ operation: 'list', resourceType: 'User', status:
+                     HttpStatus.OK,
                        ok: true, authScheme: 'bearer', principal: 'webapp1',
                        isClient: true, ms: 2, bytes: 50 });
     const withApp = stats.scimMonitorSnapshot();
@@ -245,7 +250,8 @@ module.exports = {
     stats.resetScimForTests();
     const beyond = stats.SCIM_RECENT + 10;
     for (let i = 0; i < beyond; i++) {
-      stats.recordScim({ operation: 'list', resourceType: 'User', status: 200,
+      stats.recordScim({ operation: 'list', resourceType: 'User', status:
+                       HttpStatus.OK,
                          ok: true, authScheme: 'basic',
                          principal: 'loadtest', ms: 1, bytes: 1 });
     }

@@ -117,6 +117,7 @@
 // ---------------------------------------------------------------------------
 
 import app = require('../common/app');
+import HttpStatus = require('../common/http_status');
 
 // THE DOOR A TRUST ANCHOR GOES IN BY, as this surface's prose names it: the
 // management API's gated operation, in every mode since #597 deleted the
@@ -2024,7 +2025,7 @@ class XacmlSurface {
     self.notePepPulled(name, 'policies', pulled.token, bound);
     const revision = this.deps.store.revision();
     if (self.unchanged(req, pulled.token)) {
-      res.status(304)
+      res.status(HttpStatus.NOT_MODIFIED)
          .set('Cache-Control', 'no-store')
          .set('ETag', '"' + pulled.token + '"')
          .set(REVISION_HEADER, String(revision))
@@ -2032,7 +2033,8 @@ class XacmlSurface {
       log.debug('Leaving XacmlSurface.scopedPull(). Unchanged.');
       return;
     }
-    res.status(200).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+                                                           'no-store')
        .set('ETag', '"' + pulled.token + '"')
        .set(REVISION_HEADER, String(revision))
        .send(JSON.stringify({
@@ -2236,7 +2238,7 @@ class XacmlSurface {
         const retryAfterS = Number(within.retryAfterS) || 1;
         res.set('Retry-After', String(retryAfterS));
         errorCodes.mark(res, 'STS-XACML-0215');
-        res.status(429).type('application/json')
+        res.status(HttpStatus.TOO_MANY_REQUESTS).type('application/json')
            .set('Cache-Control', 'no-store')
            .send(JSON.stringify({ error: 'too_many_requests',
              error_description: 'Too many validation calls from this ' +
@@ -2272,7 +2274,7 @@ class XacmlSurface {
       if (answer.code) {
         errorCodes.mark(res, answer.code);
       }
-      if (answer.status === 429 && answer.body &&
+      if (answer.status === HttpStatus.TOO_MANY_REQUESTS && answer.body &&
           answer.body.retryAfterS) {
         res.set('Retry-After', String(answer.body.retryAfterS));
       }
@@ -3264,7 +3266,8 @@ class XacmlSurface {
         protocol: 'XACML',
         detail: 'POST /xacml/pdp decided ' + answer.decision + '.'
       });
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .send(JSON.stringify(json.writeResponse(answer), null, 2));
       log.debug('Leaving POST /xacml/pdp. ' + answer.decision);
     });
@@ -3323,7 +3326,8 @@ class XacmlSurface {
         }
         return view;
       });
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .send(JSON.stringify({
            root: root ? root.name : null,
            rootNote: root ? undefined
@@ -3454,9 +3458,10 @@ class XacmlSurface {
         // is: every one was 400 until then, so a service with no directory
         // or a full ou=peps told the PEP its request was malformed. The
         // statuses are argued at `PepResult` in `xacml_pep_registry.ts`.
-        const status = result.status || 400;
+        const status = result.status || HttpStatus.BAD_REQUEST;
         errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-XACML-0019');
-        self.fail(res, status, status >= 500 ? 'server_error'
+        self.fail(res, status, status >= HttpStatus.INTERNAL_SERVER_ERROR ?
+                  'server_error'
                                              : 'invalid_request', result.why);
         return;
       }
@@ -3477,7 +3482,8 @@ class XacmlSurface {
       });
       const notifyProblem = pepHttp.urlProblem(String(body.notifyUrl ||
                                                       body.notify_url || ''));
-      res.status(result.created ? 201 : 200).type('application/json')
+      res.status(result.created ? HttpStatus.CREATED : HttpStatus.OK)
+        .type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify({
            registered: true,
@@ -3612,7 +3618,7 @@ class XacmlSurface {
         // time. The token goes in an ETag as well so that an ordinary HTTP
         // cache — or a client library that already speaks conditional requests
         // — behaves correctly without knowing anything about XACML.
-        res.status(304)
+        res.status(HttpStatus.NOT_MODIFIED)
            .set('Cache-Control', 'no-store')
            .set('ETag', '"' + token + '"')
            .set(REVISION_HEADER, String(store.revision()))
@@ -3689,7 +3695,8 @@ class XacmlSurface {
       const rows = pulled.policies;
       const withheld = pulled.withheld;
       const revision = store.revision();
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .set('ETag', '"' + token + '"')
          .set(REVISION_HEADER, String(revision))
          .send(JSON.stringify({
@@ -3772,7 +3779,7 @@ class XacmlSurface {
         // catalogue naming no enforcing application would have the edge
         // decide those from the root. A 500 keeps the edge on what it holds.
         errorCodes.mark(res, 'STS-FGA-0108');
-        res.status(500).type('application/json')
+        res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('application/json')
            .set('Cache-Control', 'no-store')
            .send(JSON.stringify({
              error: 'server_error',
@@ -3785,14 +3792,15 @@ class XacmlSurface {
         return;
       }
       if (self.unchanged(req, catalogue.token)) {
-        res.status(304)
+        res.status(HttpStatus.NOT_MODIFIED)
            .set('Cache-Control', 'no-store')
            .set('ETag', '"' + catalogue.token + '"')
            .end();
         log.debug('Leaving GET /xacml/pep/authzen-catalogue. Unchanged.');
         return;
       }
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .set('ETag', '"' + catalogue.token + '"')
          .send(JSON.stringify(catalogue.body, null, 2));
       log.debug('Leaving GET /xacml/pep/authzen-catalogue. ' +
@@ -3824,14 +3832,15 @@ class XacmlSurface {
       }
       const callers = self.authzenCallers();
       if (self.unchanged(req, callers.token)) {
-        res.status(304)
+        res.status(HttpStatus.NOT_MODIFIED)
            .set('Cache-Control', 'no-store')
            .set('ETag', '"' + callers.token + '"')
            .end();
         log.debug('Leaving GET /xacml/pep/authzen-callers. Unchanged.');
         return;
       }
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .set('ETag', '"' + callers.token + '"')
          .send(JSON.stringify(callers.body, null, 2));
       log.debug('Leaving GET /xacml/pep/authzen-callers. ' +
@@ -3864,14 +3873,15 @@ class XacmlSurface {
       const row = name ? pepClusters.effectiveRow(peps.read(name)) : null;
       const pulled = self.deps.pepProxy.pull(baseUrlOf(req), row, name);
       if (self.unchanged(req, pulled.token)) {
-        res.status(304)
+        res.status(HttpStatus.NOT_MODIFIED)
            .set('Cache-Control', 'no-store')
            .set('ETag', '"' + pulled.token + '"')
            .end();
         log.debug('Leaving GET /xacml/pep/proxy. Unchanged.');
         return;
       }
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .set('ETag', '"' + pulled.token + '"')
          .send(JSON.stringify(pulled.body, null, 2));
       log.debug('Leaving GET /xacml/pep/proxy. configured=' +
@@ -3906,14 +3916,15 @@ class XacmlSurface {
       const row = name ? pepClusters.effectiveRow(peps.read(name)) : null;
       const pulled = self.deps.pepSettings.pull(row, name);
       if (self.unchanged(req, pulled.token)) {
-        res.status(304)
+        res.status(HttpStatus.NOT_MODIFIED)
            .set('Cache-Control', 'no-store')
            .set('ETag', '"' + pulled.token + '"')
            .end();
         log.debug('Leaving GET /xacml/pep/settings. Unchanged.');
         return;
       }
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .set('ETag', '"' + pulled.token + '"')
          .send(JSON.stringify(pulled.body, null, 2));
       log.debug('Leaving GET /xacml/pep/settings. configured=' +
@@ -3953,7 +3964,8 @@ class XacmlSurface {
             errorCodes.mark(res, errorCodes.codeOf(result) ||
                                  'STS-XACML-0253');
             self.fail(res, result.status || 400,
-                      result.status === 500 ? 'server_error'
+                      result.status === HttpStatus.INTERNAL_SERVER_ERROR ?
+                        'server_error'
                                             : 'invalid_request',
                       result.why);
             log.debug('Leaving POST /xacml/pep/listener-certificate. ' +
@@ -3966,7 +3978,7 @@ class XacmlSurface {
           // only `fullChainPem`.
           const answer = Object.assign({}, result);
           delete answer.ok;
-          res.status(200).type('application/json')
+          res.status(HttpStatus.OK).type('application/json')
              .set('Cache-Control', 'no-store')
              .send(JSON.stringify(answer, null, 2));
           log.debug('Leaving POST /xacml/pep/listener-certificate. ' +
@@ -4133,14 +4145,16 @@ class XacmlSurface {
         // directory and 507 when the directory refused the write — the
         // last two were 404 until then, telling a PEP it was not registered
         // when the fault was this service's. Argued at `PepResult`.
-        const status = result.status || 404;
+        const status = result.status || HttpStatus.NOT_FOUND;
         errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-XACML-0021');
-        self.fail(res, status, status >= 500 ? 'server_error'
+        self.fail(res, status, status >= HttpStatus.INTERNAL_SERVER_ERROR ?
+                  'server_error'
                                              : 'invalid_request', result.why);
         return;
       }
       const row = peps.read(name);
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .send(JSON.stringify({
            acknowledged: true,
            name: name,
@@ -4471,7 +4485,8 @@ class XacmlSurface {
                   return one.attributeId;
                 }).join(', ') + '.'
       });
-      res.status(200).type('application/xml').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/xml').set('Cache-Control',
+        'no-store')
          .send(self.writePipResponse(answers, unresolved));
       log.debug('Leaving POST /xacml/pip. ' + answers.length + ' resolved, ' +
                 unresolved.length + ' not.');
@@ -4495,14 +4510,14 @@ class XacmlSurface {
       if (!askedFormat.ok) {
         log.debug('Leaving the XACML page. ' + askedFormat.detail);
         errorCodes.mark(res, 'STS-XACML-0016');
-        return res.status(400).type('text/plain')
+        return res.status(HttpStatus.BAD_REQUEST).type('text/plain')
                   .send(askedFormat.detail + '\n');
       }
       // THE JSON FORM, to the byte as before — `?format=json` — or by an
       // Accept preferring JSON where the query names no format (#584).
       if (DescriptionPages.asksForJson(req,
             String(req.query.format || '').toLowerCase() === 'json')) {
-        res.status(200).set('Cache-Control', 'no-store').json(info);
+        res.status(HttpStatus.OK).set('Cache-Control', 'no-store').json(info);
         log.debug('Leaving GET /xacml. JSON.');
         return;
       }

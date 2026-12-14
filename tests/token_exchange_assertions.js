@@ -51,6 +51,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'token_exchange_assertions',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -250,7 +251,8 @@ function childMain() {
       });
     };
     const refused = function (r, code) {
-      return r.status === 400 && r.json.error === 'invalid_request' &&
+      return r.status === HttpStatus.BAD_REQUEST && r.json
+        .error === 'invalid_request' &&
              !r.json.access_token && (!code || codeRecorded(code));
     };
     const show = function (r) {
@@ -270,7 +272,7 @@ function childMain() {
     try {
       // 1. JWT.
       let r = await exchange('tea-client', jwtAbout('tea-alice'), T.jwt);
-      note(r.status === 200 && subOf(r) === aliceSub,
+      note(r.status === HttpStatus.OK && subOf(r) === aliceSub,
            '1a. a JWT from a DECLARED issuer is exchanged, about the person ' +
            'it names', show(r));
       const unknownKey = crypto.generateKeyPairSync('rsa',
@@ -284,7 +286,7 @@ function childMain() {
       // 2. SAML 2.0.
       r = await exchange('tea-client', saml2About('tea-alice'), T.saml2);
       const row = lastExchange();
-      note(r.status === 200 && subOf(r) === aliceSub && row &&
+      note(r.status === HttpStatus.OK && subOf(r) === aliceSub && row &&
            /SAML 2\.0 assertion/.test(JSON.stringify(row.consumed)),
            '2a. a SAML 2.0 assertion from the declared issuer is exchanged, ' +
            'and the act says what it consumed', show(r) + ' ' +
@@ -296,7 +298,7 @@ function childMain() {
 
       // 3. SAML 1.1.
       r = await exchange('tea-client', saml1About('tea-alice'), T.saml1);
-      note(r.status === 200 && subOf(r) === aliceSub,
+      note(r.status === HttpStatus.OK && subOf(r) === aliceSub,
            '3a. a SAML 1.1 assertion is exchanged as saml1', show(r));
       r = await exchange('tea-client', saml2About('tea-alice'), T.saml1);
       note(refused(r, 'STS-OAUTH-0797'), '3b. a SAML 2.0 assertion declared ' +
@@ -318,7 +320,7 @@ function childMain() {
       r = await exchange('tea-front', jwtAbout('tea-alice', { aud: FRONT }),
                          T.jwt);
       const forwarded = lastExchange();
-      note(r.status === 200 && subOf(r) === aliceSub && forwarded &&
+      note(r.status === HttpStatus.OK && subOf(r) === aliceSub && forwarded &&
            /FORWARDED/.test(JSON.stringify(forwarded.consumed)),
            urls.holds(claimsOf(r.json.access_token).aud, FRONT),
            '4b. any-declared-relying-party: the same assertion is exchanged ' +
@@ -333,7 +335,8 @@ function childMain() {
       // 5. The SAML Recipient, under forwarding.
       r = await exchange('tea-front', saml2About('tea-alice',
         { audience: FRONT, recipient: FRONT_ACS }), T.saml2);
-      note(r.status === 200, '5a. a forwarded SAML 2.0 assertion whose ' +
+      note(r.status === HttpStatus.OK,
+           '5a. a forwarded SAML 2.0 assertion whose ' +
            'Recipient is the exchanging client\'s registered ACS is ' +
            'exchanged', show(r));
       r = await exchange('tea-front', saml2About('tea-alice',
@@ -351,7 +354,8 @@ function childMain() {
       const once = jwtAbout('tea-alice');
       r = await request(port, 'POST', '/oauth2/token', Object.assign({
         grant_type: JWT_BEARER, assertion: once }, as('tea-client')));
-      note(r.status === 200, 'precondition: the jwt-bearer grant spends a ' +
+      note(r.status === HttpStatus.OK,
+           'precondition: the jwt-bearer grant spends a ' +
            'declared JWT', show(r));
       r = await exchange('tea-client', once, T.jwt);
       note(refused(r) && /used/.test(r.json.error_description || ''),
@@ -359,13 +363,13 @@ function childMain() {
       const twice = saml2About('tea-alice');
       r = await exchange('tea-client', twice, T.saml2);
       const second = await exchange('tea-client', twice, T.saml2);
-      note(r.status === 200 && refused(second),
+      note(r.status === HttpStatus.OK && refused(second),
            '6b. a SAML assertion is exchanged once and refused the second ' +
            'time', show(second));
 
       // 7. Nobody.
       r = await exchange('tea-client', jwtAbout('tea-nobody-' + jti()), T.jwt);
-      note(r.status === 400 && !r.json.access_token,
+      note(r.status === HttpStatus.BAD_REQUEST && !r.json.access_token,
            '7. an assertion naming somebody the directory does not hold ' +
            'is refused in product', show(r) + ' 0798=' +
            codeRecorded('STS-OAUTH-0798'));
@@ -376,7 +380,8 @@ function childMain() {
       r = await exchange('tea-client', signJwt({ iss: 'tea-carol',
         sub: 'tea-carol', aud: TOKEN, iat: now(), exp: now() + 120,
         jti: jti() }, carolKey, carol.kid), T.jwt);
-      note(r.status === 200 && subOf(r) === helpers.subjectForName('tea-carol'),
+      note(r.status === HttpStatus.OK && subOf(r) === helpers
+        .subjectForName('tea-carol'),
            '8a. a PERSON holding a key pair exchanges an assertion about ' +
            'themselves', show(r));
       r = await exchange('tea-client', signJwt({ iss: 'tea-carol',
@@ -390,7 +395,7 @@ function childMain() {
         actor_token_type: T.jwt });
       const act = r.json.access_token ? claimsOf(r.json.access_token).act
                                       : null;
-      note(r.status === 200 && act && act.sub === daveSub &&
+      note(r.status === HttpStatus.OK && act && act.sub === daveSub &&
            subOf(r) === aliceSub,
            '9a. an assertion as the actor_token: act.sub is the person it ' +
            'names, the subject the SAML assertion\'s', show(r));
@@ -411,7 +416,7 @@ function childMain() {
       iss: 'https://nobody.example', sub: 'tea-alice', username: 'tea-alice',
       iat: now(), exp: now() + 120, jti: jti() }) + '.';
     let d = await exchange('tea-client', forged, T.jwt);
-    note(d.status === 200 && d.json.access_token,
+    note(d.status === HttpStatus.OK && d.json.access_token,
          '10a. DEVELOPMENT: an undeclared, unsigned JWT is still exchanged ' +
          'unverified, as it always was', show(d));
     d = await exchange('tea-client', saml2About('tea-alice', {}, otherPair),
@@ -420,7 +425,7 @@ function childMain() {
          'verify is refused — there is no unverified reading to fall back ' +
          'on', show(d));
     d = await exchange('tea-client', saml1About('tea-alice'), T.saml1);
-    note(d.status === 200 && subOf(d) === aliceSub,
+    note(d.status === HttpStatus.OK && subOf(d) === aliceSub,
          '10c. DEVELOPMENT: a declared SAML 1.1 assertion is exchanged',
          show(d));
     server.close();
@@ -440,7 +445,10 @@ function run(t) {
     STS_HTTPS: 'false' });
   delete env.CONFIG_FILE;
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       cwd: ROOT, env: env, encoding: 'utf8', timeout: 180000,
       maxBuffer: 256 * 1024 * 1024 });
   let findings = null;

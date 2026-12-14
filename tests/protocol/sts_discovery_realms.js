@@ -29,6 +29,7 @@
 const assert = require("assert");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -88,7 +89,7 @@ async function ok(url, payload, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -139,7 +140,7 @@ async function test() {
                      REALM);
   check("/.well-known/oauth-authorization-server/realm/<id> is the realm's " +
         "own document", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
     assert.strictEqual(r.body.issuer, realmIssuer);
     assert.strictEqual(r.body.jwks_uri, realmIssuer + "/oauth2/jwks");
   });
@@ -147,7 +148,7 @@ async function test() {
                  "/" + SERVER);
   check("/.well-known/openid-configuration/realm/<id>/<server> is that " +
         "server's, inside the realm", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
     assert.strictEqual(r.body.issuer, serverIssuer);
   });
 
@@ -155,13 +156,13 @@ async function test() {
   r = await send(realmIssuer + "/.well-known/openid-configuration");
   check("/realm/<id>/.well-known/openid-configuration names the same issuer",
         function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
     assert.strictEqual(r.body.issuer, realmIssuer);
   });
   r = await send(serverIssuer + "/.well-known/openid-configuration");
   check("and /realm/<id>/<server>/.well-known/openid-configuration the " +
         "server's", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
     assert.strictEqual(r.body.issuer, serverIssuer);
   });
 
@@ -175,7 +176,8 @@ async function test() {
                         "/" + SERVER + "/extra"]) {
     r = await send(base + path);
     check(path + " is a 404", function () {
-      assert.strictEqual(r.status, 404, r.status + " " + r.raw.slice(0, 200));
+      assert.strictEqual(r.status, HttpStatus.NOT_FOUND, r.status + " " + r.raw
+        .slice(0, 200));
     });
   }
   const after = await serverIds(base + "/admin-api");
@@ -191,7 +193,7 @@ async function test() {
   r = await webfinger({ resource: "acct:alice@" + DOMAIN, rel: ISSUER_REL });
   check("acct: at the realm's domain answers the realm's issuer, as a JRD " +
         "any origin may read", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
     assert.ok(/application\/jrd\+json/.test(
       r.headers.get("content-type") || ""), r.headers.get("content-type"));
     assert.strictEqual(r.headers.get("access-control-allow-origin"), "*");
@@ -202,42 +204,42 @@ async function test() {
   r = await webfinger({ resource: "nobody-at-all@" + DOMAIN });
   check("a bare e-mail address is the same, and nobody is looked up",
         function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
     assert.strictEqual(r.body.links[0].href, realmIssuer);
   });
   if (defaultDomain) {
     r = await webfinger({ resource: "acct:bob@" + defaultDomain });
     check("acct: at the default realm's domain answers its issuer",
           function () {
-      assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+      assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
       assert.strictEqual(r.body.links[0].href, defaultIssuer);
     });
   }
   r = await webfinger({ resource: realmIssuer });
   check("an https URL on this service resolves by its /realm/<id> path",
         function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
     assert.strictEqual(r.body.links[0].href, realmIssuer);
   });
   r = await webfinger({ resource: "acct:alice@" + DOMAIN,
                         rel: "http://webfinger.net/rel/avatar" });
   check("a rel filter that names another relation leaves no link",
         function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
     assert.deepStrictEqual(r.body.links, []);
   });
   r = await webfinger({});
   check("no resource is a 400 (RFC 7033 section 4.2)", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 200));
   });
   r = await webfinger({ resource: "mailto:x" });
   check("an unreadable resource is a 400", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 200));
   });
   r = await webfinger({ resource: "acct:alice@unknown-" + STAMP.toLowerCase() +
                                   ".example.org" });
   check("an unknown domain is a 404", function () {
-    assert.strictEqual(r.status, 404, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.NOT_FOUND, r.raw.slice(0, 200));
   });
 
   assert.ok(checks >= 15, "only " + checks + " checks ran; a section has " +

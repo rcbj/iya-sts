@@ -98,6 +98,7 @@ import config = require('./config');
 import errorCodes = require('./error_codes');
 import InstanceSlot = require('./instance_slot');
 import crypto = require('./crypto');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -390,7 +391,8 @@ class DataKeyRotation {
     const off = this.offReason();
     if (off) {
       log.debug("Leaving DataKeyRotation.requestUsageRotation(). Off.");
-      return { ok: false, errorCode: 'STS-KEYS-0100', status: 400,
+      return { ok: false, errorCode: 'STS-KEYS-0100', status:
+        HttpStatus.BAD_REQUEST,
                why: 'Nothing to rotate: ' + off + '.' };
     }
     const answer = scheduler().requestRun(USAGE_ROTATE_JOB, {
@@ -632,7 +634,8 @@ class DataKeyRotation {
     const off = this.offReason();
     if (off) {
       log.debug("Leaving DataKeyRotation.requestRotation(). Off.");
-      return { ok: false, errorCode: 'STS-KEYS-0100', status: 400,
+      return { ok: false, errorCode: 'STS-KEYS-0100', status:
+        HttpStatus.BAD_REQUEST,
                why: 'Nothing to rotate: ' + off + '.' };
     }
     const realm = o.realm === undefined || o.realm === null ? undefined
@@ -646,7 +649,8 @@ class DataKeyRotation {
     });
     if (!matches.length) {
       log.debug("Leaving DataKeyRotation.requestRotation(). No match.");
-      return { ok: false, errorCode: 'STS-KEYS-0100', status: 400,
+      return { ok: false, errorCode: 'STS-KEYS-0100', status:
+        HttpStatus.BAD_REQUEST,
                why: 'No stored data encryption key serves ' +
                     (realm !== undefined ? 'the realm "' + realm + '"' :
                      'this service') +
@@ -660,7 +664,8 @@ class DataKeyRotation {
               (answer.ok ? answer.runId : answer.why));
     return answer.ok
       ? { ok: true, runId: answer.runId, alreadyQueued: !!answer.alreadyQueued }
-      : { ok: false, errorCode: answer.errorCode, status: answer.status || 400,
+      : { ok: false, errorCode: answer.errorCode, status: answer.status ||
+        HttpStatus.BAD_REQUEST,
           why: answer.why };
   }
 
@@ -677,7 +682,8 @@ class DataKeyRotation {
     const off = this.offReason();
     if (off) {
       log.debug("Leaving DataKeyRotation.requestReencryption(). Off.");
-      return { ok: false, errorCode: 'STS-KEYS-0100', status: 400,
+      return { ok: false, errorCode: 'STS-KEYS-0100', status:
+        HttpStatus.BAD_REQUEST,
                why: 'Nothing to re-encrypt: ' + off + '.' };
     }
     const answer = scheduler().requestRun(REENCRYPT_JOB, {
@@ -686,7 +692,8 @@ class DataKeyRotation {
     log.debug("Leaving DataKeyRotation.requestReencryption().");
     return answer.ok
       ? { ok: true, runId: answer.runId, alreadyQueued: !!answer.alreadyQueued }
-      : { ok: false, errorCode: answer.errorCode, status: answer.status || 400,
+      : { ok: false, errorCode: answer.errorCode, status: answer.status ||
+        HttpStatus.BAD_REQUEST,
           why: answer.why };
   }
 
@@ -865,7 +872,8 @@ class DataKeyRotation {
     const off = this.countOffReason();
     if (off) {
       log.debug("Leaving DataKeyRotation.requestCount(). Off.");
-      return { ok: false, errorCode: 'STS-KEYS-0100', status: 400,
+      return { ok: false, errorCode: 'STS-KEYS-0100', status:
+        HttpStatus.BAD_REQUEST,
                why: 'Nothing to count: ' + off + '.' };
     }
     const answer = scheduler().requestRun(COUNT_JOB, {
@@ -874,7 +882,8 @@ class DataKeyRotation {
     log.debug("Leaving DataKeyRotation.requestCount().");
     return answer.ok
       ? { ok: true, runId: answer.runId, alreadyQueued: !!answer.alreadyQueued }
-      : { ok: false, errorCode: answer.errorCode, status: answer.status || 400,
+      : { ok: false, errorCode: answer.errorCode, status: answer.status ||
+        HttpStatus.BAD_REQUEST,
           why: answer.why };
   }
 
@@ -892,7 +901,8 @@ class DataKeyRotation {
     const off = this.kekRotateOffReason();
     if (off) {
       log.debug("Leaving DataKeyRotation.requestKekRotation(). Off.");
-      return { ok: false, errorCode: 'STS-KEYS-0104', status: 400,
+      return { ok: false, errorCode: 'STS-KEYS-0104', status:
+        HttpStatus.BAD_REQUEST,
                why: 'The key-encryption key cannot be rotated from here: ' +
                     off + '.' };
     }
@@ -905,7 +915,8 @@ class DataKeyRotation {
     log.debug("Leaving DataKeyRotation.requestKekRotation().");
     return answer.ok
       ? { ok: true, runId: answer.runId, alreadyQueued: !!answer.alreadyQueued }
-      : { ok: false, errorCode: answer.errorCode, status: answer.status || 400,
+      : { ok: false, errorCode: answer.errorCode, status: answer.status ||
+        HttpStatus.BAD_REQUEST,
           why: answer.why };
   }
 

@@ -38,6 +38,7 @@ const crypto = require("crypto");
 const zlib = require("zlib");
 const { Command, Option } = require("commander");
 const kit = require("./vc_suites_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -103,7 +104,8 @@ async function issue(ctx, purpose) {
       type: ["VerifiableCredential"], issuer: issuer.id,
       credentialSubject: { id: "did:example:subject" } },
       options: options } });
-  assert.strictEqual(r.status, 201, "issue: " + r.text.slice(0, 600));
+  assert.strictEqual(r.status, HttpStatus.CREATED, "issue: " + r.text.slice(0,
+    600));
   log.debug("Leaving issue().");
   return r.json.verifiableCredential;
 }
@@ -142,12 +144,14 @@ async function listOf(ctx, entry) {
   const published = await kit.call("POST", ctx.realmBase +
                                    "/admin-api/vc-status/publish",
                                    { json: { purpose: purpose } });
-  assert.strictEqual(published.status, 200, "publish: " + published.status +
+  assert.strictEqual(published.status, HttpStatus.OK, "publish: " + published
+    .status +
                      " " + published.text.slice(0, 300));
   assert.strictEqual(published.json.purpose, purpose);
   const r = await kit.call("GET", entry.statusListCredential, { headers: {
     Accept: "application/ld+json, application/json" } });
-  assert.strictEqual(r.status, 200, "the list: " + r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "the list: " + r.text.slice(0,
+    300));
   log.debug("Leaving listOf().");
   return r.json;
 }
@@ -171,14 +175,14 @@ async function statusChanges(ctx) {
   });
   const before = await verify(ctx, vc);
   check("it verifies, status included", function () {
-    assert.strictEqual(before.status, 200, before.text.slice(0, 600));
+    assert.strictEqual(before.status, HttpStatus.OK, before.text.slice(0, 600));
     assert.ok(before.json.checks.indexOf("credentialStatus") >= 0);
   });
   const list0 = await listOf(ctx, revocation);
   const verifiedList = await verify(ctx, list0);
   check("the status list credential (JSON-LD) is itself a credential this " +
         "verifier verifies", function () {
-    assert.strictEqual(verifiedList.status, 200,
+    assert.strictEqual(verifiedList.status, HttpStatus.OK,
                        verifiedList.text.slice(0, 600));
     assert.strictEqual(list0.issuer, list0.proof.verificationMethod
       .split("#")[0], "the list is signed by its issuer's key");
@@ -189,7 +193,8 @@ async function statusChanges(ctx) {
   });
   const revoked = await change(ctx, vc, "revocation");
   check("the VC-API status endpoint revokes it", function () {
-    assert.strictEqual(revoked.status, 200, revoked.text.slice(0, 300));
+    assert.strictEqual(revoked.status, HttpStatus.OK, revoked.text.slice(0,
+      300));
   });
   const list1 = await listOf(ctx, revocation);
   check("the published revocation list now has its bit set", function () {
@@ -198,12 +203,14 @@ async function statusChanges(ctx) {
   });
   const after = await verify(ctx, vc);
   check("the verifier refuses the revoked credential", function () {
-    assert.strictEqual(after.status, 400, after.text.slice(0, 300));
+    assert.strictEqual(after.status, HttpStatus.BAD_REQUEST, after.text.slice(0,
+      300));
     assert.strictEqual(after.json.verified, false);
   });
   const unrevoke = await change(ctx, vc, "revocation", false);
   check("a revocation is final", function () {
-    assert.strictEqual(unrevoke.status, 400, unrevoke.text.slice(0, 300));
+    assert.strictEqual(unrevoke.status, HttpStatus.BAD_REQUEST, unrevoke.text
+      .slice(0, 300));
   });
   const second = await issue(ctx, "suspension");
   const suspension = entryFor(second, "suspension");
@@ -212,22 +219,24 @@ async function statusChanges(ctx) {
   const suspendedList = await listOf(ctx, suspension);
   check("a suspension sets the suspension bit and the verifier refuses the " +
         "credential", function () {
-    assert.strictEqual(suspended.status, 200, suspended.text.slice(0, 300));
+    assert.strictEqual(suspended.status, HttpStatus.OK, suspended.text.slice(0,
+      300));
     assert.strictEqual(bitOf(suspendedList.credentialSubject.encodedList,
                              Number(suspension.statusListIndex)), 1);
-    assert.strictEqual(whileSuspended.status, 400);
+    assert.strictEqual(whileSuspended.status, HttpStatus.BAD_REQUEST);
   });
   const lifted = await change(ctx, second, "suspension", false);
   const afterLift = await verify(ctx, second);
   check("a suspension is lifted, and the credential verifies again",
         function () {
-    assert.strictEqual(lifted.status, 200, lifted.text.slice(0, 300));
-    assert.strictEqual(afterLift.status, 200, afterLift.text.slice(0, 300));
+    assert.strictEqual(lifted.status, HttpStatus.OK, lifted.text.slice(0, 300));
+    assert.strictEqual(afterLift.status, HttpStatus.OK, afterLift.text.slice(0,
+      300));
   });
   const unknown = await change(ctx, { id: "urn:uuid:" +
     crypto.randomUUID() }, "revocation");
   check("a credential this realm issued no status for is 404", function () {
-    assert.strictEqual(unknown.status, 404);
+    assert.strictEqual(unknown.status, HttpStatus.NOT_FOUND);
   });
   log.debug("Leaving statusChanges().");
 }

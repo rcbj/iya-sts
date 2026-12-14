@@ -53,6 +53,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_rfc9701_introspection");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const JWT = "application/token-introspection+jwt";
@@ -175,14 +176,14 @@ function asJwt(token, id, secret, prefix) {
 function activeIn(r) {
   log.debug("Entering activeIn().");
   log.debug("Leaving activeIn().");
-  return r.status === 200 &&
+  return r.status === HttpStatus.OK &&
     (part(r.text, 1).token_introspection || {}).active === true;
 }
 
 function inactiveAlone(r) {
   log.debug("Entering inactiveAlone().");
   log.debug("Leaving inactiveAlone().");
-  return r.status === 200 && JSON.stringify(part(r.text, 1)
+  return r.status === HttpStatus.OK && JSON.stringify(part(r.text, 1)
     .token_introspection) === "{\"active\":false}";
 }
 
@@ -208,7 +209,7 @@ async function theJwt() {
   let r = await introspect(D, {});
   check("3b. development: anonymous JSON introspection is unchanged, and " +
         "varies on Accept", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(r.json.active, true);
     assert.strictEqual(r.json.client_id, "r97-client");
     assert.ok(/^application\/json/.test(r.headers.get("content-type")));
@@ -219,7 +220,8 @@ async function theJwt() {
   });
   check("3d. section 5: an anonymous JWT request is refused 400 " +
         "invalid_client (STS-OAUTH-0291)", function () {
-    assert.strictEqual(c.answer.status, 400, K.shown(c.answer));
+    assert.strictEqual(c.answer.status, HttpStatus.BAD_REQUEST, K.shown(c
+      .answer));
     assert.strictEqual(c.answer.json.error, "invalid_client");
     assert.ok(/RFC 9701 section 5/.test(c.answer.json.error_description));
     assert.ok(c.rose >= 1);
@@ -230,16 +232,18 @@ async function theJwt() {
                                         { client_id: "r97-client" });
   check("3e. a wrong secret, and a client_id with no credential, are " +
         "refused the same way", function () {
-    assert.ok(r.status === 400 && r.json.error === "invalid_client",
+    assert.ok(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === "invalid_client",
               K.shown(r));
-    assert.strictEqual(noCredential.status, 400, K.shown(noCredential));
+    assert.strictEqual(noCredential.status, HttpStatus.BAD_REQUEST, K
+      .shown(noCredential));
   });
   r = await introspect(D, { Accept: JWT, Authorization: rsBasic() });
   const head = part(r.text, 0);
   const claims = part(r.text, 1);
   const inner = claims.token_introspection || {};
   check("3g. section 5: 200 with Content-Type exactly " + JWT, function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(r.headers.get("content-type"), JWT);
   });
   check("3h. header typ token-introspection+jwt, alg RS256 by default, " +
@@ -271,13 +275,13 @@ async function theJwt() {
   r = await introspect(D, { Accept: "application/json, " + JWT + ";q=0.2",
                             Authorization: rsBasic() });
   check("3n. JSON preferred in Accept is answered as JSON", function () {
-    assert.ok(r.status === 200 && r.json && r.json.active === true,
+    assert.ok(r.status === HttpStatus.OK && r.json && r.json.active === true,
               K.shown(r));
   });
   r = await introspect(D, { Accept: JWT }, { client_id: "r97-rs",
                                              client_secret: RS_SECRET });
   check("3o. client_secret_post authenticates too", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(part(r.text, 1).aud, "r97-rs");
   });
 
@@ -286,7 +290,7 @@ async function theJwt() {
   r = await introspect(D, { Accept: JWT, Authorization: rsBasic() });
   check("3q. ES256 set through the registry: the response is ES256 and " +
         "verifies with the published EC key", function () {
-    assert.strictEqual(w.status, 200, K.shown(w));
+    assert.strictEqual(w.status, HttpStatus.OK, K.shown(w));
     assert.strictEqual(part(r.text, 0).alg, "ES256");
     assert.ok(verifies(r.text, JWKS));
   });
@@ -302,13 +306,15 @@ async function theJwt() {
     return rsSet("oauthIntrospectionSignedResponseAlg", "none");
   });
   check("3s. `none` is refused at the registry (STS-REG-0073)", function () {
-    assert.ok(c.answer.status >= 400 || c.answer.json.ok === false,
+    assert.ok(c.answer.status >= HttpStatus.BAD_REQUEST || c.answer.json
+      .ok === false,
               K.shown(c.answer));
     assert.ok(c.rose >= 1);
   });
   w = await rsSet("oauthIntrospectionEncryptedResponseEnc", "A128CBC-HS256");
   check("3t. an enc onto an entry with no alg is refused", function () {
-    assert.ok(w.status >= 400 || w.json.ok === false, K.shown(w));
+    assert.ok(w.status >= HttpStatus.BAD_REQUEST || w.json.ok === false, K
+      .shown(w));
   });
   const pair = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
   const encJwk = Object.assign(pair.publicKey.export({ format: "jwk" }),
@@ -320,7 +326,7 @@ async function theJwt() {
   const outer = part(r.text, 0);
   check("3v. a Nested JWT: RSA-OAEP-256, the default enc, cty JWT, the " +
         "typ, and the registered key's kid", function () {
-    assert.strictEqual(w.status, 200, K.shown(w));
+    assert.strictEqual(w.status, HttpStatus.OK, K.shown(w));
     assert.strictEqual(r.text.split(".").length, 5, K.shown(r));
     assert.strictEqual(outer.alg, "RSA-OAEP-256");
     assert.strictEqual(outer.enc, "A128CBC-HS256");
@@ -347,7 +353,8 @@ async function theJwt() {
   await rsSet("oauthIntrospectionEncryptedResponseEnc", "");
   check("3x. an enc left without an alg: 500 with the reason, never an " +
         "unencrypted response (STS-OAUTH-0293)", function () {
-    assert.strictEqual(c.answer.status, 500, K.shown(c.answer));
+    assert.strictEqual(c.answer.status, HttpStatus.INTERNAL_SERVER_ERROR, K
+      .shown(c.answer));
     assert.strictEqual(c.answer.json.error, "server_error");
     assert.ok(/MUST NOT/.test(c.answer.json.error_description));
     assert.ok(c.rose >= 1);
@@ -362,7 +369,8 @@ async function theJwt() {
   });
   check("3y. registration naming `none` is invalid_client_metadata " +
         "(STS-REG-0072)", function () {
-    assert.strictEqual(c.answer.status, 400, K.shown(c.answer));
+    assert.strictEqual(c.answer.status, HttpStatus.BAD_REQUEST, K.shown(c
+      .answer));
     assert.strictEqual(c.answer.json.error, "invalid_client_metadata");
     assert.ok(c.rose >= 1);
   });
@@ -378,13 +386,15 @@ async function theJwt() {
       client_secret: registered.client_secret } });
   check("3z. a registration naming PS384 is accepted and echoes it",
         function () {
-    assert.ok(r.status === 201 || r.status === 200, K.shown(r));
+    assert.ok(r.status === HttpStatus.CREATED || r.status === HttpStatus.OK, K
+      .shown(r));
     assert.strictEqual(registered.introspection_signed_response_alg,
                        "PS384");
   });
   check("3ab. and the registered client's response is PS384, verifying",
         function () {
-    assert.strictEqual(asRegistered.status, 200, K.shown(asRegistered));
+    assert.strictEqual(asRegistered.status, HttpStatus.OK, K
+      .shown(asRegistered));
     assert.strictEqual(part(asRegistered.text, 0).alg, "PS384");
     assert.strictEqual(part(asRegistered.text, 1).aud,
                        registered.client_id);
@@ -411,7 +421,7 @@ async function theJwt() {
                        "/tenant9701");
   check("3ae. a named authorization server signs as its own issuer",
         function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(part(r.text, 1).iss, ISS + "/tenant9701");
   });
   log.debug("Leaving theJwt().");
@@ -447,8 +457,9 @@ async function intendedFor() {
               client_secret: RS_SECRET } });
   check("4e. an anonymous development JSON caller, and one whose " +
         "credential nothing checked, are NOT restricted", function () {
-    assert.ok(r.status === 200 && r.json.active === true, K.shown(r));
-    assert.ok(unchecked.status === 200 && unchecked.json.active === true,
+    assert.ok(r.status === HttpStatus.OK && r.json.active === true, K.shown(r));
+    assert.ok(unchecked.status === HttpStatus.OK && unchecked.json
+      .active === true,
               K.shown(unchecked));
   });
   const audToken = (await tokenFor({ grant_type: "client_credentials",
@@ -459,7 +470,8 @@ async function intendedFor() {
         "intended for it, and not for another resource server",
         function () {
     assert.ok(activeIn(r), K.shown(r));
-    assert.ok(notApi.status === 200 && !activeIn(notApi), K.shown(notApi));
+    assert.ok(notApi.status === HttpStatus.OK && !activeIn(notApi), K
+      .shown(notApi));
   });
   const permToken = (await tokenFor({ grant_type: "password",
     username: PERSON, password: PASSWORD,
@@ -486,7 +498,7 @@ async function intendedFor() {
   check("4k. a refresh token is not a resource server's to ask about, but " +
         "its own client may", function () {
     assert.ok(refresh, JSON.stringify(Object.keys(grant)));
-    assert.ok(r.status === 200 && !activeIn(r), K.shown(r));
+    assert.ok(r.status === HttpStatus.OK && !activeIn(r), K.shown(r));
     assert.ok(activeIn(ownRefresh), K.shown(ownRefresh));
     assert.strictEqual(part(ownRefresh.text, 1).token_introspection
       .token_type, "refresh_token");
@@ -513,9 +525,9 @@ async function intendedFor() {
                    { form: { token: delegated } });
   check("4m. RFC 7662 JSON carries an exchanged token's act as in the " +
         "token", function () {
-    assert.strictEqual(ex.status, 200, K.shown(ex));
+    assert.strictEqual(ex.status, HttpStatus.OK, K.shown(ex));
     assert.ok(act && act.sub, JSON.stringify(part(delegated, 1)));
-    assert.ok(r.status === 200 && r.json.active === true, K.shown(r));
+    assert.ok(r.status === HttpStatus.OK && r.json.active === true, K.shown(r));
     assert.deepStrictEqual(r.json.act, act);
   });
   r = await asJwt(delegated, "r97-api", API_SECRET);
@@ -530,7 +542,7 @@ async function intendedFor() {
   check("4o. a resource server the token is not for learns nothing of its " +
         "actors; a token carrying none has none", function () {
     assert.ok(inactiveAlone(elsewhere), K.shown(elsewhere));
-    assert.ok(plain.status === 200 && !("act" in plain.json) &&
+    assert.ok(plain.status === HttpStatus.OK && !("act" in plain.json) &&
               !("may_act" in plain.json), K.shown(plain));
   });
   log.debug("Leaving intendedFor().");
@@ -554,14 +566,15 @@ async function profilesModes(meta, apiToken) {
   check("5a. a profile advertising only PS256 refuses a resource server " +
         "on the RS256 default, 400, naming the list (STS-OAUTH-0296)",
         function () {
-    assert.strictEqual(c.answer.status, 400, K.shown(c.answer));
+    assert.strictEqual(c.answer.status, HttpStatus.BAD_REQUEST, K.shown(c
+      .answer));
     assert.strictEqual(c.answer.json.error, "invalid_client");
     assert.ok(/PS256/.test(c.answer.json.error_description) &&
               /default/.test(c.answer.json.error_description));
     assert.ok(c.rose >= 1);
   });
   check("5b. the default authorization server is unaffected", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(part(r.text, 0).alg, "RS256");
   });
   await K.ok(api + "/set", { profile: "r97narrow",
@@ -576,7 +589,8 @@ async function profilesModes(meta, apiToken) {
   });
   check("5c. a profile not advertising client_secret_basic refuses that " +
         "client before its secret is read (STS-OAUTH-0295)", function () {
-    assert.strictEqual(c.answer.status, 400, K.shown(c.answer));
+    assert.strictEqual(c.answer.status, HttpStatus.BAD_REQUEST, K.shown(c
+      .answer));
     assert.ok(/private_key_jwt/.test(c.answer.json.error_description));
     assert.ok(c.rose >= 1);
   });
@@ -588,7 +602,7 @@ async function profilesModes(meta, apiToken) {
   const narrowed = (await K.send(K.rb(D) +
     "/.well-known/oauth-authorization-server/r97narrow")).json;
   check("5d. a REMOVED member means the check does not run", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(part(r.text, 1).iss, ISS + "/r97narrow");
   });
   check("5e. and the document says exactly what the endpoint did",
@@ -610,10 +624,10 @@ async function profilesModes(meta, apiToken) {
   check("6b. OAuth 2.1: Basic AND a body secret on one introspection " +
         "request is refused, even for JSON; outside the mode it is " +
         "answered", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_request");
     assert.ok(/2\.4/.test(r.json.error_description));
-    assert.strictEqual(outside.status, 200, K.shown(outside));
+    assert.strictEqual(outside.status, HttpStatus.OK, K.shown(outside));
   });
 
   log.info("=== 7. the crypto-metadata page ===");
@@ -657,18 +671,19 @@ async function profilesModes(meta, apiToken) {
   }
   check("3af. product: anonymous JSON introspection is refused 401 " +
         "(STS-OAUTH-0292)", function () {
-    assert.strictEqual(anon.answer.status, 401, K.shown(anon.answer));
+    assert.strictEqual(anon.answer.status, HttpStatus.UNAUTHORIZED, K.shown(anon
+      .answer));
     assert.strictEqual(anon.answer.json.error, "invalid_client");
     assert.ok(anon.rose >= 1);
   });
   check("3ag. product: an authenticated JSON request is answered",
         function () {
-    assert.ok(authed.status === 200 && authed.json.active === true,
+    assert.ok(authed.status === HttpStatus.OK && authed.json.active === true,
               K.shown(authed));
   });
   check("3ah. product: the JSON answer is restricted like the JWT — " +
         "r97-api's token is {\"active\":false} to r97-rs", function () {
-    assert.strictEqual(restricted.status, 200, K.shown(restricted));
+    assert.strictEqual(restricted.status, HttpStatus.OK, K.shown(restricted));
     assert.strictEqual(JSON.stringify(restricted.json),
                        "{\"active\":false}");
   });

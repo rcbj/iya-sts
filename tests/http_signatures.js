@@ -72,6 +72,7 @@ const stsCrypto = require('../common/crypto');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'http_signatures',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // ---------------------------------------------------------------------------
 // RFC 9421 APPENDIX B.1: THE TEST KEYS, verbatim.
@@ -219,7 +220,7 @@ function testResponse(extra) {
   log.debug("Entering testResponse().");
   log.debug("Leaving testResponse().");
   return {
-    status: 200,
+    status: HttpStatus.OK,
     headers: Object.assign({
       date: 'Tue, 20 Apr 2021 02:07:56 GMT',
       'content-type': 'application/json',
@@ -1111,7 +1112,7 @@ function appendixB(t) {
   // cannot be read (section 2.4 is implemented since #178; see
   // requestBinding() for its two examples).
   refused(t, stsCrypto.verifyHttpMessage({
-    status: 503,
+    status: HttpStatus.SERVICE_UNAVAILABLE,
     headers: {
       'content-type': 'application/json',
       'signature-input': 'reqres=("@status" "@method";req);' +
@@ -1741,7 +1742,7 @@ function section24Response(request) {
   log.debug("Entering section24Response().");
   log.debug("Leaving section24Response().");
   return {
-    status: 503,
+    status: HttpStatus.SERVICE_UNAVAILABLE,
     headers: {
       date: 'Tue, 20 Apr 2021 02:07:56 GMT',
       'content-type': 'application/json',

@@ -47,6 +47,7 @@ const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const portalSignin = require("./portal_signin.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -120,7 +121,7 @@ function apiPost(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await apiPost(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -149,7 +150,8 @@ function post(path, form, client) {
 async function active(token, client) {
   log.debug("Entering active().");
   const r = await post("/oauth2/introspect", { token: token }, client);
-  assert.strictEqual(r.status, 200, "introspection: " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "introspection: " + r.raw.slice(0,
+    300));
   log.debug("Leaving active(). " + r.body.active);
   return r.body.active === true;
 }
@@ -165,7 +167,7 @@ async function tokens(client, scope) {
   const r = await post("/oauth2/token", { grant_type: "authorization_code",
     code: got.code, redirect_uri: REDIRECT, code_verifier: got.verifier },
     client);
-  assert.strictEqual(r.status, 200, "the token request for " +
+  assert.strictEqual(r.status, HttpStatus.OK, "the token request for " +
                      client.client_id + ": " + r.raw.slice(0, 400));
   assert.ok(r.body.access_token && r.body.refresh_token,
             "an access token and a refresh token: " +
@@ -186,7 +188,8 @@ function refresh(token, client) {
 async function renewed(token, client, what) {
   log.debug("Entering renewed().");
   const r = await refresh(token, client);
-  assert.strictEqual(r.status, 200, what + ": " + r.raw.slice(0, 400));
+  assert.strictEqual(r.status, HttpStatus.OK, what + ": " + r.raw.slice(0,
+    400));
   log.debug("Leaving renewed().");
   return { access_token: r.body.access_token,
            refresh_token: r.body.refresh_token || token };
@@ -255,7 +258,7 @@ async function personalConsent() {
   const accessAfter = await active(again.access_token, A);
   check("withdrawing ONE scope makes the refresh invalid_grant, the whole " +
         "token and not a narrowed one", function () {
-    refused(r, 400, "invalid_grant");
+    refused(r, HttpStatus.BAD_REQUEST, "invalid_grant");
   });
   check("and the access token of the grant is inactive at introspection",
         function () {
@@ -272,7 +275,7 @@ async function personalConsent() {
   r = await refresh(again.refresh_token, A);
   check("after consenting again, the refresh token granted before the " +
         "withdrawal is still refused", function () {
-    refused(r, 400, "invalid_grant");
+    refused(r, HttpStatus.BAD_REQUEST, "invalid_grant");
   });
   const freshAgain = await renewed(fresh.refresh_token, A,
                                    "the new grant refreshes");
@@ -292,7 +295,7 @@ async function personalConsent() {
   r = await refresh(offline.refresh_token, A);
   check("the offline grant — the one that runs while the person is away — " +
         "is refused", function () {
-    refused(r, 400, "invalid_grant");
+    refused(r, HttpStatus.BAD_REQUEST, "invalid_grant");
   });
 
   log.info("=== d. revoke-application-consent and forget-user-consent ===");
@@ -305,15 +308,16 @@ async function personalConsent() {
   check("revoke-application-consent withdraws every scope and refuses the " +
         "grant, and refuses a second time with nothing held", function () {
     assert.ok(whole.removed >= 2, JSON.stringify(whole).slice(0, 300));
-    refused(r, 400, "invalid_grant");
-    assert.strictEqual(wholeAgain.status, 400, wholeAgain.raw.slice(0, 300));
+    refused(r, HttpStatus.BAD_REQUEST, "invalid_grant");
+    assert.strictEqual(wholeAgain.status, HttpStatus.BAD_REQUEST, wholeAgain.raw
+      .slice(0, 300));
   });
   const beforeForget = await tokens(A, "openid email");
   await ok(realmApi + "/consent/forget-user-consent", { username: ALICE },
            "forgot everything");
   r = await refresh(beforeForget.refresh_token, A);
   check("forget-user-consent refuses the grant too", function () {
-    refused(r, 400, "invalid_grant");
+    refused(r, HttpStatus.BAD_REQUEST, "invalid_grant");
   });
   log.debug("Leaving personalConsent().");
 }
@@ -336,7 +340,8 @@ async function globalConsent() {
       value: "profile" });
   check("the generic application edit refuses to remove a global consent",
         function () {
-    assert.strictEqual(generic.status, 400, generic.raw.slice(0, 300));
+    assert.strictEqual(generic.status, HttpStatus.BAD_REQUEST, generic.raw
+      .slice(0, 300));
     assert.ok(/revoke-global-consent/.test(generic.raw),
               generic.raw.slice(0, 300));
   });
@@ -346,7 +351,7 @@ async function globalConsent() {
   const accessAfter = await active(covered2.access_token, B);
   check("revoke-global-consent refuses the grant it covered and its access " +
         "token is inactive", function () {
-    refused(r, 400, "invalid_grant");
+    refused(r, HttpStatus.BAD_REQUEST, "invalid_grant");
     assert.strictEqual(accessAfter, false);
     assert.ok(withdrawn.revoked >= 1, JSON.stringify(withdrawn).slice(0, 300));
   });
@@ -354,7 +359,7 @@ async function globalConsent() {
            { client: B.client_id, scope: "profile" }, "consented it again");
   r = await refresh(covered2.refresh_token, B);
   check("re-adding the override revives nothing", function () {
-    refused(r, 400, "invalid_grant");
+    refused(r, HttpStatus.BAD_REQUEST, "invalid_grant");
   });
   const next = await tokens(B, "openid profile");
   const nextAgain = await renewed(next.refresh_token, B,
@@ -386,7 +391,7 @@ async function portal() {
   let page = await client.draw("/portal/consents");
   check("the page lists the person's own consent to A, with a Withdraw form",
         function () {
-    assert.strictEqual(page.status, 200, JSON.stringify(page.json));
+    assert.strictEqual(page.status, HttpStatus.OK, JSON.stringify(page.json));
     assert.ok(page.html.indexOf(A.client_id) >= 0, "client not listed");
     assert.ok(/name="action" value="scope"/.test(page.html),
               "no Withdraw form");
@@ -417,13 +422,14 @@ async function portal() {
                            scope: "profile" }) });
   check("a withdrawal with no access token is refused 401 (#568: the token " +
         "replaced the CSRF token)", function () {
-    assert.strictEqual(bare.status, 401, String(bare.status));
+    assert.strictEqual(bare.status, HttpStatus.UNAUTHORIZED, String(bare
+      .status));
   });
   let r = await client.act("/portal/consents",
     { action: "scope", client: B.client_id, scope: "profile" });
   check("a post naming nothing of the person's own is refused 400 — B's " +
         "profile is under GLOBAL consent, not theirs", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 200));
   });
   const renewedBefore = await renewed(grant.refresh_token, A,
                                       "the grant refreshes before");
@@ -431,14 +437,14 @@ async function portal() {
     { action: "scope", client: A.client_id, scope: "profile" });
   check("the Withdraw form's operation answers ok, back to the page",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
     assert.ok(r.json && r.json.ok && /\/portal\/consents/.test(
       String(r.json.go || "")), r.text.slice(0, 200));
   });
   r = await refresh(renewedBefore.refresh_token, A);
   const accessAfter = await active(renewedBefore.access_token, A);
   check("and the grant is refused and its access token inactive", function () {
-    refused(r, 400, "invalid_grant");
+    refused(r, HttpStatus.BAD_REQUEST, "invalid_grant");
     assert.strictEqual(accessAfter, false);
   });
   page = await client.draw("/portal/consents");
@@ -489,7 +495,7 @@ async function refreshRequiresConsent() {
   let r = await refresh(unasked.refresh_token, A);
   check("with consent turned on, a grant made while it was off is refused",
         function () {
-    refused(r, 400, "invalid_grant");
+    refused(r, HttpStatus.BAD_REQUEST, "invalid_grant");
   });
   const second = await tokens(A, "openid");
   await ok(realmApi + "/config/set", { key: "oauth2.consentRequired",
@@ -508,7 +514,7 @@ async function refreshRequiresConsent() {
     r = await refresh(third.refresh_token, A);
     check("with oauth2.refreshRequiresConsent off it is renewed (the weaker " +
           "option)", function () {
-      assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     });
   } finally {
     await ok(realmApi + "/config/set", { key: "oauth2.refreshRequiresConsent",

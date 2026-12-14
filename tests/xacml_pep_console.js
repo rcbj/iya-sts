@@ -92,6 +92,7 @@ delete process.env.CONFIG_FILE;
 const urls = require('./protocol/url_match.js');
 const log = require('bunyan').createLogger({ name: 'xacml_pep_console',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // A row of `listenerRows` as the service answers it.
 function envRow(id, protocol, enable, reported) {
@@ -548,7 +549,7 @@ async function run(t) {
       log.debug("Entering apiJson(). " + path);
       asked.push(method + ' ' + path);
       log.debug("Leaving apiJson().");
-      return { status: 200, json: {
+      return { status: HttpStatus.OK, json: {
         applications: [{ identifier: 'billing-app', name: 'Billing' },
                        { identifier: 'orders-app', name: 'Orders' }],
         page: 1, pages: 3, matched: 12 } };
@@ -1818,7 +1819,7 @@ async function run(t) {
       log.debug("Entering apiJson(). " + path);
       zAsked.push(method + ' ' + path);
       log.debug("Leaving apiJson().");
-      return { status: 200, json: path.indexOf('/roles') >= 0
+      return { status: HttpStatus.OK, json: path.indexOf('/roles') >= 0
         ? { shownRoles: [{ name: 'orders-users', description: 'Readers' },
                          { name: 'orders-admins' }],
             paging: { page: 1, pages: 2 }, matched: 7 }

@@ -54,6 +54,7 @@ const fapi = require('../oauth-oidc/fapi');
 
 const log = require('bunyan').createLogger({ name: 'client_attestation',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ISSUER = 'https://as.example.test';
 const CLIENT = 'https://wallet.example.test';
@@ -179,7 +180,7 @@ function pki() {
 function request(headers) {
   log.debug("Entering request().");
   const res = new EventEmitter();
-  res.statusCode = 200;
+  res.statusCode = HttpStatus.OK;
   res.headersSent = false;
   res.sent = {};
   res.set = function (name, value) {
@@ -367,7 +368,8 @@ async function attestationChecks(t, world) {
       { claims: { iat: now() - 3600, exp: now() + 3600 } })],
     ['OAuth-Client-Attestation-PoP', popFor(world.instance)]]));
   t.check(!stale.ok && stale.errorCode === 'STS-OAUTH-0730' &&
-          stale.error === 'use_fresh_attestation' && stale.status === 400,
+          stale.error === 'use_fresh_attestation' && stale
+            .status === HttpStatus.BAD_REQUEST,
           'an attestation older than oauth2.clientAttestationMaxAgeS is ' +
           'answered 400 use_fresh_attestation (section 7.4)', stale);
   config.clearOverride('oauth2.clientAttestationMaxAgeS');
@@ -437,7 +439,7 @@ async function challengesAndReplay(t, world) {
   const noneAnswer = await ask(none);
   t.check(!noneAnswer.ok && noneAnswer.errorCode === 'STS-OAUTH-0738' &&
           noneAnswer.error === 'use_attestation_challenge' &&
-          noneAnswer.status === 400,
+          noneAnswer.status === HttpStatus.BAD_REQUEST,
           'a PoP without a challenge is 400 use_attestation_challenge ' +
           '(section 6.1)', noneAnswer);
   const offered = none.res.sent['oauth-client-attestation-challenge'];
@@ -445,7 +447,7 @@ async function challengesAndReplay(t, world) {
           /^[A-Za-z0-9_-]{16,512}$/.test(offered),
           'and that refusal carries a fresh challenge in ' +
           'OAuth-Client-Attestation-Challenge', offered);
-  finish(none, 400);
+  finish(none, HttpStatus.BAD_REQUEST);
 
   const unknown = await ask(request([
     ['OAuth-Client-Attestation', good],
@@ -476,7 +478,7 @@ async function challengesAndReplay(t, world) {
   t.check(again === firstAnswer || again.ok,
           'the same request asked twice (the RFC 9700 policy, then the ' +
           'observation) gets ONE answer, not a replay of itself', again);
-  finish(first, 200);
+  finish(first, HttpStatus.OK);
   await later();
 
   const replay = await ask(request([['OAuth-Client-Attestation', good],
@@ -499,7 +501,7 @@ async function challengesAndReplay(t, world) {
                             { claims: { challenge: released } })]]);
   t.check((await ask(failed)).ok, 'a verified PoP on a request that then ' +
           'fails', null);
-  finish(failed, 400);
+  finish(failed, HttpStatus.BAD_REQUEST);
   await later();
   const retried = await ask(request([
     ['OAuth-Client-Attestation', good],
@@ -607,10 +609,11 @@ async function policies(t, world) {
   const declared = await attestation.requestRefusal({
     registered: { token_endpoint_auth_method: attestation.ATTEST },
     observation: { authenticated: false, errorCode: 'STS-OAUTH-0738',
-                   oauthError: 'use_attestation_challenge', status: 400,
+                   oauthError: 'use_attestation_challenge', status:
+                     HttpStatus.BAD_REQUEST,
                    why: 'no challenge.' },
     request: request([]), clientId: CLIENT, issuer: ISSUER });
-  t.check(declared && declared.status === 400 &&
+  t.check(declared && declared.status === HttpStatus.BAD_REQUEST &&
           declared.error === 'use_attestation_challenge' &&
           declared.errorCode === 'STS-OAUTH-0738',
           'a DECLARED attestation client that did not authenticate is ' +

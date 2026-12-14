@@ -83,6 +83,7 @@ import AuthnPages = require('./web_authn_pages');
 // Credentials API call — `/authn/wallet.js` until then.
 import WebVcSignin = require('../oid4vc/web_vc_signin');
 import WebTransactions = require('../common/web_transactions');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -758,7 +759,8 @@ class AuthnSurface extends WebSurface {
       body: JSON.stringify({ continuation: continuation }) });
     const loc = res.headers && res.headers.get
       ? res.headers.get('Location') : '';
-    if ((res.status === 303 || res.type === 'opaqueredirect') && loc &&
+    if ((res.status === HttpStatus.SEE_OTHER || res
+      .type === 'opaqueredirect') && loc &&
         this.env.location && this.env.location.assign) {
       this.env.location.assign(loc);
       return;
@@ -922,7 +924,7 @@ class AuthnSurface extends WebSurface {
         // the next act tries again.
         return;
       }
-      if (!index || index.status !== 200 || !index.json) {
+      if (!index || index.status !== HttpStatus.OK || !index.json) {
         return;
       }
       rows = index.json.operations || [];
@@ -952,7 +954,7 @@ class AuthnSurface extends WebSurface {
     try {
       const answer = await this.dispatch('/authn-api/transactions/status',
         { statusHandle: handle });
-      return answer && answer.status === 200 && answer.json &&
+      return answer && answer.status === HttpStatus.OK && answer.json &&
         answer.json.ok === true ? answer.json : null;
     } catch (e) {
       // The status ask is how a lost call is described. Its own failure
@@ -1038,7 +1040,7 @@ class AuthnSurface extends WebSurface {
       return true;
     }
     const index = await this.publicJson('GET', '/authn-api');
-    if (index.status !== 200 || !index.json) {
+    if (index.status !== HttpStatus.OK || !index.json) {
       return false;
     }
     this.indexRows = index.json.operations || [];
@@ -1626,7 +1628,8 @@ class AuthnSurface extends WebSurface {
     const answer = await this.publicJson('GET',
       row.operation(this.view.query));
     const json = answer.json || {};
-    if (answer.status === 200 && json.view && json.view.state === 'wait') {
+    if (answer.status === HttpStatus.OK && json.view && json.view
+      .state === 'wait') {
       const self = this;
       this.pollTimer = this.env.window.setTimeout(function () {
         self.poll();

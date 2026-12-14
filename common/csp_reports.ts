@@ -72,6 +72,7 @@ import config = require('./config');
 import realms = require('./realms');
 import errorCodes = require('./error_codes');
 import InstanceSlot = require('./instance_slot');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -526,7 +527,8 @@ class CspReports {
       body: body,
       timeoutMs: 5000
     }).then(function (answer: Json): void {
-      const ok = !!(answer && answer.status >= 200 && answer.status < 300);
+      const ok = !!(answer && answer.status >= HttpStatus.OK && answer
+        .status < HttpStatus.MULTIPLE_CHOICES);
       settle(ok, ok ? '' : String((answer && (answer.why ||
         ('it answered ' + answer.status))) || 'no answer'));
     }, function (e: Json): void {
@@ -550,14 +552,14 @@ class CspReports {
     const reports = this.parse(req.body);
     if (!reports.length) {
       errorCodes.mark(res, 'STS-HTTP-0030');
-      res.status(400).end();
+      res.status(HttpStatus.BAD_REQUEST).end();
       log.debug("Leaving CspReports.receive(). No report.");
       return;
     }
     reports.forEach(function (one) {
       self.record(one);
     });
-    res.status(204).end();
+    res.status(HttpStatus.NO_CONTENT).end();
     log.debug("Leaving CspReports.receive().");
   }
 

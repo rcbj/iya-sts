@@ -47,6 +47,7 @@ const assert = require("assert");
 const http = require("http");
 const path = require("path");
 const K = require("./oauth_wire_kit.js").kit("sts_social_idp_signins");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const REPO = process.env.MOCK_STS_DIR || path.join(__dirname, "..", "..");
@@ -92,7 +93,8 @@ async function signIn(rel) {
   let at = K.rb(SP) + "/federation/login/" + rel;
   let r = await b.go(at);
   for (let hop = 0; hop < 16; hop += 1) {
-    if (r.status >= 300 && r.status < 400 && r.location) {
+    if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+      .status < HttpStatus.BAD_REQUEST && r.location) {
       at = new URL(r.location, at).toString();
       const remote = !urls.isUnder(at, K.base);
       r = remote ? await K.send(toLoop(at)) : await b.go(at);
@@ -138,14 +140,15 @@ async function oneProvider(social, id) {
                             { json: { id: rel, provider: id } });
   K.check(id + ": the relationship is created from the profile",
           function () {
-            assert.strictEqual(made.status, 200, made.text.slice(0, 300));
+            assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0,
+              300));
           });
   const fields = social.relationshipFields(id);
   const bad = [];
   for (const one of fields) {
     const r = await K.send(K.rb(SP) + "/admin-api/federation/set",
       { json: { id: rel, field: one.field, value: one.value } });
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       bad.push(one.field + ": " + r.text.slice(0, 200));
     }
   }
@@ -153,7 +156,7 @@ async function oneProvider(social, id) {
                           { json: { id: rel } });
   K.check(id + ": pointed at the dummy and enabled last", function () {
     assert.strictEqual(bad.length, 0, bad.join(" | "));
-    assert.strictEqual(on.status, 200, on.text.slice(0, 300));
+    assert.strictEqual(on.status, HttpStatus.OK, on.text.slice(0, 300));
   });
   const got = await signIn(rel);
   const account = SocialIdps.account(id);
@@ -172,7 +175,8 @@ async function oneProvider(social, id) {
     }
   }
   K.check(id + ": signs in " + account.subject, function () {
-    assert.strictEqual(got.r.status, 200, got.at + " " + K.shown(got.r));
+    assert.strictEqual(got.r.status, HttpStatus.OK, got.at + " " + K.shown(got
+      .r));
     assert.ok(e.found, "no entry for " + account.subject);
   });
   const expect = account.expect || {};

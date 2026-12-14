@@ -45,6 +45,7 @@ const urls = require("./url_match.js");
 const assert = require("assert");
 const names = require("./random_username.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -121,7 +122,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -156,7 +157,7 @@ async function drain(token, streamId) {
   const r = await send(realmBase + "/ssf/poll", { method: "POST",
     headers: auth, body: JSON.stringify({ stream_id: streamId,
       returnImmediately: true, maxEvents: 100 }) });
-  assert.strictEqual(r.status, 200, "poll: " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "poll: " + r.raw.slice(0, 300));
   const sets = r.body.sets || {};
   const jtis = Object.keys(sets);
   if (jtis.length) {
@@ -225,7 +226,8 @@ async function test() {
                            events_requested: wanted }) });
   check("a poll stream takes the four key events, which this service " +
         "offers", function () {
-      assert.strictEqual(created.status, 201, created.raw.slice(0, 400));
+      assert.strictEqual(created.status, HttpStatus.CREATED, created.raw
+        .slice(0, 400));
       const delivered = created.body.events_delivered || [];
       wanted.forEach(function (uri) {
         assert.ok(urls.holds(delivered, uri), uri + " not in " +
@@ -272,7 +274,7 @@ async function test() {
   log.info("=== c. the SPIFFE JWT authority rotated ===");
   const spiffe = await postJson(realmApi + "/spiffe/rotate", { which: "jwt" });
   check("the rotation is accepted", function () {
-    assert.strictEqual(spiffe.status, 200, spiffe.raw.slice(0, 400));
+    assert.strictEqual(spiffe.status, HttpStatus.OK, spiffe.raw.slice(0, 400));
   });
   found = await waitFor(token, streamId, "spiffe-authority-rotated",
     function (set) {

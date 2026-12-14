@@ -32,6 +32,7 @@
 const assert = require("assert");
 const wire = require("./passkey_wire_kit.js");
 const portalSignin = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -58,7 +59,7 @@ const DEFAULT = { id: "default", base: K.root, api: K.root + "/admin-api" };
 async function profileOf(realm) {
   log.debug("Entering profileOf(). " + realm.id);
   const page = await K.call(realm, "GET", "/policies");
-  assert.strictEqual(page.status, 200, page.raw.slice(0, 300));
+  assert.strictEqual(page.status, HttpStatus.OK, page.raw.slice(0, 300));
   log.debug("Leaving profileOf().");
   return page.body.passkey.profile;
 }
@@ -89,7 +90,7 @@ async function test() {
       securityKeyResidentKey: "preferred" });
     const own = await profileOf(DEFAULT);
     check("1. the default realm saves its own profile", function () {
-      assert.strictEqual(saved.status, 200, saved.raw.slice(0, 300));
+      assert.strictEqual(saved.status, HttpStatus.OK, saved.raw.slice(0, 300));
       assert.strictEqual(own.from, "realm", JSON.stringify(own));
     });
     const inherited = await profileOf(realm);
@@ -111,7 +112,7 @@ async function test() {
     const ownRealm = await profileOf(realm);
     const askedOwn = await securityKeyAsked(client);
     check("3. its own entry wins", function () {
-      assert.strictEqual(mine.status, 200, mine.raw.slice(0, 300));
+      assert.strictEqual(mine.status, HttpStatus.OK, mine.raw.slice(0, 300));
       assert.strictEqual(ownRealm.from, "realm", JSON.stringify(ownRealm));
       assert.strictEqual(ownRealm.allowUsernameless, true);
       assert.strictEqual(askedOwn, "discouraged");
@@ -120,7 +121,7 @@ async function test() {
                                { profile: "default" });
     const again = await profileOf(realm);
     check("4. a reset goes back to inheriting", function () {
-      assert.strictEqual(reset.status, 200, reset.raw.slice(0, 300));
+      assert.strictEqual(reset.status, HttpStatus.OK, reset.raw.slice(0, 300));
       assert.strictEqual(again.from, "default-realm", JSON.stringify(again));
     });
   } finally {

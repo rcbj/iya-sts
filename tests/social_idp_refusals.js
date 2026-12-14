@@ -34,6 +34,7 @@ const path = require('path');
 const log = require('bunyan').createLogger({
   name: 'social_idp_refusals',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const { SocialIdps } = require(path.join(ROOT, 'companion', 'social_idps'));
@@ -188,26 +189,26 @@ async function run(t) {
     const code = await githubCode(port, verifier);
     const other = await githubToken(port, code, verifier,
                                     'http://rp.example/elsewhere');
-    t.check(code && other.status === 400 && other.json &&
+    t.check(code && other.status === HttpStatus.BAD_REQUEST && other.json &&
             other.json.error === 'invalid_grant' &&
             !(other.json && other.json.access_token),
             'A. GitHub\'s dummy refuses a token request whose redirect_uri ' +
             'is not the one the code was issued to (invalid_grant)',
             other.status + ' ' + other.text);
     const after = await githubToken(port, code, verifier, RP);
-    t.check(after.status === 400 && after.json &&
+    t.check(after.status === HttpStatus.BAD_REQUEST && after.json &&
             after.json.error === 'invalid_grant',
             'and that refusal spent the code: the right redirect_uri ' +
             'cannot redeem it afterwards', after.status + ' ' + after.text);
     const code2 = await githubCode(port, verifier);
     const none = await githubToken(port, code2, verifier, null);
-    t.check(code2 && none.status === 400 && none.json &&
+    t.check(code2 && none.status === HttpStatus.BAD_REQUEST && none.json &&
             none.json.error === 'invalid_grant',
             'a token request naming no redirect_uri is refused too',
             none.status + ' ' + none.text);
     const code3 = await githubCode(port, verifier);
     const good = await githubToken(port, code3, verifier, RP);
-    t.check(code3 && good.status === 200 && good.json &&
+    t.check(code3 && good.status === HttpStatus.OK && good.json &&
             /^at-/.test(String(good.json.access_token || '')),
             'and the redirect_uri the code was issued to redeems it',
             good.status + ' ' + good.text);
@@ -247,15 +248,16 @@ async function run(t) {
     const bsOther = await blueskyToken(bsCode,
                                        'http://rp.example/elsewhere');
     const bsAfter = await blueskyToken(bsCode, RP);
-    t.check(bsCode && bsOther.status === 400 && bsOther.json &&
+    t.check(bsCode && bsOther.status === HttpStatus.BAD_REQUEST && bsOther
+      .json &&
             bsOther.json.error === 'invalid_grant' &&
-            bsAfter.status === 400,
+            bsAfter.status === HttpStatus.BAD_REQUEST,
             'Bluesky\'s dummy refuses another redirect_uri than the ' +
             'pushed request\'s, and the code is spent',
             bsOther.status + ' ' + bsOther.text + ' / ' + bsAfter.status);
     const bsCode2 = await blueskyCode();
     const bsGood = await blueskyToken(bsCode2, RP);
-    t.check(bsCode2 && bsGood.status === 200 && bsGood.json &&
+    t.check(bsCode2 && bsGood.status === HttpStatus.OK && bsGood.json &&
             bsGood.json.token_type === 'DPoP',
             'and redeems a code with the pushed redirect_uri',
             bsGood.status + ' ' + bsGood.text);

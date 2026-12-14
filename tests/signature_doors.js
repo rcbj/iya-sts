@@ -241,7 +241,11 @@ module.exports = {
       'and a classical authority under a post-quantum parent with its own');
     const unnamed = keyMaterial.keyAlgIds().filter(function (id) {
       const desc = keyMaterial.keyAlg(id);
-      return desc.kind === 'pqc' && desc.family !== 'ML-KEM' &&
+      // A KEM key signs nothing, whatever its family: ML-KEM, and the
+      // composite ML-KEMs an XML Encryption recipient holds (#2696). Both
+      // are subject keys of encryption certificates, so they belong in the
+      // key table; `use` is what says they are not signing keys.
+      return desc.kind === 'pqc' && desc.use !== 'kem' &&
         !x509Engine.sigAlg(id);
     });
     t.check(unnamed.length === 0,

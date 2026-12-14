@@ -38,6 +38,7 @@ const ldap = require('../ldap/ldap_server');
 
 const log = require('bunyan').createLogger({ name: 'breached_passwords',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // Made up here, and "breached" only because the stub below says so.
 const BREACHED = 'Correct-Horse-Battery-9';
@@ -71,7 +72,7 @@ async function run(t) {
     if (prefix === decoy.slice(0, 5)) {
       lines.push(decoy.slice(5) + ':0');
     }
-    const answer = { ok: true, status: 200,
+    const answer = { ok: true, status: HttpStatus.OK,
                      body: Buffer.from(lines.join('\r\n')) };
     if (!late) {
       return Promise.resolve(answer);

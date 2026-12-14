@@ -309,23 +309,53 @@ mismatch, or a client not speaking TLS.
 
 ### Post-quantum server certificates
 
-`tls.certificateAlgorithms` is `rsa` by default and accepts `ml-dsa-44`,
-`ml-dsa-65` and `ml-dsa-87` beside it. **More than one is the useful setting**:
-with `rsa,ml-dsa-65`, OpenSSL serves whichever certificate matches the signature
-algorithms the client offered, so an ordinary client gets RSA and a
-post-quantum one gets ML-DSA ([RFC 9881](https://www.rfc-editor.org/rfc/rfc9881))
-over the same port — how a migration actually runs. Each ML-DSA certificate is
-also a leaf of the TLS Issuing CA.
+`tls.certificateAlgorithms` names the certificates the main port presents. It
+is `rsa` by default. Since #2681 it takes these values, in any combination
+that holds at most one RSA size and at most one ECDSA curve:
 
+| Value | Key |
+|---|---|
+| `rsa` | RSA, of `tls.selfSignedKeyBits` |
+| `rsa-2048`, `rsa-3072`, `rsa-4096` | RSA of that size (overrides `tls.selfSignedKeyBits`) |
+| `ec-p256`, `ec-p384`, `ec-p521` | ECDSA on that curve |
+| `ed25519`, `ed448` | EdDSA |
+| `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87` | ML-DSA ([RFC 9881](https://www.rfc-editor.org/rfc/rfc9881)) |
+
+**More than one is the useful setting.** OpenSSL holds one certificate per
+key type (RSA, EC, Ed25519, Ed448, and each ML-DSA level) and serves the one
+that matches the signature algorithms the client offered. With
+`ec-p384,ml-dsa-87`, a client offering only `ecdsa_secp384r1_sha384` gets the
+P-384 certificate and one offering only `mldsa87` gets the ML-DSA-87 one, over
+the same port. That is how a migration runs. Every certificate is a leaf of
+the TLS Issuing CA.
+
+* **Two of one key type stop the service**: `rsa,rsa-4096` or
+  `ec-p256,ec-p384` would have OpenSSL keep the second and drop the first
+  without a word, so the service logs `STS-TLS-0103` at startup and does not
+  start. The setting is read at startup only, so the environment or the
+  appconfig file is where it is set.
+* A client that offers no algorithm any configured certificate can sign with
+  gets a handshake failure. Keep an RSA or ECDSA certificate in the list while
+  clients that cannot use ML-DSA or EdDSA remain.
 * ML-DSA needs node 24 (OpenSSL 3.5), which the image uses; on an older runtime
-  the algorithm is skipped with a warning and RSA is served.
+  the algorithm is skipped with a warning.
 * `GET /tls/server-certificate` returns **every** certificate; a truststore
   built from the first alone may not verify the connection a client actually
-  gets.
-* LDAPS on 636 serves every certificate too, chosen the same way (#2220;
-  until then it served the first only).
-* `GET /tls/server-certificate` and `/admin/crypto-metadata` list the
-  certificates.
+  gets. LDAPS on 636, the embedded debugger, OCSP stapling and
+  `/admin/crypto-metadata` see every certificate too.
+* A custom listener chooses its own with the `certificateAlgorithms` member of
+  its definition ([Listeners](listeners.md)).
+
+**Not offered, and why:**
+
+* **SLH-DSA**: OpenSSL 3.5 has no TLS signature scheme for it, so no client
+  could select the certificate.
+* **Composite ML-DSA**: no TLS signature scheme is registered for it, and the
+  TLS listeners cannot load a composite key (`STS-PKI-0273`).
+* **Brainpool curves and DSA**: outside the NIST curves and signature
+  schemes the listeners offer by policy (#212).
+* **RSA-PSS-only keys** (`id-RSASSA-PSS`): an `rsa` key already signs with
+  RSA-PSS in TLS 1.3, and a PSS-only key would take the same RSA slot.
 
 ### Which key exchange clients negotiated
 
@@ -794,7 +824,7 @@ refusal of an application's certificate — is the same in both modes. See
 | `global.https` | `STS_HTTPS` | on when `oauth2.rfc9700` or `oauth2.oauth21` is (every shipped appconfig sets it on) | no | Serve the main port over HTTPS with the shared certificate, asking for a client certificate and requiring none. |
 | `tls.hostnames` | `STS_TLS_HOSTNAMES` | `localhost,sts,sts-mock,sts.example.com` | no | The subjectAltName DNS entries of the shared certificate. |
 | `tls.ips` | `STS_TLS_IPS` | `127.0.0.1` | no | The subjectAltName IP entries. |
-| `tls.certificateAlgorithms` | `STS_TLS_CERT_ALGS` | `rsa` | no | Which server certificates to present: `rsa` and any of `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`. |
+| `tls.certificateAlgorithms` | `STS_TLS_CERT_ALGS` | `rsa` | no | Which server certificates to present: any of `rsa`, `rsa-2048`, `rsa-3072`, `rsa-4096`, `ec-p256`, `ec-p384`, `ec-p521`, `ed25519`, `ed448`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, with at most one RSA size and one ECDSA curve (`STS-TLS-0103`). |
 | `tls.certificateFile` | `STS_TLS_CERT_FILE` | *(empty)* | no | Serve a certificate (or chain) somebody else issued; set with `tls.keyFile`. |
 | `tls.keyFile` | `STS_TLS_KEY_FILE` | *(empty)* | no | The unencrypted PKCS#8 or PKCS#1 key for `tls.certificateFile`. |
 | `tls.minVersion` | `STS_TLS_MIN_VERSION` | `TLSv1.2` | no | The lowest TLS version the main port and LDAPS negotiate. |

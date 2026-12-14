@@ -183,11 +183,23 @@ async function barrierSection(t) {
   t.log.info('=== A. writePosition() and commitAnswered() ===');
   let store = stubStore(false, { directory: 1, minted: 0, observed: 0 }, []);
   try {
-    t.check(clusterBarrier.writePosition() === null,
-            'A1. where rule 2 does not hold there is no position to hold for');
+    // Since #1590 P1 the exchange is a unit in every mode: where rule 2
+    // does not hold the position carries the unit and nothing to hold for.
+    const unheld = clusterBarrier.writePosition();
+    t.check(!!unheld && unheld.unheld === true &&
+            unheld.directory === undefined && !!unheld.writes &&
+            unheld.writes.state === 'open',
+            'A1. where rule 2 does not hold there is no position to hold ' +
+            'for, only the exchange\'s unit', JSON.stringify(unheld &&
+              { unheld: unheld.unheld, directory: unheld.directory }));
+    t.check((await clusterBarrier.commitAnswered(unheld)).length === 0 &&
+            store.committed.length === 0 &&
+            unheld.writes.state === 'committed',
+            'A2. and that position commits nothing to the store, and ends ' +
+            'the unit as committed');
     t.check((await clusterBarrier.commitAnswered(null)).length === 0 &&
             store.committed.length === 0,
-            'A2. and no position commits nothing');
+            'A2. no position at all commits nothing');
   } finally {
     store.restore();
   }

@@ -63,6 +63,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'cluster_limits_challenges_retention',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -376,7 +377,7 @@ function childMain() {
       const replayed = await scimAuth.authenticateSpent(
         digestRequest(foreignNonce, '00000002'), 'read');
       note(!replayed.ok && errorCodes.codeOf(replayed) === 'STS-SCIM-0076' &&
-           replayed.status === 401,
+           replayed.status === HttpStatus.UNAUTHORIZED,
            'C3. A NONCE COUNT ANOTHER NODE ALREADY ACCEPTED IS REFUSED AS A ' +
            'REPLAY (STS-SCIM-0076)', JSON.stringify(replayed));
       const fresh = await scimAuth.authenticateSpent(
@@ -749,8 +750,10 @@ function run(t) {
     STS_LOG_LEVEL: 'fatal' });
   delete env.CONFIG_FILE;
   delete env.STS_REQUEST_WORKER;
-  const program = 'const fs = require("fs");\n(' + childMain.toString() +
-                  ')()';
+  const program = 'const HttpStatus = require(' +
+    JSON.stringify(path.join(ROOT, 'common', 'http_status')) +
+    ');\nconst fs = require("fs");\n(' + childMain.toString() +
+    ')()';
   const result = childProcess.spawnSync(process.execPath, ['-e', program], {
     cwd: ROOT, env: env, encoding: 'utf8', timeout: 240000,
     maxBuffer: 64 * 1024 * 1024 });

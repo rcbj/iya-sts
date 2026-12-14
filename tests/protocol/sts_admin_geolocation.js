@@ -33,6 +33,7 @@
 // ===========================================================================
 
 const assert = require("assert");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -117,7 +118,7 @@ async function theLiveWindow(consoleClient) {
   const r = await api("");
   check("GET /admin-api/geolocation answers the world's live sessions by " +
         "default, under the minimum with no number", function () {
-          assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
           const v = r.body;
           assert.strictEqual(v.window, "live", JSON.stringify(v.window));
           assert.strictEqual(v.level, "world");
@@ -142,7 +143,7 @@ async function everyWindowAndLevel() {
     const r = await api("window=" + w);
     check("window=" + w + ": seven continents, every count at or over " +
           "the minimum or held back", function () {
-            assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+            assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
             const v = r.body;
             assert.strictEqual(v.window, w);
             assert.deepStrictEqual(v.continents.map(function (c) {
@@ -158,7 +159,7 @@ async function everyWindowAndLevel() {
   }
   const eu = await api("window=30d&continent=europe");
   check("a continent: its countries only, and its own total", function () {
-    assert.strictEqual(eu.status, 200, eu.text.slice(0, 300));
+    assert.strictEqual(eu.status, HttpStatus.OK, eu.text.slice(0, 300));
     assert.strictEqual(eu.body.level, "continent");
     assert.strictEqual(eu.body.continent.name, "Europe");
     assert.ok(eu.body.countries.every(function (c) {
@@ -168,7 +169,7 @@ async function everyWindowAndLevel() {
   const fr = await api("window=30d&country=fr");
   check("a country: its cities, each at or over the minimum, and what was " +
         "held back", function () {
-          assert.strictEqual(fr.status, 200, fr.text.slice(0, 300));
+          assert.strictEqual(fr.status, HttpStatus.OK, fr.text.slice(0, 300));
           const v = fr.body;
           assert.strictEqual(v.level, "country");
           assert.strictEqual(v.country.iso, "FR");
@@ -190,7 +191,8 @@ async function theRefusals() {
                    "country=FR&continent=asia"]) {
     const r = await api(q);
     check(q + " is refused", function () {
-      assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+        300));
     });
   }
   log.debug("Leaving theRefusals().");
@@ -213,7 +215,7 @@ async function thePage(consoleClient) {
   const outlines = await call("GET", base + "/admin/geo-outlines.json");
   check("/admin/geo-outlines.json answers the country outlines, with no " +
         "token", function () {
-          assert.strictEqual(outlines.status, 200,
+          assert.strictEqual(outlines.status, HttpStatus.OK,
                              outlines.text.slice(0, 300));
           assert.ok(outlines.body && Array.isArray(outlines.body.countries) &&
                     outlines.body.countries.length > 100,
@@ -222,7 +224,8 @@ async function thePage(consoleClient) {
   const world = await consoleClient.get("/admin/geolocation?window=30d");
   check("the answer carries the map as data for the console to lay out",
         function () {
-          assert.strictEqual(world.status, 200, world.text.slice(0, 300));
+          assert.strictEqual(world.status, HttpStatus.OK, world.text.slice(0,
+            300));
           const map = world.body.drawing && world.body.drawing.map;
           assert.ok(map, "no drawing.map in the answer");
           assert.strictEqual(map.level, "world", JSON.stringify(map.level));
@@ -255,7 +258,7 @@ async function thePage(consoleClient) {
   const fr = await consoleClient.get("/admin/geolocation?country=FR");
   check("a country's page has the zoom trail back through its continent",
         function () {
-          assert.strictEqual(fr.status, 200, fr.text.slice(0, 300));
+          assert.strictEqual(fr.status, HttpStatus.OK, fr.text.slice(0, 300));
           assert.ok(fr.text.indexOf('id="geo-zoom-continent"') >= 0 &&
                     fr.text.indexOf('id="geo-zoom-world"') >= 0,
                     "no zoom trail");
@@ -265,7 +268,8 @@ async function thePage(consoleClient) {
   const viaApi = await api("window=7d");
   check("?format=json is the management API's answer (rule 7)",
         function () {
-          assert.strictEqual(json.status, 200, json.text.slice(0, 300));
+          assert.strictEqual(json.status, HttpStatus.OK, json.text.slice(0,
+            300));
           ["window", "level", "minimumCount", "continents"]
             .forEach(function (k) {
               assert.deepStrictEqual(json.body[k], viaApi.body[k], k);
@@ -274,7 +278,8 @@ async function thePage(consoleClient) {
   const bad = await consoleClient.get("/admin/geolocation?continent=" +
                                       "atlantis");
   check("a refused query is a 400 answer", function () {
-    assert.strictEqual(bad.status, 400, bad.text.slice(0, 300));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, bad.text.slice(0,
+      300));
   });
   log.debug("Leaving thePage().");
 }

@@ -49,6 +49,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -123,7 +124,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -228,7 +229,7 @@ async function issue(realm, clientId) {
     body: new URLSearchParams({ grant_type: "password", username: PERSON,
       password: SECRET, scope: "openid", client_id: clientId || "jch-rs",
       client_secret: SECRET }).toString() });
-  assert.strictEqual(r.status, 200, "the token endpoint in " + realm +
+  assert.strictEqual(r.status, HttpStatus.OK, "the token endpoint in " + realm +
                      " answered " + r.status + " " + r.raw.slice(0, 400));
   log.debug("Leaving issue().");
   return r.body;
@@ -250,7 +251,7 @@ async function issueCertified(realm) {
 async function configRow(realm, key) {
   log.debug("Entering configRow(). " + key);
   const r = await send(base + "/realm/" + realm + "/admin-api/config");
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   let found = null;
   const walk = function (node) {
     if (found || !node || typeof node !== "object") {
@@ -290,7 +291,8 @@ async function test() {
     { id: REALM_A, key: "oauth2.accessTokenCertificateHeader",
       value: "jwk" });
   check("A. a value outside none, x5c, x5u and both is refused", function () {
-    assert.ok(bogus.status >= 400 || (bogus.body && bogus.body.ok === false),
+    assert.ok(bogus.status >= HttpStatus.BAD_REQUEST || (bogus.body && bogus
+      .body.ok === false),
               bogus.status + " " + bogus.raw.slice(0, 300));
   });
 
@@ -315,7 +317,7 @@ async function test() {
   const pems = pemsIn(fetched.raw);
   check("B4. the x5u address answers application/pem-certificate-chain, " +
         "no-store", function () {
-    assert.strictEqual(fetched.status, 200);
+    assert.strictEqual(fetched.status, HttpStatus.OK);
     assert.ok(/application\/pem-certificate-chain/.test(
       fetched.headers.get("content-type")), fetched.headers.get(
       "content-type"));
@@ -336,7 +338,7 @@ async function test() {
       assert.strictEqual(certs[i].issuer, certs[i + 1].subject);
       assert.ok(certs[i].verify(certs[i + 1].publicKey), "link " + i);
     }
-    assert.strictEqual(rootAnswer.status, 200);
+    assert.strictEqual(rootAnswer.status, HttpStatus.OK);
     assert.strictEqual(b64Of(pems[3]), rootB64,
                        "the last certificate is not this service's Root");
   });
@@ -421,7 +423,7 @@ async function test() {
   check("D4. the realm's chain answers in its own scope, and 404 answers " +
         "it in another scope, a value that is not a SHA-256 and a SHA-256 " +
         "of nothing", function () {
-    assert.strictEqual(realmChain.status, 200);
+    assert.strictEqual(realmChain.status, HttpStatus.OK);
     assert.strictEqual(pemsIn(realmChain.raw).length, 4);
     assert.deepStrictEqual([crossScope.status, notHex.status, unknown.status],
                            [404, 404, 404]);

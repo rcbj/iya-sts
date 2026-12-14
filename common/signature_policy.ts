@@ -66,6 +66,7 @@ import bunyan = require('bunyan');
 import config = require('./config');
 import mode = require('./mode');
 import algorithmRegistry = require('./crypto_impl/algorithm_registry');
+import asyncHooks = require('async_hooks');
 
 const log = bunyan.createLogger({
   name: 'signature_policy',
@@ -81,9 +82,13 @@ interface Cause {
   message: string;
 }
 
-// What a signature is for, where that changes the answer.
+// What a signature is for, where that changes the answer. `chosenBy`
+// (#2686) names the setting an administrator chose the algorithm in, where
+// that is not the surface's own list: a status-list CWT is signed in
+// `oid4vci.credentialSigningAlgorithm`, the credentials' algorithm.
 interface SignContext {
   idToken?: boolean;
+  chosenBy?: string;
 }
 
 // The setting holding each surface's list, and its code when it refuses.
@@ -106,6 +111,35 @@ const LISTS: Record<string, any> = {
 
 // The surfaces `keys.pqcOnly` narrows.
 const PQC_ONLY_SURFACES = ['jose', 'cose', 'xml', 'di'];
+
+// ---------------------------------------------------------------------------
+// THE XML SURFACES, EACH CONFIGURED ON ITS OWN (#2696, rcbj's decision 6 of
+// 2026-12-12). WS-Trust, SAML 2.0, SAML 1.1 and WS-Federation sign, verify,
+// encrypt and decrypt XML through the same functions in `crypto.js`, and
+// until #2696 one setting chose the signature for all four. A composite —
+// ML-DSA-65-ES384 or ML-DSA-87-ES384 signing, a composite ML-KEM encrypting —
+// is ENABLED PER SURFACE, never by one switch for every XML surface: only
+// where `<surface>.xmlComposites` lists it is it signed with, accepted,
+// encrypted to or decrypted from, and `<surface>.signatureAlgorithm` (empty:
+// `saml.signatureAlgorithm`, as before) is where a surface chooses its
+// signature.
+//
+// WHICH SURFACE A CALL IS ON IS AMBIENT, as the realm is: each surface's
+// routes run inside `xmlSurfaceHandler()`, so a SAML 2.0 assertion signed for
+// a WS-Trust RSTR, a WS-Federation sign-in response or a SAML 2.0 response is
+// signed under the surface that asked, through the same builder. Code outside
+// those routes — a federation relationship, the console, a scheduler job —
+// is on no XML surface, and no composite is enabled there. The four
+// identifiers are this service's own and provisional
+// (`algorithm_registry.js`, PROVISIONAL_XML).
+// ---------------------------------------------------------------------------
+const XML_SURFACES: Record<string, string> = {
+  wstrust: 'WS-Trust',
+  saml2: 'SAML 2.0',
+  saml11: 'SAML 1.1',
+  wsfed: 'WS-Federation'
+};
+const xmlSurfaceStore = new asyncHooks.AsyncLocalStorage<string>();
 
 // The XML DigestMethods by label, as `acceptXmlDigestCause()` is asked: built
 // once at load from the registry, a leaf, and never written after.
@@ -256,6 +290,27 @@ class SignaturePolicy {
   }
 
   /**
+   * Says whether the surface's configured sign list NAMES an algorithm
+   * (#2686): what an offer of a post-quantum algorithm waits for. An empty
+   * list names nothing, whatever it signs with.
+   *
+   * @param surface - the surface
+   * @param alg - the surface's name for it, or its row id
+   * @returns true where the list names it
+   */
+  static signListNames(surface: Surface, alg: string): boolean {
+    log.debug("Entering SignaturePolicy.signListNames(). " + surface + " " +
+              alg);
+    const lists = LISTS[surface];
+    const row = SignaturePolicy.rowOf(surface, String(alg));
+    const list = lists && lists.sign
+      ? SignaturePolicy.parsed(config.value(lists.sign)) : [];
+    const out = !!list && list.indexOf(row ? row.id : String(alg)) >= 0;
+    log.debug("Leaving SignaturePolicy.signListNames(). " + out);
+    return out;
+  }
+
+  /**
    * Why the ambient realm may not sign with an algorithm.
    *
    * @param surface - the surface
@@ -271,6 +326,11 @@ class SignaturePolicy {
       return null;
     }
     const row = SignaturePolicy.rowOf(surface, name);
+    // A COMPOSITE XML SIGNATURE (#2696) is its surface's choice and no other
+    // list's: the realm-wide lists never name one.
+    if (surface === 'xml' && row && row.pqc === 'composite') {
+      return SignaturePolicy.xmlCompositeCause(row.id);
+    }
     if (surface === 'httpsig') {
       return row && row.pqc !== null && !SignaturePolicy.postQuantumOn()
         ? { code: 'STS-KEYS-0177',
@@ -299,7 +359,15 @@ class SignaturePolicy {
                  message: 'this realm does not sign with ' + name +
                    ': keys.postQuantumSigning is off.' };
       }
-      if (!ids) {
+      // OR WHERE ANOTHER SETTING AN ADMINISTRATOR SET CHOSE IT (#2686): a
+      // status-list CWT is signed with the key and algorithm of the
+      // credentials it describes (draft-ietf-oauth-status-list section
+      // 11.3), so a realm whose `oid4vci.credentialSigningAlgorithm` is a
+      // composite has chosen it there, and asking for it again here would
+      // leave the CWT unsigned under an empty list that means "what each
+      // use case does today". A list that NAMES other algorithms still
+      // refuses it, above.
+      if (!ids && !(context && context.chosenBy)) {
         return { code: lists.signCode,
                  message: 'this realm does not sign with ' + name + ': its ' +
                    'COSE identifier is provisional, so it is signed with ' +
@@ -338,6 +406,114 @@ class SignaturePolicy {
   }
 
   /**
+   * The XML surfaces, by the prefix of each one's settings, with the name a
+   * page shows (#2696).
+   *
+   * @returns `{ wstrust, saml2, saml11, wsfed }` to their names
+   */
+  static xmlSurfaces(): Record<string, string> {
+    return Object.assign({}, XML_SURFACES);
+  }
+
+  /**
+   * Runs a function on an XML surface (#2696): every signature, verification,
+   * encryption and decryption inside it, awaited ones included, is that
+   * surface's.
+   *
+   * @param surface - `wstrust`, `saml2`, `saml11` or `wsfed`
+   * @param fn - what to run
+   * @returns what it returns
+   */
+  static withXmlSurface<T>(surface: string, fn: () => T): T {
+    log.debug("Entering SignaturePolicy.withXmlSurface(). " + surface);
+    if (!XML_SURFACES[String(surface)]) {
+      log.debug("Leaving SignaturePolicy.withXmlSurface(). Not one.");
+      // error-code: none — a programming error; the four are fixed
+      throw new Error('"' + surface + '" is not an XML surface; they are ' +
+                      Object.keys(XML_SURFACES).join(', ') + '.');
+    }
+    log.debug("Leaving SignaturePolicy.withXmlSurface().");
+    return xmlSurfaceStore.run(String(surface), fn);
+  }
+
+  /**
+   * An express middleware that puts every request under its paths on an XML
+   * surface (#2696). A surface registers it ahead of its own routes, so it
+   * covers them and nothing registered before them.
+   *
+   * @param surface - the surface
+   * @returns the middleware
+   */
+  static xmlSurfaceMiddleware(surface: string):
+    (req: any, res: any, next: () => void) => void {
+    log.debug("Entering SignaturePolicy.xmlSurfaceMiddleware(). " + surface);
+    if (!XML_SURFACES[String(surface)]) {
+      log.debug("Leaving SignaturePolicy.xmlSurfaceMiddleware(). Not one.");
+      // error-code: none — a programming error; the four are fixed
+      throw new Error('"' + surface + '" is not an XML surface.');
+    }
+    log.debug("Leaving SignaturePolicy.xmlSurfaceMiddleware().");
+    // A HOT PATH, on every request to the surface: no Entering/Leaving pair.
+    return function onXmlSurface(req: any, res: any,
+                                 next: () => void): void {
+      xmlSurfaceStore.run(String(surface), next);
+    };
+  }
+
+  /**
+   * @returns the XML surface the current call is on, or '' outside every one
+   */
+  static xmlSurface(): string {
+    return xmlSurfaceStore.getStore() || '';
+  }
+
+  /**
+   * The composites an XML surface enables (#2696): `<surface>.xmlComposites`,
+   * each a name `algorithm_registry.js`'s PROVISIONAL_XML gives an
+   * identifier.
+   *
+   * @param surface - the surface; the ambient one when absent
+   * @returns the names it lists, none outside every surface
+   */
+  static xmlComposites(surface?: string): string[] {
+    const which = String(surface || SignaturePolicy.xmlSurface());
+    if (!XML_SURFACES[which]) {
+      return [];
+    }
+    const known = algorithmRegistry.provisionalXmlIds().ids;
+    return SignaturePolicy.parsed(config.value(which + '.xmlComposites'))
+      .filter(function (name: string) {
+        return Object.prototype.hasOwnProperty.call(known, name);
+      });
+  }
+
+  /**
+   * Why the ambient XML surface may not sign, accept, encrypt to or decrypt
+   * from a composite (#2696).
+   *
+   * @param name - the composite's name: `ML-DSA-65-ES384`, `ML-DSA-87-ES384`,
+   *   `ml-kem-768-x25519`, `ml-kem-768-p256` or `ml-kem-1024-p384`
+   * @returns the cause, or null where its surface lists it
+   */
+  static xmlCompositeCause(name: string): Cause | null {
+    const surface = SignaturePolicy.xmlSurface();
+    if (!surface) {
+      return { code: 'STS-KEYS-0296',
+               message: name + ' is a composite whose XML identifier is ' +
+                 'provisional, and it is enabled per XML surface ' +
+                 '(wstrust, saml2, saml11 or wsfed .xmlComposites); this is ' +
+                 'none of them.' };
+    }
+    if (SignaturePolicy.xmlComposites(surface).indexOf(String(name)) < 0) {
+      return { code: 'STS-KEYS-0296',
+               message: name + ' is a composite whose XML identifier is ' +
+                 'provisional, and ' + XML_SURFACES[surface] + ' does not ' +
+                 'use it: ' + surface + '.xmlComposites does not list it.' };
+    }
+    return null;
+  }
+
+  /**
    * Why the ambient realm may not accept a signature in an algorithm. Asked
    * before any key operation.
    *
@@ -350,6 +526,9 @@ class SignaturePolicy {
     const row = algorithmRegistry.bySpelling(surface, name);
     if (!row) {
       return null;
+    }
+    if (surface === 'xml' && row.pqc === 'composite') {
+      return SignaturePolicy.xmlCompositeCause(row.id);
     }
     if ((surface === 'jose' || surface === 'httpsig') && row.pqc !== null &&
         !SignaturePolicy.postQuantumOn()) {

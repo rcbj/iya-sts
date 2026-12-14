@@ -61,6 +61,7 @@
 
 const QRCode = require("qrcode");
 const util = require("./companion_util.js");
+const HttpStatus = require('../common/http_status');
 
 const log = util.logger("demo_oid4vc");
 const esc = util.esc;
@@ -248,7 +249,7 @@ class Oid4vcDemo {
   async verifierPage(res, ctx) {
     log.debug("Entering Oid4vcDemo.verifierPage().");
     const r = await this.sts.adminApi("GET", "/verifier-request");
-    if (r.status !== 200 || !r.json) {
+    if (r.status !== HttpStatus.OK || !r.json) {
       util.sendError(res, 502, "The Verifier is not answering",
                      "GET /admin-api/verifier-request answered HTTP " +
                      r.status + ".");
@@ -310,8 +311,9 @@ class Oid4vcDemo {
       asked.redirect_uri = this.completionUrl();
     }
     const r = await this.sts.adminApi("POST", "/verifications/start", asked);
-    if (r.status !== 200 || !r.json || !r.json.ok) {
-      util.sendError(res, r.status >= 400 && r.status < 500 ? 400 : 502,
+    if (r.status !== HttpStatus.OK || !r.json || !r.json.ok) {
+      util.sendError(res, r.status >= HttpStatus.BAD_REQUEST && r
+        .status < HttpStatus.INTERNAL_SERVER_ERROR ? 400 : 502,
                      "The verification did not start",
                      ((r.json && r.json.errors) || [r.text.slice(0, 300)])
                        .join(" "));
@@ -362,10 +364,11 @@ class Oid4vcDemo {
     }
     const r = await this.sts.adminApi("GET", "/verifications?state=" +
                                       encodeURIComponent(latest.state));
-    const found = r.status === 200 && r.json ? r.json : null;
+    const found = r.status === HttpStatus.OK && r.json ? r.json : null;
     if (!found) {
-      util.sendError(res, r.status === 404 ? 404 : 502, "The Bar Door",
-                     r.status === 404
+      util.sendError(res, r.status === HttpStatus.NOT_FOUND ? 404 : 502,
+                     "The Bar Door",
+                     r.status === HttpStatus.NOT_FOUND
                        ? "The Verifier no longer holds this presentation: " +
                          "it expired. Start another."
                        : "GET /admin-api/verifications answered HTTP " +

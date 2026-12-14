@@ -49,6 +49,7 @@ const crypto = require('crypto');
 const log = require('bunyan').createLogger({
   name: 'admin_api_nominated_actor',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ldap = require('../ldap/ldap_server');
 const audit = require('../common/audit');
@@ -202,7 +203,7 @@ async function run(t) {
 
       const nominated = await callHandler(users, 'set-password',
         { user: user, generate: true, actor: NOMINATED }, SUBJECT);
-      t.check(nominated.status === 200 && nominated.body &&
+      t.check(nominated.status === HttpStatus.OK && nominated.body &&
               nominated.body.ok === true,
               'set-password with a body actor naming somebody else succeeds',
               JSON.stringify({ status: nominated.status,
@@ -216,7 +217,7 @@ async function run(t) {
 
       const omitted = await callHandler(users, 'set-password',
         { user: user, generate: true }, SUBJECT);
-      t.check(omitted.status === 200 && omitted.body &&
+      t.check(omitted.status === HttpStatus.OK && omitted.body &&
               omitted.body.ok === true,
               'set-password that omits actor succeeds',
               JSON.stringify({ status: omitted.status,
@@ -231,7 +232,8 @@ async function run(t) {
 
       const saved = await callHandler(policies, 'save-passkey-policy',
         passkeyBody(profile, stamp, NOMINATED), SUBJECT);
-      t.check(saved.status === 200 && saved.body && saved.body.ok === true,
+      t.check(saved.status === HttpStatus.OK && saved.body && saved.body
+        .ok === true,
               'a passkey-policy save with a body actor naming somebody ' +
               'else succeeds',
               JSON.stringify({ status: saved.status,
@@ -246,7 +248,8 @@ async function run(t) {
       againBody.recoveryAssurance = 'operator-only';
       const again = await callHandler(policies, 'save-passkey-policy',
                                       againBody, SUBJECT);
-      t.check(again.status === 200 && again.body && again.body.ok === true,
+      t.check(again.status === HttpStatus.OK && again.body && again.body
+        .ok === true,
               'a passkey-policy save that omits actor succeeds',
               JSON.stringify({ status: again.status,
                                errors: again.body && again.body.errors }));

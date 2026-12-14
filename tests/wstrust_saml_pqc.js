@@ -51,6 +51,7 @@ delete process.env.CONFIG_FILE;
 const childProcess = require('child_process');
 const nodeCrypto = require('crypto');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_WSTRUST_SAML_PQC_CHILD';
@@ -533,20 +534,20 @@ async function childBody() {
   };
   let r = await ask('development', sealedBody(envelope({ who: 'pqalice' }),
                                               false));
-  t.check(r.status === 200 && />pqalice</.test(String(r.body)),
+  t.check(r.status === HttpStatus.OK && />pqalice</.test(String(r.body)),
           'C1. a request whose Body is encrypted to the application\'s ' +
           'ML-KEM-768 key, in this service\'s form, is answered', brief(r));
   r = await ask('development', sealedBody(envelope({ who: 'pqalice' }), true));
-  t.check(r.status === 200 && />pqalice</.test(String(r.body)),
+  t.check(r.status === HttpStatus.OK && />pqalice</.test(String(r.body)),
           'C2. and in the engine\'s form, its recipient a ' +
           'DEREncodedKeyValue', brief(r));
   r = await ask('product', signedBy(envelope({ certPem: signing.certPem })));
-  t.check(r.status === 200 && />pqalice</.test(String(r.body)),
+  t.check(r.status === HttpStatus.OK && />pqalice</.test(String(r.body)),
           'C3. product: a request signed with ML-DSA-65 authenticates the ' +
           'person', brief(r));
   r = await ask('product', signedBy(sealedBody(envelope(
     { certPem: signing.certPem }), false)));
-  t.check(r.status === 200 && />pqalice</.test(String(r.body)),
+  t.check(r.status === HttpStatus.OK && />pqalice</.test(String(r.body)),
           'C4. product: signed with ML-DSA-65 over a Body encrypted to ' +
           'ML-KEM-768', brief(r));
 
@@ -589,7 +590,7 @@ async function childBody() {
     const v = pem ? stsCrypto.verifyWsSecuritySignature(String(r.body),
                                                          { certPem: pem })
                   : { ok: false, why: 'no token' };
-    t.check(r.status === 200 && v.ok &&
+    t.check(r.status === HttpStatus.OK && v.ok &&
             String(r.body).indexOf('Algorithm="' + MORE + 'ml-dsa-65"') > 0 &&
             String(r.body).indexOf('Algorithm="' + SHA384 + '"') > 0 &&
             new nodeCrypto.X509Certificate(pem).publicKey
@@ -639,10 +640,11 @@ async function childBody() {
   for (const m of ['development', 'product']) {
     r = await ask(m, signedBy(envelope({ certPem: signing.certPem })));
     const body = String(r.body);
-    const open = r.status === 200 ? opened(body) : { xml: '', why: '' };
+    const open = r.status === HttpStatus.OK ? opened(body) : { xml: '', why:
+      '' };
     const v = open.xml ? stsCrypto.verifyWsSecuritySignature(open.xml,
       { certPem: tokenPemOf(open.xml) }) : { ok: false };
-    t.check(r.status === 200 && /<xenc:EncryptedData/.test(body) &&
+    t.check(r.status === HttpStatus.OK && /<xenc:EncryptedData/.test(body) &&
             body.indexOf('Algorithm="' + MORE + 'ml-kem-768"') > 0 &&
             !/>pqalice</.test(body) && open.keyTransport === 'ml-kem-768' &&
             />pqalice</.test(open.xml) && v.ok,

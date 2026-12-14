@@ -38,6 +38,7 @@
 
 const util = require("./peer_util.js");
 const jwt = require("./peer_jwt.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = util.logger("peer_bcl");
 
@@ -53,7 +54,8 @@ async function configurationOf(tenant) {
   }
   const url = tenant.realmBase + "/.well-known/openid-configuration";
   const r = await util.outbound("GET", url, { ca: tenant.serviceCaPem });
-  if (r.status !== 200 || !r.json || !r.json.issuer || !r.json.jwks_uri) {
+  if (r.status !== HttpStatus.OK || !r.json || !r.json.issuer || !r.json
+    .jwks_uri) {
     log.debug("Leaving configurationOf(). " + r.status);
     throw new Error("the OpenID configuration at " + url + " answered " +
                     r.status);
@@ -66,11 +68,12 @@ async function configurationOf(tenant) {
 
 function refusal(tenant, description, seen) {
   log.debug("Entering refusal().");
-  tenant.record("bcl", Object.assign({ ok: false, status: 400,
+  tenant.record("bcl", Object.assign({ ok: false, status:
+                                     HttpStatus.BAD_REQUEST,
                                        error: "invalid_request",
                                        description: description }, seen));
   log.debug("Leaving refusal().");
-  return { status: 400, body: { error: "invalid_request",
+  return { status: HttpStatus.BAD_REQUEST, body: { error: "invalid_request",
                                 error_description: description },
            headers: { "Cache-Control": "no-store" } };
 }
@@ -169,9 +172,10 @@ async function logout(tenant, request) {
   if (tenant.bcl.jtis.size > MAX_JTIS) {
     tenant.bcl.jtis.delete(tenant.bcl.jtis.keys().next().value);
   }
-  tenant.record("bcl", Object.assign({ ok: true, status: 200 }, seen));
+  tenant.record("bcl", Object.assign({ ok: true, status: HttpStatus.OK },
+                                     seen));
   log.debug("Leaving logout(). Accepted.");
-  return { status: 200, body: null,
+  return { status: HttpStatus.OK, body: null,
            headers: { "Cache-Control": "no-store" } };
 }
 

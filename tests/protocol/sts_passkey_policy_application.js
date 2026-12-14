@@ -39,6 +39,7 @@
 const assert = require("assert");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -109,7 +110,8 @@ async function created(identifier, fields, protocols) {
   const r = await call("POST", "/applications/create", {
     identifier: identifier, name: identifier, protocols: protocols || [],
     fields: fields || {} });
-  assert.strictEqual(r.status, 200, "creating " + identifier + " answered " +
+  assert.strictEqual(r.status, HttpStatus.OK, "creating " + identifier +
+                     " answered " +
                      r.status + " " + String(r.raw).slice(0, 300));
   log.debug("Leaving created().");
 }
@@ -120,7 +122,7 @@ async function saveNamed(defaults, name, selectors) {
   log.debug("Entering saveNamed(). " + name);
   const r = await call("POST", "/policies/save-passkey-policy",
                        Object.assign({ profile: name }, defaults, selectors));
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
             "saving the named passkey policy " + name + " answered " +
             r.status + " " + String(r.raw).slice(0, 400));
   log.debug("Leaving saveNamed().");
@@ -130,7 +132,8 @@ async function pageOf(identifier) {
   log.debug("Entering pageOf(). " + identifier);
   const r = await call("GET", "/applications?application=" +
                        encodeURIComponent(identifier));
-  assert.strictEqual(r.status, 200, "reading " + identifier + " answered " +
+  assert.strictEqual(r.status, HttpStatus.OK, "reading " + identifier +
+                     " answered " +
                      r.status + " " + String(r.raw).slice(0, 300));
   log.debug("Leaving pageOf().");
   return r.body;
@@ -143,17 +146,18 @@ async function test() {
     body: JSON.stringify({ id: REALM, domain: DOMAIN,
                            name: "passkey policy on applications (#609)" })
   });
-  assert.strictEqual(made.status, 200, "creating the realm " + REALM +
+  assert.strictEqual(made.status, HttpStatus.OK, "creating the realm " + REALM +
     " answered " + made.status + " " + (await made.text()).slice(0, 300));
   await created(APP, { oauthClientId: CLIENT }, ["oauth2"]);
   await created(OTHER);
   await created(LONE);
   const group = await call("POST", "/groups/create", { group: GROUP });
-  assert.strictEqual(group.status, 200, "creating the group answered " +
+  assert.strictEqual(group.status, HttpStatus.OK,
+                     "creating the group answered " +
                      group.status + " " + String(group.raw).slice(0, 300));
 
   const policies = await call("GET", "/policies");
-  assert.ok(policies.status === 200 && policies.body.passkey &&
+  assert.ok(policies.status === HttpStatus.OK && policies.body.passkey &&
             Array.isArray(policies.body.passkey.fields),
             "GET /policies answered " + policies.status + " " +
             String(policies.raw).slice(0, 300));
@@ -192,10 +196,13 @@ async function test() {
     group: GROUP, attribute: "stsPasskeyPolicy", policy: "ghost-" + TAG });
   check("A. AN APPLICATION AND A GROUP NAME A POLICY THE REALM HOLDS, AND " +
         "ONLY ONE IT HOLDS", function () {
-    assert.strictEqual(pointed.status, 200, String(pointed.raw).slice(0, 300));
-    assert.strictEqual(ghost.status, 400, String(ghost.raw).slice(0, 300));
-    assert.strictEqual(grouped.status, 200, String(grouped.raw).slice(0, 300));
-    assert.strictEqual(groupGhost.status, 400,
+    assert.strictEqual(pointed.status, HttpStatus.OK, String(pointed.raw)
+      .slice(0, 300));
+    assert.strictEqual(ghost.status, HttpStatus.BAD_REQUEST, String(ghost.raw)
+      .slice(0, 300));
+    assert.strictEqual(grouped.status, HttpStatus.OK, String(grouped.raw)
+      .slice(0, 300));
+    assert.strictEqual(groupGhost.status, HttpStatus.BAD_REQUEST,
                        String(groupGhost.raw).slice(0, 300));
   });
 
@@ -236,7 +243,8 @@ async function test() {
   const held = await call("POST", "/policies/reset-passkey-policy",
                           { profile: BYGROUP });
   check("D. A POLICY A GROUP NAMES IS NOT DELETED", function () {
-    assert.strictEqual(held.status, 400, String(held.raw).slice(0, 300));
+    assert.strictEqual(held.status, HttpStatus.BAD_REQUEST, String(held.raw)
+      .slice(0, 300));
     assert.ok(String(held.raw).indexOf(GROUP) >= 0,
               String(held.raw).slice(0, 300));
   });
@@ -246,7 +254,8 @@ async function test() {
       postQuantumRequired: "registration-and-sign-in" }));
   check("CLASSICAL-ONLY CANNOT BE SAVED BESIDE A POST-QUANTUM REQUIRED " +
         "POLICY", function () {
-    assert.strictEqual(conflict.status, 400, String(conflict.raw).slice(0, 300));
+    assert.strictEqual(conflict.status, HttpStatus.BAD_REQUEST, String(conflict
+      .raw).slice(0, 300));
     assert.ok(JSON.stringify(conflict.body).indexOf("registrationMode") >= 0,
       JSON.stringify(conflict.body).slice(0, 400));
   });

@@ -147,6 +147,7 @@ import outbound = require('../oauth-oidc/outbound_delivery');
 // `mail` ignores case as an LDAP search of the same entries does. A leaf.
 import LdapMatching = require('../ldap/ldap_matching');
 import truststores = require('../common/truststores');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -2059,7 +2060,8 @@ class ScimClients {
         }
       }
       const status = Number(answer.status) || 0;
-      const ok = status >= 200 && status < 300;
+      const ok = status >= HttpStatus.OK &&
+        status < HttpStatus.MULTIPLE_CHOICES;
       // RFC 7644 section 3.12's Error body, read only on a failure: its
       // `status` may be a string or a number, and its scimType is what three
       // of the client's decisions turn on (tooMany, uniqueness, invalidVers).
@@ -2262,7 +2264,8 @@ class ScimClients {
       }
       const answer = await this.exchange(target, method, headers, text, tls,
                                          pace);
-      if (answer.status === 401 && c.authMethod === 'oauth2' && round === 0) {
+      if (answer.status === HttpStatus.UNAUTHORIZED && c
+        .authMethod === 'oauth2' && round === 0) {
         log.debug("ScimClients.request(): 401 on a cached token; once more " +
                   "with a fresh one.");
         continue;
@@ -2560,7 +2563,8 @@ class ScimClients {
     // and says nothing about the service provider, so it pauses nobody.
     const cell = !!answer && answer.kind === 'cell';
     const retry = network || cell || Rules.retryable(status);
-    const struggling = network || status === 429 || status >= 500;
+    const struggling = network || status === HttpStatus.TOO_MANY_REQUESTS ||
+      status >= HttpStatus.INTERNAL_SERVER_ERROR;
     let retryAfterMs = 0;
     const header = answer && answer.headers && answer.headers['retry-after'];
     if (header) {
@@ -2592,9 +2596,11 @@ class ScimClients {
       code = 'STS-SCIMC-0002';
     } else if (answer.kind === 'build') {
       code = 'STS-SCIMC-0004';
-    } else if (answer.status === 401 || answer.status === 403) {
+    } else if (answer.status === HttpStatus.UNAUTHORIZED || answer
+      .status === HttpStatus.FORBIDDEN) {
       code = 'STS-SCIMC-0009';
-    } else if (answer.status >= 400 && answer.status < 500 &&
+    } else if (answer.status >= HttpStatus.BAD_REQUEST && answer
+      .status < HttpStatus.INTERNAL_SERVER_ERROR &&
                !Rules.retryable(answer.status)) {
       code = 'STS-SCIMC-0007';
     }
@@ -2660,7 +2666,8 @@ class ScimClients {
     const idle = await this.nothingToSend(c, row);
     if (idle) {
       log.debug("Leaving ScimClients.sendInRealm(). Nothing to send.");
-      return { ok: true, status: 200, kind: '', judgement: { ok: true } };
+      return { ok: true, status: HttpStatus.OK, kind: '', judgement: { ok:
+        true } };
     }
     const disc = await this.discovery(c);
     if (!disc.ok && disc.answer &&
@@ -2680,7 +2687,7 @@ class ScimClients {
     if (outcome.ok) {
       this.notePause(row, false, true, 0);
       log.debug("Leaving ScimClients.sendInRealm(). Delivered.");
-      return { ok: true, status: outcome.status || 200, kind: '',
+      return { ok: true, status: outcome.status || HttpStatus.OK, kind: '',
                judgement: { ok: true } };
     }
     log.debug("Leaving ScimClients.sendInRealm(). Failed.");
@@ -2798,7 +2805,7 @@ class ScimClients {
   // body says so.
   private static isTooMany(answer: Json): boolean {
     helpers.log.debug("Entering ScimClients.isTooMany().");
-    const answer2 = !!answer && answer.status === 400 &&
+    const answer2 = !!answer && answer.status === HttpStatus.BAD_REQUEST &&
                     answer.scimType === 'tooMany';
     helpers.log.debug("Leaving ScimClients.isTooMany(). " + answer2);
     return answer2;
@@ -2809,8 +2816,10 @@ class ScimClients {
   // answers to an If-Match it no longer holds.
   private static isStale(answer: Json): boolean {
     helpers.log.debug("Entering ScimClients.isStale().");
-    const stale = !!answer && (answer.status === 412 ||
-      (answer.status === 400 && answer.scimType === 'invalidVers'));
+    const stale = !!answer && (answer
+      .status === HttpStatus.PRECONDITION_FAILED ||
+      (answer.status === HttpStatus.BAD_REQUEST && answer
+        .scimType === 'invalidVers'));
     helpers.log.debug("Leaving ScimClients.isStale(). " + stale);
     return stale;
   }
@@ -2847,7 +2856,7 @@ class ScimClients {
       version = ScimClients.etagOf(fresh);
     }
     log.debug("Leaving ScimClients.writeKnown(). Stale too often.");
-    return { ok: false, status: 412, kind: 'status',
+    return { ok: false, status: HttpStatus.PRECONDITION_FAILED, kind: 'status',
              code: 'STS-SCIMC-0021',
              why: 'the ' + method + ' was refused as stale (HTTP 412 or ' +
                   'invalidVers) ' + (rounds + 1) + ' times' };
@@ -2923,7 +2932,8 @@ class ScimClients {
       return { ok: true, id: String(id), etag: ScimClients.etagOf(answer),
                created: true };
     }
-    if (answer.status !== 409 || answer.scimType !== 'uniqueness') {
+    if (answer.status !== HttpStatus.CONFLICT || answer
+      .scimType !== 'uniqueness') {
       // A 409 WITHOUT `uniqueness` is not "it is already there" (RFC 7644
       // section 3.12 gives 409 to uniqueness alone, but a service provider
       // may answer it to a conflict of its own): nothing is adopted on a
@@ -3100,7 +3110,7 @@ class ScimClients {
         // Through writeKnown(): If-Match, and a stale version re-read.
         const gone = await this.writeKnown(c, disc, 'DELETE', path, null,
                                            remote.etag || '');
-        if (!gone.ok && gone.status !== 404) {
+        if (!gone.ok && gone.status !== HttpStatus.NOT_FOUND) {
           log.debug("Leaving ScimClients.syncUser(). The delete failed.");
           return { ok: false, answer: gone };
         }
@@ -3109,11 +3119,12 @@ class ScimClients {
         return { ok: true, status: gone.status };
       }
       const off = await this.deactivate(c, disc, path, remote.etag || '');
-      if (!off.ok && off.status !== 404) {
+      if (!off.ok && off.status !== HttpStatus.NOT_FOUND) {
         log.debug("Leaving ScimClients.syncUser(). The deactivate failed.");
         return { ok: false, answer: off };
       }
-      this.writeLink(c, 'User', row.uuid, off.status === 404 ? null :
+      this.writeLink(c, 'User', row.uuid, off.status === HttpStatus.NOT_FOUND ?
+                     null :
         Object.assign({}, remote.link || {}, { remoteId: remote.id,
           etag: ScimClients.etagOf(off), inactive: true,
           dn: entry ? entry.dn : '', name: row.name || '' }));
@@ -3141,7 +3152,7 @@ class ScimClients {
       if (replaced.ok) {
         result = { ok: true, id: remote.id,
                    etag: ScimClients.etagOf(replaced) };
-      } else if (replaced.status !== 404) {
+      } else if (replaced.status !== HttpStatus.NOT_FOUND) {
         log.debug("Leaving ScimClients.syncUser(). The replace failed.");
         return { ok: false, answer: replaced };
       }
@@ -3205,7 +3216,7 @@ class ScimClients {
           encodeURIComponent(remote.id);
         const gone = await this.writeKnown(c, disc, 'DELETE', path, null,
                                            remote.etag || '');
-        if (!gone.ok && gone.status !== 404) {
+        if (!gone.ok && gone.status !== HttpStatus.NOT_FOUND) {
           log.debug("Leaving ScimClients.syncGroup(). The delete failed.");
           return { ok: false, answer: gone };
         }
@@ -3248,7 +3259,7 @@ class ScimClients {
                                 remote.etag || '');
       if (updated.ok) {
         result = { ok: true, id: remote.id, etag: ScimClients.etagOf(updated) };
-      } else if (updated.status !== 404) {
+      } else if (updated.status !== HttpStatus.NOT_FOUND) {
         log.debug("Leaving ScimClients.syncGroup(). The update failed.");
         return { ok: false, answer: updated };
       }
@@ -3655,7 +3666,7 @@ class ScimClients {
         log.debug("Leaving ScimClients.groupByPatch(). Patched.");
         return { ok: true };
       }
-      if (patched.status !== 404 || round > 0) {
+      if (patched.status !== HttpStatus.NOT_FOUND || round > 0) {
         log.debug("Leaving ScimClients.groupByPatch(). The PATCH failed.");
         return { ok: false, answer: patched };
       }
@@ -3732,7 +3743,7 @@ class ScimClients {
       const path = disc.endpoints.Group + '/' + encodeURIComponent(remote.id);
       const out = await this.patchShare(c, disc, path,
         Object.assign({}, facts, { share: [] }), '', remote.etag || '');
-      if (!out.ok && out.status !== 404) {
+      if (!out.ok && out.status !== HttpStatus.NOT_FOUND) {
         log.debug("Leaving ScimClients.groupLeft(). The PATCH failed.");
         return { ok: false, answer: out };
       }
@@ -3795,7 +3806,7 @@ class ScimClients {
       const path = disc.endpoints.Group + '/' + encodeURIComponent(remote.id);
       const gone = await this.writeKnown(c, disc, 'DELETE', path, null,
                                          remote.etag || '');
-      if (!gone.ok && gone.status !== 404) {
+      if (!gone.ok && gone.status !== HttpStatus.NOT_FOUND) {
         log.debug("Leaving ScimClients.ownerLifecycle(). Not deleted.");
         return { ok: false, answer: gone };
       }
@@ -3857,7 +3868,7 @@ class ScimClients {
           encodeURIComponent(remote.id);
         const gone = await this.writeKnown(c, disc, 'DELETE', path, null,
                                            remote.etag || '');
-        if (!gone.ok && gone.status !== 404) {
+        if (!gone.ok && gone.status !== HttpStatus.NOT_FOUND) {
           log.debug("Leaving ScimClients.groupByMerge(). Not deleted.");
           return { ok: false, answer: gone };
         }
@@ -3884,7 +3895,7 @@ class ScimClients {
       if (replaced.ok) {
         result = { ok: true, id: remote.id,
                    etag: ScimClients.etagOf(replaced) };
-      } else if (replaced.status !== 404) {
+      } else if (replaced.status !== HttpStatus.NOT_FOUND) {
         log.debug("Leaving ScimClients.groupByMerge(). Not replaced.");
         return { ok: false, answer: replaced };
       }

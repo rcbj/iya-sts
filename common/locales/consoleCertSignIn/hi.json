@@ -56,6 +56,8 @@
   "listener.clientAuthDefault": "छोड़ा गया (optional)",
   "listener.clientAuthNote": "none कोई प्रमाणपत्र नहीं माँगता; optional माँगता है और बिना प्रमाणपत्र का हैंडशेक स्वीकार करता है; required ऐसे हैंडशेक को अस्वीकार करता है जिसमें क्लाइंट ट्रस्टस्टोर तक जुड़ने वाला प्रमाणपत्र न हो।",
   "listener.filesNote": "दोनों फ़ाइलें या कोई नहीं: उनके बिना इस रील्म का प्रमाणपत्र प्राधिकारी लिसनर का प्रमाणपत्र जारी करता है और उसका नवीनीकरण करता है।",
+  "listener.certificateAlgorithms": "प्रमाणपत्र एल्गोरिद्म",
+  "listener.certificateAlgorithmsNote": "प्रमाणपत्र फ़ाइलों के बिना: हर कुंजी के लिए एक जारी प्रमाणपत्र, अधिकतम एक RSA आकार और एक ECDSA वक्र — rsa, rsa-2048, rsa-3072, rsa-4096, ec-p256, ec-p384, ec-p521, ed25519, ed448, ml-dsa-44, ml-dsa-65, ml-dsa-87. ख़ाली होने पर ec-p256. हर क्लाइंट को वह मिलता है जिसे उसके हस्ताक्षर एल्गोरिद्म स्वीकार करते हैं।",
   "listener.tlsHeading": "अपनी TLS सेटिंग",
   "listener.tlsNote": "प्रति-लिसनर TLS सेटिंग उसके छोटे नाम (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, …) और उसके मान से। छोड़ी गई सेटिंग सेवा-व्यापी सेटिंग विरासत में लेती है।",
   "listener.tlsName": "सेटिंग",

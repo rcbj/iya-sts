@@ -43,6 +43,7 @@ const { usernameFor } = require("./random_username.js");
 const gnap = require("./gnap_client.js");
 const flowLib = require("./gnap_flow.js");
 const registry = require("./sts_applications.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -113,7 +114,7 @@ async function refusedAs(code, what, fn) {
   }
   check(what + " — request_denied, " + code, function () {
     h.refused(r, "request_denied", what);
-    assert.strictEqual(r.status, 403, r.text);
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text);
     assert.ok(after > before, "no new audit row carries " + code + ": " +
               before + " before, " + after + " after");
   });
@@ -125,7 +126,7 @@ async function newestAct(type) {
   log.debug("Entering newestAct().");
   const r = await h.apiGet(h.realmApi + "/delegation?protocol=GNAP&type=" +
                            encodeURIComponent(type));
-  assert.strictEqual(r.status, 200, String(r.raw).slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, String(r.raw).slice(0, 300));
   log.debug("Leaving newestAct().");
   return (r.body.acts || [])[0] || null;
 }
@@ -246,7 +247,7 @@ async function test() {
     act = await newestAct("gnap-impersonation");
     check("I1. development: the token is issued, and the act says it WOULD " +
           "HAVE BEEN REFUSED", function () {
-      assert.strictEqual(r.status, 200, r.text);
+      assert.strictEqual(r.status, HttpStatus.OK, r.text);
       assert.ok(r.json.access_token, r.text);
       assert.strictEqual(act.outcome, "issued", JSON.stringify(act));
       assert.ok(/WOULD HAVE BEEN REFUSED/.test(act.authorizedBy),
@@ -273,7 +274,7 @@ async function test() {
   check("I3. impersonation in the client's semantics and R on its " +
         "appAllowedToDelegateTo: issued in either mode, the token the " +
         "owner's and naming no actor", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     const claims = claimsOf(original);
     assert.strictEqual(claims.sub, ownerSubject);
     assert.strictEqual(claims.act, undefined, JSON.stringify(claims));
@@ -293,7 +294,7 @@ async function test() {
     access_token: { access: [right([RS.b])] } } });
   check("I5. the client acting as itself asks nothing and its token names " +
         "nobody", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(!r.json.subject, r.text);
     assert.strictEqual(claimsOf(r.json.access_token.value).sub, undefined);
   });
@@ -328,7 +329,7 @@ async function test() {
     act = await newestAct("gnap-derivation");
     check("II1. development: C derives for B with no relationship, issued " +
           "and recorded as would have been refused", function () {
-      assert.strictEqual(r.status, 200, r.text);
+      assert.strictEqual(r.status, HttpStatus.OK, r.text);
       assert.ok(/WOULD HAVE BEEN REFUSED/.test(act.authorizedBy),
                 act.authorizedBy);
     });
@@ -338,7 +339,7 @@ async function test() {
     ? r.json.access_token.value : "";
   check("II3. A derives for B (A's appAllowedToDelegateTo names B): about " +
         "the owner, for B, act naming A", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     const claims = claimsOf(derived);
     assert.strictEqual(claims.sub, ownerSubject);
     assert.strictEqual(claims.aud, B);
@@ -374,7 +375,7 @@ async function test() {
   r = await derive(B, derived, [right([RS.b])]);
   check("II8. at depth 2, B narrowing for itself: the chain nests, B over A",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.deepStrictEqual(claimsOf(r.json.access_token.value).act,
                            chainOf(B, A, IMP));
   });
@@ -386,7 +387,7 @@ async function test() {
   r = await h.apiGet(h.realmApi + "/delegation?protocol=GNAP");
   check("III1. GET /admin-api/delegation lists the GNAP acts of both kinds",
         function () {
-    assert.strictEqual(r.status, 200, String(r.raw).slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, String(r.raw).slice(0, 300));
     const types = (r.body.acts || []).map(function (one) { return one.type; });
     assert.ok(types.indexOf("gnap-impersonation") >= 0, types.join(","));
     assert.ok(types.indexOf("gnap-derivation") >= 0, types.join(","));

@@ -56,6 +56,7 @@
 const nodeCrypto = require("crypto");
 const util = require("./peer_util.js");
 const jwt = require("./peer_jwt.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = util.logger("peer_commands");
 
@@ -187,7 +188,8 @@ async function configurationOf(tenant) {
   }
   const url = tenant.realmBase + "/.well-known/openid-configuration";
   const r = await util.outbound("GET", url, { ca: tenant.serviceCaPem });
-  if (r.status !== 200 || !r.json || !r.json.issuer || !r.json.jwks_uri) {
+  if (r.status !== HttpStatus.OK || !r.json || !r.json.issuer || !r.json
+    .jwks_uri) {
     log.debug("Leaving configurationOf(). " + r.status);
     throw new Error("the OpenID configuration at " + url + " answered " +
                     r.status);
@@ -242,18 +244,19 @@ async function callBack(tenant, issuer, callbackToken, answer, command) {
       // Recorded below with the reason, after the last attempt.
       last = { status: 0, text: e.message };
     }
-    if (last.status !== 401 && last.status !== 0) {
+    if (last.status !== HttpStatus.UNAUTHORIZED && last.status !== 0) {
       break;
     }
     await new Promise(function (resolve) {
       setTimeout(resolve, 300 * attempt);
     });
   }
-  tenant.record(ROLE, { ok: last.status === 204, kind: "callback",
+  tenant.record(ROLE, { ok: last.status === HttpStatus.NO_CONTENT, kind:
+                "callback",
                         command: command, endpoint: endpoint,
                         status: last.status,
                         answer: answer,
-                        why: last.status === 204 ? ""
+                        why: last.status === HttpStatus.NO_CONTENT ? ""
                           : String(last.text || "").slice(0, 300) });
   log.debug("Leaving callBack(). " + last.status);
 }
@@ -302,12 +305,12 @@ function stream(tenant, request, clientId, cmd, seen) {
     text += "id: " + (n + 1) + "\nevent: command-complete\ndata: " +
             JSON.stringify({ total_accounts: rows.length }) + "\n\n";
   }
-  tenant.record(ROLE, Object.assign({ ok: true, status: 200,
+  tenant.record(ROLE, Object.assign({ ok: true, status: HttpStatus.OK,
                                       events: sent, dropped: dropped,
                                       lastEventId: after || null }, seen));
   log.debug("Leaving stream(). " + sent + " event(s)" +
             (dropped ? ", dropped as asked." : "."));
-  return { status: 200, body: text,
+  return { status: HttpStatus.OK, body: text,
            headers: { "Content-Type": "text/event-stream",
                       "Cache-Control": "no-cache" } };
 }
@@ -317,16 +320,18 @@ async function command(tenant, request) {
   log.debug("Entering command().");
   if (knob(tenant, request, "fail")) {
     spendKnob(tenant, request, "fail");
-    tenant.record(ROLE, { ok: false, status: 503,
+    tenant.record(ROLE, { ok: false, status: HttpStatus.SERVICE_UNAVAILABLE,
                           error: "temporarily_unavailable",
                           why: "a 503, as ?fail asked" });
     log.debug("Leaving command(). A 503, as asked.");
-    return { status: 503, body: { error: "temporarily_unavailable" } };
+    return { status: HttpStatus.SERVICE_UNAVAILABLE, body: { error:
+      "temporarily_unavailable" } };
   }
   const token = tokenOf(request);
   if (!token) {
     log.debug("Leaving command(). No command_token.");
-    return refusal(tenant, 400, "invalid_request", "command_token is " +
+    return refusal(tenant, HttpStatus.BAD_REQUEST, "invalid_request",
+                   "command_token is " +
                    "required (section 3).", {});
   }
   let decoded;
@@ -336,7 +341,8 @@ async function command(tenant, request) {
     log.debug("Caught in command(): " + ((e && e.message) || e));
     // Not a JWS: refused as malformed, with what was wrong.
     log.debug("Leaving command(). Not a JWS.");
-    return refusal(tenant, 400, "invalid_request", "The Command Token is " +
+    return refusal(tenant, HttpStatus.BAD_REQUEST, "invalid_request",
+                   "The Command Token is " +
                    "not a compact JWS: " + e.message, {});
   }
   const header = decoded.header || {};
@@ -352,7 +358,8 @@ async function command(tenant, request) {
   if (!/^(RS|PS|ES)(256|384|512)$|^ES256K$|^EdDSA$|^Ed25519$/.test(
     String(header.alg || ""))) {
     log.debug("Leaving command(). Algorithm.");
-    return refusal(tenant, 400, "invalid_request", "The Command Token's " +
+    return refusal(tenant, HttpStatus.BAD_REQUEST, "invalid_request",
+                   "The Command Token's " +
                    "alg " + header.alg + " is not an asymmetric algorithm " +
                    "this relying party verifies.", seen);
   }
@@ -362,12 +369,14 @@ async function command(tenant, request) {
   seen.signatureValid = verdict.ok;
   if (!verdict.ok) {
     log.debug("Leaving command(). Signature.");
-    return refusal(tenant, 400, "invalid_request", "The Command Token " +
+    return refusal(tenant, HttpStatus.BAD_REQUEST, "invalid_request",
+                   "The Command Token " +
                    "does not verify: " + verdict.why, seen);
   }
   if (c.iss !== conf.issuer) {
     log.debug("Leaving command(). An unknown issuer.");
-    return refusal(tenant, 401, "unrecognized_provider", "This relying " +
+    return refusal(tenant, HttpStatus.UNAUTHORIZED, "unrecognized_provider",
+                   "This relying " +
                    "party does not know the issuer \"" + String(c.iss) +
                    "\" (it expected " + conf.issuer + ").", seen);
   }
@@ -389,13 +398,15 @@ async function command(tenant, request) {
       ? "authentication_provider is in migrate and nowhere else" : null;
   if (problem) {
     log.debug("Leaving command(). " + problem);
-    return refusal(tenant, 400, "invalid_request", problem + ".", seen);
+    return refusal(tenant, HttpStatus.BAD_REQUEST, "invalid_request", problem +
+                   ".", seen);
   }
   // A resumed stream presents its token again, with Last-Event-ID.
   if (tenant.commands.jtis.has(String(c.jti)) &&
       !request.headers["last-event-id"]) {
     log.debug("Leaving command(). A replay.");
-    return refusal(tenant, 400, "invalid_request", "jti " + c.jti +
+    return refusal(tenant, HttpStatus.BAD_REQUEST, "invalid_request", "jti " + c
+      .jti +
                    " was already used.", seen);
   }
   tenant.commands.jtis.set(String(c.jti), Date.now());
@@ -410,9 +421,10 @@ async function command(tenant, request) {
       tenant.commands.callbackEndpoint =
         String(c.metadata.callback_endpoint);
     }
-    tenant.record(ROLE, Object.assign({ ok: true, status: 200 }, seen));
+    tenant.record(ROLE, Object.assign({ ok: true, status: HttpStatus.OK },
+                                      seen));
     log.debug("Leaving command(). Metadata.");
-    return { status: 200, body: {
+    return { status: HttpStatus.OK, body: {
       context: { iss: c.iss, tenant: c.tenant },
       commands_supported: Object.keys(TABLE)
         .concat(Object.keys(TABLE).map(function (k) {
@@ -434,14 +446,16 @@ async function command(tenant, request) {
   const rule = TABLE[base];
   if (!rule) {
     log.debug("Leaving command(). Unsupported.");
-    return refusal(tenant, 400, "unsupported_command", "\"" + cmd +
+    return refusal(tenant, HttpStatus.BAD_REQUEST, "unsupported_command", "\"" +
+                   cmd +
                    "\" is not a command this relying party supports.", seen);
   }
   const sub = String(c.sub);
   const before = stateOf(tenant, clientId, sub);
   if (rule.from && rule.from.indexOf(before) < 0) {
     log.debug("Leaving command(). Incompatible.");
-    return refusal(tenant, 409, "incompatible_state", "The account is " +
+    return refusal(tenant, HttpStatus.CONFLICT, "incompatible_state",
+                   "The account is " +
                    before + "; " + base + " needs " +
                    rule.from.join(" or ") + ".", seen,
                    { sub: sub, account_state: before });
@@ -465,7 +479,7 @@ async function command(tenant, request) {
     // this answer is on its way, as a relying party doing the work later
     // would.
     const callbackToken = String(c.callback_token || "");
-    tenant.record(ROLE, Object.assign({ ok: true, status: 202,
+    tenant.record(ROLE, Object.assign({ ok: true, status: HttpStatus.ACCEPTED,
                                         accountState: after }, seen));
     setTimeout(function () {
       callBack(tenant, c.iss, callbackToken, answer, cmd)
@@ -476,12 +490,12 @@ async function command(tenant, request) {
         });
     }, 50);
     log.debug("Leaving command(). 202.");
-    return { status: 202, body: null };
+    return { status: HttpStatus.ACCEPTED, body: null };
   }
-  tenant.record(ROLE, Object.assign({ ok: true, status: 200,
+  tenant.record(ROLE, Object.assign({ ok: true, status: HttpStatus.OK,
                                       accountState: after }, seen));
   log.debug("Leaving command(). " + after);
-  return { status: 200, body: answer };
+  return { status: HttpStatus.OK, body: answer };
 }
 
 // GET /t/{tenant}/commands?client_id=… — the accounts held for a client.
@@ -495,7 +509,7 @@ function accounts(tenant, query) {
     }
   });
   log.debug("Leaving accounts(). " + out.length);
-  return { status: 200, body: { accounts: out } };
+  return { status: HttpStatus.OK, body: { accounts: out } };
 }
 
 module.exports = { configure: configure, command: command,

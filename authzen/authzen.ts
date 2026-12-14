@@ -64,6 +64,7 @@ import search = require('./authzen_search');
 import exchange = require('./authzen_exchange');
 import accessRequests = require('./authzen_access_request');
 import authzenModel = require('./authzen_model');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -580,7 +581,8 @@ class AuthzenSurface {
       return failed(500, 'STS-AUTHZEN-0028',
                     'The PDP could not evaluate the request.');
     }
-    const out: ItemResult = { status: 200, decision: outcome.decision };
+    const out: ItemResult = { status: HttpStatus.OK, decision: outcome
+      .decision };
     if (config.value('authzen.returnReasons') === true) {
       out.context = map.reasons(outcome);
     }
@@ -789,7 +791,7 @@ class AuthzenSurface {
                                                            : 'Deny') });
     // The code goes with the result for the caller's record, never into the
     // answer (`common/error_codes.js`: recorded, never sent).
-    const out: ItemResult = { status: 200, decision: answer.decision,
+    const out: ItemResult = { status: HttpStatus.OK, decision: answer.decision,
                               code: answer.code || undefined };
     // `context.issuance` (the Token Issuance Profile's envelope) is the
     // answer's, not an explanation, so it is sent whatever
@@ -1142,7 +1144,7 @@ class AuthzenSurface {
     });
     log.debug("Leaving AuthzenSurface.runSearch(). " + permitted.length +
               " permitted.");
-    return { status: 200, body: out };
+    return { status: HttpStatus.OK, body: out };
   }
 
   /**
@@ -1426,7 +1428,8 @@ class AuthzenSurface {
       return;
     }
     const document = await self.metadataAsync(req);
-    res.status(200).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+                                                           'no-store')
        .send(JSON.stringify(authzenModel.held('metadata', document,
                                               METADATA_PATH), null, 2));
     log.debug("Leaving AuthzenSurface.sendMetadata().");
@@ -1475,7 +1478,7 @@ class AuthzenSurface {
   static itemRefused(item: unknown): ItemResult {
     log.debug("Entering AuthzenSurface.itemRefused().");
     const refusal = authzenModel.item('evaluations', 'evaluations', item) ||
-      { status: 400, code: 'STS-AUTHZEN-0001', message: '' };
+      { status: HttpStatus.BAD_REQUEST, code: 'STS-AUTHZEN-0001', message: '' };
     log.debug("Leaving AuthzenSurface.itemRefused().");
     return { status: refusal.status, decision: false, code: refusal.code,
              error: { status: refusal.status, message: refusal.message } };
@@ -1603,7 +1606,7 @@ class AuthzenSurface {
                                : { decision: one.decision });
         }
       });
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify(authzenModel.held('evaluations-response',
            { evaluations: out }, EVALUATIONS_PATH)));
@@ -1630,7 +1633,7 @@ class AuthzenSurface {
       log.debug("Leaving AuthzenSurface.sendBatchOne(). Refused.");
       return;
     }
-    res.status(200).type('application/json')
+    res.status(HttpStatus.OK).type('application/json')
        .set('Cache-Control', 'no-store')
        .send(JSON.stringify(authzenModel.held('evaluation-response',
          one.context ? { decision: one.decision, context: one.context }
@@ -1687,7 +1690,7 @@ class AuthzenSurface {
         if (result.context) {
           answer.context = result.context;
         }
-        res.status(200).type('application/json')
+        res.status(HttpStatus.OK).type('application/json')
            .set('Cache-Control', 'no-store')
            .send(JSON.stringify(authzenModel.held('evaluation-response',
                                                   answer, EVALUATION_PATH)));
@@ -1778,7 +1781,7 @@ class AuthzenSurface {
           log.debug('Leaving POST ' + path + '. ' + result.code);
           return;
         }
-        res.status(200).type('application/json')
+        res.status(HttpStatus.OK).type('application/json')
            .set('Cache-Control', 'no-store')
            .send(JSON.stringify(authzenModel.held('search-response',
              result.body, path)));
@@ -1865,7 +1868,7 @@ class AuthzenSurface {
         return;
       }
       const url = ar.baseOf(req) + accessRequests.SCHEMA_PATH;
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify(ar.submissionSchema(url, ar.catalogsOn())));
       log.debug('Leaving GET ' + accessRequests.SCHEMA_PATH + '.');

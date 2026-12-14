@@ -57,6 +57,7 @@ const crypto = require("crypto");
 const https = require("https");
 const names = require("./random_username.js");
 const portal = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -134,7 +135,7 @@ async function api(method, path, payload) {
 async function ok(method, path, payload, what) {
   log.debug("Entering ok().");
   const r = await api(method, path, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
             what + ": " + method + " " + path + " answered " + r.status +
             " " + r.raw.slice(0, 400));
   log.debug("Leaving ok().");
@@ -274,7 +275,8 @@ async function test() {
 
   log.info("=== A. the certificate, and its refusals ===");
   const issued = await issueTls(alice, "laptop", "ec-p256");
-  assert.strictEqual(issued.status, 200, String(issued.text).slice(0, 400));
+  assert.strictEqual(issued.status, HttpStatus.OK, String(issued.text).slice(0,
+    400));
   const fresh = issued.json.view.fresh;
   const chainText = fileText(fresh.files.chain);
   const keyText = fileText(fresh.files.key);
@@ -319,7 +321,8 @@ async function test() {
         "by the account API's request model, whose key_alg is a closed " +
         "list (STS-ACCOUNT-0018, where the in-process call meets " +
         "STS-PKI-0169)", function () {
-    assert.strictEqual(badAlg.status, 400, String(badAlg.text).slice(0, 300));
+    assert.strictEqual(badAlg.status, HttpStatus.BAD_REQUEST, String(badAlg
+      .text).slice(0, 300));
     assert.ok(saw18, "no STS-ACCOUNT-0018 row");
   });
   const before169 = await codeCount(REALM, "STS-PKI-0169");
@@ -327,7 +330,7 @@ async function test() {
   const saw169 = await sawCode(REALM, "STS-PKI-0169", before169);
   check("A. a label that is not a short name is refused 400 " +
         "(STS-PKI-0169)", function () {
-    assert.strictEqual(badLabel.status, 400,
+    assert.strictEqual(badLabel.status, HttpStatus.BAD_REQUEST,
                        String(badLabel.text).slice(0, 300));
     assert.ok(saw169, "no STS-PKI-0169 row");
   });
@@ -341,7 +344,8 @@ async function test() {
            { key: "pki.personTlsClientCertificateMax" }, "lifted the cap");
   check("A. the cap refuses a second valid certificate (STS-PKI-0170)",
         function () {
-    assert.strictEqual(capped.status, 400, String(capped.text).slice(0, 300));
+    assert.strictEqual(capped.status, HttpStatus.BAD_REQUEST, String(capped
+      .text).slice(0, 300));
     assert.ok(saw170, "no STS-PKI-0170 row");
   });
 
@@ -350,7 +354,7 @@ async function test() {
   const signed = await signedIn(signInPath, chainText, keyText);
   check("D. the TLS client certificate signs its holder in, in its realm",
         function () {
-    assert.strictEqual(signed.status, 200, signed.raw.slice(0, 300));
+    assert.strictEqual(signed.status, HttpStatus.OK, signed.raw.slice(0, 300));
     assert.strictEqual(signed.json.signedIn, true, signed.raw.slice(0, 400));
     assert.strictEqual((signed.json.session || {}).username, ALICE,
                        signed.raw.slice(0, 400));
@@ -363,14 +367,15 @@ async function test() {
   check("C. asked at another realm's path, the certificate still signs its " +
         "holder in to THEIR realm, the realm of the authority that signed " +
         "it, never the realm the path names", function () {
-    assert.strictEqual(elsewhere.status, 200, elsewhere.raw.slice(0, 300));
+    assert.strictEqual(elsewhere.status, HttpStatus.OK, elsewhere.raw.slice(0,
+      300));
     const s = elsewhere.json.session || {};
     assert.strictEqual(s.realm, REALM, elsewhere.raw.slice(0, 400));
     assert.strictEqual(s.username, ALICE, elsewhere.raw.slice(0, 400));
   });
   const assertion = await alice.act("/portal/signing-key",
     { action: "generate", purpose: "jwt", label: "assertions" });
-  assert.strictEqual(assertion.status, 200,
+  assert.strictEqual(assertion.status, HttpStatus.OK,
                      String(assertion.text).slice(0, 400));
   const aFresh = assertion.json.view.fresh || {};
   const aFiles = aFresh.files || {};
@@ -381,7 +386,7 @@ async function test() {
         "no session: it is not an identity", function () {
     assert.ok(/BEGIN CERTIFICATE/.test(aCert), JSON.stringify(Object.keys(
       aFiles)));
-    assert.strictEqual(viaAssertion.status, 200,
+    assert.strictEqual(viaAssertion.status, HttpStatus.OK,
                        viaAssertion.raw.slice(0, 300));
     assert.notStrictEqual(viaAssertion.json.signedIn, true,
                           viaAssertion.raw.slice(0, 400));
@@ -394,7 +399,7 @@ async function test() {
   const stillSigned = await present(signInPath, chainText, keyText);
   check("D. somebody else cannot revoke it (400, STS-PKI-0171), and it " +
         "still signs its holder in", function () {
-    assert.strictEqual(notTheirs.status, 400,
+    assert.strictEqual(notTheirs.status, HttpStatus.BAD_REQUEST,
                        String(notTheirs.text).slice(0, 300));
     assert.ok(saw171, "no STS-PKI-0171 row");
     assert.strictEqual(stillSigned.json && stillSigned.json.signedIn, true,
@@ -403,7 +408,8 @@ async function test() {
   const revoked = await alice.act("/portal/signing-key",
     { action: "revoke-tls-client", serial: fresh.issued.serialHex,
       reason: "keyCompromise" });
-  assert.strictEqual(revoked.status, 200, String(revoked.text).slice(0, 300));
+  assert.strictEqual(revoked.status, HttpStatus.OK, String(revoked.text)
+    .slice(0, 300));
   let after = null;
   for (let i = 0; i < 20; i += 1) {
     after = await present(signInPath, chainText, keyText);
@@ -413,7 +419,7 @@ async function test() {
     await sleep(500);
   }
   check("D. revoked by its holder, it signs nobody in", function () {
-    assert.strictEqual(after.status, 200, after.raw.slice(0, 300));
+    assert.strictEqual(after.status, HttpStatus.OK, after.raw.slice(0, 300));
     assert.notStrictEqual(after.json.signedIn, true, after.raw.slice(0, 400));
   });
   log.info("sts_tls_client_certificates: " + checks + " checks passed.");

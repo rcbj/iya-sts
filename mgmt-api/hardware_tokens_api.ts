@@ -50,6 +50,7 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import adminViews = require('../admin-core/admin_views');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -176,7 +177,7 @@ class HardwareTokensApi {
     res.set('WWW-Authenticate', scheme +
             ' error="insufficient_user_authentication", max_age=' + limit);
     codes.mark(res, 'STS-API-0145');
-    this.sendJson(res, 401, { ok: false,
+    this.sendJson(res, HttpStatus.UNAUTHORIZED, { ok: false,
       error: 'insufficient_user_authentication',
       errors: ['Sign in again to recover an escrowed key.'] });
     log.debug("Leaving HardwareTokensApi.refuseStaleSignIn().");

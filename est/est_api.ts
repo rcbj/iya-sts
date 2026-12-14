@@ -46,13 +46,10 @@
 // Types a row of actions by its own actions' operations (#1579).
 import ApiRows = require('../common/api_rows');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 const { log, parseBody } = helpers;
 import errorCodes = require('../common/error_codes');
 import InstanceSlot = require('../common/instance_slot');
-// The key algorithm ids an enrollment may name (#86):
-// `common/crypto_impl/key_material.js`, this service's own since #1280.
-// Requiring it here joins no cycle.
-import keyMaterial = require('../common/crypto_impl/key_material');
 
 // THE PROFILE IS DELIBERATELY NOT AN ENUM (#86). It is a closed set, and
 // the handler (`common/cert_enrollment.ts`'s checkProfile()) holds it — and
@@ -149,7 +146,7 @@ class EstApi {
     log.debug("Entering EstApi.sendJson(). status=" + status);
     let reply = body;
     const rows = res.locals && res.locals.protocolEndpoints;
-    if (rows && status === 200 && body && typeof body === 'object' &&
+    if (rows && status === HttpStatus.OK && body && typeof body === 'object' &&
         !Array.isArray(body)) {
       reply = Object.assign({}, body, { protocolEndpoints: rows });
     }

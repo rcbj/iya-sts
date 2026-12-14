@@ -42,6 +42,7 @@
 const assert = require("assert");
 const https = require("https");
 const { Command, Option } = require("commander");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -137,14 +138,15 @@ async function test() {
   check("the console page answers its shell, the operations are " +
         "published, and the view refuses a caller with no token",
         function () {
-    assert.strictEqual(shell.status, 200, shell.raw.slice(0, 200));
+    assert.strictEqual(shell.status, HttpStatus.OK, shell.raw.slice(0, 200));
     assert.ok(/<html/i.test(shell.raw), shell.raw.slice(0, 200));
     const paths = Object.keys((doc.json && doc.json.paths) || {});
     [OPERATION, OPERATION + "/start", OPERATION + "/pause",
      OPERATION + "/resume", OPERATION + "/end"].forEach(function (p) {
       assert.ok(paths.indexOf(p) >= 0, p + " is not in the document");
     });
-    assert.strictEqual(anonymous.status, 401, anonymous.raw.slice(0, 200));
+    assert.strictEqual(anonymous.status, HttpStatus.UNAUTHORIZED, anonymous.raw
+      .slice(0, 200));
   });
 
   log.info("=== b. the view and its group chooser ===");
@@ -162,11 +164,13 @@ async function test() {
                                                  STAMP));
   check("the view answers the activities, the bounds, the job, the " +
         "started activities and its group chooser", function () {
-    assert.ok(madeGroup.status === 200 || madeGroup.status === 201,
+    assert.ok(madeGroup.status === HttpStatus.OK || madeGroup
+      .status === HttpStatus.CREATED,
               madeGroup.raw.slice(0, 300));
-    assert.ok(madeOther.status === 200 || madeOther.status === 201,
+    assert.ok(madeOther.status === HttpStatus.OK || madeOther
+      .status === HttpStatus.CREATED,
               madeOther.raw.slice(0, 300));
-    assert.strictEqual(view.status, 200, view.raw.slice(0, 300));
+    assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0, 300));
     const v = view.json || {};
     assert.ok(Array.isArray(v.started), view.raw.slice(0, 300));
     const pane = (v.groupChooser || {}).pane || {};
@@ -198,14 +202,17 @@ async function test() {
                                { json: { id: "x" } });
   check("a value out of bounds, an unknown activity, an unknown group and " +
         "an unknown action are refused", function () {
-    assert.strictEqual(badNumber.status, 400, badNumber.raw.slice(0, 300));
-    assert.strictEqual(badActivity.status, 400,
+    assert.strictEqual(badNumber.status, HttpStatus.BAD_REQUEST, badNumber.raw
+      .slice(0, 300));
+    assert.strictEqual(badActivity.status, HttpStatus.BAD_REQUEST,
                        badActivity.raw.slice(0, 300));
-    assert.strictEqual(badGroup.status, 400, badGroup.raw.slice(0, 300));
+    assert.strictEqual(badGroup.status, HttpStatus.BAD_REQUEST, badGroup.raw
+      .slice(0, 300));
     assert.ok(!("errorCode" in badGroup.json), badGroup.raw.slice(0, 300));
     assert.ok(/pla-nobody-/.test(JSON.stringify(badGroup.json.errors)),
               badGroup.raw.slice(0, 300));
-    assert.strictEqual(badAction.status, 400, badAction.raw.slice(0, 300));
+    assert.strictEqual(badAction.status, HttpStatus.BAD_REQUEST, badAction.raw
+      .slice(0, 300));
   });
 
   // WHERE THE CODE IS RECORDED (#1355): the audit row, written as the
@@ -239,7 +246,8 @@ async function test() {
     check("a post-login activity narrowed to two groups starts and is " +
           "listed running, and a second for the same groups is refused",
           function () {
-      assert.strictEqual(started.status, 200, started.raw.slice(0, 300));
+      assert.strictEqual(started.status, HttpStatus.OK, started.raw.slice(0,
+        300));
       assert.ok(id, started.raw.slice(0, 300));
       assert.strictEqual(started.json.started.groups.length, 2,
                          started.raw.slice(0, 300));
@@ -250,16 +258,19 @@ async function test() {
         return one.id === id;
       })[0];
       assert.ok(row && row.state === "running", listed.raw.slice(0, 300));
-      assert.strictEqual(again.status, 400, again.raw.slice(0, 300));
+      assert.strictEqual(again.status, HttpStatus.BAD_REQUEST, again.raw
+        .slice(0, 300));
     });
     const paused = await send("POST", OPERATION + "/pause",
                               { json: { id: id } });
     const resumed = await send("POST", OPERATION + "/resume",
                                { json: { id: id } });
     check("it pauses and resumes", function () {
-      assert.strictEqual(paused.status, 200, paused.raw.slice(0, 300));
+      assert.strictEqual(paused.status, HttpStatus.OK, paused.raw.slice(0,
+        300));
       assert.strictEqual(paused.json.started.state, "paused");
-      assert.strictEqual(resumed.status, 200, resumed.raw.slice(0, 300));
+      assert.strictEqual(resumed.status, HttpStatus.OK, resumed.raw.slice(0,
+        300));
       assert.strictEqual(resumed.json.started.state, "running");
     });
   } finally {
@@ -269,9 +280,10 @@ async function test() {
       const afterEnd = await send("POST", OPERATION + "/pause",
                                   { json: { id: id } });
       check("it ends, and an ended one does not pause", function () {
-        assert.strictEqual(ended.status, 200, ended.raw.slice(0, 300));
+        assert.strictEqual(ended.status, HttpStatus.OK, ended.raw.slice(0,
+          300));
         assert.strictEqual(ended.json.started.state, "ended");
-        assert.strictEqual(afterEnd.status, 400,
+        assert.strictEqual(afterEnd.status, HttpStatus.BAD_REQUEST,
                            afterEnd.raw.slice(0, 300));
       });
     }
@@ -343,7 +355,7 @@ async function jobBody() {
   const g2 = name("plj-two").toLowerCase();
   for (const g of [g1, g2]) {
     const made = await k.call(realm, "POST", "/groups/create", { group: g });
-    assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+    assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   }
   // A in the first group, B in both, C in neither — each holding a
   // classical passkey, so each is due.
@@ -355,13 +367,13 @@ async function jobBody() {
       { password: PASSWORD });
     const key = k.authenticator({});
     const done = await k.enrol(portal, key, {});
-    assert.ok(done.done && done.done.status === 200,
+    assert.ok(done.done && done.done.status === HttpStatus.OK,
       "registering " + n + "'s passkey answered " +
       JSON.stringify((done.done || done.begun).json).slice(0, 300));
     for (const g of p[1]) {
       const added = await k.call(realm, "POST", "/groups/add-member",
                                  { group: g, member: n });
-      assert.strictEqual(added.status, 200, added.raw.slice(0, 300));
+      assert.strictEqual(added.status, HttpStatus.OK, added.raw.slice(0, 300));
     }
     people[p[0]] = n;
   }
@@ -398,11 +410,13 @@ async function jobBody() {
         "an act whose state does not move or an unknown id 0491",
         function () {
     [bounds, activity, twice, resume, nobody].forEach(function (one) {
-      assert.strictEqual(one.r.status, 400, one.r.raw.slice(0, 300));
+      assert.strictEqual(one.r.status, HttpStatus.BAD_REQUEST, one.r.raw
+        .slice(0, 300));
       assert.ok(one.n >= 1, one.r.raw.slice(0, 300));
       assert.ok(!/STS-[A-Z]+-\d{4}/.test(one.r.raw), one.r.raw);
     });
-    assert.ok(started.status === 200 && id, started.raw.slice(0, 300));
+    assert.ok(started.status === HttpStatus.OK && id, started.raw.slice(0,
+      300));
   });
 
   log.info("=== e2. the job's body, run now ===");
@@ -410,7 +424,8 @@ async function jobBody() {
     log.debug("Entering runJob().");
     const queued = await k.send("POST", k.root + "/admin-api/scheduler/run",
       { job: "post-login.activity-mail", realm: realm.id });
-    assert.ok(queued.status === 202 || queued.status === 200,
+    assert.ok(queued.status === HttpStatus.ACCEPTED || queued
+      .status === HttpStatus.OK,
       "queueing the job answered " + queued.status + " " +
       queued.raw.slice(0, 300));
     const runId = queued.body && queued.body.runId;
@@ -481,7 +496,7 @@ async function jobBody() {
   });
   const ended = await k.call(realm, "POST", "/post-login-activities/end",
                              { id: id });
-  assert.strictEqual(ended.status, 200, ended.raw.slice(0, 300));
+  assert.strictEqual(ended.status, HttpStatus.OK, ended.raw.slice(0, 300));
 
   log.info("=== e5. no transport, nobody mailed ===");
   await k.mustSet(realm, "mail.transport", "off");
@@ -495,7 +510,8 @@ async function jobBody() {
   const afterRows = (await reminders()).length;
   check("e5. with the realm's mail transport off a run mails nobody and " +
         "says why (STS-AUTHN-0495)", function () {
-    assert.ok(again.status === 200 && againId, again.raw.slice(0, 300));
+    assert.ok(again.status === HttpStatus.OK && againId, again.raw.slice(0,
+      300));
     assert.strictEqual(afterRows, before);
     // On the scheduler's run row, not the audit log (the code's own row
     // in common/error_codes.js says "logged; the scheduler run row").

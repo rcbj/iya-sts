@@ -47,6 +47,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_oidfed_codes");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 let REALM = null;
@@ -94,7 +95,8 @@ async function configurationOf(at) {
   log.debug("Entering configurationOf(). " + at);
   const r = await K.send(at + "/.well-known/openid-federation");
   log.debug("Leaving configurationOf(). " + r.status);
-  return { jwt: r.text, parts: r.status === 200 ? partsOf(r.text) : null };
+  return { jwt: r.text, parts: r.status === HttpStatus.OK ? partsOf(r.text) :
+    null };
 }
 
 // A RELYING PARTY the default realm vouches for, and makers of its Entity
@@ -108,7 +110,7 @@ async function federatedRp(tag, anchor, fetchAt) {
              { entityId: id, jwks: { keys: [fed.jwk] },
                entityTypes: "openid_relying_party" }, "registered " + id);
   const ss = await K.send(fetchAt + "?sub=" + encodeURIComponent(id));
-  assert.strictEqual(ss.status, 200, ss.text.slice(0, 300));
+  assert.strictEqual(ss.status, HttpStatus.OK, ss.text.slice(0, 300));
   const now = Math.floor(Date.now() / 1000);
   const rp = { id: id, proto: proto };
   rp.configuration = function (extra, claims) {
@@ -158,7 +160,7 @@ async function known(realm, id) {
   const r = await K.send(K.rb(realm) + "/admin-api/applications?q=" +
                          encodeURIComponent(id.replace(/^https:\/\//, "")));
   log.debug("Leaving known(). " + r.status);
-  return r.status === 200 && r.text.indexOf("\"" + id + "\"") >= 0;
+  return r.status === HttpStatus.OK && r.text.indexOf("\"" + id + "\"") >= 0;
 }
 
 // ------------------------------------------------------------------- E
@@ -174,7 +176,8 @@ async function entity(anchor) {
   });
   K.check("E1. an unauthenticated resolve naming an entity nobody resolved " +
           "starts no resolution (STS-OIDFED-0036)", function () {
-    assert.ok(got.answer.status >= 400, got.answer.text.slice(0, 200));
+    assert.ok(got.answer.status >= HttpStatus.BAD_REQUEST, got.answer.text
+      .slice(0, 200));
     assert.ok(got.rose >= 1);
   });
   const view = await K.send(K.rb(REALM) + "/admin-api/oidfed");
@@ -189,7 +192,7 @@ async function entity(anchor) {
           "(400, STS-OIDFED-0042)", function () {
     assert.ok(current.kid, JSON.stringify((view.json || {}).keys)
       .slice(0, 300));
-    assert.strictEqual(refused.answer.status, 400,
+    assert.strictEqual(refused.answer.status, HttpStatus.BAD_REQUEST,
                        refused.answer.text.slice(0, 200));
     assert.ok(refused.rose >= 1);
   });
@@ -214,7 +217,8 @@ async function extensions(anchor) {
   });
   K.check("X1. no Subordinate Statement about a suspended subordinate " +
           "(404 not_found, STS-OIDFED-0057)", function () {
-    assert.strictEqual(got.answer.status, 404, got.answer.text.slice(0, 200));
+    assert.strictEqual(got.answer.status, HttpStatus.NOT_FOUND, got.answer.text
+      .slice(0, 200));
     assert.strictEqual((got.answer.json || {}).error, "not_found");
     assert.ok(got.rose >= 1);
   });
@@ -225,7 +229,7 @@ async function extensions(anchor) {
   });
   K.check("X2. an Extended Subordinate Listing with a limit of 0 is 400 " +
           "invalid_request (STS-OIDFED-0060)", function () {
-    assert.strictEqual(got.answer.status, 400);
+    assert.strictEqual(got.answer.status, HttpStatus.BAD_REQUEST);
     assert.strictEqual((got.answer.json || {}).error, "invalid_request");
     assert.ok(got.rose >= 1);
   });
@@ -239,9 +243,9 @@ async function extensions(anchor) {
   K.check("X3. Subordinate Events with no sub is 400 (STS-OIDFED-0063), " +
           "and for an entity that never was a subordinate 404 " +
           "(STS-OIDFED-0064)", function () {
-    assert.strictEqual(noSub.answer.status, 400);
+    assert.strictEqual(noSub.answer.status, HttpStatus.BAD_REQUEST);
     assert.ok(noSub.rose >= 1);
-    assert.strictEqual(stranger.answer.status, 404);
+    assert.strictEqual(stranger.answer.status, HttpStatus.NOT_FOUND);
     assert.ok(stranger.rose >= 1);
   });
   log.debug("Leaving extensions().");
@@ -289,7 +293,7 @@ async function registration(anchor) {
     const registered = await known(REALM, rp.id);
     K.check("R. refused: " + c[0] + " (400, never redirected, " + c[2] +
             "), and nothing registered", function () {
-      assert.strictEqual(got.answer.status, 400,
+      assert.strictEqual(got.answer.status, HttpStatus.BAD_REQUEST,
                          got.answer.status + " " + got.answer.location + " " +
                          got.answer.text.slice(0, 200));
       assert.ok(!got.answer.location);
@@ -302,7 +306,7 @@ async function registration(anchor) {
   const nowKnown = await known(REALM, rp.id);
   K.check("R. the good request object registers the RP (now known to " +
           "/admin-api/applications) and goes on to sign-in", function () {
-    assert.strictEqual(good.status, 302, good.text.slice(0, 300));
+    assert.strictEqual(good.status, HttpStatus.FOUND, good.text.slice(0, 300));
     assert.ok(nowKnown, "the registered RP is not listed");
     assert.ok(!/\/cb/.test(good.location), good.location);
   });
@@ -322,7 +326,7 @@ async function registration(anchor) {
             " is refused too (400, STS-OIDFED-0067; " +
             "openid-federation-automatic-client-registration-invalid-*)",
     function () {
-      assert.strictEqual(got.answer.status, 400,
+      assert.strictEqual(got.answer.status, HttpStatus.BAD_REQUEST,
                          got.answer.status + " " + got.answer.location);
       assert.ok(got.rose >= 1);
     });
@@ -331,7 +335,8 @@ async function registration(anchor) {
     response_type: "code", scope: "openid", request: rp.request(opId) } });
   K.check("R. and its next good request object still goes on to sign-in",
           function () {
-            assert.strictEqual(still.status, 302, still.text.slice(0, 200));
+            assert.strictEqual(still.status, HttpStatus.FOUND, still.text
+              .slice(0, 200));
           });
   const ex = await federatedRp("explicit", anchor, fetchAt);
   const reg = K.rb(REALM) + "/oidfed/register";
@@ -353,11 +358,13 @@ async function registration(anchor) {
   K.check("R. explicit registration refused: the wrong media type (400, " +
           "STS-OIDFED-0056), a configuration naming no OP or another one, " +
           "and a realm that does not offer it (404)", function () {
-    assert.strictEqual(wrongType.answer.status, 400);
+    assert.strictEqual(wrongType.answer.status, HttpStatus.BAD_REQUEST);
     assert.ok(wrongType.rose >= 1);
-    assert.ok(noOp.status >= 400, noOp.text.slice(0, 200));
-    assert.ok(otherOp.status >= 400, otherOp.text.slice(0, 200));
-    assert.strictEqual(off.status, 404, off.text.slice(0, 200));
+    assert.ok(noOp.status >= HttpStatus.BAD_REQUEST, noOp.text.slice(0, 200));
+    assert.ok(otherOp.status >= HttpStatus.BAD_REQUEST, otherOp.text.slice(0,
+      200));
+    assert.strictEqual(off.status, HttpStatus.NOT_FOUND, off.text.slice(0,
+      200));
   });
   log.debug("Leaving registration().");
 }

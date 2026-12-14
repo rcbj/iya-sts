@@ -1516,8 +1516,8 @@
     "text": "應用程式之 DID 文件所發布的公開金鑰，每個值一個 JWK，每把都是以其 kid（未攜帶 kid 時為其 RFC 7638 指紋）命名的 JsonWebKey2020 驗證方法，並列於 authentication 與 assertionMethod 之下。僅限公開成員：攜帶 d、p、q、dp、dq、qi、oth、k 或 priv 的值會被拒絕。在應用程式頁面上產生金鑰對時，私密的一半只交出一次，不會保存在此。"
   },
   "applications.schema.attributes.didPrivateKeys.what": {
-    "en": "a302dcc5f0442754",
-    "text": "本服務所產生之 DID 金鑰的私密一半，為私密 JWK 的 JSON 陣列，靜態時以金鑰加密金鑰「密封」，與應用程式的 RFC 7523 金鑰對相同。保存它們是為了讓本服務能依要求簽署應用程式的 Domain Linkage Credential（DIF Well-Known DID Configuration）；手動貼入 didPublicKeyJwk 的金鑰在此沒有私密的一半，無法簽署。僅由「產生金鑰對」寫入。"
+    "en": "22ba739887e79f53",
+    "text": "本服務所產生之 DID 金鑰的私密一半，為私密 JWK（EC 或 OKP，或後量子金鑰的 AKP，其 priv 為 ML-DSA 種子，#2714）的 JSON 陣列，靜態時以金鑰加密金鑰「密封」，與應用程式的 RFC 7523 金鑰對相同。保存它們是為了讓本服務能依要求簽署應用程式的 Domain Linkage Credential（DIF Well-Known DID Configuration）；手動貼入 didPublicKeyJwk 的金鑰在此沒有私密的一半，無法簽署。僅由「產生金鑰對」寫入。"
   },
   "applications.schema.attributes.didService.what": {
     "en": "e5ce72a596909938",

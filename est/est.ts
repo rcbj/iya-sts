@@ -111,6 +111,7 @@
 
 import app = require('../common/app');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 const { log } = helpers;
 import config = require('../common/config');
 import errorCodes = require('../common/error_codes');
@@ -119,8 +120,6 @@ import validation = require('../common/validation');
 import applications = require('../common/applications');
 import core = require('../common/cert_enrollment');
 import monitor = require('../common/enrollment_monitor');
-import keyMaterial = require('../common/crypto_impl/key_material');
-import x509 = require('../common/crypto_impl/x509');
 import mtls = require('../oauth-oidc/mtls');
 import codec = require('./est_codec');
 import InstanceSlot = require('../common/instance_slot');
@@ -247,8 +246,6 @@ interface EstDeps {
   applications: typeof applications;
   core: typeof core;
   monitor: typeof monitor;
-  keyMaterial: typeof keyMaterial;
-  x509: typeof x509;
   mtls: typeof mtls;
   codec: typeof codec;
   cells: typeof cells;
@@ -307,8 +304,6 @@ class Est {
       applications: applications,
       core: core,
       monitor: monitor,
-      keyMaterial: keyMaterial,
-      x509: x509,
       mtls: mtls,
       codec: codec,
       cells: cells,
@@ -375,7 +370,7 @@ class Est {
     // error-code: none — the monitor row carries the code the caller marked.
     this.counted(ctx, { outcome: 'refused', status: status, errorCode: code });
     if (COUNTED_STATUSES.indexOf(status) >= 0 && core.sharesThrottle() &&
-        status !== 429) {
+        status !== HttpStatus.TOO_MANY_REQUESTS) {
       // WHERE THE THROTTLE IS SHARED THE COUNT DECIDES THE ANSWER (2026-09-14):
       // a refusal whose count took the caller past the limit is answered with
       // the throttle's 429, so a burst of wrong credentials across nodes gets
@@ -450,12 +445,13 @@ class Est {
   refuseWith(req, res, ctx, refusal, fallbackCode?) {
     const { log, config, core, errorCodes } = this.deps;
     log.debug("Entering Est.refuseWith().");
-    const status = Number(refusal && refusal.status) || 400;
+    const status = Number(refusal && refusal.status) || HttpStatus.BAD_REQUEST;
     const headers = {};
-    if (status === 401 && config.value('est.basicAuthentication') !== false) {
+    if (status === HttpStatus.UNAUTHORIZED && config
+      .value('est.basicAuthentication') !== false) {
       headers['WWW-Authenticate'] = 'Basic realm="EST"';
     }
-    if (status === 429) {
+    if (status === HttpStatus.TOO_MANY_REQUESTS) {
       headers['Retry-After'] = String(core.retryAfterOf(refusal));
     }
     const sentence = ((refusal && refusal.errors) || [])[0] ||
@@ -478,7 +474,7 @@ class Est {
   sendBase64(res, contentType, der) {
     const { log, codec } = this.deps;
     log.debug("Entering Est.sendBase64().");
-    res.status(200)
+    res.status(HttpStatus.OK)
        .set('Content-Type', contentType)
        .set('Content-Transfer-Encoding', 'base64')
        .set('Cache-Control', 'no-store');
@@ -528,7 +524,7 @@ class Est {
     const query = validation.check(req, 'query', NO_QUERY);
     if (!query.ok) {
       errorCodes.mark(res, 'STS-EST-0019');
-      this.estError(req, res, ctx, 400,
+      this.estError(req, res, ctx, HttpStatus.BAD_REQUEST,
                     'No EST operation takes a query string: ' +
                     query.detail);
       log.debug("Leaving Est.refusedBeforeAuthentication(). A query.");
@@ -536,7 +532,8 @@ class Est {
     }
     if (config.value('est.enabled') === false) {
       errorCodes.mark(res, 'STS-EST-0001');
-      this.estError(req, res, ctx, 503, 'EST is turned off in this realm ' +
+      this.estError(req, res, ctx, HttpStatus.SERVICE_UNAVAILABLE,
+                    'EST is turned off in this realm ' +
                     '(est.enabled).');
       log.debug("Leaving Est.refusedBeforeAuthentication(). Disabled.");
       return true;
@@ -564,7 +561,7 @@ class Est {
       if (!known && realms.get(String(label)) &&
           String(label) !== realms.DEFAULT_ID) {
         errorCodes.mark(res, 'STS-EST-0022');
-        this.estError(req, res, ctx, 404, 'The EST label "' +
+        this.estError(req, res, ctx, HttpStatus.NOT_FOUND, 'The EST label "' +
                       String(label).slice(0, 40) + '" names a trust realm, ' +
                       'and this request already named one. Name the realm ' +
                       'once: /.well-known/est/<realm>/[<profile>/]' +
@@ -576,7 +573,8 @@ class Est {
       }
       if (!known) {
         errorCodes.mark(res, 'STS-EST-0002');
-        this.estError(req, res, ctx, 404, 'There is no EST label "' +
+        this.estError(req, res, ctx, HttpStatus.NOT_FOUND,
+                      'There is no EST label "' +
                       String(label).slice(0, 40) + '" here. A label is a ' +
                       'certificate profile, one of: ' +
                       core.PROFILE_IDS.concat([core.DEVICE_PROFILE])
@@ -640,7 +638,7 @@ class Est {
       .trim().toLowerCase();
     if (type !== MEDIA.pkcs10) {
       errorCodes.mark(res, 'STS-EST-0006');
-      this.estError(req, res, ctx, 415,
+      this.estError(req, res, ctx, HttpStatus.UNSUPPORTED_MEDIA_TYPE,
                     'An EST enrollment body is ' + MEDIA.pkcs10 +
                     ' (RFC 7030 section 4.2.1), and this one was "' +
                     type.slice(0, 80) + '".');
@@ -652,7 +650,7 @@ class Est {
     const bytes = Buffer.isBuffer(req.body) ? req.body.length : 0;
     if ((Number.isFinite(declared) && declared > max) || bytes > max) {
       errorCodes.mark(res, 'STS-EST-0007');
-      this.estError(req, res, ctx, 413,
+      this.estError(req, res, ctx, HttpStatus.CONTENT_TOO_LARGE,
                     'The request body is larger than the ' + max +
                     ' bytes est.maxRequestBytes allows.');
       log.debug("Leaving Est.refusedBeforeBody(). Too large.");
@@ -1025,7 +1023,7 @@ class Est {
     const decoded = codec.decodeBody(req.body);
     if (!decoded.ok) {
       errorCodes.mark(res, 'STS-EST-0008');
-      this.estError(req, res, ctx, 400, decoded.why);
+      this.estError(req, res, ctx, HttpStatus.BAD_REQUEST, decoded.why);
       log.debug("Leaving Est.enrollmentRequest(). Not base64.");
       return null;
     }
@@ -1052,7 +1050,7 @@ class Est {
     const { log, core, codec } = this.deps;
     log.debug("Entering Est.answerIssued().");
     ctx.targetUri = core.entryUri(issued.target);
-    this.counted(ctx, { outcome: 'issued', status: 200,
+    this.counted(ctx, { outcome: 'issued', status: HttpStatus.OK,
                         serialHex: issued.record.serialHex });
     this.sendBase64(res, MEDIA.certsOnly,
                     codec.certsOnly([issued.record.certificatePem]));
@@ -1085,14 +1083,14 @@ class Est {
     const chain = await core.ensureAuthority(FAMILY);
     if (!chain.ok) {
       errorCodes.mark(res, 'STS-EST-0014');
-      this.estError(req, res, ctx, 503,
+      this.estError(req, res, ctx, HttpStatus.SERVICE_UNAVAILABLE,
                     'This realm has no certificate hierarchy ' +
                     'yet, so there is no EST CA certificate to return. Build ' +
                     'one on /admin/pki.');
       log.debug("Leaving Est.cacerts(). No hierarchy.");
       return;
     }
-    this.counted(ctx, { outcome: 'answered', status: 200 });
+    this.counted(ctx, { outcome: 'answered', status: HttpStatus.OK });
     this.sendBase64(res, MEDIA.certsOnly, codec.certsOnly(chain.chainPem));
     log.debug("Leaving Est.cacerts().");
   }
@@ -1320,7 +1318,7 @@ class Est {
       ctx.targetUri = core.entryUri(target);
       if (!renewed || !this.repeats(csr, renewed)) {
         errorCodes.mark(res, 'STS-EST-0016');
-        this.estError(req, res, ctx, 400,
+        this.estError(req, res, ctx, HttpStatus.BAD_REQUEST,
                       'A re-enrollment request must repeat the ' +
                       'subject and subjectAltName of the certificate being ' +
                       'renewed (RFC 7030 section 4.2.2), and this one ' +
@@ -1359,7 +1357,7 @@ class Est {
       })[0] || null;
       if (!renewed) {
         errorCodes.mark(res, held.length ? 'STS-EST-0021' : 'STS-EST-0015');
-        this.estError(req, res, ctx, 400, held.length
+        this.estError(req, res, ctx, HttpStatus.BAD_REQUEST, held.length
           ? 'The certificate this request renews has expired or been ' +
             'revoked; ask /simpleenroll for a new one.'
           : 'No EST certificate held by the ' + core.entryLabel(target) +
@@ -1371,7 +1369,7 @@ class Est {
     }
     if (renewed.status !== 'valid') {
       errorCodes.mark(res, 'STS-EST-0021');
-      this.estError(req, res, ctx, 400,
+      this.estError(req, res, ctx, HttpStatus.BAD_REQUEST,
                     'The certificate this request renews has expired or been ' +
                     'revoked; ask /simpleenroll for a new one.');
       log.debug("Leaving Est.simplereenroll(). Not valid.");
@@ -1415,9 +1413,9 @@ class Est {
    * @returns the key algorithm's id
    */
   serverKeyAlgorithm(csr, profile) {
-    const { log, keyMaterial, core } = this.deps;
+    const { log, stsCrypto, core } = this.deps;
     log.debug("Entering Est.serverKeyAlgorithm().");
-    const ids = keyMaterial.keyAlgIds();
+    const ids = stsCrypto.certificateKeyAlgorithmIds();
     const alg = ids.indexOf(String(csr.keyAlg)) >= 0
       ? String(csr.keyAlg)
       : (profile === 'key-encipherment' ? 'rsa-2048' : 'ec-p256');
@@ -1439,7 +1437,7 @@ class Est {
    * @returns a promise that settles when it has answered
    */
   async serverkeygen(req, res, ctx) {
-    const { log, config, errorCodes, codec, keyMaterial, core } = this.deps;
+    const { log, config, errorCodes, codec, stsCrypto, core } = this.deps;
     log.debug("Entering Est.serverkeygen().");
     // Off for the realm refuses ONCE THE CALLER IS AUTHENTICATED, and before
     // the template is read — unless the caller is an application whose own
@@ -1485,7 +1483,7 @@ class Est {
     });
     if (encrypted.length) {
       errorCodes.mark(res, 'STS-EST-0018');
-      this.estError(req, res, ctx, 501,
+      this.estError(req, res, ctx, HttpStatus.NOT_IMPLEMENTED,
                     'The request asks for the private key to be encrypted ' +
                     '(RFC 7030 section 4.4.1.2), which this server does not ' +
                     'do; it refuses rather than return the key unencrypted.');
@@ -1493,11 +1491,12 @@ class Est {
       return;
     }
     const keyAlg = this.serverKeyAlgorithm(csr, ctx.profile);
-    const described = keyMaterial.keyAlg(keyAlg) || {};
+    const described = stsCrypto.certificateKeyAlgorithm(keyAlg) || {};
     if (described.kind === 'pqc' && described.use === 'kem' &&
         ctx.profile !== 'key-encipherment') {
       errorCodes.mark(res, 'STS-EST-0017');
-      this.estError(req, res, ctx, 400, 'A ' + keyAlg + ' key is a ' +
+      this.estError(req, res, ctx, HttpStatus.BAD_REQUEST, 'A ' + keyAlg +
+                    ' key is a ' +
                     'key-encapsulation key and can be certified only for ' +
                     'key-encipherment; this request is for ' + ctx.profile +
                     '.');
@@ -1532,9 +1531,9 @@ class Est {
       { contentType: MEDIA.certsOnly,
         der: codec.certsOnly([issued.record.certificatePem]) }
     ]);
-    this.counted(ctx, { outcome: 'issued', status: 200,
+    this.counted(ctx, { outcome: 'issued', status: HttpStatus.OK,
                         serialHex: issued.record.serialHex });
-    res.status(200)
+    res.status(HttpStatus.OK)
        .set('Content-Type', 'multipart/mixed; boundary=' + parts.boundary)
        .set('Cache-Control', 'no-store');
     this.sendBytes(res, parts.body);
@@ -1553,15 +1552,15 @@ class Est {
    * @returns the items, as `est_codec.ts`'s `csrAttrs()` takes them
    */
   csrAttributesFor(profileId) {
-    const { log, codec, x509 } = this.deps;
+    const { log, codec, stsCrypto } = this.deps;
     log.debug("Entering Est.csrAttributesFor(). profile=" + profileId);
     const items: any[] = codec.SIGNATURE_ALGORITHMS.map(function (one) {
       return { oid: one.oid };
     });
     items.push({ oid: codec.OIDS.extensionRequest });
-    const profile = x509.profile(profileId) || {};
+    const profile = stsCrypto.certificateProfile(profileId) || {};
     const ekus = (profile.extKeyUsage || []).map(function (name) {
-      return x509.EKU_OIDS[name];
+      return stsCrypto.X509_EKU_OIDS[name];
     }).filter(function (one) {
       return !!one;
     });
@@ -1595,7 +1594,7 @@ class Est {
   async csrattrs(req, res, ctx) {
     const { log, codec } = this.deps;
     log.debug("Entering Est.csrattrs().");
-    this.counted(ctx, { outcome: 'answered', status: 200 });
+    this.counted(ctx, { outcome: 'answered', status: HttpStatus.OK });
     this.sendBase64(res, MEDIA.csrattrs,
                     codec.csrAttrs(this.csrAttributesFor(ctx.profile)));
     log.debug("Leaving Est.csrattrs().");
@@ -1672,7 +1671,7 @@ class Est {
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       log.debug("Leaving Est.nonceRequestOf(). Not an object.");
-      return { ok: false, status: 400, code: 'STS-EST-0034',
+      return { ok: false, status: HttpStatus.BAD_REQUEST, code: 'STS-EST-0034',
                why: 'A nonce request is one JSON object (draft-ietf-lamps-' +
                     'attestation-freshness section 3.2); send GET for none.' };
     }
@@ -1680,7 +1679,7 @@ class Est {
     if (!checked.success) {
       const issue = checked.error.issues[0] || { path: [], message: '' };
       log.debug("Leaving Est.nonceRequestOf(). The CDDL refused.");
-      return { ok: false, status: 400, code: 'STS-EST-0034',
+      return { ok: false, status: HttpStatus.BAD_REQUEST, code: 'STS-EST-0034',
                why: 'The nonce request does not match draft-ietf-lamps-' +
                     'attestation-freshness section 3.2 at "' +
                     (issue.path.join('.') || '(the object)') + '": ' +
@@ -1688,7 +1687,8 @@ class Est {
     }
     if (checked.data.reqTypeInfo) {
       log.debug("Leaving Est.nonceRequestOf(). A type.");
-      return { ok: false, status: 503, code: 'STS-EST-0036',
+      return { ok: false, status: HttpStatus.SERVICE_UNAVAILABLE, code:
+        'STS-EST-0036',
                why: 'This EST server defines no reqInfo/respInfo for "' +
                     checked.data.reqTypeInfo.type + '", so it cannot ' +
                     'answer that nonce request; ask without reqTypeInfo.' };
@@ -1733,7 +1733,8 @@ class Est {
         .trim().toLowerCase();
       if (type !== MEDIA.freshness) {
         errorCodes.mark(res, 'STS-EST-0035');
-        this.estError(req, res, ctx, 400, 'A nonce request is ' +
+        this.estError(req, res, ctx, HttpStatus.BAD_REQUEST,
+                      'A nonce request is ' +
                       MEDIA.freshness + ' (draft-ietf-lamps-attestation-' +
                       'freshness section 5.1), and this one was "' +
                       type.slice(0, 80) + '".');
@@ -1744,7 +1745,8 @@ class Est {
       const declared = Number(req.headers['content-length']);
       if (Number.isFinite(declared) && declared > max) {
         errorCodes.mark(res, 'STS-EST-0034');
-        this.estError(req, res, ctx, 400, 'The nonce request is larger ' +
+        this.estError(req, res, ctx, HttpStatus.BAD_REQUEST,
+                      'The nonce request is larger ' +
                       'than the ' + max + ' bytes est.maxRequestBytes ' +
                       'allows.');
         log.debug("Leaving Est.nonce(). Too large.");
@@ -1784,7 +1786,7 @@ class Est {
       }
       // A Buffer, so express adds no `; charset=utf-8`: the draft's media
       // type defines no parameter, and JSON is UTF-8 (RFC 8259 section 8.1).
-      res.status(200)
+      res.status(HttpStatus.OK)
          .set('Content-Type', MEDIA.freshness)
          .set('Cache-Control', 'no-store');
       this.sendBytes(res, Buffer.from(JSON.stringify(body), 'utf8'));
@@ -1794,7 +1796,7 @@ class Est {
     // attestation, so no freshness proof is needed — the draft's empty
     // nonce, still 200.
     if (ctx.labelled && ctx.profile !== core.DEVICE_PROFILE) {
-      this.counted(ctx, { outcome: 'answered', status: 200 });
+      this.counted(ctx, { outcome: 'answered', status: HttpStatus.OK });
       send({ nonce: '' });
       log.debug("Leaving Est.nonce(). Not needed for " + ctx.profile + ".");
       return;
@@ -1806,7 +1808,8 @@ class Est {
       username: ctx.identity, bytes: len });
     if (!issued.ok) {
       errorCodes.mark(res, errorCodes.codeOf(issued) || 'STS-EST-0036');
-      this.estError(req, res, ctx, 503, 'No nonce could be issued: ' +
+      this.estError(req, res, ctx, HttpStatus.SERVICE_UNAVAILABLE,
+                    'No nonce could be issued: ' +
                     String(issued.error || ''));
       log.debug("Leaving Est.nonce(). Not issued.");
       return;
@@ -1814,7 +1817,7 @@ class Est {
     const seconds = Math.max(1, Math.round(
       (Date.parse(issued.expiresAt) - Date.now()) / 1000));
     res.append('Set-Cookie', this.nonceCookie(req, handle, seconds));
-    this.counted(ctx, { outcome: 'answered', status: 200 });
+    this.counted(ctx, { outcome: 'answered', status: HttpStatus.OK });
     send({ nonce: issued.challenge, expiry: seconds });
     log.info('est: nonce issued to ' + ctx.identity + ' (' +
              Buffer.from(issued.challenge, 'base64url').length +
@@ -1835,7 +1838,7 @@ class Est {
     const { log, errorCodes } = this.deps;
     log.debug("Entering Est.fullcmc().");
     errorCodes.mark(res, 'STS-EST-0004');
-    this.estError(req, res, ctx, 501,
+    this.estError(req, res, ctx, HttpStatus.NOT_IMPLEMENTED,
                   'Full CMC (RFC 7030 section 4.3) is not ' +
                   'implemented here; use /simpleenroll, /simplereenroll or ' +
                   '/serverkeygen.');

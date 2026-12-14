@@ -72,6 +72,7 @@
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 
 /**
  * The most records one push may carry. The PEP sends 200 by default and at
@@ -318,7 +319,8 @@ class PepAudit {
     const problem = PepAudit.shapeProblem(body);
     if (problem) {
       log.debug("Leaving PepAudit.record(). Malformed.");
-      return { ok: false, status: 400, code: 'STS-XACML-0286',
+      return { ok: false, status: HttpStatus.BAD_REQUEST, code:
+        'STS-XACML-0286',
                body: { error: 'invalid_request', errors: [problem] } };
     }
     let row = null;
@@ -331,7 +333,7 @@ class PepAudit {
     }
     if (!row) {
       log.debug("Leaving PepAudit.record(). Not registered.");
-      return { ok: false, status: 404, code: 'STS-XACML-0287',
+      return { ok: false, status: HttpStatus.NOT_FOUND, code: 'STS-XACML-0287',
                body: { error: 'not_found', errors: [
                  'No Policy Enforcement Point is registered in the realm "' +
                  deps.realmId + '" as "' + (pep || '(nobody)') + '", the ' +
@@ -365,7 +367,7 @@ class PepAudit {
     }
     log.debug("Leaving PepAudit.record(). " + recorded + " recorded, " +
               ignored + " ignored.");
-    return { ok: true, status: 200, code: '',
+    return { ok: true, status: HttpStatus.OK, code: '',
              body: { acknowledged: acknowledged, recorded: recorded,
                      ignored: ignored } };
   }

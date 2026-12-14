@@ -41,6 +41,7 @@ const registry = require("./sts_applications.js");
 const authnSignin = require("./authn_signin");
 
 const bunyan = require("bunyan");
+const HttpStatus = require('../../common/http_status');
 
 function kit(name) {
   const log = bunyan.createLogger({ name: name,
@@ -179,7 +180,7 @@ function kit(name) {
   async function ok(url, body, what) {
     log.debug("Entering ok().");
     const r = await send(url, { json: body || {} });
-    assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+    assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
               (what || url) + ": " + r.status + " " + r.text.slice(0, 400));
     log.debug("Leaving ok().");
     return r.json;
@@ -291,7 +292,8 @@ function kit(name) {
   function toSignIn(r) {
     log.debug("Entering toSignIn().");
     log.debug("Leaving toSignIn().");
-    return (r.status === 302 || r.status === 303) &&
+    return (r.status === HttpStatus.FOUND || r
+      .status === HttpStatus.SEE_OTHER) &&
       /\/authn\/login/.test(r.location);
   }
 
@@ -319,7 +321,8 @@ function kit(name) {
       return Object.assign(r, { view: view });
     }
     let consent = "";
-    for (let hops = 0; hops < 8 && (r.status === 302 || r.status === 303) &&
+    for (let hops = 0; hops < 8 && (r.status === HttpStatus.FOUND || r
+      .status === HttpStatus.SEE_OTHER) &&
          (/^\//.test(r.location) ||
           urls.isUnder(r.location, base)); hops++) {
       if (authnSignin.isConsent(r.location)) {
@@ -340,7 +343,8 @@ function kit(name) {
     let r = await authnSignin.consentWithJar(where, decision || "allow",
                                              b.jar);
     const opened = r.opened;
-    for (let hops = 0; hops < 8 && (r.status === 302 || r.status === 303) &&
+    for (let hops = 0; hops < 8 && (r.status === HttpStatus.FOUND || r
+      .status === HttpStatus.SEE_OTHER) &&
          (/^\//.test(r.location) ||
           urls.isUnder(r.location, base)); hops++) {
       r = await b.go(r.location);
@@ -353,7 +357,8 @@ function kit(name) {
   function answerAt(r, target) {
     log.debug("Entering answerAt().");
     const loc = String((r && r.location) || "");
-    if (!r || (r.status !== 302 && r.status !== 303) ||
+    if (!r || (r.status !== HttpStatus.FOUND && r
+      .status !== HttpStatus.SEE_OTHER) ||
         !urls.isAt(loc, target)) {
       log.debug("Leaving answerAt(). Not there.");
       return null;
@@ -641,7 +646,7 @@ function kit(name) {
         route(req, res);
         return;
       }
-      res.writeHead(404);
+      res.writeHead(HttpStatus.NOT_FOUND);
       res.end();
     });
     await new Promise(function (resolve) {

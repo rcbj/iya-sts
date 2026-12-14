@@ -49,6 +49,7 @@ delete process.env.CONFIG_FILE;
 
 const log = require('bunyan').createLogger({ name: 'authzen_map',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const catalogue = require('../authzen/authzen_catalogue');
 const map = require('../authzen/authzen_map');
@@ -688,7 +689,7 @@ function theSharedTable(t) {
     const read = map.read(one.body, shared);
     const code = read.refusal ? read.refusal.code : '';
     if (code !== one.code ||
-        (read.refusal && read.refusal.status !== 400)) {
+        (read.refusal && read.refusal.status !== HttpStatus.BAD_REQUEST)) {
       different.push(one.what + ': expected "' + one.code + '", got "' +
                      code + '"');
       return;

@@ -40,6 +40,7 @@ const kit = require('./wallet_kit');
 
 const log = require('bunyan').createLogger({ name: 'self_issued_location',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // ---------------------------------------------------------------------------
 // 2. THE CHILD: the whole stack, the Request Object endpoint over HTTP.
@@ -111,7 +112,7 @@ function childMain() {
         return [k, out[k]];
       }));
     };
-    note(plain.status === 200 && marked.status === plain.status &&
+    note(plain.status === HttpStatus.OK && marked.status === plain.status &&
          plain.text.length > 100 && marked.buffer.equals(plain.buffer) &&
          headersOf(marked) === headersOf(plain),
          '2c. the Request Object endpoint answers byte-identically, the ' +
@@ -650,14 +651,15 @@ function didChildMain() {
                  code: marks[marks.length - 1] || '', text: r.text };
       };
       const jwkDoc = await ask(aliceJwk);
-      note(jwkDoc.status === 200 && jwkDoc.json.subject === aliceJwk &&
+      note(jwkDoc.status === HttpStatus.OK && jwkDoc.json
+        .subject === aliceJwk &&
            jwkDoc.json.document && jwkDoc.json.document.id === aliceJwk &&
            jwkDoc.json.document.verificationMethod[0].publicKeyJwk &&
            !jwkDoc.code,
            '7a. her own did:jwk: its document, resolved from the identifier',
            jwkDoc.status + ' ' + jwkDoc.text.slice(0, 200));
       const keyDoc = await ask(aliceKey);
-      note(keyDoc.status === 200 && keyDoc.json.document &&
+      note(keyDoc.status === HttpStatus.OK && keyDoc.json.document &&
            keyDoc.json.document.id === aliceKey &&
            keyDoc.json.document.verificationMethod[0].type === 'Multikey',
            '7b. her own did:key: its document', keyDoc.status + ' ' +
@@ -665,10 +667,12 @@ function didChildMain() {
       const bobs = await ask(bobJwk);
       const nobodys = await ask(strangerJwk);
       const junk = await ask('not a subject');
-      note(bobs.status === 404 && bobs.code === 'STS-PORTAL-0618' &&
-           !bobs.json.document && nobodys.status === 404 &&
+      note(bobs.status === HttpStatus.NOT_FOUND && bobs
+        .code === 'STS-PORTAL-0618' &&
+           !bobs.json.document && nobodys.status === HttpStatus.NOT_FOUND &&
            nobodys.code === 'STS-PORTAL-0618' &&
-           junk.status === 404 && junk.code === 'STS-PORTAL-0618' &&
+           junk.status === HttpStatus.NOT_FOUND && junk
+             .code === 'STS-PORTAL-0618' &&
            bobs.text.indexOf(BOB) < 0 &&
            JSON.stringify(bobs.json.errors) ===
              JSON.stringify(nobodys.json.errors),
@@ -678,14 +682,16 @@ function didChildMain() {
              nobodys.code, junk.code, bobs.text].join(' '));
       const web = await ask(aliceWeb);
       const thumb = await ask(aliceThumb);
-      note(web.status === 400 && web.code === 'STS-PORTAL-0619' &&
-           thumb.status === 400 && thumb.code === 'STS-PORTAL-0619' &&
+      note(web.status === HttpStatus.BAD_REQUEST && web
+        .code === 'STS-PORTAL-0619' &&
+           thumb.status === HttpStatus.BAD_REQUEST && thumb
+             .code === 'STS-PORTAL-0619' &&
            !web.json.document && !thumb.json.document,
            '7d. her own did:web and her own thumbprint are refused, ' +
            'STS-PORTAL-0619: nothing is fetched, and a thumbprint is no DID',
            [web.status, web.code, thumb.status, thumb.code].join(' '));
       const none = await ask(null);
-      note(none.status === 200 && none.json.subject === '' &&
+      note(none.status === HttpStatus.OK && none.json.subject === '' &&
            none.json.document === null,
            '7e. naming no subject answers no document, for the page\'s ' +
            'pointer back', none.status + ' ' + none.text.slice(0, 120));

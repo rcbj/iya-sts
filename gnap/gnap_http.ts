@@ -87,6 +87,7 @@ import mode = require('../common/mode');
 import OutboundTls = require('../common/outbound_tls');
 // The shared agent, deadline and connect timeout (#2220).
 import OutboundLimits = require('../common/outbound_limits');
+import HttpStatus = require('../common/http_status');
 
 // What a push answers. It never rejects.
 interface PushResult {
@@ -469,11 +470,13 @@ class GnapHttp {
           });
           response.on('end', function () {
             const status = response.statusCode;
-            if (status >= 300 && status < 400) {
+            if (status >= HttpStatus.MULTIPLE_CHOICES &&
+                status < HttpStatus.BAD_REQUEST) {
               done({ ok: false, status: status, errorCode: 'STS-GNAP-0602',
                      why: 'the client answered the push with a redirect, ' +
                           'which is not followed' });
-            } else if (status >= 200 && status < 300) {
+            } else if (status >= HttpStatus.OK &&
+                       status < HttpStatus.MULTIPLE_CHOICES) {
               done({ ok: true, status: status });
             } else {
               done({ ok: false, status: status, errorCode: 'STS-GNAP-0603',

@@ -62,6 +62,7 @@
 
 const assert = require("assert");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -151,7 +152,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -194,7 +195,7 @@ async function refused(realm, action, value, code, what, extra) {
                                          extra && extra.body));
   const saw = await sawCode(realm, code, before);
   check(what + " (" + code + ")", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
     assert.ok(r.body && r.body.ok === false, r.raw.slice(0, 300));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), "a code was sent");
     assert.ok(saw, "no " + code + " row on " + (realm || "default"));
@@ -221,7 +222,7 @@ function setApplications(realm, value, what, extra) {
 async function view(realm) {
   log.debug("Entering view().");
   const r = await send(apiOf(realm) + "/listeners");
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving view().");
   return r.body;
 }
@@ -295,7 +296,8 @@ async function theRules() {
     { id: "default", key: "listeners.realm", value: JSON.stringify([adm()]) });
   check("A. the default realm takes no listeners.realm: its listeners are " +
         "the service's", function () {
-    assert.strictEqual(dflt.status, 400, dflt.raw.slice(0, 300));
+    assert.strictEqual(dflt.status, HttpStatus.BAD_REQUEST, dflt.raw.slice(0,
+      300));
   });
   await refused("", "set-applications",
                 { ["none-" + STAMP]: { listeners: [ADM] } },
@@ -341,7 +343,7 @@ async function theApiMove() {
   const ready = await until("the custom listener answering the API",
                             async function () {
     const r = await send(ADM_BASE + "/admin-api/listeners");
-    return { done: r.status === 200, detail: r.status };
+    return { done: r.status === HttpStatus.OK, detail: r.status };
   });
   assert.ok(ready.done, "the custom listener " + ADM_BASE + " never " +
             "answered the API: " + JSON.stringify(ready.detail));
@@ -413,7 +415,8 @@ async function theMappingAndSockets() {
   const offHere = await send(ADM_BASE + "/.well-known/openid-configuration");
   check("C. the authorization server is refused on the console's listener " +
         "with a 404 that says where it is", function () {
-    assert.strictEqual(offHere.status, 404, offHere.raw.slice(0, 200));
+    assert.strictEqual(offHere.status, HttpStatus.NOT_FOUND, offHere.raw
+      .slice(0, 200));
     assert.ok(/is not served on this listener/.test(offHere.raw),
               offHere.raw.slice(0, 200));
     assert.ok(offHere.raw.indexOf(":" + MAIN_PORT) > 0,
@@ -427,7 +430,7 @@ async function theMappingAndSockets() {
   const shell = await send(ADM_BASE + "/admin/listeners");
   check("C. the console's shell there tells its runtime where the " +
         "authorization server is, and lets it connect there", function () {
-    assert.strictEqual(shell.status, 200, shell.raw.slice(0, 200));
+    assert.strictEqual(shell.status, HttpStatus.OK, shell.raw.slice(0, 200));
     assert.ok(/data-sts-oauth="https?:/.test(shell.raw),
               shell.raw.slice(0, 300));
     assert.ok(/connect-src 'self' https?:/.test(String(
@@ -437,7 +440,7 @@ async function theMappingAndSockets() {
                            async function () {
     const r = await send(REALM_BASE + "/realm/" + A +
                          "/.well-known/openid-configuration");
-    return { done: r.status === 200, detail: r };
+    return { done: r.status === HttpStatus.OK, detail: r };
   });
   check("C. a realm mapping * to its own listener is built on its base " +
         "with its prefix", function () {
@@ -459,7 +462,7 @@ async function theDefinitionsDriveTheSockets() {
                             "/.well-known/openid-configuration");
     const there = await send(moved + "/realm/" + A +
                              "/.well-known/openid-configuration");
-    return { done: gone.status === 0 && there.status === 200,
+    return { done: gone.status === 0 && there.status === HttpStatus.OK,
              detail: [gone.status + " " + gone.raw.slice(0, 40),
                       there.status] };
   });
@@ -483,7 +486,7 @@ async function theDefinitionsDriveTheSockets() {
     // the view carries the state and the sentence.
     assert.ok(/could not be read/.test(String(failed.detail.why)),
               JSON.stringify(failed.detail).slice(0, 400));
-    assert.strictEqual(live.status, 200);
+    assert.strictEqual(live.status, HttpStatus.OK);
   });
   await setApplications(A, "", "unmapped realm A's applications");
   await setListeners(A, "", "removed realm A's listener");
@@ -504,7 +507,7 @@ async function theDefinitionsDriveTheSockets() {
 async function freeThePorts() {
   log.debug("Entering freeThePorts().");
   const listed = await send(base + "/admin-api/realms?per=500");
-  assert.strictEqual(listed.status, 200, listed.raw.slice(0, 300));
+  assert.strictEqual(listed.status, HttpStatus.OK, listed.raw.slice(0, 300));
   for (const row of (listed.body.realms || [])) {
     const holds = (row.listeners || []).some(function (one) {
       return PORTS.indexOf(Number(one.port)) >= 0;

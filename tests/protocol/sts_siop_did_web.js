@@ -62,6 +62,7 @@ const registry = require("./sts_applications.js");
 const consentScreen = require("./consent_screen.js");
 const walletSignin = require("./wallet_signin.js");
 const testPeer = require("./test_peer.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -239,7 +240,7 @@ async function hop(who, method, url, opts) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await hop(null, "POST", url, { json: payload || {} });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -259,7 +260,8 @@ async function publish(view, name, doc) {
   const r = await hop(null, "PUT", testPeer.url() + "/t/" +
                       encodeURIComponent(view.tenant) + "/did/" + name +
                       "/did.json", { json: doc });
-  assert.ok(r.status === 200 && r.json && r.json.ok, "the peer refused " +
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok,
+            "the peer refused " +
             "the document: " + r.status + " " + r.text.slice(0, 300));
   log.debug("Leaving publish().");
 }
@@ -317,7 +319,8 @@ async function enrol(base, who, did, make) {
   log.debug("Entering enrol().");
   const door = (await walletSignin.start(base, who,
                                          { siop: "1", enrol: "1" })).door;
-  assert.strictEqual(door.status, 303, "the enrolment did not start: " +
+  assert.strictEqual(door.status, HttpStatus.SEE_OTHER,
+                     "the enrolment did not start: " +
                      door.status + " " + String(door.text).slice(0, 300));
   const request = await walletRequest(base, who, door.location);
   const out = await answerAndCollect(base, who, request, make(request),
@@ -329,7 +332,8 @@ async function enrol(base, who, did, make) {
 function enrolledOk(out) {
   log.debug("Entering enrolledOk().");
   log.debug("Leaving enrolledOk().");
-  return out.answered.status === 200 && out.collected.status === 303 &&
+  return out.answered.status === HttpStatus.OK && out.collected
+    .status === HttpStatus.SEE_OTHER &&
          /\/portal\/self-issued\?enrolled=1/.test(out.collected.location);
 }
 
@@ -338,7 +342,7 @@ async function rowFor(base, did) {
   const r = await hop(null, "GET", base + "/admin-api/users/" +
                       "self-issued-subjects?user=" +
                       encodeURIComponent(HOLDER));
-  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   log.debug("Leaving rowFor().");
   return (r.json.subjects || []).filter(function (one) {
     return one.subject === did;
@@ -366,12 +370,14 @@ async function signIn(base, make) {
   await hop(who, "GET", authorized.location);
   const started = await walletSignin.start(base, who,
                                            { authn: authnId, siop: "1" });
-  assert.strictEqual(started.door.status, 303, "the sign-in did not " +
+  assert.strictEqual(started.door.status, HttpStatus.SEE_OTHER,
+                     "the sign-in did not " +
                      "start: " + String(started.door.text).slice(0, 300));
   const request = await walletRequest(base, who, started.door.location);
   const out = await answerAndCollect(base, who, request, make(request),
                                      started.door.location);
-  let at = out.collected.status === 303 ? out.collected.location : "";
+  let at = out.collected.status === HttpStatus.SEE_OTHER ? out.collected
+    .location : "";
   for (let n = 0; n < 6 && at && urls.isUnder(at, root) &&
                   !consentScreen.isConsentScreen(at); n += 1) {
     at = (await hop(who, "GET", at)).location;
@@ -480,7 +486,7 @@ async function development() {
   check("the did:web signs the person in", function () {
     assert.ok(signedIn.tokens, "no code: " + signedIn.collected.status +
               " " + String(signedIn.collected.text).slice(0, 300));
-    assert.strictEqual(signedIn.tokens.status, 200,
+    assert.strictEqual(signedIn.tokens.status, HttpStatus.OK,
                        signedIn.tokens.text.slice(0, 300));
     assert.ok(/^urn:uuid:/.test(String(payloadOf(
       signedIn.tokens.json.id_token).sub)));
@@ -498,8 +504,8 @@ async function development() {
     assert.ok(!rotated.tokens, "it signed somebody in");
     // Refused where the token is judged: the response endpoint, or the
     // browser's collection (a 403 page), as a sign-in's refusals are.
-    assert.ok(rotated.answered.status >= 400 ||
-              rotated.collected.status === 403,
+    assert.ok(rotated.answered.status >= HttpStatus.BAD_REQUEST ||
+              rotated.collected.status === HttpStatus.FORBIDDEN,
               rotated.answered.status + " " +
               rotated.answered.text.slice(0, 300) + " / " +
               rotated.collected.status + " " +
@@ -524,7 +530,7 @@ async function development() {
               String(again.collected.text).slice(0, 300));
     assert.ok([].concat(row.pinnedKeys || []).join(" ")
       .indexOf(second.thumbprint) >= 0, JSON.stringify(row));
-    assert.ok(afterRepin.tokens && afterRepin.tokens.status === 200,
+    assert.ok(afterRepin.tokens && afterRepin.tokens.status === HttpStatus.OK,
               afterRepin.collected.status + " " +
               String(afterRepin.collected.text).slice(0, 300));
   });

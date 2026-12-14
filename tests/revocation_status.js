@@ -77,6 +77,7 @@ const testCa = require('./protocol/outbound_test_ca');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'revocation_status',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_REVOCATION_STATUS_CHILD';
@@ -219,14 +220,14 @@ function crlServer() {
       hits[req.url] = (hits[req.url] || 0) + 1;
       if (!route) {
         // error-code: none — a test fixture, not the service
-        res.writeHead(404);
+        res.writeHead(HttpStatus.NOT_FOUND);
         res.end();
         return;
       }
       const send = function () {
         log.debug("Entering send().");
         if (route.redirect) {
-          res.writeHead(302, { Location: route.redirect });
+          res.writeHead(HttpStatus.FOUND, { Location: route.redirect });
           res.end();
           log.debug("Leaving send().");
           return;
@@ -238,7 +239,7 @@ function crlServer() {
         if (route.ocsp && (req.method !== 'POST' ||
             req.headers['content-type'] !== 'application/ocsp-request')) {
           // error-code: none — a test fixture, not the service
-          res.writeHead(405);
+          res.writeHead(HttpStatus.METHOD_NOT_ALLOWED);
           res.end();
           log.debug("Leaving send().");
           return;
@@ -246,7 +247,7 @@ function crlServer() {
         if (route.ocsp) {
           body = answerOcsp(route.ocsp, Buffer.concat(chunks));
         }
-        res.writeHead(route.status || 200,
+        res.writeHead(route.status || HttpStatus.OK,
                       { 'Content-Type': route.contentType ||
                         (route.ocsp ? 'application/ocsp-response' :
                          'application/pkix-crl') });
@@ -3354,7 +3355,7 @@ async function theRegisteredDoors(t) {
     const fakeRes = function () {
       log.debug("Entering fakeRes().");
       log.debug("Leaving fakeRes().");
-      return { statusCode: 200, headersSent: false, body: '',
+      return { statusCode: HttpStatus.OK, headersSent: false, body: '',
                status: function (code) {
                  log.debug("Entering status().");
                  this.statusCode = code;
@@ -3395,7 +3396,7 @@ async function theRegisteredDoors(t) {
     revoke(fedPair.certificatePem);
     const res = fakeRes();
     await federationSp.signerStillAccepted({}, res, record, proceed);
-    t.check(res.statusCode === 401 && proceeded === 1 &&
+    t.check(res.statusCode === HttpStatus.UNAUTHORIZED && proceeded === 1 &&
             errorCodes.codeOf(res) === 'STS-PKI-0129' &&
             /REVOKED/.test(res.body),
             'and once that certificate is revoked the sign-in is REFUSED ' +
@@ -3405,7 +3406,7 @@ async function theRegisteredDoors(t) {
     const jwkRes = fakeRes();
     await federationSp.signerStillAccepted({}, jwkRes, record, proceed,
       { kty: 'RSA', kid: 'partner', x5c: [b64Of(fedPair.certificatePem)] });
-    t.check(jwkRes.statusCode === 401 && proceeded === 1,
+    t.check(jwkRes.statusCode === HttpStatus.UNAUTHORIZED && proceeded === 1,
             'the same for an OIDC partner key whose x5c is that certificate',
             String(jwkRes.statusCode));
     const bareFed = await federationSp.signerStillAccepted({}, fakeRes(),
@@ -3670,7 +3671,7 @@ async function theMainPort(t, minted) {
                             certificateThumbprint: mtls.presentedThumbprint(
                                 req) })
       ]).then(function (both) {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.writeHead(HttpStatus.OK, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({
           verified: verified.verified, error: verified.error || '',
           status: req.certificateRevocation && req.certificateRevocation.status,
@@ -3969,7 +3970,7 @@ function theListeners(t, got) {
           'and the door\'s refusal is on the audit log under STS-PKI-0118, ' +
           'the call log\'s row for GET /tls/sign-in (#34, #38)',
           String(got.revokedDoorRows));
-  t.check(got.good.status === 200 && got.good.revocation === 'good' &&
+  t.check(got.good.status === HttpStatus.OK && got.good.revocation === 'good' &&
           got.good.signedIn === true && got.good.started === true,
           'while a good certificate from the SAME authority signs its holder ' +
           'in — without which the assertion above passes on a door that is ' +

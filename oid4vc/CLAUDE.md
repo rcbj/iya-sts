@@ -1084,14 +1084,56 @@ and the start's format list is the issuer's formats plus the Verifier's
   requires the presented device key's thumbprint to be the one recorded.
   It does not require an OIDC `sub`. A foreign mdoc still signs nobody in.
   The Digital Credentials API (OpenID4VP Appendix A, ISO 18013-7 Annex C)
-  and post-quantum COSE ML-DSA signing of the Mobile Security Object stay
-  later. The verifier already offers `-48` and `-49`; that accept list is
-  unchanged. A SIOPv2 `vp_token id_token` answer that carries an mdoc over
+  stays later. A SIOPv2 `vp_token id_token` answer that carries an mdoc over
   `direct_post.jwt` is refused (`answerSelfIssued()` passes no `kid`);
   nothing asks for that combination.
 * **An accepted mdoc records nobody** on `/admin/users`: it carries no
   subject (`verified.sub` is empty), which the funnel already treats as
   nothing to record.
+* **A POST-QUANTUM mdoc: ACCEPT ON, OFFER OFF (#2687, rcbj 2026-12-12,
+  reversing #2632's exemption).** `cose.mdoc` names ML-DSA-44/65/87 and the
+  five -07 composites, so `vc_mdoc.ts` accepts all eight on `issuerAuth` and
+  `DeviceAuth` while `keys.postQuantumSigning` is on and wallet compatibility
+  is off — the same rule as ML-DSA before. An AKP device key signs only in
+  the algorithm it names (`coseVerifies()`). The ISSUER signs ES256 unless
+  the realm setting `oid4vci.mdocSigningAlgorithm` names one of the eight.
+  **Why a realm setting and not one per configuration**: a realm has one mdoc
+  configuration and every other mdoc knob is an `oid4vci.mdoc*` realm row;
+  the offer may still choose `-7`, because the metadata lists the chosen
+  algorithm first and `-7`, `-9` after it. **Why a second IACA, ML-DSA-87**:
+  a chain is as strong as its weakest signature, and no CA here may hold a
+  composite key (`pki.md`), so every post-quantum document signer — ML-DSA
+  or composite — chains to one ML-DSA-87 IACA (`mdoc-iaca-pq`); the P-256
+  pair is untouched and `currentPem()` still names only it. `currentPems()`
+  is both, which `/oid4vci/mdoc-iaca` publishes and `mdocAnchors()` trusts.
+  **One document signer per algorithm** (`mdoc-ds-<alg>`), each minted under
+  a cluster claim of its own (`<issuer>:mdoc:<alg>`, the IACA's
+  `:mdoc-iaca-pq`) and a per-process `inFlight` key that includes the
+  algorithm, so two algorithms never wait on each other and two processes
+  never mint the same one twice. **The status list follows the MSO**:
+  `/oid4vci/status-lists/mdoc?alg=<name>` is signed by that algorithm's
+  document signer; a request mints only the configured algorithm's signer,
+  and answers 404 `STS-VC-0196` for any other one not held. **A refusal is
+  never a fallback**: a post-quantum choice under wallet compatibility
+  (`STS-VC-0152`) or with post-quantum signing off (`STS-VC-0195`) signs
+  nothing. `tests/vc_mdoc_pq.js` signs every wallet signature and checks
+  every issuer signature with noble and the kit's composite code.
+  **Over the wire (#2716)**, `tests/protocol/sts_oid4vp_mdoc_pq.js` drives
+  ML-DSA-65 and ML-DSA-87-ES384 through a portal offer, OpenID4VCI with a
+  proof by a device key of the same algorithm, and OpenID4VP by
+  `direct_post`, checks the MSO and its chain to the ML-DSA-87 IACA by hand,
+  and asserts the two refusals and the ES256 default before and after. Its
+  wallet is `tests/protocol/mdoc_wallet_kit.js` (its own CBOR, DER and
+  session transcript; `pqc.js` for every post-quantum signature), held to
+  this issuer and Verifier in process by `tests/mdoc_wallet_interop.js` so a
+  wallet bug fails without a stack. Its first run found that **this
+  realm's own mdoc had its status fetched from its own public URL**, and
+  was refused wherever the service does not trust its own listener
+  certificate; the Verifier now passes `ownCose` where the mdoc chained to
+  one of this realm's IACAs and `vc_status.ts`'s `ownCwt()` reads the
+  index from the entries (`tests/vc_mdoc_own_status.js`). **The HAIP plan
+  below cannot carry a post-quantum mdoc**: its wallet and its mdoc's issuer are both the
+  suite's, ES256 only, so no mdoc this realm issues reaches it.
 
 **The HAIP verifier plan** runs in `tests/protocol/sts_oid4vp_conformance.js`
 (`vp-haip`, `vp-haip-mdoc`, and their classical twins): the plan fixes

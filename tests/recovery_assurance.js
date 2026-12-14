@@ -96,6 +96,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'recovery_assurance',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -347,7 +348,7 @@ function childMain() {
       rows('any');
       let token = issueLink(ANN);
       let r = await spend(ANN, token, 'Ann-Pass-111!');
-      note(r.status === 200 && json(r).ok === true &&
+      note(r.status === HttpStatus.OK && json(r).ok === true &&
            credentials.recoveryPending(ANN) === null,
            'C1. under any the administrator\'s link is spent and no ' +
            'recovery is recorded', r.status + ' ' + r.text.slice(0, 200));
@@ -366,7 +367,8 @@ function childMain() {
       token = issueLink(ANN);
       r = await spend(ANN, token, 'Ann-Pass-222!');
       const pending = credentials.recoveryPending(ANN);
-      note(r.status === 200 && pending && pending.door === 'admin-reset',
+      note(r.status === HttpStatus.OK && pending && pending
+        .door === 'admin-reset',
            'D1. the spent link leaves a pending recovery naming its door',
            r.status + ' ' + JSON.stringify(pending));
       r = await signInAt({ username: ANN, password: 'Ann-Pass-222!' });
@@ -514,13 +516,13 @@ function childMain() {
       config.setOverride('webauthn.mfaAllowed', false);
       const self = credentials.issuePasswordReset(ANN, { source: 'self' });
       r = await spend(ANN, self.token, 'Ann-Pass-444!');
-      note(r.status === 403 && /operator-only/.test(r.text) &&
+      note(r.status === HttpStatus.FORBIDDEN && /operator-only/.test(r.text) &&
            credentials.checkPasswordReset(ANN, self.token).ok,
            'F1. a reset link the person asked for is refused at its spend ' +
            '(403), and stays unspent', r.status + ' ' + r.text.slice(0, 200));
       token = issueLink(ANN);
       r = await spend(ANN, token, 'Ann-Pass-555!');
-      note(r.status === 200 && json(r).ok === true &&
+      note(r.status === HttpStatus.OK && json(r).ok === true &&
            (credentials.recoveryPending(ANN) || {}).door === 'admin-reset',
            'F2. an administrator\'s link is spent, and the recovery is ' +
            'pending', r.status + ' ' + r.text.slice(0, 200));
@@ -823,7 +825,7 @@ function childMain() {
       const portBody = json({ text: String(pres.body || '') });
       const portPage = await signInAt({ username: PORT,
         password: portNext });
-      note(!!accountOp && pres.statusCode === 200 &&
+      note(!!accountOp && pres.statusCode === HttpStatus.OK &&
            portBody.ok === true &&
            credentials.recoveryPending(PORT) === null &&
            stsCrypto.verifySecret(portNext, passwordHash(PORT)) &&
@@ -1035,7 +1037,7 @@ function childMain() {
           const writesAtSpend = failedWrites;
           r = await spend(CARA, token, 'Cara-Pass-111!');
           const failedBody = json(r);
-          note(r.status !== 200 && failedBody.ok !== true &&
+          note(r.status !== HttpStatus.OK && failedBody.ok !== true &&
                /not kept/.test(r.text) && /used again/.test(r.text) &&
                !/STS-AUTHN-0382/.test(r.text) &&
                failedWrites > writesAtSpend &&
@@ -1048,7 +1050,7 @@ function childMain() {
                r.status + ' ' + r.text.slice(0, 240));
           const again = await spend(CARA, token, 'Cara-Pass-111!');
           const againErrors = (json(again).errors || []).join(' ');
-          note(again.status !== 200 && json(again).ok !== true &&
+          note(again.status !== HttpStatus.OK && json(again).ok !== true &&
                /not kept/.test(againErrors) &&
                !/not valid/.test(againErrors) &&
                credentials.checkPasswordReset(CARA, token).ok === true,
@@ -1073,7 +1075,7 @@ function childMain() {
           token = issueLink(PLAIN);
           const writesAtPlain = failedWrites;
           r = await spend(PLAIN, token, 'Plain-Pass-111!');
-          note(r.status === 200 && json(r).ok === true &&
+          note(r.status === HttpStatus.OK && json(r).ok === true &&
                credentials.recoveryPending(PLAIN) === null &&
                credentials.hasPassword(PLAIN) === true &&
                !credentials.checkPasswordReset(PLAIN, token).ok &&
@@ -1185,9 +1187,9 @@ function childMain() {
               undefined, { 'x-link-token': linkToken });
           }
           const again = reopened ? json(reopened) : {};
-          const live = !!(reopened && reopened.status === 200 &&
+          const live = !!(reopened && reopened.status === HttpStatus.OK &&
                           again.step === 'setup');
-          const unfinished = !!(posted && posted.status === 200 &&
+          const unfinished = !!(posted && posted.status === HttpStatus.OK &&
             body.ok === true && view.step === wantStep &&
             view.step !== 'ready' &&
             credentials.hasPassword(who) === true &&
@@ -1323,7 +1325,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       // THE OLD DEFAULT, SET EXPLICITLY (#2491): transactions.enforce is on
       // in product, which this child runs; it drives marked operations bare.
       env: Object.assign(clean, { STS_TRANSACTIONS_ENFORCE: 'warn',

@@ -38,6 +38,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'derived_response_modes',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -171,7 +172,7 @@ function childMain() {
     } catch (e) {
       registered = {};
     }
-    note(r.status === 201 && registered.client_id &&
+    note(r.status === HttpStatus.CREATED && registered.client_id &&
          same(modesOf(registered.client_id), QUERY),
          'B5. an RFC 7591 registration over HTTP stores the derived list',
          r.status + ' ' + r.text.slice(0, 300) + ' ' +
@@ -185,7 +186,8 @@ function childMain() {
     } catch (e) {
       defaulted = {};
     }
-    note(r.status === 201 && same(modesOf(defaulted.client_id), QUERY),
+    note(r.status === HttpStatus.CREATED && same(modesOf(defaulted.client_id),
+                                                         QUERY),
          'B6. a registration omitting response_types takes RFC 7591\'s ' +
          '`code`, and so the query family',
          r.status + ' ' + JSON.stringify(modesOf(defaulted.client_id)));
@@ -420,7 +422,7 @@ function childMain() {
       // redirected, as it always was for this code; the page carries the
       // same error and description.
       const onPage = function (one) {
-        return one.status === 400 && !one.location &&
+        return one.status === HttpStatus.BAD_REQUEST && !one.location &&
           /This request could not be completed/.test(one.text);
       };
       r = await authorize('drm-none', noneCb, 'fragment');
@@ -619,7 +621,10 @@ function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   DRM_ROOT: ROOT, DRM_OUT: out }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT

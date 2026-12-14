@@ -36,6 +36,7 @@
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_xacml_pep_scope");
 const credentials = require("../tools/pep-credential.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -65,7 +66,7 @@ async function editor(name) {
   log.debug("Entering editor(). " + name);
   const r = await K.send(api("/xacml/editor?policy=" +
                              encodeURIComponent(name)));
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   log.debug("Leaving editor().");
   return r.json;
 }
@@ -74,7 +75,7 @@ async function fgaPolicy(identifier) {
   log.debug("Entering fgaPolicy(). " + identifier);
   const r = await K.send(api("/applications?application=" +
                              encodeURIComponent(identifier)));
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   const fga = (r.json && r.json.page && r.json.page.fga) || {};
   log.debug("Leaving fgaPolicy().");
   return String((fga.policy || {}).name || "");
@@ -133,7 +134,7 @@ async function makePep(label, application, mode) {
   const tokens = {};
   const got = await credentials.pepAccessToken(K.rb(realm), name,
     key.privateKeyPem, "xacml:pep", "/xacml/pep");
-  assert.ok(got.status === 200 && got.token, "the xacml:pep token " +
+  assert.ok(got.status === HttpStatus.OK && got.token, "the xacml:pep token " +
             "answered " + got.status + " " + String(got.text).slice(0, 300));
   tokens["xacml:pep"] = got.token;
   const pep = { name: name, key: key, tokens: tokens };
@@ -148,7 +149,8 @@ async function makePep(label, application, mode) {
     : { name: name, version: VERSION };
   const registered = await asPep(pep, "xacml:pep", "POST",
                                  "/xacml/pep/register", body);
-  assert.ok(registered.status === 201 || registered.status === 200,
+  assert.ok(registered.status === HttpStatus.CREATED || registered
+    .status === HttpStatus.OK,
             K.shown(registered));
   log.debug("Leaving makePep().");
   return pep;
@@ -206,7 +208,7 @@ async function ownPolicy() {
   const r = await pull(peps.fga, "bound-application");
   check("A1. an enforcing application's local PEP is sent its own policy " +
         "alone, as the root", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.deepStrictEqual(names(r), [mine], K.shown(r));
     assert.strictEqual(r.json.policies[0].isRoot, true);
     assert.strictEqual(r.json.source, "application");
@@ -217,9 +219,9 @@ async function ownPolicy() {
   const repository = await pull(peps.root, "");
   check("A2. no other PEP is sent it: the other application's local PEP " +
         "gets its own, and the repository pull withholds both", function () {
-    assert.strictEqual(o.status, 200, K.shown(o));
+    assert.strictEqual(o.status, HttpStatus.OK, K.shown(o));
     assert.deepStrictEqual(names(o), [otherPolicy]);
-    assert.strictEqual(repository.status, 200, K.shown(repository));
+    assert.strictEqual(repository.status, HttpStatus.OK, K.shown(repository));
     assert.ok(names(repository).indexOf(mine) < 0 &&
               names(repository).indexOf(otherPolicy) < 0,
               names(repository).join(" "));
@@ -233,7 +235,7 @@ async function rootClosure() {
   const r = await pull(peps.root, "bound-application");
   check("C1. an application that enforces nothing is sent the root and " +
         "what it references, and nothing else", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.deepStrictEqual(names(r), ["scope-root", "scope-shared"],
                            K.shown(r));
     assert.strictEqual(r.json.source, "root");
@@ -254,7 +256,7 @@ async function tokens() {
   const token = first.json.syncToken;
   const same = await pull(peps.root, "bound-application", token);
   check("T1. If-None-Match with the scope's token answers 304", function () {
-    assert.strictEqual(same.status, 304, K.shown(same));
+    assert.strictEqual(same.status, HttpStatus.NOT_MODIFIED, K.shown(same));
   });
   const repoBefore = (await pull(peps.root, "")).json.syncToken;
   await must("/xacml/add-rule", { policy: "scope-unrelated", path: "",
@@ -264,14 +266,14 @@ async function tokens() {
   check("T2. a change to a policy outside the closure moves the " +
         "repository's token and not the scope's (304)", function () {
     assert.notStrictEqual(repoAfter, repoBefore);
-    assert.strictEqual(still.status, 304, K.shown(still));
+    assert.strictEqual(still.status, HttpStatus.NOT_MODIFIED, K.shown(still));
   });
   await must("/xacml/add-rule", { policy: "scope-shared", path: "",
                                   effect: "Permit" }, "changed the shared");
   const moved = await pull(peps.root, "bound-application", token);
   check("T3. a change inside the closure moves it: 200 and a new token",
         function () {
-    assert.strictEqual(moved.status, 200, K.shown(moved));
+    assert.strictEqual(moved.status, HttpStatus.OK, K.shown(moved));
     assert.notStrictEqual(moved.json.syncToken, token);
   });
   const beat = await asPep(peps.root, "xacml:pep", "POST",
@@ -281,7 +283,7 @@ async function tokens() {
       policyEvents: "requested" });
   check("T4. a heartbeat holding the scope's token is current, and the " +
         "answer names that token", function () {
-    assert.strictEqual(beat.status, 200, K.shown(beat));
+    assert.strictEqual(beat.status, HttpStatus.OK, K.shown(beat));
     assert.strictEqual(beat.json.current, true, K.shown(beat));
     assert.strictEqual(beat.json.syncToken, moved.json.syncToken);
   });
@@ -298,7 +300,7 @@ async function refusals() {
     });
     check(label + " is refused the scoped pull, 403 " +
           "STS-XACML-0345", function () {
-      assert.strictEqual(refused.answer.status, 403,
+      assert.strictEqual(refused.answer.status, HttpStatus.FORBIDDEN,
                          K.shown(refused.answer));
       assert.ok(refused.rose >= 1, String(refused.rose));
     });
@@ -307,7 +309,8 @@ async function refusals() {
     return pull(peps.root, "everything");
   });
   check("R3. an unknown scope is refused 400 STS-XACML-0346", function () {
-    assert.strictEqual(unknown.answer.status, 400, K.shown(unknown.answer));
+    assert.strictEqual(unknown.answer.status, HttpStatus.BAD_REQUEST, K
+      .shown(unknown.answer));
     assert.ok(unknown.rose >= 1, String(unknown.rose));
   });
   log.debug("Leaving refusals().");
@@ -331,7 +334,7 @@ async function visible() {
         "that pulled several times is one xacml.pep.scope audit row",
         function () {
     assert.strictEqual(row.pullScope, "bound-application", K.shown(r));
-    assert.strictEqual(audited.status, 200, K.shown(audited));
+    assert.strictEqual(audited.status, HttpStatus.OK, K.shown(audited));
     assert.strictEqual(rows.length, 1, K.shown(audited));
   });
   log.debug("Leaving visible().");

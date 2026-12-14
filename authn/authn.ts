@@ -183,6 +183,7 @@ import mode = require('../common/mode');
 // rests on: what a value may BE is refused here in both modes, and whether the
 // person NAMED exists stays with `mode.js`.
 import validation = require('../common/validation');
+import HttpStatus = require('../common/http_status');
 const vt = validation.types;
 const vz = validation.z;
 // For one decision: whether ending a session should revoke the refresh tokens
@@ -2088,7 +2089,7 @@ class Authn {
       errorCodes.mark(res, 'STS-AUTHN-0338');
       res.setHeader('Retry-After', '5');
       res.setHeader('Cache-Control', 'no-store');
-      res.status(503).json({
+      res.status(HttpStatus.SERVICE_UNAVAILABLE).json({
         error: 'unavailable',
         error_description: 'The session store could not be read. Try again.'
       });
@@ -13745,12 +13746,13 @@ class Authn {
         body.passkey = { unknownCredential: asked.unknownCredential || '',
                          autofill: !asked.noAutofill };
       }
-      this.answerJson(res, asked.status || 400, body);
+      this.answerJson(res, asked.status || HttpStatus.BAD_REQUEST, body);
       log.debug("Leaving Authn.screenRefused(). JSON.");
       return;
     }
     res.set('Cache-Control', 'no-store');
-    res.redirect(303, realms.currentPrefix() + LOGIN_PATH + '?authn=' +
+    res.redirect(HttpStatus.SEE_OTHER, realms.currentPrefix() + LOGIN_PATH +
+      '?authn=' +
                       encodeURIComponent(String((record && record.id) || '')));
     log.debug("Leaving Authn.screenRefused(). Back to the screen.");
   }
@@ -13776,13 +13778,14 @@ class Authn {
     const location = realms.currentPrefix() + path + '?' + query + '=' +
                      encodeURIComponent(id);
     if (this.answersJson(res)) {
-      this.answerJson(res, 200, { ok: true, next: next, step: step, id: id,
+      this.answerJson(res, HttpStatus.OK, { ok: true, next: next, step: step,
+                      id: id,
                                   location: this.locationOf(res, location) });
       log.debug("Leaving Authn.stepAnswer(). JSON.");
       return;
     }
     res.set('Cache-Control', 'no-store');
-    res.redirect(303, location);
+    res.redirect(HttpStatus.SEE_OTHER, location);
     log.debug("Leaving Authn.stepAnswer(). A redirect.");
   }
 
@@ -13837,7 +13840,7 @@ class Authn {
         log.debug("Leaving leave(). JSON.");
         return;
       }
-      res.redirect(303, target);
+      res.redirect(HttpStatus.SEE_OTHER, target);
       log.debug("Leaving leave().");
     };
     // THE FLOW RESUMES AS THE SESSION THIS SIGN-IN STARTED (#561): a
@@ -14918,7 +14921,8 @@ class Authn {
               status?: number): void {
     const { log } = this.deps;
     log.debug("Entering Authn.stepRefused(). " + (status || 400));
-    this.answerJson(res, status || 400, this.refusalBody([why]));
+    this.answerJson(res, status || HttpStatus.BAD_REQUEST, this
+      .refusalBody([why]));
     log.debug("Leaving Authn.stepRefused().");
   }
 
@@ -15071,7 +15075,7 @@ class Authn {
       ? realms.currentPrefix() + LOGIN_PATH + '?authn=' +
         encodeURIComponent(String(record.id))
       : realms.currentPrefix() + '/';
-    this.answerJson(res, 200, { ok: true, next: 'redirect',
+    this.answerJson(res, HttpStatus.OK, { ok: true, next: 'redirect',
                                 location: this.locationOf(res, target) });
     log.debug("Leaving Authn.restartFrom(). " +
               (back ? 'Back to the screen.' : 'To the front door.'));
@@ -15094,7 +15098,7 @@ class Authn {
     const step = this.mfaStepFor(mfaId, 'any');
     if (!step) {
       errorCodes.mark(res, 'STS-AUTHN-0331');
-      this.answerJson(res, 400, this.refusalBody([
+      this.answerJson(res, HttpStatus.BAD_REQUEST, this.refusalBody([
         Sentence.say('refusals.authn.stepEnded')]));
       log.debug("Leaving Authn.mfaStartOver(). No step.");
       return;
@@ -15123,7 +15127,7 @@ class Authn {
     if (!step || step.expires < Date.now()) {
       pendingPasswordChange.delete(String(changeId || ''));
       errorCodes.mark(res, 'STS-AUTHN-0331');
-      this.answerJson(res, 400, this.refusalBody([
+      this.answerJson(res, HttpStatus.BAD_REQUEST, this.refusalBody([
         Sentence.say('refusals.authn.stepEnded')]));
       log.debug("Leaving Authn.passwordChangeStartOver(). No step.");
       return;
@@ -15176,7 +15180,8 @@ class Authn {
                  status?: number): void {
     const { log } = this.deps;
     log.debug("Entering Authn.refuseAtScreen().");
-    this.screenRefused(res, record, error, { status: status || 400 });
+    this.screenRefused(res, record, error, { status: status ||
+                       HttpStatus.BAD_REQUEST });
     log.debug("Leaving Authn.refuseAtScreen().");
   }
 
@@ -16488,7 +16493,7 @@ class Authn {
     // there, as it followed the 303.
     if (this.answersJson(res)) {
       const post = !!(origin && origin.method === 'POST' && origin.form);
-      this.answerJson(res, 200, { ok: true, next: 'home-cell', form: {
+      this.answerJson(res, HttpStatus.OK, { ok: true, next: 'home-cell', form: {
         method: post ? 'POST' : 'GET',
         action: origin ? String(origin.url) : realms.currentPrefix() + '/',
         fields: post ? origin.form : {} } });
@@ -16497,7 +16502,8 @@ class Authn {
     }
     if (!origin || origin.method !== 'POST' || !origin.form) {
       log.debug("Leaving Authn.sendHome(). A redirect.");
-      res.redirect(303, origin ? origin.url : realms.currentPrefix() + '/');
+      res.redirect(HttpStatus.SEE_OTHER, origin ? origin.url : realms
+        .currentPrefix() + '/');
       return;
     }
     // A POST START IS RE-POSTED FROM A PAGE WITH A REAL BUTTON, the way a
@@ -16518,7 +16524,7 @@ class Authn {
       application: record ? record.application : '',
       uiLocales: record ? record.uiLocales : '' });
     log.debug("Leaving Authn.sendHome(). A re-post.");
-    res.status(200).type('html').send(
+    res.status(HttpStatus.OK).type('html').send(
       '<!DOCTYPE html><html' + PageLocale.htmlAttributes(t) +
       '><head><meta charset="utf-8">' +
       '<title>' + esc(t.text('authn.home.title')) + '</title></head><body>' +
@@ -16781,7 +16787,7 @@ class Authn {
       errorCodes.mark(res, code);
       res.set('Retry-After', '5');
       const said = Sentence.say('refusals.authn.accountsUnread');
-      this.answerJson(res, 503, {
+      this.answerJson(res, HttpStatus.SERVICE_UNAVAILABLE, {
         ok: false, error: 'unavailable',
         error_description: 'This browser\'s accounts could not be read. ' +
                            'Try again.',
@@ -16852,7 +16858,7 @@ class Authn {
                                             .split('?')[0],
                                           record.id);
     const target = AccountSets.withTicket(record.returnTo, ticket);
-    this.answerJson(res, 200, { ok: true, next: 'redirect',
+    this.answerJson(res, HttpStatus.OK, { ok: true, next: 'redirect',
                                 location: this.locationOf(res, target) });
     log.debug("Leaving Authn.resumeAs().");
   }
@@ -16873,7 +16879,7 @@ class Authn {
       record.hint = String(hint || '');
       pending.set(record.id, record);
     }
-    this.answerJson(res, 200, { ok: true, next: 'redirect',
+    this.answerJson(res, HttpStatus.OK, { ok: true, next: 'redirect',
                                 location: this.locationOf(res, after) });
     log.debug("Leaving Authn.onToSignIn().");
   }
@@ -16915,7 +16921,7 @@ class Authn {
       log.info(errorCodes.tag('STS-AUTHN-0348') + 'authn: an act at the ' +
                'account picker carried an account set cookie that opens ' +
                'no set — another selection rotated it — and was refused.');
-      this.accountsRefused(res, 409, 'STS-AUTHN-0348',
+      this.accountsRefused(res, HttpStatus.CONFLICT, 'STS-AUTHN-0348',
         Sentence.say('refusals.authn.accountsChanged'));
       log.debug("Leaving Authn.accountsAct(). A stale set cookie.");
       return;
@@ -16931,7 +16937,7 @@ class Authn {
     if (body.action === 'another') {
       const live = row ? this.liveAccountCount(row, null) : 0;
       if (live >= AccountSets.maxAccounts()) {
-        this.accountsRefused(res, 409, 'STS-AUTHN-0340',
+        this.accountsRefused(res, HttpStatus.CONFLICT, 'STS-AUTHN-0340',
           Sentence.say('refusals.authn.accountsFull', { count: live }));
         log.debug("Leaving Authn.accountsAct(). Full.");
         return;
@@ -16942,14 +16948,14 @@ class Authn {
     }
     if (body.action === 'forget') {
       if (liveSid) {
-        this.accountsRefused(res, 409, 'STS-AUTHN-0347',
+        this.accountsRefused(res, HttpStatus.CONFLICT, 'STS-AUTHN-0347',
           Sentence.say('refusals.authn.accountStillSignedIn'));
         log.debug("Leaving Authn.accountsAct(). Live.");
         return;
       }
       const entry = row && row.remembered ? row.remembered[key] : null;
       if (!row || !AccountSets.forget(row, key)) {
-        this.accountsRefused(res, 409, 'STS-AUTHN-0345',
+        this.accountsRefused(res, HttpStatus.CONFLICT, 'STS-AUTHN-0345',
           Sentence.say('refusals.authn.accountNotRemembered'));
         log.debug("Leaving Authn.accountsAct(). Not remembered.");
         return;
@@ -16965,7 +16971,7 @@ class Authn {
         detail: { accountSet: row.id, sub: String((entry && entry.sub) || ''),
                   sessionId: '' }
       });
-      this.answerJson(res, 200, { ok: true, next: 'stay' });
+      this.answerJson(res, HttpStatus.OK, { ok: true, next: 'stay' });
       log.debug("Leaving Authn.accountsAct(). Forgotten.");
       return;
     }
@@ -16978,7 +16984,7 @@ class Authn {
         return;
       }
       stats.recordAccountChoice('selectFailed');
-      this.accountsRefused(res, 409, 'STS-AUTHN-0345',
+      this.accountsRefused(res, HttpStatus.CONFLICT, 'STS-AUTHN-0345',
         Sentence.say('refusals.authn.accountNoLongerSignedIn'));
       log.debug("Leaving Authn.accountsAct(). Not live.");
       return;
@@ -16990,7 +16996,7 @@ class Authn {
                                          this.accountSessionRead(liveSid).session);
     if (!session) {
       stats.recordAccountChoice('selectFailed');
-      this.accountsRefused(res, 409, 'STS-AUTHN-0345',
+      this.accountsRefused(res, HttpStatus.CONFLICT, 'STS-AUTHN-0345',
         Sentence.say('refusals.authn.accountSessionEnded'));
       log.debug("Leaving Authn.accountsAct(). Ended meanwhile.");
       return;
@@ -18043,7 +18049,7 @@ class Authn {
       const why = Sentence.say('refusals.authn.secondFactorNoneToEnrol');
       errorCodes.mark(res, 'STS-AUTHN-0306');
       if (this.answersJson(res)) {
-        this.stepRefused(res, why, 400);
+        this.stepRefused(res, why, HttpStatus.BAD_REQUEST);
       } else {
         errorCodes.mark(res, 'STS-AUTHN-0306');
         oauthError(res, 400, 'access_denied', why);
@@ -20657,7 +20663,7 @@ class Authn {
           'STS-AUTHN-0008', String(allowed.kind || 'rate-limit'));
         return this.screenRefused(res, record,
           allowed.said || allowed.detail,
-                                  { status: 429 });
+                                  { status: HttpStatus.TOO_MANY_REQUESTS });
       }
       // `allowPasswordReset`: this is the one door that can ask for a new
       // password, so a password flagged `pwdReset` is accepted HERE and the
@@ -20887,7 +20893,7 @@ class Authn {
     // A list is the password policy's, every sentence of it (#2006): its
     // English joined in `errors` as one sentence was, each one's message
     // beside it.
-    this.answerJson(res, 400, Array.isArray(why)
+    this.answerJson(res, HttpStatus.BAD_REQUEST, Array.isArray(why)
       ? this.refusalBody(why) : this.refusalBody([why]));
     log.debug('Leaving Authn.passwordChangeRefused().');
   }
@@ -20993,7 +20999,8 @@ class Authn {
                step.username + '" (' + allowed.kind + ' bucket). Refusing ' +
                'for ' + allowed.retryAfterS + 's.');
       errorCodes.mark(res, 'STS-AUTHN-0040');
-      this.stepRefused(res, allowed.said || allowed.detail, 429);
+      this.stepRefused(res, allowed.said || allowed.detail,
+                       HttpStatus.TOO_MANY_REQUESTS);
       log.debug('Leaving Authn.mfaTotpAct(). Rate limited.');
       return;
     }
@@ -21076,7 +21083,8 @@ class Authn {
                step.username + '" (' + allowed.kind + ' bucket). Refusing ' +
                'for ' + allowed.retryAfterS + 's.');
       errorCodes.mark(res, 'STS-AUTHN-0042');
-      this.stepRefused(res, allowed.said || allowed.detail, 429);
+      this.stepRefused(res, allowed.said || allowed.detail,
+                       HttpStatus.TOO_MANY_REQUESTS);
       log.debug('Leaving Authn.mfaBackupCodeAct(). Rate limited.');
       return;
     }
@@ -21183,7 +21191,8 @@ class Authn {
                                                     step.username);
     if (!allowed.ok) {
       errorCodes.mark(res, 'STS-AUTHN-0008');
-      this.stepRefused(res, allowed.said || allowed.detail, 429);
+      this.stepRefused(res, allowed.said || allowed.detail,
+                       HttpStatus.TOO_MANY_REQUESTS);
       log.debug('Leaving Authn.mfaPasswordAct(). Rate limited.');
       return;
     }
@@ -21419,7 +21428,8 @@ class Authn {
     // browser runs the options it was given last.
     found.step.optionsAt = Date.now();
     pendingMfa.set(mfaId, found.step);
-    this.answerJson(res, 200, Object.assign({ ok: true }, facts.ceremony));
+    this.answerJson(res, HttpStatus.OK, Object.assign({ ok: true }, facts
+      .ceremony));
     log.debug('Leaving Authn.mfaWebauthnOptions(). ' + facts.mode);
   }
 
@@ -21587,7 +21597,8 @@ class Authn {
                                                     step.username);
     if (!allowed.ok) {
       errorCodes.mark(res, 'STS-AUTHN-0040');
-      this.stepRefused(res, allowed.said || allowed.detail, 429);
+      this.stepRefused(res, allowed.said || allowed.detail,
+                       HttpStatus.TOO_MANY_REQUESTS);
       log.debug('Leaving Authn.mfaSetupAct(). Rate limited.');
       return;
     }
@@ -22439,7 +22450,7 @@ class Authn {
                  'is drawn instead, and it offers whatever is left.');
         log.debug("Leaving the federation chooser. Nothing left to choose " +
                   "between.");
-        return res.redirect(303,
+        return res.redirect(HttpStatus.SEE_OTHER,
                             LOGIN_PATH + '?authn=' +
                             encodeURIComponent(record.id));
       }
@@ -22554,7 +22565,8 @@ class Authn {
       if (require('../common/cors').crossSiteBrowserRequest(req)) {
         errorCodes.mark(res, 'STS-I18N-0015');
         log.debug('Leaving the language chooser endpoint. Another site.');
-        return res.status(403).type('text/plain').send('The language is ' +
+        return res.status(HttpStatus.FORBIDDEN).type('text/plain')
+          .send('The language is ' +
           'chosen from a page of this service.');
       }
       const posted = validation.checkParsed(parseBody(req), 'body',
@@ -22568,7 +22580,7 @@ class Authn {
       if (!tag || !i18n.answers(tag)) {
         errorCodes.mark(res, 'STS-I18N-0008');
         log.debug('Leaving the language chooser endpoint. Not offered.');
-        return res.status(400).type('text/plain').send('"' +
+        return res.status(HttpStatus.BAD_REQUEST).type('text/plain').send('"' +
           String(posted.value.lang || '').slice(0, 64) + '" is not a ' +
           'language this service has a catalog for.');
       }
@@ -22598,7 +22610,8 @@ class Authn {
         }
       }
       log.debug('Leaving the language chooser endpoint. ' + tag);
-      return res.redirect(303, PageLocale.safeReturn(posted.value.return));
+      return res.redirect(HttpStatus.SEE_OTHER, PageLocale.safeReturn(posted
+        .value.return));
     });
 
 
@@ -22649,7 +22662,7 @@ class Authn {
       log.debug('Entering the fingerprint script endpoint.');
       if (!this.fingerprinting()) {
         errorCodes.mark(res, 'STS-AUTHN-0225');
-        res.status(404).type('text/plain').send('Not found');
+        res.status(HttpStatus.NOT_FOUND).type('text/plain').send('Not found');
         log.debug('Leaving the fingerprint script endpoint. Off.');
         return;
       }
@@ -22664,7 +22677,7 @@ class Authn {
         // does nothing, so the form is sent without a fingerprint.
         library = '';
       }
-      res.status(200).type('application/javascript')
+      res.status(HttpStatus.OK).type('application/javascript')
         .set('Cache-Control', 'public, max-age=3600')
         .send(library + '\n' + FINGERPRINT_GLUE + '\n');
       log.debug('Leaving the fingerprint script endpoint.');

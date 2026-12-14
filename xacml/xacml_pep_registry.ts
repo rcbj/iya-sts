@@ -130,6 +130,7 @@ import store = require('./xacml_store');
 import pepSettings = require('./xacml_pep_settings');
 // A remote PEP's listeners (#1760): the reading of what the PEP reports.
 import pepListeners = require('./xacml_pep_listeners');
+import HttpStatus = require('../common/http_status');
 
 // ---------------------------------------------------------------------------
 // AN EMBEDDED PEP'S IDENTITY (#2026, part of #1206; rcbj's D1-D3).
@@ -1233,7 +1234,8 @@ class PepRegistry {
         'realm\'s default listener certificate, so nothing else is ' +
         'accepted. Leave it out to report none.';
       log.debug('Leaving PepRegistry.hostnameOf(). Refused.');
-      return errorCodes.mark({ ok: false, status: 400, why: why },
+      return errorCodes.mark({ ok: false, status: HttpStatus.BAD_REQUEST, why:
+                             why },
                              'STS-XACML-0261');
     }
     log.debug('Leaving PepRegistry.hostnameOf(). ' + text);
@@ -1321,7 +1323,8 @@ class PepRegistry {
       log.debug('Entering refuse(). ' + code);
       log.debug('Leaving refuse().');
       return { ok: false, status: status, code: code, why: why,
-               error: status === 403 ? 'access_denied' : 'invalid_request' };
+               error: status === HttpStatus.FORBIDDEN ? 'access_denied' :
+                 'invalid_request' };
     };
     const kind = body.kind === undefined || body.kind === null
       ? (kept ? kept.kind : 'container') : body.kind;
@@ -1803,7 +1806,8 @@ class PepRegistry {
     if (!this.haveDirectory()) {
       log.debug('Leaving PepRegistry.register(). No directory.');
       // error-code: none — the code is the mark()'s, after the reason.
-      return errorCodes.mark({ ok: false, status: 503,
+      return errorCodes.mark({ ok: false, status:
+                             HttpStatus.SERVICE_UNAVAILABLE,
                                why: 'There is no embedded directory, so ' +
                                     'there is nowhere to register a Policy ' +
                                     'Enforcement Point.' }, 'STS-XACML-0026');
@@ -1812,7 +1816,7 @@ class PepRegistry {
     if (!name) {
       log.debug('Leaving PepRegistry.register(). No usable name.');
       // error-code: none — the code is the mark()'s, after the reason.
-      return errorCodes.mark({ ok: false, status: 400,
+      return errorCodes.mark({ ok: false, status: HttpStatus.BAD_REQUEST,
                why: 'A remote PEP is named from the common name of the ' +
                     'client certificate it registered with, or — when ' +
                     'xacml.pepRequireCertificate is off — from the `name` ' +
@@ -1918,7 +1922,8 @@ class PepRegistry {
     if (!written) {
       log.debug('Leaving PepRegistry.register(). The directory refused it.');
       // error-code: none — the code is the mark()'s, after the reason.
-      return errorCodes.mark({ ok: false, status: 507,
+      return errorCodes.mark({ ok: false,
+               status: HttpStatus.INSUFFICIENT_STORAGE,
                why: 'The directory refused the entry. ou=peps may be at its ' +
                     'maximum of ' + config.value('xacml.maxPeps') +
                     ' (xacml.maxPeps).' }, 'STS-XACML-0027');
@@ -1972,7 +1977,8 @@ class PepRegistry {
     if (!this.haveDirectory()) {
       log.debug('Leaving PepRegistry.heartbeat(). No directory.');
       // error-code: none — the code is the mark()'s, after the reason.
-      return errorCodes.mark({ ok: false, status: 503,
+      return errorCodes.mark({ ok: false, status:
+                             HttpStatus.SERVICE_UNAVAILABLE,
                                why: 'There is no embedded directory.' },
                              'STS-XACML-0026');
     }
@@ -1986,7 +1992,7 @@ class PepRegistry {
     if (!entry || !existing) {
       log.debug('Leaving PepRegistry.heartbeat(). Not registered.');
       // error-code: none — the code is the mark()'s, after the reason.
-      return errorCodes.mark({ ok: false, status: 404,
+      return errorCodes.mark({ ok: false, status: HttpStatus.NOT_FOUND,
                why: 'No Policy Enforcement Point is registered as "' + name +
                     '". Register first — POST /xacml/pep/register. A ' +
                     'heartbeat does not create a row, deliberately: a row ' +
@@ -2001,7 +2007,7 @@ class PepRegistry {
     if (problem) {
       log.debug('Leaving PepRegistry.heartbeat(). A value it cannot hold.');
       // error-code: none — the code is the mark()'s, after the reason.
-      return errorCodes.mark({ ok: false, status: 400,
+      return errorCodes.mark({ ok: false, status: HttpStatus.BAD_REQUEST,
                why: 'This heartbeat carries a value the service cannot ' +
                     'hold, and nothing of it was recorded: ' + problem +
                     ' A counter is a non-negative integer of at most ' +
@@ -2141,7 +2147,8 @@ class PepRegistry {
         String(attrs.xacmlPepKind || ''), String(attrs.xacmlPepMode || ''),
         String(attrs.xacmlPepApplication || ''), {}) };
     }
-    return errorCodes.mark({ ok: false, status: 507, why: 'The directory ' +
+    return errorCodes.mark({ ok: false, status: HttpStatus.INSUFFICIENT_STORAGE,
+                           why: 'The directory ' +
                              'refused the entry.' }, 'STS-XACML-0027');
   }
 

@@ -167,6 +167,7 @@ var log = bunyan.createLogger({
     }
   })()
 });
+const HttpStatus = require('../../common/http_status');
 
 const NS_SAML = "urn:oasis:names:tc:SAML:2.0:assertion";
 const NS_DEL = "urn:oasis:names:tc:SAML:2.0:conditions:delegation";
@@ -263,7 +264,7 @@ async function call(method, target, body, headers) {
 async function adminOk(base, path, body, what) {
   log.debug("Entering adminOk(). " + path);
   const r = await call("POST", base + "/admin-api" + path, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving adminOk().");
   return r.json;
@@ -349,7 +350,7 @@ async function ensureServiceAccount(base, tier, owner) {
     password: tier.password, serviceAccount: true, owners: [owner],
     attributes: { cn: tier.identifier, sn: tier.identifier,
                   displayName: tier.name } });
-  if (!(created.status === 200 && created.json && created.json.ok)) {
+  if (!(created.status === HttpStatus.OK && created.json && created.json.ok)) {
     log.info("[registry] " + tier.identifier + "'s service account is " +
              "already here (" + created.text.slice(0, 160).replace(/\s+/g,
              " ") + "); reconciling it.");
@@ -376,7 +377,7 @@ async function provisionGroupAndRole(base, cast) {
   const tolerant = async function (path, body) {
     log.debug("Entering tolerant(). " + path);
     const r = await call("POST", base + "/admin-api" + path, body);
-    assert.ok(r.status === 200 || /already|exists/i.test(r.text),
+    assert.ok(r.status === HttpStatus.OK || /already|exists/i.test(r.text),
               path + ": " + r.status + " " + r.text.slice(0, 300));
     log.debug("Leaving tolerant().");
   };
@@ -522,7 +523,7 @@ async function sts(base, body, what, tokenType) {
   const r = await call("POST", base + "/sts", body,
                        { "Content-Type": "application/soap+xml",
                          Accept: "application/soap+xml" });
-  assert.strictEqual(r.status, 200, what + " answered " + r.status +
+  assert.strictEqual(r.status, HttpStatus.OK, what + " answered " + r.status +
     " rather than an RSTR: " + r.text.replace(/\s+/g, " ").slice(0, 700));
   const m = /<wst:RequestedSecurityToken>([\s\S]*?)<\/wst:RequestedSecurityToken>/
     .exec(r.text);
@@ -959,7 +960,7 @@ async function signingCertificate(base) {
   log.debug("Entering signingCertificate().");
   const r = await call("GET", base + "/sts/cert", undefined,
                        { Accept: "*/*" });
-  assert.strictEqual(r.status, 200, "GET /sts/cert: " + r.status);
+  assert.strictEqual(r.status, HttpStatus.OK, "GET /sts/cert: " + r.status);
   const pem = (/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/
     .exec(r.text) || [])[0];
   assert.ok(pem, "GET /sts/cert published no PEM certificate: " +
@@ -1199,7 +1200,7 @@ function jwtParts(token, what) {
 async function jwks(base) {
   log.debug("Entering jwks().");
   const r = await call("GET", base + "/oauth2/jwks");
-  assert.ok(r.status === 200 && r.json && Array.isArray(r.json.keys),
+  assert.ok(r.status === HttpStatus.OK && r.json && Array.isArray(r.json.keys),
             "GET /oauth2/jwks: " + r.status + " " + r.text.slice(0, 200));
   log.debug("Leaving jwks(). " + r.json.keys.length + " key(s).");
   return r.json.keys;
@@ -1213,7 +1214,7 @@ async function publishedIssuer(base) {
   log.debug("Entering publishedIssuer().");
   const meta = await call("GET", base +
                           "/.well-known/oauth-authorization-server");
-  assert.ok(meta.status === 200 && meta.json && meta.json.issuer,
+  assert.ok(meta.status === HttpStatus.OK && meta.json && meta.json.issuer,
             "the authorization server metadata at " + base + ": " +
             meta.status + " " + meta.text.slice(0, 200));
   const r = await call("GET", base + "/sts", undefined, { Accept: "*/*" });
@@ -1241,7 +1242,8 @@ async function samlIssuerFor(base, tier, product) {
                        encodeURIComponent(tier.identifier), undefined,
                        { Accept: "application/samlmetadata+xml, */*" });
   const out = (/entityID="([^"]+)"/.exec(r.text) || [])[1] || "";
-  assert.ok(r.status === 200 && out, "/saml2/metadata/" + tier.identifier +
+  assert.ok(r.status === HttpStatus.OK && out, "/saml2/metadata/" + tier
+    .identifier +
             ": " + r.status + " " + r.text.slice(0, 200));
   assert.strictEqual(out, issuer, "/saml2/metadata/" + tier.identifier +
                      " should name the realm's OAuth issuer as its " +

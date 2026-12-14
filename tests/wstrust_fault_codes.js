@@ -49,6 +49,7 @@ delete process.env.CONFIG_FILE;
 const urls = require('./protocol/url_match.js');
 const config = require('../common/config');
 const realms = require('../common/realms');
+const HttpStatus = require('../common/http_status');
 require('../common/app');
 const applications = require('../common/applications');
 const dir = require('../ldap/ldap_server');
@@ -446,7 +447,7 @@ function everyRefusal(t) {
           config.clearOverride(key);
         });
       }
-      t.check(r.errorCode === c[3] && r.status >= 400 &&
+      t.check(r.errorCode === c[3] && r.status >= HttpStatus.BAD_REQUEST &&
               carries(r.body, soap11, c[4], ns),
               c[1] + ': ' + label + ' is wst:' + c[4],
               r.status + ' ' + r.errorCode + ' ' +
@@ -518,7 +519,8 @@ function everyRefusal(t) {
 // A response object enough for the endpoint.
 function fakeRes() {
   log.debug("Entering fakeRes().");
-  const res = { statusCode: 200, headers: {}, body: null, locals: {} };
+  const res = { statusCode: HttpStatus.OK, headers: {}, body: null, locals:
+    {} };
   res.status = function (code) {
     res.statusCode = code;
     return res;
@@ -581,7 +583,7 @@ function receiverFault(t) {
     });
   };
   return ask(true).then(function (res) {
-    t.check(res.statusCode === 500 &&
+    t.check(res.statusCode === HttpStatus.INTERNAL_SERVER_ERROR &&
             /<faultcode>soap:Server<\/faultcode>/.test(res.body) &&
             !/wst:/.test(res.body) &&
             /^text\/xml/.test(res.headers['content-type']),
@@ -591,7 +593,7 @@ function receiverFault(t) {
             String(res.body).slice(0, 400));
     return ask(false);
   }).then(function (res) {
-    t.check(res.statusCode === 500 &&
+    t.check(res.statusCode === HttpStatus.INTERNAL_SERVER_ERROR &&
             /<soap:Value>soap:Receiver<\/soap:Value><\/soap:Code>/
               .test(res.body) && !/wst:/.test(res.body) &&
             /^application\/soap\+xml/.test(res.headers['content-type']),
@@ -637,13 +639,13 @@ function usersRow(t) {
     return String(one.name || one.key || '').toLowerCase() === 'wf-front';
   }), 'D2. and the requester, who did authenticate, is on it');
   r = ask('product', 'wf-front', actAs(signed('wf-dana', 'wf-front')));
-  t.check(r.status === 200 && seenDelegated('wf-dana'),
+  t.check(r.status === HttpStatus.OK && seenDelegated('wf-dana'),
           'D3. product: an allowed delegation records its subject, as a ' +
           'delegated subject', r.status + ' ' + r.errorCode + ' ' +
           seenDelegated('wf-dana'));
   r = ask('development', 'wf-front',
           onBehalfOf(signed('wf-erin', 'wf-front')));
-  t.check(r.status === 200 && seenDelegated('wf-erin'),
+  t.check(r.status === HttpStatus.OK && seenDelegated('wf-erin'),
           'D4. development: an act that WOULD have been refused is issued, ' +
           'and its subject recorded', r.status + ' ' + r.errorCode + ' ' +
           seenDelegated('wf-erin'));

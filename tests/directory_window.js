@@ -55,6 +55,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'directory_window',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const CHILD_FLAG = 'STS_TEST_DIRECTORY_WINDOW_CHILD';
 const BASE = 'dc=example,dc=com';
@@ -1618,7 +1619,8 @@ function refusedRequest(t) {
   t.log.info('=== I. a request the store could not answer for ===');
   const errorCodes = require('../common/error_codes');
   const RequestWorker = require('../common/request_worker').RequestWorker;
-  const answer = { headers: {}, statusCode: 200, body: '', headersSent: false,
+  const answer = { headers: {}, statusCode: HttpStatus.OK, body: '',
+    headersSent: false,
                    setHeader: function (k, v) { answer.headers[k] = v; },
                    end: function (b) { answer.body = String(b || ''); } };
   let passed = null;
@@ -1627,7 +1629,8 @@ function refusedRequest(t) {
   RequestWorker.directoryUnavailable(err, { method: 'GET',
                                             url: '/oauth2/userinfo' },
                                      answer, function (e) { passed = e; });
-  t.check(answer.statusCode === 503 && answer.headers['Retry-After'] &&
+  t.check(answer.statusCode === HttpStatus.SERVICE_UNAVAILABLE && answer
+    .headers['Retry-After'] &&
           passed === null && errorCodes.codeOf(answer) === 'STS-LDAP-0130' &&
           !/store/.test(answer.body),
           'I1. STS-LDAP-0130 is a 503 with Retry-After, the code marked for ' +
@@ -1638,7 +1641,7 @@ function refusedRequest(t) {
                                      { headersSent: false },
                                      function (e) { passed = e; });
   t.check(passed === other, 'I2. any other error is passed on unchanged');
-  const budgetAnswer = { headers: {}, statusCode: 200, body: '',
+  const budgetAnswer = { headers: {}, statusCode: HttpStatus.OK, body: '',
                          headersSent: false,
                          setHeader: function (k, v) {
                            budgetAnswer.headers[k] = v;
@@ -1652,7 +1655,7 @@ function refusedRequest(t) {
   RequestWorker.directoryUnavailable(budgetErr,
     { method: 'GET', url: '/admin/ldap/devices' }, budgetAnswer,
     function (e) { passed = e; });
-  t.check(budgetAnswer.statusCode === 503 &&
+  t.check(budgetAnswer.statusCode === HttpStatus.SERVICE_UNAVAILABLE &&
           budgetAnswer.headers['Retry-After'] && passed === null &&
           errorCodes.codeOf(budgetAnswer) === 'STS-LDAP-0175' &&
           !/store/.test(budgetAnswer.body),

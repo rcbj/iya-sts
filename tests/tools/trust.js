@@ -78,6 +78,7 @@ const serviceTrust = require('./service_trust.js');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'trust',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../../common/http_status');
 
 // The document is served as `text/plain` and is the PEM itself — see
 // tls/tls_server.js. It is on the MAIN port deliberately: it and POST
@@ -144,7 +145,7 @@ function rootOverHttp(url, timeoutMs, options) {
           chunks.push(chunk);
         });
         res.on('end', function () {
-          if (res.statusCode !== 200) {
+          if (res.statusCode !== HttpStatus.OK) {
             reject(new Error(where + ' answered ' + res.statusCode));
             return;
           }
@@ -211,7 +212,7 @@ function getCertificateDocument(target, timeoutMs, options, ca) {
         body += chunk;
       });
       res.on('end', function () {
-        if (res.statusCode !== 200) {
+        if (res.statusCode !== HttpStatus.OK) {
           reject(new Error(CERTIFICATE_PATH + ' answered ' + res.statusCode));
           return;
         }

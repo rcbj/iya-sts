@@ -19511,15 +19511,18 @@ OPERATIONS.forEach(function (operation) {
     // unbind has no result to hold. cluster/cluster_barrier.js argues it.
     if (operation !== 'unbind') {
       args[args.length - 1] = clusterBarrier.answerAfterCommit(
-        operation, args[args.length - 1], function (message, lost) {
+        operation, args[args.length - 1], function (message, lost, code) {
           // Logged by the barrier before this is sent: a commit that
           // failed is unavailable (52, STS-STORE-0067), which a client
           // retries; a value the store dropped (#1590's smaller option)
           // is unwillingToPerform (53, STS-STORE-0183), which it does not.
+          // An operation rolled back with another one it wrote on top of
+          // is unavailable too, under the barrier's code for why (#1590).
           return lost
             ? coded('STS-STORE-0183',
                     new ldap.UnwillingToPerformError(message))
-            : coded('STS-STORE-0067', new ldap.UnavailableError(message));
+            : coded(code || 'STS-STORE-0067',
+                    new ldap.UnavailableError(message));
         });
     }
     if (REALMLESS_OPERATIONS.indexOf(operation) < 0) {
@@ -25727,6 +25730,9 @@ applications.setDirectory({
   allApplications: allApplications,
   countApplications: applicationCount,
   deleteApplication: deleteApplicationEntry,
+  // The store's compare-and-swap on an entry under the container (#2714),
+  // for a door that reads, merges and sets one value (`didPrivateKeys`).
+  guardWrite: guardDirectoryWrite,
   // An application's owners (#604) are resolved as a service account's are.
   resolveOwner: resolveServiceAccountOwner,
   // Two facts about the container itself, for the pages that report where these

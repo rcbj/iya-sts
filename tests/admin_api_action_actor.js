@@ -48,6 +48,7 @@ const crypto = require('crypto');
 const log = require('bunyan').createLogger({
   name: 'admin_api_action_actor',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ldap = require('../ldap/ldap_server');
 const audit = require('../common/audit');
@@ -186,7 +187,7 @@ async function act(t, label, route, action, payload) {
   const before = lastSeq();
   const got = await callHandler(route, action, payload);
   const rows = namedSince(before);
-  t.check(got.status === 200 && got.body && got.body.ok === true &&
+  t.check(got.status === HttpStatus.OK && got.body && got.body.ok === true &&
           rows.length > 0,
           label + ': the act succeeds and a row it wrote names the token ' +
           'subject',
@@ -252,7 +253,7 @@ async function run(t) {
   // create row takes no actor), then its metadata uploaded.
   const registered = await callHandler('/admin-api/saml2/:action',
                                        'register', { sp: sp });
-  t.check(registered.status === 200 && registered.body.ok === true,
+  t.check(registered.status === HttpStatus.OK && registered.body.ok === true,
           '6a. the SAML 2.0 service provider is registered',
           JSON.stringify(registered.body && registered.body.errors));
   await act(t, '6b. saml2 upload-metadata', '/admin-api/saml2/:action',
@@ -270,7 +271,7 @@ async function run(t) {
   try {
     const retried = await callHandler('/admin-api/logout/:action',
       'retry-backchannel', { delivery: 'aaa1579-delivery-' + stamp });
-    t.check(retried.status === 200 && retried.body.ok === true &&
+    t.check(retried.status === HttpStatus.OK && retried.body.ok === true &&
             !!handed && handed.actor === SUBJECT,
             '7. logout retry-backchannel hands the token subject to the ' +
             'retry, for the row it writes',

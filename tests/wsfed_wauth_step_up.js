@@ -62,6 +62,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'wsfed_wauth_step_up',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -256,7 +257,8 @@ function childMain() {
         extra || {})).toString();
     };
     const toSignIn = function (r) {
-      return (r.status === 302 || r.status === 303) &&
+      return (r.status === HttpStatus.FOUND || r
+        .status === HttpStatus.SEE_OTHER) &&
              /\/authn\/login/.test(String(r.headers.location || ''));
     };
     // The screen as a person uses it, answering every hop. `code` is the
@@ -284,7 +286,7 @@ function childMain() {
                final: final };
     };
     const assertionSays = function (r, method) {
-      return r.status === 200 && /wresult/.test(r.text) &&
+      return r.status === HttpStatus.OK && /wresult/.test(r.text) &&
              r.text.indexOf(method) >= 0;
     };
     const refusedWith = async function (code) {
@@ -327,7 +329,7 @@ function childMain() {
     note(toSignIn(first), 'a0. (no session: to the sign-in screen)',
          first.status + ' ' + first.headers.location);
     let done = await signIn(alice, first, 'wa-alice');
-    note(done.final.status === 200 && /wresult/.test(done.final.text),
+    note(done.final.status === HttpStatus.OK && /wresult/.test(done.final.text),
          'a0b. (a password sign-in answers the relying party)',
          done.final.status);
     let r = await alice.go('GET', signInUrl({ wauth: PASSWORD }));
@@ -398,7 +400,7 @@ function childMain() {
          'c4. with STS-AUTHN-0204');
     const forgedKey = await alice.go('GET', signInUrl({
       wauth: KEY, step_up_honoured: '1' }));
-    note(forgedKey.status === 400 &&
+    note(forgedKey.status === HttpStatus.BAD_REQUEST &&
          /No security key was used/.test(forgedKey.text),
          'c5. and a session that comes back with the marker and still no ' +
          'key is refused — one attempt, then the refusal',
@@ -412,7 +414,7 @@ function childMain() {
     first = await bob.go('GET', signInUrl());
     await signIn(bob, first, 'wa-bob');
     r = await bob.go('GET', signInUrl({ wauth: MFA, step_up_honoured: '1' }));
-    note(r.status === 400 && /Still one factor/.test(r.text),
+    note(r.status === HttpStatus.BAD_REQUEST && /Still one factor/.test(r.text),
          'd1. a marker forged onto a first request buys a refusal, not a ' +
          'pass and not a loop', r.status + ' ' + r.text.slice(0, 160));
     note(await refusedWith('STS-WSFED-0010'),
@@ -434,7 +436,8 @@ function childMain() {
          r.text.slice(0, 400));
     const fr = await bob.go('GET', signInUrl({ wauth: MFA,
       step_up_honoured: '1' }), { headers: { 'accept-language': 'fr' } });
-    note(fr.status === 400 && /<html lang="fr"/.test(fr.text) &&
+    note(fr.status === HttpStatus.BAD_REQUEST && /<html lang="fr"/.test(fr
+      .text) &&
          /un seul facteur a été utilisé/.test(fr.text) &&
          /Deux façons de continuer/.test(fr.text) &&
          /Still one factor/.test(fr.text),
@@ -454,7 +457,7 @@ function childMain() {
 
     // --- f. an unknown method ---------------------------------------------------
     r = await bob.go('GET', signInUrl({ wauth: 'urn:example:retina' }));
-    note(r.status === 400 && /not available/.test(r.text) &&
+    note(r.status === HttpStatus.BAD_REQUEST && /not available/.test(r.text) &&
          r.text.indexOf(KEY) >= 0,
          'f1. an unknown wauth is still refused, and the list of what is ' +
          'accepted now names the hardware token too', r.status);
@@ -492,8 +495,8 @@ function childMain() {
     };
     const passwordlessKey = await withKey('wa-passkey', true);
     note(passwordlessKey.mode === 'create' &&
-         (passwordlessKey.done.status === 302 ||
-          passwordlessKey.done.status === 303) &&
+         (passwordlessKey.done.status === HttpStatus.FOUND ||
+          passwordlessKey.done.status === HttpStatus.SEE_OTHER) &&
          assertionSays(passwordlessKey.answer, KEY),
          'g1. a PASSWORDLESS security key — one factor, amr ["hwk"] — meets ' +
          'a hardware wauth, and the assertion says HardwareToken',
@@ -530,7 +533,7 @@ function childMain() {
         op: 'totp',
         body: { code: totp.codeAt(began.secret, Date.now() + 90000) } });
     })();
-    note(codeAttempt.status === 400 &&
+    note(codeAttempt.status === HttpStatus.BAD_REQUEST &&
          /demands a passkey/.test(codeAttempt.text),
          'h1. a ONE-TIME CODE posted at the second-factor door while a key ' +
          'is demanded is refused — the link is not drawn, and a link that ' +
@@ -604,7 +607,7 @@ function childMain() {
     const UNSPECIFIED = 'urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified';
     const beforeBoth = await codeCount('STS-WSFED-0006');
     r = await bob.go('GET', signInUrl({ wauth: PHR + ' ' + PHRH }));
-    note(r.status === 400 && /not available/.test(r.text) &&
+    note(r.status === HttpStatus.BAD_REQUEST && /not available/.test(r.text) &&
          await codeCount('STS-WSFED-0006') === beforeBoth + 1,
          'k0. two EAP URIs in one wauth are still one unknown value ' +
          '(STS-WSFED-0006): wauth is a single URI',
@@ -624,7 +627,7 @@ function childMain() {
     const phrBack = phrPending
       ? await bob.go('GET', String(phrPending.returnTo || '/'))
       : { status: 0, text: '', headers: {} };
-    note(phrBack.status === 400 &&
+    note(phrBack.status === HttpStatus.BAD_REQUEST &&
          /The class was not earned/.test(phrBack.text) &&
          phrBack.text.indexOf('hardware-protected') < 0 &&
          phrBack.text.indexOf('STS-WSFED-0030') < 0 &&
@@ -649,7 +652,7 @@ function childMain() {
     const phrhBack = phrhPending
       ? await bob.go('GET', String(phrhPending.returnTo || '/'))
       : { status: 0, text: '' };
-    note(phrhBack.status === 400 &&
+    note(phrhBack.status === HttpStatus.BAD_REQUEST &&
          /The class was not earned/.test(phrhBack.text) &&
          /hardware-protected/.test(phrhBack.text) &&
          phrhBack.text.indexOf('STS-WSFED-0030') < 0 &&
@@ -661,23 +664,23 @@ function childMain() {
 
     r = await bob.go('GET', signInUrl({ wauth: PASSWORD,
                                         tokenType: 'saml2' }));
-    note(r.status === 200 && classRefOf(r.text) === PPT &&
+    note(r.status === HttpStatus.OK && classRefOf(r.text) === PPT &&
          !urls.namesAddress(r.text, PHR) && !urls.namesAddress(r.text, PHRH),
          'm1. a password wauth still issues PasswordProtectedTransport, ' +
          'with neither EAP URI',
          r.status + ' ' + classRefOf(r.text));
     r = await bob.go('GET', signInUrl({ tokenType: 'saml2' }));
-    note(r.status === 200 && classRefOf(r.text) === PPT &&
+    note(r.status === HttpStatus.OK && classRefOf(r.text) === PPT &&
          !urls.namesAddress(r.text, PHR) && !urls.namesAddress(r.text, PHRH),
          'm2. a request with no wauth is unchanged',
          classRefOf(r.text));
     r = await alice.go('GET', signInUrl({ wauth: MFA, tokenType: 'saml2' }));
-    note(r.status === 200 && classRefOf(r.text) === MFA &&
+    note(r.status === HttpStatus.OK && classRefOf(r.text) === MFA &&
          !urls.namesAddress(r.text, PHR) && !urls.namesAddress(r.text, PHRH),
          'm3. a multi-factor wauth still issues multipleauthn',
          classRefOf(r.text));
     r = await bob.go('GET', signInUrl({ wauth: PASSWORD }));
-    note(r.status === 200 && methodOf(r.text) === PASSWORD &&
+    note(r.status === HttpStatus.OK && methodOf(r.text) === PASSWORD &&
          !urls.namesAddress(r.text, PHR) && !urls.namesAddress(r.text, PHRH),
          'm4. the default SAML 1.1 token keeps am:password',
          methodOf(r.text));
@@ -727,7 +730,7 @@ function childMain() {
     const n1 = await passkeyAnswer('wa-phr', PHR);
     note(n1.mode === 'create' && n1.pending &&
          n1.pending.forceKey === true && n1.pending.phishingClass === '' &&
-         n1.answer.status === 400 &&
+         n1.answer.status === HttpStatus.BAD_REQUEST &&
          /The class was not earned/.test(n1.answer.text) &&
          n1.answer.text.indexOf('STS-WSFED-0030') < 0 &&
          await codeCount('STS-WSFED-0030') === beforeN + 1,
@@ -736,7 +739,7 @@ function childMain() {
          n1.mode + ' ' + n1.answer.status + ' ' +
          String(n1.answer.text || '').slice(0, 160));
     const n2 = await passkeyAnswer('wa-phr', PHR, { tokenType: 'saml2' });
-    note(n2.mode === 'get' && n2.answer.status === 200 &&
+    note(n2.mode === 'get' && n2.answer.status === HttpStatus.OK &&
          classRefOf(n2.answer.text) === PHR &&
          !urls.namesAddress(n2.answer.text, PHRH),
          'n2. an assertion with the same key earns phr, and the SAML 2.0 ' +
@@ -744,12 +747,13 @@ function childMain() {
          n2.mode + ' ' + n2.answer.status + ' ' +
          classRefOf(n2.answer.text));
     const n3 = await n2.browser.go('GET', signInUrl({ wauth: PHR }));
-    note(n3.status === 200 && methodOf(n3.text) === PHR && !toSignIn(n3),
+    note(n3.status === HttpStatus.OK && methodOf(n3.text) === PHR &&
+                                                 !toSignIn(n3),
          'n3. the same session meets phr at once, and the SAML 1.1 ' +
          'AuthenticationMethod is that URI',
          n3.status + ' ' + methodOf(n3.text));
     const n4 = await n2.browser.go('GET', signInUrl({ tokenType: 'saml2' }));
-    note(n4.status === 200 && classRefOf(n4.text) === UNSPECIFIED &&
+    note(n4.status === HttpStatus.OK && classRefOf(n4.text) === UNSPECIFIED &&
          !urls.namesAddress(n4.text, PHR) && !urls.namesAddress(n4.text, PHRH),
          'n4. a request that does not ask keeps unspecified, even though ' +
          'the session earned phr',
@@ -778,7 +782,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', WA_ROOT: ROOT, WA_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

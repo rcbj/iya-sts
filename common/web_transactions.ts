@@ -20,9 +20,11 @@
 //     the operation's body. The sentence says whether the identifier is
 //     still pending, completed, failed or unknown.
 //
-// A `web_` MODULE: it requires nothing and logs nothing. It runs in a
-// browser; a test drives it with plain objects.
+// A `web_` MODULE: it requires only `http_status` (a leaf) and logs
+// nothing. It runs in a browser; a test drives it with plain objects.
 // ---------------------------------------------------------------------------
+
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -107,7 +109,7 @@ class WebTransactions {
    */
   static lost(view: Json): Json {
     const word = WebTransactions.wordOf(view);
-    return WebTransactions.replay(503, {
+    return WebTransactions.replay(HttpStatus.SERVICE_UNAVAILABLE, {
       ok: false,
       error: 'transaction_outcome',
       outcome: word,

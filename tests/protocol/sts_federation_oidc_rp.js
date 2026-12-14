@@ -65,6 +65,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_federation_oidc_rp");
 const P = require("./oidc_partner_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 let SP = null;
@@ -83,7 +84,8 @@ async function setField(id, field, value) {
   log.debug("Entering setField(). " + id + " " + field);
   const r = await api("/federation/set", { id: id, field: field,
                                            value: String(value) });
-  assert.strictEqual(r.status, 200, "setting " + field + " on " + id + ": " +
+  assert.strictEqual(r.status, HttpStatus.OK, "setting " + field + " on " + id +
+                     ": " +
                      r.text.slice(0, 300));
   log.debug("Leaving setField().");
 }
@@ -96,7 +98,7 @@ async function make(id, fields) {
   const made = await api("/federation/create", { id: id,
     role: "service-provider", protocol: "oidc",
     peer: (fields && fields.fedPeer) || base });
-  assert.strictEqual(made.status, 200, made.text.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 300));
   const all = Object.assign({ fedClientId: "frp-client",
     fedClientSecret: SECRET, fedAutocreateUsers: "TRUE",
     fedSsoUrl: base + "authorize", fedTokenUrl: base + "token",
@@ -109,7 +111,7 @@ async function make(id, fields) {
     }
   }
   const on = await api("/federation/enable", { id: id });
-  assert.strictEqual(on.status, 200, on.text.slice(0, 300));
+  assert.strictEqual(on.status, HttpStatus.OK, on.text.slice(0, 300));
   log.debug("Leaving make().");
   return id;
 }
@@ -191,7 +193,7 @@ async function codeFlow() {
   });
   K.check("1a. a good ID Token signs in, PKCE asked, and UserInfo is asked",
           function () {
-            assert.ok(got.r.status < 400, K.shown(got.r));
+            assert.ok(got.r.status < HttpStatus.BAD_REQUEST, K.shown(got.r));
             assert.ok(got.asked.indexOf("/op/userinfo") >= 0,
                       JSON.stringify(got.asked));
             assert.ok(got.started.params.get("code_challenge"));
@@ -226,7 +228,8 @@ async function codeFlow() {
     got = await codeCase(one[1], null, one[2]);
     K.check(one[0] + ": refused (" + one[2] + ") and UserInfo never asked",
             function () {
-              assert.strictEqual(got.r.status, 401, K.shown(got.r));
+              assert.strictEqual(got.r.status, HttpStatus.UNAUTHORIZED, K
+                .shown(got.r));
               assert.ok(got.rose >= 1, "no " + one[2] + " row");
               assert.ok(got.asked.indexOf("/op/userinfo") < 0,
                         JSON.stringify(got.asked));
@@ -237,7 +240,8 @@ async function codeFlow() {
   }, { sub: "somebody-else" }, "STS-FED-0202");
   K.check("1j. UserInfo answering for another sub is refused (STS-FED-0202)",
           function () {
-            assert.strictEqual(got.r.status, 401, K.shown(got.r));
+            assert.strictEqual(got.r.status, HttpStatus.UNAUTHORIZED, K
+              .shown(got.r));
             assert.ok(got.rose >= 1);
           });
   await setField(CODE, "fedIdTokenSignedResponseAlg", "ES256");
@@ -247,7 +251,7 @@ async function codeFlow() {
   K.check("1k. an ID Token under another algorithm than " +
           "fedIdTokenSignedResponseAlg is refused (STS-FED-0208) before " +
           "UserInfo", function () {
-    assert.strictEqual(got.r.status, 401, K.shown(got.r));
+    assert.strictEqual(got.r.status, HttpStatus.UNAUTHORIZED, K.shown(got.r));
     assert.ok(got.rose >= 1);
     assert.ok(got.asked.indexOf("/op/userinfo") < 0);
   });
@@ -256,7 +260,7 @@ async function codeFlow() {
     return claims(s);
   });
   K.check("1l. and accepted under the registered one", function () {
-    assert.ok(got.r.status < 400, K.shown(got.r));
+    assert.ok(got.r.status < HttpStatus.BAD_REQUEST, K.shown(got.r));
   });
   op.scenario = {};
   op.calls = [];
@@ -264,7 +268,8 @@ async function codeFlow() {
   K.check("1m. check-partner reads the partner's key set and reports it, " +
           "with no code in the answer", function () {
     const c = checked.json || {};
-    assert.strictEqual(checked.status, 200, checked.text.slice(0, 300));
+    assert.strictEqual(checked.status, HttpStatus.OK, checked.text.slice(0,
+      300));
     assert.ok(c.ok && c.keys === 1 && c.readable === 1 &&
               c.discovered === false, JSON.stringify(c));
     assert.strictEqual((c.endpoints || {}).jwks_uri, OP.base + "jwks");
@@ -307,7 +312,7 @@ async function hybrid() {
   });
   K.check("2a. code id_token: PKCE and form_post asked, a good c_hash signs " +
           "in after the code is redeemed", function () {
-    assert.ok(got.r.status < 400, K.shown(got.r));
+    assert.ok(got.r.status < HttpStatus.BAD_REQUEST, K.shown(got.r));
     assert.ok(got.asked.indexOf("/op/token") >= 0);
     assert.strictEqual(got.started.params.get("response_type"),
                        "code id_token");
@@ -322,7 +327,8 @@ async function hybrid() {
   }, "STS-FED-0199");
   K.check("2b. no c_hash: refused (STS-FED-0199) and the code never redeemed",
           function () {
-            assert.strictEqual(got.r.status, 401, K.shown(got.r));
+            assert.strictEqual(got.r.status, HttpStatus.UNAUTHORIZED, K
+              .shown(got.r));
             assert.ok(got.rose >= 1);
             assert.ok(got.asked.indexOf("/op/token") < 0,
                       JSON.stringify(got.asked));
@@ -334,7 +340,8 @@ async function hybrid() {
   }, "STS-FED-0199");
   K.check("2c. a c_hash of another code: refused (STS-FED-0199)",
           function () {
-            assert.strictEqual(got.r.status, 401, K.shown(got.r));
+            assert.strictEqual(got.r.status, HttpStatus.UNAUTHORIZED, K
+              .shown(got.r));
             assert.ok(got.rose >= 1);
           });
   got = await hybridCase(function (s) {
@@ -344,7 +351,7 @@ async function hybrid() {
   }, "STS-FED-0201");
   K.check("2d. the token endpoint's ID Token naming another sub: refused " +
           "(STS-FED-0201)", function () {
-    assert.strictEqual(got.r.status, 401, K.shown(got.r));
+    assert.strictEqual(got.r.status, HttpStatus.UNAUTHORIZED, K.shown(got.r));
     assert.ok(got.rose >= 1);
   });
   log.debug("Leaving hybrid().");
@@ -361,7 +368,7 @@ async function implicit(CODE) {
   K.check("3a. the bare GET is answered with the fragment page and its one " +
           "script, under script-src 'self' with frame-ancestors kept",
           function () {
-            assert.strictEqual(r.status, 200, K.shown(r));
+            assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
             assert.ok(r.text.indexOf(
               "<script src=\"/federation/fragment.js\" integrity=\"") > 0 ||
               /<script src="[^"]*\/federation\/fragment\.js" integrity="/
@@ -373,7 +380,7 @@ async function implicit(CODE) {
           });
   r = await K.send(K.base + "/federation/fragment.js");
   K.check("3b. the script is served", function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     assert.ok(/javascript/.test(String(r.headers.get("content-type"))));
     assert.ok(r.text.indexOf("fed-fragment") > 0);
     assert.ok(r.text.indexOf("replaceState") > 0);
@@ -381,7 +388,7 @@ async function implicit(CODE) {
   r = await K.send(acs(CODE));
   K.check("3c. a relationship that did not choose the fragment mode never " +
           "answers with the page", function () {
-    assert.ok(r.status !== 200 || r.text.indexOf("fragment.js") < 0,
+    assert.ok(r.status !== HttpStatus.OK || r.text.indexOf("fragment.js") < 0,
               K.shown(r));
   });
   const implicitCase = async function (front, access, code) {
@@ -408,7 +415,8 @@ async function implicit(CODE) {
   K.check("3d. id_token token by fragment: no response_mode asked, and a " +
           "wrong at_hash refused (STS-FED-0200) before UserInfo",
           function () {
-            assert.strictEqual(got.r.status, 401, K.shown(got.r));
+            assert.strictEqual(got.r.status, HttpStatus.UNAUTHORIZED, K
+              .shown(got.r));
             assert.ok(got.rose >= 1);
             assert.strictEqual(got.started.params.get("response_mode"), null,
                                got.started.location);
@@ -419,7 +427,7 @@ async function implicit(CODE) {
   }, "at-front", "STS-FED-0198");
   K.check("3e. a front-channel ID Token with no nonce: refused " +
           "(STS-FED-0198)", function () {
-    assert.strictEqual(got.r.status, 401, K.shown(got.r));
+    assert.strictEqual(got.r.status, HttpStatus.UNAUTHORIZED, K.shown(got.r));
     assert.ok(got.rose >= 1);
   });
   got = await implicitCase(function (s) {
@@ -427,7 +435,7 @@ async function implicit(CODE) {
   }, "at-front");
   K.check("3f. a right at_hash signs in, asking UserInfo with the front " +
           "access token", function () {
-    assert.ok(got.r.status < 400, K.shown(got.r));
+    assert.ok(got.r.status < HttpStatus.BAD_REQUEST, K.shown(got.r));
     assert.strictEqual(op.bearer, "Bearer at-front");
   });
   const QUERY = await make("frp-query", { fedResponseType: "id_token token",
@@ -460,7 +468,8 @@ async function discovery() {
   let started = await begin(DISCO, K.browser());
   K.check("4b. the sign-in reads the discovery document and goes to the " +
           "authorization endpoint it names", function () {
-    assert.strictEqual(started.status, 302, started.text.slice(0, 300));
+    assert.strictEqual(started.status, HttpStatus.FOUND, started.text.slice(0,
+      300));
     assert.strictEqual(started.location.indexOf(
       OP.base + "disco-authorize?"), 0, started.location);
     assert.ok(asked().indexOf("/op/.well-known/openid-configuration") >= 0,
@@ -473,7 +482,8 @@ async function discovery() {
   started = got.answer;
   K.check("4c. a document naming another issuer is refused (STS-FED-0204)",
           function () {
-            assert.strictEqual(started.status, 502, started.text.slice(0,
+            assert.strictEqual(started.status, HttpStatus.BAD_GATEWAY, started
+              .text.slice(0,
                                                                      300));
             assert.ok(got.rose >= 1);
           });
@@ -489,7 +499,8 @@ async function initiation(CODE) {
     return K.send(at + "?iss=" + encodeURIComponent(OP.base));
   });
   K.check("5a. off by default: refused (STS-FED-0205)", function () {
-    assert.strictEqual(got.answer.status, 403, K.shown(got.answer));
+    assert.strictEqual(got.answer.status, HttpStatus.FORBIDDEN, K.shown(got
+      .answer));
     assert.ok(got.rose >= 1);
   });
   await setField(CODE, "fedInitiateLogin", "TRUE");
@@ -498,7 +509,8 @@ async function initiation(CODE) {
                   encodeURIComponent("https://another.example/"));
   });
   K.check("5b. another issuer: refused (STS-FED-0206)", function () {
-    assert.strictEqual(got.answer.status, 400, K.shown(got.answer));
+    assert.strictEqual(got.answer.status, HttpStatus.BAD_REQUEST, K.shown(got
+      .answer));
     assert.ok(got.rose >= 1);
   });
   const r = await K.send(at, { form: { iss: OP.base,
@@ -507,7 +519,7 @@ async function initiation(CODE) {
   const sent = new URL(r.location || "http://x/");
   K.check("5c. the partner's own issuer starts the sign-in, its login_hint " +
           "passed on and a foreign target dropped", function () {
-    assert.strictEqual(r.status, 302, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.FOUND, K.shown(r));
     assert.ok(urls.isAt(r.location, OP.base + "authorize"), r.location);
     assert.strictEqual(sent.searchParams.get("login_hint"),
                        "frp@example.org");
@@ -521,7 +533,8 @@ async function runRefresh() {
   log.debug("Entering runRefresh().");
   const r = await K.send(K.rb(SP) + "/admin-api/scheduler/run",
     { json: { job: "federation.partner-refresh", realm: SP } });
-  assert.ok((r.status === 200 || r.status === 202) && r.json && r.json.ok,
+  assert.ok((r.status === HttpStatus.OK || r.status === HttpStatus.ACCEPTED) &&
+             r.json && r.json.ok,
             "the partner refresh did not run: " + K.shown(r));
   // The run is queued (202): its detail is read until it has ended.
   let detail = null;
@@ -566,7 +579,8 @@ async function refresh() {
     } };
     const r = await b.go(acs(REFRESH) + "?state=" +
       encodeURIComponent(started.params.get("state")) + "&code=c-r");
-    assert.ok(r.status < 400, "signing in to hold " + rt + ": " +
+    assert.ok(r.status < HttpStatus.BAD_REQUEST, "signing in to hold " + rt +
+              ": " +
               K.shown(r));
     log.debug("Leaving signedIn().");
     return b;
@@ -690,7 +704,8 @@ async function registration() {
   K.check("7b. the sign-in registers the relationship at the partner, keeps " +
           "the client it is given, and registers one public RSA key",
           function () {
-            assert.strictEqual(started.status, 302, started.text.slice(0,
+            assert.strictEqual(started.status, HttpStatus.FOUND, started.text
+              .slice(0,
                                                                      300));
             assert.strictEqual(started.params.get("client_id"), "dyn-1");
             assert.ok(JSON.stringify(ready.json).indexOf("\"dyn-1\"") >= 0,
@@ -711,7 +726,7 @@ async function registration() {
   K.check("7c. the Request Object at request_uri carries the request, " +
           "verifies with the registered key, iss the client and aud the " +
           "partner", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.ok(/oauth-authz-req\+jwt/.test(
       String(r.headers.get("content-type"))));
     assert.ok(verifies);
@@ -726,7 +741,7 @@ async function registration() {
   });
   K.check("7d. a Request Object is answered once (STS-FED-0218)",
           function () {
-            assert.strictEqual(again.answer.status, 404);
+            assert.strictEqual(again.answer.status, HttpStatus.NOT_FOUND);
             assert.ok(again.rose >= 1);
           });
   // 7g first, on the client just registered: a code sign-in through it, and
@@ -751,7 +766,7 @@ async function registration() {
   K.check("7g. the registered client's Basic header form-urlencodes the id " +
           "and the secret, so a secret holding % + : < and a space decodes " +
           "to itself", function () {
-    assert.ok(r.status < 400, K.shown(r));
+    assert.ok(r.status < HttpStatus.BAD_REQUEST, K.shown(r));
     assert.ok(colon > 0, tokenCall.auth);
     assert.strictEqual(formDecoded(joined.slice(0, colon)), "dyn-1");
     assert.strictEqual(formDecoded(joined.slice(colon + 1)),
@@ -769,7 +784,7 @@ async function registration() {
   r = await K.send(String(started.params.get("request_uri") || ""));
   K.check("7f. register-partner registers again; an unsigned Request " +
           "Object registers no key and is sent alg none", function () {
-    assert.strictEqual(rereg.status, 200, rereg.text.slice(0, 300));
+    assert.strictEqual(rereg.status, HttpStatus.OK, rereg.text.slice(0, 300));
     assert.strictEqual(op.registrations, 2);
     assert.strictEqual(op.registered.request_object_signing_alg, "none");
     assert.ok(!op.registered.jwks);
@@ -791,14 +806,15 @@ async function webfinger(DYN) {
                   encodeURIComponent("acct:a@" + OP.tlsHost));
   });
   K.check("8a. off by default: refused (STS-FED-0215)", function () {
-    assert.strictEqual(got.answer.status, 403, K.shown(got.answer));
+    assert.strictEqual(got.answer.status, HttpStatus.FORBIDDEN, K.shown(got
+      .answer));
     assert.ok(got.rose >= 1);
   });
   await setField(DYN, "fedWebFinger", "TRUE");
   let r = await K.send(at);
   let view = (stateOf(r.text) || {}).view || {};
   K.check("8b. the page asks for an identifier", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(view.kind, "webfinger");
     assert.strictEqual(view.step, "ask");
   });
@@ -811,7 +827,7 @@ async function webfinger(DYN) {
   K.check("8c. an address is looked up as acct:, the issuer found and its " +
           "discovery document read, and nothing goes on by itself",
           function () {
-            assert.strictEqual(r.status, 200, K.shown(r));
+            assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
             assert.strictEqual(view.step, "found", JSON.stringify(view));
             assert.strictEqual(view.issuer, OP.base + "tenant7");
             assert.strictEqual(op.webfinger, "acct:a@" + OP.tlsHost);
@@ -829,7 +845,7 @@ async function webfinger(DYN) {
   const after = await readiness(DYN);
   K.check("8d. continuing signs in at that issuer, registering there first",
           function () {
-            assert.strictEqual(r.status, 302, K.shown(r));
+            assert.strictEqual(r.status, HttpStatus.FOUND, K.shown(r));
             assert.ok(urls.isAt(r.location, OP.base + "disco-authorize"),
                       r.location);
             assert.strictEqual(op.registrations, before + 1);
@@ -843,7 +859,8 @@ async function webfinger(DYN) {
   });
   K.check("8e. an issuer outside fedPeer is refused (STS-FED-0217)",
           function () {
-            assert.strictEqual(got.answer.status, 403, K.shown(got.answer));
+            assert.strictEqual(got.answer.status, HttpStatus.FORBIDDEN, K
+              .shown(got.answer));
             assert.ok(got.rose >= 1);
           });
   // 9b: fedPeer the bare host and an issuer on another port of it, which a
@@ -858,7 +875,8 @@ async function webfinger(DYN) {
   });
   K.check("9b. an issuer on another port of fedPeer's host is refused " +
           "(STS-FED-0217)", function () {
-    assert.strictEqual(got.answer.status, 403, K.shown(got.answer));
+    assert.strictEqual(got.answer.status, HttpStatus.FORBIDDEN, K.shown(got
+      .answer));
     assert.ok(got.rose >= 1);
   });
   log.debug("Leaving webfinger().");

@@ -53,6 +53,7 @@
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_gnap_instances_wire");
 const G = require("./gnap_wire_kit.js").gnapKit(K);
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -86,14 +87,15 @@ async function finish(h, c, sent, pending, who, b) {
   const browser = b || h.browser();
   const approval = await h.reachApproval(browser, pending.interact.redirect,
                                          who);
-  const drawn = !(approval.page.status === 303 &&
+  const drawn = !(approval.page.status === HttpStatus.SEE_OTHER &&
                   /hash=/.test(approval.page.location));
   const r = await h.answer(browser, approval, "allow");
   const done = h.finishParams(r.location, r);
   const released = await c.send("POST", pending.continue.uri, {
     token: pending.continue.access_token.value,
     json: { interact_ref: done.ref } });
-  assert.strictEqual(released.status, 200, released.text.slice(0, 400));
+  assert.strictEqual(released.status, HttpStatus.OK, released.text.slice(0,
+    400));
   log.debug("Leaving finish(). drawn=" + drawn);
   return { drawn: drawn, released: released.json };
 }
@@ -128,7 +130,7 @@ async function productPass() {
         "client (trusted to skip) with a finish URI is accepted as an " +
         "instance, handed an instance_id, and sent to the approval page",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.json.interact && r.json.interact.redirect, r.text);
     assert.ok(!r.json.access_token, r.text);
     assert.ok(typeof r.json.instance_id === "string" &&
@@ -152,9 +154,9 @@ async function productPass() {
                                        { json: body(h, other, TRUSTED) });
   check("N1. the same key at the same client is handed the same " +
         "instance_id; another key another", function () {
-    assert.strictEqual(again.status, 200, again.text);
+    assert.strictEqual(again.status, HttpStatus.OK, again.text);
     assert.strictEqual(again.json.instance_id, r.json.instance_id);
-    assert.strictEqual(otherAnswer.status, 200, otherAnswer.text);
+    assert.strictEqual(otherAnswer.status, HttpStatus.OK, otherAnswer.text);
     assert.notStrictEqual(otherAnswer.json.instance_id, r.json.instance_id);
   });
   const instanceId = r.json.instance_id;
@@ -166,7 +168,7 @@ async function productPass() {
   const seen = await seenKey.send("POST", h.GRANT,
                                   { json: body(h, seenKey, null) });
   await K.set(id, "global.mode", "product");
-  assert.strictEqual(seen.status, 200, seen.text);
+  assert.strictEqual(seen.status, HttpStatus.OK, seen.text);
   const listed = await K.send(h.realmApi + "/applications?per=200");
   const SEEN = ((listed.json && listed.json.applications) || [])
     .map(function (one) {
@@ -188,7 +190,7 @@ async function productPass() {
         "entry development filed on first sight, or a client with no " +
         "finish URI is 401 invalid_client (STS-GNAP-0906)", function () {
     refusals.forEach(function (one) {
-      assert.strictEqual(one.status, 401, one.text);
+      assert.strictEqual(one.status, HttpStatus.UNAUTHORIZED, one.text);
       assert.strictEqual(G.errorOf(one), "invalid_client", one.text);
       assert.strictEqual(one.headers["cache-control"], "no-store");
     });
@@ -218,13 +220,15 @@ async function productPass() {
   await K.unset(id, "gnap.unregisteredInstances");
   check("I3. gnap.unregisteredInstances off: the eligible claim is " +
         "STS-GNAP-0082, as before #1216", function () {
-    assert.strictEqual(off.answer.status, 401, off.answer.text);
+    assert.strictEqual(off.answer.status, HttpStatus.UNAUTHORIZED, off.answer
+      .text);
     assert.ok(off.rose >= 1);
   });
   check("I5b. and the instance_id it was handed no longer resolves " +
         "(STS-GNAP-0080)", function () {
-    assert.ok(off.answer.status >= 400);
-    assert.ok(refOff.answer.status >= 400, refOff.answer.text);
+    assert.ok(off.answer.status >= HttpStatus.BAD_REQUEST);
+    assert.ok(refOff.answer.status >= HttpStatus.BAD_REQUEST, refOff.answer
+      .text);
     assert.ok(refOff.rose >= 1, "STS-GNAP-0080 rose " + refOff.rose);
   });
 
@@ -233,7 +237,7 @@ async function productPass() {
                             { json: body(h, trustedKey, null, instanceId) });
   check("I5. the instance_id by reference resolves to the same client and " +
         "is still an instance: the approval page, not a token", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.json.interact && r.json.interact.redirect, r.text);
     assert.ok(!r.json.access_token, r.text);
   });
@@ -243,7 +247,7 @@ async function productPass() {
   const browser = h.browser();
   const sentA = body(h, registered, SPA);
   r = await registered.send("POST", h.GRANT, { json: sentA });
-  assert.strictEqual(r.status, 200, r.text);
+  assert.strictEqual(r.status, HttpStatus.OK, r.text);
   const firstA = await finish(h, registered, sentA, r.json, WHO, browser);
   const sentA2 = body(h, registered, SPA);
   r = await registered.send("POST", h.GRANT, { json: sentA2 });
@@ -251,7 +255,7 @@ async function productPass() {
   const instanceKey = G.client();
   const sentB = body(h, instanceKey, SPA);
   r = await instanceKey.send("POST", h.GRANT, { json: sentB });
-  assert.strictEqual(r.status, 200, r.text);
+  assert.strictEqual(r.status, HttpStatus.OK, r.text);
   const firstB = await finish(h, instanceKey, sentB, r.json, WHO, browser);
   check("I6. a remembered approval skips the page for the client's " +
         "registered key, and not for an unregistered instance", function () {
@@ -278,7 +282,7 @@ async function productPass() {
         "grant answers its continuation, although its key is not on the " +
         "entry", function () {
     assert.strictEqual(r.json && r.json.active, true, r.text);
-    assert.strictEqual(cont.status, 200, cont.text);
+    assert.strictEqual(cont.status, HttpStatus.OK, cont.text);
   });
   // A continuation answers a new continuation access token (section 5).
   contB = cont.json.continue || contB;
@@ -299,7 +303,7 @@ async function productPass() {
         "(STS-GNAP-0907)", function () {
     assert.strictEqual(i9.answer[0].json && i9.answer[0].json.active, false,
                        i9.answer[0].text);
-    assert.ok(i9.answer[1].status >= 400, i9.answer[1].text);
+    assert.ok(i9.answer[1].status >= HttpStatus.BAD_REQUEST, i9.answer[1].text);
     assert.ok(i9.rose >= 1, "STS-GNAP-0907 rose " + i9.rose);
   });
   r = await G.introspect(h, rs, tokenB);
@@ -312,7 +316,7 @@ async function productPass() {
   const replacement = G.client();
   const edited = await K.appSet(id, SPA, "gnapKey",
                                 JSON.stringify(replacement.keyObject()));
-  assert.strictEqual(edited.status, 200, edited.text);
+  assert.strictEqual(edited.status, HttpStatus.OK, edited.text);
   const i10 = await K.coded(id, "STS-GNAP-0731", function () {
     return registered.send("POST", contA.uri,
                            { token: contA.access_token.value, json: {} });
@@ -324,7 +328,7 @@ async function productPass() {
         "refused) and leaves the instance's grant alone", function () {
     assert.strictEqual(aActive.json && aActive.json.active, false,
                        aActive.text);
-    assert.ok(i10.answer.status >= 400, i10.answer.text);
+    assert.ok(i10.answer.status >= HttpStatus.BAD_REQUEST, i10.answer.text);
     assert.strictEqual(bActive.json && bActive.json.active, true,
                        bActive.text);
   });
@@ -336,7 +340,7 @@ async function productPass() {
   const shortKey = G.client();
   r = await shortKey.send("POST", h.GRANT,
                           { json: body(h, shortKey, TRUSTED) });
-  assert.strictEqual(r.status, 200, r.text);
+  assert.strictEqual(r.status, HttpStatus.OK, r.text);
   const shortId = r.json.instance_id;
   log.info("waiting 62 s for an instance record to outlive " +
            "gnap.grantLifetimeS 60");
@@ -347,7 +351,7 @@ async function productPass() {
   });
   check("N3. an instance record unused for gnap.grantLifetimeS is " +
         "answered as unknown (STS-GNAP-0080)", function () {
-    assert.ok(n3.answer.status >= 400, n3.answer.text);
+    assert.ok(n3.answer.status >= HttpStatus.BAD_REQUEST, n3.answer.text);
     assert.ok(n3.rose >= 1);
   });
   await G.runJob(id, "gnap.grant-expiry");
@@ -355,7 +359,7 @@ async function productPass() {
                                  { json: body(h, shortKey, null, shortId) });
   check("N6. the gnap.grant-expiry job's run succeeds, and the record is " +
         "still unknown after it", function () {
-    assert.ok(n6.status >= 400, n6.text);
+    assert.ok(n6.status >= HttpStatus.BAD_REQUEST, n6.text);
   });
   await K.unset(id, "gnap.grantLifetimeS");
   log.debug("Leaving productPass().");
@@ -381,7 +385,7 @@ async function developmentPass() {
   const n1 = await count();
   check("I4. development: the eligible claim is an instance too, and no " +
         "gnap-* entry is filed for the key", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.json.instance_id, r.text);
     assert.strictEqual(n1, n0);
   });
@@ -391,7 +395,7 @@ async function developmentPass() {
   const n2 = await count();
   check("I4b. while an unknown key with no class_id is still given an " +
         "entry on first sight", function () {
-    assert.strictEqual(bare.status, 200, bare.text);
+    assert.strictEqual(bare.status, HttpStatus.OK, bare.text);
     assert.strictEqual(n2, n1 + 1);
   });
   log.debug("Leaving developmentPass().");

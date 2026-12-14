@@ -50,6 +50,7 @@ import net = require('net');
 import asn1js = require('asn1js');
 import pkijs = require('pkijs');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 const { log } = helpers;
 import stsCrypto = require('../common/crypto');
 // Reads the code `common/crypto.js` marks on a refusal, to tell a key the
@@ -413,7 +414,7 @@ class AcmeJws {
     log.debug("Entering AcmeJws.parseFlattenedObject(). what=" + what);
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
       log.debug("Leaving AcmeJws.parseFlattenedObject(). Not an object.");
-      return this.refusal('malformed', 400, 'STS-ACME-0012',
+      return this.refusal('malformed', HttpStatus.BAD_REQUEST, 'STS-ACME-0012',
                           'The ' + what + ' is not a flattened JWS JSON ' +
                           'object (RFC 7515 section 7.2.2).');
     }
@@ -422,7 +423,7 @@ class AcmeJws {
     if (!walked.ok) {
       log.debug("Leaving AcmeJws.parseFlattenedObject(). Refused by the " +
                 "walker.");
-      return this.refusal('malformed', 400, 'STS-ACME-0012',
+      return this.refusal('malformed', HttpStatus.BAD_REQUEST, 'STS-ACME-0012',
                           'The ' + what + ' was ' +
                           'refused: ' + String(walked.detail || walked.code));
     }
@@ -430,7 +431,7 @@ class AcmeJws {
     if (!parsed.success) {
       log.debug("Leaving AcmeJws.parseFlattenedObject(). Refused by the " +
                 "schema.");
-      return this.refusal('malformed', 400, 'STS-ACME-0012',
+      return this.refusal('malformed', HttpStatus.BAD_REQUEST, 'STS-ACME-0012',
                           'The ' + what + ' must carry exactly "protected", ' +
                           '"payload" and "signature" (RFC 8555 section 6.2 ' +
                           'allows no unprotected header): ' +
@@ -442,7 +443,7 @@ class AcmeJws {
     if (!header || !payload || !signature) {
       log.debug("Leaving AcmeJws.parseFlattenedObject(). Not strict " +
                 "base64url.");
-      return this.refusal('malformed', 400, 'STS-ACME-0013',
+      return this.refusal('malformed', HttpStatus.BAD_REQUEST, 'STS-ACME-0013',
                           'A member of the ' +
                           what +
                           ' is not strict base64url: the URL-safe alphabet, ' +
@@ -471,7 +472,7 @@ class AcmeJws {
                                                  'utf8'), 'request body');
     if (!read.ok) {
       log.debug("Leaving AcmeJws.parseBody(). Unreadable.");
-      return this.refusal('malformed', 400, 'STS-ACME-0012',
+      return this.refusal('malformed', HttpStatus.BAD_REQUEST, 'STS-ACME-0012',
                           'The request body is ' +
                           'not a flattened JWS JSON object: ' + read.detail);
     }
@@ -493,7 +494,7 @@ class AcmeJws {
     const read = this.readJsonObject(parts.headerBytes, 'protected header');
     if (!read.ok) {
       log.debug("Leaving AcmeJws.parseProtectedHeader(). Unreadable.");
-      return this.refusal('malformed', 400, 'STS-ACME-0014',
+      return this.refusal('malformed', HttpStatus.BAD_REQUEST, 'STS-ACME-0014',
                           'The JWS protected ' +
                           'header is unreadable: ' + read.detail);
     }
@@ -502,7 +503,7 @@ class AcmeJws {
     });
     if (refused.length) {
       log.debug("Leaving AcmeJws.parseProtectedHeader(). A refused member.");
-      return this.refusal('malformed', 400, 'STS-ACME-0014',
+      return this.refusal('malformed', HttpStatus.BAD_REQUEST, 'STS-ACME-0014',
                           'The protected header carries "' + refused[0] +
                           '". An ACME request names its key with "jwk" or ' +
                           '"kid" and nothing else (RFC 8555 section 6.2), ' +
@@ -512,7 +513,7 @@ class AcmeJws {
     if (!parsed.success) {
       log.debug("Leaving AcmeJws.parseProtectedHeader(). Refused by the " +
                 "schema.");
-      return this.refusal('malformed', 400, 'STS-ACME-0014',
+      return this.refusal('malformed', HttpStatus.BAD_REQUEST, 'STS-ACME-0014',
                           'The JWS protected ' +
                           'header is not acceptable: ' +
                           this.zodSentence(parsed.error, 'protected header'));
@@ -534,7 +535,8 @@ class AcmeJws {
     const accepted = accountAlgorithms();
     if (accepted.indexOf(String(alg)) < 0) {
       log.debug("Leaving AcmeJws.checkAlgorithm(). Unsupported.");
-      return this.refusal('badSignatureAlgorithm', 400, 'STS-ACME-0015',
+      return this.refusal('badSignatureAlgorithm', HttpStatus.BAD_REQUEST,
+                          'STS-ACME-0015',
                           'The JWS ' +
                           'is signed with "' + String(alg).slice(0, 32) +
                           '", which ' +
@@ -568,7 +570,7 @@ class AcmeJws {
     log.debug("Entering AcmeJws.checkAccountKey(). alg=" + alg);
     if (!jwk || typeof jwk !== 'object') {
       log.debug("Leaving AcmeJws.checkAccountKey(). No key.");
-      return this.refusal('malformed', 400, 'STS-ACME-0021',
+      return this.refusal('malformed', HttpStatus.BAD_REQUEST, 'STS-ACME-0021',
                           'The "jwk" header is ' +
                           'not a JSON Web Key.');
     }
@@ -577,7 +579,8 @@ class AcmeJws {
     })[0];
     if (privateMember) {
       log.debug("Leaving AcmeJws.checkAccountKey(). A private member.");
-      return this.refusal('badPublicKey', 400, 'STS-ACME-0021',
+      return this.refusal('badPublicKey', HttpStatus.BAD_REQUEST,
+                          'STS-ACME-0021',
                           'The "jwk" header ' +
                           'carries the private member "' + privateMember +
                           '". An account key is sent as its PUBLIC half only.');
@@ -611,7 +614,8 @@ class AcmeJws {
     if (!publicJwk) {
       log.debug("Leaving AcmeJws.checkAccountKey(). The key does not fit the " +
                 "alg.");
-      return this.refusal('badPublicKey', 400, 'STS-ACME-0021',
+      return this.refusal('badPublicKey', HttpStatus.BAD_REQUEST,
+                          'STS-ACME-0021',
                           'The "jwk" header ' +
                           'is not a ' + String(alg).slice(0, 32) +
                           ' public key: an RS or PS algorithm takes an RSA ' +
@@ -624,7 +628,8 @@ class AcmeJws {
       const problem = stsCrypto.akpPublicKeyProblem(publicJwk);
       if (problem) {
         log.debug("Leaving AcmeJws.checkAccountKey(). " + problem);
-        return this.refusal('badPublicKey', 400, 'STS-ACME-0021',
+        return this.refusal('badPublicKey', HttpStatus.BAD_REQUEST,
+                            'STS-ACME-0021',
                             'The "jwk" header is ' + problem + '.');
       }
     }
@@ -638,7 +643,8 @@ class AcmeJws {
     }
     if (!key) {
       log.debug("Leaving AcmeJws.checkAccountKey(). The key does not load.");
-      return this.refusal('badPublicKey', 400, 'STS-ACME-0021',
+      return this.refusal('badPublicKey', HttpStatus.BAD_REQUEST,
+                          'STS-ACME-0021',
                           'The "jwk" header ' +
                           'does not describe a usable public key.');
     }
@@ -646,7 +652,8 @@ class AcmeJws {
       const bits = Number((key.asymmetricKeyDetails || {}).modulusLength || 0);
       if (bits < MIN_RSA_BITS) {
         log.debug("Leaving AcmeJws.checkAccountKey(). RSA too small.");
-        return this.refusal('badPublicKey', 400, 'STS-ACME-0021',
+        return this.refusal('badPublicKey', HttpStatus.BAD_REQUEST,
+                            'STS-ACME-0021',
                             'The RSA account key is ' + bits +
                             ' bits; this server requires at ' +
                             'least ' + MIN_RSA_BITS + '.');
@@ -662,7 +669,8 @@ class AcmeJws {
     }
     if (!thumbprint) {
       log.debug("Leaving AcmeJws.checkAccountKey(). No thumbprint.");
-      return this.refusal('badPublicKey', 400, 'STS-ACME-0021', 'No RFC 7638 ' +
+      return this.refusal('badPublicKey', HttpStatus.BAD_REQUEST,
+                          'STS-ACME-0021', 'No RFC 7638 ' +
                           'thumbprint can be taken of the "jwk" header.');
     }
     log.debug("Leaving AcmeJws.checkAccountKey().");
@@ -742,14 +750,15 @@ class AcmeJws {
           code === 'STS-KEYS-0295') {
         log.debug("Leaving AcmeJws.verifyFlattened(). A key the realm does " +
                   "not accept.");
-        return this.refusal('badPublicKey', 400, 'STS-ACME-0102',
+        return this.refusal('badPublicKey', HttpStatus.BAD_REQUEST,
+                            'STS-ACME-0102',
                             'The account key is not one this server ' +
                             'accepts: ' + String((e && e.message) || '')
                               .replace(/^this JWS cannot be verified with /,
                                        '').slice(0, 300));
       }
       log.debug("Leaving AcmeJws.verifyFlattened(). It does not verify.");
-      return this.refusal('malformed', 400, 'STS-ACME-0024',
+      return this.refusal('malformed', HttpStatus.BAD_REQUEST, 'STS-ACME-0024',
                           'The JWS signature ' +
                           'does not verify with the account key.');
     }
@@ -775,7 +784,7 @@ class AcmeJws {
     const read = this.readJsonObject(parts.payloadBytes, 'payload');
     if (!read.ok) {
       log.debug("Leaving AcmeJws.readPayload(). Unreadable.");
-      return this.refusal('malformed', 400, 'STS-ACME-0025',
+      return this.refusal('malformed', HttpStatus.BAD_REQUEST, 'STS-ACME-0025',
                           'The JWS payload is unreadable: ' + read.detail);
     }
     log.debug("Leaving AcmeJws.readPayload().");
@@ -797,7 +806,7 @@ class AcmeJws {
     const parsed = schema.safeParse(value);
     if (!parsed.success) {
       log.debug("Leaving AcmeJws.checkPayload(). Refused.");
-      return this.refusal('malformed', 400, 'STS-ACME-0025',
+      return this.refusal('malformed', HttpStatus.BAD_REQUEST, 'STS-ACME-0025',
                           'The ' + what + ' ' +
                           'payload is not acceptable: ' +
                           this.zodSentence(parsed.error, what));
@@ -945,20 +954,23 @@ class AcmeJws {
     const parts = this.parseFlattenedObject(eab, 'externalAccountBinding');
     if (!parts.ok) {
       log.debug("Leaving AcmeJws.parseEab(). Not a flattened JWS.");
-      return this.refusal('malformed', 400, 'STS-ACME-0032', parts.detail);
+      return this.refusal('malformed', HttpStatus.BAD_REQUEST, 'STS-ACME-0032',
+                          parts.detail);
     }
     const read = this.readJsonObject(parts.headerBytes,
                                      'externalAccountBinding protected header');
     if (!read.ok) {
       log.debug("Leaving AcmeJws.parseEab(). The header is unreadable.");
-      return this.refusal('malformed', 400, 'STS-ACME-0032', 'The ' +
+      return this.refusal('malformed', HttpStatus.BAD_REQUEST, 'STS-ACME-0032',
+                          'The ' +
                           'externalAccountBinding header is unreadable: ' +
                           read.detail);
     }
     const header = EAB_HEADER.safeParse(read.value);
     if (!header.success) {
       log.debug("Leaving AcmeJws.parseEab(). The header is not acceptable.");
-      return this.refusal('malformed', 400, 'STS-ACME-0032', 'The ' +
+      return this.refusal('malformed', HttpStatus.BAD_REQUEST, 'STS-ACME-0032',
+                          'The ' +
                           'externalAccountBinding protected header must be ' +
                           'exactly "alg", "kid" and "url" — no nonce (RFC ' +
                           '8555 section 7.3.4): ' +
@@ -966,7 +978,8 @@ class AcmeJws {
     }
     if (EAB_ALGS.indexOf(header.data.alg) < 0) {
       log.debug("Leaving AcmeJws.parseEab(). Not a MAC.");
-      return this.refusal('badSignatureAlgorithm', 400, 'STS-ACME-0032', 'An ' +
+      return this.refusal('badSignatureAlgorithm', HttpStatus.BAD_REQUEST,
+                          'STS-ACME-0032', 'An ' +
                           'external account binding is MACed with ' +
                           EAB_ALGS.join(', ') + ', and this one names "' +
                           header.data.alg + '".',
@@ -974,7 +987,8 @@ class AcmeJws {
     }
     if (header.data.url !== expectedUrl) {
       log.debug("Leaving AcmeJws.parseEab(). The url differs.");
-      return this.refusal('malformed', 400, 'STS-ACME-0032', 'The ' +
+      return this.refusal('malformed', HttpStatus.BAD_REQUEST, 'STS-ACME-0032',
+                          'The ' +
                           'externalAccountBinding "url" must be the ' +
                           'newAccount URL ' +
                           'the outer JWS was sent to.');
@@ -994,7 +1008,8 @@ class AcmeJws {
     }
     if (!bound || bound !== accountThumbprint) {
       log.debug("Leaving AcmeJws.parseEab(). It binds a different key.");
-      return this.refusal('malformed', 400, 'STS-ACME-0032', 'The ' +
+      return this.refusal('malformed', HttpStatus.BAD_REQUEST, 'STS-ACME-0032',
+                          'The ' +
                           'externalAccountBinding payload must be the ' +
                           'account\'s own public key, the same one the outer ' +
                           'JWS carries in "jwk".');
@@ -1050,7 +1065,8 @@ class AcmeJws {
       const one = String(values[i]);
       if (!/^mailto:/i.test(one)) {
         log.debug("Leaving AcmeJws.checkContacts(). Unsupported scheme.");
-        return this.refusal('unsupportedContact', 400, 'STS-ACME-0037',
+        return this.refusal('unsupportedContact', HttpStatus.BAD_REQUEST,
+                            'STS-ACME-0037',
                             'Contact "' +
                             one.slice(0, 80) +
                             '" is not a mailto: URI, the only ' +
@@ -1060,7 +1076,8 @@ class AcmeJws {
       if (!/^[A-Za-z0-9.!#$%&'*+/=^_`{|}~-]{1,64}@[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/
         .test(address) || address.length > 254) {
         log.debug("Leaving AcmeJws.checkContacts(). Invalid address.");
-        return this.refusal('invalidContact', 400, 'STS-ACME-0037',
+        return this.refusal('invalidContact', HttpStatus.BAD_REQUEST,
+                            'STS-ACME-0037',
                             'Contact "' +
                             one.slice(0, 80) +
                             '" is not one mailto: address with ' +

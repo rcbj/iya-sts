@@ -146,7 +146,10 @@ class WsDecryptionKey {
         notAfter: notAfter.toISOString(),
         expired: notAfter.getTime() < Date.now(),
         selfSigned: cert.subject === cert.issuer,
-        keyType: String(cert.publicKey.asymmetricKeyType || ''),
+        // recipientPublicKey(): node cannot read a composite ML-KEM's key,
+        // and the certificate's publicKey throws on one (#2696).
+        keyType: String((stsCrypto.recipientPublicKey(String(pem)) || {})
+          .asymmetricKeyType || ''),
         keyDetail: facts.keyBits ? 'RSA ' + facts.keyBits
           : (facts.curve ? 'EC ' + (CURVES[facts.curve] || facts.curve)
                          : ''),

@@ -54,6 +54,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'fga_issuance',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -475,7 +476,8 @@ function childMain() {
       const pages = { consentCount: 0 };
       for (let hop = 0; hop < 12; hop++) {
         const where = String(r.headers.location || '');
-        if ((r.status !== 302 && r.status !== 303) ||
+        if ((r.status !== HttpStatus.FOUND && r
+          .status !== HttpStatus.SEE_OTHER) ||
             urls.isAt(where, REDIRECT)) {
           break;
         }
@@ -566,7 +568,8 @@ function childMain() {
 
     // --- a. FGA off: unchanged ---------------------------------------------
     let r = await cc(doc(['delete']));
-    note(r.status === 200 && Array.isArray(r.json.authorization_details),
+    note(r.status === HttpStatus.OK && Array.isArray(r.json
+      .authorization_details),
          '3c. FGA off: a detail asking to delete is granted as before',
          r.status + ' ' + r.text.slice(0, 200));
     let flow = await drive(await authorize({
@@ -599,7 +602,7 @@ function childMain() {
       })[0] || {}).decisions || 0;
     });
     r = await cc(doc(['delete']));
-    note(r.status === 200,
+    note(r.status === HttpStatus.OK,
          '3h. FGA on with the default policy: permitted',
          r.status + ' ' + r.text.slice(0, 200));
     const monitorAfter = inRealm(function () {
@@ -628,18 +631,22 @@ function childMain() {
          '3l. with prompt=none too — access_denied, not consent_required',
          noneAt);
     r = await par({ authorization_details: JSON.stringify([doc(['delete'])]) });
-    note(r.status === 400 && r.json.error === 'invalid_authorization_details',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_authorization_details',
          '3m. the PAR endpoint refuses it invalid_authorization_details',
          r.status + ' ' + r.text.slice(0, 200));
     r = await par({ authorization_details: JSON.stringify([doc(['read'])]) });
-    note(r.status === 201, '3n. and pushes a detail the policy permits',
+    note(r.status === HttpStatus.CREATED,
+         '3n. and pushes a detail the policy permits',
          r.status + ' ' + r.text.slice(0, 200));
     r = await cc(doc(['delete']));
-    note(r.status === 400 && r.json.error === 'invalid_authorization_details',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_authorization_details',
          '3o. the token endpoint refuses it invalid_authorization_details ' +
          '(client_credentials)', r.status + ' ' + r.text.slice(0, 200));
     r = await cc(doc(['read']));
-    note(r.status === 200, '3p. and grants a detail the policy permits',
+    note(r.status === HttpStatus.OK,
+         '3p. and grants a detail the policy permits',
          r.status + ' ' + r.text.slice(0, 200));
     const readToken = r.json.access_token;
 
@@ -647,7 +654,7 @@ function childMain() {
       authorization_details: JSON.stringify([doc(['read'])]) }));
     r = await token({ grant_type: 'authorization_code',
                       code: flow.query.get('code'), redirect_uri: REDIRECT });
-    note(flow.pages.consentCount === 1 && r.status === 200 &&
+    note(flow.pages.consentCount === 1 && r.status === HttpStatus.OK &&
          !!r.json.refresh_token,
          '3q. a permitted detail is drawn, consented, and redeemed with a ' +
          'refresh token', flow.location + ' ' + r.text.slice(0, 200));
@@ -663,17 +670,19 @@ function childMain() {
         authorization_details: JSON.stringify(details) });
     };
     r = await exchange(userToken, [doc(['read'])]);
-    note(r.status === 200,
+    note(r.status === HttpStatus.OK,
          '3r. an exchange asking for a detail the subject_token covers is ' +
          'granted', r.status + ' ' + r.text.slice(0, 200));
     r = await exchange(userToken, [doc(['read', 'update'])]);
-    note(r.status === 400 && r.json.error === 'invalid_authorization_details' &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_authorization_details' &&
          /subject_token/.test(r.json.error_description || ''),
          '3s. one asking for more than the subject_token carries is refused ' +
          '(STS-FGA-0017)', r.status + ' ' + r.text.slice(0, 200));
     r = await token({ grant_type: 'client_credentials' });
     r = await exchange(r.json.access_token, [doc(['read'])]);
-    note(r.status === 400 && r.json.error === 'invalid_authorization_details',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_authorization_details',
          '3t. and a subject_token carrying no details covers none',
          r.status + ' ' + r.text.slice(0, 200));
     note(!!readToken, '3u. (the client credentials token carried details)');
@@ -696,7 +705,7 @@ function childMain() {
     const bigRecord = inRealm(function () {
       return stats.tokenRecordOf(String(payloadOf(bigAccess).jti || ''));
     }) || {};
-    note(r.status === 200 && !!bigRefresh &&
+    note(r.status === HttpStatus.OK && !!bigRefresh &&
          bigRecord.detailsUnknown === true &&
          !bigRecord.authorizationDetails &&
          /^[A-Za-z0-9_-]{43}$/.test(String(bigRecord.detailsDigest || '')) &&
@@ -709,7 +718,8 @@ function childMain() {
     const activeNow = async function (tokenText) {
       const got = await request(port, 'POST', PREFIX + '/oauth2/introspect',
         { form: { token: tokenText }, headers: { authorization: BASIC } });
-      return got.status === 200 && got.json && got.json.active === true;
+      return got.status === HttpStatus.OK && got.json && got.json
+        .active === true;
     };
     const drainAll = async function () {
       for (let i = 0; i < 5; i++) {
@@ -757,19 +767,22 @@ function childMain() {
     // --- f. a refresh after the policy changes -------------------------------
     writePolicy(NO_READ);
     r = await token({ grant_type: 'refresh_token', refresh_token: bigRefresh });
-    note(r.status === 400 && r.json.error === 'invalid_authorization_details',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_authorization_details',
          '3u-v. A NARROWING THAT COVERS IT REFUSES ITS REFRESH: the refresh ' +
          'decides the whole details against the current policy',
          r.status + ' ' + r.text.slice(0, 200));
     r = await token({ grant_type: 'refresh_token', refresh_token: refresh });
-    note(r.status === 400 && r.json.error === 'invalid_authorization_details',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_authorization_details',
          '3v. a refresh is decided against the CURRENT policy: read is now ' +
          'refused', r.status + ' ' + r.text.slice(0, 200));
 
     // --- g. a policy that cannot be used --------------------------------------
     writePolicy(NO_DELETE, { enabled: false });
     r = await cc(doc(['read']));
-    note(r.status === 500 && r.json.error === 'server_error',
+    note(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r.json
+      .error === 'server_error',
          '3w. a DISABLED policy is server_error, never a permit',
          r.status + ' ' + r.text.slice(0, 200));
     const keep = policyName();
@@ -779,7 +792,8 @@ function childMain() {
                                { actor: 'test' });
     });
     r = await cc(doc(['read']));
-    note(r.status === 500 && r.json.error === 'server_error',
+    note(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r.json
+      .error === 'server_error',
          '3x. a MISSING policy is server_error', r.status + ' ' +
          r.text.slice(0, 200));
     inRealm(function () {
@@ -834,7 +848,7 @@ function childMain() {
       '        id = "urn:oasis:names:tc:xacml:1.0:subject:subject-id"\n' +
       '        type = string }\n    policy documents {'));
     r = await par({ authorization_details: JSON.stringify([doc(['read'])]) });
-    note(r.status === 201,
+    note(r.status === HttpStatus.CREATED,
          '3ac. at PAR, with nobody signed in, the request names no subject ' +
          '— a rule refusing subject-id "" does not match',
          r.status + ' ' + r.text.slice(0, 200));
@@ -911,7 +925,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', FGAI_ROOT: ROOT,
                                   FGAI_OUT: out }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT

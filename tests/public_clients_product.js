@@ -52,6 +52,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'public_clients_product',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -187,7 +188,8 @@ function childMain() {
     const authnScreen = require(ROOT + '/tests/tools/authn_screen');
     const signIn = async function (first, username) {
       const location = String(first.headers.location || '');
-      if (first.status !== 302 || !/\/authn\/login/.test(location)) {
+      if (first.status !== HttpStatus.FOUND ||
+          !/\/authn\/login/.test(location)) {
         return first;
       }
       // THE SCREEN OVER `/authn-api` (#571), in this flow's jar.
@@ -202,7 +204,7 @@ function childMain() {
     };
     const codeOf = function (r) {
       const loc = String((r && r.headers && r.headers.location) || '');
-      if (!r || r.status !== 302 || !urls.isAt(loc, REDIRECT)) {
+      if (!r || r.status !== HttpStatus.FOUND || !urls.isAt(loc, REDIRECT)) {
         return null;
       }
       return new URL(loc).searchParams.get('code');
@@ -285,7 +287,8 @@ function childMain() {
         grant_type: 'authorization_code', code: flow.code || '',
         redirect_uri: REDIRECT, client_id: 'pcp-public',
         code_verifier: flow.verifier } });
-      note(r.status === 200 && r.json && r.json.access_token && r.json.id_token,
+      note(r.status === HttpStatus.OK && r.json && r.json.access_token && r.json
+        .id_token,
            '1b. and redeems it at the token endpoint presenting NO ' +
            'credential — which product mode refused outright until 2026-09-17',
            r.status + ' ' + r.text.slice(0, 200));
@@ -317,7 +320,7 @@ function childMain() {
       if (issued.access_token) {
         const info = await request(port, 'GET', '/oauth2/userinfo',
           { headers: { authorization: 'Bearer ' + issued.access_token } });
-        note(info.status === 200 && info.json &&
+        note(info.status === HttpStatus.OK && info.json &&
              info.json.family_name === 'Public' &&
              info.json.email === 'alice@pcp.example' &&
              info.json.email_verified === false,
@@ -352,14 +355,15 @@ function childMain() {
         const once = await request(port, 'POST', '/oauth2/token', { form: {
           grant_type: 'refresh_token', refresh_token: issued.refresh_token,
           client_id: 'pcp-public' } });
-        note(once.status === 200 && once.json && once.json.refresh_token &&
+        note(once.status === HttpStatus.OK && once.json && once.json
+          .refresh_token &&
              once.json.refresh_token !== issued.refresh_token,
              '7a. a public client\'s refresh returns a NEW refresh token',
              once.status + ' ' + once.text.slice(0, 160));
         const twice = await request(port, 'POST', '/oauth2/token', { form: {
           grant_type: 'refresh_token', refresh_token: issued.refresh_token,
           client_id: 'pcp-public' } });
-        note(twice.status === 400 && twice.json &&
+        note(twice.status === HttpStatus.BAD_REQUEST && twice.json &&
              twice.json.error === 'invalid_grant',
              '7b. and the SPENT one is refused — one-time use, which is the ' +
              'limb of RFC 9700 section 4.14.2 that asks nothing of a client ' +
@@ -377,7 +381,8 @@ function childMain() {
       r = await authorize({ client_id: 'pcp-public', response_type: 'code',
                             redirect_uri: REDIRECT, scope: 'openid',
                             state: 'st' });
-      note(r.status === 400 && /PKCE|code_challenge/.test(r.text),
+      note(r.status === HttpStatus.BAD_REQUEST && /PKCE|code_challenge/.test(r
+        .text),
            '2a. the same public client with NO code_challenge is refused — ' +
            'RFC 9700 section 2.1.1, enforced with oauth2.rfc9700 off',
            r.status + ' ' + r.text.slice(0, 200));
@@ -387,7 +392,7 @@ function childMain() {
                             state: 'st',
                             code_challenge: freshPkce().verifier,
                             code_challenge_method: 'plain' });
-      note(r.status === 400 && /S256/.test(r.text),
+      note(r.status === HttpStatus.BAD_REQUEST && /S256/.test(r.text),
            '2b. and code_challenge_method=plain is refused: S256 only',
            r.status + ' ' + r.text.slice(0, 200));
 
@@ -397,7 +402,7 @@ function childMain() {
       r = await request(port, 'POST', '/oauth2/token', { form: {
         grant_type: 'client_credentials', client_id: 'pcp-public',
         scope: 'openid' } });
-      note(r.status === 400 && r.json &&
+      note(r.status === HttpStatus.BAD_REQUEST && r.json &&
            r.json.error === 'unauthorized_client' &&
            /4\.4|public/i.test(r.json.error_description || ''),
            '3a. the client credentials grant is refused to a public client ' +
@@ -422,7 +427,8 @@ function childMain() {
         grant_type: 'authorization_code', code: flow.code || '',
         redirect_uri: REDIRECT, client_id: 'pcp-confidential',
         code_verifier: flow.verifier } });
-      note(r.status === 401 && r.json && r.json.error === 'invalid_client',
+      note(r.status === HttpStatus.UNAUTHORIZED && r.json && r.json
+        .error === 'invalid_client',
            '4a. a CONFIDENTIAL client that presents no credential is still ' +
            'refused 401 — the half of product mode that was doing the ' +
            'security work is unchanged',
@@ -432,7 +438,7 @@ function childMain() {
         grant_type: 'authorization_code', code: flow.code || '',
         redirect_uri: REDIRECT, client_id: 'pcp-confidential',
         client_secret: SECRET, code_verifier: flow.verifier } });
-      note(r.status === 200 && r.json && r.json.access_token,
+      note(r.status === HttpStatus.OK && r.json && r.json.access_token,
            '4b. and presenting it is issued tokens',
            r.status + ' ' + r.text.slice(0, 200));
 
@@ -482,7 +488,7 @@ function childMain() {
         grant_type: 'authorization_code', code: flow.code || '',
         redirect_uri: REDIRECT, client_id: 'pcp-by-hand',
         code_verifier: flow.verifier } });
-      note(r.status === 200 && r.json && r.json.access_token,
+      note(r.status === HttpStatus.OK && r.json && r.json.access_token,
            '8b. and that public client redeems its code in product mode',
            r.status + ' ' + r.text.slice(0, 220));
       const undeclared = await bcp.observeClientAuthentication({
@@ -524,7 +530,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'error',
                            PCP_ROOT: ROOT, PCP_OUT: out }),

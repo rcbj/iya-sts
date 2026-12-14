@@ -35,6 +35,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const childProcess = require('child_process');
+const HttpStatus = require('../../common/http_status');
 
 const PORT = Number(process.env.CLIENT_LAB_PORT || 9610);
 const LAB = path.join(__dirname);
@@ -171,7 +172,7 @@ function runProgram(spec) {
   const program = programOf(s.program);
   if (!program) {
     log.debug("Leaving runProgram(). Not allowed.");
-    return Promise.resolve({ status: 400, body: { ok: false,
+    return Promise.resolve({ status: HttpStatus.BAD_REQUEST, body: { ok: false,
       error: 'The lab runs only its clients and the scripts in bin/; "' +
              String(s.program || '') + '" is neither.' } });
   }
@@ -182,7 +183,7 @@ function runProgram(spec) {
   const cwd = s.cwd ? workPath(s.cwd) : WORK;
   if (!cwd) {
     log.debug("Leaving runProgram(). Bad cwd.");
-    return Promise.resolve({ status: 400, body: { ok: false,
+    return Promise.resolve({ status: HttpStatus.BAD_REQUEST, body: { ok: false,
       error: 'cwd must be a directory under the work directory.' } });
   }
   fs.mkdirSync(cwd, { recursive: true });
@@ -200,7 +201,7 @@ function runProgram(spec) {
         log.warn('run ' + String(s.program) + ': ' +
                  ((err && err.message) || err));
       }
-      resolve({ status: 200, body: {
+      resolve({ status: HttpStatus.OK, body: {
         ok: code === 0, code: code,
         signal: (err && err.signal) || null,
         killed: !!(err && err.killed),
@@ -263,7 +264,7 @@ async function handle(req, res) {
   const url = new URL(req.url, 'http://client-lab');
   if (req.method === 'GET' && url.pathname === '/health') {
     const h = health();
-    send(res, h.ok ? 200 : 503, h);
+    send(res, h.ok ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE, h);
     log.debug("Leaving handle(). Health.");
     return;
   }
@@ -273,7 +274,8 @@ async function handle(req, res) {
       spec = JSON.parse((await readBody(req)).toString('utf8'));
     } catch (e) {
       log.debug("Caught in handle(): " + ((e && e.message) || e));
-      send(res, 400, { ok: false, error: 'The body is not JSON: ' +
+      send(res, HttpStatus.BAD_REQUEST, { ok: false, error:
+           'The body is not JSON: ' +
                        ((e && e.message) || e) });
       log.debug("Leaving handle(). Not JSON.");
       return;
@@ -286,7 +288,8 @@ async function handle(req, res) {
   if (url.pathname.indexOf('/files/') === 0) {
     const file = workPath(url.pathname.slice('/files/'.length));
     if (!file) {
-      send(res, 400, { ok: false, error: 'A file is named by a path ' +
+      send(res, HttpStatus.BAD_REQUEST, { ok: false, error:
+           'A file is named by a path ' +
                        'under the work directory.' });
       log.debug("Leaving handle(). Bad path.");
       return;
@@ -295,22 +298,23 @@ async function handle(req, res) {
       const body = await readBody(req);
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, body, { mode: 0o600 });
-      send(res, 200, { ok: true, path: file, bytes: body.length });
+      send(res, HttpStatus.OK, { ok: true, path: file, bytes: body.length });
       log.debug("Leaving handle(). Written.");
       return;
     }
     if (req.method === 'GET') {
       if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
-        send(res, 404, { ok: false, error: 'No such file.' });
+        send(res, HttpStatus.NOT_FOUND, { ok: false, error: 'No such file.' });
         log.debug("Leaving handle(). No file.");
         return;
       }
-      send(res, 200, fs.readFileSync(file), 'application/octet-stream');
+      send(res, HttpStatus.OK, fs.readFileSync(file),
+                                               'application/octet-stream');
       log.debug("Leaving handle(). Read.");
       return;
     }
   }
-  send(res, 404, { ok: false, error: 'Not a lab endpoint.' });
+  send(res, HttpStatus.NOT_FOUND, { ok: false, error: 'Not a lab endpoint.' });
   log.debug("Leaving handle(). Unrouted.");
 }
 
@@ -321,7 +325,8 @@ function main() {
     handle(req, res).then(null, function (e) {
       log.error('the agent failed a request: ' + ((e && e.stack) || e));
       if (!res.headersSent) {
-        send(res, 500, { ok: false, error: String((e && e.message) || e) });
+        send(res, HttpStatus.INTERNAL_SERVER_ERROR, { ok: false, error:
+             String((e && e.message) || e) });
       }
     });
   });

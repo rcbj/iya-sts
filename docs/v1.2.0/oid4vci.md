@@ -70,13 +70,15 @@ The holder binding in the table is the default. Any configuration named in
 [Bound to the person's DID](#bound-to-the-persons-did).
 
 An `mso_mdoc` is signed by this realm's document signer, COSE ES256 (`-7`)
-or ESP256 (`-9`), and the proof a wallet presents at issuance stays a `jwt`
-of ES256. The document signer chains to an ECDSA Issuing Authority CA minted
-on first use and published at `GET /oid4vci/mdoc-iaca`. The credential names
-its status at `GET /oid4vci/status-lists/mdoc`. `oid4vci.mdocDoctype`,
-`oid4vci.mdocNamespace`, `oid4vci.mdocValidityDays`,
-`oid4vci.mdocAgeThresholds`, `oid4vci.mdocIssuingCountry` and
-`oid4vci.mdocIssuingAuthority` are that configuration's settings.
+or ESP256 (`-9`) by default, and the proof a wallet presents at issuance
+stays a `jwt`, of ES256 or (see [Post-quantum support](#post-quantum-support))
+an ML-DSA or composite key. The document signer chains to an ECDSA Issuing
+Authority CA minted on first use and published at `GET /oid4vci/mdoc-iaca`.
+The credential names its status at `GET /oid4vci/status-lists/mdoc`.
+`oid4vci.mdocDoctype`, `oid4vci.mdocNamespace`, `oid4vci.mdocValidityDays`,
+`oid4vci.mdocAgeThresholds`, `oid4vci.mdocIssuingCountry`,
+`oid4vci.mdocIssuingAuthority` and `oid4vci.mdocSigningAlgorithm` are that
+configuration's settings.
 
 `dc+sd-jwt` and `jwt_vc_json` credentials are signed with
 `oid4vci.credentialSigningAlgorithm` (ES384 by default; ML-DSA, SLH-DSA and
@@ -637,9 +639,40 @@ See [Configuration](configuration.md) for how a value is resolved. Every
 **Yes.** `dc+sd-jwt` and `jwt_vc_json` credentials can be signed with any
 asymmetric JWS algorithm, ML-DSA (RFC 9964), SLH-DSA and composite ML-DSA
 included (`oid4vci.credentialSigningAlgorithm`, ES384 by default), and proofs
-of possession verify under them. `mso_mdoc` credentials are ES256, because
-ISO/IEC 18013-5 lists no ML-DSA algorithm yet. Wallet compatibility mode turns
-all of it off.
+of possession verify under them. `mso_mdoc` credentials are ES256 by default.
+`oid4vci.mdocSigningAlgorithm` may name ML-DSA-44, ML-DSA-65 or ML-DSA-87
+(RFC 9964, COSE `-48` to `-50`) or one of the five composites of
+draft-ietf-jose-pq-composite-sigs-07 (ML-DSA-87-ES384 `-57`, ML-DSA-65-ES384
+`-56`, ML-DSA-65-ES256 `-55`, ML-DSA-44-ES256 `-54`, ML-DSA-44-Ed25519 `-58`,
+provisional numbers). Then:
+
+* the Mobile Security Object is signed with it by a document signer that
+  holds a key of that algorithm, whose certificate is issued by a second,
+  ML-DSA-87 Issuing Authority CA. `GET /oid4vci/mdoc-iaca` publishes that
+  IACA after the ECDSA one;
+* `credential_signing_alg_values_supported` names it first, then `-7` and
+  `-9`, so an offer can still give a stock wallet an ES256 mdoc;
+* a wallet's proof of possession, and so the device key in the MSO, may be
+  ML-DSA or one of the composites as well as ES256;
+* the mdoc's status list is signed in the same algorithm, at
+  `/oid4vci/status-lists/mdoc?alg=<name>`.
+
+**ISO/IEC 18013-5 lists none of these algorithms, so a stock wallet or reader
+will not verify such an mdoc.** Choose one only for wallets you know verify
+it. While `keys.postQuantumSigning` is off or wallet compatibility mode is on,
+an mdoc under a post-quantum setting is refused (`STS-VC-0195`,
+`STS-VC-0152`) and nothing is signed with ES256 in its place. Wallet
+compatibility mode turns all of it off.
+
+**What a wallet does, step by step**, as the test suite's wallet does it:
+read the metadata and find the algorithm first in
+`credential_signing_alg_values_supported` and in the `jwt` proof type's
+`proof_signing_alg_values_supported`; make a device key of that algorithm (an
+`AKP` JWK, RFC 9964 section 3.1); sign the proof of possession with it, its
+`alg` the algorithm's JOSE name (`ML-DSA-65`, `ML-DSA-87-ES384`); and check
+the MSO's COSE_Sign1 with the key of the first certificate in its `x5chain`,
+and that certificate with the ML-DSA-87 IACA from `GET /oid4vci/mdoc-iaca`.
+The device key comes back in the MSO as a COSE_Key of key type `AKP` (7).
 
 **Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws), [COSE](supported-algorithms.md#cose) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 

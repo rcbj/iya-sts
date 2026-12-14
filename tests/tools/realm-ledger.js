@@ -51,6 +51,7 @@ const serviceTrust = require('./service_trust');
 // exceptions the code style asks for.
 const log = require('bunyan').createLogger({ name: 'realm-ledger',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../../common/http_status');
 
 // A create in the default realm's management API, which is the only place a
 // realm is created; any query string is allowed.
@@ -134,7 +135,8 @@ function install(file) {
       const id = idOfBody(init.body);
       log.debug('Leaving fetch(). A realm create.');
       return sent.then(function (res) {
-        if (res && res.status >= 200 && res.status < 300) {
+        if (res && res.status >= HttpStatus.OK && res
+          .status < HttpStatus.MULTIPLE_CHOICES) {
           note(file, id, parsed.origin);
         }
         return res;
@@ -191,7 +193,8 @@ function install(file) {
         return end.apply(this, arguments);
       };
       req.on('response', function (res) {
-        if (res.statusCode >= 200 && res.statusCode < 300) {
+        if (res.statusCode >= HttpStatus.OK && res
+          .statusCode < HttpStatus.MULTIPLE_CHOICES) {
           note(file, idOfBody(Buffer.concat(chunks).toString('utf8')),
                parsed.origin);
         }
@@ -313,7 +316,7 @@ async function removeRecorded(args) {
                            tokens.get(row.base), { id: row.id },
                            args.timeoutMs || 60000);
       // 400 with "no realm called" is a realm the job removed itself.
-      if (r.status === 200 || /No realm called/.test(r.text)) {
+      if (r.status === HttpStatus.OK || /No realm called/.test(r.text)) {
         out.removed.push(row.id);
       } else {
         out.failed.push(row.id + ' (' + r.status + ' ' +

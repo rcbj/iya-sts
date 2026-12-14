@@ -48,6 +48,7 @@ const { Command, Option } = require("commander");
 const expectation = require("./expectation.js");
 const kit = require("./cells_kit.js");
 const testCa = require("./outbound_test_ca.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -160,13 +161,14 @@ function handle(req, res, raw) {
   const want = "Basic " + Buffer.from(SP_USER + ":" + SP_PASSWORD)
     .toString("base64");
   if (req.headers.authorization !== want) {
-    scimError(res, 401);
+    scimError(res, HttpStatus.UNAUTHORIZED);
     return;
   }
   if (req.method !== "GET" && sp.failWritesFrom[from]) {
     sp.failWritesFrom[from] -= 1;
     sp.served503 += 1;
-    res.writeHead(503, { "Content-Type": "application/scim+json",
+    res.writeHead(HttpStatus.SERVICE_UNAVAILABLE, { "Content-Type":
+                  "application/scim+json",
                          "Retry-After": "5" });
     res.end(JSON.stringify({ status: "503" }));
     return;
@@ -174,13 +176,13 @@ function handle(req, res, raw) {
   const parts = url.pathname.replace(/^\/scim\/v2/, "").split("/")
     .filter(Boolean);
   if (parts[0] === "ServiceProviderConfig") {
-    reply(res, 200, { patch: { supported: true },
+    reply(res, HttpStatus.OK, { patch: { supported: true },
                       filter: { supported: true, maxResults: 1000 },
                       etag: { supported: false }, bulk: { supported: false } });
     return;
   }
   if (parts[0] === "ResourceTypes") {
-    reply(res, 200, { Resources: [
+    reply(res, HttpStatus.OK, { Resources: [
       { name: "User", endpoint: "/Users", schemaExtensions: [] },
       { name: "Group", endpoint: "/Groups", schemaExtensions: [] }] });
     return;
@@ -188,7 +190,7 @@ function handle(req, res, raw) {
   const type = parts[0] === "Users" ? "User"
     : parts[0] === "Groups" ? "Group" : "";
   if (!type) {
-    scimError(res, 404);
+    scimError(res, HttpStatus.NOT_FOUND);
     return;
   }
   const store = type === "User" ? sp.users : sp.groups;
@@ -201,7 +203,7 @@ function handle(req, res, raw) {
     }).filter(function (r) {
       return !m || String(r.body[m[1]] || "") === JSON.parse(m[2]);
     });
-    reply(res, 200, { totalResults: all.length, startIndex: 1,
+    reply(res, HttpStatus.OK, { totalResults: all.length, startIndex: 1,
                       Resources: all.map(function (r) {
                         return withMeta(r, type);
                       }) });
@@ -215,38 +217,38 @@ function handle(req, res, raw) {
                               : b.displayName === body.displayName);
     });
     if (clash) {
-      scimError(res, 409, "uniqueness");
+      scimError(res, HttpStatus.CONFLICT, "uniqueness");
       return;
     }
     const made = { id: "sp-" + (++sp.seq), body: body, from: from };
     store[made.id] = made;
-    reply(res, 201, withMeta(made, type));
+    reply(res, HttpStatus.CREATED, withMeta(made, type));
     return;
   }
   const r = store[id];
   if (!r) {
-    scimError(res, 404);
+    scimError(res, HttpStatus.NOT_FOUND);
     return;
   }
   switch (req.method) {
     case "GET":
-      reply(res, 200, withMeta(r, type));
+      reply(res, HttpStatus.OK, withMeta(r, type));
       break;
     case "PUT":
       r.body = body;
-      reply(res, 200, withMeta(r, type));
+      reply(res, HttpStatus.OK, withMeta(r, type));
       break;
     case "PATCH":
       patchResource(r, body.Operations);
-      reply(res, 200, withMeta(r, type));
+      reply(res, HttpStatus.OK, withMeta(r, type));
       break;
     case "DELETE":
       delete store[id];
-      res.writeHead(204);
+      res.writeHead(HttpStatus.NO_CONTENT);
       res.end();
       break;
     default:
-      scimError(res, 405);
+      scimError(res, HttpStatus.METHOD_NOT_ALLOWED);
       break;
   }
   log.debug("Leaving handle().");
@@ -266,7 +268,7 @@ async function startProvider() {
         handle(req, res, raw);
       } catch (e) {
         log.debug("Caught in startProvider(): " + ((e && e.message) || e));
-        res.writeHead(500);
+        res.writeHead(HttpStatus.INTERNAL_SERVER_ERROR);
         res.end();
       }
     });
@@ -325,7 +327,7 @@ async function uuidOf(base, username) {
   log.debug("Entering uuidOf(). " + username);
   const got = await kit.api(base, "GET", "/users?user=" +
                             encodeURIComponent(username));
-  assert.strictEqual(got.status, 200, got.raw.slice(0, 300));
+  assert.strictEqual(got.status, HttpStatus.OK, got.raw.slice(0, 300));
   const uuid = kit.entryUuidIn(got.body);
   assert.ok(uuid, "no entryUUID for " + username + ": " +
             got.raw.slice(0, 300));
@@ -344,7 +346,7 @@ async function act(base, action, extra) {
 async function ok(base, method, path, body, what) {
   log.debug("Entering ok(). " + what);
   const got = await kit.api(base, method, path, body);
-  assert.ok(got.status === 200 && got.body && got.body.ok !== false,
+  assert.ok(got.status === HttpStatus.OK && got.body && got.body.ok !== false,
             what + " answered " + got.status + ": " + got.raw.slice(0, 400));
   log.debug("Leaving ok().");
   return got;
@@ -368,11 +370,11 @@ async function setUp(cells, provider) {
   await kit.until("cell B knows the client", 60000, async function () {
     const got = await kit.api(realm.b, "GET", "/scim/clients?client=" +
                               encodeURIComponent(CLIENT));
-    return got.status === 200 && got.body && got.body.client;
+    return got.status === HttpStatus.OK && got.body && got.body.client;
   });
   for (const [who, base] of [["alice", realm.a], ["bob", realm.b]]) {
     const made = await kit.createPerson(base, PEOPLE[who], PASSWORD, "");
-    assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+    assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   }
   await ok(realm.a, "POST", "/groups/create", { group: GROUP },
            "the group created at cell A");
@@ -381,7 +383,7 @@ async function setUp(cells, provider) {
   await kit.until("cell B knows the group", 60000, async function () {
     const got = await kit.api(realm.b, "POST", "/groups/add-member",
                               { group: GROUP, member: PEOPLE.bob });
-    return got.status === 200 && got.body && got.body.ok !== false;
+    return got.status === HttpStatus.OK && got.body && got.body.ok !== false;
   });
   log.debug("Leaving setUp().");
   return realm;
@@ -477,11 +479,11 @@ async function run(cells, provider) {
     assert.deepStrictEqual(memberIds(), both);
   });
   const madeC = await kit.createPerson(realm.a, PEOPLE.carol, PASSWORD, "");
-  assert.strictEqual(madeC.status, 200, madeC.raw.slice(0, 300));
+  assert.strictEqual(madeC.status, HttpStatus.OK, madeC.raw.slice(0, 300));
   await ok(realm.a, "POST", "/groups/add-member",
            { group: GROUP, member: PEOPLE.carol }, "carol into the group");
   const madeD = await kit.createPerson(realm.b, PEOPLE.dan, PASSWORD, "");
-  assert.strictEqual(madeD.status, 200, madeD.raw.slice(0, 300));
+  assert.strictEqual(madeD.status, HttpStatus.OK, madeD.raw.slice(0, 300));
   await ok(realm.b, "POST", "/groups/add-member",
            { group: GROUP, member: PEOPLE.dan }, "dan into the group");
   uuids.carol = await uuidOf(realm.a, PEOPLE.carol);
@@ -557,7 +559,8 @@ async function run(cells, provider) {
   const lifted = await act(realm.a, "deliver-now");
   check("deliver-now lifts it for every cell, each cell's result listed",
         function () {
-          assert.strictEqual(lifted.status, 200, lifted.raw.slice(0, 300));
+          assert.strictEqual(lifted.status, HttpStatus.OK, lifted.raw.slice(0,
+            300));
           assert.ok(Array.isArray(lifted.body.cells) &&
                     lifted.body.cells.length === 2, lifted.raw);
         });
@@ -567,7 +570,7 @@ async function run(cells, provider) {
   const before = sp.requests.length;
   const moved = await kit.api(realm.b, "POST", "/cells/rehome",
                               { username: PEOPLE.bob, target: cells.ids.a });
-  assert.strictEqual(moved.status, 200, moved.raw.slice(0, 300));
+  assert.strictEqual(moved.status, HttpStatus.OK, moved.raw.slice(0, 300));
   await act(realm.a, "reconcile");
   await kit.until("cell A pushes bob after the move", WAIT_MS,
                   async function () {

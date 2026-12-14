@@ -1009,6 +1009,91 @@ function signingKeyAlgorithms(realmId, purposeId) {
   return out;
 }
 
+// THE FAMILY A PERSON IS SHOWN BESIDE A SIGNING KEY ALGORITHM (#2713). The
+// portal's key-algorithm choice drew the bare id (`ml-dsa-65`); the console
+// draws the registry's label, which names the algorithm but not what kind of
+// thing it is, and a person choosing a key wants to know whether it is
+// post-quantum, and if it is composite, what it is paired with. The answer is
+// a TOKEN, never words: the account API stays language-free and the
+// browser draws the token from its own catalog (`signingKey.keyFamily.*`),
+// so a new token owes a key in every portal catalog —
+// `tests/portal_key_algorithm_labels.js` fails otherwise. It is read off the
+// registry's descriptor (`family`, `use`, `kind`), never off a list written
+// here, so an algorithm added to the registry is classified or is null.
+/**
+ * The family token of a signing key algorithm.
+ *
+ * @param keyAlgId - the key algorithm id
+ * @returns `classical`, `ml-dsa`, `slh-dsa`, `composite-ecdsa`,
+ *   `composite-eddsa` or `composite-rsa`; null for an id that is unknown or
+ *   cannot sign (ML-KEM)
+ */
+function signingKeyFamily(keyAlgId) {
+  log.debug('Entering signingKeyFamily(). ' + keyAlgId);
+  const id = String(keyAlgId || '');
+  const desc = stsCrypto.keyMaterialKeyAlg(id);
+  let out = null;
+  if (!desc) {
+    out = null;
+  } else if (desc.kind !== 'pqc') {
+    // RSA, ECDSA and EdDSA: what every relying party has verified for years.
+    out = 'classical';
+  } else if (desc.use !== 'sig') {
+    // ML-KEM establishes keys and signs nothing.
+    out = null;
+  } else if (desc.family === 'ML-DSA') {
+    out = 'ml-dsa';
+  } else if (desc.family === 'SLH-DSA') {
+    out = 'slh-dsa';
+  } else if (desc.family === 'Composite ML-DSA') {
+    // The traditional half is named in the id after the ML-DSA parameter set
+    // (draft-ietf-lamps-pq-composite-sigs): `mldsa65-ecdsa-p384-sha512`,
+    // `mldsa44-ed25519-sha512`, `mldsa87-ed448-shake256`,
+    // `mldsa65-rsa3072-pss-sha512`.
+    const traditional = id.split('-')[1] || '';
+    out = traditional === 'ecdsa' ? 'composite-ecdsa'
+      : /^ed(25519|448)$/.test(traditional) ? 'composite-eddsa'
+      : /^rsa\d+$/.test(traditional) ? 'composite-rsa' : null;
+  }
+  log.debug('Leaving signingKeyFamily(). ' + out);
+  return out;
+}
+
+// WHAT A SIGNING KEY PAIR ASKED FOR WITH NO KEY ALGORITHM IS ISSUED WITH: the
+// Issuing CA's own, raised to the smallest RSA size the realm's floors admit
+// for the purpose when it is under one (#2543). `issueSigningKeyPair()`
+// decides it through this, and the portal names it on its default choice
+// (#2713), so the two cannot disagree about what "the certificate
+// authority's" is.
+/**
+ * The key algorithm an unnamed request would be issued with.
+ *
+ * @param realmId - the realm; the ambient realm when absent
+ * @param purposeId - `jwt` (the default) or `saml`
+ * @param keyAlgId - the Issuing CA's key algorithm, when the caller holds it
+ * @returns the id, or '' where the realm has no hierarchy
+ */
+function defaultSigningKeyAlg(realmId, purposeId, keyAlgId) {
+  log.debug('Entering defaultSigningKeyAlg().');
+  const id = realmIdOf(realmId);
+  const purpose = String(purposeId || 'jwt');
+  let chosen = String(keyAlgId || '');
+  if (!chosen) {
+    const chain = rawChainFor(id);
+    chosen = chain ? String(chain.keyAlg || '') : '';
+  }
+  const asIs = chosen ? stsCrypto.keyMaterialKeyAlg(chosen) : null;
+  if (asIs && signingKeyFloorProblem(id, purpose, asIs)) {
+    const raised = ['rsa-3072', 'rsa-4096'].filter(function (one) {
+      return !signingKeyFloorProblem(id, purpose,
+                                     stsCrypto.keyMaterialKeyAlg(one));
+    })[0];
+    chosen = raised || chosen;
+  }
+  log.debug('Leaving defaultSigningKeyAlg(). ' + chosen);
+  return chosen;
+}
+
 // The signature algorithms a key of this kind can produce. Handed the KEY
 // algorithm id, because that is what a form has — offering ECDSA against an RSA
 // key produces a Web Crypto error naming neither.
@@ -3932,8 +4017,15 @@ const ENCRYPTION_KEY_ALGS = ['rsa-3072', 'ec-p256', 'ec-p384'];
  * The key algorithms an application's WS-Trust decryption key is issued
  * with: `ENCRYPTION_KEY_ALGS` and ML-KEM's three parameter sets.
  */
+// AND THE THREE COMPOSITE ML-KEMS SINCE #2696 (rcbj, 2026-12-12):
+// draft-ietf-lamps-pq-composite-kem's MLKEM768-X25519, MLKEM768-ECDH-P256 and
+// MLKEM1024-ECDH-P384, keyEncipherment alone as for ML-KEM. Issuing one is
+// not using it: WS-Trust encrypts to it only where `wstrust.xmlComposites`
+// lists it (`signature_policy.ts`), under an XML identifier that is
+// provisional. The Issuing CA that signs it stays classical.
 const APPLICATION_ENCRYPTION_KEY_ALGS = ENCRYPTION_KEY_ALGS.concat(
-  ['ml-kem-512', 'ml-kem-768', 'ml-kem-1024']);
+  ['ml-kem-512', 'ml-kem-768', 'ml-kem-1024', 'ml-kem-768-x25519',
+   'ml-kem-768-p256', 'ml-kem-1024-p384']);
 
 /**
  * Generates and certifies a key pair this service decrypts with (a
@@ -4227,16 +4319,10 @@ async function issueSigningKeyPair(realmId, opts) {
   // (#2543): an upgraded realm's Issuing CA may be RSA-2048 under a 3072-bit
   // floor, and the portal and the console's default ask for "the CA's".
   // The smallest RSA size the floor admits keeps the family; the CA's key
-  // signs the leaf whatever the leaf's size.
+  // signs the leaf whatever the leaf's size. `defaultSigningKeyAlg()` is the
+  // one copy, which the portal's default choice names (#2713).
   if (!options.keyAlg && !encryption) {
-    const asIs = stsCrypto.keyMaterialKeyAlg(keyAlgId);
-    if (asIs && signingKeyFloorProblem(id, purpose.id, asIs)) {
-      const raised = ['rsa-3072', 'rsa-4096'].filter(function (one) {
-        return !signingKeyFloorProblem(id, purpose.id,
-                                       stsCrypto.keyMaterialKeyAlg(one));
-      })[0];
-      keyAlgId = raised || keyAlgId;
-    }
+    keyAlgId = defaultSigningKeyAlg(id, purpose.id, keyAlgId) || keyAlgId;
   }
   const keyDesc = stsCrypto.keyMaterialKeyAlg(keyAlgId);
   if (!keyDesc) {
@@ -8812,6 +8898,18 @@ function detachCertificate(scopeId, useCaseId, slot, holder) {
 const TLS_SERVER_KEY_ALGS = ['ec-p256', 'ec-p384', 'ec-p521', 'rsa-2048',
                              'rsa-3072', 'rsa-4096'];
 /**
+ * The key algorithms a CUSTOM LISTENER's certificate (`realm-tls`) may be
+ * issued with (#2681): every TLS server certificate algorithm OpenSSL serves
+ * and this authority certifies — `TLS_SERVER_KEY_ALGS` and Ed25519, Ed448
+ * and ML-DSA-44/65/87 — less the bare `rsa`, whose size the listener names.
+ * A remote PEP's listener (`pep-tls`) keeps the narrower list: its client is
+ * another program's TLS stack, which this service does not choose.
+ */
+const LISTENER_TLS_KEY_ALGS = stsCrypto.tlsCertificateAlgorithmIds()
+  .filter(function (one) {
+    return one !== 'rsa';
+  });
+/**
  * The key algorithm `issueTlsServerKeyPair()` uses when none is named.
  */
 const DEFAULT_TLS_SERVER_KEY_ALG = 'ec-p256';
@@ -8907,14 +9005,22 @@ async function issueTlsServerKeyPair(scopeId, useCaseId, spec) {
                            'STS-PKI-0166');
   }
   const keyAlgId = String(s.keyAlg || DEFAULT_TLS_SERVER_KEY_ALG);
-  const keyDesc = stsCrypto.keyMaterialKeyAlg(keyAlgId);
-  if (!keyDesc || TLS_SERVER_KEY_ALGS.indexOf(keyAlgId) < 0) {
+  // A custom listener's (`realm-tls`) takes every algorithm OpenSSL serves
+  // (#2681); a remote PEP's the RSA and NIST-curve keys alone.
+  const allowedAlgs = uc.id === 'realm-tls' ? LISTENER_TLS_KEY_ALGS
+                                            : TLS_SERVER_KEY_ALGS;
+  const tlsAlg = stsCrypto.tlsCertificateAlgorithm(keyAlgId);
+  if (!tlsAlg || allowedAlgs.indexOf(keyAlgId) < 0) {
     log.debug('Leaving issueTlsServerKeyPair(). Key algorithm refused.');
     return errorCodes.mark({ ok: false,
              errors: ['"' + keyAlgId + '" is not a key algorithm a TLS ' +
                       'listener certificate is issued with here. It may be ' +
-                      TLS_SERVER_KEY_ALGS.join(', ') + '.'] }, 'STS-PKI-0167');
+                      allowedAlgs.join(', ') + '.'] }, 'STS-PKI-0167');
   }
+  // What the log line below calls it: the key-material label where there is
+  // one (Ed448 has none: Web Crypto has no Ed448).
+  const keyDesc = stsCrypto.keyMaterialKeyAlg(keyAlgId) ||
+                  { kind: tlsAlg.family, label: keyAlgId };
 
   // THE BRANCH, AND THE ISSUING CA IN IT. `ensureScope()` builds a branch that
   // is not there and tops up one built before this use case existed, so an
@@ -8931,9 +9037,15 @@ async function issueTlsServerKeyPair(scopeId, useCaseId, spec) {
   // possession its caller verified, so the private half never reaches this
   // process and nothing is handed back. The algorithm named must be the
   // key's; the caller read it off the request.
+  // The RSA and NIST-curve keys come from Web Crypto as they always did; the
+  // EdDSA and ML-DSA ones a custom listener may ask for (#2681) from node's
+  // OpenSSL, which makes Ed448 and writes an ML-DSA key in the PKCS #8 a TLS
+  // context loads.
   const pair = s.publicKeyPem
     ? { publicPem: String(s.publicKeyPem), privatePem: null }
-    : await stsCrypto.keyMaterialGenerateKeyPair(keyAlgId);
+    : TLS_SERVER_KEY_ALGS.indexOf(keyAlgId) >= 0
+      ? await stsCrypto.keyMaterialGenerateKeyPair(keyAlgId)
+      : await stsCrypto.generateTlsServerKeyPair(keyAlgId);
   const was = certificateFor(id, uc.id, slot);
   const names = dnsNames.map(function (one) {
     return { kind: 'dns', value: one };
@@ -10761,6 +10873,77 @@ async function certifyPqKeys(realmId, pqKeys, keepKids) {
   log.debug('Leaving certifyPqKeys(). ' + certified + ' certified, ' +
             unchanged + ' unchanged.');
   return failed.length ? errorCodes.mark(verdict, 'STS-PKI-0031') : verdict;
+}
+
+// ===========================================================================
+// A REALM'S COMPOSITE XML SIGNING KEY'S CERTIFICATE (#2696). An XML surface
+// that signs with ML-DSA-65-ES384 or ML-DSA-87-ES384 does so with a key the
+// realm derives from its XML signing key (`helpers.js`,
+// `xmlCompositeKeyFor()`), and its KeyInfo carries this certificate: an
+// RFC 10073 subject key under the realm's XML Issuing CA, which stays a
+// classical CA — a composite is a LEAF's key here and never an issuer's.
+// Slot `xml/<alg>`, apart from every group member and per-algorithm key.
+// Idempotent per key: a slot already over it is left alone, so two workers
+// asking at once cost a second certificate over the same key at worst.
+// ===========================================================================
+/**
+ * Certifies a realm's derived composite XML signing key (#2696).
+ *
+ * @param realmId - the realm
+ * @param alg - `ML-DSA-65-ES384` or `ML-DSA-87-ES384`
+ * @param publicJwk - the key's AKP JWK, with its kid
+ * @returns a promise of `{ ok, unchanged }` or a refusal
+ */
+async function certifyXmlComposite(realmId, alg, publicJwk) {
+  log.debug('Entering certifyXmlComposite(). ' + alg);
+  const id = realmIdOf(realmId);
+  const inX509 = PQ_JOSE_IN_X509[String(alg)];
+  if (!inX509 || !/ES384$/.test(String(alg))) {
+    log.debug('Leaving certifyXmlComposite(). Not an XML composite.');
+    return errorCodes.mark({ ok: false, errors: ['"' + alg + '" is not a ' +
+             'composite an XML surface signs with.'] }, 'STS-PKI-0330');
+  }
+  let spkiPem = '';
+  try {
+    spkiPem = pqSubjectPublicKeyPem(alg, publicJwk);
+  } catch (e) {
+    log.debug('Caught in certifyXmlComposite(): ' + ((e && e.message) || e));
+    log.debug('Leaving certifyXmlComposite(). The key does not encode.');
+    return errorCodes.mark({ ok: false, errors: ['The ' + alg + ' key ' +
+             'could not be encoded: ' + e.message] }, 'STS-PKI-0330');
+  }
+  const slot = 'xml/' + alg;
+  const kid = (publicJwk && publicJwk.kid) || '';
+  const fingerprint = thumbprintOf(spkiPem);
+  const held = certificateFor(id, 'xml', slot);
+  if (held && !held.pinned && held.subjectKeyFingerprint === fingerprint) {
+    log.debug('Leaving certifyXmlComposite(). Already certified.');
+    return { ok: true, unchanged: true };
+  }
+  const done = await certify(id, 'xml', {
+    slot: slot, alg: alg, kid: kid,
+    keyAlg: inX509.id.toLowerCase(),
+    label: alg + ' XML signing key (composite)',
+    commonName: 'XML signing (' + alg + ')',
+    publicKeyPem: spkiPem,
+    keyUsage: ['digitalSignature', 'nonRepudiation']
+  });
+  if (!done.ok) {
+    log.warn(errorCodes.tag('STS-PKI-0330') + 'pki: the "' + id + '" ' +
+             'realm\'s ' + alg + ' XML signing key could not be certified: ' +
+             (done.errors || []).join(' ') + ' The surfaces that chose it ' +
+             'sign with saml.signatureAlgorithm until it is.');
+    log.debug('Leaving certifyXmlComposite(). certify() refused.');
+    return done;
+  }
+  if (held && held.subjectKeyFingerprint !== fingerprint) {
+    supersede(id, 'xml', held, 'the ' + alg + ' XML key it certified was ' +
+              'derived again');
+  }
+  log.info('pki: the "' + id + '" realm\'s ' + alg + ' XML signing key ' +
+           'is certified under its XML Issuing CA (#2696).');
+  log.debug('Leaving certifyXmlComposite().');
+  return { ok: true, unchanged: false };
 }
 
 // ===========================================================================
@@ -18677,6 +18860,7 @@ module.exports = {
   // (2026-09-13) — and the one translation that makes that possible, exported
   // so the test can hold it against both readings.
   certifyPqKeys: certifyPqKeys,
+  certifyXmlComposite: certifyXmlComposite,
   PQ_JOSE_IN_X509: PQ_JOSE_IN_X509,
   pqSubjectPublicKeyPem: pqSubjectPublicKeyPem,
   pqJwkFromCertificate: pqJwkFromCertificate,
@@ -18732,6 +18916,7 @@ module.exports = {
   verifierCertificateFor: verifierCertificateFor,
   MAX_VERIFIER_CERTIFICATES: MAX_VERIFIER_CERTIFICATES,
   TLS_SERVER_KEY_ALGS: TLS_SERVER_KEY_ALGS,
+  LISTENER_TLS_KEY_ALGS: LISTENER_TLS_KEY_ALGS,
   DEFAULT_TLS_SERVER_KEY_ALG: DEFAULT_TLS_SERVER_KEY_ALG,
   // Startup. `common/service_state.ts` calls it, for `server.js` and a
   // request worker, after `keystore.start()` and before anything binds.
@@ -18747,6 +18932,8 @@ module.exports = {
   DEFAULT_SIG_ALG: DEFAULT_SIG_ALG,
   keyAlgorithms: keyAlgorithms,
   signingKeyAlgorithms: signingKeyAlgorithms,
+  signingKeyFamily: signingKeyFamily,
+  defaultSigningKeyAlg: defaultSigningKeyAlg,
   signatureAlgorithms: signatureAlgorithms,
   alternativeKeyAlgs: alternativeKeyAlgs,
   // Whether an alternative key's signatures fit the process listener's

@@ -58,6 +58,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const portal = require("./portal_signin.js");
 const lab = require("./client_lab.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -141,7 +142,7 @@ async function call(method, url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, payload);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -261,7 +262,7 @@ async function test() {
   let cert = null;
   check("enrol-piv issues an ATTESTED piv-key-management certificate over " +
         "the card's 9d key, naming " + ADDRESS, function () {
-    assert.strictEqual(enrolled.status, 200,
+    assert.strictEqual(enrolled.status, HttpStatus.OK,
                        String(enrolled.text).slice(0, 400));
     assert.strictEqual(issued.attested, true, JSON.stringify(issued));
     cert = new crypto.X509Certificate(issued.certificatePem);
@@ -284,9 +285,10 @@ async function test() {
     { action: "mail-encryption", choice: "smime" });
   check("the certificate is the person's S/MIME certificate, and S/MIME " +
         "is chosen for their mail", function () {
-    assert.strictEqual(registered.status, 200,
+    assert.strictEqual(registered.status, HttpStatus.OK,
                        String(registered.text).slice(0, 400));
-    assert.strictEqual(chosen.status, 200, String(chosen.text).slice(0, 400));
+    assert.strictEqual(chosen.status, HttpStatus.OK, String(chosen.text)
+      .slice(0, 400));
     const mailView = ((chosen.json || {}).view || {}).mailEncryption || {};
     assert.strictEqual(mailView.choice, "smime", JSON.stringify(mailView));
   });

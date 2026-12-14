@@ -38,6 +38,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -105,7 +106,7 @@ async function ok(url, payload, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -149,7 +150,8 @@ function revoke(form, client, headers) {
 async function active(token) {
   log.debug("Entering active().");
   const r = await post("/oauth2/introspect", { token: token }, A);
-  assert.strictEqual(r.status, 200, "introspection: " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "introspection: " + r.raw.slice(0,
+    300));
   log.debug("Leaving active(). " + r.body.active);
   return r.body.active === true;
 }
@@ -161,7 +163,7 @@ async function userinfoAccepts(token) {
   const r = await send(realmBase + "/oauth2/userinfo",
                        { headers: { Authorization: "Bearer " + token } });
   log.debug("Leaving userinfoAccepts(). " + r.status);
-  return r.status === 200;
+  return r.status === HttpStatus.OK;
 }
 
 async function tokens(client) {
@@ -173,7 +175,7 @@ async function tokens(client) {
   const r = await post("/oauth2/token", { grant_type: "authorization_code",
     code: got.code, redirect_uri: REDIRECT, code_verifier: got.verifier },
     client);
-  assert.strictEqual(r.status, 200, "the token request for " +
+  assert.strictEqual(r.status, HttpStatus.OK, "the token request for " +
                      client.client_id + ": " + r.raw.slice(0, 400));
   assert.ok(r.body.access_token && r.body.refresh_token && r.body.id_token,
             "an access token, a refresh token and an ID Token: " +
@@ -261,12 +263,12 @@ async function test() {
   if (PRODUCT) {
     check("product: no credential is 401 invalid_client and revokes nothing",
           function () {
-      refused(r, 401, "invalid_client");
+      refused(r, HttpStatus.UNAUTHORIZED, "invalid_client");
       assert.strictEqual(afterAnonymous, true);
     });
   } else {
     check("development: an anonymous caller still revokes", function () {
-      assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
       assert.strictEqual(afterAnonymous, false);
     });
   }
@@ -278,7 +280,7 @@ async function test() {
   const afterWrong = await active(two.access_token);
   check("a secret that does not verify is 401 invalid_client with the Basic " +
         "challenge, in both modes, and nothing is revoked", function () {
-    refused(r, 401, "invalid_client");
+    refused(r, HttpStatus.UNAUTHORIZED, "invalid_client");
     assert.ok(/^Basic realm=/.test(String(r.headers.get("www-authenticate") ||
                                           "")),
               String(r.headers.get("www-authenticate")));
@@ -290,7 +292,7 @@ async function test() {
   const afterOther = await active(two.access_token);
   check("client B revoking client A's token is invalid_grant, and it stays " +
         "active", function () {
-    refused(r, 400, "invalid_grant");
+    refused(r, HttpStatus.BAD_REQUEST, "invalid_grant");
     assert.strictEqual(afterOther, true);
   });
 
@@ -298,14 +300,14 @@ async function test() {
   r = await revoke({ token: two.id_token }, A);
   check("an ID Token is unsupported_token_type (RFC 7009 section 2.2.1)",
         function () {
-    refused(r, 400, "unsupported_token_type");
+    refused(r, HttpStatus.BAD_REQUEST, "unsupported_token_type");
   });
 
   log.info("=== f. no token ===");
   r = await revoke({}, A);
   check("a request with no token is invalid_request (section 2.1)",
         function () {
-    refused(r, 400, "invalid_request");
+    refused(r, HttpStatus.BAD_REQUEST, "invalid_request");
   });
 
   log.info("=== g. an unknown hint ===");
@@ -315,7 +317,7 @@ async function test() {
   const refreshAfterHint = await active(two.refresh_token);
   check("an unknown token_type_hint is ignored and the token revoked — and " +
         "only that token: its refresh token stays active", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     assert.strictEqual(afterHint, false);
     assert.strictEqual(refreshAfterHint, true);
   });
@@ -324,7 +326,8 @@ async function test() {
   const first = await tokens(A);
   r = await post("/oauth2/token", { grant_type: "refresh_token",
                                     refresh_token: first.refresh_token }, A);
-  assert.strictEqual(r.status, 200, "the refresh: " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "the refresh: " + r.raw.slice(0,
+    300));
   const second = r.body;
   r = await revoke({ token: second.refresh_token,
                      token_type_hint: "refresh_token" }, A);
@@ -335,13 +338,13 @@ async function test() {
   check("revoking the refreshed refresh token leaves every token of the " +
         "grant inactive at introspection — both access tokens included",
         function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     assert.deepStrictEqual(states, [false, false, false, false]);
   });
   r = await post("/oauth2/token", { grant_type: "refresh_token",
                                     refresh_token: second.refresh_token }, A);
   check("and the refresh token no longer refreshes", function () {
-    refused(r, 400, "invalid_grant");
+    refused(r, HttpStatus.BAD_REQUEST, "invalid_grant");
   });
 
   log.info("=== i. a public client ===");
@@ -355,7 +358,7 @@ async function test() {
     const afterPubOther = await active(three.access_token);
     check("product: a public client is refused another client's token",
           function () {
-      refused(r, 400, "invalid_grant");
+      refused(r, HttpStatus.BAD_REQUEST, "invalid_grant");
       assert.strictEqual(afterPubOther, true);
     });
   }
@@ -366,7 +369,7 @@ async function test() {
   const pubAfter = await userinfoAccepts(pub.access_token);
   check("a public client revokes its own token with its client_id alone",
         function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     assert.strictEqual(pubAfter, false);
   });
 

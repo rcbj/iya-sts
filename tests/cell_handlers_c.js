@@ -55,6 +55,7 @@ const dgram = require('dgram');
 
 const log = require('bunyan').createLogger({ name: 'cell_handlers_c',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ALICE = '0b6f0b8e-1f2a-4c3d-9e8f-000000000a11';
 const BOB = '0b6f0b8e-1f2a-4c3d-9e8f-000000000b0b';
@@ -197,7 +198,7 @@ async function placement(t) {
     { operation: 'create', resourceType: 'User' }, 'default');
   t.check(!placed.relayed && placed.refusal &&
           placed.refusal.code === 'STS-CELL-0140' &&
-          placed.refusal.status === 400,
+          placed.refusal.status === HttpStatus.BAD_REQUEST,
           'a create naming a cell there is not is refused, not placed');
 
   reset();
@@ -277,7 +278,8 @@ async function ingress(t) {
   claimAnswer = { ok: false, cell: 'cac1' };
   refused = await scimCells.ingressRefusal(here, true, 'default');
   t.check(refused && refused.code === 'STS-CELL-0142' &&
-          refused.status === 409 && refused.scimType === 'uniqueness',
+          refused.status === HttpStatus.CONFLICT && refused
+            .scimType === 'uniqueness',
           'a login name homed in another cell is refused 409 uniqueness');
 
   reset();

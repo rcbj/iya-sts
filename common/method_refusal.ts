@@ -51,6 +51,7 @@
 import bunyan = require('bunyan');
 import config = require('./config');
 import errorCodes = require('./error_codes');
+import HttpStatus = require('./http_status');
 
 const log = bunyan.createLogger({ name: 'sts-method-refusal' });
 config.registerLogger(log);
@@ -174,7 +175,7 @@ export = class MethodRefusal {
     log.debug("Entering MethodRefusal.answer().");
     MethodRefusal.record(req, method, allow);
     errorCodes.mark(res, CODE);
-    res.statusCode = 405;
+    res.statusCode = HttpStatus.METHOD_NOT_ALLOWED;
     res.setHeader('Allow', allow.join(', '));
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
