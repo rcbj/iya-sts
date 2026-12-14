@@ -463,12 +463,22 @@ function everyRefusal(t) {
       body: '<wst:KeyType>' + WST + '/PublicKey</wst:KeyType>' }),
     'application/soap+xml');
   });
-  // The element's whole value, bounded by its tags on both sides.
-  t.check(String(asked.body).indexOf('<wst:KeyType>' + WST +
-                                     '/Bearer</wst:KeyType>') > 0 &&
+  // EVERY KeyType ELEMENT'S WHOLE VALUE, whatever its prefix, compared
+  // exactly (#2744). A KeyType is a URI the specification fixes, so it is
+  // equal or it is not; `url_match.js`, required here by 6fb9f1253 and never
+  // called, would have let a query or a fragment after it pass. The text
+  // search this replaces found the right element but not a second one.
+  const keyTypes = [];
+  String(asked.body).replace(
+    /<(?:[A-Za-z_][\w.-]*:)?KeyType\b[^>]*>([^<]*)<\/(?:[A-Za-z_][\w.-]*:)?KeyType>/g,
+    function (_all, value) {
+      keyTypes.push(value.trim());
+      return '';
+    });
+  t.check(keyTypes.length === 1 && keyTypes[0] === WST + '/Bearer' &&
           String(asked.body).indexOf('/PublicKey') < 0,
-          'E. the RSTR states Bearer when PublicKey was asked for',
-          String(asked.body).slice(0, 400));
+          'E. the RSTR states Bearer, once, when PublicKey was asked for',
+          JSON.stringify(keyTypes) + ' ' + String(asked.body).slice(0, 400));
   // The cipher is the application's wstrustEncryptionAlgorithm. The
   // AppliesTo is not the application's identifier. The recipient is the
   // application's wstrustEncryptionCertificate, not a SAML encryption

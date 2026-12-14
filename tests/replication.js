@@ -229,6 +229,7 @@ async function run(t) {
   t.log.info('=== a failed pull loses nothing ===');
   replication.reset();
   const flaky = fakeDriver('me');
+  let attempts = 0;
   const got = [];
   await replication.start(flaky, {
     directory: function (change) {
@@ -241,10 +242,16 @@ async function run(t) {
   const realChanges = flaky.changesSince;
   flaky.changesSince = function () {
     log.debug("Entering changesSince().");
+    attempts++;
     log.debug("Leaving changesSince().");
     return Promise.reject(new Error('the database went away'));
   };
   await replication.pull();
+  // The read was really tried (#2744): a pull that skipped the store would
+  // also apply nothing, and the check below would prove nothing about a
+  // failure.
+  t.check(attempts >= 1, 'the pull asked the store for its changes',
+          'changesSince() was called ' + attempts + ' time(s)');
   t.equal(got.length, 0, 'a pull that could not read applied nothing');
   t.check(replication.status().lastError.indexOf('went away') >= 0,
           'and the failure is REPORTED rather than swallowed — a process ' +

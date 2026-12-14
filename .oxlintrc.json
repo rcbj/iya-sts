@@ -18,6 +18,10 @@
   "ignorePatterns": [
     // A submodule changed only in its fork (root CLAUDE.md).
     "node-ldapjs/**",
+    // Third-party packages. The host run skips them through .gitignore; the
+    // tests image's copy has none, and its node_modules (the root's and
+    // tests/') made 25,812 diagnostics there the first time it ran.
+    "**/node_modules/**",
     // Build output, never source.
     "debugger/embedded/**",
     // Declarations only; an unused name in one is the point of it.

@@ -1779,6 +1779,48 @@ const SCRIPTED_PAGES = {
 const CONSOLE_SCRIPT = /^(\/realm\/[^/]+)?\/admin\/console\.js$/;
 const BROWSER_CHECK_SCRIPT = /^\/web\/browser-check\.js$/;
 
+// ---------------------------------------------------------------------------
+// AND THE ONE PAGE THAT IS NOT THE CONSOLE'S OWN: /admin/sts-metadata.
+//
+// It is built by walking the live Express router, by a module that has to be
+// the LAST one server.js loads — so it is the one page here whose content
+// comes from something other than the console's own modules. What is checked
+// is that it is still part of this console, rather than what it lists, which
+// sts_metadata.js owns.
+//
+// WRITTEN WITH c3b429468 AND NEVER CALLED until #2744's linter found it, and
+// by then its second assertion was wrong: it asked for NO script, and since
+// #446 every console page is the static console's document, which carries
+// the console's own script and the shell's browser check. What it asks now
+// is what every console page must carry: those two and nothing else.
+// ---------------------------------------------------------------------------
+async function theMetadataPageIsStillInTheConsole(driver) {
+  log.debug("Entering theMetadataPageIsStillInTheConsole().");
+  const page = await open(driver, root("/admin/sts-metadata"));
+  check("/admin/sts-metadata is drawn in the console's shell", function () {
+    assert.ok(page.nav > 0 && page.crumb,
+      "/admin/sts-metadata should be drawn in the console shell with a " +
+      "breadcrumb, the same as every other page. It is built by a module " +
+      "OUTSIDE the console — sts_metadata.ts, which must be the last thing " +
+      "loaded or it would be the reason a route is missing from its own " +
+      "list — so it is the one page whose chrome can be lost without any " +
+      "of the console's own code changing.");
+    const srcs = page.scriptSrcs || [];
+    const others = srcs.filter(function (src) {
+      return !CONSOLE_SCRIPT.test(src) && !BROWSER_CHECK_SCRIPT.test(src);
+    });
+    assert.ok(srcs.some(function (src) {
+      return CONSOLE_SCRIPT.test(src);
+    }) && others.length === 0,
+      "and it must carry the console's script and no other but the " +
+      "shell's browser check, like every other page here. It carries " +
+      JSON.stringify(page.scriptSrcs) + ".");
+  });
+  log.info("[metadata] OK — /admin/sts-metadata is still drawn in the " +
+           "console's shell, with the console's script and no other.");
+  log.debug("Leaving theMetadataPageIsStillInTheConsole().");
+}
+
 async function everyPageIsDrawn(driver, pages) {
   log.debug("Entering everyPageIsDrawn().");
   log.info("=== Every console page ===");
@@ -8287,6 +8329,7 @@ async function test() {
     // by the page walk, so a filter would hide a real failure on them.
     await drainTheBrowserLog(driver);
     const walked = await everyPageIsDrawn(driver, pages);
+    await theMetadataPageIsStillInTheConsole(driver);
     await noPageNestsAForm(driver, pages);
     await everyLinkResolves(driver, walked.links);
     await theCertificateDialogStaysOnItsTab(driver);

@@ -25,8 +25,8 @@
 //      admitted with no device; a person off the roster, a non-compliant
 //      device and a preview never arm it; a console administrator issued a
 //      console token from their own compliant device ARMS it.
-//   E. ARMED: no device, a non-compliant one and somebody else's are
-//      refused with the device obligation `admin-not-compliant`, the new
+//   E. ARMED: no device, a non-compliant one and somebody else's (either
+//      way round) are refused with the device obligation `admin-not-compliant`, the new
 //      sentence and STS-DEVICE-0054 on the audit row; the administrator's
 //      own compliant device is admitted; a person's admin:write token
 //      through another client is refused; programs (client credentials)
@@ -124,6 +124,11 @@ function childMain() {
       };
       const adminsFact = function () {
         return factOf(adminJwk, ADMIN);
+      };
+      // The administrator presenting SOMEBODY ELSE'S device: E1b.
+      const othersFact = function () {
+        return recognition.recognize({
+          dpopJkt: otherDevice.device.keys[0].thumbprint, subject: ADMIN });
       };
       // The console's token request, as `oauth2.ts`'s checkIssuance() asks.
       const ask = function (who, fact, extra) {
@@ -237,6 +242,18 @@ function childMain() {
       // --- E. armed --------------------------------------------------------
       const since = Date.now() - 1;
       const eNone = ask(OTHER, null);
+      // An administrator with another person's COMPLIANT device (#2744: the
+      // helper was written and this case never asked). Compliance is the
+      // device's; whose it is is the person's, and only the second can
+      // refuse it here.
+      devices.setCompliance(otherDevice.device.id, 'compliant', 'admin',
+                            'adr');
+      const eAdminWithOthers = ask(ADMIN, othersFact());
+      note(!eAdminWithOthers.allowed &&
+           refusalOf(eAdminWithOthers) === 'admin-not-compliant',
+           'E1b. armed: an administrator presenting another person\'s ' +
+           'compliant device is refused on the administrative device rule',
+           eAdminWithOthers.why);
       devices.setCompliance(otherDevice.device.id, 'not-compliant', 'admin',
                             'adr');
       const eNc = ask(OTHER, recognition.recognize({

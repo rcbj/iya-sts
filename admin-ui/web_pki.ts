@@ -34,7 +34,9 @@ const KEY_PAIR_LIST_PARAMS = ['per', 'issuedPage', 'personsPage', 'issuedq',
                               'personsq'];
 
 // The longest search a link carries. A term longer than any field it could
-// match is dropped rather than echoed into every link on the page.
+// match is dropped rather than echoed into every link on the page. HERE and
+// not on `AdminUiProperties`, which held an unread copy until #2744: a
+// browser bundle requires nothing but other `web_*.ts`.
 const SEARCH_MAX_LENGTH = 200;
 
 const REVOCATION_LIST_PARAM =

@@ -866,19 +866,27 @@ async function childBody() {
           'H2. an evaluation_id this realm did not issue is ' +
           'invalid_denial_binding (STS-AUTHZEN-0073)', brief(r));
   const echo = await fresh();
+  const echoAr = echo.context.access_request;
   since = marks.length;
   r = await byId(echo, { evaluation_id: echo.context.evaluation_id });
   t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
     'STS-AUTHZEN-0074'),
           'H3. a real evaluation_id with expires_at omitted is ' +
           'invalid_denial_binding and is not consumed', brief(r));
+  // CHANGED FROM THE DENIAL'S OWN (#2744): the premise is checked, so a
+  // denial that happened to expire at the value sent could not pass H4 for
+  // the wrong reason.
+  const changedExpiry = '2099-01-01T00:00:00Z';
   since = marks.length;
   r = await byId(echo, { evaluation_id: echo.context.evaluation_id,
-                         expires_at: '2099-01-01T00:00:00Z' });
-  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+                         expires_at: changedExpiry });
+  t.check(!!echoAr && !!echoAr.expires_at &&
+          echoAr.expires_at !== changedExpiry &&
+          r.status === HttpStatus.BAD_REQUEST && markedSince(since,
     'STS-AUTHZEN-0074'),
-          'H4. a real evaluation_id with expires_at changed is ' +
-          'invalid_denial_binding and is not consumed', brief(r));
+          'H4. a real evaluation_id with expires_at changed from the ' +
+          'denial\'s own is invalid_denial_binding and is not consumed',
+          (echoAr && echoAr.expires_at) + ' ' + brief(r));
   r = await request(port, 'POST', SUBMIT, pepCred, submission(echo));
   t.check(r.status === HttpStatus.ACCEPTED && r.json && r.json.task,
           'H5. that denial\'s binding_token still submits', brief(r));
