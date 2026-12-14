@@ -99,6 +99,7 @@
   "audit.actions.scheduler.step-down.label": "The scheduler's leader was asked to stand down",
   "audit.actions.keys.rotate.label": "A realm's signing keys were rotated",
   "audit.actions.keys.rotate.emergency.label": "A realm's signing keys were rotated in an EMERGENCY: certificates revoked for keyCompromise, sessions ended",
+  "audit.actions.keys.next-replaced.label": "A realm's next signing key was replaced after its certificate was revoked",
   "audit.actions.application.secret-expiring.label": "An application's client secret expires soon",
   "audit.actions.application.secret-expired.label": "An application's client secret has expired",
   "audit.actions.keys.retire.label": "Retired signing keys past their grace were dropped",

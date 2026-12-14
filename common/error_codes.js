@@ -4774,6 +4774,18 @@ const CODES = [
       'is used.',
     spec: 'a signature refused as untrusted; an encryption not made; a ' +
       'decryption failing as the surface fails one' },
+  { code: 'STS-KEYS-0297',
+    summary: 'Revoking a realm\'s live signing certificate wrote the CRL, ' +
+      'and the rotation that should have replaced that key could not be ' +
+      'queued (signing.rotate-now). The revocation stands. The key goes on ' +
+      'signing until a rotation is asked for by hand (#1392).',
+    spec: 'none — the revocation stands; the answer does not name the code' },
+  { code: 'STS-KEYS-0298',
+    summary: 'The next signing key of a unit could not be minted when the ' +
+      'key set, or a lazily added unit, was made. The current key still ' +
+      'signs. The hourly rotation in product, or the next act that asks, ' +
+      'tries again (#1392).',
+    spec: 'none — the current key still signs' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +

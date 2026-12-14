@@ -399,6 +399,10 @@
     "en": "d17d27c22826e4ce",
     "text": "Die Signierschlüssel eines Vertrauensbereichs wurden im NOTFALL rotiert: Zertifikate wegen keyCompromise widerrufen, Sitzungen beendet"
   },
+  "audit.actions.keys.next-replaced.label": {
+    "en": "d80348434231de63",
+    "text": "Der nächste Signierschlüssel eines Vertrauensbereichs wurde ersetzt, nachdem sein Zertifikat widerrufen wurde"
+  },
   "audit.actions.application.secret-expiring.label": {
     "en": "cb6de4ce226bc1a6",
     "text": "Das Client-Geheimnis einer Anwendung läuft bald ab"

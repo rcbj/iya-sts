@@ -702,6 +702,76 @@ class PkiAdmin {
     return (current && current.id) ? current.id : '';
   }
 
+  // A live signing certificate revoked is a rotation (#1392), queued on
+  // `signing.rotate-now` so every node hears it through the key-set door.
+  // The CRL write has already happened. A failure to queue is recorded and
+  // the revocation stands. A pin is named and left for the operator.
+  private rotationAfterRevoke(scope: string, body: Json): string {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering PkiAdmin.rotationAfterRevoke().");
+    if (!scope || scope.charAt(0) === '*') {
+      log.debug("Leaving PkiAdmin.rotationAfterRevoke(). Not a realm.");
+      return '';
+    }
+    const rotation = require('../common/signing_rotation');
+    let slot: Json = null;
+    try {
+      slot = rotation.signingSlotForSerial(scope,
+        String((body && body.serialHex) || '').trim());
+    } catch (e) {
+      // The serial is already on the list. A lookup that throws leaves the
+      // revocation as the only change, which the sentence below still says.
+      log.debug("Caught in PkiAdmin.rotationAfterRevoke(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving PkiAdmin.rotationAfterRevoke(). No slot.");
+      return '';
+    }
+    if (!slot || (slot.role !== 'current' && slot.role !== 'next' &&
+                  slot.role !== 'pinned')) {
+      log.debug("Leaving PkiAdmin.rotationAfterRevoke(). " +
+                "Not a live signer.");
+      return '';
+    }
+    if (slot.role === 'pinned') {
+      log.debug("Leaving PkiAdmin.rotationAfterRevoke(). Pinned.");
+      return ' This certificate is pinned as the ' + slot.unit +
+        ' signer. Revoking it does not rotate the generated key, and the ' +
+        'pin goes on signing until it is unpinned on /admin/pki.';
+    }
+    const queued = rotation.requestRotation(scope, {
+      units: [slot.unit], reason: 'revoked', revokedRole: slot.role,
+      retireReason: slot.role === 'current' ? 'revoked' : '',
+      requestedBy: String((body && body.requestedBy) || ''),
+      via: '/admin/pki', channel: 'admin'
+    });
+    if (!queued.ok) {
+      log.error(errorCodes.tag('STS-KEYS-0297') + 'The revocation of the "' +
+                scope + '" realm\'s ' + slot.role + ' ' + slot.unit +
+                ' signing certificate stands, and the rotation that should ' +
+                'have replaced it could not be queued: ' +
+                (queued.why || 'the scheduler refused'));
+      log.debug("Leaving PkiAdmin.rotationAfterRevoke(). Not queued.");
+      return ' That certificate is the realm\'s ' + slot.role + ' ' +
+        slot.unit + ' signing certificate. The rotation that should have ' +
+        'replaced it could not be queued (' + (queued.why || 'refused') +
+        '). The revocation stands, and the key goes on signing until a ' +
+        'rotation is asked for by hand.';
+    }
+    const run = queued.runId ? ' (' + queued.runId + ')' : '';
+    log.debug("Leaving PkiAdmin.rotationAfterRevoke(). Queued.");
+    if (slot.role === 'next') {
+      return ' That certificate is the realm\'s NEXT ' + slot.unit +
+        ' signing certificate, which has signed nothing. A replacement ' +
+        'was queued' + run + ': that next key leaves publication at once ' +
+        'and a new next key is minted. The current signer is unchanged.';
+    }
+    return ' That certificate is the realm\'s live ' + slot.unit +
+      ' signing certificate, so a rotation was queued' + run + ': the ' +
+      'published next key signs from the moment that run finishes, this ' +
+      'certificate stays published until the tokens it signed have ' +
+      'expired, and a new next key is minted.';
+  }
+
   // -------------------------------------------------------------------------
   // WHAT A CHANGE TO THE HIERARCHY OWES THE PEOPLE UNDER IT (#244). Every
   // act that replaces, renews or removes an authority takes a snapshot of
@@ -2480,6 +2550,10 @@ class PkiAdmin {
               ? ' and a RISC credential-compromise' : '') + '.';
         }
       }
+      let rotationNote = '';
+      if (!done.already) {
+        rotationNote = self.rotationAfterRevoke(scope, body);
+      }
       log.debug('Leaving PkiAdmin.pkiAction(). Revoked.');
       return { ok: true, entry: done.entry, already: !!done.already,
                why: done.already
@@ -2487,11 +2561,13 @@ class PkiAdmin {
                  : 'Certificate ' + done.entry.serialHex + ' is on the "' +
                    caOfList +
                    '" authority\'s revocation list as "' + done.entry.reason +
-                   '". Its CRL and its OCSP responder say so from now on. ' +
-                   'NOTHING ELSE CHANGED: whoever holds that key still holds ' +
-                   'it, the certificate still chains, and this service does ' +
-                   'not consult its own lists — so what this buys is that a ' +
-                   'relying party which DOES check can now find out.' + tierNote };
+                   '". Its CRL and its OCSP responder say so from now on.' +
+                   (rotationNote ||
+                    ' NOTHING ELSE CHANGED: whoever holds that key still ' +
+                    'holds it, the certificate still chains, and this ' +
+                    'service does not consult its own lists — so what this ' +
+                    'buys is that a relying party which DOES check can now ' +
+                    'find out.') + tierNote };
     }
 
     if (action === 'release-hold') {

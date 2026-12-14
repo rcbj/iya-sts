@@ -15,9 +15,10 @@
 //   A. THE JOBS. `signing.rotate` and `signing.retire` are realm-scoped
 //      cluster jobs, and rotation is OFF in development mode and at an
 //      interval of 0, saying why.
-//   B. THE SCHEDULE. A run gives every unit lacking one a next key and
-//      rotates nothing; a run a whole interval after that promotes every
-//      unit, and the refresh-token encryption keys with them (D7).
+//   B. THE SCHEDULE. A key set is made with a next key for every unit it
+//      holds. A run rotates nothing while those keys are inside their
+//      interval; a run a whole interval later promotes every unit, and the
+//      refresh-token encryption keys with them (D7).
 //   C. THE GRACE. A retired key verifies at least as long as the longest
 //      thing it could have signed — a client's own longer refresh token
 //      included — and the credential signer's for as long as a credential
@@ -36,6 +37,10 @@
 //      tokens refused at once, every session ended.
 //   J. A certificate the realm was publishing stays known to its OCSP
 //      responder through a retirement and the re-certification after it (#185).
+//   K. A REVOKED LIVE CERTIFICATE (#1392). Revoking the current certificate
+//      promotes the published next key and retires the old one; past the
+//      grace the key leaves and the CRL keeps the first reason. Revoking the
+//      next certificate replaces that next key and leaves the current signer.
 //   I. THE REQUEST. An unknown unit and an unconfirmed emergency are
 //      refused; a rotation asked for is a queued run.
 //
@@ -158,9 +163,15 @@ function childMain() {
     });
     const joseBefore = keysNow().kid;
     const first = await own.rotateDue(REALM);
-    note(first.minted.length === units.length && first.rotated.length === 0,
-         'B1. the first run gives every unit a next key and rotates nothing',
+    const missingNext = units.filter(function (unit) {
+      return !nextOf(unit);
+    });
+    note(first.rotated.length === 0 && missingNext.length === 0 &&
+         (first.minted.length === 0 || first.minted.length === units.length),
+         'B1. every unit has a next key — minted with the set, or by this ' +
+         'run — and the run rotates nothing',
          JSON.stringify({ minted: first.minted.length, units: units.length,
+                          missing: missingNext.length,
                           rotated: first.rotated.length }));
     const second = await own.rotateDue(REALM);
     note(second.minted.length === 0 && second.rotated.length === 0,
@@ -490,6 +501,100 @@ function childMain() {
          'standby record is adopted over it',
          JSON.stringify({ recertified: recertSerial,
                           adopted: adopted && adopted.serialHex }));
+
+    // --- K. a revoked live certificate rotates (#1392) -------------------
+    // The current certificate promotes the published next key. The next
+    // certificate is replaced, and the current signer stays.
+    const joseKidNow = keysNow().kid;
+    const joseNextNow = nextOf('jose:RS256');
+    let joseCertNow = null;
+    let joseNextCert = null;
+    for (let k = 0; k < 200 && (!joseCertNow || !joseNextCert); k++) {
+      joseCertNow = pki.certificateFor(scope, 'jose', 'RS256', joseKidNow);
+      joseNextCert = joseNextNow && pki.certificateFor(scope, 'jose',
+        'RS256', joseNextNow.kid);
+      if (!joseCertNow || !joseNextCert) {
+        await new Promise(function (r) { setTimeout(r, 50); });
+      }
+    }
+    const liveSlot = joseCertNow &&
+      own.signingSlotForSerial(scope, joseCertNow.serialHex);
+    note(liveSlot && liveSlot.role === 'current' &&
+         liveSlot.unit === 'jose:RS256' && joseNextNow,
+         'K1. the current JOSE certificate is the live signing slot, and ' +
+         'a next key is already published',
+         JSON.stringify(liveSlot));
+    const revokedLive = revocation.revoke(scope, 'jose', {
+      serialHex: joseCertNow && joseCertNow.serialHex,
+      reason: 'keyCompromise'
+    });
+    const promoted = await own.rotate(REALM, {
+      units: ['jose:RS256'], reason: 'revoked', retireReason: 'revoked'
+    });
+    const retiredLive = helpers.standbyOf(keysNow(), 'jose:RS256')
+      .filter(function (one) { return one.kid === joseKidNow; })[0];
+    note(revokedLive.ok && !revokedLive.already && joseNextNow &&
+         keysNow().kid === joseNextNow.kid &&
+         retiredLive && retiredLive.role === 'retired' &&
+         retiredLive.reason === 'revoked' &&
+         promoted.rotated.some(function (one) {
+           return one.unit === 'jose:RS256';
+         }),
+         'K2. revoking the live certificate promotes the next key and ' +
+         'retires the old one as revoked',
+         joseKidNow + ' -> ' + keysNow().kid + ' ' +
+         (retiredLive && retiredLive.reason));
+    const afterGrace = own.retireDue(REALM, { nowMs: function () {
+      return Date.now() + 400 * DAY;
+    } });
+    await settled();
+    const still = joseCertNow && revocation.isRevoked(scope, 'jose',
+      joseCertNow.serialHex);
+    note(afterGrace.dropped >= 1 &&
+         !helpers.standbyOf(keysNow(), 'jose:RS256').some(function (one) {
+           return one.kid === joseKidNow;
+         }) && still && still.reason === 'keyCompromise',
+         'K3. past the grace the retired key leaves, and the CRL keeps ' +
+         'the first reason',
+         JSON.stringify({ dropped: afterGrace.dropped,
+                          reason: still && still.reason }));
+    const currentAfter = keysNow().kid;
+    const nextAfter = nextOf('jose:RS256');
+    let nextCertAfter = null;
+    for (let n = 0; n < 200 && nextAfter && !nextCertAfter; n++) {
+      nextCertAfter = pki.certificateFor(scope, 'jose', 'RS256',
+        nextAfter.kid);
+      if (!nextCertAfter) {
+        await new Promise(function (r) { setTimeout(r, 50); });
+      }
+    }
+    const nextSlot = nextCertAfter &&
+      own.signingSlotForSerial(scope, nextCertAfter.serialHex);
+    const revokedNext = revocation.revoke(scope, 'jose', {
+      serialHex: nextCertAfter && nextCertAfter.serialHex,
+      reason: 'keyCompromise'
+    });
+    const replaced = await own.replaceRevokedNext(REALM, {
+      units: ['jose:RS256'], reason: 'keyCompromise',
+      trigger: 'revoked next certificate'
+    });
+    const nextNow = nextOf('jose:RS256');
+    note(revokedNext.ok && nextSlot && nextSlot.role === 'next' &&
+         keysNow().kid === currentAfter && nextAfter && nextNow &&
+         nextNow.kid !== nextAfter.kid &&
+         !helpers.standbyOf(keysNow(), 'jose:RS256').some(function (one) {
+           return one.kid === nextAfter.kid;
+         }) &&
+         (replaced.replaced || []).some(function (one) {
+           return one.unit === 'jose:RS256';
+         }) &&
+         audit.list().some(function (row) {
+           return row.action === 'keys.next-replaced';
+         }),
+         'K4. revoking the next certificate replaces that next key and ' +
+         'leaves the current signer',
+         JSON.stringify({ current: keysNow().kid,
+                          next: nextNow && nextNow.kid }));
 
     require('fs').writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);

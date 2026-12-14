@@ -5794,6 +5794,8 @@ RFC 5280 revocation: the serial goes on the named authority's CRL and its OCSP r
 
 **AND THIS SERVICE DOES NOT CONSULT ITS OWN LISTS.** A client certificate revoked here still authenticates on the main port and LDAPS 636, because those check the truststore's anchors and fetch nothing. What this operation buys is that a relying party which DOES check can now find out.
 
+**A LIVE SIGNING CERTIFICATE ALSO ROTATES (#1392).** Revoking the certificate of a realm's current signing key queues `signing.rotate-now`: the published next key signs from the moment that run finishes, the revoked certificate stays published until the tokens it signed have expired, and a new next key is minted. Revoking the next key's certificate replaces that next key and does not change the current signer. A pinned certificate is not rotated.
+
 **Mirrors** `POST /admin/pki, POST /admin/pki/certificate and POST /admin/pki/person` on the admin console.
 
 Scope: `admin:write`.

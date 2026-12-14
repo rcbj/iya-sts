@@ -592,7 +592,9 @@ The realm's own signing keys are the exception: a key the realm still signs
 with is certified again whenever the branch is rebuilt or the key set
 changes, whatever happened to its earlier certificate. To stop trusting a
 signing key, rotate it (`signing.rotate-now`), which retires the key and
-revokes its certificates.
+revokes its certificates. Revoking the live certificate on its Issuing CA's
+list does that rotation too: the published next key signs at once, and the
+revoked certificate stays published until the tokens it signed expire.
 
 ### A CA certificate is renewed before it expires
 
@@ -1608,8 +1610,8 @@ the setting says. It can be set per realm.
 
 Every signer of a realm is a UNIT — a use case and an algorithm: `jose:RS256`
 (tokens), `xml:RS256` (SAML, WS-Federation and WS-Trust, a key of its own), one per elliptic curve and one per post-quantum algorithm.
-A unit holds a **current** key, and may hold a **next** key and **retired**
-keys:
+A unit holds a **current** key, a **next** key and any **retired** keys.
+The next key is minted when the set is made, in every mode:
 
 * a **next** key is published — in `/oauth2/jwks`, in the SAML 2.0, SAML 1.1
   and WS-Federation metadata, in the DID document and in `/crypto/metadata` —
@@ -1641,8 +1643,11 @@ OpenID Connect discovery links to it as `crypto_metadata_uri`, and the SAML
 2.0 metadata in an `md:Extensions` element (`cm:CryptoMetadataLocation`). No
 specification defines this document.
 
-In development mode keys are made anew at every start and are not rotated.
-In product mode two scheduler jobs, per realm, do it (`/admin/scheduler`):
+In development mode keys are made anew at every start and the hourly job
+does not rotate them. Each unit is still made with a next key, so a
+rotation by hand, or a revocation of the live certificate, has one to
+promote. In product mode two scheduler jobs, per realm, do the scheduled
+work (`/admin/scheduler`):
 
 * **`signing.rotate`**, hourly: a unit with no next key is given one, and a
   unit whose next key has been published for a whole
@@ -1670,7 +1675,19 @@ curl -X POST https://sts.example/admin-api/keys/rotate \
 ```
 
 which answers `202` with a `runId` to follow at
-`/admin-api/scheduler?run=<runId>`. **An emergency**, for keys presumed
+`/admin-api/scheduler?run=<runId>`.
+
+**Revoking the live signing certificate rotates**, on `/admin/pki` or
+`POST /admin-api/pki/revoke-certificate`. Revoking the certificate of a
+unit's current key queues the same job for that unit: the published next
+key signs as soon as the run finishes, the revoked certificate stays in
+the JWKS and the metadata until the tokens it signed have expired, and a
+new next key is published. Revoking the next key's certificate replaces
+that next key and does not change the current signer. A pinned certificate
+is not rotated; unpin it on `/admin/pki`. This is not the emergency form:
+sessions stay, and the reason on the CRL is the one you chose.
+
+**An emergency**, for keys presumed
 compromised, is `POST /admin-api/keys/emergency` with
 `{"confirm": "compromised"}` (or the Emergency form): every key is replaced
 with a new one — not the published next key — with no grace, the old

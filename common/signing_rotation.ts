@@ -42,6 +42,18 @@
 // its keys are made anew at every start. `signing.rotate-now` is not, because
 // a rotation by hand is how a person exercises one there.
 //
+// **A REVOKED LIVE SIGNING CERTIFICATE QUEUES `signing.rotate-now` (#1392).**
+// Revoking the certificate of a unit's CURRENT key is an ordinary promotion:
+// the published next key signs at once, the revoked certificate stays
+// published until the tokens it signed have expired, and a new next key is
+// minted. The retirement is recorded as `revoked`. Sessions are not ended,
+// and the administrator's CRL reason is left as they set it. Revoking the
+// NEXT certificate replaces that next key — it has signed nothing, so it
+// leaves publication at once — and the current signer does not change. A
+// pinned certificate is not rotated. The next key of every unit a set holds
+// is minted when the set is made, in every mode (`helpers.js`); the hourly
+// schedule stays off in development.
+//
 // THE GRACE is `signing.retiredKeyGraceDays` or the longest lifetime of
 // anything the key could have signed, whichever is longer — the tokens and
 // assertions of every family, and for the VERIFIABLE CREDENTIAL signer (D3)
@@ -587,8 +599,8 @@ class SigningRotation {
    * An emergency rotation drops the retired keys at once, revokes the units'
    * certificates for keyCompromise and ends every session in the realm.
    * @param realmId - the realm id
-   * @param options - optional `{ units, emergency, reason, trigger,
-   *   requestedBy }`
+   * @param options - optional `{ units, emergency, reason, retireReason,
+   *   trigger, requestedBy }`
    * @returns a promise of `{ rotated, generation, revoked, sessionsEnded }`
    */
   async rotate(realmId: string, options?: Json): Promise<Json> {
@@ -650,7 +662,8 @@ class SigningRotation {
     for (let i = 0; i < graces.length; i++) {
       const done = await helpers.promoteGenerations(realmId, {
         units: byGrace[graces[i]], graceMs: Number(graces[i]),
-        emergency: !!o.emergency });
+        emergency: !!o.emergency,
+        retireReason: o.emergency ? '' : String(o.retireReason || '') });
       if (!done.ok) {
         log.error(errorCodes.tag('STS-KEYS-0063') + 'signing rotation: the "' +
                   realmId + '" realm\'s ' + byGrace[graces[i]].join(', ') +
@@ -791,6 +804,152 @@ class SigningRotation {
     return ended;
   }
 
+  // The signing slot whose certificate carries this serial (#1392). Pins are
+  // answered first and are never rotated from here. A BBS key has no
+  // certificate. `keySetIfMade` so a realm with no set is not given one.
+  /**
+   * Finds the signing slot whose certificate has this serial.
+   *
+   * A pin is answered first. A realm with no key set answers null, and this
+   * does not make one.
+   * @param realmId - the realm
+   * @param serialHex - the serial, in any spelling
+   * @returns `{ role, unit, useCase, slot, kid }`, or null. `role` is
+   *   `pinned`, `current`, `next` or `retired`
+   */
+  signingSlotForSerial(realmId: string, serialHex: string): Json | null {
+    const { log, helpers, pki, revocation } = this.deps;
+    log.debug("Entering SigningRotation.signingSlotForSerial().");
+    const scope = String(realmId || '');
+    if (scope.charAt(0) === '*') {
+      log.debug("Leaving SigningRotation.signingSlotForSerial(). " +
+                "Not a realm.");
+      return null;
+    }
+    const wanted = revocation().normalSerial(serialHex);
+    let pins: Json[] = [];
+    try {
+      pins = pki().pinnedSignersFor(scope) || [];
+    } catch (e) {
+      // A scope with no pin store is not a signer. The revocation stands.
+      log.debug("Caught in SigningRotation.signingSlotForSerial(): " +
+                ((e && e.message) || e));
+      pins = [];
+    }
+    const pinned = pins.filter(function (one: Json): boolean {
+      return revocation().normalSerial(one.serialHex) === wanted &&
+             (one.role === 'active' || one.role === 'pending');
+    })[0];
+    if (pinned) {
+      log.debug("Leaving SigningRotation.signingSlotForSerial(). Pinned.");
+      return { role: 'pinned', unit: pinned.unit, useCase: pinned.useCase,
+               slot: pinned.slot, kid: pinned.kid };
+    }
+    const keys = helpers.keySetIfMade(scope);
+    if (!keys) {
+      log.debug("Leaving SigningRotation.signingSlotForSerial(). " +
+                "No key set.");
+      return null;
+    }
+    const match = function (useCase: string, slotName: string, kid: string,
+                            role: string, unit: string): Json | null {
+      let held: Json = null;
+      try {
+        held = pki().certificateFor(scope, useCase, slotName, kid);
+      } catch (e) {
+        // One slot that will not read is skipped. The others are still
+        // compared, so a later unit can still match.
+        log.debug("Caught in a callback in " +
+                  "SigningRotation.signingSlotForSerial(): " +
+                  ((e && e.message) || e));
+        held = null;
+      }
+      if (!held || revocation().normalSerial(held.serialHex) !== wanted) {
+        return null;
+      }
+      return { role: role, unit: unit, useCase: useCase, slot: slotName,
+               kid: kid };
+    };
+    const units = helpers.signingUnitsOf(keys).filter(function (u: Json) {
+      return u.kind !== 'bbs';
+    });
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      const current = match(u.useCase, u.slot, u.kid, 'current', u.unit);
+      if (current) {
+        log.debug("Leaving SigningRotation.signingSlotForSerial(). Current.");
+        return current;
+      }
+    }
+    const standby = helpers.standbyOf(keys);
+    for (let j = 0; j < standby.length; j++) {
+      const one = standby[j];
+      if (one.role !== 'next' && one.role !== 'retired') {
+        continue;
+      }
+      if (!one.useCase || !one.slot || !one.kid) {
+        continue;
+      }
+      const found = match(one.useCase, one.slot, one.kid, one.role, one.unit);
+      if (found) {
+        log.debug("Leaving SigningRotation.signingSlotForSerial(). " +
+                  one.role + ".");
+        return found;
+      }
+    }
+    log.debug("Leaving SigningRotation.signingSlotForSerial(). None.");
+    return null;
+  }
+
+  // Replace a revoked `next` key (#1392). It has signed nothing, so it
+  // leaves publication at once. The current signer is not announced and
+  // no session ends: the signer did not change.
+  /**
+   * Replaces the named units' next keys after their certificates were
+   * revoked. The current key is left as it is.
+   *
+   * @param realmId - the realm id
+   * @param options - `{ units, reason, trigger }`
+   * @returns `{ rotated, replaced, minted, generation, revoked,
+   *   sessionsEnded }`
+   */
+  async replaceRevokedNext(realmId: string, options?: Json): Promise<Json> {
+    const { log, helpers, audit, errorCodes } = this.deps;
+    const o = options || {};
+    log.debug("Entering SigningRotation.replaceRevokedNext(). realm=" +
+              realmId);
+    const done = await helpers.replaceNextGenerations(realmId, {
+      units: o.units });
+    if (!done.ok) {
+      log.error(errorCodes.tag('STS-KEYS-0063') + 'signing rotation: the "' +
+                realmId + '" realm\'s next key could not be replaced: ' +
+                done.why);
+      log.debug("Leaving SigningRotation.replaceRevokedNext(). Refused.");
+      throw errorCodes.mark(new Error('the rotation was refused: ' +
+                                      done.why), 'STS-KEYS-0063');
+    }
+    const replaced = done.replaced || [];
+    audit().record({
+      action: 'keys.next-replaced',
+      protocol: 'Keys', channel: 'scheduler',
+      outcome: 'success', realm: realmId,
+      summary: replaced.length + ' next signing key(s) of the "' + realmId +
+               '" realm replaced after their certificate was revoked (' +
+               String(o.reason || 'revoked') + ')',
+      detail: { replaced: replaced, minted: done.minted || [],
+                trigger: String(o.trigger || ''),
+                generation: done.generation }
+    });
+    this.noteHistory(realmId, 'a next key replaced after revocation');
+    log.info('signing rotation: the "' + realmId + '" realm replaced the ' +
+             'next key of ' + replaced.map(function (r: Json): string {
+               return r.unit;
+             }).join(', ') + ' (generation ' + done.generation + ').');
+    log.debug("Leaving SigningRotation.replaceRevokedNext().");
+    return { rotated: [], replaced: replaced, minted: done.minted || [],
+             generation: done.generation || 0, revoked: 0, sessionsEnded: 0 };
+  }
+
   // ---------------------------------------------------------------------------
   // WHAT THE CONSOLE AND THE API ASK FOR (#48): a run of `signing.rotate-now`
   // queued, never a rotation in the request — so it runs once, on the
@@ -804,8 +963,10 @@ class SigningRotation {
    *
    * An emergency must carry `confirm: 'compromised'`.
    * @param realmId - the realm id
-   * @param options - `{ units, emergency, confirm, requestedBy, via,
-   *   channel }`; no units means every unit
+   * @param options - `{ units, emergency, confirm, reason, revokedRole,
+   *   retireReason, requestedBy, via, channel }`; no units means every unit.
+   *   `revokedRole: 'next'` replaces that next key. `revokedRole: 'current'`
+   *   is an ordinary rotation with `retireReason`.
    * @returns `{ ok: true, runId, alreadyQueued, emergency, units }`, or
    *   `{ ok: false, errorCode, status, why }` for an unknown unit, an
    *   unconfirmed emergency or a scheduler refusal
@@ -841,7 +1002,10 @@ class SigningRotation {
     }
     const answer = scheduler().requestRun(ROTATE_NOW_JOB, {
       realm: realmId,
-      params: { units: units, emergency: !!o.emergency },
+      params: { units: units, emergency: !!o.emergency,
+                reason: o.reason ? String(o.reason) : '',
+                revokedRole: o.revokedRole ? String(o.revokedRole) : '',
+                retireReason: o.retireReason ? String(o.retireReason) : '' },
       requestedBy: String(o.requestedBy || ''), via: String(o.via || ''),
       channel: String(o.channel || 'console') });
     log.debug("Leaving SigningRotation.requestRotation(). " +
@@ -1305,10 +1469,25 @@ class SigningRotation {
       kind: 'cluster', scope: 'realm', manualOnly: true, manual: true,
       run: function (ctx: Json): Promise<Json> {
         const p = ctx.params || {};
+        const units = Array.isArray(p.units) && p.units.length ? p.units
+          : null;
+        // A revoked NEXT certificate is replaced, not promoted: promoting
+        // would install the key whose certificate was just revoked (#1392).
+        // An emergency still wins when both are set.
+        if (p.revokedRole === 'next' && !p.emergency) {
+          return self.replaceRevokedNext(ctx.realm, {
+            units: units, reason: p.reason || 'revoked',
+            requestedBy: ctx.requestedBy || '', trigger: ctx.trigger });
+        }
+        const reason = p.reason ? String(p.reason)
+          : (p.emergency ? 'emergency' : 'requested');
+        const retireReason = p.retireReason ? String(p.retireReason)
+          : (String(p.reason || '') === 'revoked' ? 'revoked' : '');
         return self.rotate(ctx.realm, {
-          units: Array.isArray(p.units) && p.units.length ? p.units : null,
+          units: units,
           emergency: !!p.emergency,
-          reason: p.emergency ? 'emergency' : 'requested',
+          reason: reason,
+          retireReason: retireReason,
           requestedBy: ctx.requestedBy || '',
           trigger: ctx.trigger });
       }
@@ -1412,6 +1591,8 @@ export = {
   offReason: slot.forward('offReason'),
   refreshGraceMs: slot.forward('refreshGraceMs'),
   requestRotation: slot.forward('requestRotation'),
+  signingSlotForSerial: slot.forward('signingSlotForSerial'),
+  replaceRevokedNext: slot.forward('replaceRevokedNext'),
   rotationView: slot.forward('rotationView'),
   pinSigningKey: slot.forward('pinSigningKey'),
   unpinSigningKey: slot.forward('unpinSigningKey')

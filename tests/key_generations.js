@@ -9,12 +9,12 @@
 // SIGNING KEY GENERATIONS AND THE PUBLIC CRYPTO METADATA DOCUMENT (#42, P2,
 // 2026-09-22).
 //
-// Every unit of a realm — (use case, algorithm) — holds a CURRENT key and may
-// hold a NEXT one, published before it signs anything, and RETIRED ones that
-// go on verifying through their grace (`common/helpers.js`, KEY
-// GENERATIONS). The rotation JOBS are P3; what P2 promises, and what this
-// file holds it to, is that the generations are real everywhere a key is
-// published or checked:
+// Every unit of a realm — (use case, algorithm) — holds a CURRENT key and a
+// NEXT one, minted when the set is made, published before it signs anything,
+// and RETIRED ones that go on verifying through their grace
+// (`common/helpers.js`, KEY GENERATIONS). The rotation JOBS are P3; what P2
+// promises, and what this file holds it to, is that the generations are real
+// everywhere a key is published or checked:
 //
 //   A. THE SPLIT. XML signing has a key of its own (`STS.xml`), so a SAML
 //      assertion verifies against the XML key and NOT the JOSE one, and the
@@ -185,11 +185,12 @@ function childMain() {
     const nextCurve = curve ? helpers.standbyOf(keysNow(), curve.unit)
       .filter(function (one) { return one.role === 'next'; })[0] : null;
     const jwksCurve = await get(port, '/oauth2/jwks');
-    note(curve && curveMinted.minted.length === 1 && nextCurve &&
+    note(curve && nextCurve &&
          kids(jwksCurve.json).indexOf(nextCurve.kid) >= 0 &&
          kids(jwksCurve.json).indexOf(curve.kid) >= 0,
          'B6a. a curve unit\'s next key is published beside its current one ' +
          'too', JSON.stringify({ unit: curve && curve.unit,
+                                 minted: curveMinted.minted.length,
                                  next: nextCurve && nextCurve.kid }));
     const md1 = await get(port, '/saml2/metadata');
     const signingDescriptors = (md1.text.match(

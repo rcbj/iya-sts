@@ -460,29 +460,38 @@ async function test() {
             "it");
         });
 
-  // **A LEAF OF THE JOSE AUTHORITY, AND NEVER A CERTIFICATE AUTHORITY
-  // (2026-09-12).** This picked the first authority with anything unrevoked,
-  // which is the ROOT — so it revoked an INTERMEDIATE, keyCompromise, in the
-  // one service every job in the run shares. That cost nothing while
-  // revocation was only published. Since this service CONSULTS it for a
-  // presented certificate, a revoked Intermediate refuses every X509-SVID and
-  // every x5c assertion under it, and the job that did it would be failing
-  // other jobs in whatever order they happened to run. A signing-key leaf is
-  // presented to this service by nothing, so revoking it tests the register
-  // and the documents and changes no other job's answer.
-  const isLeaf = function (cert) {
-    log.debug("Entering isLeaf().");
-    log.debug("Leaving isLeaf().");
-    return !cert.revoked && cert.kind === "leaf";
+  // **A LEAF THAT IS NOT A LIVE SIGNING CERTIFICATE, AND NEVER A CERTIFICATE
+  // AUTHORITY (2026-09-12, #1392).** This picked the first authority with
+  // anything unrevoked, which is the ROOT — so it revoked an INTERMEDIATE,
+  // keyCompromise, in the one service every job in the run shares. That cost
+  // nothing while revocation was only published. Since this service CONSULTS
+  // it for a presented certificate, a revoked Intermediate refuses every
+  // X509-SVID and every x5c assertion under it. Revoking the JOSE authority's
+  // first leaf now also rotates that realm's live signer (#1392), which is
+  // the shared default realm, so the leaf has to be something else: a TLS
+  // server certificate, then any other leaf whose label is not a live
+  // signing generation. The issued list is one page, so a signing leaf that
+  // sorts first is skipped rather than revoked.
+  const isSafeLeaf = function (cert) {
+    log.debug("Entering isSafeLeaf().");
+    const text = String(cert.label || "") + " " + String(cert.subject || "");
+    const liveSigner = /signing/i.test(text) && !/retired/i.test(text);
+    log.debug("Leaving isSafeLeaf().");
+    return !cert.revoked && cert.kind === "leaf" && !liveSigner;
   };
-  const authority = view.body.revocation.authorities.filter(function (one) {
-    return one.ca === "jose" && one.issued.some(isLeaf);
-  })[0] || view.body.revocation.authorities.filter(function (one) {
+  const authorities = view.body.revocation.authorities;
+  const usable = function (one) {
+    log.debug("Entering usable().");
+    log.debug("Leaving usable().");
     return one.ca !== "root" && one.ca !== "intermediate" &&
-           one.ca !== "spiffe" && one.issued.some(isLeaf);
-  })[0];
-  assert.ok(authority, "no Issuing CA has an unrevoked leaf to work with");
-  const target = authority.issued.filter(isLeaf)[0];
+           one.ca !== "spiffe" && (one.issued || []).some(isSafeLeaf);
+  };
+  const authority = authorities.filter(function (one) {
+    return one.ca === "tls" && usable(one);
+  })[0] || authorities.filter(usable)[0];
+  assert.ok(authority, "no Issuing CA has an unrevoked leaf that is not a " +
+            "live signing certificate");
+  const target = authority.issued.filter(isSafeLeaf)[0];
 
   log.info("=== E. revoking through the API, and every refusal ===");
 

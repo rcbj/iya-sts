@@ -22,7 +22,11 @@
 //      one — and an access token signed before it is still accepted;
 //   3. THE CONSOLE: the Rotate form queues the same run and lands on the
 //      run's page;
-//   4. AN EMERGENCY: the old keys leave the JWKS and the document, and the
+//   4. A REVOKED LIVE CERTIFICATE (#1392): the published next key becomes
+//      the signer, the revoked key stays in the JWKS, a new next key is
+//      published, the CRL carries the serial, a token the revoked key signed
+//      is still accepted, and the next token is signed by the promoted key;
+//   5. AN EMERGENCY: the old keys leave the JWKS and the document, and the
 //      token signed before it is refused.
 // ===========================================================================
 
@@ -175,6 +179,46 @@ async function consolePost(consoleClient, page, path, form) {
   return { reply: reply, page: drawn };
 }
 
+async function crlBytes(path) {
+  log.debug("Entering crlBytes(). " + path);
+  const r = await fetch(base + path, { method: "GET", redirect: "manual" });
+  const bytes = Buffer.from(await r.arrayBuffer());
+  log.debug("Leaving crlBytes(). " + r.status + " " + bytes.length);
+  return { status: r.status, bytes: bytes };
+}
+
+// A CRL's revokedCertificates entry is an ASN.1 INTEGER. Node's
+// serialNumber is hex; a high bit is padded so the INTEGER stays positive.
+function crlHoldsSerial(bytes, serialHex) {
+  log.debug("Entering crlHoldsSerial().");
+  let hex = String(serialHex || "").replace(/[^0-9a-fA-F]/g, "");
+  if (hex.length % 2) {
+    hex = "0" + hex;
+  }
+  let raw = Buffer.from(hex, "hex");
+  while (raw.length > 1 && raw[0] === 0) {
+    raw = raw.subarray(1);
+  }
+  if (raw.length && (raw[0] & 0x80)) {
+    raw = Buffer.concat([Buffer.from([0x00]), raw]);
+  }
+  const der = Buffer.alloc(2 + raw.length);
+  der[0] = 0x02;
+  der[1] = raw.length;
+  raw.copy(der, 2);
+  const found = raw.length > 0 && bytes.indexOf(der) >= 0;
+  log.debug("Leaving crlHoldsSerial(). " + found);
+  return found;
+}
+
+function tokenKid(token) {
+  log.debug("Entering tokenKid().");
+  const header = JSON.parse(Buffer.from(String(token).split(".")[0],
+    "base64url").toString("utf8"));
+  log.debug("Leaving tokenKid().");
+  return header.kid || "";
+}
+
 async function realmToken() {
   log.debug("Entering realmToken().");
   const regenerated = await api("POST", R +
@@ -234,6 +278,16 @@ async function main() {
   // --- 2. a rotation -----------------------------------------------------------
   log.info("=== 2. a rotation ===");
   const token = await realmToken();
+  await until("jose:RS256 to be made with a next key", async function () {
+    const unit = await joseUnit(R);
+    const hasCurrent = (unit.keys || []).some(function (k) {
+      return k.state === "current";
+    });
+    const hasNext = (unit.keys || []).some(function (k) {
+      return k.state === "next";
+    });
+    return hasCurrent && hasNext ? true : null;
+  });
   const before = await joseUnit(R);
   const k0 = before.keys.filter(function (k) {
     return k.state === "current";
@@ -309,8 +363,89 @@ async function main() {
                        JSON.stringify(consoleDone));
   });
 
-  // --- 4. an emergency --------------------------------------------------------------
-  log.info("=== 4. an emergency ===");
+  // --- 4. a revoked live signing certificate (#1392) -----------------------
+  log.info("=== 4. a revoked live signing certificate ===");
+  const live = await until("the live JOSE certificate and its next key",
+    async function () {
+      const unit = await joseUnit(R);
+      const current = (unit.keys || []).filter(function (k) {
+        return k.state === "current" && k.certificate;
+      })[0];
+      const next = (unit.keys || []).filter(function (k) {
+        return k.state === "next" && k.certificate;
+      })[0];
+      return current && next ? unit : null;
+    });
+  const liveCurrent = live.keys.filter(function (k) {
+    return k.state === "current";
+  })[0];
+  const liveNext = live.keys.filter(function (k) {
+    return k.state === "next";
+  })[0];
+  const liveSerial = liveCurrent && liveCurrent.certificate &&
+    liveCurrent.certificate.serialNumber;
+  const signedByLive = await realmToken();
+  check("the token minted while the live certificate was current names it",
+        function () {
+          assert.strictEqual(tokenKid(signedByLive), liveCurrent.kid);
+        });
+  const revoke = await api("POST", R + "/admin-api/pki/revoke-certificate", {
+    ca: "jose", serialHex: liveSerial, reason: "keyCompromise"
+  });
+  let revokeRun = "";
+  check("revoking the live JOSE certificate queues a rotation", function () {
+    assert.strictEqual(revoke.status, HttpStatus.OK,
+                       revoke.text.slice(0, 400));
+    assert.strictEqual(revoke.body && revoke.body.ok, true);
+    const why = String(revoke.body && revoke.body.why);
+    assert.ok(/rotation was queued/.test(why), why.slice(0, 400));
+    const found = why.match(/\(m-[^)]+\)/);
+    assert.ok(found, why.slice(0, 400));
+    revokeRun = found[0].slice(1, -1);
+  });
+  const revokeDone = await finished(R, revokeRun);
+  check("and that rotation succeeds", function () {
+    assert.strictEqual(revokeDone.state, "succeeded",
+                       JSON.stringify(revokeDone));
+  });
+  const promoted = await joseUnit(R);
+  const promotedCurrent = promoted.keys.filter(function (k) {
+    return k.state === "current";
+  })[0];
+  const promotedNext = promoted.keys.filter(function (k) {
+    return k.state === "next";
+  })[0];
+  const kidsRevoked = await jwksKids(R);
+  check("the published next key signs, the revoked key stays published, " +
+        "and a new next key is minted", function () {
+          assert.strictEqual(promotedCurrent.kid, liveNext.kid);
+          assert.strictEqual(stateOf(promoted, liveCurrent.kid), "retired");
+          assert.ok(kidsRevoked.indexOf(liveCurrent.kid) >= 0, JSON
+            .stringify(kidsRevoked));
+          assert.ok(kidsRevoked.indexOf(promotedCurrent.kid) >= 0);
+          assert.ok(promotedNext && promotedNext.kid !== liveNext.kid &&
+                    promotedNext.kid !== liveCurrent.kid);
+          assert.ok(kidsRevoked.indexOf(promotedNext.kid) >= 0);
+        });
+  const crl = await crlBytes(R + "/pki/crl/" + REALM + "/jose");
+  check("the JOSE CRL carries the revoked serial", function () {
+    assert.strictEqual(crl.status, HttpStatus.OK, crl.bytes.length +
+                       " bytes");
+    assert.ok(crlHoldsSerial(crl.bytes, liveSerial),
+              "serial " + liveSerial);
+  });
+  const stillLive = await apiAs(signedByLive, "GET", R + "/admin-api/keys");
+  check("a token the revoked key signed is still accepted", function () {
+    assert.strictEqual(stillLive.status, HttpStatus.OK,
+                       stillLive.text.slice(0, 300));
+  });
+  const signedAfter = await realmToken();
+  check("the next token is signed by the promoted key", function () {
+    assert.strictEqual(tokenKid(signedAfter), promotedCurrent.kid);
+  });
+
+  // --- 5. an emergency -----------------------------------------------------
+  log.info("=== 5. an emergency ===");
   const em = await api("POST", R + "/admin-api/keys/emergency",
                        { confirm: "compromised" });
   check("an emergency answers 202", function () {

@@ -11974,6 +11974,28 @@ define them. The twenty-seven are defined across five documents, and the
 citation on each row is the document that DEFINES the attribute rather than the
 one whose MAY list it is met in — because the citation is there to be followed.
 
+## A revoked live signing certificate rotates (#1392)
+
+Revoking the certificate of a unit's current signing key queues
+`signing.rotate-now` for that unit. The published next key becomes the
+signer when the run finishes, the revoked certificate stays published until
+the tokens it signed have expired, and a new next key is minted. That is
+the ordinary promotion, with the retirement recorded as `revoked`. It is
+not the emergency form: the stored next is kept, nobody is signed out, and
+the administrator's CRL reason is left as they set it.
+
+Revoking the next key's certificate replaces that next key. It has signed
+nothing, so it leaves publication at once, and the current signer does not
+change. A pinned certificate is not rotated. A retired certificate is
+already off the signer and is not rotated again.
+
+The next key of every unit a set holds is minted when the set is made, in
+every mode, including development, where the hourly `signing.rotate` stays
+off. A unit added lazily (post-quantum, BBS, a signer group) is given its
+next key when it is made. `common/signing_rotation.ts` and `common/helpers.js`
+hold it. The act is `admin-ui/pki_admin.ts`'s `revoke-certificate`, after
+the CRL write, and only when that write is new.
+
 ## `signing_history.ts`: THE RECORD THAT OUTLIVES THE KEY (2026-09-22)
 
 #42 gave a realm's signing keys GENERATIONS and #42's `signing.retire` job
