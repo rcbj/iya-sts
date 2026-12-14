@@ -708,7 +708,7 @@ class WebShell {
     const stack: Json[] = [];
     const token = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|([^<]+)|</g;
     const attrOf = function (attrs: string, name: string): string | null {
-      const re = /([^\s"'=\/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+      const re = /([^\s"'=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
       let m = re.exec(attrs);
       while (m) {
         if (m[1].toLowerCase() === name) {
@@ -1412,7 +1412,6 @@ class WebShell {
    */
   static withDerivedTips(inner) {
     const body = String(inner || '');
-    let added = 0;
 
     // The plain text of the first note or fold summary in a fragment.
     const firstProseIn = function (fragment) {
@@ -1443,7 +1442,6 @@ class WebShell {
       if (!prose) {
         return whole;
       }
-      added += 1;
       return '<' + tag + attrs + kit.tip(prose, Infinity) + '>';
     });
 
@@ -1470,7 +1468,6 @@ class WebShell {
       if (!prose) {
         return whole;
       }
-      added += 1;
       return '<label' + attrs + kit.tip(prose, Infinity) + '>';
     });
 

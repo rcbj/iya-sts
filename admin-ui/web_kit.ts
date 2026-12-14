@@ -1696,7 +1696,7 @@ class WebKit {
     let params = null;
     try {
       params = new URLSearchParams(String(raw || '').replace(/^\?/, ''));
-    } catch (e) {
+    } catch {
       // Unparseable; the bare list is the right answer and is what a form
       // carrying no `back` at all gets anyway.
       return {};

@@ -124,7 +124,7 @@ class ListenersPage {
     const pretty = function (text: string): string {
       try {
         return text ? JSON.stringify(JSON.parse(text), null, 2) : '';
-      } catch (e) {
+      } catch {
         // A value that is not JSON — set in the environment by hand — is
         // shown as it was written, for the person to correct; the page's
         // problem box says what is wrong with it.

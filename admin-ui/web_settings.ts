@@ -314,7 +314,7 @@ class SettingsForms {
     // holds OpenSSL's tuples (`X25519MLKEM768:… / X25519:P-256`), and the
     // picker draws their order, not their boundaries.
     const text = String(setting.text || '');
-    const entries = text.split(separator === ':' ? /[:\/]/ : separator)
+    const entries = text.split(separator === ':' ? /[:/]/ : separator)
       .map(function (one) { return one.trim(); })
       .filter(function (one) { return one !== ''; });
     const chosen = entries.filter(function (one) {

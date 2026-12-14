@@ -22,8 +22,6 @@
 import kit = require('./web_kit');
 import SettingsForms = require('./web_settings');
 
-type Json = any;
-
 /**
  * Draws `/admin/realms` from the answer of `GET /admin-api/realms`: every
  * realm, the form that makes one, the support table — what a realm separates

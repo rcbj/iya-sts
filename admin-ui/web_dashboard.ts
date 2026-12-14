@@ -22,8 +22,6 @@
 
 import kit = require('./web_kit');
 
-type Json = any;
-
 /**
  * Draws `/admin` from the answer of `GET /admin-api/status`: the totals, every
  * page this reader may see grouped as the sidebar is, what the console

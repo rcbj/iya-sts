@@ -21,8 +21,6 @@
 
 import kit = require('./web_kit');
 
-type Json = any;
-
 /**
  * Draws Policies from the answer of `GET /admin-api/policies`: every kind of
  * policy a realm holds — password, authentication and the others — each

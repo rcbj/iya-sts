@@ -24,8 +24,6 @@
 
 import kit = require('./web_kit');
 
-type Json = any;
-
 // WHICH PLACEHOLDERS ACTUALLY EXPAND IN AN ASSERTION, which is not the list the
 // claims page advertises and is worth being exact about rather than tidy.
 //

@@ -22,8 +22,6 @@
 import kit = require('./web_kit');
 import SettingsForms = require('./web_settings');
 
-type Json = any;
-
 /**
  * Draws `/admin/rbac` from the answer of `GET /admin-api/rbac`: who may use
  * this console, the grants of its two roles, the person chooser and the forms

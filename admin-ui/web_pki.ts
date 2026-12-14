@@ -773,7 +773,6 @@ class PkiPage {
   // `action`.
   // ---------------------------------------------------------------------------
   static storeTable(json: Json, draft: Json, t: Json) {
-    const self = this;
     const wb = json.workbench;
     if (!wb.objects.length) {
       // **THE SELECTION IS A FIELD AND IT HAS TO SURVIVE AN EMPTY STORE.** The
@@ -1141,8 +1140,6 @@ class PkiPage {
 
   static scopeControls(json: Json, scope: Json, t: Json) {
     const self = this;
-    const label = scope.kind === 'process' ? 'the process'
-                                           : 'the ' + scope.label + ' realm';
     let html = '<h4>' + esc(scope.kind === 'process'
                               ? t.text('consolePki.processHeading')
                               : t.text('consolePki.realmHeading',

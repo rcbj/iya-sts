@@ -98,7 +98,7 @@ class PostLoginActivitiesPage {
 
   // A state in the reader's words. Each key is written out whole, so the
   // catalog check (`tests/i18n_catalogs.js`) can find it.
-  private static stateWord(t: Json, state: string): string {
+  static stateWord(t: Json, state: string): string {
     const words: Record<string, string> = {
       running: 'consolePostLoginActivities.state.running',
       paused: 'consolePostLoginActivities.state.paused',
@@ -111,7 +111,7 @@ class PostLoginActivitiesPage {
   // knows no words for it. Each key is written out whole, for the catalog
   // check; the id is drawn beside it on the list, because the id is what
   // the API, the audit rows and the report name.
-  private static activityWord(t: Json, activity: string): string {
+  static activityWord(t: Json, activity: string): string {
     const words: Record<string, string> = {
       'pqc-passkey-migration':
         'consolePostLoginActivities.activityName.passkey',
@@ -124,7 +124,7 @@ class PostLoginActivitiesPage {
 
   // What starting each activity asks of the people it reaches (#2009 P4):
   // the start form's note under the chooser, one line per activity.
-  private static activityWhat(t: Json, activity: string): string {
+  static activityWhat(t: Json, activity: string): string {
     const words: Record<string, string> = {
       'pqc-passkey-migration':
         'consolePostLoginActivities.activityWhat.passkey',
@@ -135,7 +135,7 @@ class PostLoginActivitiesPage {
   }
 
   // One act's button, a form of its own posting `action` and `id`.
-  private static actButton(t: Json, act: string, id: string): string {
+  static actButton(t: Json, act: string, id: string): string {
     const words: Record<string, string> = {
       pause: 'consolePostLoginActivities.act.pause',
       resume: 'consolePostLoginActivities.act.resume',
@@ -149,7 +149,7 @@ class PostLoginActivitiesPage {
   }
 
   // A started activity's groups, a DN a line, or everybody.
-  private static groupsCell(t: Json, groups: Json): string {
+  static groupsCell(t: Json, groups: Json): string {
     const list = Array.isArray(groups) ? groups : [];
     if (!list.length) {
       return t.html('consolePostLoginActivities.everybody');
@@ -160,7 +160,7 @@ class PostLoginActivitiesPage {
   }
 
   // The Activities tab.
-  private static list(v: Json, ctx: Json): string {
+  static list(v: Json, ctx: Json): string {
     const t = ctx.t;
     const self = PostLoginActivitiesPage;
     const list = Array.isArray(v.started) ? v.started : [];
@@ -208,7 +208,7 @@ class PostLoginActivitiesPage {
   }
 
   // A number field of the start form, bounded as the API bounds it.
-  private static numberField(t: Json, name: string, bound: Json): string {
+  static numberField(t: Json, name: string, bound: Json): string {
     const b = bound || {};
     const words: Record<string, string> = {
       intervalDays: 'consolePostLoginActivities.field.intervalDays',
@@ -239,7 +239,7 @@ class PostLoginActivitiesPage {
 
   // The groups chosen so far: a table with a Remove each, or the note that
   // no group means everybody.
-  private static chosenList(chosen: Json[], ctx: Json): string {
+  static chosenList(chosen: Json[], ctx: Json): string {
     const t = ctx.t;
     const self = PostLoginActivitiesPage;
     const dns = chosen.map(function (g: Json): string {
@@ -273,7 +273,7 @@ class PostLoginActivitiesPage {
 
   // The Start tab: the chosen groups, the group search and the form, drawn
   // only for a reader who may write.
-  private static startForm(v: Json, ctx: Json): string {
+  static startForm(v: Json, ctx: Json): string {
     const t = ctx.t;
     const self = PostLoginActivitiesPage;
     if (!ctx.write) {
