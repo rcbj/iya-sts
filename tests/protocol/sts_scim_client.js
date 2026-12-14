@@ -526,7 +526,7 @@ async function test() {
     const text = await r.text();
     check("a SCIM PATCH of the target's Admin Write group with the " +
           "client's scim:write token is refused 403", function () {
-      assert.strictEqual(r.status, 403, text.slice(0, 600));
+      assert.strictEqual(r.status, HttpStatus.FORBIDDEN, text.slice(0, 600));
       assert.ok(/scim\.protectAdministrators/.test(text), text.slice(0, 600));
     });
   } else {

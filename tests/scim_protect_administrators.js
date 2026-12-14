@@ -88,6 +88,7 @@ function childMain() {
   (async function () {
     require(ROOT + '/common/protocol_stack');
     const app = require(ROOT + '/common/app');
+    const HttpStatus = require(ROOT + '/common/http_status');
     const config = require(ROOT + '/common/config');
     const realms = require(ROOT + '/common/realms');
     const audit = require(ROOT + '/common/audit');
@@ -144,7 +145,7 @@ function childMain() {
            'the fixtures have SCIM ids', [adminGroupId, ordinaryId, adminId,
                                           plainId].join(' '));
       const refused = function (r) {
-        return r.status === 403 &&
+        return r.status === HttpStatus.FORBIDDEN &&
           /scim\.protectAdministrators/.test(String((r.json || {}).detail));
       };
       const membersOf = function (cn) {
@@ -196,7 +197,8 @@ function childMain() {
       // D. READS
       const readUser = await scim('GET', '/Users/' + adminId);
       const readGroup = await scim('GET', '/Groups/' + adminGroupId);
-      note(readUser.status === 200 && readGroup.status === 200,
+      note(readUser.status === HttpStatus.OK &&
+           readGroup.status === HttpStatus.OK,
            'D1. both are still read 200',
            readUser.status + ' ' + readGroup.status);
 
@@ -219,7 +221,8 @@ function childMain() {
       r = await scim('PATCH', '/Users/' + plainId, { schemas: [PATCH],
         Operations: [{ op: 'replace', path: 'displayName',
                        value: 'Plain' }] });
-      note(r.status === 200, 'F1. an ordinary person is patched as before',
+      note(r.status === HttpStatus.OK,
+           'F1. an ordinary person is patched as before',
            r.status + ' ' + r.text);
 
       // G. THE SETTING OFF
@@ -228,19 +231,20 @@ function childMain() {
         r = await scim('PATCH', '/Users/' + adminId, { schemas: [PATCH],
           Operations: [{ op: 'replace', path: 'displayName',
                          value: 'Ada' }] });
-        note(r.status === 200, 'G1. off, an Admin Write holder\'s User is ' +
-             'patched', r.status + ' ' + r.text);
+        note(r.status === HttpStatus.OK,
+             'G1. off, an Admin Write holder\'s User is patched',
+             r.status + ' ' + r.text);
         r = await scim('PATCH', '/Groups/' + adminGroupId, {
           schemas: [PATCH], Operations: [{ op: 'add', path: 'members',
                                            value: [{ value: plainId }] }] });
-        note(r.status === 200 && membersOf(writeGroup) === before + 1,
+        note(r.status === HttpStatus.OK && membersOf(writeGroup) === before + 1,
              'G2. off, the Admin Write group takes a member over SCIM ' +
              '(8a\'s door)', r.status + ' ' + r.text);
         if (securityId) {
           r = await scim('PATCH', '/Groups/' + securityId, {
             schemas: [PATCH], Operations: [{ op: 'add', path: 'members',
                                              value: [{ value: plainId }] }] });
-          note(r.status === 403 &&
+          note(r.status === HttpStatus.FORBIDDEN &&
                !/scim\.protectAdministrators/.test(String((r.json || {})
                  .detail)),
                'G3. off, the Security Administrator\'s group is still ' +
