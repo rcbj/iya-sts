@@ -68,7 +68,6 @@ const NS_SAML = 'urn:oasis:names:tc:SAML:2.0:assertion';
 const NS_SAMLP11 = 'urn:oasis:names:tc:SAML:1.0:protocol';
 const NS_SAML11 = 'urn:oasis:names:tc:SAML:1.0:assertion';
 const NS_SOAP = 'http://schemas.xmlsoap.org/soap/envelope/';
-const B_POST = 'urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST';
 const B_ARTIFACT = 'urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Artifact';
 const P11_POST = 'urn:oasis:names:tc:SAML:1.0:profiles:browser-post';
 const P11_ARTIFACT = 'urn:oasis:names:tc:SAML:1.0:profiles:artifact-01';

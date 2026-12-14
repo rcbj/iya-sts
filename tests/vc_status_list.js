@@ -83,7 +83,7 @@ function childMain() {
     });
     // The Client Identifier a sign-in signs under, the audience a holder
     // proves for: x509_hash's since 2026-10-12 (`w.signInAudience()`).
-    const aud = await w.signInAudience();
+    await w.signInAudience();
 
     // ==================================================================
     // 1. THE LISTS

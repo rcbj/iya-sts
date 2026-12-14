@@ -33,7 +33,6 @@ const xml = require('../xacml/xacml_xml');
 const pdp = require('../xacml/xacml_pdp');
 const model = require('../xacml/xacml_model');
 const xacmlRequest = require('../xacml/xacml_request');
-const V = xacmlRequest.VOCABULARY;
 
 function facts(over) {
   log.debug("Entering facts().");

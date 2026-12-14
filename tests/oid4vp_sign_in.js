@@ -178,11 +178,6 @@ function childMain() {
     return u.pathname + u.search;
   }
 
-  function unescapeHtml(text) {
-    return String(text).replace(/&amp;/g, '&').replace(/&quot;/g, '"')
-      .replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
-  }
-
   (async function () {
     require(ROOT + '/common/protocol_stack');
     // The sign-in screen over `/authn-api` since #571.

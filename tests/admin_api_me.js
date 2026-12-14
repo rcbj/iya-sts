@@ -115,10 +115,6 @@ function childMain() {
       req.end();
     });
   }
-  function settle() {
-    // The HTTP row is written when the response has finished.
-    return new Promise(function (res) { setTimeout(res, 40); });
-  }
 
   (async function () {
     require(ROOT_DIR + '/common/protocol_stack');

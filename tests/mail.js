@@ -93,8 +93,6 @@ const nodeCrypto = require('crypto');
 const log = require('bunyan').createLogger({ name: 'mail',
   level: process.env.LOG_LEVEL || 'info' });
 
-const ROOT = path.join(__dirname, '..');
-
 // A directory of people for the channel's slot: username → attributes.
 function stubDirectory(people, groups) {
   log.debug('Entering stubDirectory().');

@@ -66,18 +66,6 @@ function childMain() {
                     detail: detail === undefined ? '' : String(detail) });
   }
 
-  // A response object that keeps what `setCookieHeader()` writes.
-  function fakeRes() {
-    const out = { cookie: '', req: null };
-    out.set = function (name, value) {
-      if (String(name).toLowerCase() === 'set-cookie') {
-        out.cookie = String(value).split(';')[0];
-      }
-      return out;
-    };
-    return out;
-  }
-
   (async function () {
     require(ROOT + '/common/protocol_stack');
     const config = require(ROOT + '/common/config');

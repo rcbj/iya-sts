@@ -229,7 +229,6 @@ async function run(t) {
   t.log.info('=== a failed pull loses nothing ===');
   replication.reset();
   const flaky = fakeDriver('me');
-  let attempts = 0;
   const got = [];
   await replication.start(flaky, {
     directory: function (change) {
@@ -242,7 +241,6 @@ async function run(t) {
   const realChanges = flaky.changesSince;
   flaky.changesSince = function () {
     log.debug("Entering changesSince().");
-    attempts++;
     log.debug("Leaving changesSince().");
     return Promise.reject(new Error('the database went away'));
   };

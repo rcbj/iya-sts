@@ -866,7 +866,6 @@ async function childBody() {
           'H2. an evaluation_id this realm did not issue is ' +
           'invalid_denial_binding (STS-AUTHZEN-0073)', brief(r));
   const echo = await fresh();
-  const echoAr = echo.context.access_request;
   since = marks.length;
   r = await byId(echo, { evaluation_id: echo.context.evaluation_id });
   t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,

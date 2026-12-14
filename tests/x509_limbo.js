@@ -326,7 +326,6 @@ function ekusOf(pem) {
 // or an intermediate's, which the Web PKI and OpenSSL read as nesting?
 const SERVER_AUTH = '1.3.6.1.5.5.7.3.1';
 const CLIENT_AUTH = '1.3.6.1.5.5.7.3.2';
-const ANY_EKU = '2.5.29.37.0';
 
 function purposeRestricted(t) {
   log.debug("Entering purposeRestricted().");

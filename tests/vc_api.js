@@ -69,18 +69,6 @@ function fakeRes() {
   return res;
 }
 
-function jsonOf(res) {
-  log.debug("Entering jsonOf().");
-  try {
-    log.debug("Leaving jsonOf().");
-    return JSON.parse(res.body);
-  } catch (e) {
-    log.debug("Caught in jsonOf(): " + ((e && e.message) || e));
-    log.debug("Leaving jsonOf(). Not JSON.");
-    return null;
-  }
-}
-
 async function run(t) {
   log.debug("Entering run().");
   const vcApi = require('../oid4vc/vc_api');
