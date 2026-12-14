@@ -21,8 +21,6 @@
 
 import kit = require('./web_kit');
 
-type Json = any;
-
 /**
  * Draws `/admin/used-assertions` from the answer of `GET
  * /admin-api/used-assertions`: every RFC 7523 and RFC 7522 assertion this

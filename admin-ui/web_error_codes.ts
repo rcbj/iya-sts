@@ -21,8 +21,6 @@
 
 import kit = require('./web_kit');
 
-type Json = any;
-
 /**
  * Draws Error codes from the answer of `GET /admin-api/error-codes`: every
  * code this service records, by subsystem, filtered, with how often each has

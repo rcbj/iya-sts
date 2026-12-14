@@ -111,7 +111,6 @@
 // `mgmt-api/admin_api_explorer.js`; this file only hands it on.
 // ---------------------------------------------------------------------------
 
-import app = require('../common/app');
 import helpers = require('../common/helpers');
 // The error codes (common/error_codes.js), a leaf: requiring it moves nothing.
 import errorCodes = require('../common/error_codes');
@@ -130,7 +129,6 @@ import version = require('../common/version');
 import InstanceSlot = require('../common/instance_slot');
 
 type Req = any;
-type Res = any;
 type Json = any;
 
 // What the console's gate says about the reader, as far as this page reads it.
@@ -248,6 +246,9 @@ class ApiExplorer {
   // ASYNCHRONOUS since #432: an access token reserves its index in the
   // realm's access-token status list before it is signed, and that is a
   // cluster claim (`oauth2.accessTokenAsync()`).
+  // UNREACHED SINCE THE CUTOVER (#446): kept until STS-ADMIN-0597, the code
+  // only it raises, is retired in `common/error_codes.js`.
+  // oxlint-disable-next-line no-unused-private-class-members -- see above
   private async tokenFor(req: Req, gate: GateState): Promise<string> {
     const { log, realms, baseUrlOf, oauth2, errorCodes } = this.deps;
     const self = this;
@@ -363,9 +364,7 @@ class ApiExplorer {
    * @param app - the shared express app
    */
   registerRoutes(app: Json): void {
-    const { log, realms, admin, adminViews, adminApi, spec,
-            docs } = this.deps;
-    const self = this;
+    const { log, docs } = this.deps;
     log.debug("Entering ApiExplorer.registerRoutes().");
 
 

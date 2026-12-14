@@ -786,7 +786,6 @@ class DelegationDrawing {
   // the extended line, which is still on the boundary.
   // ---------------------------------------------------------------------------
   private crossingPoint(from, aim, centre, size) {
-    const self = this;
     const dx = aim.x - from.x;
     const dy = aim.y - from.y;
     if (!dx && !dy) {
