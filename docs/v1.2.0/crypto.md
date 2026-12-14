@@ -54,7 +54,7 @@ The SSH user certificate authority has its own settings too: `pki.sshUserCaAlgor
 - **What the realm accepts does not change**, so a classical client assertion still verifies.
 - **Certificate algorithms and DKIM do not change.** XML signatures need a post-quantum key, which only a realm in the `hybrid-groups` signer model holds.
 
-> **Warning:** a client or relying party that cannot verify ML-DSA cannot read what the realm signs. Most can't yet, so try it in a test realm first.
+> **Warning:** a relying party that cannot verify ML-DSA cannot read what the realm signs. Every [Iya authentication library](authentication-libraries.md#signature-and-encryption-algorithms) can. A relying party outside that set may not, so try `keys.pqcOnly` in a test realm first.
 
 `keys.pqcOnly` cannot be on while `keys.postQuantumSigning` is off.
 

@@ -19,7 +19,9 @@ SLH-DSA** (FIPS 205) **and with composite ML-DSA** (RFC 10073, RFC 10082,
 draft-ietf-jose-pq-composite-sigs), and **establishes keys with ML-KEM**
 (FIPS 203). Every TLS listener offers hybrid ML-KEM key exchange first, every
 realm publishes ML-DSA keys in its JWKS and verifies them, and passkey
-registration asks for ML-DSA first, all by default.
+registration asks for ML-DSA first, all by default. Every
+[Iya authentication library](authentication-libraries.md#signature-and-encryption-algorithms)
+verifies those signatures for its protocol and accepts an `AKP` key.
 [Post-quantum cryptography support](post-quantum.md) goes through each use
 case; [Supported algorithms](supported-algorithms.md) lists every algorithm
 on every surface. Each protocol's page has a *Post-quantum support* section.
@@ -278,7 +280,9 @@ sign-in against phishing, and the specification behind each ·
 for integrating an application with iya-sts. The four server-side
 libraries exist in Node.js, Python, Java, Rust, Go, C#, and C and C++, with
 links to the packages on npm, PyPI, crates.io and NuGet; there are also two
-in-browser clients and a Swift client.
+in-browser clients and a Swift client. What each one verifies and signs
+is
+[Signature and encryption algorithms](authentication-libraries.md#signature-and-encryption-algorithms).
 [OpenID Connect and CAEP clients](client-libraries.md) is the detailed
 guide to the browser OpenID Connect client and the Swift client for native
 macOS apps.

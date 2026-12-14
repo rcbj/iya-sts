@@ -9,7 +9,9 @@ The catalogue of authentication libraries, by language, is
 detailed guide to the browser OpenID Connect client, the Swift client for
 native macOS apps and the Kotlin client for native Android apps. All three
 have been run against iya-sts, are written to the specifications, and also
-work with other OpenID providers and SSF transmitters.
+work with other OpenID providers and SSF transmitters. What each one
+verifies, signs and decrypts is in
+[Signature and encryption algorithms](authentication-libraries.md#signature-and-encryption-algorithms).
 
 The three libraries have the same use case on three platforms:
 

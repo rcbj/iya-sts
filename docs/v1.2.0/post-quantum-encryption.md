@@ -84,8 +84,11 @@ matching key in its `jwks` or `jwks_uri`. This applies to:
 `keys.offerKemEncryption` is on (Key material, per realm). It lists them in
 the matching `*_encryption_alg_values_supported` lists and accepts them at
 registration. It is off because the OpenID conformance suite, and some client
-libraries, reject a discovery list naming algorithms they do not know. If a
-client registered one while the setting was on, it keeps the registration.
+libraries other than the [Iya authentication libraries](authentication-libraries.md#signature-and-encryption-algorithms),
+reject a discovery list naming algorithms they do not know. The OpenID
+Connect libraries among them decrypt the ML-KEM algorithms and the HPKE
+suites this realm offers, with the exceptions on that page. If a client
+registered one while the setting was on, it keeps the registration.
 With the setting off, its next encrypted response is refused rather than sent
 in the clear. If the client registered an `enc` next to an Integrated `HPKE-n`
 algorithm, that `enc` is ignored, because the JWE has none.
@@ -97,10 +100,10 @@ told so at registration or when a token would be encrypted. The token is
 ## Encrypting to a realm (off by default)
 
 **Warning: a realm publishes no post-quantum decryption key until an
-administrator enables it.** An AKP key is a key type many clients' JOSE
-libraries cannot parse yet, and some of them reject the entire JWKS. Enable
-this only when every client that reads the realm's JWKS is known to handle
-AKP keys.
+administrator enables it.** The [Iya authentication libraries](authentication-libraries.md#signature-and-encryption-algorithms)
+accept an AKP key. A JOSE library outside that set may not parse one, and
+some of them reject the entire JWKS. Enable this only when every client
+that reads the realm's JWKS is known to handle AKP keys.
 
 The setting is `keys.encryptionKemAlgs` (Key material, per realm): a list of
 the ML-KEM or HPKE algorithms the realm should hold a key for. For each one
