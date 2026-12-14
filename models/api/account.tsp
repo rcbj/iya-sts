@@ -7544,6 +7544,400 @@ op `spendPasswordReset`(`requestBody/content/application~1json/schema`: {
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
 
+// SELF-SERVICE (#1395). The person is the account:manage token's subject.
+// A switch that is off is 403. The body never carries an error code.
+
+model SelfServiceMessage {
+  `ok`: boolean;
+  `message`: string;
+}
+
+model SelfServiceLink {
+  `relationship`: string;
+  `subject`: string;
+}
+
+model SelfServiceKey {
+  `id`: string;
+  `name`: string;
+}
+
+model SelfServiceMechanisms {
+  `ok`: boolean;
+  `password`: boolean;
+  `keys`: SelfServiceKey[];
+  `totp`: boolean;
+  `links`: SelfServiceLink[];
+}
+
+model SelfServiceRedirect {
+  `ok`: boolean;
+  `location`: string;
+  `leaving`?: boolean;
+}
+
+model SelfServiceExport {
+  `ok`: boolean;
+  `attributes`: Record<unknown>;
+  `status`: string;
+  `provenance`: {
+    `provisionedBy`: string;
+    `origin`: string;
+  };
+  `consent`: string[];
+  `links`: SelfServiceLink[];
+}
+
+model SelfServiceSession {
+  `id`: string;
+  `started`: integer;
+  `lastSeen`: integer;
+  `current`: boolean;
+}
+
+model SelfServiceSessions {
+  `ok`: boolean;
+  `sessions`: SelfServiceSession[];
+}
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/self-service/profile",
+  "post",
+  #{
+    `operationId`: "postSelfServiceProfile",
+    `tags`: #["Self-service"],
+    `summary`: "Change your own profile attributes",
+    `description`: "Writes only names on the registration allowlist (#1395). A name outside it is refused and nothing is written. The person is the token's subject.",
+    `responses`: #{
+      `200`: #{`description`: "The profile was updated.", `content`: #{`application/json`: #{`schema`: null}}},
+      `400`: #{`description`: "A name was refused or the body was empty.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Profile management is off.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "The directory did not store the change.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person",
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null}}}
+  })
+op `postSelfServiceProfile`(
+  `requestBody/content/application~1json/schema`: {
+    `attributes`: Record<unknown>;
+  },
+  `responses/200/content/application~1json/schema`: SelfServiceMessage,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@endpoint("/account-api/self-service/mechanisms",
+  "get",
+  #{
+    `operationId`: "getSelfServiceMechanisms",
+    `tags`: #["Self-service"],
+    `summary`: "Your sign-in mechanisms",
+    `description`: "Passwords, passkeys, an authenticator app and federation links, without secrets (#1395).",
+    `responses`: #{
+      `200`: #{`description`: "The mechanisms.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Authentication management is off.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "The directory could not be read.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person"
+  })
+op `getSelfServiceMechanisms`(
+  `responses/200/content/application~1json/schema`: SelfServiceMechanisms,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/self-service/mechanisms/remove",
+  "post",
+  #{
+    `operationId`: "postSelfServiceMechanismsRemove",
+    `tags`: #["Self-service"],
+    `summary`: "Remove one of your local mechanisms",
+    `description`: "Removes a password, a passkey or an authenticator app (#1395). The last way in is refused.",
+    `responses`: #{
+      `200`: #{`description`: "The mechanism was removed.", `content`: #{`application/json`: #{`schema`: null}}},
+      `400`: #{`description`: "The kind was not named.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Authentication management is off.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "It was the last way in, or it was not stored.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person",
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null}}}
+  })
+op `postSelfServiceMechanismsRemove`(
+  `requestBody/content/application~1json/schema`: {
+    `kind`: string;
+    `id`?: string;
+  },
+  `responses/200/content/application~1json/schema`: SelfServiceMessage,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/self-service/links/unlink",
+  "post",
+  #{
+    `operationId`: "postSelfServiceLinksUnlink",
+    `tags`: #["Self-service"],
+    `summary`: "Disconnect one provider",
+    `description`: "Removes a federation link when another way in remains (#1395). Requires authentication management and identity linking.",
+    `responses`: #{
+      `200`: #{`description`: "The provider was disconnected.", `content`: #{`application/json`: #{`schema`: null}}},
+      `400`: #{`description`: "The provider was not named.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Linking or authentication management is off.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "It was the last way in, or it is not connected.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person",
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null}}}
+  })
+op `postSelfServiceLinksUnlink`(
+  `requestBody/content/application~1json/schema`: {
+    `relationship`: string;
+    `subject`?: string;
+  },
+  `responses/200/content/application~1json/schema`: SelfServiceMessage,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/self-service/links/start",
+  "post",
+  #{
+    `operationId`: "postSelfServiceLinksStart",
+    `tags`: #["Self-service"],
+    `summary`: "Start connecting a provider",
+    `description`: "Starts an authenticated link (#1395). The per-provider limit is applied when the provider answers, because the subject is not known yet.",
+    `responses`: #{
+      `200`: #{`description`: "Where to send the browser.", `content`: #{`application/json`: #{`schema`: null}}},
+      `400`: #{`description`: "The provider or the return address was refused.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Identity linking is off, or the provider cannot be connected.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person",
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null}}}
+  })
+op `postSelfServiceLinksStart`(
+  `requestBody/content/application~1json/schema`: {
+    `relationship`: string;
+    `back`?: string;
+  },
+  `responses/200/content/application~1json/schema`: SelfServiceRedirect,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/self-service/deletion",
+  "post",
+  #{
+    `operationId`: "postSelfServiceDeletion",
+    `tags`: #["Self-service"],
+    `summary`: "Ask for your account to be deleted",
+    `description`: "Disables the account and records the request (#1395). The HTTP request does not delete the entry. Retention does, later.",
+    `responses`: #{
+      `200`: #{`description`: "Deletion was requested.", `content`: #{`application/json`: #{`schema`: null}}},
+      `400`: #{`description`: "confirm was not true.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Account deletion is off.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "The directory did not store the request.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person",
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null}}}
+  })
+op `postSelfServiceDeletion`(
+  `requestBody/content/application~1json/schema`: {
+    `confirm`: boolean;
+  },
+  `responses/200/content/application~1json/schema`: SelfServiceMessage,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/self-service/marketing/withdraw",
+  "post",
+  #{
+    `operationId`: "postSelfServiceMarketingWithdraw",
+    `tags`: #["Self-service"],
+    `summary`: "Withdraw marketing consent",
+    `description`: "Appends a marketing-withdrawn line (#1395). It does not delete the earlier acceptance. Allowed when the master is on.",
+    `responses`: #{
+      `200`: #{`description`: "The withdrawal was recorded.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Self-service is off.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "The directory did not store the line.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person",
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null}}}
+  })
+op `postSelfServiceMarketingWithdraw`(
+  `requestBody/content/application~1json/schema`: {
+    `version`?: string;
+  },
+  `responses/200/content/application~1json/schema`: SelfServiceMessage,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@endpoint("/account-api/self-service/export",
+  "get",
+  #{
+    `operationId`: "getSelfServiceExport",
+    `tags`: #["Self-service"],
+    `summary`: "Export your registration record",
+    `description`: "Non-secret attributes, status, provenance, consent and links (#1395). Secrets and the raw federation link are omitted.",
+    `responses`: #{
+      `200`: #{`description`: "The record.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Self-service is off.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "The directory could not be read.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person"
+  })
+op `getSelfServiceExport`(
+  `responses/200/content/application~1json/schema`: SelfServiceExport,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@endpoint("/account-api/self-service/sessions",
+  "get",
+  #{
+    `operationId`: "getSelfServiceSessions",
+    `tags`: #["Self-service"],
+    `summary`: "Your sign-on sessions",
+    `description`: "The caller's own sessions: id, started, last seen, and whether it is the current one (#1395).",
+    `responses`: #{
+      `200`: #{`description`: "The sessions.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Session management is off.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "The sessions could not be read.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person"
+  })
+op `getSelfServiceSessions`(
+  `responses/200/content/application~1json/schema`: SelfServiceSessions,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/self-service/sessions/end",
+  "post",
+  #{
+    `operationId`: "postSelfServiceSessionsEnd",
+    `tags`: #["Self-service"],
+    `summary`: "End one of your sessions",
+    `description`: "Ends one id from the caller's own list (#1395). Ending the current session is allowed. It does not clear the caller's cookie by itself.",
+    `responses`: #{
+      `200`: #{`description`: "The session was ended.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Session management is off, or the id is not one of yours.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "The sessions could not be read.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person",
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null}}}
+  })
+op `postSelfServiceSessionsEnd`(
+  `requestBody/content/application~1json/schema`: {
+    `id`: string;
+  },
+  `responses/200/content/application~1json/schema`: SelfServiceMessage,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
 // TRANSACTION REPLAY PROTECTION (#2447). The index says which operations
 // redeem an identifier. Only the two probes do, until a later change
 // decorates a real account operation. Create, status and revoke are the

@@ -432,5 +432,6 @@ export = {
   installInstance: (instance: PortalConnectedAccounts): void =>
     slot.install(instance),
   instanceOrigin: (): string => slot.origin(),
-  accountOperations: slot.forward('accountOperations')
+  accountOperations: slot.forward('accountOperations'),
+  otherWayIn: slot.forward('otherWayIn')
 };

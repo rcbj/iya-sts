@@ -6670,6 +6670,7 @@ namespace IyaSts.Api.Management {
       `fedUsernameSource`:#{`type`:"string"},
       `fedSubjectClaim`:#{`type`:"string"},
       `fedAutocreateUsers`:#{`type`:"string"},
+      `fedSelfRegistration`:#{`type`:"string"},
       `fedUpdateUserAttributes`:#{`type`:"string"},
       `fedProvisionGroups`:#{`type`:"string"},
       `fedProvisionCap`:#{`type`:"string"},
@@ -25722,7 +25723,7 @@ op `setFederationField`(@js(#{
     @js(#{`description`:"The relationship."}) `id`: string;
     @js(#{
       `description`:"The attribute name, e.g. `fedSsoUrl`, `fedSigningCertificate`, `fedClientId`."
-    }) `field`: "fedName" | "fedPeer" | "fedLocalEntityId" | "fedEnabled" | "fedSsoUrl" | "fedTokenUrl" | "fedUserinfoUrl" | "fedJwksUri" | "fedEmailsUrl" | "fedJwks" | "fedTrustAnchor" | "fedSigningCertificate" | "fedClientId" | "fedClientSecret" | "fedResponseMode" | "fedTeamId" | "fedKeyId" | "fedClientSigningKey" | "fedTokenAuth" | "fedScope" | "fedResponseType" | "fedIdTokenSignedResponseAlg" | "fedUserinfoSignedResponseAlg" | "fedUserinfo" | "fedRefreshTokens" | "fedRefreshEverySeconds" | "fedRegister" | "fedRegisteredIssuer" | "fedRequestObject" | "fedRequestObjectSigningAlg" | "fedWebFinger" | "fedDiscovery" | "fedFapi" | "fedFapiSigningAlg" | "fedDpopAlg" | "fedInitiateLogin" | "fedBinding" | "fedSignRequest" | "fedUsernameSource" | "fedSubjectClaim" | "fedAutocreateUsers" | "fedUpdateUserAttributes" | "fedProvisionGroups" | "fedProvisionCap" | "fedProvisionIdleMinutes" | "fedSubjectPolicy" | "fedSubjectPattern" | "fedMayAssertAdministrators" | "fedSignalEmailMatch" | "fedSignalsEnabled" | "fedSignalsIssuer" | "fedSignalsDelivery" | "fedSignalsTokenUrl" | "fedSignalsClientId" | "fedSignalsClientSecret" | "fedSignalsScope" | "fedSignalsBearer" | "fedSloUrl" | "fedSloBinding" | "fedEndSessionUrl" | "fedAcceptSignout" | "fedRequireSignedLogout" | "fedEncryptionKeyType" | "fedKeyManagementAlgorithm" | "fedContentEncryptionAlgorithm" | "fedAllowUnencrypted" | "fedAllowUnsolicited" | "fedApplication" | "fedAuthnMechanism" | "fedAuthnRelationship";
+    }) `field`: "fedName" | "fedPeer" | "fedLocalEntityId" | "fedEnabled" | "fedSsoUrl" | "fedTokenUrl" | "fedUserinfoUrl" | "fedJwksUri" | "fedEmailsUrl" | "fedJwks" | "fedTrustAnchor" | "fedSigningCertificate" | "fedClientId" | "fedClientSecret" | "fedResponseMode" | "fedTeamId" | "fedKeyId" | "fedClientSigningKey" | "fedTokenAuth" | "fedScope" | "fedResponseType" | "fedIdTokenSignedResponseAlg" | "fedUserinfoSignedResponseAlg" | "fedUserinfo" | "fedRefreshTokens" | "fedRefreshEverySeconds" | "fedRegister" | "fedRegisteredIssuer" | "fedRequestObject" | "fedRequestObjectSigningAlg" | "fedWebFinger" | "fedDiscovery" | "fedFapi" | "fedFapiSigningAlg" | "fedDpopAlg" | "fedInitiateLogin" | "fedBinding" | "fedSignRequest" | "fedUsernameSource" | "fedSubjectClaim" | "fedAutocreateUsers" | "fedSelfRegistration" | "fedUpdateUserAttributes" | "fedProvisionGroups" | "fedProvisionCap" | "fedProvisionIdleMinutes" | "fedSubjectPolicy" | "fedSubjectPattern" | "fedMayAssertAdministrators" | "fedSignalEmailMatch" | "fedSignalsEnabled" | "fedSignalsIssuer" | "fedSignalsDelivery" | "fedSignalsTokenUrl" | "fedSignalsClientId" | "fedSignalsClientSecret" | "fedSignalsScope" | "fedSignalsBearer" | "fedSloUrl" | "fedSloBinding" | "fedEndSessionUrl" | "fedAcceptSignout" | "fedRequireSignedLogout" | "fedEncryptionKeyType" | "fedKeyManagementAlgorithm" | "fedContentEncryptionAlgorithm" | "fedAllowUnencrypted" | "fedAllowUnsolicited" | "fedApplication" | "fedAuthnMechanism" | "fedAuthnRelationship";
     @js(#{
       `description`:"The new value. An empty string clears it. `fedSigningCertificate` is normalised — PEM armour and whitespace are stripped, because what the schema holds is the base64 DER a ds:X509Certificate carries."
     }) `value`: string
@@ -51927,5 +51928,182 @@ op `postAdminTransactionsProbeNavigation`(
   `responses/403/content/application~1json/schema`: `RefusalFailure`,
   `responses/409/content/application~1json/schema`: `RefusalFailure`,
   `responses/503/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+// DIRECTORY → REGISTRATION (#1395). Outside the self-service boolean
+// product: an administrator lists and acts after the master is off.
+model RegistrationPendingPerson {
+  `username`: string;
+  `status`: string;
+  `mail`: string;
+  `origin`: string;
+}
+
+model RegistrationPendingCounts {
+  `pending`: integer;
+  `pending-verification`: integer;
+  `pending-approval`: integer;
+  `inactive`: integer;
+}
+
+model RegistrationPendingBody {
+  `ok`: boolean;
+  `people`: RegistrationPendingPerson[];
+  `counts`: RegistrationPendingCounts;
+  `settings`?: Record<unknown>;
+}
+
+model RegistrationLinkRow {
+  `username`: string;
+  `relationship`: string;
+  `subject`: string;
+  `value`: string;
+}
+
+model RegistrationLinksBody {
+  `ok`: boolean;
+  `rows`: RegistrationLinkRow[];
+}
+
+model RegistrationActBody {
+  `ok`: boolean;
+  `message`: string;
+}
+
+model RegistrationPersonBody {
+  `username`: string;
+}
+
+model RegistrationRevokeBody {
+  `username`: string;
+  `value`: string;
+}
+
+@endpoint("/admin-api/registration/pending",
+  "get",
+  #{
+    `operationId`:"getRegistrationPending",
+    `tags`:#["Directory"],
+    `summary`:"Pending and inactive self-registrations",
+    `description`:"People whose registration status is pending, pending-verification, pending-approval or inactive, with how each was provisioned, and the Self-service settings block the console edits on this page. An administrator can list them after selfService.enabled is off, so a pending person is not stuck. settings is omitted when the block cannot be loaded.\n\n**Mirrors** `GET /admin/registration` on the admin console.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The people, the counts and the settings block.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `500`:#{`description`:"The directory could not be read.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/registration"
+  })
+op `getRegistrationPending`(
+  `responses/200/content/application~1json/schema`: `RegistrationPendingBody`,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/500/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/registration/approve",
+  "post",
+  #{
+    `operationId`:"postRegistrationApprove",
+    `tags`:#["Directory"],
+    `summary`:"Approve a self-registration",
+    `description`:"Approving pending whose mail is still unverified writes stsRegistrationApprovedAt and sets pending-verification. Approving pending whose mail is verified, pending-approval, or inactive sets active and writes the same stamp. Any other status is refused. A missing person is not that refusal.\n\n**Mirrors** `POST /admin/registration` on the admin console.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The registration was approved.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The person was not named.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"That person is not in the directory.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The person is not awaiting this act, or the write was not stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/registration",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+  })
+op `postRegistrationApprove`(`requestBody/content/application~1json/schema`: `RegistrationPersonBody`,
+  `responses/200/content/application~1json/schema`: `RegistrationActBody`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/404/content/application~1json/schema`: `RefusalFailure`,
+  `responses/409/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/registration/reject",
+  "post",
+  #{
+    `operationId`:"postRegistrationReject",
+    `tags`:#["Directory"],
+    `summary`:"Reject a self-registration",
+    `description`:"Rejecting pending, pending-verification, pending-approval or inactive sets rejected. It does not write pwdAccountLockedTime. An active person, a person already rejected, and a person with no registration status are refused. A missing person is not that refusal.\n\n**Mirrors** `POST /admin/registration` on the admin console.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The registration was rejected.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The person was not named.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"That person is not in the directory.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The person is not awaiting this act, or the write was not stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/registration",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+  })
+op `postRegistrationReject`(`requestBody/content/application~1json/schema`: `RegistrationPersonBody`,
+  `responses/200/content/application~1json/schema`: `RegistrationActBody`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/404/content/application~1json/schema`: `RefusalFailure`,
+  `responses/409/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/registration/links",
+  "get",
+  #{
+    `operationId`:"getRegistrationLinks",
+    `tags`:#["Directory"],
+    `summary`:"Federation links on directory entries",
+    `description`:"Up to 200 federation links recorded on people, each as the relationship, the subject and the stored value. An empty list is a directory that could not be asked, so the page can still be drawn.\n\n**Mirrors** `GET /admin/registration` on the admin console.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The links.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/registration"
+  })
+op `getRegistrationLinks`(
+  `responses/200/content/application~1json/schema`: `RegistrationLinksBody`,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/registration/links/revoke",
+  "post",
+  #{
+    `operationId`:"postRegistrationLinksRevoke",
+    `tags`:#["Directory"],
+    `summary`:"Revoke one federation link",
+    `description`:"Removes the stored federation link value from the named person. A link that is not on that person is refused. The audit action is registration.unlink with via admin.\n\n**Mirrors** `POST /admin/registration` on the admin console.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The link was revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The person or the link was not named.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"That person is not in the directory.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The link is not on this person, or the write was not stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/registration",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+  })
+op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`: `RegistrationRevokeBody`,
+  `responses/200/content/application~1json/schema`: `RegistrationActBody`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/404/content/application~1json/schema`: `RefusalFailure`,
+  `responses/409/content/application~1json/schema`: `RefusalFailure`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 }

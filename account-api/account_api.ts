@@ -220,6 +220,12 @@ const PROVIDERS: Array<() => Json> = [
   function () {
     return require('../portal/account_reset');
   },
+  // #1395: self-service profile, mechanisms, links, deletion, export and
+  // sessions. Immediately before the transaction probes, which are not a
+  // page of the portal's column.
+  function () {
+    return require('../portal/portal_registration');
+  },
   // #2447: create, status, revoke and the two probes. After the pages: it
   // is not a page of the portal's column.
   function () {
