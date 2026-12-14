@@ -78,6 +78,7 @@ const { execFileSync } = require("child_process");
 const anchors = require("../tools/pep-credential.js");
 const authnSignin = require("./authn_signin");
 const K = require("./oauth_wire_kit.js").kit("sts_cert_sign_in_profiles");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const FLOOR = 48;
@@ -261,7 +262,8 @@ async function test() {
     user: bob, attribute: "stsCertificateBinding", value: binding } });
   check("B2. the same binding given to bob is refused, and no code is sent",
         function () {
-    assert.ok(twice.status >= 400, twice.status + " " + twice.text);
+    assert.ok(twice.status >= HttpStatus.BAD_REQUEST, twice.status + " " + twice
+      .text);
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(twice.text), twice.text);
   });
   const keyBinding = "spki-sha256:" + spkiSha256(card.leaf.pem);
@@ -301,7 +303,8 @@ async function test() {
       Object.assign({}, profile, { bindings: ["upn"] })]) } });
   check("D1. a name binding without lowAffinity is refused when written",
         function () {
-    assert.ok(low.status >= 400, low.status + " " + low.text);
+    assert.ok(low.status >= HttpStatus.BAD_REQUEST, low.status + " " + low
+      .text);
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(low.text), low.text);
   });
   await K.set(realm, "certSignIn.profiles", JSON.stringify([profile]));

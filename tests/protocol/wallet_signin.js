@@ -45,6 +45,7 @@
 
 const log = require("bunyan").createLogger({ name: "wallet_signin",
   level: process.env.LOG_LEVEL || "info" });
+const HttpStatus = require('../../common/http_status');
 
 /**
  * The service's base without a trailing slash, and its origin.
@@ -126,7 +127,7 @@ function formLike(b, r) {
   const where = j.location || (j.ok && j.go ? b.base + j.go : "");
   log.debug("Leaving formLike().");
   if (j.ok && where) {
-    return Object.assign({}, r, { status: 303, answer: r,
+    return Object.assign({}, r, { status: HttpStatus.SEE_OTHER, answer: r,
       location: new URL(where, b.origin).toString() });
   }
   return Object.assign({}, r, { location: "", answer: r });
@@ -197,14 +198,14 @@ async function start(base, who, query) {
   log.debug("Entering start().");
   const b = baseOf(base);
   const first = await open(base, who, query);
-  if (first.opened.status !== 200) {
+  if (first.opened.status !== HttpStatus.OK) {
     log.debug("Leaving start(). The start view refused.");
     return { door: formLike(b, first.opened), opened: first.opened,
              shell: first.shell };
   }
   const door = await act(base, who, "/authn-api/wallet", query || {});
   const out = { door: door, opened: first.opened, shell: first.shell };
-  if (door.status !== 303) {
+  if (door.status !== HttpStatus.SEE_OTHER) {
     log.debug("Leaving start(). The start refused.");
     return out;
   }

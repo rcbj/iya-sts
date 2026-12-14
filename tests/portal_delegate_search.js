@@ -47,6 +47,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const log = bunyan.createLogger({ name: 'portal_delegate_search',
@@ -279,7 +280,7 @@ function childMain() {
 
     let found = await search(TOKEN);
     const uids = uidsOf(found);
-    note(found.status === 200 && uids.indexOf(BOB) >= 0 &&
+    note(found.status === HttpStatus.OK && uids.indexOf(BOB) >= 0 &&
          uids.indexOf(LINKED) >= 0 && uids.indexOf(MOVEDNATIVE) >= 0,
          'B1. a uid substring finds the native people of the realm — one ' +
          'who linked a partner and one re-homed here included', brief(found));
@@ -290,7 +291,7 @@ function childMain() {
                        'another realm\'s person': TOKEN + '-elsewhere',
                        're-homed and stamped': MOVED };
     Object.keys(excluded).forEach(function (what) {
-      note(found.status === 200 &&
+      note(found.status === HttpStatus.OK &&
            uids.indexOf(excluded[what]) < 0 &&
            !(found.json.people || []).some(function (one) {
              return String(one.dn).toLowerCase()
@@ -299,7 +300,7 @@ function childMain() {
            'B2. it does not find ' + what + ' (' + excluded[what] + ')',
            uids.join(', '));
     });
-    note(found.status === 200 && (found.json.people || []).every(
+    note(found.status === HttpStatus.OK && (found.json.people || []).every(
       function (one) {
         return Object.keys(one).sort().join(',') === 'cn,dn,uid';
       }) && (found.json.people || []).some(function (one) {
@@ -315,7 +316,7 @@ function childMain() {
       .filter(function (event) {
         return event.action === 'portal.delegation.search';
       })[0];
-    note(short.status === 400 && shortRow &&
+    note(short.status === HttpStatus.BAD_REQUEST && shortRow &&
          shortRow.errorCode === 'STS-PORTAL-0620' && shortRow.actor === ALICE,
          'B4. fewer than three characters is refused STS-PORTAL-0620, and ' +
          'audited', brief(short) + ' ' + JSON.stringify(shortRow || {}));
@@ -330,7 +331,8 @@ function childMain() {
     const literal = async function (q, wanted) {
       const answer = await search(q);
       const got = uidsOf(answer);
-      note(answer.status === 200 && got.length === 1 && got[0] === wanted,
+      note(answer.status === HttpStatus.OK && got.length === 1 &&
+           got[0] === wanted,
            'B6. ' + JSON.stringify(q.slice(TOKEN.length)) + ' matches ' +
            'itself and nothing else', brief(answer));
     };
@@ -353,12 +355,12 @@ function childMain() {
       make(TOKEN + 'cap' + String(i).padStart(2, '0'), 'Cap ' + i);
     }
     found = await search(TOKEN + 'cap');
-    note(found.status === 200 && uidsOf(found).length === 10 &&
+    note(found.status === HttpStatus.OK && uidsOf(found).length === 10 &&
          found.json.more === true,
          'B8. twelve matches answer ten, and say more matched',
          uidsOf(found).length + ' more=' + (found.json && found.json.more));
     found = await search(TOKEN + 'cap0');
-    note(found.status === 200 && uidsOf(found).length === 10 &&
+    note(found.status === HttpStatus.OK && uidsOf(found).length === 10 &&
          found.json.more === false,
          'B9. exactly ten answer ten, and say nothing more did',
          uidsOf(found).length + ' more=' + (found.json && found.json.more));
@@ -395,7 +397,7 @@ function childMain() {
     const set = await alice.api('POST', '/account-api/delegate',
                                 { action: 'set', delegate: chosen.dn });
     const facts = credentials.delegationFactsFor(ALICE) || {};
-    note(set.status === 200 && chosen.dn === bobEntry.dn &&
+    note(set.status === HttpStatus.OK && chosen.dn === bobEntry.dn &&
          String(facts.mayAct || '').toLowerCase() ===
            bobEntry.dn.toLowerCase(),
          'C1. choosing a result names them through the existing POST: ' +
@@ -415,7 +417,8 @@ function childMain() {
          !/portalDelegate\./.test(drawn),
          'D1. the page draws the search beside the DN form, translated',
          drawn.slice(0, 300));
-    const hostile = bundle.delegate.results('<x>', { status: 200, json: {
+    const hostile = bundle.delegate.results('<x>', { status: HttpStatus.OK,
+                                            json: {
       people: [{ uid: '<script>u</script>', cn: '"><img src=x>',
                  dn: 'uid=a"b,ou=users' }], more: true } }, t);
     note(hostile.indexOf('<script>') < 0 && hostile.indexOf('<img') < 0 &&
@@ -424,7 +427,7 @@ function childMain() {
          /action="\/portal\/delegate"/.test(hostile),
          'D2. the results are drawn escaped, each with a form naming its DN',
          hostile.slice(0, 400));
-    const none = bundle.delegate.results('<b>zz', { status: 200,
+    const none = bundle.delegate.results('<b>zz', { status: HttpStatus.OK,
       json: { people: [], more: false } }, t);
     note(none.indexOf('<b>zz') < 0 && none.indexOf('&lt;b&gt;zz') >= 0,
          'D3. "nobody" quotes the text escaped', none);
@@ -482,9 +485,9 @@ function childMain() {
          JSON.stringify(asks));
     box.typed('abcde');
     advance(3000);
-    pending.abcde({ status: 200, json: { people: [] } });
+    pending.abcde({ status: HttpStatus.OK, json: { people: [] } });
     await new Promise(function (res) { setImmediate(res); });
-    pending.abcd({ status: 200, json: { people: [] } });
+    pending.abcd({ status: HttpStatus.OK, json: { people: [] } });
     await new Promise(function (res) { setImmediate(res); });
     note(drawnFor.filter(Boolean).join('|') === 'abcde',
          'D8. an answer made stale by a newer keystroke is never drawn',
@@ -493,7 +496,8 @@ function childMain() {
     note(asks[asks.length - 1] === 'ab',
          'D9. Enter asks at once, whatever the length — the operation ' +
          'refuses a short text', JSON.stringify(asks));
-    pending.ab({ status: 400, json: { errors: ['too short'] } });
+    pending.ab({ status: HttpStatus.BAD_REQUEST, json: { errors:
+               ['too short'] } });
     await submitted;
 
     server.close();
@@ -519,7 +523,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   DS_ROOT: ROOT, DS_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

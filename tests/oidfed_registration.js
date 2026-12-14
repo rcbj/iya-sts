@@ -37,6 +37,7 @@ const nodeCrypto = require('crypto');
 const config = require('../common/config');
 const realms = require('../common/realms');
 const stsCrypto = require('../common/crypto');
+const HttpStatus = require('../common/http_status');
 require('../ldap/ldap_server');
 require('../oauth-oidc/oauth2');
 const applications = require('../common/applications');
@@ -310,7 +311,7 @@ async function body(t) {
   t.check(refusedExplicit.every(function (r) {
     return !r.ok;
   }) && refusedExplicit[0].code === 'STS-OIDFED-0056' &&
-          refusedExplicit[3].status === 404,
+          refusedExplicit[3].status === HttpStatus.NOT_FOUND,
           '4b. refused: the wrong media type, a configuration naming no ' +
           'OP or another one, and a realm that does not offer it',
           JSON.stringify(refusedExplicit.map(function (r) {

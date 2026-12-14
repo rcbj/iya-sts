@@ -70,6 +70,7 @@ const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const oidf = require("./conformance_suite.js");
 const conformanceBrowser = require("./conformance_browser.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -176,7 +177,8 @@ async function federationKeysOf(entityId) {
   log.debug("Entering federationKeysOf(). " + entityId);
   const r = await oidf.send(entityId.replace(/\/$/, "") +
                             "/.well-known/openid-federation");
-  assert.strictEqual(r.status, 200, entityId + ": " + r.raw.slice(0, 200));
+  assert.strictEqual(r.status, HttpStatus.OK, entityId + ": " + r.raw.slice(0,
+    200));
   const claims = JSON.parse(Buffer.from(r.raw.split(".")[1], "base64url")
                               .toString("utf8"));
   log.debug("Leaving federationKeysOf().");

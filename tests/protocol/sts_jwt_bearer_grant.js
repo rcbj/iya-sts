@@ -61,6 +61,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -232,7 +233,7 @@ async function get(url) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await post(url, body);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status + " " +
     JSON.stringify((r.body && (r.body.errors || r.body.why)) || r.body)
       .slice(0, 400));
@@ -284,7 +285,8 @@ function claimsOf(token) {
 // over both produce a 400, and only the code tells them apart.
 function refused(r, code, what) {
   log.debug("Entering refused().");
-  assert.ok(r.status === 400 && r.body && r.body.error === code,
+  assert.ok(r.status === HttpStatus.BAD_REQUEST && r.body && r.body
+    .error === code,
     what + " should be refused " + code + "; it answered " + r.status + " " +
     JSON.stringify(r.body).slice(0, 300));
   assert.ok(String(r.body.error_description || "").length > 20,
@@ -497,7 +499,7 @@ async function test() {
   check("THE SAME ASSERTION IS NOW ACCEPTED — one attribute on a directory " +
         "entry is the whole difference, which is what makes section 3 a gate " +
         "rather than a service refusing for some other reason", function () {
-          assert.strictEqual(granted.status, 200,
+          assert.strictEqual(granted.status, HttpStatus.OK,
             JSON.stringify(granted.body).slice(0, 400));
           assert.ok(granted.body.access_token, "no access token came back");
         });
@@ -665,7 +667,7 @@ async function test() {
   check("an assertion carrying its CERTIFICATE CHAIN and no kid is accepted " +
         "— which is what makes holding a certificate authority worth " +
         "anything: this service can see that it issued the key", function () {
-          assert.strictEqual(byChain.status, 200,
+          assert.strictEqual(byChain.status, HttpStatus.OK,
             JSON.stringify(byChain.body).slice(0, 400));
         });
 
@@ -693,7 +695,7 @@ async function test() {
           exp: now() + 120, jti: jti() }, privateKeyPem) }).toString() });
   check("AND THE SAME CHAIN AT ANOTHER REALM'S TOKEN ENDPOINT IS REFUSED — " +
         "the realm boundary, made checkable rather than asserted", function () {
-          assert.strictEqual(elsewhere.status, 400,
+          assert.strictEqual(elsewhere.status, HttpStatus.BAD_REQUEST,
             "the default realm answered " + elsewhere.status);
         });
 
@@ -731,7 +733,7 @@ async function test() {
   check("AN ENCRYPTED ASSERTION IS ACCEPTED — a nested JWT, built here with " +
         "node's own crypto and decrypted by this service with the key it " +
         "publishes at /oauth2/jwks", function () {
-          assert.strictEqual(encrypted.status, 200,
+          assert.strictEqual(encrypted.status, HttpStatus.OK,
             JSON.stringify(encrypted.body).slice(0, 400));
           assert.ok(encrypted.body.access_token);
         });
@@ -783,7 +785,7 @@ async function test() {
         "intersection — the issuer said what this grant is for, and a " +
         "request cannot ask the assertion to authorize something it did not",
         function () {
-          assert.strictEqual(scoped.status, 200,
+          assert.strictEqual(scoped.status, HttpStatus.OK,
             JSON.stringify(scoped.body).slice(0, 300));
           const got = String(claimsOf(scoped.body.access_token).scope || "")
             .split(/\s+/).filter(Boolean).sort().join(" ");
@@ -841,7 +843,7 @@ async function test() {
   check("and the endpoint refuses it unsupported_grant_type, which is the " +
         "answer a client that read the document and a client that guessed " +
         "both get", function () {
-          assert.strictEqual(offResult.status, 400);
+          assert.strictEqual(offResult.status, HttpStatus.BAD_REQUEST);
           assert.strictEqual(offResult.body.error, "unsupported_grant_type",
             JSON.stringify(offResult.body).slice(0, 300));
         });
@@ -858,7 +860,7 @@ async function test() {
   check("GET /admin-api/pki answers with the hierarchy, the algorithm " +
         "vocabularies and the applications holding an issued key pair",
         function () {
-          assert.strictEqual(apiView.status, 200);
+          assert.strictEqual(apiView.status, HttpStatus.OK);
           assert.strictEqual((apiView.body.chain || {}).tiers.length, 3);
           assert.ok(apiView.body.keyAlgorithms.length >= 7);
           assert.ok(apiView.body.issued.some(function (one) {
@@ -927,11 +929,11 @@ async function test() {
         "/admin-api's token, which the console gets through the " +
         "authorization code flow like every other page of that console",
         function () {
-          assert.ok(page.status === 200 && /<html/i.test(pageText) &&
+          assert.ok(page.status === HttpStatus.OK && /<html/i.test(pageText) &&
                     !/PRIVATE KEY|"persons"|"connections"/.test(pageText),
             "/admin/pki answered " + page.status + " with " +
             pageText.slice(0, 120));
-          assert.strictEqual(tokenless.status, 401,
+          assert.strictEqual(tokenless.status, HttpStatus.UNAUTHORIZED,
             "GET /admin-api/pki answered " + tokenless.status +
             " to a caller with no token");
         });
@@ -1040,7 +1042,7 @@ async function test() {
         "endpoint — no browser, no password, a signature and an access " +
         "token, which is the shape of this grant a client author most often " +
         "wants to run", function () {
-          assert.strictEqual(selfGrant.status, 200,
+          assert.strictEqual(selfGrant.status, HttpStatus.OK,
             JSON.stringify(selfGrant.body).slice(0, 400));
           assert.ok(selfGrant.body.access_token, "no access token came back");
           const mineClaims = claimsOf(selfGrant.body.access_token);
@@ -1107,7 +1109,7 @@ async function test() {
         exp: now() + 120, jti: jti() }, second.privateKeyPem),
     scope: "openid" });
   check("while the person's OTHER key pair is still accepted", function () {
-    assert.strictEqual(secondUse.status, 200,
+    assert.strictEqual(secondUse.status, HttpStatus.OK,
       JSON.stringify(secondUse.body).slice(0, 400));
   });
 
@@ -1122,7 +1124,7 @@ async function test() {
         "and the same person may present it instead of a kid — which is " +
         "what makes holding a certificate authority worth anything",
         function () {
-          assert.strictEqual(chainSelf.status, 200,
+          assert.strictEqual(chainSelf.status, HttpStatus.OK,
             JSON.stringify(chainSelf.body).slice(0, 400));
         });
 
@@ -1205,7 +1207,7 @@ async function test() {
   const authFirst = onceJwt();
   const authedFirst = await asClient(authFirst);
   check("a JWT authenticates the client at client_credentials", function () {
-    assert.strictEqual(authedFirst.status, 200,
+    assert.strictEqual(authedFirst.status, HttpStatus.OK,
       JSON.stringify(authedFirst.body).slice(0, 300));
   });
   const thenGrant = await tokenRequest({ grant_type: GRANT,
@@ -1224,7 +1226,7 @@ async function test() {
   const grantedFirst = await tokenRequest({ grant_type: GRANT,
                                             assertion: grantFirst });
   check("the reverse starts with a JWT accepted as a grant", function () {
-    assert.strictEqual(grantedFirst.status, 200,
+    assert.strictEqual(grantedFirst.status, HttpStatus.OK,
       JSON.stringify(grantedFirst.body).slice(0, 300));
   });
 
@@ -1237,7 +1239,7 @@ async function test() {
     const thenClient = await asClient(grantFirst);
     check("and a JWT spent as a grant is refused as a client assertion, " +
           "invalid_client, naming the grant", function () {
-            assert.strictEqual(thenClient.status, 401,
+            assert.strictEqual(thenClient.status, HttpStatus.UNAUTHORIZED,
               JSON.stringify(thenClient.body).slice(0, 300));
             assert.strictEqual(thenClient.body.error, "invalid_client");
             assert.ok(/used already (?:—|-) as an authorization grant/
@@ -1253,7 +1255,7 @@ async function test() {
       { resource: "https://api.example.test/#fragment" });
     check("a token request refused AFTER its client assertion verified — an " +
           "RFC 8707 resource with a fragment — issues nothing", function () {
-            assert.strictEqual(badResource.status, 400,
+            assert.strictEqual(badResource.status, HttpStatus.BAD_REQUEST,
               JSON.stringify(badResource.body).slice(0, 300));
             assert.strictEqual(badResource.body.error, "invalid_target");
           });
@@ -1261,12 +1263,12 @@ async function test() {
     check("SO THE ASSERTION WAS NOT USED, and the same one succeeds on the " +
           "retry. Spending it on a refusal that had nothing to do with it " +
           "refused a good credential for somebody else's mistake", function () {
-            assert.strictEqual(retried.status, 200,
+            assert.strictEqual(retried.status, HttpStatus.OK,
               JSON.stringify(retried.body).slice(0, 300));
           });
     const thirdTime = await asClient(released);
     check("and once tokens HAVE been issued for it, it is spent", function () {
-      assert.strictEqual(thirdTime.status, 401,
+      assert.strictEqual(thirdTime.status, HttpStatus.UNAUTHORIZED,
         JSON.stringify(thirdTime.body).slice(0, 300));
     });
 
@@ -1285,7 +1287,7 @@ async function test() {
             "observation are two questions about one request and get one " +
             "answer; before, the observation met a replay of the request's " +
             "own assertion and this was access_denied", function () {
-              assert.strictEqual(narrowed.status, 200,
+              assert.strictEqual(narrowed.status, HttpStatus.OK,
                 JSON.stringify(narrowed.body).slice(0, 300));
             });
     } finally {
@@ -1302,7 +1304,7 @@ async function test() {
   check("GET /admin-api/used-assertions lists what this realm spent, the " +
         "client assertion and the grant each under the use it was spent as",
         function () {
-          assert.strictEqual(history.status, 200,
+          assert.strictEqual(history.status, HttpStatus.OK,
             JSON.stringify(history.body).slice(0, 300));
           const rows = history.body.rows || [];
           const uses = rows.map(function (one) { return one.use; });

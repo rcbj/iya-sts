@@ -65,6 +65,7 @@ const facts = require("./service_facts.js");
 const registry = require("./sts_applications.js");
 const ownPassword = require("./own_password");
 const { declineToRun } = require("./expectation.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -174,7 +175,7 @@ async function call(method, url, body) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -560,7 +561,8 @@ function spnegoState(body) {
 
 function signedIn(status, body, who, what) {
   log.debug("Entering signedIn().");
-  assert.strictEqual(status, 200, what + " answered " + status + ": " +
+  assert.strictEqual(status, HttpStatus.OK, what + " answered " + status +
+                     ": " +
                      String(body).replace(/<[^>]+>/g, " ")
                        .replace(/\s+/g, " ").slice(0, 400));
   const view = spnegoState(body);

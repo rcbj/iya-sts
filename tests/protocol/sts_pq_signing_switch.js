@@ -36,6 +36,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -105,7 +106,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -172,7 +173,7 @@ function jwsVerifies(token, publicKey) {
 async function configRow(realm, key) {
   log.debug("Entering configRow(). " + key);
   const r = await send(base + "/realm/" + realm + "/admin-api/config");
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   let found = null;
   const walk = function (node) {
     if (found || !node || typeof node !== "object") {
@@ -247,7 +248,8 @@ async function realm(id) {
 async function get(id, path) {
   log.debug("Entering get(). " + id + path);
   const r = await send(base + "/realm/" + id + path);
-  assert.strictEqual(r.status, 200, path + ": " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, path + ": " + r.raw.slice(0,
+    300));
   log.debug("Leaving get().");
   return r.body;
 }
@@ -349,11 +351,12 @@ async function test() {
   const there = await asked(OFF);
   check("4a. the realm left on registers an application naming ML-DSA-44 " +
         "for its ID Tokens", function () {
-    assert.strictEqual(here.status, 200, here.raw.slice(0, 300));
+    assert.strictEqual(here.status, HttpStatus.OK, here.raw.slice(0, 300));
   });
   check("4b. the realm turned off refuses it as an algorithm it does not " +
         "sign with", function () {
-    assert.strictEqual(there.status, 400, there.raw.slice(0, 300));
+    assert.strictEqual(there.status, HttpStatus.BAD_REQUEST, there.raw.slice(0,
+      300));
     assert.ok(/ML-DSA-44/.test(there.raw), there.raw.slice(0, 300));
   });
 
@@ -365,7 +368,7 @@ async function test() {
       client_id: "pq-cc", client_secret: SECRET }).toString() });
   check("5. an access token from the realm that is off is classical",
         function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     assert.ok(!PQ.test(headerOf(r.body.access_token).alg),
               headerOf(r.body.access_token).alg);
   });

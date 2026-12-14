@@ -102,6 +102,7 @@ import WebDocLinks = require('./web_doc_links');
 import LeavingNotice = require('./leaving_notice');
 import ScriptIntegrity = require('./script_integrity');
 import errorCodes = require('./error_codes');
+import HttpStatus = require('./http_status');
 
 const { log } = helpers;
 
@@ -672,7 +673,8 @@ class ShellDocument {
       res.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
       res.set('Cross-Origin-Resource-Policy', 'same-origin');
     }
-    res.status(200).type('text/html').set('Cache-Control', 'no-store');
+    res.status(HttpStatus.OK).type('text/html').set('Cache-Control',
+                                                    'no-store');
     if (!asked.compress) {
       // The realm's prefix goes on the shell's links in `app.js`'s `send()`,
       // as on every page.

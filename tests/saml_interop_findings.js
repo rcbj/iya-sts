@@ -61,6 +61,7 @@ const kit = require('./tools/saml_signing_kit');
 const log = require('bunyan').createLogger({
   name: 'saml_interop_findings',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const NS_SAMLP = 'urn:oasis:names:tc:SAML:2.0:protocol';
 const NS_SAML = 'urn:oasis:names:tc:SAML:2.0:assertion';
@@ -217,7 +218,7 @@ async function run(t) {
     const base = { issuer: spA, acs: 'https://envelope.test/acs' };
     const elsewhere = await getSso(authnRequest(Object.assign({
       destination: 'https://other-idp.test/sso' }, base)));
-    t.check(elsewhere.statusCode === 400 &&
+    t.check(elsewhere.statusCode === HttpStatus.BAD_REQUEST &&
             codeOf(elsewhere) === 'STS-SAML-0085',
             'an AuthnRequest whose Destination is another endpoint is ' +
             'REFUSED, STS-SAML-0085', elsewhere.statusCode + ' ' +
@@ -241,15 +242,17 @@ async function run(t) {
     const once = authnRequest(Object.assign({ id: id() }, base));
     const first = await getSso(once);
     const again = await getSso(once);
-    t.check(first.statusCode === 303 && /authn/.test(first.location),
+    t.check(first.statusCode === HttpStatus.SEE_OTHER && /authn/.test(first
+      .location),
             'a fresh unsigned request (development) goes on to the sign-in ' +
             'screen', first.statusCode + ' ' + codeOf(first));
-    t.check(again.statusCode === 400 && codeOf(again) === 'STS-SAML-0088',
+    t.check(again.statusCode === HttpStatus.BAD_REQUEST &&
+            codeOf(again) === 'STS-SAML-0088',
             'the SAME request again is a REPLAY, refused STS-SAML-0088',
             again.statusCode + ' ' + codeOf(again));
     const unaddressed = await getSso(authnRequest(Object.assign({
       destination: null }, base)));
-    t.check(unaddressed.statusCode === 303,
+    t.check(unaddressed.statusCode === HttpStatus.SEE_OTHER,
             'an UNSIGNED request with no Destination is still answered ' +
             '(only a signed one must name it)', unaddressed.statusCode + ' ' +
             codeOf(unaddressed));
@@ -258,7 +261,7 @@ async function run(t) {
       SAMLRequest: Buffer.from(logoutRequest({
         issuer: spA, nameId: 'nobody', destination: 'https://x.test/slo' }))
         .toString('base64') })), lrElsewhere);
-    t.check(lrElsewhere.statusCode === 400 &&
+    t.check(lrElsewhere.statusCode === HttpStatus.BAD_REQUEST &&
             codeOf(lrElsewhere) === 'STS-SAML-0085',
             'a LogoutRequest addressed elsewhere is REFUSED, STS-SAML-0085, ' +
             'and ends nothing', lrElsewhere.statusCode + ' ' +
@@ -351,7 +354,8 @@ async function run(t) {
       return res;
     };
     const off = await ask({ providerId: spOff });
-    t.check(off.statusCode === 403 && codeOf(off) === 'STS-SAML-0091',
+    t.check(off.statusCode === HttpStatus.FORBIDDEN &&
+            codeOf(off) === 'STS-SAML-0091',
             'a service provider that did not opt in (saml2.idpInitiatedSso ' +
             'is off by default): refused, 403, STS-SAML-0091',
             off.statusCode + ' ' + codeOf(off));
@@ -364,12 +368,13 @@ async function run(t) {
       return ask({ providerId: 'https://never-registered-' + stamp +
                                '.test/sp' });
     });
-    t.check(stranger.statusCode === 404 &&
+    t.check(stranger.statusCode === HttpStatus.NOT_FOUND &&
             codeOf(stranger) === 'STS-SAML-0082',
             'PRODUCT: an unregistered service provider is a 404, ' +
             'STS-SAML-0082', stranger.statusCode + ' ' + codeOf(stranger));
     const anonymous = await ask({ providerId: spD });
-    t.check(anonymous.statusCode === 303 && /authn/.test(anonymous.location),
+    t.check(anonymous.statusCode === HttpStatus.SEE_OTHER &&
+            /authn/.test(anonymous.location),
             'with no session it goes to the sign-in screen',
             anonymous.statusCode + ' ' + anonymous.location);
     const whoD = 'd-' + stamp;
@@ -398,7 +403,8 @@ async function run(t) {
     t.check((await kit.withSettings(config, product, function () {
       return ask({ providerId: spD, shire: 'https://evil.test/acs' },
                  withCookie(cookieD));
-    })).statusCode === 400 && elsewhereD.statusCode === 200,
+    })).statusCode === HttpStatus.BAD_REQUEST && elsewhereD
+      .statusCode === HttpStatus.OK,
             'an unregistered shire is refused in PRODUCT (development ' +
             'delivers anywhere, as its SSO does)');
 
@@ -560,7 +566,7 @@ async function run(t) {
               .toString('utf8')),
             'saml11.doNotCacheCondition on: a DoNotCacheCondition');
     const artifact = await shib(rpArt);
-    t.check(artifact.statusCode === 303 &&
+    t.check(artifact.statusCode === HttpStatus.SEE_OTHER &&
             /SAMLart=/.test(artifact.location) &&
             urls.isAt(artifact.location, rpArt),
             'a shire registered on artifact-01 is answered on the ARTIFACT ' +

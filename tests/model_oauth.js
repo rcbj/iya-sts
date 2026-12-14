@@ -42,6 +42,7 @@ const log = require('bunyan').createLogger({
   name: 'model_oauth',
   level: process.env.LOG_LEVEL || 'info'
 });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const ModelTables = require('../common/model_tables');
@@ -287,27 +288,29 @@ function issued(t) {
       return;
     }
     let id = SETS[one.step];
-    if (!id && one.status >= 400 && body.error) {
+    if (!id && one.status >= HttpStatus.BAD_REQUEST && body.error) {
       id = 'error-response';
       if (OAuthModel.unknownError(body.error)) {
         problems.push(where + ': the error ' + body.error +
                       ' is not declared');
       }
-    } else if (!id && one.path === '/oauth2/token' && one.status === 200) {
+    } else if (!id && one.path === '/oauth2/token' && one
+      .status === HttpStatus.OK) {
       id = 'token-response';
     } else if (!id && one.path === '/oauth2/introspect' &&
-               one.status === 200 && body.active !== undefined) {
+               one.status === HttpStatus.OK && body.active !== undefined) {
       id = 'introspection-response';
     } else if (!id && /^\/oauth2\/register/.test(one.path) &&
-               one.status < 300) {
+               one.status < HttpStatus.MULTIPLE_CHOICES) {
       id = 'registration-response';
     } else if (!id && one.path === '/oauth2/device_authorization' &&
-               one.status === 200) {
+               one.status === HttpStatus.OK) {
       id = 'device-authorization-response';
     } else if (!id && one.path === '/oauth2/bc-authorize' &&
-               one.status === 200) {
+               one.status === HttpStatus.OK) {
       id = 'backchannel-authentication-response';
-    } else if (!id && one.path === '/oauth2/par' && one.status === 201) {
+    } else if (!id && one.path === '/oauth2/par' && one
+      .status === HttpStatus.CREATED) {
       id = 'pushed-authorization-response';
     }
     if (id) {

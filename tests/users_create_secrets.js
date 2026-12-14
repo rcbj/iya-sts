@@ -43,6 +43,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'users_create_secrets',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -106,7 +107,7 @@ function childMain() {
       } catch (e) {
         json = { raw: text.slice(0, 300) };
       }
-      if (r.status !== 200) {
+      if (r.status !== HttpStatus.OK) {
         record.problems.push('users/create answered ' + r.status + ': ' +
                              text.slice(0, 300));
       }
@@ -231,7 +232,10 @@ function capture() {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   ADMIN_API_AUTH_REQUIRED: 'false',
                                   UCS_ROOT: ROOT, UCS_OUT: out }),

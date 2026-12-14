@@ -24,6 +24,7 @@ const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const portal = require("./portal_signin.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -117,7 +118,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -192,7 +193,8 @@ async function signInOrRefused(who) {
 async function realmMode() {
   log.debug("Entering realmMode().");
   const r = await call("GET", realmBase() + "/admin-api/mode");
-  assert.strictEqual(r.status, 200, "GET /admin-api/mode: " + r.status +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET /admin-api/mode: " + r
+    .status +
                      " " + r.text.slice(0, 300));
   log.debug("Leaving realmMode().");
   return String(r.json && r.json.mode);
@@ -306,7 +308,7 @@ function linkParams(link) {
 async function listed(c) {
   log.debug("Entering listed().");
   const r = await c.api("GET", "/account-api/pseudonyms");
-  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   log.debug("Leaving listed().");
   return r.json || {};
 }
@@ -349,7 +351,7 @@ async function theAliasSignsInAsTheOwner(aliceSubject) {
                                   { action: "add", value: SECOND });
   const afterAdd = await listed(signed);
   check("2. the person adds another name", function () {
-    assert.strictEqual(second.status, 200, second.text.slice(0, 300));
+    assert.strictEqual(second.status, HttpStatus.OK, second.text.slice(0, 300));
     assert.ok(second.json && second.json.ok === true, second.text);
     assert.ok(!second.json.token, "the answer carried a token");
     assert.ok(hasName(afterAdd, SECOND), JSON.stringify(afterAdd));
@@ -358,7 +360,8 @@ async function theAliasSignsInAsTheOwner(aliceSubject) {
                                    { action: "remove", value: SECOND });
   const afterRemove = await listed(signed);
   check("2. and removes it", function () {
-    assert.strictEqual(removed.status, 200, removed.text.slice(0, 300));
+    assert.strictEqual(removed.status, HttpStatus.OK, removed.text.slice(0,
+      300));
     assert.ok(!hasName(afterRemove, SECOND) && hasName(afterRemove, ALIAS),
               JSON.stringify(afterRemove.pseudonyms));
   });
@@ -366,7 +369,8 @@ async function theAliasSignsInAsTheOwner(aliceSubject) {
                                  { action: "add", value: ALIAS + "x",
                                    user: BOB });
   check("3. a user field is refused", function () {
-    assert.strictEqual(extra.status, 400, extra.text.slice(0, 300));
+    assert.strictEqual(extra.status, HttpStatus.BAD_REQUEST, extra.text.slice(0,
+      300));
     assert.ok(errorsOf(extra).indexOf(
       'body: "user" is not a field this operation takes.') >= 0,
       extra.text.slice(0, 400));
@@ -374,7 +378,8 @@ async function theAliasSignsInAsTheOwner(aliceSubject) {
   const own = await signed.api("POST", "/account-api/pseudonyms",
                                { action: "add", value: ALICE });
   check("3. the person's own uid is refused", function () {
-    assert.strictEqual(own.status, 400, own.text.slice(0, 300));
+    assert.strictEqual(own.status, HttpStatus.BAD_REQUEST, own.text.slice(0,
+      300));
     assert.ok(errorsOf(own).indexOf(
       "That name is already this person's uid.") >= 0,
       own.text.slice(0, 400));
@@ -382,14 +387,16 @@ async function theAliasSignsInAsTheOwner(aliceSubject) {
   const bad = await signed.api("POST", "/account-api/pseudonyms",
                                { action: "add", value: "bad,name" });
   check("3. a reserved character is refused", function () {
-    assert.strictEqual(bad.status, 400, bad.text.slice(0, 300));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, bad.text.slice(0,
+      300));
     assert.ok(/distinguished name/.test(errorsOf(bad)),
               bad.text.slice(0, 400));
   });
   const taken = await signed.api("POST", "/account-api/pseudonyms",
                                  { action: "add", value: BOB });
   check("3. somebody else's uid is refused", function () {
-    assert.strictEqual(taken.status, 400, taken.text.slice(0, 300));
+    assert.strictEqual(taken.status, HttpStatus.BAD_REQUEST, taken.text.slice(0,
+      300));
     assert.ok(errorsOf(taken).indexOf(
       "Somebody else in this realm already answers to that name.") >= 0,
       taken.text.slice(0, 400));
@@ -420,7 +427,8 @@ async function theAdministratorRefusals() {
     realmBase() + "/admin-api/users/set-pseudonyms",
     { user: ALICE, add: ALIAS + "z", remove: ALIAS });
   check("5. a body naming two changes is refused", function () {
-    assert.strictEqual(both.status, 400, both.text.slice(0, 300));
+    assert.strictEqual(both.status, HttpStatus.BAD_REQUEST, both.text.slice(0,
+      300));
     assert.ok(/exactly one of add, remove or cancelPending/
       .test(errorsOf(both)), both.text.slice(0, 400));
   });
@@ -429,7 +437,8 @@ async function theAdministratorRefusals() {
     { user: ALICE, add: BOB });
   check("5. a name the directory refuses stays the administrator's " +
         "sentence", function () {
-    assert.strictEqual(collided.status, 400, collided.text.slice(0, 300));
+    assert.strictEqual(collided.status, HttpStatus.BAD_REQUEST, collided.text
+      .slice(0, 300));
     assert.ok(/would not write the name/.test(errorsOf(collided)),
               collided.text.slice(0, 400));
     assert.ok(errorsOf(collided).indexOf(BOB) < 0,
@@ -473,7 +482,8 @@ async function anotherRealmIsRefused() {
     { Authorization: "Bearer " + token });
   check("6. another realm's administrator token is refused here",
         function () {
-    assert.strictEqual(crossed.status, 401, crossed.text.slice(0, 300));
+    assert.strictEqual(crossed.status, HttpStatus.UNAUTHORIZED, crossed.text
+      .slice(0, 300));
   });
   log.debug("Leaving anotherRealmIsRefused().");
 }
@@ -543,7 +553,7 @@ async function theMailedLink(aliceSubject, bobSubject) {
   const asked = await alice.api("POST", "/account-api/pseudonyms",
                                 { action: "add", value: FOLD });
   check("9. adding an email answers without the link's secret", function () {
-    assert.strictEqual(asked.status, 200, asked.text.slice(0, 400));
+    assert.strictEqual(asked.status, HttpStatus.OK, asked.text.slice(0, 400));
     assert.ok(asked.json && asked.json.ok === true, asked.text);
     assert.ok(!asked.json.token, asked.text.slice(0, 400));
   });
@@ -567,7 +577,7 @@ async function theMailedLink(aliceSubject, bobSubject) {
     { "X-Link-Token": params.token });
   const still = await listed(alice);
   check("9. opening the link spends nothing", function () {
-    assert.strictEqual(looked.status, 200, looked.text.slice(0, 300));
+    assert.strictEqual(looked.status, HttpStatus.OK, looked.text.slice(0, 300));
     assert.strictEqual(String((looked.json && looked.json.address) || "")
       .toLowerCase(), FOLD);
     assert.ok(!hasName(still, FOLD), JSON.stringify(still));
@@ -578,7 +588,7 @@ async function theMailedLink(aliceSubject, bobSubject) {
   const after = await signIn(FOLD);
   const afterPayload = payloadOf(after.token);
   check("9. after the link is spent the address is the owner", function () {
-    assert.strictEqual(spent.status, 200, spent.text.slice(0, 300));
+    assert.strictEqual(spent.status, HttpStatus.OK, spent.text.slice(0, 300));
     assert.ok(spent.json && spent.json.view && spent.json.view.verified,
               spent.text.slice(0, 300));
     assert.strictEqual(afterPayload.sub, aliceSubject);
@@ -589,13 +599,14 @@ async function theMailedLink(aliceSubject, bobSubject) {
   const backPayload = await signInOrRefused(FOLD);
   check("9. after removal the address is not its owner again (" + mode +
         ")", function () {
-    assert.strictEqual(dropped.status, 200, dropped.text.slice(0, 300));
+    assert.strictEqual(dropped.status, HttpStatus.OK, dropped.text.slice(0,
+      300));
     assertNotYetAlice(backPayload, mode, aliceSubject, bobSubject,
                       "after removal");
   });
   const waiting = await alice.api("POST", "/account-api/pseudonyms",
                                   { action: "add", value: CANCEL_ADDRESS });
-  assert.strictEqual(waiting.status, 200, waiting.text.slice(0, 400));
+  assert.strictEqual(waiting.status, HttpStatus.OK, waiting.text.slice(0, 400));
   const secondMessage = await arrived(CANCEL_ADDRESS);
   const secondLink = linkParams(linkIn(secondMessage));
   await ok(realmBase() + "/admin-api/users/set-pseudonyms",
@@ -604,7 +615,8 @@ async function theMailedLink(aliceSubject, bobSubject) {
     realmBase() + "/account-api/verify-pseudonym",
     { user: secondLink.user, token: secondLink.token });
   check("9. a cancelled link does not spend", function () {
-    assert.strictEqual(replay.status, 400, replay.text.slice(0, 300));
+    assert.strictEqual(replay.status, HttpStatus.BAD_REQUEST, replay.text
+      .slice(0, 300));
     assert.ok(/not valid/.test(errorsOf(replay) +
               String((replay.json && replay.json.view &&
                       replay.json.view.refused) || "")),

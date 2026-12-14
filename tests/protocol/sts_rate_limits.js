@@ -51,6 +51,7 @@
 
 const assert = require("assert");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -125,7 +126,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -202,7 +203,8 @@ async function test() {
   const right = await attempt("c1", SECRET);
   check("1. three wrong secrets are refused invalid_client 401", function () {
     wrong.slice(0, 3).forEach(function (r) {
-      assert.strictEqual(r.status, 401, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.raw.slice(0,
+        300));
       assert.strictEqual(r.body.error, "invalid_client");
     });
   });
@@ -219,7 +221,8 @@ async function test() {
   check("1. it stays refused, and the RIGHT secret is refused too while the " +
         "window holds", function () {
     assert.strictEqual(wrong[4].status, 429, wrong[4].raw.slice(0, 300));
-    assert.strictEqual(right.status, 429, right.raw.slice(0, 300));
+    assert.strictEqual(right.status, HttpStatus.TOO_MANY_REQUESTS, right.raw
+      .slice(0, 300));
   });
   const limited = await codesSettle("STS-OAUTH-0284", 3);
   const failed = await codesSettle("STS-OAUTH-0020", 3);
@@ -233,7 +236,7 @@ async function test() {
   log.info("=== 2. one bucket per identity ===");
   const other = await attempt("c2", SECRET);
   check("2. another client from the same address is unaffected", function () {
-    assert.strictEqual(other.status, 200, other.raw.slice(0, 300));
+    assert.strictEqual(other.status, HttpStatus.OK, other.raw.slice(0, 300));
   });
 
   log.info("=== 3. what a success forgets ===");
@@ -270,7 +273,7 @@ async function test() {
   const later = await attempt("c4", SECRET);
   check("4. and once the window has passed the right secret is answered 200",
         function () {
-    assert.strictEqual(later.status, 200, later.raw.slice(0, 300));
+    assert.strictEqual(later.status, HttpStatus.OK, later.raw.slice(0, 300));
   });
 
   log.info("=== 5. it reads the setting ===");
@@ -302,7 +305,7 @@ async function test() {
   const shipped = await send(base + "/realm/" + plain + "/admin-api/mfa");
   check("6. GET /admin-api/mfa's scanLimit is the realm's setting: 3 there, " +
         "the shipped 5000 beside it", function () {
-    assert.strictEqual(three.status, 200, three.raw.slice(0, 300));
+    assert.strictEqual(three.status, HttpStatus.OK, three.raw.slice(0, 300));
     assert.strictEqual(three.body.scanLimit, 3);
     assert.strictEqual(shipped.body.scanLimit, 5000);
   });

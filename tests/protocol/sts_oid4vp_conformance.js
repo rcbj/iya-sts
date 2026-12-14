@@ -64,6 +64,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const oidf = require("./conformance_suite.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -220,7 +221,7 @@ async function prepare(plan) {
   }
   if (plan.format === "mso_mdoc") {
     const iaca = await oidf.suite("GET", IACA_PATH);
-    assert.strictEqual(iaca.status, 200, "the suite's IACA root: " +
+    assert.strictEqual(iaca.status, HttpStatus.OK, "the suite's IACA root: " +
                        String(iaca.raw || "").slice(0, 200));
     settings.push(["oid4vp.mdocTrustAnchors", String(iaca.raw)]);
     settings.push(["oid4vp.expectedDoctype",
@@ -241,7 +242,8 @@ async function prepare(plan) {
     // its bare DNS name (the suite adds the prefix), x509_hash by nothing
     // the suite needs told.
     const cert = await oidf.send(realm.base + "/oid4vp/verifier-certificate");
-    assert.strictEqual(cert.status, 200, "the Verifier certificate: " +
+    assert.strictEqual(cert.status, HttpStatus.OK,
+                       "the Verifier certificate: " +
                        cert.raw.slice(0, 300));
     client = { request_object_trust_anchor_pem:
                  cert.body.x509_san_dns.trust_anchor_pem };

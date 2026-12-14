@@ -53,6 +53,7 @@ const nobleDsa = require('@noble/post-quantum/ml-dsa.js');
 
 const log = require('bunyan').createLogger({ name: 'cose_hybrid_signing',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const V2 = 'https://www.w3.org/ns/credentials/v2';
 // Every composite with a COSE identifier, from the registry (#2686).
@@ -150,7 +151,8 @@ function independentMlDsa(name) {
 
 function fakeRes() {
   log.debug("Entering fakeRes().");
-  const res = { statusCode: 200, headers: {}, body: '', headersSent: false };
+  const res = { statusCode: HttpStatus.OK, headers: {}, body: '', headersSent:
+    false };
   res.status = function (code) {
     res.statusCode = code;
     return res;
@@ -459,7 +461,7 @@ async function run(t) {
     await api.issue({ params: { issuer: 'cose-ml-dsa-87-es384' },
                       body: JSON.stringify({ credential: credential }) },
                     offRes);
-    t.check(offRes.statusCode === 400 &&
+    t.check(offRes.statusCode === HttpStatus.BAD_REQUEST &&
             errorCodes.codeOf(offRes) === 'STS-KEYS-0186',
       'D5. off, an issue with a hybrid issuer is 400 STS-KEYS-0186',
       offRes.statusCode + ' ' + offRes.body.slice(0, 200));
@@ -486,7 +488,7 @@ async function run(t) {
       log.debug("Caught in run(): " + ((e && e.message) || e));
       envelope = null;
     }
-    t.check(onRes.statusCode === 201 && envelope &&
+    t.check(onRes.statusCode === HttpStatus.CREATED && envelope &&
             /^data:application\/vc\+cose;base64,/.test(envelope.id),
       'D7. on, the hybrid issuer issues a vc+cose credential',
       onRes.statusCode + ' ' + onRes.body.slice(0, 200));
@@ -569,7 +571,7 @@ async function run(t) {
                       errors: pqChecked.errors });
     }
     t.check(issuedPq.every(function (one) {
-      return one.status === 201 && one.ok;
+      return one.status === HttpStatus.CREATED && one.ok;
     }), 'D10c. listed in cose.algorithms, the ML-DSA-44-Ed25519 and ' +
         'ML-DSA-65 issuers issue a vc+cose credential that verifies by its ' +
         'did:jwk', JSON.stringify(issuedPq));
@@ -591,7 +593,7 @@ async function run(t) {
     await api.issue({ params: { issuer: 'cose-ml-dsa-65-es384' },
                       body: JSON.stringify({ credential: credential }) },
                     pqOffIssue);
-    t.check(!pqOff.ok && pqOffIssue.statusCode === 400 &&
+    t.check(!pqOff.ok && pqOffIssue.statusCode === HttpStatus.BAD_REQUEST &&
             errorCodes.codeOf(pqOffIssue) === 'STS-KEYS-0282' &&
             api.issuers(req).every(function (one) {
               return hybridNames.indexOf(one.name) < 0;

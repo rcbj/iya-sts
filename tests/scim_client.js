@@ -91,6 +91,7 @@ const accountState = require('../common/account_state');
 
 const log = require('bunyan').createLogger({ name: 'scim_client',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const RUN = nodeCrypto.randomBytes(3).toString('hex');
 const BASIC_PASSWORD = 'basic-pw-' + RUN + '-' +
@@ -248,27 +249,30 @@ function handleScim(req, res, raw) {
     const peer = req.socket.getPeerCertificate();
     sp.clientCertificate = peer && peer.subject ? peer : null;
     if (!req.client.authorized) {
-      return scimError(res, 401, undefined, 'no certificate');
+      return scimError(res, HttpStatus.UNAUTHORIZED, undefined,
+                       'no certificate');
     }
   }
   if (sp.auth === 'basic') {
     const want = 'Basic ' + Buffer.from('pusher:' + BASIC_PASSWORD)
       .toString('base64');
     if (req.headers.authorization !== want) {
-      return scimError(res, 401, undefined, 'bad credentials');
+      return scimError(res, HttpStatus.UNAUTHORIZED, undefined,
+                       'bad credentials');
     }
   } else if (sp.auth === 'bearer') {
     const token = String(req.headers.authorization || '')
       .replace(/^Bearer /, '');
     if (!sp.tokens[token] || sp.invalidateTokens) {
       sp.invalidateTokens = false;
-      return scimError(res, 401, undefined, 'bad token');
+      return scimError(res, HttpStatus.UNAUTHORIZED, undefined, 'bad token');
     }
   } else if (sp.auth === 'certificate') {
     const peer = req.socket.getPeerCertificate();
     sp.clientCertificate = peer && peer.subject ? peer : null;
     if (!req.client.authorized) {
-      return scimError(res, 401, undefined, 'no certificate');
+      return scimError(res, HttpStatus.UNAUTHORIZED, undefined,
+                       'no certificate');
     }
   }
   for (let i = 0; i < sp.fail.length; i++) {
@@ -281,7 +285,7 @@ function handleScim(req, res, raw) {
     }
   }
   if (parts[0] === 'ServiceProviderConfig') {
-    return send(res, 200, { schemas: [
+    return send(res, HttpStatus.OK, { schemas: [
       'urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig'],
       patch: { supported: sp.patch }, bulk: { supported: false },
       filter: { supported: sp.filter, maxResults: 50 },
@@ -290,7 +294,7 @@ function handleScim(req, res, raw) {
       authenticationSchemes: [{ type: 'httpbasic', name: 'Basic' }] });
   }
   if (parts[0] === 'ResourceTypes') {
-    return send(res, 200, { schemas: [
+    return send(res, HttpStatus.OK, { schemas: [
       'urn:ietf:params:scim:api:messages:2.0:ListResponse'], totalResults: 2,
       Resources: ['User', 'Group'].map(function (name) {
         return { id: name, name: name, endpoint: '/' + name + 's',
@@ -303,7 +307,7 @@ function handleScim(req, res, raw) {
   const type = parts[0] === 'Users' ? 'User' : parts[0] === 'Groups'
     ? 'Group' : '';
   if (!type) {
-    return scimError(res, 404, undefined, 'no such endpoint');
+    return scimError(res, HttpStatus.NOT_FOUND, undefined, 'no such endpoint');
   }
   const store = type === 'User' ? sp.users : sp.groups;
   const id = parts[1];
@@ -320,7 +324,7 @@ function handleScim(req, res, raw) {
     const start = Number(url.searchParams.get('startIndex') || 1);
     const count = Number(url.searchParams.get('count') || 100);
     if (sp.tooManyAbove && !filter && count > sp.tooManyAbove) {
-      return scimError(res, 400, 'tooMany', 'ask for fewer');
+      return scimError(res, HttpStatus.BAD_REQUEST, 'tooMany', 'ask for fewer');
     }
     const page = all.slice(start - 1, start - 1 + count);
     const answer = { schemas: [
@@ -334,7 +338,7 @@ function handleScim(req, res, raw) {
         return withMeta(r, type);
       });
     }
-    return send(res, 200, answer);
+    return send(res, HttpStatus.OK, answer);
   }
   if (!id && req.method === 'POST') {
     const clash = Object.keys(store).filter(function (k) {
@@ -343,43 +347,44 @@ function handleScim(req, res, raw) {
                              : r.body.displayName === body.displayName;
     })[0];
     if (clash) {
-      return scimError(res, 409, 'uniqueness', 'exists');
+      return scimError(res, HttpStatus.CONFLICT, 'uniqueness', 'exists');
     }
     const created = { id: 'sp-' + (++sp.seq), v: 1, body: body };
     store[created.id] = created;
-    return send(res, 201, withMeta(created, type),
+    return send(res, HttpStatus.CREATED, withMeta(created, type),
                 { ETag: versionOf(created) });
   }
   const r = store[id];
   if (!r) {
-    return scimError(res, 404, undefined, 'no such resource');
+    return scimError(res, HttpStatus.NOT_FOUND, undefined, 'no such resource');
   }
   if (sp.etag && req.headers['if-match'] &&
       req.headers['if-match'] !== versionOf(r)) {
-    return scimError(res, 412, undefined, 'stale version');
+    return scimError(res, HttpStatus.PRECONDITION_FAILED, undefined,
+                     'stale version');
   }
   if (req.method === 'GET') {
-    return send(res, 200, withMeta(r, type), { ETag: versionOf(r) });
+    return send(res, HttpStatus.OK, withMeta(r, type), { ETag: versionOf(r) });
   }
   if (req.method === 'PUT') {
     r.body = body;
     r.v++;
-    return send(res, 200, withMeta(r, type), { ETag: versionOf(r) });
+    return send(res, HttpStatus.OK, withMeta(r, type), { ETag: versionOf(r) });
   }
   if (req.method === 'PATCH') {
     if (!sp.patch) {
-      return scimError(res, 501, undefined, 'no PATCH');
+      return scimError(res, HttpStatus.NOT_IMPLEMENTED, undefined, 'no PATCH');
     }
     applyPatch(r, body.Operations || []);
     r.v++;
-    return send(res, 200, withMeta(r, type), { ETag: versionOf(r) });
+    return send(res, HttpStatus.OK, withMeta(r, type), { ETag: versionOf(r) });
   }
   if (req.method === 'DELETE') {
     delete store[id];
-    return send(res, 204);
+    return send(res, HttpStatus.NO_CONTENT);
   }
   log.debug('Leaving handleScim().');
-  return scimError(res, 405, undefined, 'method');
+  return scimError(res, HttpStatus.METHOD_NOT_ALLOWED, undefined, 'method');
 }
 
 function handleToken(req, res, raw) {
@@ -400,14 +405,15 @@ function handleToken(req, res, raw) {
                           scope: form.get('scope') });
   if (clientId !== 'pusher-app' || secret !== OAUTH_SECRET ||
       form.get('grant_type') !== 'client_credentials') {
-    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.writeHead(HttpStatus.UNAUTHORIZED, { 'Content-Type':
+                  'application/json' });
     res.end(JSON.stringify({ error: 'invalid_client' }));
     log.debug('Leaving handleToken(). Refused.');
     return;
   }
   const token = 'tok-' + nodeCrypto.randomBytes(8).toString('hex');
   sp.tokens[token] = true;
-  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.writeHead(HttpStatus.OK, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ access_token: token, token_type: 'Bearer',
                            expires_in: 3600 }));
   log.debug('Leaving handleToken().');
@@ -435,7 +441,7 @@ function startProvider(material, extraCa) {
         }
       } catch (e) {
         log.debug('Caught in startProvider(): ' + ((e && e.message) || e));
-        res.writeHead(500);
+        res.writeHead(HttpStatus.INTERNAL_SERVER_ERROR);
         res.end();
       }
     });
@@ -624,7 +630,8 @@ async function changes(t) {
   const dn = 'uid=bob' + RUN + ',' + ldap.usersDn();
   const entry = ldap.readPerson(dn);
   const attrs = Object.assign({}, entry.attributes, { title: 'Engineer' });
-  sp.fail.push({ method: 'PUT', path: '/Users/', status: 412 });
+  sp.fail.push({ method: 'PUT', path: '/Users/', status:
+               HttpStatus.PRECONDITION_FAILED });
   ldap.writePerson(dn, attrs);
   await drain();
   const bob = userNamed('bob' + RUN);
@@ -819,7 +826,8 @@ async function backoff(t, base, ca) {
   log.debug('Entering backoff().');
   await act({ action: 'update-client', id: 'basic-' + RUN,
               scopeMode: 'all', deprovision: 'deactivate' });
-  sp.fail.push({ method: 'PUT', path: '/Users/', status: 503,
+  sp.fail.push({ method: 'PUT', path: '/Users/', status:
+               HttpStatus.SERVICE_UNAVAILABLE,
                  headers: { 'Retry-After': '120' } });
   const dn = 'uid=alice' + RUN + ',' + ldap.usersDn();
   const entry = ldap.readPerson(dn);
@@ -863,7 +871,7 @@ async function deadLetters(t, base, ca) {
     baseUrl: base, authMethod: 'basic', username: 'pusher',
     password: BASIC_PASSWORD, caCertificates: ca, enabled: 'true' });
   t.check(other.ok, 'H0. a second client is added', JSON.stringify(other));
-  sp.fail.push({ method: 'PUT', path: '/Users/', status: 400,
+  sp.fail.push({ method: 'PUT', path: '/Users/', status: HttpStatus.BAD_REQUEST,
                  scimType: 'invalidValue' });
   const dn = 'uid=alice' + RUN + ',' + ldap.usersDn();
   const entry = ldap.readPerson(dn);
@@ -887,8 +895,10 @@ async function deadLetters(t, base, ca) {
   t.check(retried.ok && scimClients.view({ client: holder.identifier })
     .client.queues.counts.dead === 0,
           'H3. retry-delivery sends it again', JSON.stringify(retried));
-  sp.fail.push({ method: 'PUT', path: '/Users/', status: 400 });
-  sp.fail.push({ method: 'PUT', path: '/Users/', status: 400 });
+  sp.fail.push({ method: 'PUT', path: '/Users/', status:
+               HttpStatus.BAD_REQUEST });
+  sp.fail.push({ method: 'PUT', path: '/Users/', status:
+               HttpStatus.BAD_REQUEST });
   ldap.writePerson(dn, Object.assign({}, ldap.readPerson(dn).attributes,
                                       { title: 'Again' }));
   await drain(2);
@@ -1132,7 +1142,7 @@ async function adoption(t, base, ca) {
           JSON.stringify(after.map(function (r) {
             return r.method + ' ' + r.path;
           })));
-  sp.fail.push({ method: 'POST', path: '/Users', status: 409 });
+  sp.fail.push({ method: 'POST', path: '/Users', status: HttpStatus.CONFLICT });
   ldap.createUser('frank' + RUN, { attributes: { givenName: 'Frank',
                                                  sn: 'Hill' } });
   await drain(3);
@@ -1228,7 +1238,8 @@ async function resourceRules(t, base, ca) {
           Array.isArray(put.body.emails) && !put.body.emails.length,
           'N4. a replace clears what the entry lost: null, and [] for a ' +
           'multi-valued attribute', JSON.stringify(put && put.body));
-  sp.fail.push({ method: 'PUT', path: '/Users/', status: 408 });
+  sp.fail.push({ method: 'PUT', path: '/Users/', status:
+               HttpStatus.REQUEST_TIMEOUT });
   rewrite('gina' + RUN, { title: 'Timed' });
   await drain(3);
   dead = deadOf(id);
@@ -1239,7 +1250,7 @@ async function resourceRules(t, base, ca) {
   await act({ action: 'purge-dead', id: id });
   const user = userNamed('gina' + RUN);
   const before = sp.requests.length;
-  sp.fail.push({ method: 'PUT', path: '/Users/', status: 400,
+  sp.fail.push({ method: 'PUT', path: '/Users/', status: HttpStatus.BAD_REQUEST,
                  scimType: 'invalidVers' });
   rewrite('gina' + RUN, { title: 'Versioned' });
   await drain();
@@ -1252,15 +1263,16 @@ async function resourceRules(t, base, ca) {
           userNamed('gina' + RUN).body.title === 'Versioned' &&
           deadOf(id).length === 0,
           'N6. a 400 invalidVers re-reads the version and tries again', seq);
-  sp.fail.push({ method: 'PUT', path: '/Users/', status: 400,
+  sp.fail.push({ method: 'PUT', path: '/Users/', status: HttpStatus.BAD_REQUEST,
                  scimType: 'invalidValue', numeric: true });
   rewrite('gina' + RUN, { title: 'Numbered' });
   await drain(3);
   dead = deadOf(id);
   t.check(dead.length === 1 && /scimType invalidValue/.test(dead[0].why) &&
-          scimRules.errorOf({ status: 409, scimType: 'uniqueness' })
-            .status === 409 &&
-          scimRules.errorOf({ status: '409' }).status === 409 &&
+          scimRules.errorOf({ status: HttpStatus.CONFLICT, scimType:
+                            'uniqueness' })
+            .status === HttpStatus.CONFLICT &&
+          scimRules.errorOf({ status: '409' }).status === HttpStatus.CONFLICT &&
           scimRules.errorOf({ scimType: 'a b' }).scimType === '',
           'N7. an Error body is read whether its status is a number or a ' +
           'string, and its scimType is on the dead letter',
@@ -1320,7 +1332,7 @@ async function paging(t, base, ca) {
   await drain();
   sp.tooManyAbove = 0;
   sp.fail.push({ method: 'GET', path: '/Users', query: 'filter=',
-                 status: 400, scimType: 'tooMany' });
+                 status: HttpStatus.BAD_REQUEST, scimType: 'tooMany' });
   ldap.createUser('hank' + RUN, { attributes: { givenName: 'Alice',
                                                 sn: 'Hank' } });
   await drain();
@@ -1376,7 +1388,8 @@ async function deleteStale(t, base, ca) {
   await act({ action: 'reconcile', id: id });
   await drain();
   const alice = userNamed('alice' + RUN);
-  sp.fail.push({ method: 'DELETE', path: '/Users/', status: 412 });
+  sp.fail.push({ method: 'DELETE', path: '/Users/', status:
+               HttpStatus.PRECONDITION_FAILED });
   await act({ action: 'update-client', id: id,
               scopeFilter: '(givenName=Nobody' + RUN + ')' });
   await act({ action: 'reconcile', id: id });

@@ -31,6 +31,7 @@ const assert = require("assert");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -92,7 +93,7 @@ async function ok(url, payload, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -113,7 +114,7 @@ async function register(members) {
     body: JSON.stringify(Object.assign({ redirect_uris: [RP + "/cb"],
       grant_types: ["authorization_code"], response_types: ["code"],
       token_endpoint_auth_method: "client_secret_basic" }, members || {})) });
-  assert.strictEqual(r.status, 201, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.CREATED, r.raw.slice(0, 300));
   log.debug("Leaving register().");
   return r.body.client_id;
 }
@@ -135,13 +136,13 @@ async function test() {
   log.info("=== a. refusals are pages ===");
   let r = await logout({ post_logout_redirect_uri: "javascript:alert(1)" });
   check("a malformed sign-out is a 400 page", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 200));
     assert.ok(/text\/html/.test(r.headers.get("content-type") || ""));
   });
   r = await send(base + R + "/oauth2/logout", { method: "POST",
     headers: { "Content-Type": "application/json" }, body: "{}" });
   check("a POST that is not a form is a 400 page", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 200));
     assert.ok(/text\/html/.test(r.headers.get("content-type") || ""));
   });
 
@@ -149,7 +150,7 @@ async function test() {
   r = await logout({ client_id: listed, post_logout_redirect_uri: BACK,
                      state: "st-" + STAMP });
   check("GET: the registered address, followed, with state", function () {
-    assert.strictEqual(r.status, 302, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.FOUND, r.raw.slice(0, 200));
     assert.strictEqual(r.location, BACK + "?state=st-" + STAMP);
   });
   r = await send(base + R + "/oauth2/logout", { method: "POST",
@@ -159,7 +160,7 @@ async function test() {
                                 state: "p" }).toString() });
   check("POST (section 2) with no session cookie is ASKED — a cross-site POST " +
         "looks exactly like this", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
     assert.ok(/name="confirm_for"/.test(r.raw), r.raw.slice(0, 300));
   });
   const fields = {};
@@ -176,14 +177,14 @@ async function test() {
     body: new URLSearchParams(fields).toString() });
   check("and the page's own form returns to the registered address with " +
         "state", function () {
-    assert.strictEqual(r.status, 302, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.FOUND, r.raw.slice(0, 200));
     assert.strictEqual(r.location, BACK + "?state=p");
   });
   r = await logout({ client_id: listed,
                      post_logout_redirect_uri: RP + "/elsewhere" });
   check("an address the client did not register is not followed, and the " +
         "page says so", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
     assert.strictEqual(r.location, "");
     // #1302 reworded the box; the 2026-11-05 consistency pass made it one
     // box for every unfollowed return, in the present tense: "…is not one
@@ -202,7 +203,7 @@ async function test() {
     if (product) {
       assert.strictEqual(r.location, "", r.raw.slice(0, 200));
     } else {
-      assert.strictEqual(r.status, 302, r.raw.slice(0, 200));
+      assert.strictEqual(r.status, HttpStatus.FOUND, r.raw.slice(0, 200));
       assert.strictEqual(r.location, BACK);
     }
   });
@@ -217,14 +218,14 @@ async function test() {
   r = await logout({ id_token_hint: "eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJ4In0." +
                                     "c2lnbmF0dXJl" });
   check("is refused, as a page", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 200));
     assert.ok(/text\/html/.test(r.headers.get("content-type") || ""));
   });
 
   log.info("=== e. nowhere to return ===");
   r = await logout({});
   check("a page saying so, and no \"mock\" in it", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
     assert.ok(/text\/html/.test(r.headers.get("content-type") || ""));
     assert.ok(!/mock/i.test(r.raw), r.raw.slice(0, 200));
   });

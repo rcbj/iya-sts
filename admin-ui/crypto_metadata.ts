@@ -185,6 +185,7 @@
 
 import app = require('../common/app');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 // THE BBS SUITE (this service's own since #663), REQUIRED AT FIRST USE
 // (#348): it requires `jsonld` at its top, and together they are resident
 // memory in every request worker that never issues or verifies a BBS
@@ -4899,7 +4900,8 @@ class CryptoMetadata {
     const action = String(b.action || '').trim();
     if (action !== 'rotate' && action !== 'emergency') {
       log.debug("Leaving CryptoMetadata.keysAction(). Unknown action.");
-      return { ok: false, errorCode: 'STS-ADMIN-0012', status: 400,
+      return { ok: false, errorCode: 'STS-ADMIN-0012', status:
+        HttpStatus.BAD_REQUEST,
                errors: ['The action "' + action + '" is not one of export, ' +
                         'rotate and emergency.'] };
     }
@@ -4925,7 +4927,8 @@ class CryptoMetadata {
     if (!answer.ok) {
       log.debug("Leaving CryptoMetadata.keysAction(). Refused.");
       return { ok: false, errorCode: answer.errorCode,
-               status: answer.status || 400, errors: [answer.why] };
+               status: answer.status || HttpStatus.BAD_REQUEST, errors: [answer
+                 .why] };
     }
     log.debug("Leaving CryptoMetadata.keysAction(). " + answer.runId);
     return {

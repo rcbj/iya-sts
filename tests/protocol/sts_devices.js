@@ -128,6 +128,7 @@ const names = require("./random_username.js");
 const PORTAL_SIGNIN = require("./portal_signin.js");
 const registry = require("./sts_applications.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -197,7 +198,7 @@ async function hop(method, url, json) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await hop("POST", url, payload || {});
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -207,7 +208,8 @@ async function ok(url, payload, what) {
 async function refused(url, payload, what) {
   log.debug("Entering refused().");
   const r = await hop("POST", url, payload || {});
-  assert.ok(r.status === 400 && r.json && r.json.ok === false &&
+  assert.ok(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+    .ok === false &&
             (r.json.errors || []).length,
     "POST " + url + " should have refused " + what + "; it answered " +
     r.status + " " + r.text.slice(0, 400));
@@ -218,7 +220,8 @@ async function refused(url, payload, what) {
 async function read(path) {
   log.debug("Entering read(). " + path);
   const r = await hop("GET", api + path);
-  assert.strictEqual(r.status, 200, "GET " + path + " answered " + r.status +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET " + path + " answered " + r
+    .status +
                      " " + r.text.slice(0, 300));
   log.debug("Leaving read().");
   return r.json;
@@ -315,7 +318,7 @@ async function portalSignIn(who, where) {
   const client = await PORTAL_SIGNIN.signInToThePortal(base, who, null,
                                                        { password: PASSWORD });
   const drawn = await client.draw("/portal/devices");
-  assert.strictEqual(drawn.status, 200, "the signed-in page: " +
+  assert.strictEqual(drawn.status, HttpStatus.OK, "the signed-in page: " +
                      drawn.status + " " + JSON.stringify(drawn.json)
                        .slice(0, 300));
   const doors = {};
@@ -418,7 +421,7 @@ async function refusedAs(code, path, payload, what) {
   const r = await hop("POST", api + path, payload || {});
   const after = await codesSettle(code, before + 1);
   check("18. refused, recorded " + code + ": " + what, function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.ok(r.json && r.json.ok === false, r.text.slice(0, 300));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.text), r.text.slice(0, 300));
     assert.ok(after > before, code + " " + before + " -> " + after);
@@ -437,7 +440,7 @@ async function enrolmentCodes(b) {
     const r = await b.go("POST", R + "/portal/devices/challenge",
                          JSON.stringify({ purpose: "key" }),
                          "application/json");
-    assert.strictEqual(r.status, 200, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
     return r.json;
   };
   const prove = function (who, body) {
@@ -449,7 +452,8 @@ async function enrolmentCodes(b) {
     const r = await send();
     const after = await codesSettle(code, before + 1);
     check("7b. refused 400, recorded " + code + ": " + what, function () {
-      assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+        300));
       assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.text), r.text.slice(0, 300));
       assert.ok(after > before, code + " " + before + " -> " + after);
     });
@@ -640,7 +644,8 @@ async function compromisedRefused(token, dpopKey) {
   const after = await codesSettle("STS-DEVICE-0038", before + 1);
   check("19. a request from a compromised device is refused, recorded " +
         "STS-DEVICE-0038, with no code in the answer", function () {
-    assert.ok(refusedNow.status >= 400, refusedNow.status + " " +
+    assert.ok(refusedNow.status >= HttpStatus.BAD_REQUEST, refusedNow.status +
+              " " +
               refusedNow.text.slice(0, 300));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(refusedNow.text), refusedNow.text);
     assert.ok(after > before, "STS-DEVICE-0038 " + before + " -> " + after);
@@ -657,7 +662,7 @@ async function compromisedRefused(token, dpopKey) {
   }
   check("19. with devices.refuseCompromised off the same request is issued",
         function () {
-    assert.strictEqual(issued.status, 200, issued.text.slice(0, 300));
+    assert.strictEqual(issued.status, HttpStatus.OK, issued.text.slice(0, 300));
   });
   log.debug("Leaving compromisedRefused().");
 }
@@ -885,8 +890,9 @@ async function test() {
   check("a challenge, bound to the sign-on session the token was issued " +
         "on; a form body refused",
         function () {
-    assert.strictEqual(notJson.status, 415, notJson.text.slice(0, 200));
-    assert.strictEqual(issued.status, 200, issued.text.slice(0, 300));
+    assert.strictEqual(notJson.status, HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                       notJson.text.slice(0, 200));
+    assert.strictEqual(issued.status, HttpStatus.OK, issued.text.slice(0, 300));
     assert.strictEqual(issued.json.typ, "device-key-proof+jwt");
     assert.ok(/\/portal\/devices$/.test(issued.json.audience),
               issued.json.audience);
@@ -905,7 +911,8 @@ async function test() {
     "application/json");
   check("the proof registers a device, portal-enrolled and self-asserted; " +
         "the challenge is answered once", function () {
-    assert.strictEqual(proved.status, 201, proved.text.slice(0, 400));
+    assert.strictEqual(proved.status, HttpStatus.CREATED, proved.text.slice(0,
+      400));
     const d = proved.json.device;
     assert.strictEqual(d.enrolment.method, "portal");
     assert.strictEqual(d.label, "Owner phone");
@@ -914,7 +921,8 @@ async function test() {
     assert.strictEqual(d.keys[0].attestation.level, "self-asserted");
     assert.strictEqual(d.keys[0].thumbprint,
                        thumbprint(phone.publicKey.export({ format: "jwk" })));
-    assert.strictEqual(replayed.status, 400, replayed.text.slice(0, 200));
+    assert.strictEqual(replayed.status, HttpStatus.BAD_REQUEST, replayed.text
+      .slice(0, 200));
   });
   await enrolmentCodes(b);
 
@@ -930,7 +938,8 @@ async function test() {
     body: est.requestBody(Buffer.from(csr.der)),
     headers: { "Content-Type": "application/pkcs10" },
     basic: [OWNER, PASSWORD] });
-  assert.strictEqual(enrolled.status, 200, "EST device enrolment answered " +
+  assert.strictEqual(enrolled.status, HttpStatus.OK,
+                     "EST device enrolment answered " +
                      enrolled.status + " " + String(enrolled.body)
                        .slice(0, 300));
   const certificate = new crypto.X509Certificate(est.parseCertsOnly(
@@ -996,8 +1005,8 @@ async function test() {
            JSON.stringify([before, afterCount]));
   check("a DPoP proof by a registered key, and the EST device certificate " +
         "over mutual TLS, each recognise their device", function () {
-    assert.strictEqual(bound.status, 200, boundText.slice(0, 300));
-    assert.strictEqual(mutual.status, 200, String(mutual.body)
+    assert.strictEqual(bound.status, HttpStatus.OK, boundText.slice(0, 300));
+    assert.strictEqual(mutual.status, HttpStatus.OK, String(mutual.body)
       .slice(0, 300));
     assert.ok(dpopLinked, "the DPoP device was not linked to " + HOST);
     assert.ok(estLinked, "the EST device was not linked to " + HOST);
@@ -1010,7 +1019,7 @@ async function test() {
   try {
     const again = await b.go("POST", R + "/portal/devices/challenge",
                              JSON.stringify({}), "application/json");
-    productRefusal = again.status === 200
+    productRefusal = again.status === HttpStatus.OK
       ? await b.go("POST", R + "/portal/devices/proof",
           JSON.stringify({ challenge: again.json.challenge,
             proof: keyProof(crypto.generateKeyPairSync("ec",
@@ -1028,7 +1037,7 @@ async function test() {
     assert.ok(unattested >= 1, "STS-DEVICE-0024 rows: " + unattested);
   });
   check("product refuses a key proof with no attestation", function () {
-    assert.strictEqual(productRefusal.status, 400,
+    assert.strictEqual(productRefusal.status, HttpStatus.BAD_REQUEST,
                        productRefusal.text.slice(0, 300));
     assert.ok(/attestation/.test(productRefusal.json.error_description),
               productRefusal.text.slice(0, 300));
@@ -1098,7 +1107,7 @@ async function test() {
                        CAEP + "risk-level-change", CAEP + "credential-change",
                        RISC + "credential-compromise",
                        RISC + "sessions-revoked"] });
-  assert.ok(made.status === 200 || made.status === 201,
+  assert.ok(made.status === HttpStatus.OK || made.status === HttpStatus.CREATED,
             "a poll stream: " + made.status + " " + made.text.slice(0, 300));
   const streamId = made.json.stream_id;
   // A poll ACKs what it reads, so every SET drained is POOLED here and each
@@ -1112,7 +1121,8 @@ async function test() {
     for (let round = 0; round < 10; round += 1) {
       const r = await ssf("POST", "/ssf/poll", { stream_id: streamId,
         returnImmediately: true, maxEvents: 100 });
-      assert.strictEqual(r.status, 200, "poll: " + r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, "poll: " + r.text.slice(0,
+        300));
       const sets = r.json.sets || {};
       const jtis = Object.keys(sets);
       jtis.forEach(function (jti) {
@@ -1145,7 +1155,7 @@ async function test() {
   const declaredOnly = await tokenOf(MDM, "device:compliance", api);
   check("declared but not in DEVICE_COMPLIANCE, the feed is still refused " +
         "(#309)", function () {
-    assert.strictEqual(declaredOnly.status, 400,
+    assert.strictEqual(declaredOnly.status, HttpStatus.BAD_REQUEST,
                        JSON.stringify(declaredOnly.json));
     assert.strictEqual(declaredOnly.json.error, "invalid_scope");
   });
@@ -1155,10 +1165,11 @@ async function test() {
   const feedGrant = await tokenOf(MDM, "device:compliance", api);
   check("device:compliance is issued only to a client that declares it " +
         "and holds DEVICE_COMPLIANCE", function () {
-    assert.strictEqual(notDeclared.status, 400,
+    assert.strictEqual(notDeclared.status, HttpStatus.BAD_REQUEST,
                        JSON.stringify(notDeclared.json));
     assert.strictEqual(notDeclared.json.error, "invalid_scope");
-    assert.strictEqual(feedGrant.status, 200, JSON.stringify(feedGrant.json));
+    assert.strictEqual(feedGrant.status, HttpStatus.OK, JSON.stringify(feedGrant
+      .json));
     assert.strictEqual(feedGrant.json.scope, "device:compliance");
   });
   const feed = async function (token, payload) {
@@ -1195,8 +1206,10 @@ async function test() {
   check("the feed applies a batch by key thumbprint and by certificate, " +
         "refuses an unknown device alone, and an admin:write token is " +
         "refused there", function () {
-    assert.strictEqual(asAdmin.status, 403, asAdmin.text.slice(0, 300));
-    assert.strictEqual(reported.status, 200, reported.text.slice(0, 400));
+    assert.strictEqual(asAdmin.status, HttpStatus.FORBIDDEN, asAdmin.text
+      .slice(0, 300));
+    assert.strictEqual(reported.status, HttpStatus.OK, reported.text.slice(0,
+      400));
     assert.strictEqual(reported.json.applied, 2);
     assert.strictEqual(reported.json.refused, 1);
     assert.strictEqual(reported.json.results[0].id, laptop.device.id);
@@ -1236,9 +1249,10 @@ async function test() {
   const fedShown = await read("/devices?device=" + laptop.device.id);
   check("there is no test control, even in development: the feed under " +
         "its scope sets compliance", function () {
-    assert.strictEqual(control.status, 404, control.text.slice(0, 300));
+    assert.strictEqual(control.status, HttpStatus.NOT_FOUND, control.text
+      .slice(0, 300));
     assert.ok(/Cannot POST /.test(control.text), control.text.slice(0, 300));
-    assert.strictEqual(fed.status, 200, fed.text.slice(0, 300));
+    assert.strictEqual(fed.status, HttpStatus.OK, fed.text.slice(0, 300));
     assert.strictEqual(fed.json.applied, 1);
     assert.strictEqual(fedShown.device.compliance, "not-compliant");
     assert.strictEqual(fedShown.device.complianceChange.source, "mdm");
@@ -1250,7 +1264,7 @@ async function test() {
     log.debug("Entering crlOf().");
     const r = await est.send({ method: "GET",
                                url: base + "/pki/crl/" + REALM + "/est" });
-    assert.strictEqual(r.status, 200, "the EST CRL: " + r.status);
+    assert.strictEqual(r.status, HttpStatus.OK, "the EST CRL: " + r.status);
     log.debug("Leaving crlOf().");
     return est.crlSerials(r.body).map(function (s) {
       return String(s).toLowerCase().replace(/^0+/, "");
@@ -1307,7 +1321,8 @@ async function test() {
   check("a token bound by DPoP to the application's own device key names " +
         "the device (device_id), and its one cnf names the same key by its " +
         "thumbprint", function () {
-    assert.strictEqual(boundAgain.status, 200, JSON.stringify(boundJson));
+    assert.strictEqual(boundAgain.status, HttpStatus.OK, JSON
+      .stringify(boundJson));
     assert.strictEqual(boundClaims.device_id, dpopDevice.device.id,
                        JSON.stringify(boundClaims));
     assert.deepStrictEqual(boundClaims.cnf, { jkt: dpopJkt });
@@ -1330,9 +1345,10 @@ async function test() {
                               "/.well-known/openid-configuration");
   check("no device, no device_id; introspection repeats it; discovery " +
         "lists device_id and the compliant-device acr", function () {
-    assert.strictEqual(unbound.status, 200, JSON.stringify(unboundJson));
+    assert.strictEqual(unbound.status, HttpStatus.OK, JSON
+      .stringify(unboundJson));
     assert.strictEqual(unboundClaims.device_id, undefined);
-    assert.strictEqual(introspected.status, 200,
+    assert.strictEqual(introspected.status, HttpStatus.OK,
                        JSON.stringify(introspection));
     assert.strictEqual(introspection.active, true);
     assert.strictEqual(introspection.device_id, dpopDevice.device.id);
@@ -1373,8 +1389,10 @@ async function test() {
   check("with devices.requireCompliantDevice on, a token from a " +
         "not-compliant device is refused and one from a compliant device " +
         "issued", function () {
-    assert.ok(refusedBound.status >= 400, "refused: " + refusedBound.status);
-    assert.strictEqual(issuedBound.status, 200, JSON.stringify(issuedJson));
+    assert.ok(refusedBound.status >= HttpStatus.BAD_REQUEST, "refused: " +
+              refusedBound.status);
+    assert.strictEqual(issuedBound.status, HttpStatus.OK, JSON
+      .stringify(issuedJson));
   });
   const required = await codesSettle("STS-DEVICE-0037", 1);
   check("the refusal is recorded STS-DEVICE-0037, the device-required rule",

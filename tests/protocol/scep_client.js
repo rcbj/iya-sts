@@ -39,6 +39,7 @@ const forge = require("node-forge");
 
 const log = require("bunyan").createLogger({ name: "scep_client",
   level: process.env.LOG_LEVEL || "info" });
+const HttpStatus = require('../../common/http_status');
 
 const asn1 = forge.asn1;
 
@@ -532,7 +533,7 @@ async function getCaCert(base) {
   log.debug("Entering getCaCert().");
   const r = await http(base + "?operation=GetCACert");
   let parsed = { certificates: [], crls: [] };
-  if (r.status === 200) {
+  if (r.status === HttpStatus.OK) {
     parsed = certsOnly(r.body);
   }
   // The RA certificate is the one whose key may encrypt: keyEncipherment and

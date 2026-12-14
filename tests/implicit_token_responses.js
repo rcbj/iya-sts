@@ -75,6 +75,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'implicit_token_responses',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -674,7 +675,7 @@ function childMain() {
         const none = TOKEN_TYPES.every(function (one) {
           return types.indexOf(one) < 0;
         });
-        note(r.status === 200 && (waived ? advertised : none) &&
+        note(r.status === HttpStatus.OK && (waived ? advertised : none) &&
              grants.indexOf('implicit') >= 0 &&
              types.indexOf('id_token') >= 0,
              'E1. ' + name + ' ' + doc + ': the token types are ' +
@@ -691,13 +692,13 @@ function childMain() {
     };
     const idOnly = await registerOver('BCP', { grant_types: ['implicit'],
                                                response_types: ['id_token'] });
-    note(idOnly.status === 201,
+    note(idOnly.status === HttpStatus.CREATED,
          'E2. BCP: POST /oauth2/register for id_token with implicit is 201',
          idOnly.status + ' ' + idOnly.text.slice(0, 300));
     const codeOnly = await registerOver('BCP', {
       grant_types: ['authorization_code', 'implicit'],
       response_types: ['code'] });
-    note(codeOnly.status === 400 && codeOnly.json &&
+    note(codeOnly.status === HttpStatus.BAD_REQUEST && codeOnly.json &&
          codeOnly.json.error === 'invalid_client_metadata',
          'E3. BCP: and for code alone with implicit, 400 ' +
          'invalid_client_metadata', codeOnly.status + ' ' +
@@ -705,13 +706,13 @@ function childMain() {
     const tokenOff = await registerOver('BCP', {
       grant_types: ['authorization_code', 'implicit'],
       response_types: ['code id_token token'] });
-    note(tokenOff.status === 400,
+    note(tokenOff.status === HttpStatus.BAD_REQUEST,
          'E4. BCP: code id_token token is refused at registration',
          tokenOff.status + ' ' + tokenOff.text.slice(0, 300));
     const tokenEmpty = await registerOver('BCP_ON', {
       grant_types: ['authorization_code', 'implicit'],
       response_types: ['code', 'code id_token token'] });
-    note(tokenEmpty.status === 400 && tokenEmpty.json &&
+    note(tokenEmpty.status === HttpStatus.BAD_REQUEST && tokenEmpty.json &&
          tokenEmpty.json.error === 'invalid_client_metadata',
          'G6. BCP_ON: with the dynamic-registration list empty a token type ' +
          'is refused invalid_client_metadata over HTTP',
@@ -720,7 +721,7 @@ function childMain() {
       grant_types: ['authorization_code', 'implicit'],
       response_types: ['code', 'code id_token token', 'id_token token',
                        'code token'] });
-    note(tokenOn.status === 201,
+    note(tokenOn.status === HttpStatus.CREATED,
          'E5. BCP_DYN: and accepted with the setting on and the types ' +
          'listed for self-registration',
          tokenOn.status + ' ' + tokenOn.text.slice(0, 300));
@@ -746,7 +747,7 @@ function childMain() {
     if (tokenOn.json && tokenOn.json.client_id) {
       const on = await askFor('BCP_DYN', tokenOn.json.client_id,
                               'id_token token');
-      note(on.status < 500 &&
+      note(on.status < HttpStatus.INTERNAL_SERVER_ERROR &&
            !/unsupported_response_type|unauthorized_client/.test(
              on.text + String(on.headers.location || '')),
            'E6. BCP_DYN: GET /oauth2/authorize?response_type=id_token token ' +
@@ -785,7 +786,7 @@ function childMain() {
       ? realms.run(realms.get(made.BCP_DYN1.id), function () {
         return listed(one.json.client_id);
       }) : null;
-    note(one.status === 201 &&
+    note(one.status === HttpStatus.CREATED &&
          JSON.stringify(recorded) === '["id_token token"]',
          'G8. BCP_DYN1: registering id_token token, the one listed, is 201 ' +
          'and records it', one.status + ' ' + JSON.stringify(recorded) + ' ' +
@@ -803,7 +804,7 @@ function childMain() {
         grant_types: ['authorization_code', 'implicit'],
         response_types: ['code', 'id_token token', 'code token'] }, base),
         bearer);
-      note(wider.status === 400 && wider.json &&
+      note(wider.status === HttpStatus.BAD_REQUEST && wider.json &&
            wider.json.error === 'invalid_client_metadata',
            'G9. an RFC 7592 update asking for code token, not listed, is ' +
            'invalid_client_metadata', wider.status + ' ' +
@@ -814,7 +815,7 @@ function childMain() {
       const after = realms.run(realms.get(made.BCP_DYN1.id), function () {
         return listed(one.json.client_id);
       });
-      note(narrower.status === 200 && after.length === 0,
+      note(narrower.status === HttpStatus.OK && after.length === 0,
            'G10. and an update to code alone replaces the attribute with ' +
            'nothing', narrower.status + ' ' + JSON.stringify(after) + ' ' +
            narrower.text.slice(0, 200));
@@ -947,7 +948,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       // Fourteen realms and the default one: over realms.maxCount's ten.
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', ITR_ROOT: ROOT, ITR_OUT: out,

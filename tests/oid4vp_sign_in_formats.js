@@ -38,6 +38,7 @@ const kit = require('./wallet_kit');
 
 const log = require('bunyan').createLogger({ name: 'oid4vp_sign_in_formats',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function childMain() {
   /* eslint-disable no-console */
@@ -91,7 +92,8 @@ function childMain() {
           m.authn.endSessionById(session.id, 'the test, tidying up');
         });
       }
-      return { ok: page.status === 303, code: page.code, page: page,
+      return { ok: page.status === HttpStatus.SEE_OTHER, code: page.code, page:
+        page,
                answered: answered, session: session };
     }
 
@@ -254,7 +256,7 @@ function childMain() {
       w.presentSdJwt(sdIssued.credential, sdHolder,
                      narrowed.requestObject.nonce, aud),
       { format: 'dc+sd-jwt' });
-    note(wrongFormat.status === 400,
+    note(wrongFormat.status === HttpStatus.BAD_REQUEST,
          '4b. an SD-JWT answering a query that was not sent is refused: the ' +
          'vp_token names a credential query this request does not have',
          wrongFormat.status + ' ' + wrongFormat.text.slice(0, 120));
@@ -264,7 +266,7 @@ function childMain() {
       w.presentSdJwt(sdIssued.credential, sdHolder,
                      narrowedAgain.requestObject.nonce, aud),
       { format: 'jwt_vc_json' });
-    note(wrongUnderId.status === 400 &&
+    note(wrongUnderId.status === HttpStatus.BAD_REQUEST &&
          /jwt_vc_json/.test(wrongUnderId.text),
          '4c. and an SD-JWT sent under the jwt_vc_json query id is refused ' +
          'for being the wrong format, not read by the other code path',
@@ -304,7 +306,7 @@ function childMain() {
     await w.respond(parentOne, prefix + kb.serialized,
                     { format: 'dc+sd-jwt' });
     const parentPage = await w.collect(parentWho, parentOne);
-    note(parentPage.status === 303 && w.sessionOf(parentWho) &&
+    note(parentPage.status === HttpStatus.SEE_OTHER && w.sessionOf(parentWho) &&
          w.sessionOf(parentWho).user.username === 'fmt-alice',
          '5a. the parent wallet\'s SD-JWT+KB shape, signed with its own ' +
          'vendored jws.js, signs in', parentPage.status + ' ' +
@@ -329,7 +331,7 @@ function childMain() {
     });
     await w.respond(jwtOne, vp.serialized, { format: 'jwt_vc_json' });
     const jwtPage = await w.collect(jwtWho, jwtOne);
-    note(jwtPage.status === 303 && w.sessionOf(jwtWho) &&
+    note(jwtPage.status === HttpStatus.SEE_OTHER && w.sessionOf(jwtWho) &&
          w.sessionOf(jwtWho).user.username === 'fmt-alice',
          '5b. and its VP JWT shape — iss, aud, nonce, iat and vp — signs in ' +
          'too', jwtPage.status + ' ' + jwtPage.code);

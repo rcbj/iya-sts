@@ -67,6 +67,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -160,7 +161,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -282,7 +283,8 @@ async function verifyResponse(r, request) {
 function refusedAs401(r, what) {
   log.debug("Entering refusedAs401().");
   check(what + " — 401 invalid_request", function () {
-    assert.strictEqual(r.status, 401, r.status + " " + r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.status + " " + r.raw
+      .slice(0, 300));
     assert.ok(/error="invalid_request"/.test(
       r.headers.get("www-authenticate") || ""),
       r.headers.get("www-authenticate"));
@@ -296,7 +298,7 @@ async function resetQuietly(key) {
   log.debug("Entering resetQuietly(). key=" + key);
   try {
     const r = await postJson(realmApi + "/config/reset", { key: key });
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       log.warn("resetting " + key + " in " + REALM + " answered " + r.status +
                " " + r.raw.slice(0, 200));
     }
@@ -345,7 +347,8 @@ async function offByDefault(token) {
   const r = await call(request);
   check("an unsigned request is answered 200, and the answer carries no " +
         "Signature", function () {
-    assert.strictEqual(r.status, 200, r.status + " " + r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.status + " " + r.raw.slice(0,
+      300));
     assert.strictEqual(r.headers.get("signature"), null);
   });
   log.debug("Leaving offByDefault().");
@@ -357,7 +360,8 @@ async function aSignedRequest(token) {
   const request = signRequest(RESOURCE, token);
   const r = await call(request);
   check("a signed request is answered 200", function () {
-    assert.strictEqual(r.status, 200, r.status + " " + r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.status + " " + r.raw.slice(0,
+      300));
   });
   check("the answer carries a sha-256 Content-Digest of its body (RFC 9530)",
         function () {
@@ -423,7 +427,7 @@ async function theSetting(token) {
       "require-requests: an unsigned request");
     const signed = await call(signRequest(RESOURCE, token));
     check("require-requests: a signed request is answered 200", function () {
-      assert.strictEqual(signed.status, 200,
+      assert.strictEqual(signed.status, HttpStatus.OK,
                          signed.status + " " + signed.raw.slice(0, 300));
     });
     await ok(realmApi + "/config/set",
@@ -435,7 +439,7 @@ async function theSetting(token) {
     const v = await verifyResponse(r, request);
     check("sign-responses: an unsigned request's answer is signed, covering " +
           "@status and the request's @method and @target-uri", function () {
-      assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
       assert.ok(v.verified, JSON.stringify(v));
       assert.ok(v.components.indexOf('"@method";req') >= 0 &&
                 v.components.indexOf('"@target-uri";req') >= 0,
@@ -454,7 +458,7 @@ async function theClientFlag(token) {
     { application: CLIENT, attribute: "oauthHttpSignedRequests",
       value: "yes" });
   check("a value other than TRUE or FALSE is refused", function () {
-    assert.strictEqual(refused.status, 400,
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST,
                        refused.status + " " + refused.raw);
     assert.strictEqual(refused.body.ok, false, refused.raw);
   });
@@ -463,7 +467,7 @@ async function theClientFlag(token) {
   const still = await call(unsigned);
   check("and it did not land: an unsigned request is still answered",
         function () {
-    assert.strictEqual(still.status, 200, still.raw.slice(0, 300));
+    assert.strictEqual(still.status, HttpStatus.OK, still.raw.slice(0, 300));
   });
   await ok(realmApi + "/applications/set",
            { application: CLIENT, attribute: "oauthHttpSignedRequests",
@@ -473,7 +477,7 @@ async function theClientFlag(token) {
                "off");
   const signed = await call(signRequest(RESOURCE, token));
   check("the client's flag: its signed request is answered 200", function () {
-    assert.strictEqual(signed.status, 200, signed.raw.slice(0, 300));
+    assert.strictEqual(signed.status, HttpStatus.OK, signed.raw.slice(0, 300));
   });
   await ok(realmApi + "/applications/set",
            { application: CLIENT, attribute: "oauthHttpSignedRequests",
@@ -555,7 +559,8 @@ async function theUnitsRefusals(token) {
                                                  components: withDigest }));
   check("g. a signed POST with a body, covering its Content-Digest, is " +
         "answered 200", function () {
-    assert.strictEqual(r.status, 200, r.status + " " + r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.status + " " + r.raw.slice(0,
+      300));
   });
   const c150 = await codeCount("STS-KEYS-0150");
   refusedAs401(await call(signRequest(RESOURCE, token,
@@ -580,7 +585,8 @@ async function theUnitsRefusals(token) {
   r = await call(signRequest(RESOURCE, token, { age: 45 }));
   check("g. a signature created 45 s ago is inside the draft's minute",
         function () {
-    assert.strictEqual(r.status, 200, r.status + " " + r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.status + " " + r.raw.slice(0,
+      300));
   });
   try {
     await ok(realmApi + "/config/set",

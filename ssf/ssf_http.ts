@@ -119,6 +119,7 @@ import mode = require('../common/mode');
 import OutboundTls = require('../common/outbound_tls');
 // The shared agent, deadline and connect timeout (#2220).
 import OutboundLimits = require('../common/outbound_limits');
+import HttpStatus = require('../common/http_status');
 
 const { URL } = nodeUrl;
 
@@ -852,7 +853,8 @@ class SsfHttp {
                                                   function (response) {
           const status = response.statusCode || 0;
           const location = response.headers.location;
-          if (status >= 300 && status < 400 && location) {
+          if (status >= HttpStatus.MULTIPLE_CHOICES &&
+              status < HttpStatus.BAD_REQUEST && location) {
             response.destroy();
             return done({ ok: false, status: status, err: '',
               description: '',
@@ -887,7 +889,8 @@ class SsfHttp {
                      'success an EMPTY 202 and a failure a small JSON ' +
                      'object, so this is not a push endpoint answering.' });
             }
-            if (status === 202 || status === 200 || status === 204) {
+            if (status === HttpStatus.ACCEPTED || status === HttpStatus.OK ||
+                status === HttpStatus.NO_CONTENT) {
               // 202 is what RFC 8935 section 2.3 specifies. 200 and 204 are
               // accepted as well and NOT silently: a receiver answering one of
               // those is very slightly wrong, the event did arrive, and a mock
@@ -896,7 +899,8 @@ class SsfHttp {
               // was.
               return done({ ok: true, status: status, err: '',
                 description: '',
-                why: status === 202 ? '' : 'it answered ' + status +
+                why: status === HttpStatus.ACCEPTED ? '' : 'it answered ' +
+                  status +
                      ' rather than the 202 RFC 8935 section 2.3 specifies. ' +
                      'The event was accepted; a stricter transmitter might ' +
                      'not have treated it as delivered.' });
@@ -912,7 +916,7 @@ class SsfHttp {
               // diagnosis — so it is carried rather than discarded.
               json = null;
             }
-            if (status === 400 && json && json.err) {
+            if (status === HttpStatus.BAD_REQUEST && json && json.err) {
               return done({ ok: false, status: status, err: String(json.err),
                 description: String(json.description || ''),
                 errorCode: 'STS-SSF-0038',
@@ -926,7 +930,8 @@ class SsfHttp {
               // A 5xx or a 429 is the receiver not coping rather than
               // refusing, which is the one kind of answer `ssf.pushRetries`
               // may try again.
-              retryable: status >= 500 || status === 429,
+              retryable: status >= HttpStatus.INTERNAL_SERVER_ERROR ||
+                status === HttpStatus.TOO_MANY_REQUESTS,
               why: 'it answered ' + status + (text
                 ? ': ' + text.slice(0, 200) : ' with no body') });
           });
@@ -1126,7 +1131,7 @@ class SsfHttp {
                         ((e && e.message) || e));
               json = null;
             }
-            if (status === 200 && json && typeof json === 'object') {
+            if (status === HttpStatus.OK && json && typeof json === 'object') {
               return done({ ok: true, status: status, json: json, why: '' });
             }
             return done({ ok: false, status: status, json: json,

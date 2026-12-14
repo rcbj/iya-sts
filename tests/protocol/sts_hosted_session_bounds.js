@@ -51,6 +51,7 @@ const urls = require("./url_match.js");
 const authnSignin = require("./authn_signin");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -183,7 +184,7 @@ function api(realm, method, p, payload) {
 async function apiOk(realm, p, payload, what) {
   log.debug("Entering apiOk(). " + p);
   const r = await api(realm, "POST", p, payload);
-  must(r.status === 200 && r.body && r.body.ok !== false,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
        (what || p) + " answered " + r.status + " " + r.raw.slice(0, 400));
   log.debug("Leaving apiOk().");
   return r.body;
@@ -300,7 +301,7 @@ function browser() {
 function sentToSignIn(r) {
   log.debug("Entering sentToSignIn().");
   log.debug("Leaving sentToSignIn().");
-  return (r.status === 302 || r.status === 303) &&
+  return (r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
     /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location);
 }
 
@@ -392,7 +393,7 @@ async function fieldsOf(identifier) {
   log.debug("Entering fieldsOf(). " + identifier);
   const r = await api(REALM, "GET", "/applications?application=" +
                       encodeURIComponent(identifier));
-  must(r.status === 200 && r.body, "reading " + identifier + ": " +
+  must(r.status === HttpStatus.OK && r.body, "reading " + identifier + ": " +
        r.status + " " + r.raw.slice(0, 300));
   const app = r.body.application || (r.body.page &&
     r.body.page.application) || r.body;
@@ -426,7 +427,7 @@ async function authorize(b, client, redirect, extra) {
 function answeredWithCode(r, redirect) {
   log.debug("Entering answeredWithCode().");
   log.debug("Leaving answeredWithCode().");
-  return (r.status === 302 || r.status === 303) &&
+  return (r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
     urls.isAt(r.location, redirect) && /[?&]code=/.test(r.location);
 }
 
@@ -461,13 +462,13 @@ async function test() {
   let now = await fieldsOf(CONSOLE);
   await check("7. a confirmed different number is stored and read back",
               async function () {
-    expect(r.status === 200, r.status + " " + r.raw.slice(0, 300));
+    expect(r.status === HttpStatus.OK, r.status + " " + r.raw.slice(0, 300));
     expect(first(now.oauthMaxAuthAgeS) === "7200",
            JSON.stringify(now.oauthMaxAuthAgeS));
   });
   r = await setAttr(CONSOLE, "oauthMaxAuthAgeS", "7200");
   await check("7. an unchanged value needs no confirm", async function () {
-    expect(r.status === 200, r.status + " " + r.raw.slice(0, 300));
+    expect(r.status === HttpStatus.OK, r.status + " " + r.raw.slice(0, 300));
   });
 
   log.info("=== 8. the refusals ===");
@@ -490,7 +491,8 @@ async function test() {
     const after = await fieldsOf(app);
     await check(what + " is refused 400, " + code + " recorded, the stored " +
                 "value kept and no code sent", async function () {
-      expect(got.status === 400, got.status + " " + got.raw.slice(0, 300));
+      expect(got.status === HttpStatus.BAD_REQUEST, got.status + " " + got.raw
+        .slice(0, 300));
       expect(recorded, "no " + code + " row");
       expect(first(after[readBack]) === kept,
              readBack + "=" + JSON.stringify(after[readBack]) + " not " +
@@ -508,7 +510,7 @@ async function test() {
   await check("8g. removing the bound is refused — at the request schema, " +
               "since it is no multi-valued attribute (STS-API-0009) — and " +
               "the stored value kept", async function () {
-    expect(removed.status === 400, removed.status + " " +
+    expect(removed.status === HttpStatus.BAD_REQUEST, removed.status + " " +
            removed.raw.slice(0, 300));
     expect(removeRecorded, "no STS-API-0009 row");
     expect(first(afterRemove.oauthRefreshTokenTtlS) === ttl,
@@ -526,7 +528,7 @@ async function test() {
   await check("9. a mixed save without confirm is refused (STS-REG-0368) " +
               "and writes NOTHING — neither the description nor the bound",
               async function () {
-    expect(partial.status === 400, partial.status + " " +
+    expect(partial.status === HttpStatus.BAD_REQUEST, partial.status + " " +
            partial.raw.slice(0, 300));
     expect(recorded9, "no STS-REG-0368 row");
     expect(first(afterPartial.description) === oldDesc,
@@ -539,7 +541,8 @@ async function test() {
       oauthMaxAuthAgeS: "1800", description: "hosted bound " + STAMP } });
   const afterBoth = await fieldsOf(CONSOLE);
   await check("9e. the same save with confirm writes both", async function () {
-    expect(both.status === 200, both.status + " " + both.raw.slice(0, 300));
+    expect(both.status === HttpStatus.OK, both.status + " " + both.raw.slice(0,
+      300));
     expect(first(afterBoth.description) === "hosted bound " + STAMP,
            JSON.stringify(afterBoth.description));
     expect(first(afterBoth.oauthMaxAuthAgeS) === "1800",
@@ -571,7 +574,8 @@ async function test() {
                 { client: client, scope: "openid" }, "consented openid");
   }
   r = await setAttr(PORTAL, "oauthMaxAuthAgeS", "30", "1");
-  must(r.status === 200, "the portal's bound of 30s: " + r.status + " " +
+  must(r.status === HttpStatus.OK, "the portal's bound of 30s: " + r.status +
+       " " +
        r.raw.slice(0, 300));
   const portalRedirect = realmBase(REALM) + "/portal/callback";
   const b = browser();
@@ -584,7 +588,8 @@ async function test() {
     new URL(start.location, realmBase(REALM) + "/").toString(),
     { action: "login", username: USER, password: PASSWORD }, b.jar,
     { ignoreOffer: true, headers: { "User-Agent": AGENT } });
-  must(signed.status === 303, "the sign-in: " + signed.status + " " +
+  must(signed.status === HttpStatus.SEE_OTHER, "the sign-in: " + signed.status +
+       " " +
        String(signed.text || "").slice(0, 300));
   const fresh = await authorize(b, PORTAL, portalRedirect);
   await check("2c. a fresh sign-on session is answered a code for the " +

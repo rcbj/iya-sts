@@ -53,6 +53,7 @@
 // ===========================================================================
 
 const assert = require("assert");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -154,7 +155,7 @@ async function lookup(address) {
   log.debug("Entering lookup(). " + address);
   const r = await api("GET", "/admin-api/risk?address=" +
                       encodeURIComponent(address));
-  assert.strictEqual(r.status, 200, "GET /admin-api/risk answered " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET /admin-api/risk answered " +
                      r.status + " " + r.text.slice(0, 300));
   log.debug("Leaving lookup().");
   return r.body;
@@ -173,7 +174,7 @@ async function theView(consoleClient) {
   const r = await api("GET", "/admin-api/risk");
   check("GET /admin-api/risk lists every dataset and names its store",
         function () {
-          assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
           const ids = r.body.datasets.map(function (d) {
             return d.dataset;
           });
@@ -189,7 +190,7 @@ async function theView(consoleClient) {
   log.info("  (the risk store: " + JSON.stringify(r.body.store) + ")");
   const page = await consoleClient.get("/admin/risk");
   check("Monitoring → Risk is drawn, with its lookup form", function () {
-    assert.strictEqual(page.status, 200, page.text.slice(0, 300));
+    assert.strictEqual(page.status, HttpStatus.OK, page.text.slice(0, 300));
     assert.ok(page.text.indexOf('id="risk-lookup"') >= 0,
               "no lookup form on the page");
   });
@@ -202,7 +203,8 @@ async function theView(consoleClient) {
                              "00000000-1111-4222-8333-444444444444");
   check("GET /admin-api/risk?authenticator= says why nothing is listed",
         function () {
-          assert.strictEqual(notAKey.status, 200, notAKey.text.slice(0, 300));
+          assert.strictEqual(notAKey.status, HttpStatus.OK, notAKey.text
+            .slice(0, 300));
           const a = notAKey.body.authenticatorLookup;
           assert.ok(a && a.why === "not-a-key" && a.listed === false,
                     JSON.stringify(a));
@@ -223,7 +225,8 @@ async function importAndLookUp() {
     version: "run-" + STAMP + "-a" });
   check("an operator deny list imported through the API is active",
         function () {
-          assert.strictEqual(first.status, 200, first.text.slice(0, 400));
+          assert.strictEqual(first.status, HttpStatus.OK, first.text.slice(0,
+            400));
           assert.strictEqual(first.body.rows, 5, first.text.slice(0, 400));
           assert.strictEqual(first.body.activated, true);
         });
@@ -254,7 +257,8 @@ async function aVersionIsVerified() {
     dataset: DATASET, realm: REALM, format: "ip-list", content: listOf(30),
     version: version, sha256: "0".repeat(64) });
   check("a SHA-256 that does not match is refused (400)", function () {
-    assert.strictEqual(refused.status, 400, refused.text.slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.text
+      .slice(0, 300));
     assert.ok(/SHA-256/.test(refused.body.errors[0]), refused.text);
   });
   const view = await lookup("198.18.12.34");
@@ -281,7 +285,7 @@ async function aSecondVersionThenRollback() {
     dataset: DATASET, realm: REALM, format: "ip-list", content: listOf(20),
     version: "run-" + STAMP + "-b" });
   check("a second version is active", function () {
-    assert.strictEqual(second.status, 200, second.text.slice(0, 300));
+    assert.strictEqual(second.status, HttpStatus.OK, second.text.slice(0, 300));
   });
   // Asked several times, so that in the `cluster` mode both nodes behind the
   // balancer have answered.
@@ -298,7 +302,7 @@ async function aSecondVersionThenRollback() {
   const back = await api("POST", "/admin-api/risk/rollback",
                          { dataset: DATASET, realm: REALM });
   check("rollback makes version a active again", function () {
-    assert.strictEqual(back.status, 200, back.text.slice(0, 300));
+    assert.strictEqual(back.status, HttpStatus.OK, back.text.slice(0, 300));
     assert.strictEqual(back.body.version, "run-" + STAMP + "-a");
   });
   for (let i = 0; i < 4; i++) {
@@ -322,7 +326,8 @@ async function ruleSeven() {
                             { dataset: DATASET });
   check("an unknown action is refused in the sentence the API's tests parse",
         function () {
-          assert.strictEqual(unknown.status, 400, unknown.text.slice(0, 300));
+          assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown
+            .text.slice(0, 300));
           assert.strictEqual(unknown.body.errors[0],
                              'Unknown action "explode". The 7 are: import, ' +
                              'activate, rollback, delete, reload, ' +
@@ -332,7 +337,8 @@ async function ruleSeven() {
     dataset: DATASET, realm: REALM, version: "run-" + STAMP + "-b" });
   check("a superseded version's rows are deleted, and its record stays",
         function () {
-          assert.strictEqual(deleted.status, 200, deleted.text.slice(0, 300));
+          assert.strictEqual(deleted.status, HttpStatus.OK, deleted.text
+            .slice(0, 300));
           assert.strictEqual(deleted.body.rows, 5, deleted.text);
         });
   // REMOVE ON THE ACTIVE VERSION (#1152): version a is unloaded — the
@@ -342,7 +348,8 @@ async function ruleSeven() {
     dataset: DATASET, realm: REALM, version: "run-" + STAMP + "-a" });
   check("the ACTIVE version is removed: its rows go and it is unloaded",
         function () {
-          assert.strictEqual(removed.status, 200, removed.text.slice(0, 300));
+          assert.strictEqual(removed.status, HttpStatus.OK, removed.text
+            .slice(0, 300));
           assert.strictEqual(removed.body.unloaded, true, removed.text);
         });
   for (let i = 0; i < 4; i++) {
@@ -374,7 +381,8 @@ async function ruleSeven() {
     version: "run-" + STAMP + "-a" });
   check("the removed version imported again by an administrator is loaded " +
         "and active", function () {
-          assert.strictEqual(again.status, 200, again.text.slice(0, 400));
+          assert.strictEqual(again.status, HttpStatus.OK, again.text.slice(0,
+            400));
           assert.ok(!again.body.duplicate, again.text.slice(0, 400));
           assert.strictEqual(again.body.rows, 5, again.text.slice(0, 400));
           assert.strictEqual(again.body.activated, true);
@@ -405,7 +413,8 @@ async function theTermsAreAccepted() {
                              { provider: "firehol" });
   check("POST /admin-api/risk/accept-terms records an acceptance of " +
         "FireHOL's terms", function () {
-          assert.strictEqual(accepted.status, 200, accepted.text.slice(0, 300));
+          assert.strictEqual(accepted.status, HttpStatus.OK, accepted.text
+            .slice(0, 300));
           assert.strictEqual(accepted.body.acceptance.provider, "firehol");
           assert.ok(/management API/.test(accepted.body.acceptance.acceptedVia),
                     accepted.text.slice(0, 300));
@@ -414,13 +423,14 @@ async function theTermsAreAccepted() {
                             { provider: "maxmind-geolite2" });
   check("GeoLite2's terms cannot be accepted: it is not supported",
         function () {
-          assert.strictEqual(nothing.status, 400, nothing.text.slice(0, 300));
+          assert.strictEqual(nothing.status, HttpStatus.BAD_REQUEST, nothing
+            .text.slice(0, 300));
         });
   const loaded = await api("POST", "/admin-api/risk/import", {
     dataset: "iplist.reputation", format: "ip-list",
     content: listOf(40), version: "run-" + STAMP + "-rep" });
   check("and a FireHOL-provider list then imports", function () {
-    assert.strictEqual(loaded.status, 200, loaded.text.slice(0, 400));
+    assert.strictEqual(loaded.status, HttpStatus.OK, loaded.text.slice(0, 400));
   });
   log.debug("Leaving theTermsAreAccepted().");
 }
@@ -435,7 +445,8 @@ async function theFailureHistory() {
       Buffer.from(typed + ":invalid").toString("base64") } });
   check("a SCIM Basic request with the reserved password is refused (401)",
         function () {
-          assert.strictEqual(scim.status, 401, scim.text.slice(0, 300));
+          assert.strictEqual(scim.status, HttpStatus.UNAUTHORIZED, scim.text
+            .slice(0, 300));
         });
   const after = await until("the failure to be recorded", async function () {
     const r = await api("GET", "/admin-api/risk");
@@ -526,7 +537,7 @@ async function theScoringMeasured(consoleClient) {
   const r = await api("GET", "/admin-api/risk/metrics?window=24h");
   check("GET /admin-api/risk/metrics answers the window, the signals with " +
         "their factors, and this process", function () {
-          assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
           assert.strictEqual(r.body.window, "24h", JSON.stringify(r.body));
           assert.ok(Array.isArray(r.body.signals) &&
                     r.body.signals.every(function (s) {
@@ -552,7 +563,8 @@ async function theScoringMeasured(consoleClient) {
   const page = await consoleClient.get("/admin/risk-scoring?window=24h");
   check("Monitoring → Risk Scoring is drawn, with its timeline and signals",
         function () {
-          assert.strictEqual(page.status, 200, page.text.slice(0, 300));
+          assert.strictEqual(page.status, HttpStatus.OK, page.text.slice(0,
+            300));
           assert.ok(page.text.indexOf('id="risk-timeline"') >= 0 &&
                     page.text.indexOf('id="risk-signals"') >= 0,
                     "no timeline or signals table on the page");
@@ -567,7 +579,7 @@ async function theBadge(consoleClient, admin) {
                       encodeURIComponent(admin));
   check("/admin-api/users?user= carries the person's current standing",
         function () {
-          assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
           assert.ok(r.body.risk && r.body.risk.level,
                     JSON.stringify(r.body.risk));
         });
@@ -575,7 +587,8 @@ async function theBadge(consoleClient, admin) {
                                        encodeURIComponent(admin));
   check("and their Directory → Users page opens with it, in its level's " +
         "colour", function () {
-          assert.strictEqual(page.status, 200, page.text.slice(0, 300));
+          assert.strictEqual(page.status, HttpStatus.OK, page.text.slice(0,
+            300));
           // The level's colours are its class (`risk-badge rb-HIGH`), not
           // a style attribute, since the console allows no inline style.
           const at = page.text.indexOf('class="risk-badge rb-' +

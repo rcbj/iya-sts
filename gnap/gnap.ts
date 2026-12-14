@@ -103,6 +103,7 @@ import zcap = require('./token_zcap');
 import signals = require('./gnap_signals');
 import gnapCells = require('./gnap_cells');
 import GnapModel = require('./gnap_model');
+import HttpStatus = require('../common/http_status');
 
 type Req = import('express').Request;
 type Res = import('express').Response;
@@ -208,13 +209,13 @@ class GnapRoutes {
   private sendResult(res: Res, result: any, setId: string): void {
     const { log } = this.deps;
     log.debug("Entering GnapRoutes.sendResult().");
-    if (result.status === 204) {
-      res.status(204).set('Cache-Control', 'no-store').end();
+    if (result.status === HttpStatus.NO_CONTENT) {
+      res.status(HttpStatus.NO_CONTENT).set('Cache-Control', 'no-store').end();
       log.debug("Leaving GnapRoutes.sendResult().");
       return;
     }
     GnapModel.hold(setId, result.body, setId);
-    res.status(result.status || 200)
+    res.status(result.status || HttpStatus.OK)
        .type('application/json')
        .set('Cache-Control', 'no-store')
        .send(JSON.stringify(result.body));
@@ -231,8 +232,10 @@ class GnapRoutes {
     errorCodes.mark(res,
                     errorCodes.codeOf(result) || result.errorCode ||
                     fallbackCode);
-    const status = rsFacing ? (result.status === 404 ? 404 : 400)
-      : (result.status || STATUS_FOR[result.gnapError] || 400);
+    const status = rsFacing ? (result.status === HttpStatus.NOT_FOUND ?
+                               HttpStatus.NOT_FOUND : HttpStatus.BAD_REQUEST)
+      : (result.status || STATUS_FOR[result.gnapError] ||
+         HttpStatus.BAD_REQUEST);
     log.debug("Leaving GnapRoutes.refuse().");
     // error-code: none — the response was marked on the first line of refuse() with the result's own code or the caller's fallback.
     return this.gnapError(res, status, result.gnapError || 'invalid_request',
@@ -268,7 +271,8 @@ class GnapRoutes {
     log.debug("Entering GnapRoutes.offCheck().");
     if (config.value('gnap.enabled') === false) {
       errorCodes.mark(res, 'STS-GNAP-0161');
-      this.gnapError(res, 404, 'request_denied', 'GNAP is turned off in ' +
+      this.gnapError(res, HttpStatus.NOT_FOUND, 'request_denied',
+                     'GNAP is turned off in ' +
                      'this trust realm (gnap.enabled).');
       log.debug("Leaving GnapRoutes.offCheck().");
       return true;
@@ -286,7 +290,8 @@ class GnapRoutes {
                                          AS_PARAMS);
     if (!named.ok) {
       errorCodes.mark(res, 'STS-GNAP-0162');
-      this.gnapError(res, 400, 'invalid_request', named.detail);
+      this.gnapError(res, HttpStatus.BAD_REQUEST, 'invalid_request', named
+        .detail);
       log.debug("Leaving GnapRoutes.asFrom().");
       return { answered: true };
     }
@@ -376,7 +381,7 @@ class GnapRoutes {
       }
       const document = grants.capabilities(req, asId);
       GnapModel.hold('discovery', document, 'discovery');
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify(document, null, 2));
       log.debug("Leaving GNAP discovery.");
@@ -439,7 +444,7 @@ class GnapRoutes {
         self.deps.loadStatusList().aggregationUri(base);
       document.biscuit_revocation_endpoint = base + BISCUIT_REVOCATIONS_PATH;
       GnapModel.hold('rs-discovery', document, 'RS-facing discovery');
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify(document, null, 2));
       log.debug("Leaving RS-facing discovery.");
@@ -616,7 +621,7 @@ class GnapRoutes {
       const material = await tokens.publicMaterialAsync(
         grants.realmBase(req));
       GnapModel.hold('keys', material, 'GET /gnap/keys');
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify(material, null, 2));
       log.debug("Leaving GET /gnap/keys.");
@@ -634,7 +639,7 @@ class GnapRoutes {
           await tokens.zcapKeys(grants.realmBase(req)));
       GnapModel.hold('zcap-controller', document,
                      'GET /gnap/zcap/controller');
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify(document, null, 2));
       log.debug("Leaving GET /gnap/zcap/controller.");
@@ -667,7 +672,7 @@ class GnapRoutes {
         log.error(errorCodes.tag('STS-GNAP-0751') + 'gnap: the revoked ' +
                   'biscuits could not be listed: ' + ((e && e.message) || e));
         errorCodes.mark(res, 'STS-GNAP-0751');
-        res.status(500).type('text/plain')
+        res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('text/plain')
            .send('The revocation list could not be built.\n');
         log.debug("Leaving GET " + BISCUIT_REVOCATIONS_PATH + ". Failed.");
         return;
@@ -678,7 +683,7 @@ class GnapRoutes {
       const list = { revocation_ids: ids, ttl: ttl };
       GnapModel.hold('biscuit-revocations', list,
                      'GET ' + BISCUIT_REVOCATIONS_PATH);
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'max-age=' + ttl)
          .send(JSON.stringify(list, null, 2));
       log.debug("Leaving GET " + BISCUIT_REVOCATIONS_PATH + ". " +

@@ -54,6 +54,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({
   name: 'federation_signout', level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -402,7 +403,8 @@ function childMain() {
       for (let hop = 0; hop < 20; hop += 1) {
         // THE PARTNER'S SIGN-IN SCREEN, a static surface over `/authn-api`
         // since #571: signed in as its page does, its answer followed.
-        if (r.status >= 300 && r.status < 400 &&
+        if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST &&
             /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(String(r.headers.location))) {
           const at = new URL(r.headers.location, base);
           const sent = await authnScreen.submit({ port: port, ca: caPem,
@@ -415,7 +417,8 @@ function childMain() {
           r = await request('GET', sent.location);
           continue;
         }
-        if (r.status >= 300 && r.status < 400 && r.headers.location) {
+        if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST && r.headers.location) {
           const next = new URL(r.headers.location, base);
           if (next.pathname.indexOf('/realm/' + SP + '/federation/acs/') ===
               0 && !partnerJar) {
@@ -468,8 +471,9 @@ function childMain() {
     since = marks.length;
     let r1 = await request('POST', bcUri, { form: { logout_token: genuine } });
     let r2 = await request('POST', bcUri, { form: { logout_token: genuine } });
-    note(r1.status === 200 && marked(since, 'STS-FED-0122') &&
-         r2.status === 400 && r2.json && r2.json.error === 'invalid_request' &&
+    note(r1.status === HttpStatus.OK && marked(since, 'STS-FED-0122') &&
+         r2.status === HttpStatus.BAD_REQUEST && r2.json && r2.json
+           .error === 'invalid_request' &&
          marked(since, 'STS-FED-0120') &&
          /no-store/.test(String(r2.headers['cache-control'])),
          '1f. a genuine Logout Token matching nothing answers 200 (0122); ' +
@@ -537,7 +541,7 @@ function childMain() {
     for (const one of cases) {
       since = marks.length;
       const r = await request('POST', bcUri, { form: one[1] });
-      note(r.status === 400 && marked(since, one[2]), one[0],
+      note(r.status === HttpStatus.BAD_REQUEST && marked(since, one[2]), one[0],
            r.status + ' ' + r.text.slice(0, 200) + ' ' +
            JSON.stringify(marks.slice(since)));
     }
@@ -545,7 +549,8 @@ function childMain() {
     since = marks.length;
     const refusedOff = await request('POST', bcUri, { form: {
       logout_token: await partnerSigned(claims()) } });
-    note(refusedOff.status === 400 && marked(since, 'STS-FED-0123'),
+    note(refusedOff.status === HttpStatus.BAD_REQUEST && marked(since,
+      'STS-FED-0123'),
          '2j. fedAcceptSignout off refuses a genuine token (0123)',
          refusedOff.status + ' ' + refusedOff.text);
     setRel(REL, 'fedAcceptSignout', 'TRUE');
@@ -560,7 +565,8 @@ function childMain() {
     const wrongIss = await request('GET', fcUri + '?iss=' +
       encodeURIComponent('https://elsewhere.example') + '&sid=' +
       encodeURIComponent(held ? held.fedPartnerSession.sid : 'x'));
-    note(noSid.status === 400 && wrongIss.status === 400 &&
+    note(noSid.status === HttpStatus.BAD_REQUEST && wrongIss
+      .status === HttpStatus.BAD_REQUEST &&
          marked(since, 'STS-FED-0130') && !!fedSession(REL),
          '3a. no sid, and an iss that is not the partner, are refused 400 ' +
          '(0130) and end nothing', noSid.status + ' ' + wrongIss.status);
@@ -569,7 +575,7 @@ function childMain() {
       encodeURIComponent(held.fedPartnerSession.sid)) : { status: 0,
                                                           headers: {} };
     const csp = String(front.headers['content-security-policy'] || '');
-    note(front.status === 200 && held &&
+    note(front.status === HttpStatus.OK && held &&
          !inSp(function () { return authn.sessionById(held.id); }) &&
          csp.indexOf('frame-ancestors ' + base) >= 0 &&
          !/frame-ancestors 'none'/.test(csp) &&
@@ -598,7 +604,7 @@ function childMain() {
     const link = decodeHtml((/href="([^"]*end_session[^"]*|[^"]*oauth2\/logout[^"]*)"/
       .exec(out.text) || [])[1] || '');
     const asked = link ? new URL(link) : null;
-    note(out.status === 200 && asked &&
+    note(out.status === HttpStatus.OK && asked &&
          asked.searchParams.get('client_id') === CLIENT &&
          asked.searchParams.get('post_logout_redirect_uri') === slo &&
          !!asked.searchParams.get('id_token_hint') &&
@@ -613,8 +619,9 @@ function childMain() {
         REL + '?state=' + encodeURIComponent(asked.searchParams.get('state')));
       const again = await request('GET', '/realm/' + SP + '/federation/slo/' +
         REL + '?state=' + encodeURIComponent(asked.searchParams.get('state')));
-      note(back.status === 200 && /Signed out/.test(back.text) &&
-           again.status === 400 && marked(since, 'STS-FED-0134'),
+      note(back.status === HttpStatus.OK && /Signed out/.test(back.text) &&
+           again.status === HttpStatus.BAD_REQUEST && marked(since,
+             'STS-FED-0134'),
            '4c. the return from the partner is matched once; the same state ' +
            'again is refused (0134)', back.status + ' ' + again.status);
     }
@@ -642,7 +649,7 @@ function childMain() {
     spXmlCert = inSp(function () { return helpers.STS.xml.certPem; });
     const metadata = await request('GET', '/realm/' + SP +
                                    '/federation/metadata/' + SAML);
-    note(metadata.status === 200 &&
+    note(metadata.status === HttpStatus.OK &&
          metadata.text.indexOf('<md:SingleLogoutService Binding="' +
            'urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="' +
            samlSlo + '"/>') >= 0 &&
@@ -719,7 +726,8 @@ function childMain() {
 
     const signedIn = await samlSignIn('idx-one-' + MODE, '');
     held = fedSession(SAML);
-    note((signedIn.status === 200 || signedIn.status === 303) && held &&
+    note((signedIn.status === HttpStatus.OK || signedIn
+      .status === HttpStatus.SEE_OTHER) && held &&
          held.fedPartnerSession.sessionIndex === 'idx-one-' + MODE &&
          held.fedPartnerSession.nameId === NAMEID,
          '5b. a SAML sign-in keeps the partner\'s NameID and SessionIndex',
@@ -756,7 +764,7 @@ function childMain() {
     // an incident ID and the English detail as data.
     const shown = await request('GET', refusals[0][1].url.replace(base, ''),
       { headers: { 'accept-language': 'fr' } });
-    note(shown.status === 403 &&
+    note(shown.status === HttpStatus.FORBIDDEN &&
          /<html lang="fr"/.test(shown.text) &&
          shown.text.indexOf('La déconnexion du partenaire a été refusée') >
            0 &&
@@ -776,7 +784,7 @@ function childMain() {
       sessionIndex: 'idx-nobody', key: partnerKey }).url.replace(base, ''));
     const unknownAnswer = unknown.headers.location
       ? responseIn(unknown.headers.location) : null;
-    note(unknown.status === 303 && unknownAnswer &&
+    note(unknown.status === HttpStatus.SEE_OTHER && unknownAnswer &&
          unknownAnswer.verified && unknownAnswer.to === PARTNER_SLO &&
          unknownAnswer.codes.indexOf('Requester') >= 0 &&
          unknownAnswer.codes.indexOf('UnknownPrincipal') >= 0 &&
@@ -792,7 +800,8 @@ function childMain() {
     const accepted = await request('GET', valid.url.replace(base, ''));
     const answer = accepted.headers.location
       ? responseIn(accepted.headers.location) : null;
-    note(accepted.status === 303 && answer && answer.verified &&
+    note(accepted.status === HttpStatus.SEE_OTHER && answer && answer
+      .verified &&
          answer.codes[0] === 'Success' &&
          new RegExp('InResponseTo="' + valid.id + '"').test(answer.xml) &&
          heldBefore &&
@@ -802,7 +811,8 @@ function childMain() {
          accepted.status + ' ' + JSON.stringify(answer && answer.codes));
     since = marks.length;
     const replayed = await request('GET', valid.url.replace(base, ''));
-    note(replayed.status === 403 && marked(since, 'STS-FED-0120'),
+    note(replayed.status === HttpStatus.FORBIDDEN && marked(since,
+      'STS-FED-0120'),
          '5j. the same LogoutRequest again is a replay, 403 (0120)',
          replayed.status);
 
@@ -863,8 +873,10 @@ function childMain() {
                                       '/federation/slo/' + SAML + '?' + qs);
       const twice = await request('GET', '/realm/' + SP +
                                   '/federation/slo/' + SAML + '?' + qs);
-      note(confirmed.status === 200 && /confirmed/.test(confirmed.text) &&
-           twice.status === 400 && marked(since, 'STS-FED-0124'),
+      note(confirmed.status === HttpStatus.OK && /confirmed/.test(confirmed
+        .text) &&
+           twice.status === HttpStatus.BAD_REQUEST && marked(since,
+             'STS-FED-0124'),
            '5l. the partner\'s signed LogoutResponse is matched by ' +
            'InResponseTo and RelayState once; again it is refused (0124)',
            confirmed.status + ' ' + twice.status);
@@ -910,7 +922,8 @@ function childMain() {
         '/federation/slo/' + SAML + '?' + qs,
         { headers: { 'accept-language': 'fr' } });
     }
-    note(refusedOutcome.status === 200 && marked(since, 'STS-FED-0125') &&
+    note(refusedOutcome.status === HttpStatus.OK && marked(since,
+                                                           'STS-FED-0125') &&
          /<html lang="fr"/.test(refusedOutcome.text) &&
          /Déconnecté ici, mais pas chez le partenaire/
            .test(refusedOutcome.text) &&
@@ -945,7 +958,7 @@ function childMain() {
     const nothing = await request('GET', '/realm/' + SP +
       '/federation/slo/' + WSFED + '?wa=wsignoutcleanup1.0',
       { headers: { 'accept-language': 'fr' } });
-    note(wsMade.ok && nothing.status === 200 &&
+    note(wsMade.ok && nothing.status === HttpStatus.OK &&
          marked(since, 'STS-FED-0122') &&
          /<html lang="fr"/.test(nothing.text) &&
          /<h1>Rien à déconnecter<\/h1>/.test(nothing.text) &&
@@ -972,7 +985,8 @@ function childMain() {
     since = marks.length;
     const late = await samlSignIn('idx-late-' + MODE,
       new Date(Date.now() - 3600000).toISOString().replace(/\.\d{3}Z$/, 'Z'));
-    note(late.status === 401 && marked(since, 'STS-FED-0131'),
+    note(late.status === HttpStatus.UNAUTHORIZED && marked(since,
+                                                           'STS-FED-0131'),
          '6b. an assertion whose SessionNotOnOrAfter has passed starts no ' +
          'session (401, 0131)', late.status);
     inSp(function () {
@@ -1024,7 +1038,10 @@ function runMode(t, modeName) {
     clean.STS_FEDERATION_OUTBOUND_TIMEOUT_MS = '60000';
   }
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       // THE OLD DEFAULT, SET EXPLICITLY (#2491): transactions.enforce is on
       // in product, which this child runs; it drives marked operations bare.
       env: Object.assign(clean, { STS_TRANSACTIONS_ENFORCE: 'warn',

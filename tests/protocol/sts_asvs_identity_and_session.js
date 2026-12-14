@@ -51,6 +51,7 @@ const crypto = require("crypto");
 const names = require("./random_username.js");
 const authnSignin = require("./authn_signin");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -121,7 +122,8 @@ function postJson(url, payload, headers) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status >= 200 && r.status < 300 && r.body &&
+  assert.ok(r.status >= HttpStatus.OK && r
+    .status < HttpStatus.MULTIPLE_CHOICES && r.body &&
             r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
@@ -368,7 +370,7 @@ async function signIn(rb, who) {
     body: new URLSearchParams({ grant_type: "authorization_code",
       code: String(code), code_verifier: start.verifier,
       redirect_uri: "https://rp.example/" + APP + "/cb" }).toString() });
-  assert.strictEqual(t.status, 200, "tokens: " + t.raw.slice(0, 300));
+  assert.strictEqual(t.status, HttpStatus.OK, "tokens: " + t.raw.slice(0, 300));
   log.debug("Leaving signIn().");
   return { cookie: a.cookie, tokens: t.body };
 }
@@ -438,9 +440,9 @@ async function sectionB(prod) {
                              { user: who, password: row[0] });
     check("B. " + row[2], function () {
       if (row[1]) {
-        assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+        assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
       } else {
-        assert.ok(r.status >= 400, r.raw.slice(0, 200));
+        assert.ok(r.status >= HttpStatus.BAD_REQUEST, r.raw.slice(0, 200));
         assert.ok(/known by/.test(JSON.stringify(r.body.problems || [])),
                   r.raw.slice(0, 300));
       }
@@ -504,7 +506,7 @@ async function sectionD(prod) {
   check("D1. each wrong password is refused, never rate limited", function () {
     tries.forEach(function (one) {
       assert.strictEqual(one.answer.next, "refused", one.answer.text);
-      assert.notStrictEqual(one.answer.status, 429);
+      assert.notStrictEqual(one.answer.status, HttpStatus.TOO_MANY_REQUESTS);
     });
   });
   // The wait comes before the comparison and is for the failures already
@@ -561,7 +563,7 @@ async function sectionE(rb, mode) {
     id_token_hint: one.tokens.id_token, client_id: APP }).toString());
   check("E3. the signed-out session's ID Token is still usable as an " +
         "id_token_hint", function () {
-    assert.ok(hinted.status < 400, hinted.status + " " +
+    assert.ok(hinted.status < HttpStatus.BAD_REQUEST, hinted.status + " " +
               hinted.raw.slice(0, 200));
   });
   const cleared = out.headers && out.headers.get

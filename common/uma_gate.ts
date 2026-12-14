@@ -39,6 +39,7 @@
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import InstanceSlot = require('./instance_slot');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -169,7 +170,8 @@ class UmaGate {
     log.debug("Entering UmaGate.grant().");
     if (!this.offered()) {
       log.debug("Leaving UmaGate.grant(). Not offered.");
-      return Promise.resolve({ status: 400, code: 'STS-UMA-0200',
+      return Promise.resolve({ status: HttpStatus.BAD_REQUEST, code:
+                             'STS-UMA-0200',
         error: 'unsupported_grant_type',
         description: 'The UMA grant is not performed in this realm.' });
     }

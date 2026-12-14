@@ -34,6 +34,7 @@ const names = require("./random_username.js");
 const portal = require("./portal_signin.js");
 const authnSignin = require("./authn_signin.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -355,7 +356,8 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const response = await postJson(url, payload);
-  assert.ok(response.status >= 200 && response.status < 300 &&
+  assert.ok(response.status >= HttpStatus.OK && response
+    .status < HttpStatus.MULTIPLE_CHOICES &&
             response.body && response.body.ok !== false,
             "POST " + url + " should have " + what + "; it answered " +
             response.status + " " + String(response.raw).slice(0, 300));
@@ -463,7 +465,7 @@ async function test() {
   log.info("=== b. the account API index ===");
   const index = await portal.nobody(rb, "GET", "/account-api");
   check("issue and revoke are listed with no token", function () {
-    assert.strictEqual(index.status, 200, index.text.slice(0, 200));
+    assert.strictEqual(index.status, HttpStatus.OK, index.text.slice(0, 200));
     const ids = operationIds(index);
     assert.ok(ids.indexOf("issueSshCertificate") >= 0, ids.join(","));
     assert.ok(ids.indexOf("revokeSshCertificate") >= 0, ids.join(","));
@@ -482,9 +484,10 @@ async function test() {
       { publicKey: material.line, principals: [OWNER] });
     check("no token is 401 and self-service off is 403, with no error " +
           "code in either body", function () {
-      assert.strictEqual(noToken.status, 401, noToken.text.slice(0, 200));
+      assert.strictEqual(noToken.status, HttpStatus.UNAUTHORIZED, noToken.text
+        .slice(0, 200));
       assert.ok(codeFree(noToken.text), noToken.text.slice(0, 200));
-      assert.strictEqual(disabled.status, 403,
+      assert.strictEqual(disabled.status, HttpStatus.FORBIDDEN,
                          disabled.text.slice(0, 200));
       assert.ok(codeFree(disabled.text), disabled.text.slice(0, 200));
     });
@@ -495,7 +498,8 @@ async function test() {
       { publicKey: material.line, principals: ["not-" + OWNER] });
     check("an unrelated principal is refused 403, with no error code",
           function () {
-      assert.strictEqual(unowned.status, 403, unowned.text.slice(0, 200));
+      assert.strictEqual(unowned.status, HttpStatus.FORBIDDEN, unowned.text
+        .slice(0, 200));
       assert.ok(codeFree(unowned.text), unowned.text.slice(0, 200));
     });
 
@@ -508,7 +512,8 @@ async function test() {
     const krlBefore = await getBytes(rb + "/pki/ssh-user-krl/" + REALM);
     check("the certificate verifies under the published CA key, names " +
           "only the owner, and is not on the KRL yet", function () {
-      assert.strictEqual(issued.status, 200, issued.text.slice(0, 300));
+      assert.strictEqual(issued.status, HttpStatus.OK, issued.text.slice(0,
+        300));
       assert.strictEqual(issued.json.hardwareBound, false);
       assert.match(issued.json.serialHex, /^[0-9a-f]+$/);
       assert.ok(codeFree(issued.text), issued.text.slice(0, 300));
@@ -545,7 +550,7 @@ async function test() {
       assert.ok(skew >= -120n && skew <= 120n, String(skew));
       assert.strictEqual(cert.sigFormat, "ssh-ed25519");
       assert.strictEqual(cert.signature.length, 64);
-      assert.strictEqual(caDoc.status, 200, caDoc.text.slice(0, 200));
+      assert.strictEqual(caDoc.status, HttpStatus.OK, caDoc.text.slice(0, 200));
       assert.ok(/^text\/plain/.test(
         String(caDoc.headers.get("content-type") || "")));
       assert.strictEqual(caDoc.headers.get("cache-control"), "no-store");
@@ -559,7 +564,7 @@ async function test() {
       const flipped = Buffer.from(cert.signed);
       flipped[0] ^= 0xff;
       assert.ok(!verifySignature(flipped, caRaw, cert.signature));
-      assert.strictEqual(krlBefore.status, 200);
+      assert.strictEqual(krlBefore.status, HttpStatus.OK);
       assert.ok(/^application\/octet-stream/.test(
         String(krlBefore.headers.get("content-type") || "")));
       assert.strictEqual(krlBefore.headers.get("cache-control"),
@@ -587,15 +592,17 @@ async function test() {
     const krlAfter = await getBytes(rb + "/pki/ssh-user-krl/" + REALM);
     check("a zero serial is 400, another subject is 404, and the owner's " +
           "revoke puts the serial on the KRL", function () {
-      assert.strictEqual(badSerial.status, 400,
+      assert.strictEqual(badSerial.status, HttpStatus.BAD_REQUEST,
                          badSerial.text.slice(0, 200));
       assert.ok(codeFree(badSerial.text), badSerial.text.slice(0, 200));
-      assert.strictEqual(foreign.status, 404, foreign.text.slice(0, 200));
+      assert.strictEqual(foreign.status, HttpStatus.NOT_FOUND, foreign.text
+        .slice(0, 200));
       assert.ok(codeFree(foreign.text), foreign.text.slice(0, 200));
-      assert.strictEqual(revoked.status, 200, revoked.text.slice(0, 200));
+      assert.strictEqual(revoked.status, HttpStatus.OK, revoked.text.slice(0,
+        200));
       assert.strictEqual(revoked.json.revoked, true);
       assert.ok(codeFree(revoked.text), revoked.text.slice(0, 200));
-      assert.strictEqual(krlAfter.status, 200);
+      assert.strictEqual(krlAfter.status, HttpStatus.OK);
       assert.ok(/^application\/octet-stream/.test(
         String(krlAfter.headers.get("content-type") || "")));
       assert.strictEqual(krlAfter.headers.get("cache-control"),
@@ -712,7 +719,8 @@ async function reviewPlainListener() {
     }
     check("f. " + path + " is refused on the plain-HTTP listener, with " +
           "no error code", function () {
-      assert.strictEqual(answer.status, 404, String(answer.raw).slice(0, 200));
+      assert.strictEqual(answer.status, HttpStatus.NOT_FOUND, String(answer.raw)
+        .slice(0, 200));
       assert.ok(/HTTPS/.test(String(answer.raw)),
                 String(answer.raw).slice(0, 200));
       assert.ok(codeFree(answer.raw), String(answer.raw).slice(0, 200));
@@ -784,7 +792,7 @@ async function scopedTokenByCode(rb, redirectUri) {
   let location = String(at.location || "");
   for (let i = 0; i < 8 && location.indexOf(redirectUri) !== 0; i++) {
     const where = new URL(location, rb).toString();
-    if (at.status !== 302 && at.status !== 303) {
+    if (at.status !== HttpStatus.FOUND && at.status !== HttpStatus.SEE_OTHER) {
       break;
     }
     if (authnSignin.isConsent(where)) {
@@ -839,12 +847,15 @@ async function reviewScopedToken(rb) {
   check("j. a token holding only ssh:certificate lists the person's SSH " +
         "certificates and is refused 403 elsewhere in the account API",
         function () {
-    assert.strictEqual(granted.status, 200, String(granted.raw).slice(0, 300));
+    assert.strictEqual(granted.status, HttpStatus.OK, String(granted.raw)
+      .slice(0, 300));
     assert.ok(token, String(granted.raw).slice(0, 300));
-    assert.strictEqual(listed.status, 200, String(listed.raw).slice(0, 300));
+    assert.strictEqual(listed.status, HttpStatus.OK, String(listed.raw).slice(0,
+      300));
     assert.ok(Array.isArray(listed.body.certificates),
               String(listed.raw).slice(0, 300));
-    assert.strictEqual(me.status, 403, String(me.raw).slice(0, 300));
+    assert.strictEqual(me.status, HttpStatus.FORBIDDEN, String(me.raw).slice(0,
+      300));
     assert.ok(codeFree(me.raw), String(me.raw).slice(0, 300));
   });
   log.debug("Leaving reviewScopedToken().");
@@ -881,13 +892,14 @@ async function reviewTest() {
   const theirs = await other.api("GET", "/account-api/ssh/certificates");
   check("h. a group the person is in is no principal by default (403, " +
         "no error code)", function () {
-    assert.strictEqual(grouped.status, 403, grouped.text.slice(0, 200));
+    assert.strictEqual(grouped.status, HttpStatus.FORBIDDEN, grouped.text
+      .slice(0, 200));
     assert.ok(codeFree(grouped.text), grouped.text.slice(0, 200));
   });
   check("g. the person's list names the certificate they were issued, and " +
         "another person's does not", function () {
-    assert.strictEqual(issued.status, 200, issued.text.slice(0, 300));
-    assert.strictEqual(mine.status, 200, mine.text.slice(0, 300));
+    assert.strictEqual(issued.status, HttpStatus.OK, issued.text.slice(0, 300));
+    assert.strictEqual(mine.status, HttpStatus.OK, mine.text.slice(0, 300));
     const row = (mine.json.certificates || []).filter(function (one) {
       return one.serialHex === issued.json.serialHex;
     })[0];
@@ -895,7 +907,7 @@ async function reviewTest() {
     assert.deepStrictEqual(row.principals, [R_OWNER]);
     assert.strictEqual(row.revoked, false);
     assert.ok(/^\d+$/.test(String(mine.json.lifetimes.softwareSeconds)));
-    assert.strictEqual(theirs.status, 200, theirs.text.slice(0, 300));
+    assert.strictEqual(theirs.status, HttpStatus.OK, theirs.text.slice(0, 300));
     assert.ok(!(theirs.json.certificates || []).some(function (one) {
       return one.serialHex === issued.json.serialHex;
     }), theirs.text.slice(0, 300));
@@ -907,7 +919,8 @@ async function reviewTest() {
   check("g2. the issued certificate is on the person's entry, in OpenSSH " +
         "text form, as GET /admin-api/users/certificates lists it",
         function () {
-    assert.strictEqual(onEntry.status, 200, onEntry.raw.slice(0, 300));
+    assert.strictEqual(onEntry.status, HttpStatus.OK, onEntry.raw.slice(0,
+      300));
     const held = (onEntry.body.sshCertificates || []).filter(function (one) {
       return one.serialHex === issued.json.serialHex;
     })[0];
@@ -930,13 +943,15 @@ async function reviewTest() {
   check("i. an administrator lists the person's certificates, cannot " +
         "revoke one under another person's name, and revokes it under " +
         "theirs, which puts it on the KRL", function () {
-    assert.strictEqual(adminList.status, 200, adminList.raw.slice(0, 300));
+    assert.strictEqual(adminList.status, HttpStatus.OK, adminList.raw.slice(0,
+      300));
     assert.ok((adminList.body.certificates || []).some(function (one) {
       return one.serialHex === issued.json.serialHex;
     }), adminList.raw.slice(0, 300));
-    assert.strictEqual(wrong.status, 404, wrong.raw.slice(0, 200));
+    assert.strictEqual(wrong.status, HttpStatus.NOT_FOUND, wrong.raw.slice(0,
+      200));
     assert.ok(codeFree(wrong.raw), wrong.raw.slice(0, 200));
-    assert.strictEqual(adminRevoked.status, 200,
+    assert.strictEqual(adminRevoked.status, HttpStatus.OK,
                        adminRevoked.raw.slice(0, 200));
     assert.ok((after.json.certificates || []).some(function (one) {
       return one.serialHex === issued.json.serialHex && one.revoked;
@@ -948,7 +963,8 @@ async function reviewTest() {
       });
     }));
     // OFF THE ENTRY ONCE REVOKED (#2050), while the KRL lists it.
-    assert.strictEqual(offEntry.status, 200, offEntry.raw.slice(0, 300));
+    assert.strictEqual(offEntry.status, HttpStatus.OK, offEntry.raw.slice(0,
+      300));
     assert.ok(!(offEntry.body.sshCertificates || []).some(function (one) {
       return one.serialHex === issued.json.serialHex;
     }), offEntry.raw.slice(0, 300));
@@ -978,7 +994,7 @@ async function reviewTest() {
         "uid, which their own list and their entry name and the realm CA " +
         "signed; nobody is 404 and a group 403, with no error code",
         function () {
-    assert.strictEqual(adminIssued.status, 200,
+    assert.strictEqual(adminIssued.status, HttpStatus.OK,
                        adminIssued.raw.slice(0, 300));
     const body = adminIssued.body;
     assert.ok(body.ok && body.username === R_OWNER &&
@@ -992,10 +1008,11 @@ async function reviewTest() {
     assert.ok(verifySignature(cert.signed, ed25519Raw(caBlob),
                               cert.signature),
               "the certificate does not verify under the realm's CA");
-    assert.strictEqual(adminNobody.status, 404,
+    assert.strictEqual(adminNobody.status, HttpStatus.NOT_FOUND,
                        adminNobody.raw.slice(0, 200));
     assert.ok(codeFree(adminNobody.raw), adminNobody.raw.slice(0, 200));
-    assert.strictEqual(adminGroup.status, 403, adminGroup.raw.slice(0, 200));
+    assert.strictEqual(adminGroup.status, HttpStatus.FORBIDDEN, adminGroup.raw
+      .slice(0, 200));
     assert.ok(codeFree(adminGroup.raw), adminGroup.raw.slice(0, 200));
     const has = function (rows) {
       return (rows || []).some(function (one) {
@@ -1011,7 +1028,8 @@ async function reviewTest() {
       })[0];
     assert.ok(held && held.certificate === body.certificate,
               onTheirEntry.raw.slice(0, 300));
-    assert.strictEqual(auditRows.status, 200, auditRows.raw.slice(0, 200));
+    assert.strictEqual(auditRows.status, HttpStatus.OK, auditRows.raw.slice(0,
+      200));
     const row = ((auditRows.body && auditRows.body.events) || []).filter(
       function (one) {
         return one.target === R_OWNER && one.outcome === "success" &&

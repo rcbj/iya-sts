@@ -98,6 +98,7 @@
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import InstanceSlot = require('./instance_slot');
+import HttpStatus = require('./http_status');
 
 const { log } = helpers;
 
@@ -728,14 +729,16 @@ class ServiceAccountRotation {
     });
     if (!facts) {
       log.debug("Leaving ServiceAccountRotation.requestRotation(). Not one.");
-      return { ok: false, errorCode: 'STS-SVCACCT-0040', status: 400,
+      return { ok: false, errorCode: 'STS-SVCACCT-0040', status:
+        HttpStatus.BAD_REQUEST,
                why: '"' + String(username || '').slice(0, 64) + '" is not a ' +
                     'service account in this realm.' };
     }
     if (!facts.destination) {
       log.debug("Leaving ServiceAccountRotation.requestRotation(). No " +
                 "destination.");
-      return { ok: false, errorCode: 'STS-SVCACCT-0041', status: 400,
+      return { ok: false, errorCode: 'STS-SVCACCT-0041', status:
+        HttpStatus.BAD_REQUEST,
                why: facts.username + ' names no push destination, so a ' +
                     'rotated password would reach nobody. Name one first.' };
     }
@@ -748,7 +751,8 @@ class ServiceAccountRotation {
     return answer.ok
       ? { ok: true, runId: answer.runId, alreadyQueued: !!answer.alreadyQueued,
           username: facts.username }
-      : { ok: false, errorCode: answer.errorCode, status: answer.status || 400,
+      : { ok: false, errorCode: answer.errorCode, status: answer.status ||
+        HttpStatus.BAD_REQUEST,
           why: answer.why };
   }
 

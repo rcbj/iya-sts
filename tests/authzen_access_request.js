@@ -109,6 +109,7 @@ const childProcess = require('child_process');
 const https = require('https');
 const nodeCrypto = require('crypto');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_AUTHZEN_ACCESS_REQUEST_CHILD';
@@ -459,7 +460,8 @@ async function childBody() {
   let r = await request(port, 'POST', EVAL, pepCred, evaluation());
   const denied = r.json || {};
   const ar = (denied.context || {}).access_request || {};
-  t.check(r.status === 200 && denied.decision === false && ar.expires_at &&
+  t.check(r.status === HttpStatus.OK && denied.decision === false && ar
+    .expires_at &&
           ar.endpoint === own + '/access/v1/access-requests' &&
           ar.binding_token && /^eval_/.test(denied.context.evaluation_id) &&
           denied.context.reason === 'approval_required',
@@ -486,13 +488,13 @@ async function childBody() {
           JSON.stringify(claims));
   r = await request(port, 'POST', EVAL, pepCred,
                     evaluation({ action: { name: 'delete' } }));
-  t.check(r.status === 200 && r.json && r.json.decision === false &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.decision === false &&
           !(r.json.context && r.json.context.access_request),
           'R3. a denial without the advice is a plain false', brief(r));
   r = await request(port, 'GET',
                     '/.well-known/authzen-configuration' + PREFIX, null);
   const doc = r.json || {};
-  t.check(r.status === 200 &&
+  t.check(r.status === HttpStatus.OK &&
           doc.access_request_endpoint === own + '/access/v1/access-requests' &&
           Array.isArray(doc.capabilities) &&
           doc.capabilities.indexOf(
@@ -515,7 +517,7 @@ async function childBody() {
   const emergency = ((((rule.if || {}).properties || {}).requested_access ||
                       {}).properties || {}).emergency || {};
   const thenCtx = (((rule.then || {}).properties || {}).context || {});
-  t.check(r.status === 200 &&
+  t.check(r.status === HttpStatus.OK &&
           String(r.headers['cache-control'] || '') === 'no-store' &&
           /application\/json/.test(String(r.headers['content-type'] || '')) &&
           schema.$schema === 'https://json-schema.org/draft/2020-12/schema' &&
@@ -545,10 +547,10 @@ async function childBody() {
   // S0 (#936): section 10.1's media type, held here as at the evaluation.
   r = await request(port, 'POST', SUBMIT, pepCred, submission(denied),
                     { 'content-type': 'text/plain' });
-  t.check(r.status === 415 &&
+  t.check(r.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE &&
           /^application\/problem\+json/.test(
             String(r.headers['content-type'] || '')) &&
-          r.json && r.json.status === 415 &&
+          r.json && r.json.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE &&
           r.json.title === 'Unsupported media type' && !r.json.task &&
           markedSince(since, 'STS-AUTHZEN-0122'),
           'S0. a submission sent as text/plain is 415 problem+json ' +
@@ -559,7 +561,8 @@ async function childBody() {
                       action: { name: 'read' },
                       resource: { type: 'document', id: 'doc-1' } },
                     { 'content-type': 'application/json; charset=utf-8' });
-  t.check(r.status === 400 && /not_requestable$/.test(problemOf(r)),
+  t.check(r.status === HttpStatus.BAD_REQUEST &&
+          /not_requestable$/.test(problemOf(r)),
           'S0. one sent as application/json with a charset is read',
           brief(r));
   since = marks.length;
@@ -567,47 +570,52 @@ async function childBody() {
                     { subject: { type: 'user', id: 'azalice' },
                       action: { name: 'read' },
                       resource: { type: 'document', id: 'doc-1' } });
-  t.check(r.status === 400 && /not_requestable$/.test(problemOf(r)) &&
+  t.check(r.status === HttpStatus.BAD_REQUEST &&
+          /not_requestable$/.test(problemOf(r)) &&
           markedSince(since, 'STS-AUTHZEN-0072'),
           'S1. no denial is not_requestable (STS-AUTHZEN-0072), as ' +
           'problem+json', brief(r));
   since = marks.length;
   r = await request(port, 'POST', SUBMIT, pepCred, submission(denied,
     { resource: { type: 'document', id: 'doc-2' } }));
-  t.check(r.status === 400 && /invalid_denial_binding$/.test(problemOf(r)) &&
+  t.check(r.status === HttpStatus.BAD_REQUEST &&
+          /invalid_denial_binding$/.test(problemOf(r)) &&
           markedSince(since, 'STS-AUTHZEN-0074'),
           'S2. another resource than the denied one is ' +
           'invalid_denial_binding (STS-AUTHZEN-0074)', brief(r));
   since = marks.length;
   r = await request(port, 'POST', SUBMIT, pep2Cred, submission(denied));
-  t.check(r.status === 400 && /invalid_denial_binding$/.test(problemOf(r)) &&
+  t.check(r.status === HttpStatus.BAD_REQUEST &&
+          /invalid_denial_binding$/.test(problemOf(r)) &&
           markedSince(since, 'STS-AUTHZEN-0074'),
           'S3. another caller than the one denied is invalid_denial_binding',
           brief(r));
   since = marks.length;
   r = await request(port, 'POST', SUBMIT, pepCred, submission(denied,
     { callback: { endpoint: 'https://pep.example.com/cb' } }));
-  t.check(r.status === 400 && markedSince(since, 'STS-AUTHZEN-0079') &&
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-AUTHZEN-0079') &&
           !markedSince(since, 'STS-AUTHZEN-0136'),
           'S4. a callback nobody registered for the person is refused ' +
           '(STS-AUTHZEN-0079); a person may register one, as in 1.1.0',
           brief(r));
   const appEval = await request(port, 'POST', EVAL, appCred, evaluation());
   const appDenied = appEval.json || {};
-  t.check(appEval.status === 200 && appDenied.decision === false &&
+  t.check(appEval.status === HttpStatus.OK && appDenied.decision === false &&
           appDenied.context && appDenied.context.access_request,
           'setup: the application certificate is an AuthZEN caller ' +
           'scoped to todo-app', brief(appEval));
   since = marks.length;
   r = await request(port, 'POST', SUBMIT, appCred, submission(appDenied,
     { callback: { endpoint: 'https://pep.example.com/cb' } }));
-  t.check(r.status === 400 && markedSince(since, 'STS-AUTHZEN-0079'),
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-AUTHZEN-0079'),
           'S4b. a callback nobody registered for the application is ' +
           'refused (STS-AUTHZEN-0079)', brief(r));
   r = await request(port, 'POST', SUBMIT, pepCred, submission(denied),
                     { 'idempotency-key': 'azarq-key-1' });
   const task = (r.json || {}).task || {};
-  t.check(r.status === 202 && task.status === 'pending' &&
+  t.check(r.status === HttpStatus.ACCEPTED && task.status === 'pending' &&
           /^arq_/.test(task.id) &&
           task.status_endpoint === own + '/access/v1/access-requests/' +
             task.id &&
@@ -618,7 +626,7 @@ async function childBody() {
           brief(r));
   r = await request(port, 'POST', SUBMIT, pepCred, submission(denied),
                     { 'idempotency-key': 'azarq-key-1' });
-  t.check(r.status === 202 && r.json && r.json.task &&
+  t.check(r.status === HttpStatus.ACCEPTED && r.json && r.json.task &&
           r.json.task.id === task.id,
           'S6. the same Idempotency-Key and body is the same task',
           brief(r));
@@ -626,7 +634,8 @@ async function childBody() {
   r = await request(port, 'POST', SUBMIT, pepCred, submission(denied,
     { requested_access: { requested_until: '2099-01-01T00:00:00Z' } }),
     { 'idempotency-key': 'azarq-key-1' });
-  t.check(r.status === 409 && /duplicate_request$/.test(problemOf(r)) &&
+  t.check(r.status === HttpStatus.CONFLICT &&
+          /duplicate_request$/.test(problemOf(r)) &&
           markedSince(since, 'STS-AUTHZEN-0076'),
           'S7. the same key with another body is duplicate_request (409)',
           brief(r));
@@ -636,12 +645,14 @@ async function childBody() {
   // -------------------------------------------------------------------------
   const STATUS = pathOf(task.status_endpoint);
   r = await request(port, 'GET', STATUS, pepCred);
-  t.check(r.status === 200 && r.json && r.json.task.status === 'pending' &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.task
+    .status === 'pending' &&
           Number(r.headers['retry-after']) > 0 && !r.json.result,
           'T1. the requester reads it pending, with Retry-After', brief(r));
   since = marks.length;
   r = await request(port, 'GET', STATUS, pep2Cred);
-  t.check(r.status === 404 && /unknown_task$/.test(problemOf(r)) &&
+  t.check(r.status === HttpStatus.NOT_FOUND &&
+          /unknown_task$/.test(problemOf(r)) &&
           markedSince(since, 'STS-AUTHZEN-0080'),
           'T2. another caller is told unknown_task (STS-AUTHZEN-0080)',
           brief(r));
@@ -698,7 +709,7 @@ async function childBody() {
   r = await request(port, 'GET', STATUS, pepCred);
   const result = (r.json || {}).result || {};
   const approval = result.approval || {};
-  t.check(r.status === 200 && r.json.task.status === 'approved' &&
+  t.check(r.status === HttpStatus.OK && r.json.task.status === 'approved' &&
           result.mode === 'reevaluate' && /^apr_/.test(approval.id) &&
           Date.parse(approval.approved_until) - Date.now() <= 3600 * 1000 +
             5000 && !r.headers['retry-after'],
@@ -706,7 +717,7 @@ async function childBody() {
           'advice\'s hour the longest', brief(r));
   r = await request(port, 'POST', EVAL, pepCred, evaluation({
     context: { application: 'todo-app', approval: approval } }));
-  t.check(r.status === 200 && r.json && r.json.decision === true &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.decision === true &&
           r.json.context && r.json.context.approval &&
           r.json.context.approval.id === approval.id,
           'A7. a re-evaluation carrying the approval is permitted by the ' +
@@ -715,7 +726,7 @@ async function childBody() {
     resource: { type: 'document', id: 'doc-9' },
     context: { application: 'todo-app', approval: {
       id: approval.id, approved_until: approval.approved_until } } }));
-  t.check(r.status === 200 && r.json && r.json.decision === false &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.decision === false &&
           r.json.context.reason === 'out_of_scope' &&
           r.json.context.next_action === 'request' &&
           r.json.context.access_request,
@@ -725,7 +736,7 @@ async function childBody() {
   r = await request(port, 'POST', EVAL, pepCred, evaluation({
     resource: { type: 'document', id: 'doc-9' },
     context: { application: 'todo-app', approval: approval } }));
-  t.check(r.status === 200 && r.json && r.json.decision === false &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.decision === false &&
           r.json.context.reason === 'out_of_scope' &&
           r.json.context.next_action === 'request' &&
           r.json.context.access_request,
@@ -734,7 +745,7 @@ async function childBody() {
           brief(r));
   r = await request(port, 'POST', EVAL, pep2Cred, evaluation({
     context: { application: 'todo-app', approval: approval } }));
-  t.check(r.status === 200 && r.json && r.json.decision === false &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.decision === false &&
           r.json.context.reason === 'approval_unverifiable' &&
           r.json.context.next_action === 'none',
           'A9. another caller presenting it is approval_unverifiable',
@@ -743,7 +754,7 @@ async function childBody() {
     context: { application: 'todo-app',
                approval: { id: 'apr_forged', approved_until:
                            '2099-01-01T00:00:00Z' } } }));
-  t.check(r.status === 200 && r.json && r.json.decision === false &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.decision === false &&
           r.json.context.reason === 'approval_unverifiable',
           'A10. a forged approval id is never believed', brief(r));
   let stateClaims = null;
@@ -764,14 +775,14 @@ async function childBody() {
   r = await request(port, 'POST', EVAL, pepCred, evaluation({
     context: { application: 'todo-app', approval: {
       id: approval.id, state: String(approval.state || '') + 'x' } } }));
-  t.check(r.status === 200 && r.json && r.json.decision === false &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.decision === false &&
           r.json.context.reason === 'approval_unverifiable',
           'A6c. a tampered approval.state is approval_unverifiable even ' +
           'though the row is live', brief(r));
   r = await request(port, 'POST', EVAL, pepCred, evaluation({
     context: { application: 'todo-app', approval: {
       id: 'apr_forged', state: approval.state } } }));
-  t.check(r.status === 200 && r.json && r.json.decision === false &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.decision === false &&
           r.json.context.reason === 'approval_unverifiable',
           'A6d. a forged id carrying a real approval.state is ' +
           'approval_unverifiable', brief(r));
@@ -842,14 +853,14 @@ async function childBody() {
   since = marks.length;
   r = await byId(ref, { evaluation_id: ref.context.evaluation_id,
                         expires_at: refAr.expires_at });
-  t.check(r.status === 202 && r.json && r.json.task &&
+  t.check(r.status === HttpStatus.ACCEPTED && r.json && r.json.task &&
           /^arq_/.test(r.json.task.id),
           'H1. an evaluation_id with expires_at echoed, and no ' +
           'binding_token, is 202', brief(r));
   since = marks.length;
   r = await byId(ref, { evaluation_id: 'eval_never',
                         expires_at: refAr.expires_at });
-  t.check(r.status === 400 &&
+  t.check(r.status === HttpStatus.BAD_REQUEST &&
           /invalid_denial_binding$/.test(problemOf(r)) &&
           markedSince(since, 'STS-AUTHZEN-0073'),
           'H2. an evaluation_id this realm did not issue is ' +
@@ -858,17 +869,19 @@ async function childBody() {
   const echoAr = echo.context.access_request;
   since = marks.length;
   r = await byId(echo, { evaluation_id: echo.context.evaluation_id });
-  t.check(r.status === 400 && markedSince(since, 'STS-AUTHZEN-0074'),
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-AUTHZEN-0074'),
           'H3. a real evaluation_id with expires_at omitted is ' +
           'invalid_denial_binding and is not consumed', brief(r));
   since = marks.length;
   r = await byId(echo, { evaluation_id: echo.context.evaluation_id,
                          expires_at: '2099-01-01T00:00:00Z' });
-  t.check(r.status === 400 && markedSince(since, 'STS-AUTHZEN-0074'),
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-AUTHZEN-0074'),
           'H4. a real evaluation_id with expires_at changed is ' +
           'invalid_denial_binding and is not consumed', brief(r));
   r = await request(port, 'POST', SUBMIT, pepCred, submission(echo));
-  t.check(r.status === 202 && r.json && r.json.task,
+  t.check(r.status === HttpStatus.ACCEPTED && r.json && r.json.task,
           'H5. that denial\'s binding_token still submits', brief(r));
   const otherId = await fresh();
   const otherAr = otherId.context.access_request;
@@ -876,11 +889,12 @@ async function childBody() {
   r = await byId(otherId, { binding_token: otherAr.binding_token,
                             expires_at: otherAr.expires_at,
                             evaluation_id: 'eval_other' });
-  t.check(r.status === 400 && markedSince(since, 'STS-AUTHZEN-0074'),
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-AUTHZEN-0074'),
           'H6. an evaluation_id that is not the binding_token\'s is ' +
           'invalid_denial_binding and is not consumed', brief(r));
   r = await request(port, 'POST', SUBMIT, pepCred, submission(otherId));
-  t.check(r.status === 202,
+  t.check(r.status === HttpStatus.ACCEPTED,
           'H7. the matching submission of that denial is still 202',
           brief(r));
   const whose = await fresh();
@@ -888,11 +902,12 @@ async function childBody() {
   since = marks.length;
   r = await byId(whose, { evaluation_id: whose.context.evaluation_id,
                           expires_at: whoseAr.expires_at }, pep2Cred);
-  t.check(r.status === 400 && markedSince(since, 'STS-AUTHZEN-0074'),
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-AUTHZEN-0074'),
           'H8. another caller submitting the evaluation_id is ' +
           'invalid_denial_binding', brief(r));
   r = await request(port, 'POST', SUBMIT, pepCred, submission(whose));
-  t.check(r.status === 202,
+  t.check(r.status === HttpStatus.ACCEPTED,
           'H9. the caller the denial was issued to still submits it',
           brief(r));
   const hashedDenial = await fresh();
@@ -905,7 +920,8 @@ async function childBody() {
     binding_token: badHash,
     expires_at: hashedAr.expires_at,
     evaluation_id: hashedDenial.context.evaluation_id });
-  t.check(r.status === 400 && markedSince(since, 'STS-AUTHZEN-0074'),
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-AUTHZEN-0074'),
           'H10. a binding_hash that does not match is ' +
           'invalid_denial_binding and is not consumed', brief(r));
   const hashOnly = resign(hashedAr.binding_token);
@@ -913,7 +929,7 @@ async function childBody() {
     binding_token: hashOnly,
     expires_at: hashedAr.expires_at,
     evaluation_id: hashedDenial.context.evaluation_id });
-  t.check(r.status === 202 && r.json && r.json.task,
+  t.check(r.status === HttpStatus.ACCEPTED && r.json && r.json.task,
           'H11. a token that carries binding_hash and no inline tuple ' +
           'submits', brief(r));
 
@@ -1090,11 +1106,13 @@ async function childBody() {
                     submission(await fresh()));
   const second = ((r.json || {}).task || {});
   r = await request(port, 'DELETE', pathOf(second.links.cancel), pepCred);
-  t.check(r.status === 200 && r.json && r.json.task.status === 'cancelled',
+  t.check(r.status === HttpStatus.OK && r.json && r.json.task
+    .status === 'cancelled',
           'C1. the requester cancels a pending task (DELETE)', brief(r));
   since = marks.length;
   r = await request(port, 'POST', pathOf(second.links.cancel), pepCred, {});
-  t.check(r.status === 409 && /invalid_task_state$/.test(problemOf(r)) &&
+  t.check(r.status === HttpStatus.CONFLICT &&
+          /invalid_task_state$/.test(problemOf(r)) &&
           markedSince(since, 'STS-AUTHZEN-0082'),
           'C2. a finished task is invalid_task_state (409)', brief(r));
 
@@ -1143,14 +1161,16 @@ async function childBody() {
   since = marks.length;
   r = await request(port, 'POST', SUBMIT, pepCred, submission(await fresh(),
     { requested_access: { emergency: true } }));
-  t.check(r.status === 400 && markedSince(since, 'STS-AUTHZEN-0083'),
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-AUTHZEN-0083'),
           'M1. emergency access without a justification is refused',
           brief(r));
   r = await request(port, 'POST', SUBMIT, pepCred, submission(await fresh(),
     { requested_access: { emergency: true },
       context: { application: 'todo-app',
                  business_justification: 'the outage on call' } }));
-  t.check(r.status === 201 && r.json && r.json.task.status === 'approved' &&
+  t.check(r.status === HttpStatus.CREATED && r.json && r.json.task
+    .status === 'approved' &&
           r.json.result && r.json.result.approval &&
           Date.parse(r.json.result.approval.approved_until) - Date.now() <=
             3600 * 1000 + 5000,
@@ -1209,7 +1229,7 @@ async function childBody() {
   t.check(personSet.ok && !personOverride.ok &&
           errorCodes.codeOf(personOverride) === 'STS-AUTHZEN-0137' &&
           personStored.callbacks.indexOf('https://pep.example.com/cb') >= 0 &&
-          r.status === 202 && personTask.id &&
+          r.status === HttpStatus.ACCEPTED && personTask.id &&
           !markedSince(since, 'STS-AUTHZEN-0136'),
           'B0. set-callbacks registers a person\'s callback, refuses a ' +
           'person\'s override (STS-AUTHZEN-0137), and a submission naming ' +
@@ -1235,7 +1255,7 @@ async function childBody() {
     { callback: { endpoint: CALLBACK, state: 's-1',
                   events: ['cancelled'] } }));
   const fifth = ((r.json || {}).task || {});
-  t.check(set.ok && r.status === 202 && fifth.id,
+  t.check(set.ok && r.status === HttpStatus.ACCEPTED && fifth.id,
           'B1. a callback registered for the application is accepted',
           JSON.stringify(set) + ' / ' + brief(r));
   const sent = await inRealm(function () {
@@ -1278,7 +1298,8 @@ async function childBody() {
           JSON.stringify(overridden));
   const realDeliver = fedHttp.deliverJson;
   fedHttp.deliverJson = function () {
-    return Promise.resolve({ ok: false, status: 503, kind: '',
+    return Promise.resolve({ ok: false, status: HttpStatus.SERVICE_UNAVAILABLE,
+                           kind: '',
                              why: 'unavailable' });
   };
   r = await request(port, 'POST', SUBMIT, appCred,
@@ -1293,7 +1314,7 @@ async function childBody() {
     const row = requests.task(retryTask.id);
     return { status: row.status, delivery: row.callbackDelivery };
   });
-  t.check(r.status === 202 && firstTry === false &&
+  t.check(r.status === HttpStatus.ACCEPTED && firstTry === false &&
           pendingDelivery.status === 'cancelled' &&
           pendingDelivery.delivery.state === 'pending' &&
           pendingDelivery.delivery.attempts.length === 1 &&
@@ -1355,7 +1376,8 @@ async function childBody() {
       { actor: 'azcarol', via: 'api' });
   });
   fedHttp.deliverJson = function () {
-    return Promise.resolve({ ok: false, status: 400, kind: '',
+    return Promise.resolve({ ok: false, status: HttpStatus.BAD_REQUEST, kind:
+                           '',
                              why: 'bad request' });
   };
   r = await request(port, 'POST', SUBMIT, appCred,
@@ -1388,7 +1410,8 @@ async function childBody() {
   // STILL BEING TRIED (#1202's review). Each attempt carries its code.
   // -------------------------------------------------------------------------
   fedHttp.deliverJson = function () {
-    return Promise.resolve({ ok: false, status: 503, kind: '',
+    return Promise.resolve({ ok: false, status: HttpStatus.SERVICE_UNAVAILABLE,
+                           kind: '',
                              why: 'unavailable' });
   };
   r = await request(port, 'POST', SUBMIT, appCred,
@@ -1417,7 +1440,7 @@ async function childBody() {
           secondWait.view.attempts.length === 2 &&
           secondWait.view.attempts.every(function (one) {
             return one.code === 'STS-AUTHZEN-0091' && one.ok === false &&
-                   one.status === 503;
+                   one.status === HttpStatus.SERVICE_UNAVAILABLE;
           }),
           'G1. the wait doubles from authzen.callbackBackoffS, and each ' +
           'attempt is drawn with its time, status and code',
@@ -1499,7 +1522,7 @@ async function childBody() {
     theirs.approval.revokedAt = Math.floor(Date.now() / 1000);
     own.tasks.set(lostId, theirs);
     if (release) {
-      release({ ok: true, status: 204, kind: '', why: '' });
+      release({ ok: true, status: HttpStatus.NO_CONTENT, kind: '', why: '' });
     }
     const sent = await flying;
     const after = own.tasks.get(lostId);
@@ -1607,8 +1630,9 @@ async function childBody() {
   });
   const tokenStill = await request(port, 'POST', SUBMIT, pepCred,
                                    submission(capped));
-  t.check(r.status === 400 && markedSince(since, 'STS-AUTHZEN-0073') &&
-          fullRows === 1 && tokenStill.status === 202,
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-AUTHZEN-0073') &&
+          fullRows === 1 && tokenStill.status === HttpStatus.ACCEPTED,
           'K1. a full denial store records no new denial (audited once, ' +
           'STS-AUTHZEN-0144); its binding_token still submits',
           brief(r) + ' rows ' + fullRows + ' / ' + brief(tokenStill));
@@ -1683,13 +1707,15 @@ async function childBody() {
   // -------------------------------------------------------------------------
   r = await request(port, 'POST', EVAL, pepCred, evaluation());
   const plainAr = ((r.json || {}).context || {}).access_request || {};
-  t.check(r.status === 200 && plainAr.binding_token && !plainAr.display,
+  t.check(r.status === HttpStatus.OK && plainAr.binding_token && !plainAr
+    .display,
           'Y1. by default a requestable denial carries no display',
           brief(r));
   r = await request(port, 'POST', SUBMIT, pepCred,
                     submission(r.json || { context: { access_request: {} } }));
   const plainTask = (r.json || {}).task || {};
-  t.check((r.status === 202 || r.status === 201) && plainTask.id &&
+  t.check((r.status === HttpStatus.ACCEPTED || r
+    .status === HttpStatus.CREATED) && plainTask.id &&
           !plainTask.display,
           'Y2. and its Task Handle none', brief(r));
   inRealm(function () {
@@ -1699,7 +1725,7 @@ async function childBody() {
   const shownDenied = r.json || {};
   const shown = ((shownDenied.context || {}).access_request || {}).display ||
     {};
-  t.check(r.status === 200 && shown.title === 'Request access' &&
+  t.check(r.status === HttpStatus.OK && shown.title === 'Request access' &&
           /can be requested/.test(String(shown.description || '')) &&
           Object.keys(shown).sort().join(',') === 'description,title',
           'Y3. on, the denial carries the service\'s own display in English',
@@ -1708,14 +1734,15 @@ async function childBody() {
     'accept-language': 'fr-CA, en;q=0.5' });
   const french = (((r.json || {}).context || {}).access_request || {})
     .display || {};
-  t.check(r.status === 200 && french.title === 'Demander l\u2019accès',
+  t.check(r.status === HttpStatus.OK && french
+    .title === 'Demander l\u2019accès',
           'Y4. in the language Accept-Language asks for', brief(r));
   r = await request(port, 'POST', EVAL, pepCred,
                     evaluation({ action: { name: 'write' } }),
                     { 'accept-language': 'fr' });
   const advised = (((r.json || {}).context || {}).access_request || {})
     .display || {};
-  t.check(r.status === 200 && advised.title === 'Ask your manager' &&
+  t.check(r.status === HttpStatus.OK && advised.title === 'Ask your manager' &&
           advised.description ===
             'Writing doc-1 needs your manager\'s approval.',
           'Y5. the advice\'s display-title and display-description are ' +
@@ -1723,7 +1750,7 @@ async function childBody() {
   r = await request(port, 'POST', SUBMIT, pepCred, submission(shownDenied),
                     { 'accept-language': 'de' });
   const shownTask = (r.json || {}).task || {};
-  t.check(r.status === 202 && shownTask.display &&
+  t.check(r.status === HttpStatus.ACCEPTED && shownTask.display &&
           shownTask.display.title === 'Zugriffsanfrage gesendet' &&
           !/azbob|azapprovers|azarq-root/.test(JSON.stringify(
             shownTask.display)),
@@ -1733,7 +1760,7 @@ async function childBody() {
   r = await request(port, 'POST', PREFIX + '/access/v1/access-requests/' +
                     shownTask.id + '/cancel', pepCred, {});
   const cancelledTask = (r.json || {}).task || {};
-  t.check(r.status === 200 && cancelledTask.status === 'cancelled' &&
+  t.check(r.status === HttpStatus.OK && cancelledTask.status === 'cancelled' &&
           (cancelledTask.display || {}).title === 'Access request cancelled',
           'Y7. and follows the status once it finishes', brief(r));
   const callbackHandle = inRealm(function () {
@@ -1756,7 +1783,7 @@ async function childBody() {
   const formPages = require(ROOT + '/portal/web_access_request');
   const portalForm = require(ROOT + '/portal/portal_access_request');
   r = await request(port, 'POST', EVAL, pepCred, evaluation());
-  t.check(r.status === 200 &&
+  t.check(r.status === HttpStatus.OK &&
           !(((r.json || {}).context || {}).access_request || {}).form_url,
           'W1. by default a requestable denial carries no form_url',
           brief(r));
@@ -1767,7 +1794,7 @@ async function childBody() {
   const formDenied = r.json || {};
   const formEval = String((formDenied.context || {}).evaluation_id || '');
   const formAr = (formDenied.context || {}).access_request || {};
-  t.check(r.status === 200 && formEval &&
+  t.check(r.status === HttpStatus.OK && formEval &&
           formAr.form_url === own + '/portal/access-request?evaluation_id=' +
             encodeURIComponent(formEval),
           'W2. on, a recorded denial names form_url, the portal page on the ' +
@@ -1788,7 +1815,7 @@ async function childBody() {
   };
   let fv = formAs('azcarol', { evaluationId: formEval });
   t.check(fv.refusal && fv.refusal.code === 'STS-AUTHZEN-0147' &&
-          fv.refusal.status === 404 && !fv.view.request,
+          fv.refusal.status === HttpStatus.NOT_FOUND && !fv.view.request,
           'W3. somebody who is not the denial\'s subject is refused 0146 ' +
           'and shown nothing of it', JSON.stringify(fv));
   fv = formAs('azalice', { evaluationId: 'eval_nosuchdenial' });
@@ -1823,7 +1850,7 @@ async function childBody() {
                                   status: formTask.status }));
   r = await request(port, 'POST', SUBMIT, pepCred, submission(formDenied));
   const pepGot = (r.json || {}).task || {};
-  t.check(r.status === 202 && pepGot.id === formTask.id &&
+  t.check(r.status === HttpStatus.ACCEPTED && pepGot.id === formTask.id &&
           formTask.requester && inRealm(function () {
             return requests.task(formTask.id).requester;
           }) === formTask.requester,
@@ -1832,13 +1859,13 @@ async function childBody() {
   r = await request(port, 'POST', SUBMIT, pepCred, submission(formDenied, {
     context: { application: 'todo-app',
                business_justification: 'Something else' } }));
-  t.check(r.status === 409 && problemOf(r) ===
+  t.check(r.status === HttpStatus.CONFLICT && problemOf(r) ===
             'urn:openid:authzen:access-request:error:duplicate_request',
           'W9. and duplicate_request when it asks for something else',
           brief(r));
   r = await request(port, 'GET', SUBMIT + '/' + formTask.id, pepCred);
   const ticketed = ((r.json || {}).task || {}).links || {};
-  t.check(r.status === 200 && ticketed.ticket === own +
+  t.check(r.status === HttpStatus.OK && ticketed.ticket === own +
             '/portal/access-request?request=' + formTask.id &&
           ticketed.cancel,
           'W10. a Task Handle names links.ticket while the form is on',
@@ -1918,10 +1945,11 @@ async function childBody() {
   const plainShare = r.json || {};
   const offCat = await request(port, 'GET', SUBMIT + '/catalogs/' +
     String((plainShare.context || {}).evaluation_id || 'x'), pepCred);
-  t.check(r.status === 200 && plainShare.decision === false &&
+  t.check(r.status === HttpStatus.OK && plainShare.decision === false &&
           !((plainShare.context || {}).access_request || {})
             .request_catalogs_url &&
-          offCat.status === 403 && problemOf(offCat) === 'about:blank' &&
+          offCat.status === HttpStatus.FORBIDDEN &&
+            problemOf(offCat) === 'about:blank' &&
           offCat.json && offCat.json.title === 'Forbidden',
           'V1. by default no denial names request_catalogs_url and the ' +
           'catalogs answer 403', brief(r) + ' / ' + brief(offCat));
@@ -1934,7 +1962,7 @@ async function childBody() {
   const catAr = (catDenied.context || {}).access_request || {};
   const readAr = ((await request(port, 'POST', EVAL, pepCred,
     evaluation())).json || { context: {} }).context.access_request || {};
-  t.check(r.status === 200 && catAr.request_catalogs_url === own +
+  t.check(r.status === HttpStatus.OK && catAr.request_catalogs_url === own +
             '/access/v1/access-requests/catalogs/' + catEval &&
           catAr.request_schema_url && !readAr.request_catalogs_url,
           'V2. on, a denial whose advice lists entitlements names ' +
@@ -1944,7 +1972,8 @@ async function childBody() {
                     pepCred);
   const field = (((r.json || {}).fields || {})['/requested_access/' +
                                                  'entitlement']) || {};
-  t.check(r.status === 200 && field.endpoint === catAr.request_catalogs_url +
+  t.check(r.status === HttpStatus.OK && field.endpoint === catAr
+    .request_catalogs_url +
             '/entitlements' && field.search_param === 'q' &&
           Object.keys((r.json || {}).fields || {}).length === 1,
           'V3. the Catalogs Document names the one field and its endpoint',
@@ -1954,7 +1983,8 @@ async function childBody() {
                     pep2Cred);
   const otherItems = await request(port, 'GET',
     pathOf(field.endpoint), pep2Cred);
-  t.check(r.status === 404 && otherItems.status === 404 &&
+  t.check(r.status === HttpStatus.NOT_FOUND && otherItems
+    .status === HttpStatus.NOT_FOUND &&
           markedSince(since, 'STS-AUTHZEN-0150') &&
           !/read-write/.test(otherItems.text),
           'V4. another caller is told nothing of the catalog (0149)',
@@ -1970,21 +2000,22 @@ async function childBody() {
   since = marks.length;
   const wrongCursor = await request(port, 'GET', ITEMS + '?q=only&cursor=' +
                                     encodeURIComponent(next), pepCred);
-  t.check(r.status === 200 && all.length === 2 && r.json.total === 2 &&
+  t.check(r.status === HttpStatus.OK && all.length === 2 && r.json
+    .total === 2 &&
           all[0].value === 'read-only' && all[0].label === 'Read only' &&
           ((written.json || {}).items || []).length === 1 &&
           written.json.items[0].value === 'read-write' &&
           ((pageOne.json || {}).items || []).length === 1 && next &&
           ((pageTwo.json || {}).items || [])[0].value === 'read-write' &&
           !pageTwo.json.next_cursor &&
-          wrongCursor.status === 400 &&
+          wrongCursor.status === HttpStatus.BAD_REQUEST &&
           markedSince(since, 'STS-AUTHZEN-0151'),
           'V5. the Catalog Endpoint searches, pages, and refuses a cursor ' +
           'for another search (0150)', brief(r) + ' / ' + brief(pageTwo) +
           ' / ' + brief(wrongCursor));
   r = await request(port, 'GET', PREFIX +
                     '/access/v1/access-requests/schema', null);
-  t.check(r.status === 200 &&
+  t.check(r.status === HttpStatus.OK &&
           ((((r.json || {}).properties || {}).requested_access || {})
             .properties || {}).entitlement,
           'V6. the submission schema describes the entitlement while the ' +
@@ -1995,7 +2026,8 @@ async function childBody() {
   const unlisted = await request(port, 'POST', SUBMIT, pepCred,
     submission(catDenied, { action: { name: 'share' },
                             requested_access: { entitlement: 'admin' } }));
-  t.check(r.status === 400 && unlisted.status === 400 &&
+  t.check(r.status === HttpStatus.BAD_REQUEST && unlisted
+    .status === HttpStatus.BAD_REQUEST &&
           markedSince(since, 'STS-AUTHZEN-0152'),
           'V7. a submission without an entitlement, or with one the ' +
           'catalog does not list, is refused (0151)',
@@ -2007,7 +2039,8 @@ async function childBody() {
   const catRow = inRealm(function () {
     return requests.viewOf(requests.task(String(catTask.id)));
   });
-  t.check(r.status === 202 && catRow.entitlement === 'read-write',
+  t.check(r.status === HttpStatus.ACCEPTED && catRow
+    .entitlement === 'read-write',
           'V8. a listed entitlement submits, and the approvers see it',
           brief(r) + ' / ' + JSON.stringify(catRow));
   const catDecided = inRealm(function () {
@@ -2019,7 +2052,7 @@ async function childBody() {
   r = await request(port, 'POST', EVAL, pepCred, evaluation({
     action: { name: 'share' },
     context: { application: 'todo-app', approval: catApproval } }));
-  t.check(catDecided.ok && r.status === 200 && r.json &&
+  t.check(catDecided.ok && r.status === HttpStatus.OK && r.json &&
           r.json.decision === true,
           'V9. the approved entitlement reaches the policy as a trusted ' +
           'fact, and the policy permits by it', brief(r));
@@ -2037,7 +2070,7 @@ async function childBody() {
   r = await request(port, 'POST', SUBMIT, pepCred, submission(actDenied1, {
     client: { id: 'x', actor: { id: 'somebody-else' } } }));
   const ignoredTask = (r.json || {}).task || {};
-  t.check(r.status === 202 && !inRealm(function () {
+  t.check(r.status === HttpStatus.ACCEPTED && !inRealm(function () {
             return requests.task(String(ignoredTask.id)).actor;
           }),
           'U1. by default client.actor is accepted and never read', brief(r));
@@ -2054,8 +2087,10 @@ async function childBody() {
   const badSource = await request(port, 'POST', SUBMIT, pepCred,
     submission(actDenied, { client: { source: {
       external_url: 'http://tickets.example.com/T-1' } } }));
-  t.check(r.status === 400 && markedSince(since, 'STS-AUTHZEN-0154') &&
-          malformed.status === 400 && badSource.status === 400 &&
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-AUTHZEN-0154') &&
+          malformed.status === HttpStatus.BAD_REQUEST && badSource
+            .status === HttpStatus.BAD_REQUEST &&
           markedSince(since, 'STS-AUTHZEN-0155'),
           'U2. a chain an mTLS caller\'s certificate does not authorize is ' +
           '0153, and a malformed actor or a non-https external_url 0154',
@@ -2072,7 +2107,7 @@ async function childBody() {
   const actRow = inRealm(function () {
     return requests.viewOf(requests.task(String(actTask.id)));
   });
-  t.check(r.status === 202 && actRow.actor &&
+  t.check(r.status === HttpStatus.ACCEPTED && actRow.actor &&
           actRow.actor.chain.length === 1 &&
           actRow.actor.chain[0].id === pepName &&
           actRow.actor.verifiedBy === 'caller' &&
@@ -2142,7 +2177,8 @@ async function childBody() {
     .json;
   r = await request(port, 'POST', SUBMIT, pepCred,
                     bulkOf([itemOf(d1, 'doc-1'), itemOf(d2, 'doc-2')]));
-  t.check(r.status === 400 && /bulk companion profile/.test(r.text),
+  t.check(r.status === HttpStatus.BAD_REQUEST && /bulk companion profile/.test(r
+    .text),
           'Q1. by default a bulk submission is refused as before', brief(r));
   inRealm(function () {
     config.setOverride('authzen.accessRequestBulk', true);
@@ -2158,14 +2194,17 @@ async function childBody() {
   const withCallback = await request(port, 'POST', SUBMIT, pepCred, bulkOf(
     [itemOf(d1, 'doc-1')], { callback: { endpoint: 'https://x.example' } }));
   const noItems = await request(port, 'POST', SUBMIT, pepCred, bulkOf([]));
-  t.check(withTuple.status === 400 && markedSince(since, 'STS-AUTHZEN-0156') &&
-          withDenial.status === 400 && noDenial.status === 400 &&
+  t.check(withTuple.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-AUTHZEN-0156') &&
+          withDenial.status === HttpStatus.BAD_REQUEST && noDenial
+            .status === HttpStatus.BAD_REQUEST &&
           problemOf(noDenial) ===
             'urn:openid:authzen:access-request:error:invalid_denial_binding' &&
           markedSince(since, 'STS-AUTHZEN-0158') &&
-          withCallback.status === 400 &&
+          withCallback.status === HttpStatus.BAD_REQUEST &&
           markedSince(since, 'STS-AUTHZEN-0160') &&
-          noItems.status === 400 && markedSince(since, 'STS-AUTHZEN-0157'),
+          noItems.status === HttpStatus.BAD_REQUEST && markedSince(since,
+            'STS-AUTHZEN-0157'),
           'Q2. a top-level tuple (0155), a bundle denial or an item without ' +
           'one (0157), a callback (0159) and no items (0156) are refused',
           [brief(withTuple), brief(noDenial), brief(withCallback)].join(
@@ -2177,14 +2216,15 @@ async function childBody() {
   const bAgain = await request(port, 'POST', SUBMIT, pepCred,
     bulkOf([itemOf(d1, 'doc-1'), itemOf(d2, 'doc-2')]),
     { 'idempotency-key': 'bulk-1' });
-  t.check(r.status === 202 && /^arb_/.test(String(bundle.id)) &&
+  t.check(r.status === HttpStatus.ACCEPTED && /^arb_/.test(String(bundle.id)) &&
           bundle.status === 'pending' && (bundle.items || []).length === 2 &&
           bundle.items[1].resource.id === 'doc-2' &&
           bundle.items.every(function (one) {
             return one.status === 'pending' && !one.result;
           }) && bundle.links && bundle.links.cancel &&
           !(r.json || {}).result &&
-          bAgain.status === 202 && bAgain.json.task.id === bundle.id,
+          bAgain.status === HttpStatus.ACCEPTED && bAgain.json.task
+            .id === bundle.id,
           'Q3. two items with their own denials are one bundle, pending, ' +
           'its items in order; the same Idempotency-Key is the same bundle',
           brief(r));
@@ -2201,7 +2241,7 @@ async function childBody() {
   const bMixed = (r.json || {}).task || {};
   const bFirst = (bMixed.items || [])[0] || {};
   const bSecond = (bMixed.items || [])[1] || {};
-  t.check(r.status === 200 && bMixed.status === 'partial' &&
+  t.check(r.status === HttpStatus.OK && bMixed.status === 'partial' &&
           bFirst.status === 'approved' && bFirst.result &&
           bFirst.result.mode === 'reevaluate' && bFirst.result.approval &&
           bSecond.status === 'denied' && !bSecond.result &&
@@ -2220,7 +2260,7 @@ async function childBody() {
           brief(otherRead));
   r = await request(port, 'POST', SUBMIT + '/' + bundle.id + '/cancel',
                     pepCred, {});
-  t.check(r.status === 409 && problemOf(r) ===
+  t.check(r.status === HttpStatus.CONFLICT && problemOf(r) ===
             'urn:openid:authzen:access-request:error:invalid_task_state',
           'Q6. cancelling a bundle whose items all finished is 409',
           brief(r));
@@ -2239,7 +2279,7 @@ async function childBody() {
   r = await request(port, 'DELETE', SUBMIT + '/' + bundle2.id + '/cancel',
                     pepCred);
   const bAfter = (r.json || {}).task || {};
-  t.check(r.status === 200 && bAfter.status === 'partial' &&
+  t.check(r.status === HttpStatus.OK && bAfter.status === 'partial' &&
           bAfter.items[0].status === 'approved' &&
           bAfter.items[1].status === 'cancelled',
           'Q7. cancellation cancels the pending item and leaves the ' +
@@ -2262,12 +2302,13 @@ async function childBody() {
   inRealm(function () {
     config.setOverride('authzen.accessRequests', true);
   });
-  t.check(r.status === 403 && markedSince(since, 'STS-AUTHZEN-0070') &&
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-AUTHZEN-0070') &&
           offDenial.json && offDenial.json.decision === false &&
           !(offDenial.json.context && offDenial.json.context.access_request),
           'O1. off, the endpoint answers 403 and no denial is requestable',
           brief(r) + ' / ' + brief(offDenial));
-  t.check(offSchema.status === 403 &&
+  t.check(offSchema.status === HttpStatus.FORBIDDEN &&
           markedSince(since, 'STS-AUTHZEN-0070') &&
           /problem\+json/.test(String(offSchema.headers['content-type'] || '')),
           'O2. off, the submission schema answers 403', brief(offSchema));

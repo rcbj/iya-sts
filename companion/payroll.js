@@ -57,6 +57,7 @@
 const nodeCrypto = require("crypto");
 const util = require("./companion_util.js");
 const { PepAppIdentity } = require("./pep_app_identity.js");
+const HttpStatus = require('../common/http_status');
 
 const log = util.logger("iya-sts-companion");
 
@@ -349,9 +350,9 @@ class Payroll {
     const answer = await this.sts.request("GET", "/oauth2/userinfo",
                                           { token: accessToken });
     const claims = answer.json || {};
-    if (answer.status !== 200 || String(claims.sub || "") !== sub) {
+    if (answer.status !== HttpStatus.OK || String(claims.sub || "") !== sub) {
       log.warn("payroll: UserInfo answered " + answer.status +
-               (answer.status === 200 ? " for another subject" : ""));
+               (answer.status === HttpStatus.OK ? " for another subject" : ""));
       log.debug("Leaving Payroll.userInfo(). Not used.");
       return {};
     }
@@ -398,7 +399,7 @@ class Payroll {
               client_id: this.clientId,
               code_verifier: pending.verifier } });
     const tokens = answer.json || {};
-    if (answer.status !== 200 || !tokens.id_token) {
+    if (answer.status !== HttpStatus.OK || !tokens.id_token) {
       log.warn("payroll: the token request answered " + answer.status + " " +
                answer.text.slice(0, 300));
       util.sendError(res, 502, "Payroll could not sign you in",

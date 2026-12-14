@@ -35,6 +35,7 @@
 const assert = require("assert");
 const https = require("https");
 const { Command, Option } = require("commander");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -75,7 +76,7 @@ async function get(url, language) {
   }
   const r = await fetch(url, { headers: headers });
   const raw = await r.text();
-  assert.strictEqual(r.status, 200, "GET " + url + " (" + language +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET " + url + " (" + language +
                      ") answered " + r.status + " " + raw.slice(0, 300));
   log.debug("Leaving get().");
   return { raw: raw, headers: r.headers };
@@ -359,7 +360,7 @@ async function test() {
     const enBody = en.text;
     const fr = await readOnOneSocket(api + page, "fr");
     const frBody = fr.text;
-    if (en.status !== 200 || fr.status !== 200) {
+    if (en.status !== HttpStatus.OK || fr.status !== HttpStatus.OK) {
       // A page this stack does not draw (no database, no directory) is
       // not this job's to judge.
       log.info("  [skip] " + page + " answered " + en.status + "/" +

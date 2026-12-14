@@ -41,6 +41,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'admin_api_me',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -205,7 +206,7 @@ function childMain() {
     // --- 1. Admin Write -----------------------------------------------------
     let r = await call(port, 'GET', '/admin-api/me', writer);
     let j = r.json || {};
-    note(r.status === 200 && j.caller && j.caller.kind === 'person' &&
+    note(r.status === HttpStatus.OK && j.caller && j.caller.kind === 'person' &&
          j.caller.name === WRITER &&
          j.caller.clientId === 'sts-admin-console',
          '1a. Admin Write: the caller is the person the token names, and ' +
@@ -231,7 +232,7 @@ function childMain() {
     // --- 2. Admin Read ------------------------------------------------------
     r = await call(port, 'GET', '/admin-api/me', reader);
     j = r.json || {};
-    note(r.status === 200 && j.read === true && j.write === false &&
+    note(r.status === HttpStatus.OK && j.read === true && j.write === false &&
          has(j.roles, 'ADMIN_READ') && !has(j.roles, 'ADMIN_WRITE'),
          '2. Admin Read: reads and does not write, though the token ' +
          'carries both scopes', brief(r));
@@ -242,14 +243,15 @@ function childMain() {
     });
     r = await call(port, 'GET', '/admin-api/me', writer);
     j = r.json || {};
-    note(r.status === 200 && j.read === true && j.write === false,
+    note(r.status === HttpStatus.OK && j.read === true && j.write === false,
          '3. Admin Write revoked after the token was minted: the same ' +
          'token no longer writes', brief(r));
 
     // --- 4. a client_credentials token ---------------------------------------
     r = await call(port, 'GET', '/admin-api/me', client);
     j = r.json || {};
-    note(r.status === 200 && j.caller && j.caller.kind === 'application' &&
+    note(r.status === HttpStatus.OK && j.caller && j.caller
+      .kind === 'application' &&
          j.caller.name === CLIENT && j.read === true && j.write === true &&
          j.authority === 'service' && j.console && j.console.open === false,
          '4. a client_credentials token: the caller is the application, ' +
@@ -258,7 +260,8 @@ function childMain() {
     // --- 5. a realm's own token ----------------------------------------------
     r = await call(port, 'GET', '/realm/' + R + '/admin-api/me', boss);
     j = r.json || {};
-    note(r.status === 200 && j.authority === 'realm' && j.realm === R &&
+    note(r.status === HttpStatus.OK && j.authority === 'realm' && j
+      .realm === R &&
          j.readingRealm === R && j.caller && j.caller.name === BOSS &&
          j.write === true,
          '5a. a realm\'s own token under its prefix: the realm authority, ' +
@@ -321,12 +324,13 @@ function childMain() {
       credentialsModule.directoryFactorCounts = realTally;
       credentialsModule.directoryFactorCountsAsync = realTallyAsync;
     }
-    note(meCost.status === 200 && meCost.snapshot === 0 &&
+    note(meCost.status === HttpStatus.OK && meCost.snapshot === 0 &&
          meCost.userRows === 0 && meCost.tally === 0 &&
          meCost.tallyAsync === 0,
          '7a. /admin-api/me builds no statistics snapshot and asks no ' +
          'directory tally for its page list', JSON.stringify(meCost));
-    note(statusCost.status === 200 && statusCost.userCountsAsync === 1 &&
+    note(statusCost.status === HttpStatus.OK && statusCost
+      .userCountsAsync === 1 &&
          statusCost.tallyAsync === 1 && statusCost.userRows === 0 &&
          statusCost.tally === 0 && status.json &&
          typeof status.json.usersKnown === 'number',
@@ -345,7 +349,8 @@ function childMain() {
     } finally {
       statsModule.userCountsAsync = realStats.userCountsAsync;
     }
-    note(statusAgain.status === 200 && counted.userCountsAsync === 0 &&
+    note(statusAgain.status === HttpStatus.OK && counted
+      .userCountsAsync === 0 &&
          statusAgain.json && statusAgain.json.usersKnown ===
            status.json.usersKnown,
          '7c. a second /admin-api/status within the hold builds nothing ' +
@@ -385,7 +390,8 @@ function childMain() {
       Console.TOTALS_HOLD_MS = realHold;
       statsModule.userCountsAsync = realStats.userCountsAsync;
     }
-    note(staleOne.status === 200 && staleTwo.status === 200 &&
+    note(staleOne.status === HttpStatus.OK && staleTwo
+      .status === HttpStatus.OK &&
          staleOne.json && staleOne.json.usersKnown === status.json.usersKnown &&
          staleMs < 1500 && rebuilt === 1,
          '7d. past the hold the kept totals answer at once, and one rebuild ' +
@@ -426,7 +432,7 @@ function childMain() {
       r = await call(port, 'GET', '/realm/' + R + '/admin-api/me',
                      subjectToken);
       j = r.json || {};
-      note(r.status === 200 && j.authority === 'service' &&
+      note(r.status === HttpStatus.OK && j.authority === 'service' &&
            j.caller && j.caller.name === READER && j.read === true,
            '8b. product: the service token reads a realm\'s console under ' +
            'its prefix', brief(r));
@@ -439,7 +445,8 @@ function childMain() {
     r = await call(port, 'GET', '/admin-api/me', '');
     config.clearOverride('adminApi.authRequired');
     j = r.json || {};
-    note(r.status === 200 && j.caller === null && j.tokenRequired === false &&
+    note(r.status === HttpStatus.OK && j.caller === null && j
+      .tokenRequired === false &&
          j.read === true && j.write === true && j.authority === null,
          '6. the control, no token required: no caller, and both read and ' +
          'write', brief(r));
@@ -466,7 +473,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   AG_ROOT: ROOT, AG_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

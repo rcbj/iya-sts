@@ -76,6 +76,7 @@ const K = require("./oauth_wire_kit.js").kit("sts_wstrust_requester_auth");
 const W = require("./wstrust_wire_kit.js").wsKit(K);
 // xmldsig.js reaches for the bare DOM globals a node process lacks.
 const xmldom = require("@xmldom/xmldom");
+const HttpStatus = require('../../common/http_status');
 if (!global.DOMParser) {
   global.DOMParser = xmldom.DOMParser;
 }
@@ -268,7 +269,8 @@ async function refused(id, label, code, fault, act) {
   const got = await K.coded(id, code, act);
   K.check(label + " is " + code + ", wst:" + fault, function () {
     const r = got.answer;
-    assert.ok(r.status >= 400, r.status + " " + r.text.slice(0, 300));
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, r.status + " " + r.text
+      .slice(0, 300));
     assert.ok(W.carries(r.text, false, fault, W.WST), r.text.slice(0, 500));
     assert.ok(got.rose >= 1, "no new " + code + " row in " + id);
   });
@@ -319,7 +321,8 @@ async function enrol(id, who) {
     url: rb + "/.well-known/est/tls-client/simpleenroll",
     headers: { "Content-Type": "application/pkcs10" },
     body: est.requestBody(csr.der), basic: [who, PW] });
-  assert.strictEqual(r.status, 200, "EST enrolment: " + r.status + " " +
+  assert.strictEqual(r.status, HttpStatus.OK, "EST enrolment: " + r.status +
+                     " " +
                      String(r.body).slice(0, 200));
   const pem = est.parseCertsOnly(est.base64Body(r.body)).certificates[0];
   const ca = await est.send({ method: "GET",
@@ -381,13 +384,13 @@ async function messageSignature(P, Q, D) {
   let r = await postRaw(P, signed(mine.alice, { tokenType: W.SAML2 }));
   K.check("MA1. a request signed by the person is an assertion about them " +
           "stating X509", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
     assert.ok(r.text.indexOf(">" + alice + "<") > 0);
     assert.ok(/classes:X509</.test(r.text), r.text.slice(0, 2000));
   });
   r = await postRaw(P, signed(mine.alice, { tokenType: W.SAML11 }));
   K.check("MA2. SAML 1.1 says X509-PKI", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
     assert.ok(/AuthenticationMethod="urn:oasis:names:tc:SAML:1\.0:am:X509-PKI"/
       .test(r.text), r.text.slice(0, 2000));
   });
@@ -403,7 +406,7 @@ async function messageSignature(P, Q, D) {
                                               form: form }));
     K.check("MA4. the certificate named by " + form + " is the person",
             function () {
-              assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+              assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
               assert.strictEqual(jwtOf(r).name, alice);
             });
   }
@@ -415,7 +418,7 @@ async function messageSignature(P, Q, D) {
 
   const once = signed(mine.alice, { tokenType: W.SAML2 });
   const first = await postRaw(P, once);
-  assert.strictEqual(first.status, 200, first.text.slice(0, 300));
+  assert.strictEqual(first.status, HttpStatus.OK, first.text.slice(0, 300));
   await refused(P, "MB. the same signed request again (a replay)",
     "STS-WSTRUST-0050", "FailedAuthentication", function () {
       return postRaw(P, once);
@@ -517,7 +520,7 @@ async function messageSignature(P, Q, D) {
     } }));
   K.check("MG. development believes a Body altered after signing",
           function () {
-            assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+            assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
             assert.ok(r.text.indexOf(">" + alice + "<") > 0);
           });
   log.debug("Leaving messageSignature().");
@@ -538,13 +541,13 @@ async function clientCertificate(P, Q) {
   let r = await tlsPost(P, W.rst({ appliesTo: BACK, tokenType: W.SAML2 }), c);
   K.check("TA1. a person's certificate with nothing in the header is the " +
           "requester: SAML 2.0 TLSClient", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
     assert.ok(r.text.indexOf(">" + carol + "<") > 0);
     assert.ok(/classes:TLSClient</.test(r.text), r.text.slice(0, 2000));
   });
   r = await tlsPost(P, W.rst({ appliesTo: BACK, tokenType: W.SAML11 }), c);
   K.check("TA2. SAML 1.1 says urn:ietf:rfc:2246", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
     assert.ok(/AuthenticationMethod="urn:ietf:rfc:2246"/.test(r.text),
               r.text.slice(0, 2000));
   });
@@ -634,7 +637,7 @@ async function outside(D) {
   K.check("H1 (development). a message signed by an outside certificate " +
           "stored on nobody is believed (development maps no signer)",
           function () {
-            assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+            assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
           });
   await K.ok(K.rb(D) + "/admin-api/users/add-certificate", { user: gina,
     certificate: minted.leaf.pem }, "stored it on " + gina);
@@ -689,7 +692,8 @@ async function outsideProduct(P, o) {
   // reached in product here.
   K.check("H4. the management API refuses a second entry the same " +
           "outside certificate", function () {
-    assert.strictEqual(twice.status, 400, twice.text.slice(0, 300));
+    assert.strictEqual(twice.status, HttpStatus.BAD_REQUEST, twice.text.slice(0,
+      300));
   });
   log.debug("Leaving outsideProduct().");
 }

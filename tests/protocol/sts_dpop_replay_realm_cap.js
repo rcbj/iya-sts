@@ -42,6 +42,7 @@ const assert = require("assert");
 const crypto = require("crypto");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 let appconfig;
 let appconfigProblem = null;
@@ -101,7 +102,7 @@ async function apiOk(url, body, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body) });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + url + " answered " + r.status + " " +
             r.text.slice(0, 400));
   log.debug("Leaving apiOk().");
@@ -155,7 +156,7 @@ function makeProof(key, htu, nonce) {
 // the wire): a 400 invalid_dpop_proof whose description names the full history.
 function isReplayFull(r) {
   log.debug("Entering isReplayFull().");
-  const full = r.status === 400 && r.json &&
+  const full = r.status === HttpStatus.BAD_REQUEST && r.json &&
     r.json.error === "invalid_dpop_proof" &&
     /replay history|full of live proofs|remember another/i
       .test(String(r.json.error_description || ""));
@@ -178,7 +179,8 @@ async function sendProof(tokenUrl, key, clientId, secret) {
     headers: { "Content-Type": "application/x-www-form-urlencoded",
       DPoP: makeProof(key, tokenUrl) },
     body: form() });
-  if (r.status === 400 && r.json && r.json.error === "use_dpop_nonce") {
+  if (r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+    .error === "use_dpop_nonce") {
     const nonce = r.headers.get("DPoP-Nonce") || "";
     r = await send(tokenUrl, { method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded",
@@ -238,7 +240,8 @@ async function fillUntilFull(where, count) {
     // harness fault, not a cap: the proof must be accepted (or the grant
     // answered) so its jti is stored. A 200 or a non-DPoP refusal is fine; a
     // DPoP refusal that is not fullness means the proof itself was rejected.
-    if (r.status === 400 && /invalid_dpop_proof/.test(r.text)) {
+    if (r.status === HttpStatus.BAD_REQUEST && /invalid_dpop_proof/.test(r
+      .text)) {
       throw new Error("a proof was refused for a reason other than a full " +
         "history at " + where.tokenUrl + ": " + r.text.slice(0, 300));
     }

@@ -36,6 +36,7 @@ const verifier = require('../oid4vc/vc_verifier');
 
 const log = require('bunyan').createLogger({ name: 'oid4vp_x509_client_id',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const HOST = 'sts.test';
 
@@ -229,7 +230,8 @@ async function body(t) {
   // that cannot be built is the realm's own default.
   const named = await verifier.startVerification(fakeReq(),
     { client_id_prefix: 'x509_san_dns' }, 'body');
-  t.check(named && named.ok === false && named.status === 400 &&
+  t.check(named && named.ok === false && named
+    .status === HttpStatus.BAD_REQUEST &&
           named.code === 'STS-VC-0111' &&
           /not the host of the Response URI/.test(String(named.error)),
           '5a-ii. a start that NAMED x509_san_dns is refused 400 with the ' +
@@ -239,7 +241,7 @@ async function body(t) {
     { by: 'reference' }, 'body');
   config.setOverride('oid4vp.clientIdPrefix', 'pre-registered');
   t.check(realmDefault && realmDefault.ok === false &&
-          realmDefault.status === 500 &&
+          realmDefault.status === HttpStatus.INTERNAL_SERVER_ERROR &&
           realmDefault.code === 'STS-VC-0111',
           '5a-iii. the realm\'s own default prefix that cannot be built is ' +
           'still a 500', JSON.stringify(realmDefault));

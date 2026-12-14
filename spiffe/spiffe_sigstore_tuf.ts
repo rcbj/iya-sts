@@ -60,6 +60,7 @@
 
 import fs = require('fs');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 const { log } = helpers;
 import config = require('../common/config');
 import realms = require('../common/realms');
@@ -272,7 +273,8 @@ class SigstoreTuf {
     const { log, fetch } = this.deps;
     log.debug("Entering SigstoreTuf.get(). " + name);
     const answer = await fetch(this.repository() + '/' + name);
-    if (answer.status === 404 || answer.status === 403) {
+    if (answer.status === HttpStatus.NOT_FOUND || answer
+      .status === HttpStatus.FORBIDDEN) {
       log.debug("Leaving SigstoreTuf.get(). Absent.");
       return null;
     }

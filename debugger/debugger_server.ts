@@ -103,6 +103,7 @@ import path = require('path');
 import express = require('express');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
+import HttpStatus = require('../common/http_status');
 const { log, PORT } = helpers;
 import config = require('../common/config');
 import mode = require('../common/mode');
@@ -116,6 +117,7 @@ import Http2Framing = require('../common/http2_framing');
 import Http2Express = require('../common/http2_express');
 import ConnectRefusal = require('../common/connect_refusal');
 import MethodRefusal = require('../common/method_refusal');
+import ResponseHandler = require('../common/response_handler');
 import ParserRefusal = require('../common/parser_refusal');
 import AlertClose = require('../tls/alert_close');
 import KeyExchange = require('../tls/key_exchange');
@@ -490,7 +492,8 @@ class DebuggerServer {
       res.status(status).set('Cache-Control', 'no-store')
          .json({ error: error, error_description: why });
     } else {
-      this.sendPage(res, status, status === 403 ? 'Not permitted' : 'Refused',
+      this.sendPage(res, status, status === HttpStatus.FORBIDDEN ?
+                    'Not permitted' : 'Refused',
                     '<p>' + this.esc(why) + '</p><p><a class="btn" href="' +
                     this.esc(ACCOUNT_PATH) + '">Your debugger session</a></p>');
     }
@@ -528,7 +531,8 @@ class DebuggerServer {
     if (!answer.allowed) {
       log.debug("Leaving DebuggerServer.sessionVerdict(). Not an " +
                 "administrator.");
-      return { ok: false, status: 403, code: answer.code || 'STS-DBG-0009',
+      return { ok: false, status: HttpStatus.FORBIDDEN, code: answer.code ||
+        'STS-DBG-0009',
                error: 'access_denied', why: answer.why + '.' };
     }
     log.debug("Leaving DebuggerServer.sessionVerdict(). Allowed.");
@@ -660,7 +664,8 @@ class DebuggerServer {
     }
     if (!apiProcess.transient()) {
       const status = apiProcess.status();
-      this.refuse(req, res, 502, 'STS-DBG-0010', 'api_unavailable',
+      this.refuse(req, res, HttpStatus.BAD_GATEWAY, 'STS-DBG-0010',
+                  'api_unavailable',
                   'The debugger api is ' + status.state + '. ' +
                   (status.lastError ? 'Last failure: ' + status.lastError :
                    ''));
@@ -731,7 +736,8 @@ class DebuggerServer {
     const max = Number(config.value('debugger.maxRequestBytes'));
     const declared = Number(req.headers['content-length'] || 0);
     if (declared > max) {
-      this.refuse(req, res, 413, 'STS-DBG-0012', 'request_too_large',
+      this.refuse(req, res, HttpStatus.CONTENT_TOO_LARGE, 'STS-DBG-0012',
+                  'request_too_large',
                   'That request body is ' + declared +
                   ' bytes and the debugger ' +
                   'forwards at most ' + max + ' (debugger.maxRequestBytes).');
@@ -743,7 +749,8 @@ class DebuggerServer {
     // process believes the `host` this one forwards.
     const asked = Object.assign({}, req.headers);
     if (Http2Express.hostProblem(asked)) {
-      this.refuse(req, res, 400, 'STS-HTTP-0024', 'invalid_request',
+      this.refuse(req, res, HttpStatus.BAD_REQUEST, 'STS-HTTP-0024',
+                  'invalid_request',
                   'The request\'s :authority and Host name different hosts ' +
                   '(RFC 9113 section 8.3.1).');
       log.debug("Leaving DebuggerServer.relay(). Host mismatch.");
@@ -796,7 +803,7 @@ class DebuggerServer {
         }
         out[name] = value;
       });
-      res.writeHead(answer.statusCode || 502, out);
+      res.writeHead(answer.statusCode || HttpStatus.BAD_GATEWAY, out);
       answer.pipe(res);
     });
     const boundS = Number(config.value('debugger.proxyTimeoutS'));
@@ -1095,6 +1102,8 @@ class DebuggerServer {
     // An HTTP parser reads past a socket's pause, so a request waits here for
     // what `holdConnectionsOn()` is still asking of its certificate (#1360).
     app.use(function settledCertificate(req, res, next) {
+      // The listener's own app, so the shared app's bind does not cover it.
+      ResponseHandler.bind(req, res);
       require('../tls/tls_server').settledRequest(req).then(function () {
         next();
       }, next);
@@ -1157,7 +1166,7 @@ class DebuggerServer {
           log.debug("Leaving GET " + CALLBACK_PATH + ". Refused.");
           return;
         }
-        res.redirect(303, answer.returnTo || '/');
+        res.redirect(HttpStatus.SEE_OTHER, answer.returnTo || '/');
         log.debug("Leaving GET " + CALLBACK_PATH + ". Signed in.");
       }).catch(function (e) {
         log.error(errorCodes.tag('STS-DBG-0018') + 'debugger: the sign-in ' +
@@ -1173,7 +1182,8 @@ class DebuggerServer {
     app.get('/callback', function (req, res) {
       log.debug("Entering GET /callback.");
       const query = String(req.originalUrl || '').split('?')[1] || '';
-      res.redirect(303, self.landingTarget(req) + (query ? '?' + query : ''));
+      res.redirect(HttpStatus.SEE_OTHER, self.landingTarget(req) + (query ?
+        '?' + query : ''));
       log.debug("Leaving GET /callback.");
     });
 
@@ -1185,7 +1195,7 @@ class DebuggerServer {
       const fragment = Object.keys(body).map(function (key) {
         return encodeURIComponent(key) + '=' + encodeURIComponent(body[key]);
       }).join('&');
-      res.redirect(303,
+      res.redirect(HttpStatus.SEE_OTHER,
                    self.landingTarget(req) + (fragment ? '#' + fragment : ''));
       log.debug("Leaving POST /callback.");
     });
@@ -1252,7 +1262,7 @@ class DebuggerServer {
         errorCodes.mark(res, verdict.code);
         if (self.wantsJson(req)) {
           // error-code: none — marked two lines up with the verdict's code.
-          res.status(403).set('Cache-Control', 'no-store')
+          res.status(HttpStatus.FORBIDDEN).set('Cache-Control', 'no-store')
              .json({ error: 'access_denied', error_description: verdict.why });
         } else {
           // error-code: none — marked above with verdict.code.
@@ -1362,7 +1372,8 @@ class DebuggerServer {
       log.debug("Entering GET /tls/server-certificate.");
       if (!config.value('global.https')) {
         errorCodes.mark(res, 'STS-DBG-0019');
-        res.status(404).json({ error: 'This listener is not serving TLS, so ' +
+        res.status(HttpStatus.NOT_FOUND).json({ error:
+                                              'This listener is not serving TLS, so ' +
                                       'it has no certificate to publish.',
                                code: 'ENOTLS' });
         log.debug("Leaving GET /tls/server-certificate. Plain.");
@@ -1387,7 +1398,8 @@ class DebuggerServer {
       log.debug("Entering staticSite(). " + req.path);
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         errorCodes.mark(res, 'STS-DBG-0022');
-        res.status(405).set('Allow', 'GET, HEAD').type('text/plain')
+        res.status(HttpStatus.METHOD_NOT_ALLOWED).set('Allow', 'GET, HEAD')
+          .type('text/plain')
            .send('The debugger\'s pages are read with GET.\n');
         log.debug("Leaving staticSite(). Method.");
         return;
@@ -1416,7 +1428,8 @@ class DebuggerServer {
       }
       if (!stat || !stat.isFile()) {
         errorCodes.mark(res, 'STS-DBG-0019');
-        res.status(404).type('text/plain').set('Cache-Control', 'no-store')
+        res.status(HttpStatus.NOT_FOUND).type('text/plain').set('Cache-Control',
+          'no-store')
            .send('The debugger has no page at ' + req.path + '.\n');
         log.debug("Leaving staticSite(). Not found.");
         return;

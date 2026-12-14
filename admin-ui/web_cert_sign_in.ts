@@ -67,6 +67,7 @@
 
 import kit = require('./web_kit');
 import WebSafeDom = require('../common/web_safe_dom');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -1322,7 +1323,7 @@ class CertSignInEditors {
       if (!anchors) {
         anchors = Promise.resolve(api('GET', TRUSTSTORE))
           .then(function (answer: Json) {
-            return answer && answer.status === 200 && answer.json &&
+            return answer && answer.status === HttpStatus.OK && answer.json &&
               Array.isArray(answer.json.anchors) ? answer.json.anchors : [];
           }, function () {
             // No truststore to offer: a hash is typed or read from a CA's

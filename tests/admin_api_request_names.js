@@ -33,6 +33,7 @@ const path = require('path');
 const log = require('bunyan').createLogger({
   name: 'admin_api_request_names',
   level: process.env.STS_LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -77,7 +78,7 @@ function childMain() {
     const handlers = {};
     api.ROUTES.forEach(function (entry) {
       entry.handler = function (req, res) {
-        res.status(200).send('handled');
+        res.status(HttpStatus.OK).send('handled');
       };
     });
     api.registerRoutes({
@@ -92,7 +93,7 @@ function childMain() {
     const call = function (key, query, headers, action) {
       return new Promise(function (resolve) {
         const res = {
-          locals: {}, statusCode: 200,
+          locals: {}, statusCode: HttpStatus.OK,
           status: function (s) {
             this.statusCode = s;
             return this;
@@ -244,7 +245,10 @@ function loadReport() {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   RN_ROOT: ROOT, RN_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT
@@ -356,7 +360,7 @@ function wrapper(t) {
   }
   const r = report.rows;
   const refused = function (row, name, code) {
-    return row.status === 400 && row.code === code &&
+    return row.status === HttpStatus.BAD_REQUEST && row.code === code &&
            row.body.indexOf(name) >= 0 &&
            row.body.indexOf('STS-') < 0;
   };
@@ -372,16 +376,16 @@ function wrapper(t) {
           r.wrongType.body.indexOf('abcSECRET') < 0,
           'a wrong-typed value is refused, and not echoed',
           JSON.stringify(r.wrongType));
-  t.check(r.declared.status === 200 && r.declared.body === 'handled',
+  t.check(r.declared.status === HttpStatus.OK && r.declared.body === 'handled',
           'a declared value reaches the operation', JSON.stringify(r.declared));
-  t.check(r.emptyDeclared.status === 200,
+  t.check(r.emptyDeclared.status === HttpStatus.OK,
           'an empty value is absent, as at the other doors',
           JSON.stringify(r.emptyDeclared));
-  t.check(r.bareOk.status === 200, 'no query at all is fine',
+  t.check(r.bareOk.status === HttpStatus.OK, 'no query at all is fine',
           JSON.stringify(r.bareOk));
-  t.check(r.cell.status === 200, 'every operation takes `cell`',
+  t.check(r.cell.status === HttpStatus.OK, 'every operation takes `cell`',
           JSON.stringify(r.cell));
-  t.check(r.twinSvg.status === 400 &&
+  t.check(r.twinSvg.status === HttpStatus.BAD_REQUEST &&
           /the admin console's/.test(r.twinSvg.body),
           'format=svg at a management address is still told where the ' +
           'drawing is', JSON.stringify(r.twinSvg));
@@ -391,7 +395,7 @@ function wrapper(t) {
           JSON.stringify(r.header));
   t.check(refused(r.headerOnDeclared, 'x-sts-garbage', 'STS-API-0144'),
           'on a route with parameters too', JSON.stringify(r.headerOnDeclared));
-  t.check(r.internal.status === 200,
+  t.check(r.internal.status === HttpStatus.OK,
           'an internal pool header and a Sec-* hint still pass',
           JSON.stringify(r.internal));
   t.check(refused(r.postUnknown, 'sts_garbage', 'STS-API-0142') &&

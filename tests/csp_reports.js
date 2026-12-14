@@ -34,6 +34,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'csp_reports',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -148,7 +149,8 @@ function childMain() {
          'A8. a policy put back at the flush names it once', csp(hand));
     const discovery = await ask('GET', '/.well-known/openid-configuration',
                                 { accept: 'application/json' });
-    note(discovery.status === 200 && csp(discovery).indexOf('report') < 0 &&
+    note(discovery.status === HttpStatus.OK && csp(discovery)
+      .indexOf('report') < 0 &&
          !discovery.headers['reporting-endpoints'],
          'A9. a JSON answer, which is not a page, reports nothing',
          discovery.status + ' ' + csp(discovery));
@@ -166,7 +168,7 @@ function childMain() {
     const r2 = await ask('POST', '/web/csp-report',
                          { 'content-type': 'application/csp-report' },
                          level2);
-    note(r2.status === 204 && r2.body === '',
+    note(r2.status === HttpStatus.NO_CONTENT && r2.body === '',
          'B1. a CSP Level 2 report is answered 204 with no body',
          r2.status + ' ' + r2.body);
     const batch = JSON.stringify([
@@ -184,7 +186,7 @@ function childMain() {
     const r3 = await ask('POST', '/web/csp-report',
                          { 'content-type': 'application/reports+json' },
                          batch);
-    note(r3.status === 204 && r3.body === '',
+    note(r3.status === HttpStatus.NO_CONTENT && r3.body === '',
          'B2. a Reporting API batch is answered 204 with no body',
          r3.status + ' ' + r3.body);
     const view = cspReports.view();
@@ -206,28 +208,29 @@ function childMain() {
                          { 'content-type': 'application/csp-report',
                            'content-length': String(Buffer.byteLength(big)) },
                          big);
-    note(r4.status === 413 || r4.status === 0,
+    note(r4.status === HttpStatus.CONTENT_TOO_LARGE || r4.status === 0,
          'B5. a body declared over 16 KiB is refused 413',
          r4.status + ' ' + (r4.error || ''));
     const r5 = await ask('POST', '/web/csp-report',
                          { 'content-type': 'application/csp-report',
                            'transfer-encoding': 'chunked' }, big, true);
-    note(r5.status === 413 || r5.status === 0,
+    note(r5.status === HttpStatus.CONTENT_TOO_LARGE || r5.status === 0,
          'B6. so is one streamed past it with no length',
          r5.status + ' ' + (r5.error || ''));
     const r6 = await ask('POST', '/web/csp-report',
                          { 'content-type': 'text/plain' }, level2);
-    note(r6.status === 415 && r6.body === '',
+    note(r6.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE && r6.body === '',
          'B7. a type that is no report\'s is refused 415', r6.status);
     const r7 = await ask('POST', '/web/csp-report',
                          { 'content-type': 'application/csp-report',
                            'content-encoding': 'gzip' }, level2);
-    note(r7.status === 415, 'B8. a Content-Encoding is refused, not inflated',
+    note(r7.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+         'B8. a Content-Encoding is refused, not inflated',
          r7.status);
     const r8 = await ask('POST', '/web/csp-report',
                          { 'content-type': 'application/json' },
                          '{"<script>":"x"}');
-    note(r8.status === 400 && r8.body === '' &&
+    note(r8.status === HttpStatus.BAD_REQUEST && r8.body === '' &&
          r8.body.indexOf('script') < 0,
          'B9. a body with no report is refused 400 and not reflected',
          r8.status + ' ' + r8.body);
@@ -235,7 +238,8 @@ function childMain() {
     // 405 since #2320 (ASVS 5.0.0 4.1.4): the route exists for POST only,
     // so a GET is a method it does not serve, answered with Allow. Either
     // answer means no report handler ran.
-    note(r9.status === 405 || r9.status === 404,
+    note(r9.status === HttpStatus.METHOD_NOT_ALLOWED || r9
+      .status === HttpStatus.NOT_FOUND,
          'B10. GET is not answered', r9.status);
     cspReports.reset();
     let last = null;
@@ -243,11 +247,11 @@ function childMain() {
     for (let i = 1; i <= 61; i++) {
       last = await ask('POST', '/web/csp-report',
                        { 'content-type': 'application/csp-report' }, level2);
-      if (last.status !== 204 && !firstRefused) {
+      if (last.status !== HttpStatus.NO_CONTENT && !firstRefused) {
         firstRefused = i;
       }
     }
-    note(firstRefused === 61 && last.status === 429 &&
+    note(firstRefused === 61 && last.status === HttpStatus.TOO_MANY_REQUESTS &&
          !!last.headers['retry-after'] && last.body === '',
          'B11. the 61st report a minute from one address is refused 429 ' +
          'with Retry-After', firstRefused + ' ' + last.status);
@@ -299,7 +303,7 @@ function childMain() {
       cspReports.CspReports.defaultDeps(), {
         dial: function (url, options) {
           dialled.push({ url: url, options: options });
-          return Promise.resolve({ ok: true, status: 204 });
+          return Promise.resolve({ ok: true, status: HttpStatus.NO_CONTENT });
         }
       }));
     spy.record(one);
@@ -368,7 +372,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   CR_ROOT: ROOT, CR_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

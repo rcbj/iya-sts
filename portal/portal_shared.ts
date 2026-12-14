@@ -34,6 +34,7 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import validation = require('../common/validation');
 import ModelZod = require('../common/model_zod');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -281,8 +282,9 @@ class PortalShared {
     }
     if (!result || !result.ok) {
       const code = String((result && result.code) || 'STS-UMA-0309');
-      const status = code === 'STS-UMA-0306' ? 403
-        : (code === 'STS-UMA-0309' ? 500 : 400);
+      const status = code === 'STS-UMA-0306' ? HttpStatus.FORBIDDEN
+        : (code === 'STS-UMA-0309' ? HttpStatus.INTERNAL_SERVER_ERROR :
+           HttpStatus.BAD_REQUEST);
       log.debug("Leaving PortalShared.act(). " + code);
       // error-code: none — the owner policy's own code, marked by refuse().
       return ctx.refuse(res, status, code,

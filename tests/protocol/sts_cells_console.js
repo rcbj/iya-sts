@@ -39,6 +39,7 @@ const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const expectation = require("./expectation.js");
 const kit = require("./cells_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -135,9 +136,11 @@ async function dpopFetch(key, method, url, token, init) {
     r = await fetch(url, Object.assign({}, init || {},
                                        { method: method, headers: headers }));
     key.keepNonce(r);
-    const retry = r.status === 400 || r.status === 401
+    const retry = r.status === HttpStatus.BAD_REQUEST || r
+      .status === HttpStatus.UNAUTHORIZED
       ? /use_dpop_nonce/.test(String(r.headers.get("www-authenticate") || "") +
-                              (r.status === 400 ? await r.clone().text()
+                              (r.status === HttpStatus.BAD_REQUEST ? await r
+                                .clone().text()
                                                 : ""))
       : false;
     if (!retry) {
@@ -194,7 +197,8 @@ async function signInAtB(cells) {
     const r = await kit.browse(jar, at);
     hops.push({ url: at, status: r.status, location: r.location,
                 set: r.set });
-    if (r.status >= 300 && r.status < 400 && r.location) {
+    if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+      .status < HttpStatus.BAD_REQUEST && r.location) {
       at = atB(cells, r.location);
       const back = new URL(at);
       if (/\/admin\/callback$/.test(back.pathname)) {
@@ -267,12 +271,13 @@ async function test() {
 
   const made = await kit.createPerson(cells.b, ADMIN, PASSWORD, "");
   check("the administrator is created at cell B, homed there", function () {
-    assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+    assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   });
   const granted = await kit.api(cells.b, "POST", "/rbac/grant",
                                 { username: ADMIN, role: "read" });
   check("and given Admin Read at cell B", function () {
-    assert.strictEqual(granted.status, 200, granted.raw.slice(0, 300));
+    assert.strictEqual(granted.status, HttpStatus.OK, granted.raw.slice(0,
+      300));
   });
 
   log.info("=== 1. the console's sign-in, at cell B ===");
@@ -302,7 +307,7 @@ async function test() {
   log.info("=== 2. /admin/cells, drawn at cell B ===");
   check("GET /admin/cells at cell B answers the console's document",
         function () {
-          assert.strictEqual(walked.opened.status, 200,
+          assert.strictEqual(walked.opened.status, HttpStatus.OK,
                              kit.said(walked.opened.text));
           assert.ok(/console\.js/.test(walked.opened.text),
                     kit.said(walked.opened.text));
@@ -334,14 +339,14 @@ async function test() {
     return null;
   });
   const page = { status: asked.status,
-                 text: asked.status === 200 && answer
+                 text: asked.status === HttpStatus.OK && answer
                    ? table.render("/admin/cells", answer,
                                   table.kit.context({}, false,
                                                     translator || undefined))
                      || ""
                    : "" };
   check("its operation answers at cell B and the page is drawn", function () {
-    assert.strictEqual(page.status, 200, page.status + " at " +
+    assert.strictEqual(page.status, HttpStatus.OK, page.status + " at " +
                        operationUrl);
     // A TAB SINCE 2026-10-12: the renderer makes the heading the tab's own
     // label, so the page is known by its grid of cells rather than a heading.

@@ -70,6 +70,7 @@ const urls = require("./url_match.js");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_rfc9101_request_objects");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const SECRET = "r91-client-secret-" + K.rand(16);
@@ -158,7 +159,8 @@ function byRef(uri, clientId) {
 function refused(r, error, pattern) {
   log.debug("Entering refused().");
   log.debug("Leaving refused().");
-  return r.status === 400 && !!r.json && r.json.error === error &&
+  return r.status === HttpStatus.BAD_REQUEST && !!r.json && r.json
+    .error === error &&
     (!pattern || pattern.test(r.json.error_description || ""));
 }
 
@@ -175,8 +177,8 @@ async function flow(first) {
   const held = await K.signIn(D, b, first, PERSON, PASSWORD,
                               { follow: false });
   let final = held;
-  for (let hops = 0; hops < 8 && (final.status === 302 ||
-       final.status === 303) && (/^\//.test(final.location) ||
+  for (let hops = 0; hops < 8 && (final.status === HttpStatus.FOUND ||
+       final.status === HttpStatus.SEE_OTHER) && (/^\//.test(final.location) ||
        urls.isUnder(final.location, K.base)); hops++) {
     final = await b.go(final.location);
   }
@@ -201,7 +203,7 @@ async function clientHost() {
     log.debug("Leaving serve().");
     return function (req, res) {
       hits[name] = (hits[name] || 0) + 1;
-      res.writeHead(200, { "Content-Type": type });
+      res.writeHead(HttpStatus.OK, { "Content-Type": type });
       res.end(served[name]);
     };
   };
@@ -211,11 +213,11 @@ async function clientHost() {
     "/ro/jwt": serve("application/jwt", "/ro/jwt"),
     "/ro/plain": serve("text/plain", "/ro/plain"),
     "/ro/redirect": function (req, res) {
-      res.writeHead(302, { Location: "/ro/good" });
+      res.writeHead(HttpStatus.FOUND, { Location: "/ro/good" });
       res.end();
     },
     "/ro/big": function (req, res) {
-      res.writeHead(200, { "Content-Type": "application/jwt" });
+      res.writeHead(HttpStatus.OK, { "Content-Type": "application/jwt" });
       res.end("x".repeat(4096));
     },
     "/ro/slow": function () {
@@ -226,7 +228,7 @@ async function clientHost() {
     },
     "/ro/unregistered": function (req, res) {
       hits["/ro/unregistered"] = (hits["/ro/unregistered"] || 0) + 1;
-      res.writeHead(200, { "Content-Type": "application/jwt" });
+      res.writeHead(HttpStatus.OK, { "Content-Type": "application/jwt" });
       res.end(good("r91"));
     }
   };
@@ -570,7 +572,7 @@ async function byReference() {
   const fresh = digestUri(served["/ro/digest"]);
   let w = await K.send(K.rb(D) + "/admin-api/applications/add", { json: {
     application: "r91", attribute: "oauthRequestUri", value: fresh } });
-  assert.strictEqual(w.status, 200, K.shown(w));
+  assert.strictEqual(w.status, HttpStatus.OK, K.shown(w));
   r = await byRef(fresh);
   check("f11. OIDC 6.2: a request_uri whose fragment is the SHA-256 of its " +
         "content is accepted", function () {
@@ -632,7 +634,7 @@ async function productRows() {
                  "/ro/signed";
   const w = await K.send(K.rb(D) + "/admin-api/applications/add", { json: {
     application: "r91", attribute: "oauthRequestUri", value: secure } });
-  assert.strictEqual(w.status, 200, K.shown(w));
+  assert.strictEqual(w.status, HttpStatus.OK, K.shown(w));
   await K.set(D, "global.mode", "product");
   // A list that names the runner's host and admits no internal address
   // (#2587), so the request_uri is refused for its address.
@@ -812,7 +814,7 @@ async function profiles(encRsa) {
     "/r91np");
   check("h3. RFC 9126 section 5: a pushed request's URN is not refused by " +
         "request_uri_parameter_supported false", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.ok(!/request_uri_parameter_supported/.test(r.text), K.shown(r));
   });
   await K.ok(api + "/remove", { profile: "r91np",
@@ -844,7 +846,7 @@ async function profiles(encRsa) {
     request_uri: "urn:ietf:params:oauth:request_uri:not-a-real-one" });
   check("h7. a PAR URN is never matched against request_uris or fetched",
         function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.ok(!/not one client/.test(r.text), K.shown(r));
   });
   const narrowed = (await K.send(K.rb(D) +
@@ -944,7 +946,8 @@ async function metadataAndRegistration() {
   const registered = r.json || {};
   check("j4. RFC 7591: a registration with the five members is accepted " +
         "and echoes them", function () {
-    assert.ok(r.status === 201 || r.status === 200, K.shown(r));
+    assert.ok(r.status === HttpStatus.CREATED || r.status === HttpStatus.OK, K
+      .shown(r));
     assert.strictEqual(registered.request_object_signing_alg, "PS256");
     assert.strictEqual(registered.request_object_encryption_enc, "A256GCM");
     assert.strictEqual(registered.require_signed_request_object, true);
@@ -955,7 +958,7 @@ async function metadataAndRegistration() {
     encodeURIComponent(registered.client_id), { headers: {
       Authorization: "Bearer " + registered.registration_access_token } });
   check("j5. RFC 7592: and read back", function () {
-    assert.strictEqual(read.status, 200, K.shown(read));
+    assert.strictEqual(read.status, HttpStatus.OK, K.shown(read));
     assert.strictEqual(read.json.request_object_signing_alg, "PS256");
     assert.strictEqual(read.json.request_object_encryption_alg, "ECDH-ES");
     assert.strictEqual(read.json.require_signed_request_object, true);
@@ -982,7 +985,8 @@ async function metadataAndRegistration() {
   const notOk = function (w) {
     log.debug("Entering notOk().");
     log.debug("Leaving notOk().");
-    return w.status >= 400 || (w.json && w.json.ok === false);
+    return w.status >= HttpStatus.BAD_REQUEST || (w.json && w.json
+      .ok === false);
   };
   let w = await write("oauthRequestUri", "ftp://x.example/ro", "add");
   check("j8. the registry refuses an unusable request URI, naming it",
@@ -1001,7 +1005,7 @@ async function metadataAndRegistration() {
   r = await sent(good("r91"));
   check("j11. and accepts a usable signing algorithm, which the endpoint " +
         "then holds the client to", function () {
-    assert.strictEqual(w.status, 200, K.shown(w));
+    assert.strictEqual(w.status, HttpStatus.OK, K.shown(w));
     assert.ok(refused(r, "invalid_request_object",
                       /registered request_object/), K.shown(r));
   });
@@ -1048,7 +1052,7 @@ async function metadataAndRegistration() {
   const decryption = rowOf("Request object decryption (RFC 9101)");
   check("j12. /admin-api/crypto (the crypto-metadata page) lists what " +
         "the metadata advertises", function () {
-    assert.strictEqual(cm.status, 200, text.slice(0, 300));
+    assert.strictEqual(cm.status, HttpStatus.OK, text.slice(0, 300));
     assert.deepStrictEqual(signing,
       meta.request_object_signing_alg_values_supported.filter(
         function (alg) {

@@ -65,6 +65,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -158,7 +159,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -266,7 +267,8 @@ async function follow(b, url) {
   log.debug("Entering follow().");
   let r = await b.go("GET", url);
   for (let hops = 0; hops < 12; hops += 1) {
-    if (r.status < 300 || r.status >= 400 || !r.location) {
+    if (r.status < HttpStatus.MULTIPLE_CHOICES || r
+      .status >= HttpStatus.BAD_REQUEST || !r.location) {
       break;
     }
     if (/\/authn\/login\?/.test(r.location) ||
@@ -275,8 +277,9 @@ async function follow(b, url) {
     }
     if (authnSignin.isConsent(r.location)) {
       r = await authnSignin.consentWithJar(r.location, "allow", b.jar);
-      if (r.status === 303 && r.location) {
-        r = { status: 303, location: new URL(r.location, base + "/")
+      if (r.status === HttpStatus.SEE_OTHER && r.location) {
+        r = { status: HttpStatus.SEE_OTHER, location: new URL(r.location, base +
+          "/")
           .toString(), text: "" };
         if (new URL(r.location).origin !== ORIGIN) {
           break;
@@ -306,7 +309,7 @@ async function signInThere(b, where, username) {
   const r = await authnSignin.signInWithJar(realmBase(), where,
     { action: "login", username: username, password: PASSWORD }, b.jar,
     { ignoreOffer: true });
-  assert.ok(r.status === 303 && r.location,
+  assert.ok(r.status === HttpStatus.SEE_OTHER && r.location,
             "signing in as " + username + " should answer where to go: " +
             r.status + " " + String(r.text).slice(0, 300));
   const on = await follow(b, r.location);
@@ -326,7 +329,8 @@ async function openPicker(b, where) {
   const r = await b.go("GET", realmBase() + "/authn-api/pending/" +
                        encodeURIComponent(id) + "/accounts",
                        { headers: { accept: "application/json" } });
-  assert.ok(shell.status === 200 && r.status === 200 && r.json &&
+  assert.ok(shell.status === HttpStatus.OK && r.status === HttpStatus.OK && r
+    .json &&
             r.json.view,
             "the picker should draw: " + shell.status + " " + r.status + " " +
             String(r.text).slice(0, 300));
@@ -390,7 +394,7 @@ async function atClient(r, verifier) {
       { "Content-Type": "application/x-www-form-urlencoded",
         Authorization: "Basic " + Buffer.from(APP + ":" + SECRET)
           .toString("base64") });
-    assert.ok(t.status === 200 && t.json && t.json.id_token,
+    assert.ok(t.status === HttpStatus.OK && t.json && t.json.id_token,
               "the token endpoint: " + t.status + " " + t.text.slice(0, 300));
     out.idToken = t.json.id_token;
     out.claims = claimsOf(t.json.id_token);
@@ -420,7 +424,7 @@ async function choose(b, opened, username, verifier) {
   log.debug("Entering choose(). " + username);
   const answer = await pickerAct(b, opened, "select",
                                  { account: keyOf(opened.view, username) });
-  assert.ok(answer.status === 200 && answer.next === "redirect" &&
+  assert.ok(answer.status === HttpStatus.OK && answer.next === "redirect" &&
             answer.location,
             "selecting " + username + " should resume the request: " +
             answer.status + " " + String(answer.text).slice(0, 300));
@@ -639,7 +643,7 @@ async function test() {
   let list = await accountsList(b);
   check("GET /authn-api/accounts lists both signed in, names no sid, and " +
         "says where Sign in with another account starts", function () {
-    assert.strictEqual(list.status, 200, list.text.slice(0, 300));
+    assert.strictEqual(list.status, HttpStatus.OK, list.text.slice(0, 300));
     assert.strictEqual(list.json.enabled, true);
     assert.strictEqual(stateOf(list.json, ALICE), "signed-in");
     assert.strictEqual(stateOf(list.json, BOB), "signed-in");
@@ -701,7 +705,7 @@ async function test() {
   opened = await openPicker(b, another.picker);
   const onward = await pickerAct(b, opened, "another", {});
   check("use another account goes on to the sign-in screen", function () {
-    assert.ok(onward.status === 200 && onward.next === "redirect" &&
+    assert.ok(onward.status === HttpStatus.OK && onward.next === "redirect" &&
               /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(onward.location),
               onward.status + " " + String(onward.text).slice(0, 300));
   });
@@ -777,7 +781,7 @@ async function test() {
                         { headers: { accept: "application/json" } });
   check("/logout asks which account: both by key, alice preselected by " +
         "login_hint, no sid", function () {
-    assert.strictEqual(step.status, 200, step.text.slice(0, 300));
+    assert.strictEqual(step.status, HttpStatus.OK, step.text.slice(0, 300));
     const view = step.json.view;
     assert.strictEqual(view.state, "accounts");
     assert.ok(keyOf(view, ALICE) && keyOf(view, BOB));
@@ -791,7 +795,7 @@ async function test() {
   r = await b.go("GET", realmBase() + "/logout",
                  { headers: { accept: "application/json" } });
   check("the JSON door answers 409 account_choice_required", function () {
-    assert.strictEqual(r.status, 409, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.CONFLICT, r.text.slice(0, 300));
     assert.strictEqual(r.json.error, "account_choice_required");
   });
 
@@ -829,7 +833,7 @@ async function test() {
   let answer = await b.act("/authn-api/logout/accounts",
                            { account: keys.alice }, step.json.csrf);
   check("the account step's alice leads to her sign-out page", function () {
-    assert.ok(answer.status === 200 && answer.json &&
+    assert.ok(answer.status === HttpStatus.OK && answer.json &&
               answer.json.next === "inventory",
               answer.status + " " + String(answer.text).slice(0, 300));
   });
@@ -846,7 +850,7 @@ async function test() {
                        { scope: "global", username: ALICE,
                          account: keys.alice }, step.json.csrf);
   check("her sign-out is answered", function () {
-    assert.strictEqual(answer.status, 200, String(answer.text)
+    assert.strictEqual(answer.status, HttpStatus.OK, String(answer.text)
       .slice(0, 300));
   });
   got = await silently(b, ALICE);
@@ -874,13 +878,13 @@ async function test() {
   answer = await pickerAct(b, opened, "forget",
                            { account: keyOf(opened.view, BOB) });
   check("forgetting bob, who is signed in, is refused (409)", function () {
-    assert.strictEqual(answer.status, 409, String(answer.text)
+    assert.strictEqual(answer.status, HttpStatus.CONFLICT, String(answer.text)
       .slice(0, 300));
   });
   answer = await pickerAct(b, opened, "forget",
                            { account: keyOf(opened.view, ALICE) });
   check("forgetting alice is answered, and the page stays", function () {
-    assert.ok(answer.status === 200 && answer.next === "stay",
+    assert.ok(answer.status === HttpStatus.OK && answer.next === "stay",
               answer.status + " " + String(answer.text).slice(0, 300));
   });
   opened = await openPicker(b, remembering.picker);

@@ -41,6 +41,7 @@ const ConsoleRuntime = require('../admin-ui/web_runtime');
 const log = require('bunyan').createLogger({
   name: 'console_reauth',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ORIGIN = 'https://sts.example.com';
 
@@ -185,7 +186,7 @@ function onAPage(tokenSub, forms, wrongNonce) {
         const sent = new URLSearchParams(String((init && init.body) || ''));
         const nonce = nonceOf(wrongNonce ? 'another sign-in'
                                          : sent.get('code_verifier') || '');
-        return { status: 200, headers: empty,
+        return { status: HttpStatus.OK, headers: empty,
                  json: async function () {
                    return { access_token: 'fresh-at', expires_in: 300,
                             refresh_token: 'fresh-rt',
@@ -196,14 +197,14 @@ function onAPage(tokenSub, forms, wrongNonce) {
       const auth = String((init && init.headers &&
                            init.headers.Authorization) || '');
       if (auth !== 'DPoP fresh-at') {
-        return { status: 401,
+        return { status: HttpStatus.UNAUTHORIZED,
                  headers: { get: function (n) {
                    return n === 'WWW-Authenticate'
                      ? 'DPoP error="invalid_token"' : '';
                  } },
                  json: async function () { return {}; } };
       }
-      return { status: 200, headers: empty,
+      return { status: HttpStatus.OK, headers: empty,
                json: async function () { return { ok: true }; } };
     }
   };
@@ -303,7 +304,7 @@ async function run(t) {
   });
   t.check(form3 && form3.get('grant_type') === 'authorization_code' &&
           form3.get('code') === 'the-code' &&
-          !!form3.get('code_verifier') && res && res.status === 200 &&
+          !!form3.get('code_verifier') && res && res.status === HttpStatus.OK &&
           after.length === 1 && !a.elements['reauth-bar'],
           '3. the code is redeemed with this page\'s verifier, and the ' +
           'waiting request is sent once with the new token',

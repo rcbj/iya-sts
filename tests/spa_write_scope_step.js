@@ -54,6 +54,7 @@ const ReportRuntime = require('../report/web_report_pages');
 const log = require('bunyan').createLogger({
   name: 'spa_write_scope_step',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ORIGIN = 'https://sts.example.com';
 
@@ -182,7 +183,7 @@ function browser(pathname, api, answer) {
       if (/\/oauth2\/token$/.test(String(url))) {
         const form = new URLSearchParams(String(sent.body || ''));
         const verifier = form.get('code_verifier') || '';
-        return { status: 200, headers: headers(''),
+        return { status: HttpStatus.OK, headers: headers(''),
                  json: async function () {
                    return { access_token: 'write-at', expires_in: 300,
                             refresh_token: 'write-rt',
@@ -192,7 +193,7 @@ function browser(pathname, api, answer) {
                  } };
       }
       if (/well-known|\/locales?\/|\/web\//.test(String(url))) {
-        return { status: 404, headers: headers(''),
+        return { status: HttpStatus.NOT_FOUND, headers: headers(''),
                  json: async function () { return {}; } };
       }
       const auth = String((sent.headers && sent.headers.Authorization) ||
@@ -200,7 +201,8 @@ function browser(pathname, api, answer) {
       const said = api(String(sent.method || 'GET').toUpperCase(),
                        String(url), auth);
       return { status: said.status, headers: headers(said.challenge),
-               json: async function () { return { ok: said.status === 200 }; },
+               json: async function () { return { ok: said
+                 .status === HttpStatus.OK }; },
                arrayBuffer: async function () { return new ArrayBuffer(0); } };
     }
   };
@@ -222,9 +224,9 @@ function apiNaming(scope) {
   log.debug("Leaving apiNaming().");
   return function (method, url, token) {
     if (method === 'GET' || token === 'write-at') {
-      return { status: 200 };
+      return { status: HttpStatus.OK };
     }
-    return { status: 403,
+    return { status: HttpStatus.FORBIDDEN,
              challenge: 'DPoP error="insufficient_scope", scope="' + scope +
                         '"' };
   };
@@ -364,7 +366,7 @@ async function run(t) {
           !!(redeem.init.headers && redeem.init.headers.DPoP),
           '4. the code is redeemed with the opener\'s verifier and DPoP ' +
           'key, for the management API', redeem && redeem.init.body);
-  t.check(res && res.status === 200 && writes.length === 2 &&
+  t.check(res && res.status === HttpStatus.OK && writes.length === 2 &&
           writes[0] === 'DPoP read-at' && writes[1] === 'DPoP write-at' &&
           !a.elements['step-bar'],
           '4. the write is sent once more, with the write token, and the ' +
@@ -432,7 +434,7 @@ async function run(t) {
           s.opened[1]);
   answerStep(s, s.opened[1], { code: 'fresh-code' });
   const secured = await securing;
-  t.check(secured && secured.status === 200,
+  t.check(secured && secured.status === HttpStatus.OK,
           '6. after the fresh sign-in the security change is sent with the ' +
           'write token', secured && secured.status);
 
@@ -446,7 +448,7 @@ async function run(t) {
   await until(function () { return m.opened.length > 0; });
   answerStep(m, m.opened[0], { code: 'other-code' });
   const answered = await refused;
-  t.check(answered && answered.status === 403 &&
+  t.check(answered && answered.status === HttpStatus.FORBIDDEN &&
           m.calls.filter(function (c) { return c.url === target; })
             .length === 1 &&
           !console3.writeTokenFor(console3.resource()),
@@ -474,7 +476,7 @@ async function run(t) {
           'window, without prompt=none', l.opened[1]);
   answerStep(l, l.opened[1], { code: 'signed-code' });
   const afterSignIn = await waiting;
-  t.check(afterSignIn && afterSignIn.status === 200,
+  t.check(afterSignIn && afterSignIn.status === HttpStatus.OK,
           '7b. and the write is sent after it',
           afterSignIn && afterSignIn.status);
 
@@ -498,7 +500,8 @@ async function run(t) {
   const portalRedeem = p.calls.filter(function (c) {
     return /oauth2\/token$/.test(c.url);
   })[0];
-  t.check(portalAnswer && portalAnswer.status === 200 && portalRedeem &&
+  t.check(portalAnswer && portalAnswer.status === HttpStatus.OK &&
+          portalRedeem &&
           new URLSearchParams(portalRedeem.init.body).get('resource') ===
             ORIGIN + '/account-api',
           '8. and sends the write once more with a token for /account-api',
@@ -521,7 +524,7 @@ async function run(t) {
           'silently', r.opened[0]);
   answerStep(r, r.opened[0], { code: 'report-code' });
   const reported = await defining;
-  t.check(reported && reported.status === 200,
+  t.check(reported && reported.status === HttpStatus.OK,
           '8b. a write token carrying report:use alone is enough, and the ' +
           'write is sent once more', reported && reported.status);
 
@@ -584,7 +587,7 @@ async function afterTheSwitcher(t) {
   const writes = sw.calls.filter(function (c) {
     return c.url === target;
   }).map(function (c) { return c.init.headers.Authorization; });
-  t.check(res && res.status === 200 && writes.length === 2 &&
+  t.check(res && res.status === HttpStatus.OK && writes.length === 2 &&
           writes[1] === 'DPoP write-at',
           '9. and the write goes, with the write token, to the realm on ' +
           'screen', JSON.stringify(writes));
@@ -622,7 +625,7 @@ async function afterTheSwitcher(t) {
   const rredeem = rs.calls.filter(function (c) {
     return /oauth2\/token$/.test(c.url);
   })[0];
-  t.check(reported && reported.status === 200 && rredeem &&
+  t.check(reported && reported.status === HttpStatus.OK && rredeem &&
           rredeem.url === ORIGIN + '/oauth2/token' &&
           new URLSearchParams(rredeem.init.body).get('redirect_uri') ===
             ORIGIN + '/report/callback' &&

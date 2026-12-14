@@ -121,6 +121,7 @@ const names = require("./random_username.js");
 const consoleSteps = require("./console_steps.js");
 // A password the person holds as their own (#2160).
 const ownPassword = require("./own_password.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -332,7 +333,7 @@ async function editorJson(policy) {
   const r = await json(api("/xacml/editor" +
                            (policy ? "?policy=" + encodeURIComponent(policy) :
                             "")));
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "GET /admin-api/xacml/editor answered " + r.status + " " +
     String(r.text).slice(0, 200));
   log.debug("Leaving editorJson().");
@@ -419,11 +420,12 @@ async function enforcementFor(subject, action) {
   const r = await json(api("/xacml/decide?subject=" +
                            encodeURIComponent(subject) + "&action=" +
                            encodeURIComponent(action)));
-  assert.ok(r.status === 200 && r.body && r.body.enforcement,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.enforcement,
     "GET /admin-api/xacml/decide answered " + r.status + " " +
     String(r.text).slice(0, 300));
   log.debug("Leaving enforcementFor().");
-  return { status: r.body.enforcement.allowed ? 200 : 403,
+  return { status: r.body.enforcement.allowed ? HttpStatus.OK :
+    HttpStatus.FORBIDDEN,
            body: { decision: r.body.decision,
                    allowed: r.body.enforcement.allowed,
                    why: r.body.enforcement.why },
@@ -1701,7 +1703,7 @@ async function aRuleBuiltOnThePageDecides(driver) {
 
   const before = await enforcementFor(SUBJECT, "DELETE");
   check(SUBJECT + " is refused DELETE before the rule exists", function () {
-    assert.strictEqual(before.status, 403,
+    assert.strictEqual(before.status, HttpStatus.FORBIDDEN,
       SUBJECT + " is staff, and the template permits staff GET and HEAD only " +
       "— so DELETE must be refused before this section builds anything. The " +
       "PEP answered " + before.status + " " +
@@ -1836,7 +1838,7 @@ async function aRuleBuiltOnThePageDecides(driver) {
   const after = await enforcementFor(SUBJECT, "DELETE");
   check("the PDP now PERMITS what it refused before the rule was built",
         function () {
-    assert.strictEqual(after.status, 200,
+    assert.strictEqual(after.status, HttpStatus.OK,
       "FOUR BUTTONS ON A CONSOLE PAGE JUST CHANGED AN AUTHORIZATION " +
       "DECISION, and this is the assertion that says so. " + SUBJECT +
       " was refused DELETE before this section and the PEP now answers " +
@@ -1847,7 +1849,7 @@ async function aRuleBuiltOnThePageDecides(driver) {
 
   const others = await enforcementFor(OTHER_STAFF, "DELETE");
   check("and it changed nothing for anybody else", function () {
-    assert.strictEqual(others.status, 403,
+    assert.strictEqual(others.status, HttpStatus.FORBIDDEN,
       "the rule matches subject-id = " + SUBJECT + " and nobody else, so " +
       OTHER_STAFF + " must still be refused DELETE. A rule that permitted " +
       "everybody would pass the check above and be entirely wrong. The PEP " +
@@ -1870,7 +1872,7 @@ async function aRuleBuiltOnThePageDecides(driver) {
   await pressOn(driver, newAnyOf, "add-allof", {});
   const withAlternative = await enforcementFor(SUBJECT, "DELETE");
   check("a second ALTERNATIVE is an OR, so it takes nothing away", function () {
-    assert.strictEqual(withAlternative.status, 200,
+    assert.strictEqual(withAlternative.status, HttpStatus.OK,
       "the new alternative matches nobody, and alternatives are ORed — so " +
       "the one that matches " + SUBJECT + " still satisfies the clause. The " +
       "PEP answered " + withAlternative.status + ", which is what an editor " +
@@ -1882,7 +1884,7 @@ async function aRuleBuiltOnThePageDecides(driver) {
   const withMatch = await enforcementFor(SUBJECT, "DELETE");
   check("a second MATCH in one alternative is an AND, so it takes it away",
         function () {
-    assert.strictEqual(withMatch.status, 403,
+    assert.strictEqual(withMatch.status, HttpStatus.FORBIDDEN,
       "the new match matches nobody, and matches within an alternative are " +
       "ANDed — so the alternative that matched " + SUBJECT + " no longer " +
       "does. The PEP answered " + withMatch.status + ", which is what an " +
@@ -1892,7 +1894,7 @@ async function aRuleBuiltOnThePageDecides(driver) {
   await pressOn(driver, extraMatch, "remove", {});
   const removed = await enforcementFor(SUBJECT, "DELETE");
   check("and removing it gives the permission back", function () {
-    assert.strictEqual(removed.status, 200,
+    assert.strictEqual(removed.status, HttpStatus.OK,
       "with the empty match removed the alternative matches " + SUBJECT +
       " again; the PEP answered " + removed.status);
   });
@@ -1992,7 +1994,7 @@ async function removingTheRuleTakesTheDecisionWithIt(driver, rulePath) {
 
   const enforcement = await enforcementFor(SUBJECT, "DELETE");
   check("the PDP refuses " + SUBJECT + " again", function () {
-    assert.strictEqual(enforcement.status, 403,
+    assert.strictEqual(enforcement.status, HttpStatus.FORBIDDEN,
       "with the rule removed the PEP should be back to refusing; it answered " +
       enforcement.status + " " +
       JSON.stringify(enforcement.body).slice(0, 200));
@@ -2113,7 +2115,7 @@ async function createTheRealm() {
     // the realm stays as it was so the job's other assumptions do.
     overrides: { "global.mode": "development" }
   });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "creating the throwaway realm " + REALM + " answered " + r.status + " " +
     String(r.text).slice(0, 300));
   log.info("Created the throwaway realm " + REALM + ".");
@@ -2137,7 +2139,7 @@ async function createThePeople() {
                   mail: CONSOLE_USER + "@xacml-editor.test" },
     credential: "password", password: temporary
   });
-  assert.ok(consoleAccount.status === 200 && consoleAccount.body &&
+  assert.ok(consoleAccount.status === HttpStatus.OK && consoleAccount.body &&
             consoleAccount.body.ok,
     "creating the console account " + CONSOLE_USER + " answered " +
     consoleAccount.status + " " + String(consoleAccount.text).slice(0, 300));
@@ -2159,7 +2161,7 @@ async function createThePeople() {
   if (!(rbac.body && rbac.body.openToAnyone)) {
     const granted = await apiPost("/admin-api/rbac/grant",
                                   { username: CONSOLE_USER, role: "write" });
-    assert.ok(granted.status === 200,
+    assert.ok(granted.status === HttpStatus.OK,
       "granting " + CONSOLE_USER + " Admin Write answered " + granted.status +
       " " + String(granted.text).slice(0, 300));
   }
@@ -2170,7 +2172,7 @@ async function createThePeople() {
                     displayName: "XACML Editor " + who,
                     mail: who + "@xacml-editor.test", employeeType: "staff" }
     });
-    assert.ok(r.status === 200 && r.body && r.body.ok,
+    assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok,
       "creating " + who + " (employeeType=staff) in " + REALM + " answered " +
       r.status + " " + String(r.text).slice(0, 300));
   }
@@ -2187,7 +2189,7 @@ async function createThePolicies() {
     const r = await apiPost("/realm/" + REALM +
                             "/admin-api/xacml/create-from-template",
                             { template: "rbac", name: name });
-    assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+    assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
       "creating the policy " + name + " answered " + r.status + " " +
       String(r.text).slice(0, 300));
   }
@@ -2248,7 +2250,7 @@ async function admitTheCertificate() {
   const joined = await apiPost("/realm/" + REALM +
                                "/admin-api/groups/add-member",
                                { group: "xacml-users", member: member });
-  assert.ok(joined.status === 200 && joined.body && joined.body.ok,
+  assert.ok(joined.status === HttpStatus.OK && joined.body && joined.body.ok,
     "adding " + member + " to xacml-users answered " + joined.status + " " +
     String(joined.text).slice(0, 300));
   log.debug("Leaving admitTheCertificate().");
@@ -2260,7 +2262,7 @@ async function test() {
            "/admin/xacml/editor");
 
   const status = await json(base + "/admin-api/status");
-  assert.strictEqual(status.status, 200,
+  assert.strictEqual(status.status, HttpStatus.OK,
     "GET /admin-api/status answered " + status.status + " at " + base +
     ". This job needs the mock and a browser, and a service that is not " +
     "there is a failure rather than a skip.");

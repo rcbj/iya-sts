@@ -45,6 +45,7 @@ const os = require("os");
 const path = require("path");
 const { Command, Option } = require("commander");
 const kit = require("./vc_suites_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -276,7 +277,8 @@ async function settledDocument(ctx, first) {
       setTimeout(resolve, 400);
     });
     const again = await kit.call("GET", ctx.realmBase + "/did.json");
-    const text = again.status === 200 ? JSON.stringify(again.json) : "";
+    const text = again.status === HttpStatus.OK ? JSON.stringify(again.json) :
+      "";
     if (text === last) {
       same += 1;
     } else {
@@ -298,7 +300,8 @@ async function test() {
 
   log.info("=== 1. this service's DIDs ===");
   const own = await kit.call("GET", ctx.realmBase + "/did.json");
-  assert.strictEqual(own.status, 200, "the realm's did:web document: " +
+  assert.strictEqual(own.status, HttpStatus.OK,
+                     "the realm's did:web document: " +
                      own.text.slice(0, 300));
   const didWeb = own.json.id;
   const didKeys = ["eddsa-rdfc-2022", "ecdsa-rdfc-2019-p256",

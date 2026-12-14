@@ -61,6 +61,7 @@ const wire = require("./krb5_wire.js");
 const consoleSignIn = require("./console_signin.js");
 const portal = require("./portal_signin.js");
 const { declineToRun } = require("./expectation.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -360,7 +361,7 @@ async function pageOf(b, path) {
   const answer = await b.portal.page(path);
   log.debug("Leaving pageOf().");
   return { status: answer.status, json: answer.json, headers: answer.headers,
-           text: answer.status === 200 && answer.json
+           text: answer.status === HttpStatus.OK && answer.json
              ? drawView(b, path, answer.json) : "" };
 }
 
@@ -409,7 +410,7 @@ function checkKeytab(what, reply, expectKvno) {
   let entries = [];
   check(what + ": the reply is 200, no-store, and carries a keytab for " +
         USER + "@" + K.realm + " at one kvno", function () {
-    assert.strictEqual(reply.status, 200,
+    assert.strictEqual(reply.status, HttpStatus.OK,
                        JSON.stringify(reply.body).slice(0, 400));
     assert.ok(/no-store/.test(reply.cacheControl),
               "Cache-Control is " + JSON.stringify(reply.cacheControl));
@@ -523,7 +524,7 @@ async function aGeneratedPassword(first) {
                               { username: USER, password: FIRST_PASSWORD +
                                                           "-again" });
   check("a typed password is set again for the portal section", function () {
-    assert.strictEqual(again.status, 200,
+    assert.strictEqual(again.status, HttpStatus.OK,
                        JSON.stringify(again.body).slice(0, 300));
   });
   log.debug("Leaving aGeneratedPassword().");
@@ -537,7 +538,7 @@ async function thePersonsDoor(password) {
   const page = await pageOf(b, "/portal/kerberos");
   check("the page names their principal and carries a real form",
         function () {
-    assert.strictEqual(page.status, 200, "answered " + page.status);
+    assert.strictEqual(page.status, HttpStatus.OK, "answered " + page.status);
     assert.ok(page.text.indexOf(USER + "@" + K.realm) >= 0,
               "the principal is not on the page");
     assert.ok(/name="current"/.test(page.text) &&
@@ -551,7 +552,8 @@ async function thePersonsDoor(password) {
       { action: "keytab", current: "Not-Their-Passw0rd!-1" });
     check("PRODUCT: a wrong password is refused, with no keytab on the page",
           function () {
-      assert.strictEqual(wrong.status, 400, "answered " + wrong.status);
+      assert.strictEqual(wrong.status, HttpStatus.BAD_REQUEST, "answered " +
+                         wrong.status);
       assert.strictEqual(keytabOnPage(wrong.text), "",
                          "a keytab is on the refusal");
     });
@@ -560,7 +562,7 @@ async function thePersonsDoor(password) {
                          { action: "keytab", current: password });
   const b64 = keytabOnPage(made.text);
   check("their password gives a keytab on a no-store 200", function () {
-    assert.strictEqual(made.status, 200, "answered " + made.status);
+    assert.strictEqual(made.status, HttpStatus.OK, "answered " + made.status);
     assert.ok(/no-store/.test(made.headers.get("cache-control") || ""),
               "the page carrying the keytab is cacheable");
     assert.ok(b64, "no keytab on the page");
@@ -594,7 +596,8 @@ async function theConsolesForm() {
                                                log.info.bind(log));
       const grant = await apiPost("/rbac/grant",
                                   { username: ADMIN, role: "write" });
-      assert.strictEqual(grant.status, 200, "granting Admin Write answered " +
+      assert.strictEqual(grant.status, HttpStatus.OK,
+                         "granting Admin Write answered " +
                          grant.status + " " +
                          JSON.stringify(grant.body).slice(0, 200));
       granted = true;
@@ -605,7 +608,8 @@ async function theConsolesForm() {
     const drawn = userPage.html;
     check("the person's page has a Kerberos section naming their principal " +
           "and the reset form", function () {
-      assert.strictEqual(userPage.status, 200, "answered " + userPage.status);
+      assert.strictEqual(userPage.status, HttpStatus.OK, "answered " + userPage
+        .status);
       assert.ok(/<h2 id="kerberos"[^>]*>Kerberos<\/h2>/.test(drawn),
                 "no Kerberos section");
       assert.ok(drawn.indexOf(USER + "@" + K.realm) >= 0,
@@ -623,7 +627,8 @@ async function theConsolesForm() {
     const b64 = String((posted.json && posted.json.keytab) || "");
     check("the form answers the shown-once keytab, no-store, for the person " +
           "whose password it changed", function () {
-      assert.strictEqual(posted.status, 200, "answered " + posted.status +
+      assert.strictEqual(posted.status, HttpStatus.OK, "answered " + posted
+        .status +
                          " " + posted.text.slice(0, 300));
       assert.ok(/no-store/.test(posted.headers.get("cache-control") || ""),
                 "the keytab answer is cacheable");
@@ -661,7 +666,8 @@ async function theRefusals() {
   check("neither or both of password and random, and nobody, are 400 with " +
         "no keytab", function () {
     [neither, both, nobody].forEach(function (one) {
-      assert.strictEqual(one.status, 400, JSON.stringify(one.body));
+      assert.strictEqual(one.status, HttpStatus.BAD_REQUEST, JSON.stringify(one
+        .body));
       assert.ok(!one.body.keytab, "a refusal carries a keytab");
     });
   });

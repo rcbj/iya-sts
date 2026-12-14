@@ -33,6 +33,7 @@
 
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_authzen_admin_view");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -48,7 +49,7 @@ function api(path) {
 async function view() {
   log.debug("Entering view().");
   const r = await K.send(api("/xacml/authzen"));
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   log.debug("Leaving view().");
   return r.json;
 }
@@ -91,7 +92,8 @@ async function test() {
     object: "resource", property: "classification",
     attributeId: "urn:example:classification" } });
   check("C1. set-attribute adds a row", function () {
-    assert.ok(added.status === 200 && added.json.ok && !added.json.replaced,
+    assert.ok(added.status === HttpStatus.OK && added.json.ok && !added.json
+      .replaced,
               K.shown(added));
   });
   const replaced = await K.send(api("/xacml/authzen/set-attribute"), {
@@ -100,7 +102,7 @@ async function test() {
   v = await view();
   check("C2. the same object and property again REPLACES the row",
         function () {
-    assert.ok(replaced.status === 200 && replaced.json.replaced,
+    assert.ok(replaced.status === HttpStatus.OK && replaced.json.replaced,
               K.shown(replaced));
     const rows = (v.catalogue || {}).rows || [];
     assert.strictEqual(rows.length, 1, JSON.stringify(rows));

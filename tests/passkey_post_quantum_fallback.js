@@ -63,6 +63,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'passkey_post_quantum_fallback',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -830,12 +831,14 @@ function childMain() {
     };
     runtime.apiJson = function (method, path, body) {
       postedFinish = { method: method, path: path, body: body };
-      return Promise.resolve({ status: 400, json: { ok: false,
+      return Promise.resolve({ status: HttpStatus.BAD_REQUEST, json: { ok:
+                             false,
         errors: ['NotSupportedError: '], view: { enrol: { pending: {} } } } });
     };
     runtime.publicJson = function () {
       drew = true;
-      return Promise.resolve({ status: 500, json: {} });
+      return Promise.resolve({ status: HttpStatus.INTERNAL_SERVER_ERROR, json:
+                             {} });
     };
     runtime.formTable = { 'POST /portal/keys': { access: 'person',
       path: '/account-api/keys' } };
@@ -921,7 +924,8 @@ function childMain() {
     const keptAnswer = fayKept.sent.body || {};
     note(fayBegun.ok && fayKept.pending &&
          fayKept.pending.id === fayBegun.enrolmentId &&
-         fayKept.sent.status === 400 && keptAnswer.ok === false &&
+         fayKept.sent.status === HttpStatus.BAD_REQUEST && keptAnswer
+           .ok === false &&
          !Object.prototype.hasOwnProperty.call(keptAnswer, 'view') &&
          rows('portal.key.refused', 'pqf-fay') === fayBefore + 1,
          'E6. a finish carrying the browser error with its own capabilities ' +
@@ -987,7 +991,10 @@ function run(t) {
     STS_HTTPS: 'false' });
   delete env.CONFIG_FILE;
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       cwd: ROOT, env: env, encoding: 'utf8', timeout: 180000,
       maxBuffer: 256 * 1024 * 1024 });
   let findings = null;

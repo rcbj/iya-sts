@@ -58,6 +58,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'rfc9396_authorization_details',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -482,7 +483,8 @@ function childMain() {
       const pages = { consent: null, consentCount: 0 };
       for (let hop = 0; hop < 12; hop++) {
         const where = String(r.headers.location || '');
-        if (r.status !== 302 && r.status !== 303) {
+        if (r.status !== HttpStatus.FOUND && r
+          .status !== HttpStatus.SEE_OTHER) {
           break;
         }
         if (urls.isAt(where, REDIRECT)) {
@@ -562,7 +564,8 @@ function childMain() {
     let r = await token({ grant_type: 'authorization_code', code: code,
                           redirect_uri: REDIRECT });
     const at = payloadOf(r.json.access_token);
-    note(r.status === 200 && Array.isArray(r.json.authorization_details) &&
+    note(r.status === HttpStatus.OK && Array.isArray(r.json
+      .authorization_details) &&
          r.json.authorization_details[0].instructedAmount.amount === '12.50',
          '3d. section 7: the token response carries authorization_details',
          r.text.slice(0, 300));
@@ -585,7 +588,7 @@ function childMain() {
     r = await token({ grant_type: 'refresh_token', refresh_token: refresh,
       authorization_details: JSON.stringify([payment('12.50',
         { actions: ['status'] })]) });
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          JSON.stringify(payloadOf(r.json.access_token).authorization_details[0]
            .actions) === '["status"]',
          '3g. section 6: a refresh narrows the details to a subset',
@@ -593,7 +596,7 @@ function childMain() {
     const rotated = r.json.refresh_token;
     r = await token({ grant_type: 'refresh_token', refresh_token: rotated,
       authorization_details: JSON.stringify(firstDetails) });
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          payloadOf(r.json.access_token).authorization_details[0].actions
            .length === 2,
          '3h. and the rotated refresh token kept the WHOLE grant, so the ' +
@@ -602,17 +605,19 @@ function childMain() {
     r = await token({ grant_type: 'refresh_token', refresh_token: rotated2,
       authorization_details: JSON.stringify([payment('12.50',
         { actions: ['initiate', 'refund'] })]) });
-    note(r.status === 400 && r.json.error === 'invalid_authorization_details' &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_authorization_details' &&
          /not covered/.test(r.json.error_description),
          '3i. a refresh asking for an action the grant lacks is refused',
          r.text.slice(0, 200));
     r = await token({ grant_type: 'refresh_token', refresh_token: rotated2,
       authorization_details: JSON.stringify([payment('99.00')]) });
-    note(r.status === 400 && r.json.error === 'invalid_authorization_details',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_authorization_details',
          '3j. a refresh asking for a different amount is refused',
          r.text.slice(0, 200));
     r = await token({ grant_type: 'refresh_token', refresh_token: rotated2 });
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          payloadOf(r.json.access_token).authorization_details[0]
            .instructedAmount.amount === '12.50',
          '3k. a refresh naming no details carries the grant\'s',
@@ -627,7 +632,7 @@ function childMain() {
       code: flow.query.get('code'), redirect_uri: REDIRECT,
       authorization_details: JSON.stringify([payment('12.50',
         { actions: ['initiate'] })]) });
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          JSON.stringify(payloadOf(r.json.access_token).authorization_details[0]
            .actions) === '["initiate"]',
          '3m. section 6: a code redeemed with a subset of its details',
@@ -636,7 +641,7 @@ function childMain() {
     r = await token({ grant_type: 'refresh_token',
       refresh_token: refreshFromNarrowCode,
       authorization_details: JSON.stringify(firstDetails) });
-    note(r.status === 200,
+    note(r.status === HttpStatus.OK,
          '3n. and its refresh token still carries the whole grant',
          r.text.slice(0, 200));
     flow = await drive(await authorize({
@@ -644,7 +649,8 @@ function childMain() {
     r = await token({ grant_type: 'authorization_code',
       code: flow.query.get('code'), redirect_uri: REDIRECT,
       authorization_details: JSON.stringify([payment('13.00')]) });
-    note(r.status === 400 && r.json.error === 'invalid_authorization_details',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_authorization_details',
          '3o. a code redeemed with details it did not authorize is refused',
          r.text.slice(0, 200));
 
@@ -696,7 +702,7 @@ function childMain() {
                         actions: ['list_accounts'] }]) }, '', true));
     r = await token({ grant_type: 'authorization_code',
                       code: flow.query.get('code'), redirect_uri: REDIRECT });
-    note(r.status === 200 && payloadOf(r.json.access_token).aud ===
+    note(r.status === HttpStatus.OK && payloadOf(r.json.access_token).aud ===
            'https://bank.r96.example/',
          '3u. a detail with no locations is addressed to its resource\'s ' +
          'permission base, and a type two applications declare belongs to ' +
@@ -722,7 +728,7 @@ function childMain() {
       resource: 'https://api.bank.r96.example' }, '', true));
     r = await token({ grant_type: 'authorization_code',
                       code: flow.query.get('code'), redirect_uri: REDIRECT });
-    note(r.status === 200 && payloadOf(r.json.access_token).aud ===
+    note(r.status === HttpStatus.OK && payloadOf(r.json.access_token).aud ===
            'https://api.bank.r96.example',
          '3y. a resource the details\' resource answers to is accepted and ' +
          'becomes the audience', r.text.slice(0, 200));
@@ -753,7 +759,7 @@ function childMain() {
     r = await token({ grant_type: 'client_credentials', scope: 'payments',
       authorization_details: JSON.stringify([payment('5')]) });
     const cc = payloadOf(r.json.access_token);
-    note(r.status === 200 && cc.authorization_details &&
+    note(r.status === HttpStatus.OK && cc.authorization_details &&
          cc.authorization_details[0].instructedAmount.amount === '5' &&
          cc.aud === 'https://pay.bank.r96.example/' &&
          Array.isArray(r.json.authorization_details),
@@ -761,23 +767,27 @@ function childMain() {
          'addressed to the location', r.text.slice(0, 300));
     r = await token({ grant_type: 'client_credentials',
       authorization_details: '[{"type":"not_declared_anywhere"}]' });
-    note(r.status === 400 && r.json.error === 'invalid_authorization_details',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_authorization_details',
          '3ad. the token endpoint refuses an unknown type',
          r.text.slice(0, 200));
     r = await token({ grant_type: 'client_credentials',
       authorization_details: JSON.stringify([payment('5'),
                                              { type: 'order_access' }]) });
-    note(r.status === 400 && r.json.error === 'invalid_authorization_details',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_authorization_details',
          '3ae. and details of two APIs', r.text.slice(0, 200));
     r = await token({ grant_type: 'client_credentials',
       authorization_details: JSON.stringify([payment('5')]),
       resource: 'https://shop.r96.example/' });
-    note(r.status === 400 && r.json.error === 'invalid_target',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_target',
          '3af. and a resource naming another API', r.text.slice(0, 200));
     r = await token({ grant_type: 'client_credentials',
       authorization_details: JSON.stringify([payment('5')]) },
       'Basic ' + Buffer.from('r96-limited:' + SECRET).toString('base64'));
-    note(r.status === 400 && r.json.error === 'invalid_authorization_details',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_authorization_details',
          '3ag. and a type outside the client\'s registered types',
          r.text.slice(0, 200));
 
@@ -791,7 +801,7 @@ function childMain() {
       { cookies: true }));
     r = await token({ grant_type: 'authorization_code',
                       code: flow.query.get('code'), redirect_uri: REDIRECT });
-    note(flow.pages.consentCount === 1 && r.status === 200 &&
+    note(flow.pages.consentCount === 1 && r.status === HttpStatus.OK &&
          payloadOf(r.json.access_token).authorization_details[0]
            .instructedAmount.amount === '7.00',
          '3ah. RFC 9101: details as a JSON array inside a request object are ' +
@@ -800,7 +810,8 @@ function childMain() {
       client_id: 'r96', response_type: 'code', redirect_uri: REDIRECT,
       scope: 'openid', authorization_details: '[{"type":"nope_nope"}]' },
       headers: { authorization: BASIC } });
-    note(r.status === 400 && r.json.error === 'invalid_authorization_details',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_authorization_details',
          '3ai. RFC 9126: a pushed request with an unknown type is refused at ' +
          'the push', r.status + ' ' + r.text.slice(0, 200));
 
@@ -809,7 +820,7 @@ function childMain() {
       '[{"type":"openid_credential"}]' }, '', true));
     r = await token({ grant_type: 'authorization_code',
                       code: flow.query.get('code'), redirect_uri: REDIRECT });
-    note(flow.pages.consentCount === 0 && r.status === 200 &&
+    note(flow.pages.consentCount === 0 && r.status === HttpStatus.OK &&
          r.json.authorization_details &&
          Array.isArray(r.json.authorization_details[0].credential_identifiers),
          '3aj. openid_credential is not forced through consent and still ' +
@@ -824,7 +835,7 @@ function childMain() {
     const read = reg.client_id ? await request(port, 'GET',
       '/oauth2/register/' + reg.client_id, { headers: { authorization:
         'Bearer ' + reg.registration_access_token } }) : { json: {} };
-    note((r.status === 201 || r.status === 200) &&
+    note((r.status === HttpStatus.CREATED || r.status === HttpStatus.OK) &&
          JSON.stringify(reg.authorization_details_types) ===
            '["account_information"]' &&
          JSON.stringify(read.json.authorization_details_types) ===
@@ -836,7 +847,8 @@ function childMain() {
     r = await request(port, 'POST', '/oauth2/register', { json: {
       client_name: 'r96 bad', redirect_uris: [REDIRECT],
       authorization_details_types: 'account_information' } });
-    note(r.status === 400 && r.json.error === 'invalid_client_metadata',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_client_metadata',
          '3al. a registration with a non-array authorization_details_types ' +
          'is refused', r.text.slice(0, 200));
     let u = applications.updateApplication('r96-bank', {
@@ -885,12 +897,12 @@ function childMain() {
       authorization_details: JSON.stringify([{ type: 'r96-one' }]) }));
     r = await token({ grant_type: 'authorization_code',
       code: flow.query.get('code'), redirect_uri: REDIRECT });
-    note(r.status === 200 && payloadOf(r.json.id_token).acr === '1',
+    note(r.status === HttpStatus.OK && payloadOf(r.json.id_token).acr === '1',
          '3aq. a type needing acr 1 is granted on a password session, and ' +
          'the ID Token carries the acr met', r.text.slice(0, 300));
     r = await authorize({ authorization_details: JSON.stringify([
       { type: 'r96-one' }, { type: 'r96-strong' }]) }, '', true);
-    note(r.status === 302 &&
+    note(r.status === HttpStatus.FOUND &&
          /\/authn\/login/.test(String(r.headers.location || '')),
          '3ar. a type needing mfa sends the same session to sign in again ' +
          '— every type\'s acr is required, not any of them',
@@ -905,7 +917,8 @@ function childMain() {
          'not stand in for a type\'s acr', String(r.headers.location || ''));
     r = await token({ grant_type: 'client_credentials', scope: 'payments',
       authorization_details: JSON.stringify([{ type: 'r96-one' }]) });
-    note(r.status === 400 && r.json.error === 'invalid_authorization_details' &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_authorization_details' &&
          /authentication level 1/.test(r.json.error_description || ''),
          '3at. a grant with no person behind it meets no type\'s acr ' +
          '(STS-OAUTH-0937)', r.text.slice(0, 300));
@@ -934,7 +947,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', R96_ROOT: ROOT, R96_OUT: out }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT

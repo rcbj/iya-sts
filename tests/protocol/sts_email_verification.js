@@ -51,6 +51,7 @@ const { usernameFor } = require("./random_username.js");
 const portal = require("./portal_signin.js");
 const ownPassword = require("./own_password");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -131,7 +132,7 @@ async function call(method, url, body, extra) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -336,7 +337,8 @@ async function openTheStream() {
   const json = await r.json();
   check("0. a RISC poll stream takes recovery-information-changed, " +
         "recovery-activated and identifier-changed", function () {
-    assert.strictEqual(r.status, 201, JSON.stringify(json).slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.CREATED, JSON.stringify(json)
+      .slice(0, 400));
   });
   stream.id = json.stream_id;
   log.debug("Leaving openTheStream().");
@@ -352,7 +354,7 @@ async function drainTheStream() {
     headers: auth, body: JSON.stringify({ stream_id: stream.id,
       returnImmediately: true, maxEvents: 100 }) });
   const json = await r.json();
-  assert.strictEqual(r.status, 200, "poll: " +
+  assert.strictEqual(r.status, HttpStatus.OK, "poll: " +
                      JSON.stringify(json).slice(0, 300));
   const sets = json.sets || {};
   const jtis = Object.keys(sets);
@@ -413,7 +415,7 @@ async function trustedSources() {
                      { user: who });
   check("1. an address an administrator created the account with is " +
         "already verified — nothing is sent", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.verified, true, r.text.slice(0, 300));
   });
   const seen = await ids(address);
@@ -421,7 +423,7 @@ async function trustedSources() {
   r = await call("POST", realmBase() + "/admin-api/users/set-mail",
                  { user: who, mail: next });
   check("1. set-mail writes a new address, verified", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.verified, true);
   });
   const told = await arrived(address, /address of your/, seen);
@@ -447,7 +449,8 @@ async function aPersonsOwnChange() {
   const seenOld = await ids(address);
   let r = await c.act("/portal/email", { action: "change", address: next });
   check("2. the change is asked for", function () {
-    assert.ok(r.status === 200 && r.json && r.json.ok, r.text.slice(0, 300));
+    assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok, r.text.slice(0,
+      300));
   });
   r = await c.page("/portal/email");
   check("2. and is PENDING: the address is still the old one, and the page " +
@@ -474,21 +477,21 @@ async function aPersonsOwnChange() {
   r = await call("GET", realmBase() + "/account-api/verify-email?" +
     form({ user: fields.user }), undefined, { "X-Link-Token": fields.token });
   check("2. opening it spends nothing: it draws a button", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(r.json && r.json.address === next && r.json.token,
               r.text.slice(0, 300));
   });
   const post = await call("POST", realmBase() + "/account-api/verify-email",
                           fields);
   check("2. the form makes it the account's address", function () {
-    assert.strictEqual(post.status, 200, post.text.slice(0, 300));
+    assert.strictEqual(post.status, HttpStatus.OK, post.text.slice(0, 300));
     assert.ok(post.json && post.json.view && post.json.view.verified,
               post.text.slice(0, 300));
   });
   const again = await call("POST", realmBase() + "/account-api/verify-email",
                            fields);
   check("2. once", function () {
-    assert.strictEqual(again.status, 400);
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST);
   });
   const verifiedSent = await riscArrived(["identifier-changed",
     "recovery-information-changed"], who, asked);
@@ -523,17 +526,18 @@ async function theRecoveryCodeReset() {
                                    handle: fresh.handle });
   check("3. the person holds a set of recovery codes", function () {
     assert.ok(codes.length >= 8, "only " + codes.length + " codes");
-    assert.ok(r.status === 200 && r.json && r.json.ok, r.text.slice(0, 300));
+    assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok, r.text.slice(0,
+      300));
   });
   await ok(realmBase() + "/admin-api/config/set",
            { key: "global.mode", value: "product" },
            "switched the realm to product, where a reset is offered");
   r = await call("GET", realmBase() + "/account-api/forgot-password");
-  const forgotForm = r.status === 200
+  const forgotForm = r.status === HttpStatus.OK
     ? await drawnForNobody("/portal/forgot-password", r.json) : "";
   check("3. the forgot-password form asks for the username, the address " +
         "and a recovery code", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(r.json.threeFields === true, r.text.slice(0, 300));
     assert.ok(/name="account"/.test(forgotForm) &&
               /name="address"/.test(forgotForm) &&
@@ -600,7 +604,8 @@ async function theRecoveryCodeReset() {
     { user: resetFields.user, token: resetFields.token,
       password: NEW_PASSWORD, confirm: NEW_PASSWORD });
   check("3. and the link sets a new password", function () {
-    assert.ok(r.status === 200 && done.status === 200 && done.json &&
+    assert.ok(r.status === HttpStatus.OK && done.status === HttpStatus.OK &&
+              done.json &&
               done.json.view && done.json.view.done,
               r.status + " " + done.status + " " + done.text.slice(0, 300));
   });

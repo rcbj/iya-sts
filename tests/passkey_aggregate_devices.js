@@ -29,6 +29,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'passkey_aggregate_devices',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -280,7 +281,7 @@ function childMain() {
       const loc = String(a.location || '');
       const goes = a.next === 'redirect' || a.next === 'mfa' ||
         (a.next === 'refused' && !!loc);
-      return { status: goes ? 303 : a.apiStatus,
+      return { status: goes ? HttpStatus.SEE_OTHER : a.apiStatus,
                headers: goes ? { location: loc } : {},
                text: (a.errors || []).length ? a.errors.join(' ')
                                              : String(a.text || ''),
@@ -316,7 +317,7 @@ function childMain() {
         body: { credential: JSON.stringify(key.assert(armed.challenge)) } });
     };
     const redirected = function (r) {
-      return r.status === 302 || r.status === 303;
+      return r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER;
     };
 
     const keysFor = function (name, count) {
@@ -394,13 +395,13 @@ function childMain() {
     const pickAllow = await allowOf(pick, fives[3]);
     const named = (pick.step.view && pick.step.view.webauthn &&
                    pick.step.view.webauthn.chosen) || {};
-    note(pick.step.status === 200 && same(pickAllow, [fives[3]]) &&
+    note(pick.step.status === HttpStatus.OK && same(pickAllow, [fives[3]]) &&
          named.name === 'Key 3' && !choicesOf(pick),
          '3a. a chosen key draws the ceremony naming only it, with a way ' +
          'back', pick.step.status + ' ' + JSON.stringify(pickAllow) +
            ' ' + pick.step.text.slice(0, 300));
     const stray = await chosen(f5, twos[0]);
-    note(stray.step.status === 200 && choicesOf(stray) === 5 &&
+    note(stray.step.status === HttpStatus.OK && choicesOf(stray) === 5 &&
          (await allowOf(stray, twos[0])) === null,
          '3b. a key that is not this person\'s is not a choice: the list ' +
          'again', stray.step.status);
@@ -430,7 +431,10 @@ function run(t) {
     STS_HTTPS: 'false' });
   delete env.CONFIG_FILE;
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       cwd: ROOT, env: env, encoding: 'utf8', timeout: 180000,
       maxBuffer: 256 * 1024 * 1024 });
   let findings = null;

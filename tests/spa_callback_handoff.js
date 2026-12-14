@@ -22,6 +22,7 @@ const WalletFlow = require('../oid4vc/web_vc_signin').Flow;
 const log = require('bunyan').createLogger({
   name: 'spa_callback_handoff',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ORIGIN = 'https://localhost:8081';
 const STATE = 'state-from-the-portal';
@@ -146,12 +147,13 @@ function browser(pathname, search, store, bus, calls) {
       calls.push(String(url));
       const headers = { get: function () { return ''; } };
       if (/\/oauth2\/token$/.test(String(url))) {
-        return { status: 200, headers: headers, json: async function () {
+        return { status: HttpStatus.OK, headers: headers, json:
+          async function () {
           return { access_token: 'at', expires_in: 300, refresh_token: 'rt',
                    id_token: idTokenFor('urn:uuid:rcbj', nonceOf(VERIFIER)) };
         } };
       }
-      return { status: 500, headers: headers,
+      return { status: HttpStatus.INTERNAL_SERVER_ERROR, headers: headers,
                json: async function () { return {}; } };
     }
   };
@@ -187,7 +189,7 @@ function waiting(env, query) {
     ensureIndex: async function () { return false; },
     refused: function () {},
     showView: function () {},
-    send: async function () { return { status: 200, json: {} }; }
+    send: async function () { return { status: HttpStatus.OK, json: {} }; }
   });
   flow.arm({ state: 'wallet-tx', qr: '' }, query || {});
   log.debug('Leaving waiting().');

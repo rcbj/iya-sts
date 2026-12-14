@@ -80,6 +80,7 @@ import pkijs = require('pkijs');
 
 import helpers = require('./helpers');
 import Classes = require('./domain_classes');
+import HttpStatus = require('./http_status');
 const { log } = helpers;
 import applications = require('./applications');
 import audit = require('./audit');
@@ -807,7 +808,7 @@ class CertEnrollment {
       return null;
     }
     log.debug("Leaving CertEnrollment.serviceAccountUriRefusal(). Refused.");
-    return this.refuse('STS-ENROLL-0097', 403, 'The name "' +
+    return this.refuse('STS-ENROLL-0097', HttpStatus.FORBIDDEN, 'The name "' +
                        String(uri).slice(0, 200) + '" says that "' +
                        parsed.name.slice(0, 200) + '" is a service account, ' +
                        'and in this realm that entry is not one. This ' +
@@ -2119,7 +2120,8 @@ class CertEnrollment {
       return null;
     }
     log.debug("Leaving CertEnrollment.rsaFloorRefusal(). Under it.");
-    return this.refuse('STS-ENROLL-0099', 400, 'The request carries a ' +
+    return this.refuse('STS-ENROLL-0099', HttpStatus.BAD_REQUEST,
+                       'The request carries a ' +
       rsa[1] + '-bit RSA key, and this realm refuses an RSA key under ' +
       floor.bits + ' bits (' + floor.name + ') wherever a ' +
       String(profile) + ' certificate is used, so it does not certify one. ' +
@@ -3371,7 +3373,7 @@ class CertEnrollment {
     }
     if (errorCodes.codeOf(spent) === 'STS-DEVICE-0028') {
       log.debug("Leaving CertEnrollment.attestationFreshness(). Store.");
-      return Object.assign({ status: 503 }, spent);
+      return Object.assign({ status: HttpStatus.SERVICE_UNAVAILABLE }, spent);
     }
     log.debug("Leaving CertEnrollment.attestationFreshness(). Unproven.");
     return { ok: true, status: 'unproven', detail: 'its extraData is not ' +
@@ -3500,7 +3502,8 @@ class CertEnrollment {
     if (!attested.ok) {
       deviceRecognition.noteAttestationRefused('tcg-tpm2-key');
       log.debug("Leaving CertEnrollment.issueForDevice(). Attestation.");
-      return refused(errorCodes.mark(Object.assign({ status: 400 },
+      return refused(errorCodes.mark(Object.assign({ status:
+                                                   HttpStatus.BAD_REQUEST },
         attested, { why: attested.error }),
         errorCodes.codeOf(attested) || 'STS-DEVICE-0020'));
     }
@@ -3550,7 +3553,7 @@ class CertEnrollment {
         keys: [] }, actor);
       if (!made.ok) {
         log.debug("Leaving CertEnrollment.issueForDevice(). Not created.");
-        return refused(Object.assign({ status: 409 }, made));
+        return refused(Object.assign({ status: HttpStatus.CONFLICT }, made));
       }
       device = made.device;
       created = true;
@@ -3605,7 +3608,8 @@ class CertEnrollment {
                 'device certificate (serial ' + issued.serialHex + ') was ' +
                 'issued for device ' + device.id + ' and could not be ' +
                 'recorded on it: ' + String((added.errors || [])[0] || ''));
-      return refused(Object.assign({ status: 503 }, added));
+      return refused(Object.assign({ status: HttpStatus.SERVICE_UNAVAILABLE },
+                                   added));
     }
     deviceRecognition.noteEnrolment(family, level,
                                     attested.attestation.format);

@@ -68,6 +68,7 @@ import helpers = require('./helpers');
 import config = require('./config');
 import LeavingNotice = require('./leaving_notice');
 import Html = require('./html');
+import HttpStatus = require('./http_status');
 
 const { log } = helpers;
 
@@ -349,7 +350,7 @@ class RedirectNotice {
       t.html('handoff.common.leaving.held') + '</p><p>' + cont +
       '<a href="' + Html.esc(cancel) + '">' +
       t.html('handoff.common.leaving.cancel') + '</a></p></body></html>';
-    res.status(200).type('text/html')
+    res.status(HttpStatus.OK).type('text/html')
        .set('Cache-Control', 'no-store')
        .set('Referrer-Policy', 'no-referrer')
        .set('Content-Security-Policy', app.contentSecurityPolicy({}))

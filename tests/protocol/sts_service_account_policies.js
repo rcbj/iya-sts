@@ -57,6 +57,7 @@ const crypto = require("crypto");
 const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
 const authnSignin = require("./authn_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -137,7 +138,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -147,7 +148,7 @@ async function ok(url, payload, what) {
 async function codeCount(api, code) {
   log.debug("Entering codeCount(). " + code);
   const r = await send(api + "/audit?per=1&code=" + encodeURIComponent(code));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving codeCount().");
   return Number(r.body.matched || 0);
 }
@@ -172,7 +173,8 @@ async function coded(api, code, act) {
 function refusedWith(got, code, what) {
   log.debug("Entering refusedWith(). " + code);
   check(what + ", recorded as " + code, function () {
-    assert.ok(got.answer.status >= 400 && got.answer.status < 500,
+    assert.ok(got.answer.status >= HttpStatus.BAD_REQUEST && got.answer
+      .status < HttpStatus.INTERNAL_SERVER_ERROR,
               got.answer.status + " " + got.answer.raw.slice(0, 300));
     assert.ok(got.grew >= 1, code + " rows grew by " + got.grew);
     assert.ok(got.answer.raw.indexOf(code) < 0, "the code was sent");
@@ -213,7 +215,7 @@ async function account(api, who, owner) {
 async function ownersOf(api, who) {
   log.debug("Entering ownersOf(). " + who);
   const r = await send(api + "/users?user=" + encodeURIComponent(who));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   const sa = r.body.serviceAccount;
   log.debug("Leaving ownersOf().");
   return { view: r.body, account: sa, owners: sa ? sa.owners : [] };
@@ -412,7 +414,7 @@ async function theList() {
   const enough = await postJson(api + "/users/set-service-account",
     { user: "sao", owners: many.slice(0, MAX_OWNERS) });
   check("and exactly " + MAX_OWNERS + " is not", function () {
-    assert.strictEqual(enough.status, 200, enough.raw.slice(0, 300));
+    assert.strictEqual(enough.status, HttpStatus.OK, enough.raw.slice(0, 300));
     assert.strictEqual(enough.body.account.owners.length, MAX_OWNERS);
   });
   await ok(api + "/policies/save-serviceAccount-policy",
@@ -541,8 +543,10 @@ async function oneAtATime() {
     { user: "saf", destination: "", secretName: "" });
   check("a destination is both or neither, and clearing it keeps the " +
         "owners", function () {
-    assert.strictEqual(half.status, 400, half.raw.slice(0, 300));
-    assert.strictEqual(cleared.status, 200, cleared.raw.slice(0, 300));
+    assert.strictEqual(half.status, HttpStatus.BAD_REQUEST, half.raw.slice(0,
+      300));
+    assert.strictEqual(cleared.status, HttpStatus.OK, cleared.raw.slice(0,
+      300));
     assert.strictEqual(cleared.body.account.owners.length, 1);
     assert.ok(!cleared.body.account.destination);
   });
@@ -552,7 +556,8 @@ async function oneAtATime() {
       ",dc=example,dc=net", secretName: "s" });
   check("a destination that is no secret destination is refused",
         function () {
-    assert.strictEqual(nowhere.status, 400, nowhere.raw.slice(0, 300));
+    assert.strictEqual(nowhere.status, HttpStatus.BAD_REQUEST, nowhere.raw
+      .slice(0, 300));
   });
   refusedWith(await coded(api, "STS-SVCACCT-0033", function () {
     return postJson(api + "/users/add-service-account-owner",
@@ -587,8 +592,10 @@ async function theProfiles() {
                                            precedence: 1001 }));
   check("a malformed name and a precedence out of 1..1000 are refused",
         function () {
-    assert.strictEqual(bad.status, 400, bad.raw.slice(0, 300));
-    assert.strictEqual(high.status, 400, high.raw.slice(0, 300));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, bad.raw.slice(0,
+      300));
+    assert.strictEqual(high.status, HttpStatus.BAD_REQUEST, high.raw.slice(0,
+      300));
   });
   await saveNamed(api, "weekly", { rotationIntervalDays: 7,
                                    allowLdapBind: false }, 20);
@@ -767,7 +774,7 @@ async function theDelete() {
                               { profile: "loose" });
   const view = await send(api + "/policies");
   check("and is once nothing names it", function () {
-    assert.strictEqual(gone.status, 200, gone.raw.slice(0, 300));
+    assert.strictEqual(gone.status, HttpStatus.OK, gone.raw.slice(0, 300));
     assert.ok(!(view.body.serviceAccount.named || []).some(function (one) {
       return one.name === "loose";
     }));

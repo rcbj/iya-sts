@@ -99,6 +99,7 @@ import errorCodes = require('./error_codes');
 import audit = require('./audit');
 import CertificateTrust = require('./certificate_trust');
 import truststores = require('./truststores');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -196,7 +197,8 @@ class PivAttestation {
     log.debug("Entering PivAttestation.refuse(). " + code);
     log.debug("Leaving PivAttestation.refuse().");
     // error-code: none — the caller's code, passed in as `code`
-    return codes.mark({ ok: false, status: 400, error: why, errors: [why],
+    return codes.mark({ ok: false, status: HttpStatus.BAD_REQUEST, error: why,
+                      errors: [why],
                         why: why }, code);
   }
 

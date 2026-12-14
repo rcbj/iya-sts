@@ -43,6 +43,7 @@ const pool = require('../common/request_pool');
 // exceptions the code style asks for.
 const log = require('bunyan').createLogger({ name: 'request_proxy_replay',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function sleep(ms) {
   log.debug("Entering sleep().");
@@ -184,7 +185,7 @@ async function checkAnUndeliveredRequestIsSentAgain(t) {
 
   const answer = await post(server.address().port, '{"n":1}',
                             { pauseMs: 150 });
-  t.equal(answer.status, 200, 'the request is answered by the worker',
+  t.equal(answer.status, HttpStatus.OK, 'the request is answered by the worker',
           answer.body);
   t.equal(answer.body, 'registered {"n":1}',
           'with the whole body the client sent');
@@ -220,7 +221,8 @@ async function checkADeliveredRequestIsNotRepeated(t) {
   const before = pool.stats().replayed;
 
   const answer = await post(server.address().port, '{"n":2}');
-  t.equal(answer.status, 502, 'the client is told the worker went away',
+  t.equal(answer.status, HttpStatus.BAD_GATEWAY,
+          'the client is told the worker went away',
           answer.body);
   t.equal(worker.seen.requests.length, 1,
           'and the worker was handed the request once, not twice');
@@ -255,7 +257,7 @@ async function checkALargeBodyIsNotRepeated(t) {
 
   const body = JSON.stringify({ big: 'x'.repeat(1100 * 1024) });
   const answer = await post(server.address().port, body, { pauseMs: 150 });
-  t.equal(answer.status, 502,
+  t.equal(answer.status, HttpStatus.BAD_GATEWAY,
           'a body over 1 MiB is answered 502 rather than kept and repeated',
           answer.status + ' ' + answer.body.slice(0, 80));
   t.equal(worker.seen.requests.length, 0, 'and no worker ran it');
@@ -293,7 +295,8 @@ async function checkOneConnectionPerRequest(t) {
                  'Keep-Alive': 'timeout=5', 'X-Hop': 'secret' }
     });
   }));
-  t.check(answers.every(function (one) { return one.status === 200; }),
+  t.check(answers.every(function (one) { return one
+    .status === HttpStatus.OK; }),
           'all five are answered',
           JSON.stringify(answers.map(function (one) { return one.status; })));
   t.equal(worker.seen.requests.length, 5, 'the worker saw five requests');

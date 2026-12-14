@@ -45,6 +45,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'authorization_code_once',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -183,12 +184,13 @@ function childMain() {
     };
     // The second presentation, correct this time, after a failed first.
     const refusedAfter = async function (label, code, first, extra) {
-      note(first.status >= 400, label + ': the first presentation is refused',
+      note(first.status >= HttpStatus.BAD_REQUEST, label +
+           ': the first presentation is refused',
            tail(first));
       const before = coded('STS-OAUTH-0789');
       const second = await redeem(code, extra);
       await settle();
-      note(second.status === 400 && second.json &&
+      note(second.status === HttpStatus.BAD_REQUEST && second.json &&
            second.json.error === 'invalid_grant' &&
            /already presented/.test(String(second.json.error_description)) &&
            coded('STS-OAUTH-0789') === before + 1,
@@ -246,7 +248,7 @@ function childMain() {
     } finally {
       Date.now = realNow;
     }
-    note(r.status === 400 && /expired/.test(String(r.text)),
+    note(r.status === HttpStatus.BAD_REQUEST && /expired/.test(String(r.text)),
          '5a. a code presented after five minutes is refused as expired',
          tail(r));
     await refusedAfter('5b. after the expired presentation', code, r);
@@ -255,10 +257,10 @@ function childMain() {
     code = await newCode();
     const code6 = code;
     const ok = await redeem(code);
-    note(ok.status === 200 && ok.json && ok.json.access_token,
+    note(ok.status === HttpStatus.OK && ok.json && ok.json.access_token,
          '6a. a correct first presentation is redeemed', tail(ok));
     const replay = await redeem(code);
-    note(replay.status === 400 && replay.json &&
+    note(replay.status === HttpStatus.BAD_REQUEST && replay.json &&
          replay.json.error === 'invalid_grant' &&
          /single use/.test(String(replay.json.error_description)),
          '6b. its repeat — identical — is refused (single use)', tail(replay));
@@ -279,7 +281,8 @@ function childMain() {
     const intro2 = await request(port, 'POST', '/oauth2/introspect', {
       cookies: false, headers: { authorization: basic() },
       form: { token: (ok2.json && ok2.json.access_token) || '' } });
-    note(ok2.status === 200 && differing.status === 400 &&
+    note(ok2.status === HttpStatus.OK && differing
+      .status === HttpStatus.BAD_REQUEST &&
          /single use/.test(String(differing.text)) && intro2.json &&
          intro2.json.active === false,
          '6d. a repeat that differs from the redemption is refused as single ' +
@@ -304,7 +307,7 @@ function childMain() {
     const refreshedIntro = await request(port, 'POST', '/oauth2/introspect', {
       cookies: false, headers: { authorization: basic() },
       form: { token: (refreshed.json && refreshed.json.access_token) || '' } });
-    note(refreshed.status === 200 && refreshedIntro.json &&
+    note(refreshed.status === HttpStatus.OK && refreshedIntro.json &&
          refreshedIntro.json.active === false,
          '6e. an access token refreshed from a replayed code is revoked too',
          tail(refreshed) + ' | ' + tail(refreshedIntro));
@@ -318,13 +321,15 @@ function childMain() {
     // --- 7. two presentations at once ------------------------------------
     code = await newCode();
     const both = await Promise.all([redeem(code), redeem(code)]);
-    const wins = both.filter(function (one) { return one.status === 200; });
+    const wins = both.filter(function (one) { return one
+      .status === HttpStatus.OK; });
     // The other is refused: invalid_grant, or — since #1590 P1, when the
     // two wrote the code's records in an order that closes a cycle — rolled
     // back as the operation begun later and answered 503, which a retry
     // turns into the invalid_grant.
     note(wins.length === 1 && both.filter(function (one) {
-      return one.status === 400 || one.status === 503;
+      return one.status === HttpStatus.BAD_REQUEST ||
+        one.status === HttpStatus.SERVICE_UNAVAILABLE;
     }).length === 1, '7. two presentations at the same moment: exactly one ' +
          'is redeemed', both.map(tail).join(' | '));
 
@@ -359,15 +364,16 @@ function childMain() {
     const firstBad = await redeem(code,
       { form: { redirect_uri: 'https://rp.aco.example/x' } });
     const then = await redeem(code);
-    note(w.ok && firstBad.status === 400 && then.status === 200,
+    note(w.ok && firstBad.status === HttpStatus.BAD_REQUEST && then
+      .status === HttpStatus.OK,
          '9a. oauth2.codeReplayIdempotent on: a refused presentation leaves ' +
          'the code redeemable', tail(firstBad) + ' | ' + tail(then));
     const again = await redeem(code);
-    note(again.status === 200 && again.json && then.json &&
+    note(again.status === HttpStatus.OK && again.json && then.json &&
          again.json.access_token === then.json.access_token,
          '9b. and an identical repeat gets the same tokens', tail(again));
     const before = await redeem(code6);
-    note(before.status === 400 && before.json &&
+    note(before.status === HttpStatus.BAD_REQUEST && before.json &&
          before.json.error === 'invalid_grant' &&
          /no token response was kept/.test(String(before.text)),
          '9c. a code redeemed while the setting was off has nothing to ' +
@@ -425,7 +431,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   AC_ROOT: ROOT, AC_OUT: out }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT

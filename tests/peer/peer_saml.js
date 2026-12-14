@@ -37,6 +37,7 @@ const nodeCrypto = require("crypto");
 const zlib = require("zlib");
 const { SignedXml } = require("xml-crypto");
 const util = require("./peer_util.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = util.logger("peer_saml");
 
@@ -89,7 +90,7 @@ async function certificatesOf(tenant, kind, fresh) {
   }
   const url = tenant.realmBase + METADATA_PATH[kind];
   const r = await util.outbound("GET", url, { ca: tenant.serviceCaPem });
-  if (r.status !== 200) {
+  if (r.status !== HttpStatus.OK) {
     log.debug("Leaving certificatesOf(). " + r.status);
     throw new Error("the identity provider's metadata at " + url +
                     " answered " + r.status);
@@ -249,7 +250,7 @@ function saml2Login(tenant, query) {
   tenant.record("saml2", { ok: true, event: "authn-request", id: id,
                            binding: binding });
   log.debug("Leaving saml2Login().");
-  return { status: 302, location: destination + "?" + q, id: id };
+  return { status: HttpStatus.FOUND, location: destination + "?" + q, id: id };
 }
 
 // What a SAML 2.0 Response says, once its signatures have been judged.
@@ -379,7 +380,8 @@ async function saml2Acs(tenant, method, query, form) {
     judged = await judgeSaml2Response(tenant, xml, "post");
   } else {
     log.debug("Leaving saml2Acs(). Nothing to consume.");
-    return { status: 400, body: { ok: false, error: "the assertion " +
+    return { status: HttpStatus.BAD_REQUEST, body: { ok: false, error:
+      "the assertion " +
       "consumer service takes a SAMLResponse (POST) or a SAMLart (GET)" } };
   }
   judged.relayState = relay;
@@ -392,7 +394,8 @@ async function saml2Acs(tenant, method, query, form) {
   }
   tenant.record("saml2", Object.assign({ event: "response" }, judged));
   log.debug("Leaving saml2Acs(). ok=" + judged.ok);
-  return { status: judged.ok ? 200 : 400, body: judged };
+  return { status: judged.ok ? HttpStatus.OK : HttpStatus.BAD_REQUEST, body:
+    judged };
 }
 
 // The artifact, resolved at the realm's artifact resolution service over
@@ -417,7 +420,7 @@ async function resolveSaml2Artifact(tenant, artifact) {
   const doc = util.parseXml(r.text);
   const answer = util.firstByLocal(doc.documentElement, "ArtifactResponse");
   const inner = answer ? util.childByLocal(answer, "Response") : null;
-  if (r.status !== 200 || !inner) {
+  if (r.status !== HttpStatus.OK || !inner) {
     log.debug("Leaving resolveSaml2Artifact(). " + r.status);
     throw new Error("artifact resolution at " + ars + " answered " +
                     r.status + " with no Response: " + r.text.slice(0, 400));
@@ -549,14 +552,16 @@ async function saml11Acs(tenant, method, query, form) {
     judged = await judgeSaml11Response(tenant, xml, "post", null);
   } else {
     log.debug("Leaving saml11Acs(). Nothing to consume.");
-    return { status: 400, body: { ok: false, error: "the assertion " +
+    return { status: HttpStatus.BAD_REQUEST, body: { ok: false, error:
+      "the assertion " +
       "consumer service takes a SAMLResponse (POST) or a SAMLart (GET)" } };
   }
   judged.target = target;
   judged.ok = judged.problems.length === 0;
   tenant.record("saml11", Object.assign({ event: "response" }, judged));
   log.debug("Leaving saml11Acs(). ok=" + judged.ok);
-  return { status: judged.ok ? 200 : 400, body: judged };
+  return { status: judged.ok ? HttpStatus.OK : HttpStatus.BAD_REQUEST, body:
+    judged };
 }
 
 // saml-bindings-1.1 section 3.1.3: the responder authenticates its
@@ -578,7 +583,7 @@ async function resolveSaml11Artifact(tenant, artifacts, requestId) {
     headers: { "Content-Type": "text/xml; charset=utf-8",
                SOAPAction: "http://www.oasis-open.org/committees/security" }
   });
-  if (r.status !== 200) {
+  if (r.status !== HttpStatus.OK) {
     log.debug("Leaving resolveSaml11Artifact(). " + r.status);
     throw new Error("the SAML 1.1 responder answered " + r.status + ": " +
                     r.text.slice(0, 400));
@@ -643,7 +648,7 @@ async function wsfedReply(tenant, form) {
   out.ok = out.problems.length === 0;
   tenant.record("wsfed", Object.assign({ event: "signin" }, out));
   log.debug("Leaving wsfedReply(). ok=" + out.ok);
-  return { status: out.ok ? 200 : 400, body: out };
+  return { status: out.ok ? HttpStatus.OK : HttpStatus.BAD_REQUEST, body: out };
 }
 
 module.exports = {

@@ -68,6 +68,7 @@ import errorCodes = require('../common/error_codes');
 import InstanceSlot = require('../common/instance_slot');
 import EntityStatement = require('./entity_statement');
 import federationKeys = require('./federation_keys');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type Req = any;
@@ -184,7 +185,7 @@ class OidfedRegistration {
     this.deps.log.debug("Entering OidfedRegistration.refuse(). " + code);
     this.deps.log.debug("Leaving OidfedRegistration.refuse().");
     return { ok: false, code: code, error: error, description: description,
-             status: status || 400 };
+             status: status || HttpStatus.BAD_REQUEST };
   }
 
   private types(): string[] {
@@ -326,7 +327,7 @@ class OidfedRegistration {
         maxBytes: Number(config.value('oidfed.fetchMaxBytes')) });
       const chain = resolved.chain || [];
       const federationJwks = (chain[1] || chain[0] || {}).jwks;
-      const verified = got.ok && got.status === 200
+      const verified = got.ok && got.status === HttpStatus.OK
         ? EntityStatement.verify(String(got.body || '').trim(),
                                  federationJwks, EntityStatement.TYP.JWK_SET)
         : { ok: false, why: 'it answered ' + got.status + ' ' + got.why };
@@ -686,7 +687,8 @@ class OidfedRegistration {
       log.debug("Leaving OidfedRegistration.explicit(). Not offered.");
       return this.refuse('STS-OIDFED-0056', 'invalid_request', 'this realm ' +
                          'does not accept Explicit Registration ' +
-                         '(oidfed.clientRegistrationTypes).', 404);
+                         '(oidfed.clientRegistrationTypes).',
+                           HttpStatus.NOT_FOUND);
     }
     const type = String(contentType || '').split(';')[0].trim()
       .toLowerCase();
@@ -798,7 +800,7 @@ class OidfedRegistration {
       log.debug("Leaving OidfedRegistration.explicit(). No key.");
       return this.refuse('STS-OIDFED-0043', 'temporarily_unavailable',
                          'this realm holds no Federation Entity Key it can ' +
-                         'sign with yet.', 503);
+                         'sign with yet.', HttpStatus.SERVICE_UNAVAILABLE);
     }
     const registered: Json = {};
     Object.keys(stored.record).forEach(function (k: string): void {

@@ -41,6 +41,7 @@
 // ---------------------------------------------------------------------------
 
 const assert = require("assert");
+const HttpStatus = require("../../common/http_status");
 const names = require("./random_username.js");
 
 var appconfig;
@@ -121,7 +122,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -227,7 +228,7 @@ async function test() {
   const own = await issue("");
   check("1. the realm's own server seals A256KW / A256GCM by default, " +
         "neither post-quantum nor hybrid", function () {
-    assert.strictEqual(own.status, 200, own.raw.slice(0, 300));
+    assert.strictEqual(own.status, HttpStatus.OK, own.raw.slice(0, 300));
     const h = headerOf(own.body.refresh_token);
     assert.strictEqual(h.alg, "A256KW", JSON.stringify(h));
     assert.strictEqual(h.enc, "A256GCM", JSON.stringify(h));
@@ -243,7 +244,8 @@ async function test() {
   const c1130 = await codeCount("STS-ADMIN-1130", 0);
   check("2a. refresh_token_encryption_alg refuses PBES2 (400, " +
         "STS-ADMIN-1130 recorded, no code sent)", function () {
-    assert.strictEqual(badAlg.status, 400, badAlg.raw.slice(0, 300));
+    assert.strictEqual(badAlg.status, HttpStatus.BAD_REQUEST,
+                       badAlg.raw.slice(0, 300));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(badAlg.raw), badAlg.raw);
     assert.ok(c1130 >= 1, String(c1130));
   });
@@ -251,7 +253,8 @@ async function test() {
   const c1131 = await codeCount("STS-ADMIN-1131", 0);
   check("2b. refresh_token_encryption_enc refuses an enc no table holds " +
         "(400, STS-ADMIN-1131 recorded)", function () {
-    assert.strictEqual(badEnc.status, 400, badEnc.raw.slice(0, 300));
+    assert.strictEqual(badEnc.status, HttpStatus.BAD_REQUEST,
+                       badEnc.raw.slice(0, 300));
     assert.ok(c1131 >= 1, String(c1131));
   });
 
@@ -262,7 +265,8 @@ async function test() {
                         ["refresh_token_encryption_alg", one[1]],
                         ["refresh_token_encryption_enc", one[2]]]) {
       const r = await member(pair[0], pair[1]);
-      assert.strictEqual(r.status, 200, pair[0] + "=" + pair[1] + ": " +
+      assert.strictEqual(r.status, HttpStatus.OK,
+                         pair[0] + "=" + pair[1] + ": " +
                          r.raw.slice(0, 300));
     }
     const r = await issue(SERVER);
@@ -270,7 +274,7 @@ async function test() {
     check("3a. " + one[0] + " in " + one[1] + "/" + one[2] + ": the named " +
           "server's refresh token is a nested JWT sealed under its own alg " +
           "and enc", function () {
-      assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
       assert.strictEqual(String(refresh).split(".").length, 5);
       const h = headerOf(refresh);
       assert.strictEqual(h.alg, one[1], JSON.stringify(h));
@@ -281,14 +285,15 @@ async function test() {
     const ins = await form(SERVER, "/oauth2/introspect", { token: refresh });
     check("3b. " + one[0] + ": introspection at the named server opens it",
           function () {
-      assert.strictEqual(ins.status, 200, ins.raw.slice(0, 300));
+      assert.strictEqual(ins.status, HttpStatus.OK, ins.raw.slice(0, 300));
       assert.strictEqual(ins.body.active, true, ins.raw.slice(0, 300));
       assert.strictEqual(ins.body.token_type, "refresh_token");
     });
     const redeemed = await redeem(SERVER, refresh);
     check("3c. " + one[0] + ": the refresh grant there redeems it, and its " +
           "successor is sealed the same way", function () {
-      assert.strictEqual(redeemed.status, 200, redeemed.raw.slice(0, 300));
+      assert.strictEqual(redeemed.status, HttpStatus.OK,
+                         redeemed.raw.slice(0, 300));
       const h = headerOf(redeemed.body.refresh_token);
       assert.strictEqual(h.alg, one[1], JSON.stringify(h));
       assert.strictEqual(h.enc, one[2], JSON.stringify(h));
@@ -298,7 +303,7 @@ async function test() {
   const jwks = await send(base + "/realm/" + REALM + "/oauth2/jwks");
   check("3d. the realm's JWK Set publishes a signing key for each inner " +
         "algorithm the named server chose", function () {
-    assert.strictEqual(jwks.status, 200, jwks.raw.slice(0, 300));
+    assert.strictEqual(jwks.status, HttpStatus.OK, jwks.raw.slice(0, 300));
     const algs = (jwks.body.keys || []).map(function (k) {
       return k.alg;
     });
@@ -320,11 +325,12 @@ async function test() {
   check("4. the members reset, the named server seals A256KW / A256GCM " +
         "like its realm, and a token sealed under its ML-KEM-768 choice " +
         "still redeems", function () {
-    assert.strictEqual(followed.status, 200, followed.raw.slice(0, 300));
+    assert.strictEqual(followed.status, HttpStatus.OK,
+                       followed.raw.slice(0, 300));
     const h = headerOf(followed.body.refresh_token);
     assert.strictEqual(h.alg, "A256KW", JSON.stringify(h));
     assert.strictEqual(h.enc, "A256GCM", JSON.stringify(h));
-    assert.strictEqual(stillRedeems.status, 200,
+    assert.strictEqual(stillRedeems.status, HttpStatus.OK,
                        stillRedeems.raw.slice(0, 300));
   });
 

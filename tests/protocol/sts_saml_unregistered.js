@@ -49,6 +49,7 @@ const http = require("http");
 const zlib = require("zlib");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -160,7 +161,8 @@ async function anonymous(method, url, body) {
     method: method, redirect: "manual",
     headers: body === undefined ? {} : { "content-type": "text/xml" },
     body: body });
-  const text = r.status >= 300 && r.status < 400 ? "" : await r.text();
+  const text = r.status >= HttpStatus.MULTIPLE_CHOICES && r
+    .status < HttpStatus.BAD_REQUEST ? "" : await r.text();
   log.debug("Leaving anonymous(). " + r.status);
   return { status: r.status, text: text,
            type: r.headers.get("content-type") || "",
@@ -171,7 +173,7 @@ async function setting(realm, key, value) {
   log.debug("Entering setting(). " + key);
   const r = await api(realm, "POST", "/config/set",
                       { key: key, value: value });
-  must(r.status === 200 && r.body && r.body.ok !== false,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
        "setting " + key + " in " + realm + " answered " + r.status + " " +
        r.text.slice(0, 300));
   log.debug("Leaving setting().");
@@ -182,7 +184,7 @@ async function createApplication(realm, identifier, protocols) {
   const r = await api(realm, "POST", "/applications/create",
     { identifier: identifier, name: "unregistered " + identifier,
       protocols: protocols, fields: { samlEntityId: [identifier] } });
-  must(r.status === 200 && r.body && r.body.ok,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok,
        "creating the application " + identifier + " answered " + r.status +
        " " + r.text.slice(0, 300));
   log.debug("Leaving createApplication().");
@@ -192,7 +194,8 @@ async function isRegistered(realm, entityId) {
   log.debug("Entering isRegistered().");
   const r = await api(realm, "GET", "/saml2?sp=" +
                                     encodeURIComponent(entityId));
-  must(r.status === 200 && r.body, "GET /admin-api/saml2?sp= answered " +
+  must(r.status === HttpStatus.OK && r.body,
+       "GET /admin-api/saml2?sp= answered " +
                                    r.status);
   log.debug("Leaving isRegistered(). " + r.body.found);
   return r.body.found === true;
@@ -219,11 +222,12 @@ async function responder() {
     seen.push(path);
     const m = /^\/mdq\/entities\/(.+)$/.exec(path);
     if (!m) {
-      res.writeHead(404, { "content-type": "text/plain" });
+      res.writeHead(HttpStatus.NOT_FOUND, { "content-type": "text/plain" });
       res.end("no");
       return;
     }
-    res.writeHead(200, { "content-type": "application/samlmetadata+xml" });
+    res.writeHead(HttpStatus.OK, { "content-type":
+                  "application/samlmetadata+xml" });
     res.end(entityDescriptor(m[1]));
   });
   await new Promise(function (resolve) {
@@ -270,7 +274,7 @@ async function setUp(mdq) {
       { id: row[0], domain: row[0] + ".example.net",
         name: "unregistered SAML (" + row[1] + ")",
         overrides: { "global.mode": row[1] } });
-    must(made.status === 200 ||
+    must(made.status === HttpStatus.OK ||
          /already/i.test(JSON.stringify(made.body || made.text)),
          "creating the realm " + row[0] + " answered " + made.status + " " +
          made.text.slice(0, 300));
@@ -308,7 +312,8 @@ async function perProviderPaths() {
     await check("PRODUCT: " + row[0] + " " + row[1].split("/").slice(0, 3)
                   .join("/") + "/{unregistered} is 404, text/plain, " +
                 "no-store", async function () {
-      assert.strictEqual(r.status, 404, r.status + " " + r.text.slice(0, 200));
+      assert.strictEqual(r.status, HttpStatus.NOT_FOUND, r.status + " " + r.text
+        .slice(0, 200));
       assert.ok(/text\/plain/.test(r.type), r.type);
       assert.ok(/no-store/.test(r.cache), r.cache);
       assert.ok(!/Cannot (GET|POST)/.test(r.text),
@@ -324,7 +329,7 @@ async function perProviderPaths() {
                                  "/saml2/metadata/" + encodeURIComponent(sp));
     await check(mode + ": a registered service provider's SAML 2.0 " +
                 "document is 200", async function () {
-      assert.strictEqual(mine.status, 200, mine.text.slice(0, 200));
+      assert.strictEqual(mine.status, HttpStatus.OK, mine.text.slice(0, 200));
       assert.ok(/EntityDescriptor/.test(mine.text), mine.text.slice(0, 200));
     });
     const ours11 = await anonymous("GET", realmBase(realm) +
@@ -332,7 +337,8 @@ async function perProviderPaths() {
                                    encodeURIComponent(rp));
     await check(mode + ": a registered relying party's SAML 1.1 document " +
                 "is 200", async function () {
-      assert.strictEqual(ours11.status, 200, ours11.text.slice(0, 200));
+      assert.strictEqual(ours11.status, HttpStatus.OK, ours11.text.slice(0,
+        200));
     });
   }
   const devStranger = nameFor("dev-stranger");
@@ -343,9 +349,10 @@ async function perProviderPaths() {
                                    encodeURIComponent(devStranger));
   await check("DEVELOPMENT: both documents are minted for a name nobody " +
               "registered, as always", async function () {
-    assert.strictEqual(minted.status, 200, minted.text.slice(0, 200));
+    assert.strictEqual(minted.status, HttpStatus.OK, minted.text.slice(0, 200));
     assert.ok(/EntityDescriptor/.test(minted.text), minted.text.slice(0, 200));
-    assert.strictEqual(minted11.status, 200, minted11.text.slice(0, 200));
+    assert.strictEqual(minted11.status, HttpStatus.OK, minted11.text.slice(0,
+      200));
   });
   log.debug("Leaving perProviderPaths().");
 }
@@ -366,7 +373,8 @@ async function requestStartedLookup(mdq) {
   }
   await check("DEVELOPMENT: the request is answered, the responder is " +
               "asked, and the entity is registered", async function () {
-    assert.ok(devAnswer.status === 303 || devAnswer.status === 302,
+    assert.ok(devAnswer.status === HttpStatus.SEE_OTHER || devAnswer
+      .status === HttpStatus.FOUND,
               "answered " + devAnswer.status + " " +
               devAnswer.text.slice(0, 200));
     assert.strictEqual(mdq.asked(devName), 1);
@@ -378,7 +386,7 @@ async function requestStartedLookup(mdq) {
   await sleep(1500);
   await check("PRODUCT, no trust anchor: the unsigned request is refused " +
               "and the responder is NEVER asked", async function () {
-    assert.strictEqual(prodAnswer.status, 403,
+    assert.strictEqual(prodAnswer.status, HttpStatus.FORBIDDEN,
                        prodAnswer.text.slice(0, 200));
     assert.strictEqual(mdq.asked(prodName), 0);
   });
@@ -418,7 +426,7 @@ async function operatorImport(mdq) {
   await check("PRODUCT: POST /admin-api/saml2/mdq-import with no trust " +
               "anchor is refused, and nothing is fetched or created",
               async function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.ok(/trust anchor/.test(r.text), r.text.slice(0, 300));
     assert.ok(/mdqImportWithoutAnchors/.test(r.text), r.text.slice(0, 300));
     assert.strictEqual(mdq.asked(name), 0);

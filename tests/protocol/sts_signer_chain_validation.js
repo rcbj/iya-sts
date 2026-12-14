@@ -48,6 +48,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -117,7 +118,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -274,7 +275,8 @@ async function refusedWith(realmId, code, error, what, fn) {
     after = await codeCount(realmId, code);
   }
   check(what + " (" + code + ")", function () {
-    assert.ok(r.status === 400 || r.status === 401, r.status + " " +
+    assert.ok(r.status === HttpStatus.BAD_REQUEST || r
+      .status === HttpStatus.UNAUTHORIZED, r.status + " " +
               r.raw.slice(0, 300));
     assert.strictEqual(r.body.error, error, r.raw.slice(0, 300));
     assert.ok(after > before, code + " rows " + before + " -> " + after);
@@ -335,8 +337,9 @@ async function test() {
     x5c: x5c }, claims(REALM), mine.privateKeyPem));
   check("1. an issued key pair verifies the grant by kid and by its chain",
         function () {
-    assert.strictEqual(byKid.status, 200, byKid.raw.slice(0, 300));
-    assert.strictEqual(byChain.status, 200, byChain.raw.slice(0, 300));
+    assert.strictEqual(byKid.status, HttpStatus.OK, byKid.raw.slice(0, 300));
+    assert.strictEqual(byChain.status, HttpStatus.OK, byChain.raw.slice(0,
+      300));
     assert.strictEqual(x5c.length, 4);
   });
 
@@ -363,7 +366,8 @@ async function test() {
     kid: "pin1" }, claims(REALM), pinned.keyPem));
   check("3a. a self-signed certificate pinned is accepted, even with " +
         "cA=TRUE", function () {
-    assert.strictEqual(pinnedUse.status, 200, pinnedUse.raw.slice(0, 300));
+    assert.strictEqual(pinnedUse.status, HttpStatus.OK, pinnedUse.raw.slice(0,
+      300));
   });
   const expired = makeCert({ cn: "expired pinned",
     notBefore: new Date(Date.now() - 10 * 86400e3),
@@ -401,14 +405,16 @@ async function test() {
   const withRoot = await grant(REALM, jws({ alg: "RS256", typ: "JWT",
     kid: "ext1" }, claims(REALM), extLeaf.keyPem));
   check("3e. an external chain is accepted with its root", function () {
-    assert.strictEqual(withRoot.status, 200, withRoot.raw.slice(0, 300));
+    assert.strictEqual(withRoot.status, HttpStatus.OK, withRoot.raw.slice(0,
+      300));
   });
   await register(REALM, "scv-app", [jwkOf(extLeaf.keyPem, "ext2",
                                           [extLeaf.b64])]);
   const alone = await grant(REALM, jws({ alg: "RS256", typ: "JWT",
     kid: "ext2" }, claims(REALM), extLeaf.keyPem));
   check("3f. and refused without it", function () {
-    assert.strictEqual(alone.status, 400, alone.raw.slice(0, 300));
+    assert.strictEqual(alone.status, HttpStatus.BAD_REQUEST, alone.raw.slice(0,
+      300));
     assert.strictEqual(alone.body.error, "invalid_grant");
     assert.ok(/trust chain/.test(alone.body.error_description),
               alone.body.error_description);
@@ -430,7 +436,8 @@ async function test() {
   const bareUse = await grant(REALM, jws({ alg: "RS256", typ: "JWT",
     kid: "bare1" }, claims(REALM), bare.keyPem));
   check("3h. a bare key, which has no chain, is still accepted", function () {
-    assert.strictEqual(bareUse.status, 200, bareUse.raw.slice(0, 300));
+    assert.strictEqual(bareUse.status, HttpStatus.OK, bareUse.raw.slice(0,
+      300));
   });
 
   await register(REALM, "scv-app", [jwkOf(bare.keyPem, "bad1",
@@ -449,7 +456,8 @@ async function test() {
   const across = await grant(REALM, jws({ alg: "RS256", typ: "JWT",
     kid: "oth1" }, claims(REALM), theirs.privateKeyPem));
   check("4a. another realm's leaf registered here is refused", function () {
-    assert.strictEqual(across.status, 400, across.raw.slice(0, 300));
+    assert.strictEqual(across.status, HttpStatus.BAD_REQUEST, across.raw
+      .slice(0, 300));
     assert.strictEqual(across.body.error, "invalid_grant");
   });
   await register(REALM, "scv-app", mine.jwks.keys);
@@ -461,8 +469,10 @@ async function test() {
     kid: mine.kid }, claims(REALM), mine.privateKeyPem));
   check("4b. a registered realm leaf verifies until its branch is rebuilt, " +
         "and is refused after", function () {
-    assert.strictEqual(stillOk.status, 200, stillOk.raw.slice(0, 300));
-    assert.strictEqual(rebuilt.status, 400, rebuilt.raw.slice(0, 300));
+    assert.strictEqual(stillOk.status, HttpStatus.OK, stillOk.raw.slice(0,
+      300));
+    assert.strictEqual(rebuilt.status, HttpStatus.BAD_REQUEST, rebuilt.raw
+      .slice(0, 300));
     assert.strictEqual(rebuilt.body.error, "invalid_grant");
   });
 
@@ -495,7 +505,8 @@ async function test() {
       expired.keyPem, "cbare")] }) }, "registered the same key bare");
   const bareClient = await clientAuth("cbare");
   check("5b. and accepts the same key bare", function () {
-    assert.strictEqual(bareClient.status, 200, bareClient.raw.slice(0, 300));
+    assert.strictEqual(bareClient.status, HttpStatus.OK, bareClient.raw.slice(0,
+      300));
   });
 
   assert.ok(checks >= 15, "only " + checks + " checks ran; a section has " +

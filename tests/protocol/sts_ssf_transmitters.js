@@ -50,6 +50,7 @@ const assert = require("assert");
 const http = require("http");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_ssf_transmitters");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const RISC = "https://schemas.openid.net/secevent/risc/event-type/";
@@ -170,7 +171,8 @@ async function signIn(sid) {
     ID_KEY.privateKey).toString("base64url");
   let r = await b.go(K.rb(SP) + "/federation/acs/partner", { form: {
     id_token: token, state: asked.searchParams.get("state") } });
-  for (let i = 0; i < 4 && r.status >= 300 && r.status < 400 && r.location;
+  for (let i = 0; i < 4 && r.status >= HttpStatus.MULTIPLE_CHOICES && r
+    .status < HttpStatus.BAD_REQUEST && r.location;
        i += 1) {
     r = await b.go(new URL(r.location, K.base).toString());
   }
@@ -183,7 +185,7 @@ async function live(b) {
   const r = await b.go(K.rb(SP) + "/logout",
                        { headers: { accept: "application/json" } });
   log.debug("Leaving live(). " + r.status);
-  return r.status === 200;
+  return r.status === HttpStatus.OK;
 }
 
 async function pollNow(sets) {
@@ -227,12 +229,14 @@ async function discoveryAndStream() {
   K.check("B1. discovery at the inserted path from fedPeer; a document " +
           "naming another issuer is refused; the secret is never shown; a " +
           "relationship whose signals are off is refused", function () {
-    assert.strictEqual(wrong.status, 400, wrong.text.slice(0, 200));
-    assert.strictEqual(found.status, 200, found.text.slice(0, 300));
+    assert.strictEqual(wrong.status, HttpStatus.BAD_REQUEST, wrong.text.slice(0,
+      200));
+    assert.strictEqual(found.status, HttpStatus.OK, found.text.slice(0, 300));
     assert.strictEqual((tx.requests[0] || {}).path,
                        "/.well-known/ssf-configuration/realm/partner");
     assert.ok(found.text.indexOf("tx-secret-" + K.STAMP) < 0);
-    assert.strictEqual(off.status, 400, off.text.slice(0, 200));
+    assert.strictEqual(off.status, HttpStatus.BAD_REQUEST, off.text.slice(0,
+      200));
     assert.ok(/fedSignalsEnabled/.test(off.text), off.text.slice(0, 300));
   });
   tx.requests = [];
@@ -243,7 +247,7 @@ async function discoveryAndStream() {
   })[0] || { body: "" };
   K.check("C0. the stream is created with the relationship's own signals " +
           "client", function () {
-    assert.strictEqual(stream.status, 200, stream.text.slice(0, 300));
+    assert.strictEqual(stream.status, HttpStatus.OK, stream.text.slice(0, 300));
     assert.ok(new RegExp("client_secret=tx-secret-" + K.STAMP)
       .test(tokenCall.body) || /^Basic /.test(tokenCall.auth || ""),
               tokenCall.body.slice(0, 200));
@@ -261,7 +265,7 @@ async function discoveryAndStream() {
   const twoLive = await live(two.b);
   K.check("C1. a polled session-revoked naming one session the partner " +
           "started ends that one and nothing else", function () {
-    assert.strictEqual(polled.status, 200, polled.text.slice(0, 300));
+    assert.strictEqual(polled.status, HttpStatus.OK, polled.text.slice(0, 300));
     assert.ok(!oneLive, "sid-1's session is still live");
     assert.ok(twoLive, "sid-2's session ended");
   });
@@ -288,7 +292,7 @@ async function blockAndLift(two) {
   K.check("D1. a polled account-disabled ends the rest of the sessions the " +
           "partner started, leaves the account enabled, and is " +
           "acknowledged on the next poll", function () {
-    assert.strictEqual(polled.status, 200, polled.text.slice(0, 300));
+    assert.strictEqual(polled.status, HttpStatus.OK, polled.text.slice(0, 300));
     assert.ok(!twoLive, "sid-2's session is still live");
     assert.ok(!/pwdAccountLockedTime|"stsAccountDisabled":\s*\[?"TRUE"/i
       .test(JSON.stringify(p.ldap || {})), JSON.stringify(p.ldap || {})
@@ -302,7 +306,8 @@ async function blockAndLift(two) {
   });
   K.check("E1. the block refuses the person's sign-in through that " +
           "relationship (STS-FED-0156)", function () {
-    assert.ok(blocked.answer.r.status >= 400, K.shown(blocked.answer.r));
+    assert.ok(blocked.answer.r.status >= HttpStatus.BAD_REQUEST, K.shown(blocked
+      .answer.r));
     assert.ok(blocked.rose >= 1);
   });
   await pollNow([signed(setOf("account-enabled",
@@ -310,7 +315,7 @@ async function blockAndLift(two) {
   const lifted = await signIn("sid-4");
   const liftedLive = await live(lifted.b);
   K.check("E2. the partner's account-enabled lifts it", function () {
-    assert.strictEqual(lifted.r.status, 200, K.shown(lifted.r));
+    assert.strictEqual(lifted.r.status, HttpStatus.OK, K.shown(lifted.r));
     assert.ok(liftedLive);
   });
   log.debug("Leaving blockAndLift().");
@@ -332,7 +337,7 @@ async function refusals(lifted) {
           "audience, acts on nothing: the session lives and the next " +
           "sign-in is not blocked", function () {
     assert.ok(still, "the session ended");
-    assert.strictEqual(again.r.status, 200, K.shown(again.r));
+    assert.strictEqual(again.r.status, HttpStatus.OK, K.shown(again.r));
   });
   const byMail = { format: "email", email: "alice@ssft.example" };
   await pollNow([signed(setOf("account-disabled", byMail))]);
@@ -345,8 +350,9 @@ async function refusals(lifted) {
   });
   K.check("G1. an email subject names nobody unless the relationship " +
           "allows it", function () {
-    assert.strictEqual(notNamed.r.status, 200, K.shown(notNamed.r));
-    assert.ok(named.answer.r.status >= 400, K.shown(named.answer.r));
+    assert.strictEqual(notNamed.r.status, HttpStatus.OK, K.shown(notNamed.r));
+    assert.ok(named.answer.r.status >= HttpStatus.BAD_REQUEST, K.shown(named
+      .answer.r));
     assert.ok(named.rose >= 1);
   });
   log.debug("Leaving refusals().");
@@ -363,7 +369,8 @@ async function pushDoor() {
   // give; the in-process file's 401 is for a push stream's wrong header.
   K.check("I1. the push endpoint refuses an Authorization header it did " +
           "not give", function () {
-    assert.ok(r.status === 401 || r.status === 403 || r.status === 404,
+    assert.ok(r.status === HttpStatus.UNAUTHORIZED || r
+      .status === HttpStatus.FORBIDDEN || r.status === HttpStatus.NOT_FOUND,
               K.shown(r));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.text));
   });

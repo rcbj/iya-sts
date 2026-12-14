@@ -25,6 +25,7 @@ const PortalPages = require('../admin-ui/web_portal_pages');
 const portalPagesAdmin = require('../admin-ui/portal_pages_admin');
 const consolePage = require('./tools/console_page')
   .consolePage(require('path').join(__dirname, '..'));
+const HttpStatus = require('../common/http_status');
 
 const log = require('bunyan').createLogger({
   name: 'portal_pages_layout',
@@ -168,7 +169,7 @@ async function run(t) {
           '1. and each page key is its own');
 
   const drawn = await consolePage.draw('/admin/portal-pages', {});
-  t.equal(drawn.status, 200,
+  t.equal(drawn.status, HttpStatus.OK,
           '1. GET /admin/portal-pages can be drawn');
   t.equal(JSON.stringify(drawn.json && drawn.json.tree),
           JSON.stringify(want),

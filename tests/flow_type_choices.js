@@ -54,6 +54,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'flow_type_choices',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -132,12 +133,12 @@ function childMain() {
     // --- B. The metadata, every switch on ------------------------------
     const meta = await get(port, '/realm/' + realm.id +
                            '/.well-known/openid-configuration');
-    note(meta.status === 200 &&
+    note(meta.status === HttpStatus.OK &&
          sorted(meta.json.grant_types_supported) ===
            sorted(applications.FLOW_GRANT_TYPES),
          'B1. the grant choices are grant_types_supported with every ' +
          'switch on', JSON.stringify(meta.json.grant_types_supported));
-    note(meta.status === 200 &&
+    note(meta.status === HttpStatus.OK &&
          sorted(meta.json.response_types_supported) ===
            sorted(applications.FLOW_RESPONSE_TYPES),
          'B2. the response type choices are response_types_supported',
@@ -470,7 +471,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', FT_ROOT: ROOT, FT_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

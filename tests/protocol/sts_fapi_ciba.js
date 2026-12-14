@@ -27,6 +27,7 @@ const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -95,7 +96,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -161,7 +162,8 @@ async function test() {
   const pushKey = clientKey("push-" + STAMP);
   const pushed = await postJson(base + "/oauth2/register",
                                 registration(pushKey, "push"));
-  assert.strictEqual(pushed.status, 201, "the push client before FAPI: " +
+  assert.strictEqual(pushed.status, HttpStatus.CREATED,
+                     "the push client before FAPI: " +
                      pushed.raw.slice(0, 300));
   await ok(api + "/config/set", { key: "oauth2.fapi",
                                   value: "1-baseline" },
@@ -184,9 +186,10 @@ async function test() {
                               registration(pollKey, "poll"));
   check("a push client is refused under the profile, a poll client " +
         "registered", function () {
-    assert.strictEqual(refusedPush.status, 400, refusedPush.raw.slice(0, 300));
+    assert.strictEqual(refusedPush.status, HttpStatus.BAD_REQUEST, refusedPush
+      .raw.slice(0, 300));
     assert.strictEqual(refusedPush.body.error, "invalid_client_metadata");
-    assert.strictEqual(poll.status, 201, poll.raw.slice(0, 300));
+    assert.strictEqual(poll.status, HttpStatus.CREATED, poll.raw.slice(0, 300));
   });
 
   log.info("=== c. the endpoint ===");
@@ -216,13 +219,16 @@ async function test() {
   check("push refused (unauthorized_client), no binding_message and a " +
         "request_context that is not an object refused (invalid_request), " +
         "a conforming request acknowledged", function () {
-    assert.strictEqual(pushNow.status, 400, pushNow.raw.slice(0, 300));
+    assert.strictEqual(pushNow.status, HttpStatus.BAD_REQUEST, pushNow.raw
+      .slice(0, 300));
     assert.strictEqual(pushNow.body.error, "unauthorized_client");
-    assert.strictEqual(noBinding.status, 400, noBinding.raw.slice(0, 300));
+    assert.strictEqual(noBinding.status, HttpStatus.BAD_REQUEST, noBinding.raw
+      .slice(0, 300));
     assert.strictEqual(noBinding.body.error, "invalid_request");
-    assert.strictEqual(badContext.status, 400, badContext.raw.slice(0, 300));
+    assert.strictEqual(badContext.status, HttpStatus.BAD_REQUEST, badContext.raw
+      .slice(0, 300));
     assert.strictEqual(badContext.body.error, "invalid_request");
-    assert.strictEqual(good.status, 200, good.raw.slice(0, 300));
+    assert.strictEqual(good.status, HttpStatus.OK, good.raw.slice(0, 300));
     assert.ok(good.body.auth_req_id && good.body.interval > 0);
   });
 

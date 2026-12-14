@@ -511,6 +511,7 @@ function childMain() {
     const persistence = require(ROOT_DIR + '/persistence/persistence');
     const writeScope = require(ROOT_DIR + '/persistence/write_scope');
     const ldap = require(ROOT_DIR + '/ldap/ldap_server');
+    const HttpStatus = require(ROOT_DIR + '/common/http_status');
     await persistence.start();
     config.setOverride('adminApi.authRequired', false);
 
@@ -637,7 +638,8 @@ function childMain() {
       armed = false;
       const k = count;
       await settle();
-      note(clean.status >= 200 && clean.status < 300 && k > 0,
+      note(clean.status >= HttpStatus.OK &&
+           clean.status < HttpStatus.MULTIPLE_CHOICES && k > 0,
            'B. ' + op.name + ' succeeds unfaulted, making ' + k +
            ' write(s) in its unit', clean.status + ' ' +
            clean.raw.slice(0, 300));
@@ -654,7 +656,7 @@ function childMain() {
         failAt = 0;
         await settle();
         statuses.push(n + ':' + answer.status);
-        if (answer.status < 500) {
+        if (answer.status < HttpStatus.INTERNAL_SERVER_ERROR) {
           // The operation caught the fault and answered as it chose; what
           // it wrote is its own business outcome.
           continue;
@@ -716,22 +718,23 @@ function childMain() {
       return got;
     };
     let got = await answer('key=c1&status=500');
-    note(got.status === 500 && !kept.has('c1'),
+    note(got.status === HttpStatus.INTERNAL_SERVER_ERROR && !kept.has('c1'),
          'C1. a 500 rolls back what its operation wrote',
          got.status + ' ' + JSON.stringify(Array.from(kept.entries())));
     got = await answer('key=c2&status=500&refusal=1');
-    note(got.status === 500 && kept.get('c2') === 'written',
+    note(got.status === HttpStatus.INTERNAL_SERVER_ERROR &&
+         kept.get('c2') === 'written',
          'C2. a 500 marked a refusal (a SOAP Sender fault) commits, as a ' +
          '4xx does — the delegation act a WS-Trust refusal records',
          got.status + ' ' + JSON.stringify(Array.from(kept.entries())));
     got = await answer('key=c3&status=502&outside=1');
-    note(got.status === 502 && !kept.has('c3') &&
+    note(got.status === HttpStatus.BAD_GATEWAY && !kept.has('c3') &&
          kept.get('c3-why') === 'recorded',
          'C3. a 502 rolls back, and what was written outside its unit ' +
          '(a federation relationship\'s lastError) stays',
          got.status + ' ' + JSON.stringify(Array.from(kept.entries())));
     got = await answer('key=c4&status=400');
-    note(got.status === 400 && kept.get('c4') === 'written',
+    note(got.status === HttpStatus.BAD_REQUEST && kept.get('c4') === 'written',
          'C4. a 4xx commits',
          got.status + ' ' + JSON.stringify(Array.from(kept.entries())));
 
@@ -745,14 +748,15 @@ function childMain() {
       put('c5', 'outer');
       barrier.middleware()(req, res, function () {
         put('c5', 'inner');
-        res.status(200).json({ answered: 200 });
+        res.status(HttpStatus.OK).json({ answered: 200 });
       });
     });
     const begunBefore = writeScope.unitStats().begun;
     got = await call(port, 'POST', '/ua-test/again', {}, {});
     await settle();
     const begun = writeScope.unitStats().begun - begunBefore;
-    note(got.status === 200 && kept.get('c5') === 'inner' && begun === 1,
+    note(got.status === HttpStatus.OK &&
+         kept.get('c5') === 'inner' && begun === 1,
          'C5. a handler that runs the barrier again stays in its ' +
          'request\'s one unit — the certificate sign-in (STS-STORE-0196)',
          got.status + ' ' + kept.get('c5') + ', units begun ' + begun);
@@ -777,7 +781,7 @@ function childMain() {
         adminStats.recordAuthentication({ presented: who,
                                           protocol: 'unit atomicity',
                                           method: 'test' });
-        res.status(200).json({ answered: 200 });
+        res.status(HttpStatus.OK).json({ answered: 200 });
       }, Number(q.wait) || 0);
     });
     const both = async function (first, second) {
@@ -793,7 +797,7 @@ function childMain() {
     };
     let pair = await both('who=ua-carol&key=c6a&wait=80',
                           'who=ua-carol&key=c6b&wait=10');
-    note(pair[0].status === 200 && pair[1].status === 200 &&
+    note(pair[0].status === HttpStatus.OK && pair[1].status === HttpStatus.OK &&
          kept.get('c6a') === 'written' && kept.get('c6b') === 'written',
          'C6. one principal\'s two requests at once both commit: an ' +
          'accepted credential\'s record is no operation\'s',
@@ -826,7 +830,7 @@ function childMain() {
       setTimeout(function () {
         put('c7-emit', 'written');
         emit();
-        res.status(200).json({ answered: 200 });
+        res.status(HttpStatus.OK).json({ answered: 200 });
       }, 80);
     });
     app.post('/ua-test/poll', function (req, res) {
@@ -834,7 +838,7 @@ function childMain() {
         const out = streams.poll(streams.getStream(streamId),
                                  { maxEvents: 10 });
         put('c7-poll', 'written');
-        res.status(200).json({ sets: Object.keys(out.sets || {}) });
+        res.status(HttpStatus.OK).json({ sets: Object.keys(out.sets || {}) });
       }, 20);
     });
     pair = await Promise.all([
@@ -842,7 +846,8 @@ function childMain() {
       call(port, 'POST', '/ua-test/poll', {}, {})
     ]);
     await settle();
-    note(made.ok && pair[0].status === 200 && pair[1].status === 200 &&
+    note(made.ok && pair[0].status === HttpStatus.OK &&
+         pair[1].status === HttpStatus.OK &&
          kept.get('c7-emit') === 'written' &&
          kept.get('c7-poll') === 'written' &&
          (pair[1].json.sets || []).length === 1,

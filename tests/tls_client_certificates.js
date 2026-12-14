@@ -78,6 +78,7 @@ const os = require('os');
 const path = require('path');
 // The run-time CA section D's listener presents a certificate under.
 const testCa = require('./protocol/outbound_test_ca');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 // That CA's certificate, which every ask below verifies the listener
@@ -586,7 +587,8 @@ async function childBody() {
   for (const over of OVER) {
     const signedIn = await over.ask(port, clientCert, issued.privateKeyPem);
     const session = signedIn.body.session || {};
-    t.check(signedIn.status === 200 && signedIn.body.signedIn === true &&
+    t.check(signedIn.status === HttpStatus.OK && signedIn.body
+      .signedIn === true &&
             session.started === true &&
             session.username === PERSON && session.realm === REALM,
             'D (' + over.label + '): /tls/sign-in signs the holder in, in ' +
@@ -605,7 +607,7 @@ async function childBody() {
     // because the socket itself refused, and this route reports rather than
     // refuses. What must be true is that NO SESSION STARTED and the answer
     // says which rule stopped it.
-    t.check(refusedAsIdentity.status === 200 &&
+    t.check(refusedAsIdentity.status === HttpStatus.OK &&
             refusedAsIdentity.body.signedIn === false &&
             (refusedAsIdentity.body.session || {}).refusedAsIdentity === true,
             'D (' + over.label + '): the assertion key pair verifies, ' +
@@ -623,7 +625,8 @@ async function childBody() {
           'D: the holder revokes it', JSON.stringify(revoked.errors || ''));
   for (const over of OVER) {
     const afterRevoke = await over.ask(port, clientCert, issued.privateKeyPem);
-    t.check(afterRevoke.status === 200 && afterRevoke.body.signedIn === false &&
+    t.check(afterRevoke.status === HttpStatus.OK && afterRevoke.body
+      .signedIn === false &&
             (afterRevoke.body.session || {}).refusedOnRevocation === true,
             'D (' + over.label + '): and from then on it signs nobody in, ' +
             'refused on revocation — the chain still VERIFIES, which is why ' +
@@ -673,7 +676,7 @@ async function childBody() {
   t.check(both.filter(function (one) {
     return !one.ok;
   }).every(function (one) {
-    return one.status === 429;
+    return one.status === HttpStatus.TOO_MANY_REQUESTS;
   }), 'E: and that refusal says 429');
   const after = await inRealm(function () {
     return tlsClient.issue(undefined, { username: 'tlsbob', label: 'three' });
@@ -913,7 +916,7 @@ async function childBody() {
   t.check(commitWaits >= 2,
           'O8b. the walk writes its 260 holders a slice at a time, each ' +
           'committed before the next, not in one flush', String(commitWaits));
-  t.check(!big.ok && big.status === 503 &&
+  t.check(!big.ok && big.status === HttpStatus.SERVICE_UNAVAILABLE &&
           errorCodes.codeOf(big) === 'STS-PKI-0324' && walks === 0,
           'O8. a large register not yet counted refuses the issuance 503 ' +
           '(STS-PKI-0324), and the request walks no register',

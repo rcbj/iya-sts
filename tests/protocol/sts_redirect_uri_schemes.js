@@ -44,6 +44,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -130,7 +131,7 @@ function postForm(url, fields, headers) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -323,14 +324,14 @@ async function registration(realm) {
     const r = await register(realm, { redirect_uris: [uri] });
     check("A. " + realm + ": registered with the redirect URI " + uri,
           function () {
-      assert.strictEqual(r.status, 201, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.CREATED, r.raw.slice(0, 300));
     });
   }
   for (const pair of REFUSED) {
     const r = await register(realm, { redirect_uris: [pair[0]] });
     check("A. " + realm + ": refused invalid_redirect_uri: " +
           JSON.stringify(pair[0]) + " (" + pair[1] + ")", function () {
-      assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
       assert.strictEqual(r.body.error, "invalid_redirect_uri",
                          r.raw.slice(0, 300));
       assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), r.raw.slice(0, 300));
@@ -341,7 +342,8 @@ async function registration(realm) {
   const empty = await register(realm, { redirect_uris: [""] });
   check("A. " + realm + ": an empty redirect URI is refused 400 " +
         "invalid_redirect_uri", function () {
-    assert.strictEqual(empty.status, 400, empty.raw.slice(0, 300));
+    assert.strictEqual(empty.status, HttpStatus.BAD_REQUEST, empty.raw.slice(0,
+      300));
     assert.strictEqual(empty.body.error, "invalid_redirect_uri",
                        empty.raw.slice(0, 300));
   });
@@ -349,7 +351,8 @@ async function registration(realm) {
     ["https://ok.example/cb", "javascript:alert(1)"] });
   check("A. " + realm + ": one unusable address among usable ones refuses " +
         "the registration", function () {
-    assert.strictEqual(mixed.status, 400, mixed.raw.slice(0, 300));
+    assert.strictEqual(mixed.status, HttpStatus.BAD_REQUEST, mixed.raw.slice(0,
+      300));
     assert.strictEqual(mixed.body.error, "invalid_redirect_uri");
   });
   const after = await codeCount(realm, "STS-REG-0070",
@@ -363,7 +366,8 @@ async function registration(realm) {
     frontchannel_logout_uri: "com.example.app:/fc" });
   check("A. " + realm + ": a private-use frontchannel_logout_uri is refused " +
         "invalid_client_metadata — a browser frames it", function () {
-    assert.strictEqual(front.status, 400, front.raw.slice(0, 300));
+    assert.strictEqual(front.status, HttpStatus.BAD_REQUEST, front.raw.slice(0,
+      300));
     assert.strictEqual(front.body.error, "invalid_client_metadata",
                        front.raw.slice(0, 300));
   });
@@ -372,7 +376,8 @@ async function registration(realm) {
     post_logout_redirect_uris: ["com.example.app:/bye"] });
   check("A. " + realm + ": a native application registers private-use " +
         "redirect and sign-out addresses", function () {
-    assert.strictEqual(native.status, 201, native.raw.slice(0, 300));
+    assert.strictEqual(native.status, HttpStatus.CREATED, native.raw.slice(0,
+      300));
   });
   log.debug("Leaving registration().");
 }
@@ -388,7 +393,8 @@ async function registerWrites(realm) {
   const c71 = await codeCount(realm, "STS-REG-0071");
   check("B. a create with an unusable redirect URI is refused STS-REG-0071",
         function () {
-    assert.strictEqual(bad.status, 400, bad.raw.slice(0, 300));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, bad.raw.slice(0,
+      300));
     assert.ok(c71 >= 1, String(c71));
   });
   const id = "rus-app-" + STAMP;
@@ -416,7 +422,8 @@ async function registerWrites(realm) {
   const c71b = await codeCount(realm, "STS-REG-0071", c71);
   check("B. an ADD of an unusable address is refused STS-REG-0071",
         function () {
-    assert.strictEqual(addBad.status, 400, addBad.raw.slice(0, 300));
+    assert.strictEqual(addBad.status, HttpStatus.BAD_REQUEST, addBad.raw
+      .slice(0, 300));
     assert.ok(c71b > c71, c71 + " -> " + c71b);
   });
   const addGood = await postJson(API + "/applications/add",
@@ -424,19 +431,22 @@ async function registerWrites(realm) {
       value: "com.example.rus:/cb" });
   check("B. an add of a usable address succeeds beside the legacy value — " +
         "only what is added is checked", function () {
-    assert.strictEqual(addGood.status, 200, addGood.raw.slice(0, 300));
+    assert.strictEqual(addGood.status, HttpStatus.OK, addGood.raw.slice(0,
+      300));
   });
   const removed = await postJson(API + "/applications/remove",
     { application: id, attribute: "oauthRedirectUri",
       value: "myapp:/legacy" });
   check("B. and the legacy value can still be REMOVED", function () {
-    assert.strictEqual(removed.status, 200, removed.raw.slice(0, 300));
+    assert.strictEqual(removed.status, HttpStatus.OK, removed.raw.slice(0,
+      300));
   });
   const frontBad = await postJson(API + "/applications/set",
     { application: id, attribute: "oauthFrontchannelLogoutUri",
       value: "com.example.rus:/fc" });
   check("B. a private-use front-channel logout URI is refused", function () {
-    assert.strictEqual(frontBad.status, 400, frontBad.raw.slice(0, 300));
+    assert.strictEqual(frontBad.status, HttpStatus.BAD_REQUEST, frontBad.raw
+      .slice(0, 300));
   });
   const offOrigin = await postJson(API + "/applications/set",
     { application: id, attribute: "oauthFrontchannelLogoutUri",
@@ -444,14 +454,16 @@ async function registerWrites(realm) {
   const c171 = await codeCount(realm, "STS-REG-0171");
   check("C. a front-channel URI on no redirect URI's origin is refused " +
         "STS-REG-0171 (section 2)", function () {
-    assert.strictEqual(offOrigin.status, 400, offOrigin.raw.slice(0, 300));
+    assert.strictEqual(offOrigin.status, HttpStatus.BAD_REQUEST, offOrigin.raw
+      .slice(0, 300));
     assert.ok(c171 >= 1, String(c171));
   });
   const goodSet = await postJson(API + "/applications/set",
     { application: id, attribute: "oauthFrontchannelLogoutUri",
       value: "https://rp.example/fc" });
   check("C. one on a redirect URI's origin is written", function () {
-    assert.strictEqual(goodSet.status, 200, goodSet.raw.slice(0, 300));
+    assert.strictEqual(goodSet.status, HttpStatus.OK, goodSet.raw.slice(0,
+      300));
   });
   await ldapModify(realm, "(oauthClientId=" + id + ")",
     { operation: "replace", modification: {
@@ -461,7 +473,8 @@ async function registerWrites(realm) {
       value: "javascript:alert(1)" });
   check("C. a set of the value already on the entry is not refused — a " +
         "form posting its whole state back adds nothing", function () {
-    assert.strictEqual(resaved.status, 200, resaved.raw.slice(0, 300));
+    assert.strictEqual(resaved.status, HttpStatus.OK, resaved.raw.slice(0,
+      300));
   });
   log.debug("Leaving registerWrites().");
 }

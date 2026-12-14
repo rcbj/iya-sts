@@ -52,6 +52,7 @@ const { usernameFor } = require("./random_username.js");
 const fixtures = require("./oauth_fixtures.js");
 const authnSignin = require("./authn_signin");
 const consoleSignin = require("./console_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -337,7 +338,8 @@ async function createPeople(people) {
       attributes: { cn: "Bulk " + person.username, givenName: "Bulk",
                     sn: "Load",
                     mail: person.username + "@passkey-bulk.test" } });
-    assert.ok(created.status === 200 && created.body && created.body.ok,
+    assert.ok(created.status === HttpStatus.OK && created.body && created.body
+      .ok,
       "creating " + person.username + " answered " + created.status + " " +
       snippet(created));
   }
@@ -376,7 +378,7 @@ async function enrolAll(admin, people) {
     const person = people[i];
     const authenticator = makeAuthenticator();
     const begun = await beginFor(admin, person.username);
-    assert.strictEqual(begun.status, 200,
+    assert.strictEqual(begun.status, HttpStatus.OK,
       person.username + " begin " + snippet(begun));
     const ceremony = begun.json && begun.json.ceremony;
     assert.ok(ceremony && ceremony.challenge && ceremony.user &&
@@ -391,7 +393,7 @@ async function enrolAll(admin, people) {
                                                    one.ceremony.user.id);
     const done = await finishFor(admin, one.person.username,
       one.begun.json.enrolmentId, credential);
-    assert.strictEqual(done.status, 200,
+    assert.strictEqual(done.status, HttpStatus.OK,
       one.person.username + " finish " + snippet(done));
     finished.push({ person: one.person, begun: one.begun,
                     authenticator: one.authenticator,
@@ -411,7 +413,7 @@ async function test() {
            " ===");
   const made = await call("POST", "/realms/create",
     { id: REALM, domain: DOMAIN, name: "passkey bulk (#957)" }, serviceApi);
-  assert.strictEqual(made.status, 200, "creating the realm " + REALM +
+  assert.strictEqual(made.status, HttpStatus.OK, "creating the realm " + REALM +
     " answered " + made.status + " " + snippet(made));
   await fixtures.publicClient(api, CLIENT, [REDIRECT]);
 
@@ -436,13 +438,14 @@ async function test() {
     user: people[0].username, lane: "primary", kind: "passkey" });
   check("WHILE adminEnrolment IS OFF, BEGIN IS REFUSED AND NAMES THE SWITCH",
         function () {
-    assert.strictEqual(switchedOff.status, 400, snippet(switchedOff));
+    assert.strictEqual(switchedOff.status, HttpStatus.BAD_REQUEST,
+                       snippet(switchedOff));
     assert.ok(snippet(switchedOff).indexOf("adminEnrolment") >= 0,
       snippet(switchedOff));
   });
 
   const policyPage = await call("GET", "/policies");
-  assert.ok(policyPage.status === 200 && policyPage.body &&
+  assert.ok(policyPage.status === HttpStatus.OK && policyPage.body &&
     policyPage.body.passkey &&
     Array.isArray(policyPage.body.passkey.fields),
     "GET /policies answered " + snippet(policyPage));
@@ -457,9 +460,10 @@ async function test() {
     user: people[0].username, lane: "primary", kind: "passkey" });
   check("THE POLICY TURNS adminEnrolment ON, AND THE SERVICE TOKEN IS STILL " +
         "REFUSED: ITS SUBJECT IS NOT A PERSON", function () {
-    assert.ok(enabled.status === 200 && enabled.body &&
+    assert.ok(enabled.status === HttpStatus.OK && enabled.body &&
               enabled.body.ok !== false, snippet(enabled));
-    assert.strictEqual(serviceToken.status, 400, snippet(serviceToken));
+    assert.strictEqual(serviceToken.status, HttpStatus.BAD_REQUEST,
+                       snippet(serviceToken));
     assert.ok(snippet(serviceToken).indexOf("subject is a person") >= 0,
       snippet(serviceToken));
   });
@@ -469,7 +473,8 @@ async function test() {
   const missingName = usernameFor("pkbulk-missing");
   const missing = await beginFor(admin, missingName);
   check("A NAME NOBODY HOLDS IS REFUSED, AND NOTHING IS STARTED", function () {
-    assert.strictEqual(missing.status, 400, snippet(missing));
+    assert.strictEqual(missing.status, HttpStatus.BAD_REQUEST,
+                       snippet(missing));
     assert.ok(/nobody called/.test(snippet(missing)), snippet(missing));
   });
 
@@ -505,7 +510,7 @@ async function test() {
       const got = reads[index];
       const keys = (got.json && got.json.factors && got.json.factors.keys) ||
                    [];
-      assert.strictEqual(got.status, 200, snippet(got));
+      assert.strictEqual(got.status, HttpStatus.OK, snippet(got));
       assert.ok(keys.some(function (key) {
         return key.credentialId === body.credentialId;
       }), one.person.username + " " + JSON.stringify(keys).slice(0, 300));
@@ -528,7 +533,7 @@ async function test() {
   const source = finished[0];
   const target = finished[1];
   const copiedBegin = await beginFor(admin, target.person.username);
-  assert.strictEqual(copiedBegin.status, 200, snippet(copiedBegin));
+  assert.strictEqual(copiedBegin.status, HttpStatus.OK, snippet(copiedBegin));
   const copied = await finishFor(admin, target.person.username,
     copiedBegin.json.enrolmentId, source.credential);
   const copiedAgain = await finishFor(admin, target.person.username,
@@ -537,14 +542,15 @@ async function test() {
       copiedBegin.json.ceremony.user.id));
   check("ANOTHER PERSON'S REGISTRATION IS REFUSED, AND THE ENROLMENT IS " +
         "SPENT, SO THE REAL CEREMONY CANNOT FINISH IT EITHER", function () {
-    assert.strictEqual(copied.status, 400, snippet(copied));
-    assert.strictEqual(copiedAgain.status, 400, snippet(copiedAgain));
+    assert.strictEqual(copied.status, HttpStatus.BAD_REQUEST, snippet(copied));
+    assert.strictEqual(copiedAgain.status, HttpStatus.BAD_REQUEST,
+                       snippet(copiedAgain));
     assert.ok(/no enrolment|already|cancelled|Start again/i
       .test(snippet(copiedAgain)), snippet(copiedAgain));
   });
 
   const garbageBegin = await beginFor(admin, source.person.username);
-  assert.strictEqual(garbageBegin.status, 200, snippet(garbageBegin));
+  assert.strictEqual(garbageBegin.status, HttpStatus.OK, snippet(garbageBegin));
   const garbage = await finishFor(admin, source.person.username,
     garbageBegin.json.enrolmentId, JSON.stringify({
       id: "not-a-credential", type: "public-key", response: {} }));
@@ -554,8 +560,10 @@ async function test() {
       garbageBegin.json.ceremony.user.id));
   check("A CREDENTIAL THAT IS NOT A CEREMONY IS REFUSED, AND THAT " +
         "ENROLMENT IS SPENT TOO", function () {
-    assert.strictEqual(garbage.status, 400, snippet(garbage));
-    assert.strictEqual(garbageAgain.status, 400, snippet(garbageAgain));
+    assert.strictEqual(garbage.status, HttpStatus.BAD_REQUEST,
+                       snippet(garbage));
+    assert.strictEqual(garbageAgain.status, HttpStatus.BAD_REQUEST,
+                       snippet(garbageAgain));
     assert.ok(/no enrolment|already|cancelled|Start again/i
       .test(snippet(garbageAgain)), snippet(garbageAgain));
   });
@@ -565,9 +573,10 @@ async function test() {
   const over = await beginFor(admin, source.person.username);
   check("WITH webauthn.maxKeysPerPerson AT 1, A PERSON WHO ALREADY HOLDS A " +
         "KEY CANNOT BEGIN ANOTHER", function () {
-    assert.ok(capped.status === 200 && capped.body && capped.body.ok !== false,
+    assert.ok(capped.status === HttpStatus.OK && capped.body && capped.body
+      .ok !== false,
       snippet(capped));
-    assert.strictEqual(over.status, 400, snippet(over));
+    assert.strictEqual(over.status, HttpStatus.BAD_REQUEST, snippet(over));
     assert.ok(snippet(over).indexOf("maxKeysPerPerson") >= 0, snippet(over));
   });
 

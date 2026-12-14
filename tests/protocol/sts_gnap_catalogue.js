@@ -65,6 +65,7 @@ const { usernameFor } = require("./random_username.js");
 const gnap = require("./gnap_client.js");
 const flowLib = require("./gnap_flow.js");
 const registry = require("./sts_applications.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -222,7 +223,8 @@ async function test() {
     application: RS, type: "cat-broken", limits: { anyOf: [] } });
   check("0b. a definition outside the grammar is refused, with the reason",
         function () {
-    assert.strictEqual(refusedSet.status, 400, refusedSet.raw);
+    assert.strictEqual(refusedSet.status, HttpStatus.BAD_REQUEST, refusedSet
+      .raw);
     assert.ok(/anyOf/.test(refusedSet.raw), refusedSet.raw);
   });
 
@@ -323,7 +325,7 @@ async function test() {
   } else {
     check("4. development: an undeclared type is granted as asked",
           function () {
-      assert.strictEqual(r.status, 200, r.text);
+      assert.strictEqual(r.status, HttpStatus.OK, r.text);
       assert.ok(r.json.interact, r.text);
     });
   }
@@ -347,7 +349,7 @@ async function test() {
   check("5a. the payment resource server derives a refund right — a type " +
         "declared derivable from the payment type — for its owner",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     const claims = claimsOf(r.json.access_token.value);
     assert.deepStrictEqual([].concat(claims.aud), [RS2],
                            JSON.stringify(claims));
@@ -416,19 +418,19 @@ async function test() {
   r = await tokenRequest([{ type: PAY, actions: ["status"] }]);
   check("6a. a detail of a type refusing bearer, in a bearer token, is " +
         "invalid_authorization_details", function () {
-    assert.strictEqual(r.status, 400, r.text);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text);
     assert.strictEqual(r.json.error, "invalid_authorization_details", r.text);
   });
   r = await tokenRequest([{ type: REFUND, actions: ["delete"] }]);
   check("6b. an action the type does not list is " +
         "invalid_authorization_details", function () {
-    assert.strictEqual(r.status, 400, r.text);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text);
     assert.strictEqual(r.json.error, "invalid_authorization_details", r.text);
   });
   r = await tokenRequest([{ type: QUOTA }]);
   check("6c. the quota type's maxLifetimeS caps the access token",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(Number(r.json.expires_in) <= 90, r.text);
   });
   const quotaToken = r.json && r.json.access_token;
@@ -442,7 +444,7 @@ async function test() {
   const introspected = await r.text();
   check("6d. the owning resource server's RFC 9701 introspection carries " +
         "its own type's details", function () {
-    assert.strictEqual(r.status, 200, introspected);
+    assert.strictEqual(r.status, HttpStatus.OK, introspected);
     const answer = claimsOf(introspected).token_introspection || {};
     assert.strictEqual(answer.active, true, JSON.stringify(answer));
     assert.deepStrictEqual((answer.authorization_details || [])
@@ -464,7 +466,7 @@ async function test() {
       limits: { amount: 3, currency: "EUR" } }] } });
   r = await fresh.send("POST", h.GRANT, { json: body });
   check("7a. the grant request is accepted", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
   });
   const pending = r.json;
   const b = h.browser();
@@ -483,7 +485,7 @@ async function test() {
     json: { interact_ref: finished.ref } });
   check("7c. the token carries the right without the narrowed action",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     const access = r.json.access_token.access;
     assert.deepStrictEqual(access[0].actions, ["status"], r.text);
   });
@@ -534,7 +536,8 @@ async function test() {
     log.debug("Entering follow().");
     let res = first;
     for (let hop = 0; hop < 14; hop++) {
-      if (res.status === 302 || res.status === 303) {
+      if (res.status === HttpStatus.FOUND || res
+        .status === HttpStatus.SEE_OTHER) {
         if (urls.isAt(res.location, RP_REDIRECT)) {
           break;
         }
@@ -582,14 +585,15 @@ async function test() {
       .toString() });
   const issuedText = await r.text();
   check("8b. the ID Token carries the acr the session met", function () {
-    assert.strictEqual(r.status, 200, issuedText);
+    assert.strictEqual(r.status, HttpStatus.OK, issuedText);
     assert.strictEqual(claimsOf(JSON.parse(issuedText).id_token).acr, "1",
                        issuedText);
   });
   r = await rp.go("GET", authorizeUrl([{ type: ONE }, { type: STRONG }]));
   check("8c. a second type needing mfa sends the same session to sign in " +
         "again: every type's acr is required", function () {
-    assert.ok((r.status === 302 || r.status === 303) &&
+    assert.ok((r.status === HttpStatus.FOUND || r
+      .status === HttpStatus.SEE_OTHER) &&
               /\/authn\/login/.test(r.location), r.status + " " + r.location);
   });
   r = await rp.go("GET", authorizeUrl([{ type: STRONG }],
@@ -608,7 +612,7 @@ async function test() {
       authorization_details: JSON.stringify([{ type: ONE }]) }).toString() });
   const ccText = await r.text();
   check("8e. client credentials meet no type's acr", function () {
-    assert.strictEqual(r.status, 400, ccText);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, ccText);
     assert.strictEqual(JSON.parse(ccText).error,
                        "invalid_authorization_details", ccText);
   });
@@ -649,7 +653,7 @@ async function test() {
   const consentPage = await follow(await rp.go("GET",
     authorizeUrl(asked, pkceExtra(refusedPair))), { "lim_t0r0_amount": "80" });
   check("8f. the consent screen refuses a RAISED limit", function () {
-    assert.strictEqual(consentPage.status, 400,
+    assert.strictEqual(consentPage.status, HttpStatus.BAD_REQUEST,
                        String(consentPage.text).slice(0, 300));
     assert.ok(/lowered/.test(consentPage.text),
               String(consentPage.text).slice(0, 400));
@@ -690,7 +694,7 @@ async function test() {
   let limitedAccess = null;
   check("8h. the access token carries the LOWERED limit and a grant_id, " +
         "read off the token by this job", function () {
-    assert.strictEqual(r.status, 200, limitedText);
+    assert.strictEqual(r.status, HttpStatus.OK, limitedText);
     limitedAccess = claimsOf(JSON.parse(limitedText).access_token);
     assert.deepStrictEqual(limitedAccess.authorization_details[0].limits,
                            { amount: "20", currency: "EUR", count: 3 },
@@ -704,7 +708,7 @@ async function test() {
   const refreshedText = await r.text();
   check("8i. a refreshed token keeps the SAME grant_id and the lowered limit",
         function () {
-    assert.strictEqual(r.status, 200, refreshedText);
+    assert.strictEqual(r.status, HttpStatus.OK, refreshedText);
     const renewed = claimsOf(JSON.parse(refreshedText).access_token);
     assert.strictEqual(renewed.grant_id, limitedAccess.grant_id,
                        refreshedText);
@@ -718,7 +722,7 @@ async function test() {
       token: JSON.parse(limitedText).access_token }).toString() });
   const limitedIntrospection = await r.text();
   check("8j. introspection returns the grant_id", function () {
-    assert.strictEqual(r.status, 200, limitedIntrospection);
+    assert.strictEqual(r.status, HttpStatus.OK, limitedIntrospection);
     assert.strictEqual(JSON.parse(limitedIntrospection).grant_id,
                        limitedAccess.grant_id, limitedIntrospection);
   });
@@ -732,7 +736,7 @@ async function test() {
     code_verifier: plainPair.verifier });
   const plainText = await r.text();
   check("8k. details without limits carry no grant_id", function () {
-    assert.strictEqual(r.status, 200, plainText);
+    assert.strictEqual(r.status, HttpStatus.OK, plainText);
     assert.strictEqual(claimsOf(JSON.parse(plainText).access_token).grant_id,
                        undefined, plainText);
   });

@@ -42,6 +42,7 @@ const nodeCrypto = require('crypto');
 const config = require('../common/config');
 const realms = require('../common/realms');
 const stsCrypto = require('../common/crypto');
+const HttpStatus = require('../common/http_status');
 require('../ldap/ldap_server');
 require('../oauth-oidc/oauth2');
 const oidfed = require('../oidfed/oidfed');
@@ -138,7 +139,7 @@ function foreign(anchorId) {
       fetched.push(url);
       if (url === ids.int + '/list') {
         log.debug("Leaving stub fetchPublished(). The list.");
-        return Promise.resolve({ ok: true, status: 200,
+        return Promise.resolve({ ok: true, status: HttpStatus.OK,
           contentType: 'application/json',
           body: Buffer.from(JSON.stringify([ids.leaf,
                                             'https://gone-' + RUN + '.test',
@@ -147,9 +148,10 @@ function foreign(anchorId) {
       const doc = docs[url];
       log.debug("Leaving stub fetchPublished(). " + !!doc);
       return Promise.resolve(doc
-        ? { ok: true, status: 200, body: Buffer.from(doc),
+        ? { ok: true, status: HttpStatus.OK, body: Buffer.from(doc),
             contentType: 'application/entity-statement+jwt' }
-        : { ok: false, status: 404, body: Buffer.from(''), contentType: '',
+        : { ok: false, status: HttpStatus.NOT_FOUND, body: Buffer.from(''),
+          contentType: '',
             why: 'not here: ' + url + ' (' + String(options.accept) + ')' });
     }
   };
@@ -294,8 +296,10 @@ async function body(t) {
           JSON.stringify(served));
   const stranger = await oidfed.eventsResponse(req, 'https://never.test');
   const noSub = await oidfed.eventsResponse(req, '');
-  t.check(stranger.code === 'STS-OIDFED-0064' && stranger.status === 404 &&
-          noSub.code === 'STS-OIDFED-0063' && noSub.status === 400,
+  t.check(stranger.code === 'STS-OIDFED-0064' && stranger
+    .status === HttpStatus.NOT_FOUND &&
+          noSub.code === 'STS-OIDFED-0063' && noSub
+            .status === HttpStatus.BAD_REQUEST,
           '2e. never a subordinate is not_found; no sub is invalid_request');
 
   t.log.info('=== 3. a realm of this service ===');
@@ -427,9 +431,11 @@ async function body(t) {
     await listing.answer(entity, req, { audit_timestamps: 'maybe' }),
     await listing.answer(entity, req, { from: flipped })];
   t.check(refusals.slice(0, 4).every(function (r) {
-    return !r.ok && r.status === 400 && r.error === 'invalid_request' &&
+    return !r.ok && r.status === HttpStatus.BAD_REQUEST && r
+      .error === 'invalid_request' &&
            r.code === 'STS-OIDFED-0060';
-  }) && refusals[4].status === 404 && refusals[4].error === 'page_not_found',
+  }) && refusals[4].status === HttpStatus.NOT_FOUND &&
+    refusals[4].error === 'page_not_found',
           '4d. a bad limit, time or boolean is invalid_request; a pointer ' +
           'not ours is page_not_found', JSON.stringify(refusals));
 
@@ -554,8 +560,10 @@ async function body(t) {
                   });
               });
           }) &&
-          other.status === 404 && other.error === 'invalid_trust_anchor' &&
-          bogus.status === 400 && bogus.error === 'unsupported_claim' &&
+          other.status === HttpStatus.NOT_FOUND && other
+            .error === 'invalid_trust_anchor' &&
+          bogus.status === HttpStatus.BAD_REQUEST && bogus
+            .error === 'unsupported_claim' &&
           badUi.error === 'unsupported_claim',
           '5b. filtered and shaped as asked; another anchor and an unknown ' +
           'claim refused', JSON.stringify({ narrow: narrow.body, other: other,

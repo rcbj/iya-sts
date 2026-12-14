@@ -129,6 +129,7 @@
 const { AsyncLocalStorage } = require('async_hooks');
 const bunyan = require('bunyan');
 const errorCodes = require('../common/error_codes');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'sts-write-scope' });
 
@@ -1501,7 +1502,8 @@ function unit(name, fn) {
       if (doomed && doomed.refuse) {
         const err = new Error(u.name + ' was rolled back: ' + doomed.why +
                               '.');
-        Object.assign(err, { code: doomed.code, status: 503,
+        Object.assign(err, { code: doomed.code,
+                             status: HttpStatus.SERVICE_UNAVAILABLE,
                              retryAfter: 5, unitRefused: true });
         throw err;
       }

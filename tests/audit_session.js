@@ -27,6 +27,7 @@ const childProcess = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -308,7 +309,8 @@ function run(t) {
 
   t.log.info('=== an API call keeps the browser session ===');
   const httpRow = audit.recordHttp(reqFor(held.pair, '/admin-api/audit'),
-    { statusCode: 200, locals: { apiCaller: { name: 'token-subject' } } },
+    { statusCode: HttpStatus.OK, locals: { apiCaller: { name:
+      'token-subject' } } },
     { matched: true, route: '/admin-api/audit' });
   t.equal(httpRow && httpRow.actor, 'token-subject',
           'the actor stays the token subject');

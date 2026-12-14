@@ -48,6 +48,7 @@ const https = require("https");
 const K = require("./oauth_wire_kit.js").kit("sts_xacml_service");
 const credentials = require("../tools/pep-credential.js");
 const serviceTrust = require("../tools/service_trust.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -214,7 +215,8 @@ async function coded(code, what, body) {
     return K.send(api("/xacml/import-alfa"), { json: body });
   });
   check(what + " (" + code + ")", function () {
-    assert.strictEqual(c.answer.status, 400, K.shown(c.answer));
+    assert.strictEqual(c.answer.status, HttpStatus.BAD_REQUEST, K.shown(c
+      .answer));
     assert.ok(c.rose >= 1, code + " rose " + c.rose);
   });
   log.debug("Leaving coded().");
@@ -223,7 +225,7 @@ async function coded(code, what, body) {
 async function policyRows() {
   log.debug("Entering policyRows().");
   const r = await K.send(api("/xacml/policies"));
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   log.debug("Leaving policyRows().");
   return (r.json && r.json.policies) || [];
 }
@@ -274,7 +276,7 @@ async function repository() {
   check("R1. a policy imported into an empty repository is made its root",
         function () {
     assert.strictEqual(before.length, 0, JSON.stringify(before));
-    assert.strictEqual(imported.status, 200, K.shown(imported));
+    assert.strictEqual(imported.status, HttpStatus.OK, K.shown(imported));
     assert.ok(/It is the root/.test(imported.json.what), imported.text);
   });
   await K.ok(api("/xacml/import-alfa"), { name: "xsv-two", alfa: SECOND },
@@ -367,7 +369,8 @@ async function jsonProfile() {
   const r = await pdp({ NotARequest: {} });
   check("J6. a body with no Request member is refused rather than decided",
         function () {
-    assert.strictEqual(r.status, 400, r.status + " " + r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.status + " " + r.text
+      .slice(0, 300));
   });
   log.debug("Leaving jsonProfile().");
 }

@@ -71,6 +71,7 @@ import PageLocale = require('./page_locale');
 import ShellDocument = require('./shell_document');
 import ScriptIntegrity = require('./script_integrity');
 import listenerMap = require('./listener_map');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -212,7 +213,7 @@ class DescriptionPages {
       loading: '<p class="sub">Loading&hellip;</p>'
     });
     // error-code: none — a description page's 200; nothing was refused.
-    res.status(200)
+    res.status(HttpStatus.OK)
        .type('text/html')
        .set('Cache-Control', 'no-store')
        .set('Content-Security-Policy', ShellDocument.policy(app, {

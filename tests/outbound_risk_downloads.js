@@ -33,6 +33,7 @@
 // check goes.
 
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 delete process.env.CONFIG_FILE;
 
@@ -112,7 +113,7 @@ function standInHttps(asked) {
         end: function () {
           setImmediate(function () {
             const response = new EventEmitter();
-            response.statusCode = 200;
+            response.statusCode = HttpStatus.OK;
             response.headers = { 'content-type': 'application/json' };
             response.destroy = function () {
               return response;

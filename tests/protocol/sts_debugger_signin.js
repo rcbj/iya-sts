@@ -103,6 +103,7 @@ const names = require("./random_username.js");
 const consoleSignIn = require("./console_signin.js");
 const authnSignin = require("./authn_signin.js");
 const expectation = require("./expectation.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -217,7 +218,7 @@ async function debuggerStatus() {
   log.debug("Entering debuggerStatus().");
   const r = await call("GET", base + "/admin-api/debugger",
                        { Accept: "application/json" });
-  expectation.mustBeAbleTo(r.status === 200 && r.json,
+  expectation.mustBeAbleTo(r.status === HttpStatus.OK && r.json,
     "The service at " + base, "answered GET /admin-api/debugger " +
     r.status + " " + r.text.slice(0, 300));
   log.debug("Leaving debuggerStatus().");
@@ -276,7 +277,8 @@ async function signInThroughTheDebugger(dbg, password, cookies) {
   check("A. the debugger with no session sends the browser to this " +
         "service's authorization endpoint as sts-debugger-ui, its callback " +
         "on the debugger's own origin", function () {
-    assert.ok(first.status === 302 || first.status === 303,
+    assert.ok(first.status === HttpStatus.FOUND || first
+      .status === HttpStatus.SEE_OTHER,
               "GET / answered " + first.status + " " +
               first.text.slice(0, 200));
     assert.strictEqual(toAuthorize.pathname, "/oauth2/authorize",
@@ -341,7 +343,8 @@ async function signInThroughTheDebugger(dbg, password, cookies) {
   check("A. the callback redeems the code on this side, answers the " +
         "HttpOnly sts_debugger cookie and returns to the page asked for",
         function () {
-    assert.ok(back.status === 303 || back.status === 302,
+    assert.ok(back.status === HttpStatus.SEE_OTHER || back
+      .status === HttpStatus.FOUND,
               "the callback answered " + back.status + " " +
               back.text.slice(0, 300));
     assert.strictEqual(new URL(String(back.headers.get("location")),
@@ -362,7 +365,7 @@ async function theSessionOpensTheDebugger(dbg, cookies) {
                           { cookie: cookies.header(), Accept: "text/html" });
   check("A. with the session the debugger's UI is served, the placeholder " +
         "for this service's URL substituted", function () {
-    assert.strictEqual(page.status, 200, page.text.slice(0, 300));
+    assert.strictEqual(page.status, HttpStatus.OK, page.text.slice(0, 300));
     assert.ok(/text\/html/.test(String(page.headers.get("content-type"))),
               String(page.headers.get("content-type")));
     assert.ok(page.text.indexOf("__STS_EMBED_STS_URL__") < 0,
@@ -373,14 +376,15 @@ async function theSessionOpensTheDebugger(dbg, cookies) {
                                Accept: "text/html" });
   check("A. the debugger's own account page names the person the session " +
         "belongs to", function () {
-    assert.strictEqual(account.status, 200, account.text.slice(0, 300));
+    assert.strictEqual(account.status, HttpStatus.OK, account.text.slice(0,
+      300));
     assert.ok(account.text.indexOf("<code>" + USER + "</code>") >= 0,
               account.text.slice(0, 400));
   });
   const health = await call("GET", dbg + "/api/healthcheck",
                             { cookie: cookies.header() });
   check("A. and /api reaches the real api child", function () {
-    assert.strictEqual(health.status, 200, health.text.slice(0, 300));
+    assert.strictEqual(health.status, HttpStatus.OK, health.text.slice(0, 300));
     assert.strictEqual(health.json && health.json.message, "Success",
                        health.text.slice(0, 300));
   });
@@ -455,7 +459,8 @@ async function aTokenIsNotASession(dbg, bearer, bound, key) {
            "nothing ===");
   const noChallenge = function (r) {
     log.debug("Entering noChallenge().");
-    assert.strictEqual(r.status, 401, r.status + " " + r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.status + " " + r
+      .text.slice(0, 300));
     assert.strictEqual(r.json && r.json.error, "unauthorized",
                        r.text.slice(0, 300));
     assert.strictEqual(r.headers.get("www-authenticate"), null,
@@ -480,7 +485,8 @@ async function aTokenIsNotASession(dbg, bearer, bound, key) {
                             Accept: "text/html" });
   check("B. and a page asked for with a Bearer token and no session is " +
         "sent to sign in, not served", function () {
-    assert.ok(page.status === 302 || page.status === 303,
+    assert.ok(page.status === HttpStatus.FOUND || page
+      .status === HttpStatus.SEE_OTHER,
               page.status + " " + page.text.slice(0, 200));
     assert.strictEqual(new URL(String(page.headers.get("location")),
                                dbg + "/").pathname, "/oauth2/authorize");
@@ -505,7 +511,7 @@ async function aHeaderCannotBreakTheSession(dbg, cookies, bearer) {
                          { cookie: cookies.header(), Authorization: one[0] });
     check("C. the session with " + one[1] + " still reaches the api",
           function () {
-      assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
       assert.strictEqual(r.json && r.json.message, "Success");
     });
   }
@@ -514,7 +520,8 @@ async function aHeaderCannotBreakTheSession(dbg, cookies, bearer) {
       Authorization: "Bearer garbage" });
   check("C. and is still the session's person, whatever the header says",
         function () {
-    assert.strictEqual(account.status, 200, account.text.slice(0, 300));
+    assert.strictEqual(account.status, HttpStatus.OK, account.text.slice(0,
+      300));
     assert.ok(account.text.indexOf("<code>" + USER + "</code>") >= 0,
               account.text.slice(0, 400));
   });
@@ -522,7 +529,7 @@ async function aHeaderCannotBreakTheSession(dbg, cookies, bearer) {
                            { cookie: cookies.header() });
   check("C. the session is intact afterwards, with no header at all",
         function () {
-    assert.strictEqual(after.status, 200, after.text.slice(0, 300));
+    assert.strictEqual(after.status, HttpStatus.OK, after.text.slice(0, 300));
   });
   log.debug("Leaving aHeaderCannotBreakTheSession().");
 }
@@ -538,7 +545,7 @@ async function theHeaderReachesTheApi(dbg, cookies, bearer) {
                             { Authorization: "Bearer " + bearer });
   check("D. the administrator's Bearer token answers UserInfo directly",
         function () {
-    assert.strictEqual(direct.status, 200, direct.text.slice(0, 300));
+    assert.strictEqual(direct.status, HttpStatus.OK, direct.text.slice(0, 300));
     assert.ok(direct.json && direct.json.sub, direct.text.slice(0, 300));
   });
   const through = dbg + "/api/userinfo?userinfo_endpoint=" +
@@ -547,7 +554,8 @@ async function theHeaderReachesTheApi(dbg, cookies, bearer) {
     { cookie: cookies.header(), Authorization: "Bearer " + bearer });
   check("D. through the debugger, with the session, the same token answers " +
         "the same person's claims — the header arrived intact", function () {
-    assert.strictEqual(relayed.status, 200, relayed.text.slice(0, 300));
+    assert.strictEqual(relayed.status, HttpStatus.OK, relayed.text.slice(0,
+      300));
     assert.strictEqual(relayed.json && relayed.json.sub, direct.json.sub,
                        relayed.text.slice(0, 300));
   });
@@ -556,7 +564,8 @@ async function theHeaderReachesTheApi(dbg, cookies, bearer) {
   check("D. and a token that is not one answers UserInfo's own 401 " +
         "invalid_token, relayed — the answer depends on the header the " +
         "browser sent, not on the session", function () {
-    assert.strictEqual(junk.status, 401, junk.text.slice(0, 300));
+    assert.strictEqual(junk.status, HttpStatus.UNAUTHORIZED, junk.text.slice(0,
+      300));
     assert.strictEqual(junk.json && junk.json.error, "invalid_token",
                        junk.text.slice(0, 300));
   });
@@ -577,12 +586,12 @@ async function aProofIsNotConsumed(dbg, cookies) {
                             { cookie: cookies.header(), DPoP: proof });
   check("E. the proof rides a gated call through the debugger, which is " +
         "admitted on the session", function () {
-    assert.strictEqual(passed.status, 200, passed.text.slice(0, 300));
+    assert.strictEqual(passed.status, HttpStatus.OK, passed.text.slice(0, 300));
   });
   const first = await redeem(issued, proof);
   check("E. at this service's token endpoint the same proof is accepted, " +
         "not a replay: the debugger did not reserve its jti", function () {
-    assert.strictEqual(first.status, 200, first.text.slice(0, 300));
+    assert.strictEqual(first.status, HttpStatus.OK, first.text.slice(0, 300));
     assert.strictEqual(String(first.json.token_type).toLowerCase(), "dpop",
                        first.text.slice(0, 300));
   });
@@ -591,7 +600,8 @@ async function aProofIsNotConsumed(dbg, cookies) {
   check("E. while presenting it there a second time IS refused as a " +
         "replay — so the endpoint keeps the history the debugger would " +
         "have written to", function () {
-    assert.strictEqual(again.status, 400, again.text.slice(0, 300));
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST, again.text.slice(0,
+      300));
     assert.strictEqual(again.json && again.json.error, "invalid_dpop_proof",
                        again.text.slice(0, 300));
   });
@@ -606,7 +616,8 @@ async function aRevokedRoleIsRefused(dbg, cookies) {
   log.info("=== F. the roles revoked, the same session is refused ===");
   for (const role of ["write", "read"]) {
     const r = await adminPost("/rbac/revoke", { username: USER, role: role });
-    assert.strictEqual(r.status, 200, "revoking Admin " + role + " from " +
+    assert.strictEqual(r.status, HttpStatus.OK, "revoking Admin " + role +
+                       " from " +
                        USER + " answered " + r.status + " " +
                        r.text.slice(0, 200));
   }
@@ -614,7 +625,7 @@ async function aRevokedRoleIsRefused(dbg, cookies) {
   for (let i = 0; i < 20; i++) {
     r = await call("GET", dbg + "/api/healthcheck",
                    { cookie: cookies.header() });
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       break;
     }
     await new Promise(function (resolve) {
@@ -623,7 +634,8 @@ async function aRevokedRoleIsRefused(dbg, cookies) {
   }
   check("F. the next call on the same cookie is refused 403 access_denied",
         function () {
-    assert.strictEqual(r.status, 403, r.status + " " + r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.status + " " + r.text
+      .slice(0, 300));
     assert.strictEqual(r.json && r.json.error, "access_denied",
                        r.text.slice(0, 300));
   });
@@ -666,7 +678,8 @@ async function test() {
     });
   for (const role of ["read", "write"]) {
     const g = await adminPost("/rbac/grant", { username: USER, role: role });
-    assert.strictEqual(g.status, 200, "granting Admin " + role + " to " +
+    assert.strictEqual(g.status, HttpStatus.OK, "granting Admin " + role +
+                       " to " +
                        USER + " answered " + g.status + " " +
                        g.text.slice(0, 200));
   }
@@ -678,7 +691,7 @@ async function test() {
               oauthRedirectUri: [CLIENT_REDIRECT],
               oauthGrantType: ["authorization_code", "client_credentials"] }
   });
-  assert.ok(made.status === 200 || /already in this registry/i
+  assert.ok(made.status === HttpStatus.OK || /already in this registry/i
     .test(made.text), "creating " + CLIENT + " answered " + made.status +
     " " + made.text.slice(0, 300));
 
@@ -689,14 +702,15 @@ async function test() {
   // The administrator's tokens, on the sign-on session the debugger's
   // sign-in made: a Bearer one, and a DPoP-bound one.
   const plain = await redeem(await codeFor(cookies), null);
-  assert.ok(plain.status === 200 && plain.json && plain.json.access_token &&
+  assert.ok(plain.status === HttpStatus.OK && plain.json && plain.json
+    .access_token &&
             /^bearer$/i.test(String(plain.json.token_type)),
             "a Bearer token for the administrator: " + plain.status + " " +
             plain.text.slice(0, 300));
   const key = dpopKey();
   const boundAnswer = await redeem(await codeFor(cookies),
                                    key.proof("POST", base + "/oauth2/token"));
-  assert.ok(boundAnswer.status === 200 && boundAnswer.json &&
+  assert.ok(boundAnswer.status === HttpStatus.OK && boundAnswer.json &&
             /^dpop$/i.test(String(boundAnswer.json.token_type)),
             "a DPoP-bound token for the administrator: " +
             boundAnswer.status + " " + boundAnswer.text.slice(0, 300));

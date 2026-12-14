@@ -44,6 +44,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'custom_listeners',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -340,7 +341,7 @@ function childMain() {
     }), 'both listeners are bound with the operator\'s certificate, and no ' +
         'key is reported', json(status));
     const offHere = await get(admPort, '/.well-known/openid-configuration');
-    note(offHere.status === 404 &&
+    note(offHere.status === HttpStatus.NOT_FOUND &&
          /is not served on this listener/.test(offHere.body) &&
          offHere.body.indexOf(':' + mainPort) > 0,
          'the authorization server is refused on the console\'s listener ' +
@@ -348,7 +349,8 @@ function childMain() {
          offHere.status + ' ' + offHere.body.slice(0, 200));
     // A deep link: the console's root may ask which realm first.
     const shell = await get(admPort, '/admin/listeners');
-    note(shell.status === 200 && /data-sts-oauth="https?:/.test(shell.body) &&
+    note(shell.status === HttpStatus.OK &&
+         /data-sts-oauth="https?:/.test(shell.body) &&
          /connect-src 'self' https?:/.test(
            String(shell.headers['content-security-policy'] || '')),
          'the console\'s shell tells its runtime where the authorization ' +
@@ -357,13 +359,13 @@ function childMain() {
          String(shell.headers['content-security-policy'] || '').slice(0, 200));
     const disc = await get(realmPort, prefixA +
                            '/.well-known/openid-configuration');
-    note(disc.status === 200 && disc.json &&
+    note(disc.status === HttpStatus.OK && disc.json &&
          disc.json.issuer === realmBase + prefixA,
          'the realm\'s discovery document on its own listener names its own ' +
          'base and prefix', disc.status + ' ' +
          (disc.json ? disc.json.issuer : disc.body.slice(0, 200)));
     const dflt = await get(realmPort, '/.well-known/openid-configuration');
-    note(dflt.status === 404 && /serves realm/.test(dflt.body),
+    note(dflt.status === HttpStatus.NOT_FOUND && /serves realm/.test(dflt.body),
          'the default realm\'s path is not served on a realm\'s listener ' +
          '(STS-TLS-0041)', dflt.status + ' ' + dflt.body.slice(0, 120));
 
@@ -380,7 +382,7 @@ function childMain() {
                            '/.well-known/openid-configuration');
     const moved = await get(port2, prefixA +
                             '/.well-known/openid-configuration');
-    note(gone.status === 0 && moved.status === 200,
+    note(gone.status === 0 && moved.status === HttpStatus.OK,
          'a new port closes the old listener and binds the new one',
          'old ' + (gone.status || gone.error) + ', new ' + moved.status);
     realms.setOverride(A, 'listeners.realm',
@@ -432,7 +434,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   CL_ROOT: ROOT, CL_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

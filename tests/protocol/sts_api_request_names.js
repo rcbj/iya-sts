@@ -55,6 +55,7 @@ const names = require("./random_username.js");
 const portalSignIn = require("./portal_signin.js");
 const reportSignIn = require("./report_signin.js");
 const authnSignin = require("./authn_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -168,7 +169,8 @@ async function dpopCall(client, method, url, headers, payload) {
     const text = await r.text();
     answer = { status: r.status, text: text, json: parse(text),
                challenge: String(r.headers.get("www-authenticate") || "") };
-    if (!(r.status === 401 && /use_dpop_nonce/.test(answer.challenge))) {
+    if (!(r.status === HttpStatus.UNAUTHORIZED && /use_dpop_nonce/.test(answer
+      .challenge))) {
       break;
     }
   }
@@ -179,7 +181,7 @@ async function dpopCall(client, method, url, headers, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, {}, payload);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -213,7 +215,8 @@ async function refusedBy(realmBase, reply, name, code, pathPart) {
   const recorded = await codeRows(realmBase, code, pathPart);
   log.debug("Leaving refusedBy().");
   return function () {
-    assert.strictEqual(reply.status, 400, reply.text.slice(0, 300));
+    assert.strictEqual(reply.status, HttpStatus.BAD_REQUEST, reply.text.slice(0,
+      300));
     assert.ok(reply.text.indexOf(name) >= 0, "the refusal does not name " +
               name + ": " + reply.text.slice(0, 300));
     assert.ok(reply.text.indexOf(SECRET) < 0, "the value was echoed");
@@ -243,15 +246,17 @@ async function adminApi(ctx) {
   const cell = await call("GET", api + "/crypto?cell=cac1");
   check("A4. a declared value, an empty value, no query and `cell` all " +
         "reach the operation", function () {
-    assert.strictEqual(declared.status, 200, declared.text.slice(0, 200));
-    assert.strictEqual(empty.status, 200, empty.text.slice(0, 200));
-    assert.strictEqual(bare.status, 200, bare.text.slice(0, 200));
-    assert.strictEqual(cell.status, 200, cell.text.slice(0, 200));
+    assert.strictEqual(declared.status, HttpStatus.OK, declared.text.slice(0,
+      200));
+    assert.strictEqual(empty.status, HttpStatus.OK, empty.text.slice(0, 200));
+    assert.strictEqual(bare.status, HttpStatus.OK, bare.text.slice(0, 200));
+    assert.strictEqual(cell.status, HttpStatus.OK, cell.text.slice(0, 200));
   });
   const svg = await call("GET", api + "/delegation/user?format=svg");
   check("A5. format=svg at a management address is still told where the " +
         "drawing is", function () {
-    assert.strictEqual(svg.status, 400, svg.text.slice(0, 300));
+    assert.strictEqual(svg.status, HttpStatus.BAD_REQUEST, svg.text.slice(0,
+      300));
     assert.ok(/the admin console's/.test(svg.text), svg.text.slice(0, 300));
   });
   r = await call("GET", api + "/crypto", { "x-sts-garbage": SECRET });
@@ -267,9 +272,11 @@ async function adminApi(ctx) {
   const postHeader = await call("POST", api + "/encryption/rotate",
                                 { "x-sts-garbage": "1" }, {});
   check("A8. a POST refuses both, before the action", function () {
-    assert.strictEqual(postUnknown.status, 400, postUnknown.text.slice(0, 300));
+    assert.strictEqual(postUnknown.status, HttpStatus.BAD_REQUEST, postUnknown
+      .text.slice(0, 300));
     assert.ok(/sts_garbage/.test(postUnknown.text));
-    assert.strictEqual(postHeader.status, 400, postHeader.text.slice(0, 300));
+    assert.strictEqual(postHeader.status, HttpStatus.BAD_REQUEST, postHeader
+      .text.slice(0, 300));
     assert.ok(/x-sts-garbage/.test(postHeader.text));
   });
   const internal = await call("GET", api + "/crypto", {
@@ -277,12 +284,13 @@ async function adminApi(ctx) {
     "sec-ch-ua-new-hint": "?1" });
   check("A9. an internal pool header and a Sec-* hint still pass",
         function () {
-    assert.strictEqual(internal.status, 200, internal.text.slice(0, 300));
+    assert.strictEqual(internal.status, HttpStatus.OK, internal.text.slice(0,
+      300));
   });
   const refusedAccepted = [];
   for (const name of ACCEPTED_HEADERS) {
     const one = await call("GET", api + "/crypto", { [name]: "1" });
-    if (one.status !== 200) {
+    if (one.status !== HttpStatus.OK) {
       refusedAccepted.push(name + " " + one.status + " " +
                            one.text.slice(0, 120));
     }
@@ -294,7 +302,8 @@ async function adminApi(ctx) {
   const passed = [];
   for (const name of REFUSED_HEADERS) {
     const one = await call("GET", api + "/crypto", { [name]: SECRET });
-    if (one.status !== 400 || one.text.indexOf(name.toLowerCase()) < 0 ||
+    if (one.status !== HttpStatus.BAD_REQUEST || one.text.indexOf(name
+      .toLowerCase()) < 0 ||
         one.text.indexOf(SECRET) >= 0) {
       passed.push(name + " " + one.status);
     }
@@ -326,7 +335,7 @@ async function accountApi(ctx) {
                            "/account-api/applications"));
   check("B3. a word in an integer is refused, naming the parameter and not " +
         "its value", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.ok(r.text.indexOf("page") >= 0 && r.text.indexOf(SECRET) < 0,
               r.text.slice(0, 300));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.text), "a code was sent");
@@ -349,15 +358,17 @@ async function accountApi(ctx) {
   check("B6. a declared query, an empty value, and a browser's own headers " +
         "(X-Requested-With, Sec-*, a proxy's) reach the operation",
         function () {
-    assert.strictEqual(declared.status, 200, declared.text.slice(0, 300));
-    assert.strictEqual(empty.status, 200, empty.text.slice(0, 300));
-    assert.strictEqual(browser.status, 200, browser.text.slice(0, 300));
+    assert.strictEqual(declared.status, HttpStatus.OK, declared.text.slice(0,
+      300));
+    assert.strictEqual(empty.status, HttpStatus.OK, empty.text.slice(0, 300));
+    assert.strictEqual(browser.status, HttpStatus.OK, browser.text.slice(0,
+      300));
   });
   r = await dpopCall(p, "POST", api + "/language?sts_garbage=1", {},
                      { language: "en" });
   check("B7. a POST refuses an unknown query parameter, STS-ACCOUNT-0020",
         function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.ok(/sts_garbage/.test(r.text), r.text.slice(0, 300));
   });
   log.debug("Leaving accountApi().");
@@ -418,9 +429,10 @@ async function authnApi(ctx) {
   check("C4. the pending sign-in's view answers, and so it does with a " +
         "WebView's X-Requested-With and a browser's headers, and with the " +
         "sign-in pages' X-Step-Id and X-Step-Query", function () {
-    assert.strictEqual(view.status, 200, view.text.slice(0, 300));
-    assert.strictEqual(webView.status, 200, webView.text.slice(0, 300));
-    assert.strictEqual(step.status, 200, step.text.slice(0, 300));
+    assert.strictEqual(view.status, HttpStatus.OK, view.text.slice(0, 300));
+    assert.strictEqual(webView.status, HttpStatus.OK, webView.text.slice(0,
+      300));
+    assert.strictEqual(step.status, HttpStatus.OK, step.text.slice(0, 300));
   });
   r = await call("GET", pending, { "x-csrf-token": "t" + SECRET });
   check("C5. a GET does not take X-CSRF-Token, STS-AUTHN-0555",
@@ -440,7 +452,7 @@ async function authnApi(ctx) {
     "x-csrf-token": csrf }, { username: PERSON, password: "x" });
   check("C7. and a POST refuses an unknown query parameter",
         function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.ok(/sts_garbage/.test(r.text), r.text.slice(0, 300));
   });
   const wallet = await call("GET", api + "/wallet?" + new URLSearchParams({
@@ -451,7 +463,7 @@ async function authnApi(ctx) {
         "refuses a name its view does not take (`state`)", function () {
     assert.ok(!/is not one this operation takes/.test(wallet.text),
               wallet.status + " " + wallet.text.slice(0, 300));
-    assert.strictEqual(walletState.status, 400,
+    assert.strictEqual(walletState.status, HttpStatus.BAD_REQUEST,
                        walletState.text.slice(0, 300));
     assert.ok(/"state"/.test(walletState.text) ||
               /\\"state\\"/.test(walletState.text),
@@ -465,8 +477,9 @@ async function authnApi(ctx) {
   r = await call("GET", api + "/accounts?username=u");
   check("C9. the sign-out view takes username, account and login_hint; the " +
         "browser's account list takes none", function () {
-    assert.strictEqual(logout.status, 200, logout.text.slice(0, 300));
-    assert.strictEqual(accounts.status, 200, accounts.text.slice(0, 300));
+    assert.strictEqual(logout.status, HttpStatus.OK, logout.text.slice(0, 300));
+    assert.strictEqual(accounts.status, HttpStatus.OK, accounts.text.slice(0,
+      300));
   });
   check("C9. and the account list refuses `username`, STS-AUTHN-0553",
         await refusedBy(ctx.realmBase, r, "username", "STS-AUTHN-0553",
@@ -497,8 +510,9 @@ async function reportApi(ctx) {
   const postRows = await codeRows(ctx.realmBase, "STS-REPORT-0056",
                                   "/report-api/definitions");
   check("D4. on the index too, and a POST refuses too", function () {
-    assert.strictEqual(index.status, 400, index.text.slice(0, 300));
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(index.status, HttpStatus.BAD_REQUEST, index.text.slice(0,
+      300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.ok(/sts_garbage/.test(r.text), r.text.slice(0, 300));
     assert.ok(postRows.length > 0, "no STS-REPORT-0056 row for the POST");
   });
@@ -514,11 +528,11 @@ async function reportApi(ctx) {
   check("D5. the jobs list takes page, per, after and limit; the " +
         "definitions list the older `limit`; DPoP and X-Requested-With pass",
         function () {
-    assert.ok(!shape.test(jobs.text) && jobs.status !== 400,
+    assert.ok(!shape.test(jobs.text) && jobs.status !== HttpStatus.BAD_REQUEST,
               jobs.status + " " + jobs.text.slice(0, 300));
-    assert.ok(!shape.test(limit.text) && limit.status === 200,
+    assert.ok(!shape.test(limit.text) && limit.status === HttpStatus.OK,
               limit.status + " " + limit.text.slice(0, 300));
-    assert.strictEqual(me.status, 200, me.text.slice(0, 300));
+    assert.strictEqual(me.status, HttpStatus.OK, me.text.slice(0, 300));
   });
   check("D6. a route with a path parameter is found, and a path no " +
         "operation is is left to the router", function () {

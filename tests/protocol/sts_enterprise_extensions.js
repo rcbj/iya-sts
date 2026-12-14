@@ -36,6 +36,7 @@ const crypto = require("crypto");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -196,7 +197,7 @@ function csrfOf(html) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await hop(null, "POST", url, { json: payload || {} });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -227,7 +228,7 @@ async function follow(who, first) {
   for (let i = 0; i < 20; i++) {
     // THE SIGN-IN SCREEN IS A STATIC PAGE OVER `/authn-api` SINCE #571:
     // signed in through the one helper where the flow is sent to it.
-    if ((r.status === 302 || r.status === 303) &&
+    if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
         /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location)) {
       r = await signInHere(who, r.location, PERSON);
       continue;
@@ -235,7 +236,7 @@ async function follow(who, first) {
     // THE CONSENT SCREEN IS A PAGE OF THE SIGN-IN SURFACE SINCE #576:
     // answered over `/authn-api/consent` through the one helper, this jar
     // kept, and read as the 303 the form was answered with.
-    if ((r.status === 302 || r.status === 303) &&
+    if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
         authnSignin.isConsent(r.location)) {
       const answer = await authnSignin.consentFor(r.location,
                                                   who.header(r.location));
@@ -245,7 +246,7 @@ async function follow(who, first) {
             location: answer.location };
       continue;
     }
-    if (!(r.status === 302 || r.status === 303) ||
+    if (!(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) ||
         !urls.isUnder(r.location, root + "/")) {
       break;
     }
@@ -286,7 +287,7 @@ async function idTokenFor(browser, client, extra) {
     grant_type: "authorization_code", code: code, redirect_uri: RP_REDIRECT,
     code_verifier: asked.verifier, client_id: client.client_id,
     client_secret: client.client_secret } });
-  assert.strictEqual(tokens.status, 200, tokens.text.slice(0, 300));
+  assert.strictEqual(tokens.status, HttpStatus.OK, tokens.text.slice(0, 300));
   log.debug("Leaving idTokenFor().");
   return payloadOf(tokens.json.id_token);
 }
@@ -304,7 +305,7 @@ async function test() {
     redirect_uris: [RP_REDIRECT], token_endpoint_auth_method:
       "client_secret_post", grant_types: ["authorization_code"],
     response_types: ["code"], client_name: "RP " + TAG } });
-  assert.strictEqual(reg.status, 201, reg.text.slice(0, 300));
+  assert.strictEqual(reg.status, HttpStatus.CREATED, reg.text.slice(0, 300));
   const client = reg.json;
 
   log.info("=== 1. discovery ===");
@@ -323,7 +324,8 @@ async function test() {
   await ok(api + "/users/set-aud-sub", { user: PERSON,
     client: client.client_id, value: "acct-" + TAG }, "recorded the aud_sub");
   check("a malformed aud_sub act is refused", function () {
-    assert.strictEqual(bad.status, 400, bad.text.slice(0, 200));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, bad.text.slice(0,
+      200));
   });
 
   log.info("=== 3. the ID Token ===");
@@ -368,7 +370,7 @@ async function test() {
     assert.ok(/error=invalid_request/.test(other.location) &&
               urls.isAt(other.location, RP_REDIRECT),
               other.status + " " + other.location);
-    assert.ok(same.status === 302 &&
+    assert.ok(same.status === HttpStatus.FOUND &&
               !urls.isAt(same.location, RP_REDIRECT),
               same.status + " " + same.location);
   });

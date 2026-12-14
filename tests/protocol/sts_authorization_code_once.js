@@ -47,6 +47,7 @@
 
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_authorization_code_once");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const ID = "aco-rp";
@@ -119,12 +120,12 @@ async function refusedAfter(realm, label, code, first, extra) {
   });
   const second = seen.answer;
   check(label + ": the first presentation is refused", function () {
-    assert.ok(first.status >= 400, K.shown(first));
+    assert.ok(first.status >= HttpStatus.BAD_REQUEST, K.shown(first));
   });
   check(label + ": the correct second presentation is refused " +
         "invalid_grant, already presented (STS-OAUTH-0789) — the flow " +
         "must start over", function () {
-    assert.strictEqual(second.status, 400, K.shown(second));
+    assert.strictEqual(second.status, HttpStatus.BAD_REQUEST, K.shown(second));
     assert.strictEqual(second.json.error, "invalid_grant");
     assert.ok(/already presented/.test(second.json.error_description),
               second.text);
@@ -182,7 +183,7 @@ async function lifetime(E) {
   const r = await redeem(E, code);
   check("5a. a code presented after its lifetime is refused as expired",
         function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_grant");
     assert.ok(/expired/.test(r.text), r.text);
   });
@@ -197,13 +198,13 @@ async function redeemed(D) {
   let code = await newCode(D, b);
   const ok = await redeem(D, code);
   check("6a. a correct first presentation is redeemed", function () {
-    assert.strictEqual(ok.status, 200, K.shown(ok));
+    assert.strictEqual(ok.status, HttpStatus.OK, K.shown(ok));
     assert.ok(ok.json.access_token);
   });
   const replay = await redeem(D, code);
   check("6b. its identical repeat is refused invalid_grant (single use)",
         function () {
-    assert.strictEqual(replay.status, 400, K.shown(replay));
+    assert.strictEqual(replay.status, HttpStatus.BAD_REQUEST, K.shown(replay));
     assert.strictEqual(replay.json.error, "invalid_grant");
     assert.ok(/single use/.test(replay.json.error_description),
               replay.text);
@@ -211,7 +212,7 @@ async function redeemed(D) {
   const intro = await introspect(D, ok.json.access_token);
   check("6c. and the access token the first bought is revoked (RFC 6749 " +
         "section 10.5)", function () {
-    assert.strictEqual(intro.status, 200, K.shown(intro));
+    assert.strictEqual(intro.status, HttpStatus.OK, K.shown(intro));
     assert.strictEqual(intro.json.active, false, intro.text);
   });
 
@@ -222,8 +223,9 @@ async function redeemed(D) {
   const intro2 = await introspect(D, ok2.json && ok2.json.access_token);
   check("6d. a repeat that DIFFERS is refused as single use and revokes " +
         "what the first bought", function () {
-    assert.strictEqual(ok2.status, 200, K.shown(ok2));
-    assert.strictEqual(differing.status, 400, K.shown(differing));
+    assert.strictEqual(ok2.status, HttpStatus.OK, K.shown(ok2));
+    assert.strictEqual(differing.status, HttpStatus.BAD_REQUEST, K
+      .shown(differing));
     assert.ok(/single use/.test(differing.text), differing.text);
     assert.strictEqual(intro2.json.active, false, intro2.text);
   });
@@ -242,7 +244,7 @@ async function redeemed(D) {
         "too (#1489)", function () {
     assert.ok(firstSet.json && firstSet.json.refresh_token,
               K.shown(firstSet));
-    assert.strictEqual(refreshed.status, 200, K.shown(refreshed));
+    assert.strictEqual(refreshed.status, HttpStatus.OK, K.shown(refreshed));
     assert.strictEqual(intro3.json.active, false, intro3.text);
   });
   const replays = await K.codeCount(D, "STS-OAUTH-0143");
@@ -257,10 +259,10 @@ async function redeemed(D) {
   check("7. two presentations at the same moment: exactly one is " +
         "redeemed and the other refused", function () {
     const wins = both.filter(function (one) {
-      return one.status === 200;
+      return one.status === HttpStatus.OK;
     });
     const lost = both.filter(function (one) {
-      return one.status === 400;
+      return one.status === HttpStatus.BAD_REQUEST;
     });
     assert.ok(wins.length === 1 && lost.length === 1,
               both.map(K.shown).join(" | "));
@@ -297,10 +299,11 @@ async function setting(D) {
   const over = await K.send(K.base + "/admin-api/realms/set", { json: {
     id: D, key: "oauth2.authorizationCodeTtlS", value: "301" } });
   check("8b. 300 may be set", function () {
-    assert.ok(at.status === 200 && at.json.ok !== false, K.shown(at));
+    assert.ok(at.status === HttpStatus.OK && at.json.ok !== false, K.shown(at));
   });
   check("8c. 301 is refused: at most five minutes", function () {
-    assert.ok(over.status >= 400 || (over.json && over.json.ok === false),
+    assert.ok(over.status >= HttpStatus.BAD_REQUEST || (over.json && over.json
+      .ok === false),
               K.shown(over));
   });
   await K.unset(D, "oauth2.authorizationCodeTtlS");
@@ -320,12 +323,12 @@ async function idempotent(I) {
   const then = await redeem(I, code);
   check("9a. on: a refused presentation leaves the code redeemable",
         function () {
-    assert.strictEqual(bad.status, 400, K.shown(bad));
-    assert.strictEqual(then.status, 200, K.shown(then));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, K.shown(bad));
+    assert.strictEqual(then.status, HttpStatus.OK, K.shown(then));
   });
   const again = await redeem(I, code);
   check("9b. and an identical repeat gets the same tokens", function () {
-    assert.strictEqual(again.status, 200, K.shown(again));
+    assert.strictEqual(again.status, HttpStatus.OK, K.shown(again));
     assert.strictEqual(again.json.access_token, then.json.access_token);
   });
   const seen = await K.coded(I, "STS-OAUTH-0958", function () {
@@ -333,9 +336,9 @@ async function idempotent(I) {
   });
   check("9c. a code redeemed while the setting was off has nothing to " +
         "replay, and is refused (STS-OAUTH-0958)", function () {
-    assert.strictEqual(spent.status, 200, K.shown(spent));
+    assert.strictEqual(spent.status, HttpStatus.OK, K.shown(spent));
     const r = seen.answer;
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_grant");
     assert.ok(/no token response was kept/.test(r.text), r.text);
     assert.strictEqual(seen.rose, 1, "STS-OAUTH-0958 rows: " + seen.rose);

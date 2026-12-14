@@ -45,6 +45,7 @@ const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -110,7 +111,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -169,12 +170,12 @@ async function grantAdmin(api, identifier, scope, mode) {
 // the same token is answered 401 as revoked before any scope is weighed.
 function cutOff(r, named) {
   log.debug("Entering cutOff().");
-  if (PRODUCT && r.status === 401) {
+  if (PRODUCT && r.status === HttpStatus.UNAUTHORIZED) {
     assert.ok(/revoked/.test(r.text), r.text.slice(0, 300));
     log.debug("Leaving cutOff(). Revoked.");
     return;
   }
-  assert.strictEqual(r.status, 403, r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text.slice(0, 300));
   assert.ok(named.test(r.text), r.text);
   log.debug("Leaving cutOff().");
 }
@@ -183,12 +184,13 @@ function cutOff(r, named) {
 function wasRevoked(r) {
   log.debug("Entering wasRevoked().");
   log.debug("Leaving wasRevoked().");
-  return PRODUCT && r.status === 401 && /revoked/.test(r.text);
+  return PRODUCT && r.status === HttpStatus.UNAUTHORIZED && /revoked/.test(r
+    .text);
 }
 
 function refusedInvalidScope(r) {
   log.debug("Entering refusedInvalidScope().");
-  assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
   assert.strictEqual(r.json && r.json.error, "invalid_scope", r.text);
   assert.ok(/oauthAllowedScope/.test(r.text), r.text);
   log.debug("Leaving refusedInvalidScope().");
@@ -206,14 +208,14 @@ async function scim() {
   await declare(realmApi, SCIM_CLIENT, "scim:write");
   r = await token(realmBase, SCIM_CLIENT, "scim:read scim:write");
   check("declared through /admin-api, it is issued them", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.scope, "scim:read scim:write", r.text);
   });
   const held = r.json.access_token;
   const auth = { Authorization: "Bearer " + held };
   r = await call("GET", realmBase + "/scim/v2/Users?count=1", undefined, auth);
   check("and SCIM accepts the token", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   await declare(realmApi, SCIM_CLIENT, "scim:read", "remove");
   r = await call("GET", realmBase + "/scim/v2/Users?count=1", undefined, auth);
@@ -237,13 +239,13 @@ async function sharedSignals() {
   await ssfRoles.mapApplication(ssfRoles.callPost(call), realmApi, SSF_CLIENT, "ssf.read ssf.manage");
   r = await token(realmBase, SSF_CLIENT, "ssf.read ssf.manage");
   check("declared, it is issued them", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.scope, "ssf.read ssf.manage", r.text);
   });
   let auth = { Authorization: "Bearer " + r.json.access_token };
   r = await call("GET", realmBase + "/ssf/stream", undefined, auth);
   check("and the transmitter accepts the token", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   await declare(realmApi, SSF_CLIENT, "ssf.read", "remove");
   r = await call("GET", realmBase + "/ssf/stream", undefined, auth);
@@ -251,14 +253,15 @@ async function sharedSignals() {
     // Product revoked the token, which carried ssf.read. The question is
     // still whether ssf.manage reads, asked with a token that carries it.
     const fresh = await token(realmBase, SSF_CLIENT, "ssf.manage");
-    assert.strictEqual(fresh.status, 200, "precondition: ssf.manage is " +
+    assert.strictEqual(fresh.status, HttpStatus.OK,
+                       "precondition: ssf.manage is " +
       "still declared: " + fresh.text.slice(0, 300));
     auth = { Authorization: "Bearer " + fresh.json.access_token };
     r = await call("GET", realmBase + "/ssf/stream", undefined, auth);
   }
   check("withdrawing ssf.read leaves the read: ssf.manage includes it",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   await declare(realmApi, SSF_CLIENT, "ssf.manage", "remove");
   r = await call("GET", realmBase + "/ssf/stream", undefined, auth);
@@ -288,7 +291,8 @@ async function managementApi() {
     check("declared but holding no role, it is still refused invalid_scope " +
           "(#303: the role authorizes the scope, not the declaration)",
           function () {
-      assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+        300));
       assert.strictEqual(r.json && r.json.error, "invalid_scope", r.text);
       assert.ok(/ADMIN_READ|no role/.test(r.text), r.text);
     });
@@ -296,14 +300,14 @@ async function managementApi() {
              { role: "ADMIN_READ", kind: "application", member: ADMIN_CLIENT },
              "put the client in ADMIN_READ");
     r = await token(base, ADMIN_CLIENT, "admin:read", audience);
-    assert.ok(r.status === 200 && r.json.access_token,
+    assert.ok(r.status === HttpStatus.OK && r.json.access_token,
               "precondition: declared and in ADMIN_READ, the token is " +
               "issued: " + r.status + " " + r.text.slice(0, 300));
     let auth = { Authorization: "Bearer " + r.json.access_token };
     r = await call("GET", api + "/status", undefined, auth);
     check("declared by an administrator and holding the role, its token " +
           "reaches the API", function () {
-      assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     });
     await ok(api + "/roles/remove-member",
              { role: "ADMIN_READ", kind: "application", member: ADMIN_CLIENT },
@@ -322,13 +326,14 @@ async function managementApi() {
       // A revoked token stays revoked; the role given back is asked for
       // with the next one.
       r = await token(base, ADMIN_CLIENT, "admin:read", audience);
-      assert.ok(r.status === 200 && r.json.access_token,
+      assert.ok(r.status === HttpStatus.OK && r.json.access_token,
                 "precondition: back in ADMIN_READ, a token is issued: " +
                 r.status + " " + r.text.slice(0, 300));
       auth = { Authorization: "Bearer " + r.json.access_token };
     }
     r = await call("GET", api + "/status", undefined, auth);
-    assert.strictEqual(r.status, 200, "precondition: back in the role, the " +
+    assert.strictEqual(r.status, HttpStatus.OK,
+                       "precondition: back in the role, the " +
                        "same token works again: " + r.text.slice(0, 300));
     await grantAdmin(api, ADMIN_CLIENT, "admin:read", "revoke");
     r = await call("GET", api + "/status", undefined, auth);
@@ -365,7 +370,7 @@ async function registration() {
     scope: "openid admin:write" });
   check("a registration declaring a protected scope is " +
         "invalid_client_metadata", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(r.json && r.json.error, "invalid_client_metadata",
                        r.text);
   });
@@ -373,13 +378,13 @@ async function registration() {
     scope: "openid " + CUSTOM });
   check("an ordinary registration's scope is returned as registered",
         function () {
-    assert.strictEqual(r.status, 201, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.text.slice(0, 300));
     assert.strictEqual(r.json.scope, "openid " + CUSTOM, r.text);
   });
   const read = await call("GET", r.json.registration_client_uri, undefined,
     { Authorization: "Bearer " + r.json.registration_access_token });
   check("and RFC 7592's read returns it from the declaration", function () {
-    assert.strictEqual(read.status, 200, read.text.slice(0, 300));
+    assert.strictEqual(read.status, HttpStatus.OK, read.text.slice(0, 300));
     assert.strictEqual(read.json.scope, "openid " + CUSTOM, read.text);
   });
   log.debug("Leaving registration().");
@@ -397,18 +402,18 @@ async function everyOtherScope() {
     });
   } else {
     check("development: an undeclared scope is issued", function () {
-      assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
       assert.strictEqual(r.json.scope, CUSTOM, r.text);
     });
   }
   r = await token(realmBase, BARE_CLIENT, "openid");
   check("a client declaring nothing still has the default set (openid)",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   r = await token(realmBase, LISTED_CLIENT, CUSTOM);
   check("a declared scope is issued, and `scope` echoes it", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.scope, CUSTOM, r.text);
   });
   r = await token(realmBase, LISTED_CLIENT, "sp:other");

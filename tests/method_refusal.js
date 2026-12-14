@@ -21,6 +21,7 @@ const MethodRefusal = require('../common/method_refusal');
 
 const log = require('bunyan').createLogger({ name: 'method_refusal',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const BODY = 'The method is not allowed for this resource.\n';
@@ -68,7 +69,7 @@ function ask(app, method, urlPath) {
 
 function sendOk(req, res) {
   log.debug("Entering sendOk().");
-  res.statusCode = 200;
+  res.statusCode = HttpStatus.OK;
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
   res.end('ok');
   log.debug("Leaving sendOk().");
@@ -83,10 +84,12 @@ async function run(t) {
   const head = await ask(only, 'HEAD', '/only');
   const posted = await ask(only, 'POST', '/only');
   const traced = await ask(only, 'TRACE', '/only');
-  t.check(got.status === 200 && got.body === 'ok' && head.status === 200,
+  t.check(got.status === HttpStatus.OK && got.body === 'ok' && head
+    .status === HttpStatus.OK,
           'GET and HEAD on a GET route stay 200',
           JSON.stringify({ got: got.status, head: head.status }));
-  t.check(posted.status === 405 && posted.headers.allow === 'GET, HEAD' &&
+  t.check(posted.status === HttpStatus.METHOD_NOT_ALLOWED && posted.headers
+    .allow === 'GET, HEAD' &&
           posted.body === BODY &&
           posted.body.indexOf('STS-HTTP') < 0 &&
           posted.body.indexOf('/only') < 0 &&
@@ -98,14 +101,16 @@ async function run(t) {
           'POST on that route is 405 Allow GET, HEAD, with the fixed body',
           JSON.stringify({ status: posted.status, headers: posted.headers,
                            body: posted.body }));
-  t.check(traced.status === 405 && traced.headers.allow === 'GET, HEAD' &&
+  t.check(traced.status === HttpStatus.METHOD_NOT_ALLOWED && traced.headers
+    .allow === 'GET, HEAD' &&
           traced.headers.allow.indexOf('TRACE') < 0,
           'TRACE on that route is 405 and is not itself allowed',
           JSON.stringify(traced.headers));
   const missing = await ask(only, 'TRACE', '/no-such-method-refusal');
   const missingGet = await ask(only, 'GET', '/no-such-method-refusal');
-  t.check(missing.status === 404 && missing.body.indexOf('Cannot TRACE') >= 0 &&
-          missingGet.status === 404 &&
+  t.check(missing.status === HttpStatus.NOT_FOUND && missing.body
+    .indexOf('Cannot TRACE') >= 0 &&
+          missingGet.status === HttpStatus.NOT_FOUND &&
           missingGet.body.indexOf('Cannot GET') >= 0,
           'TRACE and GET on a path no route matches stay 404',
           JSON.stringify({ trace: missing.status, get: missingGet.status,
@@ -116,7 +121,8 @@ async function run(t) {
   both.post('/both', sendOk);
   MethodRefusal.install(both);
   const put = await ask(both, 'PUT', '/both');
-  t.check(put.status === 405 && put.headers.allow === 'GET, HEAD, POST',
+  t.check(put.status === HttpStatus.METHOD_NOT_ALLOWED && put.headers
+    .allow === 'GET, HEAD, POST',
           'the Allow list is the union, with HEAD beside GET',
           put.headers.allow);
 
@@ -126,7 +132,8 @@ async function run(t) {
   MethodRefusal.install(starred);
   const nope = await ask(starred, 'POST', '/nope');
   const onlyPost = await ask(starred, 'POST', '/only');
-  t.check(nope.status === 404 && onlyPost.status === 405 &&
+  t.check(nope.status === HttpStatus.NOT_FOUND && onlyPost
+    .status === HttpStatus.METHOD_NOT_ALLOWED &&
           onlyPost.headers.allow === 'GET, HEAD',
           'a catch-all OPTIONS does not turn an unknown path into 405',
           JSON.stringify({ nope: nope.status, only: onlyPost.status,
@@ -138,8 +145,10 @@ async function run(t) {
   const nested = await ask(token, 'GET', '/foo/oauth2/token');
   const bare = await ask(token, 'GET', '/oauth2/token');
   const nestedPost = await ask(token, 'POST', '/foo/oauth2/token');
-  t.check(nested.status === 405 && nested.headers.allow === 'POST' &&
-          bare.status === 404 && nestedPost.status === 200 &&
+  t.check(nested.status === HttpStatus.METHOD_NOT_ALLOWED && nested.headers
+    .allow === 'POST' &&
+          bare.status === HttpStatus.NOT_FOUND && nestedPost
+            .status === HttpStatus.OK &&
           nestedPost.body === 'ok',
           'GET /:as/oauth2/token is 405 Allow POST, and the bare path is 404',
           JSON.stringify({ nested: nested.status, allow: nested.headers.allow,

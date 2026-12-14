@@ -68,6 +68,7 @@
 import app = require('../common/app');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
+import HttpStatus = require('../common/http_status');
 const { log, xmlEscape, baseUrlOf } = helpers;
 import config = require('../common/config');
 // The realm registry, for the per-realm listeners below. A LIBRARY (rule 3)
@@ -1962,7 +1963,7 @@ class SpiffeServer {
         // endpoint here at all — a federation partner should see the same thing
         // it would see against a service that never had one.
         errorCodes.mark(res, 'STS-SPIFFE-0002');
-        res.status(404).type('application/json')
+        res.status(HttpStatus.NOT_FOUND).type('application/json')
           .set('Cache-Control', 'no-store')
            .send(JSON.stringify({ error: 'SPIFFE is turned off on this ' +
                                          'service (spiffe.enabled).' }));
@@ -1983,7 +1984,7 @@ class SpiffeServer {
         // `application/jwk-set+json` would be defensible and is NOT what SPIRE
         // sends. Matching SPIRE is worth more here than being clever, because
         // the client on the other end was probably written against it.
-        res.status(200).type('application/json')
+        res.status(HttpStatus.OK).type('application/json')
           .set('Cache-Control', 'no-store')
            .send(JSON.stringify(document, null, 2));
         log.debug('Leaving the SPIFFE bundle endpoint. sequence=' +
@@ -1993,7 +1994,7 @@ class SpiffeServer {
         // is a state this service can recover from with a restart, and the
         // message says which setting to look at.
         errorCodes.mark(res, 'STS-SPIFFE-0069');
-        res.status(503).type('application/json')
+        res.status(HttpStatus.SERVICE_UNAVAILABLE).type('application/json')
           .set('Cache-Control', 'no-store')
            .send(JSON.stringify({ error: 'This service has no trust bundle: ' +
                                          e.message }));
@@ -2012,7 +2013,7 @@ class SpiffeServer {
       const entry = ca.federatedBundle(name);
       if (!entry) {
         errorCodes.mark(res, 'STS-SPIFFE-0061');
-        res.status(404).type('application/json')
+        res.status(HttpStatus.NOT_FOUND).type('application/json')
           .set('Cache-Control', 'no-store')
            .send(JSON.stringify({ error: 'This service holds no bundle for ' +
                                          'the trust domain ' + name + '.',
@@ -2022,7 +2023,8 @@ class SpiffeServer {
         log.debug('Leaving the federated bundle view. Not held.');
         return;
       }
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .send(JSON.stringify(entry.document, null, 2));
       log.debug('Leaving the federated bundle view. trustDomain=' + name);
     });
@@ -2039,7 +2041,7 @@ class SpiffeServer {
       const document = self.description(req);
       if (DescriptionPages.asksForJson(req,
             String(req.query.format || '') === 'json')) {
-        res.status(200).type('application/json')
+        res.status(HttpStatus.OK).type('application/json')
           .set('Cache-Control', 'no-store')
            .send(JSON.stringify(document, null, 2));
         log.debug('Leaving the /spiffe view. JSON.');

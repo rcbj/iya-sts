@@ -41,6 +41,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'application_did',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -92,13 +93,15 @@ function childMain() {
 
     // --- A. Nothing advertised until declared and keyed -------------------
     let r = await get(port, docPath('ad-nobody'));
-    note(r.status === 404 && r.headers['cache-control'] === 'no-store',
+    note(r.status === HttpStatus.NOT_FOUND && r
+      .headers['cache-control'] === 'no-store',
          'A1. no document for an application this realm does not hold',
          r.status);
     applications.createApplication({ identifier: 'ad-plain',
       protocols: ['oauth2'], fields: {} });
     r = await get(port, docPath('ad-plain'));
-    note(r.status === 404, 'A2. no document for an application not ' +
+    note(r.status === HttpStatus.NOT_FOUND,
+         'A2. no document for an application not ' +
          'declared for did', r.status);
     let g = await act({ action: 'generate-did-key', application: 'ad-plain' });
     note(g.ok === false && errorCodes.codeOf(g) === 'STS-ADMIN-0837',
@@ -107,7 +110,8 @@ function childMain() {
     applications.createApplication({ identifier: 'ad-app',
       protocols: ['did'], fields: {} });
     r = await get(port, docPath('ad-app'));
-    note(r.status === 404, 'A4. no document for a declared application ' +
+    note(r.status === HttpStatus.NOT_FOUND,
+         'A4. no document for a declared application ' +
          'with no key', r.status);
     g = await act({ action: 'generate-did-key', application: 'ad-app',
               algorithm: 'RS256' });
@@ -119,7 +123,7 @@ function childMain() {
     r = await get(port, docPath('ad-app'));
     const doc = r.json || {};
     const vm = (doc.verificationMethod || [])[0] || {};
-    note(g.ok && r.status === 200 &&
+    note(g.ok && r.status === HttpStatus.OK &&
          /^application\/did\+json/.test(r.headers['content-type'] || '') &&
          r.headers['cache-control'] === 'no-store',
          'B1. a declared application with a key is advertised, ' +
@@ -286,7 +290,7 @@ function childMain() {
                                      fields: {} });
     const oddKey = await act({ action: 'generate-did-key', application: odd });
     r = await get(port, docPath(odd));
-    note(oddKey.ok && r.status === 200 && /:applications:urn%3Aexample%3Aapp%2F1$/
+    note(oddKey.ok && r.status === HttpStatus.OK && /:applications:urn%3Aexample%3Aapp%2F1$/
            .test(r.json && r.json.id || ''),
          'E1. an identifier with ":" and "/" is one percent-encoded ' +
          'component, resolved at the encoded path', r.json && r.json.id);
@@ -311,7 +315,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', AD_ROOT: ROOT, AD_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

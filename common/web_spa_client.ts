@@ -61,6 +61,7 @@ import WebI18n = require('./web_i18n');
 import WebMessages = require('./web_messages');
 import WebSafeDom = require('./web_safe_dom');
 import WebDocLinks = require('./web_doc_links');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -808,13 +809,15 @@ class SpaClient extends WebPage {
       const json = await res.json().catch(function () {
         return {};
       });
-      if (res.status === 400 && json.error === 'use_dpop_nonce' &&
+      if (res.status === HttpStatus.BAD_REQUEST && json
+        .error === 'use_dpop_nonce' &&
           attempt === 0) {
         continue;
       }
       return { status: res.status, json: json };
     }
-    return { status: 400, json: { error: 'use_dpop_nonce' } };
+    return { status: HttpStatus.BAD_REQUEST, json: { error:
+      'use_dpop_nonce' } };
   }
 
   // ---------------------------------------------------------------------------
@@ -842,7 +845,7 @@ class SpaClient extends WebPage {
       const res = await this.env.fetch(
         this.issuerUrl('/.well-known/oauth-authorization-server'),
         { headers: { 'Accept': 'application/json' } });
-      json = res.status === 200 ? await res.json() : {};
+      json = res.status === HttpStatus.OK ? await res.json() : {};
     } catch (e) {
       // No metadata: the ordinary request, which a realm that requires PAR
       // refuses in words the page draws.
@@ -916,7 +919,7 @@ class SpaClient extends WebPage {
     const json = await res.json().catch(function () {
       return {};
     });
-    if (res.status === 201 && json.request_uri) {
+    if (res.status === HttpStatus.CREATED && json.request_uri) {
       return authorize + '?' + new URLSearchParams({
         client_id: String(params.client_id || this.clientId),
         request_uri: String(json.request_uri) }).toString();
@@ -1312,7 +1315,7 @@ class SpaClient extends WebPage {
    * @returns the scope values named
    */
   static insufficientScopeOf(res: Json): string[] {
-    if (!res || res.status !== 403 || !res.headers ||
+    if (!res || res.status !== HttpStatus.FORBIDDEN || !res.headers ||
         typeof res.headers.get !== 'function') {
       return [];
     }
@@ -1619,7 +1622,7 @@ class SpaClient extends WebPage {
       if (answer.aborted) {
         return false;
       }
-      if (answer.status !== 200 || !answer.json.access_token ||
+      if (answer.status !== HttpStatus.OK || !answer.json.access_token ||
           !await this.nonceMatches(answer.json.id_token, request.verifier)) {
         this.drawStepBar(words.failed, null);
         return false;

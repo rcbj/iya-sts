@@ -46,6 +46,7 @@ const http = require("http");
 const net = require("net");
 const os = require("os");
 const path = require("path");
+const HttpStatus = require('../../common/http_status');
 const log = bunyan.createLogger({ name: "schemathesis_kit",
   level: process.env.LOG_LEVEL || "info" });
 // The remote XACML PEP's half of the plan (rcbj, 2026-11-16): its surfaces,
@@ -566,18 +567,21 @@ function strictRequestVerdict(kind, status, body, options) {
   const text = String(body || "");
   if (opts.tolerates) {
     // A protocol endpoint (#1483): no 5xx and no leaked code, and that is all.
-    if (status === 0 || (status >= 500 && status !== 501)) {
+    if (status === 0 || (status >= HttpStatus.INTERNAL_SERVER_ERROR &&
+                         status !== HttpStatus.NOT_IMPLEMENTED)) {
       verdict = kind + " answered " + status;
-    } else if (status >= 400 && LEAKED_CODE.test(text)) {
+    } else if (status >= HttpStatus.BAD_REQUEST && LEAKED_CODE.test(text)) {
       verdict = "a refusal carried an error code";
     }
-  } else if (status === 401 || status === 403) {
+  } else if (status === HttpStatus.UNAUTHORIZED ||
+             status === HttpStatus.FORBIDDEN) {
     verdict = "gate";
-  } else if (status >= 400 && LEAKED_CODE.test(text)) {
+  } else if (status >= HttpStatus.BAD_REQUEST && LEAKED_CODE.test(text)) {
     verdict = "a refusal carried an error code";
   } else if (kind === "standard-header") {
-    verdict = status >= 500 ? "a standard header answered " + status : null;
-  } else if (status !== 400) {
+    verdict = status >= HttpStatus.INTERNAL_SERVER_ERROR ?
+      "a standard header answered " + status : null;
+  } else if (status !== HttpStatus.BAD_REQUEST) {
     verdict = kind + " answered " + status + ", not 400";
   } else if (opts.named && text.indexOf(opts.named) < 0) {
     // A 400 NAMING SOMETHING ELSE IS NOT THE REFUSAL (#1483): a GET of
@@ -629,7 +633,7 @@ async function probeStrictRequests(port, surface, say, synthesized) {
   // The synthesized document exists only in this process, and the proxy's
   // `/admin-api/sts-metadata` is not it.
   const documentAnswer = synthesized
-    ? { status: 200, text: JSON.stringify(synthesized) }
+    ? { status: HttpStatus.OK, text: JSON.stringify(synthesized) }
     : await strictRequest(port, surface.schemaPath, {});
   let document = null;
   try {
@@ -639,7 +643,7 @@ async function probeStrictRequests(port, surface, say, synthesized) {
               ((e && e.message) || e));
   }
   const probes = strictRequestProbes(document, { tolerates: tolerates });
-  if (documentAnswer.status !== 200 || !probes.length) {
+  if (documentAnswer.status !== HttpStatus.OK || !probes.length) {
     log.debug("Leaving probeStrictRequests(). No document.");
     return [{ kind: STRICT_FINDING, status: documentAnswer.status,
       route: surface.schemaPath, detail: "the document could not be read" }];
@@ -661,7 +665,7 @@ async function probeStrictRequests(port, surface, say, synthesized) {
     }
   }
   if (!tolerates && gated === probes.length) {
-    findings.push({ kind: STRICT_FINDING, status: 403,
+    findings.push({ kind: STRICT_FINDING, status: HttpStatus.FORBIDDEN,
       route: surface.schemaPath,
       detail: "every probe was stopped by a gate, so nothing was checked" });
   }
@@ -1058,7 +1062,7 @@ async function metadataAnswer(serviceBase, provisioned, say) {
       why: "the console sign-in or the sts-metadata fetch threw: " +
         ((e && e.message) || e) };
   }
-  if (!answer || answer.status !== 200 || !answer.json) {
+  if (!answer || answer.status !== HttpStatus.OK || !answer.json) {
     log.debug("Leaving metadataAnswer(). " +
       (answer ? answer.status : "no answer"));
     return { ok: false, json: null,
@@ -1082,14 +1086,16 @@ async function provision(serviceBase, profile, say) {
   const made = await adminCall(serviceBase, "", "POST",
     "/admin-api/realms/create",
     { id: profile.realm, overrides: profile.settings });
-  if ([200, 201, 409].indexOf(made.status) < 0) {
+  if ([HttpStatus.OK, HttpStatus.CREATED, HttpStatus.CONFLICT].indexOf(made
+    .status) < 0) {
     throw new Error("could not create realm " + profile.realm + ": " +
       made.status + " " + JSON.stringify(made.json).slice(0, 300));
   }
   const person = await adminCall(serviceBase, realmPrefix, "POST",
     "/admin-api/users/create",
     { username: FUZZ_USER, attributes: FUZZ_ATTRIBUTES, credential: "none" });
-  if ([200, 201, 409].indexOf(person.status) < 0) {
+  if ([HttpStatus.OK, HttpStatus.CREATED, HttpStatus.CONFLICT].indexOf(person
+    .status) < 0) {
     throw new Error("could not create the fuzz person in " + profile.realm +
       ": " + person.status + " " + JSON.stringify(person.json).slice(0, 300));
   }
@@ -1112,7 +1118,7 @@ async function provision(serviceBase, profile, say) {
     const granted = await adminCall(serviceBase, realmPrefix, "POST",
       "/admin-api/rbac/grant",
       { username: FUZZ_USER, role: FUZZ_CONSOLE_ROLES[i] });
-    if (granted.status !== 200) {
+    if (granted.status !== HttpStatus.OK) {
       // A missing role is not fatal: the surface that needs it will fail its
       // own sign-in, which the run reports.
       say("[schemathesis] WARNING: granting " + FUZZ_CONSOLE_ROLES[i] + " in " +
@@ -1123,7 +1129,7 @@ async function provision(serviceBase, profile, say) {
     const granted = await adminCall(serviceBase, realmPrefix, "POST",
       "/admin-api/roles/add-member",
       { role: FUZZ_CONFIGURED_ROLES[i], kind: "user", member: FUZZ_USER });
-    if (granted.status !== 200) {
+    if (granted.status !== HttpStatus.OK) {
       say("[schemathesis] WARNING: granting " + FUZZ_CONFIGURED_ROLES[i] +
         " in " + profile.realm + " answered " + granted.status);
     }
@@ -1156,7 +1162,8 @@ async function provisionServiceAdmin(serviceBase, say) {
   const person = await adminCall(serviceBase, "", "POST",
     "/admin-api/users/create",
     { username: FUZZ_USER, attributes: FUZZ_ATTRIBUTES, credential: "none" });
-  if ([200, 201, 409].indexOf(person.status) < 0) {
+  if ([HttpStatus.OK, HttpStatus.CREATED, HttpStatus.CONFLICT].indexOf(person
+    .status) < 0) {
     throw new Error("could not create the default-realm service admin: " +
       person.status + " " + JSON.stringify(person.json).slice(0, 300));
   }
@@ -1207,7 +1214,7 @@ async function reassertRealm(serviceBase, provisioned, say) {
   const settings = provisioned.settings || FUZZ_DPOP;
   const applied = await adminCall(serviceBase, prefix, "POST",
     "/admin-api/config/set-many", settings);
-  if (applied.status !== 200) {
+  if (applied.status !== HttpStatus.OK) {
     log.debug("Leaving reassertRealm(). set-many " + applied.status);
     return { ok: false, why: "config/set-many in " + prefix + " answered " +
       applied.status + " " + JSON.stringify(applied.json).slice(0, 200) };
@@ -1221,7 +1228,7 @@ async function reassertRealm(serviceBase, provisioned, say) {
   // cannot undo (it holds no admin token) is undone here at the next cell.
   const enabled = await adminCall(serviceBase, prefix, "POST",
     "/admin-api/users/enable", { user: FUZZ_USER });
-  if (enabled.status !== 200) {
+  if (enabled.status !== HttpStatus.OK) {
     log.debug("Leaving reassertRealm(). enable " + enabled.status);
     return { ok: false, why: "users/enable in " + prefix + " answered " +
       enabled.status + " " + JSON.stringify(enabled.json).slice(0, 200) };
@@ -1254,7 +1261,7 @@ async function reassertRealm(serviceBase, provisioned, say) {
     const granted = await adminCall(serviceBase, prefix, "POST",
       "/admin-api/rbac/grant",
       { username: FUZZ_USER, role: FUZZ_CONSOLE_ROLES[i] });
-    if (granted.status !== 200) {
+    if (granted.status !== HttpStatus.OK) {
       log.debug("Leaving reassertRealm(). grant " + granted.status);
       return { ok: false, why: "granting " + FUZZ_CONSOLE_ROLES[i] + " in " +
         prefix + " answered " + granted.status + " " +
@@ -1267,9 +1274,9 @@ async function reassertRealm(serviceBase, provisioned, say) {
       { role: FUZZ_CONFIGURED_ROLES[i], kind: "user", member: FUZZ_USER });
     // Already holding it is the state this asks for, and this door refuses
     // the second add (400 "already holds"), where rbac/grant answers 200.
-    const holds = member.status === 400 &&
+    const holds = member.status === HttpStatus.BAD_REQUEST &&
       /already holds/.test(JSON.stringify(member.json));
-    if (member.status !== 200 && !holds) {
+    if (member.status !== HttpStatus.OK && !holds) {
       log.debug("Leaving reassertRealm(). add-member " + member.status);
       return { ok: false, why: "adding " + FUZZ_USER + " to " +
         FUZZ_CONFIGURED_ROLES[i] + " in " + prefix + " answered " +
@@ -1319,7 +1326,7 @@ async function logDpopSettings(serviceBase, provisioned, surfaceKey, say) {
   try {
     const after = await adminCall(serviceBase, provisioned.realmPrefix, "GET",
       "/admin-api/config");
-    if (after.status !== 200) {
+    if (after.status !== HttpStatus.OK) {
       say("[schemathesis] " + surfaceKey + " @ " + provisioned.realmPrefix +
         " ended; could not read the DPoP settings back (" + after.status + ")");
       log.debug("Leaving logDpopSettings(). " + after.status);
@@ -1343,7 +1350,7 @@ async function logDpopSettings(serviceBase, provisioned, surfaceKey, say) {
 // not be read says nothing about the store.
 function storeProblemOf(answer) {
   log.debug("Entering storeProblemOf().");
-  const body = answer && answer.status === 200 ? answer.json : null;
+  const body = answer && answer.status === HttpStatus.OK ? answer.json : null;
   if (!body || body.healthy !== false) {
     log.debug("Leaving storeProblemOf(). Nothing to report.");
     return "";
@@ -2063,7 +2070,8 @@ async function runSurface(serviceBase, provisioned, surface, workDir, say,
     }
     if (storeProblem) {
       findings.push({ kind: "store_not_writing", realm: realmShown,
-        surface: surface.key, route: "(the persistence store)", status: 503,
+        surface: surface.key, route: "(the persistence store)", status:
+          HttpStatus.SERVICE_UNAVAILABLE,
         detail: storeProblem, body: "" });
     }
     // The scope is the four invariants, so a failing run prints only the real

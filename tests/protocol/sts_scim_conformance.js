@@ -52,6 +52,7 @@ const path = require("path");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const facts = require("./service_facts.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -257,7 +258,7 @@ async function call(method, url, options) {
 async function ok(url, json, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, { json: json });
-  assert.ok(r.status === 200 || r.status === 201,
+  assert.ok(r.status === HttpStatus.OK || r.status === HttpStatus.CREATED,
     what + ": " + r.status + " " + r.text.slice(0, 300));
   log.info("  " + what);
   log.debug("Leaving ok().");
@@ -307,7 +308,8 @@ async function setUp(product) {
     grant_types: ["client_credentials"],
     token_endpoint_auth_method: "client_secret_basic",
     client_name: "SCIM conformance harnesses" } });
-  assert.strictEqual(reg.status, 201, "registration: " + reg.text.slice(0,
+  assert.strictEqual(reg.status, HttpStatus.CREATED, "registration: " + reg.text
+    .slice(0,
                                                                         300));
   const client = reg.json;
   for (const scope of ["scim:read", "scim:write"]) {
@@ -322,7 +324,8 @@ async function setUp(product) {
     form: { grant_type: "client_credentials",
             scope: "scim:read scim:write",
             resource: realmBase + "/resource" } });
-  assert.strictEqual(token.status, 200, "token: " + token.text.slice(0, 300));
+  assert.strictEqual(token.status, HttpStatus.OK, "token: " + token.text
+    .slice(0, 300));
   assert.ok(String(token.json.scope || "").split(" ").indexOf("scim:write") >=
             0, "the token carries scim:write: " + token.text.slice(0, 300));
   log.info("  minted a scim:read scim:write token (" +
@@ -505,7 +508,7 @@ function startNamingProxy(target) {
       });
       out.on("error", function (e) {
         log.debug("Caught in startNamingProxy(): " + ((e && e.message) || e));
-        res.writeHead(502, { "Content-Type": "text/plain" });
+        res.writeHead(HttpStatus.BAD_GATEWAY, { "Content-Type": "text/plain" });
         res.end("the proxy could not reach the service: " + e.message);
       });
       out.end(body);

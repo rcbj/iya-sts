@@ -75,6 +75,7 @@ const K = require("./oauth_wire_kit.js").kit("sts_wsfed_rules");
 // A method URI named in a page or a token, parsed rather than searched
 // for as text (`url_match.js`).
 const urls = require("./url_match.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const REALM_URI = "urn:wsfed-rules:" + K.STAMP;
@@ -155,7 +156,7 @@ function keepAll(b, lines) {
 function toSignIn(r) {
   log.debug("Entering toSignIn().");
   log.debug("Leaving toSignIn().");
-  return (r.status === 302 || r.status === 303) &&
+  return (r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
     /\/authn\/login/.test(r.location);
 }
 
@@ -237,7 +238,7 @@ async function walk(b, first, username, o) {
 async function tokenFor(b, username, saml2) {
   log.debug("Entering tokenFor().");
   const first = await b.go(signInUrl({ saml2: saml2 }));
-  if (first.status === 200) {
+  if (first.status === HttpStatus.OK) {
     log.debug("Leaving tokenFor(). By single sign-on.");
     return wresultOf(first);
   }
@@ -390,7 +391,7 @@ async function stepUp() {
   let r = await bob.go(signInUrl({ wauth: PASSWORD }));
   K.check("Sa1. a password wauth on a one-factor session is answered at " +
           "once", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(methodOf(r.text), PASSWORD);
   });
   first = await bob.go(signInUrl({ wauth: MFA }));
@@ -409,7 +410,7 @@ async function stepUp() {
   });
   K.check("Sb3. a one-time code there answers with multipleauthn",
           function () {
-            assert.ok(done.final && done.final.status === 200,
+            assert.ok(done.final && done.final.status === HttpStatus.OK,
                       JSON.stringify(done.answer.json || {}).slice(0, 300));
             assert.strictEqual(methodOf(done.final.text), MFA);
           });
@@ -451,7 +452,7 @@ async function stepUp() {
   });
   K.check("Sc4. back with the marker and still no key: refused, " +
           "STS-WSFED-0009", function () {
-    assert.strictEqual(forgedKey.answer.status, 400);
+    assert.strictEqual(forgedKey.answer.status, HttpStatus.BAD_REQUEST);
     assert.ok(/No security key was used/.test(forgedKey.answer.text));
     assert.ok(forgedKey.rose >= 1);
   });
@@ -464,7 +465,7 @@ async function stepUp() {
   const t = forged.answer.text;
   K.check("Sd1. a marker forged onto a first request: refused, " +
           "STS-WSFED-0010", function () {
-    assert.strictEqual(forged.answer.status, 400);
+    assert.strictEqual(forged.answer.status, HttpStatus.BAD_REQUEST);
     assert.ok(/Still one factor/.test(t));
     assert.ok(forged.rose >= 1);
   });
@@ -484,7 +485,7 @@ async function stepUp() {
     { headers: { "accept-language": "fr" } });
   K.check("Sd3. every word follows the language asked for; the English " +
           "summary stays as data", function () {
-    assert.strictEqual(fr.status, 400);
+    assert.strictEqual(fr.status, HttpStatus.BAD_REQUEST);
     assert.ok(/<html lang="fr"/.test(fr.text));
     assert.ok(/un seul facteur a été utilisé/.test(fr.text));
     assert.ok(/Deux façons de continuer/.test(fr.text));
@@ -504,7 +505,7 @@ async function stepUp() {
   });
   K.check("Sf1. an unknown wauth is refused, STS-WSFED-0006, the list " +
           "naming the hardware token", function () {
-    assert.strictEqual(unknown.answer.status, 400);
+    assert.strictEqual(unknown.answer.status, HttpStatus.BAD_REQUEST);
     assert.ok(/not available/.test(unknown.answer.text));
     assert.ok(unknown.answer.text.indexOf(KEY) >= 0);
     assert.ok(unknown.rose >= 1);
@@ -514,7 +515,7 @@ async function stepUp() {
   });
   K.check("Sk0. two class URIs in one wauth are one unknown value " +
           "(STS-WSFED-0006)", function () {
-    assert.strictEqual(both.answer.status, 400);
+    assert.strictEqual(both.answer.status, HttpStatus.BAD_REQUEST);
     assert.ok(both.rose >= 1);
   });
   for (const [label, uri, hardware] of [["k", PHR, false],
@@ -536,7 +537,7 @@ async function stepUp() {
             "refusal page, once, STS-WSFED-0030, no code in the body",
             function () {
               const x = backAgain.answer;
-              assert.strictEqual(x.status, 400, K.shown(x));
+              assert.strictEqual(x.status, HttpStatus.BAD_REQUEST, K.shown(x));
               assert.ok(/The class was not earned/.test(x.text));
               assert.strictEqual(/hardware-protected/.test(x.text), hardware);
               assert.ok(x.text.indexOf("STS-WSFED-0030") < 0);
@@ -619,7 +620,7 @@ async function withKey(username, wauth, passwordless, auth, extra) {
 function assertionSays(r, method) {
   log.debug("Entering assertionSays().");
   log.debug("Leaving assertionSays().");
-  return r.status === 200 && /wresult/.test(r.text || "") &&
+  return r.status === HttpStatus.OK && /wresult/.test(r.text || "") &&
          String(r.text).indexOf(method) >= 0;
 }
 
@@ -664,7 +665,7 @@ async function keys() {
   K.check("Sj0. (wr-primary holds a passkey made passwordless and an " +
           "authenticator app)", function () {
     assert.strictEqual(made.mode, "create");
-    assert.ok(r.status === 200 && r.json && r.json.ok, K.shown(r));
+    assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok, K.shown(r));
   });
   const dave = K.browser();
   const first = await dave.go(signInUrl({ wauth: KEY }));
@@ -699,7 +700,7 @@ async function keys() {
           "then the class was not earned (400, STS-WSFED-0030), the code " +
           "not sent", function () {
     assert.strictEqual(n1.answer.mode, "create");
-    assert.strictEqual(n1.answer.answer.status, 400,
+    assert.strictEqual(n1.answer.answer.status, HttpStatus.BAD_REQUEST,
                        K.shown(n1.answer.answer));
     assert.ok(/The class was not earned/.test(n1.answer.answer.text));
     assert.ok(n1.answer.answer.text.indexOf("STS-WSFED-0030") < 0);
@@ -709,20 +710,20 @@ async function keys() {
   K.check("Sn2. an assertion with the same key earns phr, and the SAML 2.0 " +
           "class ref is that URI", function () {
     assert.strictEqual(n2.mode, "get", K.shown(n2.answer));
-    assert.strictEqual(n2.answer.status, 200, K.shown(n2.answer));
+    assert.strictEqual(n2.answer.status, HttpStatus.OK, K.shown(n2.answer));
     assert.strictEqual(classRefOf(n2.answer.text), PHR);
     assert.ok(!urls.namesAddress(n2.answer.text, PHRH));
   });
   const n3 = await n2.b.go(signInUrl({ wauth: PHR }));
   K.check("Sn3. the same session meets phr at once, and the SAML 1.1 " +
           "AuthenticationMethod is that URI", function () {
-    assert.strictEqual(n3.status, 200, K.shown(n3));
+    assert.strictEqual(n3.status, HttpStatus.OK, K.shown(n3));
     assert.strictEqual(methodOf(n3.text), PHR);
   });
   const n4 = await n2.b.go(signInUrl({ saml2: true }));
   K.check("Sn4. a request that does not ask keeps unspecified, even though " +
           "the session earned phr", function () {
-    assert.strictEqual(n4.status, 200, K.shown(n4));
+    assert.strictEqual(n4.status, HttpStatus.OK, K.shown(n4));
     assert.strictEqual(classRefOf(n4.text), UNSPECIFIED);
     assert.ok(!urls.namesAddress(n4.text, PHR) &&
               !urls.namesAddress(n4.text, PHRH));

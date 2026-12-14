@@ -42,6 +42,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'scim_realm_schema',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -187,7 +188,7 @@ function childMain() {
       const sub = function (n) {
         return find(name && name.subAttributes, n);
       };
-      note(r.status === 200 && name && name.required === true &&
+      note(r.status === HttpStatus.OK && name && name.required === true &&
            sub('familyName') && sub('familyName').required === true &&
            sub('givenName') && sub('givenName').required === true &&
            sub('formatted') && sub('formatted').required !== true,
@@ -220,7 +221,8 @@ function childMain() {
       const cc = find(custom && custom.attributes, 'costCentreCode');
       const badges = find(custom && custom.attributes, 'badgeIds');
       const hired = find(custom && custom.attributes, 'hiredOn');
-      note(r.status === 200 && custom && cc && cc.type === 'integer' &&
+      note(r.status === HttpStatus.OK && custom && cc && cc
+        .type === 'integer' &&
            cc.required === true && badges && badges.multiValued === true &&
            badges.type === 'string' && hired && hired.required !== true &&
            !find(custom.attributes, 'deskCode'),
@@ -233,25 +235,25 @@ function childMain() {
         function (one) {
           return one.schema === CUSTOM;
         })[0];
-      note(r.status === 200 && ext && ext.required === true,
+      note(r.status === HttpStatus.OK && ext && ext.required === true,
            'S6. /ResourceTypes marks the extension required where a ' +
            'custom attribute is', r.status + ' ' + JSON.stringify(ext));
       r = await scim(D, 'GET', '/Schemas/' + USER);
       const dname = find(r.json && r.json.attributes, 'name');
-      note(r.status === 200 && dname && dname.required !== true &&
+      note(r.status === HttpStatus.OK && dname && dname.required !== true &&
            find(dname.subAttributes, 'familyName').required !== true &&
            find(r.json.attributes, 'emails').required !== true,
            'S7. the development realm marks nothing: its policy is not ' +
            'enforced', JSON.stringify(dname));
       r = await scim(D, 'GET', '/Schemas/' + CUSTOM);
-      note(r.status === 200 &&
+      note(r.status === HttpStatus.OK &&
            (r.json.attributes || []).map(function (one) {
              return one.name;
            }).join(',') === 'deskCode',
            'S8. the development realm\'s extension is its own deskCode',
            r.status + ' ' + JSON.stringify(r.json && r.json.attributes));
       r = await request(port, 'GET', '/scim/v2/Schemas/' + CUSTOM, {});
-      note(r.status === 200 && Array.isArray(r.json.attributes) &&
+      note(r.status === HttpStatus.OK && Array.isArray(r.json.attributes) &&
            r.json.attributes.length === 0,
            'S9. the default realm defines none, and sees no other realm\'s',
            r.status + ' ' + JSON.stringify(r.json && r.json.attributes));
@@ -260,20 +262,22 @@ function childMain() {
         function (one) {
           return one.schema === CUSTOM;
         })[0];
-      note(r.status === 200 && Array.isArray(r.json.schemaExtensions) &&
+      note(r.status === HttpStatus.OK && Array.isArray(r.json
+        .schemaExtensions) &&
            !dext,
            'S10. the default realm defines none, so its User type names no ' +
            'extension for them', JSON.stringify(r.json &&
                                                 r.json.schemaExtensions));
       r = await request(port, 'GET', '/scim/v2/Schemas', {});
-      note(r.status === 200 && Array.isArray(r.json.Resources) &&
+      note(r.status === HttpStatus.OK && Array.isArray(r.json.Resources) &&
            !r.json.Resources.some(function (one) {
              return one.id === CUSTOM;
            }) && r.json.totalResults === r.json.Resources.length,
            'S11. nor does its /Schemas list, and the count says so',
            r.status + ' ' + JSON.stringify(r.json && r.json.totalResults));
       r = await scim(D, 'GET', '/Schemas');
-      note(r.status === 200 && (r.json.Resources || []).some(function (one) {
+      note(r.status === HttpStatus.OK && (r.json.Resources || [])
+        .some(function (one) {
         return one.id === CUSTOM;
       }), 'S12. a realm that defines one lists the extension',
            String(r.status));
@@ -295,7 +299,8 @@ function childMain() {
         }, extra || {});
       };
       r = await scim(P, 'POST', '/Users', person('srs-wanda'));
-      note(r.status === 400 && r.json.scimType === 'invalidValue' &&
+      note(r.status === HttpStatus.BAD_REQUEST && r.json
+        .scimType === 'invalidValue' &&
            /costCentreCode/.test(String(r.json.detail)),
            'W1. a create without the required custom value is refused',
            r.status + ' ' + r.text.slice(0, 300));
@@ -305,7 +310,8 @@ function childMain() {
       await realms.run(product.realm, async function () {
         refusedCode = coded('STS-SCIM-0087');
       });
-      note(r.status === 400 && r.json.scimType === 'invalidValue' &&
+      note(r.status === HttpStatus.BAD_REQUEST && r.json
+        .scimType === 'invalidValue' &&
            /hiredOn/.test(String(r.json.detail)) && refusedCode,
            'W2. a date its syntax refuses is 400 invalidValue ' +
            '(STS-SCIM-0087), and nobody is created',
@@ -315,7 +321,8 @@ function childMain() {
                     hiredOn: '2026-01-31' } }));
       const id = r.json && r.json.id;
       const back = r.json && r.json[CUSTOM];
-      note(r.status === 201 && back && back.costCentreCode === 42 &&
+      note(r.status === HttpStatus.CREATED && back && back
+        .costCentreCode === 42 &&
            JSON.stringify(back.badgeIds) === '["b-1","b-2"]' &&
            back.hiredOn === '2026-01-31' &&
            (r.json.schemas || []).indexOf(CUSTOM) >= 0,
@@ -343,7 +350,7 @@ function childMain() {
       r = await scim(P, 'PUT', '/Users/' + id, person('srs-wanda',
         { schemas: [USER] }));
       held = await stored();
-      note(r.status === 200 && JSON.stringify(held.costcentrecode) ===
+      note(r.status === HttpStatus.OK && JSON.stringify(held.costcentrecode) ===
              '["42"]' && (held.badgeids || []).length === 2,
            'W5. a PUT that leaves the extension out leaves the values alone',
            r.status + ' ' + JSON.stringify([held.costcentrecode,
@@ -353,7 +360,7 @@ function childMain() {
           { op: 'replace', path: CUSTOM + ':costCentreCode', value: 7 },
           { op: 'remove', path: CUSTOM + ':badgeIds' }] });
       held = await stored();
-      note(r.status === 200 && JSON.stringify(held.costcentrecode) ===
+      note(r.status === HttpStatus.OK && JSON.stringify(held.costcentrecode) ===
              '["7"]' && !(held.badgeids || []).length &&
            JSON.stringify(held.hiredon) === '["20260131"]',
            'W6. a PATCH replaces one value and removes another, and leaves ' +
@@ -363,7 +370,7 @@ function childMain() {
       r = await scim(P, 'PUT', '/Users/' + id, person('srs-wanda', {
         [CUSTOM]: { costCentreCode: 9 } }));
       held = await stored();
-      note(r.status === 200 && JSON.stringify(held.costcentrecode) ===
+      note(r.status === HttpStatus.OK && JSON.stringify(held.costcentrecode) ===
              '["9"]' && !(held.hiredon || []).length,
            'W7. a PUT that names the extension replaces every value',
            r.status + ' ' + JSON.stringify([held.costcentrecode,
@@ -371,13 +378,14 @@ function childMain() {
       r = await scim(P, 'PUT', '/Users/' + id, person('srs-wanda', {
         [CUSTOM]: { badgeIds: ['b-3'] } }));
       held = await stored();
-      note(r.status === 400 && r.json.scimType === 'invalidValue' &&
+      note(r.status === HttpStatus.BAD_REQUEST && r.json
+        .scimType === 'invalidValue' &&
            JSON.stringify(held.costcentrecode) === '["9"]',
            'W8. a PUT taking the required custom value away is refused, ' +
            'and nothing changes', r.status + ' ' + r.text.slice(0, 300));
       r = await scim(P, 'GET', '/Users?filter=' + encodeURIComponent(
         CUSTOM + ':costCentreCode eq 9'));
-      note(r.status === 200 && r.json.totalResults === 1 &&
+      note(r.status === HttpStatus.OK && r.json.totalResults === 1 &&
            r.json.Resources[0].userName === 'srs-wanda',
            'W9. a filter on a custom attribute finds the person',
            r.status + ' ' + r.text.slice(0, 300));
@@ -385,7 +393,7 @@ function childMain() {
       // D. THE DEVELOPMENT REALM
       r = await scim(D, 'POST', '/Users', { schemas: [USER, CUSTOM],
         userName: 'srs-dee', [CUSTOM]: { deskCode: 'D-12' } });
-      note(r.status === 201 && r.json[CUSTOM] &&
+      note(r.status === HttpStatus.CREATED && r.json[CUSTOM] &&
            r.json[CUSTOM].deskCode === 'D-12',
            'D1. the development realm takes a custom value, with nothing ' +
            'else required', r.status + ' ' + r.text.slice(0, 300));
@@ -416,7 +424,10 @@ function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', SC_ROOT: ROOT, SC_OUT: out }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT

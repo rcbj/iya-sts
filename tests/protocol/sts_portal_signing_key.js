@@ -66,6 +66,7 @@ const ownPassword = require("./own_password");
 // RFC 7522's signer is this suite's own XML Signature, for the reason the JWS
 // signer below is this file's own: see `saml_xmldsig.js`'s header.
 const samlSigner = require("./saml_xmldsig.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -350,7 +351,8 @@ function kidOn(text) {
 // over both produce a 400, and only the code tells them apart.
 function refused(r, code, what) {
   log.debug("Entering refused().");
-  assert.ok(r.status === 400 && r.body && r.body.error === code,
+  assert.ok(r.status === HttpStatus.BAD_REQUEST && r.body && r.body
+    .error === code,
     what + " should be refused " + code + "; it answered " + r.status + " " +
     JSON.stringify(r.body).slice(0, 300));
   log.debug("Leaving refused().");
@@ -411,7 +413,7 @@ async function pageOf(b, path) {
   const answer = await b.portal.api("GET", row.operation);
   log.debug("Leaving pageOf().");
   return { status: answer.status, json: answer.json, headers: answer.headers,
-           text: answer.status === 200 && answer.json
+           text: answer.status === HttpStatus.OK && answer.json
              ? drawView(b, path, answer.json) : "" };
 }
 
@@ -449,9 +451,9 @@ async function test() {
       credential: "password", password: ownPassword.temporaryFor(PASSWORD) });
   check("both people are created through the management API, with their " +
         "attributes and a password, and nothing invented", function () {
-    assert.strictEqual(made.status, 200,
+    assert.strictEqual(made.status, HttpStatus.OK,
                        JSON.stringify(made.body).slice(0, 300));
-    assert.strictEqual(madeOther.status, 200,
+    assert.strictEqual(madeOther.status, HttpStatus.OK,
       JSON.stringify(madeOther.body).slice(0, 300));
     assert.ok(made.body.passwordSet && madeOther.body.passwordSet,
       "a password was not set: " + JSON.stringify(made.body).slice(0, 300));
@@ -480,7 +482,7 @@ async function test() {
   const empty = await pageOf(b, "/portal/signing-key");
   check("the page is drawn for a signed-in person and says they hold no key",
         function () {
-          assert.strictEqual(empty.status, 200,
+          assert.strictEqual(empty.status, HttpStatus.OK,
             "it answered " + empty.status);
           assert.ok(/You have no RFC 7523 signing key/.test(empty.text) &&
                     /You have no RFC 7522 signing key/.test(empty.text),
@@ -501,7 +503,7 @@ async function test() {
   const shell = await fetch(base + "/portal/signing-key");
   check("the path is a page in this application rather than a URL somebody " +
         "has to be told: the portal's shell answers it", function () {
-          assert.strictEqual(shell.status, 200,
+          assert.strictEqual(shell.status, HttpStatus.OK,
             "it answered " + shell.status);
           assert.ok(/text\/html/.test(String(shell.headers.get(
             "content-type") || "")), "the shell is not a page");
@@ -518,7 +520,7 @@ async function test() {
         "it**, drawn in place: a query string would write this key into a " +
         "browser history entry and every log between here and the person",
         function () {
-          assert.strictEqual(issued.status, 200,
+          assert.strictEqual(issued.status, HttpStatus.OK,
             "it answered " + issued.status + " " +
             String(issued.text).slice(0, 300));
           assert.ok(/BEGIN (RSA )?PRIVATE KEY/.test(pem),
@@ -579,7 +581,7 @@ async function test() {
   check("**A PEM READ OFF A RENDERED PAGE OBTAINS AN ACCESS TOKEN** at " +
         "/oauth2/token as its own holder — no browser, no password and no " +
         "consent step in the request", function () {
-          assert.strictEqual(granted.status, 200,
+          assert.strictEqual(granted.status, HttpStatus.OK,
             JSON.stringify(granted.body).slice(0, 400));
           assert.ok(granted.body.access_token, "no access token came back");
           assert.strictEqual(claimsOf(granted.body.access_token).username,
@@ -650,7 +652,7 @@ async function test() {
   const forgedText = await forgedRaw.text();
   check("a generate with no access token is refused 401 — the token is what " +
         "stops another origin's form pressing this button", function () {
-          assert.strictEqual(forgedRaw.status, 401,
+          assert.strictEqual(forgedRaw.status, HttpStatus.UNAUTHORIZED,
             "it answered " + forgedRaw.status + " " +
             forgedText.slice(0, 200));
           assert.strictEqual(privateKeyOn(forgedText), "",
@@ -677,7 +679,7 @@ async function test() {
   check("a generate carrying somebody else's name in every parameter a " +
         "future author might plausibly read is refused 400, naming them",
         function () {
-          assert.strictEqual(smuggled.status, 400,
+          assert.strictEqual(smuggled.status, HttpStatus.BAD_REQUEST,
             "it answered " + smuggled.status);
           assert.ok(!privateKeyOn(smuggled.text), "a key came back");
         });
@@ -685,7 +687,7 @@ async function test() {
                               { action: "generate" });
   check("and the same generate with only its own field issues to the " +
         "SIGNED-IN person", function () {
-          assert.strictEqual(generated.status, 200,
+          assert.strictEqual(generated.status, HttpStatus.OK,
             "it answered " + generated.status);
           assert.ok(privateKeyOn(generated.text), "no key came back");
         });
@@ -699,7 +701,7 @@ async function test() {
           // person page's Credentials section now lists every attribute
           // name whether or not anything is held — so the search went red
           // about an entry holding nothing.
-          assert.strictEqual(theirs.status, 200,
+          assert.strictEqual(theirs.status, HttpStatus.OK,
             JSON.stringify(theirs.body).slice(0, 300));
           const pairs = (((theirs.body || {}).credentials || {}).keyPairs ||
                          []);
@@ -728,7 +730,7 @@ async function test() {
         exp: now() + 120, jti: jti() }, pem), scope: "openid" });
   check("and the first key pair STILL obtains a token: each is found by its " +
         "kid", function () {
-          assert.strictEqual(oldKey.status, 200,
+          assert.strictEqual(oldKey.status, HttpStatus.OK,
             JSON.stringify(oldKey.body).slice(0, 300));
         });
 
@@ -756,7 +758,7 @@ async function test() {
   check("**ANOTHER PERSON NAMING THIS KID REVOKES NOTHING** — the handle is " +
         "looked up among the signed-in person's own key pairs only",
         function () {
-          assert.strictEqual(notTheirs.status, 400,
+          assert.strictEqual(notTheirs.status, HttpStatus.BAD_REQUEST,
             "it answered " + notTheirs.status + " " + notTheirs.said);
         });
   const revoked = await act(b, "/portal/signing-key",
@@ -764,7 +766,7 @@ async function test() {
                               reason: "keyCompromise" });
   check("the revoke answers a MESSAGE and no view — nothing secret comes " +
         "back", function () {
-          assert.ok(revoked.status === 200 && revoked.json &&
+          assert.ok(revoked.status === HttpStatus.OK && revoked.json &&
                     revoked.json.ok === true && !revoked.json.view &&
                     /RFC 7523/.test(revoked.said),
             "it answered " + revoked.status + " " +
@@ -782,7 +784,7 @@ async function test() {
         "obtains a token**", function () {
           refused(revokedUse, "invalid_grant",
                   "an assertion signed with a revoked key");
-          assert.strictEqual(otherStill.status, 200,
+          assert.strictEqual(otherStill.status, HttpStatus.OK,
             JSON.stringify(otherStill.body).slice(0, 300));
         });
   const revokedPage = await pageOf(b, "/portal/signing-key");
@@ -820,7 +822,7 @@ async function test() {
   const capped = await apiPost("/config/set",
                                { key: "pki.personSigningKeyMax", value: "1" });
   check("the cap can be lowered to 1 for this check", function () {
-    assert.strictEqual(capped.status, 200,
+    assert.strictEqual(capped.status, HttpStatus.OK,
       JSON.stringify(capped.body).slice(0, 300));
   });
   try {
@@ -857,7 +859,7 @@ async function test() {
                               { action: "generate", purpose: "jwt" });
     check("and a generate posted anyway is refused 400, issuing nothing",
           function () {
-            assert.strictEqual(overCap.status, 400,
+            assert.strictEqual(overCap.status, HttpStatus.BAD_REQUEST,
               "it answered " + overCap.status);
             assert.strictEqual(privateKeyOn(overCap.text), "",
               "a key came back over the cap");
@@ -881,7 +883,7 @@ async function test() {
   check("**`purpose=saml` ISSUES AN RFC 7522 KEY PAIR** and the page that " +
         "comes back carries its private key once, with SAML instructions " +
         "rather than JWT ones", function () {
-          assert.strictEqual(samlIssued.status, 200,
+          assert.strictEqual(samlIssued.status, HttpStatus.OK,
             "it answered " + samlIssued.status + " " +
             String(samlIssued.text).slice(0, 300));
           assert.ok(/BEGIN (RSA )?PRIVATE KEY/.test(samlPem),
@@ -926,7 +928,7 @@ async function test() {
   const samlSelf = await samlGrant(OWNER, OWNER, samlPem);
   check("**THE SAML PRIVATE KEY READ OFF THE PAGE OBTAINS AN ACCESS TOKEN** " +
         "at /oauth2/token as its own holder", function () {
-          assert.strictEqual(samlSelf.status, 200,
+          assert.strictEqual(samlSelf.status, HttpStatus.OK,
             JSON.stringify(samlSelf.body).slice(0, 400));
           assert.strictEqual(claimsOf(samlSelf.body.access_token).username,
                              OWNER);
@@ -961,7 +963,7 @@ async function test() {
                                { action: "generate", purpose: "kerberos" });
   check("a profile this page does not know is refused 400 at the form's " +
         "shape, and issues nothing", function () {
-          assert.strictEqual(badPurpose.status, 400,
+          assert.strictEqual(badPurpose.status, HttpStatus.BAD_REQUEST,
             "it answered " + badPurpose.status);
           assert.strictEqual(privateKeyOn(badPurpose.text), "",
             "a key came back for an unknown profile");
@@ -979,13 +981,13 @@ async function test() {
   check("**REVOKING THE RFC 7522 KEY LEAVES THE RFC 7523 ONES WORKING** — " +
         "the SAML key is refused from that moment and the JWT key still " +
         "obtains a token", function () {
-          assert.strictEqual(samlRemoved.status, 200,
+          assert.strictEqual(samlRemoved.status, HttpStatus.OK,
             "the revoke answered " + samlRemoved.status);
           assert.ok(/RFC 7522/.test(samlRemoved.said),
             "the message does not name the profile: " + samlRemoved.said);
           refused(samlGone, "invalid_grant",
                   "an assertion signed with the revoked SAML key");
-          assert.strictEqual(jwtStill.status, 200,
+          assert.strictEqual(jwtStill.status, HttpStatus.OK,
             JSON.stringify(jwtStill.body).slice(0, 300));
         });
   const nothingLeft = await act(b, "/portal/signing-key",
@@ -994,7 +996,7 @@ async function test() {
   check("and a SAML revoke naming a JWT kid is refused 400 naming the " +
         "profile — the two sets share nothing — while the page still shows " +
         "the RFC 7523 key and the RFC 7522 one as revoked", function () {
-          assert.strictEqual(nothingLeft.status, 400);
+          assert.strictEqual(nothingLeft.status, HttpStatus.BAD_REQUEST);
           assert.ok(/no RFC 7522 signing key/.test(nothingLeft.said),
             nothingLeft.said);
           assert.strictEqual(kidOn(nothingLeft.text), jwtKid);
@@ -1038,7 +1040,7 @@ async function test() {
   check("a body still carrying a file password is refused 400 at the form's " +
         "shape and nothing is issued — the field is gone, not ignored",
         function () {
-          assert.strictEqual(withPassword.status, 400,
+          assert.strictEqual(withPassword.status, HttpStatus.BAD_REQUEST,
             "it answered " + withPassword.status);
           assert.ok(!dataLink(withPassword.text, "-key.pem",
                               "application/x-pem-file"),
@@ -1050,7 +1052,7 @@ async function test() {
   const noTokenText = await noTokenTls.text();
   check("a generate with no access token is refused 401 and issues nothing " +
         "(it was the CSRF check until #568)", function () {
-          assert.strictEqual(noTokenTls.status, 401,
+          assert.strictEqual(noTokenTls.status, HttpStatus.UNAUTHORIZED,
             "it answered " + noTokenTls.status);
           assert.ok(!/x-pem-file/i.test(noTokenText), "a file came back");
         });
@@ -1063,7 +1065,7 @@ async function test() {
   check("**THE POST ANSWERS WITH THE TWO FILES**, no-store, as download " +
         "links in the new certificate's own row, and NO PKCS#12 (#671)",
         function () {
-          assert.strictEqual(tlsIssued.status, 200,
+          assert.strictEqual(tlsIssued.status, HttpStatus.OK,
             "it answered " + tlsIssued.status + " " +
             String(tlsIssued.text).slice(0, 400));
           assert.ok(keyFile && chainFile,
@@ -1137,7 +1139,7 @@ async function test() {
         "and the holder's certificate is still valid", function () {
           assert.ok(otherPage.text.toLowerCase().indexOf(tlsSerial.slice(-16)) <
                     0, "the other person's page lists the owner's certificate");
-          assert.strictEqual(otherRevoke.status, 400,
+          assert.strictEqual(otherRevoke.status, HttpStatus.BAD_REQUEST,
             "it answered " + otherRevoke.status);
           assert.ok(/class="state-valid">valid/.test(ownerStill.text),
             "the owner's certificate is no longer valid");
@@ -1148,7 +1150,7 @@ async function test() {
   const afterRevoke = await pageOf(b, "/portal/signing-key");
   check("the holder revokes it: a message saying so, and the page lists it " +
         "as revoked with no Revoke button left on it", function () {
-          assert.strictEqual(ownRevoke.status, 200,
+          assert.strictEqual(ownRevoke.status, HttpStatus.OK,
             "it answered " + ownRevoke.status + " " +
             String(ownRevoke.text).slice(0, 300));
           assert.ok(/class="state-revoked">revoked/.test(afterRevoke.text),

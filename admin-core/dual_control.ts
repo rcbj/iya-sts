@@ -57,6 +57,7 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import realms = require('../common/realms');
 import stsCrypto = require('../common/crypto');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -875,11 +876,12 @@ class DualControl {
     const row = this.get(id);
     let out: Json = null;
     if (!row) {
-      out = { ok: false, errorCode: 'STS-ADMIN-0970', status: 404,
+      out = { ok: false, errorCode: 'STS-ADMIN-0970', status:
+        HttpStatus.NOT_FOUND,
               errors: ['There is no held act ' + JSON.stringify(String(id)) +
                        ' in this realm.'] };
     } else if (row.status !== 'pending') {
-      out = { ok: false, status: 409,
+      out = { ok: false, status: HttpStatus.CONFLICT,
               errorCode: row.status === 'expired' ? 'STS-ADMIN-0974'
                                                   : 'STS-ADMIN-0978',
               errors: ['This held act is ' + row.status + ', so it can no ' +
@@ -924,7 +926,7 @@ class DualControl {
     const refused = self.mayDecide(row, caller, 'approve');
     if (refused) {
       log.debug("Leaving DualControl.approve(). May not decide.");
-      return Object.assign({ status: 403 }, refused);
+      return Object.assign({ status: HttpStatus.FORBIDDEN }, refused);
     }
     // THE REQUESTER STILL HOLDS IT: a role revoked since the request was
     // made takes the request with it, as it would have taken the act.
@@ -933,7 +935,8 @@ class DualControl {
                   'the requester no longer holds ' + row.authority,
                   'STS-ADMIN-0979');
       log.debug("Leaving DualControl.approve(). Requester lost it.");
-      return { ok: false, status: 409, errorCode: 'STS-ADMIN-0979',
+      return { ok: false, status: HttpStatus.CONFLICT, errorCode:
+        'STS-ADMIN-0979',
                errors: [row.requester.name + ' no longer holds ' +
                         row.authority + ', so the act they asked for is not ' +
                         'run.'] };
@@ -951,11 +954,13 @@ class DualControl {
     } catch (e) {
       log.debug("Caught in DualControl.approve(): " +
                 ((e && e.message) || e));
-      answer = { status: 500, body: { ok: false, errors: [
+      answer = { status: HttpStatus.INTERNAL_SERVER_ERROR, body: { ok: false,
+        errors: [
         'The held act failed when it was run.'] } };
     }
-    const status = Number(answer && answer.status) || 500;
-    const ok = status < 400 && !!(answer && answer.body &&
+    const status = Number(answer && answer.status) ||
+      HttpStatus.INTERNAL_SERVER_ERROR;
+    const ok = status < HttpStatus.BAD_REQUEST && !!(answer && answer.body &&
                                   answer.body.ok !== false);
     row.outcome = { status: status, ok: ok,
                     errors: ok ? [] : [].concat((answer && answer.body &&
@@ -998,7 +1003,7 @@ class DualControl {
     const refused = this.mayDecide(found.row, caller, 'refuse');
     if (refused) {
       log.debug("Leaving DualControl.refuse(). May not decide.");
-      return Object.assign({ status: 403 }, refused);
+      return Object.assign({ status: HttpStatus.FORBIDDEN }, refused);
     }
     this.finish(found.row, 'refused', caller.name,
                 String(reason || '').slice(0, 500) || 'refused');
@@ -1031,7 +1036,8 @@ class DualControl {
                     errorCode: 'STS-ADMIN-0981',
                     detail: { request: row.id, verb: 'withdraw' } });
       log.debug("Leaving DualControl.withdraw(). Not the requester.");
-      return { ok: false, status: 403, errorCode: 'STS-ADMIN-0981',
+      return { ok: false, status: HttpStatus.FORBIDDEN, errorCode:
+        'STS-ADMIN-0981',
                errors: ['Only ' + row.requester.name + ', who asked for ' +
                         'this act, may withdraw it. Refuse it instead.'] };
     }

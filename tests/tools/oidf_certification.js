@@ -56,6 +56,7 @@ const fs = require("fs");
 const nodeCrypto = require("crypto");
 const path = require("path");
 const { Command, Option } = require("commander");
+const HttpStatus = require('../../common/http_status');
 
 const program = new Command()
   .description("Run the OpenID Provider certification plans on the " +
@@ -262,7 +263,7 @@ async function ensureRealm() {
   const base = target + "/realm/" + opts.realm;
   const api = base + "/admin-api";
   const there = await oidf.send(base + "/.well-known/openid-configuration");
-  if (there.status !== 200) {
+  if (there.status !== HttpStatus.OK) {
     await oidf.ok(target + "/admin-api/realms/create", { id: opts.realm,
       domain: opts.domain, name: "OpenID certification" },
       "created the realm " + opts.realm);
@@ -338,7 +339,8 @@ async function staticClients(plan, base) {
         response_types: plan.responseTypes,
         scope: "openid profile email address phone offline_access",
         client_name: "OpenID certification " + plan.key + " " + n }) });
-    assert.strictEqual(registered.status, 201, plan.key + " client " + n +
+    assert.strictEqual(registered.status, HttpStatus.CREATED, plan.key +
+                       " client " + n +
                        ": " + registered.raw.slice(0, 400));
     clients.push({ client_id: registered.body.client_id,
                    client_secret: registered.body.client_secret,
@@ -409,7 +411,8 @@ async function runOne(plan, realm, someone) {
       encodeURIComponent(plan.name) + (plan.variant
         ? "&variant=" + encodeURIComponent(JSON.stringify(plan.variant))
         : ""), configuration);
-    assert.ok(created.status === 201 || created.status === 200,
+    assert.ok(created.status === HttpStatus.CREATED || created
+      .status === HttpStatus.OK,
               "creating " + plan.name + ": " + created.raw.slice(0, 400));
     log.debug("Leaving runOne(). Created.");
     return { key: plan.key, profile: plan.profile, plan: plan.name,

@@ -69,6 +69,7 @@ const fs = require('fs');
 const os = require('os');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'report_access_policy',
   level: process.env.LOG_LEVEL || 'info' });
@@ -348,18 +349,22 @@ function childMain() {
     };
 
     let r = await call(port, 'GET', '/report-api', tOwner);
-    note(r.status === 200, 'C1. a report user reaches the API', brief(r));
+    note(r.status === HttpStatus.OK, 'C1. a report user reaches the API',
+         brief(r));
     r = await call(port, 'GET', '/report-api', tNobody);
-    note(r.status === 403 && r.json && r.json.error === 'forbidden' &&
+    note(r.status === HttpStatus.FORBIDDEN && r.json && r.json
+      .error === 'forbidden' &&
          /holds no role/.test(r.text),
          'C2. a person holding no report role is refused, though the ' +
          'token carries report:use: held ∩ carried (STS-REPORT-0018)',
          brief(r));
     r = await call(port, 'GET', '/report-api', tNone);
-    note(r.status === 403 && r.json && r.json.error === 'insufficient_scope',
+    note(r.status === HttpStatus.FORBIDDEN && r.json && r.json
+      .error === 'insufficient_scope',
          'C3. a token with no report scope is insufficient_scope', brief(r));
     r = await call(port, 'GET', '/report-api', tApp);
-    note(r.status === 200, 'C4. an application\'s own token reaches the ' +
+    note(r.status === HttpStatus.OK,
+         'C4. an application\'s own token reaches the ' +
          'API (STS-REPORT-0016 is retired)', brief(r));
 
     // --- the reports application's Shared Signals inbox (#1042) -----------
@@ -379,24 +384,25 @@ function childMain() {
                    sub: subjectOf(OWNER) },
         payload: { event_timestamp: Math.floor(Date.now() / 1000) } })))
       : null;
-    note(delivered && delivered.status === 202 && delivered.entry.verified,
+    note(delivered && delivered.status === HttpStatus.ACCEPTED && delivered
+      .entry.verified,
          'precondition: a signal about the owner reached the reports ' +
          'application\'s stream', JSON.stringify(delivered &&
            [delivered.status, delivered.body]));
     r = await call(port, 'GET', '/report-api/signals', tAdmin);
-    note(r.status === 200 && r.json && r.json.scope === 'realm' &&
+    note(r.status === HttpStatus.OK && r.json && r.json.scope === 'realm' &&
          r.json.total >= 1,
          'C32. a report administrator sees every signal the reports ' +
          'application received in the realm', brief(r));
     r = await call(port, 'GET', '/report-api/signals', tOwner);
-    note(r.status === 200 && r.json && r.json.scope === 'own' &&
+    note(r.status === HttpStatus.OK && r.json && r.json.scope === 'own' &&
          r.json.total === 1 &&
          /session-established$/.test(String(r.json.rows[0].type)),
          'C33. a report user sees the signal about themselves', brief(r));
     r = await call(port, 'GET', '/report-api/signals', tOut);
     const appSignals = await call(port, 'GET', '/report-api/signals', tApp);
-    note(r.status === 200 && r.json && r.json.scope === 'own' &&
-         r.json.total === 0 && appSignals.status === 200 &&
+    note(r.status === HttpStatus.OK && r.json && r.json.scope === 'own' &&
+         r.json.total === 0 && appSignals.status === HttpStatus.OK &&
          appSignals.json && appSignals.json.total === 0,
          'C34. another report user sees none of it, and nor does an ' +
          'application', brief(r) + ' | ' + brief(appSignals));
@@ -423,7 +429,7 @@ function childMain() {
          JSON.stringify([d1Row && d1Row.ownerKind, d2Row && d2Row.ownerKind]));
     r = await call(port, 'POST', '/report-api/definitions/' + D1 + '/share',
                    tOwner, { groups: [groupDn] });
-    note(r.status === 200, 'C7. the owner shares it with the group',
+    note(r.status === HttpStatus.OK, 'C7. the owner shares it with the group',
          brief(r));
 
     const get = async function (token, id) {
@@ -454,14 +460,17 @@ function childMain() {
                     document: document });
     };
     r = await update(tShared, D1);
-    note(r.status === 404, 'C15. a share does not let its member change ' +
+    note(r.status === HttpStatus.NOT_FOUND,
+         'C15. a share does not let its member change ' +
          'the definition', brief(r));
     r = await update(tAdmin, D1);
-    note(r.status === 200, 'C16. a report administrator may', brief(r));
+    note(r.status === HttpStatus.OK, 'C16. a report administrator may',
+         brief(r));
     r = await update(tOwner, D1);
-    note(r.status === 200, 'C17. and so may the owner', brief(r));
+    note(r.status === HttpStatus.OK, 'C17. and so may the owner', brief(r));
     r = await update(tApp2, D2);
-    note(r.status === 404, 'C18. an administrator application may not ' +
+    note(r.status === HttpStatus.NOT_FOUND,
+         'C18. an administrator application may not ' +
          'change another application\'s', brief(r));
 
     const run = function (token, id) {
@@ -471,13 +480,14 @@ function childMain() {
     // A saved definition's run is queued as a job (202), by `run`'s
     // reason in `reportAcceptQuery()`.
     r = await run(tShared, D1);
-    note(r.status === 202 || r.status === 200,
+    note(r.status === HttpStatus.ACCEPTED || r.status === HttpStatus.OK,
          'C19. the shared group\'s member runs it (`run`, the share\'s ' +
          'other act)', brief(r));
     r = await run(tOut, D1);
-    note(r.status === 404, 'C20. an outsider may not run it', brief(r));
+    note(r.status === HttpStatus.NOT_FOUND, 'C20. an outsider may not run it',
+         brief(r));
     r = await run(tApp, D2);
-    note(r.status === 202 || r.status === 200,
+    note(r.status === HttpStatus.ACCEPTED || r.status === HttpStatus.OK,
          'C21. an application runs its own', brief(r));
 
     const names = async function (token) {
@@ -513,20 +523,22 @@ function childMain() {
          [await jobs(tShared), await jobs(tOut), await jobs(tAdmin)].join(','));
 
     r = await call(port, 'DELETE', '/report-api/definitions/' + D2, tApp2);
-    note(r.status === 404, 'C28. an application may not delete another ' +
+    note(r.status === HttpStatus.NOT_FOUND,
+         'C28. an application may not delete another ' +
          'application\'s definition', brief(r));
     r = await call(port, 'DELETE', '/report-api/definitions/' + D2, tApp);
-    note(r.status === 200, 'C29. and deletes its own', brief(r));
+    note(r.status === HttpStatus.OK, 'C29. and deletes its own', brief(r));
 
     // --- a role taken away after the token was minted ----------------------
     r = await call(port, 'GET', '/report-api', tLater);
-    note(r.status === 200, 'C30. a direct member reaches the API', brief(r));
+    note(r.status === HttpStatus.OK, 'C30. a direct member reaches the API',
+         brief(r));
     const D4 = await define(tLater, 'before the role went');
     note(action({ action: 'remove-member', role: 'REPORT_USE', kind: 'user',
                   member: LATER }).ok,
          'precondition: the direct member was taken off REPORT_USE');
     r = await call(port, 'GET', '/report-api', tLater);
-    note(r.status === 403 && /holds no role/.test(r.text),
+    note(r.status === HttpStatus.FORBIDDEN && /holds no role/.test(r.text),
          'C31. the same token is refused on the next call: held ∩ carried ' +
          '(STS-REPORT-0018)', brief(r));
 
@@ -583,18 +595,20 @@ function childMain() {
       const asked = { source: id, select: [fieldOf], limit: 1,
                       mode: 'async' };
       r = await call(port, 'POST', '/report-api/queries', tOwner, asked);
-      note(r.status === 403 && r.json && r.json.error === 'forbidden' &&
+      note(r.status === HttpStatus.FORBIDDEN && r.json && r.json
+        .error === 'forbidden' &&
            /REPORT_ADMIN/.test(r.text),
            'G1. a report user\'s query of ' + id + ' is refused forbidden ' +
            '(STS-REPORT-0061)', brief(r));
       r = await call(port, 'POST', '/report-api/jobs', tOwner, asked);
-      note(r.status === 403, 'G2. and so is a job over it', brief(r));
+      note(r.status === HttpStatus.FORBIDDEN, 'G2. and so is a job over it',
+           brief(r));
       r = await call(port, 'POST', '/report-api/definitions', tOwner,
                      { name: 'g ' + id, document: asked });
-      note(r.status === 403 && /REPORT_ADMIN/.test(r.text),
+      note(r.status === HttpStatus.FORBIDDEN && /REPORT_ADMIN/.test(r.text),
            'G3. and a definition saved over it', brief(r));
       r = await call(port, 'POST', '/report-api/queries', tAdmin, asked);
-      note(r.status === 202 || r.status === 200,
+      note(r.status === HttpStatus.ACCEPTED || r.status === HttpStatus.OK,
            'G4. a report administrator\'s query of ' + id + ' is accepted',
            brief(r));
     }
@@ -603,7 +617,7 @@ function childMain() {
          coded() + ' > ' + before);
     r = await call(port, 'POST', '/report-api/queries', tOwner,
                    { source: 'users', select: ['username'], limit: 1 });
-    note(r.status === 200, 'G6. a report user still queries users',
+    note(r.status === HttpStatus.OK, 'G6. a report user still queries users',
          brief(r));
     r = await call(port, 'GET', '/report-api/catalog', tOwner);
     const listed = function (answer, id) {
@@ -611,14 +625,15 @@ function childMain() {
         return one.id === id;
       })[0] || {};
     };
-    note(r.status === 200 && listed(r, 'auditEvents').adminOnly === true &&
+    note(r.status === HttpStatus.OK && listed(r, 'auditEvents')
+      .adminOnly === true &&
          listed(r, 'auditEvents').usable === false &&
          listed(r, 'users').adminOnly === false &&
          listed(r, 'users').usable === true,
          'G7. the catalog marks the administrators\' sources and says the ' +
          'report user may not use them', brief(r));
     r = await call(port, 'GET', '/report-api/catalog/authActivity', tAdmin);
-    note(r.status === 200 && r.json && r.json.source &&
+    note(r.status === HttpStatus.OK && r.json && r.json.source &&
          r.json.source.adminOnly === true && r.json.source.usable === true,
          'G8. and that a report administrator may', brief(r));
 
@@ -637,7 +652,7 @@ function childMain() {
          'G9. an existing definition over auditEvents stays visible to ' +
          'its report-user owner');
     r = await run(tOwner, 'def-g-old');
-    note(r.status === 403 && /REPORT_ADMIN/.test(r.text),
+    note(r.status === HttpStatus.FORBIDDEN && /REPORT_ADMIN/.test(r.text),
          'G10. and its run is refused (STS-REPORT-0061)', brief(r));
     const mayOld = rights.ownerMayRun(stores.getDefinition('def-g-old'));
     note(mayOld && mayOld.ok === false &&
@@ -647,7 +662,8 @@ function childMain() {
     r = await call(port, 'POST', '/report-api/definitions/def-g-old',
                    tOwner, { name: 'moved off the audit ring',
                              document: document });
-    note(r.status === 200, 'G12. its owner may give it another source',
+    note(r.status === HttpStatus.OK,
+         'G12. its owner may give it another source',
          brief(r));
 
     // A REPORT ADMINISTRATOR'S definition over the audit ring, shared with
@@ -661,17 +677,19 @@ function childMain() {
          brief(r));
     r = await call(port, 'POST', '/report-api/definitions/' + DA + '/share',
                    tAdmin, { groups: [groupDn] });
-    note(r.status === 200, 'precondition: shared with the group', brief(r));
+    note(r.status === HttpStatus.OK, 'precondition: shared with the group',
+         brief(r));
     note(await get(tShared, DA) === 200,
          'G14. the shared member sees it');
     r = await run(tShared, DA);
-    note(r.status === 403, 'G15. and may not run it', brief(r));
+    note(r.status === HttpStatus.FORBIDDEN, 'G15. and may not run it',
+         brief(r));
     r = await run(tAdmin, DA);
     const jobId = r.json && r.json.job ? r.json.job.id : null;
     note(!!jobId, 'G16. the report administrator runs it', brief(r));
     r = await call(port, 'GET', '/report-api/jobs/' + jobId + '/result',
                    tShared);
-    note(r.status === 403 && /REPORT_ADMIN/.test(r.text),
+    note(r.status === HttpStatus.FORBIDDEN && /REPORT_ADMIN/.test(r.text),
          'G17. the shared member may not download its result', brief(r));
     note(rights.ownerMayRun(stores.getDefinition(DA)).ok === true,
          'G18. its schedule\'s question is answered yes while the owner ' +
@@ -691,12 +709,12 @@ function childMain() {
     try {
       r = await call(port, 'POST', '/report-api/queries', tOwner,
                      { source: 'users', select: ['username'], limit: 1 });
-      note(r.status === 403 && /REPORT_ADMIN/.test(r.text),
+      note(r.status === HttpStatus.FORBIDDEN && /REPORT_ADMIN/.test(r.text),
            'G19. the policy refuses the listed source to a report user ' +
            '(STS-REPORT-0061)', brief(r));
       r = await call(port, 'POST', '/report-api/queries', tAdmin,
                      { source: 'users', select: ['username'], limit: 1 });
-      note(r.status === 200, 'G20. and permits it to a report ' +
+      note(r.status === HttpStatus.OK, 'G20. and permits it to a report ' +
            'administrator', brief(r));
     } finally {
       store.remove('access-control');
@@ -715,20 +733,23 @@ function childMain() {
                                    sub: subjectOf(CONSOLE_R),
                                    scope: 'report:use' });
     r = await call(port, 'GET', '/report-api', tServiceW);
-    note(r.status === 200, 'F1. Admin Write reaches its own realm\'s ' +
+    note(r.status === HttpStatus.OK,
+         'F1. Admin Write reaches its own realm\'s ' +
          'report API', brief(r));
     r = await call(port, 'GET', realmApi, tServiceW);
-    note(r.status === 200,
+    note(r.status === HttpStatus.OK,
          'F2. a service administrator\'s default-realm token reaches ' +
          'another realm\'s report API', brief(r));
     r = await call(port, 'GET', realmApi, tServiceR);
-    note(r.status === 200, 'F3. so does Admin Read\'s', brief(r));
+    note(r.status === HttpStatus.OK, 'F3. so does Admin Read\'s', brief(r));
     r = await call(port, 'GET', realmApi, tOwner);
-    note(r.status === 403 && /service administrator/.test(r.text),
+    note(r.status === HttpStatus.FORBIDDEN && /service administrator/.test(r
+      .text),
          'F4. a default-realm report user\'s token is refused there ' +
          '(STS-REPORT-0045)', brief(r));
     r = await call(port, 'GET', realmApi, tApp);
-    note(r.status === 403 && /service administrator/.test(r.text),
+    note(r.status === HttpStatus.FORBIDDEN && /service administrator/.test(r
+      .text),
          'F5. and so is a default-realm application\'s', brief(r));
     const madeThere = await call(port, 'POST', realmApi + '/definitions',
       tServiceW, { name: 'a service administrator\'s', document: document });
@@ -743,7 +764,7 @@ function childMain() {
          'realm', brief(madeThere) + ' ' + JSON.stringify(drRow &&
            { owner: drRow.owner, ownerRealm: drRow.ownerRealm }));
     note(!!DR && (await call(port, 'GET', realmApi + '/definitions/' + DR,
-                             tServiceW)).status === 200,
+                             tServiceW)).status === HttpStatus.OK,
          'F7. and its owner reads it back there');
     const mayCross = drRow ? realms.run(realms.get(R), function () {
       return rights.ownerMayRun(drRow);
@@ -755,7 +776,7 @@ function childMain() {
          rbac.revoke(CONSOLE_W, 'read', { via: 'test' }).ok,
          'precondition: the service administrator left the roster');
     r = await call(port, 'GET', realmApi, tServiceW);
-    note(r.status === 403,
+    note(r.status === HttpStatus.FORBIDDEN,
          'F9. the same token is refused in the other realm at once', brief(r));
     const mayAfter = drRow ? realms.run(realms.get(R), function () {
       return rights.ownerMayRun(drRow);
@@ -795,10 +816,11 @@ function childMain() {
          'F11. a realm\'s own Admin Write is issued both report scopes in ' +
          'that realm', tRealm.scope);
     r = await call(port, 'GET', realmApi, tRealm.token);
-    note(r.status === 200, 'F12. and reaches that realm\'s report API',
+    note(r.status === HttpStatus.OK,
+         'F12. and reaches that realm\'s report API',
          brief(r));
     r = await call(port, 'GET', '/report-api', tRealm.token);
-    note(r.status === 401,
+    note(r.status === HttpStatus.UNAUTHORIZED,
          'F13. and is believed in no other realm', brief(r));
 
     server.close();
@@ -824,7 +846,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   AG_ROOT: ROOT, AG_OUT: out }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT

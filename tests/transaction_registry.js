@@ -21,6 +21,7 @@
 const log = require('bunyan').createLogger({
   name: 'transaction_registry',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const crypto = require('../common/crypto');
 const Transactions = require('../common/transactions').Transactions;
@@ -149,7 +150,7 @@ function response() {
   log.debug("Entering response().");
   const listeners = {};
   const res = {
-    statusCode: 200,
+    statusCode: HttpStatus.OK,
     headers: {},
     once: function (event, fn) {
       listeners[event] = fn;
@@ -349,13 +350,13 @@ async function run(t) {
   const replay = capture();
   t.equal(await redeem(reg, sub, id, response(), replay), false,
     '1g. a second redeem does not run the handler');
-  t.equal(replay.status, 409, '1h. the loser is 409',
+  t.equal(replay.status, HttpStatus.CONFLICT, '1h. the loser is 409',
     String(replay.status));
   t.equal(replay.code, 'STS-TXN-0010',
     '1i. coded STS-TXN-0010, the same answer as a concurrent loser');
   t.equal(replay.extra.error, 'transaction_replay',
     '1j. the class is transaction_replay');
-  res.statusCode = 200;
+  res.statusCode = HttpStatus.OK;
   res.finish();
   await flush();
   const view = await reg.statusOf({
@@ -376,7 +377,7 @@ async function run(t) {
   const safeBox = capture();
   t.equal(await reg.enforce(enforceInput(safeSub, safeId, response(),
     safeBox, 'GET')), false, '2a. GET does not redeem');
-  t.equal(safeBox.status, 405, '2b. GET is 405');
+  t.equal(safeBox.status, HttpStatus.METHOD_NOT_ALLOWED, '2b. GET is 405');
   t.equal(safeBox.code, 'STS-TXN-0015', '2c. coded STS-TXN-0015');
   t.equal(await redeem(reg, safeSub, safeId, response(), capture()),
     true, '2d. the same identifier still redeems on POST');
@@ -391,7 +392,8 @@ async function run(t) {
   const after = capture();
   t.equal(await redeem(reg, revSub, rev.body.transactionId, response(),
     after), false, '3b. a revoked identifier does not redeem');
-  t.equal(after.status, 400, '3c. revoke-then-redeem is 400');
+  t.equal(after.status, HttpStatus.BAD_REQUEST,
+          '3c. revoke-then-redeem is 400');
   t.equal(after.code, 'STS-TXN-0011', '3d. coded STS-TXN-0011');
   t.equal(after.extra.error, 'transaction_revoked',
     '3e. the class is transaction_revoked');
@@ -401,7 +403,7 @@ async function run(t) {
     body: { statusHandle: crypto.randomBytes(32).toString('base64url') }
   });
   t.equal(unknown.ok, false, '4a. an unknown handle is not a view');
-  t.equal(unknown.status, 404, '4b. and is 404');
+  t.equal(unknown.status, HttpStatus.NOT_FOUND, '4b. and is 404');
   t.equal(unknown.code, 'STS-TXN-0017', '4c. coded STS-TXN-0017');
 
   const exp = new Transactions(memoryDeps());
@@ -442,7 +444,8 @@ async function run(t) {
   const stone = capture();
   t.equal(await redeem(tomb, tombSub, kept.body.transactionId, response(),
     stone), false, '6c. the tombstone does not redeem');
-  t.equal(stone.status, 409, '6d. a later redeem is still a replay');
+  t.equal(stone.status, HttpStatus.CONFLICT,
+          '6d. a later redeem is still a replay');
   t.equal(stone.code, 'STS-TXN-0010', '6e. coded STS-TXN-0010');
 
   const capped = new Transactions(memoryDeps({
@@ -453,7 +456,8 @@ async function run(t) {
   const two = await capped.create(createInput(capSub + '-2'));
   t.equal(one.ok, true, '7a. one live identifier is within a cap of 1');
   t.equal(two.ok, false, '7b. the next create is refused');
-  t.equal(two.status, 503, '7c. the live cap is 503');
+  t.equal(two.status, HttpStatus.SERVICE_UNAVAILABLE,
+          '7c. the live cap is 503');
   t.equal(two.code, 'STS-TXN-0002', '7d. coded STS-TXN-0002');
 
   const pending = new Transactions(memoryDeps());
@@ -487,7 +491,7 @@ async function run(t) {
   const gone = await reg.statusOf({
     caller: caller(sub), body: { statusHandle: handle }
   });
-  t.equal(gone.status, 404,
+  t.equal(gone.status, HttpStatus.NOT_FOUND,
     '9. resetForTests drops the map, and status is unknown');
 
   const closed = new Transactions(memoryDeps(null, true));
@@ -496,7 +500,8 @@ async function run(t) {
   t.equal(await closed.enforce(enforceInput('urn:uuid:txn-closed', dummy,
     response(), denied)), false,
     '10a. a worker with no redeem method does not redeem');
-  t.equal(denied.status, 503, '10b. fail closed is 503');
+  t.equal(denied.status, HttpStatus.SERVICE_UNAVAILABLE,
+          '10b. fail closed is 503');
   t.equal(denied.code, 'STS-TXN-0014', '10c. coded STS-TXN-0014');
   t.equal(denied.extra.error, 'transaction_unavailable',
     '10d. the class is transaction_unavailable');
@@ -509,7 +514,7 @@ async function run(t) {
     bound.body.transactionId, response(), wrong, 'POST',
     'jti-not-this-session')), false,
     '11b. a token from another sign-on session does not redeem');
-  t.equal(wrong.status, 403, '11c. the other session is 403');
+  t.equal(wrong.status, HttpStatus.FORBIDDEN, '11c. the other session is 403');
   t.equal(wrong.code, 'STS-TXN-0012', '11d. coded STS-TXN-0012');
   t.equal(wrong.extra.error, 'transaction_context',
     '11e. the class is transaction_context');
@@ -523,7 +528,7 @@ async function run(t) {
   });
   t.equal(bare.ok, false,
     '11g. create with no sign-on session writes nothing');
-  t.equal(bare.status, 403, '11h. that create is 403');
+  t.equal(bare.status, HttpStatus.FORBIDDEN, '11h. that create is 403');
   t.equal(bare.code, 'STS-TXN-0004', '11i. coded STS-TXN-0004');
 
   const opSub = 'urn:uuid:txn-operation';
@@ -534,7 +539,8 @@ async function run(t) {
     response(), otherKind, 'POST', undefined,
     'postTransactionsProbeNavigation')), false,
     '12b. the navigation probe does not redeem an api identifier');
-  t.equal(otherKind.status, 403, '12c. the other operation is 403');
+  t.equal(otherKind.status, HttpStatus.FORBIDDEN,
+          '12c. the other operation is 403');
   t.equal(otherKind.code, 'STS-TXN-0013',
     '12d. a different kind is STS-TXN-0013');
   t.equal(otherKind.extra.error, 'transaction_type',
@@ -548,7 +554,7 @@ async function run(t) {
   t.equal(await redeem(reg, opSub, forOp.body.transactionId,
     response(), otherOp), false,
     '12g. the same kind on another operation does not redeem');
-  t.equal(otherOp.status, 403, '12h. that operation is 403');
+  t.equal(otherOp.status, HttpStatus.FORBIDDEN, '12h. that operation is 403');
   t.equal(otherOp.code, 'STS-TXN-0012', '12i. coded STS-TXN-0012');
   t.equal(otherOp.extra.error, 'transaction_context',
     '12j. the class is transaction_context');
@@ -579,7 +585,8 @@ async function checkTheRealmCap(t) {
   const a2 = await reg.create(createInput('urn:uuid:cap-a2', 'acme'));
   const a3 = await reg.create(createInput('urn:uuid:cap-a3', 'acme'));
   t.check(a1.ok && a2.ok, '13a. two creates fill a realm cap of 2');
-  t.equal(a3.status, 503, '13b. the third in that realm is 503');
+  t.equal(a3.status, HttpStatus.SERVICE_UNAVAILABLE,
+          '13b. the third in that realm is 503');
   t.equal(a3.code, 'STS-TXN-0002', '13c. coded STS-TXN-0002');
   t.check(Number(a3.retryAfterS) > 0, '13d. with a Retry-After',
     String(a3.retryAfterS));
@@ -646,7 +653,7 @@ async function checkTheClose(t) {
       row.errorCode === 'STS-TXN-0026';
   }), '14d. audited as transaction.retired, STS-TXN-0026',
   JSON.stringify(rows));
-  res.statusCode = 200;
+  res.statusCode = HttpStatus.OK;
   res.finish();
   await flush();
   const still = await reg.statusOf({
@@ -659,7 +666,7 @@ async function checkTheClose(t) {
   const res2 = response();
   await redeem(reg, sub2, made2.body.transactionId, res2, capture());
   const mark = AUDITED.length;
-  res2.statusCode = 204;
+  res2.statusCode = HttpStatus.NO_CONTENT;
   res2.finish();
   await flush();
   const view2 = await reg.statusOf({
@@ -829,7 +836,7 @@ async function checkTheCookieSession(t) {
     body: { operation: 'postAuthnTransactionsProbe', type: 'api' },
     req: request()
   });
-  t.equal(none.status, 403,
+  t.equal(none.status, HttpStatus.FORBIDDEN,
     '18i. a browser with no session is refused before a row is stored');
   log.debug("Leaving checkTheCookieSession().");
 }

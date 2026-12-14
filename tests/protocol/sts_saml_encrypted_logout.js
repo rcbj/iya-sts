@@ -38,6 +38,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_saml_encrypted_logout");
 const S = require("./saml_wire_kit.js").samlKit(K);
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const XENC = "http://www.w3.org/2001/04/xmlenc#";
@@ -150,7 +151,8 @@ async function test() {
   K.check("K1. product: an EncryptedID whose key is wrapped with rsa-1_5 is " +
           "refused 400 (STS-KEYS-0070), not the generic STS-SAML-0020",
   function () {
-    assert.strictEqual(got.answer.status, 400, K.shown(got.answer));
+    assert.strictEqual(got.answer.status, HttpStatus.BAD_REQUEST, K.shown(got
+      .answer));
     assert.ok(got.rose >= 1, "no STS-KEYS-0070 row");
     assert.strictEqual(generic, 0);
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(got.answer.text));
@@ -159,15 +161,17 @@ async function test() {
                    "STS-KEYS-0070");
   K.check("K2. product: the same NameID under rsa-oaep is decrypted and " +
           "answered with a LogoutResponse", function () {
-    assert.ok(got.answer.status === 303 || got.answer.status === 302 ||
-              got.answer.status === 200, K.shown(got.answer));
+    assert.ok(got.answer.status === HttpStatus.SEE_OTHER || got.answer
+      .status === HttpStatus.FOUND ||
+              got.answer.status === HttpStatus.OK, K.shown(got.answer));
     assert.strictEqual(got.rose, 0);
   });
   got = await send(d, encryptedId("sel-alice", d.certPem, "rsa-1_5"),
                    "STS-KEYS-0070");
   K.check("K3. development: rsa-1_5 is unwrapped, no STS-KEYS-0070",
           function () {
-            assert.ok(got.answer.status < 400, K.shown(got.answer));
+            assert.ok(got.answer.status < HttpStatus.BAD_REQUEST, K.shown(got
+              .answer));
             assert.strictEqual(got.rose, 0);
           });
   for (const w of [d, p]) {
@@ -176,7 +180,8 @@ async function test() {
     K.check("K4 (" + (w === p ? "product" : "development") + "). an " +
             "EncryptedID that decrypts under no key of the realm is 400, " +
             "STS-SAML-0020", function () {
-      assert.strictEqual(got.answer.status, 400, K.shown(got.answer));
+      assert.strictEqual(got.answer.status, HttpStatus.BAD_REQUEST, K.shown(got
+        .answer));
       assert.ok(got.rose >= 1);
     });
   }

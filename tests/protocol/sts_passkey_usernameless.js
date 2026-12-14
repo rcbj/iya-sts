@@ -56,6 +56,7 @@ const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const fixtures = require("./oauth_fixtures.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -532,7 +533,8 @@ async function withoutAUsername(s, credential) {
     { credential: credential ? JSON.stringify(credential) : "" },
     { cookie: s.b.cookie, csrf: s.opened.csrf });
   s.b.cookie = answer.cookie;
-  const r = { status: answer.next === "redirect" ? 303 : answer.status,
+  const r = { status: answer.next === "redirect" ? HttpStatus.SEE_OTHER : answer
+    .status,
               location: answer.location, answer: answer,
               text: answer.errors.join(" ") ||
                     JSON.stringify(answer.json) };
@@ -563,7 +565,8 @@ async function registerThePasskey(authenticator) {
     attributes: { cn: "Passkey Person " + PERSON, givenName: "Passkey",
                   sn: PERSON, displayName: "Passkey Person " + PERSON,
                   mail: PERSON + "@passkey-nouser.test" } });
-  assert.ok(created.status === 200 || created.status === 201,
+  assert.ok(created.status === HttpStatus.OK || created
+    .status === HttpStatus.CREATED,
     "creating " + PERSON + " answered " + created.status + " " +
     String(created.raw).slice(0, 300));
   const issued = await call("POST", "/users/issue-activation",
@@ -573,7 +576,7 @@ async function registerThePasskey(authenticator) {
                                (issued.body.activationUrl
                                  ? base + issued.body.activationUrl : ""))) ||
               "";
-  assert.ok(issued.status === 200 && url,
+  assert.ok(issued.status === HttpStatus.OK && url,
     "issuing an activation link answered " + issued.status + " " +
     String(issued.raw).slice(0, 300));
   // THE ACTIVATION PAGE IS THE STATIC PORTAL'S since #568: drawn for
@@ -599,7 +602,8 @@ async function registerThePasskey(authenticator) {
            enrolment_id: hidden(armed.text, "enrolment_id"),
            credential: JSON.stringify(authenticator.register(
              attr(armed.text, "challenge"), handle)) }));
-  assert.ok(done.status === 200 && /Your account is ready/.test(done.text),
+  assert.ok(done.status === HttpStatus.OK && /Your account is ready/.test(done
+    .text),
     "the activation did not finish: " + done.status + " " +
     String(done.text).slice(0, 300));
   const users = await call("GET", "/users?user=" + encodeURIComponent(PERSON));
@@ -645,7 +649,8 @@ async function signingInWithNoUsername(authenticator) {
         "the account — and the session records amr [\"hwk\",\"user\"] and " +
         "acr \"mfa\": the key and the verification that unlocked it",
     function () {
-      assert.ok(r.status === 302 || r.status === 303,
+      assert.ok(r.status === HttpStatus.FOUND || r
+        .status === HttpStatus.SEE_OTHER,
         "the sign-in answered " + r.status + " " +
         String(r.text).slice(0, 400));
       assert.ok(/oauth2\/authorize/.test(r.location),
@@ -729,7 +734,8 @@ async function activatedWith(person, authenticator) {
                                (issued.body.activationUrl
                                  ? base + issued.body.activationUrl : ""))) ||
               "";
-  assert.ok(issued.status === 200 && url, "issuing " + person + "'s " +
+  assert.ok(issued.status === HttpStatus.OK && url, "issuing " + person +
+            "'s " +
     "activation link answered " + issued.status);
   // THE ACTIVATION PAGE IS THE STATIC PORTAL'S since #568: drawn for
   // nobody from its `/account-api` operation (`portalPages()`).
@@ -766,7 +772,8 @@ async function syncedPasskeys(deviceBound) {
   let done = await activatedWith(person, syncedKey);
   check("WHILE backupEligibility IS allow (the default) A SYNCED PASSKEY " +
         "REGISTERS", function () {
-    assert.ok(done.status === 200 && /Your account is ready/.test(done.text),
+    assert.ok(done.status === HttpStatus.OK && /Your account is ready/.test(done
+      .text),
       "the activation answered " + done.status + " " +
       String(done.text).slice(0, 300));
   });
@@ -785,7 +792,7 @@ async function syncedPasskeys(deviceBound) {
                            userDisplayName: "", rpNameExtras: "none",
                            credentialLabel: "", aggregateDevices: true,
                            postQuantumRequired: "off" });
-  assert.ok(set.status === 200 && set.body && set.body.ok !== false,
+  assert.ok(set.status === HttpStatus.OK && set.body && set.body.ok !== false,
     "disallowing synced passkeys answered " + set.status + " " +
     String(set.raw).slice(0, 300));
   const before = await codeCount("STS-AUTHN-0313");
@@ -807,7 +814,8 @@ async function syncedPasskeys(deviceBound) {
   r = await withoutAUsername(s, deviceBound.assert(
     s.challenge));
   check("while the device-bound key from A still signs in", function () {
-    assert.ok(r.status === 302 || r.status === 303,
+    assert.ok(r.status === HttpStatus.FOUND || r
+      .status === HttpStatus.SEE_OTHER,
       "it answered " + r.status + " " + String(r.text).slice(0, 300));
   });
   done = await activatedWith(usernameFor("passkey-synced2"),
@@ -828,7 +836,7 @@ async function test() {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id: REALM, domain: DOMAIN,
                            name: "usernameless passkeys (#474)" }) });
-  assert.strictEqual(made.status, 200, "creating the realm " + REALM +
+  assert.strictEqual(made.status, HttpStatus.OK, "creating the realm " + REALM +
     " answered " + made.status + " " + (await made.text()).slice(0, 300));
   await fixtures.publicClient(api, CLIENT, [REDIRECT]);
   const authenticator = makeAuthenticator();
@@ -850,7 +858,7 @@ async function test() {
                            userDisplayName: "", rpNameExtras: "none",
                            credentialLabel: "", aggregateDevices: true,
                            postQuantumRequired: "off" });
-  assert.ok(set.status === 200 && set.body && set.body.ok !== false,
+  assert.ok(set.status === HttpStatus.OK && set.body && set.body.ok !== false,
     "setting usernameless sign-in to " + allow + " in " + REALM + "'s " +
     "passkey policy answered " + set.status + " " +
     String(set.raw).slice(0, 300));

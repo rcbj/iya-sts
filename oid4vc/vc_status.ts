@@ -105,6 +105,7 @@ import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 import vcDataIntegrity = require('./vc_data_integrity');
 // The wallet compatibility mode (#657).
 import VcAlgorithms = require('./vc_algorithms');
+import HttpStatus = require('../common/http_status');
 
 type RouteApp = typeof app;
 
@@ -1821,7 +1822,8 @@ class VcStatus {
                'and is not published as one here: ' + e.message);
       if (!res.headersSent) {
         errorCodes.mark(res, errorCodes.codeOf(e) || 'STS-VC-0189');
-        res.status(406).set('Vary', 'Accept').type('text/plain')
+        res.status(HttpStatus.NOT_ACCEPTABLE)
+          .set('Vary', 'Accept').type('text/plain')
           .send('This issuer publishes its Token Status List as ' +
                 JWT_TYPE + ' only: the algorithm its credentials are ' +
                 'signed with is not signed as a CWT here.\n');
@@ -1837,7 +1839,7 @@ class VcStatus {
       log.warn(errorCodes.tag(code) + 'vc_status: ' + e.message);
       if (!res.headersSent) {
         errorCodes.mark(res, code);
-        res.status(404).type('text/plain')
+        res.status(HttpStatus.NOT_FOUND).type('text/plain')
           .send('This issuer publishes no mdoc status list signed in that ' +
                 'algorithm.\n');
       }
@@ -1848,7 +1850,8 @@ class VcStatus {
               'could not be served: ' + ((e && (e.stack || e.message)) || e));
     if (!res.headersSent) {
       errorCodes.mark(res, 'STS-VC-0076');
-      res.status(500).type('text/plain').send('The status list could not ' +
+      res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('text/plain')
+        .send('The status list could not ' +
                                               'be built.\n');
     }
     log.debug("Leaving VcStatus.failed().");
@@ -1862,7 +1865,8 @@ class VcStatus {
     log.debug("Entering VcStatus.historical().");
     if (req.query && req.query.time !== undefined) {
       errorCodes.mark(res, 'STS-VC-0077');
-      res.status(501).type('text/plain').send('This issuer keeps no ' +
+      res.status(HttpStatus.NOT_IMPLEMENTED).type('text/plain')
+        .send('This issuer keeps no ' +
         'historical status lists (draft-ietf-oauth-status-list section ' +
         '8.4).\n');
       log.debug("Leaving VcStatus.historical(). Refused.");
@@ -1931,7 +1935,7 @@ class VcStatus {
          accept.indexOf(CWT_TYPE) < accept.indexOf(JWT_TYPE));
       const work = cwt ? self.tslCwt(req) : self.tslJwt(req);
       work.then(function (token: any) {
-        res.status(200).set('Content-Type', cwt ? CWT_TYPE : JWT_TYPE)
+        res.status(HttpStatus.OK).set('Content-Type', cwt ? CWT_TYPE : JWT_TYPE)
           .set('Cache-Control', 'max-age=' + self.ttlSeconds())
           .set('Vary', 'Accept')
           .send(token);
@@ -1949,7 +1953,7 @@ class VcStatus {
         return;
       }
       self.tslMdocCwt(req).then(function (token: any) {
-        res.status(200).set('Content-Type', CWT_TYPE)
+        res.status(HttpStatus.OK).set('Content-Type', CWT_TYPE)
           .set('Cache-Control', 'max-age=' + self.ttlSeconds())
           .set('Vary', 'Accept')
           .send(token);
@@ -1962,7 +1966,7 @@ class VcStatus {
     });
     app.get(AGGREGATION_PATH, function (req, res) {
       log.debug('Entering GET ' + AGGREGATION_PATH + '.');
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
         .set('Cache-Control', 'max-age=' + self.ttlSeconds())
         .send(JSON.stringify({
           status_lists: [self.tslUri(self.deps.baseUrlOf(req))] }));
@@ -1973,7 +1977,8 @@ class VcStatus {
       const purpose = String(req.params.purpose || '');
       if (PURPOSES.indexOf(purpose) < 0) {
         self.deps.errorCodes.mark(res, 'STS-VC-0078');
-        res.status(404).type('text/plain').send('This issuer publishes ' +
+        res.status(HttpStatus.NOT_FOUND).type('text/plain')
+          .send('This issuer publishes ' +
           'Bitstring Status Lists for ' + PURPOSES.join(' and ') + '.\n');
         log.debug('Leaving GET ' + BITSTRING_PATH + '/:purpose. Unknown.');
         return;
@@ -1984,7 +1989,7 @@ class VcStatus {
         ? self.bitstringJwt(req, purpose)
         : self.bitstringLdp(req, purpose);
       work.then(function (body: any) {
-        res.status(200)
+        res.status(HttpStatus.OK)
           .set('Content-Type', form === 'jwt' ? VC_JWT_TYPE : form)
           .set('Cache-Control', 'max-age=' + self.ttlSeconds())
           .set('Vary', 'Accept')

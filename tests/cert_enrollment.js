@@ -64,6 +64,7 @@ const revocation = require('../common/pki_revocation');
 
 const log = require('bunyan').createLogger({ name: 'cert_enrollment',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const RUN = nodeCrypto.randomBytes(3).toString('hex');
 const ALICE = 'ce-alice-' + RUN;
@@ -731,7 +732,7 @@ async function checkEabLock(t) {
     return one.ok ? 'ok' : codeOf(one);
   }).sort().join(',');
   t.check(codes === 'STS-PKI-0317,ok' && both.every(function (one) {
-    return one.ok || one.status === 429;
+    return one.ok || one.status === HttpStatus.TOO_MANY_REQUESTS;
   }), 'two EAB creates for one entry at once: one is made and the other ' +
       'refused STS-PKI-0317 (429)', codes);
   const after = await core.createEabHeld({ target: entry, createdBy: 'test' });
@@ -1008,10 +1009,11 @@ function checkMonitorAndSource(t) {
   t.log.info('=== 9. counters, and the directory withholds the secrets ===');
   monitor.resetForTests('est');
   monitor.record('est', { operation: 'simpleenroll', outcome: 'issued',
-                          status: 200, profile: 'tls-client',
+                          status: HttpStatus.OK, profile: 'tls-client',
                           principal: ALICE, serialHex: 'aa' });
   monitor.record('est', { operation: 'simpleenroll', outcome: 'refused',
-                          status: 403, errorCode: 'STS-ENROLL-0021',
+                          status: HttpStatus.FORBIDDEN, errorCode:
+                            'STS-ENROLL-0021',
                           principal: BOB });
   monitor.record('nonsense', { operation: 'x' });
   const snap = monitor.snapshot('est');

@@ -62,6 +62,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'answer_after_commit',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const CHILD_FLAG = 'STS_ANSWER_AFTER_COMMIT_CHILD';
 
@@ -583,7 +584,7 @@ async function theApp(t, state) {
     state.directory += 1;
     res.cookie('aac', 'a-session-the-store-does-not-hold');
     log.debug("Leaving the test write route.");
-    res.redirect(302, '/somewhere/that/assumes/the/write');
+    res.redirect(HttpStatus.FOUND, '/somewhere/that/assumes/the/write');
   });
   app.get('/test/aac/read', function (req, res) {
     log.debug("Entering the test read route.");
@@ -605,13 +606,22 @@ async function theApp(t, state) {
   const port = server.address().port;
   try {
     // 1. A WRITE WHOSE COMMIT LANDS: nothing is answered before it does.
+    // The commit is asked only after the route runs, and this server's
+    // first request prepares the realm's key set before that
+    // (common/app.js). On the unit runner that preparation was still going
+    // at 600ms (run 49239933173): no commit had been asked and the client
+    // had nothing, the same shape as a handler that never reached the
+    // barrier. Wait for the ask. A unit parked on another unit is refused
+    // at persistence.unitDependencyWaitMs (5s) without one, so this bound
+    // still fails that case.
     let answered = null;
     const pending = request(port, 'POST', '/test/aac/write')
       .then(function (r) {
         answered = r;
         return r;
       });
-    for (let i = 0; i < 50 && !state.commits.length; i += 1) {
+    const askBy = Date.now() + 15000;
+    while (!state.commits.length && Date.now() < askBy) {
       await sleep(10);
     }
     await sleep(100);
@@ -623,7 +633,7 @@ async function theApp(t, state) {
     const releasedAt = Date.now();
     state.commits[0].resolve([{ written: true }, { written: false }]);
     const landed = await pending;
-    t.check(landed.status === 302 &&
+    t.check(landed.status === HttpStatus.FOUND &&
             /assumes\/the\/write/.test(String(landed.headers.location)) &&
             landed.at >= releasedAt,
             'B: and once it lands the handler\'s own answer goes out',
@@ -646,7 +656,7 @@ async function theApp(t, state) {
     } catch (e) {
       log.debug("Caught in theApp(): " + ((e && e.message) || e));
     }
-    t.check(refused.status === 503,
+    t.check(refused.status === HttpStatus.SERVICE_UNAVAILABLE,
             'B: A WRITE WHOSE COMMIT FAILED IS ANSWERED 503, not the 302 its ' +
             'handler wrote (testidp: 204s whose deletes were lost)',
             String(refused.status));
@@ -668,7 +678,7 @@ async function theApp(t, state) {
     // 3. A READ: answered at once, no commit asked for.
     state.commits.length = 0;
     const read = await request(port, 'GET', '/test/aac/read');
-    t.check(read.status === 200 && state.commits.length === 0,
+    t.check(read.status === HttpStatus.OK && state.commits.length === 0,
             'B: a request that wrote nothing is answered at once',
             JSON.stringify({ status: read.status,
                              commits: state.commits.length }));
@@ -677,7 +687,7 @@ async function theApp(t, state) {
     // first the control: with nothing waiting, the same request is answered
     // at once.
     const control = await request(port, 'POST', '/test/aac/noop');
-    t.check(control.status === 200 && state.commits.length === 0,
+    t.check(control.status === HttpStatus.OK && state.commits.length === 0,
             'B: THE CONTROL — a writing method that changed nothing, with no ' +
             'refused write waiting, is answered at once',
             JSON.stringify({ status: control.status,
@@ -685,14 +695,15 @@ async function theApp(t, state) {
     state.backlog = true;
     state.autoAnswer = [{ written: false, error: 'still refusing' }];
     const noop = await request(port, 'POST', '/test/aac/noop');
-    t.check(state.commits.length === 1 && noop.status === 503,
+    t.check(state.commits.length === 1 && noop
+      .status === HttpStatus.SERVICE_UNAVAILABLE,
             'B: while a refused write waits for its retry, a writing request ' +
             'that changed nothing itself is held for it too — the retry of a ' +
             'DELETE answered 503 must not be told 404 "done" before the ' +
             'store holds the delete', JSON.stringify({
               commits: state.commits.length, status: noop.status }));
     const readDuring = await request(port, 'GET', '/test/aac/read');
-    t.check(readDuring.status === 200 && state.commits.length === 1,
+    t.check(readDuring.status === HttpStatus.OK && state.commits.length === 1,
             'B: and a read is still answered from memory at once',
             JSON.stringify({ status: readDuring.status,
                              commits: state.commits.length }));
@@ -711,7 +722,8 @@ async function theApp(t, state) {
                               { written: true,
                                 lost: ['the setting "b"'] }]);
     const lostAnswer = await lostP;
-    t.check(lostAnswer.status === 500 && !lostAnswer.headers.location &&
+    t.check(lostAnswer.status === HttpStatus.INTERNAL_SERVER_ERROR &&
+            !lostAnswer.headers.location &&
             !lostAnswer.headers['set-cookie'] &&
             !lostAnswer.headers['retry-after'] &&
             /server_error/.test(lostAnswer.text) &&

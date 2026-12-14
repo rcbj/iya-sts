@@ -22,6 +22,7 @@ const keys = require('../../common/crypto_impl/key_material');
 
 const log = require('bunyan').createLogger({ name: 'trust_kit',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../../common/http_status');
 
 const DAY = 86400000;
 // One key per run, shared by every certificate that does not ask for its own:
@@ -180,11 +181,11 @@ function crlServer() {
   const server = http.createServer(function (req, res) {
     const body = routes[req.url];
     if (!body) {
-      res.writeHead(404);
+      res.writeHead(HttpStatus.NOT_FOUND);
       res.end();
       return;
     }
-    res.writeHead(200, { 'content-type': 'application/pkix-crl' });
+    res.writeHead(HttpStatus.OK, { 'content-type': 'application/pkix-crl' });
     res.end(body);
   });
   log.debug("Leaving crlServer().");

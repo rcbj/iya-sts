@@ -56,6 +56,7 @@ const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const authnSignin = require("./authn_signin");
 const testPeer = require("./test_peer.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -151,7 +152,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -234,13 +235,15 @@ async function signIn(realm) {
     code_challenge: nodeCrypto.createHash("sha256").update(verifier)
       .digest("base64url"),
     code_challenge_method: "S256" }));
-  assert.ok((r.status === 302 || r.status === 303) &&
+  assert.ok((r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
             /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location),
             "the authorization endpoint should send the browser to sign in; " +
             "it answered " + r.status + " " + r.location);
   r = await authnSignin.signInWithJar(rb, r.location,
     { action: "login", username: PERSON, password: PASSWORD }, b.jar);
-  for (let hops = 0; hops < 6 && (r.status === 302 || r.status === 303) &&
+  for (let hops = 0; hops < 6 && (r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
        !urls.isAt(r.location, REDIRECT); hops++) {
     r = await b.go("GET", r.location);
   }
@@ -253,7 +256,7 @@ async function signIn(realm) {
     { "Content-Type": "application/x-www-form-urlencoded",
       Authorization: "Basic " + Buffer.from(APP + ":" + SECRET)
         .toString("base64") });
-  assert.ok(t.status === 200 && t.json.id_token,
+  assert.ok(t.status === HttpStatus.OK && t.json.id_token,
             "the token endpoint: " + t.status + " " + t.text.slice(0, 300));
   log.debug("Leaving signIn().");
   return { browser: b, idToken: t.json.id_token,

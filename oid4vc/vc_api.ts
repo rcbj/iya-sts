@@ -114,6 +114,7 @@ import vcStatus = require('./vc_status');
 import vcJoseCose = require('./vc_jose_cose');
 import vcDidResolver = require('./vc_did_resolver');
 import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
+import HttpStatus = require('../common/http_status');
 
 type RouteApp = typeof app;
 
@@ -493,8 +494,8 @@ class VcApi {
     const { log } = this.deps;
     log.debug("Entering VcApi.send(). " + status);
     res.set('Cache-Control', 'no-store');
-    if (status === 204) {
-      res.status(204).end();
+    if (status === HttpStatus.NO_CONTENT) {
+      res.status(HttpStatus.NO_CONTENT).end();
     } else {
       res.status(status).type('application/json')
         .send(JSON.stringify(body, null, 2));
@@ -537,21 +538,23 @@ class VcApi {
         body = JSON.parse(String(body || '{}'));
       } catch (e) {
         log.debug("Caught in VcApi.readBody(): " + ((e && e.message) || e));
-        this.refuse(res, 400, 'STS-VC-0108', 'The request body is not ' +
+        this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0108',
+                    'The request body is not ' +
                     'JSON: ' + String((e && e.message) || e));
         log.debug("Leaving VcApi.readBody(). Not JSON.");
         return null;
       }
     }
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      this.refuse(res, 400, 'STS-VC-0108', 'The request body is not a JSON ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0108',
+                  'The request body is not a JSON ' +
                   'object.');
       log.debug("Leaving VcApi.readBody(). Not an object.");
       return null;
     }
     const checked = checkDocument(body, 'VC-API request', { maxDepth: 32 });
     if (!checked.ok) {
-      this.refuse(res, 400, 'STS-VC-0108', checked.detail);
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0108', checked.detail);
       log.debug("Leaving VcApi.readBody(). Refused by the document check.");
       return null;
     }
@@ -580,7 +583,8 @@ class VcApi {
       log.debug("Leaving VcApi.served(). On.");
       return true;
     }
-    this.refuse(res, 501, 'STS-VC-0120', 'The W3C VC API is turned off in ' +
+    this.refuse(res, HttpStatus.NOT_IMPLEMENTED, 'STS-VC-0120',
+                'The W3C VC API is turned off in ' +
                 'this realm (vcApi.enabled).');
     log.debug("Leaving VcApi.served(). Off.");
     return false;
@@ -638,7 +642,8 @@ class VcApi {
       res.set('WWW-Authenticate', 'Bearer error="' +
               (scopes.indexOf(scope) < 0 ? 'insufficient_scope' :
                'invalid_token') + '", scope="' + scope + '"');
-      this.refuse(res, scopes.indexOf(scope) < 0 ? 403 : 401, 'STS-VC-0101',
+      this.refuse(res, scopes.indexOf(scope) < 0 ? HttpStatus.FORBIDDEN :
+                                      HttpStatus.UNAUTHORIZED, 'STS-VC-0101',
                   'Refused: ' + why + '.');
       log.debug("Leaving VcApi.admitted(). " + why);
       return false;
@@ -648,7 +653,8 @@ class VcApi {
                                        maxPerWindow());
     if (!within.ok) {
       res.set('Retry-After', String(within.retryAfterS));
-      this.refuse(res, 429, 'STS-VC-0121', 'Too many VC API calls. ' +
+      this.refuse(res, HttpStatus.TOO_MANY_REQUESTS, 'STS-VC-0121',
+                  'Too many VC API calls. ' +
                   within.detail + ' The limit is ' + within.limit + ' per ' +
                   'rate-limit window on the ' + within.kind + ' bucket ' +
                   '(vcApi.maxPerWindow).');
@@ -695,7 +701,8 @@ class VcApi {
       });
     }
     if (why) {
-      this.refuse(res, 400, 'STS-VC-0122', 'Refused: ' + why + '.');
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0122', 'Refused: ' +
+                  why + '.');
       log.debug("Leaving VcApi.optionsOf(). " + why);
       return null;
     }
@@ -846,7 +853,8 @@ class VcApi {
     log.debug("Entering VcApi.issue().");
     const issuer = this.issuerFor(String(req.params.issuer || ''));
     if (!issuer) {
-      this.refuse(res, 404, 'STS-VC-0104', 'No issuer "' + req.params.issuer +
+      this.refuse(res, HttpStatus.NOT_FOUND, 'STS-VC-0104', 'No issuer "' + req
+        .params.issuer +
                   '" here; there are ' + Object.keys(ISSUERS).join(', ') +
                   '.');
       log.debug("Leaving VcApi.issue(). Unknown issuer.");
@@ -856,7 +864,8 @@ class VcApi {
     if (unsignable) {
       // error-code: none — the policy's code: STS-KEYS-0186 or STS-KEYS-0282
       // (COSE), or the JOSE list's code or STS-KEYS-0158 (#2685)
-      this.refuse(res, 400, unsignable.code, 'The issuer "' + issuer.name +
+      this.refuse(res, HttpStatus.BAD_REQUEST, unsignable.code, 'The issuer "' +
+                  issuer.name +
                   '" does not sign in this realm: ' + unsignable.message);
       log.debug("Leaving VcApi.issue(). A hybrid issuer that is off.");
       return;
@@ -874,14 +883,16 @@ class VcApi {
     }
     if (!credential || typeof credential !== 'object' ||
         Array.isArray(credential)) {
-      this.refuse(res, 400, 'STS-VC-0102', 'The request names no ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0102',
+                  'The request names no ' +
                   'credential object ({ "credential": {…} }).');
       log.debug("Leaving VcApi.issue(). No credential.");
       return;
     }
     const checked = model.checkCredential(credential, {});
     if (!checked.ok) {
-      this.refuse(res, 400, 'STS-VC-0102', 'This credential does not ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0102',
+                  'This credential does not ' +
         'conform to the data model: ' + checked.problems.map(function (p) {
           return p.where + ': ' + p.message;
         }).join(' '), { problems: checked.problems });
@@ -889,7 +900,8 @@ class VcApi {
       return;
     }
     if (this.issuerIdOf(credential) !== issuer.id) {
-      this.refuse(res, 400, 'STS-VC-0102', 'This issuer signs as ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0102',
+                  'This issuer signs as ' +
                   issuer.id + '; the credential names ' +
                   JSON.stringify(credential.issuer) + ' as its issuer.');
       log.debug("Leaving VcApi.issue(). Another issuer.");
@@ -927,7 +939,7 @@ class VcApi {
     }
     const problem = await this.jsonLdProblem(document);
     if (problem) {
-      this.refuse(res, 400, 'STS-VC-0103', problem);
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0103', problem);
       log.debug("Leaving VcApi.issue(). JSON-LD.");
       return;
     }
@@ -938,7 +950,8 @@ class VcApi {
            options.mandatoryPointers.some(function (p: any) {
              return typeof p !== 'string';
            }))) {
-        this.refuse(res, 400, 'STS-VC-0103', 'options.mandatoryPointers is ' +
+        this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0103',
+                    'options.mandatoryPointers is ' +
                     'an array of JSON pointers.');
         log.debug("Leaving VcApi.issue(). Bad pointers.");
         return;
@@ -966,7 +979,8 @@ class VcApi {
                                                      : undefined });
     } catch (e) {
       log.debug("Caught in VcApi.issue(): " + ((e && e.message) || e));
-      this.refuse(res, 400, 'STS-VC-0103', 'The credential could not be ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0103',
+                  'The credential could not be ' +
                   'secured: ' + String((e && e.message) || e));
       log.debug("Leaving VcApi.issue(). Signing failed.");
       return;
@@ -975,7 +989,7 @@ class VcApi {
       this.remember(secured.id, idx,
                     Date.parse(secured.validUntil || '') || 0);
     }
-    this.send(res, 201, { verifiableCredential: secured });
+    this.send(res, HttpStatus.CREATED, { verifiableCredential: secured });
     log.debug("Leaving VcApi.issue(). Issued by " + issuer.name + ".");
   }
 
@@ -1023,7 +1037,8 @@ class VcApi {
     } catch (e) {
       log.debug("Caught in VcApi.issueEnvelope(): " + ((e && e.message) ||
                                                         e));
-      this.refuse(res, 400, 'STS-VC-0103', 'The credential could not be ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0103',
+                  'The credential could not be ' +
                   'secured: ' + String((e && e.message) || e));
       log.debug("Leaving VcApi.issueEnvelope(). Refused.");
       return;
@@ -1032,7 +1047,7 @@ class VcApi {
       this.remember(document.id, idx,
                     Date.parse(document.validUntil || '') || 0);
     }
-    this.send(res, 201, { verifiableCredential: envelope });
+    this.send(res, HttpStatus.CREATED, { verifiableCredential: envelope });
     log.debug("Leaving VcApi.issueEnvelope().");
   }
 
@@ -1055,7 +1070,8 @@ class VcApi {
     log.debug("Entering VcApi.prove().");
     const holder = this.issuerFor(String(req.params.holder || ''));
     if (!holder) {
-      this.refuse(res, 404, 'STS-VC-0104', 'No holder "' + req.params.holder +
+      this.refuse(res, HttpStatus.NOT_FOUND, 'STS-VC-0104', 'No holder "' + req
+        .params.holder +
                   '" here; there are ' + Object.keys(ISSUERS).join(', ') +
                   '.');
       log.debug("Leaving VcApi.prove(). Unknown holder.");
@@ -1065,7 +1081,8 @@ class VcApi {
     if (unsignable) {
       // error-code: none — the policy's code: STS-KEYS-0186 or STS-KEYS-0282
       // (COSE), or the JOSE list's code or STS-KEYS-0158 (#2685)
-      this.refuse(res, 400, unsignable.code, 'The holder "' + holder.name +
+      this.refuse(res, HttpStatus.BAD_REQUEST, unsignable.code, 'The holder "' +
+                  holder.name +
                   '" does not sign in this realm: ' + unsignable.message);
       log.debug("Leaving VcApi.prove(). A hybrid holder that is off.");
       return;
@@ -1083,7 +1100,8 @@ class VcApi {
     }
     const checked = model.checkPresentation(presentation, {});
     if (!checked.ok) {
-      this.refuse(res, 400, 'STS-VC-0102', 'This presentation does not ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0102',
+                  'This presentation does not ' +
         'conform to the data model: ' + checked.problems.map(function (p) {
           return p.where + ': ' + p.message;
         }).join(' '), { problems: checked.problems });
@@ -1094,7 +1112,8 @@ class VcApi {
       ? presentation.holder
       : (presentation.holder && presentation.holder.id) || '';
     if (named && named !== holder.id) {
-      this.refuse(res, 400, 'STS-VC-0102', 'This holder presents as ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0102',
+                  'This holder presents as ' +
                   holder.id + '; the presentation names ' +
                   JSON.stringify(presentation.holder) + '.');
       log.debug("Leaving VcApi.prove(). Another holder.");
@@ -1128,12 +1147,13 @@ class VcApi {
       }
     } catch (e) {
       log.debug("Caught in VcApi.prove(): " + ((e && e.message) || e));
-      this.refuse(res, 400, 'STS-VC-0103', 'The presentation could not be ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0103',
+                  'The presentation could not be ' +
                   'secured: ' + String((e && e.message) || e));
       log.debug("Leaving VcApi.prove(). Refused.");
       return;
     }
-    this.send(res, 201, { verifiablePresentation: out });
+    this.send(res, HttpStatus.CREATED, { verifiablePresentation: out });
     log.debug("Leaving VcApi.prove(). By " + holder.name + ".");
   }
 
@@ -1471,7 +1491,7 @@ class VcApi {
       issuedCount.miss();
     }
     if (!row || (row.expiresAt && row.expiresAt < now())) {
-      this.refuse(res, 404, 'STS-VC-0107', 'No credential ' +
+      this.refuse(res, HttpStatus.NOT_FOUND, 'STS-VC-0107', 'No credential ' +
                   JSON.stringify(body.credentialId) + ' was issued here ' +
                   'with a status.');
       log.debug("Leaving VcApi.changeStatus(). Unknown credential.");
@@ -1480,7 +1500,8 @@ class VcApi {
     if (cs.type !== 'BitstringStatusListEntry' ||
         (cs.statusPurpose !== 'revocation' &&
          cs.statusPurpose !== 'suspension')) {
-      this.refuse(res, 400, 'STS-VC-0107', 'credentialStatus must be ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0107',
+                  'credentialStatus must be ' +
                   '{ "type": "BitstringStatusListEntry", "statusPurpose": ' +
                   '"revocation" | "suspension" }.');
       log.debug("Leaving VcApi.changeStatus(). Bad request.");
@@ -1493,14 +1514,15 @@ class VcApi {
     const current = status.statusOf(row.idx);
     if (current !== wanted) {
       if (!set && current === vcStatus.VcStatus.INVALID) {
-        this.refuse(res, 400, 'STS-VC-0107', 'A revoked credential stays ' +
+        this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0107',
+                    'A revoked credential stays ' +
                     'revoked.');
         log.debug("Leaving VcApi.changeStatus(). Revocation is final.");
         return;
       }
       status.setStatus(row.idx, wanted, 'the VC-API status endpoint');
     }
-    this.send(res, 200, { credentialId: body.credentialId,
+    this.send(res, HttpStatus.OK, { credentialId: body.credentialId,
       credentialStatus: cs, status: set });
     log.debug("Leaving VcApi.changeStatus().");
   }
@@ -1534,7 +1556,8 @@ class VcApi {
     }
     const pointers = options.selectivePointers;
     if (!vc || typeof vc !== 'object' || Array.isArray(vc)) {
-      this.refuse(res, 400, 'STS-VC-0103', 'A derive request is { ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0103',
+                  'A derive request is { ' +
                   '"verifiableCredential": {…}, "options": { ' +
                   '"selectivePointers": [ JSON pointers ] } }.');
       log.debug("Leaving VcApi.derive(). Malformed.");
@@ -1545,12 +1568,13 @@ class VcApi {
       derived = await di.deriveProof(vc, pointers || []);
     } catch (e) {
       log.debug("Caught in VcApi.derive(): " + ((e && e.message) || e));
-      this.refuse(res, 400, 'STS-VC-0103', 'No proof could be derived: ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0103',
+                  'No proof could be derived: ' +
                   String((e && e.message) || e));
       log.debug("Leaving VcApi.derive(). Refused.");
       return;
     }
-    this.send(res, 201, { verifiableCredential: derived });
+    this.send(res, HttpStatus.CREATED, { verifiableCredential: derived });
     log.debug("Leaving VcApi.derive().");
   }
 
@@ -1575,7 +1599,8 @@ class VcApi {
     log.debug("Entering VcApi.resolveDid().");
     const query = validation.check(req, 'query', RESOLVE_QUERY);
     if (!query.ok) {
-      this.refuse(res, 400, 'STS-VC-0108', 'Refused: ' + query.detail);
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0108', 'Refused: ' +
+                  query.detail);
       log.debug("Leaving VcApi.resolveDid(). The query was refused.");
       return;
     }
@@ -1598,9 +1623,11 @@ class VcApi {
       errorCodes.mark(res, 'STS-VC-0109');
     }
     // error-code: none — marked above when it is a refusal.
-    this.send(res, !error ? 200 : (error === 'notFound' ? 404
+    this.send(res, !error ? HttpStatus.OK : (error === 'notFound' ?
+                                             HttpStatus.NOT_FOUND
       : (error === 'methodNotSupported' ||
-         error === 'representationNotSupported' ? 501 : 400)), out);
+         error === 'representationNotSupported' ? HttpStatus.NOT_IMPLEMENTED :
+           HttpStatus.BAD_REQUEST)), out);
     log.debug("Leaving VcApi.resolveDid(). " + (error || 'resolved'));
   }
 
@@ -1615,7 +1642,8 @@ class VcApi {
     log.debug("Entering VcApi.dereferenceDidUrl().");
     const query = validation.check(req, 'query', DEREFERENCE_QUERY);
     if (!query.ok) {
-      this.refuse(res, 400, 'STS-VC-0108', 'Refused: ' + query.detail);
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0108', 'Refused: ' +
+                  query.detail);
       log.debug("Leaving VcApi.dereferenceDidUrl(). The query was refused.");
       return;
     }
@@ -1628,8 +1656,10 @@ class VcApi {
       errorCodes.mark(res, 'STS-VC-0109');
     }
     // error-code: none — marked above when it is a refusal.
-    this.send(res, !error ? 200 : (error === 'notFound' ? 404
-      : (error === 'methodNotSupported' ? 501 : 400)), out);
+    this.send(res, !error ? HttpStatus.OK : (error === 'notFound' ?
+                                             HttpStatus.NOT_FOUND
+      : (error === 'methodNotSupported' ? HttpStatus.NOT_IMPLEMENTED :
+         HttpStatus.BAD_REQUEST)), out);
     log.debug("Leaving VcApi.dereferenceDidUrl(). " + (error || 'found'));
   }
 
@@ -1642,7 +1672,8 @@ class VcApi {
       errorCodes.mark(res, code);
     }
     // error-code: none — marked above when it is a refusal.
-    this.send(res, result.verified ? 200 : 400, result);
+    this.send(res, result.verified ? HttpStatus.OK : HttpStatus.BAD_REQUEST,
+              result);
     log.debug("Leaving VcApi.answerVerification().");
   }
 

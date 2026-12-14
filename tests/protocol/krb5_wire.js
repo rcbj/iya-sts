@@ -50,6 +50,7 @@ const path = require("path");
 // exceptions the code style asks for.
 const log = require("bunyan").createLogger({ name: "krb5_wire",
   level: process.env.LOG_LEVEL || "info" });
+const HttpStatus = require('../../common/http_status');
 
 // THE SERVICE'S OWN CODEC since #1280 (2026-11-02) — not a vendored parent
 // copy — from the tree this file sits in. A path, rather than
@@ -181,7 +182,7 @@ async function sendProxy(baseUrl, bytes) {
     body: body
   });
   const raw = Buffer.from(await r.arrayBuffer());
-  if (r.status !== 200) {
+  if (r.status !== HttpStatus.OK) {
     log.debug("Leaving sendProxy(). HTTP " + r.status);
     throw new Error("POST " + baseUrl + "/KdcProxy answered " + r.status +
                     ": " + raw.toString("utf8").slice(0, 300));

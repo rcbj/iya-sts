@@ -99,6 +99,7 @@ const cacheRegistry = require('./cache_registry');
 const pki = require('./pki');
 // THE HOLDER'S NAME, DEFINED ONCE (#1827): `common/subject_urn.ts`.
 const SubjectUrn = require('./subject_urn');
+const HttpStatus = require('./http_status');
 // CAEP credential-change when this file changes a person's credential
 // (#145), through `ssf/account_signals.ts` — required LAZILY, when an event
 // is due. This file is loaded from `app.js`'s own chain, before the
@@ -2099,7 +2100,7 @@ async function issueHeld(realmId, spec, lock) {
   const heldNow = heldSerials(scope, purposeId, kind, username);
   if (!heldNow) {
     log.debug("Leaving issueHeld(). The holder index is being filled.");
-    return errorCodes.mark({ ok: false, status: 503,
+    return errorCodes.mark({ ok: false, status: HttpStatus.SERVICE_UNAVAILABLE,
              errorCode: 'STS-PKI-0324',
              errors: ['What this ' + kind + ' holds is being counted for ' +
                       'the first time in this realm, so no ' + purpose.noun +

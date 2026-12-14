@@ -103,6 +103,7 @@ import store = require('./gnap_store');
 // #432 phase 5: who owns an identifier, and what a limit means.
 import ownership = require('./gnap_ownership');
 import AccessLimits = require('../common/access_limits');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -129,11 +130,16 @@ const DIMENSIONS = ['actions', 'locations', 'datatypes', 'privileges'];
 // table does not hold — an operator's own, from a realm's policy — is a
 // refusal of the request (section 3.6's request_denied, 403).
 const ANSWERS: Record<string, { gnapError: string; status: number }> = {
-  'STS-GNAP-0111': { gnapError: 'invalid_flag', status: 400 },
-  'STS-GNAP-0812': { gnapError: 'invalid_request', status: 400 },
-  'STS-GNAP-0813': { gnapError: 'invalid_request', status: 400 },
-  'STS-GNAP-0814': { gnapError: 'invalid_request', status: 400 },
-  'STS-GNAP-0860': { gnapError: 'invalid_request', status: 400 }
+  'STS-GNAP-0111': { gnapError: 'invalid_flag', status:
+    HttpStatus.BAD_REQUEST },
+  'STS-GNAP-0812': { gnapError: 'invalid_request', status:
+    HttpStatus.BAD_REQUEST },
+  'STS-GNAP-0813': { gnapError: 'invalid_request', status:
+    HttpStatus.BAD_REQUEST },
+  'STS-GNAP-0814': { gnapError: 'invalid_request', status:
+    HttpStatus.BAD_REQUEST },
+  'STS-GNAP-0860': { gnapError: 'invalid_request', status:
+    HttpStatus.BAD_REQUEST }
 };
 
 // Who must be asked, least to most demanding (#432 phase 6). No verdict
@@ -219,7 +225,7 @@ class GnapRights {
     const { log, errorCodes } = this.deps;
     log.debug("Entering GnapRights.refusal(). " + code);
     const answer = ANSWERS[code] || { gnapError: 'request_denied',
-                                      status: 403 };
+                                      status: HttpStatus.FORBIDDEN };
     log.debug("Leaving GnapRights.refusal().");
     return errorCodes.mark({ ok: false, why: why,
                              gnapError: answer.gnapError,

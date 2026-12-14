@@ -56,6 +56,7 @@ const urls = require("./url_match.js");
 const authnSignin = require("./authn_signin");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -188,7 +189,7 @@ function api(realm, method, p, payload) {
 async function apiOk(realm, p, payload, what) {
   log.debug("Entering apiOk(). " + p);
   const r = await api(realm, "POST", p, payload);
-  must(r.status === 200 && r.body && r.body.ok !== false,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
        (what || p) + " answered " + r.status + " " + r.raw.slice(0, 400));
   log.debug("Leaving apiOk().");
   return r.body;
@@ -305,7 +306,7 @@ function browser() {
 function sentToSignIn(r) {
   log.debug("Entering sentToSignIn().");
   log.debug("Leaving sentToSignIn().");
-  return (r.status === 302 || r.status === 303) &&
+  return (r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
     /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location);
 }
 
@@ -478,7 +479,7 @@ async function enrolled(who, options) {
     null, { password: PASSWORD });
   const key = k.authenticator(options || {});
   const e = await k.enrol(portal, key, {});
-  must(e.done && e.done.status === 200, "enrolling " + who + ": " +
+  must(e.done && e.done.status === HttpStatus.OK, "enrolling " + who + ": " +
        JSON.stringify(e.done && e.done.json).slice(0, 300));
   log.debug("Leaving enrolled().");
   return key;

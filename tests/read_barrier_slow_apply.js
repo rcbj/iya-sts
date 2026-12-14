@@ -53,6 +53,7 @@ const replication = require('../persistence/persistence_replication');
 
 const log = require('bunyan').createLogger({ name: 'read_barrier_slow_apply',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const sleep = function (ms) {
   log.debug("Entering sleep().");
@@ -269,7 +270,7 @@ async function checkASlowApplyIsWaitedOut(t) {
     const got = await answer;
     const took = Date.now() - began;
     await pulling;
-    t.equal(got.status, 200, 'the request is answered, not refused');
+    t.equal(got.status, HttpStatus.OK, 'the request is answered, not refused');
     t.equal(JSON.parse(got.body || '{}').value, 'scope-declared',
             'WITH THE NEW VALUE: the worker was not stamped current by a ' +
             'round that said `caughtUp: false`',
@@ -309,7 +310,8 @@ async function checkANeverCurrentWorkerIsRefused(t) {
     const began = Date.now();
     const got = await get(front.address().port, '/scim/v2/Users');
     const took = Date.now() - began;
-    t.equal(got.status, 503, 'the request is refused with a 503',
+    t.equal(got.status, HttpStatus.SERVICE_UNAVAILABLE,
+            'the request is refused with a 503',
             'got ' + got.status + ' ' + got.body);
     t.equal(got.retryAfter, '5', 'carrying Retry-After');
     t.check(got.body.indexOf('stale-copy') < 0 && worker.served.length === 0,

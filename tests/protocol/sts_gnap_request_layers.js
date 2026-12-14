@@ -47,6 +47,7 @@
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_gnap_request_layers");
 const G = require("./gnap_wire_kit.js").gnapKit(K);
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -79,7 +80,7 @@ async function refusedBy(code, what, url, doc, opts) {
                        Object.assign({ json: doc }, o.send || {}));
   });
   check(what + " (" + code + ")", function () {
-    assert.strictEqual(coded.answer.status, o.status || 400,
+    assert.strictEqual(coded.answer.status, o.status || HttpStatus.BAD_REQUEST,
                        coded.answer.text);
     if (o.error !== null) {
       assert.strictEqual(G.errorOf(coded.answer), o.error ||
@@ -96,7 +97,7 @@ async function accepted(what, doc) {
   log.debug("Entering accepted().");
   const r = await c.send("POST", h.GRANT, { json: doc });
   check(what, function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
   });
   log.debug("Leaving accepted().");
   return r;
@@ -234,7 +235,8 @@ async function walker() {
     withKey(noProof) }) });
   check("C7. a key with no proof method is refused invalid_request",
         function () {
-    assert.ok(r.status === 400 || r.status === 401, r.text);
+    assert.ok(r.status === HttpStatus.BAD_REQUEST || r
+      .status === HttpStatus.UNAUTHORIZED, r.text);
     assert.ok(/^invalid_/.test(G.errorOf(r)), r.text);
   });
   await refusedBy("STS-GNAP-0007", "C8. a key by value in both jwk and " +
@@ -242,20 +244,20 @@ async function walker() {
                   "section 11.35)", h.GRANT,
                   grant({ client: withKey(Object.assign({}, key,
                     { "cert#S256": "abc" })) }),
-                  { status: 401, error: "invalid_client" });
+                  { status: HttpStatus.UNAUTHORIZED, error: "invalid_client" });
   const noKid = JSON.parse(JSON.stringify(key));
   delete noKid.jwk.kid;
   await refusedBy("STS-GNAP-0012", "C9. a JWK with no kid is refused",
                   h.GRANT, grant({ client: withKey(noKid) }),
-                  { status: 401, error: "invalid_client" });
+                  { status: HttpStatus.UNAUTHORIZED, error: "invalid_client" });
   await refusedBy("STS-GNAP-0001", "C10. an unknown proof method is " +
                   "refused", h.GRANT, grant({ client: withKey(Object.assign(
                     {}, key, { proof: "telepathy" })) }),
-                  { status: 401, error: "invalid_client" });
+                  { status: HttpStatus.UNAUTHORIZED, error: "invalid_client" });
 
   // A pending grant, then its continuation and modification.
   const pending = await c.send("POST", h.GRANT, { json: grant() });
-  assert.strictEqual(pending.status, 200, pending.text);
+  assert.strictEqual(pending.status, HttpStatus.OK, pending.text);
   const cont = pending.json.continue;
   await refusedBy("STS-GNAP-0061", "C11. a numeric interact_ref at a " +
                   "continuation fails its schema", cont.uri,

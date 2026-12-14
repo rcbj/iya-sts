@@ -47,6 +47,7 @@
 const ldapjs = require("ldapjs");
 const assert = require("assert");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -143,7 +144,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -154,7 +155,8 @@ async function ok(url, payload, what) {
 async function refused(url, payload, what) {
   log.debug("Entering refused().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 400 && r.body && r.body.ok === false,
+  assert.ok(r.status === HttpStatus.BAD_REQUEST && r.body && r.body
+    .ok === false,
     "POST " + url + " should have refused " + what + "; it answered " +
     r.status + " " + String(r.raw).slice(0, 400));
   assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), "no code is sent: " + r.raw);
@@ -246,7 +248,7 @@ function makeApplication(id) {
 async function role(name) {
   log.debug("Entering role(). " + name);
   const r = await send(API + "/roles?role=" + encodeURIComponent(name));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   const found = (r.body && r.body.role) || null;
   log.debug("Leaving role().");
   return found && found.found !== false ? found : null;
@@ -256,7 +258,7 @@ async function groupOwners(cn) {
   log.debug("Entering groupOwners(). " + cn);
   const r = await send(API + "/groups?group=" +
                        encodeURIComponent("cn=" + cn + "," + GROUPS));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving groupOwners().");
   return (r.body.group && r.body.group.owners) || [];
 }
@@ -265,7 +267,7 @@ async function appOwners(id) {
   log.debug("Entering appOwners(). " + id);
   const r = await send(API + "/applications?application=" +
                        encodeURIComponent(id));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving appOwners().");
   return (r.body.page && r.body.page.owners) || [];
 }
@@ -273,7 +275,7 @@ async function appOwners(id) {
 async function accountOwners(who) {
   log.debug("Entering accountOwners(). " + who);
   const r = await send(API + "/users?user=" + encodeURIComponent(who));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving accountOwners().");
   return (r.body.serviceAccount && r.body.serviceAccount.owners) || [];
 }
@@ -554,7 +556,7 @@ async function ownedRoles() {
     const r = await postJson(API + "/applications/forget",
                              { application: id });
     log.debug("Leaving the console door.");
-    return r.status === 200 && r.body && r.body.ok !== false;
+    return r.status === HttpStatus.OK && r.body && r.body.ok !== false;
   });
   await ownedRolesByDoor("ldap", async function (id) {
     log.debug("Entering the LDAP door.");

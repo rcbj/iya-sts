@@ -44,6 +44,7 @@
 
 const assert = require("assert");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -116,7 +117,8 @@ function postJson(url, payload, headers) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status >= 200 && r.status < 300 && r.body &&
+  assert.ok(r.status >= HttpStatus.OK && r
+    .status < HttpStatus.MULTIPLE_CHOICES && r.body &&
     r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " +
     r.status + " " + String(r.raw).slice(0, 400));
@@ -191,7 +193,8 @@ async function call(session, method, path, body, extra) {
     answer = { status: r.status, json: json, text: text,
       headers: r.headers };
     const challenge = String(r.headers.get("www-authenticate") || "");
-    if (!(r.status === 401 && /use_dpop_nonce/.test(challenge))) {
+    if (!(r.status === HttpStatus.UNAUTHORIZED &&
+          /use_dpop_nonce/.test(challenge))) {
       break;
     }
   }
@@ -219,7 +222,7 @@ async function settle(session, handle) {
     view = await call(session, "POST", "/account-api/transactions/status",
       { statusHandle: handle });
     const outcome = view.json && view.json.outcome;
-    if (view.status === 200 && outcome && outcome !== "PENDING") {
+    if (view.status === HttpStatus.OK && outcome && outcome !== "PENDING") {
       break;
     }
     await new Promise(function (resolve) {
@@ -262,7 +265,7 @@ async function test() {
   const probe = operation(index, "postTransactionsProbe");
   const nav = operation(index, "postTransactionsProbeNavigation");
   check("1a. the index lists getMe with transaction null", function () {
-    assert.strictEqual(index.status, 200);
+    assert.strictEqual(index.status, HttpStatus.OK);
     assert.ok(me && Object.prototype.hasOwnProperty.call(me,
       "transaction"), "getMe has no transaction member");
     assert.strictEqual(me.transaction, null);
@@ -278,7 +281,8 @@ async function test() {
   const bare = await call(session, "POST",
     "/account-api/transactions/probe");
   check("2a. the probe without an identifier is 400", function () {
-    assert.strictEqual(bare.status, 400, bare.text.slice(0, 300));
+    assert.strictEqual(bare.status, HttpStatus.BAD_REQUEST, bare.text.slice(0,
+      300));
     assert.strictEqual(bare.json && bare.json.error,
       "transaction_required");
     assert.ok(codeFree(bare.text), bare.text.slice(0, 300));
@@ -287,7 +291,8 @@ async function test() {
     { "Iya-Transaction-ID": "not-a-real-transaction-identifier-value" });
   check("2b. the same header on an unmarked read is undeclared",
     function () {
-      assert.strictEqual(odd.status, 400, odd.text.slice(0, 300));
+      assert.strictEqual(odd.status, HttpStatus.BAD_REQUEST, odd.text.slice(0,
+        300));
       assert.ok(/iya-transaction-id/.test(String(odd.text)),
         odd.text.slice(0, 300));
       assert.ok(codeFree(odd.text), odd.text.slice(0, 300));
@@ -296,7 +301,8 @@ async function test() {
   const created = await call(session, "POST", "/account-api/transactions",
     { operation: "postTransactionsProbe", type: "api" });
   check("3a. create returns the identifier once", function () {
-    assert.strictEqual(created.status, 200, created.text.slice(0, 300));
+    assert.strictEqual(created.status, HttpStatus.OK, created.text.slice(0,
+      300));
     assert.ok(/^[A-Za-z0-9_-]{43}$/.test(created.json.transactionId),
       created.text.slice(0, 300));
     assert.ok(created.json.statusHandle);
@@ -310,7 +316,8 @@ async function test() {
     { "Iya-Transaction-ID": id });
   check("3b. a token from another sign-on session is transaction_context",
     function () {
-      assert.strictEqual(foreign.status, 403, foreign.text.slice(0, 300));
+      assert.strictEqual(foreign.status, HttpStatus.FORBIDDEN, foreign.text
+        .slice(0, 300));
       assert.strictEqual(foreign.json && foreign.json.error,
         "transaction_context");
       assert.ok(codeFree(foreign.text));
@@ -320,7 +327,8 @@ async function test() {
     { "Iya-Transaction-ID": id });
   check("3c. another operation is transaction_type and stays issued",
     function () {
-      assert.strictEqual(otherOp.status, 403, otherOp.text.slice(0, 300));
+      assert.strictEqual(otherOp.status, HttpStatus.FORBIDDEN, otherOp.text
+        .slice(0, 300));
       assert.strictEqual(otherOp.json && otherOp.json.error,
         "transaction_type");
       assert.ok(codeFree(otherOp.text));
@@ -330,7 +338,7 @@ async function test() {
     { "Iya-Transaction-ID": id });
   check("3d. the probe redeems it and returns a redemption id",
     function () {
-      assert.strictEqual(won.status, 200, won.text.slice(0, 300));
+      assert.strictEqual(won.status, HttpStatus.OK, won.text.slice(0, 300));
       assert.strictEqual(won.json && won.json.ok, true);
       assert.ok(won.headers.get("iya-redemption-id"),
         "no Iya-Redemption-ID");
@@ -340,14 +348,15 @@ async function test() {
     { "Iya-Transaction-ID": id });
   check("3e. the same identifier again is transaction_replay",
     function () {
-      assert.strictEqual(again.status, 409, again.text.slice(0, 300));
+      assert.strictEqual(again.status, HttpStatus.CONFLICT, again.text.slice(0,
+        300));
       assert.strictEqual(again.json && again.json.error,
         "transaction_replay");
       assert.ok(codeFree(again.text));
     });
   const done = await settle(session, handle);
   check("3f. status of the finished redeem is COMPLETED", function () {
-    assert.strictEqual(done.status, 200, done.text.slice(0, 300));
+    assert.strictEqual(done.status, HttpStatus.OK, done.text.slice(0, 300));
     assert.strictEqual(done.json.redemption, "REDEEMED");
     assert.strictEqual(done.json.outcome, "COMPLETED");
     assert.ok(codeFree(done.text));
@@ -362,9 +371,10 @@ async function test() {
     "/account-api/transactions/probe", undefined,
     { "Iya-Transaction-ID": second.json.transactionId });
   check("4. revoke, then redeem, is transaction_revoked", function () {
-    assert.strictEqual(second.status, 200, second.text.slice(0, 200));
-    assert.strictEqual(pulled.status, 200, pulled.text.slice(0, 200));
-    assert.strictEqual(dead.status, 400, dead.text.slice(0, 300));
+    assert.strictEqual(second.status, HttpStatus.OK, second.text.slice(0, 200));
+    assert.strictEqual(pulled.status, HttpStatus.OK, pulled.text.slice(0, 200));
+    assert.strictEqual(dead.status, HttpStatus.BAD_REQUEST, dead.text.slice(0,
+      300));
     assert.strictEqual(dead.json && dead.json.error,
       "transaction_revoked");
     assert.ok(codeFree(dead.text));
@@ -377,7 +387,7 @@ async function test() {
     { operation: "postTransactionsProbe", type: "api" });
   check("5. account:read may ask, and is challenged for account:manage",
     function () {
-      assert.strictEqual(challenged.status, 403,
+      assert.strictEqual(challenged.status, HttpStatus.FORBIDDEN,
         challenged.text.slice(0, 300));
       assert.strictEqual(challenged.json && challenged.json.error,
         "insufficient_scope");
@@ -412,7 +422,8 @@ async function checkTheMarkedOperation(rb, realm, session, password) {
     { current: password, next: p2, confirm: p2 });
   check("6b. warn: without an identifier it still runs",
     function () {
-      assert.strictEqual(warned.status, 200, warned.text.slice(0, 300));
+      assert.strictEqual(warned.status, HttpStatus.OK, warned.text.slice(0,
+        300));
     });
   const audit = await send(rb + "/admin-api/audit?action=" +
     "transaction.missing&per=50");
@@ -425,7 +436,8 @@ async function checkTheMarkedOperation(rb, realm, session, password) {
   const refused = await call(session, "POST", "/account-api/password",
     { current: p2, next: p3, confirm: p3 });
   check("6d. on: without an identifier it is refused", function () {
-    assert.strictEqual(refused.status, 400, refused.text.slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.text
+      .slice(0, 300));
     assert.strictEqual(refused.json && refused.json.error,
       "transaction_required");
     assert.ok(codeFree(refused.text));
@@ -436,13 +448,14 @@ async function checkTheMarkedOperation(rb, realm, session, password) {
   const first = await call(session, "POST", "/account-api/password",
     { current: p2, next: p3, confirm: p3 }, { "Iya-Transaction-ID": id });
   check("6e. with an identifier it runs", function () {
-    assert.strictEqual(made.status, 200, made.text.slice(0, 300));
-    assert.strictEqual(first.status, 200, first.text.slice(0, 300));
+    assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 300));
+    assert.strictEqual(first.status, HttpStatus.OK, first.text.slice(0, 300));
   });
   const replay = await call(session, "POST", "/account-api/password",
     { current: p3, next: p4, confirm: p4 }, { "Iya-Transaction-ID": id });
   check("6f. the same identifier again is transaction_replay", function () {
-    assert.strictEqual(replay.status, 409, replay.text.slice(0, 300));
+    assert.strictEqual(replay.status, HttpStatus.CONFLICT, replay.text.slice(0,
+      300));
     assert.strictEqual(replay.json && replay.json.error,
       "transaction_replay");
     assert.ok(codeFree(replay.text));
@@ -461,10 +474,10 @@ async function checkTheMarkedOperation(rb, realm, session, password) {
     }));
   check("6g. of eight concurrent submits exactly one runs", function () {
     const ran = answers.filter(function (one) {
-      return one.status === 200;
+      return one.status === HttpStatus.OK;
     }).length;
     const replays = answers.filter(function (one) {
-      return one.status === 409 && one.json &&
+      return one.status === HttpStatus.CONFLICT && one.json &&
         one.json.error === "transaction_replay";
     }).length;
     assert.strictEqual(ran, 1, answers.map(function (one) {
@@ -489,7 +502,7 @@ async function checkTheManagementApi(rb, realm) {
   const unbound = await postJson(rb + "/admin-api/transactions",
     { operation: "postAdminTransactionsProbe", type: "api" });
   check("7a0. a token with no sign-on session cannot create", function () {
-    assert.strictEqual(unbound.status, 403, String(unbound.raw)
+    assert.strictEqual(unbound.status, HttpStatus.FORBIDDEN, String(unbound.raw)
       .slice(0, 300));
     assert.strictEqual(unbound.body && unbound.body.error,
       "transaction_forbidden");
@@ -509,7 +522,7 @@ async function checkTheManagementApi(rb, realm) {
   const created = await admin("/transactions",
     { operation: "postAdminTransactionsProbe", type: "api" });
   check("7a. /admin-api create returns the identifier once", function () {
-    assert.strictEqual(created.status, 200, String(created.raw)
+    assert.strictEqual(created.status, HttpStatus.OK, String(created.raw)
       .slice(0, 300));
     assert.ok(/^[A-Za-z0-9_-]{43}$/.test(created.body.transactionId),
       String(created.raw).slice(0, 300));
@@ -519,7 +532,8 @@ async function checkTheManagementApi(rb, realm) {
   const bare = await admin("/transactions/probe");
   check("7b. the /admin-api probe without an identifier is 400",
     function () {
-      assert.strictEqual(bare.status, 400, String(bare.raw).slice(0, 300));
+      assert.strictEqual(bare.status, HttpStatus.BAD_REQUEST, String(bare.raw)
+        .slice(0, 300));
       assert.strictEqual(bare.body && bare.body.error,
         "transaction_required");
       assert.ok(codeFree(bare.raw), String(bare.raw).slice(0, 300));
@@ -527,7 +541,7 @@ async function checkTheManagementApi(rb, realm) {
   const otherOp = await admin("/transactions/probe-navigation", undefined,
     { "Iya-Transaction-ID": id });
   check("7c. the navigation probe is transaction_type", function () {
-    assert.strictEqual(otherOp.status, 403,
+    assert.strictEqual(otherOp.status, HttpStatus.FORBIDDEN,
       String(otherOp.raw).slice(0, 300));
     assert.strictEqual(otherOp.body && otherOp.body.error,
       "transaction_type");
@@ -538,9 +552,10 @@ async function checkTheManagementApi(rb, realm) {
     { "Iya-Transaction-ID": id });
   check("7d. the probe redeems it once, and again is transaction_replay",
     function () {
-      assert.strictEqual(won.status, 200, String(won.raw).slice(0, 300));
+      assert.strictEqual(won.status, HttpStatus.OK, String(won.raw).slice(0,
+        300));
       assert.strictEqual(won.body && won.body.ok, true);
-      assert.strictEqual(again.status, 409, String(again.raw)
+      assert.strictEqual(again.status, HttpStatus.CONFLICT, String(again.raw)
         .slice(0, 300));
       assert.strictEqual(again.body && again.body.error,
         "transaction_replay");
@@ -551,7 +566,7 @@ async function checkTheManagementApi(rb, realm) {
     view = await admin("/transactions/status",
       { statusHandle: created.body.statusHandle });
     const outcome = view.body && view.body.outcome;
-    if (view.status === 200 && outcome && outcome !== "PENDING") {
+    if (view.status === HttpStatus.OK && outcome && outcome !== "PENDING") {
       break;
     }
     await new Promise(function (resolve) {
@@ -560,7 +575,8 @@ async function checkTheManagementApi(rb, realm) {
   }
   check("7e. /admin-api status of the finished redeem is COMPLETED",
     function () {
-      assert.strictEqual(view.status, 200, String(view.raw).slice(0, 300));
+      assert.strictEqual(view.status, HttpStatus.OK, String(view.raw).slice(0,
+        300));
       assert.strictEqual(view.body.redemption, "REDEEMED");
       assert.strictEqual(view.body.outcome, "COMPLETED");
       assert.ok(codeFree(view.raw));
@@ -573,11 +589,12 @@ async function checkTheManagementApi(rb, realm) {
     { "Iya-Transaction-ID": second.body && second.body.transactionId });
   check("7f. /admin-api revoke, then redeem, is transaction_revoked",
     function () {
-      assert.strictEqual(second.status, 200, String(second.raw)
+      assert.strictEqual(second.status, HttpStatus.OK, String(second.raw)
         .slice(0, 200));
-      assert.strictEqual(pulled.status, 200, String(pulled.raw)
+      assert.strictEqual(pulled.status, HttpStatus.OK, String(pulled.raw)
         .slice(0, 200));
-      assert.strictEqual(dead.status, 400, String(dead.raw).slice(0, 300));
+      assert.strictEqual(dead.status, HttpStatus.BAD_REQUEST, String(dead.raw)
+        .slice(0, 300));
       assert.strictEqual(dead.body && dead.body.error,
         "transaction_revoked");
       assert.ok(codeFree(dead.raw));

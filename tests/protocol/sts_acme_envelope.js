@@ -42,6 +42,7 @@
 const assert = require("assert");
 const C = require("./acme_client.js");
 const K = require("./oauth_wire_kit.js").kit("sts_acme_envelope");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const FLOOR = 18;
@@ -56,7 +57,8 @@ function check(what, fn) {
 // A refusal that is an ACME problem of `type`, 400, with no code in it.
 function problem(r, type, what) {
   log.debug("Entering problem(). " + what);
-  assert.strictEqual(r.status, 400, what + ": " + r.status + " " +
+  assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, what + ": " + r.status +
+                     " " +
                      String(r.text).slice(0, 300));
   assert.strictEqual(r.body && r.body.type, P + type,
                      what + ": " + String(r.text).slice(0, 300));
@@ -95,7 +97,7 @@ async function test() {
   const key = C.generateAccountKey("ES256");
   const made = await client.newAccount(key, { kid: eab.kid,
     hmacKey: eab.hmacKey });
-  assert.strictEqual(made.status, 201, made.text);
+  assert.strictEqual(made.status, HttpStatus.CREATED, made.text);
   const kid = made.location;
   const order = client.dir.newOrder;
   const ids = { identifiers: [{ type: "permanent-identifier",
@@ -157,7 +159,8 @@ async function test() {
   });
   check("B1. a signature that does not verify with the account key is " +
         "refused, recorded STS-ACME-0024", function () {
-    assert.strictEqual(flipped.answer.status, 400, flipped.answer.text);
+    assert.strictEqual(flipped.answer.status, HttpStatus.BAD_REQUEST, flipped
+      .answer.text);
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(flipped.answer.text));
     assert.ok(flipped.rose >= 1, "STS-ACME-0024 rows: " + flipped.rose);
   });
@@ -165,7 +168,7 @@ async function test() {
     header: { alg: "RS256" } });
   check("B2. an ES256 signature sent under the name RS256 is refused, and " +
         "nothing is ordered", function () {
-    assert.strictEqual(misnamed.status, 400, misnamed.text);
+    assert.strictEqual(misnamed.status, HttpStatus.BAD_REQUEST, misnamed.text);
     assert.ok(/badSignatureAlgorithm|malformed/.test(misnamed.body.type),
               misnamed.text);
     assert.ok(!misnamed.location, misnamed.text);
@@ -173,7 +176,7 @@ async function test() {
 
   log.info("=== C. the payload ===");
   const placed = await client.newOrder(key, kid, ids.identifiers);
-  assert.strictEqual(placed.status, 201, placed.text);
+  assert.strictEqual(placed.status, HttpStatus.CREATED, placed.text);
   const asGet = await client.postAsGet(placed.location, key, kid);
   const withBody = await coded(realm, "STS-ACME-0025", function () {
     return client.post(placed.location, {}, { key: key, kid: kid });
@@ -181,7 +184,7 @@ async function test() {
   check("C1. an order read as POST-as-GET is answered; with a payload " +
         "where POST-as-GET is required it is malformed (STS-ACME-0025)",
         function () {
-    assert.strictEqual(asGet.status, 200, asGet.text);
+    assert.strictEqual(asGet.status, HttpStatus.OK, asGet.text);
     problem(withBody.answer, "malformed", "a payload on POST-as-GET");
     assert.ok(withBody.rose >= 1, "STS-ACME-0025 rows: " + withBody.rose);
   });
@@ -218,7 +221,8 @@ async function test() {
     });
     check("D. a binding with " + one[0] + " is refused, recorded " +
           "STS-ACME-0032", function () {
-      assert.strictEqual(r.answer.status, 400, r.answer.text);
+      assert.strictEqual(r.answer.status, HttpStatus.BAD_REQUEST, r.answer
+        .text);
       assert.ok(/malformed|badSignatureAlgorithm/.test(r.answer.body.type),
                 r.answer.text);
       assert.ok(r.rose >= 1, "STS-ACME-0032 rows: " + r.rose);
@@ -234,7 +238,7 @@ async function test() {
   });
   check("E1. a nonce is spent once: the second use is badNonce, with a " +
         "fresh Replay-Nonce, recorded STS-ACME-0018", function () {
-    assert.strictEqual(first.status, 201, first.text);
+    assert.strictEqual(first.status, HttpStatus.CREATED, first.text);
     problem(again.answer, "badNonce", "a reused nonce");
     const fresh = again.answer.headers.get("replay-nonce");
     assert.ok(fresh && fresh !== nonce, String(fresh));
@@ -254,7 +258,7 @@ async function test() {
     { onlyReturnExisting: true }, { key: key, jwk: true });
   check("F. newAccount with onlyReturnExisting and the same key finds the " +
         "same account URL (RFC 7638 thumbprint)", function () {
-    assert.strictEqual(existing.status, 200, existing.text);
+    assert.strictEqual(existing.status, HttpStatus.OK, existing.text);
     assert.strictEqual(existing.location, kid);
   });
 
@@ -274,19 +278,19 @@ async function test() {
     const opened = await client.newAccount(pqKey, { kid: pqEab.kid,
       hmacKey: pqEab.hmacKey });
     check("G1. an " + alg + " account key opens an account", function () {
-      assert.strictEqual(opened.status, 201, opened.text);
+      assert.strictEqual(opened.status, HttpStatus.CREATED, opened.text);
     });
     const pqOrder = await client.post(order, { identifiers: [{
       type: "permanent-identifier", value: "urn:sts:person:" + holder }] },
       { key: pqKey, kid: opened.location });
     check("G2. and a kid request it signs is accepted", function () {
-      assert.strictEqual(pqOrder.status, 201, pqOrder.text);
+      assert.strictEqual(pqOrder.status, HttpStatus.CREATED, pqOrder.text);
     });
     const found = await client.post(client.dir.newAccount,
       { onlyReturnExisting: true }, { key: pqKey, jwk: true });
     check("G3. its RFC 7638 thumbprint, over alg, kty and pub, finds the " +
           "same account", function () {
-      assert.strictEqual(found.status, 200, found.text);
+      assert.strictEqual(found.status, HttpStatus.OK, found.text);
       assert.strictEqual(found.location, opened.location);
     });
   }

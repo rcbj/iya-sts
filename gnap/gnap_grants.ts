@@ -165,6 +165,7 @@ import gnapApproval = require('./gnap_approval');
 import RegisteredTargets = require('../common/registered_targets');
 // A session as the model says it means (#1579).
 import DomainClasses = require('../common/domain_classes');
+import HttpStatus = require('../common/http_status');
 
 const PROTOCOL = 'GNAP';
 const STATE = store.STATE;
@@ -680,7 +681,7 @@ class GnapGrants {
         'requests, and one created on first sight is not (RFC 9635 section ' +
         '2.3.3).',
                         kind === KIND_RS ? 'invalid_resource_server' :
-                        'invalid_client', 401);
+                        'invalid_client', HttpStatus.UNAUTHORIZED);
   }
 
   private appByInstanceId(instanceId) {
@@ -940,7 +941,7 @@ class GnapGrants {
         return this.refusal('STS-GNAP-0080', 'the instance identifier is not ' +
             'one this authorization server knows (RFC 9635 section 2.3.1).',
                             kind === KIND_RS ? 'invalid_resource_server' :
-                            'invalid_client', 401);
+                            'invalid_client', HttpStatus.UNAUTHORIZED);
       }
       app = found.app;
       const unregisteredInstance = this.unregisteredCaller(app, kind);
@@ -966,7 +967,7 @@ class GnapGrants {
         descriptor = this.refusal('STS-GNAP-0081', 'the application "' +
                                   app.identifier + '" has no key registered ' +
                                   'to verify its requests with.',
-                                  'invalid_client', 401);
+                                  'invalid_client', HttpStatus.UNAUTHORIZED);
       }
     } else {
       descriptor = keys.describe(member.key,
@@ -975,7 +976,7 @@ class GnapGrants {
     if (!descriptor.ok) {
       log.debug("Leaving GnapGrants.identifyCaller(). The key is refused: " +
                 descriptor.why);
-      descriptor.status = 401;
+      descriptor.status = HttpStatus.UNAUTHORIZED;
       if (kind === KIND_RS && descriptor.gnapError === 'invalid_client') {
         descriptor.gnapError = 'invalid_resource_server';
       }
@@ -1006,7 +1007,8 @@ class GnapGrants {
       log.debug("Leaving GnapGrants.identifyCaller().");
       return Object.assign(verified, { gnapError: kind === KIND_RS ?
                                        'invalid_resource_server' :
-                                       'invalid_client', status: 401 });
+                                       'invalid_client', status:
+                                         HttpStatus.UNAUTHORIZED });
     }
     if (!app && descriptor.reference) {
       const resolved = this.resolveKeyReference(descriptor.reference);
@@ -1028,7 +1030,8 @@ class GnapGrants {
         return this.refusal('STS-GNAP-0906', 'this key is not registered ' +
             'with this authorization server, and the class_id "' +
             String(member.classId) + '" ' + claimed.why + ' (RFC 9635 ' +
-            'sections 2.3 and 2.3.3).', 'invalid_client', 401);
+            'sections 2.3 and 2.3.3).', 'invalid_client',
+              HttpStatus.UNAUTHORIZED);
       }
     }
     const unregisteredKey = app ? this.unregisteredCaller(app, kind) : null;
@@ -1049,7 +1052,8 @@ class GnapGrants {
                   "not bound to the entry.");
         return Object.assign(unbound, { gnapError: kind === KIND_RS ?
                                         'invalid_resource_server' :
-                                        'invalid_client', status: 401 });
+                                        'invalid_client', status:
+                                          HttpStatus.UNAUTHORIZED });
       }
     }
     let created = false;
@@ -1064,7 +1068,8 @@ class GnapGrants {
             'with this authorization server, and in product mode an ' +
             'application must be provisioned before it can make requests ' +
                             '(RFC 9635 section 2.3.3).', kind === KIND_RS ?
-                            'invalid_resource_server' : 'invalid_client', 401);
+                            'invalid_resource_server' : 'invalid_client',
+                              HttpStatus.UNAUTHORIZED);
       }
       const identifier = 'gnap-' +
                          descriptor.identity.replace(/[^A-Za-z0-9_-]/g, '-')
@@ -1095,7 +1100,8 @@ class GnapGrants {
         log.debug("Leaving GnapGrants.identifyCaller(). The entry could not " +
                   "be created.");
         return this.refusal('STS-GNAP-0083', 'the application entry for this ' +
-                            'key could not be created.', 'invalid_client', 401);
+                            'key could not be created.', 'invalid_client',
+                              HttpStatus.UNAUTHORIZED);
       }
     } else {
       applications.seen({ identifier: app.identifier, kind: kind,
@@ -1386,7 +1392,7 @@ class GnapGrants {
             ']\'s location ' + RegisteredTargets.describe(strangers) +
             ' A GNAP resource server is registered with its ' +
             'gnapResourceServerUri, and a location at or under it names it ' +
-            '(RFC 9635 section 8).', 'invalid_request', 400);
+            '(RFC 9635 section 8).', 'invalid_request', HttpStatus.BAD_REQUEST);
         }
       }
     }
@@ -1464,7 +1470,7 @@ class GnapGrants {
         'or a type a registered resource server declares (RFC 9635 section ' +
         '8) — or this service\'s Shared Signals transmitter, by "' +
         ownScopes.join('" or "') + '" or an object of ' +
-        'type "ssf".', 'invalid_request', 400);
+        'type "ssf".', 'invalid_request', HttpStatus.BAD_REQUEST);
     }
     log.debug("Leaving GnapGrants.noResourceServerRefusal(). None.");
     return null;
@@ -2329,7 +2335,7 @@ class GnapGrants {
       return this.refusal('STS-GNAP-0110', 'this authorization server does ' +
                           'not accept the "' + caller.descriptor.proof.method +
                           '" proofing method (see key_proofs_supported).',
-                          'invalid_client', 401);
+                          'invalid_client', HttpStatus.UNAUTHORIZED);
     }
     const app = caller.app;
     const identifier = app.identifier;
@@ -2554,7 +2560,7 @@ class GnapGrants {
       monitor.record(identifier, 'grant.immediate', {});
       log.debug("Leaving GnapGrants.createGrant(). Approved without " +
                 "interaction.");
-      return { ok: true, status: 200, body: response, grant: grant };
+      return { ok: true, status: HttpStatus.OK, body: response, grant: grant };
     }
     if (!asked.interact) {
       // APPROVAL BY AN ABSENT RESOURCE OWNER (#432 phase 6, RFC 9635
@@ -2573,7 +2579,8 @@ class GnapGrants {
         response.continue = this.continueMember(req, grant);
         store.saveGrant(grant, 'waiting for its resource owner');
         log.debug("Leaving GnapGrants.createGrant(). Waiting for the owner.");
-        return { ok: true, status: 200, body: response, grant: grant };
+        return { ok: true, status: HttpStatus.OK, body: response, grant:
+          grant };
       }
       this.finalize(grant, 'refused: interaction required and the client ' +
                            'offers none', 'rejected');
@@ -2602,7 +2609,7 @@ class GnapGrants {
     response.continue = this.continueMember(req, grant);
     store.saveGrant(grant, 'pending interaction');
     log.debug("Leaving GnapGrants.createGrant(). Pending.");
-    return { ok: true, status: 200, body: response, grant: grant };
+    return { ok: true, status: HttpStatus.OK, body: response, grant: grant };
   }
 
   // Tokens and subject information for a grant whose decision is approved.
@@ -2724,7 +2731,7 @@ class GnapGrants {
       log.debug("Leaving GnapGrants.deriveToken(). Off.");
       return this.refusal('STS-GNAP-0510', 'token derivation is not offered ' +
                           'by this authorization server (RFC 9767 section 4).',
-                          'request_denied', 403);
+                          'request_denied', HttpStatus.FORBIDDEN);
     }
     const existing = store.tokenByValue(asked.existingAccessToken);
     if (!existing || existing.revoked ||
@@ -2754,7 +2761,8 @@ class GnapGrants {
                 "this RS.");
       return this.refusal('STS-GNAP-0512', 'the existing access token was ' +
           'not issued for use at this resource server, so it cannot derive a ' +
-                          'token (RFC 9767 section 4).', 'request_denied', 403);
+                          'token (RFC 9767 section 4).', 'request_denied',
+                            HttpStatus.FORBIDDEN);
     }
     const requested = asked.tokens.length ? asked.tokens : [];
     const askedRights = requested.reduce(function (all, one) {
@@ -2769,7 +2777,8 @@ class GnapGrants {
                 "existing token.");
       return this.refusal('STS-GNAP-0513', 'a derived token must not carry ' +
                           'more access than the token it is derived from ' +
-                          '(RFC 9767 section 4).', 'request_denied', 403);
+                          '(RFC 9767 section 4).', 'request_denied',
+                            HttpStatus.FORBIDDEN);
     }
     // NOR MORE THAN ITS LIMITS (#432 phase 5): a derived right that drops
     // or raises the original's limits is wider, though covered.
@@ -2778,7 +2787,8 @@ class GnapGrants {
       log.debug("Leaving GnapGrants.deriveToken(). Raises a limit.");
       return this.refusal('STS-GNAP-0868', 'a derived token must not carry ' +
                           'more than the token it is derived from: ' + raised +
-                          ' (RFC 9767 section 4).', 'request_denied', 403);
+                          ' (RFC 9767 section 4).', 'request_denied',
+                            HttpStatus.FORBIDDEN);
     }
     // #526: the chain begins with the existing token's client where it
     // carries none yet, and every entry is written by this authorization
@@ -2827,7 +2837,7 @@ class GnapGrants {
       return this.refusal('STS-GNAP-0895', 'a right of type "' +
         unseen[0].type + '" needs its resource owner on the approval page, ' +
         'and a derived token adds it without anybody having seen it (RFC ' +
-        '9767 section 4).', 'request_denied', 403);
+        '9767 section 4).', 'request_denied', HttpStatus.FORBIDDEN);
     }
     const original = existing.grantId ? store.getGrant(existing.grantId)
                                       : null;
@@ -2842,7 +2852,7 @@ class GnapGrants {
       return this.refusal('STS-GNAP-0896', 'a derived right needs ' +
         'authentication level ' + unmetAcr.join(' ') + ', which the session ' +
         'the original token was approved on did not meet (RFC 9767 section ' +
-        '4, RFC 9470).', 'request_denied', 403);
+        '4, RFC 9470).', 'request_denied', HttpStatus.FORBIDDEN);
     }
     // WHO THE DERIVED TOKEN IS ABOUT: the original's person, or — for a
     // token a client was issued as itself — that client's application.
@@ -2885,7 +2895,7 @@ class GnapGrants {
                       (grant.tokens || []).slice(before));
     monitor.record(app.identifier, 'rs.derivation', {});
     log.debug("Leaving GnapGrants.deriveToken().");
-    return { ok: true, status: 200, body: body, grant: grant };
+    return { ok: true, status: HttpStatus.OK, body: body, grant: grant };
   }
 
   // WHO DECIDED, AND HOW THEY HAD SIGNED IN (#1579): the session read
@@ -3277,13 +3287,13 @@ class GnapGrants {
                 "URI and token.");
       return this.refusal('STS-GNAP-0130', 'the continuation URI and access ' +
           'token do not identify an active grant request (RFC 9635 section 5).',
-                          'invalid_continuation', 401);
+                          'invalid_continuation', HttpStatus.UNAUTHORIZED);
     }
     if (grant.state === STATE.FINALIZED) {
       log.debug("Leaving GnapGrants.continuationCaller(). Finalized.");
       return this.refusal('STS-GNAP-0131', 'this grant request is finalized ' +
                           'and cannot be continued.', 'invalid_continuation',
-                          400);
+                          HttpStatus.BAD_REQUEST);
     }
     // ITS RESOURCE OWNER DISABLED, OR ITS CLIENT'S ENTRY GONE OR NO LONGER
     // NAMING ITS KEY (#432): refused at use, whatever door made the change
@@ -3297,7 +3307,7 @@ class GnapGrants {
       log.debug("Leaving GnapGrants.continuationCaller(). " + ended.why);
       return this.refusal(ended.code, 'this grant can no longer be ' +
                           'continued: ' + ended.why + '.',
-                          'invalid_continuation', 400);
+                          'invalid_continuation', HttpStatus.BAD_REQUEST);
     }
     const body = proof.readBody(req);
     if (!body.ok) {
@@ -3310,7 +3320,8 @@ class GnapGrants {
       log.debug("Leaving GnapGrants.continuationCaller(). The grant's key no " +
                 "longer describes.");
       return Object.assign(descriptor,
-                           { status: 401, gnapError: 'invalid_client' });
+                           { status: HttpStatus.UNAUTHORIZED, gnapError:
+                             'invalid_client' });
     }
     const mtlsTrust = this.mtlsTrustOfIdentifier(grant.client.identifier);
     const verified = await proof.verifyRequestOnce(req, body, descriptor,
@@ -3321,7 +3332,8 @@ class GnapGrants {
                      { gnapError: 'invalid_client' });
       log.debug("Leaving GnapGrants.continuationCaller(). Proof refused.");
       return Object.assign(verified,
-                           { status: 401, gnapError: 'invalid_client' });
+                           { status: HttpStatus.UNAUTHORIZED, gnapError:
+                             'invalid_client' });
     }
     log.debug("Leaving GnapGrants.continuationCaller().");
     return { ok: true, grant: grant, body: body, token: token };
@@ -3428,10 +3440,11 @@ class GnapGrants {
                 "was refused at its spend.");
       return spent.reason === 'used' ? this.refusal('STS-GNAP-0710',
           'the continuation URI and access token do not identify an active ' +
-          'grant request (RFC 9635 section 5).', 'invalid_continuation', 401) :
+          'grant request (RFC 9635 section 5).', 'invalid_continuation',
+            HttpStatus.UNAUTHORIZED) :
           this.refusal('STS-GNAP-0716', 'this authorization server could not ' +
           'confirm the continuation access token is unused; retry shortly.',
-                       'invalid_continuation', 401);
+                       'invalid_continuation', HttpStatus.UNAUTHORIZED);
     }
     let result;
     try {
@@ -3598,13 +3611,13 @@ class GnapGrants {
       const body = { continue: this.continueMember(req, grant) };
       store.saveGrant(grant, 'continued after approval');
       log.debug("Leaving GnapGrants.settle(). Already approved; nothing new.");
-      return { ok: true, status: 200, body: body };
+      return { ok: true, status: HttpStatus.OK, body: body };
     }
     if (!grant.decision) {
       const body = { continue: this.continueMember(req, grant) };
       store.saveGrant(grant, 'polled while pending');
       log.debug("Leaving GnapGrants.settle(). Still pending.");
-      return { ok: true, status: 200, body: body };
+      return { ok: true, status: HttpStatus.OK, body: body };
     }
     if (!grant.decision.approved) {
       const code = grant.decision.error || 'user_denied';
@@ -3629,12 +3642,12 @@ class GnapGrants {
           (lastDecision.why
             ? String(lastDecision.why)
             : 'the resource owner did not approve the request.'),
-          code, 403), {
+          code, HttpStatus.FORBIDDEN), {
           extra: keepGoing });
     }
     const body = await this.release(req, grant);
     log.debug("Leaving GnapGrants.settle(). Released.");
-    return { ok: true, status: 200, body: body };
+    return { ok: true, status: HttpStatus.OK, body: body };
   }
 
   // Section 5.3.
@@ -3697,7 +3710,7 @@ class GnapGrants {
       signals.grantModified(req, grant, requested);
       log.debug("Leaving GnapGrants.modifyGrant(). Within the earlier " +
                 "approval.");
-      return { ok: true, status: 200, body: body };
+      return { ok: true, status: HttpStatus.OK, body: body };
     }
     if (!asked.interact) {
       grant.state = previouslyApproved.length ? STATE.APPROVED : STATE.PENDING;
@@ -3709,7 +3722,8 @@ class GnapGrants {
       return Object.assign(this.refusal('STS-GNAP-0141', 'the modified ' +
           'request asks for more than was approved and offers no way to ' +
           'interact with the resource owner (RFC 9635 section 5.3).',
-                                        'request_denied', 403), { extra:
+                                        'request_denied', HttpStatus.FORBIDDEN),
+                                          { extra:
           keepGoing });
     }
     const unreachable = await this.pushAddressRefusal(asked.interact);
@@ -3730,7 +3744,7 @@ class GnapGrants {
                    continue: this.continueMember(req, grant) };
     store.saveGrant(grant, 'modified; pending interaction');
     log.debug("Leaving GnapGrants.modifyGrant(). Pending interaction.");
-    return { ok: true, status: 200, body: body };
+    return { ok: true, status: HttpStatus.OK, body: body };
   }
 
   /**
@@ -3757,7 +3771,7 @@ class GnapGrants {
     this.revokeGrantBy(grant, { by: 'client', actor: grant.client.identifier,
                                 via: 'continuation', req: req });
     log.debug("Leaving GnapGrants.revokeGrant().");
-    return { ok: true, status: 204, body: null };
+    return { ok: true, status: HttpStatus.NO_CONTENT, body: null };
   }
 
   /**
@@ -3911,10 +3925,11 @@ class GnapGrants {
     return spent.reason === 'used' ? this.refusal('STS-GNAP-0714',
         'the token management URI and access token do not identify a token ' +
                                                   '(RFC 9635 section 6).',
-                                                  gnapError, 401) :
+                                                  gnapError,
+                                                    HttpStatus.UNAUTHORIZED) :
         this.refusal('STS-GNAP-0716', 'this authorization server could not ' +
         'confirm the token management access token is unused; retry shortly.',
-                     gnapError, 401);
+                     gnapError, HttpStatus.UNAUTHORIZED);
   }
 
   private async manageVerified(req, handle, spentBox) {
@@ -3930,7 +3945,7 @@ class GnapGrants {
       return this.refusal('STS-GNAP-0150', 'the token management URI and ' +
           'access token do not identify a token (RFC 9635 section 6).',
                           req.method === 'DELETE' ? 'invalid_request' :
-                          'invalid_rotation', 401);
+                          'invalid_rotation', HttpStatus.UNAUTHORIZED);
     }
     const grant = store.getGrant(record.grantId);
     const body = proof.readBody(req);
@@ -3946,7 +3961,8 @@ class GnapGrants {
     if (!descriptor.ok) {
       log.debug("Leaving GnapGrants.manageVerified(). No key to verify with.");
       return Object.assign(descriptor,
-                           { status: 401, gnapError: 'invalid_client' });
+                           { status: HttpStatus.UNAUTHORIZED, gnapError:
+                             'invalid_client' });
     }
     if (req.method === 'DELETE') {
       const verified = await proof.verifyRequestOnce(req, body, descriptor, {
@@ -3959,7 +3975,8 @@ class GnapGrants {
                        { gnapError: 'invalid_client' });
         log.debug("Leaving GnapGrants.manageVerified(). DELETE proof refused.");
         return Object.assign(verified,
-                             { status: 401, gnapError: 'invalid_client' });
+                             { status: HttpStatus.UNAUTHORIZED, gnapError:
+                               'invalid_client' });
       }
       const deleteOnce = await this.spendManagement(req, presented, spentBox);
       if (!deleteOnce.ok) {
@@ -3985,7 +4002,7 @@ class GnapGrants {
         detail: { jti: record.jti, format: record.format } });
       signals.tokenRevoked(req, record, grant);
       log.debug("Leaving GnapGrants.manageVerified(). Revoked.");
-      return { ok: true, status: 204, body: null };
+      return { ok: true, status: HttpStatus.NO_CONTENT, body: null };
     }
     // POST: rotation, optionally with a new key. A token whose resource owner
     // is disabled, or whose client's entry is gone or no longer names its
@@ -4036,8 +4053,9 @@ class GnapGrants {
                      { gnapError: verified.gnapError });
       log.debug("Leaving GnapGrants.manageVerified(). Rotation proof refused.");
       return Object.assign(verified, {
-        status: verified.gnapError === 'key_rotation_not_supported' ? 400 :
-                401,
+        status: verified.gnapError === 'key_rotation_not_supported' ?
+          HttpStatus.BAD_REQUEST :
+                HttpStatus.UNAUTHORIZED,
         gnapError: newDescriptor ? verified.gnapError : 'invalid_client'
       });
     }
@@ -4180,7 +4198,8 @@ class GnapGrants {
       response.flags = next.flags;
     }
     log.debug("Leaving GnapGrants.manageVerified(). Rotated.");
-    return { ok: true, status: 200, body: { access_token: response } };
+    return { ok: true, status: HttpStatus.OK, body: { access_token:
+      response } };
   }
 
   // -------------------------------------------------------------------------

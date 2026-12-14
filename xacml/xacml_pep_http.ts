@@ -177,6 +177,7 @@ import truststores = require('../common/truststores');
 // Which JOSE algorithm the realm may sign the nudge with (#2397, #1368).
 // `helpers.js` loads it first; a leaf that requires nothing here.
 import SignaturePolicy = require('../common/signature_policy');
+import HttpStatus = require('../common/http_status');
 
 const { URL } = url;
 
@@ -951,7 +952,8 @@ class PepNotifier {
           });
           response.on('end', function () {
             const status = response.statusCode || 0;
-            if (status >= 300 && status < 400) {
+            if (status >= HttpStatus.MULTIPLE_CHOICES &&
+                status < HttpStatus.BAD_REQUEST) {
               log.debug('Leaving nudge(). A redirect.');
               self.recordUndelivered('STS-XACML-0067', parsed.origin,
                                      'A PEP\'s notify endpoint answered a ' +
@@ -965,7 +967,8 @@ class PepNotifier {
                              'configured.' });
               return;
             }
-            if (status >= 200 && status < 300) {
+            if (status >= HttpStatus.OK &&
+                status < HttpStatus.MULTIPLE_CHOICES) {
               log.debug('Leaving nudge(). ' + status);
               resolve({ ok: true, status: status,
                         why: 'The PEP answered ' + status + '.' });

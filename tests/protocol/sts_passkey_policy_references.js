@@ -47,6 +47,7 @@ const assert = require("assert");
 const wire = require("./passkey_wire_kit.js");
 const fixtures = require("./oauth_fixtures.js");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -127,7 +128,7 @@ async function test() {
   await K.person(realm, outsider, null);
   const made = await K.call(realm, "POST", "/groups/create",
                             { group: group, members: [member] });
-  assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   await fixtures.publicClient(realm.api, APP, [K.REDIRECT],
                               { oauthClientId: CLIENT });
   await fixtures.publicClient(realm.api, OTHER, [K.REDIRECT]);
@@ -149,10 +150,11 @@ async function test() {
   check("A1. appPasskeyPolicy takes a named profile of the realm and " +
         "refuses one it does not hold (STS-REG-0203), naming default and " +
         "the realm's named profiles", function () {
-    assert.strictEqual(good.status, 200, good.raw.slice(0, 300));
+    assert.strictEqual(good.status, HttpStatus.OK, good.raw.slice(0, 300));
     assert.strictEqual([].concat(read.body.fields.appPasskeyPolicy).join(),
                        strict);
-    assert.strictEqual(ghost.r.status, 400, ghost.r.raw.slice(0, 300));
+    assert.strictEqual(ghost.r.status, HttpStatus.BAD_REQUEST, ghost.r.raw
+      .slice(0, 300));
     assert.ok(ghost.recorded > 0, "no STS-REG-0203 row");
     const said = JSON.stringify(ghost.r.body.errors);
     assert.ok(said.indexOf("default") >= 0 && said.indexOf(strict) >= 0 &&
@@ -173,10 +175,12 @@ async function test() {
   check("A3. a group names a profile in stsPasskeyPolicy; a name the realm " +
         "does not hold (STS-LDAP-0195) and an undeclared attribute " +
         "(STS-LDAP-0194) are refused", function () {
-    assert.strictEqual(grouped.status, 200, grouped.raw.slice(0, 300));
-    assert.strictEqual(badValue.r.status, 400, badValue.r.raw.slice(0, 300));
+    assert.strictEqual(grouped.status, HttpStatus.OK, grouped.raw.slice(0,
+      300));
+    assert.strictEqual(badValue.r.status, HttpStatus.BAD_REQUEST, badValue.r.raw
+      .slice(0, 300));
     assert.ok(badValue.recorded > 0, "no STS-LDAP-0195 row");
-    assert.strictEqual(badAttribute.r.status, 400,
+    assert.strictEqual(badAttribute.r.status, HttpStatus.BAD_REQUEST,
                        badAttribute.r.raw.slice(0, 300));
     assert.ok(badAttribute.recorded > 0, "no STS-LDAP-0194 row");
   });
@@ -225,9 +229,11 @@ async function test() {
   });
   check("D1. a profile an application or a group names is not deleted " +
         "(STS-AUTHN-0538), each refusal naming what holds it", function () {
-    assert.strictEqual(byApp.r.status, 400, byApp.r.raw.slice(0, 300));
+    assert.strictEqual(byApp.r.status, HttpStatus.BAD_REQUEST, byApp.r.raw
+      .slice(0, 300));
     assert.ok(byApp.r.raw.indexOf(APP) >= 0, byApp.r.raw.slice(0, 300));
-    assert.strictEqual(byGrp.r.status, 400, byGrp.r.raw.slice(0, 300));
+    assert.strictEqual(byGrp.r.status, HttpStatus.BAD_REQUEST, byGrp.r.raw
+      .slice(0, 300));
     assert.ok(byGrp.r.raw.indexOf(group) >= 0, byGrp.r.raw.slice(0, 300));
     assert.ok(byApp.recorded > 0 && byGrp.recorded > 0,
               "no STS-AUTHN-0538 rows: " + byApp.recorded + " " +
@@ -248,8 +254,8 @@ async function test() {
   const back = await offered(realm, member, CLIENT);
   check("D2. named by nothing, both are deleted, and the default applies " +
         "again", function () {
-    assert.strictEqual(gone.status, 200, gone.raw.slice(0, 300));
-    assert.strictEqual(gone2.status, 200, gone2.raw.slice(0, 300));
+    assert.strictEqual(gone.status, HttpStatus.OK, gone.raw.slice(0, 300));
+    assert.strictEqual(gone2.status, HttpStatus.OK, gone2.raw.slice(0, 300));
     assert.ok(left.indexOf(strict) < 0 && left.indexOf(byGroup) < 0,
               JSON.stringify(left));
     assert.ok(/ML-DSA/.test(back), back);

@@ -89,6 +89,7 @@ const crypto = require("crypto");
 const { Command, Option } = require("commander");
 const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -216,7 +217,7 @@ async function call(method, url, body) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -228,7 +229,8 @@ async function codeRows(realm, code) {
   const r = await call("GET", realmBase(realm) +
                        "/admin-api/audit?per=500&code=" +
                        encodeURIComponent(code));
-  assert.strictEqual(r.status, 200, "GET audit answered " + r.status + " " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET audit answered " + r.status +
+                     " " +
                      r.text.slice(0, 300));
   log.debug("Leaving codeRows().");
   return (r.json && r.json.events) || [];
@@ -533,7 +535,7 @@ async function setUp(realm, mode) {
     dns[who] = String(made.dn);
   }
   const where = await call("GET", api + "/groups");
-  assert.ok(where.status === 200 && where.json && where.json.usersDn,
+  assert.ok(where.status === HttpStatus.OK && where.json && where.json.usersDn,
             "GET " + api + "/groups should name the containers: " +
             where.status + " " + where.text.slice(0, 300));
   dns.users = String(where.json.usersDn);
@@ -1290,7 +1292,8 @@ async function applicationRegistration(prod, dev) {
   const sighted = await wsTrust(realm, ADMIN, PASSWORD, seen);
   check("development: a WS-Trust Issue for an unknown AppliesTo issues and " +
         "files it", function () {
-    assert.strictEqual(sighted.status, 200, sighted.text.slice(0, 300));
+    assert.strictEqual(sighted.status, HttpStatus.OK, sighted.text.slice(0,
+      300));
   });
   const listed = await call("GET", api + "/applications?per=300");
   const view = ((listed.json && (listed.json.applications ||
@@ -1321,7 +1324,7 @@ async function applicationRegistration(prod, dev) {
                                       before);
   check("PRODUCT: the seen-only application, modified over LDAP, is " +
         "wst:InvalidScope (STS-WSTRUST-0030)", function () {
-    assert.ok(refusedSeen.status === 500 &&
+    assert.ok(refusedSeen.status === HttpStatus.INTERNAL_SERVER_ERROR &&
               /InvalidScope/.test(refusedSeen.text),
               refusedSeen.status + " " + refusedSeen.text.slice(0, 400));
     assert.ok(seenRecorded, "no STS-WSTRUST-0030 row in " + realm);
@@ -1330,7 +1333,7 @@ async function applicationRegistration(prod, dev) {
                                    added[prod.realm]);
   check("PRODUCT: a WS-Trust Issue for the LDAP-added application is issued",
         function () {
-    assert.ok(servedProd.status === 200 &&
+    assert.ok(servedProd.status === HttpStatus.OK &&
               /Assertion/.test(servedProd.text),
               servedProd.status + " " + servedProd.text.slice(0, 400));
   });

@@ -48,6 +48,7 @@ const path = require("path");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const kitFactory = require("./saml_peer_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 const kit = kitFactory.create("sts_saml_interop_keycloak");
 const log = kit.log;
@@ -98,7 +99,7 @@ async function adminLogin() {
                                 username: creds.username,
                                 password: creds.password }).toString() });
   const body = kit.jsonOf(await r.text());
-  kit.must(r.status === 200 && body && body.access_token,
+  kit.must(r.status === HttpStatus.OK && body && body.access_token,
            "Keycloak's admin token answered " + r.status);
   adminToken = body.access_token;
   log.debug("Leaving adminLogin().");
@@ -137,7 +138,7 @@ async function waitForKeycloak() {
   while (Date.now() < deadline) {
     try {
       const r = await fetch(KC + "/realms/master");
-      if (r.status === 200) {
+      if (r.status === HttpStatus.OK) {
         log.debug("Leaving waitForKeycloak(). Up.");
         return;
       }
@@ -170,7 +171,7 @@ async function strengthenSigningKey(w) {
   const listed = await kc("GET", "/realms/" + w.kcRealm +
                           "/components?type=" +
                           "org.keycloak.keys.KeyProvider");
-  kit.must(listed.status === 200 && Array.isArray(listed.body),
+  kit.must(listed.status === HttpStatus.OK && Array.isArray(listed.body),
            "listing the Keycloak realm's key providers answered " +
            listed.status + " " + listed.text.slice(0, 400));
   const signers = listed.body.filter(function (c) {
@@ -183,7 +184,8 @@ async function strengthenSigningKey(w) {
     const config = Object.assign({}, c.config, { keySize: ["3072"] });
     const put = await kc("PUT", "/realms/" + w.kcRealm + "/components/" +
                          c.id, Object.assign({}, c, { config: config }));
-    kit.must(put.status === 204 || put.status === 200, "making the " +
+    kit.must(put.status === HttpStatus.NO_CONTENT || put
+      .status === HttpStatus.OK, "making the " +
              "Keycloak realm's signing key 3072 bits answered " +
              put.status + " " + put.text.slice(0, 400));
   }
@@ -203,7 +205,8 @@ async function makeWorld(realmMode) {
 
   const made = await kc("POST", "/realms", { realm: w.kcRealm,
                                              enabled: true });
-  kit.must(made.status === 201 || made.status === 409, "creating the " +
+  kit.must(made.status === HttpStatus.CREATED || made
+    .status === HttpStatus.CONFLICT, "creating the " +
            "Keycloak realm answered " + made.status + " " + made.text);
   await strengthenSigningKey(w);
   // THE SP's ENTITYID is Keycloak's default for a broker: the realm's URL.
@@ -213,7 +216,8 @@ async function makeWorld(realmMode) {
   await kit.createApplication(realm, w.sp, ["saml2"], {});
   const m2 = await fetch(rb + "/saml2/metadata/" + encodeURIComponent(w.sp));
   w.idpMetadata = await m2.text();
-  kit.must(m2.status === 200, "the identity provider metadata answered " +
+  kit.must(m2.status === HttpStatus.OK,
+           "the identity provider metadata answered " +
            m2.status);
   w.idp = (/entityID="([^"]+)"/.exec(w.idpMetadata) || [])[1];
 
@@ -224,7 +228,7 @@ async function makeWorld(realmMode) {
   const imported = await kc("POST", "/realms/" + w.kcRealm +
                             "/identity-provider/import-config", undefined,
                             form);
-  kit.must(imported.status === 200 && imported.body, "Keycloak's " +
+  kit.must(imported.status === HttpStatus.OK && imported.body, "Keycloak's " +
            "import-config answered " + imported.status + " " +
            imported.text.slice(0, 400));
   w.idpConfig = Object.assign({}, imported.body, {
@@ -246,7 +250,8 @@ async function makeWorld(realmMode) {
                        "/identity-provider/instances", {
     alias: ALIAS, providerId: "saml", enabled: true, trustEmail: true,
     config: w.idpConfig });
-  kit.must(idp.status === 201 || idp.status === 409, "creating Keycloak's " +
+  kit.must(idp.status === HttpStatus.CREATED || idp
+    .status === HttpStatus.CONFLICT, "creating Keycloak's " +
            "SAML identity provider answered " + idp.status + " " + idp.text);
   for (const [attr, user] of [
     ["urn:oid:0.9.2342.19200300.100.1.3", "email"],
@@ -267,7 +272,7 @@ async function makeWorld(realmMode) {
   const d = await fetch(KC + "/realms/" + w.kcRealm + "/broker/" + ALIAS +
                         "/endpoint/descriptor");
   w.spMetadata = await d.text();
-  kit.must(d.status === 200 && /EntityDescriptor/.test(w.spMetadata),
+  kit.must(d.status === HttpStatus.OK && /EntityDescriptor/.test(w.spMetadata),
            "Keycloak's SP descriptor answered " + d.status);
   await kit.consumeMetadata(realm, w.sp, w.spMetadata);
   log.info("realm " + realm + " (" + realmMode + "): Keycloak broker " +
@@ -294,7 +299,8 @@ async function setIdp(w, changes) {
                      "instances/" + ALIAS, {
     alias: ALIAS, providerId: "saml", enabled: true, trustEmail: true,
     config: w.idpConfig });
-  kit.must(r.status === 204, "updating the identity provider answered " +
+  kit.must(r.status === HttpStatus.NO_CONTENT,
+           "updating the identity provider answered " +
            r.status + " " + r.text);
   log.debug("Leaving setIdp().");
 }
@@ -516,7 +522,8 @@ async function singleLogout(w) {
                     "server-to-server LogoutRequest ended this service's " +
                     "session", async function () {
       kit.assert(me, "no brokered user");
-      kit.assert(out.status === 204, "Keycloak's admin logout answered " +
+      kit.assert(out.status === HttpStatus.NO_CONTENT,
+                 "Keycloak's admin logout answered " +
                  out.status);
       kit.assert(!still, "a new sign-in through Keycloak was answered " +
                  "without this service's sign-in screen: the session " +

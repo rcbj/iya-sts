@@ -50,6 +50,7 @@ const nodeCrypto = require('crypto');
 
 const log = require('bunyan').createLogger({ name: 'passkey_history',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const DAY = 24 * 60 * 60 * 1000;
@@ -560,12 +561,12 @@ function childMain() {
                        reporter);
     const presets = r.json && r.json.source ? r.json.source.presets || []
                                             : [];
-    note(r.status === 200 && presets.length === 3 &&
+    note(r.status === HttpStatus.OK && presets.length === 3 &&
          presets[0].id === 'post-quantum-adoption-by-day',
          'E2. /report-api publishes the source and its three presets',
          brief(r));
     r = await call(port, 'GET', '/report-api/openapi.json', reporter);
-    note(r.status === 200 && r.json && JSON.stringify(r.json)
+    note(r.status === HttpStatus.OK && r.json && JSON.stringify(r.json)
            .indexOf('passkeyHistory') >= 0,
          'E3. the OpenAPI document names the source', r.status);
     if (presets.length) {
@@ -573,7 +574,7 @@ function childMain() {
         Object.assign({}, presets[0].document, { mode: 'sync' }));
       const rows = r.json && Array.isArray(r.json.rows) ? r.json.rows : [];
       const today = new Date().toISOString().slice(0, 10);
-      note(r.status === 200 && rows.length >= 1 &&
+      note(r.status === HttpStatus.OK && rows.length >= 1 &&
            rows[rows.length - 1].day === today &&
            typeof rows[rows.length - 1].holding === 'number',
            'E4. the adoption preset runs over the API and answers today',
@@ -605,7 +606,10 @@ async function overHttp(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   PKH_ROOT: ROOT, PKH_OUT: out }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT

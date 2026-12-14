@@ -63,6 +63,7 @@
 const assert = require("assert");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -149,7 +150,7 @@ async function post(path, payload) {
 async function ok(path, payload, what) {
   log.debug("Entering ok().");
   const r = await post(path, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + path + " should have " + what + "; it answered " + r.status +
     " " +
     JSON.stringify((r.body && r.body.errors) || r.body).slice(0, 400));
@@ -165,7 +166,7 @@ async function resetQuietly(keys) {
   log.debug("Entering resetQuietly().");
   for (const key of keys) {
     const r = await post("/config/reset", { key: key });
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       log.warn("  – " + key + " was not reset (" + r.status + "): " +
                JSON.stringify((r.body && r.body.errors) || r.body)
                    .slice(0, 200) +
@@ -245,7 +246,7 @@ async function theOldPageIsGone() {
   check("GET /admin-api/mfa still answers, out of the view that absorbed it " +
         "— an API operation that worked is not worth breaking to tidy a table",
     function () {
-      assert.strictEqual(roster.status, 200,
+      assert.strictEqual(roster.status, HttpStatus.OK,
         "GET /admin-api/mfa answered " + roster.status + " " +
         String(roster.raw).slice(0, 200));
       assert.ok(Array.isArray(roster.body.people),
@@ -299,7 +300,7 @@ async function theSettingsAreOnTheirPages() {
   const totp = await get("/totp");
   check("GET /admin-api/totp carries the seven totp.* settings and the " +
         "second-factor requirement both mechanism pages draw", function () {
-    assert.strictEqual(totp.status, 200,
+    assert.strictEqual(totp.status, HttpStatus.OK,
       "it answered " + totp.status + " " + String(totp.raw).slice(0, 200));
     const keys = keysOf(totp.body);
     const own = keys.filter(function (k) { return /^totp\./.test(k); });
@@ -321,7 +322,7 @@ async function theSettingsAreOnTheirPages() {
   check("GET /admin-api/webauthn carries every webauthn.* setting — " +
         "there were NONE of these before 2026-09-10, and every ceremony " +
         "parameter was a literal in a string in authn/authn.ts", function () {
-    assert.strictEqual(web.status, 200,
+    assert.strictEqual(web.status, HttpStatus.OK,
       "it answered " + web.status + " " + String(web.raw).slice(0, 200));
     const keys = keysOf(web.body);
     const own = keys.filter(function (k) { return /^webauthn\./.test(k); });
@@ -345,7 +346,7 @@ async function theSettingsAreOnTheirPages() {
     .signInToTheConsole(base, usernameFor("sfp-reader"), log,
                         { grant: "read" });
   const drawn = await consoleClient.get("/admin/totp");
-  if (drawn.status === 200) {
+  if (drawn.status === HttpStatus.OK) {
     check("and /admin/totp draws a form carrying those rows", function () {
       assert.ok(/totp\.window/.test(drawn.text),
         "the page has no totp.window control on it.");
@@ -355,7 +356,7 @@ async function theSettingsAreOnTheirPages() {
     const drawnWeb = await consoleClient.get("/admin/webauthn");
     check("and /admin/webauthn does the same, including the CTAP rows that " +
           "are the reason it says CTAP anywhere", function () {
-      assert.strictEqual(drawnWeb.status, 200,
+      assert.strictEqual(drawnWeb.status, HttpStatus.OK,
         "/admin/webauthn answered " + drawnWeb.status);
       assert.ok(/webauthn\.credProps/.test(drawnWeb.text),
         "the page has no webauthn.credProps control on it.");
@@ -458,7 +459,8 @@ async function theReportFollowsTheSettings() {
       { "webauthn.algorithms": "ES256,NOSUCHALG" });
     check("A WRITE NAMING AN ALGORITHM THE VERIFIER CANNOT CHECK IS REFUSED, " +
           "BY NAME (#86)", function () {
-      assert.ok(refusedWrite.status >= 400 && refusedWrite.status < 500,
+      assert.ok(refusedWrite.status >= HttpStatus.BAD_REQUEST && refusedWrite
+        .status < HttpStatus.INTERNAL_SERVER_ERROR,
         "set-many answered " + refusedWrite.status + " " +
         refusedWrite.raw.slice(0, 300));
       assert.ok(refusedWrite.raw.indexOf("webauthn.algorithms") >= 0 &&
@@ -537,7 +539,7 @@ async function theRosterIsOnTheUsersPage() {
         "population would not have shown — and the people most likely to " +
         "hold no second factor are exactly the ones who have never signed in",
     function () {
-      assert.strictEqual(list.status, 200,
+      assert.strictEqual(list.status, HttpStatus.OK,
         "GET /admin-api/users answered " + list.status + " " +
         String(list.raw).slice(0, 200));
       const row = (list.body.users || []).filter(function (u) {
@@ -567,7 +569,8 @@ async function theRosterIsOnTheUsersPage() {
   // "who is not protected", and it is the reason the population had to widen.
   const none = await get("/users?factor=none&q=" + encodeURIComponent(PERSON));
   check("`factor=none` finds somebody holding no second factor", function () {
-    assert.strictEqual(none.status, 200, "it answered " + none.status);
+    assert.strictEqual(none.status, HttpStatus.OK, "it answered " + none
+      .status);
     assert.ok((none.body.users || []).some(function (u) {
       return u.name === PERSON;
     }), PERSON + " holds no second factor and is not in `factor=none`.");
@@ -589,7 +592,7 @@ async function theRosterIsOnTheUsersPage() {
   check("THE DRILL-DOWN IS REACHABLE FOR SOMEBODY THE REGISTRY HAS NEVER " +
         "SEEN — the row is on the list, so the page behind it has to answer, " +
         "and it is where both Clear buttons live", function () {
-    assert.strictEqual(detail.status, 200,
+    assert.strictEqual(detail.status, HttpStatus.OK,
       "it answered " + detail.status + " " + String(detail.raw).slice(0, 200));
     assert.strictEqual(detail.body.known, true,
       "the drill-down reports this person as unknown: " +
@@ -629,7 +632,7 @@ async function bothSpellingsOfTheClearActionsRoute() {
     check("POST " + path + " reaches a handler and refuses, because there is " +
           "nothing enrolled — a 404 here would be an operation the document " +
           "declares and the router does not have", function () {
-      assert.strictEqual(r.status, 400,
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST,
         path + " answered " + r.status + " " + String(r.raw).slice(0, 200));
       assert.strictEqual(r.body.ok, false,
         "it answered 400 with ok:true, which is a shape nothing can read.");
@@ -645,7 +648,7 @@ async function bothSpellingsOfTheClearActionsRoute() {
                                  credentialId: "no-such-credential",
                                  evidence: CLEAR_EVIDENCE });
     check("POST " + path + " does the same for a security key", function () {
-      assert.strictEqual(r.status, 400,
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST,
         path + " answered " + r.status + " " + String(r.raw).slice(0, 200));
       assert.strictEqual(r.body.ok, false, "it answered 400 with ok:true.");
     });
@@ -658,7 +661,7 @@ async function bothSpellingsOfTheClearActionsRoute() {
   check("and the users resource NAMES the five actions it knows, the two " +
         "clears included — that sentence is what the parity check parses, so " +
         "a list short by one turns the check off for that action", function () {
-    assert.strictEqual(unknown.status, 400,
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST,
       "an unknown action answered " + unknown.status);
     const said = JSON.stringify(unknown.body.errors || []);
     assert.ok(/unknown action/i.test(said),

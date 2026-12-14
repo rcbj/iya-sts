@@ -46,6 +46,7 @@ const consoleSignIn = require('../protocol/console_signin.js');
 // what the sign-in helper's logger reads.
 const log = require('bunyan').createLogger({ name: 'container-smoke',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../../common/http_status');
 
 // A name and not a credential: the helper derives the password from it. It is
 // distinctive so that a row in /admin/audit says which caller made it.
@@ -89,7 +90,7 @@ async function main(base) {
   // and a workflow's checkout does not have.
   const reply = await session.api('GET', '/admin-api/sts-metadata');
   console.log('sts-metadata: ' + reply.status);
-  if (reply.status !== 200) {
+  if (reply.status !== HttpStatus.OK) {
     log.debug("Leaving main().");
     throw new Error('GET /admin-api/sts-metadata answered ' + reply.status +
                     ' with the console\'s token: ' +

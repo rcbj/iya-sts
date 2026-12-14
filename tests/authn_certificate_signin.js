@@ -46,6 +46,7 @@ const urls = require('./protocol/url_match.js');
 const childProcess = require('child_process');
 const https = require('https');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_AUTHN_CERT_SIGNIN_CHILD';
@@ -290,7 +291,7 @@ async function childBody() {
   // A. THE OFFER AND THE SIGN-IN
   // -------------------------------------------------------------------------
   const bare = await start(CLIENT);
-  t.check(bare.opened.status === 200 && bare.opened.view &&
+  t.check(bare.opened.status === HttpStatus.OK && bare.opened.view &&
           !bare.opened.view.certificate,
           'A1: a connection presenting no certificate is offered none',
           JSON.stringify(bare.opened.json).slice(0, 300));
@@ -304,7 +305,7 @@ async function childBody() {
     cert: pem(mine),
     key: mine.issued.privateKeyPem, method: 'GET',
     path: '/realm/' + REALM + '/authn-api' });
-  t.check(index.status === 200 && JSON.stringify(index.json)
+  t.check(index.status === HttpStatus.OK && JSON.stringify(index.json)
             .indexOf('/authn-api/pending/{id}/certificate') >= 0 &&
           JSON.stringify(index.json).indexOf('"action":"certificate"') >= 0,
           'A3: the index names the act, the screen\'s `certificate` button',
@@ -335,7 +336,8 @@ async function childBody() {
   const owed = await get(port, {}, '/realm/' + REALM + '/tls/sign-in', pem(mine),
                          mine.issued.privateKeyPem);
   config.clearOverride('global.mode');
-  t.check(owed.status === 200 && sessionsOf(PERSON).length === countBefore,
+  t.check(owed.status === HttpStatus.OK && sessionsOf(PERSON)
+    .length === countBefore,
           'A6: in product GET /tls/sign-in starts no one-factor session for ' +
           'a person who needs a second factor',
           JSON.stringify(owed).slice(0, 300));
@@ -378,7 +380,7 @@ async function childBody() {
   const again = await screen.open({ port: port, ca: caPem, jar: noCert.jar,
     userAgent: UA, cert: pem(mine), key: mine.issued.privateKeyPem,
     at: noCert.at });
-  t.check(again.status === 200 && again.view &&
+  t.check(again.status === HttpStatus.OK && again.view &&
           again.view.id === noCert.opened.id,
           'B2: the pending sign-in is kept, and the screen drawn again');
   const asApp = await start(CLIENT, pem(appCert),

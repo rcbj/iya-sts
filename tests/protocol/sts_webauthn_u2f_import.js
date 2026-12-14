@@ -31,6 +31,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const wire = require("./passkey_wire_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -127,9 +128,11 @@ async function u2f() {
   check("A. off by default: the import is refused (STS-AUTHN-0561), and an " +
         "AppID that is not https is refused at the write (STS-AUTHN-0566)",
         function () {
-    assert.strictEqual(off.status, 400, off.raw.slice(0, 300));
+    assert.strictEqual(off.status, HttpStatus.BAD_REQUEST, off.raw.slice(0,
+      300));
     assert.ok(offRows > 0, "no STS-AUTHN-0561 row");
-    assert.ok(plainHttp.status >= 400, plainHttp.raw.slice(0, 300));
+    assert.ok(plainHttp.status >= HttpStatus.BAD_REQUEST, plainHttp.raw.slice(0,
+      300));
     assert.ok(httpRows > 0, "no STS-AUTHN-0566 row");
   });
 
@@ -140,7 +143,8 @@ async function u2f() {
   })[0] || {};
   check("B. listed, the key is imported and listed with its AppID",
         function () {
-    assert.strictEqual(imported.status, 200, imported.raw.slice(0, 300));
+    assert.strictEqual(imported.status, HttpStatus.OK, imported.raw.slice(0,
+      300));
     assert.strictEqual(listed.appid, APP_ID, JSON.stringify(listed));
   });
 

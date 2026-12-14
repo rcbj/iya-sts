@@ -36,6 +36,7 @@ function consolePage(root) {
   const adminApi = require(root + '/mgmt-api/admin_api');
   const WebPages = require(root + '/admin-ui/web_pages');
   const WebKit = require(root + '/admin-ui/web_kit');
+const HttpStatus = require('../../common/http_status');
 
   const call = function (method, operation, query, body) {
     return new Promise(function (resolve, reject) {
@@ -75,9 +76,9 @@ function consolePage(root) {
           return headers[String(name).toLowerCase()];
         }
       };
-      const sent = { status: 200, headers: {} };
+      const sent = { status: HttpStatus.OK, headers: {} };
       const res = {
-        locals: {}, statusCode: 200,
+        locals: {}, statusCode: HttpStatus.OK,
         status: function (code) {
           this.statusCode = code;
           return this;
@@ -155,7 +156,7 @@ function consolePage(root) {
       delete q.format;
       const answer = await call('GET', page.operation,
                                 WebPages.operationQuery(page.path, q));
-      let json = answer.status === 200 && answer.json
+      let json = answer.status === HttpStatus.OK && answer.json
         ? JSON.parse(JSON.stringify(answer.json)) : null;
       if (json && page.compose) {
         // The members as the runtime asks them (`composeRequests()`), each

@@ -99,6 +99,7 @@
 const fs = require('fs');
 const https = require('https');
 const crypto = require('crypto');
+const HttpStatus = require('../../common/http_status');
 
 const log = {
   debug: function (message) {
@@ -421,7 +422,8 @@ async function requestRetrying(method, url, token, body, contentType) {
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
       const answer = await request(method, url, token, body, contentType);
-      if ((answer.status === 503 || answer.status === 502) && attempt < 3) {
+      if ((answer.status === HttpStatus.SERVICE_UNAVAILABLE || answer
+        .status === HttpStatus.BAD_GATEWAY) && attempt < 3) {
         const after = parseInt(String(answer.retryAfter || ''), 10);
         const waitS = isFinite(after) && after > 0 ? Math.min(after, 60) :
           5 * attempt;
@@ -495,7 +497,8 @@ function concurrency() {
 async function resetRealms(base, token, dryRun, failed) {
   log.debug('Entering resetRealms().');
   const list = await request('GET', base + '/admin-api/realms', token);
-  if (list.status !== 200 || !list.json || !Array.isArray(list.json.realms)) {
+  if (list.status !== HttpStatus.OK || !list.json || !Array.isArray(list.json
+    .realms)) {
     log.debug('Leaving resetRealms().');
     throw new Error('GET /admin-api/realms answered ' + list.status + ': ' +
                     list.text.slice(0, 300));
@@ -517,7 +520,7 @@ async function resetRealms(base, token, dryRun, failed) {
   for (const id of ids) {
     const r = await request('POST', base + '/admin-api/realms/remove', token,
                             { id: id });
-    if (r.status === 200) {
+    if (r.status === HttpStatus.OK) {
       removed += 1;
     } else {
       failed.push('realm ' + id + ' (' + brief(r) + ')');
@@ -543,7 +546,7 @@ async function scimToken(base, token, dryRun) {
                               token, { application: 'sts-api-client',
                                        attribute: 'oauthAllowedScope',
                                        value: scope });
-      if (r.status !== 200 && !/already/i.test(r.text)) {
+      if (r.status !== HttpStatus.OK && !/already/i.test(r.text)) {
         log.debug('Leaving scimToken().');
         throw new Error('declaring ' + scope + ' on sts-api-client ' +
                         'answered ' + brief(r));
@@ -576,7 +579,8 @@ async function scimList(base, scim, type, attribute, wanted) {
       encodeURIComponent(attribute + ' sw "bulk-"') +
       '&attributes=' + attribute + '&count=1000&startIndex=' + start;
     const r = await requestRetrying('GET', url, scim);
-    if (r.status !== 200 || !r.json || !Array.isArray(r.json.Resources)) {
+    if (r.status !== HttpStatus.OK || !r.json || !Array.isArray(r.json
+      .Resources)) {
       log.debug('Leaving scimList().');
       throw new Error('GET /scim/v2/' + type + ' answered ' + brief(r));
     }
@@ -608,7 +612,7 @@ async function bulkLimit(base, scim) {
   const r = await request('GET', base + '/scim/v2/ServiceProviderConfig', scim);
   const bulk = (r.json && r.json.bulk) || {};
   const most = Number(bulk.maxOperations) || 0;
-  if (r.status !== 200 || !bulk.supported || most < 1) {
+  if (r.status !== HttpStatus.OK || !bulk.supported || most < 1) {
     log.debug('Leaving bulkLimit(). No bulk.');
     return 0;
   }
@@ -653,12 +657,14 @@ async function scimDelete(base, scim, type, rows, perBatch, failed) {
       };
       const r = await requestRetrying('POST', base + '/scim/v2/Bulk', scim,
                                       body, 'application/scim+json');
-      if (r.status !== 200 || !r.json || !Array.isArray(r.json.Operations)) {
+      if (r.status !== HttpStatus.OK || !r.json || !Array.isArray(r.json
+        .Operations)) {
         failed.push(type + ' bulk of ' + batch.length + ' (' + brief(r) + ')');
       } else {
         r.json.Operations.forEach(function (op, index) {
           const status = parseInt(String(op.status || ''), 10);
-          if (status === 204 || status === 200 || status === 404) {
+          if (status === HttpStatus.NO_CONTENT || status === HttpStatus.OK ||
+              status === HttpStatus.NOT_FOUND) {
             deleted += 1;
           } else {
             failed.push(type + ' ' + (batch[index] || {}).name + ' (' +
@@ -672,7 +678,8 @@ async function scimDelete(base, scim, type, rows, perBatch, failed) {
         const r = await requestRetrying('DELETE', base + '/scim/v2/' + type +
                                         '/' + encodeURIComponent(row.id),
                                         scim);
-        if (r.status === 204 || r.status === 200 || r.status === 404) {
+        if (r.status === HttpStatus.NO_CONTENT || r.status === HttpStatus.OK ||
+            r.status === HttpStatus.NOT_FOUND) {
           deleted += 1;
         } else {
           failed.push(type + ' ' + row.name + ' (' + brief(r) + ')');
@@ -712,7 +719,8 @@ async function scimSweep(base, scim, type, attribute, wanted, perBatch,
       encodeURIComponent(attribute + ' sw "bulk-"') +
       '&attributes=' + attribute + '&count=1000&startIndex=' + (skipped + 1);
     const r = await requestRetrying('GET', url, scim);
-    if (r.status !== 200 || !r.json || !Array.isArray(r.json.Resources)) {
+    if (r.status !== HttpStatus.OK || !r.json || !Array.isArray(r.json
+      .Resources)) {
       log.debug('Leaving scimSweep().');
       throw new Error('GET /scim/v2/' + type + ' answered ' + brief(r));
     }
@@ -845,7 +853,8 @@ function suiteVersionTest(datasets) {
 async function resetRiskDatasets(base, token, dryRun, failed) {
   log.debug('Entering resetRiskDatasets().');
   const r = await requestRetrying('GET', base + '/admin-api/risk', token);
-  if (r.status !== 200 || !r.json || !Array.isArray(r.json.datasets)) {
+  if (r.status !== HttpStatus.OK || !r.json || !Array.isArray(r.json
+    .datasets)) {
     log.debug('Leaving resetRiskDatasets().');
     throw new Error('GET /admin-api/risk answered ' + brief(r));
   }
@@ -889,7 +898,7 @@ async function resetRiskDatasets(base, token, dryRun, failed) {
                                       // for rcbj's own list (run 9).
                                       realm: String(operator.realm ||
                                                     d.realm || 'default') });
-    if (a.status === 200) {
+    if (a.status === HttpStatus.OK) {
       restored += 1;
       say(d.dataset + ': ' + operator.version + ' is active again in place ' +
           'of the suite\'s ' + active + '.');
@@ -912,7 +921,8 @@ async function resetApplications(base, token, dryRun, failed) {
   while (page <= pages) {
     const r = await request('GET', base + '/admin-api/applications?per=300' +
                             '&page=' + page, token);
-    if (r.status !== 200 || !r.json || !Array.isArray(r.json.applications)) {
+    if (r.status !== HttpStatus.OK || !r.json || !Array.isArray(r.json
+      .applications)) {
       log.debug('Leaving resetApplications().');
       throw new Error('GET /admin-api/applications answered ' + brief(r));
     }
@@ -940,7 +950,7 @@ async function resetApplications(base, token, dryRun, failed) {
     const r = await requestRetrying('POST',
                                     base + '/admin-api/applications/forget',
                                     token, { application: identifier });
-    if (r.status === 200) {
+    if (r.status === HttpStatus.OK) {
       removed += 1;
     } else if (!/no application called/i.test(r.text)) {
       failed.push('application ' + identifier + ' (' + brief(r) + ')');
@@ -957,7 +967,7 @@ async function resetApplications(base, token, dryRun, failed) {
 async function resetOverrides(base, token, dryRun, failed) {
   log.debug('Entering resetOverrides().');
   const config = await request('GET', base + '/admin-api/config', token);
-  if (config.status !== 200 || !config.json ||
+  if (config.status !== HttpStatus.OK || !config.json ||
       !Array.isArray(config.json.overridden)) {
     log.debug('Leaving resetOverrides().');
     throw new Error('GET /admin-api/config answered ' + config.status + ': ' +
@@ -974,7 +984,7 @@ async function resetOverrides(base, token, dryRun, failed) {
   for (const key of keys) {
     const r = await request('POST', base + '/admin-api/config/reset', token,
                             { key: key });
-    if (r.status === 200) {
+    if (r.status === HttpStatus.OK) {
       reset += 1;
     } else {
       failed.push('setting ' + key + ' (' + brief(r) + ')');
@@ -1027,7 +1037,8 @@ async function resetTrustAnchors(base, token, dryRun, failed) {
   while (page <= pages) {
     const r = await requestRetrying('GET', base + '/admin-api/tls/trust' +
                                     '?per=100&page=' + page, token);
-    if (r.status !== 200 || !r.json || !Array.isArray(r.json.anchors)) {
+    if (r.status !== HttpStatus.OK || !r.json || !Array.isArray(r.json
+      .anchors)) {
       log.debug('Leaving resetTrustAnchors().');
       throw new Error('GET /admin-api/tls/trust answered ' + brief(r));
     }
@@ -1056,7 +1067,7 @@ async function resetTrustAnchors(base, token, dryRun, failed) {
                                     base + '/admin-api/tls/trust/remove',
                                     token,
                                     { fingerprint: anchor.fingerprint256 });
-    if (r.status === 200) {
+    if (r.status === HttpStatus.OK) {
       removed += 1;
     } else if (/holds no anchor/i.test(String(r.text || ''))) {
       log.debug('The anchor was already gone.');

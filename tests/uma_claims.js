@@ -28,6 +28,7 @@ delete process.env.CONFIG_FILE;
 const childProcess = require('child_process');
 const http = require('http');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_UMA_CLAIMS_CHILD';
@@ -229,7 +230,7 @@ async function childBody() {
   let first = await ticketFor(['view']);
   let r = await ask({ ticket: first });
   const needed = r.json || {};
-  t.check(r.status === 403 && needed.error === 'need_info' &&
+  t.check(r.status === HttpStatus.FORBIDDEN && needed.error === 'need_info' &&
           needed.redirect_user === true && !!needed.ticket,
           'C1. need_info advises redirect_user, with a new ticket', brief(r));
   const jar = {};
@@ -237,7 +238,7 @@ async function childBody() {
   r = await screen.call({ port: port, jar: {}, method: 'GET',
     path: claimsUrl({ client_id: 'nobody', ticket: needed.ticket,
                       claims_redirect_uri: BACK, state: 's' }) });
-  t.check(r.status === 400 && !r.headers.location &&
+  t.check(r.status === HttpStatus.BAD_REQUEST && !r.headers.location &&
           markedSince(since, 'STS-UMA-0400'),
           'C2. an unknown client is told to the person, never redirected',
           brief(r));
@@ -245,13 +246,14 @@ async function childBody() {
     path: claimsUrl({ client_id: 'uc-client', ticket: needed.ticket,
                       claims_redirect_uri: 'https://evil.example/',
                       state: 's' }) });
-  t.check(r.status === 400 && !r.headers.location,
+  t.check(r.status === HttpStatus.BAD_REQUEST && !r.headers.location,
           'C3. an unregistered claims_redirect_uri is told to the person, ' +
           'never redirected', brief(r));
   const url = claimsUrl({ client_id: 'uc-client', ticket: needed.ticket,
                           claims_redirect_uri: BACK, state: 'xyz' });
   r = await screen.call({ port: port, jar: jar, method: 'GET', path: url });
-  t.check(r.status === 303 && /authn/.test(String(r.headers.location)),
+  t.check(r.status === HttpStatus.SEE_OTHER && /authn/.test(String(r.headers
+    .location)),
           'C4. nobody signed in is sent to the one sign-in', brief(r));
   const signed = await screen.submit({ port: port, jar: jar,
     at: String(r.headers.location),
@@ -260,7 +262,8 @@ async function childBody() {
   r = await screen.call({ port: port, jar: jar, method: 'GET', path: url });
   const back = r.headers.location ? new URL(r.headers.location) : null;
   const fresh = back && back.searchParams.get('ticket');
-  t.check(r.status === 302 && back && back.origin + back.pathname === BACK &&
+  t.check(r.status === HttpStatus.FOUND && back && back.origin + back
+    .pathname === BACK &&
           back.searchParams.get('authorization_state') ===
             'claims_submitted' &&
           back.searchParams.get('state') === 'xyz' && !!fresh &&
@@ -269,7 +272,7 @@ async function childBody() {
           'ticket and the state', brief(r));
   r = await ask({ ticket: fresh });
   const pct = r.json && r.json.pct;
-  t.check(r.status === 200 && !!r.json.access_token && !!pct,
+  t.check(r.status === HttpStatus.OK && !!r.json.access_token && !!pct,
           'C6. the next grant issues the RPT, and a PCT for the claims ' +
           'gathered', brief(r));
   // The token response carrying a PCT is the model's (UMA 2.0 Grant section
@@ -282,14 +285,15 @@ async function childBody() {
           'C6a. the token response carrying a PCT is the model\'s ' +
           '(token-response declares pct)', gaps.join('; '));
   r = await ask({ ticket: await ticketFor(['view']), pct: pct });
-  t.check(r.status === 200 && !!r.json.access_token && !r.json.pct,
+  t.check(r.status === HttpStatus.OK && !!r.json.access_token && !r.json.pct,
           'C7. the PCT names the person next time, and is not re-issued ' +
           'when nothing grew', brief(r));
   since = marks.length;
   r = await screen.call({ port: port, jar: jar, method: 'GET',
     path: claimsUrl({ client_id: 'uc-client', ticket: 'nonsense',
                       claims_redirect_uri: BACK, state: 'q' }) });
-  t.check(r.status === 302 && /authorization_state=not_authorized/.test(
+  t.check(r.status === HttpStatus.FOUND &&
+          /authorization_state=not_authorized/.test(
             String(r.headers.location)) && markedSince(since, 'STS-UMA-0407'),
           'C8. an unusable ticket goes back not_authorized', brief(r));
 
@@ -308,7 +312,7 @@ async function childBody() {
     claim_token: idToken('uc-client'),
     claim_token_format: 'http://openid.net/specs/openid-connect-core-1_0.' +
                         'html#IDToken' });
-  t.check(r.status === 200 && !!r.json.access_token && !!r.json.pct,
+  t.check(r.status === HttpStatus.OK && !!r.json.access_token && !!r.json.pct,
           'T1. this realm\'s ID Token for the client names the person',
           brief(r));
   since = marks.length;
@@ -316,7 +320,7 @@ async function childBody() {
     claim_token: idToken('another-client'),
     claim_token_format: 'http://openid.net/specs/openid-connect-core-1_0.' +
                         'html#IDToken' });
-  t.check(r.status === 403 && r.json.error === 'need_info',
+  t.check(r.status === HttpStatus.FORBIDDEN && r.json.error === 'need_info',
           'T2. one audienced to another client names nobody: need_info',
           brief(r));
 
@@ -328,13 +332,15 @@ async function childBody() {
   });
   r = await ask({ ticket: await ticketFor(['edit']), pct: pct });
   const waiting = r.json && r.json.ticket;
-  t.check(r.status === 403 && r.json.error === 'request_submitted' &&
+  t.check(r.status === HttpStatus.FORBIDDEN && r.json
+    .error === 'request_submitted' &&
           !!waiting && r.json.interval > 0,
           'A1. an "ask me" share answers request_submitted with a ticket ' +
           'and an interval', brief(r));
   r = await ask({ ticket: waiting, pct: pct });
   const still = r.json && r.json.ticket;
-  t.check(r.status === 403 && r.json.error === 'request_submitted' &&
+  t.check(r.status === HttpStatus.FORBIDDEN && r.json
+    .error === 'request_submitted' &&
           !!still && still !== waiting,
           'A2. still waiting: request_submitted again, the ticket rotated',
           brief(r));
@@ -352,7 +358,7 @@ async function childBody() {
       return s.recipient.value === bob && !s.askMe && s.expires;
     });
   });
-  t.check(r.status === 200 && !!r.json.access_token &&
+  t.check(r.status === HttpStatus.OK && !!r.json.access_token &&
           approvedRules.length >= 1,
           'A4. the next poll is issued, decided by the time-bound rule the ' +
           'approval wrote into the owner\'s document', brief(r) + ' ' +
@@ -370,7 +376,8 @@ async function childBody() {
   });
   since = marks.length;
   r = await ask({ ticket: second, pct: pct });
-  t.check(r.status === 403 && r.json.error === 'request_denied' &&
+  t.check(r.status === HttpStatus.FORBIDDEN && r.json
+    .error === 'request_denied' &&
           markedSince(since, 'STS-UMA-0403'),
           'A5. a refusal is request_denied at the next poll', brief(r));
   inRealm(function () {
@@ -379,7 +386,8 @@ async function childBody() {
   await ask({ ticket: await ticketFor(['edit']), pct: pct });
   since = marks.length;
   r = await ask({ ticket: await ticketFor(['edit']), pct: pct });
-  t.check(r.status === 403 && r.json.error === 'request_denied' &&
+  t.check(r.status === HttpStatus.FORBIDDEN && r.json
+    .error === 'request_denied' &&
           markedSince(since, 'STS-UMA-0402'),
           'A6. past uma.maxPendingPerOwner a request is request_denied',
           brief(r));

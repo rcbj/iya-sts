@@ -20,6 +20,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_kit');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -186,13 +187,13 @@ class SecretsPage {
   // The explanation is this page's own prose and is translated (#539); the
   // probe's error itself, drawn above it, stays as the store wrote it.
   static whyNot(probe: Json, t: Json): string {
-    if (probe.status === 403) {
+    if (probe.status === HttpStatus.FORBIDDEN) {
       return t.html('consoleSecrets.why403');
     }
-    if (probe.status === 404) {
+    if (probe.status === HttpStatus.NOT_FOUND) {
       return t.html('consoleSecrets.why404');
     }
-    if (probe.status === 400) {
+    if (probe.status === HttpStatus.BAD_REQUEST) {
       return t.html('consoleSecrets.why400');
     }
     if (/ENOENT/.test(probe.error || '')) {

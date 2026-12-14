@@ -77,6 +77,7 @@ const nodeCrypto = require("crypto");
 const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
 const portal = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -155,7 +156,7 @@ async function send(method, url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await send("POST", url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -322,7 +323,8 @@ async function partAttributes() {
   check("A2. a define with a flag that is neither yes nor no is refused, " +
         "its code recorded and none sent, and nothing is defined",
         function () {
-    assert.strictEqual(badFlag.status, 400, badFlag.raw.slice(0, 300));
+    assert.strictEqual(badFlag.status, HttpStatus.BAD_REQUEST, badFlag.raw
+      .slice(0, 300));
     assert.ok(after >= before + 1, before + " -> " + after);
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(badFlag.raw), badFlag.raw);
   });
@@ -371,7 +373,7 @@ async function partAttributes() {
     check("A5. " + one[2] + " is refused 400, recorded as " + one[1] +
           (own > ownBefore ? "" : " (the request schema's STS-API-0009 " +
            "first)"), function () {
-      assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
       assert.ok(own > ownBefore || schema > schemaBefore,
                 one[1] + " " + ownBefore + "->" + own + "; 0009 " +
                 schemaBefore + "->" + schema);
@@ -422,7 +424,7 @@ async function partAttributes() {
   const first = await valuesOf(R_ATTR, who, "nickName");
   check("A9. a self-edit of an editable multi-valued attribute writes every " +
         "value sent", function () {
-    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    assert.strictEqual(r.status, HttpStatus.OK, JSON.stringify(r.json));
     assert.deepStrictEqual(first, ["Ada", "Countess"]);
   });
   r = await post({ attribute: "NICKNAME",
@@ -430,7 +432,7 @@ async function partAttributes() {
   const second = await valuesOf(R_ATTR, who, "nickName");
   check("A10. a second edit replaces the set: one kept, one added, one " +
         "removed, and an empty box is no value", function () {
-    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    assert.strictEqual(r.status, HttpStatus.OK, JSON.stringify(r.json));
     assert.deepStrictEqual(second, ["Countess", "Enchantress"]);
   });
   const c628 = await codeCount(R_ATTR, "STS-PORTAL-0628");
@@ -448,9 +450,12 @@ async function partAttributes() {
   check("A11. one visible but not editable, one hidden and one undefined " +
         "are refused 403, 403 and 400 — STS-PORTAL-0628, 0627, 0626 — " +
         "changing nothing", function () {
-    assert.strictEqual(read.status, 403, JSON.stringify(read.json));
-    assert.strictEqual(hidden.status, 403, JSON.stringify(hidden.json));
-    assert.strictEqual(unknown.status, 400, JSON.stringify(unknown.json));
+    assert.strictEqual(read.status, HttpStatus.FORBIDDEN, JSON.stringify(read
+      .json));
+    assert.strictEqual(hidden.status, HttpStatus.FORBIDDEN, JSON
+      .stringify(hidden.json));
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, JSON
+      .stringify(unknown.json));
     assert.ok(n628 > c628 && n627 > c627 && n626 > c626,
               [c628, n628, c627, n627, c626, n626].join(","));
     assert.deepStrictEqual(colourNow, ["blue"]);
@@ -467,9 +472,11 @@ async function partAttributes() {
   const deskAfter = await valuesOf(R_ATTR, who, "deskNumber");
   check("A12. a single-valued attribute is set to the one value sent, and " +
         "two values are refused 400 (STS-PORTAL-0629)", function () {
-    assert.strictEqual(single.status, 200, JSON.stringify(single.json));
-    assert.strictEqual(moved.status, 200, JSON.stringify(moved.json));
-    assert.strictEqual(two.status, 400, JSON.stringify(two.json));
+    assert.strictEqual(single.status, HttpStatus.OK, JSON.stringify(single
+      .json));
+    assert.strictEqual(moved.status, HttpStatus.OK, JSON.stringify(moved.json));
+    assert.strictEqual(two.status, HttpStatus.BAD_REQUEST, JSON.stringify(two
+      .json));
     assert.ok(n629 > c629, c629 + " -> " + n629);
     assert.deepStrictEqual(deskAfter, ["12C"]);
   });
@@ -483,7 +490,8 @@ async function partAttributes() {
   const kept = await valuesOf(R_ATTR, who, "nickName");
   check("A13. a required custom attribute cannot be emptied (400, " +
         "STS-LDAP-0164), and nothing is written", function () {
-    assert.strictEqual(emptied.status, 400, JSON.stringify(emptied.json));
+    assert.strictEqual(emptied.status, HttpStatus.BAD_REQUEST, JSON
+      .stringify(emptied.json));
     assert.ok(n164 > c164, c164 + " -> " + n164);
     assert.deepStrictEqual(kept, ["Countess", "Enchantress"]);
   });
@@ -491,7 +499,8 @@ async function partAttributes() {
   const lady = await valuesOf(R_ATTR, who, "nickName");
   check("A14. a required multi-valued attribute is replaced outright: the " +
         "new value is added before the old ones are removed", function () {
-    assert.strictEqual(replaced.status, 200, JSON.stringify(replaced.json));
+    assert.strictEqual(replaced.status, HttpStatus.OK, JSON.stringify(replaced
+      .json));
     assert.deepStrictEqual(lady, ["Lady"]);
   });
   log.debug("Leaving partAttributes().");
@@ -563,7 +572,7 @@ async function partDelegate() {
       attributes: { cn: "Odd " + name, givenName: "Odd", sn: "Odd",
                     mail: "odd" + Buffer.from(ch).toString("hex") +
                       "@pr.example.test" } });
-    if (r.status === 200 && r.body && r.body.ok !== false) {
+    if (r.status === HttpStatus.OK && r.body && r.body.ok !== false) {
       odd[ch] = name;
     } else {
       log.info("a username holding " + JSON.stringify(ch) + " is not " +
@@ -595,7 +604,7 @@ async function partDelegate() {
   const uids = uidsOf(found);
   check("B1. a uid substring finds the native people of the realm",
         function () {
-    assert.strictEqual(found.status, 200, JSON.stringify(found.json));
+    assert.strictEqual(found.status, HttpStatus.OK, JSON.stringify(found.json));
     assert.ok(uids.indexOf(BOB) >= 0, uids.join(","));
   });
   const excluded = { themselves: ALICE, "a disabled account": DISABLED,
@@ -626,7 +635,8 @@ async function partDelegate() {
   const rows620 = await codeRows(R_DELEG, "STS-PORTAL-0620", c620 + 1);
   check("B4. fewer than three characters is refused 400, STS-PORTAL-0620, " +
         "audited as the person", function () {
-    assert.strictEqual(short.status, 400, JSON.stringify(short.json));
+    assert.strictEqual(short.status, HttpStatus.BAD_REQUEST, JSON
+      .stringify(short.json));
     assert.ok(rows620.n > c620, c620 + " -> " + rows620.n);
     assert.ok(rows620.rows.some(function (row) {
       return String(row.actor || "").indexOf(ALICE) >= 0;
@@ -648,7 +658,8 @@ async function partDelegate() {
     const answer = await search(TOKEN + "q" + ch);
     check("B6. " + JSON.stringify(ch) + " matches itself and nothing else",
           function () {
-      assert.strictEqual(answer.status, 200, JSON.stringify(answer.json));
+      assert.strictEqual(answer.status, HttpStatus.OK, JSON.stringify(answer
+        .json));
       assert.deepStrictEqual(uidsOf(answer), [odd[ch]]);
     });
   }
@@ -670,7 +681,7 @@ async function partDelegate() {
   const now = viewOf(await alice.api("GET", "/account-api/delegate"));
   check("B8. choosing a result names them through the existing POST: the " +
         "delegate is their DN", function () {
-    assert.strictEqual(set.status, 200, JSON.stringify(set.json));
+    assert.strictEqual(set.status, HttpStatus.OK, JSON.stringify(set.json));
     assert.ok(JSON.stringify(now).toLowerCase().indexOf(
       String(chosen.dn).toLowerCase()) >= 0, JSON.stringify(now)
       .slice(0, 300));
@@ -691,12 +702,15 @@ async function partDelegate() {
   check("B9. /admin-api's create and set-attribute, and the portal's own " +
         "editor, refuse stsProvisionedBy, and nothing is written",
         function () {
-    assert.ok(forged.status >= 400, forged.raw.slice(0, 300));
-    assert.ok(!(forgedThere.status === 200 && forgedThere.raw.indexOf(
+    assert.ok(forged.status >= HttpStatus.BAD_REQUEST, forged.raw.slice(0,
+      300));
+    assert.ok(!(forgedThere.status === HttpStatus.OK && forgedThere.raw.indexOf(
       TOKEN + "-forged") >= 0 && /stsprovisionedby/i.test(forgedThere.raw)),
               forgedThere.raw.slice(0, 300));
-    assert.ok(setStamp.status >= 400, setStamp.raw.slice(0, 300));
-    assert.ok(selfStamp.status >= 400, JSON.stringify(selfStamp.json));
+    assert.ok(setStamp.status >= HttpStatus.BAD_REQUEST, setStamp.raw.slice(0,
+      300));
+    assert.ok(selfStamp.status >= HttpStatus.BAD_REQUEST, JSON
+      .stringify(selfStamp.json));
   });
   const bobAttrs = await valuesOf(R_DELEG, BOB, "stsProvisionedBy");
   assert.deepStrictEqual(bobAttrs, []);
@@ -739,7 +753,7 @@ async function partDelegate() {
   const selfIssued = await alice.api("GET", "/account-api/self-issued");
   check("C1. /account-api/self-issued answers an entry with nothing " +
         "enrolled 200 and an empty list, never a refusal", function () {
-    assert.strictEqual(selfIssued.status, 200,
+    assert.strictEqual(selfIssued.status, HttpStatus.OK,
                        JSON.stringify(selfIssued.json));
     const v = viewOf(selfIssued);
     assert.ok(Array.isArray(v.subjects) && v.subjects.length === 0,
@@ -794,7 +808,8 @@ async function partOwned() {
   for (const kind of ["roles", "groups", "service-accounts",
                       "applications"]) {
     const r = await ann.api("GET", "/account-api/owned/" + kind);
-    assert.strictEqual(r.status, 200, kind + ": " + JSON.stringify(r.json));
+    assert.strictEqual(r.status, HttpStatus.OK, kind + ": " + JSON.stringify(r
+      .json));
     views[kind] = viewOf(r);
   }
   const namesOf = function (kind) {

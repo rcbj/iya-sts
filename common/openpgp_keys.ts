@@ -120,6 +120,7 @@ import cacheRegistry = require('./cache_registry');
 import clusterClaims = require('../cluster/cluster_claims');
 import hardwareTokens = require('./hardware_tokens');
 import entryObserver = require('./entry_observer');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -2066,7 +2067,7 @@ class OpenPgpKeys {
     const notFound = function (code: string): void {
       codes.mark(res, code);
       // error-code: none — marked on the line above with the caller's code
-      res.status(404).type('text/plain').send('Not found\n');
+      res.status(HttpStatus.NOT_FOUND).type('text/plain').send('Not found\n');
     };
     if (!/^[a-z0-9.-]{1,253}$/.test(d) || (hash && !WKD_HASH.test(hash))) {
       notFound('STS-OPENPGP-0021');
@@ -2081,7 +2082,7 @@ class OpenPgpKeys {
       return;
     }
     if (!hash) {
-      res.status(200).type('text/plain').send('');
+      res.status(HttpStatus.OK).type('text/plain').send('');
       log.debug("Leaving OpenPgpKeys.answer(). The policy file.");
       return;
     }
@@ -2097,7 +2098,8 @@ class OpenPgpKeys {
                 'Directory lookup for ' + d + ' failed: ' +
                 ((e && e.message) || e));
       codes.mark(res, 'STS-OPENPGP-0023');
-      res.status(500).type('text/plain').send('The key could not be read.\n');
+      res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('text/plain')
+        .send('The key could not be read.\n');
       log.debug("Leaving OpenPgpKeys.answer(). Threw.");
       return;
     }
@@ -2106,7 +2108,7 @@ class OpenPgpKeys {
       log.debug("Leaving OpenPgpKeys.answer(). No key.");
       return;
     }
-    res.status(200).type('application/octet-stream').send(bytes);
+    res.status(HttpStatus.OK).type('application/octet-stream').send(bytes);
     log.debug("Leaving OpenPgpKeys.answer(). A key.");
   }
 

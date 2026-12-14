@@ -48,6 +48,7 @@ const nodeCrypto = require("crypto");
 const forge = require("node-forge");
 const K = require("./oauth_wire_kit.js").kit("sts_saml2_bearer_items");
 const saml = require("./saml_xmldsig.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const GRANT = "urn:ietf:params:oauth:grant-type:saml2-bearer";
@@ -102,7 +103,7 @@ function refusedNaming(label, r, phrase) {
   log.debug("Entering refusedNaming().");
   K.check(label + " is refused invalid_grant, naming the rule (\"" +
           phrase + "\")", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual((r.json || {}).error, "invalid_grant", r.text);
     assert.ok(String((r.json || {}).error_description || "")
       .indexOf(phrase) >= 0, r.text.slice(0, 400));
@@ -113,7 +114,7 @@ function refusedNaming(label, r, phrase) {
 function granted(label, r) {
   log.debug("Entering granted().");
   K.check(label, function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.ok(r.json && r.json.access_token, r.text.slice(0, 300));
   });
   log.debug("Leaving granted().");
@@ -296,7 +297,8 @@ async function revoked() {
           "STS-PKI-0129 — the registered-certificate code", function () {
     assert.strictEqual(revokedAnswer.onList, true,
                        JSON.stringify(revokedAnswer).slice(0, 300));
-    assert.strictEqual(c.answer.status, 400, K.shown(c.answer));
+    assert.strictEqual(c.answer.status, HttpStatus.BAD_REQUEST, K.shown(c
+      .answer));
     assert.strictEqual((c.answer.json || {}).error, "invalid_grant");
     assert.ok(/may no longer be used/.test(
       (c.answer.json || {}).error_description || ""), c.answer.text);

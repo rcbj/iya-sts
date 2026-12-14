@@ -19,6 +19,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
+const HttpStatus = require('../common/http_status');
 
 delete process.env.CONFIG_FILE;
 
@@ -161,11 +162,11 @@ function checkSend(t, RedirectNotice) {
 function checkRedirect(t, RedirectNotice) {
   log.debug("Entering checkRedirect().");
   const plain = stubRes(documentReq({}));
-  t.equal(RedirectNotice.redirect(plain, 302, OUTSIDE), false,
+  t.equal(RedirectNotice.redirect(plain, HttpStatus.FOUND, OUTSIDE), false,
           'E. a non-browser hop is not held');
   t.equal(plain.body, '', 'E. and nothing is sent in its place');
   const held = stubRes(documentReq({ 'sec-fetch-dest': 'document' }));
-  t.equal(RedirectNotice.redirect(held, 303, OUTSIDE), true,
+  t.equal(RedirectNotice.redirect(held, HttpStatus.SEE_OTHER, OUTSIDE), true,
           'E. a document navigation is held instead of the 303');
   t.equal(held.code, 200, 'E. the notice replaces the hop');
   log.debug("Leaving checkRedirect().");
@@ -259,19 +260,19 @@ async function checkEndpoints(t, config) {
       body: JSON.stringify({ identifier: client, name: client,
         protocols: ['oauth2', 'oidc'],
         fields: { oauthClientId: [client], oauthRedirectUri: [back] } }) });
-    t.check(made.status === 200 || made.status === 201,
+    t.check(made.status === HttpStatus.OK || made.status === HttpStatus.CREATED,
             'H. a client with an outside redirect URI: ' + made.status +
             ' ' + (await made.text()).slice(0, 200));
     const authorize = '/oauth2/authorize?client_id=' + client +
       '&redirect_uri=' + encodeURIComponent(back) +
       '&response_type=no-such-type&state=s1';
     let r = await get(authorize, browser);
-    t.check(r.status === 200 && r.location === '' &&
+    t.check(r.status === HttpStatus.OK && r.location === '' &&
             r.text.indexOf('rp.example') >= 0,
             'H. a browser\'s error redirect stops on the notice: ' +
             r.status + ' ' + r.location);
     r = await get(authorize, {});
-    t.check(r.status === 302 && r.location.indexOf(back) === 0,
+    t.check(r.status === HttpStatus.FOUND && r.location.indexOf(back) === 0,
             'H. without a browser\'s headers it is still the 302: ' +
             r.status + ' ' + r.location);
     // A REALM IN RFC 9700 MODE (the process's switch is read at start):
@@ -288,7 +289,8 @@ async function checkEndpoints(t, config) {
       body: JSON.stringify({ identifier: client, name: client,
         protocols: ['oauth2', 'oidc'],
         fields: { oauthClientId: [client], oauthRedirectUri: [back] } }) });
-    t.check(inRealm.status === 200 || inRealm.status === 201,
+    t.check(inRealm.status === HttpStatus.OK || inRealm
+      .status === HttpStatus.CREATED,
             'H. the client in that realm: ' + inRealm.status);
     realms.setOverride(realm, 'oauth2.errorPageAutoRedirectS', 5);
     const shown = rb + '/oauth2/authorize?client_id=' + client +
@@ -298,12 +300,14 @@ async function checkEndpoints(t, config) {
       '&code_challenge_method=S256&id_token_hint=not-a-jwt';
     realms.setOverride(realm, 'security.protocolLeavingNotice', false);
     r = await get(shown, browser);
-    t.check(r.status === 400 && r.text.indexOf('http-equiv="refresh"') >= 0,
+    t.check(r.status === HttpStatus.BAD_REQUEST && r.text
+      .indexOf('http-equiv="refresh"') >= 0,
             'H. the click-wait error page refreshes as configured with the ' +
             'notice off: ' + r.status + ' ' + r.location);
     realms.setOverride(realm, 'security.protocolLeavingNotice', true);
     r = await get(shown, browser);
-    t.check(r.status === 400 && r.text.indexOf('rp.example') >= 0 &&
+    t.check(r.status === HttpStatus.BAD_REQUEST && r.text
+      .indexOf('rp.example') >= 0 &&
             r.text.indexOf('http-equiv="refresh"') < 0,
             'H. and does not refresh away while the notice would hold: ' +
             r.status);
@@ -346,7 +350,7 @@ async function checkVerifier(t, base, browser) {
       // Reported by the check below, with the text.
       json = {};
     }
-    t.check(r.status === 200 && typeof json.state === 'string',
+    t.check(r.status === HttpStatus.OK && typeof json.state === 'string',
             'J. a form_post verification naming ' + completion + ': ' +
             r.status + ' ' + text.slice(0, 200));
     return String(json.state || '');
@@ -363,19 +367,19 @@ async function checkVerifier(t, base, browser) {
   const done = 'https://rp.example/verified';
   const outside = await start(done);
   let r = await answer(outside, browser);
-  t.check(r.status === 200 && r.location === '' &&
+  t.check(r.status === HttpStatus.OK && r.location === '' &&
           r.text.indexOf('rp.example/verified') >= 0 &&
           r.text.indexOf('href="/"') >= 0,
           'J. the verifier\'s outside completion page stops on the notice, ' +
           'with Cancel at home: ' + r.status + ' ' + r.location);
   r = await answer(outside, {});
-  t.check(r.status === 303 && r.location === done,
+  t.check(r.status === HttpStatus.SEE_OTHER && r.location === done,
           'J. without a browser\'s headers it is still the 303: ' +
           r.status + ' ' + r.location);
   const own = 'https://sts.example.test/portal';
   const ownState = await start(own);
   r = await answer(ownState, browser);
-  t.check(r.status === 303 && r.location === own,
+  t.check(r.status === HttpStatus.SEE_OTHER && r.location === own,
           'J. a completion page on this service\'s own origin leaves at ' +
           'once: ' + r.status + ' ' + r.location);
   log.debug("Leaving checkVerifier().");
@@ -396,7 +400,7 @@ async function checkUma(t, base, browser, config) {
         protocols: ['oauth2'],
         fields: { oauthClientId: [client],
                   oauthClaimsRedirectUri: [back] } }) });
-    t.check(made.status === 200 || made.status === 201,
+    t.check(made.status === HttpStatus.OK || made.status === HttpStatus.CREATED,
             'K. a client with an outside claims redirect URI: ' +
             made.status + ' ' + (await made.text()).slice(0, 200));
     const where = '/uma/claims?client_id=' + encodeURIComponent(client) +
@@ -405,12 +409,12 @@ async function checkUma(t, base, browser, config) {
     let r = await fetch(base + where, { headers: browser,
                                         redirect: 'manual' });
     let text = await r.text();
-    t.check(r.status === 200 && !r.headers.get('location') &&
+    t.check(r.status === HttpStatus.OK && !r.headers.get('location') &&
             text.indexOf('rp.example/claims') >= 0,
             'K. UMA\'s claims redirect stops on the notice: ' + r.status);
     r = await fetch(base + where, { redirect: 'manual' });
     text = await r.text();
-    t.check(r.status === 302 &&
+    t.check(r.status === HttpStatus.FOUND &&
             String(r.headers.get('location') || '').indexOf(back) === 0,
             'K. without a browser\'s headers it is still the 302: ' +
             r.status + ' ' + r.headers.get('location'));
@@ -451,13 +455,13 @@ async function checkPortalAnswer(t) {
     }
   };
   page.t = null;
-  await page.answered(null, { status: 200,
+  await page.answered(null, { status: HttpStatus.OK,
     json: { ok: true, location: OUTSIDE, leaving: true } });
   t.check(seen.assigned.length === 0 && seen.asked.length === 1 &&
           seen.asked[0].indexOf(OUTSIDE) >= 0,
           'L. the portal asks before a provider marked leaving',
           JSON.stringify(seen));
-  await page.answered(null, { status: 200,
+  await page.answered(null, { status: HttpStatus.OK,
     json: { ok: true, location: OUTSIDE } });
   t.equal(seen.assigned.join(), OUTSIDE,
           'L. an unmarked answer goes, as before');
@@ -496,13 +500,13 @@ async function checkSurfaceAnswer(t) {
   const page = Object.create(WebSurface.prototype);
   page.env = env;
   page.t = null;
-  await page.answered(null, { status: 200,
+  await page.answered(null, { status: HttpStatus.OK,
     json: { ok: true, next: 'redirect', location: OUTSIDE, leaving: true } });
   t.check(seen.assigned.length === 0 && seen.asked.length === 1 &&
           seen.asked[0].indexOf(OUTSIDE) >= 0,
           'I. an answer marked leaving asks, and Cancel stays',
           JSON.stringify(seen));
-  await page.answered(null, { status: 200,
+  await page.answered(null, { status: HttpStatus.OK,
     json: { ok: true, next: 'redirect', location: OUTSIDE } });
   t.equal(seen.assigned.join(), OUTSIDE,
           'I. an unmarked answer goes, as before');

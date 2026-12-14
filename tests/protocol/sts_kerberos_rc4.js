@@ -65,6 +65,7 @@ const facts = require("./service_facts.js");
 const registry = require("./sts_applications.js");
 const wire = require("./krb5_wire.js");
 const { declineToRun } = require("./expectation.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -148,7 +149,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -351,7 +352,7 @@ async function theAcceptor(ticket) {
     const reply = await wire.readNegotiate(header, ticket, built);
     check("PRODUCT: the acceptor refuses an rc4-hmac initiator subkey — " +
           "401, KDC_ERR_ETYPE_NOSUPP in the reject token", function () {
-      assert.strictEqual(r.status, 401, body.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, body.slice(0, 300));
       assert.ok(reply && reply.error, "no KRB-ERROR in the reject token: " +
                 header.slice(0, 200));
       assert.strictEqual(reply.error.code, 14, reply.error.toString());
@@ -359,7 +360,7 @@ async function theAcceptor(ticket) {
   } else {
     check("DEVELOPMENT: the acceptor accepts an rc4-hmac initiator subkey " +
           "— 200", function () {
-      assert.strictEqual(r.status, 200, body.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, body.slice(0, 300));
     });
   }
   log.debug("Leaving theAcceptor().");
@@ -408,7 +409,7 @@ async function theKeytab() {
                                      "reset-person-keytab",
                        { username: USER, password: RESET_PASSWORD });
   check("reset-person-keytab answers a keytab", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(r.json && r.json.keytab, r.text.slice(0, 300));
   });
   const etypes = wire.readKeytab(Buffer.from(r.json.keytab, "base64"))
@@ -519,7 +520,8 @@ async function theSettings() {
                          { id: PROD, key: "krb5.enctypes", value: "18,23" });
   check("product realm: realms/set krb5.enctypes=18,23 is refused, naming " +
         "product mode", function () {
-    assert.strictEqual(enc.status, 400, enc.text.slice(0, 300));
+    assert.strictEqual(enc.status, HttpStatus.BAD_REQUEST, enc.text.slice(0,
+      300));
     assert.ok(/product mode/.test(enc.text) &&
               enc.text.indexOf("krb5.enctypes") >= 0, enc.text.slice(0, 300));
   });
@@ -539,7 +541,8 @@ async function theSettings() {
                          { key: "scim.digestMd5", value: true });
   check("product realm: config/set scim.digestMd5=true is refused, naming " +
         "product mode", function () {
-    assert.strictEqual(md5.status, 400, md5.text.slice(0, 300));
+    assert.strictEqual(md5.status, HttpStatus.BAD_REQUEST, md5.text.slice(0,
+      300));
     assert.ok(/product mode/.test(md5.text), md5.text.slice(0, 300));
   });
   const prodMode = await call("GET", realmBase(PROD) + "/admin-api/mode");
@@ -547,7 +550,7 @@ async function theSettings() {
   check("/admin-api/mode: krb5.enctypes and scim.digestMd5 are listed as " +
         "development-only in both realms", function () {
     [prodMode, devMode].forEach(function (r) {
-      assert.strictEqual(r.status, 200, r.text.slice(0, 200));
+      assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
       assert.ok(rowOf(r.json, "krb5.enctypes"), "no krb5.enctypes row");
       assert.ok(rowOf(r.json, "scim.digestMd5"), "no scim.digestMd5 row");
     });
@@ -657,7 +660,8 @@ async function scimDigest() {
   const offered = digestChallenges(off);
   check("development realm, scim.digestMd5 at its default (off): Digest is " +
         "offered with SHA-256 and SHA-512-256 and without MD5", function () {
-    assert.strictEqual(off.status, 401, off.text.slice(0, 200));
+    assert.strictEqual(off.status, HttpStatus.UNAUTHORIZED, off.text.slice(0,
+      200));
     const algs = offered.map(function (c) {
       return c.algorithm;
     });
@@ -668,7 +672,8 @@ async function scimDigest() {
                                                       password));
   check("development realm, MD5 off: a correct MD5 credential is refused, " +
         "401, naming scim.digestMd5", function () {
-    assert.strictEqual(refusedMd5.status, 401, refusedMd5.text.slice(0, 200));
+    assert.strictEqual(refusedMd5.status, HttpStatus.UNAUTHORIZED, refusedMd5
+      .text.slice(0, 200));
     assert.ok(/scim\.digestMd5/.test(refusedMd5.text),
               refusedMd5.text.slice(0, 300));
   });
@@ -687,13 +692,15 @@ async function scimDigest() {
                                                     password));
   check("development realm, MD5 on: a correct MD5 credential is accepted, " +
         "200", function () {
-    assert.strictEqual(accepted.status, 200, accepted.text.slice(0, 300));
+    assert.strictEqual(accepted.status, HttpStatus.OK, accepted.text.slice(0,
+      300));
   });
   await call("POST", realmBase(DEV) + "/admin-api/config/reset",
              { key: "scim.digestMd5" });
   const prod = await scimGet(PROD);
   check("product realm: no Digest challenge at all", function () {
-    assert.strictEqual(prod.status, 401, prod.text.slice(0, 200));
+    assert.strictEqual(prod.status, HttpStatus.UNAUTHORIZED, prod.text.slice(0,
+      200));
     assert.strictEqual(digestChallenges(prod).length, 0,
                        JSON.stringify(digestChallenges(prod)));
   });
@@ -702,7 +709,8 @@ async function scimDigest() {
     password));
   check("product realm: an MD5 Digest credential is refused, 401, Digest " +
         "not offered in product mode", function () {
-    assert.strictEqual(prodMd5.status, 401, prodMd5.text.slice(0, 200));
+    assert.strictEqual(prodMd5.status, HttpStatus.UNAUTHORIZED, prodMd5.text
+      .slice(0, 200));
     assert.ok(/not offered in product mode/.test(prodMd5.text),
               prodMd5.text.slice(0, 300));
   });

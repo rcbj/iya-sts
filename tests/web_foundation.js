@@ -46,6 +46,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'web_foundation',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -388,7 +389,7 @@ function childMain() {
         iconSizes.push(icon[6 + i * 16] || 256);
       }
     }
-    note(iconRes.status === 200 &&
+    note(iconRes.status === HttpStatus.OK &&
          /^image\/x-icon/.test(iconRes.headers.get('content-type') || '') &&
          /max-age=86400/.test(iconRes.headers.get('cache-control') || '') &&
          iconSizes.indexOf(16) >= 0 && iconSizes.indexOf(32) >= 0,
@@ -409,7 +410,7 @@ function childMain() {
     } catch (e) {
       idxJson = null;
     }
-    note(idx.status === 200 && /json/.test(idx.type) && !!idxJson &&
+    note(idx.status === HttpStatus.OK && /json/.test(idx.type) && !!idxJson &&
          idxJson.catalogs.length === i18n.catalogs().length &&
          idxJson.offered.length === i18n.offered().length &&
          idx.cache === 'no-cache' && idxOld.cache === 'no-cache' &&
@@ -423,9 +424,9 @@ function childMain() {
     const en = await get('/web/locales/authn/en.json?v=' + v,
                          { 'accept-encoding': 'gzip' });
     const overlay = await get('/web/locales/consoleKit/fr-CA.json');
-    note(en.status === 200 && en.encoding === 'gzip' &&
+    note(en.status === HttpStatus.OK && en.encoding === 'gzip' &&
          en.text === JSON.stringify(i18n.messagesOf('authn', 'en')) &&
-         overlay.status === 200 &&
+         overlay.status === HttpStatus.OK &&
          overlay.text === JSON.stringify(i18n.messagesOf('consoleKit',
                                                          'fr-CA')),
          'C2. a catalog file is what i18n loaded, compressed where asked, ' +
@@ -438,7 +439,7 @@ function childMain() {
                      '/web/locales/authn/..%2Fcatalogs.json',
                      '/web/locales/..%2F..%2Fpackage/en.json']) {
       const one = await get(p);
-      if (one.status !== 404 || one.cache !== 'no-store') {
+      if (one.status !== HttpStatus.NOT_FOUND || one.cache !== 'no-store') {
         refused.push(p + ' ' + one.status);
       }
     }
@@ -446,7 +447,7 @@ function childMain() {
          'C3. an unknown namespace, catalog or file name is a 404, and ' +
          'nothing is read by a requested name', refused.join(', '));
     const card = await get('/web/card.css', { 'accept-encoding': 'br' });
-    note(card.status === 200 && /text\/css/.test(card.type) &&
+    note(card.status === HttpStatus.OK && /text\/css/.test(card.type) &&
          card.encoding === 'br' && card.text === WebCardCss.CARD_CSS,
          'C4. /web/card.css is the card', JSON.stringify([card.status,
                                                          card.type]));
@@ -684,7 +685,10 @@ async function run(t) {
   // by default since 2026-10-20, and A1 compares the shells with the ones
   // drawn by hand before #561, which carry no `data-sts-accounts`.
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   WF_ROOT: ROOT, WF_OUT: out,
                                   STS_AUTHN_MULTIPLE_ACCOUNTS: 'false' }),

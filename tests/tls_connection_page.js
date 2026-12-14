@@ -44,6 +44,7 @@ const os = require('os');
 const path = require('path');
 const log = require('bunyan').createLogger({ name: 'tls_connection_page',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -135,7 +136,8 @@ function childMain() {
         return one.header === name;
       })[0] || {};
     };
-    note(r.status === 200 && v.connection && v.connection.https === true &&
+    note(r.status === HttpStatus.OK && v.connection && v.connection
+      .https === true &&
          v.connection.encrypted === true &&
          /^TLSv1\.[23]$/.test(String(v.connection.protocol)) &&
          !!v.connection.cipher && v.connection.peerAddress === '127.0.0.1',
@@ -254,7 +256,7 @@ function childMain() {
     const drawer = require(ROOT_DIR + '/tests/tools/console_page.js')
       .consolePage(ROOT_DIR);
     const drawn = await drawer.draw('/admin/tls-connection', {});
-    note(drawn.status === 200 &&
+    note(drawn.status === HttpStatus.OK &&
          drawn.html.indexOf('#tls-connection-tab-connection') > 0 &&
          drawn.html.indexOf('#tls-connection-tab-forwarded') > 0 &&
          drawn.html.indexOf('/admin-api/tls-connection') > 0 &&
@@ -315,7 +317,7 @@ function childMain() {
                          ['GET', '/tls/pages.js'], ['POST', '/tls/trust'],
                          ['POST', '/tls/trust/clear']]) {
       r = await ask(asked[0], asked[1]);
-      if (r.status !== 404 ||
+      if (r.status !== HttpStatus.NOT_FOUND ||
           r.text.indexOf('Cannot ' + asked[0] + ' ' + asked[1]) < 0) {
         gone.push(asked.join(' ') + ' ' + r.status);
       }
@@ -348,7 +350,10 @@ function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   TC_ROOT: ROOT, TC_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

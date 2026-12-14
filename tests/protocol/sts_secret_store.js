@@ -48,6 +48,7 @@
 
 const assert = require("assert");
 const { Command, Option } = require("commander");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -104,11 +105,11 @@ async function test() {
   log.info("Driving " + base + ".");
 
   const encryption = await get("/encryption");
-  assert.strictEqual(encryption.status, 200,
+  assert.strictEqual(encryption.status, HttpStatus.OK,
     "GET /admin-api/encryption answered " + encryption.status + " " +
     String(encryption.raw).slice(0, 200));
   const persistence = await get("/persistence");
-  assert.strictEqual(persistence.status, 200,
+  assert.strictEqual(persistence.status, HttpStatus.OK,
     "GET /admin-api/persistence answered " + persistence.status);
 
   const key = encryption.body.key || {};
@@ -288,7 +289,7 @@ async function test() {
   // -------------------------------------------------------------------------
   log.info("=== 3. and the keystore is actually on ===");
   const keysReport = keystoreOn ? await get("/keys") : { status: 0 };
-  if (keysReport.status === 200) {
+  if (keysReport.status === HttpStatus.OK) {
     check("the keystore is persisting, which is what makes the " +
           "key-encryption key load-bearing rather than decorative — a " +
           "service that read a key and generated its signing keys anyway " +

@@ -73,6 +73,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const cellsKit = require("./cells_kit.js");
 const facts = require("./service_facts.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -148,7 +149,7 @@ async function call(method, url, options) {
 async function ok(url, json, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, { json: json });
-  assert.ok(r.status === 200 || r.status === 201,
+  assert.ok(r.status === HttpStatus.OK || r.status === HttpStatus.CREATED,
     what + ": " + r.status + " " + r.text.slice(0, 600));
   log.info("  " + what);
   log.debug("Leaving ok().");
@@ -199,7 +200,7 @@ async function setUpTarget() {
     grant_types: ["client_credentials"],
     token_endpoint_auth_method: "client_secret_basic",
     client_name: "The source realm's outbound SCIM client" } });
-  assert.strictEqual(reg.status, 201, "registration: " +
+  assert.strictEqual(reg.status, HttpStatus.CREATED, "registration: " +
                      reg.text.slice(0, 300));
   for (const scope of ["scim:read", "scim:write"]) {
     await ok(targetApi + "/applications/add",
@@ -219,7 +220,8 @@ async function targetToken(client) {
       client.secret).toString("base64") },
     form: { grant_type: "client_credentials", scope: "scim:read scim:write",
             resource: targetBase + "/resource" } });
-  assert.strictEqual(token.status, 200, "token: " + token.text.slice(0, 300));
+  assert.strictEqual(token.status, HttpStatus.OK, "token: " + token.text
+    .slice(0, 300));
   log.debug("Leaving targetToken().");
   return token.json.access_token;
 }
@@ -231,7 +233,8 @@ async function targetList(token, type, filter) {
                        encodeURIComponent(filter),
                        { headers: { Authorization: "Bearer " + token,
                                     Accept: "application/scim+json" } });
-  assert.strictEqual(r.status, 200, "GET " + type + " at the target: " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET " + type +
+                     " at the target: " +
                      r.status + " " + r.text.slice(0, 300));
   log.debug("Leaving targetList().");
   return (r.json && r.json.Resources) || [];
@@ -242,7 +245,7 @@ async function clientView() {
   log.debug("Entering clientView().");
   const r = await call("GET", sourceApi + "/scim/clients?client=" +
                        encodeURIComponent(CLIENT));
-  assert.strictEqual(r.status, 200, "GET /admin-api/scim/clients: " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET /admin-api/scim/clients: " +
                      r.status + " " + r.text.slice(0, 300));
   log.debug("Leaving clientView().");
   return r.json.client;
@@ -353,7 +356,8 @@ async function test() {
   check("test-connection reads the target's /ServiceProviderConfig over " +
         "verified TLS with a token from the target's token endpoint",
         function () {
-    assert.strictEqual(tested.status, 200, tested.text.slice(0, 1000));
+    assert.strictEqual(tested.status, HttpStatus.OK, tested.text.slice(0,
+      1000));
     assert.ok(tested.json.discovery && tested.json.discovery.ok &&
               tested.json.discovery.filter,
               JSON.stringify(tested.json).slice(0, 1000));

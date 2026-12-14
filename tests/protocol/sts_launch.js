@@ -44,6 +44,7 @@ const urls = require("./url_match.js");
 const authnSignin = require("./authn_signin");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -176,7 +177,7 @@ function api(realm, method, p, payload) {
 async function apiOk(realm, p, payload, what) {
   log.debug("Entering apiOk(). " + p);
   const r = await api(realm, "POST", p, payload);
-  must(r.status === 200 && r.body && r.body.ok !== false,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
        (what || p) + " answered " + r.status + " " + r.raw.slice(0, 400));
   log.debug("Leaving apiOk().");
   return r.body;
@@ -293,7 +294,7 @@ function browser() {
 function sentToSignIn(r) {
   log.debug("Entering sentToSignIn().");
   log.debug("Leaving sentToSignIn().");
-  return (r.status === 302 || r.status === 303) &&
+  return (r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
     /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location);
 }
 
@@ -439,14 +440,15 @@ async function test() {
   const sent = await authnSignin.signInWithJar(realmBase(REALM), screen,
     { action: "login", username: USER, password: PASSWORD }, alice.jar,
     { ignoreOffer: true, headers: { "User-Agent": AGENT } });
-  must(sent.status === 303 && sent.location, "the sign-in did not finish: " +
+  must(sent.status === HttpStatus.SEE_OTHER && sent.location,
+       "the sign-in did not finish: " +
        sent.status + " " + String(sent.text || "").slice(0, 300));
   const home = await alice.go("GET", new URL(sent.location,
     realmBase(REALM) + "/").toString());
   await check("e3 (precondition). with a session the link sends the browser " +
               "to initiate_login_uri with the home page as target",
               async function () {
-    expect(home.status === 303 && targetOf(home) === HOME,
+    expect(home.status === HttpStatus.SEE_OTHER && targetOf(home) === HOME,
            home.status + " " + home.location);
   });
 
@@ -454,14 +456,14 @@ async function test() {
   let r = await alice.go("GET", link({ target: REDIRECT }));
   await check("e3a. a registered redirect URI as target is passed on as " +
               "target_link_uri", async function () {
-    expect(r.status === 303 && targetOf(r) === REDIRECT,
+    expect(r.status === HttpStatus.SEE_OTHER && targetOf(r) === REDIRECT,
            r.status + " " + r.location);
   });
   r = await alice.go("GET", link({ target: REDIRECT.replace(
     "https://rp-", "HTTPS://RP-") }));
   await check("e3b. the same address in another case is matched after URL " +
               "parsing, and sent as registered", async function () {
-    expect(r.status === 303 && targetOf(r) === REDIRECT,
+    expect(r.status === HttpStatus.SEE_OTHER && targetOf(r) === REDIRECT,
            r.status + " " + r.location);
   });
 
@@ -478,7 +480,8 @@ async function test() {
   await check("e3c (precondition). in development the authorization request " +
               "is answered and the address is OBSERVED on the entry, not " +
               "registered", async function () {
-    expect((seen.status === 302 || seen.status === 303) &&
+    expect((seen.status === HttpStatus.FOUND || seen
+      .status === HttpStatus.SEE_OTHER) &&
            urls.isAt(seen.location, OBSERVED),
            seen.status + " " + seen.location);
     expect(observedOnEntry, JSON.stringify(app.body).slice(0, 600));
@@ -504,7 +507,7 @@ async function test() {
     await check("e3c. " + what + " as target is refused 400 with no " +
                 "Location, STS-LAUNCH-0007 recorded and no code sent",
                 async function () {
-      expect(got.status === 400 && !got.location,
+      expect(got.status === HttpStatus.BAD_REQUEST && !got.location,
              got.status + " " + got.location);
       expect(/not registered/i.test(got.text), got.text.slice(0, 300));
       expect(!/STS-[A-Z]+-\d{4}/.test(got.text), "a code was sent");

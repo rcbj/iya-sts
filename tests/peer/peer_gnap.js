@@ -48,6 +48,7 @@
 const nodeCrypto = require("crypto");
 const util = require("./peer_util.js");
 const jwt = require("./peer_jwt.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = util.logger("peer_gnap");
 
@@ -400,7 +401,7 @@ async function referenceOf(tenant) {
     const r = await asCall(tenant, tenant.gnap.registrationEndpoint, {
       access: [{ type: tenant.gnap.type, actions: ACTIONS }],
       resource_server: { key: tenant.gnap.key.keyObject } });
-    if (r.status === 200 && r.json && r.json.resource_reference) {
+    if (r.status === HttpStatus.OK && r.json && r.json.resource_reference) {
       tenant.gnap.reference = r.json.resource_reference;
     } else {
       log.info("peer: resource registration answered " + r.status + " " +
@@ -463,7 +464,8 @@ async function judge(tenant, request) {
     String(request.headers.authorization || "").trim());
   if (!m) {
     log.debug("Leaving judge(). No token.");
-    return { refusal: await refuse(tenant, request, 401, "invalid_token",
+    return { refusal: await refuse(tenant, request, HttpStatus.UNAUTHORIZED,
+                                   "invalid_token",
       "This resource needs a GNAP access token; ask the authorization " +
       "server named in WWW-Authenticate.") };
   }
@@ -472,16 +474,18 @@ async function judge(tenant, request) {
   const r = await asCall(tenant, tenant.gnap.introspectionEndpoint, {
     access_token: token,
     resource_server: { key: tenant.gnap.key.keyObject } });
-  if (r.status !== 200 || !r.json) {
+  if (r.status !== HttpStatus.OK || !r.json) {
     log.debug("Leaving judge(). Introspection failed.");
-    return { refusal: await refuse(tenant, request, 401, "invalid_token",
+    return { refusal: await refuse(tenant, request, HttpStatus.UNAUTHORIZED,
+                                   "invalid_token",
       "introspection at " + tenant.gnap.introspectionEndpoint +
       " answered " + r.status + " " + r.text.slice(0, 300), {}) };
   }
   const intro = r.json;
   if (intro.active !== true) {
     log.debug("Leaving judge(). Inactive.");
-    return { refusal: await refuse(tenant, request, 401, "invalid_token",
+    return { refusal: await refuse(tenant, request, HttpStatus.UNAUTHORIZED,
+                                   "invalid_token",
       "the authorization server says the token is not active for this " +
       "resource server", { active: false }) };
   }
@@ -523,7 +527,8 @@ async function judge(tenant, request) {
   }
   if (problem) {
     log.debug("Leaving judge(). Proof: " + problem);
-    return { refusal: await refuse(tenant, request, 401, "invalid_token",
+    return { refusal: await refuse(tenant, request, HttpStatus.UNAUTHORIZED,
+                                   "invalid_token",
                                    problem, { method: method || null }) };
   }
   let cnf = null;
@@ -562,16 +567,16 @@ async function resource(tenant, request) {
   const action = request.method === "GET" ? "read" : "write";
   if (!covering(tenant, judged.model.access, action).length) {
     log.debug("Leaving resource(). Not covered.");
-    return refuse(tenant, request, 403, "insufficient_scope",
+    return refuse(tenant, request, HttpStatus.FORBIDDEN, "insufficient_scope",
                   "The token does not grant " + action + " on " +
                   tenant.gnap.type + ".", { method: judged.method });
   }
-  tenant.record("gnap", { ok: true, path: request.path, status: 200,
+  tenant.record("gnap", { ok: true, path: request.path, status: HttpStatus.OK,
                           action: action, method: judged.method,
                           format: judged.format,
                           grant_id: judged.model.grant_id });
   log.debug("Leaving resource(). Allowed.");
-  return { status: 200, body: { ok: true, action: action,
+  return { status: HttpStatus.OK, body: { ok: true, action: action,
                                 format: judged.format,
                                 method: judged.method,
                                 token: judged.model } };
@@ -649,14 +654,14 @@ async function spend(tenant, request) {
     log.debug("Caught in spend(): " + ((e && e.message) || e));
     // An unreadable operation is the client's error, said as one.
     log.debug("Leaving spend(). Unreadable.");
-    return refuse(tenant, request, 400, "invalid_request",
+    return refuse(tenant, request, HttpStatus.BAD_REQUEST, "invalid_request",
                   "The operation is not JSON: " + e.message,
                   { method: judged.method });
   }
   op.units = op.amount === undefined ? 0n : toUnits(op.amount);
   if (op.units === null) {
     log.debug("Leaving spend(). Bad amount.");
-    return refuse(tenant, request, 400, "invalid_request",
+    return refuse(tenant, request, HttpStatus.BAD_REQUEST, "invalid_request",
                   "The amount \"" + op.amount + "\" is not a non-negative " +
                   "decimal.", { method: judged.method });
   }
@@ -666,7 +671,7 @@ async function spend(tenant, request) {
     });
   if (!rights.length) {
     log.debug("Leaving spend(). Not covered.");
-    return refuse(tenant, request, 403, "insufficient_scope",
+    return refuse(tenant, request, HttpStatus.FORBIDDEN, "insufficient_scope",
                   "The token does not grant spend on " + tenant.gnap.type +
                   ".", { method: judged.method });
   }
@@ -687,7 +692,7 @@ async function spend(tenant, request) {
     }
     if (!spent) {
       log.debug("Leaving spend(). Over a limit.");
-      return refuse(tenant, request, 403, "insufficient_scope",
+      return refuse(tenant, request, HttpStatus.FORBIDDEN, "insufficient_scope",
                     "The operation is outside the right's limits: " + why +
                     ".", { method: judged.method });
     }
@@ -698,7 +703,7 @@ async function spend(tenant, request) {
       tenant.gnap.totals.set(spent.key, spent.was);
     }
     log.debug("Leaving spend(). Failed and refunded.");
-    return refuse(tenant, request, 502, "operation_failed",
+    return refuse(tenant, request, HttpStatus.BAD_GATEWAY, "operation_failed",
                   "The operation failed after its spend was counted" +
                   (spent ? "; the spend was refunded." : "."),
                   { method: judged.method, refunded: !!spent });
@@ -718,11 +723,11 @@ async function spend(tenant, request) {
       body.remaining.count = Number(spent.limits.count) - spent.next.count;
     }
   }
-  tenant.record("gnap", { ok: true, path: request.path, status: 200,
+  tenant.record("gnap", { ok: true, path: request.path, status: HttpStatus.OK,
                           action: "spend", method: judged.method,
                           grant_id: grant, totals: body.totals || null });
   log.debug("Leaving spend(). Spent.");
-  return { status: 200, body: body };
+  return { status: HttpStatus.OK, body: body };
 }
 
 // A tenant's GNAP state, from what the job configured.

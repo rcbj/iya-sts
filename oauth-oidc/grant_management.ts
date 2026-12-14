@@ -90,6 +90,7 @@ import stsCrypto = require('../common/crypto');
 // Where a revoked grant is SAID, so a refresh grant waits for it (the
 // review of #879). A leaf over `helpers`.
 import RevokingWrites = require('../common/revoking_writes');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type Req = any;
@@ -1007,7 +1008,7 @@ class GrantManagement {
                    description: string, extra?: string): void {
     const { log } = this.deps;
     log.debug("Entering GrantManagement.apiError(). " + status);
-    if (status === 401 || status === 403) {
+    if (status === HttpStatus.UNAUTHORIZED || status === HttpStatus.FORBIDDEN) {
       res.set('WWW-Authenticate', (scheme === 'dpop' ? 'DPoP' : 'Bearer') +
         ' error="' + error + '", error_description="' +
         description.replace(/[^\x20-\x7E]/g, '').replace(/"/g, "'") + '"' +
@@ -1056,7 +1057,8 @@ class GrantManagement {
         stats.isRevoked(claims.jti) && mintedUnder &&
         mintedUnder.grant === grantInPath && !grants.get(grantInPath)) {
       errorCodes.mark(res, 'STS-OAUTH-0673');
-      this.apiError(res, scheme, 404, 'not_found', 'no grant has that ' +
+      this.apiError(res, scheme, HttpStatus.NOT_FOUND, 'not_found',
+                    'no grant has that ' +
                     'grant_id.');
       log.debug("Leaving GrantManagement.handle(). Revoked with its grant.");
       return;
@@ -1064,7 +1066,8 @@ class GrantManagement {
     if (!presented.verified || claims.typ !== 'Bearer' ||
         stats.isRevoked(claims.jti)) {
       errorCodes.mark(res, 'STS-OAUTH-0671');
-      this.apiError(res, scheme, 401, 'invalid_token', 'the grant ' +
+      this.apiError(res, scheme, HttpStatus.UNAUTHORIZED, 'invalid_token',
+                    'the grant ' +
                     'management endpoint needs an access token this ' +
                     'service issued, unrevoked.');
       log.debug("Leaving GrantManagement.handle(). The token.");
@@ -1078,7 +1081,8 @@ class GrantManagement {
     if (scopes.indexOf(wanted) < 0 ||
         !this.deps.scopePolicy().declares(clientId, wanted)) {
       errorCodes.mark(res, 'STS-OAUTH-0672');
-      this.apiError(res, scheme, 403, 'insufficient_scope', 'this call ' +
+      this.apiError(res, scheme, HttpStatus.FORBIDDEN, 'insufficient_scope',
+                    'this call ' +
                     'needs an access token with the ' + wanted + ' scope, ' +
                     'issued to a client that declares it.',
                     ', scope="' + wanted + '"');
@@ -1089,25 +1093,27 @@ class GrantManagement {
     const held = grants.get(grantId);
     if (!held) {
       errorCodes.mark(res, 'STS-OAUTH-0673');
-      this.apiError(res, scheme, 404, 'not_found', 'no grant has that ' +
+      this.apiError(res, scheme, HttpStatus.NOT_FOUND, 'not_found',
+                    'no grant has that ' +
                     'grant_id.');
       log.debug("Leaving GrantManagement.handle(). Unknown.");
       return;
     }
     if (held.clientId !== clientId) {
       errorCodes.mark(res, 'STS-OAUTH-0672');
-      this.apiError(res, scheme, 403, 'insufficient_scope', 'that grant ' +
+      this.apiError(res, scheme, HttpStatus.FORBIDDEN, 'insufficient_scope',
+                    'that grant ' +
                     'belongs to another client.');
       log.debug("Leaving GrantManagement.handle(). Another client's.");
       return;
     }
     if (req.method === 'DELETE') {
       this.revoke(grantId, clientId, 'client');
-      res.status(204).end();
+      res.status(HttpStatus.NO_CONTENT).end();
       log.debug("Leaving GrantManagement.handle(). Revoked.");
       return;
     }
-    res.status(200).type('application/json')
+    res.status(HttpStatus.OK).type('application/json')
        .send(JSON.stringify(this.resourceOf(held)));
     log.debug("Leaving GrantManagement.handle(). Answered.");
   }
@@ -1130,7 +1136,7 @@ class GrantManagement {
                   'management endpoint failed: ' + ((e && e.stack) || e));
         if (!res.headersSent) {
           errorCodes.mark(res, 'STS-OAUTH-0674');
-          res.status(500).type('application/json')
+          res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('application/json')
              .send(JSON.stringify({ error: 'server_error' }));
         }
       }

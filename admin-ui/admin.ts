@@ -153,6 +153,7 @@ import helpers = require('../common/helpers');
 // Which listener answers the console's authorization server and API (#472).
 // A LEAF.
 import listenerMap = require('../common/listener_map');
+import HttpStatus = require('../common/http_status');
 const { log, xmlEscape, baseUrlOf, parseBody, userFor,
         // The parts of an upload, for the RFC 9728 import's file field: the
         // one place this console needs a FILENAME, which parseBody() does not
@@ -8527,7 +8528,7 @@ class AdminConsole {
       log.debug("Entering the admin console's Shared Signals receive " +
                 "endpoint.");
       const taken = signals.accept(signals.ADMIN, req);
-      if (taken.status >= 400) {
+      if (taken.status >= HttpStatus.BAD_REQUEST) {
         errorCodes.mark(res, taken.errorCode || errorCodes.codeOf(taken) ||
                         'STS-ADMIN-0019');
       }
@@ -8599,7 +8600,8 @@ class AdminConsole {
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         errorCodes.mark(res, 'STS-ADMIN-0843');
-        res.status(404).type('text/plain').set('Cache-Control', 'no-store')
+        res.status(HttpStatus.NOT_FOUND).type('text/plain').set('Cache-Control',
+          'no-store')
            .send('The admin console is a static application: what it does ' +
                  'is done through /admin-api, and nothing is posted here.');
         log.debug("Leaving the static console shell. Not a GET.");
@@ -8622,7 +8624,8 @@ class AdminConsole {
       // forget the same line (`RealmChooser.writeCookie()`).
       loginRealmChooser.writeCookie(res, choice);
       if (choice && choice.kind === 'redirect') {
-        res.set('Cache-Control', 'no-store').redirect(303, choice.location);
+        res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                      choice.location);
         log.debug("Leaving the static console shell. To the chosen realm.");
         return;
       }
@@ -8633,7 +8636,7 @@ class AdminConsole {
         // A PAGE OF ITS OWN, not the console's frame: every control the
         // frame draws leads to a sign-in this page has not let the reader
         // start (`RealmChooser.page()`).
-        res.status(choice.error ? 400 : 200)
+        res.status(choice.error ? HttpStatus.BAD_REQUEST : HttpStatus.OK)
            .set('Cache-Control', 'no-store')
            .type('text/html')
            .send(loginRealmChooser.page(req, 'admin', choice.error));

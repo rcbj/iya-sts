@@ -36,6 +36,7 @@ const nobleDsa = require('@noble/post-quantum/ml-dsa.js');
 
 const log = require('bunyan').createLogger({ name: 'jose_pq_surfaces',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const COMPOSITES = ['ML-DSA-44-ES256', 'ML-DSA-65-ES256', 'ML-DSA-65-ES384',
                     'ML-DSA-87-ES384', 'ML-DSA-44-Ed25519',
@@ -123,7 +124,8 @@ function thrownCode(errorCodes, fn) {
 
 function fakeRes() {
   log.debug("Entering fakeRes().");
-  const res = { statusCode: 200, headers: {}, body: '', headersSent: false };
+  const res = { statusCode: HttpStatus.OK, headers: {}, body: '', headersSent:
+    false };
   res.status = function (code) {
     res.statusCode = code;
     return res;
@@ -413,7 +415,7 @@ async function checkVcApi(t, config, errorCodes) {
       log.debug("Caught in checkVcApi(): " + ((e && e.message) || e));
       envelope = null;
     }
-    t.check(res.statusCode === 201 && envelope &&
+    t.check(res.statusCode === HttpStatus.CREATED && envelope &&
             /^data:application\/vc\+jwt,/.test(envelope.id),
             'F4. the ' + alg + ' issuer issues a vc+jwt credential',
             res.statusCode + ' ' + res.body.slice(0, 300));
@@ -438,7 +440,7 @@ async function checkVcApi(t, config, errorCodes) {
         '@context': ['https://www.w3.org/ns/credentials/v2'],
         type: ['VerifiableCredential'], issuer: issuer.id,
         credentialSubject: { id: 'did:example:subject' } } }) }, off);
-    t.check(off.statusCode === 400 &&
+    t.check(off.statusCode === HttpStatus.BAD_REQUEST &&
             errorCodes.codeOf(off) === 'STS-KEYS-0158',
             'F8. and an issue with one is 400 STS-KEYS-0158',
             off.statusCode + ' ' + errorCodes.codeOf(off) + ' ' +

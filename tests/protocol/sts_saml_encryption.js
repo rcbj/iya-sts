@@ -84,6 +84,7 @@ const { DOMParser } = require('@xmldom/xmldom');
 const { usernameFor, runStamp } = require('./random_username.js');
 var appconfig = require(process.env.CONFIG_FILE);
 const bunyan = require('bunyan');
+const HttpStatus = require('../../common/http_status');
 
 const log = bunyan.createLogger({ name: 'sts_saml_encryption',
                                   level: appconfig.LOG_LEVEL || 'info' });
@@ -455,7 +456,7 @@ async function signInTo(sp, user) {
   cookie = '';
   let r = await request('GET', '/saml2/sso?' +
                         signedRedirect(deflateB64(authnRequest(sp, sp + '/acs'))));
-  if (r.status !== 302 && r.status !== 303) {
+  if (r.status !== HttpStatus.FOUND && r.status !== HttpStatus.SEE_OTHER) {
     return { error: 'the SSO endpoint answered ' + r.status + ' rather than a redirect: ' +
                     String(r.body || '').replace(/\s+/g, ' ').slice(0, 300) };
   }
@@ -524,7 +525,7 @@ function setField(identifier, attribute, value) {
 async function main() {
   log.info('IYA STS is at ' + BASE + '.');
   const reachable = await request('GET', '/saml2/metadata').catch(function () { return null; });
-  if (!reachable || reachable.status !== 200) {
+  if (!reachable || reachable.status !== HttpStatus.OK) {
     // Skips rather than fails, the way sts_dpop.js and sts_saml11.js do: an
     // environment with no STS is one this job has nothing to say about, and a
     // job that failed there would report a protocol family as broken.
@@ -601,7 +602,8 @@ async function main() {
       const written = await setField(SP_CBC, 'saml2KeyTransportAlgorithm', transport);
       if (productHere && transport === 'rsa-1_5') {
         check('product: ' + algorithm + ' + rsa-1_5 is refused on the application ' +
-              '(#181)', written.status === 400, String(written.status));
+              '(#181)', written.status === HttpStatus.BAD_REQUEST,
+                String(written.status));
         await setField(SP_CBC, 'saml2KeyTransportAlgorithm', 'rsa-oaep-mgf1p');
       }
       const r = await signInTo(SP_CBC, USER);
@@ -703,7 +705,8 @@ async function main() {
   if (idpCert) {
     let r = await sendLogout(logoutRequest(USER));
     check('a LogoutRequest whose NameID is an <saml:EncryptedID> encrypted to the ' +
-          'published key is ACCEPTED', r.status === 302 || r.status === 303 || r.status === 200,
+          'published key is ACCEPTED', r.status === HttpStatus.FOUND || r
+            .status === HttpStatus.SEE_OTHER || r.status === HttpStatus.OK,
           'status ' + r.status);
     check('and it is not reported as undecryptable',
           !/could not be decrypted/i.test(r.body));
@@ -719,7 +722,7 @@ async function main() {
           b.slice(-4) + bad.slice(j);
     r = await sendLogout(bad);
     check('an ALTERED ciphertext is REFUSED — the GCM tag is verified rather than ignored',
-          r.status === 400, 'status ' + r.status);
+          r.status === HttpStatus.BAD_REQUEST, 'status ' + r.status);
 
     // Encrypted to somebody else's key. The mock must not treat an
     // undecryptable subject as "a logout for nobody" and answer Success.
@@ -733,7 +736,8 @@ async function main() {
     r = await sendLogout(wrongKey);
     check('an EncryptedID encrypted to a DIFFERENT key is REFUSED rather than treated ' +
           'as a logout for nobody, which would report Success while this service had no ' +
-          'idea whose session it was', r.status === 400, 'status ' + r.status);
+          'idea whose session it was', r.status === HttpStatus.BAD_REQUEST,
+            'status ' + r.status);
   }
 
   log.info('THE OUTBOUND EncryptedID, and the namespace trap that was a real defect');

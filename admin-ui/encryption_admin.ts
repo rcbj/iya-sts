@@ -101,6 +101,7 @@ import InstanceSlot = require('../common/instance_slot');
 // this module's tables for the encryption namespace. Safe at the top: this
 // module is built at 18b, long after what server_prose.ts requires.
 import serverProse = require('../common/server_prose');
+import HttpStatus = require('../common/http_status');
 
 type Req = any;
 type Res = any;
@@ -1096,7 +1097,8 @@ class EncryptionAdmin {
     const action = String(b.action || '').trim();
     if (EncryptionAdmin.ACTIONS.indexOf(action) < 0) {
       log.debug('Leaving EncryptionAdmin.dataKeysAction(). Unknown action.');
-      return { ok: false, errorCode: 'STS-ADMIN-0012', status: 400,
+      return { ok: false, errorCode: 'STS-ADMIN-0012', status:
+        HttpStatus.BAD_REQUEST,
                errors: ['Unknown action "' + action + '". The actions here ' +
                         'are: ' + EncryptionAdmin.ACTIONS.join(', ') + '.'] };
     }
@@ -1125,7 +1127,8 @@ class EncryptionAdmin {
     if (!answer.ok) {
       log.debug('Leaving EncryptionAdmin.dataKeysAction(). Refused.');
       return { ok: false, errorCode: answer.errorCode,
-               status: answer.status || 400, errors: [answer.why] };
+               status: answer.status || HttpStatus.BAD_REQUEST, errors: [answer
+                 .why] };
     }
     log.debug('Leaving EncryptionAdmin.dataKeysAction(). ' + answer.runId);
     return {

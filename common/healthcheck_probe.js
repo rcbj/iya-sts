@@ -53,6 +53,7 @@ const https = require('https');
 const fs = require('fs');
 const tls = require('tls');
 const nodeCrypto = require('crypto');
+const HttpStatus = require('./http_status');
 
 const TIMEOUT_MS = 4000;
 const env = process.env;
@@ -100,7 +101,7 @@ function serviceRoot() {
         chunks.push(c);
       });
       res.on('end', function () {
-        if (res.statusCode !== 200) {
+        if (res.statusCode !== HttpStatus.OK) {
           resolve('');
           return;
         }
@@ -155,8 +156,8 @@ async function main() {
   }
   const req = (SECURE ? https : http).get(options, function (res) {
     res.resume();
-    finish(res.statusCode === 200 ? 0 : 1,
-           res.statusCode === 200 ? '' : '/healthcheck answered ' +
+    finish(res.statusCode === HttpStatus.OK ? 0 : 1,
+           res.statusCode === HttpStatus.OK ? '' : '/healthcheck answered ' +
              res.statusCode);
   });
   req.on('timeout', function () {

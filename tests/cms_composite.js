@@ -66,6 +66,7 @@ const pqJose = require('../common/pq_jose');
 
 const log = require('bunyan').createLogger({ name: 'cms_composite',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const VECTORS = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures',
   'rfc10082', 'vectors.json'), 'utf8'));
@@ -739,7 +740,7 @@ async function passkeyEvidence(t) {
     }
     const body = tlv(0x30, [tlv(0x30, [tlv(0x02, Buffer.from([0]))]), token]);
     log.debug("Leaving tsaFetch().");
-    return { ok: true, status: 200,
+    return { ok: true, status: HttpStatus.OK,
              arrayBuffer: async function () {
                return asView(body);
              } };

@@ -26,6 +26,7 @@ const path = require('path');
 const log = require('bunyan').createLogger({
   name: 'federation_fapi_client',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -220,7 +221,7 @@ function childMain() {
     const retried = await Fapi.withNonce(function (nonce) {
       seen.push(String(nonce));
       const next = seen.length === 1 ? 'n2' : 'n3';
-      return Promise.resolve({ ok: false, status: 400,
+      return Promise.resolve({ ok: false, status: HttpStatus.BAD_REQUEST,
         json: { error: 'use_dpop_nonce' },
         headers: { 'dpop-nonce': next } });
     }, '');
@@ -230,7 +231,7 @@ function childMain() {
     let once = 0;
     await Fapi.withNonce(function () {
       once += 1;
-      return Promise.resolve({ ok: false, status: 400,
+      return Promise.resolve({ ok: false, status: HttpStatus.BAD_REQUEST,
         json: { error: 'use_dpop_nonce' },
         headers: { 'dpop-nonce': 'same' } });
     }, 'same');
@@ -238,7 +239,7 @@ function childMain() {
     let okCount = 0;
     const kept = await Fapi.withNonce(function () {
       okCount += 1;
-      return Promise.resolve({ ok: true, status: 201, json: {},
+      return Promise.resolve({ ok: true, status: HttpStatus.CREATED, json: {},
         headers: { 'dpop-nonce': 'later' } });
     }, '');
     eq(okCount, 1, 'a success is not sent again');
@@ -246,7 +247,8 @@ function childMain() {
     let bareCount = 0;
     await Fapi.withNonce(function () {
       bareCount += 1;
-      return Promise.resolve({ ok: false, status: 500,
+      return Promise.resolve({ ok: false, status:
+                             HttpStatus.INTERNAL_SERVER_ERROR,
         json: { error: 'use_dpop_nonce' } });
     }, '');
     eq(bareCount, 1, 'a refusal that carries no DPoP-Nonce is not retried');
@@ -257,10 +259,10 @@ function childMain() {
     const rsAnswer = await Fapi.withNonce(function (nonce) {
       rsSeen.push(String(nonce));
       return Promise.resolve(rsSeen.length === 1
-        ? { ok: false, status: 401, json: null,
+        ? { ok: false, status: HttpStatus.UNAUTHORIZED, json: null,
             headers: { 'dpop-nonce': 'rs-1', 'www-authenticate':
               'dPoP error="use_dpop_nonce", error_description="nonce"' } }
-        : { ok: true, status: 200, json: {}, headers: {} });
+        : { ok: true, status: HttpStatus.OK, json: {}, headers: {} });
     }, '');
     eq(rsSeen.join(','), ',rs-1',
        'a WWW-Authenticate use_dpop_nonce challenge is answered with its ' +
@@ -269,7 +271,8 @@ function childMain() {
     let otherChallenge = 0;
     await Fapi.withNonce(function () {
       otherChallenge += 1;
-      return Promise.resolve({ ok: false, status: 401, json: null,
+      return Promise.resolve({ ok: false, status: HttpStatus.UNAUTHORIZED, json:
+                             null,
         headers: { 'dpop-nonce': 'rs-2',
                    'www-authenticate': 'DPoP error="invalid_token"' } });
     }, '');
@@ -277,7 +280,8 @@ function childMain() {
     let bearerChallenge = 0;
     await Fapi.withNonce(function () {
       bearerChallenge += 1;
-      return Promise.resolve({ ok: false, status: 401, json: null,
+      return Promise.resolve({ ok: false, status: HttpStatus.UNAUTHORIZED, json:
+                             null,
         headers: { 'dpop-nonce': 'rs-3',
                    'www-authenticate': 'Bearer error="use_dpop_nonce"' } });
     }, '');
@@ -304,7 +308,10 @@ function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', FFC_ROOT: ROOT,
                                   FFC_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

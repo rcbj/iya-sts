@@ -48,6 +48,7 @@
 delete process.env.CONFIG_FILE;
 
 const config = require('../common/config');
+const HttpStatus = require('../common/http_status');
 require('../common/app');
 const principals = require('../kerberos/krb5_principals.js');
 const kdc = require('../kerberos/krb5_kdc.js');
@@ -295,7 +296,7 @@ async function negotiationSection(t, ticket) {
   const pending = await initFor(ticket, WINDOWS);
   const first = await negotiated(pending.token, { wantMic: true });
   t.check(first.verdict.code === 'request-mic' &&
-          first.verdict.status === 401 && first.token &&
+          first.verdict.status === HttpStatus.UNAUTHORIZED && first.token &&
           first.token.negState === NS.REQUEST_MIC,
           'B4. an acceptor that wants the MIC answers request-mic (3) with ' +
           '401, not 200', first.verdict.code);

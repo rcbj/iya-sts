@@ -56,6 +56,7 @@ const nodeCrypto = require('crypto');
 
 const log = require('bunyan').createLogger({ name: 'rfc9701_introspection',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -379,7 +380,8 @@ function childMain() {
       grant_type: 'client_credentials', client_id: 'r97-client',
       client_secret: CLIENT_SECRET, scope: 'r97-rs' } });
     const token = r.json && r.json.access_token;
-    note(r.status === 200 && token, '3a. a token to introspect was issued',
+    note(r.status === HttpStatus.OK && token,
+         '3a. a token to introspect was issued',
          r.status + ' ' + r.text.slice(0, 160));
     const jwks = (await request(port, 'GET', '/oauth2/jwks')).json;
 
@@ -391,7 +393,7 @@ function childMain() {
 
     // --- RFC 7662, unchanged in development ---------------------------------
     r = await introspect({});
-    note(r.status === 200 && r.json.active === true &&
+    note(r.status === HttpStatus.OK && r.json.active === true &&
          r.json.client_id === 'r97-client' &&
          /^application\/json/.test(r.headers['content-type']),
          '3b. development: anonymous JSON introspection is unchanged',
@@ -401,26 +403,29 @@ function childMain() {
 
     // --- the JWT request must authenticate -----------------------------------
     r = await introspect({ accept: JWT });
-    note(r.status === 400 && r.json.error === 'invalid_client' &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_client' &&
          /RFC 9701 section 5/.test(r.json.error_description || ''),
          '3d. section 5: an anonymous JWT request is refused 400 ' +
          'invalid_client', r.status + ' ' + r.text.slice(0, 200));
     r = await introspect({ accept: JWT, authorization: 'Basic ' +
       Buffer.from('r97-rs:wrong').toString('base64') });
-    note(r.status === 400 && r.json.error === 'invalid_client',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_client',
          '3e. a wrong secret is refused the same way',
          r.status + ' ' + r.text.slice(0, 160));
     r = await introspect({ accept: JWT }, { client_id: 'r97-client' });
-    note(r.status === 400, '3f. a client_id with no credential is refused',
+    note(r.status === HttpStatus.BAD_REQUEST,
+         '3f. a client_id with no credential is refused',
          r.status);
 
     // --- the JWT -------------------------------------------------------------
     r = await introspect({ accept: JWT, authorization: basic });
-    note(r.status === 200 && r.headers['content-type'] === JWT,
+    note(r.status === HttpStatus.OK && r.headers['content-type'] === JWT,
          '3g. section 5: 200 with Content-Type exactly ' + JWT,
          r.status + ' ' + r.headers['content-type'] + ' ' +
          r.text.slice(0, 120));
-    if (r.status === 200) {
+    if (r.status === HttpStatus.OK) {
       const head = part(r.text, 0);
       const claims = part(r.text, 1);
       note(head.typ === 'token-introspection+jwt' && head.alg === 'RS256',
@@ -444,19 +449,19 @@ function childMain() {
     r = await request(port, 'POST', '/oauth2/introspect', {
       form: { token: 'not-a-token' },
       headers: { accept: JWT, authorization: basic } });
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          JSON.stringify(part(r.text, 1).token_introspection) ===
            '{"active":false}',
          '3m. an inactive token: token_introspection is {"active":false} ' +
          'alone', r.text.slice(0, 120));
     r = await introspect({ accept: 'application/json, ' + JWT + ';q=0.2',
                            authorization: basic });
-    note(r.status === 200 && r.json && r.json.active === true,
+    note(r.status === HttpStatus.OK && r.json && r.json.active === true,
          '3n. JSON preferred in Accept is answered as JSON', r.text.slice(0,
                                                                           80));
     r = await introspect({ accept: JWT }, { client_id: 'r97-rs',
                                              client_secret: RS_SECRET });
-    note(r.status === 200 && part(r.text, 1).aud === 'r97-rs',
+    note(r.status === HttpStatus.OK && part(r.text, 1).aud === 'r97-rs',
          '3o. client_secret_post authenticates too — the token endpoint\'s ' +
          'methods, not only Basic', r.status);
 
@@ -466,7 +471,7 @@ function childMain() {
       value: 'ES256' });
     note(u.ok, '3p. ES256 set through the registry', JSON.stringify(u));
     r = await introspect({ accept: JWT, authorization: basic });
-    note(r.status === 200 && part(r.text, 0).alg === 'ES256' &&
+    note(r.status === HttpStatus.OK && part(r.text, 0).alg === 'ES256' &&
          verifies(r.text, jwks),
          '3q. the response is ES256 and verifies with the published EC key',
          r.status + ' ' + r.text.slice(0, 120));
@@ -474,7 +479,7 @@ function childMain() {
       attribute: 'oauthIntrospectionSignedResponseAlg', mode: 'set',
       value: 'HS256' });
     r = await introspect({ accept: JWT, authorization: basic });
-    note(r.status === 200 && part(r.text, 0).alg === 'HS256' &&
+    note(r.status === HttpStatus.OK && part(r.text, 0).alg === 'HS256' &&
          verifies(r.text, null, RS_SECRET) && !part(r.text, 0).kid,
          '3r. HS256 is keyed by the client secret and names no kid',
          r.status + ' ' + JSON.stringify(part(r.text, 0)));
@@ -503,7 +508,7 @@ function childMain() {
       value: 'RSA-OAEP-256' });
     note(u.ok, '3u. RSA-OAEP-256 set', JSON.stringify(u));
     r = await introspect({ accept: JWT, authorization: basic });
-    if (r.status === 200 && r.text.split('.').length === 5) {
+    if (r.status === HttpStatus.OK && r.text.split('.').length === 5) {
       const outer = part(r.text, 0);
       note(outer.alg === 'RSA-OAEP-256' && outer.enc === 'A128CBC-HS256' &&
            outer.cty === 'JWT' && outer.typ === 'token-introspection+jwt' &&
@@ -534,7 +539,8 @@ function childMain() {
       attribute: 'oauthIntrospectionEncryptedResponseAlg', mode: 'set',
       value: '' });
     r = await introspect({ accept: JWT, authorization: basic });
-    note(r.status === 500 && r.json.error === 'server_error' &&
+    note(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r.json
+      .error === 'server_error' &&
          /MUST NOT/.test(r.json.error_description || ''),
          '3x. an enc left without an alg: 500 with the reason, never an ' +
          'unencrypted response', r.status + ' ' + r.text.slice(0, 200));
@@ -546,7 +552,8 @@ function childMain() {
     r = await request(port, 'POST', '/oauth2/register', { json: {
       client_name: 'r97 bad', grant_types: ['client_credentials'],
       introspection_signed_response_alg: 'none' } });
-    note(r.status === 400 && r.json.error === 'invalid_client_metadata',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_client_metadata',
          '3y. registration naming `none` is invalid_client_metadata',
          r.status + ' ' + r.text.slice(0, 200));
     r = await request(port, 'POST', '/oauth2/register', { json: {
@@ -554,7 +561,8 @@ function childMain() {
       token_endpoint_auth_method: 'client_secret_post',
       introspection_signed_response_alg: 'PS384' } });
     const registered = r.json || {};
-    note((r.status === 201 || r.status === 200) && registered.client_id,
+    note((r.status === HttpStatus.CREATED || r.status === HttpStatus.OK) &&
+          registered.client_id,
          '3z. a registration naming PS384 is accepted',
          r.status + ' ' + r.text.slice(0, 200));
     if (registered.client_id) {
@@ -565,7 +573,7 @@ function childMain() {
         form: { token: token, client_id: registered.client_id,
                 client_secret: registered.client_secret },
         headers: { accept: JWT } });
-      note(r.status === 200 && part(r.text, 0).alg === 'PS384' &&
+      note(r.status === HttpStatus.OK && part(r.text, 0).alg === 'PS384' &&
            part(r.text, 1).aud === registered.client_id,
            '3ab. and the registered client\'s response is PS384',
            r.status + ' ' + r.text.slice(0, 120));
@@ -591,7 +599,8 @@ function childMain() {
          JSON.stringify(meta.introspection_endpoint_auth_methods_supported));
     r = await introspect({ accept: JWT, authorization: basic }, {},
                          '/tenant9701/oauth2/introspect');
-    note(r.status === 200 && part(r.text, 1).iss === BASE + '/tenant9701',
+    note(r.status === HttpStatus.OK && part(r.text, 1).iss === BASE +
+                                            '/tenant9701',
          '3ae. a named authorization server signs as its own issuer',
          r.status + ' ' + r.text.slice(0, 160));
 
@@ -607,7 +616,7 @@ function childMain() {
         headers: { accept: JWT } });
     };
     const activeIn = function (response) {
-      return response.status === 200 &&
+      return response.status === HttpStatus.OK &&
              part(response.text, 1).token_introspection.active === true;
     };
     make('r97-api', 'r97-api-secret-0123456789abcdef', {});
@@ -628,7 +637,7 @@ function childMain() {
          '4a. a token addressed to r97-api by its scope', apiToken &&
          JSON.stringify(part(apiToken, 1).aud));
     r = await asJwt(apiToken, 'r97-rs', RS_SECRET);
-    note(r.status === 200 && JSON.stringify(part(r.text, 1)
+    note(r.status === HttpStatus.OK && JSON.stringify(part(r.text, 1)
            .token_introspection) === '{"active":false}',
          '4b. section 5: r97-rs asking about r97-api\'s token is told ' +
          '{"active":false} and nothing else', r.text.slice(0, 160));
@@ -640,13 +649,13 @@ function childMain() {
          'its own token', r.status);
     r = await request(port, 'POST', '/oauth2/introspect',
                       { form: { token: apiToken } });
-    note(r.status === 200 && r.json.active === true,
+    note(r.status === HttpStatus.OK && r.json.active === true,
          '4e. an anonymous development JSON caller is NOT restricted — there ' +
          'is nobody to compare the token with', r.text.slice(0, 80));
     r = await request(port, 'POST', '/oauth2/introspect',
                       { form: { token: apiToken, client_id: 'r97-rs',
                                 client_secret: RS_SECRET } });
-    note(r.status === 200 && r.json.active === true,
+    note(r.status === HttpStatus.OK && r.json.active === true,
          '4f. nor is a development JSON caller whose credential nothing ' +
          'checked', r.text.slice(0, 80));
 
@@ -657,7 +666,7 @@ function childMain() {
          'oauthAudience is intended for it', r.status + ' ' +
          (audToken && JSON.stringify(part(audToken, 1).aud)));
     r = await asJwt(audToken, 'r97-api', 'r97-api-secret-0123456789abcdef');
-    note(r.status === 200 && !activeIn(r),
+    note(r.status === HttpStatus.OK && !activeIn(r),
          '4h. and not for another resource server', r.status);
 
     // A PERSON's token (#551): a delegated permission needs one, and is
@@ -689,7 +698,7 @@ function childMain() {
          JSON.stringify(Object.keys(passwordGrant)));
     if (refreshToken) {
       r = await asJwt(refreshToken, 'r97-rs', RS_SECRET);
-      note(r.status === 200 && !activeIn(r),
+      note(r.status === HttpStatus.OK && !activeIn(r),
            '4k. a refresh token is not a resource server\'s to ask about',
            r.text.slice(0, 120));
       r = await asJwt(refreshToken, 'r97-client', CLIENT_SECRET);
@@ -715,13 +724,13 @@ function childMain() {
       act: chain, may_act: mayAct });
     r = await request(port, 'POST', '/oauth2/introspect',
                       { form: { token: delegated } });
-    note(r.status === 200 && r.json.active === true &&
+    note(r.status === HttpStatus.OK && r.json.active === true &&
          JSON.stringify(r.json.act) === JSON.stringify(chain) &&
          JSON.stringify(r.json.may_act) === JSON.stringify(mayAct),
          '4m. RFC 7662 JSON carries the token\'s act, nested as in the ' +
          'token, and its may_act', r.text.slice(0, 400));
     r = await asJwt(delegated, 'r97-api', 'r97-api-secret-0123456789abcdef');
-    const viewed = r.status === 200
+    const viewed = r.status === HttpStatus.OK
       ? part(r.text, 1).token_introspection || {} : {};
     note(activeIn(r) &&
          JSON.stringify(viewed.act) === JSON.stringify(chain) &&
@@ -729,13 +738,13 @@ function childMain() {
          '4n. and so does RFC 9701\'s JWT, to the resource server it is ' +
          'for', JSON.stringify(viewed).slice(0, 400));
     r = await asJwt(delegated, 'r97-rs', RS_SECRET);
-    note(r.status === 200 && JSON.stringify(part(r.text, 1)
+    note(r.status === HttpStatus.OK && JSON.stringify(part(r.text, 1)
            .token_introspection) === '{"active":false}',
          '4o. a resource server the token is not for learns nothing of ' +
          'its actors — {"active":false} alone', r.text.slice(0, 160));
     r = await request(port, 'POST', '/oauth2/introspect',
                       { form: { token: apiToken } });
-    note(r.status === 200 && r.json.active === true &&
+    note(r.status === HttpStatus.OK && r.json.active === true &&
          !('act' in r.json) && !('may_act' in r.json),
          '4p. a token carrying neither has neither member',
          r.text.slice(0, 200));
@@ -748,14 +757,15 @@ function childMain() {
                       '["PS256"]');
     r = await introspect({ accept: JWT, authorization: basic }, {},
                          '/r97narrow/oauth2/introspect');
-    note(r.status === 400 && r.json.error === 'invalid_client' &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_client' &&
          /PS256/.test(r.json.error_description || '') &&
          /default/.test(r.json.error_description || ''),
          '5a. a profile advertising only PS256 refuses a resource server on ' +
          'the RS256 default, 400, naming the list',
          r.status + ' ' + r.text.slice(0, 200));
     r = await introspect({ accept: JWT, authorization: basic });
-    note(r.status === 200 && part(r.text, 0).alg === 'RS256',
+    note(r.status === HttpStatus.OK && part(r.text, 0).alg === 'RS256',
          '5b. the default authorization server is unaffected', r.status);
     servers.setMember('r97narrow', 'introspection_signing_alg_values_supported',
                       '["RS256","PS256"]');
@@ -764,7 +774,7 @@ function childMain() {
                       '["private_key_jwt"]');
     r = await introspect({ accept: JWT, authorization: basic }, {},
                          '/r97narrow/oauth2/introspect');
-    note(r.status === 400 && /private_key_jwt/.test(
+    note(r.status === HttpStatus.BAD_REQUEST && /private_key_jwt/.test(
            r.json.error_description || ''),
          '5c. a profile not advertising client_secret_basic refuses that ' +
          'client before its secret is read', r.status + ' ' +
@@ -773,7 +783,8 @@ function childMain() {
                          'introspection_endpoint_auth_methods_supported');
     r = await introspect({ accept: JWT, authorization: basic }, {},
                          '/r97narrow/oauth2/introspect');
-    note(r.status === 200 && part(r.text, 1).iss === BASE + '/r97narrow',
+    note(r.status === HttpStatus.OK && part(r.text, 1).iss === BASE +
+                                            '/r97narrow',
          '5d. a REMOVED member means the check does not run', r.status + ' ' +
          r.text.slice(0, 120));
     const narrowedMeta = (await request(port, 'GET',
@@ -795,7 +806,8 @@ function childMain() {
     r = await request(port, 'POST', '/realm/r97o21/oauth2/introspect', {
       form: { token: token, client_secret: RS_SECRET },
       headers: { authorization: basic } });
-    note(r.status === 400 && r.json.error === 'invalid_request' &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_request' &&
          /2\.4/.test(r.json.error_description || ''),
          '6b. OAuth 2.1: Basic AND a body secret on one introspection ' +
          'request is refused, even for a JSON request', r.status + ' ' +
@@ -803,7 +815,8 @@ function childMain() {
     r = await request(port, 'POST', '/oauth2/introspect', {
       form: { token: token, client_secret: RS_SECRET },
       headers: { authorization: basic } });
-    note(r.status === 200, '6c. and outside the mode the same request is ' +
+    note(r.status === HttpStatus.OK,
+         '6c. and outside the mode the same request is ' +
          'answered', r.status);
 
     // --- 7. the crypto-metadata page reads the same lists --------------------
@@ -828,16 +841,18 @@ function childMain() {
     config.setOverride('global.mode', 'product');
     try {
       r = await introspect({});
-      note(r.status === 401 && r.json.error === 'invalid_client',
+      note(r.status === HttpStatus.UNAUTHORIZED && r.json
+        .error === 'invalid_client',
            '3af. product: anonymous JSON introspection is refused 401',
            r.status + ' ' + r.text.slice(0, 200));
       r = await introspect({ authorization: basic });
-      note(r.status === 200 && r.json.active === true,
+      note(r.status === HttpStatus.OK && r.json.active === true,
            '3ag. product: an authenticated JSON request is answered',
            r.status + ' ' + r.text.slice(0, 120));
       r = await request(port, 'POST', '/oauth2/introspect', {
         form: { token: apiToken }, headers: { authorization: basic } });
-      note(r.status === 200 && JSON.stringify(r.json) === '{"active":false}',
+      note(r.status === HttpStatus.OK && JSON.stringify(r
+        .json) === '{"active":false}',
            '3ah. product: the JSON answer is restricted like the JWT — ' +
            'r97-api\'s token is {"active":false} to r97-rs',
            r.status + ' ' + r.text.slice(0, 120));
@@ -869,7 +884,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', R97_ROOT: ROOT, R97_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

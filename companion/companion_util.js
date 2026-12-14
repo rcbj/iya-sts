@@ -30,6 +30,7 @@
 // ===========================================================================
 
 const bunyan = require("bunyan");
+const HttpStatus = require('../common/http_status');
 
 // One logger per module, at COMPANION_LOG_LEVEL (LOG_LEVEL as the suite's
 // tools read it, then info).
@@ -163,7 +164,8 @@ function sendJson(res, status, body) {
  */
 function redirect(res, location) {
   log.debug("Entering redirect().");
-  res.writeHead(303, { Location: location, "Cache-Control": "no-store",
+  res.writeHead(HttpStatus.SEE_OTHER, { Location: location, "Cache-Control":
+                "no-store",
                        "Content-Security-Policy": POLICY });
   res.end();
   log.debug("Leaving redirect().");

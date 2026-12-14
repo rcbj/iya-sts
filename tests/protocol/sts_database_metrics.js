@@ -41,6 +41,7 @@
 
 const assert = require("assert");
 const { Command, Option } = require("commander");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -99,7 +100,7 @@ async function test() {
 
   const view = await getJson("/database");
   check("GET /admin-api/database answers 200", function () {
-    assert.strictEqual(view.status, 200, view.raw.slice(0, 300));
+    assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0, 300));
   });
 
   // **200 WITH `available: false` IS NOT A FAILURE AND IS THE ORDINARY CASE.**
@@ -319,11 +320,11 @@ async function test() {
         "/admin-api's token, like every other page of that " +
         "console — the metrics are an operator's business and the reply " +
         "names hosts, ports and a user", function () {
-          assert.ok(page.status === 200 && /<html/i.test(pageText) &&
+          assert.ok(page.status === HttpStatus.OK && /<html/i.test(pageText) &&
                     !/PRIVATE KEY|"persons"|"connections"/.test(pageText),
             "/admin/database answered " + page.status + " with " +
             pageText.slice(0, 120));
-          assert.strictEqual(tokenless.status, 401,
+          assert.strictEqual(tokenless.status, HttpStatus.UNAUTHORIZED,
             "GET /admin-api/database answered " + tokenless.status +
             " to a caller with no token");
         });

@@ -68,6 +68,7 @@ import InstanceSlot = require('../common/instance_slot');
 import AccessLimits = require('../common/access_limits');
 import counters = require('../cluster/cluster_counters');
 import capabilities = require('../cluster/cluster_capabilities');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -182,7 +183,8 @@ class GnapSpend {
         log.debug("Leaving GnapSpend.check(). Outside the window.");
         return this.spendRefusal('STS-GNAP-0871', 'the operation is outside ' +
           'the window the token\'s limits allow (' +
-          JSON.stringify(window) + ').', 403, 'insufficient_scope');
+          JSON.stringify(window) + ').', HttpStatus.FORBIDDEN,
+            'insufficient_scope');
       }
     }
     let period: Json = { index: 0, start: null, end: null };
@@ -193,7 +195,8 @@ class GnapSpend {
         return this.spendRefusal('STS-GNAP-0871', 'the operation is ' +
           (period.outside === 'before' ? 'before the start' : 'after the ' +
            'last repetition') + ' of the interval the token\'s limits ' +
-          'allow (' + limits.interval + ').', 403, 'insufficient_scope');
+          'allow (' + limits.interval + ').', HttpStatus.FORBIDDEN,
+            'insufficient_scope');
       }
     }
     const receivers = AccessLimits.receiversOf(limits);
@@ -204,7 +207,7 @@ class GnapSpend {
         'operations for ' + receivers.join(', ') + ' only, and this one is ' +
         'for ' + (typeof op.receiver === 'string' ? '"' + op.receiver + '"'
                                                    : 'nobody named') + '.',
-        403, 'insufficient_scope');
+        HttpStatus.FORBIDDEN, 'insufficient_scope');
     }
     let units = BigInt(0);
     if (op.amount !== undefined) {
@@ -212,7 +215,8 @@ class GnapSpend {
       if (parsed === null) {
         log.debug("Leaving GnapSpend.check(). The amount is unreadable.");
         return this.spendRefusal('STS-GNAP-0874', 'the operation\'s amount ' +
-          'is not a non-negative decimal.', 400, 'invalid_request');
+          'is not a non-negative decimal.', HttpStatus.BAD_REQUEST,
+            'invalid_request');
       }
       units = parsed;
     }
@@ -222,7 +226,7 @@ class GnapSpend {
         return this.spendRefusal('STS-GNAP-0873', 'the token\'s limits count ' +
           'amounts in ' + limits.currency + ', and this operation ' +
           (op.amount !== undefined ? 'is in ' + String(op.currency || 'no ' +
-            'currency') : 'states no amount') + '.', 403,
+            'currency') : 'states no amount') + '.', HttpStatus.FORBIDDEN,
           'insufficient_scope');
       }
     }
@@ -271,7 +275,8 @@ class GnapSpend {
       if (!answer.ok && answer.reason === 'store') {
         log.debug("Leaving GnapSpend.spend(). The store.");
         return this.spendRefusal('STS-GNAP-0875', 'the running totals ' +
-          'could not be read, so the operation is refused.', 503,
+          'could not be read, so the operation is refused.',
+            HttpStatus.SERVICE_UNAVAILABLE,
           'temporarily_unavailable');
       }
       totals = answer.ok ? { amount: answer.amount, count: answer.count }
@@ -303,7 +308,7 @@ class GnapSpend {
         'the token\'s limits' + (checked.period.end
           ? ' for the period ending ' +
             new Date(checked.period.end * 1000).toISOString() : '') + '.',
-        403, 'insufficient_scope');
+        HttpStatus.FORBIDDEN, 'insufficient_scope');
     }
     log.debug("Leaving GnapSpend.spend(). Spent.");
     return {

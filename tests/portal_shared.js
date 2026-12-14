@@ -29,6 +29,7 @@ delete process.env.CONFIG_FILE;
 
 const log = require('bunyan').createLogger({ name: 'portal_shared',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 async function run(t) {
   log.debug("Entering run().");
@@ -90,7 +91,7 @@ async function run(t) {
   const call = function (who, body) {
     const parsed = post.body.safeParse(body);
     if (!parsed.success) {
-      return { status: 400, schema: parsed.error.message };
+      return { status: HttpStatus.BAD_REQUEST, schema: parsed.error.message };
     }
     return post.handler({}, {}, { username: who }, { body: parsed.data });
   };
@@ -141,7 +142,7 @@ async function run(t) {
         recipient: 'ps-bob', expires: '', acr: '', askMe: 'on' });
       const card = r.body && r.body.view && r.body.view.resources[0] &&
         r.body.view.resources[0].shares[0];
-      t.check(r.status === 200 && r.body.ok && card &&
+      t.check(r.status === HttpStatus.OK && r.body.ok && card &&
               card.recipient.label === 'ps-bob' && card.askMe === true &&
               /doneShared/.test(r.body.message),
               'C1. a share through the operation answers the page\'s view ' +
@@ -150,26 +151,28 @@ async function run(t) {
         resource: photo._id, scope: 'view', recipientKind: 'claim',
         claim: 'email', recipient: 'secret@example.com' });
       const row = audited[audited.length - 1] || {};
-      t.check(claimShare.status === 200 && row.action === 'uma.share.add' &&
+      t.check(claimShare.status === HttpStatus.OK && row
+        .action === 'uma.share.add' &&
               JSON.stringify(row).indexOf('secret@example.com') < 0,
               'C2. each act is audited, never with a claim value',
               JSON.stringify(row));
       r = call('ps-ann', { action: 'share', resource: photo._id,
                            scope: 'delete', recipientKind: 'realm' });
-      t.check(r.status === 400 && r.code === 'STS-UMA-0301' &&
+      t.check(r.status === HttpStatus.BAD_REQUEST && r
+        .code === 'STS-UMA-0301' &&
               r.body.view && r.body.view.ok,
               'C3. a refusal answers 400 under its code, with the view',
               JSON.stringify(r).slice(0, 300));
       r = call('ps-ann', { action: 'alfa', alfa: 'namespace x {}' });
-      t.check(r.status === 403 && r.code === 'STS-UMA-0306',
+      t.check(r.status === HttpStatus.FORBIDDEN && r.code === 'STS-UMA-0306',
               'C4. ALFA while the realm does not allow it is 403');
       r = call('ps-ann', { action: 'share', resource: photo._id,
                            scope: 'view', recipientKind: 'nobody' });
-      t.check(r.status === 400 && !!r.schema,
+      t.check(r.status === HttpStatus.BAD_REQUEST && !!r.schema,
               'C5. a recipient kind the form does not offer fails the ' +
               'operation\'s schema');
       r = call('ps-ann', { action: 'unshare', share: card.id });
-      t.check(r.status === 200 && r.body.ok &&
+      t.check(r.status === HttpStatus.OK && r.body.ok &&
               r.body.view.resources[0].shares.length === 1 &&
               audited[audited.length - 1].action === 'uma.share.remove',
               'C6. unshare removes that share and no other',
@@ -183,8 +186,10 @@ async function run(t) {
       r = call('ps-ann', { action: 'share', resource: bobs._id,
                            scope: 'view', recipientKind: 'realm' });
       const r2 = call('ps-ann', { action: 'unshare', share: bobShareId });
-      t.check(r.status === 400 && r.code === 'STS-UMA-0300' &&
-              r2.status === 400 && r2.code === 'STS-UMA-0308' &&
+      t.check(r.status === HttpStatus.BAD_REQUEST && r
+        .code === 'STS-UMA-0300' &&
+              r2.status === HttpStatus.BAD_REQUEST && r2
+                .code === 'STS-UMA-0308' &&
               store.ownerPolicy(bob).document === bobBefore,
               'D1. A01: another person\'s resource cannot be shared, nor ' +
               'their share removed, and their document is unchanged',

@@ -51,6 +51,7 @@ const realms = require('../common/realms');
 const keyMaterial = require('../common/crypto_impl/key_material');
 const messages = require('../common/web_messages');
 const errorCodes = require('../common/error_codes');
+const HttpStatus = require('../common/http_status');
 const nodeCrypto = require('crypto');
 
 const log = require('bunyan').createLogger({
@@ -358,8 +359,10 @@ async function run(t) {
   const door2 = actDoor(AccountSigningKey, seen);
   const kem = await generate(door2, 'ml-kem-768');
   const unknown = await generate(door2, 'rsa-1024-nonsense');
-  t.check(kem.status === 400 && kem.code === 'STS-PORTAL-0643' &&
-          unknown.status === 400 && unknown.code === 'STS-PORTAL-0643' &&
+  t.check(kem.status === HttpStatus.BAD_REQUEST &&
+          kem.code === 'STS-PORTAL-0643' &&
+          unknown.status === HttpStatus.BAD_REQUEST &&
+          unknown.code === 'STS-PORTAL-0643' &&
           seen.length === 0,
           'F1. an ML-KEM key_alg and an unknown one are refused 400 ' +
           'STS-PORTAL-0643, and nothing is generated',
@@ -378,7 +381,7 @@ async function run(t) {
     // node too old to name ML-DSA: the issued record's own word stands.
     algorithm = '';
   }
-  t.check(offered.status === 200 && seen.length === 1 &&
+  t.check(offered.status === HttpStatus.OK && seen.length === 1 &&
           seen[0].keyAlg === 'ml-dsa-65' && issued &&
           issued.keyAlg === 'ml-dsa-65' &&
           (!algorithm || algorithm === 'ml-dsa-65'),
@@ -387,7 +390,7 @@ async function run(t) {
                           (offered.body || {}).why, seen.length,
                           issued && issued.keyAlg, algorithm]));
   const empty = await generate(door2, '');
-  t.check(empty.status === 200 && seen.length === 2 &&
+  t.check(empty.status === HttpStatus.OK && seen.length === 2 &&
           seen[1].keyAlg === undefined,
           'F3. an empty key_alg is the certificate authority\'s, as before',
           JSON.stringify([empty.status, empty.code, (empty.body || {}).why]));

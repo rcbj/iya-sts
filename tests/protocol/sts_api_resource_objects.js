@@ -38,6 +38,7 @@
 
 const assert = require("assert");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -125,7 +126,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -136,7 +137,8 @@ async function ok(url, payload, what) {
 async function refused(url, payload, what) {
   log.debug("Entering refused().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 400 && r.body && r.body.ok === false,
+  assert.ok(r.status === HttpStatus.BAD_REQUEST && r.body && r.body
+    .ok === false,
     "POST " + url + " should have refused " + what + "; it answered " +
     r.status + " " + String(r.raw).slice(0, 400));
   assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), "no code is sent: " + r.raw);
@@ -178,7 +180,7 @@ async function application(id) {
   log.debug("Entering application(). " + id);
   const r = await send(API + "/applications?application=" +
                        encodeURIComponent(id));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving application().");
   return r.body;
 }
@@ -186,7 +188,7 @@ async function application(id) {
 async function roleMembers(role) {
   log.debug("Entering roleMembers(). " + role);
   const r = await send(API + "/roles?role=" + encodeURIComponent(role));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving roleMembers().");
   return (r.body.role && r.body.role.applications) || [];
 }
@@ -259,7 +261,8 @@ async function test() {
       refusals += 1;
       check("C. " + endpoint + " refuses " + pair[0] + " as a client, 401 " +
             "invalid_client", function () {
-        assert.strictEqual(r.status, 401, r.raw.slice(0, 300));
+        assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.raw.slice(0,
+          300));
         assert.strictEqual(r.body && r.body.error, "invalid_client");
         assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), r.raw);
       });
@@ -272,7 +275,8 @@ async function test() {
   refusals += 1;
   check("C. named as the Basic user, the resource is refused with a Basic " +
         "challenge", function () {
-    assert.strictEqual(basic.status, 401, basic.raw.slice(0, 300));
+    assert.strictEqual(basic.status, HttpStatus.UNAUTHORIZED, basic.raw.slice(0,
+      300));
     assert.strictEqual(basic.body.error, "invalid_client");
     assert.ok(/^Basic/i.test(String(basic.headers.get("www-authenticate"))),
               String(basic.headers.get("www-authenticate")));
@@ -284,7 +288,8 @@ async function test() {
   refusals += 1;
   check("C. the authorization endpoint answers 400 for a resource and does " +
         "not redirect", function () {
-    assert.strictEqual(authz.status, 400, authz.raw.slice(0, 300));
+    assert.strictEqual(authz.status, HttpStatus.BAD_REQUEST, authz.raw.slice(0,
+      300));
     assert.strictEqual(authz.location, "");
   });
   const counted = await codesSettle(API, "STS-OAUTH-0985", start + refusals);
@@ -303,25 +308,25 @@ async function test() {
     grant_type: "client_credentials", scope: "admin:read admin:write",
     resource: base + "/admin-api" }, auth);
   check("D1. sts-api-client is issued an /admin-api token", function () {
-    assert.strictEqual(admin.status, 200, admin.raw.slice(0, 300));
+    assert.strictEqual(admin.status, HttpStatus.OK, admin.raw.slice(0, 300));
     assert.strictEqual(String(admin.body.scope), "admin:read admin:write");
   });
   const me = await fetch(base + "/admin-api/me", { headers: {
     Authorization: "Bearer " + admin.body.access_token } });
   check("D2. and /admin-api accepts it", function () {
-    assert.strictEqual(me.status, 200);
+    assert.strictEqual(me.status, HttpStatus.OK);
   });
   const report = await formPost(base + "/oauth2/token", {
     grant_type: "client_credentials", scope: "report:use",
     resource: base + "/report-api" }, auth);
   check("D3. it is issued a /report-api token with report:use", function () {
-    assert.strictEqual(report.status, 200, report.raw.slice(0, 300));
+    assert.strictEqual(report.status, HttpStatus.OK, report.raw.slice(0, 300));
     assert.strictEqual(String(report.body.scope), "report:use");
   });
   const reportApi = await fetch(base + "/report-api", { headers: {
     Authorization: "Bearer " + report.body.access_token } });
   check("D4. and /report-api accepts it", function () {
-    assert.strictEqual(reportApi.status, 200);
+    assert.strictEqual(reportApi.status, HttpStatus.OK);
   });
 
   assert.ok(checks >= 40, "only " + checks + " checks ran; a section has " +

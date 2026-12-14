@@ -85,6 +85,7 @@ import cors = require('../common/cors');
 // file is below #8 in the require order.
 import authn = require('./authn');
 import ModelZod = require('../common/model_zod');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -692,7 +693,8 @@ class AuthnApi {
     const type = String((req.headers && req.headers['content-type']) || '');
     if (!/^application\/json\s*(;|$)/i.test(type)) {
       errorCodes.mark(res, 'STS-AUTHN-0325');
-      this.refuse(res, 415, Sentence.say('refusals.authn.apiJsonOnly'));
+      this.refuse(res, HttpStatus.UNSUPPORTED_MEDIA_TYPE, Sentence
+        .say('refusals.authn.apiJsonOnly'));
       log.debug("Leaving AuthnApi.bound(). Not JSON.");
       return false;
     }
@@ -706,7 +708,8 @@ class AuthnApi {
     }
     if (!origin || own.indexOf(origin) < 0) {
       errorCodes.mark(res, 'STS-AUTHN-0326');
-      this.refuse(res, 403, Sentence.say('refusals.authn.apiOrigin',
+      this.refuse(res, HttpStatus.FORBIDDEN, Sentence
+        .say('refusals.authn.apiOrigin',
         { origin: origin ? 'other' : 'none' }));
       log.debug("Leaving AuthnApi.bound(). Not this origin.");
       return false;
@@ -720,14 +723,15 @@ class AuthnApi {
     // with the status every operation already declares for this refusal.
     if (!expected && authn.realmAtSessionCap()) {
       errorCodes.mark(res, 'STS-AUTHN-0337');
-      this.refuse(res, 403, Sentence.say('refusals.authn.apiSessionCap'));
+      this.refuse(res, HttpStatus.FORBIDDEN, Sentence
+        .say('refusals.authn.apiSessionCap'));
       log.debug("Leaving AuthnApi.bound(). The realm is at its session cap.");
       return false;
     }
     if (!expected || !presented ||
         !stsCrypto.constantTimeEquals(presented, expected)) {
       errorCodes.mark(res, 'STS-AUTHN-0327');
-      this.refuse(res, 403, expected
+      this.refuse(res, HttpStatus.FORBIDDEN, expected
         ? Sentence.say('refusals.authn.apiCsrf', { header: CSRF_HEADER })
         : Sentence.say('refusals.authn.apiNoSession'));
       log.debug("Leaving AuthnApi.bound(). The token.");
@@ -745,7 +749,7 @@ class AuthnApi {
                                          ID_PARAMS);
     if (!asked.ok) {
       errorCodes.mark(res, 'STS-AUTHN-0001');
-      this.refuse(res, 400,
+      this.refuse(res, HttpStatus.BAD_REQUEST,
         Sentence.say('refusals.authn.apiNotSignInId'));
       log.debug("Leaving AuthnApi.idOf(). Not an id.");
       return null;
@@ -767,7 +771,8 @@ class AuthnApi {
     const record = authn.pendingFor(id);
     if (!record) {
       errorCodes.mark(res, 'STS-AUTHN-0003');
-      this.refuse(res, 400, Sentence.say('refusals.authn.apiNoSignIn'));
+      this.refuse(res, HttpStatus.BAD_REQUEST, Sentence
+        .say('refusals.authn.apiNoSignIn'));
       log.debug("Leaving AuthnApi.pendingOf(). Nothing pending.");
       return null;
     }
@@ -786,7 +791,7 @@ class AuthnApi {
       errorCodes.mark(res, op.refusedCode || (op.access === 'step'
         ? 'STS-AUTHN-0145'
         : (op.access === 'mfa' ? 'STS-AUTHN-0330' : 'STS-AUTHN-0002')));
-      this.refuse(res, 400, posted.detail ||
+      this.refuse(res, HttpStatus.BAD_REQUEST, posted.detail ||
         Sentence.say('refusals.authn.apiBodyRefused'));
       log.debug("Leaving AuthnApi.bodyOf(). Refused.");
       return null;
@@ -1067,14 +1072,16 @@ class AuthnApi {
       .value('global.mtlsBaseUrl') || '').trim();
     if (!base) {
       errorCodes.mark(res, 'STS-AUTHN-0001');
-      this.refuse(res, 400, Sentence.say('refusals.authn.apiNotSignInId'));
+      this.refuse(res, HttpStatus.BAD_REQUEST, Sentence
+        .say('refusals.authn.apiNotSignInId'));
       log.debug("Leaving AuthnApi.noStep(). No base.");
       return;
     }
     const csrf = this.csrfOf(req);
     if (!csrf) {
       errorCodes.mark(res, 'STS-AUTHN-0327');
-      this.refuse(res, 403, Sentence.say('refusals.authn.apiNoSession'));
+      this.refuse(res, HttpStatus.FORBIDDEN, Sentence
+        .say('refusals.authn.apiNoSession'));
       log.debug("Leaving AuthnApi.noStep(). No session.");
       return;
     }
@@ -1251,7 +1258,7 @@ class AuthnApi {
                                                    'params', ID_PARAMS);
     if (!asked.ok) {
       errorCodes.mark(res, 'STS-AUTHN-0145');
-      this.refuse(res, 400,
+      this.refuse(res, HttpStatus.BAD_REQUEST,
         Sentence.say('refusals.authn.apiNotPasswordChangeId'));
       log.debug("Leaving AuthnApi.stepOf(). Not an id.");
       return null;
@@ -1304,7 +1311,7 @@ class AuthnApi {
                                                    'params', ID_PARAMS);
     if (!asked.ok) {
       errorCodes.mark(res, 'STS-AUTHN-0145');
-      this.refuse(res, 400,
+      this.refuse(res, HttpStatus.BAD_REQUEST,
         Sentence.say('refusals.authn.apiNotPasswordChangeId'));
       log.debug("Leaving AuthnApi.changePassword(). Not an id.");
       return;
@@ -1345,7 +1352,7 @@ class AuthnApi {
                                                    'params', ID_PARAMS);
     if (!asked.ok) {
       errorCodes.mark(res, 'STS-AUTHN-0145');
-      this.refuse(res, 400,
+      this.refuse(res, HttpStatus.BAD_REQUEST,
         Sentence.say('refusals.authn.apiNotPasswordChangeId'));
       log.debug("Leaving AuthnApi.passwordChangeStartOver(). Not an id.");
       return;
@@ -1392,7 +1399,7 @@ class AuthnApi {
                                          MFA_QUERY);
     if (!asked.ok) {
       errorCodes.mark(res, 'STS-AUTHN-0330');
-      this.refuse(res, 400,
+      this.refuse(res, HttpStatus.BAD_REQUEST,
         Sentence.say('refusals.authn.apiNotAStepPage'));
       log.debug("Leaving AuthnApi.mfaStep(). Not a page.");
       return;
@@ -1405,10 +1412,10 @@ class AuthnApi {
         errorCodes.mark(res, seen.code);
       }
       authn.answerJson(res, seen.status, Object.assign({
-        ok: seen.status === 200, view: seen.view, csrf: csrf,
+        ok: seen.status === HttpStatus.OK, view: seen.view, csrf: csrf,
         uiLocales: seen.uiLocales },
         // The end view's sentence with its catalog message (#2006).
-        seen.status === 200 ? {} : Object.assign(
+        seen.status === HttpStatus.OK ? {} : Object.assign(
           { errors: [String(seen.view.sentence)] },
           seen.view.refusal ? { messages: seen.view.refusal.messages } : {}),
         seen.preferredLanguage ? { preferredLanguage: seen.preferredLanguage }
@@ -1420,7 +1427,7 @@ class AuthnApi {
     if (seen.problem) {
       errorCodes.mark(res, seen.problem.code);
       // error-code: none — marked on the line above, stepProblem()'s code
-      this.refuse(res, 400, seen.problem.why);
+      this.refuse(res, HttpStatus.BAD_REQUEST, seen.problem.why);
       log.debug("Leaving AuthnApi.mfaStep(). Refused.");
       return;
     }
@@ -1605,7 +1612,7 @@ class AuthnApi {
     const record = enabled ? authn.pendingForAccounts(id) : null;
     if (!record) {
       errorCodes.mark(res, enabled ? 'STS-AUTHN-0003' : 'STS-AUTHN-0343');
-      this.refuse(res, 400,
+      this.refuse(res, HttpStatus.BAD_REQUEST,
         Sentence.say('refusals.authn.apiNoAccountChoice'));
       log.debug("Leaving AuthnApi.accountsPendingOf(). Nothing waiting.");
       return null;
@@ -1717,7 +1724,7 @@ class AuthnApi {
                                          LOGOUT_QUERY);
     if (!asked.ok) {
       errorCodes.mark(res, 'STS-LOGOUT-0003');
-      this.refuse(res, 400, asked.detail ||
+      this.refuse(res, HttpStatus.BAD_REQUEST, asked.detail ||
         Sentence.say('refusals.authn.apiQueryRefused'));
       log.debug("Leaving AuthnApi.logoutView(). The query.");
       return;
@@ -1749,7 +1756,7 @@ class AuthnApi {
                                          LOGOUT_QUERY);
     if (!asked.ok) {
       errorCodes.mark(res, 'STS-LOGOUT-0003');
-      this.refuse(res, 400, asked.detail ||
+      this.refuse(res, HttpStatus.BAD_REQUEST, asked.detail ||
         Sentence.say('refusals.authn.apiQueryRefused'));
       log.debug("Leaving AuthnApi.logoutAccountsView(). The query.");
       return;
@@ -1917,7 +1924,7 @@ class AuthnApi {
                                          ID_PARAMS);
     if (!asked.ok) {
       errorCodes.mark(res, 'STS-OAUTH-0148');
-      this.refuse(res, 400,
+      this.refuse(res, HttpStatus.BAD_REQUEST,
         Sentence.say('refusals.authn.apiNotConsentId'));
       log.debug("Leaving AuthnApi.consent(). Not an id.");
       return;
@@ -1929,7 +1936,7 @@ class AuthnApi {
       if (!found.ok) {
         errorCodes.mark(res, found.code);
         // error-code: none — marked on the line above, askedOf()'s code
-        this.refuse(res, 400, found.why);
+        this.refuse(res, HttpStatus.BAD_REQUEST, found.why);
         log.debug("Leaving AuthnApi.consent(). " + found.code);
         return;
       }
@@ -1975,7 +1982,7 @@ class AuthnApi {
     const posted = validation.checkParsed(answer, 'body', CONSENT_BODY);
     if (problem || !posted.ok) {
       errorCodes.mark(res, 'STS-OAUTH-0148');
-      this.refuse(res, 400, problem || posted.detail ||
+      this.refuse(res, HttpStatus.BAD_REQUEST, problem || posted.detail ||
         Sentence.say('refusals.authn.apiBodyRefused'));
       log.debug("Leaving AuthnApi.consent(). The body.");
       return;
@@ -2142,7 +2149,7 @@ class AuthnApi {
     }
     errorCodes.mark(res, SHAPE_CODES[String(shape.problem)]);
     // error-code: none — marked on the line above, SHAPE_CODES's by the kind
-    this.refuse(res, 400, shape.sentence);
+    this.refuse(res, HttpStatus.BAD_REQUEST, shape.sentence);
     log.debug("Leaving AuthnApi.shapeRefused(). " + shape.problem);
     return true;
   }
@@ -2218,7 +2225,7 @@ class AuthnApi {
           : authn.claimStepForBrowser(req.params.id, sid, kind);
         if (!held) {
           errorCodes.mark(res, 'STS-AUTHN-0552');
-                this.refuse(res, 400,
+                this.refuse(res, HttpStatus.BAD_REQUEST,
         Sentence.say('refusals.authn.apiOtherBrowser'));
           return;
         }

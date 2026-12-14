@@ -67,6 +67,7 @@ const { URL } = require("url");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const credentials = require("../tools/pep-credential.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -243,7 +244,7 @@ function postJson(url, payload) {
 async function must(path, payload, what) {
   log.debug("Entering must(). " + path);
   const r = await postJson(api(path), payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + PREFIX + "/admin-api" + path + " should have " + what +
     "; it answered " + r.status + " " + String(r.text).slice(0, 400));
   log.debug("Leaving must().");
@@ -330,7 +331,8 @@ async function setUp() {
                    "on purpose, so that a failed run can be read afterwards.",
       overrides: { "global.mode": "development" } })
   });
-  assert.ok(made.status === 200 && made.body && made.body.ok !== false,
+  assert.ok(made.status === HttpStatus.OK && made.body && made.body
+    .ok !== false,
     "creating the throwaway realm " + REALM + " answered " + made.status +
     " " + String(made.text).slice(0, 300));
   for (const one of PEOPLE) {
@@ -338,7 +340,7 @@ async function setUp() {
       username: one[0], invent: false,
       attributes: { cn: one[0], sn: one[0], givenName: one[0],
                     mail: one[2], employeeType: one[1] } });
-    assert.ok(r.status === 200 && r.body && r.body.ok,
+    assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok,
       "POST /admin-api/users/create for " + one[0] + " answered " +
       r.status + " " + String(r.text).slice(0, 300));
   }
@@ -405,7 +407,8 @@ async function theTodoScenario() {
     const r = await evaluate(todo(one[0], one[1], one[2]));
     check(one[0] + " " + one[1] + (one[2] ? " of " + one[2] : ""),
           function () {
-      assert.ok(r.status === 200 && r.body && r.body.decision === one[3],
+      assert.ok(r.status === HttpStatus.OK && r.body && r.body
+        .decision === one[3],
         one[0] + " " + one[1] + (one[2] ? " (owner " + one[2] + ")" : "") +
         " should be " + one[3] + "; it answered " + r.status + " " +
         String(r.text).slice(0, 300));
@@ -421,19 +424,19 @@ async function theResultMapping() {
   let r = await evaluate(todo("rick", "can_read_user"), caller,
                          { "X-Request-ID": id });
   check("a Permit is 200 true, X-Request-ID echoed", function () {
-    assert.ok(r.status === 200 && r.body.decision === true &&
+    assert.ok(r.status === HttpStatus.OK && r.body.decision === true &&
               r.headers["x-request-id"] === id,
       "answered " + r.status + " " + r.text + " id=" +
       r.headers["x-request-id"]);
   });
   r = await evaluate(todo("rick", "can_ban"));
   check("a Deny is 200 false", function () {
-    assert.ok(r.status === 200 && r.body.decision === false,
+    assert.ok(r.status === HttpStatus.OK && r.body.decision === false,
       "answered " + r.status + " " + r.text);
   });
   r = await evaluate(todo("rick", "can_fly"));
   check("NotApplicable is 200 false", function () {
-    assert.ok(r.status === 200 && r.body.decision === false,
+    assert.ok(r.status === HttpStatus.OK && r.body.decision === false,
       "answered " + r.status + " " + r.text);
   });
   const exploding = todo("rick", "explode", "rick@the-citadel.com");
@@ -441,8 +444,10 @@ async function theResultMapping() {
   r = await evaluate(exploding);
   check("a processing error the PDP reaches is 500, never false",
         function () {
-    assert.ok(r.status === 500 && !(r.body && r.body.decision === false) &&
-              r.body && r.body.error && r.body.error.status === 500,
+    assert.ok(r.status === HttpStatus.INTERNAL_SERVER_ERROR && !(r.body && r
+      .body.decision === false) &&
+              r.body && r.body.error && r.body.error
+                .status === HttpStatus.INTERNAL_SERVER_ERROR,
       "answered " + r.status + " " + r.text);
   });
   log.debug("Leaving theResultMapping().");
@@ -455,7 +460,7 @@ async function theShapeAndValues() {
     log.debug("Entering bad().");
     const r = await evaluate(body);
     check(what, function () {
-      assert.strictEqual(r.status, status || 400,
+      assert.strictEqual(r.status, status || HttpStatus.BAD_REQUEST,
         what + ": answered " + r.status + " " + String(r.text).slice(0, 300));
     });
     log.debug("Leaving bad().");
@@ -484,7 +489,7 @@ async function theShapeAndValues() {
   empty.resource.properties.tags = [];
   const r = await evaluate(empty);
   check("an empty value and an empty bag are accepted", function () {
-    assert.ok(r.status === 200 && r.body.decision === true,
+    assert.ok(r.status === HttpStatus.OK && r.body.decision === true,
       "answered " + r.status + " " + r.text);
   });
   log.debug("Leaving theShapeAndValues().");
@@ -496,35 +501,38 @@ async function theTrustBoundaries() {
   let r = await postJson(api("/xacml/authzen/set-attribute"), {
     object: "subject", property: "roles", attributeId: "urn:sts:xacml:role" });
   check("a catalogue row onto urn:sts:xacml:role is refused", function () {
-    assert.ok(r.status === 400 && r.body && r.body.ok === false,
+    assert.ok(r.status === HttpStatus.BAD_REQUEST && r.body && r.body
+      .ok === false,
       "answered " + r.status + " " + String(r.text).slice(0, 300));
   });
   const outside = todo("rick", "can_read_user");
   outside.context.application = "payroll";
   r = await evaluate(outside);
   check("an application outside the caller's scope is 403", function () {
-    assert.strictEqual(r.status, 403, r.text);
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text);
   });
   const unnamed = todo("rick", "can_read_user");
   delete unnamed.context;
   r = await evaluate(unnamed);
   check("two applications in scope and none named is 400", function () {
-    assert.strictEqual(r.status, 400, r.text);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text);
   });
   r = await evaluate(todo("rick", "can_read_user"), null);
   check("no certificate is 401", function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
   });
   r = await evaluate(todo("rick", "can_read_user"), rogue);
   check("a stored certificate whose entry lacks AUTHZEN_PEPS is 403",
         function () {
-    assert.ok(r.status === 403 && /AUTHZEN_PEPS/.test(r.text), r.text);
+    assert.ok(r.status === HttpStatus.FORBIDDEN && /AUTHZEN_PEPS/.test(r.text),
+      r.text);
   });
   r = await pep("POST", "/access/v1/evaluation", caller,
                 todo("rick", "can_read_user"));
   check("the default realm's door does not know this realm's caller",
         function () {
-    assert.ok(r.status === 401 || r.status === 403,
+    assert.ok(r.status === HttpStatus.UNAUTHORIZED || r
+      .status === HttpStatus.FORBIDDEN,
       "answered " + r.status + " " + r.text);
   });
   log.debug("Leaving theTrustBoundaries().");
@@ -555,25 +563,29 @@ async function theBatch() {
   check("execute_all answers each, a partial failure in context.error",
         function () {
     const all = (r.body && r.body.evaluations) || [];
-    assert.ok(r.status === 200 && all.length === 3 &&
+    assert.ok(r.status === HttpStatus.OK && all.length === 3 &&
               all[0].decision === true && all[1].decision === false &&
               all[2].decision === false && all[2].context &&
-              all[2].context.error && all[2].context.error.status === 400,
+              all[2].context.error && all[2].context.error
+                .status === HttpStatus.BAD_REQUEST,
       "answered " + r.status + " " + r.text);
   });
   r = await batch("deny_on_first_deny",
                   ["can_read_user", "can_create_todo", "can_read_todos"]);
   check("deny_on_first_deny stops at the first false", function () {
-    assert.ok(r.status === 200 && r.body.evaluations.length === 2, r.text);
+    assert.ok(r.status === HttpStatus.OK && r.body.evaluations.length === 2, r
+      .text);
   });
   r = await batch("permit_on_first_permit",
                   ["can_create_todo", "can_read_user", "can_create_todo"]);
   check("permit_on_first_permit stops at the first true", function () {
-    assert.ok(r.status === 200 && r.body.evaluations.length === 2, r.text);
+    assert.ok(r.status === HttpStatus.OK && r.body.evaluations.length === 2, r
+      .text);
   });
   const set = await postJson(api("/config/set"),
                              { key: "authzen.maxEvaluations", value: 2 });
-  assert.ok(set.status === 200, "setting authzen.maxEvaluations answered " +
+  assert.ok(set.status === HttpStatus.OK,
+            "setting authzen.maxEvaluations answered " +
             set.status + " " + set.text);
   try {
     r = await batch(null, ["can_read_user", "can_read_user",
@@ -582,7 +594,7 @@ async function theBatch() {
     await postJson(api("/config/reset"), { key: "authzen.maxEvaluations" });
   }
   check("a batch over authzen.maxEvaluations is 400 whole", function () {
-    assert.strictEqual(r.status, 400, r.text);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text);
   });
   log.debug("Leaving theBatch().");
 }
@@ -600,7 +612,7 @@ async function theSearches() {
     return one.id;
   }).sort();
   check("Subject Search: who may create a todo", function () {
-    assert.ok(r.status === 200 && who.indexOf("rick") >= 0 &&
+    assert.ok(r.status === HttpStatus.OK && who.indexOf("rick") >= 0 &&
               who.indexOf("morty") >= 0 && who.indexOf("summer") >= 0 &&
               who.indexOf("beth") < 0 && who.indexOf("jerry") < 0,
       "answered " + r.status + " " + String(r.text).slice(0, 300));
@@ -614,7 +626,8 @@ async function theSearches() {
     return one.name;
   });
   check("Action Search: what a viewer may do with a todo", function () {
-    assert.ok(r.status === 200 && can.indexOf("can_read_todos") >= 0 &&
+    assert.ok(r.status === HttpStatus.OK && can
+      .indexOf("can_read_todos") >= 0 &&
               can.indexOf("can_create_todo") < 0 &&
               can.indexOf("can_delete_todo") < 0,
       "answered " + r.status + " " + String(r.text).slice(0, 300));
@@ -628,7 +641,7 @@ async function theMetadata() {
   const r = await get(base + "/.well-known/authzen-configuration" + PREFIX);
   const doc = r.body || {};
   check("the realm's document names its own PDP identifier", function () {
-    assert.ok(r.status === 200 &&
+    assert.ok(r.status === HttpStatus.OK &&
               /\/realm\//.test(String(doc.policy_decision_point)) &&
               String(doc.policy_decision_point).slice(-PREFIX.length) ===
                 PREFIX,
@@ -655,7 +668,8 @@ async function theMetadata() {
     const at = String(doc[key]);
     const answered = await pep("POST", at, null, {});
     check(key + " answers", function () {
-      assert.ok(answered.status !== 404, key + " " + at + " answered " +
+      assert.ok(answered.status !== HttpStatus.NOT_FOUND, key + " " + at +
+                " answered " +
                 answered.status);
     });
   }
@@ -674,7 +688,8 @@ async function theAccessRequests() {
   const denied = await evaluate(asked);
   const ar = ((denied.body || {}).context || {}).access_request || {};
   check("a publish without an approval is a requestable denial", function () {
-    assert.ok(denied.status === 200 && denied.body.decision === false &&
+    assert.ok(denied.status === HttpStatus.OK && denied.body
+      .decision === false &&
               ar.binding_token && ar.expires_at &&
               /\/access\/v1\/access-requests$/.test(String(ar.endpoint)),
       "answered " + denied.status + " " + String(denied.text).slice(0, 400));
@@ -686,7 +701,8 @@ async function theAccessRequests() {
     { "Idempotency-Key": "sts-authzen-" + names.runStamp() });
   const task = (submitted.body || {}).task || {};
   check("the submission is 202 with a Task Handle", function () {
-    assert.ok(submitted.status === 202 && task.status === "pending" &&
+    assert.ok(submitted.status === HttpStatus.ACCEPTED && task
+      .status === "pending" &&
               /^arq_/.test(String(task.id)) && task.status_endpoint,
       "answered " + submitted.status + " " +
       String(submitted.text).slice(0, 400));
@@ -694,7 +710,7 @@ async function theAccessRequests() {
   const pending = await pep("GET", String(task.status_endpoint), caller);
   check("the task status endpoint answers pending with Retry-After",
         function () {
-    assert.ok(pending.status === 200 && pending.body.task.status ===
+    assert.ok(pending.status === HttpStatus.OK && pending.body.task.status ===
               "pending" && Number(pending.headers["retry-after"]) > 0,
       "answered " + pending.status + " " + String(pending.text).slice(0, 300));
   });
@@ -703,7 +719,7 @@ async function theAccessRequests() {
   const approved = await pep("GET", String(task.status_endpoint), caller);
   const approval = ((approved.body || {}).result || {}).approval || {};
   check("the task is approved with the reevaluate result", function () {
-    assert.ok(approved.status === 200 &&
+    assert.ok(approved.status === HttpStatus.OK &&
               approved.body.task.status === "approved" &&
               approved.body.result.mode === "reevaluate" &&
               /^apr_/.test(String(approval.id)),
@@ -713,7 +729,7 @@ async function theAccessRequests() {
   const again = await evaluate(Object.assign({}, asked, {
     context: { application: APPLICATION, approval: approval } }));
   check("the re-evaluation carrying the approval is permitted", function () {
-    assert.ok(again.status === 200 && again.body.decision === true,
+    assert.ok(again.status === HttpStatus.OK && again.body.decision === true,
       "answered " + again.status + " " + String(again.text).slice(0, 300));
   });
   const elsewhere = await evaluate(Object.assign({}, asked, {
@@ -721,7 +737,8 @@ async function theAccessRequests() {
                 properties: { ownerID: "morty@the-citadel.com" } },
     context: { application: APPLICATION, approval: approval } }));
   check("the approval does not reach another resource", function () {
-    assert.ok(elsewhere.status === 200 && elsewhere.body.decision === false &&
+    assert.ok(elsewhere.status === HttpStatus.OK && elsewhere.body
+      .decision === false &&
               elsewhere.body.context.reason === "out_of_scope",
       "answered " + elsewhere.status + " " +
       String(elsewhere.text).slice(0, 300));
@@ -734,7 +751,8 @@ async function theAccessRequests() {
   });
   const shownOn = await postJson(api("/config/set"),
     { key: "authzen.accessRequestDisplay", value: true });
-  assert.ok(shownOn.status === 200, "setting authzen.accessRequestDisplay " +
+  assert.ok(shownOn.status === HttpStatus.OK,
+            "setting authzen.accessRequestDisplay " +
             "answered " + shownOn.status + " " + shownOn.text);
   let shown = null;
   let shownTask = null;
@@ -749,14 +767,15 @@ async function theAccessRequests() {
   const shownAr = ((shown.body || {}).context || {}).access_request || {};
   check("with authzen.accessRequestDisplay on, the denial's display is in " +
         "the language asked for", function () {
-    assert.ok(shown.status === 200 && shownAr.display &&
+    assert.ok(shown.status === HttpStatus.OK && shownAr.display &&
               shownAr.display.title === "Demander l\u2019accès" &&
               shownAr.display.description,
       "answered " + shown.status + " " + String(shown.text).slice(0, 400));
   });
   check("and the Task Handle's display follows its status", function () {
     const handle = (shownTask.body || {}).task || {};
-    assert.ok(shownTask.status === 200 && handle.status === "approved" &&
+    assert.ok(shownTask.status === HttpStatus.OK && handle
+      .status === "approved" &&
               (handle.display || {}).title ===
                 "Zugriffsanfrage genehmigt",
       "answered " + shownTask.status + " " +
@@ -770,7 +789,8 @@ async function theAccessRequests() {
   });
   const formOn = await postJson(api("/config/set"),
     { key: "authzen.accessRequestForm", value: true });
-  assert.ok(formOn.status === 200, "setting authzen.accessRequestForm " +
+  assert.ok(formOn.status === HttpStatus.OK,
+            "setting authzen.accessRequestForm " +
             "answered " + formOn.status + " " + formOn.text);
   let formDenial = null;
   let formTask = null;
@@ -791,7 +811,7 @@ async function theAccessRequests() {
   check("with authzen.accessRequestForm on, the denial names form_url, " +
         "the portal page", function () {
     const url = new URL(String((formCtx.access_request || {}).form_url));
-    assert.ok(formDenial.status === 200 &&
+    assert.ok(formDenial.status === HttpStatus.OK &&
               url.pathname === PREFIX + "/portal/access-request" &&
               url.searchParams.get("evaluation_id") ===
                 formCtx.evaluation_id &&
@@ -803,7 +823,7 @@ async function theAccessRequests() {
   check("and the Task Handle names links.ticket", function () {
     const links = ((formTask.body || {}).task || {}).links || {};
     const url = new URL(String(links.ticket));
-    assert.ok(formTask.status === 200 &&
+    assert.ok(formTask.status === HttpStatus.OK &&
               url.pathname === PREFIX + "/portal/access-request" &&
               url.searchParams.get("request") === task.id,
       "answered " + formTask.status + " " +
@@ -811,7 +831,8 @@ async function theAccessRequests() {
   });
   check("the form's account API operation needs the person's own token",
         function () {
-    assert.ok(formApi.status === 401 || formApi.status === 403,
+    assert.ok(formApi.status === HttpStatus.UNAUTHORIZED || formApi
+      .status === HttpStatus.FORBIDDEN,
       "answered " + formApi.status + " " + String(formApi.text).slice(0, 300));
   });
   // THE CATALOG COMPANION (#1204): off by default; on, the denial names
@@ -822,7 +843,8 @@ async function theAccessRequests() {
   });
   const catOn = await postJson(api("/config/set"),
     { key: "authzen.accessRequestCatalogs", value: true });
-  assert.ok(catOn.status === 200, "setting authzen.accessRequestCatalogs " +
+  assert.ok(catOn.status === HttpStatus.OK,
+            "setting authzen.accessRequestCatalogs " +
             "answered " + catOn.status + " " + catOn.text);
   let catDenial = null;
   let catDoc = null;
@@ -843,8 +865,8 @@ async function theAccessRequests() {
   check("with authzen.accessRequestCatalogs on, the denial's Catalogs " +
         "Document and Catalog Endpoint answer its caller", function () {
     const items = (((catItems || {}).body) || {}).items || [];
-    assert.ok(catDoc && catDoc.status === 200 && catItems &&
-              catItems.status === 200 && items.length === 1 &&
+    assert.ok(catDoc && catDoc.status === HttpStatus.OK && catItems &&
+              catItems.status === HttpStatus.OK && items.length === 1 &&
               items[0].value === "publish-once",
       "answered " + (catDenial && catDenial.status) + " / " +
       (catDoc && String(catDoc.text).slice(0, 300)) + " / " +
@@ -854,7 +876,8 @@ async function theAccessRequests() {
   // not authorize is refused before anything is made.
   const actOn = await postJson(api("/config/set"),
     { key: "authzen.accessRequestActor", value: true });
-  assert.ok(actOn.status === 200, "setting authzen.accessRequestActor " +
+  assert.ok(actOn.status === HttpStatus.OK,
+            "setting authzen.accessRequestActor " +
             "answered " + actOn.status + " " + actOn.text);
   let acted = null;
   try {
@@ -871,14 +894,15 @@ async function theAccessRequests() {
   }
   check("with authzen.accessRequestActor on, an actor chain the caller " +
         "cannot prove is refused", function () {
-    assert.ok(acted.status === 400,
+    assert.ok(acted.status === HttpStatus.BAD_REQUEST,
       "answered " + acted.status + " " + String(acted.text).slice(0, 300));
   });
   // THE BULK COMPANION (#1204): two items, each with its own denial, are
   // one pending bundle whose items follow the submission's order.
   const bulkOn = await postJson(api("/config/set"),
     { key: "authzen.accessRequestBulk", value: true });
-  assert.ok(bulkOn.status === 200, "setting authzen.accessRequestBulk " +
+  assert.ok(bulkOn.status === HttpStatus.OK,
+            "setting authzen.accessRequestBulk " +
             "answered " + bulkOn.status + " " + bulkOn.text);
   let bulk = null;
   try {
@@ -905,7 +929,8 @@ async function theAccessRequests() {
   check("with authzen.accessRequestBulk on, two items are one pending " +
         "bundle", function () {
     const handle = (bulk.body || {}).task || {};
-    assert.ok(bulk.status === 202 && /^arb_/.test(String(handle.id)) &&
+    assert.ok(bulk.status === HttpStatus.ACCEPTED && /^arb_/.test(String(handle
+      .id)) &&
               handle.status === "pending" &&
               (handle.items || []).length === 2 &&
               handle.items[1].resource.id === "todo-2",
@@ -923,7 +948,7 @@ async function theXacmlSurfaceIsUnchanged() {
                                        "action:action-id",
                           Value: "read" }] } } });
   check("an AuthZEN caller is not an XACML_USER at /xacml/pdp", function () {
-    assert.ok(r.status === 403 && /XACML_USER/.test(r.text),
+    assert.ok(r.status === HttpStatus.FORBIDDEN && /XACML_USER/.test(r.text),
       "answered " + r.status + " " + String(r.text).slice(0, 300));
   });
   log.debug("Leaving theXacmlSurfaceIsUnchanged().");
@@ -948,7 +973,8 @@ async function theTokenExchangeBinding() {
     "created " + front);
   const set = await postJson(api("/config/set"),
                              { key: "authzen.tokenExchange", value: true });
-  assert.ok(set.status === 200, "setting authzen.tokenExchange answered " +
+  assert.ok(set.status === HttpStatus.OK,
+            "setting authzen.tokenExchange answered " +
             set.status + " " + set.text);
   try {
     const action = { name: "issue:access_token:token_exchange" };
@@ -974,7 +1000,7 @@ async function theTokenExchangeBinding() {
     check("both gates and the scope tuple are true for an exchange the " +
           "delegation settings allow", function () {
       const all = (r.body && r.body.evaluations) || [];
-      assert.ok(r.status === 200 && all.length === 3 &&
+      assert.ok(r.status === HttpStatus.OK && all.length === 3 &&
                 all.every(function (one) { return one.decision === true; }),
         "answered " + r.status + " " + r.text);
     });
@@ -998,7 +1024,7 @@ async function theTokenExchangeBinding() {
     check("a may_act naming somebody else refuses the requesting party " +
           "gate, in development mode too", function () {
       const all = (r.body && r.body.evaluations) || [];
-      assert.ok(r.status === 200 && all[0].decision === true &&
+      assert.ok(r.status === HttpStatus.OK && all[0].decision === true &&
                 all[1].decision === false, "answered " + r.status + " " +
                 r.text);
     });
@@ -1008,13 +1034,14 @@ async function theTokenExchangeBinding() {
       resource: { type: "audience", id: audience },
       context: { application: APPLICATION } });
     check("a gate for another grant is a decision, false", function () {
-      assert.ok(r.status === 200 && r.body && r.body.decision === false,
+      assert.ok(r.status === HttpStatus.OK && r.body && r.body
+        .decision === false,
         "answered " + r.status + " " + r.text);
     });
     r = await evaluate(Object.assign(todo("rick", "can_read_user"), {
       context: { application: APPLICATION, client_id: front } }));
     check("a binding context member on an ordinary tuple is 400", function () {
-      assert.strictEqual(r.status, 400, r.text);
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text);
     });
     const doc = await get(base + "/.well-known/authzen-configuration" +
                           PREFIX);
@@ -1025,7 +1052,7 @@ async function theTokenExchangeBinding() {
       const known = ["urn:openid:authzen:capability:token-issuance",
                      "urn:openid:authzen:capability:access-request"];
       const caps = (doc.body && doc.body.capabilities) || [];
-      assert.ok(doc.status === 200 && caps.indexOf(known[0]) >= 0 &&
+      assert.ok(doc.status === HttpStatus.OK && caps.indexOf(known[0]) >= 0 &&
                 caps.every(function (one) {
                   return known.indexOf(one) >= 0;
                 }), doc.text);
@@ -1041,7 +1068,7 @@ async function test() {
   log.info("Driving IYA STS's AuthZEN API at " + base + PREFIX +
            "/access/v1");
   const status = await fetchJson(base + "/admin-api/status");
-  assert.strictEqual(status.status, 200,
+  assert.strictEqual(status.status, HttpStatus.OK,
     "GET /admin-api/status answered " + status.status + " at " + base);
   await setUp();
   await theTodoScenario();

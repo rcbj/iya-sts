@@ -100,6 +100,7 @@ const stats = require('../common/admin_stats');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'realm_isolation',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // ---------------------------------------------------------------------------
 // Create a realm, hand it to `fn`, and remove it however that goes. The realm
@@ -346,7 +347,8 @@ function checkScimCounters(t) {
   // deliberately no console control that calls it — and it clears THIS
   // REALM'S, which is the whole property under test.
   stats.resetScimForTests();
-  stats.recordScim({ operation: 'create', resourceType: 'User', status: 201,
+  stats.recordScim({ operation: 'create', resourceType: 'User', status:
+                   HttpStatus.CREATED,
                      ok: true, authScheme: 'basic', principal: 'iso-outside',
                      ms: 1, bytes: 1 });
   const outsideBefore = stats.scimMonitorSnapshot();
@@ -356,7 +358,8 @@ function checkScimCounters(t) {
   withRealm(t, 'iso-scim', function (realm) {
     const inside = realms.run(realm, function () {
       stats.recordScim({ operation: 'delete', resourceType: 'Group',
-                         status: 204, ok: true, authScheme: 'bearer',
+                         status: HttpStatus.NO_CONTENT, ok: true, authScheme:
+                           'bearer',
                          principal: 'iso-inside', isClient: true,
                          ms: 2, bytes: 2 });
       return stats.scimMonitorSnapshot();
@@ -398,7 +401,8 @@ function checkScimCounters(t) {
                                 description: 'Created by ' + __filename });
   if (ghost.ok) {
     realms.run(ghost.realm, function () {
-      stats.recordScim({ operation: 'list', resourceType: 'User', status: 200,
+      stats.recordScim({ operation: 'list', resourceType: 'User', status:
+                       HttpStatus.OK,
                          ok: true, authScheme: 'basic', principal: 'iso-ghost',
                          ms: 1, bytes: 1 });
     });

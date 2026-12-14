@@ -47,6 +47,7 @@ const fs = require('fs');
 const os = require('os');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'report_parameter_names',
   level: process.env.LOG_LEVEL || 'info' });
@@ -137,7 +138,7 @@ function childMain() {
     const NAMES = JSON.stringify({ error: 'invalid_query',
       error_description: 'Parameters are names and values.' });
     const refusedForNames = function (r) {
-      return r.status === 400 && r.text === NAMES;
+      return r.status === HttpStatus.BAD_REQUEST && r.text === NAMES;
     };
     const N64 = 'p'.repeat(64);
     const N65 = 'p'.repeat(65);
@@ -159,7 +160,7 @@ function childMain() {
     r = await define({ name: 'sixty-four', document: document,
                        parameters: { [N64]: 1, b: 'x' } });
     const kept = r.json && r.json.definition;
-    note(r.status === 200 && kept && kept.parameters &&
+    note(r.status === HttpStatus.OK && kept && kept.parameters &&
          kept.parameters[N64] === 1 && kept.parameters.b === 'x',
          'A3. a 64-character parameter name is kept', brief(r));
     const id = kept ? kept.id : 'none';
@@ -169,7 +170,7 @@ function childMain() {
     note(refusedForNames(r), 'A4. changing a definition to a 65-character ' +
          'name is refused the same way', brief(r));
     r = await call(port, 'GET', '/report-api/definitions/' + id, token);
-    note(r.status === 200 && r.json && r.json.definition &&
+    note(r.status === HttpStatus.OK && r.json && r.json.definition &&
          r.json.definition.parameters &&
          r.json.definition.parameters[N64] === 1,
          'A5. and the stored definition keeps what it had', brief(r));
@@ -178,19 +179,19 @@ function childMain() {
     r = await call(port, 'POST', '/report-api/definitions/nope', token,
                    { name: 'x', document: document,
                      parameters: { [N65]: 1 } });
-    note(r.status === 404 && r.text === JSON.stringify({
+    note(r.status === HttpStatus.NOT_FOUND && r.text === JSON.stringify({
       error: 'not_found', error_description: 'No such definition.' }),
          'B1. a definition that does not exist is 404 first', brief(r));
     r = await define({ name: 'cron', document: document,
                        schedule: 'not cron', parameters: { [N65]: 1 } });
-    note(r.status === 400 && r.text === JSON.stringify({
+    note(r.status === HttpStatus.BAD_REQUEST && r.text === JSON.stringify({
       error: 'invalid_query',
       error_description: 'The schedule is not a UTC cron expression.' }),
          'B2. a schedule that is not cron is answered for the schedule',
          brief(r));
     r = await define({ name: 'source', document: { source: 'nope' },
                        parameters: { [N65]: 1 } });
-    note(r.status === 400 && r.text === JSON.stringify({
+    note(r.status === HttpStatus.BAD_REQUEST && r.text === JSON.stringify({
       error: 'unknown_source', error_description: 'No such source.' }),
          'B3. a document naming no source is answered for the document',
          brief(r));
@@ -214,7 +215,7 @@ function childMain() {
          'C2. and so is one naming an empty one (accepted until then)',
          brief(r));
     r = await run(id, { [N64]: 2 });
-    note(r.status === 202,
+    note(r.status === HttpStatus.ACCEPTED,
          'C2a. a run naming a 64-character parameter is accepted',
          brief(r));
     const PARAM = JSON.stringify({ error: 'invalid_query',
@@ -223,7 +224,7 @@ function childMain() {
     const filtered = Object.assign({}, document,
       { where: { op: 'eq', field: 'username', param: N65 } });
     r = await define({ name: 'filtered', document: filtered });
-    note(r.status === 400 && r.text === PARAM,
+    note(r.status === HttpStatus.BAD_REQUEST && r.text === PARAM,
          'C3. a filter naming a 65-character parameter is refused when ' +
          'saved, 400 invalid_query "A parameter name is a string of 1 to ' +
          '64 characters." (it was saved until then)', brief(r));
@@ -231,11 +232,11 @@ function childMain() {
       { where: { op: 'eq', field: 'username', param: N64 } });
     r = await define({ name: 'filtered64', document: filtered64 });
     const withParam = r.json && r.json.definition;
-    note(r.status === 200 && !!withParam,
+    note(r.status === HttpStatus.OK && !!withParam,
          'C3a. a filter naming a 64-character parameter is saved',
          brief(r));
     r = await run(withParam ? withParam.id : 'none', { [N64]: OWNER });
-    note(r.status === 202,
+    note(r.status === HttpStatus.ACCEPTED,
          'C4. and the definition runs with it (the 65-character one ran ' +
          'until then, and can no longer be saved)', brief(r));
     const many = {};
@@ -243,7 +244,7 @@ function childMain() {
       many['p' + i] = i;
     }
     r = await run(id, many);
-    note(r.status === 400 && r.text === NAMES,
+    note(r.status === HttpStatus.BAD_REQUEST && r.text === NAMES,
          'C5. a run naming 33 parameters is still refused', brief(r));
 
     // --- D. a definition stored before the change -------------------------
@@ -262,18 +263,18 @@ function childMain() {
       r.json.definitions.filter(function (one) {
         return one.id === staleId;
       })[0] : null;
-    note(r.status === 200 && listed && listed.editable === true &&
+    note(r.status === HttpStatus.OK && listed && listed.editable === true &&
          listed.document === undefined && listed.parameters === undefined,
          'D1. the list still answers (it was a 500: every answer is held ' +
          'to the model), carrying the definition without its document and ' +
          'parameters', brief(r));
     r = await call(port, 'GET', '/report-api/definitions/' + staleId, token);
-    note(r.status === 200 && r.json && r.json.definition &&
+    note(r.status === HttpStatus.OK && r.json && r.json.definition &&
          r.json.definition.name === 'filtered64' &&
          r.json.definition.document === undefined,
          'D2. reading it answers the same, not a 500', brief(r));
     r = await run(staleId, {});
-    note(r.status === 400 && r.text === PARAM,
+    note(r.status === HttpStatus.BAD_REQUEST && r.text === PARAM,
          'D3. a run of it is refused 400 for its query, not a failure',
          brief(r));
 
@@ -299,7 +300,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   RPN_ROOT: ROOT, RPN_OUT: out }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT

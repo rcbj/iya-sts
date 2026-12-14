@@ -45,6 +45,7 @@
 
 import config = require('../common/config');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 const { log, baseUrlOf } = helpers;
 import errorCodes = require('../common/error_codes');
 import validation = require('../common/validation');
@@ -515,7 +516,8 @@ class EstConsole {
     const action = String((body && body.action) || '');
     if (!SCHEMAS[action]) {
       log.debug("Leaving EstConsole.estAction(). Unknown action.");
-      return this.refused('STS-EST-0032', 400, 'Unknown action "' +
+      return this.refused('STS-EST-0032', HttpStatus.BAD_REQUEST,
+                          'Unknown action "' +
                           action.slice(0, 60) + '". The four are: ' +
                           EST_ACTIONS.join(', ') + '.');
     }
@@ -526,7 +528,8 @@ class EstConsole {
     const posted = validation.checkParsed(fields, 'body', SCHEMAS[action]);
     if (!posted.ok) {
       log.debug("Leaving EstConsole.estAction(). Malformed.");
-      return this.refused('STS-EST-0031', 400, posted.detail);
+      return this.refused('STS-EST-0031', HttpStatus.BAD_REQUEST, posted
+        .detail);
     }
     const asked = posted.value;
     const actor = this.actorOf(ctx.req, via);
@@ -559,7 +562,7 @@ class EstConsole {
                                action === 'revoke-certificate' ? 'revoked'
                                  : (action === 'issue-server-key' ? 'issued'
                                                                   : 'answered'),
-                               status: 200, principal: actor,
+                               status: HttpStatus.OK, principal: actor,
                                profile: result.record ? result.record.profile
                                                       : null,
                                serialHex: result.serialHex ||
@@ -594,7 +597,7 @@ class EstConsole {
     if (!core.estSwitch('serverKeyGeneration',
                         { kind: asked.kind, id: asked.identifier })) {
       log.debug("Leaving EstConsole.issueServerKey(). Off.");
-      return this.refused('STS-EST-0005', 400,
+      return this.refused('STS-EST-0005', HttpStatus.BAD_REQUEST,
                           'Server-side key generation is ' +
                           'turned off for EST for this entry ' +
                           '(est.serverKeyGeneration, or the ' +
@@ -608,7 +611,8 @@ class EstConsole {
         profile !== 'key-encipherment') {
       log.debug("Leaving EstConsole.issueServerKey(). A KEM key for a " +
                 "signing profile.");
-      return this.refused('STS-EST-0017', 400, 'A ' + keyAlg + ' key is a ' +
+      return this.refused('STS-EST-0017', HttpStatus.BAD_REQUEST, 'A ' +
+                          keyAlg + ' key is a ' +
                           'key-encapsulation key and can be certified only ' +
                           'for key-encipherment.');
     }

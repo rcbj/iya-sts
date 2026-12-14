@@ -43,6 +43,7 @@ const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_gnap_interaction_codes");
 const G = require("./gnap_wire_kit.js").gnapKit(K);
 const portalSignin = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -94,7 +95,7 @@ async function skipping(trusted, plain) {
               "interaction, is refused", function () {
     return G.direct(h, trusted, [{ type: MFA }]);
   }, function (r) {
-    assert.ok(r.status >= 400, r.text);
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, r.text);
   });
   log.debug("Leaving skipping().");
 }
@@ -106,7 +107,7 @@ async function shortStep(c, access, interactExtra) {
   const sent = h.grantBody(c, { access_token: { access: access } });
   Object.assign(sent.interact, interactExtra || {});
   let r = await c.send("POST", h.GRANT, { json: sent });
-  assert.strictEqual(r.status, 200, r.text);
+  assert.strictEqual(r.status, HttpStatus.OK, r.text);
   const pending = r.json;
   // A password session first, through an ordinary approval, so the
   // request below meets a session that is short rather than none.
@@ -116,11 +117,13 @@ async function shortStep(c, access, interactExtra) {
   // By hand rather than through reachApproval(), which would answer the
   // sign-in screen the step-up sends the browser to.
   r = await b.go("GET", pending.interact.redirect);
-  assert.ok(r.status === 303 && /\/gnap\/approve\//.test(r.location),
+  assert.ok(r.status === HttpStatus.SEE_OTHER &&
+            /\/gnap\/approve\//.test(r.location),
             "the start URI forwards to the approval page: " + r.status);
   const approve = r.location;
   r = await b.go("GET", approve);
-  assert.ok(r.status === 303 && /\/authn\/login/.test(r.location),
+  assert.ok(r.status === HttpStatus.SEE_OTHER && /\/authn\/login/.test(r
+    .location),
             "a password session is sent to sign in again: " + r.status +
             " " + r.location);
   const approval = { approve: approve };
@@ -171,7 +174,7 @@ async function absentOwner() {
     errorIs(r, "unknown_user");
   });
   let r = await G.direct(h, absent, [{ type: MFA }], naming(OWNER));
-  assert.strictEqual(r.status, 200, r.text);
+  assert.strictEqual(r.status, HttpStatus.OK, r.text);
   assert.ok(r.json.continue && !r.json.access_token, r.text);
   const waiting = r.json.continue;
   await coded("STS-GNAP-0133", "F2. a poll inside the wait is too_fast",
@@ -188,7 +191,7 @@ async function absentOwner() {
               function () {
     return G.direct(h, second, [{ type: NEVER }], naming(OWNER));
   }, function (one) {
-    assert.ok(one.status >= 400, one.text);
+    assert.ok(one.status >= HttpStatus.BAD_REQUEST, one.text);
   });
   await K.unset(realm, "gnap.ownerApprovalMaxPending");
   const portal = await portalSignin.signInToThePortal(h.realmBase, OWNER,
@@ -208,17 +211,19 @@ async function absentOwner() {
               JSON.stringify(one.json).slice(0, 300));
   });
   r = await portal.act("/portal/ciba", { action: "gnap-deny", id: m[1] });
-  assert.strictEqual(r.status, 200, JSON.stringify(r.json).slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, JSON.stringify(r.json).slice(0,
+    300));
   await coded("STS-PORTAL-0243", "F5. a request answered again after it " +
               "was answered is refused", function () {
     return portal.act("/portal/ciba", { action: "gnap-deny", id: m[1] });
   }, function (one) {
     assert.ok(!/Denied/.test(String(one.json && one.json.message)) ||
-              one.status >= 400, JSON.stringify(one.json).slice(0, 300));
+              one.status >= HttpStatus.BAD_REQUEST, JSON.stringify(one.json)
+                .slice(0, 300));
   });
   const late = G.client();
   r = await G.direct(h, late, [{ type: NEVER }], naming(OWNER));
-  assert.strictEqual(r.status, 200, r.text);
+  assert.strictEqual(r.status, HttpStatus.OK, r.text);
   const lateCont = r.json.continue;
   log.info("waiting 62 s for gnap.ownerApprovalLifetimeS 60 to pass");
   await K.sleep(62000);
@@ -228,7 +233,7 @@ async function absentOwner() {
     return late.send("POST", lateCont.uri,
                      { token: lateCont.access_token.value });
   }, function (one) {
-    assert.ok(one.status >= 400, one.text);
+    assert.ok(one.status >= HttpStatus.BAD_REQUEST, one.text);
   });
   log.debug("Leaving absentOwner().");
 }

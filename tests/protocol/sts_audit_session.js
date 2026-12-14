@@ -23,6 +23,7 @@ const urls = require("./url_match.js");
 const authnSignin = require("./authn_signin");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 let appconfig;
 let appconfigProblem = null;
@@ -137,7 +138,7 @@ function api(realm, method, p, payload) {
 async function apiOk(realm, p, payload, what) {
   log.debug("Entering apiOk(). " + p);
   const r = await api(realm, "POST", p, payload);
-  must(r.status === 200 && r.body && r.body.ok !== false,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
        (what || p) + " answered " + r.status + " " + r.raw.slice(0, 400));
   log.debug("Leaving apiOk().");
   return r.body;
@@ -218,7 +219,7 @@ function browser() {
 function sentToSignIn(r) {
   log.debug("Entering sentToSignIn().");
   log.debug("Leaving sentToSignIn().");
-  return (r.status === 302 || r.status === 303) &&
+  return (r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
     /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location);
 }
 
@@ -245,7 +246,7 @@ function authorizeUrl(extra) {
 function gotCode(r) {
   log.debug("Entering gotCode().");
   log.debug("Leaving gotCode().");
-  return (r.status === 302 || r.status === 303) &&
+  return (r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
     urls.isAt(r.location, REDIRECT) && /[?&]code=/.test(r.location);
 }
 
@@ -263,7 +264,7 @@ async function signIn(who) {
     { action: "login", username: who, password: PASSWORD }, br.jar,
     { ignoreOffer: true, headers: { "User-Agent": AGENT } });
   let landed = null;
-  if (sent.status === 303 && sent.location) {
+  if (sent.status === HttpStatus.SEE_OTHER && sent.location) {
     landed = await br.go("GET", new URL(sent.location,
                                         realmBase(REALM) + "/").toString());
   }
@@ -345,7 +346,7 @@ async function test() {
   const bobAudit = await auditFor(bobSid);
   await check("alice's session returns her rows and not bob's",
               async function () {
-    expect(aliceAudit.status === 200, aliceAudit.raw.slice(0, 300));
+    expect(aliceAudit.status === HttpStatus.OK, aliceAudit.raw.slice(0, 300));
     expect(aliceAudit.body && aliceAudit.body.filter &&
            aliceAudit.body.filter.session === aliceSid,
            JSON.stringify(aliceAudit.body && aliceAudit.body.filter));
@@ -367,7 +368,7 @@ async function test() {
   await check("bob's session returns his rows and not alice's",
               async function () {
     const events = eventsOf(bobAudit);
-    expect(bobAudit.status === 200 && events.length >= 1, "no rows");
+    expect(bobAudit.status === HttpStatus.OK && events.length >= 1, "no rows");
     expect(events.every(function (row) {
       return row.detail && row.detail.sessionId === bobSid;
     }), "a row named somebody else");
@@ -382,7 +383,7 @@ async function test() {
   const unknown = "nosuch-" + STAMP;
   const none = await auditFor(unknown);
   await check("a sid nobody holds is an empty list", async function () {
-    expect(none.status === 200, none.raw.slice(0, 200));
+    expect(none.status === HttpStatus.OK, none.raw.slice(0, 200));
     expect(none.body && none.body.filter &&
            none.body.filter.session === unknown,
            JSON.stringify(none.body && none.body.filter));
@@ -394,7 +395,8 @@ async function test() {
   const spaced = await auditFor(" " + aliceSid);
   await check("a leading space is trimmed and still matches",
               async function () {
-    expect(spaced.status === 200 && spaced.body && spaced.body.filter &&
+    expect(spaced.status === HttpStatus.OK && spaced.body && spaced.body
+      .filter &&
            spaced.body.filter.session === aliceSid,
            JSON.stringify(spaced.body && spaced.body.filter));
     expect(spaced.body.matched === aliceAudit.body.matched,
@@ -405,7 +407,7 @@ async function test() {
   if (aliceSid.toUpperCase() !== aliceSid) {
     const folded = await auditFor(aliceSid.toUpperCase());
     await check("the match is case-sensitive", async function () {
-      expect(folded.status === 200 && folded.body &&
+      expect(folded.status === HttpStatus.OK && folded.body &&
              folded.body.matched === 0,
              JSON.stringify(folded.body && folded.body.matched));
     });

@@ -50,6 +50,7 @@ const registry = require("./sts_applications.js");
 // "DOMParser is not defined" (memory run of 2026-10-29). Set only when
 // absent, as common/crypto.js sets them in the service.
 const xmldom = require("@xmldom/xmldom");
+const HttpStatus = require('../../common/http_status');
 if (!global.DOMParser) {
   global.DOMParser = xmldom.DOMParser;
 }
@@ -205,36 +206,38 @@ async function test() {
   let r = await post(base, signedRst(person, kit.SAML2_TOKEN_TYPE));
   await check("2a. a request signed by the person is answered with an " +
               "assertion about them stating X509", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 600));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 600));
     assert.ok(new RegExp(">" + PERSON + "<").test(r.text), "not about " +
               PERSON + ": " + r.text.slice(0, 600));
     assert.ok(/ac:classes:X509</.test(r.text), "no X509 AuthnContext");
   });
   r = await post(base, signedRst(person, kit.JWT_TOKEN_TYPE));
   await check("2b. and with a JWT carrying amr [\"swk\"]", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 600));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 600));
     assert.deepStrictEqual(claimsOf(r.text).amr, ["swk"]);
   });
   r = await post(base, signedRst(application, kit.JWT_TOKEN_TYPE));
   await check("2c. a request signed by the application is a JWT whose " +
               "client_id is the application", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 600));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 600));
     assert.strictEqual(claimsOf(r.text).client_id, APP);
   });
 
   const once = signedRst(person, kit.SAML2_TOKEN_TYPE);
   r = await post(base, once);
-  assert.strictEqual(r.status, 200, "the request to be replayed was not " +
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "the request to be replayed was not " +
                      "answered: " + r.text.slice(0, 400));
   r = await post(base, once);
   await check("3. the same signed request again: " +
               (product ? "refused as a replay" : "answered (development " +
                "checks no replay)"), function () {
     if (product) {
-      assert.strictEqual(r.status, 500, r.text.slice(0, 400));
+      assert.strictEqual(r.status, HttpStatus.INTERNAL_SERVER_ERROR, r.text
+        .slice(0, 400));
       assert.ok(/FailedAuthentication/.test(r.text), r.text.slice(0, 400));
     } else {
-      assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+      assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
     }
   });
 
@@ -246,10 +249,11 @@ async function test() {
               (product ? "refused" : "answered (development believes the " +
                "certificate)"), function () {
     if (product) {
-      assert.strictEqual(r.status, 500, r.text.slice(0, 400));
+      assert.strictEqual(r.status, HttpStatus.INTERNAL_SERVER_ERROR, r.text
+        .slice(0, 400));
       assert.ok(/FailedAuthentication/.test(r.text), r.text.slice(0, 400));
     } else {
-      assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+      assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
     }
   });
 
@@ -260,10 +264,11 @@ async function test() {
               (product ? "refused" : "answered (development consults no " +
                "revocation)"), function () {
     if (product) {
-      assert.strictEqual(r.status, 500, r.text.slice(0, 400));
+      assert.strictEqual(r.status, HttpStatus.INTERNAL_SERVER_ERROR, r.text
+        .slice(0, 400));
       assert.ok(/FailedAuthentication/.test(r.text), r.text.slice(0, 400));
     } else {
-      assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+      assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
     }
   });
   assert.ok(checks === 7, "only " + checks + " of 7 checks ran");

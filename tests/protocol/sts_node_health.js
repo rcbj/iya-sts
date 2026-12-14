@@ -43,6 +43,7 @@
 // ===========================================================================
 
 const assert = require("assert");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -124,7 +125,7 @@ async function theApiAnswers() {
            "processes ===");
   const r = await api("GET", "/admin-api/node-health");
   check("it answers 200", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   const body = r.body;
   check("scoped to the node, naming the process and the node", function () {
@@ -260,7 +261,7 @@ async function everyWorkerIsListed(body) {
     return;
   }
   const pools = await api("GET", "/admin-api/worker-pools");
-  assert.strictEqual(pools.status, 200, pools.text.slice(0, 300));
+  assert.strictEqual(pools.status, HttpStatus.OK, pools.text.slice(0, 300));
   check("the same front process answers both", function () {
     assert.strictEqual(pools.body.pid, body.pid);
   });
@@ -295,7 +296,7 @@ async function thePageAgrees(consoleClient, body) {
   log.info("=== 3. /admin/node-health draws the same node ===");
   const page = await consoleClient.get("/admin/node-health");
   check("the page answers 200 and draws each section", function () {
-    assert.strictEqual(page.status, 200, page.text.slice(0, 300));
+    assert.strictEqual(page.status, HttpStatus.OK, page.text.slice(0, 300));
     ["cpu", "memory", "processes", "ecs", "machine"].forEach(
       function (anchor) {
         assert.ok(page.text.indexOf('id="' + anchor + '"') >= 0, anchor);
@@ -303,7 +304,7 @@ async function thePageAgrees(consoleClient, body) {
   });
   const json = await consoleClient.get("/admin/node-health?format=json");
   check("its ?format=json answers the same view", function () {
-    assert.strictEqual(json.status, 200, json.text.slice(0, 300));
+    assert.strictEqual(json.status, HttpStatus.OK, json.text.slice(0, 300));
     assert.strictEqual(json.body.scope, "node");
     assert.ok(json.body.processes && json.body.cpu && json.body.memory,
               json.text.slice(0, 300));
@@ -321,7 +322,7 @@ async function aRealmTokenIsRefused() {
   const made = await api("POST", "/admin-api/realms/create",
                          { id: REALM, domain: REALM + ".example.net",
                            name: "Node health test " + STAMP });
-  assert.ok(made.status === 200, "precondition: creating " + REALM +
+  assert.ok(made.status === HttpStatus.OK, "precondition: creating " + REALM +
             " answered " + made.status + " " + made.text.slice(0, 300));
   const R = "/realm/" + REALM;
   const regenerated = await api("POST", R +
@@ -347,7 +348,7 @@ async function aRealmTokenIsRefused() {
                                   resource: base + R + "/admin-api" })
         .toString()
     });
-    if (minted.status !== 401) {
+    if (minted.status !== HttpStatus.UNAUTHORIZED) {
       break;
     }
     await new Promise(function (resolve) { setTimeout(resolve, 500); });
@@ -360,7 +361,8 @@ async function aRealmTokenIsRefused() {
                                                          token } });
   check("GET /admin-api/node-health with the realm's token is 403",
         function () {
-          assert.strictEqual(refused.status, 403, refused.text.slice(0, 300));
+          assert.strictEqual(refused.status, HttpStatus.FORBIDDEN, refused.text
+            .slice(0, 300));
         });
   const collect = await call("POST", base + R +
                              "/admin-api/node-health/collect-garbage",
@@ -370,7 +372,8 @@ async function aRealmTokenIsRefused() {
                                body: JSON.stringify({ target: "front" }) });
   check("POST /admin-api/node-health/collect-garbage with the realm's " +
         "token is 403 (#611)", function () {
-    assert.strictEqual(collect.status, 403, collect.text.slice(0, 300));
+    assert.strictEqual(collect.status, HttpStatus.FORBIDDEN, collect.text
+      .slice(0, 300));
   });
   log.debug("Leaving aRealmTokenIsRefused().");
 }
@@ -436,7 +439,7 @@ async function everyNodeByName() {
     const one = await api("GET", "/admin-api/node-health?node=" +
                                         encodeURIComponent(n.name));
     check("?node=" + n.name + " answers that node alone", function () {
-      assert.strictEqual(one.status, 200, one.text.slice(0, 200));
+      assert.strictEqual(one.status, HttpStatus.OK, one.text.slice(0, 200));
       assert.strictEqual(one.body.node, n.name);
       assert.strictEqual(one.body.nodes.length, 1);
     });
@@ -444,7 +447,8 @@ async function everyNodeByName() {
   const none = await api("GET", "/admin-api/node-health?node=no-such-node-" +
                          STAMP);
   check("an unknown node is 404, with the names there are", function () {
-    assert.strictEqual(none.status, 404, none.text.slice(0, 200));
+    assert.strictEqual(none.status, HttpStatus.NOT_FOUND, none.text.slice(0,
+      200));
     assert.ok(Array.isArray(none.body.nodes), none.text.slice(0, 200));
   });
   log.debug("Leaving everyNodeByName().");
@@ -474,7 +478,7 @@ async function garbageIsCollected() {
   const front = await api("POST", path, { target: "front" });
   check("front: 200, one row, the front process's main thread, its heap " +
         "before and after and its pause", function () {
-    assert.strictEqual(front.status, 200, front.text.slice(0, 300));
+    assert.strictEqual(front.status, HttpStatus.OK, front.text.slice(0, 300));
     assert.strictEqual(front.body.target, "front");
     assert.strictEqual(front.body.rows.length, 1, front.text.slice(0, 300));
     const row = front.body.rows[0];
@@ -489,7 +493,7 @@ async function garbageIsCollected() {
   check("no target is all: 200, the front first, then " + threads.length +
         " worker thread(s), each collected or listed as unanswered",
         function () {
-          assert.strictEqual(all.status, 200, all.text.slice(0, 300));
+          assert.strictEqual(all.status, HttpStatus.OK, all.text.slice(0, 300));
           assert.strictEqual(all.body.target, "all");
           assert.strictEqual(all.body.rows[0].kind, "process");
           all.body.rows.forEach(function (row) {
@@ -533,7 +537,7 @@ async function garbageIsCollected() {
     if (ready.length) {
       const one = await api("POST", path, { target: String(ready[0]) });
       check("a threadId collects that thread alone", function () {
-        assert.strictEqual(one.status, 200, one.text.slice(0, 300));
+        assert.strictEqual(one.status, HttpStatus.OK, one.text.slice(0, 300));
         assert.strictEqual(one.body.rows.length +
                            one.body.unanswered.length, 1,
                            one.text.slice(0, 300));
@@ -545,13 +549,15 @@ async function garbageIsCollected() {
   }
   const none = await api("POST", path, { target: "999999999" });
   check("a thread this node does not have is 404", function () {
-    assert.strictEqual(none.status, 404, none.text.slice(0, 300));
+    assert.strictEqual(none.status, HttpStatus.NOT_FOUND, none.text.slice(0,
+      300));
     assert.ok(/no ready worker thread 999999999/.test(
       (none.body.errors || []).join(" ")), none.text.slice(0, 300));
   });
   const bad = await api("POST", path, { target: "everything" });
   check("a malformed target is 400", function () {
-    assert.strictEqual(bad.status, 400, bad.text.slice(0, 300));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, bad.text.slice(0,
+      300));
   });
   if (EXPECTED_NODES < 2) {
     const audit = await api("GET", "/admin-api/audit?per=500&action=" +
@@ -559,7 +565,8 @@ async function garbageIsCollected() {
     const rows = (audit.body && (audit.body.rows || audit.body.events)) || [];
     check("each press is in the audit log (" + rows.length + " row(s))",
           function () {
-            assert.strictEqual(audit.status, 200, audit.text.slice(0, 300));
+            assert.strictEqual(audit.status, HttpStatus.OK, audit.text.slice(0,
+              300));
             assert.ok(rows.length >= 2, audit.text.slice(0, 300));
           });
   }

@@ -306,7 +306,7 @@ function childMain() {
       const pubLen = Buffer.from(String(jwk.pub || ''), 'base64url').length;
       const wantLen = ML[alg] ? [ML[alg].pub]
         : [ML[COMPOSITE[alg][0]].pub + TRAD_PUB[COMPOSITE[alg][1]]];
-      note(g.ok === true && g.algorithm === alg && r.status === 200 &&
+      note(g.ok === true && g.algorithm === alg && r.status === HttpStatus.OK &&
            (doc.verificationMethod || []).length === 1,
            'A1. ' + alg + ': generate-did-key makes the key asked for and ' +
            'the document is advertised', JSON.stringify(g.errors || ''));
@@ -593,7 +593,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', ADPQ_ROOT: ROOT,
         ADPQ_OUT: out,
         ADPQ_NOBLE: require.resolve('@noble/post-quantum/ml-dsa.js') }),

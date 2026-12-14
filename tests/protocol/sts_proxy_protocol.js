@@ -70,6 +70,7 @@ const net = require("net");
 const tls = require("tls");
 const credentials = require("../tools/pep-credential.js");
 const serviceTrust = require("../tools/service_trust.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -369,7 +370,8 @@ async function viewThrough(prefix, tlsOptions) {
   log.debug("Entering viewThrough().");
   const r = await overHeader(prefix, { path: "/admin-api/tls-connection",
                                        headers: tokenHeader() }, tlsOptions);
-  assert.strictEqual(r.status, 200, "GET /admin-api/tls-connection over a " +
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "GET /admin-api/tls-connection over a " +
                      "header: " + r.status + " " + (r.tlsError || "") + " " +
                      r.body.slice(0, 200));
   log.debug("Leaving viewThrough().");
@@ -387,7 +389,7 @@ async function offMode() {
   });
   const view = await api("GET", "/admin-api/tls-connection");
   check("the connection's own peer is the address reported", function () {
-    assert.strictEqual(view.status, 200, view.raw.slice(0, 200));
+    assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0, 200));
     assert.ok(view.body.connection.peerAddress, view.raw.slice(0, 300));
     assert.notStrictEqual(view.body.connection.peerAddress, "203.0.113.9");
   });
@@ -460,7 +462,7 @@ async function parserClaims() {
   });
   const set = await api("POST", "/admin-api/config/set",
                         { key: "global.proxyProtocolTimeoutMs", value: 500 });
-  assert.strictEqual(set.status, 200, set.raw.slice(0, 200));
+  assert.strictEqual(set.status, HttpStatus.OK, set.raw.slice(0, 200));
   let slow;
   try {
     slow = await raw(header({}).slice(0, 10));
@@ -484,7 +486,8 @@ async function parserClaims() {
   }
   const tagged = await overHeader(header({ source: "203.0.113.77" }),
     { path: "/no-such-path-proxy-" + since });
-  assert.strictEqual(tagged.status, 404, JSON.stringify(tagged));
+  assert.strictEqual(tagged.status, HttpStatus.NOT_FOUND, JSON
+    .stringify(tagged));
   let rowAddress = null;
   for (let i = 0; i < 20 && !rowAddress; i += 1) {
     const rows = await codeRows("STS-HTTP-0001");
@@ -550,11 +553,11 @@ async function edgeClaims() {
   };
   const none = await from("198.51.100.7");
   check("no ranges configured: an edge address is asked nothing", function () {
-    assert.strictEqual(none.status, 200, JSON.stringify(none));
+    assert.strictEqual(none.status, HttpStatus.OK, JSON.stringify(none));
   });
   const set = await api("POST", "/admin-api/config/set",
                         { key: "global.edgeProxies", value: EDGE_RANGES });
-  assert.strictEqual(set.status, 200, set.raw.slice(0, 300));
+  assert.strictEqual(set.status, HttpStatus.OK, set.raw.slice(0, 300));
   try {
     const since = Date.now();
     if (EDGE_SECRET === undefined) {
@@ -563,8 +566,10 @@ async function edgeClaims() {
       check("ranges and no secret refuse every edge, an empty header " +
             "included: a half-made deployment fails closed (403)",
             function () {
-        assert.strictEqual(anything.status, 403, JSON.stringify(anything));
-        assert.strictEqual(empty.status, 403, JSON.stringify(empty));
+        assert.strictEqual(anything.status, HttpStatus.FORBIDDEN, JSON
+          .stringify(anything));
+        assert.strictEqual(empty.status, HttpStatus.FORBIDDEN, JSON
+          .stringify(empty));
         assert.ok(/Forbidden/.test(anything.body), anything.body);
       });
     } else {
@@ -577,10 +582,13 @@ async function edgeClaims() {
       const notWidened = await from("198.51.101.8", "wrong");
       check("an edge with the secret passes; a wrong one, none, and an " +
             "IPv4-mapped edge without it are refused 403", function () {
-        assert.strictEqual(good.status, 200, JSON.stringify(good));
-        assert.strictEqual(wrong.status, 403, JSON.stringify(wrong));
-        assert.strictEqual(missing.status, 403, JSON.stringify(missing));
-        assert.strictEqual(mapped.status, 403, JSON.stringify(mapped));
+        assert.strictEqual(good.status, HttpStatus.OK, JSON.stringify(good));
+        assert.strictEqual(wrong.status, HttpStatus.FORBIDDEN, JSON
+          .stringify(wrong));
+        assert.strictEqual(missing.status, HttpStatus.FORBIDDEN, JSON
+          .stringify(missing));
+        assert.strictEqual(mapped.status, HttpStatus.FORBIDDEN, JSON
+          .stringify(mapped));
         assert.ok(/^Forbidden/.test(wrong.body), wrong.body);
         assert.ok(/cache-control: no-store/i.test(wrong.head), wrong.head);
         assert.ok(/frame-ancestors 'none'/i.test(wrong.head), wrong.head);
@@ -588,9 +596,11 @@ async function edgeClaims() {
       check("a peer outside the ranges is not claiming to be an edge, and " +
             "a value that is not a range is ignored, never widened",
             function () {
-        assert.strictEqual(outside.status, 200, JSON.stringify(outside));
-        assert.strictEqual(notRange.status, 403, JSON.stringify(notRange));
-        assert.strictEqual(notWidened.status, 200,
+        assert.strictEqual(outside.status, HttpStatus.OK, JSON
+          .stringify(outside));
+        assert.strictEqual(notRange.status, HttpStatus.FORBIDDEN, JSON
+          .stringify(notRange));
+        assert.strictEqual(notWidened.status, HttpStatus.OK,
                            JSON.stringify(notWidened));
       });
     }
@@ -618,12 +628,12 @@ async function test() {
     await offMode();
     const set = await api("POST", "/admin-api/config/set",
                           { key: "global.edgeProxies", value: EDGE_RANGES });
-    assert.strictEqual(set.status, 200, set.raw.slice(0, 300));
+    assert.strictEqual(set.status, HttpStatus.OK, set.raw.slice(0, 300));
     try {
       const mine = await api("GET", "/.well-known/openid-configuration");
       check("edge ranges that do not hold this job's address ask nothing " +
             "of it", function () {
-        assert.strictEqual(mine.status, 200, mine.raw.slice(0, 200));
+        assert.strictEqual(mine.status, HttpStatus.OK, mine.raw.slice(0, 200));
       });
     } finally {
       await api("POST", "/admin-api/config/reset",

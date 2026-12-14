@@ -57,6 +57,7 @@ const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const facts = require("./service_facts.js");
 const wire = require("./krb5_wire.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -136,7 +137,7 @@ async function call(method, where, body) {
 async function ok(where, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", where, body);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
             what + ": " + r.status + " " + String(r.text).slice(0, 400));
   log.debug("Leaving ok().");
   return r.body;
@@ -245,7 +246,8 @@ async function setUp() {
   for (const role of ROLES) {
     const made = await call("POST", "/kerberos/principals/create-service",
                             { spn: "HTTP/" + host(role) });
-    assert.ok(made.status === 200 && made.body.keytab, "create-service " +
+    assert.ok(made.status === HttpStatus.OK && made.body.keytab,
+              "create-service " +
               role + ": " + String(made.text).slice(0, 300));
     keys[role] = keysOf(made.body.keytab);
     keytabs[role] = made.body.keytab;
@@ -285,13 +287,14 @@ async function setUp() {
   const protectedKeytab = await call("POST",
     "/kerberos/principals/reset-person-keytab",
     { username: PROTECTED, password: KEYTAB_PASSWORD });
-  assert.ok(protectedKeytab.status === 200 && protectedKeytab.body.keytab,
+  assert.ok(protectedKeytab.status === HttpStatus.OK && protectedKeytab.body
+    .keytab,
             "a keytab for the protected person: " +
             String(protectedKeytab.text).slice(0, 300));
   const personKeytab = await call("POST",
     "/kerberos/principals/reset-person-keytab",
     { username: PERSON, password: KEYTAB_PASSWORD });
-  assert.ok(personKeytab.status === 200 && personKeytab.body.keytab,
+  assert.ok(personKeytab.status === HttpStatus.OK && personKeytab.body.keytab,
             "a keytab for the person: " +
             String(personKeytab.text).slice(0, 300));
   const tgts = {
@@ -473,7 +476,7 @@ async function entriesSection(w, ev) {
   check("4c. the acts, refusals included, are on GET /admin-api/delegation",
         function () {
           assert.ok(found.every(function (one) {
-            return one.status === 200 && one.count > 0;
+            return one.status === HttpStatus.OK && one.count > 0;
           }), JSON.stringify(found));
         });
   log.debug("Leaving entriesSection().");

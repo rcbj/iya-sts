@@ -124,6 +124,7 @@ const names = require("./random_username.js");
 const consoleSignIn = require("./console_signin.js");
 const portalSignin = require("./portal_signin.js");
 const testPeer = require("./test_peer.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -301,7 +302,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -431,7 +432,7 @@ function authorizeRequest(extra) {
 function toSignIn(r) {
   log.debug("Entering toSignIn().");
   log.debug("Leaving toSignIn().");
-  return (r.status === 302 || r.status === 303) &&
+  return (r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
          /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location);
 }
 
@@ -439,7 +440,7 @@ function toSignIn(r) {
 // null when the answer went anywhere else.
 function atClient(r) {
   log.debug("Entering atClient().");
-  if (!(r.status === 302 || r.status === 303) ||
+  if (!(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) ||
       !urls.isAt(r.location, REDIRECT)) {
     log.debug("Leaving atClient(). Not at the client.");
     return null;
@@ -477,7 +478,8 @@ async function signInScreen(b, location, who, code) {
       const a = await authnSignin.stepAct(posted.step, "totp",
         { code: code }, { cookie: jarHeader(b) });
       keepCookies(b, a);
-      posted = { status: a.next === "redirect" ? 303 : a.status,
+      posted = { status: a.next === "redirect" ? HttpStatus.SEE_OTHER : a
+        .status,
                  location: a.location, text: a.text };
     }
   }
@@ -494,7 +496,7 @@ async function redeem(code, verifier) {
                Authorization: basic() },
     body: form({ grant_type: "authorization_code", code: code,
                  redirect_uri: REDIRECT, code_verifier: verifier }) });
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "the token endpoint should redeem a code it issued; it answered " +
     r.status + " " + r.raw.slice(0, 400));
   log.debug("Leaving redeem().");
@@ -535,7 +537,7 @@ async function applicationEntry(identifier) {
   log.debug("Entering applicationEntry().");
   const r = await send(realmApi + "/applications?application=" +
                        encodeURIComponent(identifier));
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "GET /admin-api/applications?application= answered " + r.status + " " +
     r.raw.slice(0, 200));
   const entry = (r.body && (r.body.application || r.body)) || {};
@@ -558,7 +560,7 @@ async function stepUpSection(query) {
   log.debug("Entering stepUpSection().");
   const r = await send(realmApi + "/oauth2/monitor" +
                        (query ? "?" + query : ""));
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "GET <realm>/admin-api/oauth2/monitor answered " + r.status + " " +
     r.raw.slice(0, 300));
   const section = (r.body.sections || []).filter(function (one) {
@@ -691,7 +693,7 @@ async function discovery() {
           "(#723), then the compliant-device class (#164), and no RFC 8176 " +
           "method name among them",
           function () {
-      assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+      assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
       assert.deepStrictEqual(r.body.acr_values_supported,
         ["0", "1", "mfa", "phr", "phrh", "urn:sts:acr:compliant-device"],
         JSON.stringify(r.body.acr_values_supported));
@@ -744,7 +746,8 @@ async function theApplications() {
   check("an acr value holding a double quote is REFUSED by the generic " +
         "set (STS-REG-0140) — it could not be repeated in section 3's " +
         "quoted-string", function () {
-    assert.strictEqual(quote.status, 400, quote.status + " " + quote.raw);
+    assert.strictEqual(quote.status, HttpStatus.BAD_REQUEST, quote.status +
+                       " " + quote.raw);
     assert.strictEqual(quote.body.ok, false, quote.raw);
     assert.ok((quote.body.errors || []).join(" ").length > 0, quote.raw);
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(quote.raw),
@@ -753,7 +756,7 @@ async function theApplications() {
   const negative = await postJson(realmApi + "/applications/set",
     { application: RESOURCE, attribute: "oauthStepUpMaxAge", value: "-5" });
   check("a negative age is REFUSED (STS-REG-0141)", function () {
-    assert.strictEqual(negative.status, 400,
+    assert.strictEqual(negative.status, HttpStatus.BAD_REQUEST,
                        negative.status + " " + negative.raw);
     assert.strictEqual(negative.body.ok, false, negative.raw);
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(negative.raw), negative.raw);
@@ -764,7 +767,7 @@ async function theApplications() {
   const audit = await send(realmApi + "/audit?action=protocol.call&per=200");
   check("the two refusals are on the realm's audit log under their codes, " +
         "STS-REG-0140 and STS-REG-0141", function () {
-    assert.strictEqual(audit.status, 200, audit.raw.slice(0, 200));
+    assert.strictEqual(audit.status, HttpStatus.OK, audit.raw.slice(0, 200));
     const codes = (audit.body.events || []).filter(function (row) {
       return /\/applications\/set/.test(JSON.stringify(row));
     }).map(function (row) {
@@ -818,7 +821,8 @@ async function aOneFactorTokenIsChallenged() {
   check("a password is enough when nothing more was asked for — no " +
         "one-time code screen", function () {
     assert.strictEqual(done.totpPage, null);
-    assert.ok(done.posted.status === 302 || done.posted.status === 303,
+    assert.ok(done.posted.status === HttpStatus.FOUND || done.posted
+      .status === HttpStatus.SEE_OTHER,
       done.posted.status + " " + done.posted.text.slice(0, 200));
     assert.ok(!/step_up_honoured/.test(done.back),
       "a request carrying no requirement gets no marker: " + done.back);
@@ -842,7 +846,8 @@ async function aOneFactorTokenIsChallenged() {
         "401 " +
         "with error=\"insufficient_user_authentication\" under Bearer",
         function () {
-    assert.strictEqual(r.status, 401, r.status + " " + r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.status + " " + r.raw
+      .slice(0, 300));
     assert.ok(/^Bearer error="insufficient_user_authentication"/.test(
       r.challenge), r.challenge);
     assert.strictEqual(r.body.error, "insufficient_user_authentication",
@@ -863,7 +868,7 @@ async function aOneFactorTokenIsChallenged() {
     body: form({ token: tokens.access_token }) });
   check("SECTION 6.2: introspection by the authenticated client carries acr " +
         "and the same auth_time", function () {
-    assert.strictEqual(intro.status, 200, intro.raw.slice(0, 300));
+    assert.strictEqual(intro.status, HttpStatus.OK, intro.raw.slice(0, 300));
     assert.strictEqual(intro.body.active, true, intro.raw.slice(0, 300));
     assert.strictEqual(intro.body.acr, "1", intro.raw.slice(0, 300));
     assert.strictEqual(intro.body.auth_time, at.auth_time,
@@ -888,7 +893,7 @@ async function theResourceRefusesFirst(held) {
   check("a token addressed to ANOTHER audience is 401 invalid_token, not a " +
         "step-up challenge — stepping up would not make it this API's",
         function () {
-    assert.strictEqual(r.status, 401, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.raw.slice(0, 300));
     assert.strictEqual(r.body.error, "invalid_token", r.raw.slice(0, 300));
     assert.ok(!/insufficient_user_authentication/.test(r.challenge),
       r.challenge);
@@ -899,19 +904,20 @@ async function theResourceRefusesFirst(held) {
   r = await stepUpResource(null);
   check("no token at all is 401 invalid_token, not a step-up challenge",
         function () {
-    assert.strictEqual(r.status, 401, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.raw.slice(0, 300));
     assert.strictEqual(r.body.error, "invalid_token", r.raw.slice(0, 300));
     assert.ok(!/acr_values=/.test(r.challenge), r.challenge);
   });
   r = await stepUpResource(held.oneFactor, "su-nobody-" + STAMP);
   check("a resource the resource server does not serve is 404", function () {
-    assert.strictEqual(r.status, 404, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.NOT_FOUND, r.raw.slice(0, 300));
   });
   r = await stepUpResource(held.oneFactor, RESOURCE, peerDefaultView);
   check("and the token is the REALM's: the same API as the default " +
         "realm's resource server sees it refuses it, 401 invalid_token — " +
         "another issuer's token, not a step-up question", function () {
-    assert.strictEqual(r.status, 401, r.status + " " + r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.status + " " + r.raw
+      .slice(0, 300));
     assert.strictEqual(r.body.error, "invalid_token", r.raw.slice(0, 300));
     assert.ok(!/insufficient_user_authentication/.test(r.challenge),
               r.challenge);
@@ -944,11 +950,11 @@ async function enrolAnAuthenticator(alice) {
       return k + "=" + alice.jar[k];
     }).join("; ") });
   let r = await portal.page("/portal/mfa");
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "/portal/mfa should be drawn; it answered " + r.status + " " +
     r.text.slice(0, 300));
   r = await portal.act("/portal/mfa", { action: "start" });
-  assert.ok(r.status === 200 && r.json && r.json.ok,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok,
     "starting the setup answered " + r.status + " " + r.text.slice(0, 300));
   const page = await portal.page("/portal/mfa");
   const setup = (page.json && page.json.setup) || {};
@@ -960,7 +966,7 @@ async function enrolAnAuthenticator(alice) {
                                         code: codeFor(secret, confirmedAt) });
   check("(" + ALICE + " enrols an authenticator app at the realm's " +
         "/portal/mfa, confirmed with a code this job computed)", function () {
-    assert.ok(r.status === 200 && r.json && r.json.ok,
+    assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok,
       r.status + " " + r.text.slice(0, 300));
   });
   log.debug("Leaving enrolAnAuthenticator().");
@@ -1025,7 +1031,8 @@ async function stepUpToMfa(held) {
   });
   check("the code is accepted and the return address carries " +
         "step_up_honoured=1", function () {
-    assert.ok(done.posted.status === 302 || done.posted.status === 303,
+    assert.ok(done.posted.status === HttpStatus.FOUND || done.posted
+      .status === HttpStatus.SEE_OTHER,
       done.posted.status + " " + done.posted.text.slice(0, 300));
     assert.ok(/[?&]step_up_honoured=1(&|$)/.test(done.back), done.back);
     assert.ok(/\/oauth2\/authorize\?/.test(done.back), done.back);
@@ -1050,7 +1057,8 @@ async function stepUpToMfa(held) {
   check("THE RESOURCE SERVER THAT CHALLENGED ANSWERS THE STEPPED-UP TOKEN " +
         "200, " +
         "met:true, naming the requirement and the token's acr", function () {
-    assert.strictEqual(r.status, 200, r.status + " " + r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.status + " " + r.raw.slice(0,
+      300));
     assert.strictEqual(r.body.met, true);
     assert.strictEqual(r.body.resource, RESOURCE);
     assert.deepStrictEqual(r.body.requirement,
@@ -1158,7 +1166,7 @@ async function resetQuietly(key) {
   log.debug("Entering resetQuietly(). key=" + key);
   try {
     const r = await postJson(realmApi + "/config/reset", { key: key });
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       log.warn("resetting " + key + " in " + REALM + " answered " + r.status +
                " " + r.raw.slice(0, 200));
     }
@@ -1181,7 +1189,8 @@ async function theOwnResourceServer(held, bob) {
   let r = await userinfo(oneFactor);
   check("(UserInfo answers the one-factor token while nothing is required)",
         function () {
-    assert.strictEqual(r.status, 200, r.status + " " + r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.status + " " + r.raw.slice(0,
+      200));
   });
   const before = await stepUpSection("");
   check("the monitor reports no requirement on the realm's own resource " +
@@ -1197,7 +1206,8 @@ async function theOwnResourceServer(held, bob) {
     check("WITH oauth2.stepUpAcrValues=mfa IN THE REALM, UserInfo answers " +
           "the one-factor token 401 insufficient_user_authentication with " +
           "acr_values=\"mfa\"", function () {
-      assert.strictEqual(r.status, 401, r.status + " " + r.raw.slice(0, 200));
+      assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.status + " " + r
+        .raw.slice(0, 200));
       assert.ok(/^Bearer error="insufficient_user_authentication"/.test(
         r.challenge), r.challenge);
       assert.ok(/acr_values="mfa"/.test(r.challenge), r.challenge);
@@ -1206,7 +1216,8 @@ async function theOwnResourceServer(held, bob) {
     });
     r = await userinfo(mfa);
     check("and answers the mfa token 200", function () {
-      assert.strictEqual(r.status, 200, r.status + " " + r.raw.slice(0, 200));
+      assert.strictEqual(r.status, HttpStatus.OK, r.status + " " + r.raw
+        .slice(0, 200));
     });
     const during = await stepUpSection("");
     check("the monitor's ownResourceRequirement follows the setting",
@@ -1227,7 +1238,8 @@ async function theOwnResourceServer(held, bob) {
   }
   r = await userinfo(oneFactor);
   check("RESET, the one-factor token is answered again", function () {
-    assert.strictEqual(r.status, 200, r.status + " " + r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.status + " " + r.raw.slice(0,
+      200));
   });
   const setting = settingRow((await send(realmApi + "/config")).body,
                              "oauth2.stepUpAcrValues");
@@ -1289,7 +1301,8 @@ async function theMonitor() {
   const anonymous = await send(base + R + "/admin/oauth2/monitor");
   check("the console page, asked with no token, carries no counter",
         function () {
-    assert.strictEqual(anonymous.status, 200, "status " + anonymous.status);
+    assert.strictEqual(anonymous.status, HttpStatus.OK, "status " + anonymous
+      .status);
     assert.ok(anonymous.raw.indexOf(CLIENT) < 0, anonymous.raw.slice(0, 200));
   });
   const consoleClient = await consoleSignIn.signInToTheConsole(base,
@@ -1300,7 +1313,7 @@ async function theMonitor() {
                  raw: asked.text };
   check("the realm's console page's operation, asked with the console's " +
         "token, carries the same step-up row (rule 7)", function () {
-    assert.strictEqual(page.status, 200,
+    assert.strictEqual(page.status, HttpStatus.OK,
                        page.status + " " + page.raw.slice(0, 300));
     const s = (page.body.sections || []).filter(function (one) {
       return one.id === "stepup";

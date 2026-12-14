@@ -41,6 +41,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'admin_second_factor',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -165,7 +166,8 @@ function childMain() {
     // page it names, opened (`view`).
     const passwordStep = async function (b, start, username) {
       let at = await b.go('GET', start);
-      for (let i = 0; i < 4 && at.status >= 300 && at.status < 400 &&
+      for (let i = 0; i < 4 && at.status >= HttpStatus.MULTIPLE_CHOICES && at
+        .status < HttpStatus.BAD_REQUEST &&
            !/\/authn\/login\?/.test(String(at.headers.location || ''));
            i++) {
         at = await b.go('GET', pathOf(at.headers.location));
@@ -183,7 +185,8 @@ function childMain() {
     };
     const followTo = async function (b, first, pattern) {
       let at = first;
-      for (let i = 0; i < 5 && at.status >= 300 && at.status < 400 &&
+      for (let i = 0; i < 5 && at.status >= HttpStatus.MULTIPLE_CHOICES && at
+        .status < HttpStatus.BAD_REQUEST &&
            !pattern.test(String((at.headers || {}).location || '')); i++) {
         at = await b.go('GET', pathOf(at.headers.location));
       }
@@ -261,7 +264,7 @@ function childMain() {
     const b1 = browser(port, CHROME);
     const offeredPage = await passwordStep(b1, authorizeAt, 'asf-alice');
     const offerId = ignoreOf(offeredPage);
-    note(offeredPage.status === 200 && !!offerId &&
+    note(offeredPage.status === HttpStatus.OK && !!offerId &&
          offeredPage.view.setup.state === 'choose' &&
          !offeredPage.view.setup.proved,
          'C1. an administrator with no second factor is shown the set-up ' +
@@ -288,7 +291,7 @@ function childMain() {
     const requiredId = requiredPage.view &&
       requiredPage.view.page === 'setup' ? String(requiredPage.id) : '';
     const pushed = await setupAct(b2, requiredPage, 'skip');
-    note(requiredPage.status === 200 && !!requiredId &&
+    note(requiredPage.status === HttpStatus.OK && !!requiredId &&
          !ignoreOf(requiredPage) && pushed.apiStatus === 400 &&
          /cannot be ignored/.test(pushed.errors.join(' ')),
          'D1. always: the set-up step has no Ignore button, and an Ignore ' +
@@ -299,7 +302,8 @@ function childMain() {
     // --- E. not an administrator -------------------------------------------
     const b3 = browser(port, CHROME);
     const bobAnswer = await passwordStep(b3, authorizeAt, 'asf-bob');
-    note(bobAnswer.status >= 300 && bobAnswer.status < 400 &&
+    note(bobAnswer.status >= HttpStatus.MULTIPLE_CHOICES && bobAnswer
+      .status < HttpStatus.BAD_REQUEST &&
          !auditOf('authn.mfa.enrolment.offered', 'asf-bob').length,
          'E1. somebody holding no console role signs straight in',
          bobAnswer.status + ' ' + String(bobAnswer.headers.location || ''));
@@ -397,7 +401,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', RD_ROOT: ROOT, RD_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

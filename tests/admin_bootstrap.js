@@ -49,6 +49,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'admin_bootstrap',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -675,7 +676,8 @@ function childMain() {
     // rcbj asked of the tests for the time being. The set-up step is a page
     // of the sign-in surface since #572, its Ignore an act on `/authn-api`.
     r = await screen.ignoreOffer({ port: port, jar: {} }, r);
-    note((r.status === 302 || r.status === 303) && !!cookieOf(r) &&
+    note((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
+          !!cookieOf(r) &&
          /\/oauth2\/authorize/.test(String(r.headers.location || '')) &&
          !inDefault(function () {
            return credentials.passwordResetRequired('admin');
@@ -686,7 +688,8 @@ function childMain() {
     // token to send a change with either.
     const spent = await screen.open({ port: port, jar: {},
                                       at: changeLocation });
-    note(spent.status === 400 && !spent.view, '7e. the step is spent',
+    note(spent.status === HttpStatus.BAD_REQUEST && !spent.view,
+         '7e. the step is spent',
          spent.status);
 
     // Product: the policy decides what a new password may be.
@@ -747,7 +750,10 @@ function inAChild(t, part, extra) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', AB_ROOT: ROOT, AB_OUT: out,
                            AB_PART: part,

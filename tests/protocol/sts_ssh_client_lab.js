@@ -60,6 +60,7 @@ const fs = require("fs");
 const names = require("./random_username.js");
 const portal = require("./portal_signin.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -143,7 +144,8 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const response = await postJson(url, payload);
-  assert.ok(response.status >= 200 && response.status < 300 &&
+  assert.ok(response.status >= HttpStatus.OK && response
+    .status < HttpStatus.MULTIPLE_CHOICES &&
             response.body && response.body.ok !== false,
             "POST " + url + " should have " + what + "; it answered " +
             response.status + " " + String(response.raw).slice(0, 300));
@@ -163,7 +165,7 @@ async function labRun(program, args, extra) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(spec) });
   const answer = await response.json();
-  assert.strictEqual(response.status, 200, "the lab would not run " +
+  assert.strictEqual(response.status, HttpStatus.OK, "the lab would not run " +
                      program + ": " + JSON.stringify(answer).slice(0, 300));
   log.info("  lab$ " + program + " " + (args || []).join(" ") + "  -> " +
            answer.code);
@@ -187,7 +189,8 @@ async function labPut(rel, content) {
   const response = await fetch(LAB_URL + "/files/" + rel, { method: "PUT",
     body: Buffer.isBuffer(content) ? content : Buffer.from(String(content)) });
   await response.text();
-  assert.ok(response.status >= 200 && response.status < 300,
+  assert.ok(response.status >= HttpStatus.OK && response
+    .status < HttpStatus.MULTIPLE_CHOICES,
             "PUT /files/" + rel + " answered " + response.status);
   log.debug("Leaving labPut().");
 }
@@ -196,7 +199,7 @@ async function labGet(rel) {
   log.debug("Entering labGet(). " + rel);
   const response = await fetch(LAB_URL + "/files/" + rel);
   const bytes = Buffer.from(await response.arrayBuffer());
-  assert.strictEqual(response.status, 200, "GET /files/" + rel +
+  assert.strictEqual(response.status, HttpStatus.OK, "GET /files/" + rel +
                      " answered " + response.status);
   log.debug("Leaving labGet().");
   return bytes.toString("utf8");
@@ -210,7 +213,7 @@ async function labHealthy() {
     try {
       const r = await fetch(LAB_URL + "/health");
       last = r.status + " " + (await r.text());
-      if (r.status === 200) {
+      if (r.status === HttpStatus.OK) {
         log.debug("Leaving labHealthy().");
         return;
       }
@@ -265,12 +268,12 @@ async function deviceGrant(rb, person) {
                dpop: dpopProof(key, "POST", startUrl) },
     body: new URLSearchParams({ client_id: CLI, scope: "ssh:certificate",
       resource: rb + "/account-api" }).toString() });
-  assert.strictEqual(started.status, 200, "device authorization: " +
+  assert.strictEqual(started.status, HttpStatus.OK, "device authorization: " +
                      started.raw.slice(0, 300));
   const codes = started.body;
   const approved = await person.act("/portal/device",
     { action: "approve", user_code: codes.user_code });
-  assert.strictEqual(approved.status, 200, "the portal's approval: " +
+  assert.strictEqual(approved.status, HttpStatus.OK, "the portal's approval: " +
                      String(approved.text).slice(0, 300));
   const tokenUrl = rb + "/oauth2/token";
   const granted = await send(tokenUrl, { method: "POST",
@@ -279,7 +282,7 @@ async function deviceGrant(rb, person) {
     body: new URLSearchParams({
       grant_type: "urn:ietf:params:oauth:grant-type:device_code",
       client_id: CLI, device_code: codes.device_code }).toString() });
-  assert.strictEqual(granted.status, 200, "the device-code token: " +
+  assert.strictEqual(granted.status, HttpStatus.OK, "the device-code token: " +
                      granted.raw.slice(0, 300));
   const token = String(granted.body.access_token || "");
   log.debug("Leaving deviceGrant().");
@@ -450,7 +453,7 @@ async function auditRows(rb, action, serialHex) {
   log.debug("Entering auditRows(). " + action);
   const r = await send(rb + "/admin-api/audit?" + new URLSearchParams({
     action: action, per: "300" }).toString());
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   const rows = (r.body.events || []).filter(function (one) {
     return one.detail && String(one.detail.serialHex) === serialHex;
   });
@@ -546,7 +549,7 @@ async function issue(cli, publicKey) {
   log.debug("Entering issue().");
   const issued = await cli.call("POST", "/account-api/ssh/certificates",
     { publicKey: publicKey, principals: [OWNER] });
-  assert.strictEqual(issued.status, 200, "issuance: " +
+  assert.strictEqual(issued.status, HttpStatus.OK, "issuance: " +
                      issued.raw.slice(0, 300));
   log.debug("Leaving issue(). " + issued.body.serialHex);
   return issued.body;
@@ -798,7 +801,8 @@ async function test() {
   const finalValues = await entryCertificates(s.adminDn, s.ownerDn);
   check("the person revokes the card's certificate; it is off the entry, " +
         "in the KRL, and ssh -I is refused", function () {
-    assert.strictEqual(own.status, 200, String(own.text).slice(0, 300));
+    assert.strictEqual(own.status, HttpStatus.OK, String(own.text).slice(0,
+      300));
     assert.ok(!valueFor(finalValues, cardCert.serialHex));
     assert.match(String(query2.stdout), /piv-cert\.pub\): REVOKED/);
     assert.ok(refused(cardAfter), JSON.stringify(cardAfter).slice(0, 900));

@@ -157,6 +157,7 @@ const mode = require('./mode');
 // front of the message only once the ledger has the untagged one — what leaves
 // `read()` is a startup refusal, and its message is the fatal log line.
 const errorCodes = require('./error_codes');
+const HttpStatus = require('./http_status');
 
 const log = bunyan.createLogger({
   name: 'secrets',
@@ -329,7 +330,8 @@ function vaultRetryable(err) {
   if (!status) {
     return true;
   }
-  return status >= 500 || status === 429;
+  return status >= HttpStatus.INTERNAL_SERVER_ERROR ||
+    status === HttpStatus.TOO_MANY_REQUESTS;
 }
 
 /**
@@ -5530,7 +5532,8 @@ async function pushAzure(target) {
       break;
     }
   } catch (e) {
-    if (!(e && (e.statusCode === 404 || e.code === 'SecretNotFound'))) {
+    if (!(e && (e.statusCode === HttpStatus.NOT_FOUND || e
+      .code === 'SecretNotFound'))) {
       throw pushRefusal('Azure Key Vault ' + target.endpoint + ' would not ' +
         'say whether "' + target.secretName + '" exists: ' + storeSaid(e) +
         '. The destination\'s credential needs list (metadata) and set on ' +
@@ -5721,12 +5724,12 @@ async function pushVault(target) {
     throw pushRefusal('the Vault at ' + target.endpoint + ' could not be ' +
       'reached: ' + storeSaid(e), 'STS-SECDEST-0005');
   }
-  if (meta.status === 404) {
+  if (meta.status === HttpStatus.NOT_FOUND) {
     throw pushRefusal('the Vault at ' + target.endpoint + ' has no secret "' +
       mount + '/' + name + '": a push writes a version of a secret that ' +
       'exists and never creates one.', 'STS-SECDEST-0003');
   }
-  if (meta.status !== 200 || !meta.json || !meta.json.data) {
+  if (meta.status !== HttpStatus.OK || !meta.json || !meta.json.data) {
     throw pushRefusal('the Vault at ' + target.endpoint + ' would not give ' +
       'the metadata of "' + mount + '/' + name + '": ' + vaultSaid(meta) +
       '. The destination\'s token needs read on ' + mount + '/metadata/' +
@@ -5762,7 +5765,8 @@ async function pushVault(target) {
       ? Object.keys(heldData).filter(function (k) {
         return own.indexOf(k) < 0;
       }) : [];
-    if (held.status !== 200 || !heldData || typeof heldData !== 'object' ||
+    if (held.status !== HttpStatus.OK || !heldData ||
+        typeof heldData !== 'object' ||
         others.length) {
       throw pushRefusal('the Vault at ' + target.endpoint + ' holds "' +
         mount + '/' + name + '" ' + (others.length
@@ -5791,13 +5795,13 @@ async function pushVault(target) {
       'reached: ' + storeSaid(e), 'STS-SECDEST-0005');
   }
   const said = vaultSaid(written);
-  if (written.status !== 200 && /check-and-set/i.test(said)) {
+  if (written.status !== HttpStatus.OK && /check-and-set/i.test(said)) {
     throw pushRefusal('the Vault at ' + target.endpoint + ' holds a newer ' +
       'version of "' + mount + '/' + name + '" than the ' + current +
       ' this push read, so it was not overwritten: ' + said + '. Nothing ' +
       'changed; the next push reads the version again.', 'STS-SECDEST-0004');
   }
-  if (written.status !== 200 || !written.json || !written.json.data) {
+  if (written.status !== HttpStatus.OK || !written.json || !written.json.data) {
     throw pushRefusal('the Vault at ' + target.endpoint + ' refused the new ' +
       'version of "' + mount + '/' + name + '": ' + said,
       'STS-SECDEST-0005');
@@ -5875,7 +5879,7 @@ async function renewVaultToken(target) {
     log.debug("Caught in renewVaultToken(): " + ((e && e.message) || e));
     answer = null;
   }
-  const ok = !!answer && answer.status === 200;
+  const ok = !!answer && answer.status === HttpStatus.OK;
   if (!ok) {
     log.warn(errorCodes.tag('STS-SECDEST-0018') + 'secrets: the write ' +
              'token of secret destination "' + target.label + '" could not ' +

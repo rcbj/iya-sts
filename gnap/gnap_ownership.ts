@@ -76,6 +76,7 @@ import cacheRegistry = require('../common/cache_registry');
 import applications = require('../common/applications');
 import InstanceSlot = require('../common/instance_slot');
 import store = require('./gnap_store');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -319,9 +320,9 @@ class GnapOwnership {
       answer = { ok: false, status: 0, why: (e && e.message) || String(e) };
     }
     let owner: string | null = null;
-    if (answer && answer.status === 404) {
+    if (answer && answer.status === HttpStatus.NOT_FOUND) {
       owner = '';
-    } else if (answer && answer.ok && answer.status === 200) {
+    } else if (answer && answer.ok && answer.status === HttpStatus.OK) {
       try {
         const doc = JSON.parse(Buffer.from(answer.body || '').toString('utf8'));
         if (doc && typeof doc === 'object' && typeof doc.owner === 'string' &&

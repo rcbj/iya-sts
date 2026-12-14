@@ -64,6 +64,7 @@ const assert = require("assert");
 const { Command, Option } = require("commander");
 const portalSignin = require("./portal_signin.js");
 const wire = require("./passkey_wire_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -147,26 +148,28 @@ async function namedPolicies() {
   check("A1. a named profile is saved with its precedence; a bad name and a " +
         "precedence out of 1..1000 are refused, by the request schema " +
         "(STS-API-0009)", function () {
-    assert.strictEqual(saved.status, 200, saved.raw.slice(0, 300));
+    assert.strictEqual(saved.status, HttpStatus.OK, saved.raw.slice(0, 300));
     assert.strictEqual(saved.body.profile.precedence, 20);
-    assert.strictEqual(badName.r.status, 400, badName.r.raw.slice(0, 300));
+    assert.strictEqual(badName.r.status, HttpStatus.BAD_REQUEST, badName.r.raw
+      .slice(0, 300));
     assert.ok(badName.recorded > 0, "no STS-API-0009 row");
-    assert.strictEqual(badRank.r.status, 400, badRank.r.raw.slice(0, 300));
+    assert.strictEqual(badRank.r.status, HttpStatus.BAD_REQUEST, badRank.r.raw
+      .slice(0, 300));
     assert.ok(badRank.recorded > 0, "no STS-API-0009 row");
   });
 
   const made = await k.call(realm, "POST", "/groups/create", { group: group });
-  assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   const alice = who("alice");
   const bob = who("bob");
   await k.person(realm, alice, PASSWORD);
   await k.person(realm, bob, PASSWORD);
   const joined = await k.call(realm, "POST", "/groups/add-member",
                               { group: group, member: alice });
-  assert.strictEqual(joined.status, 200, joined.raw.slice(0, 300));
+  assert.strictEqual(joined.status, HttpStatus.OK, joined.raw.slice(0, 300));
   const named = await k.call(realm, "POST", "/groups/set-policy",
     { group: group, attribute: "stsPasskeyPolicy", policy: strict });
-  assert.strictEqual(named.status, 200, named.raw.slice(0, 300));
+  assert.strictEqual(named.status, HttpStatus.OK, named.raw.slice(0, 300));
   const aliceTry = await firstUse(realm, alice,
                                   k.authenticator({ synced: true }));
   const bobTry = await firstUse(realm, bob, k.authenticator({ synced: true }));
@@ -184,7 +187,7 @@ async function namedPolicies() {
                          { precedence: 5 });
   const pointed = await k.call(realm, "POST", "/applications/set",
     { application: k.CLIENT, attribute: "appPasskeyPolicy", value: noUser });
-  assert.strictEqual(pointed.status, 200, pointed.raw.slice(0, 300));
+  assert.strictEqual(pointed.status, HttpStatus.OK, pointed.raw.slice(0, 300));
   const forApp = await k.screen(realm, null, k.CLIENT);
   const forOther = await k.screen(realm, null, other);
   check("A3. BY APPLICATION: the profile the application names decides what " +
@@ -224,9 +227,10 @@ async function namedPolicies() {
   check("A5. a profile a group still names is not deleted (STS-AUTHN-0538); " +
         "named by nothing it is, and its member's synced passkey is taken " +
         "under the default", function () {
-    assert.strictEqual(held.r.status, 400, held.r.raw.slice(0, 300));
+    assert.strictEqual(held.r.status, HttpStatus.BAD_REQUEST, held.r.raw
+      .slice(0, 300));
     assert.ok(held.recorded > 0, "no STS-AUTHN-0538 row");
-    assert.strictEqual(gone.status, 200, gone.raw.slice(0, 300));
+    assert.strictEqual(gone.status, HttpStatus.OK, gone.raw.slice(0, 300));
     assert.ok(left.indexOf(strict) < 0, JSON.stringify(left));
     assert.strictEqual(aliceAgain.next, "redirect",
                        k.said(aliceAgain).slice(0, 300));
@@ -332,13 +336,13 @@ async function promptNames() {
   check("B3. credentialLabel: empty gives the default name; set, a new key " +
         "is labelled from it with {kind} filled in; the owner's rename " +
         "stays", function () {
-    assert.strictEqual(done.done.status, 200);
-    assert.strictEqual(done2.done.status, 200);
+    assert.strictEqual(done.done.status, HttpStatus.OK);
+    assert.strictEqual(done2.done.status, HttpStatus.OK);
     assert.ok(labelOf(first.credentialId) &&
               labelOf(first.credentialId) !== "Work Passkey",
               String(labelOf(first.credentialId)));
     assert.strictEqual(labelOf(second.credentialId), "Work Passkey");
-    assert.strictEqual(renamed.status, 200, String(renamed.text)
+    assert.strictEqual(renamed.status, HttpStatus.OK, String(renamed.text)
       .slice(0, 300));
     assert.strictEqual((afterRename.filter(function (one) {
       return one.credentialId === second.credentialId;
@@ -358,7 +362,8 @@ async function promptNames() {
         "four and a label with a control character (STS-AUTHN-0309)",
         function () {
     refusals.forEach(function (one) {
-      assert.strictEqual(one.r.status, 400, one.r.raw.slice(0, 300));
+      assert.strictEqual(one.r.status, HttpStatus.BAD_REQUEST, one.r.raw
+        .slice(0, 300));
       assert.ok(one.recorded > 0, "no STS-AUTHN-0309 row for " +
                 one.r.raw.slice(0, 200));
     });
@@ -396,7 +401,8 @@ async function clientRules() {
     assert.strictEqual(canonical, "chrome 120- on Linux; * on Android 13; " +
                        "Chrome 130-141 on macOS; Safari -18 on *");
     bad.forEach(function (one) {
-      assert.strictEqual(one.r.status, 400, one.r.raw.slice(0, 300));
+      assert.strictEqual(one.r.status, HttpStatus.BAD_REQUEST, one.r.raw
+        .slice(0, 300));
       assert.ok(one.recorded > 0, "no STS-AUTHN-0309 row");
     });
   });
@@ -560,11 +566,13 @@ async function clientRules() {
     assert.strictEqual(clients.paging.per, 10, JSON.stringify(clients.paging));
     assert.strictEqual(clients.paging.page, 1);
     assert.strictEqual(clients.paging.total, 1);
-    assert.strictEqual(unlisted.r.status, 400, unlisted.r.raw.slice(0, 300));
+    assert.strictEqual(unlisted.r.status, HttpStatus.BAD_REQUEST, unlisted.r.raw
+      .slice(0, 300));
     assert.ok(unlisted.recorded > 0, "no STS-AUTHN-0477 row");
-    assert.strictEqual(cleared.status, 200, cleared.raw.slice(0, 300));
+    assert.strictEqual(cleared.status, HttpStatus.OK, cleared.raw.slice(0,
+      300));
     assert.strictEqual(cleared.body.removed, 1, cleared.raw.slice(0, 300));
-    assert.strictEqual(all.status, 200, all.raw.slice(0, 300));
+    assert.strictEqual(all.status, HttpStatus.OK, all.raw.slice(0, 300));
     assert.ok(all.body.removed >= 1, all.raw.slice(0, 300));
     assert.strictEqual(empty.paging.total, 0, JSON.stringify(empty.paging));
     assert.ok(scheduler.raw.indexOf("passkeys.client-learning-sweep") >= 0,

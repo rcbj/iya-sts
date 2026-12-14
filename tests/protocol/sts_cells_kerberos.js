@@ -43,6 +43,7 @@ const { Command, Option } = require("commander");
 const expectation = require("./expectation.js");
 const kit = require("./cells_kit.js");
 const wire = require("./krb5_wire.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -139,7 +140,7 @@ async function test() {
 
   const made = await kit.createPerson(cells.a, PERSON, PASSWORD, "");
   check("the person is created at cell A, homed there", function () {
-    assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+    assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   });
 
   const first = await signIn(tcp, realm, PASSWORD);
@@ -168,7 +169,7 @@ async function test() {
   const out = await kit.api(cells.a, "POST", "/logout/global",
                             { user: PERSON });
   check("a global sign-out at cell A", function () {
-    assert.ok(out.status === 200 && out.body && out.body.ok,
+    assert.ok(out.status === HttpStatus.OK && out.body && out.body.ok,
               out.status + " " + out.raw.slice(0, 300));
   });
   const refused = await wire.tgsExchange(tcp, first.tgt, service);

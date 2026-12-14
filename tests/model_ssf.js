@@ -39,6 +39,7 @@ const log = require('bunyan').createLogger({
   name: 'model_ssf',
   level: process.env.LOG_LEVEL || 'info'
 });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const ModelTables = require('../common/model_tables');
@@ -277,7 +278,8 @@ function recorded(t) {
   snapshot.wire.forEach(function (one) {
     const where = one.mode + ', ' + one.step + ': ';
     const body = restored(one.body);
-    if (one.status >= 400 && body && typeof body === 'object' &&
+    if (one.status >= HttpStatus.BAD_REQUEST && body &&
+        typeof body === 'object' &&
         body.err !== undefined) {
       refusals++;
       SsfModel.undeclared('error-response', body).forEach(function (p) {
@@ -288,7 +290,7 @@ function recorded(t) {
       }
       return;
     }
-    if (one.status >= 300) {
+    if (one.status >= HttpStatus.MULTIPLE_CHOICES) {
       return;
     }
     const id = DOCUMENT_OF[one.step];

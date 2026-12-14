@@ -68,6 +68,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -162,7 +163,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -298,7 +299,7 @@ function pkce() {
 function atClient(r, redirect) {
   log.debug("Entering atClient().");
   const target = redirect || REDIRECT;
-  if (!(r.status === 302 || r.status === 303) ||
+  if (!(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) ||
       !urls.isAt(r.location, target)) {
     log.debug("Leaving atClient(). Not at the client.");
     return null;
@@ -332,7 +333,7 @@ async function signIn(b, location, who) {
 async function authorize(b, params, who) {
   log.debug("Entering authorize().");
   let r = await b.go("GET", R + "/oauth2/authorize?" + form(params));
-  if ((r.status === 302 || r.status === 303) &&
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
       /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location) && who) {
     const signed = await signIn(b, r.location, who);
     r = await b.go("GET", signed.location);
@@ -385,7 +386,8 @@ async function registered(metadata, scope) {
   // offline_access, section l) names the whole list in `metadata.scope`.
   const r = await register(Object.assign({ scope: consented },
                                          metadata || {}));
-  assert.strictEqual(r.status, 201, "a registration: " + r.status + " " +
+  assert.strictEqual(r.status, HttpStatus.CREATED, "a registration: " + r
+    .status + " " +
                      r.raw.slice(0, 400));
   // One scope per grant: the register holds (client, scope) pairs.
   for (const one of consented.split(" ")) {
@@ -420,7 +422,8 @@ async function codeTokens(b, client, extra, who) {
   const t = await token(client, { grant_type: "authorization_code",
     code: back.params.get("code"), redirect_uri: REDIRECT,
     code_verifier: asked.verifier });
-  assert.strictEqual(t.status, 200, "the tokens: " + t.raw.slice(0, 400));
+  assert.strictEqual(t.status, HttpStatus.OK, "the tokens: " + t.raw.slice(0,
+    400));
   log.debug("Leaving codeTokens().");
   return t.body;
 }
@@ -495,7 +498,7 @@ async function fieldsOf(id) {
   log.debug("Entering fieldsOf(). " + id);
   const r = await send(realmApi + "/applications?application=" +
                        encodeURIComponent(id));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving fieldsOf().");
   return r.body.fields || {};
 }
@@ -569,7 +572,7 @@ async function responseAttributes() {
       application: ID, attribute: c[0], value: c[1] });
     check("q3. a set of " + c[2] + " is refused 400, naming " + c[0],
           function () {
-      assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
       assert.ok((r.body.errors || []).join(" ").indexOf(c[0]) >= 0,
                 r.raw.slice(0, 300));
     });
@@ -578,7 +581,8 @@ async function responseAttributes() {
     application: ID, fields: { oauthUserinfoSignedResponseAlg: "NOPE256" } });
   check("q4. the field grid's update-fields refuses an unknown algorithm " +
         "the same way", function () {
-    assert.strictEqual(grid.status, 400, grid.raw.slice(0, 300));
+    assert.strictEqual(grid.status, HttpStatus.BAD_REQUEST, grid.raw.slice(0,
+      300));
     assert.ok(/oauthUserinfoSignedResponseAlg/.test(
       (grid.body.errors || []).join(" ")), grid.raw.slice(0, 300));
   });
@@ -594,8 +598,8 @@ async function responseAttributes() {
     application: ID, attribute: "oauthUserinfoEncryptedResponseEnc",
     value: "A256GCM" });
   check("q6. an alg and then its enc are taken", function () {
-    assert.strictEqual(paired.status, 200, paired.raw.slice(0, 300));
-    assert.strictEqual(enc.status, 200, enc.raw.slice(0, 300));
+    assert.strictEqual(paired.status, HttpStatus.OK, paired.raw.slice(0, 300));
+    assert.strictEqual(enc.status, HttpStatus.OK, enc.raw.slice(0, 300));
   });
   const regBefore = await codeCount("STS-REG-0339");
   const symmetric = await register({
@@ -604,7 +608,8 @@ async function responseAttributes() {
   check("q7. a registration naming a symmetric UserInfo encryption is " +
         "refused invalid_client_metadata, recorded STS-REG-0339",
         function () {
-    assert.strictEqual(symmetric.status, 400, symmetric.raw.slice(0, 300));
+    assert.strictEqual(symmetric.status, HttpStatus.BAD_REQUEST, symmetric.raw
+      .slice(0, 300));
     assert.strictEqual(symmetric.body.error, "invalid_client_metadata");
     assert.ok(regAfter - regBefore >= 1, "rows added: " +
               (regAfter - regBefore));
@@ -613,7 +618,7 @@ async function responseAttributes() {
     userinfo_signed_response_alg: "PS256",
     authorization_signed_response_alg: "ES256",
     default_acr_values: ["mfa", "1"], default_max_age: 120 });
-  assert.strictEqual(reg.status, 201, "a registration: " +
+  assert.strictEqual(reg.status, HttpStatus.CREATED, "a registration: " +
                      reg.raw.slice(0, 300));
   const dcr = reg.body;
   const written = await fieldsOf(dcr.client_id);
@@ -639,7 +644,7 @@ async function responseAttributes() {
                           { headers: managed });
   check("q9. the RFC 7592 read hands them back from the attributes, the " +
         "operator's edit included", function () {
-    assert.strictEqual(read.status, 200, read.raw.slice(0, 300));
+    assert.strictEqual(read.status, HttpStatus.OK, read.raw.slice(0, 300));
     assert.strictEqual(read.body.id_token_signed_response_alg, "PS384");
     assert.deepStrictEqual(read.body.default_acr_values, ["mfa", "1"]);
     assert.strictEqual(read.body.default_max_age, 120);
@@ -654,7 +659,7 @@ async function responseAttributes() {
   const cleared = await fieldsOf(dcr.client_id);
   check("q10. an RFC 7592 update that leaves a member out clears it",
         function () {
-    assert.strictEqual(put.status, 200, put.raw.slice(0, 300));
+    assert.strictEqual(put.status, HttpStatus.OK, put.raw.slice(0, 300));
     assert.strictEqual(one(cleared.oauthIdTokenSignedResponseAlg), "ES256");
     assert.strictEqual(cleared.oauthUserinfoSignedResponseAlg, undefined);
     assert.strictEqual(cleared.oauthAuthorizationSignedResponseAlg,
@@ -687,7 +692,7 @@ async function test() {
   let r = await send(base + R + "/.well-known/openid-configuration");
   check("the provider publishes pairwise, the four prompt values, display " +
         "values, the address and phone scopes and their claims", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
     assert.deepStrictEqual(r.body.subject_types_supported.slice().sort(),
                            ["ephemeral", "pairwise", "public"]);
     ["none", "login", "consent", "select_account"].forEach(function (one) {
@@ -773,7 +778,7 @@ async function test() {
                               madeTokens.access_token } });
   check("and its UserInfo response is a JWT signed with its " +
         "oauthUserinfoSignedResponseAlg (ES256)", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     const signed = decode(r.raw.trim());
     assert.strictEqual(signed.header.alg, "ES256",
                        JSON.stringify(signed.header));
@@ -785,7 +790,7 @@ async function test() {
     value: "none" });
   check("an unsigned ID Token is refused at the write, as a registration " +
         "refuses it, naming the attribute", function () {
-    assert.ok(r.status !== 200 || (r.body && r.body.ok === false),
+    assert.ok(r.status !== HttpStatus.OK || (r.body && r.body.ok === false),
               r.status + " " + r.raw.slice(0, 300));
     assert.ok(/oauthIdTokenSignedResponseAlg/.test(r.raw),
               r.raw.slice(0, 300));
@@ -888,7 +893,8 @@ async function test() {
   // the sign-in screen where the browser has none.
   check("prompt=select_account sends a signed-in person to choose the " +
         "account: the account picker, or the sign-in screen", function () {
-    assert.ok((r.status === 302 || r.status === 303) &&
+    assert.ok((r.status === HttpStatus.FOUND || r
+      .status === HttpStatus.SEE_OTHER) &&
               /\/authn\/(login|accounts)(?:\?app=[^#]*)?[?#]authn=/.test(r.location),
               r.status + " " + r.location);
   });
@@ -908,7 +914,7 @@ async function test() {
                               scoped.access_token } });
   check("UserInfo answers profile, email, address and phone, with the ID " +
         "Token's sub", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     assert.strictEqual(r.body.sub, scopedIdt.sub);
     // An address, not a particular one: development answers the address it
     // invents for everybody, product the entry's `mail`.
@@ -935,7 +941,7 @@ async function test() {
     body: form({ access_token: scoped.access_token }) });
   check("an access token in a form body is accepted (RFC 6750 2.2)",
         function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     assert.strictEqual(r.body.sub, scopedIdt.sub);
   });
   r = await send(base + R + "/oauth2/userinfo", { method: "POST",
@@ -943,7 +949,7 @@ async function test() {
                Authorization: "Bearer " + scoped.access_token },
     body: form({ access_token: scoped.access_token }) });
   check("and one in the header AND the body is refused", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
   });
 
   log.info("=== i. the code's bindings, and exact redirect matching ===");
@@ -956,14 +962,14 @@ async function test() {
     code_verifier: asked.verifier });
   check("A CODE REDEEMED BY ANOTHER CLIENT IS invalid_grant, in every mode",
         function () {
-    assert.strictEqual(t.status, 400, t.raw.slice(0, 300));
+    assert.strictEqual(t.status, HttpStatus.BAD_REQUEST, t.raw.slice(0, 300));
     assert.strictEqual(t.body.error, "invalid_grant");
   });
   t = await token(plain, { grant_type: "authorization_code",
     code: back.params.get("code"), code_verifier: asked.verifier });
   check("and one redeemed without its redirect_uri is invalid_grant",
         function () {
-    assert.strictEqual(t.status, 400, t.raw.slice(0, 300));
+    assert.strictEqual(t.status, HttpStatus.BAD_REQUEST, t.raw.slice(0, 300));
     assert.strictEqual(t.body.error, "invalid_grant");
   });
   r = await alice.go("GET", R + "/oauth2/authorize?" + form(
@@ -971,7 +977,8 @@ async function test() {
   check("A REGISTERED CLIENT'S redirect_uri IS MATCHED EXACTLY in every " +
         "mode, and a mismatch is answered here, never redirected",
         function () {
-    assert.strictEqual(r.status, 400, r.status + " " + r.location);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.status + " " + r
+      .location);
   });
 
   log.info("=== j. token_endpoint_auth_signing_alg ===");
@@ -1006,7 +1013,7 @@ async function test() {
   check("AN ASSERTION NOT SIGNED WITH THE REGISTERED " +
         "token_endpoint_auth_signing_alg IS invalid_client (OIDC Core 9)",
         function () {
-    assert.strictEqual(t.status, 401, t.raw.slice(0, 300));
+    assert.strictEqual(t.status, HttpStatus.UNAUTHORIZED, t.raw.slice(0, 300));
     assert.strictEqual(t.body.error, "invalid_client");
   });
 
@@ -1037,14 +1044,14 @@ async function test() {
                        redirect_uris: [REDIRECT, REDIRECT2] });
   check("a pairwise registration whose redirect URIs span two hosts with no " +
         "sector_identifier_uri is refused", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
     assert.strictEqual(r.body.error, "invalid_client_metadata");
   });
   r = await register({ subject_type: "pairwise",
     sector_identifier_uri: "https://sector.invalid/uris.json" });
   check("and one whose sector_identifier_uri cannot be fetched is refused " +
         "(section 8.1: the OP MUST validate it)", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
     assert.ok(/sector_identifier_uri/.test(r.body.error_description),
               r.raw.slice(0, 300));
   });
@@ -1080,25 +1087,26 @@ async function test() {
                            refresh_token: online.refresh_token });
   check("an online refresh token works while the session lasts",
         function () {
-    assert.strictEqual(t.status, 200, t.raw.slice(0, 300));
+    assert.strictEqual(t.status, HttpStatus.OK, t.raw.slice(0, 300));
   });
   const onlineAgain = t.body.refresh_token || online.refresh_token;
   // RP-Initiated Logout's end_session_endpoint: the session ends. (The
   // global `/logout` would disown every token the person holds, offline ones
   // included, which is a different promise.)
   const out = await signOut(alice, R + "/oauth2/logout");
-  assert.ok(out.status < 500, "sign-out: " + out.status);
+  assert.ok(out.status < HttpStatus.INTERNAL_SERVER_ERROR, "sign-out: " + out
+    .status);
   t = await token(plain, { grant_type: "refresh_token",
                            refresh_token: onlineAgain });
   check("AND IS REFUSED ONCE THE PERSON HAS SIGNED OUT — it was granted " +
         "without offline_access", function () {
-    assert.strictEqual(t.status, 400, t.raw.slice(0, 300));
+    assert.strictEqual(t.status, HttpStatus.BAD_REQUEST, t.raw.slice(0, 300));
     assert.strictEqual(t.body.error, "invalid_grant");
   });
   t = await token(offlineClient, { grant_type: "refresh_token",
                                    refresh_token: offline.refresh_token });
   check("while the offline one outlives the session", function () {
-    assert.strictEqual(t.status, 200, t.raw.slice(0, 300));
+    assert.strictEqual(t.status, HttpStatus.OK, t.raw.slice(0, 300));
   });
 
   log.info("=== m. an essential acr claims request ===");
@@ -1159,7 +1167,7 @@ async function test() {
   check("response_mode=form_post answers a form POSTing code, state and iss " +
         "to the redirect URI, with a real button (Form Post Response Mode " +
         "section 2)", function () {
-    assert.strictEqual(r.status, 200, r.status + " " + r.location);
+    assert.strictEqual(r.status, HttpStatus.OK, r.status + " " + r.location);
     assert.ok(new RegExp('<form[^>]+method="post"[^>]+action="' +
       REDIRECT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + '"').test(r.text),
       r.text.slice(0, 400));
@@ -1193,7 +1201,8 @@ async function test() {
       claims: ["given_name"] });
   check("a verification with a document type outside the vocabulary is " +
         "refused", function () {
-    assert.strictEqual(refusedRecord.status, 400, refusedRecord.raw);
+    assert.strictEqual(refusedRecord.status, HttpStatus.BAD_REQUEST,
+                       refusedRecord.raw);
   });
   const recorded = await ok(realmApi + "/users/record-verification", {
     user: ALICE,
@@ -1207,7 +1216,7 @@ async function test() {
   check("the verification is recorded with the entry's values, and listed",
         function () {
     assert.strictEqual(recorded.verification.claims.given_name, "OIDC");
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     assert.ok(r.body.verifications.some(function (one) {
       return one.id === recorded.verification.id;
     }), r.raw.slice(0, 400));
@@ -1228,7 +1237,7 @@ async function test() {
                               verified.access_token } });
   check("UserInfo answers verified_claims from the eIDAS passport check, " +
         "with only the members asked for", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     const vc = r.body.verified_claims;
     assert.ok(vc && !Array.isArray(vc), r.raw.slice(0, 400));
     assert.strictEqual(vc.verification.trust_framework, "eidas");

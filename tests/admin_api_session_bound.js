@@ -30,6 +30,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'admin_api_session_bound',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -175,7 +176,7 @@ function childMain() {
 
     // --- 1. a live session ---------------------------------------------------
     let r = await call(port, 'GET', ME, onFirst);
-    note(r.status === 200 && r.json && r.json.caller &&
+    note(r.status === HttpStatus.OK && r.json && r.json.caller &&
          r.json.caller.name === WRITER,
          '1. a token issued on a live session is accepted',
          r.status + ' ' + r.text.slice(0, 160));
@@ -187,7 +188,7 @@ function childMain() {
     const before = coded('STS-API-0126');
     r = await call(port, 'GET', ME, onFirst);
     await settle();
-    note(!!ended && r.status === 401 && r.json &&
+    note(!!ended && r.status === HttpStatus.UNAUTHORIZED && r.json &&
          r.json.error === 'invalid_token' &&
          coded('STS-API-0126') === before + 1,
          '2a. the session ended: the same token is refused 401 ' +
@@ -199,13 +200,13 @@ function childMain() {
 
     // --- 3. the person's other session ---------------------------------------
     r = await call(port, 'GET', ME, onSecond);
-    note(r.status === 200,
+    note(r.status === HttpStatus.OK,
          '3. a token issued on the person\'s other, live, session goes on ' +
          'working', r.status + ' ' + r.text.slice(0, 160));
 
     // --- 4. no session at all ------------------------------------------------
     r = await call(port, 'GET', ME, onNone);
-    note(r.status === 200,
+    note(r.status === HttpStatus.OK,
          '4. a token issued on no session is not affected',
          r.status + ' ' + r.text.slice(0, 160));
 
@@ -231,7 +232,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   AG_ROOT: ROOT, AG_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

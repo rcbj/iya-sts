@@ -51,6 +51,7 @@ const nodeCrypto = require('crypto');
 // exceptions the code style asks for.
 const log = require('bunyan').createLogger({ name: 'jose_kid_test',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -169,7 +170,8 @@ function childMain() {
     // ---- the default: the internal kid ----------------------------------
     let r = await issue();
     const before = r.json && r.json.access_token;
-    note(r.status === 200 && before && headerOf(before).kid === internalKid,
+    note(r.status === HttpStatus.OK && before && headerOf(before)
+      .kid === internalKid,
          'C1. with nothing configured, an access token carries the internal ' +
          'kid', r.status + ' ' + (before ? headerOf(before).kid : r.text));
     let keys = await jwks('');
@@ -197,7 +199,8 @@ function childMain() {
     const rsaUri = stsCrypto.jwkThumbprintUri(
       nodeCrypto.createPublicKey(helpers.STS.certPem)
                 .export({ format: 'jwk' }));
-    note(r.status === 200 && access && headerOf(access).kid === rsaUri,
+    note(r.status === HttpStatus.OK && access && headerOf(access)
+      .kid === rsaUri,
          'C3. with keys.kidFormat=jwk-thumbprint-uri the access token\'s kid ' +
          'is the RSA key\'s RFC 9278 URI', access ? headerOf(access).kid :
            r.text);
@@ -286,7 +289,7 @@ function childMain() {
            headerOf(set).kid + ' ' + verdict.note);
     });
     const gnap = await request(port, 'GET', '/gnap/keys');
-    note(gnap.status !== 200 ||
+    note(gnap.status !== HttpStatus.OK ||
          (gnap.json && gnap.json.jwt && gnap.json.jwt.kid === rsaUri),
          'C16. GNAP\'s key document names the kid its jwt-signed tokens carry',
          gnap.status + ' ' + (gnap.json && gnap.json.jwt &&
@@ -434,7 +437,10 @@ function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', JKID_ROOT: ROOT,
                            JKID_OUT: out }),

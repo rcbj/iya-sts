@@ -70,6 +70,7 @@ import PasskeyHistoryRows = require('./passkey_history');
 // The passkey ceremony source's projection (#1107): a library in a file
 // of its own, which reaches the ceremony module lazily.
 import PasskeyCeremonyRows = require('./passkey_ceremonies');
+import HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'sts-report-sources' });
 
@@ -3195,10 +3196,11 @@ async function reportReadAuthzen(plan: any, given: Record<string, string>,
   }
   const answer = authzen.runSearch(kind, body, { name: owner },
     { checkScope: false, application: 'sts-report', where: 'report' });
-  if (!answer || answer.status !== 200) {
+  if (!answer || answer.status !== HttpStatus.OK) {
     const code = String((answer && answer.code) || 'STS-REPORT-0055');
     log.debug("Leaving reportReadAuthzen(). Refused " + code);
-    return refused(code, answer && answer.status === 501 ? 'unavailable'
+    return refused(code, answer && answer
+      .status === HttpStatus.NOT_IMPLEMENTED ? 'unavailable'
       : 'invalid_query', String((answer && answer.error &&
       answer.error.message) || 'The AuthZEN search was refused.'));
   }

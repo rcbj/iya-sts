@@ -72,6 +72,7 @@ const http = require('http');
 const bunyan = require('bunyan');
 const errorCodes = require('../common/error_codes');
 const CloudMetadata = require('../common/cloud_metadata');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'sts-spiffe-targets' });
 
@@ -542,7 +543,7 @@ class SpiffeTargets {
               chunks.push(String(chunk));
             });
             res.on('end', function () {
-              if (res.statusCode !== 200) {
+              if (res.statusCode !== HttpStatus.OK) {
                 finish(new Error('the task metadata answered ' +
                                  res.statusCode));
                 return;

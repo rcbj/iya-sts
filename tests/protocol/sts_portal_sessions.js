@@ -76,6 +76,7 @@ const portalSignin = require("./portal_signin.js");
 // `authn_signin.js`'s `signOut()` walks as the page does.
 const authnSignin = require("./authn_signin.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -294,7 +295,8 @@ async function ensurePerson(who) {
     username: who, invent: false, attributes: personAttributes(who),
     credential: "password", password: ownPassword.temporaryFor(PASSWORD)
   });
-  assert.ok(r.status === 200 && r.body && r.body.ok && r.body.passwordSet,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok && r.body
+    .passwordSet,
     "POST /admin-api/users/create should create " + who + " with a password " +
     "before they sign in; it answered " + r.status + " " +
     String(r.raw).slice(0, 300));
@@ -363,7 +365,8 @@ function signOnIdOf(b) {
 async function liveSessions(q) {
   log.debug("Entering liveSessions().");
   const r = await get("/sessions?per=500&q=" + encodeURIComponent(q));
-  assert.ok(r.status === 200 && r.body && Array.isArray(r.body.sessions),
+  assert.ok(r.status === HttpStatus.OK && r.body && Array.isArray(r.body
+    .sessions),
     "GET /admin-api/sessions should list sessions; it answered " + r.status +
     " " + String(r.raw).slice(0, 200));
   log.debug("Leaving liveSessions().");
@@ -394,7 +397,7 @@ async function grantConsoleRead(who) {
     return;
   }
   const r = await post("/rbac/grant", { username: who, role: "read" });
-  assert.ok(r.status === 200,
+  assert.ok(r.status === HttpStatus.OK,
     "POST /admin-api/rbac/grant should give " + who + " Admin Read; it " +
     "answered " + r.status + " " + String(r.raw).slice(0, 300));
   granted.push(who);
@@ -405,7 +408,7 @@ async function revokeConsoleGrants() {
   log.debug("Entering revokeConsoleGrants().");
   for (const who of granted) {
     const r = await post("/rbac/revoke", { username: who, role: "read" });
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       log.warn("could not take Admin Read back from " + who + ": " +
                r.status + " " + String(r.raw).slice(0, 200));
     }
@@ -479,7 +482,7 @@ async function signInToPortal(who, password) {
       b.me = (await client.api("GET", "/account-api/me")).json;
     }
     const t = table.messages.WebTranslator.fromData(b.me && b.me.locale);
-    const html = answer.status === 200 && answer.json
+    const html = answer.status === HttpStatus.OK && answer.json
       ? row.render(answer.json, { t: t, query: query || {}, prefix: "",
                                   origin: base, me: b.me,
                                   locale: b.me && b.me.locale,
@@ -558,7 +561,7 @@ async function theConsoleSignInCreatesASession() {
   const page = await b.console.api("GET", "/admin-api/sessions?per=1");
   check("and the console's token reads GET /admin-api/sessions, the page " +
         "it was signed in to", function () {
-      assert.strictEqual(page.status, 200,
+      assert.strictEqual(page.status, HttpStatus.OK,
                          page.status + " " + String(page.text).slice(0, 200));
     });
   log.debug("Leaving theConsoleSignInCreatesASession().");
@@ -586,14 +589,15 @@ async function theConsoleSignOutEndsIt(b, who) {
   const out = await signOutAt(b, { scope: "global" });
   check("/logout answers the sign-out page the console's Sign out leads " +
         "to, drawn from what this browser holds", function () {
-      assert.ok(out.shell.status === 200 &&
+      assert.ok(out.shell.status === HttpStatus.OK &&
                 out.shell.text.indexOf("/logout/signout.js") > 0 &&
                 out.view && out.view.state === "inventory",
         "/logout answered " + out.shell.status + ": " +
         String(out.shell.text).slice(0, 300));
     });
   check("pressing its Global logout answers", function () {
-    assert.ok(out.status === 200, "the sign-out answered " + out.status +
+    assert.ok(out.status === HttpStatus.OK, "the sign-out answered " + out
+      .status +
               ": " + out.text.slice(0, 300));
   });
 
@@ -608,7 +612,7 @@ async function theConsoleSignOutEndsIt(b, who) {
   check("AND THE " + (b.portal ? "PORTAL'S" : "CONSOLE'S") + " REFRESH " +
         "TOKEN IS REFUSED — a sign-out that left the page able to renew its " +
         "token would sign nobody out", function () {
-      assert.notStrictEqual(renewed.status, 200,
+      assert.notStrictEqual(renewed.status, HttpStatus.OK,
         "the refresh grant answered 200 after the sign-out: " +
         JSON.stringify(renewed.json).slice(0, 200));
     });
@@ -617,7 +621,8 @@ async function theConsoleSignOutEndsIt(b, who) {
     const asked = await b.portal.api("GET", "/account-api/me");
     check("and the portal's access token is refused at /account-api — it " +
           "died with the sign-on session it was issued on", function () {
-      assert.strictEqual(asked.status, 401, asked.text.slice(0, 200));
+      assert.strictEqual(asked.status, HttpStatus.UNAUTHORIZED, asked.text
+        .slice(0, 200));
     });
   }
   // THE COOKIE BUYS NOTHING EITHER: a new authorization request from the
@@ -684,7 +689,7 @@ async function thePortalSignInCreatesASession() {
   const page = await b.draw("/portal");
   check("and the portal's Overview is drawn for them from its operation",
     function () {
-      assert.strictEqual(page.status, 200, JSON.stringify(page.json));
+      assert.strictEqual(page.status, HttpStatus.OK, JSON.stringify(page.json));
     });
   check("showing THEIR name", function () {
     assert.ok(page.text.indexOf(OWNER) >= 0,
@@ -773,7 +778,8 @@ async function oneUserCannotReachAnother(owner) {
     const refused = await b.draw("/portal", asked);
     check("naming the owner in `" + name + "` is refused 400, and the " +
           "refusal carries nothing of anybody's account", function () {
-        assert.strictEqual(refused.status, 400, JSON.stringify(refused.json));
+        assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, JSON
+          .stringify(refused.json));
         assert.strictEqual(refused.json.ok, false,
                            JSON.stringify(refused.json));
         assert.deepStrictEqual(Object.keys(refused.json).sort(),
@@ -791,7 +797,7 @@ async function oneUserCannotReachAnother(owner) {
   const page = await b.draw("/portal");
   check("the portal answers the intruder's own page, and the only person " +
         "it can be about is the token's", function () {
-      assert.strictEqual(page.status, 200, JSON.stringify(page.json));
+      assert.strictEqual(page.status, HttpStatus.OK, JSON.stringify(page.json));
     });
   check("IT NAMES THE INTRUDER", function () {
     assert.ok(page.text.indexOf(INTRUDER) >= 0,
@@ -818,7 +824,7 @@ async function oneUserCannotReachAnother(owner) {
       next: "IntruderChosen123!", confirm: "IntruderChosen123!" });
   check("a password change naming somebody else is refused 400, naming the " +
         "fields it does not take", function () {
-      assert.strictEqual(named.status, 400,
+      assert.strictEqual(named.status, HttpStatus.BAD_REQUEST,
         "unexpected " + named.status + " " + named.text.slice(0, 200));
       assert.ok(/username/.test(named.text) && /user\b/.test(named.text),
         "the refusal does not name the fields: " + named.text.slice(0, 200));
@@ -828,13 +834,14 @@ async function oneUserCannotReachAnother(owner) {
       confirm: "IntruderChosen123!" });
   check("the same change with only its own fields answers — it is not a " +
         "crash", function () {
-      assert.ok(wrote.status === 200 || wrote.status === 400 ||
-                wrote.status === 403,
+      assert.ok(wrote.status === HttpStatus.OK || wrote
+        .status === HttpStatus.BAD_REQUEST ||
+                wrote.status === HttpStatus.FORBIDDEN,
         "unexpected " + wrote.status + " " + wrote.text.slice(0, 200));
     });
 
   const audit = await get("/audit?per=200");
-  assert.ok(audit.status === 200 && audit.body &&
+  assert.ok(audit.status === HttpStatus.OK && audit.body &&
             Array.isArray(audit.body.events),
     "GET /admin-api/audit should list events; it answered " + audit.status);
   const changes = audit.body.events.filter(function (e) {
@@ -883,7 +890,7 @@ async function signingOutInvalidatesIt(b, who) {
 
   const out = await signOutAt(b, {});
   check(who + "'s sign-out answers", function () {
-    assert.ok(out.status === 200,
+    assert.ok(out.status === HttpStatus.OK,
       "the sign-out answered " + out.status + ": " + out.text.slice(0, 300));
   });
 
@@ -904,7 +911,8 @@ async function signingOutInvalidatesIt(b, who) {
   check("AND THE PORTAL'S TOKEN NO LONGER WORKS — /account-api refuses it, " +
         "because it died with the sign-on session it was issued on",
     function () {
-      assert.strictEqual(asked.status, 401, asked.text.slice(0, 200));
+      assert.strictEqual(asked.status, HttpStatus.UNAUTHORIZED, asked.text
+        .slice(0, 200));
     });
   const again = await portalAuthorize(b);
   check("AND THE COOKIE NO LONGER WORKS — the portal's next authorization " +
@@ -955,7 +963,7 @@ async function anActivationLinkEndsAtAUsableSignIn() {
   const created = await post("/users/create",
     { username: NEWCOMER, invent: false, attributes: personAttributes(NEWCOMER),
       credential: "activation" });
-  assert.ok(created.status === 200 && created.body && created.body.ok,
+  assert.ok(created.status === HttpStatus.OK && created.body && created.body.ok,
     "POST /admin-api/users/create should create " + NEWCOMER +
     "; it answered " +
     created.status + " " + String(created.raw).slice(0, 300));
@@ -987,7 +995,7 @@ async function anActivationLinkEndsAtAUsableSignIn() {
   let r = await b.go("GET", link);
   check("the activation link opens the portal's document for a browser " +
         "holding no sign-in", function () {
-      assert.strictEqual(r.status, 200);
+      assert.strictEqual(r.status, HttpStatus.OK);
       assert.ok(/<script src="\/portal\/portal\.js"/.test(r.text),
         "the link did not answer the portal's document: " +
         String(r.text).slice(0, 200));
@@ -1003,7 +1011,7 @@ async function anActivationLinkEndsAtAUsableSignIn() {
   check("and its operation answers the setup form — nobody following a " +
         "password-set link can be signed in, and none is asked for",
     function () {
-      assert.ok(opened.status === 200 && opened.json &&
+      assert.ok(opened.status === HttpStatus.OK && opened.json &&
                 opened.json.step === "setup",
         "GET /account-api/activation answered " + opened.status + " " +
         opened.text.slice(0, 300));
@@ -1026,7 +1034,7 @@ async function anActivationLinkEndsAtAUsableSignIn() {
       key_role: "none", step: "setup" });
   check("setting a password spends the link and answers the account-ready " +
         "step", function () {
-      assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
       assert.ok(r.json && r.json.view && r.json.view.step === "ready",
         "the activation did not answer the account-ready step: " +
         String(r.text).slice(0, 300));
@@ -1080,7 +1088,8 @@ async function anActivationLinkEndsAtAUsableSignIn() {
   const followed = await b.go("GET", signIn);
   check("following it opens the portal's document, which starts the " +
         "sign-in", function () {
-      assert.strictEqual(followed.status, 200, String(followed.status));
+      assert.strictEqual(followed.status, HttpStatus.OK, String(followed
+        .status));
     });
   const newcomer = await signInToPortal(NEWCOMER, password);
   check("and the credential just set up signs them in", function () {
@@ -1090,7 +1099,7 @@ async function anActivationLinkEndsAtAUsableSignIn() {
   check("landing on their OWN account page, which is the only destination an " +
         "activation link can name: it belongs to no application and there is " +
         "no flow in progress to resume", function () {
-      assert.strictEqual(landed.status, 200);
+      assert.strictEqual(landed.status, HttpStatus.OK);
       assert.ok(landed.text.indexOf(NEWCOMER) >= 0,
         "the portal page does not name " + NEWCOMER);
     });
@@ -1118,7 +1127,7 @@ async function noPageLinksToABareSignInScreen() {
   const pages = ["/", "/federation", "/logout"];
   for (const path of pages) {
     const r = await b.go("GET", path);
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       // A page that redirects or is not registered in this configuration is not
       // evidence of anything; the ones that DRAW are what this section is
       // about.
@@ -1139,7 +1148,7 @@ async function noPageLinksToABareSignInScreen() {
                              form({ action: "revoke-kind" }));
   check("a form posted to a console path is answered 404, with no link to " +
         "a bare /authn/login", function () {
-      assert.strictEqual(refused.status, 404,
+      assert.strictEqual(refused.status, HttpStatus.NOT_FOUND,
         "POST /admin/tokens answered " + refused.status);
       assert.ok(!/href="\/authn\/login"/.test(refused.text),
         "the 404 links to a bare /authn/login");
@@ -1193,7 +1202,7 @@ async function noPageLinksToABareSignInScreen() {
 async function issuanceCounters() {
   log.debug("Entering issuanceCounters().");
   const r = await get("/xacml/monitor");
-  assert.ok(r.status === 200 && r.body,
+  assert.ok(r.status === HttpStatus.OK && r.body,
     "GET /admin-api/xacml/monitor answered " + r.status);
   const rows = r.body.enforcement || r.body.points || r.body.rows || [];
   const row = rows.filter(function (one) { return one.id === "issuance"; })[0];
@@ -1207,7 +1216,7 @@ async function issuanceCounters() {
 async function issuanceAuditRows() {
   log.debug("Entering issuanceAuditRows().");
   const r = await get("/audit?per=500");
-  assert.ok(r.status === 200 && r.body,
+  assert.ok(r.status === HttpStatus.OK && r.body,
             "GET /admin-api/audit answered " + r.status);
   log.debug("Leaving issuanceAuditRows().");
   return (r.body.events || r.body.audit || []).filter(function (e) {
@@ -1287,7 +1296,7 @@ function pageCountOf(text) {
 async function everyListedApplication(b) {
   log.debug("Entering everyListedApplication().");
   const first = await b.draw("/portal/applications");
-  assert.strictEqual(first.status, 200,
+  assert.strictEqual(first.status, HttpStatus.OK,
     "the applications page answered " + first.status + " " +
     String(first.text).slice(0, 200));
   const pages = pageCountOf(first.text);
@@ -1295,7 +1304,7 @@ async function everyListedApplication(b) {
   let text = first.text;
   for (let at = 2; at <= pages; at += 1) {
     const next = await b.draw("/portal/applications", { page: at });
-    assert.strictEqual(next.status, 200,
+    assert.strictEqual(next.status, HttpStatus.OK,
       "page " + at + " of the applications list answered " + next.status);
     names = names.concat(listedApplications(next.text));
     text += next.text;
@@ -1341,25 +1350,25 @@ async function theApplicationsPageIsDecidedByThePolicy() {
     { identifier: "portal-probe-open-" + stamp, name: openName,
       protocols: ["oauth2", "oidc"],
       fields: { appHomePageUrl: openHome } });
-  assert.ok(r.status === 200 && r.body && r.body.ok,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok,
     "creating the open application answered " + r.status + " " +
     String(r.raw).slice(0, 300));
   r = await post("/applications/create",
     { identifier: "portal-probe-narrowed-" + stamp, name: narrowedName,
       protocols: ["saml2"], fields: { appRequiredRole: [role] } });
-  assert.ok(r.status === 200 && r.body && r.body.ok,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok,
     "creating the narrowed application answered " + r.status + " " +
     String(r.raw).slice(0, 300));
   r = await post("/applications/create",
     { identifier: "portal-probe-nowhere-" + stamp, name: nowhereName,
       protocols: ["oauth2"] });
-  assert.ok(r.status === 200 && r.body && r.body.ok,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok,
     "creating the application with no home page answered " + r.status + " " +
     String(r.raw).slice(0, 300));
   r = await post("/applications/create",
     { identifier: "portal-probe-ssf-" + stamp,
       name: "Portal Probe Receiver " + stamp, protocols: ["ssf"] });
-  assert.ok(r.status === 200 && r.body && r.body.ok,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok,
     "creating the Shared Signals receiver answered " + r.status + " " +
     String(r.raw).slice(0, 300));
 
@@ -1380,7 +1389,7 @@ async function theApplicationsPageIsDecidedByThePolicy() {
     const page = await b.draw(path);
     check(path + " (" + label + ") is drawn for the person signed in, from " +
           "its operation", function () {
-      assert.strictEqual(page.status, 200,
+      assert.strictEqual(page.status, HttpStatus.OK,
         path + " answered " + page.status + " " +
         JSON.stringify(page.json).slice(0, 200));
       assert.ok(page.text.length > 0, path + " drew nothing");
@@ -1455,7 +1464,7 @@ async function theApplicationsPageIsDecidedByThePolicy() {
       attribute: "appHomePageUrl", value: "javascript:alert(1)" });
   check("a home page that is not http or https is REFUSED where it is written",
     function () {
-      assert.strictEqual(refused.status, 400,
+      assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST,
         "setting a javascript: home page answered " + refused.status +
         " rather than refusing it. " + String(refused.raw).slice(0, 300));
       assert.ok(/http/.test(String(refused.raw)),
@@ -1479,7 +1488,7 @@ async function theApplicationsPageIsDecidedByThePolicy() {
   const countersBefore = await issuanceCounters();
   const auditBefore = await issuanceAuditRows();
   const again = await b.draw("/portal/applications");
-  assert.strictEqual(again.status, 200,
+  assert.strictEqual(again.status, HttpStatus.OK,
     "the applications page answered " + again.status + " on a second load.");
   const countersAfter = await issuanceCounters();
   const auditAfter = await issuanceAuditRows();
@@ -1505,12 +1514,12 @@ async function theApplicationsPageIsDecidedByThePolicy() {
   // ------------------------------------------------------------------
   r = await post("/roles/create-role",
     { role: role, description: "created by sts_portal_sessions.js" });
-  assert.ok(r.status === 200 && r.body && r.body.ok,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok,
     "creating the role answered " + r.status + " " +
     String(r.raw).slice(0, 300));
   r = await post("/roles/add-member",
                  { role: role, kind: "user", member: who });
-  assert.ok(r.status === 200 && r.body && r.body.ok,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok,
     "granting the role answered " + r.status + " " +
     String(r.raw).slice(0, 300));
 
@@ -1538,7 +1547,7 @@ async function theApplicationsPageIsDecidedByThePolicy() {
   check("a page number past the end is CLAMPED to the last real page rather " +
         "than answering an empty table — a bookmark to page 40 of a list " +
         "that has shrunk to three is not an error", function () {
-      assert.strictEqual(clamped.status, 200,
+      assert.strictEqual(clamped.status, HttpStatus.OK,
         "?page=9999 answered " + clamped.status);
       assert.ok(listedApplications(clamped.text).length > 0,
         "?page=9999 drew an empty table.");
@@ -1547,7 +1556,7 @@ async function theApplicationsPageIsDecidedByThePolicy() {
                                { page: "not-a-number" });
   check("and a `page` that is not a number is refused as a BAD SHAPE by the " +
         "validator rather than being parsed by the handler", function () {
-      assert.strictEqual(badPage.status, 400,
+      assert.strictEqual(badPage.status, HttpStatus.BAD_REQUEST,
         "?page=not-a-number answered " + badPage.status);
     });
 
@@ -1561,9 +1570,10 @@ async function theApplicationsPageIsDecidedByThePolicy() {
   check("naming somebody else in every parameter this page could plausibly " +
         "have read changes nothing: it is drawn for the session's own person",
     function () {
-      assert.ok(nominated.status === 200 || nominated.status === 400,
+      assert.ok(nominated.status === HttpStatus.OK || nominated
+        .status === HttpStatus.BAD_REQUEST,
         "it answered " + nominated.status);
-      if (nominated.status === 200) {
+      if (nominated.status === HttpStatus.OK) {
         // DRAWN FOR THE TOKEN'S PERSON (#568): the page is its cards, the
         // name is in the frame, so what shows whose list this is is the
         // application only `who` was just granted the role for.

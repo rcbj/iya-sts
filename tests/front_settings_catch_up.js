@@ -41,6 +41,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'front_settings_catch_up',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -98,7 +99,7 @@ async function checkMarking(t, worker, pool) {
   const explicit = await answerOnce(function (req, res) {
     RequestWorker.markSettingsAnswer(res, store);
     gen++;
-    res.writeHead(201, { 'content-type': 'text/plain' });
+    res.writeHead(HttpStatus.CREATED, { 'content-type': 'text/plain' });
     res.end('ok');
   });
   t.check(explicit['x-sts-pool-settings'] === '1' &&

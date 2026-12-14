@@ -27,6 +27,7 @@ const authnSignin = require("./authn_signin.js");
 const consentScreen = require("./consent_screen.js");
 const portal = require("./portal_signin.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -120,7 +121,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -206,7 +207,7 @@ function browser() {
 
 function atClient(r) {
   log.debug("Entering atClient().");
-  if (!(r.status === 302 || r.status === 303) ||
+  if (!(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) ||
       !urls.isAt(r.location, REDIRECT)) {
     log.debug("Leaving atClient(). Not at the client.");
     return null;
@@ -236,12 +237,13 @@ async function signIn(b, location) {
 async function authorize(b, params) {
   log.debug("Entering authorize().");
   let r = await b.go("GET", "/oauth2/authorize?" + form(params));
-  if ((r.status === 302 || r.status === 303) &&
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
       /\/authn\/login/.test(r.location)) {
     const signed = await signIn(b, r.location);
     r = await b.go("GET", signed.location);
   }
-  if ((r.status === 302 || r.status === 303) && r.location &&
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) && r
+    .location &&
       !urls.isAt(r.location, REDIRECT)) {
     const settled = await consentScreen.settleAuthorization({
       base: realmBase(), location: r.location, cookie: jarHeader(b) });
@@ -283,7 +285,8 @@ async function test() {
   const discovery = await call("GET",
     realmBase() + "/.well-known/openid-configuration");
   check("discovery lists claims_locales_supported, en-US first", function () {
-    assert.strictEqual(discovery.status, 200, discovery.text.slice(0, 200));
+    assert.strictEqual(discovery.status, HttpStatus.OK, discovery.text.slice(0,
+      200));
     const tags = discovery.json.claims_locales_supported;
     assert.ok(Array.isArray(tags) && tags[0] === "en-US",
               JSON.stringify(tags));
@@ -318,7 +321,8 @@ async function test() {
     { user: WHO, claim: "name", locale: "!!!", value: "x" });
   check("a tag that is not well-formed is a 400 and stores nothing",
         function () {
-    assert.strictEqual(bad.status, 400, bad.text.slice(0, 300));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, bad.text.slice(0,
+      300));
     assert.ok((bad.json.errors || []).join(" ")
       .indexOf("not well-formed") >= 0, bad.text.slice(0, 300));
   });
@@ -419,7 +423,7 @@ async function test() {
     log.debug("Caught in test(): " + ((e && e.message) || e));
     tokenJson = null;
   }
-  assert.strictEqual(tokenReply.status, 200, tokenText.slice(0, 400));
+  assert.strictEqual(tokenReply.status, HttpStatus.OK, tokenText.slice(0, 400));
   const access = decode(tokenJson.access_token);
   const idt = decode(tokenJson.id_token);
   check("the access token carries claims_locales and the ID Token does not",
@@ -448,20 +452,20 @@ async function test() {
   const info = await userinfo("");
   check("UserInfo uses the language the authorization request asked for",
         function () {
-    assert.strictEqual(info.status, 200, info.text.slice(0, 300));
+    assert.strictEqual(info.status, HttpStatus.OK, info.text.slice(0, 300));
     assert.strictEqual(info.json.family_name, FR);
     assert.strictEqual(info.json["family_name#fr"], undefined);
   });
   const over = await userinfo("?claims_locales=ja-Kana-JP");
   check("a UserInfo claims_locales overrides the token", function () {
-    assert.strictEqual(over.status, 200, over.text.slice(0, 300));
+    assert.strictEqual(over.status, HttpStatus.OK, over.text.slice(0, 300));
     assert.strictEqual(over.json.family_name, JA);
     assert.strictEqual(over.json["family_name#ja-Kana-JP"], undefined);
   });
   const empty = await userinfo("?claims_locales=");
   check("an empty UserInfo claims_locales overrides the token too",
         function () {
-    assert.strictEqual(empty.status, 200, empty.text.slice(0, 300));
+    assert.strictEqual(empty.status, HttpStatus.OK, empty.text.slice(0, 300));
     assert.notStrictEqual(empty.json.family_name, FR);
     assert.strictEqual(empty.json["family_name#fr"], undefined);
   });
@@ -471,7 +475,7 @@ async function test() {
   const listed = await signed.api("GET", "/account-api/localized-claims");
   check("the account API reads the signed-in person's languages",
         function () {
-    assert.strictEqual(listed.status, 200, listed.text.slice(0, 300));
+    assert.strictEqual(listed.status, HttpStatus.OK, listed.text.slice(0, 300));
     assert.strictEqual(listed.json.claims.family_name.fr, FR);
     assert.ok((listed.json.offered || []).indexOf("en-US") >= 0,
               JSON.stringify(listed.json.offered));
@@ -479,7 +483,7 @@ async function test() {
   const saved = await signed.api("POST", "/account-api/localized-claims",
     { claim: "nickname", locale: "fr", value: NICK });
   check("the account API stores one cell for that person", function () {
-    assert.strictEqual(saved.status, 200, saved.text.slice(0, 300));
+    assert.strictEqual(saved.status, HttpStatus.OK, saved.text.slice(0, 300));
     assert.strictEqual(saved.json.ok, true);
   });
   const after = await signed.api("GET", "/account-api/localized-claims");
@@ -492,7 +496,8 @@ async function test() {
     { claim: "nickname", locale: "!!!", value: "x" });
   check("the account API refuses a tag that is not well-formed",
         function () {
-    assert.strictEqual(accountBad.status, 400, accountBad.text.slice(0, 300));
+    assert.strictEqual(accountBad.status, HttpStatus.BAD_REQUEST, accountBad
+      .text.slice(0, 300));
     assert.ok((accountBad.json.errors || []).join(" ")
       .indexOf("not well-formed") >= 0, accountBad.text.slice(0, 300));
   });

@@ -51,6 +51,7 @@ const nobleDsa = require('@noble/post-quantum/ml-dsa.js');
 
 const log = require('bunyan').createLogger({ name: 'pq_signing_choices',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -395,7 +396,7 @@ function childMain() {
     let r = await issue();
     const accessAlg = r.json && hdr(r.json.access_token).alg;
     const defaultInner = r.json && rt.open(r.json.refresh_token);
-    note(r.status === 200 && hdr(defaultInner).alg === accessAlg,
+    note(r.status === HttpStatus.OK && hdr(defaultInner).alg === accessAlg,
          'D1. by default the inner JWS is signed with the access token\'s ' +
          'algorithm, as before', r.status + ' ' + accessAlg + ' / ' +
          (defaultInner && hdr(defaultInner).alg));
@@ -422,7 +423,8 @@ function childMain() {
       const innerHeader = inner ? hdr(inner) : {};
       const published = innerHeader.kid ? await keyFor(innerHeader.kid) : null;
       const verified = published ? independent(inner, published) : false;
-      note(r.status === 200 && outer.alg === one[1] && outer.cty === 'JWT' &&
+      note(r.status === HttpStatus.OK && outer.alg === one[1] && outer
+        .cty === 'JWT' &&
            innerHeader.alg === one[0] && !!published &&
            published.alg === one[0] && verified !== false,
            'D2. ' + one[0] + ' inside ' + one[1] + '/' + one[2] + ': the ' +
@@ -433,7 +435,7 @@ function childMain() {
            JSON.stringify(innerHeader) + ' published=' + !!published +
            ' verified=' + verified);
       const redeemed = refresh ? await redeem(refresh) : { status: 0 };
-      note(redeemed.status === 200 && redeemed.json &&
+      note(redeemed.status === HttpStatus.OK && redeemed.json &&
            hdr(rt.open(redeemed.json.refresh_token)).alg === one[0],
            'D3. and the refresh grant redeems it, handing back one signed ' +
            'the same way', redeemed.status + ' ' +
@@ -448,7 +450,7 @@ function childMain() {
     set('oauth2.refreshTokenEncryptionAlg', 'A256KW');
     set('oauth2.refreshTokenEncryptionEnc', 'A256GCM');
     const old = previous ? await redeem(previous) : { status: 0 };
-    note(old.status === 200 && old.json &&
+    note(old.status === HttpStatus.OK && old.json &&
          hdr(rt.open(old.json.refresh_token)).alg === 'ES256',
          'D4. an ML-DSA-65 refresh token issued before the choice changed ' +
          'to ES256 still redeems, and its successor is ES256',
@@ -459,7 +461,7 @@ function childMain() {
     set('keys.postQuantumSigning', false);
     r = await issue();
     const offAlg = r.json ? hdr(rt.open(r.json.refresh_token)).alg : '';
-    note(r.status === 200 && offAlg && !/ML-DSA/.test(offAlg),
+    note(r.status === HttpStatus.OK && offAlg && !/ML-DSA/.test(offAlg),
          'D5. with keys.postQuantumSigning off an ML-DSA choice signs with ' +
          'the realm\'s default instead', r.status + ' ' + offAlg);
     config.clearOverride('keys.postQuantumSigning');
@@ -500,7 +502,8 @@ function childMain() {
       const innerHeader = inner ? hdr(inner) : {};
       const published = innerHeader.kid ? await keyFor(innerHeader.kid) : null;
       const verified = published ? independent(inner, published) : false;
-      note(r.status === 200 && outer.alg === one[1] && outer.enc === one[2] &&
+      note(r.status === HttpStatus.OK &&
+           outer.alg === one[1] && outer.enc === one[2] &&
            outer.cty === 'JWT' && innerHeader.alg === one[0] &&
            !!published && published.alg === one[0] && verified === true,
            'D6b. the named server seals ' + one[0] + ' inside ' + one[1] +
@@ -513,13 +516,13 @@ function childMain() {
           grant_type: 'refresh_token', refresh_token: refresh }, client))
         : { status: 0, text: '' };
       const nextOuter = redeemed.json ? hdr(redeemed.json.refresh_token) : {};
-      note(redeemed.status === 200 && nextOuter.alg === one[1] &&
+      note(redeemed.status === HttpStatus.OK && nextOuter.alg === one[1] &&
            hdr(rt.open(redeemed.json.refresh_token)).alg === one[0],
            'D6c. and it redeems there, its successor sealed the same way',
            redeemed.status + ' ' + String(redeemed.text).slice(0, 160));
     }
     const atRealm = await issue();
-    note(atRealm.status === 200 &&
+    note(atRealm.status === HttpStatus.OK &&
          hdr(atRealm.json.refresh_token).alg === 'A256KW' &&
          hdr(atRealm.json.refresh_token).enc === 'A256GCM',
          'D6d. while the realm\'s own server still seals A256KW / A256GCM',
@@ -534,23 +537,25 @@ function childMain() {
     set('oauth2.accessTokenStatusListSigningAlg', 'ML-DSA-65');
     const list = await request(port, 'GET',
                                '/status-lists/access-tokens');
-    const listHeader = list.status === 200 ? hdr(list.text) : {};
+    const listHeader = list.status === HttpStatus.OK ? hdr(list.text) : {};
     const listKey = listHeader.kid ? await keyFor(listHeader.kid) : null;
-    note(list.status === 200 && listHeader.alg === 'ML-DSA-65' && listKey &&
+    note(list.status === HttpStatus.OK && listHeader.alg === 'ML-DSA-65' &&
+         listKey &&
          independent(list.text.trim(), listKey) === true,
          'D7. the status list is signed ML-DSA-65, by the key its kid names ' +
          'in /oauth2/jwks, verified by noble',
          list.status + ' ' + JSON.stringify(listHeader));
     const cwt = await request(port, 'GET', '/status-lists/access-tokens',
       null, { accept: 'application/statuslist+cwt' });
-    note(cwt.status === 200, 'D8. and the CWT form is served under it',
+    note(cwt.status === HttpStatus.OK,
+         'D8. and the CWT form is served under it',
          cwt.status + ' ' + String(cwt.text).slice(0, 120));
     config.clearOverride('oauth2.accessTokenStatusListSigningAlg');
 
     // D9. GNAP: GET /gnap/keys names what signs, default and chosen.
     let keys = await request(port, 'GET', '/gnap/keys');
     const defaultGnap = keys.json && keys.json.jwt;
-    note(keys.status === 200 && defaultGnap && defaultGnap.kid &&
+    note(keys.status === HttpStatus.OK && defaultGnap && defaultGnap.kid &&
          !!(await keyFor(defaultGnap.kid)),
          'D9. GET /gnap/keys names the realm default and a kid in ' +
          '/oauth2/jwks', keys.status + ' ' + JSON.stringify(defaultGnap));
@@ -622,7 +627,10 @@ function checkEndpoints(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', PQ_ROOT: ROOT,
         PQ_OUT: out,
         PQ_NOBLE: require.resolve('@noble/post-quantum/ml-dsa.js') }),

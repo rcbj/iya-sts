@@ -300,7 +300,8 @@
     log.debug("Entering renderResult().");
     into.textContent = '';
     var head = add(into, el('div', 'resulthead'));
-    var cls = status >= 200 && status < 300 ? 'ok'
+    var cls = status >= HttpStatus.OK && status < HttpStatus.MULTIPLE_CHOICES ?
+      'ok'
             : (status === 0 ? 'err' : 'bad');
     add(head, el('span', 'status ' + cls, status === 0 ? 'failed' : status));
     add(head, el('span', 'ms', ms + ' ms'));
@@ -641,3 +642,4 @@
       add(root, el('pre', 'body', SPEC_URL + '\n\n' + String(error)));
     });
 }());
+const HttpStatus = require('../common/http_status');

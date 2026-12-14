@@ -44,6 +44,7 @@ const RiskUploadQuota = require('../risk/risk_upload_quota');
 
 const log = require('bunyan').createLogger({ name: 'user_upload_quotas',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'user-upload-quotas-'));
 
@@ -183,7 +184,7 @@ async function partA(t) {
   t.check(one.ok && two.ok, 'A8. two uploads of one person are admitted',
           JSON.stringify([one, two]));
   t.check(!three.ok && three.code === 'STS-RISK-0059' &&
-          three.status === 429,
+          three.status === HttpStatus.TOO_MANY_REQUESTS,
           'A9. the third in progress is refused STS-RISK-0059, 429',
           JSON.stringify(three));
   t.equal(JSON.stringify(q.heldInMemory('r1', 'ada')),
@@ -324,7 +325,7 @@ async function partC(t) {
   const q = quotaOver(shared, time);
   const refused = await q.acquire('ada', 10);
   t.check(!refused.ok && refused.code === 'STS-RISK-0060' &&
-          refused.status === 503,
+          refused.status === HttpStatus.SERVICE_UNAVAILABLE,
           'C1. a shared store that cannot be asked refuses the upload ' +
           '(STS-RISK-0060)', JSON.stringify(refused));
   log.debug("Leaving partC().");
@@ -391,7 +392,8 @@ async function partD(t) {
     const held = await quota.acquire('quota-test', 10);
     const refused = await uploader.receiveRaw(apiRequest(
       Buffer.from('# D1\n198.18.0.1\n'), fields), apiDoor());
-    t.check(refused.status === 429 && refused.code === 'STS-RISK-0059' &&
+    t.check(refused.status === HttpStatus.TOO_MANY_REQUESTS && refused
+      .code === 'STS-RISK-0059' &&
             refused.close === true && uploadsIn().length === 0,
             'D1. an upload past the person\'s uploads in progress is ' +
             'refused 429 STS-RISK-0059 and nothing is stored',
@@ -401,7 +403,7 @@ async function partD(t) {
     await quota.release(held.lease);
     const admitted = await uploader.receiveRaw(apiRequest(
       Buffer.from('# D3\n198.18.0.2\n198.18.0.3\n'), fields), apiDoor());
-    t.check(admitted.status === 202,
+    t.check(admitted.status === HttpStatus.ACCEPTED,
             'D3. below the quota the upload is admitted',
             JSON.stringify(admitted));
     const released = await eventually(function () {
@@ -412,7 +414,7 @@ async function partD(t) {
             JSON.stringify(quota.heldInMemory('r1', 'quota-test')));
     const empty = await uploader.receiveRaw(apiRequest(Buffer.alloc(0),
       fields), apiDoor());
-    t.check(empty.status === 400 &&
+    t.check(empty.status === HttpStatus.BAD_REQUEST &&
             quota.heldInMemory('r1', 'quota-test').count === 0,
             'D5. an upload refused after it was admitted (an empty file) ' +
             'gives its lease back', JSON.stringify([empty,

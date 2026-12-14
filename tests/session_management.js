@@ -44,6 +44,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'session_management',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -405,17 +406,18 @@ function childMain() {
 
     // --- off: nothing ------------------------------------------------------
     let r = await request(port, 'GET', sm.IFRAME_PATH);
-    note(r.status === 404 && /oauth2\.sessionManagement/.test(r.text) &&
+    note(r.status === HttpStatus.NOT_FOUND && /oauth2\.sessionManagement/.test(r
+      .text) &&
            !/Cannot GET/.test(r.text),
          '3a. off (the default), the OP iframe is a 404 naming the setting, ' +
          'not Express\'s', r.status + ' ' + r.text.slice(0, 120));
     // #1297: the script is inline; its old sibling path is routed by nobody.
     r = await request(port, 'GET', '/oauth2/check_session.js');
-    note(r.status === 404 && /Cannot GET/.test(r.text),
+    note(r.status === HttpStatus.NOT_FOUND && /Cannot GET/.test(r.text),
          '3a. and /oauth2/check_session.js is not routed at all (#1297)',
          r.status + ' ' + r.text.slice(0, 120));
     r = await request(port, 'GET', '/.well-known/openid-configuration');
-    note(r.status === 200 && r.json &&
+    note(r.status === HttpStatus.OK && r.json &&
            r.json.check_session_iframe === undefined,
          '3a. and discovery does not name it');
     let flow = await signIn('sm-alice');
@@ -440,7 +442,7 @@ function childMain() {
       return found.length === 1 ? found[0].slice(name.length + 1) : null;
     };
     const ancestors = directive('frame-ancestors') || '';
-    note(r.status === 200 && urls.holds(ancestors.split(' '), RP) &&
+    note(r.status === HttpStatus.OK && urls.holds(ancestors.split(' '), RP) &&
            ancestors.indexOf('*') < 0 && ancestors.indexOf("'none'") < 0 &&
            directive('base-uri') === "'none'" &&
            directive('default-src') === "'none'" &&
@@ -570,7 +572,10 @@ function inAChild(t) {
   // with ONE session — the OP iframe's
   // one-session script.
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', 'const fs = require("fs");\n(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n' + 'const fs = require("fs");\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', SM_ROOT: ROOT, SM_OUT: out,
                            STS_AUTHN_MULTIPLE_ACCOUNTS: 'false' }),

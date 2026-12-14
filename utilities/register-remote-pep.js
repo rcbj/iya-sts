@@ -80,6 +80,7 @@ const net = require('net');
 const tls = require('tls');
 const crypto = require('crypto');
 const childProcess = require('child_process');
+const HttpStatus = require('../common/http_status');
 
 const log = {
   debug: function (message) {
@@ -497,7 +498,8 @@ async function findToken(opts, origin, prefix, tlsOptions) {
     log.debug("Caught in findToken(): " + ((e && e.message) || e));
     answer = { status: 0, body: null, text: String((e && e.message) || e) };
   }
-  if (answer.status !== 200 || !answer.body || !answer.body.access_token) {
+  if (answer.status !== HttpStatus.OK || !answer.body || !answer.body
+    .access_token) {
     log.debug("Leaving findToken(). Refused.");
     throw new StepError('Getting a management API token',
       'the token endpoint refused ' + client + ': ' + refusalOf(answer),
@@ -576,7 +578,7 @@ function settingIn(node, key) {
 async function readEntry(api, name) {
   log.debug("Entering readEntry(). " + name);
   const answer = await api.get('/users?user=' + encodeURIComponent(name));
-  if (answer.status !== 200 || !answer.body) {
+  if (answer.status !== HttpStatus.OK || !answer.body) {
     log.debug("Leaving readEntry(). Refused.");
     throw new StepError('Reading the PEP\'s entry', refusalOf(answer),
       'GET /admin-api/users?user=' + name + ' must answer; check the token ' +
@@ -667,21 +669,22 @@ async function preflight(api, opts, where) {
   const step = 'Checking the token and the realm';
   const peps = await api.get('/xacml/peps?pep=' +
                              encodeURIComponent(opts.name));
-  if (peps.status === 401 || peps.status === 403) {
+  if (peps.status === HttpStatus.UNAUTHORIZED || peps
+    .status === HttpStatus.FORBIDDEN) {
     log.debug("Leaving preflight(). Token refused.");
     throw new StepError(step, refusalOf(peps), 'Give a management API ' +
       'token carrying admin:read and admin:write, audienced to ' +
       where.origin + '/admin-api (a default-realm token works under every ' +
       'realm\'s prefix): docs/v1.2.0/management-api.md, Getting a token.');
   }
-  if (peps.status === 404) {
+  if (peps.status === HttpStatus.NOT_FOUND) {
     log.debug("Leaving preflight(). No such realm.");
     throw new StepError(step, refusalOf(peps), (opts.realm
       ? 'There is no realm "' + opts.realm + '" at ' + where.origin +
         '. GET /admin-api/realms lists them.'
       : 'Check --url: nothing answers /admin-api there.'));
   }
-  if (peps.status !== 200 || !peps.body) {
+  if (peps.status !== HttpStatus.OK || !peps.body) {
     log.debug("Leaving preflight(). Not answered.");
     throw new StepError(step, refusalOf(peps), 'Check --url, the ' +
       'service\'s certificate (--ca) and that the service is up.');
@@ -693,7 +696,7 @@ async function preflight(api, opts, where) {
       'roles.remotePepGroup')) || 'remote-peps');
   }
   const groups = await api.get('/groups?q=' + encodeURIComponent(group));
-  if (groups.status !== 200 || !groups.body) {
+  if (groups.status !== HttpStatus.OK || !groups.body) {
     log.debug("Leaving preflight(). Groups unread.");
     throw new StepError(step, refusalOf(groups), 'GET /admin-api/groups ' +
       'must answer for this token.');
@@ -750,11 +753,12 @@ async function ensureIdentity(api, opts, facts) {
                     description: 'remote XACML PEP ' + opts.name +
                                  ', registered by register-remote-pep.js' }
     }, owners.length ? { serviceAccount: true, owners: owners } : {}));
-    if (made.status === 400 && made.body && made.body.existing) {
+    if (made.status === HttpStatus.BAD_REQUEST && made.body && made.body
+      .existing) {
       // THE DIRECTORY HAS IT though the read above did not say so: the
       // create's refusal names the entry, which is the answer wanted.
       report(step1, 'exists (' + made.body.existing.dn + '); skipped.');
-    } else if (made.status !== 200 || !made.body || !made.body.ok) {
+    } else if (made.status !== HttpStatus.OK || !made.body || !made.body.ok) {
       log.debug("Leaving ensureIdentity(). Create refused.");
       throw new StepError(step1, refusalOf(made), owners.length
         ? 'Check that the owner(s) ' + owners.join(', ') + ' exist in ' +
@@ -775,7 +779,7 @@ async function ensureIdentity(api, opts, facts) {
   } else {
     const joined = await api.post('/groups/add-member',
                                   { group: facts.group, member: opts.name });
-    if (joined.status !== 200 || !joined.body || !joined.body.ok) {
+    if (joined.status !== HttpStatus.OK || !joined.body || !joined.body.ok) {
       log.debug("Leaving ensureIdentity(). Join refused.");
       throw new StepError(step2, refusalOf(joined), 'Add ' + opts.name +
         ' to ' + facts.group + ' on the console (Directory -> Groups) and ' +
@@ -820,7 +824,7 @@ async function ensureIdentity(api, opts, facts) {
   }
   const set = await api.post('/users/set-service-account',
     { user: opts.name, serviceAccount: true, owners: owners });
-  if (set.status !== 200 || !set.body || !set.body.ok) {
+  if (set.status !== HttpStatus.OK || !set.body || !set.body.ok) {
     log.debug("Leaving ensureIdentity(). Not made one.");
     throw new StepError(step3, refusalOf(set), 'Check the owner(s) ' +
       owners.join(', ') + ', or make it one on the person\'s Service ' +
@@ -906,7 +910,7 @@ async function ensureCredential(api, opts, entry) {
   const answer = await api.post('/xacml/issue-pep-credential',
     Object.assign({ name: opts.name, csr: made.csrPem },
                   opts.revokePrevious ? { revokePrevious: true } : {}));
-  if (answer.status !== 200 || !answer.body || !answer.body.ok) {
+  if (answer.status !== HttpStatus.OK || !answer.body || !answer.body.ok) {
     log.debug("Leaving ensureCredential(). Refused.");
     throw new StepError(step, refusalOf(answer), 'The key and its request ' +
       'are in ' + opts.out + '; nothing was registered. Fix what the ' +
@@ -946,7 +950,7 @@ async function ensureCluster(api, opts) {
   }
   const step = '5. Cluster ' + opts.cluster;
   const listed = await api.get('/xacml/pep-clusters');
-  if (listed.status !== 200 || !listed.body) {
+  if (listed.status !== HttpStatus.OK || !listed.body) {
     log.debug("Leaving ensureCluster(). Unread.");
     throw new StepError(step, refusalOf(listed), 'GET ' +
       '/admin-api/xacml/pep-clusters must answer for this token.');
@@ -987,7 +991,7 @@ async function ensureCluster(api, opts) {
   if (!exists) {
     const made = await api.post('/xacml/create-pep-cluster',
                                 { cluster: opts.cluster });
-    if (made.status !== 200 || !made.body || !made.body.ok) {
+    if (made.status !== HttpStatus.OK || !made.body || !made.body.ok) {
       log.debug("Leaving ensureCluster(). Not created.");
       throw new StepError(step, refusalOf(made), 'Create it on the ' +
         'console (XACML -> PEP clusters) and run this again.');
@@ -995,7 +999,7 @@ async function ensureCluster(api, opts) {
   }
   const joined = await api.post('/xacml/add-pep-cluster-member',
                                 { cluster: opts.cluster, pep: opts.name });
-  if (joined.status !== 200 || !joined.body || !joined.body.ok) {
+  if (joined.status !== HttpStatus.OK || !joined.body || !joined.body.ok) {
     log.debug("Leaving ensureCluster(). Not joined.");
     throw new StepError(step, refusalOf(joined), 'Add it on the cluster\'s ' +
       'Members tab, or with POST /admin-api/xacml/add-pep-cluster-member.');
@@ -1135,7 +1139,7 @@ function attributeValues(entry, attribute) {
  */
 function requireOk(step, answer, next) {
   log.debug("Entering requireOk().");
-  if (!answer || answer.status !== 200 || !answer.body ||
+  if (!answer || answer.status !== HttpStatus.OK || !answer.body ||
       answer.body.ok === false) {
     log.debug("Leaving requireOk(). Refused.");
     throw new StepError(step, refusalOf(answer), next);
@@ -1268,7 +1272,7 @@ async function ensurePepRole(api, step, spec, dryRun) {
   log.debug("Entering ensurePepRole().");
   const listed = await api.get('/roles?role=' +
                                 encodeURIComponent(spec.role));
-  if (listed.status !== 200 || !listed.body) {
+  if (listed.status !== HttpStatus.OK || !listed.body) {
     log.debug("Leaving ensurePepRole(). Unread.");
     throw new StepError(step, refusalOf(listed), 'GET /admin-api/roles ' +
       'must answer for this token.');
@@ -1311,7 +1315,7 @@ async function ensurePepApplication(api, step, spec, callbacks, dryRun) {
   log.debug("Entering ensurePepApplication().");
   const got = await api.get('/applications?application=' +
                              encodeURIComponent(spec.app));
-  if (got.status !== 200 || !got.body) {
+  if (got.status !== HttpStatus.OK || !got.body) {
     log.debug("Leaving ensurePepApplication(). Unread.");
     throw new StepError(step, refusalOf(got), 'GET /admin-api/' +
       'applications must answer for this token.');
@@ -1415,7 +1419,7 @@ async function grantPepSignalRoles(api, step, spec) {
   for (let r = 0; r < PEP_APP_SIGNAL_ROLES.length; r++) {
     const name = PEP_APP_SIGNAL_ROLES[r];
     const listed = await api.get('/roles?role=' + encodeURIComponent(name));
-    if (listed.status !== 200 || !listed.body || !listed.body.role ||
+    if (listed.status !== HttpStatus.OK || !listed.body || !listed.body.role ||
         !listed.body.role.found) {
       log.debug("Leaving grantPepSignalRoles(). No role " + name + ".");
       throw new StepError(step, refusalOf(listed), 'The realm has no role ' +
@@ -1428,7 +1432,7 @@ async function grantPepSignalRoles(api, step, spec) {
     const added = await api.post('/roles/add-member', {
       role: name, kind: 'application', member: spec.app
     });
-    if (!added || added.status !== 200 || !added.body ||
+    if (!added || added.status !== HttpStatus.OK || !added.body ||
         added.body.ok === false) {
       log.debug("Leaving grantPepSignalRoles(). Not added to " + name + ".");
     }
@@ -1551,7 +1555,7 @@ async function ensurePepApp(api, opts) {
   const step = '8. The ' + spec.path + ' path';
   const listed = await api.get('/xacml/pep-clusters?cluster=' +
                                 encodeURIComponent(opts.cluster));
-  if (listed.status !== 200 || !listed.body) {
+  if (listed.status !== HttpStatus.OK || !listed.body) {
     log.debug("Leaving ensurePepApp(). Unread.");
     throw new StepError(step, refusalOf(listed), 'GET /admin-api/xacml/' +
       'pep-clusters must answer for this token.');
@@ -1658,7 +1662,7 @@ async function ensureListener(api, opts, row) {
   }
   const answer = await api.post('/xacml/issue-pep-certificate', {
     name: opts.name, dnsNames: opts.httpsDns, ipAddresses: opts.httpsIp });
-  if (answer.status !== 200 || !answer.body || !answer.body.ok) {
+  if (answer.status !== HttpStatus.OK || !answer.body || !answer.body.ok) {
     log.debug("Leaving ensureListener(). Refused.");
     throw new StepError(step, refusalOf(answer), 'Issue it on the PEP\'s ' +
       'Listener tab, or fix what the refusal names and run this again.');

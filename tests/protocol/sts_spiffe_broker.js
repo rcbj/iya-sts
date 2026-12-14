@@ -77,6 +77,7 @@ const grpc = require("@grpc/grpc-js");
 const protoLoader = require("@grpc/proto-loader");
 const testCa = require("./outbound_test_ca.js");
 const { declineToRun } = require("./expectation.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -147,7 +148,7 @@ async function call(method, url, body) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200, what + ": " + r.status + " " +
+  assert.ok(r.status === HttpStatus.OK, what + ": " + r.status + " " +
             r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r;
@@ -376,14 +377,14 @@ async function oneRealm(o) {
                  { id: "not-a-spiffe-id", referenceTypes: ["pid"] });
   check(o.mode + ": a broker that is not a SPIFFE ID is refused",
         function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
   });
   r = await call("POST", api + "/spiffe/brokers/set",
                  { id: "spiffe://" + BROKER_TD + "/broker",
                    referenceTypes: [] });
   check(o.mode + ": a broker allowed no reference type is refused",
         function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
   });
   await ok(api + "/spiffe/brokers/set",
            { id: "spiffe://" + BROKER_TD + "/broker",
@@ -629,7 +630,7 @@ async function test() {
   log.info("Driving the SPIFFE Broker API at " + base + "; the fake kubelet " +
            "is on " + HOST);
   const probe = await call("GET", base + "/admin-api/spiffe/brokers");
-  if (probe.status === 404) {
+  if (probe.status === HttpStatus.NOT_FOUND) {
     declineToRun(log, "this environment does not publish " +
                  "/admin-api/spiffe/brokers");
     return;

@@ -34,6 +34,7 @@ const https = require('https');
 const nodeCrypto = require('crypto');
 const os = require('os');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_AUTHZEN_EXTERNAL_CHILD';
@@ -128,7 +129,7 @@ function harness(Ctor, over) {
         return Promise.resolve(reply(url, options));
       }
       return Promise.resolve(reply || {
-        ok: true, status: 200, kind: '', why: '', body: '{}' });
+        ok: true, status: HttpStatus.OK, kind: '', why: '', body: '{}' });
     }
   });
   log.debug("Leaving harness().");
@@ -147,7 +148,7 @@ function permit(body, tweak) {
     return one;
   });
   log.debug("Leaving permit().");
-  return { ok: true, status: 200, kind: '', why: '',
+  return { ok: true, status: HttpStatus.OK, kind: '', why: '',
            body: JSON.stringify({ evaluations: evaluations }) };
 }
 
@@ -291,7 +292,7 @@ async function unitFindings() {
     });
     const badOut = await bad.pdp.consult(workedInput());
     note(rows, badOut.ok === false && badOut.code === 'STS-AUTHZEN-0123' &&
-         badOut.status === 503 &&
+         badOut.status === HttpStatus.SERVICE_UNAVAILABLE &&
          badOut.error === 'temporarily_unavailable' &&
          badOut.description === FAULT && bad.calls.length === 0 &&
          bad.reads.length === 0 &&
@@ -396,7 +397,8 @@ async function unitFindings() {
   });
   const refusedOut = await refused.pdp.consult(workedInput());
   note(rows, refusedOut.ok === false &&
-       refusedOut.code === 'STS-AUTHZEN-0125' && refusedOut.status === 400 &&
+       refusedOut.code === 'STS-AUTHZEN-0125' && refusedOut
+         .status === HttpStatus.BAD_REQUEST &&
        refusedOut.error === 'invalid_target' &&
        refusedOut.description === REFUSED &&
        refusedOut.description.indexOf('STS-') < 0 &&
@@ -418,7 +420,8 @@ async function unitFindings() {
     }
   });
   const partyOut = await party.pdp.consult(workedInput());
-  note(rows, partyOut.code === 'STS-AUTHZEN-0125' && partyOut.status === 400,
+  note(rows, partyOut.code === 'STS-AUTHZEN-0125' && partyOut
+    .status === HttpStatus.BAD_REQUEST,
        'a false requesting-party gate is 0125', JSON.stringify(partyOut));
 
   const untargeted = Object.assign(workedInput(), {
@@ -539,11 +542,12 @@ async function unitFindings() {
      'STS-AUTHZEN-0124', 'a timeout'],
     [{ ok: false, status: 0, kind: 'outbound-off', why: 'off', body: '' },
      'STS-AUTHZEN-0124', 'outbound off'],
-    [{ ok: false, status: 400, kind: '', why: '', body: '{"error":"no"}' },
+    [{ ok: false, status: HttpStatus.BAD_REQUEST, kind: '', why: '', body:
+      '{"error":"no"}' },
      'STS-AUTHZEN-0124', 'a non-2xx, including 400'],
-    [{ ok: true, status: 200, kind: '', why: '', body: 'not-json' },
+    [{ ok: true, status: HttpStatus.OK, kind: '', why: '', body: 'not-json' },
      'STS-AUTHZEN-0126', 'a 2xx that is not JSON'],
-    [{ ok: true, status: 200, kind: '', why: '',
+    [{ ok: true, status: HttpStatus.OK, kind: '', why: '',
        body: JSON.stringify({ evaluations: [{ decision: true }] }) },
      'STS-AUTHZEN-0126', 'a short evaluations array'],
     [{ ok: false, status: 0, kind: 'url', why: 'internal', body: '' },
@@ -554,7 +558,8 @@ async function unitFindings() {
     const one = harness(Ctor, { reply: row[0] });
     const out = await one.pdp.consult(workedInput());
     note(rows, out.code === row[1] && out.description === FAULT &&
-         out.status === 503 && one.calls.length === 1,
+         out.status === HttpStatus.SERVICE_UNAVAILABLE && one.calls
+           .length === 1,
          row[2] + ' is ' + row[1], JSON.stringify(out));
   }
 
@@ -579,7 +584,7 @@ async function unitFindings() {
       return permit(options.body, function (one, index) {
         if (index === 2) {
           one.decision = false;
-          one.context = { error: { status: 400 } };
+          one.context = { error: { status: HttpStatus.BAD_REQUEST } };
         }
       });
     }
@@ -907,7 +912,7 @@ async function childBody() {
     }, auth), serverCa.certPem);
     const subject = String(issued.json.access_token || '');
     const subjectClaims = claimsOf(subject);
-    note(rows, issued.status === 200 && subjectClaims &&
+    note(rows, issued.status === HttpStatus.OK && subjectClaims &&
          subjectClaims.exp - subjectClaims.iat === 120,
          'setup: the subject token lives 120 seconds',
          issued.status + ' ' + issued.text.slice(0, 300));
@@ -925,7 +930,7 @@ async function childBody() {
     const now = Math.floor(Date.now() / 1000);
     const left = subjectClaims ? subjectClaims.exp - now : 0;
     const life = minted ? minted.exp - minted.iat : 0;
-    note(rows, exchanged.status === 200 && !!minted && life < 600 &&
+    note(rows, exchanged.status === HttpStatus.OK && !!minted && life < 600 &&
          life <= left + 20 && life >= left - 2 && life > 30 &&
          marks.slice(before).indexOf('STS-AUTHZEN-0124') < 0,
          'the exchanged token lives about the subject token\'s remaining ' +
@@ -943,7 +948,8 @@ async function childBody() {
       grant_type: EXCHANGE, subject_token: subject,
       subject_token_type: ACCESS
     }, auth), serverCa.certPem);
-    note(rows, untargeted.status === 200 && !!untargeted.json.access_token &&
+    note(rows, untargeted.status === HttpStatus.OK && !!untargeted.json
+      .access_token &&
          marks.slice(untargetedAt).indexOf('STS-AUTHZEN-0126') < 0 &&
          marks.slice(untargetedAt).indexOf('STS-AUTHZEN-0124') < 0,
          'an exchange naming no audience is decided by this service\'s ' +
@@ -962,7 +968,7 @@ async function childBody() {
     const refreshMinted = claimsOf(refreshAsked.json.access_token);
     const refreshLife = refreshMinted
       ? refreshMinted.exp - refreshMinted.iat : 0;
-    note(rows, refreshAsked.status === 200 && !!refreshMinted &&
+    note(rows, refreshAsked.status === HttpStatus.OK && !!refreshMinted &&
          refreshLife < 600 && !refreshAsked.json.refresh_token,
          'an exchange the external PDP capped carries no refresh token, ' +
          'so the cap cannot be outlived by renewing it',
@@ -978,7 +984,7 @@ async function childBody() {
       subject_token_type: ACCESS, audience: AUDIENCE
     }, auth), serverCa.certPem);
     const told = String(fault.json.error_description || '');
-    note(rows, fault.status === 503 &&
+    note(rows, fault.status === HttpStatus.SERVICE_UNAVAILABLE &&
          fault.json.error === 'temporarily_unavailable' &&
          !fault.json.access_token &&
          marks.slice(faultAt).indexOf('STS-AUTHZEN-0124') >= 0 &&

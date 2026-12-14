@@ -40,6 +40,7 @@ const nodeCrypto = require("crypto");
 const forge = require("node-forge");
 const client = require("./scep_client.js");
 const K = require("./oauth_wire_kit.js").kit("sts_scep_rules");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const FLOOR = 7;
@@ -91,7 +92,7 @@ async function operate(url, spec) {
   }
   const r = await client.pkiOperation(url, msg, {});
   let rep = null;
-  if (r.status === 200 && /x-pki-message/.test(r.type)) {
+  if (r.status === HttpStatus.OK && /x-pki-message/.test(r.type)) {
     rep = client.readCertRep(r.body, spec.ra);
   }
   log.debug("Leaving operate(). " + r.status);
@@ -121,7 +122,7 @@ async function refused(realm, url, what, code, spec) {
                          done.rep.pkiStatus + "; monitor " + seen);
       assert.strictEqual(done.rep.content, null);
     } else {
-      assert.ok(done.r.status >= 400, done.r.status + " " +
+      assert.ok(done.r.status >= HttpStatus.BAD_REQUEST, done.r.status + " " +
                 done.r.body.toString("utf8").slice(0, 200));
     }
     assert.ok(out.rose >= 1 || seen === code, code + " rows: " + out.rose +
@@ -198,7 +199,8 @@ async function test() {
   });
   check("D1. a body that fails validation is refused (STS-SCEP-0061, or " +
         "the request schema's STS-API-0009 first)", function () {
-    assert.strictEqual(badBody.answer.status, 400, K.shown(badBody.answer));
+    assert.strictEqual(badBody.answer.status, HttpStatus.BAD_REQUEST, K
+      .shown(badBody.answer));
   });
   const api9 = await K.codeCount(realm, "STS-API-0009");
   check("D1. and a code is recorded for it", function () {
@@ -210,7 +212,8 @@ async function test() {
   });
   check("D2. an action that does not exist is refused (STS-SCEP-0062)",
         function () {
-    assert.ok(unknown.answer.status === 400 || unknown.answer.status === 404,
+    assert.ok(unknown.answer.status === HttpStatus.BAD_REQUEST || unknown.answer
+      .status === HttpStatus.NOT_FOUND,
               K.shown(unknown.answer));
     assert.ok(unknown.rose >= 1, "rows: " + unknown.rose);
   });

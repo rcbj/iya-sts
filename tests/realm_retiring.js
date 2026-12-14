@@ -59,6 +59,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'realm_retiring',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -228,22 +229,25 @@ function stackChild() {
                     client_id: 'rtg-client', client_secret: 'x' };
     const tokenA = await post(base, '/realm/rtg-a/oauth2/token', grant);
     const tokenB = await post(base, '/realm/rtg-b/oauth2/token', grant);
-    note(tokenA.status === 400 && tokenA.json.error === 'invalid_grant',
+    note(tokenA.status === HttpStatus.BAD_REQUEST && tokenA.json
+      .error === 'invalid_grant',
          'A5. the token endpoint answers invalid_grant in the retiring realm',
          JSON.stringify(tokenA));
-    note(tokenB.status === 200 && !!tokenB.json.access_token,
+    note(tokenB.status === HttpStatus.OK && !!tokenB.json.access_token,
          'A5b. (a control: the same grant is answered in another realm)',
          JSON.stringify(tokenB).slice(0, 300));
 
     const vc = await post(base, '/realm/rtg-a/oid4vci/credential', {});
-    note(vc.status === 400 && vc.json.error === 'credential_request_denied',
+    note(vc.status === HttpStatus.BAD_REQUEST && vc.json
+      .error === 'credential_request_denied',
          'A6. OpenID4VCI\'s credential endpoint answers ' +
          'credential_request_denied', JSON.stringify(vc));
 
     const cert = await inRealm('rtg-a', function () {
       return enrollment.issue({ family: 'est', profile: 'tls-client' });
     });
-    note(cert && cert.ok === false && cert.status === 503 &&
+    note(cert && cert.ok === false && cert
+      .status === HttpStatus.SERVICE_UNAVAILABLE &&
          errorCodes.codeOf(cert) === 'STS-CORE-0121',
          'A7. certificate enrollment refuses with 503 and STS-CORE-0121',
          JSON.stringify(cert));
@@ -547,7 +551,9 @@ function inAChild(t, main, label) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + main.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(path.join(ROOT, 'common', 'http_status')) +
+      ');\n(' + main.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', RTG_ROOT: ROOT,
                            RTG_OUT: out }),

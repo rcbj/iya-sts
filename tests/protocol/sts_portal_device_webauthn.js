@@ -95,6 +95,7 @@ const assert = require("assert");
 const { Command, Option } = require("commander");
 const { Builder, By } = require("selenium-webdriver");
 const chrome = require("selenium-webdriver/chrome");
+const HttpStatus = require('../../common/http_status');
 const {
   VirtualAuthenticatorOptions, Transport, Protocol
 } = require("selenium-webdriver/lib/virtual_authenticator");
@@ -190,7 +191,7 @@ function apiPost(path, payload) {
 async function keysOf(who) {
   log.debug("Entering keysOf().");
   const r = await json("/admin-api/users?user=" + encodeURIComponent(who));
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "GET /admin-api/users?user=" + who + " answered " + r.status + " " +
     String(r.text).slice(0, 300));
   const factors = (r.body && r.body.factors) || {};
@@ -202,7 +203,7 @@ async function devicesOf(who) {
   log.debug("Entering devicesOf().");
   const r = await json("/admin-api/devices?ownerKind=person&owner=" +
                        encodeURIComponent(who));
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "GET /admin-api/devices?owner=" + who + " answered " + r.status + " " +
     String(r.text).slice(0, 300));
   log.debug("Leaving devicesOf().");
@@ -228,7 +229,7 @@ async function createThePerson() {
                   mail: PERSON + "@device-link.test" },
     credential: "password", password: ownPassword.temporaryFor(PASSWORD)
   });
-  assert.ok(r.status === 200 && r.body && r.body.ok,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok,
     "creating " + PERSON + " answered " + r.status + " " +
     String(r.text).slice(0, 300));
   // THE PASSWORD IS THE PERSON'S OWN (#2160): a typed one is temporary in
@@ -257,7 +258,7 @@ async function createThePerson() {
 async function modeOfTheService() {
   log.debug("Entering modeOfTheService().");
   const r = await json("/admin-api/mode");
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "GET /admin-api/mode answered " + r.status);
   log.debug("Leaving modeOfTheService().");
   return String((r.body && r.body.mode) || "");
@@ -751,7 +752,7 @@ async function theLink(driver, platform, product) {
   const armed = await armedResponse(driver);
   check("the armed page names its scripts by hash and nonce, " +
         "and keeps frame-ancestors", function () {
-    assert.strictEqual(armed.status, 200,
+    assert.strictEqual(armed.status, HttpStatus.OK,
       "GET /portal/devices answered " + armed.status);
     assert.ok(armed.armed,
       "the page the browser is showing is not the armed one");
@@ -978,7 +979,7 @@ async function test() {
            "/portal/devices in a real browser, as " + PERSON);
 
   const status = await json("/admin-api/status");
-  assert.strictEqual(status.status, 200,
+  assert.strictEqual(status.status, HttpStatus.OK,
     "GET /admin-api/status answered " + status.status + " at " + base +
     ". This job needs the service and a browser, and a service that is not " +
     "there is a failure rather than a skip.");

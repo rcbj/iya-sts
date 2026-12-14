@@ -32,6 +32,7 @@ const tls = require("tls");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_tls_presented_root");
 const serviceTrust = require("../tools/service_trust.js");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const FLOOR = 3;
@@ -87,7 +88,7 @@ async function test() {
   });
   check("2. and it is the service Root /pki/ca/service/root.cer serves, " +
         "byte for byte", function () {
-    assert.strictEqual(rootAnswer.status, 200);
+    assert.strictEqual(rootAnswer.status, HttpStatus.OK);
     assert.ok(chain[chain.length - 1].equals(root),
               "the presented Root is not the one served");
   });

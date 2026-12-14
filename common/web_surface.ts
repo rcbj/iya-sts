@@ -79,6 +79,7 @@ import WebAccounts = require('./web_accounts');
 import WebFooter = require('./web_footer');
 import WebSaid = require('./web_said');
 import WebLeaving = require('./web_leaving');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -511,14 +512,14 @@ class WebSurface extends WebPage {
     }
     // ANOTHER PAGE INSTEAD (#571: a chooser with fewer than two partners
     // left is the sign-in screen): the address is replaced, not added to.
-    if (json.go && answer.status === 200 && this.env.history) {
+    if (json.go && answer.status === HttpStatus.OK && this.env.history) {
       this.env.history.replaceState(null, '', this.prefix + String(json.go));
       await this.route();
       return;
     }
     // A REFUSED VIEW IS A PROBLEM PAGE: with no view there is nothing for
     // the page's renderer to draw (#571: a pending id that expired).
-    if ((answer.status !== 200 || json.ok === false) && !json.view) {
+    if ((answer.status !== HttpStatus.OK || json.ok === false) && !json.view) {
       this.view = null;
       this.drawProblem(this.refusal('refusals.web.notDrawnTitle', {},
                                     'This page could not be drawn'),
@@ -535,7 +536,7 @@ class WebSurface extends WebPage {
       this.t = await this.i18n.load({ uiLocales: ui,
                                       own: json.preferredLanguage });
     }
-    if (answer.status !== 200 || json.ok === false) {
+    if (answer.status !== HttpStatus.OK || json.ok === false) {
       this.flash = { error: this.said(json) ||
                             this.answeredStatus(answer.status) };
     }
@@ -571,7 +572,7 @@ class WebSurface extends WebPage {
       return true;
     }
     const index = await this.publicJson('GET', this.options.api);
-    if (index.status !== 200 || !index.json) {
+    if (index.status !== HttpStatus.OK || !index.json) {
       return false;
     }
     const table: Json = {};
@@ -651,7 +652,7 @@ class WebSurface extends WebPage {
    * @returns nothing
    */
   async answered(path: string | null, answer: Json): Promise<void> {
-    const json = answer.json || { ok: answer.status < 400 };
+    const json = answer.json || { ok: answer.status < HttpStatus.BAD_REQUEST };
     const said = json.ok === false
       ? { error: this.said(json) ||
                  this.refusal('refusals.web.refusedStatus',

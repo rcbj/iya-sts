@@ -61,6 +61,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'mtls_direct_name',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const PUBLIC = 'https://idp.example.test';
 // Cleared in this order: the base before the pins it is checked against.
@@ -582,7 +583,7 @@ function handoffUnder(store) {
         // 48407862533, sts_mtls_direct_name F3), and says it took over.
         completeCertificateHandoff: async function (req, res) {
           setImmediate(function () {
-            res.status(200).send('{"ok":true}');
+            res.status(HttpStatus.OK).send('{"ok":true}');
           });
           return true;
         }
@@ -681,13 +682,14 @@ async function handoffs(t) {
             'a 55-character stamped id names its row');
     res = fakeRes();
     await handoff.continueHandoff(proofReq(stamped, 'not-the-proof'), res);
-    t.check(res.statusCode === 400 &&
+    t.check(res.statusCode === HttpStatus.BAD_REQUEST &&
             errorCodes.codeOf(res) === 'STS-TLS-0093' &&
             store.get(stamped).state === 'issued',
             'a wrong proof, posted as a form, is refused and burns nothing');
     res = fakeRes();
     await handoff.continueHandoff(proofReq(stamped, 'the-proof'), res);
-    t.equal(res.statusCode, 303, 'the proof and a certificate continue');
+    t.equal(res.statusCode, HttpStatus.SEE_OTHER,
+            'the proof and a certificate continue');
     const continued = String(res.location);
     t.check(String(res.location).indexOf(PUBLIC + '/authn/login') === 0 &&
             /#certcont=[^&]+&h=/.test(res.location),
@@ -696,7 +698,8 @@ async function handoffs(t) {
     t.equal(first.state, 'presented', 'the row is presented');
     res = fakeRes();
     await handoff.continueHandoff(proofReq(stamped, 'the-proof'), res);
-    t.equal(res.statusCode, 400, 'a second continue is refused');
+    t.equal(res.statusCode, HttpStatus.BAD_REQUEST,
+            'a second continue is refused');
     t.equal(JSON.stringify(store.get(stamped).result),
             JSON.stringify(first.result),
             'and leaves the first result as it was');
@@ -725,7 +728,8 @@ async function handoffs(t) {
     await new Promise(function (resolve) {
       setImmediate(resolve);
     });
-    t.equal(late.statusCode, 200, 'and the sign-in\'s own answer is sent');
+    t.equal(late.statusCode, HttpStatus.OK,
+            'and the sign-in\'s own answer is sent');
 
     // FLOW B: THE TRANSFER IS THE ARRIVAL BROWSER'S.
     const arrival = handoff.navigationArrival(
@@ -738,23 +742,25 @@ async function handoffs(t) {
     const xfer = { continuation: minted.continuation };
     res = fakeRes();
     handoff.holderName(publicReq('arrive', minted.id, xfer), res);
-    t.equal(res.statusCode, 200, 'the holder is named to its browser');
+    t.equal(res.statusCode, HttpStatus.OK,
+            'the holder is named to its browser');
     t.equal(store.get(minted.id).state, 'issued',
             'and the read leaves the row issued');
     res = fakeRes();
     handoff.holderName(publicReq('attacker-victim', minted.id, xfer), res);
-    t.equal(res.statusCode, 403, 'and to no other browser');
+    t.equal(res.statusCode, HttpStatus.FORBIDDEN, 'and to no other browser');
     t.equal(errorCodes.codeOf(res), 'STS-TLS-0098', 'as STS-TLS-0098');
     res = fakeRes();
     await handoff.accept(publicReq('attacker-victim', minted.id, xfer), res);
-    t.equal(res.statusCode, 403, 'a link sent to another browser is ' +
+    t.equal(res.statusCode, HttpStatus.FORBIDDEN,
+            'a link sent to another browser is ' +
             'refused at the accept: the login CSRF');
     t.equal(errorCodes.codeOf(res), 'STS-TLS-0098', 'as STS-TLS-0098');
     t.equal(store.get(minted.id).state, 'issued',
             'and the refusal claims nothing');
     res = fakeRes();
     await handoff.accept(publicReq('direct-sid', minted.id, xfer), res);
-    t.equal(res.statusCode, 403,
+    t.equal(res.statusCode, HttpStatus.FORBIDDEN,
             'the direct-name session cannot adopt itself');
     // AN UNBOUND ROW — written as a build before #2478 minted it — is
     // refused to every browser, its arrival session's included.
@@ -762,11 +768,12 @@ async function handoffs(t) {
     store.set(old, Object.assign({}, store.get(minted.id), { arrival: '' }));
     res = fakeRes();
     await handoff.accept(publicReq('arrive', old, xfer), res);
-    t.equal(res.statusCode, 403, 'a transfer minted unbound is refused');
+    t.equal(res.statusCode, HttpStatus.FORBIDDEN,
+            'a transfer minted unbound is refused');
     t.equal(errorCodes.codeOf(res), 'STS-TLS-0098', 'as STS-TLS-0098');
     res = fakeRes();
     await handoff.accept(publicReq('arrive', minted.id, xfer), res);
-    t.equal(res.statusCode, 200, 'its own browser accepts it');
+    t.equal(res.statusCode, HttpStatus.OK, 'its own browser accepts it');
     t.check(res.adopted === true, 'and is given the direct-name session');
     t.equal(store.get(minted.id).state, 'used', 'once');
 
@@ -795,10 +802,10 @@ async function handoffs(t) {
       open();
       const done = await Promise.all(answers);
       const won = done.filter(function (r) {
-        return r.statusCode === 200;
+        return r.statusCode === HttpStatus.OK;
       }).length;
       const lost = done.filter(function (r) {
-        return r.statusCode === 400 &&
+        return r.statusCode === HttpStatus.BAD_REQUEST &&
           errorCodes.codeOf(r) === 'STS-TLS-0074';
       }).length;
       if (won === 1 && lost === CALLERS - 1 &&

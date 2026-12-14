@@ -126,6 +126,7 @@ const serviceTrust = require("../tools/service_trust.js");
 const { Command, Option } = require("commander");
 const ldapjs = require("ldapjs");
 const { usernameFor } = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -257,7 +258,7 @@ async function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -1002,7 +1003,7 @@ function signatureFailureEvidence(o, r, issuer) {
 function judgeOcsp(r, where, certId, issuer, nonce, expect) {
   log.debug("Entering judgeOcsp().");
   const problems = [];
-  if (r.status !== 200) {
+  if (r.status !== HttpStatus.OK) {
     log.debug("Leaving judgeOcsp().");
     return [where + ": answered HTTP " + r.status +
             (r.error ? " (" + r.error + ")" : "") + " " +
@@ -1281,7 +1282,8 @@ async function undialledLdapCertificate() {
           "being read, so its status could not be established and hard-fail " +
           "refuses it (STS-PKI-0188), naming the setting", function () {
             const said = JSON.stringify(uploaded.body);
-            assert.strictEqual(uploaded.status, 400, said.slice(0, 400));
+            assert.strictEqual(uploaded.status, HttpStatus.BAD_REQUEST, said
+              .slice(0, 400));
             assert.ok(/REFUSED ON REVOCATION/.test(said) &&
                       /configured not to dial/.test(said) &&
                       /pki\.revocationLdap/.test(said), said.slice(0, 600));
@@ -1289,7 +1291,8 @@ async function undialledLdapCertificate() {
     check("AND ITS x5c ON A private_key_jwt CLIENT'S REGISTERED KEY IS " +
           "REFUSED at the token endpoint — invalid_client, the key that " +
           "verified the assertion may no longer be used", function () {
-            assert.ok(token.status === 400 || token.status === 401,
+            assert.ok(token.status === HttpStatus.BAD_REQUEST || token
+              .status === HttpStatus.UNAUTHORIZED,
                       JSON.stringify(token.body).slice(0, 400));
             assert.strictEqual(token.body.error, "invalid_client",
                                JSON.stringify(token.body).slice(0, 400));
@@ -1306,12 +1309,12 @@ async function undialledLdapCertificate() {
     check("IN DEVELOPMENT MODE (soft-fail) the same upload is accepted: an " +
           "address not dialled is a status that could not be established, " +
           "and soft-fail accepts that and reports it", function () {
-            assert.strictEqual(uploaded.status, 200,
+            assert.strictEqual(uploaded.status, HttpStatus.OK,
                                JSON.stringify(uploaded.body).slice(0, 400));
           });
     check("and a client authenticating with its x5c is issued a token",
           function () {
-            assert.strictEqual(token.status, 200,
+            assert.strictEqual(token.status, HttpStatus.OK,
                                JSON.stringify(token.body).slice(0, 400));
             assert.ok(token.body.access_token);
           });
@@ -1322,9 +1325,9 @@ async function undialledLdapCertificate() {
         "address this job serves, is uploaded AND authenticates in " +
         (product ? "product" : "development") + " mode — the refusal is " +
         "about the address and nothing else", function () {
-          assert.strictEqual(httpUpload.status, 200,
+          assert.strictEqual(httpUpload.status, HttpStatus.OK,
                              JSON.stringify(httpUpload.body).slice(0, 400));
-          assert.strictEqual(httpToken.status, 200,
+          assert.strictEqual(httpToken.status, HttpStatus.OK,
                              JSON.stringify(httpToken.body).slice(0, 400));
           assert.ok(httpToken.body.access_token);
         });
@@ -1353,7 +1356,7 @@ async function test() {
   const realmsReply = await anonymous(base + "/realms");
   const realmList = JSON.parse(realmsReply.bytes.toString("utf8"));
   check("GET /realms lists the trust realms this job walks", function () {
-    assert.strictEqual(realmsReply.status, 200);
+    assert.strictEqual(realmsReply.status, HttpStatus.OK);
     assert.ok(Array.isArray(realmList.realms) && realmList.realms.length >= 1);
   });
 
@@ -1390,7 +1393,7 @@ async function test() {
   const index = JSON.parse(indexReply.bytes.toString("utf8"));
   check("GET /pki/revocation lists the authorities, " +
         (index.authorities || []).length + " of them", function () {
-          assert.strictEqual(indexReply.status, 200);
+          assert.strictEqual(indexReply.status, HttpStatus.OK);
           assert.ok(index.authorities.length >= 3);
         });
 
@@ -1424,10 +1427,10 @@ async function test() {
     for (const path of DOCUMENTS) {
       const where = (realm.prefix || "") + path;
       const r = await anonymous(base + where);
-      if (r.status === 404) {
+      if (r.status === HttpStatus.NOT_FOUND) {
         continue;
       }
-      if (r.status !== 200) {
+      if (r.status !== HttpStatus.OK) {
         log.warn(where + " answered " + r.status + "; its certificates are " +
                  "not followed.");
         continue;
@@ -1481,7 +1484,7 @@ async function test() {
   const ourAuthorities = new Set();
   for (const one of index.authorities) {
     const r = await anonymous(one.caIssuers);
-    if (r.status === 200) {
+    if (r.status === HttpStatus.OK) {
       const held = remember(r.bytes, "the caIssuers address of " +
                                      one.scope + "/" + one.ca);
       if (held) {
@@ -1666,7 +1669,7 @@ async function test() {
   const caProblems = [];
   for (const [url, entry] of byAddress.caIssuers) {
     const r = await anonymous(url);
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       caProblems.push(url + ": HTTP " + r.status +
                       (r.error ? " (" + r.error + ")" : ""));
       continue;
@@ -1707,7 +1710,7 @@ async function test() {
     if (/^https?:/.test(url)) {
       httpCrls += 1;
       const r = await anonymous(url);
-      if (r.status !== 200) {
+      if (r.status !== HttpStatus.OK) {
         crlProblems.push(url + ": HTTP " + r.status +
           (r.error ? " (" + r.error + ")" : "") + " " +
           r.bytes.toString("utf8").slice(0, 160));
@@ -1755,7 +1758,8 @@ async function test() {
   });
   for (const [url, first] of firstSigned) {
     const again = await anonymous(url);
-    const second = again.status === 200 ? crlIdentity(again.bytes) : null;
+    const second = again.status === HttpStatus.OK ? crlIdentity(again.bytes) :
+      null;
     if (!first || !second) {
       continue;
     }
@@ -1781,11 +1785,11 @@ async function test() {
   let exchanges = 0;
   for (const entry of byAddress.ocsp.values()) {
     const bare = await anonymous(entry.url);
-    if (bare.status === 404 || bare.status === 0) {
+    if (bare.status === HttpStatus.NOT_FOUND || bare.status === 0) {
       ocspProblems.push(entry.url + ": a GET of the address as written " +
         "answered " + (bare.status || bare.error) + " — the responder looks " +
         "absent to anybody who follows the certificate");
-    } else if (bare.status !== 400 ||
+    } else if (bare.status !== HttpStatus.BAD_REQUEST ||
                !/POST/.test(bare.bytes.toString("utf8"))) {
       ocspProblems.push(entry.url + ": a GET with no request answered " +
         bare.status + " rather than a refusal naming the two transports");
@@ -1853,7 +1857,7 @@ async function test() {
         } catch (e) {
           log.debug("Caught in test(): " + ((e && e.message) || e));
         }
-        if (foreign.status !== 200 || status !== 6) {
+        if (foreign.status !== HttpStatus.OK || status !== 6) {
           ocspProblems.push(entry.url + ": a request about " +
             stranger.subject + ", which " + strangerIssuer.subject +
             " issued, answered HTTP " + foreign.status + " responseStatus " +
@@ -1875,7 +1879,7 @@ async function test() {
     } catch (e) {
       log.debug("Caught in test(): " + ((e && e.message) || e));
     }
-    if (longNonce.status !== 200 || longStatus !== 1) {
+    if (longNonce.status !== HttpStatus.OK || longStatus !== 1) {
       ocspProblems.push(entry.url + ": a 33-octet nonce answered HTTP " +
         longNonce.status + " responseStatus " + longStatus + " — RFC 8954 " +
         "section 2.1 requires malformedRequest(1)");
@@ -1904,7 +1908,8 @@ async function test() {
     const caReply = await anonymous(one.caIssuers);
     let authority = null;
     try {
-      authority = caReply.status === 200 ? certificateParts(caReply.bytes)
+      authority = caReply.status === HttpStatus.OK ? certificateParts(caReply
+        .bytes)
         : null;
     } catch (e) {
       log.debug("Caught in test(): " + ((e && e.message) || e));
@@ -1915,7 +1920,7 @@ async function test() {
       continue;
     }
     const http = await anonymous(one.crl.http);
-    if (http.status !== 200) {
+    if (http.status !== HttpStatus.OK) {
       everyProblems.push(label + ": " + one.crl.http + " answered HTTP " +
                          http.status);
     } else {
@@ -1931,7 +1936,7 @@ async function test() {
         judgeCrl(ldap.values[0], authority, [], label + " " + one.crl.ldap));
     }
     const bare = await anonymous(one.ocsp);
-    if (bare.status !== 400) {
+    if (bare.status !== HttpStatus.BAD_REQUEST) {
       everyProblems.push(label + ": a GET of " + one.ocsp + " with no " +
                          "request answered " + (bare.status || bare.error));
     }

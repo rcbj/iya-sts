@@ -253,6 +253,7 @@ const trust = require('./trust');
 const serviceTrust = require('./service_trust');
 const manifest = require('../protocol/MANIFEST.js');
 const coverage = require('./coverage-report');
+const HttpStatus = require('../../common/http_status');
 
 // A JOB THAT DECLINES TO RUN says so on a line of its own and exits with
 // this code: `tests/protocol/expectation.js`'s declineToRun(), whose two
@@ -1993,7 +1994,7 @@ async function startTestPeer(runDir, logsDir) {
     }
     try {
       const r = await fetch(url + '/health');
-      if (r.status === 200) {
+      if (r.status === HttpStatus.OK) {
         process.env.STS_TEST_PEER_URL = url;
         process.env.TEST_PEER_CA_FILE = path.join(caDir, 'ca.crt');
         log.info('a test peer for the protocol jobs at ' + url + ' (#586), ' +

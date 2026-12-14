@@ -23,6 +23,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'spa_file_paths',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -95,7 +96,7 @@ function childMain() {
     for (const s of surfaces) {
       // --- 1. a route draws the shell ---------------------------------------
       let r = await call(port, s.route);
-      note(r.status === 200 && /<script/i.test(r.text) &&
+      note(r.status === HttpStatus.OK && /<script/i.test(r.text) &&
            /no-store/.test(String(r.headers['cache-control'] || '')),
            '1. the ' + s.name + ' still draws its shell at ' + s.route,
            r.status + ' ' + r.headers['cache-control']);
@@ -103,7 +104,7 @@ function childMain() {
       r = await call(port, s.file);
       // Express's own 404 is a small HTML page too ("Cannot GET"); the
       // shell is the document that loads the surface's script.
-      note(r.status === 404 && !/<script/i.test(r.text),
+      note(r.status === HttpStatus.NOT_FOUND && !/<script/i.test(r.text),
            '2. ' + s.file + ' is a 404, not the ' + s.name + '\'s shell',
            r.status + ' ' + r.text.slice(0, 120));
       note(/Cannot GET/.test(r.text),
@@ -112,7 +113,7 @@ function childMain() {
 
     // --- 3. a real file under a surface still answers ----------------------
     const js = await call(port, '/admin/console.js');
-    note(js.status === 200 && /javascript/.test(
+    note(js.status === HttpStatus.OK && /javascript/.test(
            String(js.headers['content-type'] || '')),
          '3. the console\'s own script still answers',
          js.status + ' ' + js.headers['content-type']);
@@ -145,7 +146,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   SF_ROOT: ROOT, SF_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

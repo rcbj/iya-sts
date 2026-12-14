@@ -34,6 +34,7 @@ const accountOverview = require('../portal/account_overview');
 const log = require('bunyan').createLogger({
   name: 'portal_overview_attributes',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function attributeOf(name, attribute) {
   log.debug('Entering attributeOf().');
@@ -241,8 +242,10 @@ async function checks(t, tag, touched) {
           JSON.stringify([coreOff.errors, extendedOff.errors]));
   const offSn = await postDir({ attribute: 'sn', values: ['Byron'] });
   const offTitle = await postDir({ attribute: 'roomNumber', values: ['12'] });
-  t.check(offSn.status === 403 && offSn.code === 'STS-PORTAL-0640' &&
-          offTitle.status === 403 && offTitle.code === 'STS-PORTAL-0640' &&
+  t.check(offSn.status === HttpStatus.FORBIDDEN && offSn
+    .code === 'STS-PORTAL-0640' &&
+          offTitle.status === HttpStatus.FORBIDDEN && offTitle
+            .code === 'STS-PORTAL-0640' &&
           JSON.stringify(attributeOf(person, 'sn')) === '["Lovelace"]' &&
           attributeOf(person, 'roomNumber').length === 0,
           'B. both switches off, a core write and an extended write are ' +
@@ -256,8 +259,8 @@ async function checks(t, tag, touched) {
                                   values: ['blue'] });
   t.check(badge && badge.editable === false &&
           nickRow && nickRow.editable === true &&
-          nickWrite.status === 200 &&
-          badgeWrite.status === 403 &&
+          nickWrite.status === HttpStatus.OK &&
+          badgeWrite.status === HttpStatus.FORBIDDEN &&
           badgeWrite.code === 'STS-PORTAL-0628',
           'B. a custom attribute the definition lets them edit still ' +
           'writes; one it does not stays 0628',
@@ -282,9 +285,10 @@ async function checks(t, tag, touched) {
   const customDoor = await postDir({ attribute: 'badgeColour',
                                      values: ['red'] });
   const coreView = overview.overview(caller);
-  t.check(coreOn.ok === true && snWrite.status === 200 &&
+  t.check(coreOn.ok === true && snWrite.status === HttpStatus.OK &&
           JSON.stringify(attributeOf(person, 'sn')) === '["Byron"]' &&
-          cnWrite.status === 400 && cnWrite.code === 'STS-PORTAL-0641' &&
+          cnWrite.status === HttpStatus.BAD_REQUEST && cnWrite
+            .code === 'STS-PORTAL-0641' &&
           mailWrite.code === 'STS-PORTAL-0641' &&
           secretWrite.code === 'STS-PORTAL-0641' &&
           binaryWrite.code === 'STS-PORTAL-0641' &&
@@ -311,14 +315,16 @@ async function checks(t, tag, touched) {
   const badgeNow = postCustom({ attribute: 'badgeColour',
                                 values: ['blue'] });
   t.check(coreBack.ok === true && extendedOn.ok === true &&
-          titleWrite.status === 200 &&
+          titleWrite.status === HttpStatus.OK &&
           JSON.stringify(attributeOf(person, 'roomNumber')) === '["12"]' &&
-          snOff.status === 403 && snOff.code === 'STS-PORTAL-0640' &&
+          snOff.status === HttpStatus.FORBIDDEN && snOff
+            .code === 'STS-PORTAL-0640' &&
           JSON.stringify(attributeOf(person, 'sn')) === '["Byron"]' &&
           rowOf(extendedView, 'roomNumber').editable === true &&
           !rowOf(extendedView, 'sn').editable &&
           badgeOn && badgeOn.editable === false &&
-          badgeNow.status === 403 && badgeNow.code === 'STS-PORTAL-0628' &&
+          badgeNow.status === HttpStatus.FORBIDDEN && badgeNow
+            .code === 'STS-PORTAL-0628' &&
           attributeOf(person, 'badgeColour').length === 0,
           'D. extended on writes roomNumber; a custom attribute its ' +
           'definition does not let the person edit stays 0628, and a ' +
@@ -358,7 +364,8 @@ async function lockedChecks(t, person, overview, caller, postDir, touched) {
                                   ? 'uid=boss,ou=users,dc=example,dc=test'
                                   : 'X1'] });
     const row = rowOf(view, name);
-    if (out.status === 400 && out.code === 'STS-PORTAL-0641' &&
+    if (out.status === HttpStatus.BAD_REQUEST && out
+      .code === 'STS-PORTAL-0641' &&
         JSON.stringify(attributeOf(person, name)) === before &&
         (!row || !row.editable)) {
       refused.push(name);
@@ -441,9 +448,11 @@ async function compareChecks(t, person, overview, caller, ctx, touched) {
                               values: ['+1 555 0199'], seen: first });
   const empty = await write({ attribute: 'telephoneNumber',
                               values: ['+1 555 0197'], seen: '' });
-  t.check(several.status === 200 &&
-          stale.status === 409 && stale.code === 'STS-LDAP-0303' &&
-          empty.status === 409 && empty.code === 'STS-LDAP-0303' &&
+  t.check(several.status === HttpStatus.OK &&
+          stale.status === HttpStatus.CONFLICT && stale
+            .code === 'STS-LDAP-0303' &&
+          empty.status === HttpStatus.CONFLICT && empty
+            .code === 'STS-LDAP-0303' &&
           JSON.stringify(attributeOf(person, 'telephoneNumber')) ===
             JSON.stringify(['+1 555 0100', '+1 555 0101', '+1 555 0102']),
           'F. three values are replaced in one write; a token from before ' +
@@ -456,7 +465,7 @@ async function compareChecks(t, person, overview, caller, ctx, touched) {
   // winning, and it is still one replace of the whole list.
   const none = await write({ attribute: 'telephoneNumber',
                              values: ['+1 555 0198', '+1 555 0199'] });
-  t.check(none.status === 200 &&
+  t.check(none.status === HttpStatus.OK &&
           JSON.stringify(attributeOf(person, 'telephoneNumber')) ===
             JSON.stringify(['+1 555 0198', '+1 555 0199']),
           'F. a body without seen is written as in 1.1: last write wins, ' +
@@ -466,7 +475,7 @@ async function compareChecks(t, person, overview, caller, ctx, touched) {
   const now = seenOf(overview, caller, 'telephoneNumber');
   const replaced = await write({ attribute: 'telephoneNumber',
                                  values: ['+1 555 0101'], seen: now });
-  t.check(replaced.status === 200 &&
+  t.check(replaced.status === HttpStatus.OK &&
           JSON.stringify(attributeOf(person, 'telephoneNumber')) ===
             '["+1 555 0101"]',
           'F. the current token replaces the list',
@@ -501,10 +510,10 @@ async function compareChecks(t, person, overview, caller, ctx, touched) {
     open();
     const answers = await Promise.all(writers);
     const won = answers.filter(function (one) {
-      return one.status === 200;
+      return one.status === HttpStatus.OK;
     });
     const lost = answers.filter(function (one) {
-      return one.status === 409 && one.code === 'STS-LDAP-0303';
+      return one.status === HttpStatus.CONFLICT && one.code === 'STS-LDAP-0303';
     });
     const held = attributeOf(person, 'pager');
     const winner = won.length === 1
@@ -548,7 +557,7 @@ async function compareChecks(t, person, overview, caller, ctx, touched) {
     open();
     const answers = await Promise.all(writers);
     const ok = answers.filter(function (one) {
-      return one.status === 200;
+      return one.status === HttpStatus.OK;
     });
     const held = attributeOf(person, 'pager').slice().sort();
     const owner = held.length === 2 ? held[0].slice(0, -1) : '';

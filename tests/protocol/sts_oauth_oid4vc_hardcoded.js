@@ -68,6 +68,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const portal = require("./portal_signin.js");
 const K = require("./oauth_wire_kit.js").kit("sts_oauth_oid4vc_hardcoded");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const SECRET = "hc-client-secret-" + K.rand(8);
@@ -100,7 +101,7 @@ async function offerFor(id, user) {
                                                 { password: PASSWORD });
   const made = await client.act("/portal/wallet",
     { configuration: "IdentityCredential", mode: "cross-device" });
-  assert.ok(made.status === 200 && made.json && made.json.offer,
+  assert.ok(made.status === HttpStatus.OK && made.json && made.json.offer,
             "the portal's offer: " + made.status + " " +
             String(made.text).slice(0, 300));
   const offer = made.json.offer;
@@ -148,13 +149,13 @@ async function passwordGrant(dev, prod, user) {
     client_secret: SECRET });
   K.check("1a. development: the password grant still accepts ANY password",
           function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   });
   r = await token(dev, { grant_type: "password", username: user,
     password: "invalid", client_id: "hc-client", client_secret: SECRET });
   K.check("1b. development: the reserved password \"invalid\" is still " +
           "refused", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_grant");
   });
   const right = await token(prod, { grant_type: "password", username: user,
@@ -165,12 +166,12 @@ async function passwordGrant(dev, prod, user) {
     client_secret: SECRET });
   K.check("1c. product: the password grant is refused outright " +
           "(unsupported_grant_type, RFC 9700 section 2.4)", function () {
-    assert.strictEqual(right.status, 400, K.shown(right));
+    assert.strictEqual(right.status, HttpStatus.BAD_REQUEST, K.shown(right));
     assert.strictEqual(right.json.error, "unsupported_grant_type");
   });
   K.check("1d. and a WRONG password is refused the same way, the IDENTICAL " +
           "answer, naming nobody", function () {
-    assert.strictEqual(wrong.status, 400, K.shown(wrong));
+    assert.strictEqual(wrong.status, HttpStatus.BAD_REQUEST, K.shown(wrong));
     assert.strictEqual(wrong.json.error, "unsupported_grant_type");
     assert.strictEqual(right.json.error_description,
                        wrong.json.error_description);
@@ -190,9 +191,9 @@ async function dpopNonce(dev, prod, other) {
     K.check("2a. " + (id === prod ? "product" : "development") +
             ": /dpop/nonce-mode is not a route, by either method",
             function () {
-      assert.strictEqual(post.status, 404, K.shown(post));
+      assert.strictEqual(post.status, HttpStatus.NOT_FOUND, K.shown(post));
       assert.ok(/Cannot POST/.test(post.text), post.text.slice(0, 160));
-      assert.strictEqual(get.status, 404, K.shown(get));
+      assert.strictEqual(get.status, HttpStatus.NOT_FOUND, K.shown(get));
       assert.ok(/Cannot GET/.test(get.text), get.text.slice(0, 160));
     });
   }
@@ -212,14 +213,14 @@ async function dpopNonce(dev, prod, other) {
   K.check("2b. the realm's own /admin-api/config/set turns nonces on in the " +
           "realm it was reached in: its token endpoint asks for one",
           function () {
-    assert.strictEqual(set.status, 200, K.shown(set));
-    assert.strictEqual(here.status, 400, K.shown(here));
+    assert.strictEqual(set.status, HttpStatus.OK, K.shown(set));
+    assert.strictEqual(here.status, HttpStatus.BAD_REQUEST, K.shown(here));
     assert.strictEqual(here.json.error, "use_dpop_nonce");
     assert.ok(here.headers.get("dpop-nonce"), "no DPoP-Nonce header");
   });
   K.check("2c. and NOT in another realm — it was one switch for the whole " +
           "process until 2026-09-12", function () {
-    assert.strictEqual(there.status, 200, K.shown(there));
+    assert.strictEqual(there.status, HttpStatus.OK, K.shown(there));
   });
   await K.send(K.rb(dev) + "/admin-api/config/reset",
                { json: { key: "oauth2.dpopNonceRequired" } });
@@ -236,7 +237,7 @@ async function registration(dev, prod) {
   const dayFromNow = Math.floor(Date.now() / 1000) + 86400;
   K.check("3a. development: registration is open and the client_id takes " +
           "the configured prefix", function () {
-    assert.strictEqual(r.status, 201, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.CREATED, K.shown(r));
     assert.ok(/^hc-dyn-/.test(r.json.client_id), r.json.client_id);
   });
   K.check("3b. and client_secret_expires_at follows " +
@@ -250,7 +251,7 @@ async function registration(dev, prod) {
                             encodeURIComponent(r.json.client_id));
   K.check("3c. an RFC 7592 read with no registration access token is " +
           "refused 401", function () {
-    assert.strictEqual(read.status, 401, K.shown(read));
+    assert.strictEqual(read.status, HttpStatus.UNAUTHORIZED, K.shown(read));
   });
   await K.set(prod, "oauth2.softwareStatementOpensRegistration", false);
   const closed = await K.send(K.rb(prod) + "/oauth2/register",
@@ -259,7 +260,7 @@ async function registration(dev, prod) {
                           "/.well-known/oauth-authorization-server");
   K.check("3d. product: registration is refused 403 and names " +
           "oauth2.openRegistration", function () {
-    assert.strictEqual(closed.status, 403, K.shown(closed));
+    assert.strictEqual(closed.status, HttpStatus.FORBIDDEN, K.shown(closed));
     assert.ok(/oauth2\.openRegistration/.test(closed.text), closed.text);
   });
   K.check("3e. product: and registration_endpoint is not advertised",
@@ -274,7 +275,7 @@ async function registration(dev, prod) {
   meta = await K.send(K.rb(prod) + "/.well-known/oauth-authorization-server");
   K.check("3f. product with oauth2.openRegistration on: registration " +
           "answers and is advertised", function () {
-    assert.strictEqual(open.status, 201, K.shown(open));
+    assert.strictEqual(open.status, HttpStatus.CREATED, K.shown(open));
     assert.ok(meta.json.registration_endpoint, JSON.stringify(meta.json)
       .slice(0, 200));
   });
@@ -299,7 +300,7 @@ async function transactionCode(dev, prod, user) {
   const kept = await redeem(dev, devOffer, devOffer.txCode);
   K.check("4b. development: six wrong codes do NOT spend the pre-authorized " +
           "code — the right one still redeems", function () {
-    assert.strictEqual(kept.status, 200, K.shown(kept));
+    assert.strictEqual(kept.status, HttpStatus.OK, K.shown(kept));
     assert.ok(kept.json.access_token);
   });
   await K.set(prod, "oid4vci.txCodeMaxAttempts", 3);
@@ -308,7 +309,7 @@ async function transactionCode(dev, prod, user) {
   const first = await redeem(prod, offer, wrong);
   K.check("4c. product: a wrong code says how many attempts remain",
           function () {
-    assert.strictEqual(first.status, 400, K.shown(first));
+    assert.strictEqual(first.status, HttpStatus.BAD_REQUEST, K.shown(first));
     assert.ok(/2 attempt\(s\) remain/.test(first.text), first.text);
   });
   await redeem(prod, offer, wrong);
@@ -320,7 +321,7 @@ async function transactionCode(dev, prod, user) {
   const after = await redeem(prod, offer, offer.txCode);
   K.check("4e. and the RIGHT code afterwards is refused, because the code " +
           "no longer exists", function () {
-    assert.strictEqual(after.status, 400, K.shown(after));
+    assert.strictEqual(after.status, HttpStatus.BAD_REQUEST, K.shown(after));
   });
   await K.unset(prod, "oid4vci.txCodeMaxAttempts");
   log.debug("Leaving transactionCode().");
@@ -336,7 +337,7 @@ async function demonstrationGone(dev, prod) {
                          "/oid4vci/notification/x", "/did/generate",
                          "/oid4vp/start", "/oid4vp/result/x"]) {
       const r = await K.send(K.rb(id) + where);
-      if (!(r.status === 404 && /Cannot GET/.test(r.text))) {
+      if (!(r.status === HttpStatus.NOT_FOUND && /Cannot GET/.test(r.text))) {
         still.push(where + " " + r.status);
       }
     }
@@ -356,13 +357,13 @@ async function issuerTokens(dev, prod, user) {
                            IDENTITY);
   K.check("6a. development: a made-up bearer still reaches the credential " +
           "request", function () {
-    assert.notStrictEqual(r.status, 401, K.shown(r));
+    assert.notStrictEqual(r.status, HttpStatus.UNAUTHORIZED, K.shown(r));
   });
   r = await issuerCall(dev, "/oid4vci/credential", foreignJwt(dev),
                        IDENTITY);
   K.check("6b. development: a foreign JWT still reaches the request, its " +
           "missing credential scope not refused (#2583)", function () {
-    assert.notStrictEqual(r.status, 401, K.shown(r));
+    assert.notStrictEqual(r.status, HttpStatus.UNAUTHORIZED, K.shown(r));
     assert.notStrictEqual((r.json || {}).error,
                           "unknown_credential_configuration", K.shown(r));
   });
@@ -370,7 +371,7 @@ async function issuerTokens(dev, prod, user) {
     r = await issuerCall(prod, where, "made-up-token", IDENTITY);
     K.check("6c. product: " + where + " refuses a made-up bearer " +
             "invalid_token, with the challenge", function () {
-      assert.strictEqual(r.status, 401, K.shown(r));
+      assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, K.shown(r));
       assert.strictEqual(r.json.error, "invalid_token");
       assert.ok(/invalid_token/.test(String(
         r.headers.get("www-authenticate") || "")));
@@ -380,7 +381,7 @@ async function issuerTokens(dev, prod, user) {
                        IDENTITY);
   K.check("6d. product: and a JWT signed by a key that is not this realm's",
           function () {
-    assert.strictEqual(r.status, 401, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_token");
   });
   const offer = await offerFor(prod, user);
@@ -388,14 +389,14 @@ async function issuerTokens(dev, prod, user) {
   const live = minted.json && minted.json.access_token;
   K.check("6e. product: this realm issues a token for the person's offer",
           function () {
-    assert.strictEqual(minted.status, 200, K.shown(minted));
+    assert.strictEqual(minted.status, HttpStatus.OK, K.shown(minted));
     assert.ok(live);
   });
   const anonOffer = await offerFor(prod, user);
   const anon = await redeem(prod, anonOffer, anonOffer.txCode, false);
   K.check("6f. product: an anonymous wallet redeems a pre-authorized code " +
           "with no client_id (OpenID4VCI section 6.1)", function () {
-    assert.strictEqual(anon.status, 200, K.shown(anon));
+    assert.strictEqual(anon.status, HttpStatus.OK, K.shown(anon));
     assert.ok(anon.json.access_token);
   });
   // WHICH CONFIGURATION THE TOKEN AUTHORIZES (#2583, ASVS 5.0.0 10.3.2).
@@ -412,7 +413,7 @@ async function issuerTokens(dev, prod, user) {
   K.check("6g. product: a token this realm issued for the offer reaches the " +
           "request (refused for the missing proof — the control)",
           function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.notStrictEqual(r.json.error, "invalid_token");
     assert.notStrictEqual(r.json.error, "unknown_credential_configuration",
                           K.shown(r));
@@ -422,7 +423,7 @@ async function issuerTokens(dev, prod, user) {
                            "IdentityCredentialMdoc" });
   K.check("6g-ii. product: the same token is refused a configuration the " +
           "offer was not for, unknown_credential_configuration", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "unknown_credential_configuration",
                        K.shown(r));
     assert.ok(/not authorized by this access token/.test(
@@ -432,7 +433,7 @@ async function issuerTokens(dev, prod, user) {
   K.check("6g-iii. product: a token whose scope carries no credential " +
           "scope is refused the configuration, " +
           "unknown_credential_configuration", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "unknown_credential_configuration",
                        K.shown(r));
   });
@@ -447,7 +448,7 @@ async function issuerTokens(dev, prod, user) {
     r = await issuerCall(prod, where, live, {});
     K.check("6g. product: " + where + " lets the live token past the token " +
             "check (the control)", function () {
-      assert.ok(!(r.status === 401 && r.json &&
+      assert.ok(!(r.status === HttpStatus.UNAUTHORIZED && r.json &&
                   r.json.error === "invalid_token"), K.shown(r));
     });
   }
@@ -455,14 +456,14 @@ async function issuerTokens(dev, prod, user) {
   const revoked = await K.send(K.rb(prod) + "/oauth2/revoke", { form: {
     token: live, client_id: "hc-client", client_secret: SECRET } });
   K.check("6h. (a control: the live token is revoked)", function () {
-    assert.strictEqual(revoked.status, 200, K.shown(revoked));
+    assert.strictEqual(revoked.status, HttpStatus.OK, K.shown(revoked));
   });
   for (const where of ENDPOINTS) {
     r = await issuerCall(prod, where, live, where === ENDPOINTS[0]
       ? IDENTITY : {});
     K.check("6i. product: " + where + " refuses the REVOKED token " +
             "invalid_token", function () {
-      assert.strictEqual(r.status, 401, K.shown(r));
+      assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, K.shown(r));
       assert.strictEqual(r.json.error, "invalid_token");
       assert.ok(/revoked/.test(String(r.json.error_description)),
                 K.shown(r));
@@ -497,12 +498,12 @@ async function didWeb(dev) {
   });
   K.check("7c. and resolves at <realm>/did.json, where the did:web method " +
           "looks for it", function () {
-    assert.strictEqual(pathForm.status, 200, K.shown(pathForm));
+    assert.strictEqual(pathForm.status, HttpStatus.OK, K.shown(pathForm));
     assert.strictEqual(pathForm.json.id, realmDoc.json.id);
   });
   K.check("7d. a DID with no path is NOT also served at /did.json",
           function () {
-    assert.strictEqual(bare.status, 404, K.shown(bare));
+    assert.strictEqual(bare.status, HttpStatus.NOT_FOUND, K.shown(bare));
   });
   log.debug("Leaving didWeb().");
 }
@@ -551,7 +552,7 @@ async function assertionIat(dev) {
     exp: now + 86000, jti: "hc-noiat-" + K.rand(4) });
   K.check("8a. a day-long grant assertion with NO iat is refused by the " +
           "ceiling, which names oauth2.jwtBearerMaxLifetimeS", function () {
-    assert.strictEqual(long.status, 400, K.shown(long));
+    assert.strictEqual(long.status, HttpStatus.BAD_REQUEST, K.shown(long));
     assert.strictEqual(long.json.error, "invalid_grant");
     assert.ok(/oauth2\.jwtBearerMaxLifetimeS/.test(
       long.json.error_description || ""), K.shown(long));
@@ -560,7 +561,7 @@ async function assertionIat(dev) {
     exp: now + 60, jti: "hc-short-" + K.rand(4) });
   K.check("8b. while a short one with no iat is accepted — the control",
           function () {
-    assert.strictEqual(short.status, 200, K.shown(short));
+    assert.strictEqual(short.status, HttpStatus.OK, K.shown(short));
   });
   log.debug("Leaving assertionIat().");
 }

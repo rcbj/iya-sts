@@ -64,6 +64,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const oidf = require("./conformance_suite.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -175,7 +176,8 @@ async function prepare(plan) {
       grant_types: ["authorization_code"], response_types: ["code"],
       redirect_uris: [REDIRECT],
       token_endpoint_auth_method: "client_secret_post" }) });
-  assert.strictEqual(registered.status, 201, plan.key + " client: " +
+  assert.strictEqual(registered.status, HttpStatus.CREATED, plan.key +
+                     " client: " +
                      registered.raw.slice(0, 400));
   // THE EFFECT AN OPERATOR TURNS ON (header point 2): the built-in
   // signal-response template, with a signals-only partner's session-revoked
@@ -241,7 +243,7 @@ async function signals(prepared, action, extra) {
   const r = await oidf.send(prepared.realm.api + "/federation/" + action, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(Object.assign({ id: RELATIONSHIP }, extra || {})) });
-  const done = r.status === 200 && r.body && r.body.ok !== false;
+  const done = r.status === HttpStatus.OK && r.body && r.body.ok !== false;
   log.info("    " + action + ": " + (done ? "ok" : r.status + " " +
            JSON.stringify((r.body && r.body.errors) || r.raw).slice(0, 300)));
   log.debug("Leaving signals(). " + done);
@@ -516,7 +518,8 @@ async function runPlan(plan, prepared, findings) {
     encodeURIComponent(plan.name) + "&variant=" +
     encodeURIComponent(JSON.stringify(plan.variant)),
     prepared.configuration);
-  assert.ok(created.status === 201 || created.status === 200,
+  assert.ok(created.status === HttpStatus.CREATED || created
+    .status === HttpStatus.OK,
             "creating " + plan.name + ": " + created.raw.slice(0, 400));
   const results = [];
   const modules = created.body.modules || [];

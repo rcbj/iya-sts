@@ -43,6 +43,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -112,7 +113,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -222,7 +223,7 @@ async function test() {
   const index = await history(REALM);
   check("1a. the index names the realm's signing units, each live and " +
         "none dropped", function () {
-    assert.strictEqual(index.status, 200, index.raw.slice(0, 300));
+    assert.strictEqual(index.status, HttpStatus.OK, index.raw.slice(0, 300));
     const one = index.body.units.filter(function (u) {
       return u.unit === UNIT;
     })[0];
@@ -264,7 +265,8 @@ async function test() {
   const unknown = await history(REALM, "jose:no-such-unit");
   check("4. an unknown unit is refused, naming the units the realm has",
         function () {
-    assert.strictEqual(unknown.status, 400, unknown.raw.slice(0, 300));
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown.raw
+      .slice(0, 300));
     assert.ok(unknown.body.units.indexOf(UNIT) >= 0);
   });
 
@@ -272,7 +274,7 @@ async function test() {
   const rot = await postJson(base + "/realm/" + REALM +
                              "/admin-api/keys/rotate", { units: [UNIT] });
   check("5a. a rotation is accepted and queued", function () {
-    assert.strictEqual(rot.status, 202, rot.raw.slice(0, 300));
+    assert.strictEqual(rot.status, HttpStatus.ACCEPTED, rot.raw.slice(0, 300));
     assert.deepStrictEqual(rot.body.units, [UNIT]);
   });
   const rotated = await until(REALM, "the old key retired", function (body) {
@@ -302,13 +304,15 @@ async function test() {
                                      "/admin-api/keys/emergency",
                                      { units: [UNIT] });
   check("6a. an emergency rotation asks to be confirmed", function () {
-    assert.strictEqual(unconfirmed.status, 400, unconfirmed.raw.slice(0, 300));
+    assert.strictEqual(unconfirmed.status, HttpStatus.BAD_REQUEST, unconfirmed
+      .raw.slice(0, 300));
   });
   const emergency = await postJson(base + "/realm/" + REALM +
                                    "/admin-api/keys/emergency",
                                    { units: [UNIT], confirm: "compromised" });
   check("6b. confirmed, it is accepted", function () {
-    assert.strictEqual(emergency.status, 202, emergency.raw.slice(0, 300));
+    assert.strictEqual(emergency.status, HttpStatus.ACCEPTED, emergency.raw
+      .slice(0, 300));
     assert.strictEqual(emergency.body.emergency, true);
   });
   const dropped = await until(REALM, "a dropped key", function (body) {
@@ -334,7 +338,7 @@ async function test() {
                           encodeURIComponent(UNIT) + "&kid=" +
                           encodeURIComponent(now.kid));
   check("6e. its certificate still downloads, no-store", function () {
-    assert.strictEqual(cert.status, 200, cert.raw.slice(0, 300));
+    assert.strictEqual(cert.status, HttpStatus.OK, cert.raw.slice(0, 300));
     assert.ok(/application\/pem-certificate-chain/.test(
       cert.headers.get("content-type")));
     assert.strictEqual(cert.headers.get("cache-control"), "no-store");
@@ -355,7 +359,8 @@ async function test() {
   }
   check("6f. a kid the realm never held is 404, recorded STS-KEYS-0068",
         function () {
-    assert.strictEqual(never.status, 404, never.raw.slice(0, 300));
+    assert.strictEqual(never.status, HttpStatus.NOT_FOUND, never.raw.slice(0,
+      300));
     assert.ok(codesAfter > codesBefore, codesBefore + " -> " + codesAfter);
   });
 
@@ -381,7 +386,7 @@ async function test() {
   const theirs = await history(OTHER, UNIT);
   check("8. another realm's history names none of this realm's keys",
         function () {
-    assert.strictEqual(theirs.status, 200, theirs.raw.slice(0, 300));
+    assert.strictEqual(theirs.status, HttpStatus.OK, theirs.raw.slice(0, 300));
     [current.kid, now.kid].forEach(function (kid) {
       assert.ok(!rowFor(theirs.body, kid), kid);
     });

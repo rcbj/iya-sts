@@ -59,6 +59,7 @@ const path = require("path");
 const K = require("./oauth_wire_kit.js").kit("sts_saml_metadata_sources");
 const S = require("./saml_wire_kit.js").samlKit(K);
 const xmldom = require("@xmldom/xmldom");
+const HttpStatus = require('../../common/http_status');
 if (!global.DOMParser) {
   global.DOMParser = xmldom.DOMParser;
 }
@@ -170,7 +171,8 @@ async function runRefresher(realm) {
   log.debug("Entering runRefresher().");
   const r = await K.send(K.rb(realm) + "/admin-api/scheduler/run",
     { json: { job: "saml2.sp-metadata-refresh", realm: realm } });
-  assert.ok((r.status === 200 || r.status === 202) && r.json && r.json.ok,
+  assert.ok((r.status === HttpStatus.OK || r.status === HttpStatus.ACCEPTED) &&
+             r.json && r.json.ok,
             "the refresher did not run: " + K.shown(r));
   log.debug("Leaving runRefresher().");
   return r;
@@ -184,14 +186,14 @@ async function refresh() {
   const two = "https://two-" + K.STAMP + ".md.example/acs";
   const sp = "sms-refreshed-" + K.STAMP;
   const at = "/md/" + sp + ".xml";
-  serve(at, 200, entity(sp, { acs: one, cache: "PT0S" }));
+  serve(at, HttpStatus.OK, entity(sp, { acs: one, cache: "PT0S" }));
   await app(D, sp, { samlSpMetadataUrl: L.origin + at });
   const first = await K.send(K.rb(D) + "/admin-api/saml2/refresh-metadata",
                              { json: { sp: sp } });
   let f = await fieldsOf(D, sp);
   K.check("R1. the act fetches the first document and consumes it",
           function () {
-            assert.strictEqual(first.status, 200, K.shown(first));
+            assert.strictEqual(first.status, HttpStatus.OK, K.shown(first));
             assert.ok(urls.namesAddress(acsOf(f), one), acsOf(f));
           });
   let v = await view(D, sp);
@@ -207,7 +209,7 @@ async function refresh() {
             assert.ok(K.toSignIn(works), K.shown(works));
             assert.strictEqual(hitsOf(at), hits);
           });
-  serve(at, 200, entity(sp, { acs: two, cache: "PT0S" }));
+  serve(at, HttpStatus.OK, entity(sp, { acs: two, cache: "PT0S" }));
   await runRefresher(D);
   for (let i = 0; i < 60 && !urls.namesAddress(acsOf(f), two); i += 1) {
     await K.sleep(500);
@@ -218,7 +220,7 @@ async function refresh() {
     assert.ok(urls.namesAddress(acsOf(f), two), acsOf(f));
     assert.ok(hitsOf(at) > hits);
   });
-  serve(at, 500, "");
+  serve(at, HttpStatus.INTERNAL_SERVER_ERROR, "");
   const failedHits = hitsOf(at);
   await runRefresher(D);
   for (let i = 0; i < 60 && hitsOf(at) === failedHits; i += 1) {
@@ -245,7 +247,7 @@ async function refresh() {
   const upWorks = await K.send(ssoUrl(D, up, one));
   K.check("R7. an UPLOADED document with cacheDuration PT0S is shown STALE, " +
           "is not refreshable, and WORKS", function () {
-    assert.strictEqual(consumed.status, 200, K.shown(consumed));
+    assert.strictEqual(consumed.status, HttpStatus.OK, K.shown(consumed));
     assert.ok(/stale/i.test(v), v.slice(0, 600));
     assert.ok(!/refreshable"\s*:\s*true/.test(v), v.slice(0, 600));
     assert.ok(K.toSignIn(upWorks), K.shown(upWorks));
@@ -274,7 +276,8 @@ async function anchors(anchor, stranger) {
     });
     K.check(label + " is refused with a realm anchor set, STS-SAML-0065",
             function () {
-              assert.ok(c.answer.status >= 400, K.shown(c.answer));
+              assert.ok(c.answer.status >= HttpStatus.BAD_REQUEST, K.shown(c
+                .answer));
               assert.ok(c.rose >= 1);
             });
   }
@@ -282,7 +285,7 @@ async function anchors(anchor, stranger) {
   let f = await fieldsOf(T, sp);
   K.check("T3. one signed by the realm anchor is VERIFIED and consumed",
           function () {
-            assert.strictEqual(good.status, 200, K.shown(good));
+            assert.strictEqual(good.status, HttpStatus.OK, K.shown(good));
             assert.strictEqual([].concat(f.samlSpMetadataSignature).join(),
                                "verified");
           });
@@ -292,13 +295,13 @@ async function anchors(anchor, stranger) {
   const tampered = await upload(agg, whole.replace(aggAcs,
     "https://evil-" + K.STAMP + ".md.example/acs"));
   K.check("T4. a tampered anchor-signed aggregate is refused", function () {
-    assert.ok(tampered.status >= 400, K.shown(tampered));
+    assert.ok(tampered.status >= HttpStatus.BAD_REQUEST, K.shown(tampered));
   });
   const aggOk = await upload(agg, whole);
   f = await fieldsOf(T, agg);
   K.check("T5. an EntitiesDescriptor SIGNED AS A WHOLE by the anchor is " +
           "consumed for its entity", function () {
-    assert.strictEqual(aggOk.status, 200, K.shown(aggOk));
+    assert.strictEqual(aggOk.status, HttpStatus.OK, K.shown(aggOk));
     assert.ok(urls.namesAddress(acsOf(f), aggAcs), acsOf(f));
   });
   const inner = await app(T, "sms-inner-" + K.STAMP);
@@ -308,7 +311,7 @@ async function anchors(anchor, stranger) {
   f = await fieldsOf(T, inner);
   K.check("T6. an unsigned aggregate whose ENTITY is signed by the anchor " +
           "is consumed", function () {
-    assert.strictEqual(innerOk.status, 200, K.shown(innerOk));
+    assert.strictEqual(innerOk.status, HttpStatus.OK, K.shown(innerOk));
     assert.ok(urls.namesAddress(acsOf(f), innerAcs), acsOf(f));
   });
   log.debug("Leaving anchors().");
@@ -322,27 +325,28 @@ async function mdq() {
   const name = "https://mdq-" + K.STAMP + ".md.example/saml";
   const at = "/mdq/entities/" + encodeURIComponent(name);
   const acs = "https://mdq-" + K.STAMP + ".md.example/acs";
-  serve(at, 200, entity(name, { acs: acs }));
+  serve(at, HttpStatus.OK, entity(name, { acs: acs }));
   const imported = await K.send(K.rb(D) + "/admin-api/saml2/mdq-import",
                                 { json: { sp: name } });
   const f = await fieldsOf(D, name);
   K.check("M1. an import asks <base>/entities/<percent-encoded entityID>, " +
           "CREATES the entry and consumes the answer", function () {
-    assert.strictEqual(imported.status, 200, K.shown(imported));
+    assert.strictEqual(imported.status, HttpStatus.OK, K.shown(imported));
     assert.strictEqual(hitsOf(at), 1, JSON.stringify(L.hits.slice(-4)));
     assert.ok(urls.namesAddress(acsOf(f), acs), acsOf(f));
   });
   const ghost = "https://ghost-" + K.STAMP + ".md.example/saml";
   const ghostAt = "/mdq/entities/" + encodeURIComponent(ghost);
-  serve(ghostAt, 404, "");
+  serve(ghostAt, HttpStatus.NOT_FOUND, "");
   const missing = await K.send(K.rb(D) + "/admin-api/saml2/mdq-import",
                                { json: { sp: ghost } });
   const after = await K.send(K.rb(D) + "/admin-api/applications?" +
                              "application=" + encodeURIComponent(ghost));
   K.check("M2. a 404 imports nothing and creates no entry", function () {
-    assert.ok(missing.status >= 400, K.shown(missing));
+    assert.ok(missing.status >= HttpStatus.BAD_REQUEST, K.shown(missing));
     assert.strictEqual(hitsOf(ghostAt), 1);
-    assert.ok(after.status === 404 || !(after.json || {}).application,
+    assert.ok(after.status === HttpStatus.NOT_FOUND || !(after.json || {})
+      .application,
               K.shown(after));
   });
   log.debug("Leaving mdq().");
@@ -355,20 +359,20 @@ async function product() {
   await K.set(P, "saml2.mdqBaseUrl", L.origin + "/mdq/");
   const op = "https://op-" + K.STAMP + ".md.example/saml";
   const opAt = "/mdq/entities/" + encodeURIComponent(op);
-  serve(opAt, 200, entity(op));
+  serve(opAt, HttpStatus.OK, entity(op));
   const c = await K.coded(P, "STS-SAML-0084", function () {
     return K.send(K.rb(P) + "/admin-api/saml2/mdq-import",
                   { json: { sp: op } });
   });
   K.check("F1. PRODUCT, no anchor: an operator import is REFUSED, " +
           "STS-SAML-0084, and dials nothing", function () {
-    assert.ok(c.answer.status >= 400, K.shown(c.answer));
+    assert.ok(c.answer.status >= HttpStatus.BAD_REQUEST, K.shown(c.answer));
     assert.ok(c.rose >= 1);
     assert.strictEqual(hitsOf(opAt), 0);
   });
   const stranger = "https://stranger-" + K.STAMP + ".md.example/saml";
   const strangerAt = "/mdq/entities/" + encodeURIComponent(stranger);
-  serve(strangerAt, 200, entity(stranger));
+  serve(strangerAt, HttpStatus.OK, entity(stranger));
   const r = await K.coded(P, "STS-SAML-0080", function () {
     return K.send(ssoUrl(P, stranger, undefined));
   });
@@ -415,18 +419,20 @@ async function product() {
   });
   await K.unset(P, "saml2.mdqImportWithoutAnchors");
   await K.unset(P, "security.outboundAllowedHosts");
-  if (allowed.status === 200) {
+  if (allowed.status === HttpStatus.OK) {
     await K.unset(P, "federation.outboundAllowHttp");
   }
   K.check("F4. PRODUCT, anchors set aside: a plain-http responder is " +
           "refused for product mode, and an https one at the runner's " +
           "address by the outbound policy (STS-SAML-0079); nothing is " +
           "dialled", function () {
-    assert.ok(plain.status >= 400, K.shown(plain));
-    assert.ok(allowed.status !== 200 || /product mode/.test(plain.text),
+    assert.ok(plain.status >= HttpStatus.BAD_REQUEST, K.shown(plain));
+    assert.ok(allowed.status !== HttpStatus.OK || /product mode/.test(plain
+      .text),
               plain.text.slice(0, 300));
     assert.ok(!/trust anchor/.test(plain.text));
-    assert.ok(policy.answer.status >= 400, K.shown(policy.answer));
+    assert.ok(policy.answer.status >= HttpStatus.BAD_REQUEST, K.shown(policy
+      .answer));
     assert.ok(policy.rose >= 1, "no STS-SAML-0079 row");
     assert.strictEqual(hitsOf(opAt), 0);
   });

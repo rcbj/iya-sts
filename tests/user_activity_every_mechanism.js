@@ -39,6 +39,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'user_activity_every_mechanism',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -184,7 +185,8 @@ function childMain() {
       let r = await call({ jar: jar, path: start, cert: cert, key: key });
       for (let hop = 0; hop < 14; hop += 1) {
         const to = String((r.headers && r.headers.location) || '');
-        if (r.status >= 300 && r.status < 400 &&
+        if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST &&
             /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(to)) {
           const answer = await screen.submit({ port: port, ca: CA,
             cert: cert, key: key, jar: jar, userAgent: UA, at: to,
@@ -195,7 +197,8 @@ function childMain() {
                 text: next.text, json: next.json };
           continue;
         }
-        if (r.status >= 300 && r.status < 400 && to) {
+        if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST && to) {
           if (to.indexOf('http') === 0 && !urls.isUnder(to, ORIGIN)) {
             break;
           }
@@ -223,7 +226,7 @@ function childMain() {
       const token = await form('/oauth2/token', {
         grant_type: 'authorization_code', code: code,
         redirect_uri: REDIRECT }, { cert: cert, key: key });
-      return { ok: token.status === 200, token: token.json,
+      return { ok: token.status === HttpStatus.OK, token: token.json,
                why: token.status + ' ' + String(token.text).slice(0, 200) };
     };
 
@@ -312,7 +315,7 @@ function childMain() {
         const refreshed = await form('/oauth2/token', {
           grant_type: 'refresh_token',
           refresh_token: got.token.refresh_token });
-        note(refreshed.status === 200,
+        note(refreshed.status === HttpStatus.OK,
              'password screen: the refresh grant issues tokens',
              refreshed.status + ' ' + refreshed.text.slice(0, 200));
       }
@@ -352,7 +355,7 @@ function childMain() {
       const c = await certFor(who);
       const got = await call({ jar: {}, path: '/tls/sign-in', cert: c.cert,
                                key: c.key });
-      note(got.status < 400, 'GET /tls/sign-in: answered',
+      note(got.status < HttpStatus.BAD_REQUEST, 'GET /tls/sign-in: answered',
            got.status + ' ' + String(got.text).slice(0, 200));
       expect('GET /tls/sign-in', who, { session: true });
     }
@@ -364,7 +367,7 @@ function childMain() {
       const who = person('ropc');
       const got = await form('/oauth2/token', { grant_type: 'password',
         username: who, password: 'x', scope: 'openid' });
-      note(got.status === 200, 'password grant: tokens issued',
+      note(got.status === HttpStatus.OK, 'password grant: tokens issued',
            got.status + ' ' + got.text.slice(0, 200));
       expect('password grant', who, { tokens: 1 });
     }
@@ -391,7 +394,7 @@ function childMain() {
       const got = await form('/oauth2/token', {
         grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
         assertion: head + '.' + body + '.' + sig, scope: 'openid' });
-      note(got.status === 200, 'RFC 7523: tokens issued',
+      note(got.status === HttpStatus.OK, 'RFC 7523: tokens issued',
            got.status + ' ' + got.text.slice(0, 300));
       expect('RFC 7523 self-assertion', who, { tokens: 1 });
     }
@@ -419,7 +422,7 @@ function childMain() {
       const got = await call({ method: 'POST', path: '/sts',
         headers: { 'content-type': 'application/soap+xml' },
         body: envelope });
-      note(got.status === 200, 'WS-Trust: an assertion is issued',
+      note(got.status === HttpStatus.OK, 'WS-Trust: an assertion is issued',
            got.status + ' ' + String(got.text).slice(0, 300));
       expect('WS-Trust UsernameToken', who, { artifacts: 1 });
     }
@@ -511,7 +514,8 @@ function childMain() {
       const r = built ? await call({ jar: {}, path: '/authn/spnego',
         headers: { authorization: 'Negotiate ' +
           Buffer.from(built.token).toString('base64') } }) : null;
-      note(!!(r && r.status < 400), 'SPNEGO: the ticket signs the person in',
+      note(!!(r && r.status < HttpStatus.BAD_REQUEST),
+              'SPNEGO: the ticket signs the person in',
            r ? r.status + ' ' + String(r.text).slice(0, 200)
              : 'no service ticket: ' + JSON.stringify(st || got).slice(0, 300));
       expect('SPNEGO', who, { session: true });
@@ -571,7 +575,7 @@ function childMain() {
         assertion: samlSigner.b64u(samlSigner.sign(built,
           issued.privateKeyPem || '', issued.certificatePem || '', {})),
         scope: 'openid' });
-      note(got.status === 200, 'RFC 7522: tokens issued',
+      note(got.status === HttpStatus.OK, 'RFC 7522: tokens issued',
            got.status + ' ' + got.text.slice(0, 300));
       expect('RFC 7522 self-assertion', who, { tokens: 1 });
     }
@@ -654,7 +658,7 @@ function childMain() {
       const before = onSessions(who);
       const made = await form('/oauth2/device_authorization',
                               { scope: 'openid' });
-      note(made.status === 200 && made.json && made.json.user_code,
+      note(made.status === HttpStatus.OK && made.json && made.json.user_code,
            'device code: the device is given a user code',
            made.status + ' ' + made.text.slice(0, 200));
       const facts = factsOf(who);
@@ -664,7 +668,7 @@ function childMain() {
            'on their session', JSON.stringify(answered).slice(0, 200));
       const got = await form('/oauth2/token', { grant_type: DEVICE_CODE,
         device_code: (made.json || {}).device_code });
-      note(got.status === 200, 'device code: tokens issued',
+      note(got.status === HttpStatus.OK, 'device code: tokens issued',
            got.status + ' ' + got.text.slice(0, 200));
       const p = pageOf(who);
       note(p.tokensOnSessions > before,
@@ -678,7 +682,7 @@ function childMain() {
       const before = onSessions(who);
       const made = await form('/oauth2/bc-authorize', { scope: 'openid',
                                                         login_hint: who });
-      note(made.status === 200 && made.json && made.json.auth_req_id,
+      note(made.status === HttpStatus.OK && made.json && made.json.auth_req_id,
            'CIBA: the request is acknowledged',
            made.status + ' ' + made.text.slice(0, 200));
       const facts = factsOf(who);
@@ -688,7 +692,7 @@ function childMain() {
            'session', JSON.stringify(answered).slice(0, 200));
       const got = await form('/oauth2/token', { grant_type: CIBA,
         auth_req_id: (made.json || {}).auth_req_id });
-      note(got.status === 200, 'CIBA: tokens issued',
+      note(got.status === HttpStatus.OK, 'CIBA: tokens issued',
            got.status + ' ' + got.text.slice(0, 200));
       const p = pageOf(who);
       note(p.tokensOnSessions > before,
@@ -705,7 +709,7 @@ function childMain() {
       const got = await form('/oauth2/token', { grant_type: EXCHANGE,
         subject_token: (first.json || {}).access_token || '',
         subject_token_type: 'urn:ietf:params:oauth:token-type:access_token' });
-      note(got.status === 200, 'token exchange: a token is issued',
+      note(got.status === HttpStatus.OK, 'token exchange: a token is issued',
            got.status + ' ' + got.text.slice(0, 300));
       const p = pageOf(who);
       note(p.tokensOnSessions + p.tokensSessionless + p.tokensEnded >
@@ -755,7 +759,8 @@ function childMain() {
       const got = await form('/oauth2/token', {
         grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
         assertion: head + '.' + body + '.' + sig, scope: 'openid' });
-      note(got.status === 400, 'RFC 7523 (refused): answered 400',
+      note(got.status === HttpStatus.BAD_REQUEST,
+           'RFC 7523 (refused): answered 400',
            got.status + ' ' + got.text.slice(0, 200));
       expectRefused('RFC 7523 (refused)', who);
     }
@@ -770,7 +775,8 @@ function childMain() {
       const got = await form('/oauth2/token', { grant_type: SAML_BEARER,
         assertion: samlSigner.b64u(samlSigner.sign(built, stranger, '', {})),
         scope: 'openid' });
-      note(got.status === 400, 'RFC 7522 (refused): answered 400',
+      note(got.status === HttpStatus.BAD_REQUEST,
+           'RFC 7522 (refused): answered 400',
            got.status + ' ' + got.text.slice(0, 200));
       expectRefused('RFC 7522 (refused)', who);
     }
@@ -902,7 +908,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   UAM_ROOT: ROOT, UAM_OUT: out,
                                   // The directory's own listener, for the

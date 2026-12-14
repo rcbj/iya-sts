@@ -55,6 +55,7 @@ const nodeCrypto = require("crypto");
 const mldsa = require("@noble/post-quantum/ml-dsa.js");
 const K = require("./oauth_wire_kit.js").kit("sts_federation_signing_algs");
 const P = require("./oidc_partner_kit.js");
+const HttpStatus = require("../../common/http_status");
 
 const log = K.log;
 let SP = null;
@@ -329,7 +330,8 @@ async function setFields(id, fields) {
     }
     const r = await api("/federation/set", { id: id, field: field,
                                              value: String(fields[field]) });
-    assert.strictEqual(r.status, 200, "setting " + field + " on " + id +
+    assert.strictEqual(r.status, HttpStatus.OK,
+                       "setting " + field + " on " + id +
                        ": " + r.text.slice(0, 300));
   }
   log.debug("Leaving setFields().");
@@ -338,7 +340,7 @@ async function setFields(id, fields) {
 async function enable(id) {
   log.debug("Entering enable(). " + id);
   const on = await api("/federation/enable", { id: id });
-  assert.strictEqual(on.status, 200, on.text.slice(0, 300));
+  assert.strictEqual(on.status, HttpStatus.OK, on.text.slice(0, 300));
   log.debug("Leaving enable().");
 }
 
@@ -347,7 +349,7 @@ async function makeFapi(id, profile, c) {
   log.debug("Entering makeFapi(). " + id);
   const made = await api("/federation/create", { id: id,
     role: "service-provider", protocol: "oidc", peer: OP.base });
-  assert.strictEqual(made.status, 200, made.text.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 300));
   await setFields(id, Object.assign({ fedAutocreateUsers: "TRUE",
     fedScope: "openid profile email", fedFapi: profile,
     fedFapiSigningAlg: c.fapi, fedDpopAlg: c.dpop }, DISCOVERING,
@@ -362,7 +364,7 @@ async function makeBluesky(id, dpop) {
   log.debug("Entering makeBluesky(). " + id);
   const made = await api("/federation/create", { id: id,
                                                  provider: "bluesky" });
-  assert.strictEqual(made.status, 200, made.text.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 300));
   await setFields(id, { fedPeer: BSKY, fedSsoUrl: BSKY + "/authorize",
     fedTokenUrl: BSKY + "/token", fedUserinfoUrl: BSKY + "/profile",
     fedDpopAlg: dpop });
@@ -397,7 +399,7 @@ function callsTo(re) {
 async function publishedJwks() {
   log.debug("Entering publishedJwks().");
   const r = await K.send(K.rb(SP) + "/oauth2/jwks");
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   log.debug("Leaving publishedJwks().");
   return r.json || { keys: [] };
 }
@@ -445,7 +447,7 @@ async function fapiCase(c) {
   K.check(at + "1. the relationship registers " + c.wantFapi + " for its " +
           "client assertion and request object, with one public key of " +
           "that alg", function () {
-    assert.strictEqual(started.status, 302, K.shown(started));
+    assert.strictEqual(started.status, HttpStatus.FOUND, K.shown(started));
     assert.strictEqual(reg.token_endpoint_auth_method, "private_key_jwt");
     assert.strictEqual(reg.token_endpoint_auth_signing_alg, c.wantFapi);
     assert.strictEqual(reg.request_object_signing_alg, c.wantFapi);
@@ -522,7 +524,7 @@ async function fapiCase(c) {
   K.check(at + "6. a 2-security sign-in completes, its code redeemed with " +
           "a " + c.wantFapi + " client assertion that verifies against the " +
           "registered key", function () {
-    assert.ok(r.status < 400, K.shown(r));
+    assert.ok(r.status < HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(headerOf(tokenAssertion).alg, c.wantFapi);
     assert.ok(verifies(tokenAssertion, keyFor(tokenAssertion, secReg)));
   });
@@ -566,7 +568,7 @@ async function blueskyCase(c) {
   K.check(at + "1. the push is answered use_dpop_nonce once and made " +
           "again; both proofs are " + c.wantDpop + ", verify, name POST " +
           "and the push, and the second carries the nonce", function () {
-    assert.strictEqual(started.status, 302, K.shown(started));
+    assert.strictEqual(started.status, HttpStatus.FOUND, K.shown(started));
     assert.strictEqual(String(started.location).indexOf(BSKY +
                                                         "/authorize?"), 0,
     started.location);
@@ -602,7 +604,7 @@ async function blueskyCase(c) {
             });
           });
   K.check(at + "4. the sign-in completes", function () {
-    assert.ok(r.status < 400, K.shown(r));
+    assert.ok(r.status < HttpStatus.BAD_REQUEST, K.shown(r));
     assert.ok(callsTo(/^\/bsky\/plc\//).length >= 1);
   });
   log.debug("Leaving blueskyCase().");
@@ -626,7 +628,8 @@ async function refusals() {
   K.check("R1. a server listing ES256 alone refuses an ML-DSA-65 choice " +
           "before anything is pushed (STS-FED-0270), the relationship's " +
           "recorded refusal naming both", function () {
-            assert.strictEqual(got.answer.status, 502, K.shown(got.answer));
+            assert.strictEqual(got.answer.status, HttpStatus.BAD_GATEWAY,
+                               K.shown(got.answer));
             assert.ok(got.rose >= 1, "STS-FED-0270 was not recorded");
             assert.strictEqual(callsTo(/^\/bsky\/par$/).length, 0);
             assert.ok(lastError.indexOf("fedDpopAlg") >= 0, lastError);
@@ -639,7 +642,7 @@ async function refusals() {
   const pushes = callsTo(/^\/bsky\/par$/);
   K.check("R2. a server that lists nothing is asked, with an ML-DSA-65 " +
           "proof that verifies", function () {
-    assert.strictEqual(asked.status, 302, K.shown(asked));
+    assert.strictEqual(asked.status, HttpStatus.FOUND, K.shown(asked));
     assert.ok(pushes.length >= 1);
     assert.ok(proofOf(pushes[pushes.length - 1], "ML-DSA-65").ok);
   });

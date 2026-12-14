@@ -182,6 +182,7 @@ const stsCrypto = require('../common/crypto');
 const kbytes = require('./krb5_bytes.js');
 const principals = require('./krb5_principals.js');
 const kpac = require('./krb5_pac.js');
+const HttpStatus = require('../common/http_status');
 
 const KDC_PORT = config.value('krb5.kdcPort');
 // The realms library, for the one thing this file does with it: entering the
@@ -6914,7 +6915,8 @@ app.post('/KdcProxy', function (req, res) {
   if (!body || !body.length) {
     log.debug('Leaving POST /KdcProxy. Empty body.');
     errorCodes.mark(res, 'STS-KRB-0055');
-    return res.status(400).type('text/plain').send('a KDC-PROXY-MESSAGE is ' +
+    return res.status(HttpStatus.BAD_REQUEST).type('text/plain')
+      .send('a KDC-PROXY-MESSAGE is ' +
                                                    'required');
   }
   let framed;
@@ -6927,14 +6929,16 @@ app.post('/KdcProxy', function (req, res) {
     log.warn('krb5: KdcProxy body does not decode: ' + e.message);
     log.debug('Leaving POST /KdcProxy. Undecodable.');
     errorCodes.mark(res, 'STS-KRB-0056');
-    return res.status(400).type('text/plain').send('the KDC-PROXY-MESSAGE ' +
+    return res.status(HttpStatus.BAD_REQUEST).type('text/plain')
+      .send('the KDC-PROXY-MESSAGE ' +
                                                    'does not ' +
                                                    'decode: ' + e.message);
   }
   if (framed.length < 4) {
     log.debug('Leaving POST /KdcProxy. Too short.');
     errorCodes.mark(res, 'STS-KRB-0057');
-    return res.status(400).type('text/plain').send('the kerb-message is too ' +
+    return res.status(HttpStatus.BAD_REQUEST).type('text/plain')
+      .send('the kerb-message is too ' +
                                                    'short to be framed');
   }
   const declared =
@@ -6963,14 +6967,15 @@ app.post('/KdcProxy', function (req, res) {
     if (refusal) {
       errorCodes.mark(res, refusal.code);
     }
-    res.status(200).type('application/kerberos').send(Buffer.from(envelope));
+    res.status(HttpStatus.OK).type('application/kerberos').send(Buffer
+      .from(envelope));
   }).catch(function (e) {
     log.error('krb5: KdcProxy failed: ' + (e.stack || e.message));
     log.debug('Leaving POST /KdcProxy. Failed.');
     errorCodes.mark(res, 'STS-KRB-0051');
     // THE ERROR'S OWN TEXT STAYS IN THE LOG IN PRODUCT (ASVS 5.0.0 16.5.1),
     // as every other handler's does: it can name a file, a key or a row.
-    res.status(500)
+    res.status(HttpStatus.INTERNAL_SERVER_ERROR)
        .type('text/plain')
        .send(mode.hidesFailureDetail()
          ? 'the KDC could not answer.'

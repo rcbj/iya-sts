@@ -41,6 +41,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'description_pages',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -87,7 +88,7 @@ function childMain() {
   }
 
   function headersOk(r) {
-    return r.status === 200 &&
+    return r.status === HttpStatus.OK &&
       /no-store/.test(String(r.headers['cache-control'])) &&
       /^text\/html/.test(String(r.headers['content-type'])) &&
       r.headers.location === undefined;
@@ -150,7 +151,8 @@ function childMain() {
     config.setOverride('xacml.enforceAccess', 'true');
     let page = await get('/xacml');
     let script = await get('/xacml/description.js');
-    note(page.status === 403 && script.status === 403 &&
+    note(page.status === HttpStatus.FORBIDDEN && script
+      .status === HttpStatus.FORBIDDEN &&
          stateOf(page.text) === null &&
          !/javascript/.test(String(script.headers['content-type'])),
          '1a. with xacml.enforceAccess on, GET /xacml and its script are ' +
@@ -158,10 +160,11 @@ function childMain() {
          page.status + ' ' + script.status + ' ' +
          script.text.slice(0, 200));
     page = await get('/xacml?format=json');
-    note(page.status === 403, '1b. and so is the JSON form', page.status);
+    note(page.status === HttpStatus.FORBIDDEN, '1b. and so is the JSON form',
+         page.status);
     config.setOverride('xacml.enforceAccess', 'false');
     script = await get('/xacml/description.js');
-    note(script.status === 200 &&
+    note(script.status === HttpStatus.OK &&
          /javascript/.test(String(script.headers['content-type'])),
          '1c. with it off the script answers, as the page does',
          script.status);
@@ -183,7 +186,7 @@ function childMain() {
       const doc = json(byQuery);
       const expected = f.hadJson ? state && state.view.document
                                  : state && state.view;
-      note(byQuery.status === 200 && doc &&
+      note(byQuery.status === HttpStatus.OK && doc &&
            /no-store/.test(String(byQuery.headers['cache-control'])) &&
            /json/.test(String(byQuery.headers['content-type'])) &&
            JSON.stringify(Object.keys(doc).sort()) ===
@@ -193,7 +196,7 @@ function childMain() {
                       : 'the view the shell carries'),
            byQuery.status + ' ' + byQuery.text.slice(0, 200));
       const byAccept = await get(f.base, { accept: 'application/json' });
-      note(byAccept.status === 200 && json(byAccept) &&
+      note(byAccept.status === HttpStatus.OK && json(byAccept) &&
            JSON.stringify(Object.keys(json(byAccept)).sort()) ===
              JSON.stringify(Object.keys(doc || {}).sort()) &&
            stateOf(byAccept.text) === null,
@@ -207,7 +210,7 @@ function childMain() {
            'an Accept of JSON, answers the shell', star.status + ' ' +
            asked.status);
       const js = await get(f.base + '/description.js');
-      note(js.status === 200 &&
+      note(js.status === HttpStatus.OK &&
            /javascript/.test(String(js.headers['content-type'])) &&
            js.text.length > 0,
            '4. ' + f.base + '/description.js is served as a script',
@@ -260,7 +263,7 @@ function childMain() {
     // --- 6. the protocol endpoints beneath are unchanged ---------------------
     for (const p of ['/saml2/ars', '/saml11/responder']) {
       const r = await get(p);
-      note(r.status === 200 && stateOf(r.text) === null &&
+      note(r.status === HttpStatus.OK && stateOf(r.text) === null &&
            /<table|<h1>/.test(r.text) &&
            /script-src 'none'/.test(String(
              r.headers['content-security-policy'])),
@@ -271,7 +274,7 @@ function childMain() {
     const metadata = await get('/saml2/metadata');
     const ssfConfig = await get('/.well-known/ssf-configuration');
     const spc = await get('/scim/v2/ServiceProviderConfig');
-    note(metadata.status === 200 &&
+    note(metadata.status === HttpStatus.OK &&
          /xml/.test(String(metadata.headers['content-type'])) &&
          /EntityDescriptor/.test(metadata.text) &&
          json(ssfConfig) && json(ssfConfig).issuer &&
@@ -409,7 +412,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   DP_ROOT: ROOT, DP_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

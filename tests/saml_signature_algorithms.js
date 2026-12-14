@@ -49,6 +49,7 @@ const kit = require('./tools/saml_signing_kit');
 const log = require('bunyan').createLogger({
   name: 'saml_signature_algorithms',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const NS_SAMLP = 'urn:oasis:names:tc:SAML:2.0:protocol';
 const NS_SAML = 'urn:oasis:names:tc:SAML:2.0:assertion';
@@ -192,7 +193,8 @@ async function run(t) {
   const toSignIn = function (res) {
     log.debug("Entering toSignIn().");
     log.debug("Leaving toSignIn().");
-    return res.statusCode === 303 && /authn/.test(res.location);
+    return res.statusCode === HttpStatus.SEE_OTHER && /authn/.test(res
+      .location);
   };
   const fieldsOf = function (id) {
     log.debug("Entering fieldsOf().");
@@ -229,7 +231,8 @@ async function run(t) {
     const b64 = Buffer.from(xml, 'utf8').toString('base64');
     ssoPost(kit.fakeReq('POST', '/saml2/sso', {}, '',
                         'SAMLRequest=' + encodeURIComponent(b64)), res);
-    if (res.statusCode === 303 && /\?rid=/.test(res.location)) {
+    if (res.statusCode === HttpStatus.SEE_OTHER && /\?rid=/.test(res
+      .location)) {
       const rid = res.location.split('?rid=')[1];
       const next = kit.fakeRes();
       sso(kit.fakeReq('GET', '/saml2/sso', { rid: decodeURIComponent(rid) },
@@ -310,7 +313,7 @@ async function run(t) {
                                                 'Version="2.0" ' +
                                                 'IsPassive="false"');
     const badPost = postSso(tampered);
-    t.check(badPost.statusCode === 403 &&
+    t.check(badPost.statusCode === HttpStatus.FORBIDDEN &&
             codeOf(badPost) === 'STS-SAML-0061',
             row[0] + ': a tampered POST request is REFUSED, STS-SAML-0061',
             badPost.statusCode + ' ' + codeOf(badPost));
@@ -325,7 +328,7 @@ async function run(t) {
             verification(sp));
     const badRedirect = getSso(raw.replace('RelayState=rs-' + i,
                                            'RelayState=rX-' + i));
-    t.check(badRedirect.statusCode === 403 &&
+    t.check(badRedirect.statusCode === HttpStatus.FORBIDDEN &&
             codeOf(badRedirect) === 'STS-SAML-0061',
             row[0] + ': a tampered Redirect request is REFUSED',
             badRedirect.statusCode + ' ' + codeOf(badRedirect));
@@ -369,22 +372,25 @@ async function run(t) {
     const raw = redirectQuery(logoutRequest(sp, '_l' + i), key,
                               'SAMLRequest', 'lo');
     const ok = getSlo(raw);
-    t.check(ok.statusCode !== 403,
+    t.check(ok.statusCode !== HttpStatus.FORBIDDEN,
             name + ': a signed LogoutRequest is ACCEPTED',
             ok.statusCode + ' ' + codeOf(ok));
     const bad = getSlo(raw.replace('RelayState=lo', 'RelayState=LO'));
-    t.check(bad.statusCode === 403 && codeOf(bad) === 'STS-SAML-0061' &&
+    t.check(bad.statusCode === HttpStatus.FORBIDDEN &&
+            codeOf(bad) === 'STS-SAML-0061' &&
             /NOT ended/.test(bad.body),
             name + ': a tampered LogoutRequest is REFUSED and ends nothing',
             bad.statusCode + ' ' + codeOf(bad));
     const answered = getSlo(redirectQuery(logoutResponse(sp, '_m' + i), key,
                                           'SAMLResponse'));
-    t.check(answered.statusCode === 200 && /verified/.test(answered.body),
+    t.check(answered.statusCode === HttpStatus.OK && /verified/.test(answered
+      .body),
             name + ': a signed LogoutResponse is VERIFIED',
             answered.statusCode + ' ' + codeOf(answered));
     const wrong = getSlo(redirectQuery(logoutResponse(sp, '_n' + i),
                                        keys['rsa-sha256'], 'SAMLResponse'));
-    t.check(wrong.statusCode === 403 && codeOf(wrong) === 'STS-SAML-0061',
+    t.check(wrong.statusCode === HttpStatus.FORBIDDEN &&
+            codeOf(wrong) === 'STS-SAML-0061',
             name + ': a LogoutResponse signed by another key is REFUSED',
             wrong.statusCode + ' ' + codeOf(wrong));
   });
@@ -396,7 +402,8 @@ async function run(t) {
   const md5Key = Object.assign({}, keys['rsa-sha256'],
                                { uri: U.MORE + 'rsa-md5' });
   const md5 = getSso(redirectQuery(authnRequest(md5Sp, '_md5'), md5Key));
-  t.check(md5.statusCode === 403 && codeOf(md5) === 'STS-SAML-0062',
+  t.check(md5.statusCode === HttpStatus.FORBIDDEN &&
+          codeOf(md5) === 'STS-SAML-0062',
           'RSA-MD5 cannot be checked and is REFUSED, STS-SAML-0062',
           md5.statusCode + ' ' + codeOf(md5));
   const hmacVerdict = stsCrypto.verifyQueryString('a=b', {
@@ -445,7 +452,8 @@ async function run(t) {
                                      { digestUri: kit.SHA1.digest }));
   }]].forEach(function (pair, i) {
     const off = pair[1]('_s' + i);
-    t.check(off.statusCode === 403 && codeOf(off) === 'STS-SAML-0073',
+    t.check(off.statusCode === HttpStatus.FORBIDDEN &&
+            codeOf(off) === 'STS-SAML-0073',
             pair[0] + ': REFUSED by default, STS-SAML-0073',
             off.statusCode + ' ' + codeOf(off));
     const on = kit.withSettings(config, { 'saml.allowSha1Signatures': true },
@@ -461,7 +469,8 @@ async function run(t) {
     function () {
       return getSso(redirectQuery(authnRequest(shaSp, '_u1'), sha1Ec));
     });
-  t.check(prodSha1.statusCode === 403 && codeOf(prodSha1) === 'STS-SAML-0073',
+  t.check(prodSha1.statusCode === HttpStatus.FORBIDDEN &&
+          codeOf(prodSha1) === 'STS-SAML-0073',
           'and in PRODUCT mode by default too',
           prodSha1.statusCode + ' ' + codeOf(prodSha1));
   const lowLevel = stsCrypto.verifyXmlSignature(

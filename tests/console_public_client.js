@@ -41,6 +41,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'console_public_client',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -181,7 +182,7 @@ function childMain() {
     // credential, so an unbound token issued to it is refused from the
     // start, not only once something declares it public.
     note(String(seeded.token_endpoint_auth_method || '') === 'none' &&
-         r.status === 401,
+         r.status === HttpStatus.UNAUTHORIZED,
          '1. as seeded the console is a public client, and an unbound ' +
          'token issued to it is refused at /admin-api',
          seeded.token_endpoint_auth_method + ' ' + r.status + ' ' +
@@ -213,7 +214,8 @@ function childMain() {
     let before = coded('STS-OAUTH-0943');
     r = await ask(CONSOLE, {});
     await settle();
-    note(r.status === 400 && r.json && r.json.error === 'invalid_dpop_proof' &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+      .error === 'invalid_dpop_proof' &&
          !r.json.access_token && coded('STS-OAUTH-0943') === before + 1,
          '2a. PUBLIC: a token request with no DPoP proof is refused whole, ' +
          'invalid_dpop_proof, recorded under STS-OAUTH-0943',
@@ -226,7 +228,7 @@ function childMain() {
     r = await ask(CONSOLE, { dpop: proofFor('POST', TOKEN_URL) });
     const bound = r.json || {};
     const jkt = (claimsOf(bound.access_token).cnf || {}).jkt || '';
-    note(r.status === 200 && !!bound.access_token &&
+    note(r.status === HttpStatus.OK && !!bound.access_token &&
          String(bound.token_type || '').toLowerCase() === 'dpop' && !!jkt,
          '3. PUBLIC: the same request with a proof is issued a DPoP token ' +
          'set whose access token carries the key\'s thumbprint',
@@ -237,14 +239,15 @@ function childMain() {
     r = await request(port, 'POST', '/oauth2/token', {
       grant_type: 'refresh_token', refresh_token: bound.refresh_token || '',
       client_id: CONSOLE }, {});
-    note(!!bound.refresh_token && r.status === 400 && !(r.json || {})
+    note(!!bound.refresh_token && r.status === HttpStatus.BAD_REQUEST && !(r
+      .json || {})
            .access_token,
          '4a. PUBLIC: its refresh token redeemed with no proof is refused',
          !!bound.refresh_token + ' ' + r.status + ' ' + r.text.slice(0, 160));
     r = await request(port, 'POST', '/oauth2/token', {
       grant_type: 'refresh_token', refresh_token: bound.refresh_token || '',
       client_id: CONSOLE }, { dpop: proofFor('POST', TOKEN_URL) });
-    note(r.status === 200 && !!(r.json || {}).access_token &&
+    note(r.status === HttpStatus.OK && !!(r.json || {}).access_token &&
          ((claimsOf((r.json || {}).access_token).cnf || {}).jkt || '') === jkt,
          '4b. and with its proof it is redeemed, for a token bound to the ' +
          'same key', r.status + ' ' + r.text.slice(0, 160));
@@ -254,27 +257,28 @@ function childMain() {
     r = await request(port, 'GET', ME, null,
                       { authorization: 'Bearer ' + unbound });
     await settle();
-    note(r.status === 401 && coded('STS-OAUTH-0944') === before + 1,
+    note(r.status === HttpStatus.UNAUTHORIZED &&
+         coded('STS-OAUTH-0944') === before + 1,
          '5a. PUBLIC: an unbound token issued to the console is refused at ' +
          '/admin-api, recorded under STS-OAUTH-0944',
          r.status + ' ' + r.text.slice(0, 200));
     const boundAdmin = await mintFor({ jkt: jkt });
     r = await request(port, 'GET', ME, null,
                       { authorization: 'Bearer ' + boundAdmin });
-    note(r.status === 401,
+    note(r.status === HttpStatus.UNAUTHORIZED,
          '5b. a bound one sent as a Bearer token is refused',
          r.status + ' ' + r.text.slice(0, 160));
     r = await request(port, 'GET', ME, null, {
       authorization: 'DPoP ' + boundAdmin,
       dpop: proofFor('GET', base + ME, boundAdmin) });
-    note(r.status === 200 && r.json && r.json.caller &&
+    note(r.status === HttpStatus.OK && r.json && r.json.caller &&
          r.json.caller.name === WRITER && r.json.write === true,
          '5c. and a bound one with its proof is accepted, as the person it ' +
          'names', r.status + ' ' + r.text.slice(0, 200));
 
     // --- 6. another public client --------------------------------------------
     r = await ask(OTHER, {});
-    note(r.status === 200 && !!(r.json || {}).access_token &&
+    note(r.status === HttpStatus.OK && !!(r.json || {}).access_token &&
          String((r.json || {}).token_type || '').toLowerCase() === 'bearer',
          '6. another public client is not touched: it is issued a bearer ' +
          'token with no proof', r.status + ' ' + r.text.slice(0, 200));
@@ -301,7 +305,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   AG_ROOT: ROOT, AG_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

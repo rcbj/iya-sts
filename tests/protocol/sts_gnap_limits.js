@@ -50,6 +50,7 @@ const { usernameFor } = require("./random_username.js");
 const gnap = require("./gnap_client.js");
 const flowLib = require("./gnap_flow.js");
 const portalSignin = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -150,7 +151,7 @@ async function test() {
                           { group: "lim-owners-" + h.realm });
   const groupDn = r.body && r.body.dn;
   check("1a. the owner group is created", function () {
-    assert.ok(r.status === 200 && groupDn, r.raw);
+    assert.ok(r.status === HttpStatus.OK && groupDn, r.raw);
   });
   await h.ok(h.realmApi + "/groups/add-member", { group: groupDn,
                                                   member: OWNER },
@@ -187,7 +188,7 @@ async function test() {
   });
   r = await registration({ "acct-team": groupDn });
   check("1d. the set is registered with its owner", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.json.resource_reference, r.text);
   });
   const owned = { type: ACCT, identifier: "acct-team", actions: ["read"],
@@ -197,14 +198,14 @@ async function test() {
   r = await client.send("POST", h.GRANT, { json: body });
   check("1e. the grant request naming the owned identifier is accepted",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
   });
   let pending = r.json;
   let b = h.browser();
   let approval = await h.reachApproval(b, pending.interact.redirect, STRANGER);
   check("1f. somebody who does not own it is REFUSED on the approval page",
         function () {
-    assert.strictEqual(approval.page.status, 400,
+    assert.strictEqual(approval.page.status, HttpStatus.BAD_REQUEST,
                        approval.page.text.slice(0, 400));
     // The refusal is the shell carrying its view since #578.
     assert.ok(approval.view && approval.view.kind === "problem" &&
@@ -242,7 +243,7 @@ async function test() {
     const asked = h.grantBody(payer,
                               { access_token: { access: [spendRight] } });
     let rr = await payer.send("POST", h.GRANT, { json: asked });
-    assert.strictEqual(rr.status, 200, rr.text);
+    assert.strictEqual(rr.status, HttpStatus.OK, rr.text);
     const p = rr.json;
     const browser = h.browser();
     const ap = await h.reachApproval(browser, p.interact.redirect, OWNER);
@@ -251,7 +252,7 @@ async function test() {
     // lowered value beside the right, under the control's name.
     const shown = ap.view && ap.view.kind === "approve"
       ? ap.view.tokens[0].rights[0] : {};
-    assert.ok(ap.page.status === 200 && shown.limits &&
+    assert.ok(ap.page.status === HttpStatus.OK && shown.limits &&
               String(shown.limits.amount) === "100" &&
               (shown.limitRows || []).some(function (row) {
                 return row.member === "amount";
@@ -266,7 +267,7 @@ async function test() {
   };
   let lowered = await askAndLower("150");
   check("2a. a RAISED amount is refused by the page", function () {
-    assert.strictEqual(lowered.answer.status, 400,
+    assert.strictEqual(lowered.answer.status, HttpStatus.BAD_REQUEST,
                        lowered.answer.text.slice(0, 400));
     assert.ok(/may only be lowered/.test(lowered.answer.text),
               lowered.answer.text.slice(0, 600));
@@ -280,7 +281,7 @@ async function test() {
   let claims = null;
   check("2b. the token carries the LOWERED limit, read off the token " +
         "itself, and the grant it is counted against", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     claims = claimsOf(spendToken.value);
     assert.deepStrictEqual(claims.access[0].limits,
                            { amount: "30", currency: "EUR", count: 5 },
@@ -301,13 +302,13 @@ async function test() {
   };
   r = await spend({ amount: "20", currency: "EUR" });
   check("3a. 20 EUR is spent, 10 left", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.strictEqual(r.json.remaining.amount, "10", r.text);
     assert.strictEqual(r.json.grant_id, claims.grant_id, r.text);
   });
   r = await spend({ amount: "20", currency: "EUR" });
   check("3b. 20 more passes the limit: 403 insufficient_scope", function () {
-    assert.strictEqual(r.status, 403, r.text);
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text);
     assert.strictEqual(r.json.error, "insufficient_scope", r.text);
     assert.ok(/insufficient_scope/.test(String(
       r.headers["www-authenticate"] || "")), JSON.stringify(r.headers));
@@ -315,27 +316,27 @@ async function test() {
   r = await spend({ amount: "10", currency: "EUR", simulateFailure: true });
   check("3c. an operation that fails after its spend is REFUNDED",
         function () {
-    assert.strictEqual(r.status, 502, r.text);
+    assert.strictEqual(r.status, HttpStatus.BAD_GATEWAY, r.text);
     assert.strictEqual(r.json.refunded, true, r.text);
   });
   r = await spend({ amount: "10", currency: "EUR" });
   check("3d. so 10 more is spent: exactly the limit", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.strictEqual(r.json.totals.amount, "30", r.text);
   });
   r = await spend({ amount: "0.01", currency: "EUR" });
   check("3e. and a cent more is refused", function () {
-    assert.strictEqual(r.status, 403, r.text);
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text);
   });
   r = await spend({ amount: "1", currency: "USD" });
   check("3f. an operation in another currency is refused", function () {
-    assert.strictEqual(r.status, 403, r.text);
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text);
     assert.ok(/EUR/.test(r.json.error_description), r.text);
   });
   r = await payer.send("POST", h.SPEND,
                        { json: { amount: "1", currency: "EUR" } });
   check("3g. with no token: the RS-first challenge", function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
   });
 
   // =========================================================================
@@ -370,13 +371,13 @@ async function test() {
   };
   r = await ask(STRANGER);
   check("4a. a request naming somebody else waits for them", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.json.continue && !r.json.access_token, r.text);
   });
   let answered = await answerOnPortal(STRANGER, "");
   check("4b. somebody who does not own it cannot approve it on the portal",
         function () {
-    assert.strictEqual(answered.answer.status, 400,
+    assert.strictEqual(answered.answer.status, HttpStatus.BAD_REQUEST,
                        answered.answer.text.slice(0, 400));
     assert.ok(/not yours to give/.test(answered.answer.text),
               answered.answer.text.slice(0, 600));
@@ -384,7 +385,7 @@ async function test() {
   r = await ask(OWNER);
   const waitingCont = r.json && r.json.continue;
   check("4c. a request naming the owner waits for them", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(waitingCont, r.text);
   });
   answered = await answerOnPortal(OWNER, "&lim_t0r0_count=1");
@@ -392,14 +393,14 @@ async function test() {
         function () {
     assert.ok(/name="lim_t0r0_count" value="3"/.test(answered.page.text),
               answered.page.text.slice(0, 800));
-    assert.strictEqual(answered.answer.status, 200,
+    assert.strictEqual(answered.answer.status, HttpStatus.OK,
                        answered.answer.text.slice(0, 400));
   });
   r = await absent.send("POST", waitingCont.uri,
                         { token: waitingCont.access_token.value });
   check("4e. the client collects a token carrying the LOWERED limit",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.deepStrictEqual(claimsOf(r.json.access_token.value)
                              .access[0].limits, { count: 1 }, r.text);
   });

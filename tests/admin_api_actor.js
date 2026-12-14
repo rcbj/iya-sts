@@ -38,6 +38,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'admin_api_actor',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -190,7 +191,7 @@ function childMain() {
     let r = await call(port, 'GET', '/admin-api/config', person);
     await settle();
     let row = httpRow('api.read', '/admin-api/config');
-    note(r.status === 200 && !!row && row.actor === WRITER,
+    note(r.status === HttpStatus.OK && !!row && row.actor === WRITER,
          '1. a read with the person\'s token: the HTTP row names the person',
          r.status + ' ' + JSON.stringify(row && row.actor));
 
@@ -201,7 +202,7 @@ function childMain() {
     await settle();
     row = httpRow('api.change', '/admin-api/groups/create');
     let own = rowsAbout(G1).filter(function (e) { return !isHttp(e); });
-    note(r.status === 200 && !!row && row.actor === WRITER,
+    note(r.status === HttpStatus.OK && !!row && row.actor === WRITER,
          '2a. a group create with the person\'s token: the HTTP row names ' +
          'the person', r.status + ' ' + r.text.slice(0, 120) + ' ' +
          JSON.stringify(row && row.actor));
@@ -210,7 +211,8 @@ function childMain() {
     r = await call(port, 'POST', '/admin-api/groups/create', person,
                    { group: 'aa-g1b-' + stamp, actor: FALSE_NAME });
     await settle();
-    note(r.status === 400 && rowsAbout(FALSE_NAME).length === 0,
+    note(r.status === HttpStatus.BAD_REQUEST && rowsAbout(FALSE_NAME)
+      .length === 0,
          '2c. an actor of the caller\'s choosing is refused by the schema, ' +
          'and no row names it', r.status + ' ' +
          actorsOf(rowsAbout(FALSE_NAME)));
@@ -222,7 +224,7 @@ function childMain() {
     await settle();
     row = httpRow('api.change', '/admin-api/groups/create');
     own = rowsAbout(G2).filter(function (e) { return !isHttp(e); });
-    note(r.status === 200 && !!row && row.actor === CLIENT &&
+    note(r.status === HttpStatus.OK && !!row && row.actor === CLIENT &&
          own.some(function (e) { return e.actor === CLIENT; }),
          '3. the same write with a client_credentials token names the ' +
          'client on both rows', r.status + ' ' + r.text.slice(0, 120) + ' ' +
@@ -233,7 +235,7 @@ function childMain() {
                    { username: OTHER, role: 'read' });
     await settle();
     own = rowsAbout(OTHER).filter(function (e) { return !isHttp(e); });
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          own.some(function (e) { return e.actor === WRITER; }),
          '4. a role grant with the person\'s token: its row names the ' +
          'person', r.status + ' ' + r.text.slice(0, 120) + ' ' +
@@ -248,7 +250,7 @@ function childMain() {
     config.clearOverride('adminApi.authRequired');
     row = httpRow('api.change', '/admin-api/groups/create');
     own = rowsAbout(G3).filter(function (e) { return !isHttp(e); });
-    note(r.status === 200 && !!row && !row.actor,
+    note(r.status === HttpStatus.OK && !!row && !row.actor,
          '5a. the control, no token: the HTTP row names nobody',
          r.status + ' ' + JSON.stringify(row && row.actor));
     note(own.length > 0 && own.every(function (e) { return !e.actor; }),
@@ -277,7 +279,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   AG_ROOT: ROOT, AG_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

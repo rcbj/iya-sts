@@ -26,6 +26,7 @@ const c = require("./common");
 
 const ldapjs = require(c.cfg.LDAPJS);
 const CA = require("fs").readFileSync(c.cfg.CA_FILE, "utf8");
+const HttpStatus = require('../../common/http_status');
 
 const STATE = process.env.PW_STATE || path.join(c.HERE, "set-passwords.state.json");
 const CONCURRENCY = Math.max(1, Number(process.env.CONCURRENCY || 2));
@@ -105,7 +106,7 @@ async function main() {
 
   const grant = await c.api("POST", "/rbac/grant",
                             { username: binder.bindUser, role: "write" });
-  if (grant.status !== 200) {
+  if (grant.status !== HttpStatus.OK) {
     throw new Error("granting Admin Write: " + grant.status + " " +
                     grant.text.slice(0, 300));
   }
@@ -118,7 +119,7 @@ async function main() {
       try {
         const r = await c.api("POST", "/rbac/revoke",
                               { username: binder.bindUser, role: "write" });
-        if (r.status === 200) {
+        if (r.status === HttpStatus.OK) {
           c.log("Admin Write taken back from " + binder.bindUser);
           return;
         }

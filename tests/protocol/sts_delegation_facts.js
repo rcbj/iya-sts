@@ -44,6 +44,7 @@
 
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_delegation_facts");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -59,7 +60,7 @@ function api(path) {
 function refused(r) {
   log.debug("Entering refused().");
   log.debug("Leaving refused().");
-  return r.status >= 400 || (r.json && r.json.ok === false);
+  return r.status >= HttpStatus.BAD_REQUEST || (r.json && r.json.ok === false);
 }
 
 async function coded(code, what, path, body) {
@@ -78,7 +79,8 @@ async function refusedAt(what, path, body) {
   log.debug("Entering refusedAt().");
   const r = await K.send(api(path), { json: body });
   check(what, function () {
-    assert.ok(refused(r) && r.status < 500, K.shown(r));
+    assert.ok(refused(r) && r.status < HttpStatus.INTERNAL_SERVER_ERROR, K
+      .shown(r));
   });
   log.debug("Leaving refusedAt().");
 }
@@ -86,7 +88,7 @@ async function refusedAt(what, path, body) {
 async function register(query) {
   log.debug("Entering register().");
   const r = await K.send(api("/delegation/policy" + (query || "")));
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   log.debug("Leaving register().");
   return r.json;
 }

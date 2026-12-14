@@ -46,6 +46,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'key_generations',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -200,7 +201,8 @@ function childMain() {
 
     // --- C. the document -----------------------------------------------------
     const doc = await get(port, '/crypto/metadata.json');
-    note(doc.status === 200 && /no-store/.test(doc.headers['cache-control']) &&
+    note(doc.status === HttpStatus.OK && /no-store/.test(doc
+      .headers['cache-control']) &&
          doc.json && doc.json.specVersion === 1,
          'C1. /crypto/metadata.json answers a stranger, no-store',
          doc.status + ' ' + doc.headers['cache-control']);
@@ -241,7 +243,7 @@ function childMain() {
     } catch (e) {
       signedClaims = null;
     }
-    note(jwt.status === 200 && signedClaims && signedClaims.units &&
+    note(jwt.status === HttpStatus.OK && signedClaims && signedClaims.units &&
          /no-store/.test(jwt.headers['cache-control']),
          'C7. the signed JSON is a JWS this realm verifies as its own',
          jwt.status + ' ' + jwt.text.slice(0, 80));
@@ -251,7 +253,7 @@ function childMain() {
          'C8. the signed XML carries an XML Signature this realm verifies ' +
          'with its XML key', signedXml.text.slice(0, 200));
     const xsd = await get(port, '/crypto/metadata.xsd');
-    note(xsd.status === 200 &&
+    note(xsd.status === HttpStatus.OK &&
          /targetNamespace="urn:iya:sts:crypto-metadata:1"/.test(xsd.text),
          'C9. the schema is served');
     // #188: the one element of the namespace that lives in ANOTHER document
@@ -277,7 +279,8 @@ function childMain() {
       // Reported in the finding's detail below.
       bbsUndecodable = String((e && e.message) || e);
     }
-    note(withBbs.status === 200 && withBbsXml.status === 200 &&
+    note(withBbs.status === HttpStatus.OK && withBbsXml
+      .status === HttpStatus.OK &&
          bbsDecoded && bbsDecoded.equals(Buffer.from(bbsKeys.publicKey)),
          'C9c. with a BBS key in the set the document still answers 200, ' +
          'JSON and XML, and publishes that key as its vc-di-bbs Multikey',
@@ -390,7 +393,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', KG_ROOT: ROOT, KG_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

@@ -31,6 +31,7 @@
 
 const util = require("./peer_util.js");
 const jwt = require("./peer_jwt.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = util.logger("peer_ssf");
 
@@ -43,7 +44,8 @@ async function configurationOf(tenant) {
   }
   const url = tenant.realmBase + "/.well-known/ssf-configuration";
   const r = await util.outbound("GET", url, { ca: tenant.serviceCaPem });
-  if (r.status !== 200 || !r.json || !r.json.issuer || !r.json.jwks_uri) {
+  if (r.status !== HttpStatus.OK || !r.json || !r.json.issuer || !r.json
+    .jwks_uri) {
     log.debug("Leaving configurationOf(). " + r.status);
     throw new Error("the SSF configuration at " + url + " answered " +
                     r.status);
@@ -70,13 +72,15 @@ async function push(tenant, request) {
   if (tenant.ssf.authorizationHeader &&
       request.headers.authorization !== tenant.ssf.authorizationHeader) {
     log.debug("Leaving push(). Authorization.");
-    return refusal(tenant, 401, "authentication_failed", "The " +
+    return refusal(tenant, HttpStatus.UNAUTHORIZED, "authentication_failed",
+                   "The " +
                    "Authorization header is not the one this stream was " +
                    "given.", seen);
   }
   if (!/^application\/secevent\+jwt\b/i.test(seen.contentType || "")) {
     log.debug("Leaving push(). Media type.");
-    return refusal(tenant, 400, "invalid_request", "The body is " +
+    return refusal(tenant, HttpStatus.BAD_REQUEST, "invalid_request",
+                   "The body is " +
                    seen.contentType + ", not application/secevent+jwt.",
                    seen);
   }
@@ -87,7 +91,8 @@ async function push(tenant, request) {
     log.debug("Caught in push(): " + ((e && e.message) || e));
     // Not a JWS: refused as malformed, with what was wrong.
     log.debug("Leaving push(). Not a JWS.");
-    return refusal(tenant, 400, "invalid_request", "The body is not a " +
+    return refusal(tenant, HttpStatus.BAD_REQUEST, "invalid_request",
+                   "The body is not a " +
                    "SET: " + e.message, seen);
   }
   seen.header = decoded.header;
@@ -96,7 +101,8 @@ async function push(tenant, request) {
   if (!/^(application\/)?secevent\+jwt$/i.test(
     String(decoded.header.typ || ""))) {
     log.debug("Leaving push(). typ.");
-    return refusal(tenant, 400, "invalid_request", "The SET's typ is \"" +
+    return refusal(tenant, HttpStatus.BAD_REQUEST, "invalid_request",
+                   "The SET's typ is \"" +
                    decoded.header.typ + "\", not secevent+jwt (SSF 1.0 " +
                    "section 4.1.1).", seen);
   }
@@ -107,12 +113,14 @@ async function push(tenant, request) {
   seen.signatureValid = verdict.ok;
   if (!verdict.ok) {
     log.debug("Leaving push(). Signature.");
-    return refusal(tenant, 400, "invalid_key", "The SET's signature: " +
+    return refusal(tenant, HttpStatus.BAD_REQUEST, "invalid_key",
+                   "The SET's signature: " +
                    verdict.why, seen);
   }
   if (decoded.claims.iss !== conf.issuer) {
     log.debug("Leaving push(). Issuer.");
-    return refusal(tenant, 400, "invalid_issuer", "The SET's iss is " +
+    return refusal(tenant, HttpStatus.BAD_REQUEST, "invalid_issuer",
+                   "The SET's iss is " +
                    decoded.claims.iss + ", not " + conf.issuer + ".", seen);
   }
   if (tenant.ssf.audience &&
@@ -121,13 +129,15 @@ async function push(tenant, request) {
         return one === tenant.ssf.audience;
       })) {
     log.debug("Leaving push(). Audience.");
-    return refusal(tenant, 400, "invalid_audience", "The SET's aud is " +
+    return refusal(tenant, HttpStatus.BAD_REQUEST, "invalid_audience",
+                   "The SET's aud is " +
                    JSON.stringify(decoded.claims.aud) + ", not " +
                    tenant.ssf.audience + ".", seen);
   }
-  tenant.record("ssf", Object.assign({ ok: true, status: 202 }, seen));
+  tenant.record("ssf", Object.assign({ ok: true, status: HttpStatus.ACCEPTED },
+                                     seen));
   log.debug("Leaving push(). Accepted.");
-  return { status: 202, body: null };
+  return { status: HttpStatus.ACCEPTED, body: null };
 }
 
 function configure(tenant, asked) {

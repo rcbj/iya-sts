@@ -122,6 +122,8 @@ import addFormatsModule = require('ajv-formats');
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import config = require('./config');
+import HttpStatus = require('./http_status');
+import ResponseHandler = require('./response_handler');
 
 type Json = any;
 
@@ -690,7 +692,9 @@ class ResponseModels {
    * answers: JSON and the same sentence, where Express's own would be an HTML
    * page no model declares. Called once, after every route is registered,
    * because Express reaches an error handler only if it comes after the route
-   * that threw. A status below 500 is somebody else's and passes.
+   * that threw. A status below 500 is somebody else's and passes. Plug-in
+   * handlers registered with `ResponseHandler` run before this answer and,
+   * when it declines, after it; with none registered the answer is this one.
    *
    * @param app - the express app
    */
@@ -699,14 +703,21 @@ class ResponseModels {
     this.deps.log.debug("Entering ResponseModels.answerExceptions().");
     this.prefixes.forEach(function (prefix: string) {
       app.use(prefix, function (err: Json, req: Json, res: Json, next: Json) {
-        if (res.headersSent || Number(err && err.status) < 500) {
-          return next(err);
+        if (ResponseHandler.offer('route', err, req, res, function () {
+          if (res.headersSent || Number(err && err.status) < 500) {
+            return false;
+          }
+          self.reportException(req, res, err);
+          // error-code: none — `reportException()` marked STS-API-0140.
+          res.status(HttpStatus.INTERNAL_SERVER_ERROR).set('Cache-Control',
+                                                           'no-store')
+             .type('application/json');
+          res.send(FAILED_BODY);
+          return true;
+        })) {
+          return;
         }
-        self.reportException(req, res, err);
-        // error-code: none — `reportException()` marked STS-API-0140.
-        res.status(500).set('Cache-Control', 'no-store')
-           .type('application/json');
-        return res.send(FAILED_BODY);
+        return next(err);
       });
     });
     this.deps.log.debug("Leaving ResponseModels.answerExceptions().");
@@ -772,7 +783,8 @@ class ResponseModels {
       res.removeHeader('Content-Disposition');
       res.removeHeader('ETag');
       // error-code: none — `report()` above marked STS-API-0139.
-      res.status(500).set('Cache-Control', 'no-store')
+      res.status(HttpStatus.INTERNAL_SERVER_ERROR).set('Cache-Control',
+                                                       'no-store')
          .type('application/json');
       return send.call(this, FAILED_BODY);
     };
@@ -821,7 +833,7 @@ class ResponseModels {
     // response itself (`Transactions.sendRefusal()`), so no handler's
     // answer is ever checked this way.
     const registry = !!(res.locals && res.locals.transactionRefusal) &&
-      Number(status) >= 400 && !!operation.responses.default;
+      Number(status) >= HttpStatus.BAD_REQUEST && !!operation.responses.default;
     const declared = registry ? operation.responses.default :
       (operation.responses[status] || operation.responses.default);
     if (!declared) {
@@ -985,7 +997,7 @@ class ResponseModels {
     }
     const nothing = { operation: name, status: status,
                       where: 'no operation in the document' };
-    if (Number(status) < 400 || !installed.refusal) {
+    if (Number(status) < HttpStatus.BAD_REQUEST || !installed.refusal) {
       log.debug("Leaving ResponseModels.undocumentedProblem(). No operation.");
       return nothing;
     }

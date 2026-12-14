@@ -38,6 +38,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -108,7 +109,7 @@ function postJson(url, payload, token) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.info("  " + what);
@@ -173,8 +174,10 @@ async function test() {
                                    { verifiableCredential: {} });
   check("off by default: every route answers 501 with the VC API's error " +
         "shape, not Express's 404", function () {
-    assert.strictEqual(offIssuers.status, 501, offIssuers.raw.slice(0, 300));
-    assert.strictEqual(offVerify.status, 501, offVerify.raw.slice(0, 300));
+    assert.strictEqual(offIssuers.status, HttpStatus.NOT_IMPLEMENTED, offIssuers
+      .raw.slice(0, 300));
+    assert.strictEqual(offVerify.status, HttpStatus.NOT_IMPLEMENTED, offVerify
+      .raw.slice(0, 300));
     assert.ok(/vcApi\.enabled/.test(JSON.stringify(errorsOf(offVerify))),
               offVerify.raw.slice(0, 300));
   });
@@ -193,21 +196,23 @@ async function test() {
   const anonymous = await postJson(realmBase + "/vc-api/credentials/verify",
                                    { verifiableCredential: {} });
   check("without a token it is 401", function () {
-    assert.strictEqual(anonymous.status, 401, anonymous.raw.slice(0, 300));
+    assert.strictEqual(anonymous.status, HttpStatus.UNAUTHORIZED, anonymous.raw
+      .slice(0, 300));
   });
   const verifyOnly = await tokenFor("vc-api:verify");
   const narrow = await send(realmBase + "/vc-api/issuers",
     { headers: { Authorization: "Bearer " + verifyOnly } });
   check("a token carrying only vc-api:verify is 403 at the issuer",
         function () {
-    assert.strictEqual(narrow.status, 403, narrow.raw.slice(0, 300));
+    assert.strictEqual(narrow.status, HttpStatus.FORBIDDEN, narrow.raw.slice(0,
+      300));
   });
 
   log.info("=== 2. issue and verify ===");
   const token = await tokenFor("vc-api:issue vc-api:verify");
   const listed = await send(realmBase + "/vc-api/issuers",
     { headers: { Authorization: "Bearer " + token } });
-  assert.strictEqual(listed.status, 200, listed.raw.slice(0, 300));
+  assert.strictEqual(listed.status, HttpStatus.OK, listed.raw.slice(0, 300));
   const byName = {};
   listed.body.issuers.forEach(function (one) {
     byName[one.name] = one;
@@ -221,7 +226,8 @@ async function test() {
                                    statusPurpose: "revocation" } } }, token);
   check("a token carrying vc-api:issue issues an eddsa-jcs-2022 credential " +
         "with a revocation entry", function () {
-    assert.strictEqual(issued.status, 201, issued.raw.slice(0, 400));
+    assert.strictEqual(issued.status, HttpStatus.CREATED, issued.raw.slice(0,
+      400));
     assert.ok(issued.body.verifiableCredential.proof,
               issued.raw.slice(0, 400));
   });
@@ -230,7 +236,8 @@ async function test() {
     { verifiableCredential: vc,
       options: { checks: ["proof", "credentialStatus"] } }, token);
   check("and it verifies, status included", function () {
-    assert.strictEqual(verified.status, 200, verified.raw.slice(0, 400));
+    assert.strictEqual(verified.status, HttpStatus.OK, verified.raw.slice(0,
+      400));
     assert.strictEqual(verified.body.verified, true);
   });
   const unsigned = Object.assign({}, vc);
@@ -240,19 +247,22 @@ async function test() {
       options: { securedByEnvelope: true } }, token);
   check("securedByEnvelope is not an option: 400, and the proof check " +
         "cannot be skipped", function () {
-    assert.strictEqual(bypass.status, 400, bypass.raw.slice(0, 300));
+    assert.strictEqual(bypass.status, HttpStatus.BAD_REQUEST, bypass.raw
+      .slice(0, 300));
     assert.ok(/securedByEnvelope/.test(bypass.raw), bypass.raw.slice(0, 300));
   });
   const bare = await postJson(realmBase + "/vc-api/credentials/verify",
     { verifiableCredential: unsigned }, token);
   check("an unsigned credential does not verify", function () {
-    assert.strictEqual(bare.status, 400, bare.raw.slice(0, 300));
+    assert.strictEqual(bare.status, HttpStatus.BAD_REQUEST, bare.raw.slice(0,
+      300));
     assert.strictEqual(bare.body.verified, false);
   });
   const unknown = await postJson(jcs.endpoint, { credential: unsigned,
     options: { frobnicate: true } }, token);
   check("an option the issuer does not understand is 400", function () {
-    assert.strictEqual(unknown.status, 400, unknown.raw.slice(0, 300));
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown.raw
+      .slice(0, 300));
   });
 
   log.info("=== 3. its own keys ===");
@@ -260,11 +270,12 @@ async function test() {
   const enveloped = await postJson(jose.endpoint, { credential: {
     "@context": [V2], type: ["VerifiableCredential"], issuer: jose.id,
     credentialSubject: { id: "did:example:subject" } } }, token);
-  assert.strictEqual(enveloped.status, 201, enveloped.raw.slice(0, 400));
+  assert.strictEqual(enveloped.status, HttpStatus.CREATED, enveloped.raw
+    .slice(0, 400));
   const envelopeId = String(enveloped.body.verifiableCredential.id || "");
   const jws = envelopeId.slice(envelopeId.indexOf(",") + 1);
   const jwks = await send(realmBase + "/oauth2/jwks");
-  assert.strictEqual(jwks.status, 200, jwks.raw.slice(0, 300));
+  assert.strictEqual(jwks.status, HttpStatus.OK, jwks.raw.slice(0, 300));
   const p256 = (jwks.body.keys || []).filter(function (k) {
     return k.kty === "EC" && k.crv === "P-256";
   });
@@ -284,31 +295,35 @@ async function test() {
       type: "BitstringStatusListEntry", statusPurpose: "revocation" } },
     token);
   check("the VC API's status change revokes it", function () {
-    assert.strictEqual(revoked.status, 200, revoked.raw.slice(0, 300));
+    assert.strictEqual(revoked.status, HttpStatus.OK, revoked.raw.slice(0,
+      300));
   });
   const published = await postJson(realmApi + "/vc-status/publish",
                                    { purpose: "revocation" });
   check("the status-list publish is an /admin-api act", function () {
-    assert.strictEqual(published.status, 200, published.raw.slice(0, 300));
+    assert.strictEqual(published.status, HttpStatus.OK, published.raw.slice(0,
+      300));
     assert.strictEqual(published.body.purpose, "revocation");
   });
   const wrongPurpose = await postJson(realmApi + "/vc-status/publish",
                                       { purpose: "message" });
   check("and a purpose this realm does not publish is 400", function () {
-    assert.strictEqual(wrongPurpose.status, 400,
+    assert.strictEqual(wrongPurpose.status, HttpStatus.BAD_REQUEST,
                        wrongPurpose.raw.slice(0, 300));
   });
   const after = await postJson(realmBase + "/vc-api/credentials/verify",
     { verifiableCredential: vc,
       options: { checks: ["proof", "credentialStatus"] } }, token);
   check("the verifier refuses the revoked credential", function () {
-    assert.strictEqual(after.status, 400, after.raw.slice(0, 300));
+    assert.strictEqual(after.status, HttpStatus.BAD_REQUEST, after.raw.slice(0,
+      300));
     assert.strictEqual(after.body.verified, false);
   });
   const oldHook = await postJson(realmBase +
     "/oid4vci/status-lists/bitstring/revocation/publish", {}, token);
   check("the old publish hook beside the list is gone", function () {
-    assert.ok(oldHook.status === 404 || oldHook.status === 405,
+    assert.ok(oldHook.status === HttpStatus.NOT_FOUND || oldHook
+      .status === HttpStatus.METHOD_NOT_ALLOWED,
               oldHook.status + " " + oldHook.raw.slice(0, 200));
   });
 
@@ -317,7 +332,8 @@ async function test() {
   const offAgain = await send(realmBase + "/vc-api/issuers",
     { headers: { Authorization: "Bearer " + token } });
   check("turned off, it is 501 again whatever the token", function () {
-    assert.strictEqual(offAgain.status, 501, offAgain.raw.slice(0, 300));
+    assert.strictEqual(offAgain.status, HttpStatus.NOT_IMPLEMENTED, offAgain.raw
+      .slice(0, 300));
   });
 
   log.info("Test completed successfully. " + checks + " check(s) passed.");

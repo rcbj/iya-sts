@@ -30,6 +30,7 @@
 
 const nodeCrypto = require("crypto");
 const path = require("path");
+const HttpStatus = require('../../common/http_status');
 
 let log = null;
 try {
@@ -287,7 +288,7 @@ class AcmeClient {
       log.debug("Caught in AcmeClient.directory(): " + ((e && e.message) || e));
       body = null;
     }
-    if (r.status === 200) {
+    if (r.status === HttpStatus.OK) {
       this.dir = body;
     }
     log.debug("Leaving AcmeClient.directory().");
@@ -370,7 +371,7 @@ class AcmeClient {
     const out = { status: r.status, headers: r.headers, text: text,
                   body: parsed, location: r.headers.get("location"),
                   type: r.headers.get("content-type") || "" };
-    if (r.status === 400 && parsed &&
+    if (r.status === HttpStatus.BAD_REQUEST && parsed &&
         parsed.type === "urn:ietf:params:acme:error:badNonce" &&
         o.nonce === undefined && !o.noRetry) {
       // Section 6.5: the refusal carries a fresh nonce, and a client retries

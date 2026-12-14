@@ -45,6 +45,7 @@ const urls = require("./url_match.js");
 const authnSignin = require("./authn_signin");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -177,7 +178,7 @@ function api(realm, method, p, payload) {
 async function apiOk(realm, p, payload, what) {
   log.debug("Entering apiOk(). " + p);
   const r = await api(realm, "POST", p, payload);
-  must(r.status === 200 && r.body && r.body.ok !== false,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
        (what || p) + " answered " + r.status + " " + r.raw.slice(0, 400));
   log.debug("Leaving apiOk().");
   return r.body;
@@ -294,7 +295,7 @@ function browser() {
 function sentToSignIn(r) {
   log.debug("Entering sentToSignIn().");
   log.debug("Leaving sentToSignIn().");
-  return (r.status === 302 || r.status === 303) &&
+  return (r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
     /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location);
 }
 
@@ -504,11 +505,11 @@ async function refreshes(s) {
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: form({ grant_type: "refresh_token", refresh_token: s.refresh,
                  client_id: RP }) });
-  if (r.status === 200 && r.body && r.body.refresh_token) {
+  if (r.status === HttpStatus.OK && r.body && r.body.refresh_token) {
     s.refresh = r.body.refresh_token;
   }
   log.debug("Leaving refreshes(). " + r.status);
-  return { ok: r.status === 200,
+  return { ok: r.status === HttpStatus.OK,
            error: (r.body && r.body.error) || "", status: r.status };
 }
 
@@ -529,7 +530,7 @@ async function keySections() {
   const keyB = k.authenticator({});
   for (const key of [keyA, keyB]) {
     const e = await k.enrol(alicePortal, key, {});
-    must(e.done && e.done.status === 200, "enrolling: " +
+    must(e.done && e.done.status === HttpStatus.OK, "enrolling: " +
          JSON.stringify(e.done && e.done.json).slice(0, 300));
   }
   const inA = await signIn(alice, "passkey", { key: keyA });
@@ -542,7 +543,7 @@ async function keySections() {
     { credentialId: keyA.credentialId });
   await check("1a. removing key A at the portal answers 200, sessionsEnded " +
               "1, and says so", async function () {
-    expect(removed.status === 200 && removed.json &&
+    expect(removed.status === HttpStatus.OK && removed.json &&
            Number(removed.json.sessionsEnded) === 1,
            removed.status + " " + JSON.stringify(removed.json)
              .slice(0, 300));
@@ -574,7 +575,7 @@ async function keySections() {
   const keyD = k.authenticator({});
   for (const key of [keyC, keyD]) {
     const e = await k.enrol(bobPortal, key, {});
-    must(e.done && e.done.status === 200, "enrolling: " +
+    must(e.done && e.done.status === HttpStatus.OK, "enrolling: " +
          JSON.stringify(e.done && e.done.json).slice(0, 300));
   }
   const inC = await signIn(bob, "passkey", { key: keyC });
@@ -583,7 +584,7 @@ async function keySections() {
     { user: bob, credentialId: keyC.credentialId });
   await check("2a. clear-key answers ok with sessionsEnded 1",
               async function () {
-    expect(cleared.status === 200 && cleared.body &&
+    expect(cleared.status === HttpStatus.OK && cleared.body &&
            Number(cleared.body.sessionsEnded) === 1,
            cleared.status + " " + cleared.raw.slice(0, 300));
   });
@@ -603,17 +604,17 @@ async function keySections() {
   const erinPortal = await portalOf(erin);
   const keyE = k.authenticator({});
   const e = await k.enrol(erinPortal, keyE, {});
-  must(e.done && e.done.status === 200, "enrolling erin's key");
+  must(e.done && e.done.status === HttpStatus.OK, "enrolling erin's key");
   const none = await erinPortal.api("POST", "/account-api/keys/remove",
     { credentialId: keyE.credentialId });
   await check("6. removing a key that signed in none of a person's " +
               "sessions answers 0, and the portal's session stays",
               async function () {
-    expect(none.status === 200 && none.json &&
+    expect(none.status === HttpStatus.OK && none.json &&
            Number(none.json.sessionsEnded) === 0,
            none.status + " " + JSON.stringify(none.json).slice(0, 300));
     const still = await erinPortal.api("GET", "/account-api/keys");
-    expect(still.status === 200, "the portal's own session ended: " +
+    expect(still.status === HttpStatus.OK, "the portal's own session ended: " +
            still.status);
   });
   log.debug("Leaving keySections().");
@@ -628,7 +629,7 @@ async function factorSections() {
   const portal = await portalOf(carol);
   const started = await portal.api("POST", "/account-api/mfa",
                                    { action: "start" });
-  must(started.status === 200, "start: " + started.status);
+  must(started.status === HttpStatus.OK, "start: " + started.status);
   const viewed = await portal.api("GET", "/account-api/mfa");
   const secret = String((viewed.json && viewed.json.setup &&
                          viewed.json.setup.grouped) || "");
@@ -636,7 +637,8 @@ async function factorSections() {
     .slice(0, 300));
   const confirmed = await portal.api("POST", "/account-api/mfa",
     { action: "confirm", code: totp(secret, 0) });
-  must(confirmed.status === 200 && confirmed.json && confirmed.json.ok,
+  must(confirmed.status === HttpStatus.OK && confirmed.json && confirmed.json
+    .ok,
        "confirm: " + confirmed.status + " " +
        JSON.stringify(confirmed.json).slice(0, 300));
   const generated = await portal.api("POST", "/account-api/mfa",
@@ -649,7 +651,7 @@ async function factorSections() {
        JSON.stringify(g).slice(0, 300));
   const kept = await portal.api("POST", "/account-api/mfa",
     { action: "confirm-codes", handle: handle });
-  must(kept.status === 200, "confirm-codes: " + kept.status + " " +
+  must(kept.status === HttpStatus.OK, "confirm-codes: " + kept.status + " " +
        JSON.stringify(kept.json).slice(0, 300));
   // The next period's code: the one the confirm spent is not taken twice.
   const byApp = await signIn(carol, "totp", { secret: secret, step: 1 });
@@ -659,7 +661,7 @@ async function factorSections() {
                                { user: carol });
   await check("4. clear-backup-codes answers sessionsEnded 1",
               async function () {
-    expect(clearCodes.status === 200 && clearCodes.body &&
+    expect(clearCodes.status === HttpStatus.OK && clearCodes.body &&
            Number(clearCodes.body.sessionsEnded) === 1,
            clearCodes.status + " " + clearCodes.raw.slice(0, 300));
   });
@@ -672,7 +674,7 @@ async function factorSections() {
                              { user: carol });
   await check("3a. clear-totp answers sessionsEnded 1, and ends the session " +
               "the app completed", async function () {
-    expect(clearApp.status === 200 && clearApp.body &&
+    expect(clearApp.status === HttpStatus.OK && clearApp.body &&
            Number(clearApp.body.sessionsEnded) === 1,
            clearApp.status + " " + clearApp.raw.slice(0, 300));
     expect(!(await signedIn(byApp)), "the app's session stays");

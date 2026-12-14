@@ -56,10 +56,12 @@
 // the shape, and nothing else (root `CLAUDE.md`, *Every failure has an error
 // code, and no client ever sees one*).
 //
-// A LEAF (rule 3): it requires nothing of this service, because
-// `common/validation.js` may never require `helpers.js` and calls it. Each
-// caller hands it its own logger.
+// A LEAF (rule 3): it requires nothing of this service but `http_status`,
+// which itself requires nothing, because `common/validation.js` may never
+// require `helpers.js` and calls it. Each caller hands it its own logger.
 // ---------------------------------------------------------------------------
+
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -144,7 +146,7 @@ class SurfaceRefusals {
     const { log } = this.deps;
     log.debug("Entering SurfaceRefusals.shape(). " + surface + " " + status);
     const s = String(sentence);
-    const tooMany = status === 429;
+    const tooMany = status === HttpStatus.TOO_MANY_REQUESTS;
     const oauthError = tooMany ? 'too_many_requests' : 'invalid_request';
     let type = 'application/json';
     let body = '';
@@ -180,7 +182,7 @@ class SurfaceRefusals {
       // will not read is `invalidValue`, and 413, 415 and 429 have none.
       type = 'application/scim+json';
       const scim: Json = { schemas: [SCIM_ERROR], status: String(status) };
-      if (status === 400) {
+      if (status === HttpStatus.BAD_REQUEST) {
         scim.scimType = refused && refused.part === 'query' ?
           'invalidValue' : 'invalidSyntax';
       }

@@ -74,6 +74,7 @@ import ClosedSets = require('../common/closed_sets');
 import app = require('../common/app');
 import config = require('../common/config');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 // THE BBS SUITE, THIS SERVICE'S OWN SINCE #663, REQUIRED AT FIRST USE
 // (#348): it requires `jsonld` at its top, and together they are resident
 // memory in every request worker that never issues or verifies a BBS
@@ -1060,7 +1061,7 @@ class VcIssuer {
     })[0];
     if (!found) {
       errorCodes.mark(res, 'STS-VC-0095');
-      res.status(404).type('application/json')
+      res.status(HttpStatus.NOT_FOUND).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify({ error: 'not_found', error_description:
            // The path as ClosedSets.saidName() says a name (2026-11-10).
@@ -1177,7 +1178,7 @@ class VcIssuer {
       log.error(errorCodes.tag('STS-VC-0003') +
                 'OID4VCI signed_metadata: ' + e.message);
     }
-    res.status(200)
+    res.status(HttpStatus.OK)
        .type('application/json')
        .set('Cache-Control', 'no-store')
        .send(JSON.stringify(meta, null, 2));
@@ -1203,7 +1204,7 @@ class VcIssuer {
     const { log, baseUrlOf, stsDid } = this.deps;
     log.debug("Entering VcIssuer.sendJwtVcIssuerMetadata().");
     const base = baseUrlOf(req);
-    res.status(200)
+    res.status(HttpStatus.OK)
        .type('application/json')
        .set('Cache-Control', 'no-store')
        .send(JSON.stringify({
@@ -3776,7 +3777,7 @@ class VcIssuer {
           pqPem = (await authority.ensure(helpers.stsKeysFor(), issuer,
                                           configured)).iacaPem;
         }
-        res.status(200).type('application/pem-certificate-chain')
+        res.status(HttpStatus.OK).type('application/pem-certificate-chain')
            .send(String(held.iacaPem).replace(/\s*$/, '') + '\n' +
                  (pqPem ? pqPem.replace(/\s*$/, '') + '\n' : ''));
         log.debug("Leaving the mdoc IACA endpoint.");
@@ -3787,7 +3788,7 @@ class VcIssuer {
         log.error(errorCodes.tag(code) + 'the mdoc authority could not ' +
                   'be minted: ' + ((e && e.message) || e));
         errorCodes.mark(res, code);
-        res.status(500).type('text/plain')
+        res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('text/plain')
            .send('The mdoc authority could not be minted.\n');
         log.debug("Leaving the mdoc IACA endpoint. Not minted.");
       }
@@ -3835,7 +3836,7 @@ class VcIssuer {
         log.debug("...and a DPoP nonce alongside it (OID4VCI's Nonce " +
                   "Response, RFC 9449 8.2).");
       }
-      res.status(200).type('application/json').send(JSON.stringify({
+      res.status(HttpStatus.OK).type('application/json').send(JSON.stringify({
         c_nonce: nonce,
         c_nonce_expires_in: Math.round(this.cNonceTtlMs() / 1000)
       }));
@@ -3868,14 +3869,15 @@ class VcIssuer {
       res.set('Cache-Control', 'no-store');
       if (!one) {
         errorCodes.mark(res, 'STS-VC-0087');
-        res.status(404).type('application/json').send(JSON.stringify({
+        res.status(HttpStatus.NOT_FOUND).type('application/json').send(JSON
+          .stringify({
           error: 'not_found',
           error_description: 'this realm holds no BBS key "' + asked + '"'
         }));
         log.debug("Leaving the BBS key endpoint. No such key.");
         return;
       }
-      res.status(200).type('application/json').send(JSON.stringify({
+      res.status(HttpStatus.OK).type('application/json').send(JSON.stringify({
         '@context': 'https://w3id.org/security/multikey/v1',
         id: baseUrlOf(req) + '/bbs/keys/' + asked,
         type: 'Multikey',
@@ -4213,7 +4215,7 @@ class VcIssuer {
         logArtifact('OID4VCI Credential Response', 'deferred',
                     deferredResponse);
         res.set('Cache-Control', 'no-store');
-        res.status(202)
+        res.status(HttpStatus.ACCEPTED)
            .type('application/json')
            .send(JSON.stringify(deferredResponse));
         log.debug("Leaving the OID4VCI credential endpoint. Deferred as " +
@@ -4280,7 +4282,7 @@ class VcIssuer {
         notification_id: notificationId
       };
       logArtifact('OID4VCI Credential Response', 'as returned', response);
-      this.sendCredentialResponse(res, 200, response, encryption);
+      this.sendCredentialResponse(res, HttpStatus.OK, response, encryption);
       log.debug("Leaving the OID4VCI credential endpoint. Issued " +
                 issued.length + " " +
                 vciFormatOf(requestedConfigId) + " credential(s), " +
@@ -4342,7 +4344,7 @@ class VcIssuer {
         logArtifact('OID4VCI Deferred Credential Response', 'still pending',
                     pending);
         res.set('Cache-Control', 'no-store');
-        res.status(202).type('application/json')
+        res.status(HttpStatus.ACCEPTED).type('application/json')
            .send(JSON.stringify(pending));
         log.debug("Leaving the OID4VCI deferred credential endpoint. Still " +
                   (record.readyAt - Date.now()) + "ms to go.");
@@ -4429,7 +4431,8 @@ class VcIssuer {
       };
       logArtifact('OID4VCI Deferred Credential Response', 'as returned',
                   response);
-      this.sendCredentialResponse(res, 200, response, record.encryption);
+      this.sendCredentialResponse(res, HttpStatus.OK, response, record
+        .encryption);
       log.debug("Leaving the OID4VCI deferred credential endpoint. Issued " +
                 issued.length + " " +
                 vciFormatOf(deferredConfigId) + " credential(s).");
@@ -4511,7 +4514,7 @@ class VcIssuer {
         event_description: record.description
       });
       // Section 11.2: 204, no body.
-      res.status(204).end();
+      res.status(HttpStatus.NO_CONTENT).end();
       log.debug("Leaving the OID4VCI notification endpoint. Recorded " +
                 event + " for " + id + ".");
     });

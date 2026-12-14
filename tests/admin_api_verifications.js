@@ -43,6 +43,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'admin_api_verifications',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -151,7 +152,8 @@ function childMain() {
     let r = await call(port, 'POST', '/admin-api/verifications/start',
                        writer, { format: 'dc+sd-jwt' });
     let j = r.json || {};
-    note(r.status === 200 && j.ok === true && typeof j.state === 'string' &&
+    note(r.status === HttpStatus.OK && j.ok === true && typeof j
+      .state === 'string' &&
          j.state.length > 10 && typeof j.walletUrl === 'string' &&
          j.walletUrl === j.wallet + '?' + j.query &&
          /^openid4vp:\/\/\?/.test(j.requestUri) &&
@@ -170,12 +172,12 @@ function childMain() {
     r = await call(port, 'POST', '/admin-api/verifications/start', writer,
                    { mode: 'same-device', redirect_uri: DONE });
     j = r.json || {};
-    note(r.status === 200 && j.redirectUri === DONE,
+    note(r.status === HttpStatus.OK && j.redirectUri === DONE,
          '1b. a start may name the page its wallet is sent to afterwards',
          r.status + ' ' + r.text.slice(0, 300));
     r = await call(port, 'POST', '/admin-api/verifications/start', writer,
                    { redirect_uri: 'javascript:alert(1)' });
-    note(r.status === 400 && r.json && r.json.ok === false,
+    note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json.ok === false,
          '1c. a redirect_uri that is not an absolute http(s) URL is ' +
          'refused (STS-VC-0123)', r.status + ' ' + r.text.slice(0, 200));
     const prodCheck = await inDefault(function () {
@@ -208,7 +210,8 @@ function childMain() {
                      mode: 'cross-device' });
     j = r.json || {};
     const asked = j.walletUrl ? paramsOf(j.walletUrl) : {};
-    note(r.status === 200 && j.byReference === true && j.request_uri &&
+    note(r.status === HttpStatus.OK && j.byReference === true && j
+      .request_uri &&
          asked.request_uri === j.request_uri && asked.client_id &&
          asked.client_id === j.clientId && j.mode === 'cross-device',
          '2a. by reference: the wallet URL carries client_id and the ' +
@@ -217,7 +220,8 @@ function childMain() {
     if (j.request_uri) {
       const object = await call(port, 'GET',
                                 new URL(j.request_uri).pathname, '');
-      note(object.status === 200 && object.text.split('.').length === 3,
+      note(object.status === HttpStatus.OK && object.text.split('.')
+        .length === 3,
            '2b. and the signed Request Object is served there',
            object.status + ' ' + object.text.slice(0, 80));
     }
@@ -236,7 +240,8 @@ function childMain() {
       delete copy.protocolEndpoints;
       return JSON.stringify(copy) === JSON.stringify(outcome);
     };
-    note(r.status === 200 && j.found === true && j.received === false &&
+    note(r.status === HttpStatus.OK && j.found === true && j
+      .received === false &&
          j.verdict === null && sameAsVerifier(j, direct),
          '3a. Admin Read reads the outcome: the Verifier\'s own, found and ' +
          'not yet received', r.status + ' ' + r.text.slice(0, 300));
@@ -251,7 +256,7 @@ function childMain() {
     r = await call(port, 'GET', '/admin-api/verifications?state=' +
                    encodeURIComponent(byValueState), reader);
     j = r.json || {};
-    note(r.status === 200 && j.received === true && j.verdict &&
+    note(r.status === HttpStatus.OK && j.received === true && j.verdict &&
          j.verdict.ok === true && j.verdict.claims.given_name === 'Ada',
          '3b. once a verdict is on the transaction, the operation answers ' +
          'it', r.status + ' ' + r.text.slice(0, 300));
@@ -266,7 +271,8 @@ function childMain() {
     const waitingRow = rows.filter(function (row) {
       return row.state === byReferenceState;
     })[0];
-    note(r.status === 200 && typeof j.total === 'number' && j.total >= 2 &&
+    note(r.status === HttpStatus.OK && typeof j.total === 'number' && j
+      .total >= 2 &&
          decidedRow && decidedRow.received === true &&
          decidedRow.ok === true &&
          JSON.stringify(decidedRow.claims) === '["given_name"]' &&
@@ -278,7 +284,8 @@ function childMain() {
          r.text.slice(0, 500));
     r = await call(port, 'GET', '/admin-api/verifications?state=nope-' +
                    stamp, reader);
-    note(r.status === 404 && r.json && r.json.found === false &&
+    note(r.status === HttpStatus.NOT_FOUND && r.json && r.json
+      .found === false &&
          Array.isArray(r.json.errors) && r.json.errors.length === 1,
          '4b. a state with no record is 404, as on the result page',
          r.status + ' ' + r.text.slice(0, 200));
@@ -286,12 +293,13 @@ function childMain() {
     // --- 5. the refusals --------------------------------------------------
     r = await call(port, 'POST', '/admin-api/verifications/start', writer,
                    { response_type: 'code' });
-    note(r.status === 400 && r.json && Array.isArray(r.json.errors),
+    note(r.status === HttpStatus.BAD_REQUEST && r.json && Array.isArray(r.json
+      .errors),
          '5a. a response_type outside the closed set is refused',
          r.status + ' ' + r.text.slice(0, 200));
     r = await call(port, 'POST', '/admin-api/verifications/start', reader,
                    { format: 'dc+sd-jwt' });
-    note(r.status === 403,
+    note(r.status === HttpStatus.FORBIDDEN,
          '5b. Admin Read may not start a verification',
          r.status + ' ' + r.text.slice(0, 200));
 
@@ -420,7 +428,8 @@ function childMain() {
         principals.REALM;
     })[0];
     const text = JSON.stringify(j);
-    note(r.status === 200 && policy.anyUsernameAuthenticates === true &&
+    note(r.status === HttpStatus.OK && policy
+      .anyUsernameAuthenticates === true &&
          Array.isArray(policy.neverCreated) &&
          Array.isArray(policy.serviceHosts) &&
          policy.serviceHosts.length > 0 &&
@@ -439,7 +448,7 @@ function childMain() {
          '7b. and the KDC\'s database by its public fields — the krbtgt ' +
          'with its salt and enctypes — and no password anywhere in it',
          JSON.stringify(krbtgt) + ' total=' + j.databaseTotal);
-    note(gone.status === 404,
+    note(gone.status === HttpStatus.NOT_FOUND,
          '7c. /krb5/principals itself is gone (#595)', gone.status);
 
     server.close();
@@ -464,7 +473,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   AV_ROOT: ROOT, AV_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

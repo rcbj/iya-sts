@@ -42,6 +42,7 @@
 
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_opaque_access_token");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const ID = "opq-client";
@@ -106,7 +107,7 @@ async function test() {
   const jwt = await token(R, "client_credentials");
   check("1. the default format issues an RFC 9068 JWT (typ at+jwt)",
         function () {
-    assert.strictEqual(jwt.status, 200, K.shown(jwt));
+    assert.strictEqual(jwt.status, HttpStatus.OK, K.shown(jwt));
     const d = K.decode(jwt.json.access_token);
     assert.ok(d, jwt.json.access_token);
     assert.strictEqual(d.header.typ, "at+jwt");
@@ -118,7 +119,7 @@ async function test() {
   const handle = String((opaque.json && opaque.json.access_token) || "");
   check("2a. oauth2.accessTokenFormat=opaque answers a handle: 43 " +
         "characters of unpadded base64url, no dot", function () {
-    assert.strictEqual(opaque.status, 200, K.shown(opaque));
+    assert.strictEqual(opaque.status, HttpStatus.OK, K.shown(opaque));
     assert.strictEqual(handle.length, 43, handle);
     assert.ok(/^[A-Za-z0-9_-]+$/.test(handle), handle);
     assert.ok(handle.indexOf(".") < 0);
@@ -126,7 +127,7 @@ async function test() {
   const active = await introspect(R, handle);
   check("2b. it introspects active, with its client, jti and expiry",
         function () {
-    assert.strictEqual(active.status, 200, K.shown(active));
+    assert.strictEqual(active.status, HttpStatus.OK, K.shown(active));
     assert.strictEqual(active.json.active, true, active.text);
     assert.strictEqual(active.json.client_id, ID);
     assert.ok(active.json.jti, active.text);
@@ -134,7 +135,7 @@ async function test() {
   });
   const ui = await userinfo(R, handle);
   check("2c. and UserInfo accepts it as the person's token", function () {
-    assert.strictEqual(ui.status, 200, K.shown(ui));
+    assert.strictEqual(ui.status, HttpStatus.OK, K.shown(ui));
     assert.ok(/^urn:uuid:/.test(ui.json.sub), ui.text);
   });
 
@@ -143,7 +144,7 @@ async function test() {
   const far = await introspect(R, "z".repeat(43));
   check("3a. a one-character change introspects like any other miss",
         function () {
-    assert.strictEqual(near.status, 200, K.shown(near));
+    assert.strictEqual(near.status, HttpStatus.OK, K.shown(near));
     assert.deepStrictEqual(near.json, { active: false });
     assert.strictEqual(near.text, far.text);
   });
@@ -155,8 +156,8 @@ async function test() {
   const nearUi = await userinfo(R, mutate(handle));
   const farUi = await userinfo(R, "z".repeat(43));
   check("3c. and UserInfo refuses both alike, 401", function () {
-    assert.strictEqual(nearUi.status, 401, K.shown(nearUi));
-    assert.strictEqual(farUi.status, 401, K.shown(farUi));
+    assert.strictEqual(nearUi.status, HttpStatus.UNAUTHORIZED, K.shown(nearUi));
+    assert.strictEqual(farUi.status, HttpStatus.UNAUTHORIZED, K.shown(farUi));
     assert.strictEqual(nearUi.text, farUi.text);
     assert.ok(nearUi.text.indexOf(handle) < 0);
   });
@@ -170,7 +171,7 @@ async function test() {
   const gone = await introspect(R, victim);
   check("4. a handle revoked through RFC 7009 introspects inactive",
         function () {
-    assert.strictEqual(rv.status, 200, K.shown(rv));
+    assert.strictEqual(rv.status, HttpStatus.OK, K.shown(rv));
     assert.strictEqual(victim.length, 43, victim);
     assert.strictEqual(gone.json.active, false, gone.text);
   });
@@ -196,7 +197,7 @@ async function test() {
   const filled = [];
   for (let i = 0; i < 16; i++) {
     const one = await token(F, "client_credentials");
-    if (one.status === 200) {
+    if (one.status === HttpStatus.OK) {
       filled.push(one.json.access_token);
     }
   }
@@ -211,13 +212,13 @@ async function test() {
   });
   check("6b. the seventeenth mint is refused: no token, and no code sent",
         function () {
-    assert.ok(r.status >= 400, K.shown(r));
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, K.shown(r));
     assert.ok(!(r.json && r.json.access_token), K.shown(r));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.text), r.text);
   });
   check("6c. it is answered 503 temporarily_unavailable and recorded " +
         "STS-OAUTH-0979, not STS-OAUTH-0228", function () {
-    assert.strictEqual(r.status, 503, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.SERVICE_UNAVAILABLE, K.shown(r));
     assert.strictEqual(r.json && r.json.error, "temporarily_unavailable",
                        K.shown(r));
     assert.ok(rose0979 >= 1, "STS-OAUTH-0979 rows: " + rose0979);

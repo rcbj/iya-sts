@@ -41,6 +41,7 @@ const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const est = require("./est_client.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -181,7 +182,7 @@ async function createWithPassword(url, body, what) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await post(url, body);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + JSON.stringify((r.body && (r.body.errors || r.body.why)) || r.body)
       .slice(0, 500));
@@ -260,7 +261,8 @@ function text(r) {
 
 function issuedCertificate(r, what) {
   log.debug("Entering issuedCertificate().");
-  assert.strictEqual(r.status, 200, what + " should be issued; it answered " +
+  assert.strictEqual(r.status, HttpStatus.OK, what +
+                     " should be issued; it answered " +
                      r.status + " " + text(r));
   assert.ok(/^application\/pkcs7-mime/.test(r.headers["content-type"] || ""),
             what + ": the media type is " + r.headers["content-type"]);
@@ -385,7 +387,7 @@ async function test() {
   const ca = await est.send({ method: "GET", url: EST + "/cacerts" });
   check("GET /cacerts answers a certs-only message with three certificates, " +
         "base64, no signer", function () {
-          assert.strictEqual(ca.status, 200, text(ca));
+          assert.strictEqual(ca.status, HttpStatus.OK, text(ca));
           assert.ok(/^application\/pkcs7-mime/.test(
             ca.headers["content-type"]));
           assert.strictEqual(ca.headers["content-transfer-encoding"], "base64");
@@ -412,7 +414,7 @@ async function test() {
   const labelledCa = await est.send({ method: "GET",
                                       url: EST + "/tls-client/cacerts" });
   check("the labelled /cacerts returns the same CA", function () {
-    assert.strictEqual(labelledCa.status, 200, text(labelledCa));
+    assert.strictEqual(labelledCa.status, HttpStatus.OK, text(labelledCa));
     const again = est.parseCertsOnly(est.base64Body(labelledCa.body));
     assert.strictEqual(new nodeCrypto.X509Certificate(again.certificates[0])
                          .fingerprint256, chain[0].fingerprint256);
@@ -425,7 +427,7 @@ async function test() {
   check("GET /tls-server/csrattrs names a signature algorithm, the " +
         "extensionRequest attribute, serverAuth and a dNSName hint",
         function () {
-          assert.strictEqual(attrs.status, 200, text(attrs));
+          assert.strictEqual(attrs.status, HttpStatus.OK, text(attrs));
           assert.ok(/^application\/csrattrs/.test(
             attrs.headers["content-type"]));
           const items = est.parseCsrAttrs(est.base64Body(attrs.body));
@@ -530,7 +532,8 @@ async function test() {
   const view = await send(realmApi + "/est?per=100");
   check("GET /admin-api/est lists every serial just issued, for the person",
         function () {
-          assert.strictEqual(view.status, 200, view.raw.slice(0, 300));
+          assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0,
+            300));
           const rows = view.body.certificates.rows;
           PROFILES.forEach(function (profile) {
             const row = rows.filter(function (one) {
@@ -552,7 +555,7 @@ async function test() {
   const user = await send(realmApi + "/users?user=" +
                           encodeURIComponent(PERSON));
   check("the person's entry carries the enrolled certificates", function () {
-    assert.strictEqual(user.status, 200, user.raw.slice(0, 200));
+    assert.strictEqual(user.status, HttpStatus.OK, user.raw.slice(0, 200));
     assert.ok(user.raw.indexOf(serials["tls-client"]) >= 0,
               "the serial is not on /admin-api/users?user=");
   });
@@ -582,7 +585,8 @@ async function test() {
                   [{ kind: "uri", value: "urn:sts:person:" + OTHER }])).der,
     { basic: [ADMIN, adminCreated.password] });
   check("BEFORE the roster grant, the same name is refused", function () {
-    refused(plainForOther, 401, "an unknown name with no Admin Write");
+    refused(plainForOther, HttpStatus.UNAUTHORIZED,
+            "an unknown name with no Admin Write");
   });
   try {
     await ok(api + "/rbac/grant", { username: ADMIN, role: "write" },
@@ -613,7 +617,7 @@ async function test() {
                                 ecTemplate.der, { basic: basic });
   check("an EC template answers multipart/mixed with a PKCS#8 key and a " +
         "certificate over THAT key (not the template's)", function () {
-          assert.strictEqual(ecKeygen.status, 200, text(ecKeygen));
+          assert.strictEqual(ecKeygen.status, HttpStatus.OK, text(ecKeygen));
           assert.strictEqual(ecKeygen.headers["cache-control"], "no-store");
           const parts = est.parseMultipart(ecKeygen.headers["content-type"],
                                            ecKeygen.body);
@@ -641,7 +645,7 @@ async function test() {
                                  kemCsr, { basic: basic });
   check("an ML-KEM template is answered with an ML-KEM-768 key and a " +
         "certificate for it", function () {
-          assert.strictEqual(kemKeygen.status, 200, text(kemKeygen));
+          assert.strictEqual(kemKeygen.status, HttpStatus.OK, text(kemKeygen));
           const parts = est.parseMultipart(kemKeygen.headers["content-type"],
                                            kemKeygen.body);
           assert.strictEqual(est.pkcs8KeyOid(parts[0].der), OIDS.mlKem768);
@@ -698,7 +702,7 @@ async function test() {
                                REALM + "/est" });
   check("the renewed certificate is on the EST Issuing CA's CRL (superseded)",
         function () {
-          assert.strictEqual(crl.status, 200, text(crl));
+          assert.strictEqual(crl.status, HttpStatus.OK, text(crl));
           assert.ok(est.crlSerials(crl.body).indexOf(serials["tls-client"]) >=
                     0, "serial " + serials["tls-client"] + " is not listed");
         });
@@ -710,13 +714,15 @@ async function test() {
                                { key: renewal.pair.privatePem,
                                  cert: renewedPem });
   check("a re-enrollment whose subject differs is refused 400", function () {
-    refused(differs, 400, "reenroll with another subject", /subject/i);
+    refused(differs, HttpStatus.BAD_REQUEST, "reenroll with another subject",
+            /subject/i);
   });
   const oldAgain = await enroll(EST + "/simplereenroll", renewal.der,
                                 { key: reenrollSource.pair.privatePem,
                                   cert: reenrollSource.pem });
   check("the superseded certificate no longer authenticates", function () {
-    refused(oldAgain, 401, "a superseded client certificate");
+    refused(oldAgain, HttpStatus.UNAUTHORIZED,
+            "a superseded client certificate");
   });
   const basicRenewal = await csrFor("ec-p256", subjectString(renewedCert),
                                     [{ kind: "uri",
@@ -733,7 +739,8 @@ async function test() {
     { basic: [OTHER, otherCreated.password] });
   check("with Basic and nothing matching, the re-enrollment is refused 400",
         function () {
-          refused(noneToRenew, 400, "nothing to renew", /renew/i);
+          refused(noneToRenew, HttpStatus.BAD_REQUEST, "nothing to renew",
+                  /renew/i);
         });
 
   // -------------------------------------------------------------------------
@@ -767,14 +774,14 @@ async function test() {
                   [{ kind: "uri", value: "urn:sts:person:" + OTHER }])).der,
     { basic: basic });
   check("a person asking for another person is refused 403", function () {
-    refused(personForOther, 403, "person for another person");
+    refused(personForOther, HttpStatus.FORBIDDEN, "person for another person");
   });
   const appForPerson = await enroll(EST + "/tls-client/simpleenroll",
     (await csrFor("ec-p256", APP,
                   [{ kind: "uri", value: "urn:sts:person:" + PERSON }])).der,
     { basic: [APP, APP_SECRET] });
   check("an application asking for a person is refused 403", function () {
-    refused(appForPerson, 403, "application for a person");
+    refused(appForPerson, HttpStatus.FORBIDDEN, "application for a person");
   });
 
   // -------------------------------------------------------------------------
@@ -783,45 +790,48 @@ async function test() {
   const noCredential = await enroll(EST + "/simpleenroll", plain);
   check("no credential is 401 with WWW-Authenticate: Basic realm=\"EST\"",
         function () {
-          refused(noCredential, 401, "no credential");
+          refused(noCredential, HttpStatus.UNAUTHORIZED, "no credential");
           assert.strictEqual(noCredential.headers["www-authenticate"],
                              "Basic realm=\"EST\"");
         });
   const unknownUser = await enroll(EST + "/simpleenroll", plain,
                                    { basic: ["nobody-" + REALM, "x"] });
   check("Basic with an unknown user is refused 401", function () {
-    refused(unknownUser, 401, "unknown user");
+    refused(unknownUser, HttpStatus.UNAUTHORIZED, "unknown user");
   });
   const malformedBasic = await enroll(EST + "/simpleenroll", plain,
     { headers: { Authorization: "Basic !!!not-base64" } });
   check("a malformed Basic header is refused 401", function () {
-    refused(malformedBasic, 401, "malformed Basic", /malformed/i);
+    refused(malformedBasic, HttpStatus.UNAUTHORIZED, "malformed Basic",
+            /malformed/i);
   });
   const bearer = await enroll(EST + "/simpleenroll", plain,
     { headers: { Authorization: "Bearer abc" } });
   check("an Authorization scheme other than Basic is refused 401", function () {
-    refused(bearer, 401, "Bearer");
+    refused(bearer, HttpStatus.UNAUTHORIZED, "Bearer");
   });
   const inB = await enroll(base + "/realm/" + REALM_B +
                            "/.well-known/est/simpleenroll", plain,
                            { basic: basic });
   check("the person's credential from realm A is refused at realm B",
         function () {
-          refused(inB, 401, "a realm A person at realm B");
+          refused(inB, HttpStatus.UNAUTHORIZED, "a realm A person at realm B");
         });
   const appInB = await enroll(base + "/realm/" + REALM_B +
                               "/.well-known/est/simpleenroll", plain,
                               { basic: [APP, APP_SECRET] });
   check("the application's credential from realm A is refused at realm B",
         function () {
-          refused(appInB, 401, "a realm A application at realm B");
+          refused(appInB, HttpStatus.UNAUTHORIZED,
+                  "a realm A application at realm B");
         });
   const certInB = await enroll(base + "/realm/" + REALM_B +
                                "/.well-known/est/simplereenroll", renewal.der,
                                { key: renewal.pair.privatePem,
                                  cert: renewedPem });
   check("a client certificate from realm A is refused at realm B", function () {
-    refused(certInB, 401, "a realm A certificate at realm B",
+    refused(certInB, HttpStatus.UNAUTHORIZED,
+            "a realm A certificate at realm B",
             /realm|verify/i);
   });
   const assertionPair = await ok(realmApi + "/pki/issue",
@@ -832,7 +842,8 @@ async function test() {
                                      cert: assertionPair.certificatePem });
   check("a certificate from another use case (an assertion key pair, not " +
         "enrolled) is refused 401", function () {
-          refused(notEnrolled, 401, "a certificate EST did not enroll");
+          refused(notEnrolled, HttpStatus.UNAUTHORIZED,
+                  "a certificate EST did not enroll");
         });
 
   // -------------------------------------------------------------------------
@@ -842,7 +853,7 @@ async function test() {
     const r = await enroll(EST + "/" + refusedProfile + "/simpleenroll", plain,
                            { basic: basic });
     check("the " + refusedProfile + " profile is refused 403", function () {
-      refused(r, 403, refusedProfile, /never issued/);
+      refused(r, HttpStatus.FORBIDDEN, refusedProfile, /never issued/);
     });
   }
   await setIn(realmApi, "est.allowedProfiles",
@@ -852,7 +863,8 @@ async function test() {
                                     { basic: basic });
     check("a profile est.allowedProfiles leaves out is refused 403",
           function () {
-            refused(disallowed, 403, "disallowed profile", /allowedProfiles/);
+            refused(disallowed, HttpStatus.FORBIDDEN, "disallowed profile",
+                    /allowedProfiles/);
           });
   } finally {
     await resetIn(realmApi, "est.allowedProfiles");
@@ -862,14 +874,15 @@ async function test() {
                   [{ kind: "dns", value: "not-registered.example.test" }]))
       .der, { basic: basic });
   check("an unregistered DNS name is refused 403", function () {
-    refused(unregistered, 403, "unregistered DNS name", /registered/);
+    refused(unregistered, HttpStatus.FORBIDDEN, "unregistered DNS name",
+            /registered/);
   });
   const wrongMail = await enroll(EST + "/email/simpleenroll",
     (await csrFor("ec-p256", PERSON,
                   [{ kind: "email", value: "someone-else@example.test" }]))
       .der, { basic: basic });
   check("an email that is not the entry's is refused 403", function () {
-    refused(wrongMail, 403, "email not owned", /mail/);
+    refused(wrongMail, HttpStatus.FORBIDDEN, "email not owned", /mail/);
   });
   const mine = await keys.generateKeyPair("ec-p256");
   const theirs = await keys.generateKeyPair("ec-p256");
@@ -879,19 +892,22 @@ async function test() {
   const badSignature = await enroll(EST + "/simpleenroll",
                                     Buffer.from(forged.der), { basic: basic });
   check("a CSR whose signature does not verify is refused 400", function () {
-    refused(badSignature, 400, "bad proof of possession", /possession/);
+    refused(badSignature, HttpStatus.BAD_REQUEST, "bad proof of possession",
+            /possession/);
   });
   const kemEnroll = await enroll(EST + "/key-encipherment/simpleenroll",
                                  kemCsr, { basic: basic });
   check("an ML-KEM key at /simpleenroll is refused 400 (it cannot prove " +
         "possession)", function () {
-          refused(kemEnroll, 400, "KEM key in simpleenroll", /ML-KEM|sign/);
+          refused(kemEnroll, HttpStatus.BAD_REQUEST, "KEM key in simpleenroll",
+                  /ML-KEM|sign/);
         });
   const kemSigning = await enroll(EST + "/tls-client/serverkeygen", kemCsr,
                                   { basic: basic });
   check("an ML-KEM template for a signing profile is refused 400",
         function () {
-          refused(kemSigning, 400, "KEM for tls-client", /key-encipherment/);
+          refused(kemSigning, HttpStatus.BAD_REQUEST, "KEM for tls-client",
+                  /key-encipherment/);
         });
 
   // -------------------------------------------------------------------------
@@ -901,47 +917,48 @@ async function test() {
     headers: { "Content-Type": "application/pkcs10" },
     body: Buffer.alloc(70000, 0x41) });
   check("a body over est.maxRequestBytes is refused 413", function () {
-    refused(oversize, 413, "oversize");
+    refused(oversize, HttpStatus.CONTENT_TOO_LARGE, "oversize");
   });
   const wrongType = await est.send({ method: "POST",
     url: EST + "/simpleenroll", basic: basic,
     headers: { "Content-Type": "text/plain" },
     body: est.requestBody(plain) });
   check("a body that is not application/pkcs10 is refused 415", function () {
-    refused(wrongType, 415, "wrong media type");
+    refused(wrongType, HttpStatus.UNSUPPORTED_MEDIA_TYPE, "wrong media type");
   });
   const badBase64 = await est.send({ method: "POST",
     url: EST + "/simpleenroll", basic: basic,
     headers: { "Content-Type": "application/pkcs10" },
     body: Buffer.from("MIIB@@@@not*base64!", "latin1") });
   check("base64 with illegal characters is refused 400", function () {
-    refused(badBase64, 400, "illegal base64", /base64/);
+    refused(badBase64, HttpStatus.BAD_REQUEST, "illegal base64", /base64/);
   });
   const badAsn1 = await est.send({ method: "POST",
     url: EST + "/simpleenroll", basic: basic,
     headers: { "Content-Type": "application/pkcs10" },
     body: Buffer.from(Buffer.from("hello, not DER").toString("base64")) });
   check("base64 of something that is not DER is refused 400", function () {
-    refused(badAsn1, 400, "malformed ASN.1", /PKCS#10|readable/);
+    refused(badAsn1, HttpStatus.BAD_REQUEST, "malformed ASN.1",
+            /PKCS#10|readable/);
   });
   const withQuery = await est.send({ method: "GET",
                                      url: EST + "/cacerts?x=1" });
   check("a query string is refused 400", function () {
-    refused(withQuery, 400, "query string");
+    refused(withQuery, HttpStatus.BAD_REQUEST, "query string");
   });
   const fullcmc = await enroll(EST + "/fullcmc", plain, { basic: basic });
   check("/fullcmc answers 501", function () {
-    refused(fullcmc, 501, "fullcmc", /Full CMC/);
+    refused(fullcmc, HttpStatus.NOT_IMPLEMENTED, "fullcmc", /Full CMC/);
   });
   const unknownLabel = await est.send({ method: "GET",
                                         url: EST + "/no-such-label/cacerts" });
   check("an unknown label answers 404", function () {
-    refused(unknownLabel, 404, "unknown label", /label/);
+    refused(unknownLabel, HttpStatus.NOT_FOUND, "unknown label", /label/);
   });
   const wrongMethod = await est.send({ method: "GET",
                                        url: EST + "/simpleenroll" });
   check("GET /simpleenroll is 405 with Allow: POST", function () {
-    refused(wrongMethod, 405, "wrong method");
+    refused(wrongMethod, HttpStatus.METHOD_NOT_ALLOWED, "wrong method");
     assert.strictEqual(wrongMethod.headers.allow, "POST");
   });
 
@@ -951,14 +968,14 @@ async function test() {
   try {
     const off = await est.send({ method: "GET", url: EST + "/cacerts" });
     check("est.enabled=false answers 503", function () {
-      refused(off, 503, "disabled", /turned off/);
+      refused(off, HttpStatus.SERVICE_UNAVAILABLE, "disabled", /turned off/);
     });
   } finally {
     await resetIn(realmApi, "est.enabled");
   }
   const onAgain = await est.send({ method: "GET", url: EST + "/cacerts" });
   check("and reset brings it back", function () {
-    assert.strictEqual(onAgain.status, 200, text(onAgain));
+    assert.strictEqual(onAgain.status, HttpStatus.OK, text(onAgain));
   });
   await setIn(realmApi, "est.attemptsPerIdentity", 2);
   try {
@@ -971,9 +988,9 @@ async function test() {
                                { basic: [name, "x"] });
     check("after est.attemptsPerIdentity failures the next is 429 with " +
           "Retry-After", function () {
-            assert.strictEqual(one.status, 401, text(one));
-            assert.strictEqual(two.status, 401, text(two));
-            refused(three, 429, "throttled");
+            assert.strictEqual(one.status, HttpStatus.UNAUTHORIZED, text(one));
+            assert.strictEqual(two.status, HttpStatus.UNAUTHORIZED, text(two));
+            refused(three, HttpStatus.TOO_MANY_REQUESTS, "throttled");
             assert.ok(Number(three.headers["retry-after"]) > 0);
           });
   } finally {
@@ -1000,7 +1017,8 @@ async function test() {
                                      { basic: [PERSON, "wrong-password"] });
   check("a wrong password in a product-mode realm is refused 401",
         function () {
-          refused(wrongPassword, 401, "product wrong password");
+          refused(wrongPassword, HttpStatus.UNAUTHORIZED,
+                  "product wrong password");
         });
   const rightPassword = await enroll(productEst + "/simpleenroll",
                                      productPlain,
@@ -1013,7 +1031,7 @@ async function test() {
     (await csrFor("ec-p256", APP, [])).der, { basic: [APP, "wrong-secret"] });
   check("an application with a wrong secret in product mode is refused 401",
         function () {
-          refused(wrongSecret, 401, "product wrong secret");
+          refused(wrongSecret, HttpStatus.UNAUTHORIZED, "product wrong secret");
         });
   if (/^https:/.test(base)) {
     log.info("  (the plain-HTTP refusal is not exercised: the service under " +
@@ -1024,7 +1042,8 @@ async function test() {
   log.info("=== 16. the monitor ===");
   const monitor = await send(realmApi + "/est/monitor");
   check("GET /admin-api/est/monitor counts what this job did", function () {
-    assert.strictEqual(monitor.status, 200, monitor.raw.slice(0, 200));
+    assert.strictEqual(monitor.status, HttpStatus.OK, monitor.raw.slice(0,
+      200));
     assert.ok(monitor.body.totals.issued >= 12,
               JSON.stringify(monitor.body.totals));
     assert.ok(monitor.body.totals.refused >= 20,

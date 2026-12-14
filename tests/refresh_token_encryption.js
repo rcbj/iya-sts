@@ -50,6 +50,7 @@ const childProcess = require('child_process');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'refresh_token_encryption',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -168,7 +169,7 @@ function childMain() {
 
     let r = await issue('');
     const refresh = r.json && r.json.refresh_token;
-    note(r.status === 200 && typeof refresh === 'string' &&
+    note(r.status === HttpStatus.OK && typeof refresh === 'string' &&
          refresh.split('.').length === 5,
          '6a. the token endpoint hands out a refresh token that is a ' +
          'five-part JWE',
@@ -189,7 +190,7 @@ function childMain() {
         refresh);
     const plain = await post(port, '/oauth2/token', Object.assign({
       grant_type: 'refresh_token', refresh_token: inner }, client));
-    note(plain.status === 400 && plain.json &&
+    note(plain.status === HttpStatus.BAD_REQUEST && plain.json &&
          plain.json.error === 'invalid_grant',
          '6d. the SIGNED JWT inside it, presented on its own, is refused as ' +
          'invalid_grant',
@@ -202,7 +203,8 @@ function childMain() {
     const redeemed = await post(port, '/oauth2/token', Object.assign({
       grant_type: 'refresh_token', refresh_token: refresh }, client));
     const next = redeemed.json && redeemed.json.refresh_token;
-    note(redeemed.status === 200 && redeemed.json && redeemed.json.access_token,
+    note(redeemed.status === HttpStatus.OK && redeemed.json && redeemed.json
+      .access_token,
          '6f. the refresh grant decrypts it and issues', redeemed.status + ' ' +
          redeemed.text.slice(0, 160));
     note(typeof next === 'string' && next.split('.').length === 5 &&
@@ -216,7 +218,8 @@ function childMain() {
     const bad = await post(port, '/oauth2/token', Object.assign({
       grant_type: 'refresh_token', refresh_token: tampered.join('.') },
                                                                 client));
-    note(bad.status === 400 && bad.json && bad.json.error === 'invalid_grant',
+    note(bad.status === HttpStatus.BAD_REQUEST && bad.json && bad.json
+      .error === 'invalid_grant',
          '6h. a tampered refresh token is invalid_grant',
          bad.status + ' ' + bad.text.slice(0, 160));
 
@@ -224,8 +227,8 @@ function childMain() {
     const otherRefresh = other.json && other.json.refresh_token;
     const across = await post(port, '/oauth2/token', Object.assign({
       grant_type: 'refresh_token', refresh_token: otherRefresh }, client));
-    note(other.status === 200 && typeof otherRefresh === 'string' &&
-         across.status === 400 &&
+    note(other.status === HttpStatus.OK && typeof otherRefresh === 'string' &&
+         across.status === HttpStatus.BAD_REQUEST &&
          across.json && across.json.error === 'invalid_grant',
          '6i. a refresh token minted in another realm does not open in this ' +
          'one',
@@ -233,7 +236,7 @@ function childMain() {
          across.text.slice(0, 160));
     const home = await post(port, '/realm/rtrealm/oauth2/token', Object.assign({
       grant_type: 'refresh_token', refresh_token: otherRefresh }, client));
-    note(home.status === 200,
+    note(home.status === HttpStatus.OK,
          '6j. while it redeems in the realm that minted it',
          home.status + ' ' + home.text.slice(0, 160));
 
@@ -241,7 +244,7 @@ function childMain() {
       await post(port, '/oauth2/revoke', { token: next });
       const revoked = await post(port, '/oauth2/token', Object.assign({
         grant_type: 'refresh_token', refresh_token: next }, client));
-      note(revoked.status === 400,
+      note(revoked.status === HttpStatus.BAD_REQUEST,
            '6k. revocation reads an encrypted refresh token: once revoked it ' +
            'no longer redeems',
            revoked.status + ' ' + revoked.text.slice(0, 160));
@@ -270,7 +273,7 @@ function childMain() {
     const namedRefresh = named.json && named.json.refresh_token;
     const namedHeader = namedRefresh ? JSON.parse(Buffer.from(
       namedRefresh.split('.')[0], 'base64url').toString('utf8')) : {};
-    note(okAlg.ok && okEnc.ok && named.status === 200 &&
+    note(okAlg.ok && okEnc.ok && named.status === HttpStatus.OK &&
          namedHeader.alg === 'ECDH-ES+A256KW' && namedHeader.enc === 'A192GCM',
          '6m. a named server\'s refresh tokens are sealed under its own alg ' +
          'and enc',
@@ -278,7 +281,7 @@ function childMain() {
     const namedRedeemed = await post(port, '/rt-named/oauth2/token',
       Object.assign({ grant_type: 'refresh_token',
                       refresh_token: namedRefresh }, client));
-    note(namedRedeemed.status === 200,
+    note(namedRedeemed.status === HttpStatus.OK,
          '6n. and redeem there', namedRedeemed.status + ' ' +
          namedRedeemed.text.slice(0, 160));
     servers.resetMember('rt-named', 'refresh_token_encryption_alg');
@@ -292,7 +295,7 @@ function childMain() {
                       refresh_token: namedRedeemed.json &&
                         namedRedeemed.json.refresh_token }, client));
     note(followedHeader.alg === 'A256KW' && followedHeader.enc === 'A256GCM' &&
-         stillOpens.status === 200,
+         stillOpens.status === HttpStatus.OK,
          '6o. with the members reset it follows the realm (A256KW / ' +
          'A256GCM), and a token sealed under its old choice still redeems',
          JSON.stringify(followedHeader) + ' / ' + stillOpens.status);
@@ -621,7 +624,10 @@ function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', RT_ROOT: ROOT, RT_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

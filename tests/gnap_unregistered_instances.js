@@ -48,6 +48,7 @@ delete process.env.CONFIG_FILE;
 const nodeCrypto = require('crypto');
 const config = require('../common/config');
 const realms = require('../common/realms');
+const HttpStatus = require('../common/http_status');
 require('../common/app');
 const applications = require('../common/applications');
 // The directory the application register lives in. Loaded here, not left to
@@ -184,7 +185,7 @@ async function cases(t, suffix) {
   ]);
   t.check(refusals.every(function (r) {
     return !r.ok && r.code === 'STS-GNAP-0906' &&
-      r.error === 'invalid_client' && r.status === 401;
+      r.error === 'invalid_client' && r.status === HttpStatus.UNAUTHORIZED;
   }), 'I2. product: a class_id naming no GNAP client, a resource server, a ' +
       'seen-only client, or a client with no registered finish URI is 401 ' +
       'invalid_client (STS-GNAP-0906)', JSON.stringify(refusals));

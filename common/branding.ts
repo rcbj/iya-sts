@@ -76,6 +76,7 @@ import stsCrypto = require('./crypto');
 import errorCodes = require('./error_codes');
 import ShellDocument = require('./shell_document');
 import ImageMetadata = require('./image_metadata');
+import HttpStatus = require('./http_status');
 
 const { log } = helpers;
 
@@ -905,7 +906,7 @@ class Branding {
       const written = Branding.writeSetting('branding.logoAlt', alt);
       if (!written.ok) {
         log.debug("Leaving Branding.setLogo(). The text was refused.");
-        return Object.assign(written, { status: 400 });
+        return Object.assign(written, { status: HttpStatus.BAD_REQUEST });
       }
     }
     // THE METADATA GOES BEFORE ANYTHING IS KEPT (#2140): the logo is served
@@ -1301,7 +1302,8 @@ class Branding {
         const checked = Branding.previewValues(q);
         if (!checked.ok) {
           errorCodes.mark(res, 'STS-AUTHN-0550');
-          res.status(400).type('text/plain').set('Cache-Control', 'no-store')
+          res.status(HttpStatus.BAD_REQUEST).type('text/plain')
+            .set('Cache-Control', 'no-store')
              .send(checked.errors.join('\n'));
           log.debug("Leaving GET " + PATHS.theme + ". Refused preview.");
           return;
@@ -1313,7 +1315,7 @@ class Branding {
       // `/web/card.css` is with its build id; revalidated otherwise.
       const forGood = !pending && typeof q.v === 'string' &&
         q.v === theme.digest;
-      res.status(200).type('text/css')
+      res.status(HttpStatus.OK).type('text/css')
          .set('Cache-Control', pending ? 'no-store' : (forGood
            ? 'public, max-age=31536000, immutable' : 'no-cache'));
       ShellDocument.sendCompressed(req, res, theme.css, null, null);
@@ -1324,7 +1326,8 @@ class Branding {
       const record = Branding.logoRecord();
       if (!record) {
         errorCodes.mark(res, 'STS-AUTHN-0549');
-        res.status(404).type('text/plain').set('Cache-Control', 'no-store')
+        res.status(HttpStatus.NOT_FOUND).type('text/plain').set('Cache-Control',
+          'no-store')
            .send('This realm has no sign-in logo.');
         log.debug("Leaving GET " + PATHS.logo + ". None.");
         return;
@@ -1343,11 +1346,11 @@ class Branding {
            String(record.sha256).slice(0, 16)
            ? 'public, max-age=31536000, immutable' : 'no-cache');
       if (req.headers && req.headers['if-none-match'] === etag) {
-        res.status(304).end();
+        res.status(HttpStatus.NOT_MODIFIED).end();
         log.debug("Leaving GET " + PATHS.logo + ". Not modified.");
         return;
       }
-      res.status(200).type(record.type)
+      res.status(HttpStatus.OK).type(record.type)
          .set('Content-Disposition', 'inline; filename="logo"')
          .send(Buffer.from(String(record.data), 'base64'));
       log.debug("Leaving GET " + PATHS.logo + ".");
@@ -1357,7 +1360,8 @@ class Branding {
       const checked = Branding.previewValues(req.query || {});
       if (!checked.ok) {
         errorCodes.mark(res, 'STS-AUTHN-0550');
-        res.status(400).type('text/plain').set('Cache-Control', 'no-store')
+        res.status(HttpStatus.BAD_REQUEST).type('text/plain')
+          .set('Cache-Control', 'no-store')
            .send('This preview cannot be drawn: ' + checked.errors.join('; ') +
                  '.');
         log.debug("Leaving GET " + PATHS.preview + ". Refused.");
@@ -1365,7 +1369,8 @@ class Branding {
       }
       res.set('Content-Security-Policy', app.contentSecurityPolicy({
         'style-src': "'self'" }));
-      res.status(200).type('text/html').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('text/html').set('Cache-Control',
+                                                      'no-store')
          .send(Branding.previewDocument(checked.pending));
       log.debug("Leaving GET " + PATHS.preview + ".");
     });

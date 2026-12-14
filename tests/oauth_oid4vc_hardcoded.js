@@ -49,6 +49,7 @@ const childProcess = require('child_process');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'oauth_oid4vc_hardcoded',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -143,13 +144,15 @@ function childMain() {
     let r = await request(port, 'POST', '/oauth2/token', { form: Object.assign({
       grant_type: 'password', username: 'hc-alice',
       password: 'not-the-password' }, client) });
-    note(r.status === 200, '1a. development: the password grant still ' +
+    note(r.status === HttpStatus.OK,
+         '1a. development: the password grant still ' +
                            'accepts ANY password',
          r.status + ' ' + r.text.slice(0, 120));
     r = await request(port, 'POST', '/oauth2/token', { form: Object.assign({
       grant_type: 'password', username: 'hc-alice',
       password: 'invalid' }, client) });
-    note(r.status === 400 && r.json && r.json.error === 'invalid_grant',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+      .error === 'invalid_grant',
          '1b. development: the reserved password "invalid" is still refused',
          r.status);
 
@@ -179,7 +182,8 @@ function childMain() {
       grant_type: 'password', username: 'hc-alice',
       password: PASSWORD, scope: 'openid profile email' }, client) });
     const rightAnswer = r.json || {};
-    note(r.status === 400 && rightAnswer.error === 'unsupported_grant_type',
+    note(r.status === HttpStatus.BAD_REQUEST && rightAnswer
+      .error === 'unsupported_grant_type',
          '1c. PRODUCT: the password grant is refused outright — RFC 9700 ' +
          'section 2.4, which product mode enforces since it began allowing ' +
          'public clients',
@@ -188,7 +192,8 @@ function childMain() {
       grant_type: 'password', username: 'hc-alice',
       password: 'not-the-password' }, client) });
     const wrongAnswer = r.json || {};
-    note(r.status === 400 && wrongAnswer.error === 'unsupported_grant_type',
+    note(r.status === HttpStatus.BAD_REQUEST && wrongAnswer
+      .error === 'unsupported_grant_type',
          '1e. PRODUCT: and a WRONG password is refused the same way — the ' +
          'grant is gone, so the answer cannot depend on the password',
          r.status + ' ' + r.text.slice(0, 200));
@@ -220,7 +225,7 @@ function childMain() {
       grant_type: 'password', username: 'hc-alice',
       password: PASSWORD }, client) });
     credentials.mechanismsFor = realMechanisms;
-    note(r.status === 400 && r.json &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json &&
          r.json.error === 'unsupported_grant_type',
          '1f. PRODUCT: a person holding a second factor cannot be bypassed ' +
          'through the password grant, because there is no password grant',
@@ -236,15 +241,16 @@ function childMain() {
     r = await request(port, 'POST', '/dpop/nonce-mode',
                       { json: { required: true } });
     const productRead = await request(port, 'GET', '/dpop/nonce-mode');
-    note(r.status === 404 && /Cannot POST \/dpop\/nonce-mode/.test(r.text) &&
-         productRead.status === 404 &&
+    note(r.status === HttpStatus.NOT_FOUND &&
+         /Cannot POST \/dpop\/nonce-mode/.test(r.text) &&
+         productRead.status === HttpStatus.NOT_FOUND &&
          /Cannot GET \/dpop\/nonce-mode/.test(productRead.text),
          '3a. PRODUCT: /dpop/nonce-mode is not there, by either method',
          r.status + ' ' + productRead.status + ' ' + r.text.slice(0, 160));
     config.clearOverride('global.mode');
     r = await request(port, 'POST', '/realm/hcrealm/dpop/nonce-mode',
                       { json: { required: true } });
-    note(r.status === 404 &&
+    note(r.status === HttpStatus.NOT_FOUND &&
          /Cannot POST (\/realm\/hcrealm)?\/dpop\/nonce-mode/.test(r.text),
          '3b. development: nor in a development realm — the endpoint is ' +
          'deleted, not hidden',
@@ -264,7 +270,7 @@ function childMain() {
     r = await request(port, 'POST', '/realm/hcrealm/admin-api/config/set',
                       { json: { key: 'oauth2.dpopNonceRequired',
                                 value: 'true' } });
-    note(r.status === 200 && inRealmNow() === true,
+    note(r.status === HttpStatus.OK && inRealmNow() === true,
          '3c. POST /admin-api/config/set turns nonces on in the realm it ' +
          'was reached in',
          r.status + ' ' + r.text.slice(0, 160));
@@ -284,7 +290,8 @@ function childMain() {
     config.setOverride('oauth2.clientSecretLifetimeDays', 1);
     r = await request(port, 'POST', '/oauth2/register',
       { json: { redirect_uris: ['https://rp.hc.example/cb'] } });
-    note(r.status === 201 && r.json && /^hc-dyn-/.test(r.json.client_id),
+    note(r.status === HttpStatus.CREATED && r.json && /^hc-dyn-/.test(r.json
+      .client_id),
          '4a. development: registration is open and the client_id takes the ' +
          'configured prefix',
          r.status + ' ' + (r.json && r.json.client_id));
@@ -300,7 +307,7 @@ function childMain() {
 
     const readNoToken = await request(port, 'GET', '/oauth2/register/' +
       encodeURIComponent(registered.client_id || 'x'));
-    note(readNoToken.status === 401,
+    note(readNoToken.status === HttpStatus.UNAUTHORIZED,
          '4c. an RFC 7592 read with no registration access token is refused',
          readNoToken.status);
 
@@ -312,7 +319,8 @@ function childMain() {
     config.setOverride('oauth2.softwareStatementOpensRegistration', false);
     r = await request(port, 'POST', '/oauth2/register',
       { json: { redirect_uris: ['https://rp.hc.example/cb'] } });
-    note(r.status === 403 && /oauth2\.openRegistration/.test(r.text),
+    note(r.status === HttpStatus.FORBIDDEN && /oauth2\.openRegistration/.test(r
+      .text),
          '4d. PRODUCT: registration is refused and names ' +
          'oauth2.openRegistration',
          r.status + ' ' + r.text.slice(0, 160));
@@ -327,7 +335,8 @@ function childMain() {
                 token_endpoint_auth_method: 'client_secret_basic' } });
     meta = await request(port, 'GET',
                          '/.well-known/oauth-authorization-server');
-    note(r.status === 201 && meta.json && meta.json.registration_endpoint,
+    note(r.status === HttpStatus.CREATED && meta.json && meta.json
+      .registration_endpoint,
          '4f. PRODUCT with oauth2.openRegistration on: registration answers ' +
          'and is advertised',
          r.status + ' ' + r.text.slice(0, 120));
@@ -367,7 +376,8 @@ function childMain() {
     built = offers.buildCredentialOffer(fakeReq, ['IdentityCredential'],
                                         'cross-device');
     const first = await wrongOnce(built.preAuthorizedCode);
-    note(first.status === 400 && /2 attempt\(s\) remain/.test(first.text),
+    note(first.status === HttpStatus.BAD_REQUEST &&
+         /2 attempt\(s\) remain/.test(first.text),
          '5c. PRODUCT: a wrong code says how many attempts remain',
          first.text.slice(0, 200));
     await wrongOnce(built.preAuthorizedCode);
@@ -382,7 +392,7 @@ function childMain() {
       grant_type: 'urn:ietf:params:oauth:grant-type:pre-authorized_code',
       'pre-authorized_code': built.preAuthorizedCode,
       tx_code: built.txCode }, client) });
-    note(afterSpent.status === 400,
+    note(afterSpent.status === HttpStatus.BAD_REQUEST,
          '5e. and the RIGHT code afterwards is refused, because the code no ' +
          'longer exists',
          afterSpent.status + ' ' + afterSpent.text.slice(0, 120));
@@ -401,7 +411,7 @@ function childMain() {
                          '/oid4vci/notification/x', '/did/generate',
                          '/oid4vp/start', '/oid4vp/result/x']) {
       r = await request(port, 'GET', where);
-      if (!(r.status === 404 && /Cannot GET/.test(r.text))) {
+      if (!(r.status === HttpStatus.NOT_FOUND && /Cannot GET/.test(r.text))) {
         gone.push(where + ' ' + r.status);
       }
     }
@@ -419,7 +429,7 @@ function childMain() {
          JSON.stringify(vpChosen).slice(0, 160));
     config.clearOverride('global.mode');
     r = await request(port, 'GET', '/issuer/offer');
-    note(r.status === 404 && /Cannot GET/.test(r.text),
+    note(r.status === HttpStatus.NOT_FOUND && /Cannot GET/.test(r.text),
          '6e. development: nor is the offer page a route (#594)',
          r.status + ' ' + r.text.slice(0, 120));
 
@@ -452,7 +462,7 @@ function childMain() {
       return head + '.' + body + '.' + sig;
     })();
     r = await issuerCall('/oid4vci/credential', 'made-up-token', IDENTITY);
-    note(r.status !== 401,
+    note(r.status !== HttpStatus.UNAUTHORIZED,
          '6g. development: a made-up bearer still reaches the credential ' +
          'request', r.status + ' ' + r.text.slice(0, 160));
 
@@ -460,13 +470,15 @@ function childMain() {
     for (const where of ['/oid4vci/credential', '/oid4vci/deferred_credential',
                          '/oid4vci/notification']) {
       r = await issuerCall(where, 'made-up-token', IDENTITY);
-      note(r.status === 401 && r.json && r.json.error === 'invalid_token' &&
+      note(r.status === HttpStatus.UNAUTHORIZED && r.json && r.json
+        .error === 'invalid_token' &&
            /invalid_token/.test(String(r.headers['www-authenticate'] || '')),
            '6h. PRODUCT: ' + where + ' refuses a made-up bearer invalid_token',
            r.status + ' ' + r.text.slice(0, 160));
     }
     r = await issuerCall('/oid4vci/credential', foreign, IDENTITY);
-    note(r.status === 401 && r.json && r.json.error === 'invalid_token',
+    note(r.status === HttpStatus.UNAUTHORIZED && r.json && r.json
+      .error === 'invalid_token',
          '6i. PRODUCT: and a JWT signed by a key that is not this realm\'s',
          r.status + ' ' + r.text.slice(0, 160));
 
@@ -500,7 +512,7 @@ function childMain() {
       form: { grant_type: 'urn:ietf:params:oauth:grant-type:pre-authorized_code',
               'pre-authorized_code': anonOffer.preAuthorizedCode,
               tx_code: anonOffer.txCode } });
-    note(anon.status === 200 && anon.json && !!anon.json.access_token,
+    note(anon.status === HttpStatus.OK && anon.json && !!anon.json.access_token,
          '6j-ii. PRODUCT: an anonymous wallet redeems a pre-authorized code ' +
          'with no client_id',
          anon.status + ' ' + anon.text.slice(0, 160));
@@ -510,7 +522,8 @@ function childMain() {
     // (#2583, ASVS 5.0.0 10.3.2).
     const anonToken = anon.json && anon.json.access_token;
     r = await issuerCall('/oid4vci/credential', anonToken, IDENTITY);
-    note(r.status === 400 && r.json && r.json.error !== 'invalid_token' &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+      .error !== 'invalid_token' &&
          r.json.error !== 'unknown_credential_configuration',
          '6k. PRODUCT: a token this realm issued for the offer reaches the ' +
          'request (refused for the missing proof — the control)',
@@ -518,13 +531,13 @@ function childMain() {
     r = await issuerCall('/oid4vci/credential', anonToken,
                          { credential_configuration_id:
                              'IdentityCredentialMdoc' });
-    note(r.status === 400 && r.json &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json &&
          r.json.error === 'unknown_credential_configuration',
          '6k-iii. PRODUCT: the same token is refused a configuration the ' +
          'offer was not for (#2583)',
          r.status + ' ' + r.text.slice(0, 160));
     r = await issuerCall('/oid4vci/credential', realToken, IDENTITY);
-    note(r.status === 400 && r.json &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json &&
          r.json.error === 'unknown_credential_configuration',
          '6k-iv. PRODUCT: a token whose scope carries no credential scope ' +
          'is refused the configuration (#2583)',
@@ -544,14 +557,16 @@ function childMain() {
     for (const where of ['/oid4vci/deferred_credential',
                          '/oid4vci/notification']) {
       r = await issuerCall(where, realToken, {});
-      note(!(r.status === 401 && r.json && r.json.error === 'invalid_token'),
+      note(!(r.status === HttpStatus.UNAUTHORIZED && r.json && r.json
+        .error === 'invalid_token'),
            '6k-ii. PRODUCT: ' + where + ' lets the live token past the token ' +
            'check (the control)', r.status + ' ' + r.text.slice(0, 160));
     }
     const revoked = await request(port, 'POST', '/oauth2/revoke', {
       form: Object.assign({ token: realToken }, client) });
     r = await issuerCall('/oid4vci/credential', realToken, IDENTITY);
-    note(revoked.status === 200 && r.status === 401 && r.json &&
+    note(revoked.status === HttpStatus.OK && r
+      .status === HttpStatus.UNAUTHORIZED && r.json &&
          r.json.error === 'invalid_token' &&
          /revoked/.test(String(r.json.error_description)),
          '6l. PRODUCT: a token this realm REVOKED is refused',
@@ -562,7 +577,8 @@ function childMain() {
     for (const where of ['/oid4vci/deferred_credential',
                          '/oid4vci/notification']) {
       r = await issuerCall(where, realToken, {});
-      note(r.status === 401 && r.json && r.json.error === 'invalid_token' &&
+      note(r.status === HttpStatus.UNAUTHORIZED && r.json && r.json
+        .error === 'invalid_token' &&
            /revoked/.test(String(r.json.error_description)) &&
            /invalid_token/.test(String(r.headers['www-authenticate'] || '')),
            '6l-ii. PRODUCT: ' + where + ' refuses the REVOKED token ' +
@@ -580,7 +596,7 @@ function childMain() {
     }
     config.clearOverride('global.mode');
     r = await issuerCall('/oid4vci/credential', foreign, IDENTITY);
-    note(r.status !== 401,
+    note(r.status !== HttpStatus.UNAUTHORIZED,
          '6m. development: a foreign JWT still reaches the request',
          r.status + ' ' + r.text.slice(0, 160));
 
@@ -599,13 +615,13 @@ function childMain() {
          '7b. a realm\'s DID carries the realm path as did:web components',
          realmDoc.json && realmDoc.json.id);
     const pathForm = await request(port, 'GET', '/realm/hcrealm/did.json');
-    note(pathForm.status === 200 && pathForm.json &&
+    note(pathForm.status === HttpStatus.OK && pathForm.json &&
          pathForm.json.id === (realmDoc.json || {}).id,
          '7c. and resolves at <base>/did.json, where the did:web method ' +
          'looks for it',
          pathForm.status);
     const bareForm = await request(port, 'GET', '/did.json');
-    note(bareForm.status === 404,
+    note(bareForm.status === HttpStatus.NOT_FOUND,
          '7d. a DID with no path is NOT also served at /did.json',
          bareForm.status);
 
@@ -697,7 +713,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', HC_ROOT: ROOT, HC_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

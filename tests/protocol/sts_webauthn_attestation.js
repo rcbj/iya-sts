@@ -52,6 +52,7 @@ const consoleSignIn = require("./console_signin.js");
 const ownPassword = require("./own_password");
 const x509 = require("../../common/crypto_impl/x509");
 const keyMaterial = require("../../common/crypto_impl/key_material");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -123,7 +124,7 @@ async function ok(url, payload, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -545,7 +546,8 @@ async function enrol(b, key, how, label) {
   const begun = await b.go("POST", R + "/portal/keys",
     form({ action: "begin", role: "mfa", kind: "security-key",
            csrf_token: csrfOf(page.text) }));
-  assert.strictEqual(begun.status, 200, "beginning the enrolment answered " +
+  assert.strictEqual(begun.status, HttpStatus.OK,
+                     "beginning the enrolment answered " +
     begun.status + " " + begun.text.slice(0, 300));
   page = await b.go("GET", R + "/portal/keys");
   const challenge = attr(page.text, "data-challenge");
@@ -555,7 +557,7 @@ async function enrol(b, key, how, label) {
              .enrolment_id || "",
            credential: JSON.stringify(key.register(challenge, how)),
            csrf_token: csrfOf(page.text) }));
-  if (done.status === 200 && label) {
+  if (done.status === HttpStatus.OK && label) {
     // THE NAME: there is none before the ceremony, and since 2026-10-28 the
     // answer names nothing either (#470's `?named=` prompt is gone) — the new
     // key sits on the plain page under its default name, and is renamed
@@ -571,10 +573,11 @@ async function enrol(b, key, how, label) {
     const renamed = await b.go("POST", R + "/portal/rename-key",
       form({ credentialId: fresh[0], label: label,
              csrf_token: csrfOf(after.text) }));
-    assert.strictEqual(renamed.status, 200, "naming the passkey answered " +
+    assert.strictEqual(renamed.status, HttpStatus.OK,
+                       "naming the passkey answered " +
       renamed.status + " " + String(renamed.text).slice(0, 300));
   }
-  if (done.status !== 200) {
+  if (done.status !== HttpStatus.OK) {
     // A refused enrolment keeps the ceremony armed; cancel it so the next
     // one starts clean.
     const again = await b.go("GET", R + "/portal/keys");
@@ -588,7 +591,7 @@ async function enrol(b, key, how, label) {
 async function keysOf(who) {
   log.debug("Entering keysOf().");
   const r = await send(realmApi + "/users?user=" + encodeURIComponent(who));
-  assert.strictEqual(r.status, 200, "GET /admin-api/users answered " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET /admin-api/users answered " +
                      r.status);
   log.debug("Leaving keysOf().");
   return (r.body.factors && r.body.factors.keys) || [];
@@ -632,13 +635,15 @@ async function test() {
   const accepted = await enrol(b, trusted, "packed", "anchored key");
   check("an x5c statement chaining to the realm's anchor is accepted",
     function () {
-      assert.strictEqual(accepted.status, 200, accepted.text.slice(0, 500));
+      assert.strictEqual(accepted.status, HttpStatus.OK, accepted.text.slice(0,
+        500));
     });
   const self = await enrol(b, await authenticator(model, AAGUID), "self",
                            "self key");
   check("a SELF attestation is refused: it proves nothing about what made " +
         "the key", function () {
-    assert.strictEqual(self.status, 400, self.text.slice(0, 300));
+    assert.strictEqual(self.status, HttpStatus.BAD_REQUEST, self.text.slice(0,
+      300));
     assert.ok(/self attestation/i.test(self.text), self.text.slice(0, 600));
   });
   await setting("webauthn.attestationAllowedAaguids", OTHER);
@@ -646,7 +651,8 @@ async function test() {
                                  "packed", "other model");
   check("an anchored key from a model the allow-list does not name is " +
         "refused", function () {
-    assert.strictEqual(notAllowed.status, 400, notAllowed.text.slice(0, 300));
+    assert.strictEqual(notAllowed.status, HttpStatus.BAD_REQUEST, notAllowed
+      .text.slice(0, 300));
     assert.ok(/not one this realm allows/i.test(notAllowed.text),
               notAllowed.text.slice(0, 600));
   });
@@ -660,7 +666,8 @@ async function test() {
     "cannot sign");
   check("in force, an attestation certificate whose keyUsage forbids signing " +
         "is not trusted", function () {
-    assert.strictEqual(mayNotSign.status, 400, mayNotSign.text.slice(0, 300));
+    assert.strictEqual(mayNotSign.status, HttpStatus.BAD_REQUEST, mayNotSign
+      .text.slice(0, 300));
     assert.ok(/keyUsage/i.test(mayNotSign.text),
               mayNotSign.text.slice(0, 600));
   });
@@ -669,7 +676,7 @@ async function test() {
     await authenticator(model, AAGUID, ["keyEncipherment"]), "packed",
     "row off");
   check("with the row off the same statement is accepted", function () {
-    assert.strictEqual(rowOff.status, 200, rowOff.text.slice(0, 500));
+    assert.strictEqual(rowOff.status, HttpStatus.OK, rowOff.text.slice(0, 500));
   });
   await reset("pki.paranoidWebauthnAttestation");
   await reset("pki.paranoid");
@@ -680,13 +687,14 @@ async function test() {
   const forged = await enrol(b, await authenticator(model, AAGUID), "forged",
                              "forged key");
   check("a statement whose signature does not verify is refused", function () {
-    assert.strictEqual(forged.status, 400, forged.text.slice(0, 300));
+    assert.strictEqual(forged.status, HttpStatus.BAD_REQUEST, forged.text
+      .slice(0, 300));
     assert.ok(/does not verify/i.test(forged.text), forged.text.slice(0, 600));
   });
   const none = await enrol(b, await authenticator(model, AAGUID), "none",
                            "passkey");
   check("`none` is accepted — what a synced passkey sends", function () {
-    assert.strictEqual(none.status, 200, none.text.slice(0, 500));
+    assert.strictEqual(none.status, HttpStatus.OK, none.text.slice(0, 500));
   });
 
   // -------------------------------------------------------------------------
@@ -735,7 +743,7 @@ async function test() {
   check("the console's /admin/users row draws an Attestation column: " +
         "verified and trusted for one key, untrusted for the other",
     function () {
-      assert.strictEqual(row.status, 200, row.text.slice(0, 300));
+      assert.strictEqual(row.status, HttpStatus.OK, row.text.slice(0, 300));
       assert.ok(/<th>Attestation<\/th>/.test(row.text),
                 "no Attestation column");
       assert.ok(/verified, trusted/.test(row.text), "no trusted key");
@@ -749,7 +757,7 @@ async function test() {
         "force: by-mode is " + (product ? "verify-if-present in product"
                                         : "off in development"),
     function () {
-      assert.strictEqual(page.status, 200, page.text.slice(0, 300));
+      assert.strictEqual(page.status, HttpStatus.OK, page.text.slice(0, 300));
       assert.ok(/The attestation statement/.test(page.text),
                 "the page has no attestation section");
       assert.strictEqual(status.attestationPolicy,
@@ -928,7 +936,8 @@ async function attestationMatrix() {
     await portal.api("POST", "/account-api/keys", { action: "cancel" });
     const begun = await portal.api("POST", "/account-api/keys",
       { action: "begin", kind: "security-key" });
-    assert.ok(begun.status === 200, "begin answered " + begun.status + " " +
+    assert.ok(begun.status === HttpStatus.OK, "begin answered " + begun.status +
+              " " +
               JSON.stringify(begun.json).slice(0, 300));
     const page = await portal.api("GET", "/account-api/keys");
     const pending = (page.json && page.json.enrol &&
@@ -938,7 +947,7 @@ async function attestationMatrix() {
     const done = await portal.api("POST", "/account-api/keys",
       { action: "finish", enrolment_id: pending.id,
         credential: JSON.stringify(built.credential) });
-    const refusedHere = !(done.status === 200 && done.json &&
+    const refusedHere = !(done.status === HttpStatus.OK && done.json &&
                           done.json.ok !== false);
     const code = refusedHere && watched.length
       ? await codesAfter(since, watched) : "";
@@ -949,7 +958,8 @@ async function attestationMatrix() {
                "STS-AUTHN-0231", "STS-AUTHN-0232", "STS-AUTHN-0233",
                "STS-AUTHN-0234"];
   const accepted = function (r) {
-    return r.done.status === 200 && r.done.json && r.done.json.ok !== false;
+    return r.done.status === HttpStatus.OK && r.done.json && r.done.json
+      .ok !== false;
   };
   const keyRow = async function (id) {
     log.debug("Entering keyRow().");
@@ -1290,7 +1300,7 @@ async function attestationMatrix() {
   await k.reset(realm, "webauthn.attestationPolicy");
   const set = await k.send("POST", k.root + "/admin-api/realms/set",
     { id: realm.id, key: "global.mode", value: "product" });
-  assert.strictEqual(set.status, 200, set.raw.slice(0, 300));
+  assert.strictEqual(set.status, HttpStatus.OK, set.raw.slice(0, 300));
   const prodBad = await enrolOne({ fmt: function (c) {
     return attKit.packed(c, vendorRoot, "signature");
   } }, ALL);
@@ -1305,7 +1315,7 @@ async function attestationMatrix() {
   const n0103 = await k.newCodes(realm, "STS-CORE-0103", before0103);
   check("4D4. writing off in product is refused (STS-CORE-0103)",
     function () {
-      assert.ok(offWrite.status === 400 ||
+      assert.ok(offWrite.status === HttpStatus.BAD_REQUEST ||
                 (offWrite.body && offWrite.body.ok === false),
                 offWrite.status + " " + offWrite.raw.slice(0, 300));
       assert.ok(n0103 >= 1, "STS-CORE-0103 rows: " + n0103);

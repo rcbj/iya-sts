@@ -94,6 +94,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'authorization_change_revocation',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -889,13 +890,13 @@ function childMain() {
     const active = async function (token) {
       const r = await request(port, 'POST', '/oauth2/introspect',
         { form: Object.assign({ token: token }, C) });
-      return r.status === 200 && r.json && r.json.active === true;
+      return r.status === HttpStatus.OK && r.json && r.json.active === true;
     };
     const refreshes = async function (token) {
       const r = await request(port, 'POST', '/oauth2/token', {
         form: Object.assign({ grant_type: 'refresh_token',
                               refresh_token: token }, C) });
-      return r.status === 200;
+      return r.status === HttpStatus.OK;
     };
     const claimsOf = function (token) {
       try {
@@ -910,7 +911,7 @@ function childMain() {
       const r = await request(port, 'POST', '/oauth2/token', {
         form: Object.assign({ grant_type: 'refresh_token',
                               refresh_token: token }, C) });
-      return (r.status === 200 && r.json) || {};
+      return (r.status === HttpStatus.OK && r.json) || {};
     };
     const userinfo = async function (token) {
       const r = await request(port, 'GET', '/oauth2/userinfo',
@@ -1156,7 +1157,7 @@ function childMain() {
       const r = await request(port, 'POST', '/oauth2/introspect',
         { form: { token: token, client_id: SVC,
                   client_secret: SVC_SECRET } });
-      return r.status === 200 && r.json && r.json.active === true;
+      return r.status === HttpStatus.OK && r.json && r.json.active === true;
     };
     const svc = await svcToken();
     note(appWrote && appWrote.ok &&
@@ -1233,7 +1234,8 @@ function childMain() {
       form: Object.assign({ grant_type: 'refresh_token',
                             refresh_token: onlyPermission.refresh_token },
                           C) });
-    note(onlyPermission.refresh_token && emptied.status === 400 &&
+    note(onlyPermission.refresh_token && emptied
+      .status === HttpStatus.BAD_REQUEST &&
          emptied.json && emptied.json.error === 'invalid_scope' &&
          !emptied.json.access_token,
          '3i-ii. a refresh whose every scope was a withdrawn delegated ' +
@@ -1266,7 +1268,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', R832_ROOT: ROOT,
                            R832_OUT: out }),

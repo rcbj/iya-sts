@@ -59,6 +59,7 @@ const assert = require("assert");
 const names = require("./random_username.js");
 const consoleSignIn = require("./console_signin.js");
 const authnSignin = require("./authn_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -159,7 +160,7 @@ function errorsOf(reply) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, undefined, payload);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -178,7 +179,8 @@ async function clientToken(realmBase, scope) {
     body: new URLSearchParams({ grant_type: "client_credentials",
       scope: scope, resource: realmBase + "/admin-api" }).toString() });
   const text = await r.text();
-  assert.strictEqual(r.status, 200, "the client credentials grant at " +
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "the client credentials grant at " +
     realmBase + " answered " + r.status + " " + text.slice(0, 300));
   log.debug("Leaving clientToken().");
   return JSON.parse(text).access_token;
@@ -189,7 +191,7 @@ async function rows(realmBase, query) {
   log.debug("Entering rows().");
   const r = await call("GET", realmBase + "/admin-api/audit?per=500&" +
                        new URLSearchParams(query).toString());
-  assert.strictEqual(r.status, 200, "GET audit answered " + r.status);
+  assert.strictEqual(r.status, HttpStatus.OK, "GET audit answered " + r.status);
   log.debug("Leaving rows().");
   return (r.json && r.json.events) || [];
 }
@@ -253,7 +255,7 @@ async function sectionA(ctx) {
   const aBase = ctx.aBase;
   let since = newestSeq(await rows(aBase, {}));
   const read = await ctx.writer.api("GET", "/admin-api/config");
-  assert.strictEqual(read.status, 200, "the writer's read answered " +
+  assert.strictEqual(read.status, HttpStatus.OK, "the writer's read answered " +
                      read.status);
   let named = await rowsSince(aBase, WRITER, since, function (row) {
     return row.action === "protocol.call" &&
@@ -276,7 +278,7 @@ async function sectionA(ctx) {
   });
   check("A2. a group create with the person's token: the HTTP row and the " +
         "directory's own row both name the person", function () {
-    assert.strictEqual(made.status, 200, made.text.slice(0, 300));
+    assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 300));
     assert.ok(named.some(function (row) {
       return row.action === "group.create" &&
         row.target.indexOf("cn=" + group + ",") === 0;
@@ -294,7 +296,8 @@ async function sectionA(ctx) {
   check("A2. the same create naming an actor in its body is refused 400 by " +
         "the operation's schema, recorded STS-API-0009 against the person, " +
         "and no row names the nominated actor", function () {
-    assert.strictEqual(nominated.status, 400, nominated.text.slice(0, 300));
+    assert.strictEqual(nominated.status, HttpStatus.BAD_REQUEST, nominated.text
+      .slice(0, 300));
     assert.ok(/"actor" is not a member of this request/
       .test(errorsOf(nominated)), nominated.text.slice(0, 300));
     assert.ok(nominated.text.indexOf("STS-API-0009") < 0,
@@ -315,7 +318,8 @@ async function sectionA(ctx) {
   });
   check("A3. the same write with the client's token names the client",
         function () {
-    assert.strictEqual(byClient.status, 200, byClient.text.slice(0, 300));
+    assert.strictEqual(byClient.status, HttpStatus.OK, byClient.text.slice(0,
+      300));
     assert.ok(named.some(function (row) {
       return row.action === "group.create" &&
         row.target.indexOf("cn=" + clientGroup + ",") === 0;
@@ -330,7 +334,8 @@ async function sectionA(ctx) {
   });
   check("A4. a role grant, whose action takes the actor as an argument: " +
         "its row names the person", function () {
-    assert.strictEqual(granted.status, 200, granted.text.slice(0, 300));
+    assert.strictEqual(granted.status, HttpStatus.OK, granted.text.slice(0,
+      300));
     assert.ok(named.some(function (row) {
       return row.action === "admin.role.change" &&
         /^cn=admin-read,/.test(row.target);
@@ -338,7 +343,7 @@ async function sectionA(ctx) {
   });
   const back = await ctx.writer.api("POST", "/admin-api/rbac/revoke",
                                     { username: VICTIM, role: "read" });
-  assert.strictEqual(back.status, 200, back.text.slice(0, 200));
+  assert.strictEqual(back.status, HttpStatus.OK, back.text.slice(0, 200));
   log.debug("Leaving sectionA().");
 }
 
@@ -352,7 +357,7 @@ async function actNamed(ctx, label, path, payload, action, target) {
   });
   check(label + ": the act succeeds and its " + action + " row names the " +
         "token's subject", function () {
-    assert.ok(got.status === 200 && got.json && got.json.ok === true,
+    assert.ok(got.status === HttpStatus.OK && got.json && got.json.ok === true,
               got.status + " " + got.text.slice(0, 300));
     assert.ok(named.some(function (row) {
       return row.action === action && (!target || row.target === target);
@@ -367,7 +372,7 @@ async function actNamed(ctx, label, path, payload, action, target) {
 async function passkeyFields(ctx, profile) {
   log.debug("Entering passkeyFields().");
   const listed = await ctx.writer.api("GET", "/admin-api/policies");
-  assert.strictEqual(listed.status, 200, listed.text.slice(0, 200));
+  assert.strictEqual(listed.status, HttpStatus.OK, listed.text.slice(0, 200));
   const current = listed.json.passkey.profile;
   const fields = { profile: profile };
   Object.keys(current.sources || {}).forEach(function (name) {
@@ -384,7 +389,8 @@ async function sectionB(ctx) {
     "set-password", { user: VICTIM, generate: true, actor: NOMINATED });
   check("B1. set-password with a body actor is refused 400, before the " +
         "action", function () {
-    assert.strictEqual(nominated.status, 400, nominated.text.slice(0, 300));
+    assert.strictEqual(nominated.status, HttpStatus.BAD_REQUEST, nominated.text
+      .slice(0, 300));
   });
   await actNamed(ctx, "B2. set-password omitting the actor",
                  "/admin-api/users/set-password",
@@ -398,7 +404,8 @@ async function sectionB(ctx) {
     "save-passkey-policy", Object.assign({ actor: NOMINATED }, fields));
   check("B3. a passkey-policy save naming an actor in its body is refused " +
         "400", function () {
-    assert.strictEqual(withActor.status, 400, withActor.text.slice(0, 300));
+    assert.strictEqual(withActor.status, HttpStatus.BAD_REQUEST, withActor.text
+      .slice(0, 300));
     assert.ok(/"actor" is not a member/.test(errorsOf(withActor)),
               withActor.text.slice(0, 300));
   });
@@ -411,7 +418,8 @@ async function sectionB(ctx) {
   });
   check("B4. the save omitting it records the token's subject, and no row " +
         "names the nominated actor", function () {
-    assert.ok(saved.status === 200 && saved.json && saved.json.ok === true,
+    assert.ok(saved.status === HttpStatus.OK && saved.json && saved.json
+      .ok === true,
               saved.status + " " + saved.text.slice(0, 400));
     assert.ok(named.some(function (row) {
       return String(row.summary || "").indexOf(profile) >= 0;
@@ -425,7 +433,7 @@ async function sectionB(ctx) {
   const reset = await ctx.writer.api("POST", "/admin-api/policies/" +
                                      "reset-passkey-policy",
                                      { profile: profile });
-  assert.strictEqual(reset.status, 200, reset.text.slice(0, 200));
+  assert.strictEqual(reset.status, HttpStatus.OK, reset.text.slice(0, 200));
   log.debug("Leaving sectionB().");
 }
 
@@ -470,7 +478,8 @@ async function sectionC(ctx) {
   const sp = "https://gate-sp-" + STAMP.slice(0, 16) + ".test/sp";
   const registered = await ctx.writer.api("POST", "/admin-api/saml2/register",
                                           { sp: sp });
-  assert.strictEqual(registered.status, 200, registered.text.slice(0, 300));
+  assert.strictEqual(registered.status, HttpStatus.OK, registered.text.slice(0,
+    300));
   await actNamed(ctx, "C6. saml2 upload-metadata",
                  "/admin-api/saml2/upload-metadata",
                  { sp: sp, document: samlEntity(sp) }, "application.update",
@@ -479,7 +488,8 @@ async function sectionC(ctx) {
     "retry-backchannel", { delivery: "gate-none-" + STAMP.slice(0, 10) });
   check("C7. logout retry-backchannel of no delivery is refused 400 in a " +
         "sentence naming it", function () {
-    assert.strictEqual(retry.status, 400, retry.text.slice(0, 300));
+    assert.strictEqual(retry.status, HttpStatus.BAD_REQUEST, retry.text.slice(0,
+      300));
     assert.ok(/There is no back-channel delivery/.test(errorsOf(retry)),
               retry.text.slice(0, 300));
   });
@@ -492,7 +502,7 @@ async function sectionD(ctx) {
   const w = await ctx.writer.api("GET", "/admin-api/me");
   check("D1. Admin Write in its own realm: a person, the realm authority, " +
         "that realm, both roles, read and write", function () {
-    assert.strictEqual(w.status, 200, w.text.slice(0, 300));
+    assert.strictEqual(w.status, HttpStatus.OK, w.text.slice(0, 300));
     assert.strictEqual(w.json.caller.kind, "person");
     assert.strictEqual(w.json.caller.name, WRITER);
     assert.strictEqual(w.json.caller.clientId, "sts-admin-console");
@@ -516,7 +526,7 @@ async function sectionD(ctx) {
   const r = await ctx.reader.api("GET", "/admin-api/me");
   check("D3. Admin Read reads and does not write; the console's token was " +
         "narrowed at issuance to what the person holds", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(r.json.scopes.indexOf("admin:read") >= 0 &&
               r.json.scopes.indexOf("admin:write") < 0,
               JSON.stringify(r.json.scopes));
@@ -528,35 +538,37 @@ async function sectionD(ctx) {
   const write = await ctx.reader.api("POST", "/admin-api/groups/create",
     { group: "gr-refused-" + STAMP.slice(0, 12) });
   check("D3. and its write is refused 403", function () {
-    assert.strictEqual(write.status, 403, write.text.slice(0, 300));
+    assert.strictEqual(write.status, HttpStatus.FORBIDDEN, write.text.slice(0,
+      300));
   });
 
   const demoted = await consoleSignIn.signInToTheConsole(ctx.aBase,
     ("gd" + STAMP).slice(0, 30), log, { grant: "write" });
   const before = await demoted.api("GET", "/admin-api/me");
-  assert.ok(before.status === 200 && before.json.write === true,
+  assert.ok(before.status === HttpStatus.OK && before.json.write === true,
             "precondition: " + before.text.slice(0, 300));
   const revoked = await call("POST", ctx.aBase + "/admin-api/rbac/revoke",
     undefined, { username: ("gd" + STAMP).slice(0, 30), role: "write" });
-  assert.strictEqual(revoked.status, 200, revoked.text.slice(0, 200));
+  assert.strictEqual(revoked.status, HttpStatus.OK, revoked.text.slice(0, 200));
   const after = await demoted.api("GET", "/admin-api/me");
   const afterWrite = await demoted.api("POST", "/admin-api/groups/create",
     { group: "gd-refused-" + STAMP.slice(0, 12) });
   check("D4. Admin Write revoked after the token was minted shows on the " +
         "next call: the same token still reads and no longer writes",
         function () {
-    assert.strictEqual(after.status, 200, after.text.slice(0, 300));
+    assert.strictEqual(after.status, HttpStatus.OK, after.text.slice(0, 300));
     assert.strictEqual(after.json.read, true);
     assert.strictEqual(after.json.write, false);
     assert.ok(after.json.scopes.indexOf("admin:write") >= 0,
               "the token itself still carries admin:write");
-    assert.strictEqual(afterWrite.status, 403, afterWrite.text.slice(0, 300));
+    assert.strictEqual(afterWrite.status, HttpStatus.FORBIDDEN, afterWrite.text
+      .slice(0, 300));
   });
 
   const c = await call("GET", ctx.aBase + "/admin-api/me", ctx.clientA);
   check("D5. a client_credentials token: an application, and no person",
         function () {
-    assert.strictEqual(c.status, 200, c.text.slice(0, 300));
+    assert.strictEqual(c.status, HttpStatus.OK, c.text.slice(0, 300));
     assert.strictEqual(c.json.caller.kind, "application");
     assert.strictEqual(c.json.caller.name, "sts-api-client");
   });
@@ -564,7 +576,7 @@ async function sectionD(ctx) {
   check("D5. the harness's service client in the default realm: the " +
         "service authority, with the service pages among its pages",
         function () {
-    assert.strictEqual(s.status, 200, s.text.slice(0, 300));
+    assert.strictEqual(s.status, HttpStatus.OK, s.text.slice(0, 300));
     assert.strictEqual(s.json.authority, "service");
     assert.ok((s.json.pages || []).indexOf("/admin/persistence") >= 0 &&
               (s.json.pages || []).indexOf("/admin/users") >= 0,
@@ -576,13 +588,15 @@ async function sectionD(ctx) {
                           ctx.writer.token);
   check("D6. a realm's DPoP-bound token, properly presented under another " +
         "realm's prefix, is refused", function () {
-    assert.ok(cross.status === 401 || cross.status === 403,
+    assert.ok(cross.status === HttpStatus.UNAUTHORIZED || cross
+      .status === HttpStatus.FORBIDDEN,
               cross.status + " " + cross.text.slice(0, 300));
     assert.ok(!/DPoP-bound/.test(errorsOf(cross)), errorsOf(cross));
   });
   check("D7. the console's token presented as a plain bearer token in its " +
         "own realm is refused 401: it is DPoP-bound", function () {
-    assert.strictEqual(bare.status, 401, bare.text.slice(0, 300));
+    assert.strictEqual(bare.status, HttpStatus.UNAUTHORIZED, bare.text.slice(0,
+      300));
     assert.ok(/DPoP-bound/.test(errorsOf(bare)), errorsOf(bare));
   });
   log.debug("Leaving sectionD().");
@@ -593,7 +607,7 @@ async function sectionD(ctx) {
 async function operations(aBase) {
   log.debug("Entering operations().");
   const index = await call("GET", aBase + "/admin-api");
-  assert.strictEqual(index.status, 200, index.text.slice(0, 200));
+  assert.strictEqual(index.status, HttpStatus.OK, index.text.slice(0, 200));
   const out = index.json.operations.map(function (op) {
     return { method: op.method, path: String(op.path)
       .replace(/\{[^}]+\}/g, "probe").replace(/:[A-Za-z_]+/g, "probe") };
@@ -616,23 +630,25 @@ async function sectionE(ctx) {
     const body = one.method === "POST" ? {} : undefined;
     const anonymous = await call(one.method, ctx.aBase + one.path, null,
                                  body);
-    if (anonymous.status !== 401) {
+    if (anonymous.status !== HttpStatus.UNAUTHORIZED) {
       open.push(one.method + " " + one.path + " " + anonymous.status);
       continue;
     }
     gated += 1;
     const narrow = await call(one.method, ctx.aBase + one.path, noScope,
                               body);
-    if (narrow.status !== 403) {
+    if (narrow.status !== HttpStatus.FORBIDDEN) {
       lacking.push(one.method + " " + one.path + " " + narrow.status);
     }
     const foreign = await call(one.method, ctx.bBase + one.path,
                                ctx.clientA, body);
-    if (foreign.status !== 401 && foreign.status !== 403) {
+    if (foreign.status !== HttpStatus.UNAUTHORIZED && foreign
+      .status !== HttpStatus.FORBIDDEN) {
       crossed.push(one.method + " " + one.path + " " + foreign.status);
     }
     const dflt = await call(one.method, base + one.path, ctx.clientA, body);
-    if (dflt.status !== 401 && dflt.status !== 403) {
+    if (dflt.status !== HttpStatus.UNAUTHORIZED && dflt
+      .status !== HttpStatus.FORBIDDEN) {
       crossedDefault.push(one.method + " " + one.path + " " + dflt.status);
     }
   }
@@ -663,13 +679,13 @@ async function sectionE(ctx) {
   const listB = await ctx.bWriter.api("GET", "/admin-api/users");
   check("E5. an object in realm A is visible to A's administrator and " +
         "absent from B's", function () {
-    assert.strictEqual(inA.status, 200, inA.text.slice(0, 200));
+    assert.strictEqual(inA.status, HttpStatus.OK, inA.text.slice(0, 200));
     assert.ok(inA.json.known !== false && inA.text.indexOf(person) >= 0,
               inA.text.slice(0, 300));
-    assert.strictEqual(inB.status, 200, inB.text.slice(0, 200));
+    assert.strictEqual(inB.status, HttpStatus.OK, inB.text.slice(0, 200));
     assert.ok(inB.json.known === false || !inB.json.entry,
               inB.text.slice(0, 300));
-    assert.strictEqual(listB.status, 200);
+    assert.strictEqual(listB.status, HttpStatus.OK);
     assert.ok(listB.text.indexOf(person) < 0, "B's list names A's person");
   });
   log.debug("Leaving sectionE().");
@@ -679,7 +695,7 @@ async function sectionE(ctx) {
 async function sessionIds(realmBase) {
   log.debug("Entering sessionIds().");
   const r = await call("GET", realmBase + "/admin-api/sessions");
-  assert.strictEqual(r.status, 200, r.text.slice(0, 200));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
   log.debug("Leaving sessionIds().");
   return (r.json.sessions || []).map(function (row) {
     return row.sid || row.id;
@@ -698,7 +714,7 @@ async function sectionF(ctx) {
   const live = await first.api("GET", "/admin-api/me");
   check("F1. a token issued on a live session is accepted, and the realm " +
         "held that one session before the second sign-in", function () {
-    assert.strictEqual(live.status, 200, live.text.slice(0, 300));
+    assert.strictEqual(live.status, HttpStatus.OK, live.text.slice(0, 300));
     assert.strictEqual(firstIds.length, 1, JSON.stringify(firstIds));
   });
   // /logout's selective sign-out of the FIRST session alone: a sign-out
@@ -709,7 +725,8 @@ async function sectionF(ctx) {
   const left = await sessionIds(fBase);
   check("F2. the selective sign-out ends that session and only it",
         function () {
-    assert.strictEqual(out.status, 200, String(out.text || "").slice(0, 300));
+    assert.strictEqual(out.status, HttpStatus.OK, String(out.text || "")
+      .slice(0, 300));
     assert.ok(out.json && out.json.ok === true &&
               out.json.scope === "selected",
               JSON.stringify(out.json || {}).slice(0, 300));
@@ -721,7 +738,8 @@ async function sectionF(ctx) {
   check("F3. the same token is now refused 401 invalid_token, in words " +
         "naming the ended sign-on session, recorded STS-API-0126 and never " +
         "sent", function () {
-    assert.strictEqual(dead.status, 401, dead.text.slice(0, 300));
+    assert.strictEqual(dead.status, HttpStatus.UNAUTHORIZED, dead.text.slice(0,
+      300));
     assert.ok(/invalid_token/.test(String(dead.headers
       .get("www-authenticate") || "")), dead.text.slice(0, 300));
     assert.ok(/sign-on session that has since ended/.test(errorsOf(dead)),
@@ -735,13 +753,13 @@ async function sectionF(ctx) {
   check("F4. a token issued on the SECOND, still live, session of the " +
         "same person goes on working: it is the session that ended, not " +
         "the person", function () {
-    assert.strictEqual(other.status, 200, other.text.slice(0, 300));
+    assert.strictEqual(other.status, HttpStatus.OK, other.text.slice(0, 300));
   });
   const client = await call("GET", fBase + "/admin-api/me",
                             await clientToken(fBase, "admin:read"));
   check("F5. a client_credentials token, issued on no session, is not " +
         "affected", function () {
-    assert.strictEqual(client.status, 200, client.text.slice(0, 300));
+    assert.strictEqual(client.status, HttpStatus.OK, client.text.slice(0, 300));
   });
   log.debug("Leaving sectionF().");
 }

@@ -46,6 +46,7 @@ const authnSignin = require("./authn_signin");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -149,7 +150,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -160,7 +161,8 @@ async function ok(url, payload, what) {
 async function refused(url, payload, what) {
   log.debug("Entering refused().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 400 && r.body && r.body.ok === false,
+  assert.ok(r.status === HttpStatus.BAD_REQUEST && r.body && r.body
+    .ok === false,
     "POST " + url + " should have refused " + what + "; it answered " +
     r.status + " " + String(r.raw).slice(0, 400));
   assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), "no code is sent: " + r.raw);
@@ -342,19 +344,21 @@ async function wsfedSignIn(realmPath, wtrealm) {
   const b = browser(realmPath);
   let r = await b.go("GET", realmPath + "/wsfed?" + form({ wa: "wsignin1.0",
     wtrealm: wtrealm, wreply: REPLY_URL }));
-  if ((r.status === 302 || r.status === 303) &&
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
       /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location)) {
     const signed = await signIn(b, r.location, ALICE);
     r = await b.go("GET", signed.location);
   }
-  for (let i = 0; i < 6 && (r.status === 302 || r.status === 303) &&
+  for (let i = 0; i < 6 && (r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
        !urls.isAt(r.location, REPLY_URL); i += 1) {
     if (authnSignin.isConsent(r.location)) {
       // Product asks the person first; they allow.
       const answered = await authnSignin.consentWithJar(
         absolute(r.location), "allow", b.jar,
         { headers: { "User-Agent": AGENT } });
-      r = answered.status === 303 ? await b.go("GET", answered.location)
+      r = answered.status === HttpStatus.SEE_OTHER ? await b.go("GET", answered
+        .location)
         : { status: answered.status, location: "", text: answered.text };
     } else {
       r = await b.go("GET", r.location);
@@ -393,10 +397,11 @@ async function inRealm(id, mode) {
   const jwt = await issued(rp, SP_URL, JWT);
   check("U3. " + m + ": WS-Trust's SAML 2.0 Issuer, SAML 1.1 Issuer and " +
         "JWT iss are one string, the OAuth issuer", function () {
-    assert.ok(s2.status === 200 && s2.issuer === expected, JSON.stringify(s2));
-    assert.ok(s11.status === 200 && s11.issuer === expected,
+    assert.ok(s2.status === HttpStatus.OK && s2.issuer === expected, JSON
+      .stringify(s2));
+    assert.ok(s11.status === HttpStatus.OK && s11.issuer === expected,
               JSON.stringify(s11));
-    assert.ok(jwt.status === 200 && jwt.iss === expected,
+    assert.ok(jwt.status === HttpStatus.OK && jwt.iss === expected,
               JSON.stringify(jwt));
   });
   const before = await codeCount(api, "STS-WSTRUST-0030");
@@ -405,17 +410,19 @@ async function inRealm(id, mode) {
   if (!mode) {
     check("U3b. development: an AppliesTo nobody registered gets the same " +
           "name, before and after it is seen", function () {
-      assert.ok(first.status === 200 && first.issuer === expected,
+      assert.ok(first.status === HttpStatus.OK && first.issuer === expected,
                 JSON.stringify(first));
-      assert.ok(second.status === 200 && second.issuer === expected,
+      assert.ok(second.status === HttpStatus.OK && second.issuer === expected,
                 JSON.stringify(second));
     });
   } else {
     const after = await codesSettle(api, "STS-WSTRUST-0030", before + 2);
     check("U3b. product: an AppliesTo nobody registered is refused, even " +
           "after a sighting, STS-WSTRUST-0030", function () {
-      assert.strictEqual(first.status, 500, first.raw);
-      assert.strictEqual(second.status, 500, second.raw);
+      assert.strictEqual(first.status, HttpStatus.INTERNAL_SERVER_ERROR, first
+        .raw);
+      assert.strictEqual(second.status, HttpStatus.INTERNAL_SERVER_ERROR, second
+        .raw);
       assert.ok(after - before >= 2, "rows added: " + (after - before));
     });
   }
@@ -452,11 +459,11 @@ async function inRealm(id, mode) {
   check("U5. " + m + ": the shared document and /wsfed/metadata/{rp}, by " +
         "identifier and by slug, name the issuer, no-store, the realm's one " +
         "entity with its SAML roles beside it", function () {
-    assert.ok(own.status === 200 && own.entityId === expected &&
+    assert.ok(own.status === HttpStatus.OK && own.entityId === expected &&
               /no-store/.test(own.cache) && own.roles, JSON.stringify(own));
     assert.ok(byUrl.entityId === expected, JSON.stringify(byUrl));
     assert.ok(bySlug.entityId === expected, JSON.stringify(bySlug));
-    assert.ok(shared.status === 200 && shared.entityId === expected &&
+    assert.ok(shared.status === HttpStatus.OK && shared.entityId === expected &&
               shared.roles, JSON.stringify(shared));
   });
   const wsBefore = await codeCount(api, "STS-WSFED-0019");
@@ -464,7 +471,8 @@ async function inRealm(id, mode) {
   const wsAfter = await codesSettle(api, "STS-WSFED-0019", wsBefore + 1);
   check("U5b. " + m + ": an unregistered segment is a 404, no-store, " +
         "recorded STS-WSFED-0019", function () {
-    assert.strictEqual(unregMeta.status, 404, JSON.stringify(unregMeta));
+    assert.strictEqual(unregMeta.status, HttpStatus.NOT_FOUND, JSON
+      .stringify(unregMeta));
     assert.ok(/no-store/.test(unregMeta.cache), unregMeta.cache);
     assert.ok(wsAfter - wsBefore >= 1, "rows added: " +
               (wsAfter - wsBefore));
@@ -489,7 +497,7 @@ async function retired() {
                              { key: key, value: "https://x.example" });
     check("U2. " + key + " is refused if named, naming " +
           "global.publicBaseUrl", function () {
-      assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
       assert.ok(/global\.publicBaseUrl/.test(r.raw), r.raw.slice(0, 300));
     });
   }

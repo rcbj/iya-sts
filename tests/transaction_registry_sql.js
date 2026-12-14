@@ -45,6 +45,7 @@ const crypto = require('../common/crypto');
 const log = require('bunyan').createLogger({
   name: 'transaction_registry_sql',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const Transactions = require('../common/transactions').Transactions;
 const portable = require('../persistence/transactions_portable');
@@ -181,7 +182,7 @@ function response() {
   log.debug("Entering response().");
   const listeners = {};
   const res = {
-    statusCode: 200,
+    statusCode: HttpStatus.OK,
     headers: {},
     once: function (event, fn) {
       listeners[event] = fn;
@@ -364,7 +365,8 @@ async function against(t, url, engine) {
       }
       const r = await race(reg, sub, realm, made.body.transactionId);
       if (r.winners === 1 && r.losers.every(function (box) {
-        return box.status === 409 && box.code === 'STS-TXN-0010';
+        return box.status === HttpStatus.CONFLICT && box
+          .code === 'STS-TXN-0010';
       })) {
         good++;
       } else {

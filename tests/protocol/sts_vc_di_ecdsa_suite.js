@@ -40,6 +40,7 @@ const fs = require("fs");
 const path = require("path");
 const { Command, Option } = require("commander");
 const kit = require("./vc_suites_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -108,7 +109,8 @@ async function sdInterop(ctx, dir) {
             options: { mandatoryPointers: mandatory } } });
   check("this issuer secured the suite's interop credential with an " +
         "ecdsa-sd-2023 base proof", function () {
-    assert.strictEqual(issued.status, 201, issued.text.slice(0, 600));
+    assert.strictEqual(issued.status, HttpStatus.CREATED, issued.text.slice(0,
+      600));
     assert.strictEqual(issued.json.verifiableCredential.proof.cryptosuite,
                        "ecdsa-sd-2023");
   });
@@ -129,7 +131,7 @@ async function sdInterop(ctx, dir) {
   const theirs = await verify(byDb);
   check("Digital Bazaar's holder library derived a proof from this " +
         "issuer's base proof, and this verifier verified it", function () {
-    assert.strictEqual(theirs.status, 200, theirs.text.slice(0, 800));
+    assert.strictEqual(theirs.status, HttpStatus.OK, theirs.text.slice(0, 800));
     assert.strictEqual(theirs.json.verified, true);
   });
   const derived = await kit.call("POST", ctx.realmBase +
@@ -137,11 +139,12 @@ async function sdInterop(ctx, dir) {
     { headers: bearer(ctx), json: { verifiableCredential: base,
       options: { selectivePointers: ["/credentialSubject/id"] } } });
   check("this service derived a proof from its own base proof", function () {
-    assert.strictEqual(derived.status, 201, derived.text.slice(0, 600));
+    assert.strictEqual(derived.status, HttpStatus.CREATED, derived.text.slice(0,
+      600));
   });
   const ours = await verify(derived.json.verifiableCredential);
   check("this verifier verified this service's derived proof", function () {
-    assert.strictEqual(ours.status, 200, ours.text.slice(0, 800));
+    assert.strictEqual(ours.status, HttpStatus.OK, ours.text.slice(0, 800));
   });
   // The suite's loader fetches every https context from the web, and a
   // runner container has no route to w3.org: the mocha run above gets the
@@ -203,7 +206,7 @@ async function sdInterop(ctx, dir) {
   const baseAtVerifier = await verify(base);
   check("a BASE proof is not accepted by the verifier (it is the " +
         "holder's to derive from)", function () {
-    assert.strictEqual(baseAtVerifier.status, 400);
+    assert.strictEqual(baseAtVerifier.status, HttpStatus.BAD_REQUEST);
   });
   log.debug("Leaving sdInterop().");
 }

@@ -72,6 +72,7 @@ const assert = require("assert");
 const portal = require("./portal_signin.js");
 const W = require("./mdoc_wallet_kit.js");
 const K = require("./oauth_wire_kit.js").kit("sts_oid4vp_mdoc_pq");
+const HttpStatus = require("../../common/http_status");
 const log = K.log;
 
 const PASSWORD = "Mdpq-" + K.rand(6) + "-correct-horse!";
@@ -86,7 +87,8 @@ const CHOICES = ["ML-DSA-65", "ML-DSA-87-ES384"];
 async function metadata(id) {
   log.debug("Entering metadata().");
   const r = await K.send(K.rb(id) + "/.well-known/openid-credential-issuer");
-  assert.strictEqual(r.status, 200, "the issuer metadata: " + K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "the issuer metadata: " + K.shown(r));
   const entry = (r.json.credential_configurations_supported || {})[CONFIG];
   assert.ok(entry, "the metadata has no " + CONFIG);
   log.debug("Leaving metadata().");
@@ -105,7 +107,7 @@ async function accessToken(id, user) {
                                                 { password: PASSWORD });
   const made = await client.act("/portal/wallet",
     { configuration: CONFIG, mode: "cross-device" });
-  assert.ok(made.status === 200 && made.json && made.json.offer,
+  assert.ok(made.status === HttpStatus.OK && made.json && made.json.offer,
             "the portal's offer: " + made.status + " " +
             String(made.text || JSON.stringify(made.json)).slice(0, 300));
   const offer = made.json.offer;
@@ -113,7 +115,7 @@ async function accessToken(id, user) {
   const r = await K.send(K.rb(id) + "/oauth2/token", { form: {
     grant_type: PRE_AUTH, "pre-authorized_code": grant["pre-authorized_code"],
     tx_code: String(offer.txCode || "") } });
-  assert.ok(r.status === 200 && r.json.access_token,
+  assert.ok(r.status === HttpStatus.OK && r.json.access_token,
             "the pre-authorized code: " + K.shown(r));
   log.debug("Leaving accessToken().");
   return r.json.access_token;
@@ -127,7 +129,7 @@ async function requestMdoc(id, user, key) {
   const md = await metadata(id);
   const token = await accessToken(id, user);
   const nonce = await K.send(md.meta.nonce_endpoint, { method: "POST" });
-  assert.ok(nonce.status === 200 && nonce.json.c_nonce,
+  assert.ok(nonce.status === HttpStatus.OK && nonce.json.c_nonce,
             "the nonce endpoint: " + K.shown(nonce));
   const proof = W.jws(key, { typ: "openid4vci-proof+jwt", jwk: key.jwk },
                       { aud: md.meta.credential_issuer,
@@ -144,7 +146,8 @@ async function requestMdoc(id, user, key) {
 async function issueMdoc(id, user, key) {
   log.debug("Entering issueMdoc(). " + key.name);
   const r = await requestMdoc(id, user, key);
-  const one = r.status === 200 && r.json && (r.json.credentials || [])[0];
+  const one = r.status === HttpStatus.OK &&
+              r.json && (r.json.credentials || [])[0];
   assert.ok(one && one.credential, "the mdoc in " + key.name + ": " +
             K.shown(r));
   log.debug("Leaving issueMdoc().");
@@ -155,7 +158,7 @@ async function issueMdoc(id, user, key) {
 async function iacas(id) {
   log.debug("Entering iacas().");
   const r = await K.send(K.rb(id) + "/oid4vci/mdoc-iaca");
-  assert.strictEqual(r.status, 200, "the IACA bundle: " + K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, "the IACA bundle: " + K.shown(r));
   const out = W.pemCertificates(r.text);
   log.debug("Leaving iacas(). " + out.length);
   return out;
@@ -240,11 +243,13 @@ async function startVerification(id) {
   const started = await K.send(K.rb(id) + "/admin-api/verifications/start",
     { json: { by: "reference", format: "mso_mdoc",
               response_mode: "direct_post" } });
-  assert.strictEqual(started.status, 200, "the start: " + K.shown(started));
+  assert.strictEqual(started.status, HttpStatus.OK,
+                     "the start: " + K.shown(started));
   const requestUri = new URL(String(started.json.walletUrl))
     .searchParams.get("request_uri");
   const got = await K.send(requestUri);
-  assert.strictEqual(got.status, 200, "the Request Object: " + K.shown(got));
+  assert.strictEqual(got.status, HttpStatus.OK,
+                     "the Request Object: " + K.shown(got));
   const ro = JSON.parse(Buffer.from(String(got.text).split(".")[1],
                                     "base64url").toString("utf8"));
   // In the clear: the session transcript's thumbprint is then null
@@ -297,7 +302,7 @@ async function presentedAndAccepted(id, name, credential, key) {
   const p = await present(id, credential, key);
   K.check(name + ": presented by direct_post with a DeviceAuth the wallet " +
           "signed in " + key.name + ", the Verifier accepts it", function () {
-    assert.strictEqual(p.answer.status, 200, K.shown(p.answer));
+    assert.strictEqual(p.answer.status, HttpStatus.OK, K.shown(p.answer));
     assert.ok(p.verdict && p.verdict.ok === true,
               failed(p.verdict).join(" | ") || JSON.stringify(p.verdict));
     assert.ok(p.wanted.length > 0, "the request named no element");
@@ -362,7 +367,8 @@ async function refusedWhile(id, user, setting, value, held, why) {
     K.check(setting + " " + value + ": an issue under the post-quantum " +
             "setting is refused credential_request_denied, and no ES256 " +
             "mdoc is issued in its place", function () {
-      assert.strictEqual(denied.status, 400, K.shown(denied));
+      assert.strictEqual(denied.status, HttpStatus.BAD_REQUEST,
+                         K.shown(denied));
       assert.strictEqual(denied.json.error, "credential_request_denied");
       assert.ok(why.test(String(denied.json.error_description)),
                 K.shown(denied));
@@ -371,7 +377,8 @@ async function refusedWhile(id, user, setting, value, held, why) {
     const pqProof = await requestMdoc(id, user, W.deviceKey(CHOICES[0]));
     K.check(setting + " " + value + ": a proof of possession signed " +
             CHOICES[0] + " is refused", function () {
-      assert.strictEqual(pqProof.status, 400, K.shown(pqProof));
+      assert.strictEqual(pqProof.status, HttpStatus.BAD_REQUEST,
+                         K.shown(pqProof));
       assert.ok(!(pqProof.json && pqProof.json.credentials),
                 K.shown(pqProof));
     });
@@ -380,7 +387,8 @@ async function refusedWhile(id, user, setting, value, held, why) {
       K.check(setting + " " + value + ": the held " + one.name + " mdoc " +
               "is refused invalid_request, the verdict failing its issuer " +
               "signature", function () {
-        assert.strictEqual(p.answer.status, 400, K.shown(p.answer));
+        assert.strictEqual(p.answer.status, HttpStatus.BAD_REQUEST,
+                           K.shown(p.answer));
         assert.strictEqual(p.answer.json && p.answer.json.error,
                            "invalid_request");
         assert.ok(p.verdict && p.verdict.ok === false,

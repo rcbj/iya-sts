@@ -58,6 +58,7 @@ const errorCodes = require('../common/error_codes');
 
 const log = require('bunyan').createLogger({ name: 'openpgp_keys',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const RUN = Date.now().toString(36);
 const DOMAIN = 'p6-' + RUN + '.example.org';
@@ -293,11 +294,12 @@ async function checkPublication(t, made) {
           !!routes['/.well-known/openpgpkey/policy'],
           '3a. the four paths are registered');
   let r = await ask(advanced, { domain: DOMAIN, hash: hash });
-  t.equal(r.statusCode, 404, '3b. off by default: 404');
+  t.equal(r.statusCode, HttpStatus.NOT_FOUND, '3b. off by default: 404');
   config.setOverride('openpgp.wkd', true);
   config.setOverride('openpgp.wkdDomains', [DOMAIN]);
   r = await ask(advanced, { domain: DOMAIN, hash: hash });
-  t.check(r.statusCode === 404 && r.headers['cache-control'] === 'no-store',
+  t.check(r.statusCode === HttpStatus.NOT_FOUND && r
+    .headers['cache-control'] === 'no-store',
           '3c. on, but nobody opted in: 404, no-store');
   t.equal((await ask(policy, { domain: DOMAIN })).statusCode, 200,
           '3d. the policy file answers for a served domain');
@@ -308,9 +310,9 @@ async function checkPublication(t, made) {
   t.check((await keys.setPublication(ALICE, true, { actor: ALICE })).ok &&
           (await keys.view(ALICE)).wkd.published, '3g. Alice opts in');
   r = await ask(advanced, { domain: DOMAIN, hash: hash });
-  const back = r.statusCode === 200
+  const back = r.statusCode === HttpStatus.OK
     ? await openpgp.readKey({ binaryKey: new Uint8Array(r.body) }) : null;
-  t.check(r.statusCode === 200 &&
+  t.check(r.statusCode === HttpStatus.OK &&
           r.headers['content-type'] === 'application/octet-stream' &&
           r.headers['cache-control'] === 'no-store' && back &&
           back.getFingerprint() === made.alice.publicKey.getFingerprint() &&
@@ -318,7 +320,8 @@ async function checkPublication(t, made) {
           '3h. the advanced method answers her binary public key, ' +
           'octet-stream, no-store', String(r.statusCode));
   r = await ask(direct, { hash: hash }, {}, DOMAIN);
-  t.equal(r.statusCode, 200, '3i. and so does the direct method, the ' +
+  t.equal(r.statusCode, HttpStatus.OK,
+          '3i. and so does the direct method, the ' +
           'domain being the host');
   t.equal((await ask(advanced, { domain: DOMAIN, hash: 'NOT-A-HASH' }))
     .statusCode, 404, '3j. a malformed name is 404');
@@ -327,7 +330,7 @@ async function checkPublication(t, made) {
           404, '3k. Bob, who did not opt in, is not answered');
   keys.forgetForTests();
   r = await ask(advanced, { domain: DOMAIN, hash: hash }, { l: ALICE });
-  t.equal(r.statusCode, 200, '3l. with the register forgotten (a ' +
+  t.equal(r.statusCode, HttpStatus.OK, '3l. with the register forgotten (a ' +
           'development restart), the l parameter still finds her');
   t.equal((await ask(advanced, { domain: DOMAIN, hash: hash }, {
     l: BOB })).statusCode, 404, '3m. an l that does not hash to the name ' +
@@ -580,12 +583,13 @@ async function checkAddressChange(t) {
   const r = await ask(routes['/.well-known/openpgpkey/:domain/hu/:hash'],
                       { domain: DOMAIN, hash: stsCrypto.wkdHash(local) },
                       { l: local });
-  t.equal(r.statusCode, 404, '4u. the Web Key Directory answers nothing ' +
+  t.equal(r.statusCode, HttpStatus.NOT_FOUND,
+          '4u. the Web Key Directory answers nothing ' +
           'for the new address');
   const old = await ask(routes['/.well-known/openpgpkey/:domain/hu/:hash'],
                         { domain: DOMAIN, hash: stsCrypto.wkdHash(ALICE) },
                         { l: ALICE });
-  t.equal(old.statusCode, 404, '4v. nor for the old one');
+  t.equal(old.statusCode, HttpStatus.NOT_FOUND, '4v. nor for the old one');
   attrs.mail = [mailOf(ALICE)];
   t.check(!!(ldap.writePerson(view.dn, attrs) || {}).ok,
           '4w. (her address is put back for what follows)');

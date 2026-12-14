@@ -44,6 +44,7 @@ const { runStamp, usernameFor } = require("./random_username.js");
 const signin = require("./console_signin.js");
 const portalSignin = require("./portal_signin.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -117,7 +118,7 @@ async function call(method, url, body) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     what + ": " + url + " answered " + r.status + " " +
     String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -127,7 +128,7 @@ async function ok(url, body, what) {
 async function sessionsIn(apiBase) {
   log.debug("Entering sessionsIn().");
   const r = await call("GET", apiBase + "/sessions?per=200");
-  assert.ok(r.status === 200 && Array.isArray(r.body.sessions),
+  assert.ok(r.status === HttpStatus.OK && Array.isArray(r.body.sessions),
     "GET " + apiBase + "/sessions answered " + r.status + " " +
     String(r.raw).slice(0, 200));
   log.debug("Leaving sessionsIn().");
@@ -153,7 +154,7 @@ async function auditRows(apiBase, action, target) {
   const r = await call("GET",
                        apiBase + "/audit?action=" + encodeURIComponent(action) +
                               "&per=200");
-  assert.ok(r.status === 200 && Array.isArray(r.body.events),
+  assert.ok(r.status === HttpStatus.OK && Array.isArray(r.body.events),
     "GET " + apiBase + "/audit answered " + r.status + " " +
     String(r.raw).slice(0, 200));
   log.debug("Leaving auditRows().");
@@ -209,7 +210,7 @@ async function ensurePerson(who) {
     attributes: { cn: "Renewal " + who, sn: who, givenName: "Renewal",
                   displayName: "Renewal " + who,
                   mail: who + "@renewal.test" } });
-  assert.ok(r.status === 200 && r.body.ok,
+  assert.ok(r.status === HttpStatus.OK && r.body.ok,
             "created " + who + ": " + r.raw.slice(0, 300));
   // Temporary, then the person's own (#2160, `own_password.js`).
   await ownPassword.ownPassword(base + R, who, PASSWORD,
@@ -269,7 +270,7 @@ async function thePortalRenewsInPlace() {
   const renewed = await client.refresh();
   check("the refresh grant answers a new DPoP-bound access token and " +
         "rotates the refresh token", function () {
-    assert.strictEqual(renewed.status, 200,
+    assert.strictEqual(renewed.status, HttpStatus.OK,
                        JSON.stringify(renewed.json).slice(0, 300));
     assert.ok(/^dpop$/i.test(String(renewed.json.token_type || "")),
               JSON.stringify(renewed.json).slice(0, 200));
@@ -280,7 +281,7 @@ async function thePortalRenewsInPlace() {
   const me = await asked(client);
   check("AND THE NEW TOKEN READS THEIR OWN ACCOUNT — no sign-in, no page " +
         "left", function () {
-    assert.strictEqual(me.status, 200, JSON.stringify(me.json));
+    assert.strictEqual(me.status, HttpStatus.OK, JSON.stringify(me.json));
     assert.strictEqual(me.json.user.username, held.who);
   });
   const starts = await startsOf(held.who);
@@ -321,7 +322,8 @@ async function aSignOutStillEndsIt() {
   const held = await portalAs(usernameFor("renew-signout"));
   const before = await asked(held.client);
   check("before: the token reads the account", function () {
-    assert.strictEqual(before.status, 200, JSON.stringify(before.json));
+    assert.strictEqual(before.status, HttpStatus.OK, JSON.stringify(before
+      .json));
   });
   const signOn = (await sessionsIn(realmApi)).filter(function (s) {
     return s.sessionId === sidOf(held.signOnCookie);
@@ -333,7 +335,8 @@ async function aSignOutStillEndsIt() {
   const after = await asked(held.client);
   check("THE TOKEN IS REFUSED: 401 invalid_token, because the sign-on " +
         "session it was issued on has ended", function () {
-    assert.strictEqual(after.status, 401, JSON.stringify(after.json));
+    assert.strictEqual(after.status, HttpStatus.UNAUTHORIZED, JSON
+      .stringify(after.json));
     assert.ok(/invalid_token/.test(after.challenge), after.challenge);
   });
   const rows = await sessionsIn(realmApi);
@@ -368,12 +371,13 @@ async function aRefusedRenewalReturnsToThePage() {
   });
   const page = await asked(held.client);
   check("THE ACCESS TOKEN IS REFUSED: 401 invalid_token", function () {
-    assert.strictEqual(page.status, 401, JSON.stringify(page.json));
+    assert.strictEqual(page.status, HttpStatus.UNAUTHORIZED, JSON.stringify(page
+      .json));
     assert.ok(/invalid_token/.test(page.challenge), page.challenge);
   });
   const renewed = await held.client.refresh();
   check("and so is the refresh grant", function () {
-    assert.strictEqual(renewed.status, 400,
+    assert.strictEqual(renewed.status, HttpStatus.BAD_REQUEST,
                        JSON.stringify(renewed.json).slice(0, 300));
     assert.strictEqual(renewed.json.error, "invalid_grant");
   });
@@ -385,7 +389,7 @@ async function aRefusedRenewalReturnsToThePage() {
   check("THE SIGN-ON SESSION IS STILL LIVE: the portal's next authorization " +
         "request is answered with a code and no sign-in screen, and the new " +
         "token draws the page", function () {
-    assert.strictEqual(keys.status, 200, keys.text.slice(0, 300));
+    assert.strictEqual(keys.status, HttpStatus.OK, keys.text.slice(0, 300));
   });
   log.debug("Leaving aRefusedRenewalReturnsToThePage().");
 }
@@ -411,7 +415,7 @@ async function theConsoleRenewsToo() {
   const renewed = await consoleClient.refresh();
   check("the refresh grant answers a new DPoP-bound access token and " +
         "rotates the refresh token", function () {
-    assert.strictEqual(renewed.status, 200,
+    assert.strictEqual(renewed.status, HttpStatus.OK,
                        JSON.stringify(renewed.json).slice(0, 300));
     assert.ok(/^dpop$/i.test(String(renewed.json.token_type || "")),
               JSON.stringify(renewed.json).slice(0, 200));
@@ -423,7 +427,8 @@ async function theConsoleRenewsToo() {
   const page = await consoleClient.api("GET", "/admin-api/sessions");
   check("and the console reads with it (200, or 403 where the role roster " +
         "names others), with no new sign-in", function () {
-    assert.ok(page.status === 200 || page.status === 403,
+    assert.ok(page.status === HttpStatus.OK || page
+      .status === HttpStatus.FORBIDDEN,
               page.status + " " + String(page.text).slice(0, 200));
   });
   log.debug("Leaving theConsoleRenewsToo().");
@@ -463,14 +468,16 @@ async function theSignOnSessionRunningOut(held) {
   check("AND THE PORTAL'S TOKEN DIES WITH IT: 401 invalid_token — the " +
         "relying-party portal outlived its sign-on session by renewing, and " +
         "the static one does not (#568)", function () {
-    assert.strictEqual(page.status, 401, JSON.stringify(page.json));
+    assert.strictEqual(page.status, HttpStatus.UNAUTHORIZED, JSON.stringify(page
+      .json));
     assert.ok(/invalid_token/.test(page.challenge), page.challenge);
   });
   const renewed = await held.client.refresh();
   const after = await asked(held.client);
   check("and a renewal does not revive it: whatever the refresh grant " +
         "answers, the account is not read with what it gave", function () {
-    assert.ok(renewed.status !== 200 || after.status === 401,
+    assert.ok(renewed.status !== HttpStatus.OK || after
+      .status === HttpStatus.UNAUTHORIZED,
               renewed.status + " then " + after.status);
   });
   log.debug("Leaving theSignOnSessionRunningOut().");

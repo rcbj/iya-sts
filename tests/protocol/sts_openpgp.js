@@ -30,6 +30,7 @@
 const assert = require("assert");
 const https = require("https");
 const { Command, Option } = require("commander");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -164,14 +165,15 @@ async function test() {
   check("the console page answers its shell, the operations are " +
         "published, and the view refuses a caller with no token",
         function () {
-    assert.strictEqual(shell.status, 200, shell.raw.slice(0, 200));
+    assert.strictEqual(shell.status, HttpStatus.OK, shell.raw.slice(0, 200));
     const paths = Object.keys((doc.json && doc.json.paths) || {});
     [OPERATION, OPERATION + "/challenge", OPERATION + "/register",
      OPERATION + "/publish", OPERATION + "/mail-encryption"]
       .forEach(function (p) {
         assert.ok(paths.indexOf(p) >= 0, p + " is not in the document");
       });
-    assert.strictEqual(anonymous.status, 401, anonymous.raw.slice(0, 200));
+    assert.strictEqual(anonymous.status, HttpStatus.UNAUTHORIZED, anonymous.raw
+      .slice(0, 200));
   });
 
   const made = await send("POST", "/admin-api/users/create", { json: {
@@ -179,7 +181,8 @@ async function test() {
     attributes: { mail: ADDRESS, givenName: "Pgp", sn: "Tester" } } });
   check("a person is made with an address in a domain only this job uses",
         function () {
-    assert.ok(made.status === 200 || made.status === 201,
+    assert.ok(made.status === HttpStatus.OK || made
+      .status === HttpStatus.CREATED,
               made.raw.slice(0, 300));
   });
   const hash = wkdHash(PERSON);
@@ -206,11 +209,14 @@ async function test() {
     check("a challenge is issued, a tampered proof refused, the real one " +
           "registered, a replay refused, and no answer names a code",
           function () {
-      assert.strictEqual(challenge.status, 200, challenge.raw.slice(0, 300));
+      assert.strictEqual(challenge.status, HttpStatus.OK, challenge.raw.slice(0,
+        300));
       assert.ok(/Nonce: /.test(text), text);
-      assert.strictEqual(tampered.status, 400, tampered.raw.slice(0, 300));
-      assert.strictEqual(good.status, 200, good.raw.slice(0, 300));
-      assert.strictEqual(replay.status, 400, replay.raw.slice(0, 300));
+      assert.strictEqual(tampered.status, HttpStatus.BAD_REQUEST, tampered.raw
+        .slice(0, 300));
+      assert.strictEqual(good.status, HttpStatus.OK, good.raw.slice(0, 300));
+      assert.strictEqual(replay.status, HttpStatus.BAD_REQUEST, replay.raw
+        .slice(0, 300));
       assert.strictEqual(view.json.person.key.fingerprint,
                          key.publicKey.getFingerprint());
       assert.ok(!/STS-[A-Z]+-\d{4}/.test(tampered.raw + good.raw +
@@ -238,17 +244,24 @@ async function test() {
     check("nothing is answered while off or before the person opts in; " +
           "then the binary key, the policy file and the direct method; " +
           "nothing after a withdrawal", function () {
-      assert.strictEqual(off.status, 404, off.raw.slice(0, 200));
-      assert.strictEqual(notOpted.status, 404, notOpted.raw.slice(0, 200));
-      assert.strictEqual(published.status, 200, published.raw.slice(0, 300));
-      assert.strictEqual(answered.status, 200, answered.raw.slice(0, 200));
+      assert.strictEqual(off.status, HttpStatus.NOT_FOUND, off.raw.slice(0,
+        200));
+      assert.strictEqual(notOpted.status, HttpStatus.NOT_FOUND, notOpted.raw
+        .slice(0, 200));
+      assert.strictEqual(published.status, HttpStatus.OK, published.raw.slice(0,
+        300));
+      assert.strictEqual(answered.status, HttpStatus.OK, answered.raw.slice(0,
+        200));
       assert.ok(/application\/octet-stream/.test(
         answered.headers["content-type"]));
       assert.ok(/no-store/.test(answered.headers["cache-control"]));
-      assert.strictEqual(policy.status, 200, policy.raw.slice(0, 200));
-      assert.ok(direct.status === 200 || direct.status === 404,
+      assert.strictEqual(policy.status, HttpStatus.OK, policy.raw.slice(0,
+        200));
+      assert.ok(direct.status === HttpStatus.OK || direct
+        .status === HttpStatus.NOT_FOUND,
                 direct.raw.slice(0, 200));
-      assert.strictEqual(withdrawn.status, 404, withdrawn.raw.slice(0, 200));
+      assert.strictEqual(withdrawn.status, HttpStatus.NOT_FOUND, withdrawn.raw
+        .slice(0, 200));
     });
   } finally {
     log.info("=== d. clean-up ===");

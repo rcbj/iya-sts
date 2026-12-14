@@ -59,6 +59,7 @@ const nodeCrypto = require("crypto");
 
 const log = require("bunyan").createLogger({ name: "test_crl_host",
   level: process.env.LOG_LEVEL || "info" });
+const HttpStatus = require('../../common/http_status');
 
 const REPO = process.env.MOCK_STS_DIR || path.join(__dirname, "..", "..");
 // Required for its side effect as well: it installs the Web Crypto engine the
@@ -184,11 +185,11 @@ function crlHost() {
     const body = documents[String(req.url || "").split("?")[0]];
     if (!body || req.method !== "GET") {
       // error-code: none — a test fixture, not the service
-      res.writeHead(404);
+      res.writeHead(HttpStatus.NOT_FOUND);
       res.end();
       return;
     }
-    res.writeHead(200, { "Content-Type": "application/pkix-crl",
+    res.writeHead(HttpStatus.OK, { "Content-Type": "application/pkix-crl",
                          "Content-Length": String(body.length) });
     res.end(body);
   });

@@ -30,6 +30,7 @@
 const path = require('path');
 const http = require('http');
 const dns = require('dns');
+const HttpStatus = require('../common/http_status');
 
 delete process.env.CONFIG_FILE;
 
@@ -46,7 +47,7 @@ async function run(t) {
     hits++;
     req.resume();
     req.on('end', function () {
-      res.writeHead(200, { 'Content-Type': 'application/pkix-crl' });
+      res.writeHead(HttpStatus.OK, { 'Content-Type': 'application/pkix-crl' });
       res.end(Buffer.from('a-crl'));
     });
   });

@@ -165,6 +165,7 @@ const helpers = require('../common/helpers');
 // `GET /tls/sign-in`, which starts a session and must not answer before that
 // session has committed. A library; app.js has already loaded it.
 const clusterBarrier = require('../cluster/cluster_barrier');
+const HttpStatus = require('../common/http_status');
 
 // The input validator was required here for the two `/tls` pages' one
 // parameter; both pages were deleted by #597, and nothing else here takes a
@@ -7685,13 +7686,13 @@ function redirectToPublicLogin(res, fragment) {
   if (!loc) {
     errorCodes.mark(res, 'STS-TLS-0091');
     res.set('Cache-Control', 'no-store');
-    res.status(500).type('text/plain')
+    res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('text/plain')
        .send('This name has no pinned public issuer.\n');
     log.debug('Leaving redirectToPublicLogin(). No pin.');
     return false;
   }
   res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
-  res.redirect(303, loc);
+  res.redirect(HttpStatus.SEE_OTHER, loc);
   log.debug('Leaving redirectToPublicLogin().');
   return true;
 }
@@ -7734,7 +7735,7 @@ function redirectCertificateTransfer(req, res, session) {
   if (!minted) {
     errorCodes.mark(res, 'STS-TLS-0095');
     res.set('Cache-Control', 'no-store');
-    res.status(500).type('text/plain')
+    res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('text/plain')
        .send('This certificate sign-in could not be completed.\n');
     log.debug('Leaving redirectCertificateTransfer(). None.');
     return;
@@ -7786,7 +7787,8 @@ app.get('/tls/sign-in', function (req, res) {
   if (foreignCertificateSignIn(req)) {
     errorCodes.mark(res, 'STS-TLS-0059');
     res.set('Cache-Control', 'no-store');
-    res.status(403).json({ signedIn: false, error: 'access_denied',
+    res.status(HttpStatus.FORBIDDEN).json({ signedIn: false, error:
+                                          'access_denied',
       error_description: 'Open this address directly to sign in with a ' +
                          'certificate.' });
     log.debug('Leaving GET /tls/sign-in. Not a navigation from here.');
@@ -7846,7 +7848,8 @@ function certificateSignInFailed(res, method, e) {
   }
   errorCodes.mark(res, 'STS-TLS-0101');
   res.set('Cache-Control', 'no-store');
-  res.status(500).json({ signedIn: false, error: 'server_error' });
+  res.status(HttpStatus.INTERNAL_SERVER_ERROR).json({ signedIn: false, error:
+                                                    'server_error' });
   log.debug('Leaving certificateSignInFailed().');
 }
 
@@ -7858,7 +7861,8 @@ app.post('/tls/sign-in', function (req, res) {
   if (clientAddress.peerInEdgeProxies(req)) {
     errorCodes.mark(res, 'STS-TLS-0094');
     res.set('Cache-Control', 'no-store');
-    res.status(403).json({ signedIn: false, error: 'access_denied' });
+    res.status(HttpStatus.FORBIDDEN).json({ signedIn: false, error:
+                                          'access_denied' });
     log.debug('Leaving POST /tls/sign-in. An edge.');
     return;
   }
@@ -7868,7 +7872,8 @@ app.post('/tls/sign-in', function (req, res) {
   if (!handoff.navigationLive(token)) {
     errorCodes.mark(res, 'STS-TLS-0095');
     res.set('Cache-Control', 'no-store');
-    res.status(400).json({ signedIn: false, error: 'access_denied' });
+    res.status(HttpStatus.BAD_REQUEST).json({ signedIn: false, error:
+                                            'access_denied' });
     log.debug('Leaving POST /tls/sign-in. A dead token.');
     return;
   }
@@ -7881,7 +7886,8 @@ app.post('/tls/sign-in', function (req, res) {
     if (!claimId) {
       errorCodes.mark(res, 'STS-TLS-0095');
       res.set('Cache-Control', 'no-store');
-      res.status(400).json({ signedIn: false, error: 'access_denied' });
+      res.status(HttpStatus.BAD_REQUEST).json({ signedIn: false, error:
+                                              'access_denied' });
       log.debug('Leaving POST /tls/sign-in. Already claimed.');
       return;
     }
@@ -8067,7 +8073,8 @@ function answerCertificateSignIn(req, res) {
           log.debug('Leaving GET /tls/sign-in. The public screen.');
           return;
         }
-        res.status(200).type('application/json').send(JSON.stringify(answer));
+        res.status(HttpStatus.OK).type('application/json').send(JSON
+          .stringify(answer));
         log.debug('Leaving GET /tls/sign-in. signedIn=' + answer.signedIn);
       };
       if (!session.started) {
@@ -8098,7 +8105,7 @@ function answerCertificateSignIn(req, res) {
           answer.signedIn = false;
           answer.session = { started: false, why: why };
           // error-code: none — afterSignIn() marked STS-ATTR-0012 on `res`
-          res.status(403).type('application/json')
+          res.status(HttpStatus.FORBIDDEN).type('application/json')
              .send(JSON.stringify(answer));
           log.debug('Leaving GET /tls/sign-in. An attribute source refused.');
         });
@@ -8175,7 +8182,7 @@ app.get('/tls/server-certificate', function (req, res) {
   // in this document to compute the SPKI pin the browser job uses, and a
   // reader looking for "the server certificate" should find it at the top.
   const pem = listenerChainPem();
-  res.status(200).type('text/plain').set('Cache-Control', 'no-store')
+  res.status(HttpStatus.OK).type('text/plain').set('Cache-Control', 'no-store')
      .send(pem);
   log.debug('Leaving GET /tls/server-certificate. ' +
            SERVER_CERTIFICATES.length + ' certificate(s).');

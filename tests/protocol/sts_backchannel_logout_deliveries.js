@@ -77,6 +77,7 @@ const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const authnSignin = require("./authn_signin");
 const navigation = require("./navigation.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -226,7 +227,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -365,12 +366,13 @@ async function authorize(jar, clientId, username, scope) {
     scope: scope || "openid", state: "st",
     nonce: "n-" + nodeCrypto.randomBytes(6).toString("hex") }),
     undefined, {}, jar);
-  if ((r.status === 302 || r.status === 303) &&
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
       /\/authn\/login/.test(r.location)) {
     r = await authnSignin.signInWithJar(RB, r.location,
       { action: "login", username: username, password: PASSWORD }, jar);
   }
-  for (let hops = 0; hops < 6 && (r.status === 302 || r.status === 303) &&
+  for (let hops = 0; hops < 6 && (r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
        !urls.isAt(r.location, REDIRECT); hops += 1) {
     r = await call("GET", /^https?:/.test(r.location) ? r.location
       : ORIGIN + r.location, undefined, {}, jar);
@@ -383,7 +385,7 @@ async function authorize(jar, clientId, username, scope) {
     grant_type: "authorization_code", code: code, redirect_uri: REDIRECT,
     client_id: clientId, client_secret: SECRET }),
     { "Content-Type": "application/x-www-form-urlencoded" });
-  assert.ok(t.status === 200 && t.json.id_token,
+  assert.ok(t.status === HttpStatus.OK && t.json.id_token,
             "the token endpoint: " + t.status + " " + t.text.slice(0, 300));
   log.debug("Leaving authorize().");
   return t.json;
@@ -426,14 +428,14 @@ async function registrationSection(rps) {
   let code = await lastCode("/oauth2/register");
   check("1a1. a registration naming a javascript: backchannel_logout_uri is " +
         "refused invalid_client_metadata (STS-REG-0070)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(r.json.error, "invalid_client_metadata");
     assert.strictEqual(code, "STS-REG-0070");
   });
   r = await register({ backchannel_logout_uri:
                          "https://rp.bcd.example/bc#frag" });
   check("1a2. and so is one with a fragment — section 2.2", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(r.json.error, "invalid_client_metadata");
   });
   r = await register({ backchannel_logout_uri:
@@ -443,7 +445,7 @@ async function registrationSection(rps) {
   check("1a3. an https address with a query component is accepted, and " +
         "session_required is not claimed true when nobody asked",
         function () {
-    assert.strictEqual(r.status, 201, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.text.slice(0, 300));
     assert.strictEqual(r.json.backchannel_logout_uri,
                        "https://rp.bcd.example/bc?x=1");
     assert.notStrictEqual(r.json.backchannel_logout_session_required, true);
@@ -455,7 +457,7 @@ async function registrationSection(rps) {
   code = await lastCode("/admin-api/applications/set");
   check("1a5. a console write of an ftp: address is refused " +
         "(STS-REG-0071)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(code, "STS-REG-0071");
   });
 
@@ -468,7 +470,7 @@ async function registrationSection(rps) {
   code = await lastCode("/oauth2/register");
   check("1b. registration: a public client's http URI is refused, saying it " +
         "needs a confidential client (STS-REG-0189)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(r.json.error, "invalid_client_metadata");
     assert.ok(/confidential/.test(r.json.error_description),
               r.json.error_description);
@@ -479,25 +481,25 @@ async function registrationSection(rps) {
   check("1c. registration: a confidential client's http URI is refused " +
         "while the outbound policy would not dial it, with its reason " +
         "(STS-REG-0190)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.ok(/dead-lettered/.test(r.json.error_description),
               r.json.error_description);
     assert.strictEqual(code, "STS-REG-0190");
   });
   r = await register({ backchannel_logout_uri: HTTPS_URI });
   check("1d. registration: https is accepted", function () {
-    assert.strictEqual(r.status, 201, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.text.slice(0, 300));
   });
   await setting("federation.outboundAllowHttp", true);
   r = await register({ backchannel_logout_uri: HTTP_URI });
   check("1e. registration: a confidential client's http URI is accepted " +
         "where the policy sends over http", function () {
-    assert.strictEqual(r.status, 201, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.text.slice(0, 300));
   });
   r = await register({ backchannel_logout_uri: HTTP_URI,
                        token_endpoint_auth_method: "none" });
   check("1f. and a public client's still is not", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
   });
   await setting("federation.outboundAllowHttp", false);
   r = await postJson(RB + "/admin-api/applications/create", {
@@ -508,7 +510,7 @@ async function registrationSection(rps) {
   code = await lastCode("/admin-api/applications/create");
   check("1g. a create with no credential (a public client) and an http URI " +
         "is refused (STS-REG-0189)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(code, "STS-REG-0189");
   });
   r = await postJson(RB + "/admin-api/applications/set", {
@@ -518,14 +520,14 @@ async function registrationSection(rps) {
   check("1h. an attribute write of an http URI on a confidential entry is " +
         "refused while the policy would not dial it (STS-REG-0190)",
         function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(code, "STS-REG-0190");
   });
   r = await postJson(RB + "/admin-api/applications/set", {
     application: "bcd-lib", attribute: "oauthBackchannelLogoutUri",
     value: HTTPS_URI });
   check("1i. and an https one is written", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   // Every later section sends over http to this job's listeners.
   await setting("federation.outboundAllowHttp", true);
@@ -580,7 +582,8 @@ async function deliverySection(rps) {
   const r = await navigate("/oauth2/logout?" + form({
     id_token_hint: t.id_token, client_id: "bcd-ok" }), alice);
   check("2c0. /oauth2/logout answers at once", function () {
-    assert.ok(r.status === 200 || r.status === 302 || r.status === 303,
+    assert.ok(r.status === HttpStatus.OK || r.status === HttpStatus.FOUND || r
+      .status === HttpStatus.SEE_OTHER,
               r.status + " " + r.text.slice(0, 200));
   });
   const rows = await settled("bcd-ok", 1);
@@ -724,7 +727,8 @@ async function wsfedSection(rps) {
   check("2e1. wsignout1.0 ends the session and the OIDC relying party is " +
         "sent its Logout Token — a door front-channel never reached",
         function () {
-    assert.ok(r.status < 500, r.status + " " + r.text.slice(0, 200));
+    assert.ok(r.status < HttpStatus.INTERNAL_SERVER_ERROR, r.status + " " + r
+      .text.slice(0, 200));
     assert.strictEqual(rows.length, 1, JSON.stringify(rows));
     assert.strictEqual(rows[0].state, "sent");
     assert.strictEqual(rps.postsTo("/bc/wsfed").length, 1);
@@ -758,7 +762,7 @@ async function forgetSection(rps) {
   const rows = await settled("bcd-one", 1);
   check("2f1. a selective \"forget this relying party\" sends it a Logout " +
         "Token", function () {
-    assert.strictEqual(act.status, 200, act.text.slice(0, 300));
+    assert.strictEqual(act.status, HttpStatus.OK, act.text.slice(0, 300));
     assert.strictEqual(rows.length, 1);
     assert.strictEqual(rows[0].state, "sent");
     assert.strictEqual(rps.postsTo("/bc/one").length, 1);
@@ -766,7 +770,7 @@ async function forgetSection(rps) {
   const still = await call("GET", "/authn-api/logout", undefined,
                            { accept: "application/json" }, dave);
   check("2f2. and the session itself stays", function () {
-    assert.strictEqual(still.status, 200, still.text.slice(0, 200));
+    assert.strictEqual(still.status, HttpStatus.OK, still.text.slice(0, 200));
     assert.ok(!!dave.sts_session);
   });
   await signOut(dave);

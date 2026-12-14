@@ -51,6 +51,7 @@ const { DOMParser } = require('@xmldom/xmldom');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'saml_family_hardcoded',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // --- plumbing ----------------------------------------------------------------
 
@@ -84,7 +85,8 @@ function fakeReq(method, path, query, body, cookie) {
 
 function fakeRes() {
   log.debug("Entering fakeRes().");
-  const res = { statusCode: 200, headers: {}, body: '', location: '' };
+  const res = { statusCode: HttpStatus.OK, headers: {}, body: '', location:
+    '' };
   res.status = function (code) {
     log.debug("Entering status().");
     res.statusCode = code;
@@ -427,7 +429,8 @@ async function run(t) {
   const devAnon = withMode(config, 'development', function () {
     return wstrust.handleRst(rst(''), 'application/soap+xml');
   });
-  t.equal(devAnon.status, 200, 'development: a request with no credential ' +
+  t.equal(devAnon.status, HttpStatus.OK,
+          'development: a request with no credential ' +
                                'still issues');
   t.check(/ac:classes:unspecified/.test(devAnon.body),
           'and the assertion no longer claims a password sign-in for it',
@@ -435,7 +438,7 @@ async function run(t) {
   const prodAnon = withMode(config, 'product', function () {
     return wstrust.handleRst(rst(''), 'application/soap+xml');
   });
-  t.check(prodAnon.status >= 400 &&
+  t.check(prodAnon.status >= HttpStatus.BAD_REQUEST &&
           /No credential was presented/.test(prodAnon.body),
           'PRODUCT: a request with no credential is a Fault naming what to ' +
           'present',
@@ -445,7 +448,7 @@ async function run(t) {
   const prodAssertion = withMode(config, 'product', function () {
     return wstrust.handleRst(rst('', issued), 'application/soap+xml');
   });
-  t.equal(prodAssertion.status, 200,
+  t.equal(prodAssertion.status, HttpStatus.OK,
           'PRODUCT: an assertion THIS STS signed is accepted as a credential',
           prodAssertion.body.slice(0, 300));
   t.check(/PreviousSession/.test(prodAssertion.body),
@@ -455,27 +458,30 @@ async function run(t) {
   const prodForged = withMode(config, 'product', function () {
     return wstrust.handleRst(rst('', forged), 'application/soap+xml');
   });
-  t.check(prodForged.status >= 400 && /does not verify/.test(prodForged.body),
+  t.check(prodForged.status >= HttpStatus.BAD_REQUEST &&
+          /does not verify/.test(prodForged.body),
           'PRODUCT: an unsigned assertion is refused rather than believed',
           prodForged.body.slice(0, 300));
   const devForged = withMode(config, 'development', function () {
     return wstrust.handleRst(rst('', forged), 'application/soap+xml');
   });
-  t.equal(devForged.status, 200, 'development: the same assertion is still ' +
+  t.equal(devForged.status, HttpStatus.OK,
+          'development: the same assertion is still ' +
                                  'believed');
 
   const obo = '<wst:OnBehalfOf>' + issued + '</wst:OnBehalfOf>';
   const prodObo = withMode(config, 'product', function () {
     return wstrust.handleRst(rst(obo), 'application/soap+xml');
   });
-  t.check(prodObo.status >= 400 &&
+  t.check(prodObo.status >= HttpStatus.BAD_REQUEST &&
           /presents no credential of its own/.test(prodObo.body),
           'PRODUCT: a delegation with no requester credential is refused',
           prodObo.body.slice(0, 300));
   const devObo = withMode(config, 'development', function () {
     return wstrust.handleRst(rst(obo), 'application/soap+xml');
   });
-  t.equal(devObo.status, 200, 'development: an anonymous delegation still ' +
+  t.equal(devObo.status, HttpStatus.OK,
+          'development: an anonymous delegation still ' +
                               'issues');
   t.equal(devObo.signIn, null,
           'BUT NO SESSION IS STARTED FOR THE DELEGATED SUBJECT — in either ' +
@@ -531,7 +537,7 @@ async function run(t) {
   const devNoCert = withMode(config, 'development', function () {
     return wstrust.handleRst(rst(''), 'application/soap+xml');
   });
-  t.check(devNoCert.status >= 400 &&
+  t.check(devNoCert.status >= HttpStatus.BAD_REQUEST &&
           devNoCert.errorCode === 'STS-WSTRUST-0076',
           'development: response encryption with no recipient certificate ' +
           'is STS-WSTRUST-0076, not a clear assertion',
@@ -546,7 +552,7 @@ async function run(t) {
   const prodNoCert = withMode(config, 'product', function () {
     return wstrust.handleRst(rst('', prodSigned), 'application/soap+xml');
   });
-  t.check(prodNoCert.status >= 400 &&
+  t.check(prodNoCert.status >= HttpStatus.BAD_REQUEST &&
           prodNoCert.errorCode === 'STS-WSTRUST-0076',
           'PRODUCT: the same request is STS-WSTRUST-0076, not a clear ' +
           'assertion',
@@ -731,7 +737,7 @@ async function run(t) {
   const devSso = withMode(config, 'development', function () {
     return callSso('https://dev-sp-' + stamp + '.test');
   });
-  t.equal(devSso.statusCode, 303,
+  t.equal(devSso.statusCode, HttpStatus.SEE_OTHER,
           'development: an unregistered AssertionConsumerServiceURL goes on ' +
           'to the sign-in screen');
   // THE SIGNATURE POLICY IS TURNED OFF FOR THIS ONE CALL (2026-09-17, #37):
@@ -754,7 +760,8 @@ async function run(t) {
       config.clearOverride('saml2.requireSignedAuthnRequests');
     }
   });
-  t.check(prodSso.statusCode === 400 && /not registered/.test(prodSso.body),
+  t.check(prodSso.statusCode === HttpStatus.BAD_REQUEST &&
+          /not registered/.test(prodSso.body),
           'PRODUCT: the same AuthnRequest is refused on a page, and no ' +
           'assertion goes anywhere',
           prodSso.statusCode + ' ' + prodSso.body.slice(0, 200));
@@ -783,7 +790,8 @@ async function run(t) {
   const prodWsfed = withMode(config, 'product', function () {
     return callWsfed('urn:prod:rp:' + stamp);
   });
-  t.check(prodWsfed.statusCode === 400 && /wsfedReplyUrl/.test(prodWsfed.body),
+  t.check(prodWsfed.statusCode === HttpStatus.BAD_REQUEST &&
+          /wsfedReplyUrl/.test(prodWsfed.body),
           'PRODUCT: an unregistered wreply is refused, naming wsfedReplyUrl',
           prodWsfed.statusCode + ' ' + prodWsfed.body.slice(0, 200));
 

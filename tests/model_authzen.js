@@ -36,6 +36,7 @@ const log = require('bunyan').createLogger({
   name: 'model_authzen',
   level: process.env.LOG_LEVEL || 'info'
 });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const ModelTables = require('../common/model_tables');
@@ -399,7 +400,7 @@ function setOf(one) {
     id = 'problem';
   } else if (!/json/.test(type)) {
     id = '';
-  } else if (one.status >= 400) {
+  } else if (one.status >= HttpStatus.BAD_REQUEST) {
     id = 'error';
   } else if (/authzen-configuration/.test(one.path)) {
     id = 'metadata';

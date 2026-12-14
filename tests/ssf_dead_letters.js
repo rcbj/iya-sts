@@ -44,6 +44,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'ssf_dead_letters',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // Runs in the child. Stringified, so it may use nothing from this file's scope.
 function child() {
@@ -94,7 +95,7 @@ function child() {
     const a = makeStream('http://127.0.0.1:1/never');
     ['a1', 'a2', 'a3', 'a4', 'a5'].forEach(function (jti, i) {
       streams.addDeadLetter(a, entry(jti), { why: 'refused ' + i,
-        errorCode: 'STS-SSF-0043', status: 400 });
+        errorCode: 'STS-SSF-0043', status: HttpStatus.BAD_REQUEST });
     });
     const letters = streams.deadLettersOf(a);
     note(letters.map(function (one) { return one.jti; }).join(',') ===
@@ -103,7 +104,8 @@ function child() {
          JSON.stringify(letters.map(function (one) { return one.jti; })));
     note(letters[2].reason === 'refused 4' &&
          letters[2].errorCode === 'STS-SSF-0043' &&
-         letters[2].status === 400 && letters[2].token === 'token-a5',
+         letters[2].status === HttpStatus.BAD_REQUEST &&
+           letters[2].token === 'token-a5',
          'a dead letter keeps the SET, the reason, the code and the status',
          JSON.stringify(letters[2]));
     note(a.counters.deadLettered === 5,
@@ -187,9 +189,11 @@ function child() {
     await new Promise(function (resolve) { setTimeout(resolve, 200); });
     note(arrived === 2, 'the listener saw only the two in flight',
          String(arrived));
-    held.splice(0).forEach(function (res) { res.statusCode = 202; res.end(); });
+    held.splice(0).forEach(function (res) { res
+      .statusCode = HttpStatus.ACCEPTED; res.end(); });
     await new Promise(function (resolve) { setTimeout(resolve, 200); });
-    held.splice(0).forEach(function (res) { res.statusCode = 202; res.end(); });
+    held.splice(0).forEach(function (res) { res
+      .statusCode = HttpStatus.ACCEPTED; res.end(); });
     const settled = await Promise.all(pushes);
     note(settled.every(function (one) { return one.ok; }) && arrived === 3 &&
          transport.pushGateState().active === 0,
@@ -225,13 +229,13 @@ function child() {
     for (let round = 0; round < 4 && paths.length < 4; round++) {
       await new Promise(function (resolve) { setTimeout(resolve, 150); });
       held.splice(0).forEach(function (res) {
-        res.statusCode = 202;
+        res.statusCode = HttpStatus.ACCEPTED;
         res.end();
       });
     }
     await new Promise(function (resolve) { setTimeout(resolve, 150); });
     held.splice(0).forEach(function (res) {
-      res.statusCode = 202;
+      res.statusCode = HttpStatus.ACCEPTED;
       res.end();
     });
     const fairSettled = await Promise.all(flood.concat([other]));
@@ -250,11 +254,11 @@ function child() {
       req.resume();
       received += 1;
       if (accept) {
-        res.statusCode = 202;
+        res.statusCode = HttpStatus.ACCEPTED;
         res.end();
         return;
       }
-      res.statusCode = 400;
+      res.statusCode = HttpStatus.BAD_REQUEST;
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({ err: 'invalid_request', description: 'no' }));
     });
@@ -269,7 +273,7 @@ function child() {
          'A REFUSED PUSH IS DEAD-LETTERED', JSON.stringify(refused));
     note(streams.queueOf(d).length === 0 &&
          streams.deadLettersOf(d).length === 1 &&
-         streams.deadLettersOf(d)[0].status === 400,
+         streams.deadLettersOf(d)[0].status === HttpStatus.BAD_REQUEST,
          'AND TAKEN OFF THE LIVE QUEUE — it stayed there for ever before');
     note(!audit.list().some(function (row) {
       return row.action === 'ssf.event.refused' && row.target === d.stream_id;
@@ -321,7 +325,10 @@ function run(t) {
     STS_SSF_INTERNAL_RECEIVERS: 'false' });
   delete env.CONFIG_FILE;
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + child.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + child.toString() + ')()'], {
       cwd: root, env: env, encoding: 'utf8', timeout: 180000,
       maxBuffer: 64 * 1024 * 1024 });
   let findings = null;

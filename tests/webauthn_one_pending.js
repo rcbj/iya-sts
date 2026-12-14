@@ -24,6 +24,7 @@ const WebSurface = require('../common/web_surface');
 const AuthnSurface = require('../authn/web_authn');
 const log = require('bunyan').createLogger({ name: 'webauthn_one_pending',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function wait(ms) {
   return new Promise(function (resolve) {
@@ -129,10 +130,12 @@ function surfaceWith(credentials) {
   s.send = function (path, body) {
     s.sent.push(path);
     if (/\/options$/.test(path)) {
-      return Promise.resolve({ status: 200, json: { ok: true, mode: 'get',
+      return Promise.resolve({ status: HttpStatus.OK, json: { ok: true, mode:
+                             'get',
         rpId: 'localhost', challenge: 'AQID', allow: [], options: {} } });
     }
-    return Promise.resolve({ status: 200, json: { ok: true, body: body } });
+    return Promise.resolve({ status: HttpStatus.OK, json: { ok: true, body:
+                           body } });
   };
   s.next = function () {
     return Promise.resolve();

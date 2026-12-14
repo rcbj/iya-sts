@@ -61,6 +61,7 @@ const assert = require("assert");
 const { Command, Option } = require("commander");
 const { usernameFor, runStamp } = require("./random_username.js");
 const consoleSignIn = require("./console_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -188,7 +189,7 @@ async function ensureRealm(id, name) {
   log.debug("Entering ensureRealm(). " + id);
   const made = await api("POST", "/admin-api/realms/create",
                          { id: id, domain: id + ".example.net", name: name });
-  assert.ok(made.status === 200 ||
+  assert.ok(made.status === HttpStatus.OK ||
             /already/i.test(JSON.stringify(made.body || made.text)),
     "creating the realm " + id + " answered " + made.status + " " +
     made.text.slice(0, 300));
@@ -201,7 +202,8 @@ async function ensureRealm(id, name) {
 async function consoleIn(prefix, username) {
   log.debug("Entering consoleIn(). " + prefix);
   const shell = await call("GET", base + prefix + "/admin");
-  assert.strictEqual(shell.status, 200, "GET " + prefix + "/admin answered " +
+  assert.strictEqual(shell.status, HttpStatus.OK, "GET " + prefix +
+                     "/admin answered " +
                      shell.status);
   const consoleClient = await consoleSignIn.signInToTheConsole(base + prefix,
     username, log);
@@ -230,7 +232,7 @@ async function shellOf(consoleClient, prefix) {
   log.debug("Entering shellOf(). " + prefix);
   const reply = await consoleClient.api("GET", base + prefix +
                                         "/admin-api/console");
-  assert.strictEqual(reply.status, 200, "GET " + prefix +
+  assert.strictEqual(reply.status, HttpStatus.OK, "GET " + prefix +
     "/admin-api/console answered " + reply.status + " " +
     String(reply.text).slice(0, 200));
   log.debug("Leaving shellOf().");
@@ -271,7 +273,7 @@ async function theChooserAsksWhichRealm() {
     const bare = await call("GET", base + surface);
     check("a bare " + surface + " lists every realm and stores nothing",
       function () {
-        assert.strictEqual(bare.status, 200,
+        assert.strictEqual(bare.status, HttpStatus.OK,
           surface + " answered " + bare.status + " -> " + bare.location);
         assert.ok(/<select[^>]*name="realm"/.test(bare.text) &&
                   bare.text.indexOf('value="' + REALM + '"') >= 0,
@@ -285,7 +287,8 @@ async function theChooserAsksWhichRealm() {
     const chosen = await call("GET", base + surface + "?realm=" + REALM);
     check("choosing " + REALM + " redirects under that realm's prefix " +
           "and is remembered", function () {
-      assert.ok(chosen.status === 303 || chosen.status === 302,
+      assert.ok(chosen.status === HttpStatus.SEE_OTHER || chosen
+        .status === HttpStatus.FOUND,
         "it answered " + chosen.status);
       assert.ok(new RegExp("/realm/" + REALM + surface + "$")
                   .test(chosen.location),
@@ -301,7 +304,8 @@ async function theChooserAsksWhichRealm() {
     });
     check("a remembered " + REALM + " is the next bare " + surface,
       function () {
-        assert.ok(remembered.status === 303 || remembered.status === 302,
+        assert.ok(remembered.status === HttpStatus.SEE_OTHER || remembered
+          .status === HttpStatus.FOUND,
           "it answered " + remembered.status);
         assert.ok(new RegExp("/realm/" + REALM + surface + "$")
                     .test(remembered.location),
@@ -311,7 +315,8 @@ async function theChooserAsksWhichRealm() {
                                "?realm=no-such-realm-" + STAMP);
     check("an unknown realm is refused on the chooser and stores nothing",
       function () {
-        assert.strictEqual(unknown.status, 400, "it answered " +
+        assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST,
+                           "it answered " +
                            unknown.status + " -> " + unknown.location);
         assert.ok(!unknown.location, "it redirected to " + unknown.location);
         assert.strictEqual(realmCookie(unknown), "",
@@ -325,7 +330,7 @@ async function theChooserAsksWhichRealm() {
                                         : "/portal/portal.js";
     check("?realm=default signs in where it is and remembers the default " +
           "realm", function () {
-      assert.ok(here.status === 200 &&
+      assert.ok(here.status === HttpStatus.OK &&
                 here.text.indexOf('<script src="' + script + '"') >= 0,
         "it answered " + here.status + " " + here.text.slice(0, 200));
       const cookie = realmCookie(here);
@@ -338,7 +343,7 @@ async function theChooserAsksWhichRealm() {
   check("a deep link is never asked: /admin/tokens is the console's " +
         "document, which signs in where it is",
     function () {
-      assert.ok(deep.status === 200 &&
+      assert.ok(deep.status === HttpStatus.OK &&
                 /<script src="\/admin\/console\.js"/.test(deep.text),
         "it answered " + deep.status + " " + deep.text.slice(0, 200));
     });
@@ -346,7 +351,7 @@ async function theChooserAsksWhichRealm() {
   check("a surface already under a realm prefix is never asked: it is the " +
         "portal's document, which signs in where it is (#568)",
     function () {
-      assert.ok(prefixed.status === 200 &&
+      assert.ok(prefixed.status === HttpStatus.OK &&
                 prefixed.text.indexOf("/realm/" + REALM +
                                       "/portal/portal.js") >= 0,
         "it answered " + prefixed.status + " -> " + prefixed.location + " " +
@@ -379,7 +384,7 @@ async function aRealmAdministratorIsConfined() {
                                              log.info.bind(log));
     const grant = await api("POST", R + "/admin-api/rbac/grant",
                             { username: REALM_PERSON, role: "write" });
-    assert.strictEqual(grant.status, 200, "granting " + REALM_PERSON +
+    assert.strictEqual(grant.status, HttpStatus.OK, "granting " + REALM_PERSON +
                        " Admin Write in " + REALM + " answered " +
                        grant.status + " " + grant.text.slice(0, 200));
   }
@@ -387,7 +392,7 @@ async function aRealmAdministratorIsConfined() {
 
   const own = await page(consoleClient, R, "/admin/tokens?per=1");
   check("their own realm's pages answer", function () {
-    assert.strictEqual(own.status, 200, "it answered " + own.status);
+    assert.strictEqual(own.status, HttpStatus.OK, "it answered " + own.status);
   });
   const shell = await shellOf(consoleClient, R);
   const nav = navPaths(shell);
@@ -423,7 +428,7 @@ async function aRealmAdministratorIsConfined() {
     const refused = await page(consoleClient, R, service);
     check("a service page is refused under their own prefix: " + service,
       function () {
-        assert.strictEqual(refused.status, 403,
+        assert.strictEqual(refused.status, HttpStatus.FORBIDDEN,
           "it answered " + refused.status);
       });
   }
@@ -432,13 +437,15 @@ async function aRealmAdministratorIsConfined() {
   const root = await page(consoleClient, "", "/admin/tokens?per=1");
   check("the default realm's console is refused — they administer another " +
         "realm", function () {
-    assert.ok(root.status === 401 || root.status === 403,
+    assert.ok(root.status === HttpStatus.UNAUTHORIZED || root
+      .status === HttpStatus.FORBIDDEN,
       "it answered " + root.status + " " + root.text.slice(0, 200));
   });
   const other = await page(consoleClient, "/realm/" + OTHER,
                            "/admin/tokens?per=1");
   check("so is any other realm's console", function () {
-    assert.ok(other.status === 401 || other.status === 403,
+    assert.ok(other.status === HttpStatus.UNAUTHORIZED || other
+      .status === HttpStatus.FORBIDDEN,
       "it answered " + other.status);
   });
 
@@ -446,18 +453,20 @@ async function aRealmAdministratorIsConfined() {
     { action: "set-many", "scheduler.runHistoryCount": "3" });
   check("a per-process setting is refused, because a realm write of one " +
         "lands process-wide", function () {
-    assert.strictEqual(perProcess.status, 403,
+    assert.strictEqual(perProcess.status, HttpStatus.FORBIDDEN,
       "it answered " + perProcess.status + " " + perProcess.text.slice(0, 200));
   });
   const created = await consolePost(consoleClient, "/admin/realms",
     { action: "create", id: "rc-" + STAMP, name: "Should not exist" });
   check("creating a realm is refused", function () {
-    assert.strictEqual(created.status, 403, "it answered " + created.status);
+    assert.strictEqual(created.status, HttpStatus.FORBIDDEN, "it answered " +
+                       created.status);
   });
   const rootCa = await consolePost(consoleClient, "/admin/pki",
     { action: "build-root" });
   check("replacing the service Root is refused", function () {
-    assert.strictEqual(rootCa.status, 403, "it answered " + rootCa.status);
+    assert.strictEqual(rootCa.status, HttpStatus.FORBIDDEN, "it answered " +
+                       rootCa.status);
   });
   const listed = await api("GET", "/admin-api/realms");
   check("and the refused create really created nothing", function () {
@@ -488,7 +497,8 @@ async function theServiceAdministratorIsNot() {
                                                log.info.bind(log));
       const grant = await api("POST", "/admin-api/rbac/grant",
                               { username: SERVICE_PERSON, role: "write" });
-      assert.strictEqual(grant.status, 200, "granting Admin Write answered " +
+      assert.strictEqual(grant.status, HttpStatus.OK,
+                         "granting Admin Write answered " +
                          grant.status + " " + grant.text.slice(0, 200));
       granted = true;
     }
@@ -499,7 +509,7 @@ async function theServiceAdministratorIsNot() {
       const reply = await page(consoleClient, where[0], where[1]);
       check("the service administrator reads " + where[0] + where[1],
         function () {
-          assert.strictEqual(reply.status, 200, "it answered " +
+          assert.strictEqual(reply.status, HttpStatus.OK, "it answered " +
                              reply.status + " " + reply.text.slice(0, 200));
         });
     }
@@ -522,7 +532,7 @@ async function theServiceAdministratorIsNot() {
     check("A NAME IS NOT AN AUTHORITY: the service administrator's username " +
           "signed in through the realm is that realm's person, and is " +
           "refused a service page", function () {
-      assert.strictEqual(collided.status, 403,
+      assert.strictEqual(collided.status, HttpStatus.FORBIDDEN,
         "it answered " + collided.status);
     });
   } finally {
@@ -573,20 +583,22 @@ async function aRealmTokenStaysInItsRealm() {
 
   const own = await apiAs(token, "GET", R + "/admin-api/users?per=1");
   check("it reads its own realm", function () {
-    assert.strictEqual(own.status, 200, "it answered " + own.status);
+    assert.strictEqual(own.status, HttpStatus.OK, "it answered " + own.status);
   });
   const root = await apiAs(token, "GET", "/admin-api/users?per=1");
   check("it is not a credential at /admin-api itself", function () {
-    assert.strictEqual(root.status, 401, "it answered " + root.status);
+    assert.strictEqual(root.status, HttpStatus.UNAUTHORIZED, "it answered " +
+                       root.status);
   });
   const other = await apiAs(token, "GET", "/realm/" + OTHER +
                             "/admin-api/users?per=1");
   check("nor under another realm's prefix", function () {
-    assert.strictEqual(other.status, 401, "it answered " + other.status);
+    assert.strictEqual(other.status, HttpStatus.UNAUTHORIZED, "it answered " +
+                       other.status);
   });
   const persistence = await apiAs(token, "GET", R + "/admin-api/persistence");
   check("a service operation is refused 403", function () {
-    assert.strictEqual(persistence.status, 403,
+    assert.strictEqual(persistence.status, HttpStatus.FORBIDDEN,
                        "it answered " + persistence.status);
   });
   const createRealm = await apiAs(token, "POST", R + "/admin-api/realms/create",
@@ -594,19 +606,20 @@ async function aRealmTokenStaysInItsRealm() {
       domain: ("rt-" + STAMP) + ".example.net",
       name: "Should not exist" });
   check("creating a realm is refused 403", function () {
-    assert.strictEqual(createRealm.status, 403,
+    assert.strictEqual(createRealm.status, HttpStatus.FORBIDDEN,
                        "it answered " + createRealm.status);
   });
   const buildRoot = await apiAs(token, "POST", R + "/admin-api/pki/build-root",
                                 {});
   check("replacing the service Root is refused 403", function () {
-    assert.strictEqual(buildRoot.status, 403,
+    assert.strictEqual(buildRoot.status, HttpStatus.FORBIDDEN,
                        "it answered " + buildRoot.status);
   });
   const workers = await apiAs(token, "POST", R + "/admin-api/config/set",
                               { key: "scheduler.runHistoryCount", value: "2" });
   check("a per-process setting is refused 403", function () {
-    assert.strictEqual(workers.status, 403, "it answered " + workers.status);
+    assert.strictEqual(workers.status, HttpStatus.FORBIDDEN, "it answered " +
+                       workers.status);
   });
   // D12 (#444): the code behind that refusal, and what a mixed save names,
   // carried over from tests/realm_administrators.js 5. Codes are never
@@ -623,7 +636,8 @@ async function aRealmTokenStaysInItsRealm() {
   const named = JSON.stringify(mixed.body || mixed.text);
   check("a save mixing two per-process settings with a realm one is " +
         "refused 403, naming the two and not the third", function () {
-    assert.strictEqual(mixed.status, 403, "it answered " + mixed.status +
+    assert.strictEqual(mixed.status, HttpStatus.FORBIDDEN, "it answered " +
+                       mixed.status +
                        " " + mixed.text.slice(0, 300));
     assert.ok(/scheduler\.runHistoryCount/.test(named) &&
               /admin\.readGroup/.test(named), named.slice(0, 400));
@@ -635,9 +649,9 @@ async function aRealmTokenStaysInItsRealm() {
     { key: "spiffe.maxRecordedConnections", value: "10" });
   check("a reset of global.mode, and a per-process row no prefix names, " +
         "are refused 403 too", function () {
-    assert.strictEqual(modeReset.status, 403, "it answered " +
+    assert.strictEqual(modeReset.status, HttpStatus.FORBIDDEN, "it answered " +
                        modeReset.status + " " + modeReset.text.slice(0, 200));
-    assert.strictEqual(unlisted.status, 403, "it answered " +
+    assert.strictEqual(unlisted.status, HttpStatus.FORBIDDEN, "it answered " +
                        unlisted.status + " " + unlisted.text.slice(0, 200));
   });
   let coded = [];
@@ -667,16 +681,16 @@ async function aRealmTokenStaysInItsRealm() {
                                  "/admin-api/tls-connection");
   check("a service operation is refused at a segment boundary: tls/trust " +
         "403, tls-connection beside it not", function () {
-    assert.strictEqual(trustPage.status, 403, "it answered " +
+    assert.strictEqual(trustPage.status, HttpStatus.FORBIDDEN, "it answered " +
                        trustPage.status);
-    assert.strictEqual(connection.status, 200, "it answered " +
+    assert.strictEqual(connection.status, HttpStatus.OK, "it answered " +
                        connection.status + " " +
                        connection.text.slice(0, 200));
   });
   const allowed = await apiAs(token, "POST", R + "/admin-api/config/set",
                               { key: "groups.claim", value: "true" });
   check("a setting the realm may carry is written", function () {
-    assert.strictEqual(allowed.status, 200,
+    assert.strictEqual(allowed.status, HttpStatus.OK,
       "it answered " + allowed.status + " " + allowed.text.slice(0, 200));
   });
   await apiAs(token, "POST", R + "/admin-api/config/reset",
@@ -684,7 +698,7 @@ async function aRealmTokenStaysInItsRealm() {
   const serviceHere = await api("GET", R + "/admin-api/persistence");
   check("the SERVICE token still reaches a service operation under the " +
         "realm's prefix", function () {
-    assert.strictEqual(serviceHere.status, 200,
+    assert.strictEqual(serviceHere.status, HttpStatus.OK,
                        "it answered " + serviceHere.status);
   });
 
@@ -697,7 +711,7 @@ async function aRealmTokenStaysInItsRealm() {
       // the client_credentials request was refused as a public client's
       // before the gate this section is about was ever asked.
       fields: { oauthTokenEndpointAuthMethod: "client_secret_basic" } });
-  assert.ok(made.status === 200, "precondition: creating " + rogueId +
+  assert.ok(made.status === HttpStatus.OK, "precondition: creating " + rogueId +
             " answered " + made.status + " " + made.text.slice(0, 200));
   const rogueSecret = await api("POST", R +
     "/admin-api/applications/regenerate-secret", { application: rogueId });
@@ -706,7 +720,7 @@ async function aRealmTokenStaysInItsRealm() {
   check("THE SAME SCOPES FROM ANY OTHER CLIENT IN THE REALM ARE NOT ISSUED " +
         "(#110) — invalid_scope, because it does not declare them",
         function () {
-    assert.strictEqual(refusedAtIssuance.status, 400,
+    assert.strictEqual(refusedAtIssuance.status, HttpStatus.BAD_REQUEST,
       "it answered " + refusedAtIssuance.status + " " +
       refusedAtIssuance.text.slice(0, 200));
     assert.strictEqual(refusedAtIssuance.body &&
@@ -721,7 +735,8 @@ async function aRealmTokenStaysInItsRealm() {
     const declared = await api("POST",
       R + "/admin-api/permissions/grant-permission",
       { client: rogueId, permission: "urn:sts:admin-api:" + scope });
-    assert.ok(declared.status === 200, "precondition: declaring " + scope +
+    assert.ok(declared.status === HttpStatus.OK, "precondition: declaring " +
+              scope +
               " answered " + declared.status + " " +
               declared.text.slice(0, 200));
   }
@@ -733,7 +748,7 @@ async function aRealmTokenStaysInItsRealm() {
   check("DECLARED BUT HOLDING NO ROLE, IT IS STILL REFUSED (#303) — " +
         "invalid_scope, because the role authorizes the scope",
         function () {
-    assert.strictEqual(declaredOnly.status, 400,
+    assert.strictEqual(declaredOnly.status, HttpStatus.BAD_REQUEST,
       "it answered " + declaredOnly.status + " " +
       declaredOnly.text.slice(0, 200));
     assert.strictEqual(declaredOnly.body && declaredOnly.body.error,
@@ -742,7 +757,8 @@ async function aRealmTokenStaysInItsRealm() {
   for (const role of ["ADMIN_READ", "ADMIN_WRITE"]) {
     const added = await api("POST", R + "/admin-api/roles/add-member",
       { role: role, kind: "application", member: rogueId });
-    assert.ok(added.status === 200, "precondition: adding " + rogueId +
+    assert.ok(added.status === HttpStatus.OK, "precondition: adding " +
+              rogueId +
               " to the realm's " + role + " answered " + added.status + " " +
               added.text.slice(0, 200));
   }
@@ -756,20 +772,21 @@ async function aRealmTokenStaysInItsRealm() {
   check("a client an administrator declared admin:* for, and put in the " +
         "realm's two console roles, reaches the realm's operations",
         function () {
-    assert.strictEqual(rogueRead.status, 200,
+    assert.strictEqual(rogueRead.status, HttpStatus.OK,
                        "it answered " + rogueRead.status + " " +
                        rogueRead.text.slice(0, 200));
   });
   const withdrawn = await api("POST",
     R + "/admin-api/permissions/revoke-permission",
     { client: rogueId, permission: "urn:sts:admin-api:admin:read" });
-  assert.ok(withdrawn.status === 200, "precondition: withdrawing admin:read " +
+  assert.ok(withdrawn.status === HttpStatus.OK,
+            "precondition: withdrawing admin:read " +
             "answered " + withdrawn.status);
   const afterWithdrawal = await apiAs(rogueToken, "GET",
                                       R + "/admin-api/users?per=1");
   check("and withdrawing the declaration cuts off the token it already " +
         "holds: 403", function () {
-    assert.strictEqual(afterWithdrawal.status, 403,
+    assert.strictEqual(afterWithdrawal.status, HttpStatus.FORBIDDEN,
                        "it answered " + afterWithdrawal.status + " " +
                        afterWithdrawal.text.slice(0, 200));
   });

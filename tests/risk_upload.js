@@ -64,6 +64,7 @@ const zipWriter = require('./protocol/zip_writer');
 
 const log = require('bunyan').createLogger({ name: 'risk_upload',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const SESSION = 'risk-upload-session';
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'risk-upload-'));
@@ -208,7 +209,8 @@ function nameChecks(t) {
   log.debug("Entering nameChecks().");
   const refused = riskUpload.RiskUpload.nameRefusal;
   const bad = refused('dbip-city-csv', 'dataset.exe');
-  t.check(bad && bad.status === 400, 'a name that does not fit is refused',
+  t.check(bad && bad.status === HttpStatus.BAD_REQUEST,
+          'a name that does not fit is refused',
           JSON.stringify(bad));
   t.check(refused('dbip-city-csv', 'cities.csv') === null,
           'one that does is not');
@@ -231,7 +233,8 @@ async function scanChecks(t) {
   const MalwareScan = require('../common/malware_scan');
   const real = MalwareScan.fileRefusal;
   MalwareScan.fileRefusal = function () {
-    return Promise.resolve({ status: 422, code: 'STS-CORE-0168',
+    return Promise.resolve({ status: HttpStatus.UNPROCESSABLE_CONTENT, code:
+                           'STS-CORE-0168',
                              error: 'flagged.' });
   };
   try {
@@ -239,7 +242,8 @@ async function scanChecks(t) {
       Buffer.from('192.0.2.1\\n'), { dataset: 'iplist.operator-deny',
                                      format: 'ip-list', realm: 'default' },
       'application/octet-stream'), apiDoor());
-    t.check(flagged.status === 422 && flagged.code === 'STS-CORE-0168' &&
+    t.check(flagged.status === HttpStatus.UNPROCESSABLE_CONTENT && flagged
+      .code === 'STS-CORE-0168' &&
             filesIn().length === 0,
             'a dataset the scanner flags is refused and not kept',
             JSON.stringify(flagged));
@@ -259,7 +263,7 @@ async function partA(t) {
                                   cell: 'home', bogus: 'x' },
     'application/octet-stream'), apiDoor());
   const why = String((cellAsked.body.errors || [])[0] || '');
-  t.check(cellAsked.status === 400 &&
+  t.check(cellAsked.status === HttpStatus.BAD_REQUEST &&
           why.indexOf('Unknown parameter(s): bogus.') === 0 &&
           filesIn().length === 0,
           'A0. `cell` is not an unknown parameter of an upload (#2698)', why);
@@ -269,7 +273,7 @@ async function partA(t) {
     'application/gzip'), apiDoor());
   const v1 = await settled('default', 'iplist.operator-deny',
                            a1.body.version);
-  t.check(a1.status === 202 && a1.body.state === 'loading' &&
+  t.check(a1.status === HttpStatus.ACCEPTED && a1.body.state === 'loading' &&
           a1.body.kind === 'gzip' &&
           a1.body.sha256 === nodeCrypto.createHash('sha256').update(gz)
             .digest('hex') &&
@@ -285,7 +289,7 @@ async function partA(t) {
     { name: 'file', filename: 'deny.zip', data: zip }])), formDoor());
   const v2 = await settled('default', 'iplist.operator-deny',
                            a2.body.version);
-  t.check(a2.status === 202 && a2.body.kind === 'zip' && v2 &&
+  t.check(a2.status === HttpStatus.ACCEPTED && a2.body.kind === 'zip' && v2 &&
           v2.state === 'active' && v2.rowCount === 900,
           'A2. a zip through the console\'s form, its one data entry beside ' +
           'a ' +
@@ -297,7 +301,7 @@ async function partA(t) {
     apiDoor());
   const v3 = await settled('default', 'iplist.operator-deny',
                            a3.body.version);
-  t.check(a3.status === 202 && a3.body.kind === 'plain' && v3 &&
+  t.check(a3.status === HttpStatus.ACCEPTED && a3.body.kind === 'plain' && v3 &&
           v3.state === 'active' && v3.rowCount === 700,
           'A3. plain text loads as it is',
           JSON.stringify([a3, v3 && v3.state]));
@@ -319,7 +323,7 @@ async function partB(t) {
     dataset: 'iplist.operator-deny', format: 'ip-list', realm: 'default',
     version: 'bomb-gz' }), apiDoor());
   const v1 = await settled('default', 'iplist.operator-deny', 'bomb-gz');
-  t.check(b1.status === 202 && v1 && v1.state === 'refused' &&
+  t.check(b1.status === HttpStatus.ACCEPTED && v1 && v1.state === 'refused' &&
           v1.errorCode === 'STS-RISK-0032' &&
           /decompression bomb/.test(v1.refusal),
           'B1. a gzip decompression bomb is refused while it expands, and ' +
@@ -383,7 +387,8 @@ async function partC(t) {
   const declared = apiRequest(big, { dataset: 'iplist.operator-deny',
     format: 'ip-list', realm: 'default' });
   const c1 = await riskUpload.receiveRaw(declared, apiDoor());
-  t.check(c1.status === 413 && c1.code === 'STS-RISK-0028' && c1.close &&
+  t.check(c1.status === HttpStatus.CONTENT_TOO_LARGE && c1
+    .code === 'STS-RISK-0028' && c1.close &&
           declared.readableFlowing === null && filesIn().length === 0,
           'C1. a declared length over risk.uploadMaxBytes is refused before ' +
           'a byte is read', JSON.stringify([c1, declared.readableFlowing]));
@@ -392,8 +397,10 @@ async function partC(t) {
     'application/octet-stream', null), apiDoor());
   const c2b = await riskUpload.receiveForm(multipart(denyFields([
     { name: 'file', filename: 'big.txt', data: big }])), formDoor());
-  t.check(c2.status === 413 && c2.code === 'STS-RISK-0028' &&
-          c2b.status === 413 && c2b.code === 'STS-RISK-0028' &&
+  t.check(c2.status === HttpStatus.CONTENT_TOO_LARGE && c2
+    .code === 'STS-RISK-0028' &&
+          c2b.status === HttpStatus.CONTENT_TOO_LARGE && c2b
+            .code === 'STS-RISK-0028' &&
           (await drained()).length === 0,
           'C2. an undeclared body, and a form\'s file, are stopped where ' +
           'they ' +
@@ -407,8 +414,8 @@ async function partC(t) {
   const c3 = await full.receiveRaw(apiRequest(Buffer.from(listOf(5, 'C3')), {
     dataset: 'iplist.operator-deny', format: 'ip-list', realm: 'default' }),
     apiDoor());
-  t.check(c3.status === 507 && c3.code === 'STS-RISK-0029' &&
-          filesIn().length === 0,
+  t.check(c3.status === HttpStatus.INSUFFICIENT_STORAGE &&
+          c3.code === 'STS-RISK-0029' && filesIn().length === 0,
           'C3. an upload the directory has no room for is refused before a ' +
           'byte is read', JSON.stringify(c3));
   log.debug("Leaving partC().");
@@ -426,8 +433,10 @@ async function partD(t) {
     { name: 'format', value: 'ip-list' }, file,
     { name: 'csrf_token', value: websecurity.tokenFor(SESSION) }]),
     formDoor());
-  t.check(wrong.status === 403 && wrong.code === 'STS-ADMIN-0005' &&
-          late.status === 403 && late.code === 'STS-ADMIN-0005' &&
+  t.check(wrong.status === HttpStatus.FORBIDDEN && wrong
+    .code === 'STS-ADMIN-0005' &&
+          late.status === HttpStatus.FORBIDDEN && late
+            .code === 'STS-ADMIN-0005' &&
           (await drained()).length === 0,
           'D1. a wrong CSRF token, and a token that comes after the file, ' +
           'are ' +
@@ -439,9 +448,12 @@ async function partD(t) {
   const twice = await riskUpload.receiveForm(multipart(denyFields([file,
     { name: 'file2', filename: 'b.txt', data: listOf(5, 'D2') }])),
     formDoor());
-  t.check(after.status === 400 && after.code === 'STS-RISK-0031' &&
-          none.status === 400 && /no file/.test(none.body.errors[0]) &&
-          twice.status === 400 && twice.code === 'STS-RISK-0031' &&
+  t.check(after.status === HttpStatus.BAD_REQUEST && after
+    .code === 'STS-RISK-0031' &&
+          none.status === HttpStatus.BAD_REQUEST && /no file/.test(none.body
+            .errors[0]) &&
+          twice.status === HttpStatus.BAD_REQUEST && twice
+            .code === 'STS-RISK-0031' &&
           (await drained()).length === 0,
           'D2. a field after the file, a form with no file, and a second ' +
           'file are refused, and nothing is kept',
@@ -450,7 +462,8 @@ async function partD(t) {
     { name: 'csrf_token', value: websecurity.tokenFor(SESSION) },
     { name: 'dataset', value: 'iplist.tor-exit' },
     { name: 'format', value: 'ip-list' }, file]), formDoor());
-  t.check(noTerms.status === 400 && noTerms.code === 'STS-RISK-0014' &&
+  t.check(noTerms.status === HttpStatus.BAD_REQUEST && noTerms
+    .code === 'STS-RISK-0014' &&
           (await drained()).length === 0,
           'D3. a provider whose terms nobody accepted is refused before the ' +
           'file is written', JSON.stringify(noTerms.body));
@@ -472,9 +485,12 @@ async function partE(t) {
   const e3 = await riskUpload.receiveRaw(apiRequest(Buffer.alloc(0), {
     dataset: 'iplist.operator-deny', format: 'ip-list', realm: 'default' }),
     apiDoor());
-  t.check(e1.status === 415 && e1.code === 'STS-RISK-0031' &&
-          e2.status === 400 && /colour/.test(e2.body.errors[0]) &&
-          e3.status === 400 && /empty/.test(e3.body.errors[0]) &&
+  t.check(e1.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE && e1
+    .code === 'STS-RISK-0031' &&
+          e2.status === HttpStatus.BAD_REQUEST && /colour/.test(e2.body
+            .errors[0]) &&
+          e3.status === HttpStatus.BAD_REQUEST && /empty/.test(e3.body
+            .errors[0]) &&
           (await drained()).length === 0,
           'E1. the API refuses a body type it does not take, a parameter it ' +
           'does not know, and an empty file',

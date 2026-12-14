@@ -80,6 +80,7 @@ import realms = require('../common/realms');
 import errorCodes = require('../common/error_codes');
 import stsCrypto = require('../common/crypto');
 import Sentence = require('../common/sentence');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -568,7 +569,8 @@ class CertificateHandoff {
                'certificate sign-in handoff was named' +
                (this.enabled() ? '' : ' (certSignIn.handoff is off)') + '.');
       codes.mark(res, 'STS-TLS-0074');
-      this.refuse(res, 400, 'This certificate sign-in link has expired or ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST,
+                  'This certificate sign-in link has expired or ' +
         'was already used. Go back to the sign-in screen and choose the ' +
         'certificate again.');
       log.debug("Leaving CertificateHandoff.continueHandoff(). No handoff.");
@@ -584,7 +586,8 @@ class CertificateHandoff {
                'arrived without the sign-on session of the browser that ' +
                'started it.');
       codes.mark(res, 'STS-TLS-0075');
-      this.refuse(res, 403, 'This certificate sign-in was started in ' +
+      this.refuse(res, HttpStatus.FORBIDDEN,
+                  'This certificate sign-in was started in ' +
         'another browser, or this browser\'s sign-in cookie does not reach ' +
         'this address. Start again from the sign-in screen in this browser.');
       log.debug("Leaving CertificateHandoff.continueHandoff(). Another " +
@@ -622,7 +625,7 @@ class CertificateHandoff {
     res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
     log.debug("Leaving CertificateHandoff.continueHandoff(). " +
               (result.ok ? 'Presented.' : 'Refused.'));
-    res.redirect(303, back);
+    res.redirect(HttpStatus.SEE_OTHER, back);
   }
 
   /**
@@ -643,14 +646,16 @@ class CertificateHandoff {
               id.slice(0, 8) + '.');
     if (this.fromEdge(req)) {
       codes.mark(res, 'STS-TLS-0094');
-      this.refuse(res, 403, 'A certificate is not accepted from this ' +
+      this.refuse(res, HttpStatus.FORBIDDEN,
+                  'A certificate is not accepted from this ' +
                             'address.');
       log.debug("Leaving CertificateHandoff.continueCrossHost(). An edge.");
       return;
     }
     if (String(req.method || '').toUpperCase() !== 'POST') {
       codes.mark(res, 'STS-TLS-0093');
-      this.refuse(res, 400, 'This certificate sign-in needs the proof from ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST,
+                  'This certificate sign-in needs the proof from ' +
                             'the sign-in screen.');
       log.debug("Leaving CertificateHandoff.continueCrossHost(). Not a POST.");
       return;
@@ -664,7 +669,8 @@ class CertificateHandoff {
       this.hashOf(proof), String(row.proofHash));
     if (!matches) {
       codes.mark(res, 'STS-TLS-0093');
-      this.refuse(res, 400, 'This certificate sign-in needs the proof from ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST,
+                  'This certificate sign-in needs the proof from ' +
                             'the sign-in screen.');
       log.debug("Leaving CertificateHandoff.continueCrossHost(). No proof.");
       return;
@@ -672,7 +678,8 @@ class CertificateHandoff {
     const claimId = this.claimIssued(id, row);
     if (!claimId) {
       codes.mark(res, 'STS-TLS-0074');
-      this.refuse(res, 400, 'This certificate sign-in link has expired or ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST,
+                  'This certificate sign-in link has expired or ' +
         'was already used. Go back to the sign-in screen and choose the ' +
         'certificate again.');
       log.debug("Leaving CertificateHandoff.continueCrossHost(). Claimed.");
@@ -692,7 +699,8 @@ class CertificateHandoff {
                                                  claimId: '' }));
       }
       codes.mark(res, 'STS-TLS-0074');
-      this.refuse(res, 400, 'This certificate sign-in could not be ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST,
+                  'This certificate sign-in could not be ' +
                             'completed. Go back to the sign-in screen.');
       log.debug("Leaving CertificateHandoff.continueCrossHost(). " +
                 "No barrier.");
@@ -700,7 +708,8 @@ class CertificateHandoff {
     }
     if (!this.stillClaimed(id, claimId)) {
       codes.mark(res, 'STS-TLS-0074');
-      this.refuse(res, 400, 'This certificate sign-in link has expired or ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST,
+                  'This certificate sign-in link has expired or ' +
                             'was already used.');
       log.debug("Leaving CertificateHandoff.continueCrossHost(). Lost.");
       return;
@@ -716,7 +725,8 @@ class CertificateHandoff {
     const claimed = this.stillClaimed(id, claimId);
     if (!claimed) {
       codes.mark(res, 'STS-TLS-0074');
-      this.refuse(res, 400, 'This certificate sign-in link has expired or ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST,
+                  'This certificate sign-in link has expired or ' +
                             'was already used.');
       log.debug("Leaving CertificateHandoff.continueCrossHost(). Lost.");
       return;
@@ -727,7 +737,7 @@ class CertificateHandoff {
         lastRefusal: holder ? String(holder.why || '') : ''
       }));
       codes.mark(res, (holder && holder.code) || 'STS-AUTHN-0463');
-      this.refuse(res, 400, String((holder && holder.why) ||
+      this.refuse(res, HttpStatus.BAD_REQUEST, String((holder && holder.why) ||
         'No verified client certificate arrived.'));
       log.debug("Leaving CertificateHandoff.continueCrossHost(). Refused.");
       return;
@@ -744,7 +754,8 @@ class CertificateHandoff {
     const again = this.stillClaimed(id, claimId);
     if (!again) {
       codes.mark(res, 'STS-TLS-0074');
-      this.refuse(res, 400, 'This certificate sign-in link has expired or ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST,
+                  'This certificate sign-in link has expired or ' +
                             'was already used.');
       log.debug("Leaving CertificateHandoff.continueCrossHost(). Lost.");
       return;
@@ -765,7 +776,8 @@ class CertificateHandoff {
         state: 'issued', claimId: '', result: null
       }));
       codes.mark(res, 'STS-TLS-0091');
-      this.refuse(res, 500, 'This name has no pinned public issuer.');
+      this.refuse(res, HttpStatus.INTERNAL_SERVER_ERROR,
+                  'This name has no pinned public issuer.');
       log.debug("Leaving CertificateHandoff.continueCrossHost(). No pin.");
       return;
     }
@@ -777,7 +789,7 @@ class CertificateHandoff {
     res.set({ 'Cache-Control': 'no-store',
               'Referrer-Policy': 'no-referrer' });
     log.debug("Leaving CertificateHandoff.continueCrossHost(). Presented.");
-    res.redirect(303, loc);
+    res.redirect(HttpStatus.SEE_OTHER, loc);
   }
 
   /**
@@ -959,14 +971,14 @@ class CertificateHandoff {
               'Referrer-Policy': 'no-referrer' });
     if (!this.originOk(req)) {
       codes.mark(res, 'STS-TLS-0097');
-      res.status(403).type('application/json')
+      res.status(HttpStatus.FORBIDDEN).type('application/json')
          .send(JSON.stringify({ ok: false }));
       log.debug("Leaving CertificateHandoff.holderName(). Origin.");
       return;
     }
     if (!this.csrfOk(req)) {
       codes.mark(res, 'STS-TLS-0097');
-      res.status(403).type('application/json')
+      res.status(HttpStatus.FORBIDDEN).type('application/json')
          .send(JSON.stringify({ ok: false }));
       log.debug("Leaving CertificateHandoff.holderName(). CSRF.");
       return;
@@ -981,7 +993,7 @@ class CertificateHandoff {
                            String(row.continuationHash));
     if (!fresh) {
       codes.mark(res, 'STS-TLS-0095');
-      res.status(400).type('application/json')
+      res.status(HttpStatus.BAD_REQUEST).type('application/json')
          .send(JSON.stringify({ ok: false }));
       log.debug("Leaving CertificateHandoff.holderName(). None.");
       return;
@@ -994,12 +1006,12 @@ class CertificateHandoff {
                'holder of a direct-name transfer was asked by a browser ' +
                'it was not made for.');
       codes.mark(res, 'STS-TLS-0098');
-      res.status(403).type('application/json')
+      res.status(HttpStatus.FORBIDDEN).type('application/json')
          .send(JSON.stringify({ ok: false }));
       log.debug("Leaving CertificateHandoff.holderName(). Another browser.");
       return;
     }
-    res.status(200).type('application/json')
+    res.status(HttpStatus.OK).type('application/json')
        .send(JSON.stringify({ name: String(row.username ||
          (row.result && row.result.username) || '') }));
     log.debug("Leaving CertificateHandoff.holderName().");
@@ -1021,14 +1033,14 @@ class CertificateHandoff {
               'Referrer-Policy': 'no-referrer' });
     if (!this.originOk(req)) {
       codes.mark(res, 'STS-TLS-0097');
-      res.status(403).type('application/json')
+      res.status(HttpStatus.FORBIDDEN).type('application/json')
          .send(JSON.stringify({ ok: false }));
       log.debug("Leaving CertificateHandoff.accept(). Origin.");
       return;
     }
     if (!this.csrfOk(req)) {
       codes.mark(res, 'STS-TLS-0097');
-      res.status(403).type('application/json')
+      res.status(HttpStatus.FORBIDDEN).type('application/json')
          .send(JSON.stringify({ ok: false }));
       log.debug("Leaving CertificateHandoff.accept(). CSRF.");
       return;
@@ -1042,7 +1054,7 @@ class CertificateHandoff {
                            String(row.continuationHash));
     if (!row || !matches) {
       codes.mark(res, 'STS-TLS-0095');
-      res.status(400).type('application/json')
+      res.status(HttpStatus.BAD_REQUEST).type('application/json')
          .send(JSON.stringify({ ok: false }));
       log.debug("Leaving CertificateHandoff.accept(). No continuation.");
       return;
@@ -1055,7 +1067,7 @@ class CertificateHandoff {
     const preview = this.resultFor(req, String(row.pendingId), id, false);
     if (!preview || !preview.ok) {
       codes.mark(res, 'STS-TLS-0074');
-      res.status(400).type('application/json')
+      res.status(HttpStatus.BAD_REQUEST).type('application/json')
          .send(JSON.stringify({ ok: false }));
       log.debug("Leaving CertificateHandoff.accept(). Not this browser.");
       return;
@@ -1075,7 +1087,7 @@ class CertificateHandoff {
     }
     if (!answering && !res.headersSent) {
       codes.mark(res, 'STS-TLS-0074');
-      res.status(400).type('application/json')
+      res.status(HttpStatus.BAD_REQUEST).type('application/json')
          .send(JSON.stringify({ ok: false }));
       log.debug("Leaving CertificateHandoff.accept(). No answer.");
       return;
@@ -1098,7 +1110,7 @@ class CertificateHandoff {
     log.debug("Entering CertificateHandoff.acceptTransfer().");
     if (row.sid === this.sessionIdOf(req)) {
       codes.mark(res, 'STS-TLS-0074');
-      res.status(403).type('application/json')
+      res.status(HttpStatus.FORBIDDEN).type('application/json')
          .send(JSON.stringify({ ok: false }));
       log.debug("Leaving CertificateHandoff.acceptTransfer(). Arrival row.");
       return;
@@ -1115,7 +1127,7 @@ class CertificateHandoff {
                'direct-name transfer was accepted by a browser it was not ' +
                'made for, or was minted for none.');
       codes.mark(res, 'STS-TLS-0098');
-      res.status(403).type('application/json')
+      res.status(HttpStatus.FORBIDDEN).type('application/json')
          .send(JSON.stringify({ ok: false }));
       log.debug("Leaving CertificateHandoff.acceptTransfer(). Another " +
                 "browser.");
@@ -1124,7 +1136,7 @@ class CertificateHandoff {
     const claimId = this.claimIssued(id, row);
     if (!claimId) {
       codes.mark(res, 'STS-TLS-0074');
-      res.status(400).type('application/json')
+      res.status(HttpStatus.BAD_REQUEST).type('application/json')
          .send(JSON.stringify({ ok: false }));
       log.debug("Leaving CertificateHandoff.acceptTransfer(). Claimed.");
       return;
@@ -1142,14 +1154,14 @@ class CertificateHandoff {
                                                  claimId: '' }));
       }
       codes.mark(res, 'STS-TLS-0074');
-      res.status(400).type('application/json')
+      res.status(HttpStatus.BAD_REQUEST).type('application/json')
          .send(JSON.stringify({ ok: false }));
       log.debug("Leaving CertificateHandoff.acceptTransfer(). No barrier.");
       return;
     }
     if (!this.stillClaimed(id, claimId)) {
       codes.mark(res, 'STS-TLS-0074');
-      res.status(400).type('application/json')
+      res.status(HttpStatus.BAD_REQUEST).type('application/json')
          .send(JSON.stringify({ ok: false }));
       log.debug("Leaving CertificateHandoff.acceptTransfer(). Lost.");
       return;
@@ -1170,7 +1182,7 @@ class CertificateHandoff {
     const again = this.stillClaimed(id, claimId);
     if (adopted && again) {
       store.set(id, Object.assign({}, again, { state: 'used' }));
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .send(JSON.stringify({ ok: true }));
       log.debug("Leaving CertificateHandoff.acceptTransfer(). Adopted.");
       return;
@@ -1180,7 +1192,7 @@ class CertificateHandoff {
                                                claimId: '' }));
     }
     codes.mark(res, 'STS-TLS-0074');
-    res.status(400).type('application/json')
+    res.status(HttpStatus.BAD_REQUEST).type('application/json')
        .send(JSON.stringify({ ok: false }));
     log.debug("Leaving CertificateHandoff.acceptTransfer(). Not adopted.");
   }

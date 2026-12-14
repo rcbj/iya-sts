@@ -5044,9 +5044,9 @@ function xmlCompositeKeyFor(keys, alg) {
     const material = stsCrypto.hkdf('sha384', secret, Buffer.alloc(0),
       'iya-sts xml composite key v1 ' + alg, 96);
     secret.fill(0);
-    const pair = pqJose.generateFromSeed(alg, material);
+    const pair = stsCrypto.generatePqJoseKeyFromSeed(alg, material);
     material.fill(0);
-    const publicJwk = pqJose.akpPublicJwk(alg, pair.pub);
+    const publicJwk = stsCrypto.akpPublicJwk(alg, pair.pub);
     publicJwk.kid = 'sts-xml-' + alg.toLowerCase() + '-' +
       stsCrypto.jwkThumbprint(publicJwk, { truncate: 16 });
     out = { alg: alg, privateKey: pair.priv, publicJwk: publicJwk };

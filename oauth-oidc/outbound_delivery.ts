@@ -83,6 +83,7 @@ import stsCrypto = require('../common/crypto');
 // This thread's identity (#364): a request worker is a thread of this
 // process, so the pid alone no longer tells two of them apart.
 import WorkerChannel = require('../common/worker_channel');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -589,10 +590,12 @@ class OutboundDelivery {
     };
     let answer = null;
     if (result.kind === 'status') {
-      answer = status === 400
+      answer = status === HttpStatus.BAD_REQUEST
         ? { code: c.status400, retry: false }
         : { code: c.status,
-            retry: status >= 500 || status === 408 || status === 429 };
+            retry: status >= HttpStatus.INTERNAL_SERVER_ERROR ||
+              status === HttpStatus.REQUEST_TIMEOUT ||
+                status === HttpStatus.TOO_MANY_REQUESTS };
     } else {
       const row = table[result.kind] || [c.network, true];
       answer = { code: row[0], retry: row[1] };

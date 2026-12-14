@@ -152,6 +152,7 @@ var log = bunyan.createLogger({
     }
   })()
 });
+const HttpStatus = require('../../common/http_status');
 
 // The scenario's person; each cast is `<this>-<tag>` (#482's rule).
 const USER = process.env.DELEGATION_USER || "bob_end_user";
@@ -259,7 +260,7 @@ async function adminCall(G, method, where, body) {
 async function adminOk(G, where, body, what) {
   log.debug("Entering adminOk(). " + where);
   const r = await adminCall(G, "POST", where, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving adminOk().");
   return r.json;
@@ -471,7 +472,8 @@ async function oidcSignIn(G, cast) {
     grant_type: "authorization_code", code: granted.code,
     redirect_uri: cast.redirectUri, code_verifier: granted.verifier,
     client_id: cast.webapp.identifier });
-  assert.strictEqual(r.status, 200, cast.webapp.identifier + "'s code " +
+  assert.strictEqual(r.status, HttpStatus.OK, cast.webapp.identifier +
+                     "'s code " +
                      "redeemed: " + r.text.slice(0, 400));
   assert.ok(r.json.id_token, "no ID Token: " + r.text.slice(0, 400));
   const jwks = await jwksOf(G);
@@ -524,7 +526,8 @@ async function derive(G, cast, tier, existing) {
     client: { key: tier.client.keyObject() },
     existing_access_token: existing,
     access_token: { access: rightsFor(cast, tier.next) } } });
-  assert.strictEqual(r.status, 200, tier.identifier + "'s derivation for " +
+  assert.strictEqual(r.status, HttpStatus.OK, tier.identifier +
+                     "'s derivation for " +
                      tier.next.identifier + " was refused: " +
                      String(r.text).slice(0, 400));
   assert.ok(r.json.access_token && r.json.access_token.value,
@@ -545,7 +548,8 @@ async function jwksOf(G) {
   log.debug("Entering jwksOf().");
   if (!G.jwks) {
     const r = await fetch(G.base + "/oauth2/jwks");
-    assert.strictEqual(r.status, 200, "GET /oauth2/jwks answered " + r.status);
+    assert.strictEqual(r.status, HttpStatus.OK, "GET /oauth2/jwks answered " + r
+      .status);
     G.jwks = await r.json();
   }
   log.debug("Leaving jwksOf().");
@@ -607,7 +611,8 @@ async function assertToken(G, cast, token, expect) {
     G.h.realmBase + "/gnap/introspect", { json: {
       access_token: value,
       resource_server: { key: expect.target.client.keyObject() } } });
-  assert.strictEqual(r.status, 200, what + ": introspection answered " +
+  assert.strictEqual(r.status, HttpStatus.OK, what +
+                     ": introspection answered " +
                      r.status + " " + String(r.text).slice(0, 300));
   const seen = r.json;
   assert.strictEqual(seen.active, true, what + " is not active at " +
@@ -724,7 +729,8 @@ async function grantRows(G) {
   const rows = [];
   for (let page = 1; page <= 200; page += 1) {
     const r = await adminCall(G, "GET", "/gnap?per=500&grantsPage=" + page);
-    assert.strictEqual(r.status, 200, "GET /admin-api/gnap answered " +
+    assert.strictEqual(r.status, HttpStatus.OK,
+                       "GET /admin-api/gnap answered " +
                        r.status + " " + r.text.slice(0, 300));
     const grants = r.json.grants || {};
     (grants.rows || []).forEach(function (one) {

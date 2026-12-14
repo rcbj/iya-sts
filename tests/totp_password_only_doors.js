@@ -41,6 +41,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'totp_password_only_doors',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -184,7 +185,7 @@ function childMain() {
                            { 'content-type': 'application/soap+xml' }, rst);
       // Ids and instants differ between any two responses; what is compared
       // is everything else.
-      return { accepted: r.status === 200 && /Assertion/.test(r.raw),
+      return { accepted: r.status === HttpStatus.OK && /Assertion/.test(r.raw),
                answer: r.status + ' ' + r.raw
                  .replace(/(uuid|urn:uuid):[0-9a-f-]+/gi, 'ID')
                  .replace(/_[0-9a-f]{16,}/gi, 'ID')
@@ -194,12 +195,14 @@ function childMain() {
       const r = await send(port, 'GET', '/scim/v2/Users?count=1',
         { authorization: basic(who, password),
           accept: 'application/scim+json' });
-      return { accepted: r.status !== 401, answer: r.status + ' ' + r.raw };
+      return { accepted: r.status !== HttpStatus.UNAUTHORIZED, answer: r
+        .status + ' ' + r.raw };
     };
     const ssf = async function (who, password) {
       const r = await send(port, 'GET', '/ssf/stream',
         { authorization: basic(who, password) });
-      return { accepted: r.status !== 401, answer: r.status + ' ' + r.raw };
+      return { accepted: r.status !== HttpStatus.UNAUTHORIZED, answer: r
+        .status + ' ' + r.raw };
     };
     // A body that is not a certificate request: an authenticated caller is
     // answered 400 about the body, an unauthenticated one 401 before it is
@@ -211,7 +214,8 @@ function childMain() {
         { authorization: basic(who, password),
           'content-type': 'application/pkcs10' },
         'not-a-certificate-request');
-      return { accepted: r.status === 400, answer: r.status + ' ' + r.raw };
+      return { accepted: r.status === HttpStatus.BAD_REQUEST, answer: r.status +
+        ' ' + r.raw };
     };
     const DOOR = { ldap: ldapBind, wstrust: wsTrust, scim: scim, ssf: ssf,
                    est: est };
@@ -290,7 +294,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   TD_ROOT: ROOT, TD_OUT: out,
                                   // The listener is minted at start, before

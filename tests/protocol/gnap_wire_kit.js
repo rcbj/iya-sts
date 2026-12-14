@@ -29,6 +29,7 @@
 const assert = require("assert");
 const gnap = require("./gnap_client.js");
 const flowLib = require("./gnap_flow.js");
+const HttpStatus = require('../../common/http_status');
 
 function gnapKit(K) {
   const log = K.log;
@@ -116,7 +117,8 @@ function gnapKit(K) {
     log.debug("Entering runJob(). " + job);
     const r = await K.send(K.rb(id) + "/admin-api/scheduler/run",
                            { json: { job: job, realm: id } });
-    assert.ok((r.status === 200 || r.status === 202) && r.json && r.json.ok,
+    assert.ok((r.status === HttpStatus.OK || r
+      .status === HttpStatus.ACCEPTED) && r.json && r.json.ok,
               job + " did not run: " + K.shown(r));
     let detail = null;
     for (let i = 0; i < 150; i += 1) {

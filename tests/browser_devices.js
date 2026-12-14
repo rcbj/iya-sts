@@ -41,6 +41,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'browser_devices',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -166,7 +167,8 @@ function childMain() {
     // "Remember this browser" box ticked or not.
     const passwordStep = async function (b, start, username, remember) {
       let at = await b.go('GET', start);
-      for (let i = 0; i < 4 && at.status >= 300 && at.status < 400 &&
+      for (let i = 0; i < 4 && at.status >= HttpStatus.MULTIPLE_CHOICES && at
+        .status < HttpStatus.BAD_REQUEST &&
            !/\/authn\/login\?/.test(String(at.headers.location || ''));
            i++) {
         at = await b.go('GET', pathOf(at.headers.location));
@@ -196,7 +198,7 @@ function childMain() {
     // to its act, whose answer is read as the form's was — a redirect as
     // its 303, the cookies it set as `setCookie`.
     const asksCode = function (answer) {
-      return answer.status === 200 && !!answer.view &&
+      return answer.status === HttpStatus.OK && !!answer.view &&
              answer.view.page === 'totp';
     };
     const codeStep = async function (b, answer, step) {
@@ -321,7 +323,8 @@ function childMain() {
     const b1f = withCookie(CHROME, gen2Cookie);
     const third = await passwordStep(b1f, authorizeAt, 'bd-alice', false);
     let landed = third.answer;
-    for (let i = 0; i < 5 && landed.status >= 300 && landed.status < 400 &&
+    for (let i = 0; i < 5 && landed.status >= HttpStatus.MULTIPLE_CHOICES &&
+         landed.status < HttpStatus.BAD_REQUEST &&
          !urls.isAt(String(landed.headers.location || ''), REDIRECT); i++) {
       landed = await b1f.go('GET', pathOf(landed.headers.location));
     }
@@ -467,7 +470,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', RD_ROOT: ROOT, RD_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

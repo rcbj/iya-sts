@@ -61,6 +61,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const facts = require("./service_facts.js");
 const xmldsig = require("./saml_xmldsig.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -252,7 +253,8 @@ async function hop(cookies, url, options) {
   if (cookies) {
     cookies.take(r);
   }
-  const body = r.status >= 300 && r.status < 400 ? "" : await r.text();
+  const body = r.status >= HttpStatus.MULTIPLE_CHOICES && r
+    .status < HttpStatus.BAD_REQUEST ? "" : await r.text();
   log.debug("Leaving hop(). " + r.status);
   return { status: r.status, headers: r.headers, body: body, url: url,
            location: r.headers.get("location") || "" };
@@ -360,7 +362,8 @@ async function toTheDoor(cookies, startUrl) {
   log.debug("Entering toTheDoor(). " + startUrl);
   let r = await hop(cookies, startUrl);
   for (let step = 0; step < 24; step += 1) {
-    if (r.status >= 300 && r.status < 400 && r.location) {
+    if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+      .status < HttpStatus.BAD_REQUEST && r.location) {
       const next = new URL(r.location, r.url).toString();
       if (isAcs(next)) {
         log.debug("Leaving toTheDoor(). A redirect to the ACS.");
@@ -379,7 +382,7 @@ async function toTheDoor(cookies, startUrl) {
       r = await hop(cookies, next);
       continue;
     }
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       break;
     }
     const forms = formsIn(r.body);
@@ -439,7 +442,8 @@ async function realmSignIn(relationship) {
   let r = door.method === "GET" ? await hop(browser, door.url)
                                 : await postForm(browser, door.url,
                                                  door.fields);
-  for (let i = 0; i < 4 && r.status >= 300 && r.status < 400; i += 1) {
+  for (let i = 0; i < 4 && r.status >= HttpStatus.MULTIPLE_CHOICES && r
+    .status < HttpStatus.BAD_REQUEST; i += 1) {
     r = await hop(browser, new URL(r.location, r.url).toString());
   }
   log.debug("Leaving realmSignIn(). " + r.status);
@@ -451,7 +455,7 @@ async function sessionsThrough(relationship) {
   log.debug("Entering sessionsThrough(). " + relationship);
   const r = await api(SP, "GET", "/users?user=" +
                                   encodeURIComponent(PERSON));
-  must(r.status === 200 && r.body, "GET /users answered " + r.status);
+  must(r.status === HttpStatus.OK && r.body, "GET /users answered " + r.status);
   const sessions = (Array.isArray(r.body.sessions) ? r.body.sessions : [])
     .filter(function (s) {
       return /^federated\b/.test(String(s.amr || "")) && !s.expired;
@@ -468,7 +472,7 @@ async function liveIn(browser) {
   const r = await hop(browser, realmBase(SP) + "/logout",
                       { headers: { accept: "application/json" } });
   log.debug("Leaving liveIn(). " + r.status);
-  return r.status === 200;
+  return r.status === HttpStatus.OK;
 }
 
 function b64uJson(value) {
@@ -528,7 +532,7 @@ async function ensureRealm(id) {
   log.debug("Entering ensureRealm(). " + id);
   const made = await api(null, "POST", "/realms/create",
                          { id: id, domain: id + ".example.net", name: id });
-  must(made.status === 200 ||
+  must(made.status === HttpStatus.OK ||
        /already/i.test(JSON.stringify(made.body || made.text)),
        "creating the realm " + id + " answered " + made.status);
   log.debug("Leaving ensureRealm().");
@@ -551,7 +555,7 @@ async function createPerson(realm, withPassword) {
     payload.password = ownPassword.temporaryFor(PASSWORD);
   }
   const r = await api(realm, "POST", "/users/create", payload);
-  must(r.status === 200 && r.body && r.body.ok,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok,
        "creating " + PERSON + " in " + realm + " answered " + r.status + " " +
        r.text.slice(0, 300));
   if (withPassword) {
@@ -569,7 +573,7 @@ async function createApplication(realm, identifier, protocols, fields) {
   const r = await api(realm, "POST", "/applications/create",
     { identifier: identifier, name: "signout " + identifier,
       protocols: protocols, fields: fields });
-  must(r.status === 200 && r.body && r.body.ok,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok,
        "creating the application " + identifier + " answered " + r.status +
        " " + r.text.slice(0, 300));
   log.debug("Leaving createApplication().");
@@ -587,7 +591,7 @@ async function createRelationship(id, protocol, peer, settings) {
   log.debug("Entering createRelationship(). " + id);
   const made = await api(SP, "POST", "/federation/create",
     { id: id, role: "service-provider", protocol: protocol, peer: peer });
-  must(made.status === 200 && made.body && made.body.ok,
+  must(made.status === HttpStatus.OK && made.body && made.body.ok,
        "creating " + id + " answered " + made.status + " " +
        made.text.slice(0, 300));
   // THE PARTNERS HERE SIGN AND DO NOT ENCRYPT (#168): product mode refuses
@@ -598,17 +602,17 @@ async function createRelationship(id, protocol, peer, settings) {
   }
   for (const field of Object.keys(settings)) {
     const set = await setRel(id, field, settings[field]);
-    must(set.status === 200 && set.body && set.body.ok,
+    must(set.status === HttpStatus.OK && set.body && set.body.ok,
          "setting " + field + " on " + id + " answered " + set.status + " " +
          set.text.slice(0, 300));
   }
   const enabled = await api(SP, "POST", "/federation/enable", { id: id });
-  must(enabled.status === 200 && enabled.body && enabled.body.ok,
+  must(enabled.status === HttpStatus.OK && enabled.body && enabled.body.ok,
        "enabling " + id + " answered " + enabled.status + " " +
        enabled.text.slice(0, 300));
   const view = await api(SP, "GET", "/federation?relationship=" +
                                     encodeURIComponent(id));
-  must(view.status === 200 && view.body && view.body.found,
+  must(view.status === HttpStatus.OK && view.body && view.body.found,
        "reading " + id + " back answered " + view.status);
   log.debug("Leaving createRelationship().");
   return view.body;
@@ -619,7 +623,7 @@ async function link(relationship, subject) {
   const r = await api(SP, "POST", "/users/federation-link",
                       { user: PERSON, relationship: relationship,
                         subject: subject });
-  must(r.status === 200 && r.body && r.body.ok,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok,
        "linking " + PERSON + " through " + relationship + " answered " +
        r.status + " " + r.text.slice(0, 300));
   log.debug("Leaving link().");
@@ -673,7 +677,7 @@ async function setUp() {
   // --- SAML 2.0 to the IdP realm -------------------------------------------
   const samlMade = await api(SP, "POST", "/federation/create",
     { id: REL.saml, role: "service-provider", protocol: "saml2" });
-  must(samlMade.status === 200 && samlMade.body && samlMade.body.ok,
+  must(samlMade.status === HttpStatus.OK && samlMade.body && samlMade.body.ok,
        "creating the SAML relationship answered " + samlMade.status);
   let view = (await api(SP, "GET", "/federation?relationship=" +
                                    REL.saml)).body;
@@ -719,12 +723,13 @@ async function setUp() {
                                 ["fedSubjectPolicy", "pre-linked"],
                                 ["fedAllowUnencrypted", "TRUE"]]) {
     const set = await setRel(REL.saml, field, value);
-    must(set.status === 200 && set.body && set.body.ok,
+    must(set.status === HttpStatus.OK && set.body && set.body.ok,
          "setting " + field + " answered " + set.status + " " +
          set.text.slice(0, 200));
   }
   const on = await api(SP, "POST", "/federation/enable", { id: REL.saml });
-  must(on.status === 200 && on.body.ok, "enabling saml answered " + on.status);
+  must(on.status === HttpStatus.OK && on.body.ok, "enabling saml answered " + on
+    .status);
   await link(REL.saml, PERSON);
 
   // --- OIDC to the IdP realm (the front-channel shape) ---------------------
@@ -821,7 +826,7 @@ async function samlRealmToRealm(world) {
     .exec(idpPage.body) || [])[1] || "");
   await check("the IdP realm's own Single Logout offers a LogoutRequest to " +
               "this relationship's SingleLogoutService", async function () {
-    assert.strictEqual(idpPage.status, 200);
+    assert.strictEqual(idpPage.status, HttpStatus.OK);
     assert.ok(sloLink, squash(idpPage.body));
   });
   if (sloLink) {
@@ -829,7 +834,8 @@ async function samlRealmToRealm(world) {
     await check("the partner's signed LogoutRequest ends the federated " +
                 "session here and is answered with a signed LogoutResponse " +
                 "to the partner's SingleLogoutService", async function () {
-      assert.strictEqual(answered.status, 303, squash(answered.body));
+      assert.strictEqual(answered.status, HttpStatus.SEE_OTHER, squash(answered
+        .body));
       assert.ok(urls.isAt(answered.location, world.idpSlo),
                 answered.location);
       const said = messageIn(answered.location, "SAMLResponse");
@@ -842,7 +848,7 @@ async function samlRealmToRealm(world) {
     await check("the partner realm verifies the LogoutResponse's signature " +
                 "against this service provider's registered certificate",
                 async function () {
-      assert.strictEqual(received.status, 200, squash(received.body));
+      assert.strictEqual(received.status, HttpStatus.OK, squash(received.body));
       assert.ok(/verified/.test(received.body), squash(received.body));
     });
   }
@@ -857,7 +863,7 @@ async function samlRealmToRealm(world) {
   await check("/logout here ends the session and offers the partner a " +
               "signed LogoutRequest naming its SessionIndex",
               async function () {
-    assert.strictEqual(bye.status, 200);
+    assert.strictEqual(bye.status, HttpStatus.OK);
     assert.ok(toPartner, squash(bye.body));
     const sent = messageIn(toPartner, "SAMLRequest");
     assert.ok(sent.signed && /<samlp:SessionIndex>/.test(sent.xml),
@@ -869,7 +875,8 @@ async function samlRealmToRealm(world) {
     await check("the partner verifies it, ends its own session and answers " +
                 "with a LogoutResponse to this relationship's " +
                 "SingleLogoutService", async function () {
-      assert.strictEqual(atPartner.status, 303, squash(atPartner.body));
+      assert.strictEqual(atPartner.status, HttpStatus.SEE_OTHER,
+                         squash(atPartner.body));
       assert.ok(urls.isAt(atPartner.location, world.samlSlo),
                 atPartner.location);
     });
@@ -879,9 +886,10 @@ async function samlRealmToRealm(world) {
       await check("the partner's LogoutResponse is matched by InResponseTo " +
                   "and RelayState once, and refused the second time",
                   async function () {
-        assert.strictEqual(back.status, 200, squash(back.body));
+        assert.strictEqual(back.status, HttpStatus.OK, squash(back.body));
         assert.ok(/confirmed/.test(back.body), squash(back.body));
-        assert.strictEqual(again.status, 400, squash(again.body));
+        assert.strictEqual(again.status, HttpStatus.BAD_REQUEST, squash(again
+          .body));
       });
     }
   }
@@ -915,7 +923,8 @@ async function samlSignIn(world, sessionIndex, notOnOrAfter) {
   let r = await postForm(browser, world.samlTAcs,
                          { SAMLResponse: Buffer.from(response)
                              .toString("base64") });
-  for (let i = 0; i < 3 && r.status >= 300 && r.status < 400; i += 1) {
+  for (let i = 0; i < 3 && r.status >= HttpStatus.MULTIPLE_CHOICES && r
+    .status < HttpStatus.BAD_REQUEST; i += 1) {
     r = await hop(browser, new URL(r.location, r.url).toString());
   }
   log.debug("Leaving samlSignIn(). " + r.status);
@@ -974,7 +983,7 @@ async function samlPartnerWrittenHere(world) {
   for (const [what, url] of refusals) {
     const r = await hop(jar(), url);
     await check(what + ", and ends nothing", async function () {
-      assert.strictEqual(r.status, 403, squash(r.body));
+      assert.strictEqual(r.status, HttpStatus.FORBIDDEN, squash(r.body));
       assert.ok(await liveIn(signedIn.browser));
     });
   }
@@ -983,7 +992,8 @@ async function samlPartnerWrittenHere(world) {
   await check("an unknown SessionIndex is answered with a signed " +
               "LogoutResponse, Requester/UnknownPrincipal, and ends nothing",
               async function () {
-    assert.strictEqual(unknown.status, 303, squash(unknown.body));
+    assert.strictEqual(unknown.status, HttpStatus.SEE_OTHER, squash(unknown
+      .body));
     assert.ok(urls.isAt(unknown.location, PARTNER_SLO), unknown.location);
     const said = messageIn(unknown.location, "SAMLResponse");
     assert.ok(said.signed && said.codes.indexOf("Requester") >= 0 &&
@@ -996,7 +1006,8 @@ async function samlPartnerWrittenHere(world) {
   const accepted = await hop(jar(), valid);
   await check("a signed LogoutRequest naming the session ends it, answered " +
               "Success", async function () {
-    assert.strictEqual(accepted.status, 303, squash(accepted.body));
+    assert.strictEqual(accepted.status, HttpStatus.SEE_OTHER, squash(accepted
+      .body));
     assert.strictEqual(messageIn(accepted.location, "SAMLResponse")
       .codes[0], "Success");
     assert.ok(!(await liveIn(signedIn.browser)));
@@ -1004,7 +1015,8 @@ async function samlPartnerWrittenHere(world) {
   const replayed = await hop(jar(), valid);
   await check("the same LogoutRequest again is a replay, refused 403",
               async function () {
-    assert.strictEqual(replayed.status, 403, squash(replayed.body));
+    assert.strictEqual(replayed.status, HttpStatus.FORBIDDEN, squash(replayed
+      .body));
   });
 
   // SessionNotOnOrAfter.
@@ -1012,7 +1024,8 @@ async function samlPartnerWrittenHere(world) {
                                 xmldsig.iso(-3600000));
   await check("an assertion whose SessionNotOnOrAfter has passed starts no " +
               "session (401)", async function () {
-    assert.strictEqual(late.r.status, 401, squash(late.r.body));
+    assert.strictEqual(late.r.status, HttpStatus.UNAUTHORIZED, squash(late.r
+      .body));
     assert.ok(/already ended/.test(late.r.body), squash(late.r.body));
   });
   const skew = 30;
@@ -1050,7 +1063,8 @@ async function oidcSignIn(world, sid) {
   let r = await postForm(browser, world.oidcT.assertionConsumerService,
                          { id_token: idToken,
                            state: asked.searchParams.get("state") });
-  for (let i = 0; i < 3 && r.status >= 300 && r.status < 400; i += 1) {
+  for (let i = 0; i < 3 && r.status >= HttpStatus.MULTIPLE_CHOICES && r
+    .status < HttpStatus.BAD_REQUEST; i += 1) {
     r = await hop(browser, new URL(r.location, r.url).toString());
   }
   log.debug("Leaving oidcSignIn(). " + r.status);
@@ -1115,7 +1129,7 @@ async function oidcPartnerWrittenHere(world) {
     const r = await post(token);
     await check("Back-Channel Logout: " + what + " is refused 400 " +
                 "invalid_request, and ends nothing", async function () {
-      assert.strictEqual(r.status, 400, r.body);
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.body);
       assert.strictEqual(JSON.parse(r.body).error, "invalid_request");
       assert.ok(await liveIn(signedIn.browser));
     });
@@ -1126,10 +1140,10 @@ async function oidcPartnerWrittenHere(world) {
   await check("Back-Channel Logout: the partner's token ends the session " +
               "with that sid (200, no-store); the same jti again is refused " +
               "400", async function () {
-    assert.strictEqual(ended.status, 200, ended.body);
+    assert.strictEqual(ended.status, HttpStatus.OK, ended.body);
     assert.ok(/no-store/.test(String(ended.headers.get("cache-control"))));
     assert.ok(!(await liveIn(signedIn.browser)));
-    assert.strictEqual(replay.status, 400, replay.body);
+    assert.strictEqual(replay.status, HttpStatus.BAD_REQUEST, replay.body);
   });
 
   await setRel(REL.oidcT, "fedAcceptSignout", "FALSE");
@@ -1137,7 +1151,8 @@ async function oidcPartnerWrittenHere(world) {
   const refusedOff = await post(logoutToken(world, { sid: "sid-b-" + STAMP }));
   await check("with fedAcceptSignout off the partner's token is refused and " +
               "the session lives", async function () {
-    assert.strictEqual(refusedOff.status, 400, refusedOff.body);
+    assert.strictEqual(refusedOff.status, HttpStatus.BAD_REQUEST, refusedOff
+      .body);
     assert.ok(await liveIn(signedIn.browser));
   });
   await setRel(REL.oidcT, "fedAcceptSignout", "TRUE");
@@ -1148,8 +1163,10 @@ async function oidcPartnerWrittenHere(world) {
   await check("Front-Channel Logout without sid, or with an iss that is not " +
               "the partner, is refused 400 and ends nothing",
               async function () {
-    assert.strictEqual(noSid.status, 400, squash(noSid.body));
-    assert.strictEqual(wrongIss.status, 400, squash(wrongIss.body));
+    assert.strictEqual(noSid.status, HttpStatus.BAD_REQUEST, squash(noSid
+      .body));
+    assert.strictEqual(wrongIss.status, HttpStatus.BAD_REQUEST, squash(wrongIss
+      .body));
     assert.ok(await liveIn(signedIn.browser));
   });
   const front = await hop(null, fc + "?iss=" +
@@ -1157,7 +1174,7 @@ async function oidcPartnerWrittenHere(world) {
   await check("Front-Channel Logout with the partner's iss and sid ends the " +
               "session; only the partner's origin may frame the page, and " +
               "it runs no script", async function () {
-    assert.strictEqual(front.status, 200, squash(front.body));
+    assert.strictEqual(front.status, HttpStatus.OK, squash(front.body));
     const csp = String(front.headers.get("content-security-policy") || "");
     assert.ok(csp.indexOf("frame-ancestors " + PARTNER_OIDC) >= 0, csp);
     assert.ok(!/script-src 'self'/.test(csp) && !/<script/i.test(front.body),
@@ -1193,8 +1210,9 @@ async function oidcPartnerWrittenHere(world) {
     await check("the return from the partner's end_session_endpoint is " +
                 "matched once, and refused the second time",
                 async function () {
-      assert.strictEqual(first.status, 200, squash(first.body));
-      assert.strictEqual(second.status, 400, squash(second.body));
+      assert.strictEqual(first.status, HttpStatus.OK, squash(first.body));
+      assert.strictEqual(second.status, HttpStatus.BAD_REQUEST, squash(second
+        .body));
     });
   }
   log.debug("Leaving oidcPartnerWrittenHere().");
@@ -1225,7 +1243,7 @@ async function oidcFrontChannelRealmToRealm(world) {
     const loaded = await hop(null, frame);
     await check("loading it ends the federated session here",
                 async function () {
-      assert.strictEqual(loaded.status, 200, squash(loaded.body));
+      assert.strictEqual(loaded.status, HttpStatus.OK, squash(loaded.body));
       assert.ok(!(await liveIn(signedIn.browser)));
     });
   }
@@ -1249,7 +1267,8 @@ async function wsfedSignIn(world) {
   const browser = jar();
   let r = await postForm(browser, world.wsfedAcs,
                          { wa: "wsignin1.0", wresult: wresult });
-  for (let i = 0; i < 3 && r.status >= 300 && r.status < 400; i += 1) {
+  for (let i = 0; i < 3 && r.status >= HttpStatus.MULTIPLE_CHOICES && r
+    .status < HttpStatus.BAD_REQUEST; i += 1) {
     r = await hop(browser, new URL(r.location, r.url).toString());
   }
   log.debug("Leaving wsfedSignIn(). " + r.status);
@@ -1268,7 +1287,8 @@ async function wsfedPartnerWrittenHere(world) {
                                { wa: "wsignout1.0" });
   await check("a wsignout1.0 at the ACS is refused 400 and names the path " +
               "that consumes a sign-out", async function () {
-    assert.strictEqual(atAcs.status, 400, squash(atAcs.body));
+    assert.strictEqual(atAcs.status, HttpStatus.BAD_REQUEST, squash(atAcs
+      .body));
     assert.ok(atAcs.body.indexOf("/federation/slo/" + REL.wsfedT) >= 0,
               squash(atAcs.body));
     assert.ok(await liveIn(signedIn.browser));
@@ -1280,7 +1300,7 @@ async function wsfedPartnerWrittenHere(world) {
   });
   await check("wsignoutcleanup1.0 draws a confirmation with a real button " +
               "and no script, and ends nothing by itself", async function () {
-    assert.strictEqual(asked.status, 200, squash(asked.body));
+    assert.strictEqual(asked.status, HttpStatus.OK, squash(asked.body));
     assert.ok(form && /<button type="submit">/.test(asked.body));
     assert.ok(!/<script/i.test(asked.body));
     assert.ok(await liveIn(signedIn.browser));
@@ -1292,8 +1312,10 @@ async function wsfedPartnerWrittenHere(world) {
     await check("a POST with no confirmation, or the confirmation in " +
                 "another browser, is refused 403 and ends nothing",
                 async function () {
-      assert.strictEqual(noConfirm.status, 403, squash(noConfirm.body));
-      assert.strictEqual(otherBrowser.status, 403, squash(otherBrowser.body));
+      assert.strictEqual(noConfirm.status, HttpStatus.FORBIDDEN,
+                         squash(noConfirm.body));
+      assert.strictEqual(otherBrowser.status, HttpStatus.FORBIDDEN,
+                         squash(otherBrowser.body));
       assert.ok(await liveIn(signedIn.browser));
     });
     // The other browser SPENT the handle: draw the confirmation again.
@@ -1307,7 +1329,8 @@ async function wsfedPartnerWrittenHere(world) {
       : { status: 0, body: "" };
     await check("confirmed in the browser it was drawn for, the session " +
                 "ends", async function () {
-      assert.strictEqual(confirmed.status, 200, squash(confirmed.body));
+      assert.strictEqual(confirmed.status, HttpStatus.OK, squash(confirmed
+        .body));
       assert.ok(!(await liveIn(signedIn.browser)));
     });
   }
@@ -1324,7 +1347,8 @@ async function theEdges(world) {
                                   REL.saml11 + "?SAMLRequest=eA");
   await check("SAML 1.1 defines no sign-out: a message for it is refused " +
               "400 naming that", async function () {
-    assert.strictEqual(saml11.status, 400, squash(saml11.body));
+    assert.strictEqual(saml11.status, HttpStatus.BAD_REQUEST, squash(saml11
+      .body));
     assert.ok(/defines no sign-out/.test(saml11.body), squash(saml11.body));
     assert.ok(!world.saml11Endpoints.singleLogout);
   });
@@ -1332,7 +1356,8 @@ async function theEdges(world) {
   if (isProduct) {
     await check("product refuses fedRequireSignedLogout off",
                 async function () {
-      assert.ok(off.status === 400 || (off.body && off.body.ok === false),
+      assert.ok(off.status === HttpStatus.BAD_REQUEST || (off.body && off.body
+        .ok === false),
                 off.status + " " + off.text.slice(0, 200));
     });
   } else {
@@ -1341,8 +1366,9 @@ async function theEdges(world) {
     const r = await hop(jar(), logoutRequest(world, { sessionIndex: index }));
     await check("development with fedRequireSignedLogout off accepts an " +
                 "UNSIGNED LogoutRequest", async function () {
-      assert.ok(off.status === 200 && off.body.ok, off.text.slice(0, 200));
-      assert.strictEqual(r.status, 303, squash(r.body));
+      assert.ok(off.status === HttpStatus.OK && off.body.ok, off.text.slice(0,
+        200));
+      assert.strictEqual(r.status, HttpStatus.SEE_OTHER, squash(r.body));
       assert.ok(!(await liveIn(signedIn.browser)));
     });
     await setRel(REL.samlT, "fedRequireSignedLogout", "TRUE");
