@@ -50,7 +50,6 @@ class VcVerifierConfigPage {
     // as a link is split at the link, because a message carries no element
     // with an attribute.
     const t = ctx.t;
-    const format = json.format;
     const requested = json.requested;
     const query = json.dcqlQuery;
 

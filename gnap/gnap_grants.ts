@@ -380,14 +380,6 @@ class GnapGrants {
     return errorCodes.mark(out, code);
   }
 
-  private bool(value) {
-    const { log } = this.deps;
-    log.debug("Entering GnapGrants.bool().");
-    log.debug("Leaving GnapGrants.bool().");
-    return value === true ||
-           /^(true|1|yes)$/i.test(String(value == null ? '' : value));
-  }
-
   private csv(key) {
     const { log, config } = this.deps;
     log.debug("Entering GnapGrants.csv().");

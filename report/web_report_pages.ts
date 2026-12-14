@@ -248,10 +248,6 @@ function kindOf(spec: any): string {
   return spec && spec.type === 'number' ? 'number' : 'text';
 }
 
-function isEnumerated(fields: any[], fieldId: string): boolean {
-  return kindOf(fieldSpecOf(fields, fieldId)) === 'choice';
-}
-
 // The operators a row offers: the kind's, and on an anchoring first row
 // only those the field's index answers.
 function opsFor(spec: any, anchorRow: boolean): string[] {

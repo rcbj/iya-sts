@@ -367,7 +367,6 @@ const NAMEID_FORMATS = SamlModel.terms('saml2.nameIdFormat', 'advertised');
 // factors or a key alone was called PasswordProtectedTransport, including a TLS
 // client certificate, a Kerberos ticket, a federated sign-in and the
 // unauthenticated session. See that file's header.
-const AC_MULTIFACTOR = authnContext.AC_MULTIFACTOR;
 
 // A RequestedAuthnContext naming one of these is read as "a second factor is
 // required", and the sign-in screen is asked for one rather than the request
@@ -1815,7 +1814,8 @@ class Saml2Sso {
   // --- what a session says ---------------------------------------------------
   // The shape this file has always used — `{ classRef, multiFactor, hardwareKey
   // }` — over the one shared reading in `saml/authn_context.ts`. See the note
-  // above AC_MULTIFACTOR for why the reading moved and what it fixed.
+  // on how the End-User authenticated, near the top of this file, for why the
+  // reading moved and what it fixed.
   private authnContextFor(session) {
     const { authnContext } = this.deps;
     const { log } = this.deps.helpers;
@@ -4171,9 +4171,8 @@ class Saml2Sso {
     const { applications, errorCodes, gate, mode,
             returnAddress } = this.deps;
     const { beginAuthentication, notePresented, sessionOf } = this.deps.authn;
-    const { baseUrlOf, log } = this.deps.helpers;
+    const { log } = this.deps.helpers;
     log.debug("Entering Saml2Sso.unsolicitedSignOn().");
-    const base = baseUrlOf(req);
     const params: any = this.paramsOf(req);
     const scoped = this.entityIdFromSegment(req.params.sp);
     if (this.refusedUnregistered(res, scoped, UNSOLICITED_PATH + '/{sp}')) {
@@ -5755,7 +5754,6 @@ class Saml2Sso {
     const { endSession } = this.deps.authn;
     const { baseUrlOf, firstByLocal, log, logArtifact, textByLocal,
             xmlEscape } = this.deps.helpers;
-    const { decryptElement } = this.deps.saml2;
     const { DOMParser, XMLSerializer } = this.deps.xmldom;
     log.debug("Entering Saml2Sso.singleLogout(). method=" + req.method);
     const base = baseUrlOf(req);
@@ -5985,8 +5983,6 @@ class Saml2Sso {
                ((nameIdEl && nameIdEl.textContent) || '(nothing)') + '.');
     }
     const nameId = nameIdEl ? (nameIdEl.textContent || '').trim() : '';
-    const nameIdFormat = nameIdEl ?
-                         (nameIdEl.getAttribute('Format') || '') : '';
     const sessionIndex = textByLocal(root, 'SessionIndex');
     const idpEntityId = this.idpEntityId();
     const arrivedBy = req.method !== 'POST' ? BINDING_REDIRECT
@@ -6699,7 +6695,6 @@ class Saml2Sso {
   }
 
   private async serveMetadata(req, res) {
-    const { errorCodes } = this.deps;
     const { baseUrlOf, log } = this.deps.helpers;
     log.debug("Entering the SAML 2.0 metadata endpoint.");
     const base = baseUrlOf(req);

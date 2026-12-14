@@ -1026,12 +1026,11 @@ class WsFederation {
 
   // --- sign-in (13.2.1 -> 13.2.2) -------------------------------------------
   private signIn(req, res, params) {
-    const { applications, baseUrlOf, beginAuthentication, errorCodes, log, mode,
+    const { applications, beginAuthentication, errorCodes, log, mode,
             notePresented, returnAddress, sessionOf, xmlEscape,
             stepUpMarker } = this.deps;
     log.debug("Entering WsFederation.signIn(). wtrealm=" +
               (params.wtrealm || '(none)'));
-    const base = baseUrlOf(req);
 
     if (params.wreqptr) {
       log.debug("Leaving WsFederation.signIn(). wreqptr was used.");

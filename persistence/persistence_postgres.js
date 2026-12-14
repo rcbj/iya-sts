@@ -623,57 +623,6 @@ function deleteSessionIndexRow(client, realm, key) {
 // node that went away. A join purges older ones.
 const DEAD_NODE_RETENTION_MS = PersistenceProperties.DEAD_NODE_RETENTION_MS;
 
-// ---------------------------------------------------------------------------
-// THE DIRECTORY'S GENERATED LOOKUP COLUMNS (#349, schema version 13), each a
-// column definition spelt ONCE, for the CREATE TABLE and the ADD COLUMN that
-// brings an older table level. Every expression is IMMUTABLE — the database
-// refuses a generated column otherwise — and mirrors a rule of
-// `ldap/ldap_server.js`, which `persistence/directory_queries.js`'s header
-// states one by one:
-//
-//   * `parent_key`: `parentDn()` of the key, everything after the first comma
-//     (`normalizeDn()` splits on every comma, so this does too);
-//   * `rdn_value`: the first RDN's value — lower-cased, because the key is;
-//   * `name_keys`, `mail_keys`: the `uid` and `mail` values lower-cased, as a
-//     JSON array: `lower()` over the array's own JSON text, then read back as
-//     JSON, since a set-returning function is not allowed here;
-//   * `uuid_keys`: `entryUUID` and `stsEntryUuidAlias` the same way;
-//   * `class_keys`: the `objectClass` values the same way — how a GROUP
-//     placed under `ou=users` or `ou=devices` is found without a walk.
-// ---------------------------------------------------------------------------
-const LDAP_GENERATED = {
-  parent_key: 'parent_key text GENERATED ALWAYS AS (CASE WHEN ' +
-    'strpos(dn_key, \',\') > 0 THEN substr(dn_key, strpos(dn_key, \',\') ' +
-    '+ 1) ELSE \'\' END) STORED',
-  rdn_value: 'rdn_value text GENERATED ALWAYS AS (substr(split_part(dn_key, ' +
-    '\',\', 1), strpos(split_part(dn_key, \',\', 1), \'=\') + 1)) STORED',
-  // ---------------------------------------------------------------------
-  // THE VALUE LOOKUPS ARE WRITTEN BY THE SERVICE SINCE #391 PHASE 6, not
-  // generated: `attrs` is a sealed blob the database cannot read, so each
-  // is a JSON array of KEYED DIGESTS `persistence/directory_codec.js`
-  // computes beside the blob (or `<kind>\n<value>` where nothing seals).
-  // `value_keys` is `name=value` of the attributes `byAttribute()` asks
-  // for; `attr_names` the attribute NAMES, in the clear, for "who holds
-  // one".
-  // ---------------------------------------------------------------------
-  name_keys: 'name_keys jsonb NOT NULL DEFAULT \'[]\'::jsonb',
-  mail_keys: 'mail_keys jsonb NOT NULL DEFAULT \'[]\'::jsonb',
-  uuid_keys: 'uuid_keys jsonb NOT NULL DEFAULT \'[]\'::jsonb',
-  class_keys: 'class_keys jsonb NOT NULL DEFAULT \'[]\'::jsonb',
-  value_keys: 'value_keys jsonb NOT NULL DEFAULT \'[]\'::jsonb',
-  attr_names: 'attr_names jsonb NOT NULL DEFAULT \'[]\'::jsonb',
-  // ---------------------------------------------------------------------
-  // `dek_keys` (#623, schema version 17): the DATA KEYS the entry holds
-  // values under, `{ "<dek id>": <values> }` — the blob's own key, and the
-  // key of every value sealed inside it (a TOTP secret, Kerberos keys, a
-  // client secret), which SQL cannot see. Written by the service beside the
-  // blob, as the lookups above are. NULL, and not '{}', is an entry written
-  // before the column existed: one whose keys are NOT KNOWN, which no count
-  // may read as "none" (see `indexSealed()`).
-  // ---------------------------------------------------------------------
-  dek_keys: 'dek_keys jsonb'
-};
-
 // The schema, created if it is not there. `IF NOT EXISTS` throughout rather
 // than a migration table, and that is a decision rather than laziness: this is
 // a mock identity service, the schema is seven tables, and a migration
@@ -2957,7 +2906,6 @@ function create(options) {
         throw e;
       });
     }).then(function (read) {
-      const now = read.now;
       const theirs = read.theirs;
       let base = null;
       try {

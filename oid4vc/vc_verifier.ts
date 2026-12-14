@@ -942,8 +942,7 @@ class VcVerifier {
   // Every other algorithm goes to the synchronous verifier above unchanged.
   // ---------------------------------------------------------------------------
   private async verifyIssuerSignatureAsync(token: unknown) {
-    const { log, jsonFromB64u, kidNamesKey, stsCrypto,
-            allSigningKeysAsync } = this.deps;
+    const { log, jsonFromB64u, kidNamesKey, stsCrypto } = this.deps;
     log.debug("Entering VcVerifier.verifyIssuerSignatureAsync().");
     let header: any = {};
     try {

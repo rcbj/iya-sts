@@ -4310,8 +4310,7 @@ class FederationSp {
   // ---------------------------------------------------------------------------
   private finishSignIn(req, res, record, result, mapped, decision) {
     const {
-      applications, authn, federation, errorCodes, log,
-      hasSubjectResolver
+      applications, authn, federation, errorCodes, log
     } = this.deps;
     log.debug("Entering FederationSp.finishSignIn(). " + decision.username);
     const username = decision.username;
@@ -5480,7 +5479,6 @@ class FederationSp {
                                clientCertificate): Promise<any> {
     const { fedHttp, log } = this.deps;
     log.debug("Entering FederationSp.fapiTokenRequestWith().");
-    const profile = FapiClient.profileOf(record);
     if (FapiClient.usesTlsClientAuth(record)) {
       form.client_id = String(record.fedClientId || '');
       log.debug("Leaving FederationSp.fapiTokenRequestWith(). " +
