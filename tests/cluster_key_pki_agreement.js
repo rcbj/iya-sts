@@ -1416,19 +1416,61 @@ async function run(t) {
     STS_KEYS_KEK_PROVIDER: process.env.STS_KEYS_KEK_PROVIDER,
     STS_KEYS_KEK_FILE: process.env.STS_KEYS_KEK_FILE,
     STS_CLUSTER_MODE: process.env.STS_CLUSTER_MODE,
-    STS_PERSISTENCE_MODE: process.env.STS_PERSISTENCE_MODE
+    STS_PERSISTENCE_MODE: process.env.STS_PERSISTENCE_MODE,
+    STS_SECRETS_ALLOW_LOCAL_SECRETS:
+      process.env.STS_SECRETS_ALLOW_LOCAL_SECRETS
   };
   // The environment layer and not `setOverride()`: all of these are
   // restart-only rows, which `tests/keystore.js` argues. The cluster mode is
   // what `keystore.arbitrates()` asks — `off` keeps a single node's upsert —
   // and it resolves only on a postgres store; no store is opened for it.
+  //
+  // mode() DOES NOT READ THAT SETTING, ONCE A FILE HAS GATED (#1381).
+  // `persistence.start()` calls `cluster.gate()`, and with the cluster off —
+  // development, or the ldif store `appconfig_persistence.js` opens — the
+  // resolution is `off` and `mode()` answers it for the rest of the process.
+  // This file then sets `STS_CLUSTER_MODE` and `arbitrates()` still says no,
+  // so every section that requires a cluster fails, starting at "two keystore
+  // instances, both on a store that can arbitrate", and a later read of a
+  // key set that was never agreed throws on `certB64`. Run alone, nothing
+  // has gated, `mode()` reads the setting, and the file passes. The same
+  // shape as `tests/keystore.js` forgetting keys another file already built.
+  //
+  // The gate below is that earlier file, so the failure happens when this
+  // file runs alone too. It runs only when this process is not already a
+  // member: an off gate starts no heartbeat, and `reset()` then drops the
+  // resolution that gate stored. A process that already holds a driver and
+  // a node id is left as it is — `reset()` would drop that membership.
+  // `reset()` also clears the variable a worker inherits its mode from,
+  // which `resolve()` prefers to the setting; it is put back in the
+  // finally, and stays unset while the sections run.
+  const cluster = require('../cluster/cluster');
+  const wasEnabled = cluster.enabled();
+  const savedInternal = {
+    STS_CLUSTER_INTERNAL_MODE: process.env.STS_CLUSTER_INTERNAL_MODE,
+    STS_CLUSTER_INTERNAL_NODE_ID: process.env.STS_CLUSTER_INTERNAL_NODE_ID,
+    STS_CLUSTER_INTERNAL_SERVICE_TOKEN:
+      process.env.STS_CLUSTER_INTERNAL_SERVICE_TOKEN
+  };
   process.env.STS_KEYS_SOURCE = 'persisted';
   process.env.STS_KEYS_KEK_PROVIDER = 'file';
   process.env.STS_SECRETS_ALLOW_LOCAL_SECRETS = 'true';
   process.env.STS_KEYS_KEK_FILE = kekFile;
   process.env.STS_CLUSTER_MODE = 'active-active';
   process.env.STS_PERSISTENCE_MODE = 'postgres';
+  let dropped = false;
   try {
+    if (!wasEnabled) {
+      delete process.env.STS_CLUSTER_INTERNAL_MODE;
+      process.env.STS_CLUSTER_MODE = 'off';
+      await cluster.gate(null);
+      process.env.STS_CLUSTER_MODE = 'active-active';
+      cluster.reset();
+      dropped = true;
+    }
+    t.equal(cluster.mode(), 'active-active',
+            'the mode arbitrates() reads is the setting this file set, ' +
+            'including where a gate had remembered off');
     await offSection(t, kek);
     await resealSection(t);
     await keysSection(t, kek);
@@ -1444,6 +1486,25 @@ async function run(t) {
     await revocationDurabilitySection(t);
     await spiffeSection(t);
   } finally {
+    // A gate that threw never reached reset(); drop its resolution too, and
+    // only where this file gated. A process that was already a member keeps
+    // the driver, the heartbeat and the resolution it had.
+    if (!wasEnabled && !dropped) {
+      try {
+        cluster.reset();
+      } catch (e) {
+        // The section already failed. A throw here would replace that
+        // failure with one about the reset.
+        log.debug("Caught in run(): " + ((e && e.message) || e));
+      }
+    }
+    Object.keys(savedInternal).forEach(function (name) {
+      if (savedInternal[name] === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = savedInternal[name];
+      }
+    });
     Object.keys(saved).forEach(function (name) {
       if (saved[name] === undefined) {
         delete process.env[name];
