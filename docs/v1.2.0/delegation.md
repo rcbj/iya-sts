@@ -52,6 +52,9 @@ kind of act, with `curl` wherever the protocol is HTTP.
 * [Refusals and troubleshooting](#refusals-and-troubleshooting)
 * [Watching it](#watching-it)
 
+**Six videos** show all of this on one configuration, token by token:
+[Delegation and impersonation, token by token](delegation-videos.md).
+
 ## At a glance
 
 | Protocol | Mechanism | Semantics | What the request presents | What is issued | Where the actor shows in the result |
@@ -1671,6 +1674,8 @@ describes the page's tables and
 
 ## Related
 
+* [Delegation and impersonation, token by token](delegation-videos.md):
+  six videos, one configuration, every protocol above.
 * [Authorization overview](authorization.md): every authorization decision
   this service makes, and where each is documented.
 * [XACML 3.0 and ALFA](xacml.md): the issuance policy these rules are part of.

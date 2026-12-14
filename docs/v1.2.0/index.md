@@ -199,7 +199,8 @@ publishes, its parameters and its answers ·
 reachable by a machine with an OAuth 2.0 access token ·
 [Delegation and impersonation](delegation.md): who may obtain a token about
 somebody else, the same controls for RFC 8693, WS-Trust, Kerberos and GNAP,
-the token types and claims, and a worked example of each.
+the token types and claims, and a worked example of each, with
+[six videos](delegation-videos.md) of one chain in every protocol.
 
 **Directory** — a user and an application, which belong to no protocol,
 then the policy they are held to, then how each is configured.
