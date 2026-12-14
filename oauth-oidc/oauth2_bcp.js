@@ -2127,6 +2127,11 @@ function maxTransactions() {
 // 'pkce:x' / 'nonce:x' -> record
 const transactions = realms.map({ persist: 'oauth2_bcp.transactions',
                                   retain: 'age',
+                                  // #1590 P2: a challenge or a nonce is
+                                  // used by the transaction that carried
+                                  // it, whatever became of that one.
+                                  independent: 'a PKCE challenge or a ' +
+                                    'nonce is used once it has been sent',
                                   // #333: the sweep's `forget`, ms.
                                   expiresAt: realms.expiryField('forget', 1) });
 

@@ -270,6 +270,9 @@ interface VcIssuerDeps {
  * seen used, per trust realm, each to its expiry; each is single-use.
  */
 const vciNonces = realms.map({ persist: 'vc_issuer.vciNonces', retain: 'age',
+                               // #1590 P2: issued and spent, never undone.
+                               independent: 'a c_nonce stands once issued ' +
+                                 'and is spent when a proof quotes it',
                                // #333: the value IS the expiry, ms.
                                expiresAt: realms.expiryField(null, 1) });
 

@@ -247,6 +247,10 @@ interface LimitAnswer {
 // limiter is for.
 const buckets = realms.sharedMap({ persist: 'security.rateLimitBuckets',
                                    retain: 'age',
+                                   // #1590 P2: an attempt is counted
+                                   // whether or not it then succeeds.
+                                   independent: 'an attempt counts ' +
+                                     'against its window when it is made',
                                    scope: 'shared',
                                    // #333: the window's `until`, ms.
                                    expiresAt: realms.expiryField('until',

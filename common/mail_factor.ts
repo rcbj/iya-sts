@@ -51,10 +51,18 @@ import audit = require('./audit');
 import authnPolicy = require('./authn_policy');
 import InstanceSlot = require('./instance_slot');
 import Classes = require('./domain_classes');
+import writeScope = require('../persistence/write_scope');
 
 const { log } = helpers;
 
 type Kind = 'code' | 'link';
+
+// THE FAILURE COUNT SURVIVES AN ABORTED SIGN-IN (#1590 P2). A wrong code
+// is counted by the attempt, not by the sign-in's outcome: a count put back
+// with a sign-in that failed later would hand an attacker who can make one
+// fail a fresh allowance (NIST SP 800-63B-4 section 3.2.2's limit).
+writeScope.declareIndependent('d', 'stsMailFactorFailures',
+  'a wrong emailed code or link is counted when it is presented');
 
 // The mechanism id in the authentication policy for each kind.
 const MECHANISM: Record<Kind, string> = {
@@ -554,7 +562,13 @@ class MailFactor {
              'off (NIST SP 800-63B-4 section 3.2.2).');
     this.clear(username, '', 'failure-limit', failures + ' consecutive ' +
                'failures, the limit');
-    this.write(username, 'stsMailFactorFailures', '');
+    // THE COUNT STAYS AT THE LIMIT (#1590 P2). It survives an abort of the
+    // sign-in that reached it (the declaration below `MECHANISM`), and the
+    // opt-in this clear removed does not: a rollback that puts the opt-in
+    // back leaves a count at the limit, so the next wrong code turns the
+    // factor off again rather than starting a fresh hundred. Opting in
+    // again is what resets it (`optIn()`).
+    this.write(username, 'stsMailFactorFailures', String(failures));
     // RISC `credential-compromise` (#231): a hundred wrong codes is somebody
     // other than the person trying to get in. The person is mailed below in
     // words of this factor's own, so the generic notice is not (`mailed`).

@@ -298,6 +298,8 @@ void mtls;
 // `expiresAt` (#333): a nonce lives `scim.digestNonceSeconds` from `at`.
 const digestNonces = realms.map({
   persist: 'scim.digestNonces',
+  // #1590 P2: a nonce handed out stands, whatever the answer.
+  independent: 'a Digest nonce stands once it has been handed out',
   retain: 'age',
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   expiresAt: function (row: any): number | null {
@@ -326,7 +328,10 @@ const digestNonces = realms.map({
 // it is written back whole through the store on every accepted count, which
 // is what journals it.
 const digestCounts = realms.map({ persist: 'scim.digestCounts',
-                                  retain: 'age' });
+                                  retain: 'age',
+                                  // #1590 P2: a count accepted is spent.
+                                  independent: 'a Digest nonce count is ' +
+                                    'spent when it is accepted' });
 import ScimProperties = require('./properties');
 const MAX_COUNTS_PER_NONCE = ScimProperties.MAX_COUNTS_PER_NONCE;
 
@@ -374,7 +379,10 @@ const hobaChallenges = realms.map({
     return at > 0 && ttlS > 0 ? at + ttlS * 1000 : null;
   }
 });
-const hobaSeen = realms.map({ persist: 'scim.hobaSeen', retain: 'age' });
+const hobaSeen = realms.map({ persist: 'scim.hobaSeen', retain: 'age',
+                              // #1590 P2: a seen signature stays seen.
+                              independent: 'a HOBA signature is spent ' +
+                                'when it is presented' });
 
 // ---------------------------------------------------------------------------
 // THE FOUR STORES ABOVE, DESCRIBED TO `/admin/caches` (#74, rule 3ap). Every
