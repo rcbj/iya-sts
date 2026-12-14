@@ -260,7 +260,8 @@ var config = {
     refreshTokenSigningAlg: "access-token",        // Refresh token signing: algorithm (alg)
     refreshTokenEncryptionAlg: "A256KW",           // Refresh token encryption: key management (alg)
     refreshTokenEncryptionEnc: "A256GCM",          // Refresh token encryption: content (enc)
-    refreshTokenEncryptionCurve: "P-256",          // Refresh token encryption: EC curve
+    refreshTokenEncryptionKeyBits: 3072,           // Refresh token encryption: RSA key size (bits)
+    refreshTokenEncryptionCurve: "P-384",          // Refresh token encryption: EC curve
     requireSignedRequestObject: false,             // Require a signed request object (RFC 9101)
     authorizationDetailsMaxEntries: 20,            // Most authorization_details entries in one request (RFC 9396)
     requestUriTimeoutMs: 5000,                     // request_uri fetch timeout (ms)
@@ -359,6 +360,8 @@ var config = {
     sqlDialect: "native",                                  // Cluster SQL dialect; restart to apply
     metricsTimeoutMs: 5000,                                // Database metrics statement timeout (ms)
     blockReportMs: 5000,                                   // Blocked event loop report threshold (ms)
+    atomicUnits: true,                                     // Roll back a failed operation as a whole
+    unitDependencyWaitMs: 5000,                            // Wait for an operation this one changed after (ms)
     poolSize: 0,                                           // Database connections per process; restart to apply
     poolWaitMs: 5000,                                      // Wait for a database connection (ms); restart to apply
     connectTimeoutMs: 5000,                                // Database connect timeout (ms); restart to apply
@@ -1195,6 +1198,7 @@ var config = {
     mdocAgeThresholds: "18,21",                                        // mdoc age-over thresholds
     mdocIssuingCountry: "US",                                          // mdoc issuing country
     mdocIssuingAuthority: "Iya STS",                                   // mdoc issuing authority
+    mdocSigningAlgorithm: "ES256",                                     // mdoc signature algorithm
     credentialCertificateHeader: "x5c",                                // Credential certificate header
     trustedListCertificateHeader: "x5c",                               // Trusted list certificate header
     trustedListTerritory: "",                                          // Trusted list scheme territory

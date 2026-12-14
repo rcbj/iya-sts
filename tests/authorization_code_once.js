@@ -323,8 +323,13 @@ function childMain() {
     const both = await Promise.all([redeem(code), redeem(code)]);
     const wins = both.filter(function (one) { return one
       .status === HttpStatus.OK; });
+    // The other is refused: invalid_grant, or — since #1590 P1, when the
+    // two wrote the code's records in an order that closes a cycle — rolled
+    // back as the operation begun later and answered 503, which a retry
+    // turns into the invalid_grant.
     note(wins.length === 1 && both.filter(function (one) {
-      return one.status === HttpStatus.BAD_REQUEST;
+      return one.status === HttpStatus.BAD_REQUEST ||
+        one.status === HttpStatus.SERVICE_UNAVAILABLE;
     }).length === 1, '7. two presentations at the same moment: exactly one ' +
          'is redeemed', both.map(tail).join(' | '));
 

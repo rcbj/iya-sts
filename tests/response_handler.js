@@ -96,7 +96,26 @@ function loadLeaf(base) {
     JSON.stringify(path.join(ROOT, 'tests', 'node_modules')) + ');\n';
   const wrapped = path.join(path.dirname(file), base + '.wrapped.js');
   fs.writeFileSync(wrapped, preamble + text);
-  const loaded = require(wrapped);
+  // config.js loads write_scope.js, which names a status. On a checkout
+  // that require looks for common/http_status.js, which only the image
+  // has. The leaf this run already compiled is the same file.
+  const statusJs = path.join(compileLeaves(), 'common', 'http_status.js');
+  const Module = require('module');
+  const orig = Module._resolveFilename;
+  Module._resolveFilename = function (request) {
+    const name = String(request);
+    if (name === '../common/http_status' || name === './http_status' ||
+        name.endsWith('/common/http_status')) {
+      return statusJs;
+    }
+    return orig.apply(this, arguments);
+  };
+  let loaded;
+  try {
+    loaded = require(wrapped);
+  } finally {
+    Module._resolveFilename = orig;
+  }
   log.debug("Leaving loadLeaf(). Compiled for this run.");
   return loaded;
 }

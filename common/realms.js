@@ -3467,6 +3467,17 @@ function holdMinted(handle, realmId, key, present, value) {
 // would leave the rows it removed standing in every other realm's store.
 function noteWriteIn(handle, realmId, key) {
   log.debug("Entering noteWriteIn().");
+  if (handle && !persistObserver && writeScope.active()) {
+    // NO STORE HOLDS MINTED ROWS HERE (memory, ldif), so nothing journals
+    // this write — and a unit of work still owns it (#1590 P1), or its abort
+    // would pass over the image `holdMinted()` kept. Released at once: no
+    // save will carry it, so the frame is the unit's until the unit ends.
+    const demand = String(handle) + '\u0000' +
+      String(realmId === undefined || realmId === null ? '' : realmId) +
+      '\u0000' + (key === undefined || key === null ? '' : String(key));
+    writeScope.wrote('m', demand);
+    writeScope.releaseKey('m', demand);
+  }
   if (!handle || !persistObserver) {
     log.debug("Leaving noteWriteIn().");
     return;
@@ -3896,12 +3907,14 @@ function map(options) {
   // ------------------------------------------------------------------------
   function viewOf(realmId, target) {
     log.debug("Entering viewOf().");
-    if (!handle || !persistObserver) {
+    if (!handle) {
       log.debug("Leaving viewOf().");
-      // Nothing is journalling this store, so there is nothing to wrap and the
-      // bare Map is both correct and cheaper. `realms.map()` with no `persist`
-      // is the ordinary case — the embedded directory is one — and it must not
-      // pay for a Proxy on every entry it holds.
+      // A store nothing persists, so there is nothing to wrap and the bare
+      // Map is both correct and cheaper. `realms.map()` with no `persist` is
+      // the ordinary case — the embedded directory is one — and it must not
+      // pay for a Proxy on every entry it holds. A PERSISTED store with no
+      // store open (memory, ldif) is wrapped since #1590 P1: a unit of work
+      // puts its rows back.
       return target;
     }
     const view = new Proxy(target, {

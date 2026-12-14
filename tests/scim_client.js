@@ -454,6 +454,18 @@ function startProvider(material, extraCa) {
   });
 }
 
+// close() on its own waits for a keep-alive socket to end, and the client
+// holds that socket open, so the process never exits and the job is killed
+// at its deadline after every assertion has already passed.
+function stopProvider(server) {
+  log.debug('Entering stopProvider().');
+  server.close();
+  if (typeof server.closeAllConnections === 'function') {
+    server.closeAllConnections();
+  }
+  log.debug('Leaving stopProvider().');
+}
+
 // ---------------------------------------------------------------------------
 // THE HARNESS.
 // ---------------------------------------------------------------------------
@@ -967,7 +979,7 @@ async function certificate(t, material, ca) {
             JSON.stringify(tested));
   } finally {
     sp.auth = 'basic';
-    server.close();
+    stopProvider(server);
     await act({ action: 'remove-client', id: id });
   }
   log.debug('Leaving certificate().');
@@ -1474,7 +1486,7 @@ async function uploaded(t, material, dir) {
   } finally {
     sp.auth = 'basic';
     sp.requireCert = false;
-    server.close();
+    stopProvider(server);
   }
   log.debug('Leaving uploaded().');
 }
@@ -1574,7 +1586,7 @@ async function run(t) {
   } finally {
     process.stdout.write = write;
     helpersLog.level(level);
-    server.close();
+    stopProvider(server);
     realms.remove(realm.id);
   }
   lines.forEach(function (line) {

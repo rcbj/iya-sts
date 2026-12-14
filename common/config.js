@@ -1030,6 +1030,26 @@ const VC_PQ_SIGNING_ALGS = algorithmRegistry.postQuantumJoseNames();
 // revision they come from (#2630): the passkey picker's notes read them here
 // rather than writing a number of their own.
 const PROVISIONAL_COSE = algorithmRegistry.provisionalCoseIds();
+// Their names, strongest first: the five of
+// draft-ietf-jose-pq-composite-sigs-07 since #2686.
+const PROVISIONAL_COMPOSITES = Object.keys(PROVISIONAL_COSE.ids);
+
+/**
+ * The passkey picker's note for a hybrid composite (#2630, #2686): its
+ * provisional COSE identifier and revision, read from the registry.
+ *
+ * @param name - the composite's JOSE name
+ * @param classical - its classical half, as a reader names it
+ * @returns the note
+ */
+function compositeNote(name, classical) {
+  log.debug("Entering compositeNote(). " + name);
+  const ml = name.replace(/-(ES256|ES384|Ed25519)$/, '');
+  log.debug("Leaving compositeNote().");
+  return 'COSE ' + PROVISIONAL_COSE.ids[name] + ' (provisional) · hybrid ' +
+    'post-quantum: ' + ml + ' and ' + classical + ', both verified (' +
+    PROVISIONAL_COSE.revision + ')';
+}
 
 // THE TLS 1.2 CIPHER SUITES THE PICKER OFFERS (#2546, 2026-12-09), each
 // [OpenSSL name, note], for `tls.ciphers` and every listener's copy. Every
@@ -1098,6 +1118,31 @@ const TLS12_CIPHERS = [
   ['AES256-GCM-SHA384', 'AES-256-GCM, RSA key transport · no forward ' +
     'secrecy; BCP 195 says SHOULD NOT · ' +
     'not in FAPI 2.0\'s list']
+];
+
+// THE SERVER CERTIFICATE ALGORITHMS THE PICKER OFFERS (#2681, 2026-12-12),
+// each [value, note], for `tls.certificateAlgorithms`: common/crypto.js's
+// TLS_CERTIFICATE_ALGORITHMS in its order (this file cannot require that
+// one; tests/tls_certificate_algorithms.js holds the two equal). The note
+// says who can be served the certificate.
+const TLS_CERTIFICATE_ALGORITHMS = [
+  ['rsa', 'RSA, of tls.selfSignedKeyBits bits · every client · the default'],
+  ['rsa-2048', 'RSA 2048 · every client'],
+  ['rsa-3072', 'RSA 3072 · every client · the 128-bit security size'],
+  ['rsa-4096', 'RSA 4096 · every client · slower handshakes'],
+  ['ec-p256', 'ECDSA P-256 (ecdsa_secp256r1_sha256) · nearly every client'],
+  ['ec-p384', 'ECDSA P-384 (ecdsa_secp384r1_sha384) · nearly every client ' +
+    '· CNSA 1.0\'s curve, as ES384 is'],
+  ['ec-p521', 'ECDSA P-521 (ecdsa_secp521r1_sha512) · fewer clients'],
+  ['ed25519', 'EdDSA Ed25519 (RFC 8410) · OpenSSL and Go clients, few ' +
+    'browsers'],
+  ['ed448', 'EdDSA Ed448 (RFC 8410) · few clients'],
+  ['ml-dsa-44', 'ML-DSA-44 (mldsa44, RFC 9881) · post-quantum · OpenSSL ' +
+    '3.5 clients, TLS 1.3 only'],
+  ['ml-dsa-65', 'ML-DSA-65 (mldsa65, RFC 9881) · post-quantum · OpenSSL ' +
+    '3.5 clients, TLS 1.3 only'],
+  ['ml-dsa-87', 'ML-DSA-87 (mldsa87, RFC 9881) · post-quantum, the CNSA 2.0 ' +
+    'level · OpenSSL 3.5 clients, TLS 1.3 only']
 ];
 
 // THE KEY-EXCHANGE GROUPS THE PICKER OFFERS (#2546, 2026-12-09), each
@@ -1191,7 +1236,8 @@ const SETTINGS = [
     description: 'HTTPS listeners beside the main port, bound on every node, ' +
                  'that answer every realm under its prefix: a JSON array of ' +
                  '{ "id", "port", "publicBaseUrl", "hostnames", ' +
-                 '"certificateFile", "privateKeyFile", "clientAuth", "tls" }. ' +
+                 '"certificateFile", "privateKeyFile", ' +
+                 '"certificateAlgorithms", "clientAuth", "tls" }. ' +
                  'id is lower-case letters, digits and hyphens; ' +
                  'publicBaseUrl the https origin its load balancer answers ' +
                  'under, which the URLs of every application advertised on ' +
@@ -1200,6 +1246,10 @@ const SETTINGS = [
                  'out); certificateFile and privateKeyFile an operator\'s ' +
                  'certificate (both or neither — without them the default ' +
                  'realm\'s certificate authority issues one and renews it); ' +
+                 'certificateAlgorithms the keys of the certificates it ' +
+                 'issues then, any of tls.certificateAlgorithms\' values ' +
+                 'with at most one RSA size and one ECDSA curve (ec-p256 ' +
+                 'when left out); ' +
                  'clientAuth none, optional (the default) or required, which ' +
                  'refuses a handshake without a client certificate chaining ' +
                  'to the truststore; tls the per-listener TLS settings by ' +
@@ -4174,14 +4224,15 @@ const SETTINGS = [
     // inverted.
     // The default's seven first, in its order (#1150, #2438), then the
     // rest in the order they had.
-    // THE TWO HYBRID COMPOSITES LAST (#2630), unticked: offered on the
+    // THE HYBRID COMPOSITES LAST (#2630, #2686), unticked: offered on the
     // picker for an administrator to tick and order, never requested by
     // default, because their COSE identifiers are still a draft's request.
+    // All five of draft-ietf-jose-pq-composite-sigs-07's since #2686, in
+    // the registry's order, read from it so a sixth cannot be missed here.
     csvValues: ['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44', 'ES384', 'EdDSA',
                 'ES256', 'RS256', 'ESP256', 'Ed25519', 'ESP384', 'ESP512',
                 'ES512', 'Ed448', 'ES256K', 'PS256', 'PS384', 'PS512',
-                'RS384', 'RS512', 'RS1', 'ML-DSA-87-ES384',
-                'ML-DSA-65-ES384'],
+                'RS384', 'RS512', 'RS1'].concat(PROVISIONAL_COMPOSITES),
     // AN ORDERED CHOICE (2026-10-01, rcbj: "explicitly choose, by
     // checkboxes, which algorithms are requested and an order of
     // preference"): the console draws a checkbox and an order number per
@@ -4197,8 +4248,8 @@ const SETTINGS = [
     selectAll: {
       onlyWhileOn: { 'webauthn.insecureAlgorithms': ['RS1'] },
       aloneWhileOn: { 'webauthn.pqcOnly': ['ML-DSA-87', 'ML-DSA-65',
-                                           'ML-DSA-44', 'ML-DSA-87-ES384',
-                                           'ML-DSA-65-ES384'] }
+                                           'ML-DSA-44']
+                                           .concat(PROVISIONAL_COMPOSITES) }
     },
     csvValueNotes: {
       'ML-DSA-44': 'COSE -48 · post-quantum, RFC 9964 (NIST category 2)',
@@ -4226,14 +4277,11 @@ const SETTINGS = [
            'webauthn.insecureAlgorithms is on (development only)',
       // The identifier is read from the registry, the one place a
       // provisional one is written (#2630).
-      'ML-DSA-87-ES384': 'COSE ' + PROVISIONAL_COSE.ids['ML-DSA-87-ES384'] +
-                         ' (provisional) · hybrid post-quantum: ML-DSA-87 ' +
-                         'and ECDSA P-384, both verified (' +
-                         PROVISIONAL_COSE.revision + ')',
-      'ML-DSA-65-ES384': 'COSE ' + PROVISIONAL_COSE.ids['ML-DSA-65-ES384'] +
-                         ' (provisional) · hybrid post-quantum: ML-DSA-65 ' +
-                         'and ECDSA P-384, both verified (' +
-                         PROVISIONAL_COSE.revision + ')'
+      'ML-DSA-87-ES384': compositeNote('ML-DSA-87-ES384', 'ECDSA P-384'),
+      'ML-DSA-65-ES384': compositeNote('ML-DSA-65-ES384', 'ECDSA P-384'),
+      'ML-DSA-65-ES256': compositeNote('ML-DSA-65-ES256', 'ECDSA P-256'),
+      'ML-DSA-44-ES256': compositeNote('ML-DSA-44-ES256', 'ECDSA P-256'),
+      'ML-DSA-44-Ed25519': compositeNote('ML-DSA-44-Ed25519', 'Ed25519')
     },
     description: '`pubKeyCredParams`, in preference order — the COSE ' +
                  'algorithms this service will accept a credential in. The ' +
@@ -4264,15 +4312,17 @@ const SETTINGS = [
                  'while `webauthn.insecureAlgorithms` is on (development ' +
                  'only); `webauthn.pqcOnly` narrows the list to its ' +
                  'post-quantum algorithms. ' +
-                 '**The hybrid composites `ML-DSA-87-ES384` and ' +
-                 '`ML-DSA-65-ES384`** (' + PROVISIONAL_COSE.revision +
-                 ', COSE ' + PROVISIONAL_COSE.ids['ML-DSA-87-ES384'] +
-                 ' and ' + PROVISIONAL_COSE.ids['ML-DSA-65-ES384'] +
+                 '**The five hybrid composites ' +
+                 PROVISIONAL_COMPOSITES.map(function (name) {
+                   return '`' + name + '` (' + PROVISIONAL_COSE.ids[name] +
+                     ')';
+                 }).join(', ') + '** (' + PROVISIONAL_COSE.revision +
                  ') are never requested by default and may be ticked: ' +
                  'a signature verifies only when its ML-DSA half and its ' +
-                 'ECDSA P-384 half both do. Their COSE identifiers are the ' +
-                 'draft\'s request and not yet assigned by IANA, and few ' +
-                 'authenticators make one yet.' },
+                 'classical half (ECDSA P-384, ECDSA P-256 or Ed25519) both ' +
+                 'do. Their COSE identifiers are the draft\'s request and ' +
+                 'not yet assigned by IANA, and few authenticators make one ' +
+                 'yet.' },
 
   // THE TWO ALGORITHM FLAGS (2026-10-01, rcbj). Per realm, like every
   // runtime row. `authn/webauthn_policy.ts` reads both.
@@ -4297,8 +4347,10 @@ const SETTINGS = [
     runtime: true,
     description: 'On requests ONLY the post-quantum passkey algorithms — RFC ' +
                  '9964\'s `ML-DSA-44` (-48), `ML-DSA-65` (-49) and ' +
-                 '`ML-DSA-87` (-50), and the hybrid composites ' +
-                 '`ML-DSA-87-ES384` and `ML-DSA-65-ES384` — whichever of ' +
+                 '`ML-DSA-87` (-50), and the five hybrid composites (' +
+                 PROVISIONAL_COMPOSITES.map(function (name) {
+                   return '`' + name + '`';
+                 }).join(', ') + ') — whichever of ' +
                  'them `webauthn.algorithms` names, and the three ML-DSA ' +
                  'where it names none. A new passkey must then be ' +
                  'post-quantum: one made with ' +
@@ -5302,11 +5354,18 @@ const SETTINGS = [
     ordered: true,
     description: 'The COSE algorithms this realm signs status-list CWTs and ' +
                  '`vc+cose` credentials with, in order. **Empty, the default, ' +
-                 'leaves what each use case does today.** A hybrid ' +
-                 '(`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) is signed with only ' +
-                 'where this list names it and `keys.postQuantumSigning` is ' +
-                 'on, and only by the VC API\'s hybrid `vc+cose` issuers: ' +
-                 'mdoc and the status-list CWTs never use one. Passkeys are ' +
+                 'leaves what each use case does today.** A hybrid (the ' +
+                 'five composites of ' + PROVISIONAL_COSE.revision + ', ' +
+                 PROVISIONAL_COMPOSITES.map(function (name) {
+                   return '`' + name + '`';
+                 }).join(', ') + ') is signed with only where ' +
+                 '`keys.postQuantumSigning` is on, and only where this list ' +
+                 'names it or, for a status-list CWT, where ' +
+                 '`oid4vci.credentialSigningAlgorithm` does: the CWT is ' +
+                 'signed in the credentials\' algorithm. The VC API\'s ' +
+                 'post-quantum `vc+cose` issuers (ML-DSA and the five ' +
+                 'composites) are offered only where this list names their ' +
+                 'algorithm. mdoc never uses a composite. Passkeys are ' +
                  'not governed here: see `webauthn.algorithms`.' },
   { key: 'cose.acceptedAlgorithms', group: 'Signing algorithms',
     label: 'COSE algorithms accepted',
@@ -11422,11 +11481,12 @@ const SETTINGS = [
   // (`signingKeyForAsync()`, `signJwsAsync()`, the CWT's
   // `statusListCwtAsync()`). ONE ALGORITHM SIGNS BOTH FORMS, so the list is
   // what both can sign: the status list's COSE table (`cose.status`), which
-  // is every classical asymmetric JWS algorithm and ML-DSA-44, -65 and -87
-  // (RFC 9964). SLH-DSA has no COSE identifier there, and a Status List
-  // Token is exempt from the hybrids (#2635, `vc_status_codec.ts`'s
-  // `cwtInput()`): an algorithm the CWT form could not sign would fail every
-  // resource server that asks for that form. The token's header names the
+  // is every classical asymmetric JWS algorithm, ML-DSA-44, -65 and -87
+  // (RFC 9964) and, since #2686, the five draft -07 composites at their
+  // provisional COSE numbers, which `vc_status_codec.ts`'s `cwtInput()`
+  // signs. SLH-DSA and the two -03 composites have no COSE identifier, and
+  // an algorithm the CWT form could not sign would fail every resource
+  // server that asks for that form, so they are not offered. The token's header names the
   // alg and the published kid of the key that signed it, which is in
   // /oauth2/jwks.
   { key: 'oauth2.accessTokenStatusListSigningAlg', group: 'OAuth 2.0 / OIDC',
@@ -11446,8 +11506,10 @@ const SETTINGS = [
                  'keys.postQuantumSigning on, and a resource server that ' +
                  'verifies them; with it off, or with keys.pqcOnly on for ' +
                  'RS256, the realm\'s default algorithm signs instead. ' +
-                 'SLH-DSA and the composite ML-DSA algorithms are not ' +
-                 'offered: the CWT form has no identifier for them. A ' +
+                 'The five composite ML-DSA algorithms with a COSE ' +
+                 'identifier are offered on the same terms; SLH-DSA and ' +
+                 'the other two composites are not: the CWT form has no ' +
+                 'identifier for them. A ' +
                  'changed choice takes effect at the next fetch.' },
 
   { key: 'oauth2.maxRevokedJtis', group: 'OAuth 2.0 / OIDC',
@@ -11583,6 +11645,12 @@ const SETTINGS = [
                  'A128GCMKW', 'A192GCMKW', 'A256GCMKW', 'dir']),
     // NO PBES2 (ASVS 5.0.0 11.4.4): the realm's secret is random, and
     // stretching it as a password would cost a PBKDF2 run at every refresh.
+    // CNSA 1.0 (#2712, rcbj 2026-12-12: the refresh token's encryption
+    // defaults follow the latest NSA-published minimums for classical
+    // algorithms). A256KW is AES-256 key wrap (RFC 3394), which is CNSA 1.0's
+    // symmetric algorithm at its required size, so the default already
+    // complied and stays. No post-quantum or hybrid default: ML-KEM and HPKE
+    // stay selectable, and rcbj moves the default when he decides to.
     // A256KW SINCE 2026-10-21 (#820, rcbj's decision; it was RSA-OAEP-256).
     // A refresh token is sealed by this realm to itself, so a public key
     // buys nothing; RSA cost a private-key decrypt and an encryption on the
@@ -11607,39 +11675,69 @@ const SETTINGS = [
                  'needs no key and changes nothing a client sees; ' +
                  'HPKE-10-KE (X-Wing) makes a refresh token captured today ' +
                  'safe against a future quantum adversary as well as a ' +
-                 'classical one.' },
+                 'classical one. A256KW, the default, is AES-256 key wrap, ' +
+                 'which meets CNSA 1.0; A128KW, A192KW and their GCM forms ' +
+                 'are below it. A named authorization server may carry its ' +
+                 'own (refresh_token_encryption_alg).' },
 
   { key: 'oauth2.refreshTokenEncryptionEnc', group: 'OAuth 2.0 / OIDC',
     label: 'Refresh token encryption: content (enc)',
     env: 'STS_OAUTH2_REFRESH_TOKEN_ENCRYPTION_ENC', type: 'enum',
     enumValues: ['A128GCM', 'A192GCM', 'A256GCM', 'A128CBC-HS256',
                  'A192CBC-HS384', 'A256CBC-HS512'],
+    // A256GCM is AES-256 in GCM, CNSA 1.0's content encryption at its
+    // required key size (#2712), so the default complies as it stands. The
+    // 128- and 192-bit choices stay offered for an operator who asks for
+    // them, and the description says they are below CNSA 1.0.
     dflt: 'A256GCM', runtime: true,
     // A CBC-HMAC value is held to crypto.allowCbcJwe (#1486).
     onlyWhile: 'allowsCbcJwe',
     onlyWhileValues: ['A128CBC-HS256', 'A192CBC-HS384', 'A256CBC-HS512'],
     description: 'The JWE content encryption algorithm for refresh tokens. ' +
+                 'A256GCM, the default, is AES-256, which CNSA 1.0 requires; ' +
+                 'the 128- and 192-bit choices are below it. A named ' +
+                 'authorization server may carry its own ' +
+                 '(refresh_token_encryption_enc). ' +
                  'Like the alg above, it is read on every issuance and a ' +
                  'change strands no token already issued.' },
 
   { key: 'oauth2.refreshTokenEncryptionKeyBits', group: 'OAuth 2.0 / OIDC',
     label: 'Refresh token encryption: RSA key size (bits)',
     env: 'STS_OAUTH2_REFRESH_TOKEN_ENCRYPTION_KEY_BITS', type: 'int',
-    dflt: strongerInProduct(3072, 2048), derived: true,
+    // 3072 IN EVERY MODE SINCE #2712 (rcbj, 2026-12-12: CNSA 1.0's RSA
+    // minimum). It was strongerInProduct(3072, 2048). 2048 stays selectable
+    // for an operator who sets it, and so that an override stored before the
+    // change still loads, but the description says it is below CNSA 1.0.
+    // NOTHING ALREADY ISSUED IS STRANDED: the key is made with the realm's
+    // key set and never regenerated because this changed, so a realm keeps
+    // the key it has until a rotation (`helpers.rotateRefreshTokenKeys()`),
+    // and a rotation RETIRES the old set, which still opens every token
+    // sealed under it for its grace. A development realm makes a new set at
+    // every start anyway.
+    dflt: 3072,
     min: 2048, max: 4096, step: 1024, runtime: true,
     description: 'The modulus of the RSA key each realm encrypts refresh ' +
-                 'tokens to under RSA-OAEP. Each realm has its own, made ' +
+                 'tokens to under RSA-OAEP. 3072 by default in every mode, ' +
+                 'CNSA 1.0\'s minimum; 2048 is still accepted and is below ' +
+                 'it. Each realm has its own, made ' +
                  'with its key set, so a change reaches keys made AFTER it ' +
                  'and never a key that exists — rotating the realm\'s keys ' +
-                 'is how to apply it.' },
+                 'is how to apply it, and a token sealed under the key it ' +
+                 'replaces still opens through the rotation\'s grace.' },
 
   { key: 'oauth2.refreshTokenEncryptionCurve', group: 'OAuth 2.0 / OIDC',
     label: 'Refresh token encryption: EC curve',
     env: 'STS_OAUTH2_REFRESH_TOKEN_ENCRYPTION_CURVE', type: 'enum',
-    enumValues: ['P-256', 'P-384', 'P-521'], dflt: 'P-256', runtime: true,
+    // P-384 SINCE #2712 (CNSA 1.0's ECDH curve; it was P-256). P-256 stays
+    // offered, for the key size's two reasons, and is described as below
+    // CNSA 1.0. The same argument holds: a realm's EC key is not remade
+    // because this changed.
+    enumValues: ['P-256', 'P-384', 'P-521'], dflt: 'P-384', runtime: true,
     description: 'The curve of the EC key each realm encrypts refresh tokens ' +
-                 'to under ECDH-ES. Like the key size, a change reaches keys ' +
-                 'made after it.' },
+                 'to under ECDH-ES. P-384 by default, CNSA 1.0\'s curve; ' +
+                 'P-256 is below it. Like the key size, a change reaches ' +
+                 'keys made after it, and a token sealed under the key a ' +
+                 'rotation replaces still opens through its grace.' },
 
   // RFC 9101, THE JWT-SECURED AUTHORIZATION REQUEST (2026-09-13). Eight rows
   // (ten since #35's two below; with RFC 9396's
@@ -14666,21 +14764,42 @@ const SETTINGS = [
     label: 'Server certificate algorithms', env: 'STS_TLS_CERT_ALGS',
     type: 'csv', dflt: 'rsa', runtime: false,
     restartReason: 'the certificates are issued when the listeners are bound',
-    // Mirrors tls/tls_server.js: rsa and common/crypto.js's ML_DSA_OIDS (the
-    // reader lower-cases).
-    csvValues: ['rsa', 'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'],
+    // Mirrors common/crypto.js's TLS_CERTIFICATE_ALGORITHMS (#2681), which
+    // tests/tls_certificate_algorithms.js holds equal to this list; the
+    // reader lower-cases. A CLOSED, ORDERED LIST drawn as the picker, with a
+    // note per value as tls.groups draws its own. tls/tls_server.js's write rule
+    // refuses two of one key type (STS-TLS-0103), and so does its start.
+    csvValues: TLS_CERTIFICATE_ALGORITHMS.map(function (row) {
+      return row[0];
+    }),
     ordered: true,
-    description: 'Which server certificates the main port and LDAPS present: ' +
-                 '"rsa" (the default), and any of ml-dsa-44, ml-dsa-65 and ' +
-                 'ml-dsa-87. MORE THAN ONE IS THE INTERESTING SETTING — ' +
-                 'OpenSSL 3.5 serves whichever certificate matches the ' +
-                 'signature algorithms the CLIENT offered, so ' +
-                 '"rsa,ml-dsa-65" answers an ordinary client with RSA and a ' +
-                 'post-quantum one with ML-DSA over the same port, which is ' +
-                 'exactly how a real migration is run. It is not the default ' +
-                 'because an ML-DSA certificate is refused by everything ' +
-                 'older than OpenSSL 3.5, including the openssl binary in ' +
-                 'these images.' },
+    csvValueNotes: TLS_CERTIFICATE_ALGORITHMS.reduce(function (notes, row) {
+      notes[row[0]] = row[1];
+      return notes;
+    }, {}),
+    description: 'Which server certificates the main port, LDAPS and the ' +
+                 'debugger\'s listener present, in order: "rsa" (the ' +
+                 'default; its size is tls.selfSignedKeyBits), rsa-2048, ' +
+                 'rsa-3072 or rsa-4096 (that size, whatever ' +
+                 'tls.selfSignedKeyBits says), ec-p256, ec-p384 or ec-p521 ' +
+                 '(ECDSA), ed25519 and ed448 (EdDSA), and ml-dsa-44, ' +
+                 'ml-dsa-65 and ml-dsa-87 (post-quantum, RFC 9881). Each is ' +
+                 'issued by this service\'s TLS Issuing CA. MORE THAN ONE IS ' +
+                 'THE INTERESTING SETTING — OpenSSL serves whichever ' +
+                 'certificate matches the signature algorithms the CLIENT ' +
+                 'offered, so "ec-p384,ml-dsa-87" answers an ordinary client ' +
+                 'with ECDSA P-384 and a post-quantum one with ML-DSA over ' +
+                 'the same port, which is how a migration is run. OpenSSL ' +
+                 'holds one certificate per key type, so a list may name at ' +
+                 'most one RSA size and at most one ECDSA curve; two stop ' +
+                 'the service (STS-TLS-0103). Not offered: SLH-DSA (OpenSSL ' +
+                 '3.5 has no TLS signature scheme for it), composite ML-DSA ' +
+                 '(OpenSSL cannot load a composite key on a listener, ' +
+                 'STS-PKI-0273), brainpool and DSA (left out by policy). ' +
+                 'The key exchange is the other half of a post-quantum ' +
+                 'connection and is tls.groups\'. ML-DSA is not the default ' +
+                 'because it is refused by everything older than OpenSSL ' +
+                 '3.5. Ignored while tls.certificateFile is set.' },
 
   { key: 'tls.certificateFile', group: 'TLS',
     label: 'Server certificate file', env: 'STS_TLS_CERT_FILE',
@@ -15523,8 +15642,8 @@ const SETTINGS = [
                  'bbs-2023 and is not affected. A credential already issued ' +
                  'keeps the algorithm it was signed with. ' +
                  'oid4vc.walletCompatibility refuses a post-quantum or ' +
-                 'composite one here. An mso_mdoc is signed with COSE ' +
-                 'ES256 (-7) or ESP256 (-9), not with this algorithm. ' +
+                 'composite one here. An mso_mdoc is signed with ' +
+                 'oid4vci.mdocSigningAlgorithm, not with this algorithm. ' +
                  'ES384 by default (2026-12-08, #2529): NSA\'s CNSA 1.0 names ECDSA P-384 as the classical signature; an install upgraded from 1.1 keeps RS256, written by the upgrade script.' },
 
   // AN mdoc's DOCUMENT TYPE AND NAMESPACE (#1862). The same values the
@@ -15585,6 +15704,45 @@ const SETTINGS = [
                  'and the issuing_authority element of every mdoc. A ' +
                  'wallet sign-in asks for this element, which is always ' +
                  'present.' },
+
+  // THE MSO's SIGNATURE ALGORITHM (#2687, rcbj 2026-12-12: "accept on, offer
+  // off"). A REALM SETTING, BECAUSE THAT IS HOW AN mdoc IS CONFIGURED: a realm
+  // has one `mso_mdoc` configuration (IdentityCredentialMdoc), and its
+  // document type, namespace, validity, country and authority are each an
+  // `oid4vci.mdoc*` row of the realm, so the algorithm is one more. ES256 by
+  // default, which is what every ISO/IEC 18013-5 wallet verifies; ML-DSA
+  // (RFC 9964) and the five composites of draft-ietf-jose-pq-composite-sigs-07
+  // are listed by none of 18013-5's tables, so naming one is an
+  // administrator's choice and a stock wallet will not verify the result.
+  // The enum is the registry's mdoc list, less the classical rows: the
+  // P-256 document signer signs ES256 and ESP256 both, and an offer may
+  // still choose -9.
+  { key: 'oid4vci.mdocSigningAlgorithm', group: 'OID4VCI',
+    label: 'mdoc signature algorithm',
+    env: 'OID4VCI_MDOC_SIGNING_ALGORITHM', type: 'enum',
+    enumValues: ['ES256'].concat(Object.keys(
+      algorithmRegistry.coseIdsByName('cose.mdoc')).filter(function (name) {
+      return algorithmRegistry.byId(name).pqc !== null;
+    })),
+    dflt: 'ES256', runtime: true,
+    description: 'The COSE algorithm the Mobile Security Object of an ' +
+                 'mso_mdoc this realm issues is signed with, and so the key ' +
+                 'its document signer holds. ES256 (-7) by default, the ' +
+                 'algorithm ISO/IEC 18013-5 wallets verify; an offer may ' +
+                 'still choose ESP256 (-9) under the same key. ML-DSA-44, ' +
+                 '-65 and -87 (RFC 9964, COSE -48 to -50) and the composites ' +
+                 'ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ' +
+                 'ML-DSA-44-ES256 and ML-DSA-44-Ed25519 ' +
+                 '(draft-ietf-jose-pq-composite-sigs-07, provisional COSE ' +
+                 '-57, -56, -55, -54 and -58) may be chosen: ISO/IEC 18013-5 ' +
+                 'lists none of them, so a stock wallet will not verify such ' +
+                 'an mdoc. A post-quantum choice is signed by a document ' +
+                 'signer of that key under a second, ML-DSA-87 Issuing ' +
+                 'Authority CA, published at GET /oid4vci/mdoc-iaca after ' +
+                 'the first; the metadata names it first, before -7 and -9, ' +
+                 'and the mdoc status list is signed in it too. Refused, and ' +
+                 'nothing signed in its place, while keys.postQuantumSigning ' +
+                 'is off or oid4vc.walletCompatibility is on.' },
 
   // `x5c` BY DEFAULT (2026-10-16): eudi-dev's wallet refused every
   // credential's Token Status List with "no key to verify the status list
@@ -23165,6 +23323,39 @@ const SETTINGS = [
                  'body with its realm) and the longest that finished in ' +
                  'the window (STS-STORE-0192). It is a diagnostic on a log ' +
                  'line and decides nothing. 0 turns the list off.' },
+
+  // ONE BUSINESS OPERATION AS ONE UNIT OF WORK (ASVS 5.0.0 2.3.3, #1590
+  // P1). `persistence/write_scope.js` and `cluster/cluster_barrier.js` read
+  // both where they decide a unit, so a change takes effect at the next
+  // operation. The switch is rcbj's Q9: on by default, and off restores the
+  // #2454 behaviour for one release, as an operator's way back. The wait
+  // is read directly: 0 is legal and means a unit never waits.
+  { key: 'persistence.atomicUnits', group: 'Persistence',
+    label: 'Roll back a failed operation as a whole',
+    env: 'STS_PERSISTENCE_ATOMIC_UNITS', type: 'bool', dflt: true,
+    runtime: true, perProcess: true,
+    description: 'Each HTTP request, LDAP operation and KDC exchange is ' +
+                 'one unit of work. When it fails (an exception, a 5xx ' +
+                 'answer, an LDAP or KDC failure) everything it changed in ' +
+                 'memory is put back, and the store is brought back to ' +
+                 'match; a refusal the operation chose (a 4xx) keeps what ' +
+                 'it wrote. An operation that changed what another, still ' +
+                 'running operation had changed waits for that one, and is ' +
+                 'put back and answered 503 with Retry-After when that one ' +
+                 'fails. Off restores the earlier behaviour, where only a ' +
+                 'value the store refused was put back, and is meant as a ' +
+                 'way back for one release.' },
+
+  { key: 'persistence.unitDependencyWaitMs', group: 'Persistence',
+    label: 'Wait for an operation this one changed after (ms)',
+    env: 'STS_PERSISTENCE_UNIT_DEPENDENCY_WAIT_MS', type: 'int',
+    dflt: 5000, min: 0, max: 120000, runtime: true, perProcess: true,
+    description: 'How long an operation that changed something another, ' +
+                 'still running operation had changed waits for that one ' +
+                 'to finish before it is answered. Past it, the operation ' +
+                 'is put back and answered 503 with Retry-After ' +
+                 '(STS-STORE-0196). 0 does not wait. Applies while ' +
+                 'persistence.atomicUnits is on.' },
 
   // THE POOL AND ITS WAITS, AND A STATEMENT TIMEOUT (#2220): fixed numbers
   // in the driver until then, which are these rows' defaults. Read when the

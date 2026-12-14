@@ -28,8 +28,8 @@
     "text": "服务的自定义监听器"
   },
   "listeners.custom|description": {
-    "en": "581b3de6168d5695",
-    "text": "主端口之外的 HTTPS 监听器，在每个节点上绑定，以各领域的前缀应答所有领域：一个 JSON 数组，形如 { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"clientAuth\", \"tls\" }。id 由小写字母、数字和连字符组成；publicBaseUrl 是其负载均衡器应答所用的 https 源，公布在该监听器上的每个应用的 URL 都以它为基础构建；hostnames 是所签发证书携带的 DNS 名称（省略时为 publicBaseUrl 的主机）；certificateFile 和 privateKeyFile 是运维人员提供的证书（两者都提供或都不提供——不提供时由默认领域的证书颁发机构签发一张并负责续期）；clientAuth 可为 none、optional（默认）或 required，后者会拒绝没有链接到信任库的客户端证书的握手；tls 是按短名称指定的单个监听器 TLS 设置（minVersion、disableTls12、tls13CipherSuites、pqcOnly、sessionTimeoutS 等），省略的每一项都继承服务范围的设置。留空（默认）表示没有：主端口应答一切。被 listeners.applications 引用的监听器不能删除。示例：[{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]。"
+    "en": "58489abeaf4f22ee",
+    "text": "主端口之外的 HTTPS 监听器，在每个节点上绑定，以各领域的前缀应答所有领域：一个 JSON 数组，形如 { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"certificateAlgorithms\", \"clientAuth\", \"tls\" }。id 由小写字母、数字和连字符组成；publicBaseUrl 是其负载均衡器应答所用的 https 源，公布在该监听器上的每个应用的 URL 都以它为基础构建；hostnames 是所签发证书携带的 DNS 名称（省略时为 publicBaseUrl 的主机）；certificateFile 和 privateKeyFile 是运维人员提供的证书（两者都提供或都不提供——不提供时由默认领域的证书颁发机构签发一张并负责续期）；certificateAlgorithms 为此时签发证书所用的密钥，可取 tls.certificateAlgorithms 的任意值，最多一种 RSA 长度和一条 ECDSA 曲线（省略时为 ec-p256）；clientAuth 可为 none、optional（默认）或 required，后者会拒绝没有链接到信任库的客户端证书的握手；tls 是按短名称指定的单个监听器 TLS 设置（minVersion、disableTls12、tls13CipherSuites、pqcOnly、sessionTimeoutS 等），省略的每一项都继承服务范围的设置。留空（默认）表示没有：主端口应答一切。被 listeners.applications 引用的监听器不能删除。示例：[{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]。"
   },
   "listeners.realm|label": {
     "en": "16e2d0a15946289c",
@@ -1632,8 +1632,8 @@
     "text": "提供的算法"
   },
   "webauthn.algorithms|description": {
-    "en": "451d668f228090a4",
-    "text": "`pubKeyCredParams`，按优先顺序排列——本服务接受凭据所用的 COSE 算法。名称采用 JOSE 拼写，由验证签名的模块 `authn/webauthn.js` 自己的表映射为 COSE 标识符：RFC 9964 的后量子 `ML-DSA-44`（-48）、`ML-DSA-65`（-49）和 `ML-DSA-87`（-50）；RFC 9864 的完全指定算法 `ESP256`（-9）、`ESP384`（-51）、`ESP512`（-52）、`Ed25519`（-19）和 `Ed448`（-53），其曲线会根据密钥检查；`ES256`（-7）、`ES384`（-35）、`ES512`（-36）、`EdDSA`（-8）；RFC 8812 的 `ES256K`（-47，secp256k1）；以及 `PS256`（-37）、`PS384`（-38）、`PS512`（-39）、`RS256`（-257）、`RS384`（-258）和 `RS512`（-259）。算法不在此列表中的凭据会被拒绝（WebAuthn Level 3 第 7.1 节）。表外的名称会被丢弃并发出警告，而不是被发送，因为提供本服务无法验证的算法会产生一个能注册却永远无法使用的凭据。**默认按此顺序请求七种算法：`ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**；身份验证器采用它支持的第一个，因此顺序就是偏好，其他任何算法都可以勾选。Windows 上的某些浏览器与 `ES384` 不兼容；在使用这些浏览器的地方，请取消勾选它。SHA-1 的 `RS1`（-65535）可以列出，但只有在 `webauthn.insecureAlgorithms` 开启时（仅限开发）才会被提供和接受；`webauthn.pqcOnly` 将列表收窄为其中的后量子算法。**混合组合算法 `ML-DSA-87-ES384` 和 `ML-DSA-65-ES384`**（draft-ietf-jose-pq-composite-sigs-07，COSE -57 和 -56）默认从不请求，可以勾选：只有当签名的 ML-DSA 部分和 ECDSA P-384 部分都验证通过时，该签名才算验证通过。它们的 COSE 标识符是该草案申请的值，尚未由 IANA 分配，目前能生成此类通行密钥的身份验证器也很少。"
+    "en": "76eceec573347508",
+    "text": "`pubKeyCredParams`，按优先顺序排列——本服务接受凭据所用的 COSE 算法。名称采用 JOSE 拼写，由验证签名的模块 `authn/webauthn.js` 自己的表映射为 COSE 标识符：RFC 9964 的后量子 `ML-DSA-44`（-48）、`ML-DSA-65`（-49）和 `ML-DSA-87`（-50）；RFC 9864 的完全指定算法 `ESP256`（-9）、`ESP384`（-51）、`ESP512`（-52）、`Ed25519`（-19）和 `Ed448`（-53），其曲线会根据密钥检查；`ES256`（-7）、`ES384`（-35）、`ES512`（-36）、`EdDSA`（-8）；RFC 8812 的 `ES256K`（-47，secp256k1）；以及 `PS256`（-37）、`PS384`（-38）、`PS512`（-39）、`RS256`（-257）、`RS384`（-258）和 `RS512`（-259）。算法不在此列表中的凭据会被拒绝（WebAuthn Level 3 第 7.1 节）。表外的名称会被丢弃并发出警告，而不是被发送，因为提供本服务无法验证的算法会产生一个能注册却永远无法使用的凭据。**默认按此顺序请求七种算法：`ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**；身份验证器采用它支持的第一个，因此顺序就是偏好，其他任何算法都可以勾选。Windows 上的某些浏览器与 `ES384` 不兼容；在使用这些浏览器的地方，请取消勾选它。SHA-1 的 `RS1`（-65535）可以列出，但只有在 `webauthn.insecureAlgorithms` 开启时（仅限开发）才会被提供和接受；`webauthn.pqcOnly` 将列表收窄为其中的后量子算法。**五种混合组合算法 `ML-DSA-87-ES384` (-57)、`ML-DSA-65-ES384` (-56)、`ML-DSA-65-ES256` (-55)、`ML-DSA-44-ES256` (-54) 和 `ML-DSA-44-Ed25519` (-58)**（draft-ietf-jose-pq-composite-sigs-07）默认从不请求，可以勾选：只有当签名的 ML-DSA 部分和经典部分（ECDSA P-384、ECDSA P-256 或 Ed25519）都验证通过时，该签名才算验证通过。它们的 COSE 标识符是该草案申请的值，尚未由 IANA 分配，目前能生成此类通行密钥的身份验证器也很少。"
   },
   "webauthn.algorithms|csvValueNotes|ML-DSA-44": {
     "en": "0fed17862f33fa73",
@@ -1723,6 +1723,18 @@
     "en": "c7f28aecf84704b3",
     "text": "COSE -56（暂定） · 混合后量子：ML-DSA-65 和 ECDSA P-384，两者均须验证通过（draft-ietf-jose-pq-composite-sigs-07）"
   },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-65-ES256": {
+    "en": "f03806072614e9ac",
+    "text": "COSE -55（暂定） · 混合后量子：ML-DSA-65 和 ECDSA P-256，两者均须验证通过（draft-ietf-jose-pq-composite-sigs-07）"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-44-ES256": {
+    "en": "49e82058b336dc06",
+    "text": "COSE -54（暂定） · 混合后量子：ML-DSA-44 和 ECDSA P-256，两者均须验证通过（draft-ietf-jose-pq-composite-sigs-07）"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-44-Ed25519": {
+    "en": "bebfb553f156bad3",
+    "text": "COSE -58（暂定） · 混合后量子：ML-DSA-44 和 Ed25519，两者均须验证通过（draft-ietf-jose-pq-composite-sigs-07）"
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "使用不安全的算法（仅限开发）"
@@ -1736,8 +1748,8 @@
     "text": "仅请求后量子算法"
   },
   "webauthn.pqcOnly|description": {
-    "en": "bcc393b8d8606476",
-    "text": "开启后只请求后量子通行密钥算法——RFC 9964 的 `ML-DSA-44`（-48）、`ML-DSA-65`（-49）和 `ML-DSA-87`（-50），以及混合组合算法 `ML-DSA-87-ES384` 和 `ML-DSA-65-ES384`——取 `webauthn.algorithms` 列出的其中那些，若一个都未列出则取三个 ML-DSA。此后新的通行密钥必须是后量子的：用其他算法创建的会在注册时被拒绝（WebAuthn 第 7.1 节）。它收窄的是请求的内容：已注册的经典密钥仍可继续登录。大多数身份验证器尚不支持 ML-DSA，此项开启时无法注册。"
+    "en": "b3a8ae4631520d83",
+    "text": "开启后只请求后量子通行密钥算法——RFC 9964 的 `ML-DSA-44`（-48）、`ML-DSA-65`（-49）和 `ML-DSA-87`（-50），以及五种混合组合算法（`ML-DSA-87-ES384`、`ML-DSA-65-ES384`、`ML-DSA-65-ES256`、`ML-DSA-44-ES256` 和 `ML-DSA-44-Ed25519`）——取 `webauthn.algorithms` 列出的其中那些，若一个都未列出则取三个 ML-DSA。此后新的通行密钥必须是后量子的：用其他算法创建的会在注册时被拒绝（WebAuthn 第 7.1 节）。它收窄的是请求的内容：已注册的经典密钥仍可继续登录。大多数身份验证器尚不支持 ML-DSA，此项开启时无法注册。"
   },
   "webauthn.pqcAlongsideClassical|label": {
     "en": "664b4753cc8439b0",
@@ -2120,8 +2132,8 @@
     "text": "用于签名的 COSE 算法"
   },
   "cose.algorithms|description": {
-    "en": "40c6afcedd54d024",
-    "text": "此领域按顺序用于签名状态列表 CWT 和 `vc+cose` 凭证的 COSE 算法。**留空（默认）时保持每个用例当前的做法。**混合算法（`ML-DSA-87-ES384`、`ML-DSA-65-ES384`）仅在此列表列出它且 `keys.postQuantumSigning` 开启时才用于签名，并且仅由 VC API 的混合 `vc+cose` 签发方使用：mdoc 和状态列表 CWT 从不使用。通行密钥不在此管理：请参阅 `webauthn.algorithms`。"
+    "en": "dac80132fe715a07",
+    "text": "此领域按顺序用于签名状态列表 CWT 和 `vc+cose` 凭证的 COSE 算法。**留空（默认）时保持每个用例当前的做法。**混合算法（draft-ietf-jose-pq-composite-sigs-07 的五种组合算法，`ML-DSA-87-ES384`、`ML-DSA-65-ES384`、`ML-DSA-65-ES256`、`ML-DSA-44-ES256`、`ML-DSA-44-Ed25519`）仅在 `keys.postQuantumSigning` 开启时才用于签名，并且仅在此列表列出它时，或对状态列表 CWT 而言，在 `oid4vci.credentialSigningAlgorithm` 选定它时：CWT 以凭证的算法签名。VC API 的后量子 `vc+cose` 签发方（ML-DSA 和五种组合算法）仅在此列表列出其算法时提供。mdoc 从不使用组合算法。通行密钥不在此管理：请参阅 `webauthn.algorithms`。"
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
@@ -5460,8 +5472,8 @@
     "text": "访问令牌状态列表签名算法"
   },
   "oauth2.accessTokenStatusListSigningAlg|description": {
-    "en": "6cbbe23648183891",
-    "text": "本领域访问令牌状态列表的签名算法，适用于其 JWT 和 CWT 两种形式，使用本领域对应该算法的密钥；令牌给出 alg 和 kid，密钥位于 /oauth2/jwks 中。默认为 RS256，与以前相同。ML-DSA-44、-65 和 -87 为后量子算法，需要开启 keys.postQuantumSigning，并需要能验证它们的资源服务器；关闭时，或对 RS256 开启了 keys.pqcOnly 时，改用本领域的默认算法签名。不提供 SLH-DSA 和复合 ML-DSA 算法：CWT 形式没有它们的标识符。更改后的选择在下次获取时生效。"
+    "en": "f456182c33ad3ba7",
+    "text": "本领域访问令牌状态列表的签名算法，适用于其 JWT 和 CWT 两种形式，使用本领域对应该算法的密钥；令牌给出 alg 和 kid，密钥位于 /oauth2/jwks 中。默认为 RS256，与以前相同。ML-DSA-44、-65 和 -87 为后量子算法，需要开启 keys.postQuantumSigning，并需要能验证它们的资源服务器；关闭时，或对 RS256 开启了 keys.pqcOnly 时，改用本领域的默认算法签名。具有 COSE 标识符的五种复合 ML-DSA 算法按相同条件提供；不提供 SLH-DSA 和其余两种复合算法：CWT 形式没有它们的标识符。更改后的选择在下次获取时生效。"
   },
   "oauth2.maxRevokedJtis|label": {
     "en": "3ab4fc47d5656fcb",
@@ -5508,32 +5520,32 @@
     "text": "刷新令牌加密：密钥管理（alg）"
   },
   "oauth2.refreshTokenEncryptionAlg|description": {
-    "en": "93e63f4a8c7ba5b2",
-    "text": "每个刷新令牌加密所用的 JWE 密钥管理算法。刷新令牌是一个封装给此领域自身密钥的签名 JWT，对其客户端不透明，因此这一选择在本服务之外不可见。RSA-OAEP 算法使用领域的 RSA 密钥，ECDH-ES 算法使用其 EC 密钥，其余算法使用领域自己的密钥材料。不提供 PBES2：该密钥是随机的，把它当作密码进行拉伸毫无益处。更改它只影响此后签发的令牌；已签发的令牌仍可解开，因为领域持有每种类型的密钥。不提供 RSA1_5。ML-KEM 和 HPKE 算法（#82——草案，参见 keys.encryptionKemAlgs）封装给从领域针对该算法的密钥材料派生出的密钥对，该密钥对从不发布，因此在此处选择它们无需任何密钥，也不会改变客户端看到的任何内容；HPKE-10-KE（X-Wing）使今天截获的刷新令牌不仅能抵御经典攻击者，也能抵御未来的量子攻击者。"
+    "en": "9465ee3712af3344",
+    "text": "每个刷新令牌加密所用的 JWE 密钥管理算法。刷新令牌是一个封装给此领域自身密钥的签名 JWT，对其客户端不透明，因此这一选择在本服务之外不可见。RSA-OAEP 算法使用领域的 RSA 密钥，ECDH-ES 算法使用其 EC 密钥，其余算法使用领域自己的密钥材料。不提供 PBES2：该密钥是随机的，把它当作密码进行拉伸毫无益处。更改它只影响此后签发的令牌；已签发的令牌仍可解开，因为领域持有每种类型的密钥。不提供 RSA1_5。ML-KEM 和 HPKE 算法（#82——草案，参见 keys.encryptionKemAlgs）封装给从领域针对该算法的密钥材料派生出的密钥对，该密钥对从不发布，因此在此处选择它们无需任何密钥，也不会改变客户端看到的任何内容；HPKE-10-KE（X-Wing）使今天截获的刷新令牌不仅能抵御经典攻击者，也能抵御未来的量子攻击者。A256KW（默认值）是 AES-256 密钥封装，符合 CNSA 1.0；A128KW、A192KW 及其 GCM 形式低于该标准。具名授权服务器可以有自己的设置（refresh_token_encryption_alg）。"
   },
   "oauth2.refreshTokenEncryptionEnc|label": {
     "en": "901d0b6a281af825",
     "text": "刷新令牌加密：内容（enc）"
   },
   "oauth2.refreshTokenEncryptionEnc|description": {
-    "en": "84f555c98dac2ec4",
-    "text": "刷新令牌的 JWE 内容加密算法。与上面的 alg 一样，它在每次签发时读取，更改不会使任何已签发的令牌失效。"
+    "en": "c4d43543f2ee3efa",
+    "text": "刷新令牌的 JWE 内容加密算法。默认值 A256GCM 即 AES-256，为 CNSA 1.0 所要求；128 位和 192 位选项低于该标准。具名授权服务器可以有自己的设置（refresh_token_encryption_enc）。与上面的 alg 一样，每次签发时读取，更改不会使任何已签发的令牌失效。"
   },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "刷新令牌加密：RSA 密钥长度（位）"
   },
   "oauth2.refreshTokenEncryptionKeyBits|description": {
-    "en": "12498c98e3526efc",
-    "text": "每个领域在 RSA-OAEP 下加密刷新令牌所用 RSA 密钥的模数长度。每个领域都有自己的密钥，随其密钥集生成，因此更改只影响此后生成的密钥，绝不影响已存在的密钥——轮换领域的密钥才能使其生效。"
+    "en": "53590cbb10b71ce6",
+    "text": "每个领域在 RSA-OAEP 下加密刷新令牌所用 RSA 密钥的模数。所有模式下默认均为 3072，即 CNSA 1.0 的最低要求；2048 仍被接受，但低于该标准。每个领域都有自己的密钥，随其密钥集生成，因此更改只作用于之后生成的密钥，绝不影响已存在的密钥——轮换领域的密钥是应用更改的方式，而在被替换密钥下密封的令牌在轮换宽限期内仍可打开。"
   },
   "oauth2.refreshTokenEncryptionCurve|label": {
     "en": "181bdcb25bcbfd40",
     "text": "刷新令牌加密：EC 曲线"
   },
   "oauth2.refreshTokenEncryptionCurve|description": {
-    "en": "af6b82e8d9ed923c",
-    "text": "每个领域在 ECDH-ES 下加密刷新令牌所用 EC 密钥的曲线。与密钥长度一样，更改只影响此后生成的密钥。"
+    "en": "909c03925d8c27e7",
+    "text": "每个领域在 ECDH-ES 下加密刷新令牌所用 EC 密钥的曲线。默认为 P-384，即 CNSA 1.0 的曲线；P-256 低于该标准。与密钥大小一样，更改只作用于之后生成的密钥，而在轮换所替换的密钥下密封的令牌在其宽限期内仍可打开。"
   },
   "oauth2.requireSignedRequestObject|label": {
     "en": "6ab0c82c3014c186",
@@ -7024,12 +7036,60 @@
     "text": "服务器证书算法"
   },
   "tls.certificateAlgorithms|description": {
-    "en": "d72109bef4da2504",
-    "text": "主端口和 LDAPS 出示哪些服务器证书：“rsa”（默认值），以及 ml-dsa-44、ml-dsa-65 和 ml-dsa-87 中的任意一个。设置多个才是有意思的用法——OpenSSL 3.5 会根据客户端提供的签名算法提供与之匹配的证书，因此“rsa,ml-dsa-65”会在同一端口上以 RSA 应答普通客户端，以 ML-DSA 应答后量子客户端，这正是实际迁移的进行方式。它不是默认值，因为 ML-DSA 证书会被所有早于 OpenSSL 3.5 的软件拒绝，包括这些镜像中的 openssl 程序。"
+    "en": "df47aa1db59585c9",
+    "text": "主端口、LDAPS 和调试器的监听器出示哪些服务器证书，按顺序：“rsa”（默认值；长度为 tls.selfSignedKeyBits）、rsa-2048、rsa-3072 或 rsa-4096（即该长度，不论 tls.selfSignedKeyBits 如何设置）、ec-p256、ec-p384 或 ec-p521（ECDSA）、ed25519 和 ed448（EdDSA），以及 ml-dsa-44、ml-dsa-65 和 ml-dsa-87（后量子，RFC 9881）。每一张都由本服务的 TLS 签发 CA 签发。多选才是有意义的设置——OpenSSL 会出示与客户端所提供签名算法相匹配的证书，因此“ec-p384,ml-dsa-87”在同一端口上以 ECDSA P-384 应答普通客户端、以 ML-DSA 应答后量子客户端，迁移正是这样进行的。OpenSSL 每种密钥类型只保存一张证书，所以列表最多只能包含一种 RSA 长度和一条 ECDSA 曲线；出现两个时服务无法启动（STS-TLS-0103）。不提供：SLH-DSA（OpenSSL 3.5 没有对应的 TLS 签名方案）、复合 ML-DSA（OpenSSL 无法在监听器上加载复合密钥，STS-PKI-0273）、brainpool 和 DSA（按策略排除）。密钥交换是后量子连接的另一半，属于 tls.groups。ML-DSA 不是默认值，因为所有早于 OpenSSL 3.5 的软件都会拒绝它。设置了 tls.certificateFile 时忽略此项。"
   },
   "tls.certificateAlgorithms|restartReason": {
     "en": "50cc7c5e884cde2f",
     "text": "证书在监听器绑定时签发"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa": {
+    "en": "183a2ff0a97d7425",
+    "text": "RSA，位数为 tls.selfSignedKeyBits · 所有客户端 · 默认值"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-2048": {
+    "en": "15d17974a3ccf562",
+    "text": "RSA 2048 · 所有客户端"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-3072": {
+    "en": "ff7897ebc8bcc34d",
+    "text": "RSA 3072 · 所有客户端 · 128 位安全强度的长度"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-4096": {
+    "en": "c5ac33e003308ca0",
+    "text": "RSA 4096 · 所有客户端 · 握手较慢"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p256": {
+    "en": "789f883530623320",
+    "text": "ECDSA P-256 (ecdsa_secp256r1_sha256) · 几乎所有客户端"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p384": {
+    "en": "4b5533be1dc7f5a9",
+    "text": "ECDSA P-384 (ecdsa_secp384r1_sha384) · 几乎所有客户端 · CNSA 1.0 的曲线，与 ES384 相同"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p521": {
+    "en": "c5f184afc4897a90",
+    "text": "ECDSA P-521 (ecdsa_secp521r1_sha512) · 支持的客户端较少"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed25519": {
+    "en": "56f043a4a3b300cc",
+    "text": "EdDSA Ed25519 (RFC 8410) · OpenSSL 和 Go 客户端，少数浏览器"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed448": {
+    "en": "5b0ac7c210c9d079",
+    "text": "EdDSA Ed448 (RFC 8410) · 少数客户端"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-44": {
+    "en": "f245c47d1173dd45",
+    "text": "ML-DSA-44 (mldsa44, RFC 9881) · 后量子 · OpenSSL 3.5 客户端，仅 TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-65": {
+    "en": "11b9e2dc94d3c09c",
+    "text": "ML-DSA-65 (mldsa65, RFC 9881) · 后量子 · OpenSSL 3.5 客户端，仅 TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-87": {
+    "en": "fe14a77d93217eed",
+    "text": "ML-DSA-87 (mldsa87, RFC 9881) · 后量子，CNSA 2.0 的级别 · OpenSSL 3.5 客户端，仅 TLS 1.3"
   },
   "tls.certificateFile|label": {
     "en": "6a31c730001440c3",
@@ -7632,8 +7692,8 @@
     "text": "凭证签名算法"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "0c7bf351197fe7e1",
-    "text": "dc+sd-jwt 和 jwt_vc_json 凭证签名所用的 JWS 算法——包括后量子算法——也是此领域状态列表签名所用的算法，以及 DID Configuration 的 Domain Linkage Credential 所用的算法。元数据的 credential_signing_alg_values_supported 会指明它，/oauth2/jwks 和 /.well-known/did.json 会发布该密钥，本服务的验证方也会据此进行检查。ldp_vc 使用 bbs-2023，不受影响。已签发的凭证保留其签名时所用的算法。oid4vc.walletCompatibility 会在此拒绝后量子或组合算法。mso_mdoc 使用 COSE ES256（-7）或 ESP256（-9）签名，而不是此算法。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 RS256，由升级脚本写入。"
+    "en": "9e3df7dd005ae7aa",
+    "text": "dc+sd-jwt 和 jwt_vc_json 凭证签名所用的 JWS 算法——包括后量子算法——也是此领域状态列表签名所用的算法，以及 DID Configuration 的 Domain Linkage Credential 所用的算法。元数据的 credential_signing_alg_values_supported 会指明它，/oauth2/jwks 和 /.well-known/did.json 会发布该密钥，本服务的验证方也会据此进行检查。ldp_vc 使用 bbs-2023，不受影响。已签发的凭证保留其签名时所用的算法。oid4vc.walletCompatibility 会在此拒绝后量子或组合算法。mso_mdoc 使用 oid4vci.mdocSigningAlgorithm 签名，而不是此算法。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 RS256，由升级脚本写入。"
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7682,6 +7742,14 @@
   "oid4vci.mdocIssuingAuthority|description": {
     "en": "ab81dc9a73b43680",
     "text": "签发机构 CA 通用名中的名称，也是每个 mdoc 的 issuing_authority 元素。钱包登录会请求此元素，它始终存在。"
+  },
+  "oid4vci.mdocSigningAlgorithm|label": {
+    "en": "81d9bf54cfabb0f4",
+    "text": "mdoc 签名算法"
+  },
+  "oid4vci.mdocSigningAlgorithm|description": {
+    "en": "32ee444928665914",
+    "text": "本领域签发的 mso_mdoc 的 Mobile Security Object 所用的 COSE 签名算法，因而也是其文档签名者持有的密钥。默认为 ES256（-7），即 ISO/IEC 18013-5 钱包验证的算法；要约仍可在同一密钥下选择 ESP256（-9）。可以选择 ML-DSA-44、-65 和 -87（RFC 9964，COSE -48 至 -50）以及组合算法 ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 和 ML-DSA-44-Ed25519（draft-ietf-jose-pq-composite-sigs-07，临时 COSE -57、-56、-55、-54 和 -58）：ISO/IEC 18013-5 未列出其中任何一个，因此普通钱包不会验证这样的 mdoc。后量子选择由持有该密钥的文档签名者签名，该签名者隶属于第二个 ML-DSA-87 签发机构 CA（IACA），在 GET /oid4vci/mdoc-iaca 中列于第一个之后；元数据将其列在最前，位于 -7 和 -9 之前，mdoc 状态列表也用它签名。当 keys.postQuantumSigning 关闭或 oid4vc.walletCompatibility 开启时被拒绝，且不会以其他算法代签。"
   },
   "oid4vci.credentialCertificateHeader|label": {
     "en": "dce4ddde19bfc321",
@@ -12414,6 +12482,22 @@
   "persistence.blockReportMs|description": {
     "en": "b7495d9ad12dd1b8",
     "text": "当某个线程（前端进程或某个请求工作线程）的事件循环在 10 秒窗口内被阻塞超过此毫秒数时，日志会列出该线程当时正在处理的内容（每个请求的方法和路径，不含查询字符串，以及每个调度器作业主体及其领域），以及该窗口内完成的耗时最长的几项（STS-STORE-0192）。这是一条日志诊断，不作任何决定。0 关闭该列表。"
+  },
+  "persistence.atomicUnits|label": {
+    "en": "b524c825c786d259",
+    "text": "整体回滚失败的操作"
+  },
+  "persistence.atomicUnits|description": {
+    "en": "8310454da251b474",
+    "text": "每个 HTTP 请求、LDAP 操作和 KDC 交换都是一个工作单元。当它失败时（异常、5xx 应答、LDAP 或 KDC 失败），它在内存中更改的一切都会被还原，并使存储重新一致；操作自己选择的拒绝（4xx）保留它写入的内容。一个操作如果更改了另一个仍在运行的操作已更改的内容，会等待那个操作，并在那个操作失败时被还原，并以带 Retry-After 的 503 应答。关闭则恢复以前的行为，即只还原存储拒绝的值，用作一个版本内的回退途径。"
+  },
+  "persistence.unitDependencyWaitMs|label": {
+    "en": "f2dd5f04426cb847",
+    "text": "等待本操作在其之后更改的操作（毫秒）"
+  },
+  "persistence.unitDependencyWaitMs|description": {
+    "en": "ec7cb53d7eb65820",
+    "text": "一个操作如果更改了另一个仍在运行的操作已更改的内容，在应答之前等待那个操作完成的时长。超过此时长，该操作被还原，并以带 Retry-After 的 503 应答（STS-STORE-0196）。0 表示不等待。在 persistence.atomicUnits 开启时适用。"
   },
   "persistence.poolSize|label": {
     "en": "2475a81f21b49c54",

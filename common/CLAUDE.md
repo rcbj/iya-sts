@@ -936,8 +936,11 @@ to ES384 (`krb5.pkinitKdcKeyAlgorithm` to `ec-p384`), and `pki.keyAlgorithm`
   `STS-KEYS-0178` once); FAPI 1.0 Advanced still replaces it with PS256.
 * **SAML and the TLS listener certificate are NOT in this change**: under
   the default `per-algorithm` signer model `ecdsa-sha384` falls back to
-  rsa-sha256, and `tls.certificateAlgorithms` has no ECDSA value. Both need
-  key code of their own (the follow-up on #2529).
+  rsa-sha256, and `tls.certificateAlgorithms` had no ECDSA value. Both need
+  key code of their own (the follow-up on #2529). **The TLS half is #2681**:
+  `tls.certificateAlgorithms` takes `ec-p256`, `ec-p384` and `ec-p521` (and
+  `ed25519`, `ed448`, `rsa-N`) since, but its default stays `rsa`
+  (`tls/CLAUDE.md`, *Post-quantum certificates*).
 
 ## A REALM'S SIGNING ALGORITHMS, NAMED ONE BY ONE (#1348, 2026-11-05)
 

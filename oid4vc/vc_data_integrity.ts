@@ -843,18 +843,20 @@ class VcDataIntegrity {
 
   // ---------------------------------------------------------------------------
   // THE REALM'S VC-API HYBRID KEY, AS A did:jwk (#2635): `vcApiKeyFor()` for
-  // ML-DSA-87-ES384 and ML-DSA-65-ES384, which `vc_api.ts`'s two hybrid
-  // `vc+cose` issuers sign with. A did:jwk and not a did:key because no
-  // multicodec names a composite key, and a did:jwk carries any public JWK,
-  // an AKP one included; it resolves from the identifier with nothing
+  // ML-DSA-87-ES384 and ML-DSA-65-ES384, and since #2686 for every
+  // post-quantum algorithm `vc_api.ts`'s `vc+cose` issuers sign with (the
+  // five composites with a COSE identifier, and ML-DSA). A did:jwk and not
+  // a did:key because no multicodec names a composite key, an ML-DSA one is
+  // carried the same way for one rule, and a did:jwk carries any public
+  // JWK, an AKP one included; it resolves from the identifier with nothing
   // fetched, which is what `vc_jose_cose.ts`'s verifier holds every key to.
   // Its verification method is `#0`, the did:jwk method's one.
   // ---------------------------------------------------------------------------
   /**
-   * Returns the realm's VC-API key for a hybrid algorithm, named by the
-   * `did:jwk` of its public half.
+   * Returns the realm's VC-API key for a post-quantum algorithm, named by
+   * the `did:jwk` of its public half.
    *
-   * @param alg - `ML-DSA-87-ES384` or `ML-DSA-65-ES384`
+   * @param alg - one of `helpers.js`'s `VC_API_COMPOSITES`
    * @returns `{ privateKey, publicJwk, did, verificationMethod, kid }`
    * @throws Error for any other algorithm
    */

@@ -9809,6 +9809,139 @@ const DN_TYPES = {
   countryName: { oid: '2.5.4.6', printable: true }
 };
 
+// ---------------------------------------------------------------------------
+// THE TLS SERVER CERTIFICATE ALGORITHMS (#2681, 2026-12-12).
+//
+// Every key OpenSSL 3.5 (node 24) serves a TLS server certificate over,
+// intersected with what this service's certificate authority certifies —
+// `tls.certificateAlgorithms` for the main port, LDAPS and the debugger, and
+// a custom listener's `certificateAlgorithms` (`common/listener_map.js`). One
+// table, so the setting's values, the definition's check, the listener
+// builder and the issuing door cannot disagree; `common/config.js`'s
+// TLS_CERTIFICATE_ALGORITHMS holds the console's note per value (config.js
+// cannot require this file), and `tests/tls_certificate_algorithms.js`
+// holds the two lists equal.
+//
+// `slot` is the KEY TYPE OpenSSL keeps one certificate for in a context
+// (SSL_PKEY_RSA, SSL_PKEY_ECC, SSL_PKEY_ED25519, SSL_PKEY_ED448 and one per
+// ML-DSA parameter set): node takes parallel `key`/`cert` arrays, and a
+// second certificate of a type already held REPLACES the first in silence.
+// So a list may name at most one RSA size and at most one ECDSA curve —
+// `tlsCertificateAlgorithmsProblem()` — and a list naming two is refused at
+// the write and at startup (STS-TLS-0103) rather than served one short.
+//
+// WHAT IS NOT HERE, AND WHY (the setting's description says it too):
+//   * SLH-DSA — OpenSSL 3.5 has no TLS signature scheme for it
+//     (`openssl list -tls-signature-algorithms` names none), so a listener
+//     holding one could never use it;
+//   * composite ML-DSA — OpenSSL cannot load a composite key on a listener
+//     (STS-PKI-0273);
+//   * brainpool and DSA — left out by policy (#212; FIPS 186-5 withdrew DSA
+//     for signing);
+//   * an RSA-PSS-only key (rsa_pss_pss_*) — not a key this certificate
+//     authority makes; an ordinary RSA key already signs rsa_pss_rsae_*.
+// `sigOid` and `hash` are the self-signed bootstrap's signature (RFC 5758
+// section 3.2 for ECDSA, RFC 8410 section 3 for EdDSA, RFC 9881 for ML-DSA);
+// each AlgorithmIdentifier has its parameters ABSENT.
+// ---------------------------------------------------------------------------
+const TLS_CERTIFICATE_ALGORITHMS = [
+  { id: 'rsa', family: 'rsa', slot: 'rsa', bits: 0 },
+  { id: 'rsa-2048', family: 'rsa', slot: 'rsa', bits: 2048 },
+  { id: 'rsa-3072', family: 'rsa', slot: 'rsa', bits: 3072 },
+  { id: 'rsa-4096', family: 'rsa', slot: 'rsa', bits: 4096 },
+  { id: 'ec-p256', family: 'ec', slot: 'ec', curve: 'P-256',
+    sigOid: '1.2.840.10045.4.3.2', hash: 'sha256' },
+  { id: 'ec-p384', family: 'ec', slot: 'ec', curve: 'P-384',
+    sigOid: '1.2.840.10045.4.3.3', hash: 'sha384' },
+  { id: 'ec-p521', family: 'ec', slot: 'ec', curve: 'P-521',
+    sigOid: '1.2.840.10045.4.3.4', hash: 'sha512' },
+  { id: 'ed25519', family: 'eddsa', slot: 'ed25519',
+    sigOid: '1.3.101.112', hash: null },
+  { id: 'ed448', family: 'eddsa', slot: 'ed448',
+    sigOid: '1.3.101.113', hash: null },
+  { id: 'ml-dsa-44', family: 'ml-dsa', slot: 'ml-dsa-44', hash: null },
+  { id: 'ml-dsa-65', family: 'ml-dsa', slot: 'ml-dsa-65', hash: null },
+  { id: 'ml-dsa-87', family: 'ml-dsa', slot: 'ml-dsa-87', hash: null }
+];
+
+/**
+ * One TLS server certificate algorithm (`TLS_CERTIFICATE_ALGORITHMS`), or
+ * null for a value that is not one.
+ *
+ * @param id - `rsa`, `rsa-3072`, `ec-p384`, `ed25519`, `ml-dsa-65`, …
+ * @returns a copy of the row, or null
+ */
+function tlsCertificateAlgorithm(id) {
+  log.debug("Entering tlsCertificateAlgorithm(). " + id);
+  const wanted = String(id || '').trim().toLowerCase();
+  const row = TLS_CERTIFICATE_ALGORITHMS.find(function (one) {
+    return one.id === wanted;
+  });
+  log.debug("Leaving tlsCertificateAlgorithm().");
+  return row ? Object.assign({}, row) : null;
+}
+
+/**
+ * The TLS server certificate algorithm values, in the setting's order.
+ *
+ * @returns the ids
+ */
+function tlsCertificateAlgorithmIds() {
+  log.debug("Entering tlsCertificateAlgorithmIds().");
+  log.debug("Leaving tlsCertificateAlgorithmIds().");
+  return TLS_CERTIFICATE_ALGORITHMS.map(function (one) {
+    return one.id;
+  });
+}
+
+/**
+ * Why a list of TLS server certificate algorithms cannot be served by one
+ * listener, or '' when it can: an unknown value, an empty list, or two of one
+ * key type (OpenSSL keeps one certificate per key type in a context).
+ *
+ * @param list - the values, an array or a comma-separated string
+ * @returns the problem as a sentence, or ''
+ */
+function tlsCertificateAlgorithmsProblem(list) {
+  log.debug("Entering tlsCertificateAlgorithmsProblem().");
+  const values = (Array.isArray(list) ? list : String(list || '').split(','))
+    .map(function (one) {
+      return String(one || '').trim().toLowerCase();
+    }).filter(Boolean);
+  if (!values.length) {
+    log.debug("Leaving tlsCertificateAlgorithmsProblem(). Empty.");
+    return 'it names no certificate algorithm';
+  }
+  const unknown = values.filter(function (one) {
+    return !tlsCertificateAlgorithm(one);
+  });
+  if (unknown.length) {
+    log.debug("Leaving tlsCertificateAlgorithmsProblem(). Unknown.");
+    return '"' + unknown.join('", "') + '" is not a server certificate ' +
+      'algorithm; they are ' + tlsCertificateAlgorithmIds().join(', ');
+  }
+  /** @type {Object<string, string>} */
+  const held = {};
+  let clash = '';
+  values.some(function (one) {
+    const slot = /** @type {any} */ (tlsCertificateAlgorithm(one)).slot;
+    if (held[slot]) {
+      clash = '"' + held[slot] + '" and "' + one + '" are both ' +
+        (slot === 'rsa' ? 'RSA keys'
+          : slot === 'ec' ? 'ECDSA keys' : slot + ' keys') +
+        ', and OpenSSL keeps one certificate per key type on a listener, ' +
+        'so the second would replace the first. Name at most one RSA ' +
+        'size and at most one ECDSA curve';
+      return true;
+    }
+    held[slot] = one;
+    return false;
+  });
+  log.debug("Leaving tlsCertificateAlgorithmsProblem(). " +
+            (clash ? 'Two of one key type.' : 'Usable.'));
+  return clash;
+}
+
 /**
  * Makes an ML-DSA key pair and a self-signed certificate over it (FIPS 204,
  * RFC 9881). Needs a runtime that can generate ML-DSA keys.
@@ -9820,17 +9953,54 @@ const DN_TYPES = {
  */
 function selfSignedMlDsaCertificate(opts) {
   log.debug("Entering selfSignedMlDsaCertificate().");
+  const options = Object.assign({}, opts || {});
+  options.algorithm = String(options.algorithm || 'ml-dsa-65').toLowerCase();
+  // An ML-DSA name only: the general builder below takes the EC and EdDSA
+  // keys too, and this door has always refused anything else.
+  mlDsaOid(options.algorithm);
+  const built = selfSignedServerCertificate(options);
+  log.debug("Leaving selfSignedMlDsaCertificate().");
+  return built;
+}
+
+/**
+ * Makes a key pair on node's OpenSSL and a self-signed TLS server
+ * certificate over it, for every non-RSA `TLS_CERTIFICATE_ALGORITHMS` value:
+ * ECDSA P-256/384/521, Ed25519, Ed448 and ML-DSA-44/65/87 (#2681; ML-DSA
+ * alone until then). keyUsage is digitalSignature alone: none of these keys
+ * enciphers anything. An RSA certificate is `selfSignedRsaCertificate()`'s.
+ *
+ * @param opts - `algorithm`, `commonName`, `organizationName`, `dnsNames`,
+ *   `ipAddresses`, `years`, and `serialNumber` or `serialPrefix`
+ * @returns `{ algorithm, privateKeyPem, publicKeyPem, certPem, certB64,
+ *   notBefore, notAfter }`
+ */
+function selfSignedServerCertificate(opts) {
+  log.debug("Entering selfSignedServerCertificate().");
   const options = opts || {};
   const algorithm = String(options.algorithm || 'ml-dsa-65').toLowerCase();
-  log.debug('Entering selfSignedMlDsaCertificate(). algorithm=' + algorithm +
+  log.debug('Entering selfSignedServerCertificate(). algorithm=' + algorithm +
             ' cn=' + (options.commonName || '(none)'));
-  const oid = mlDsaOid(algorithm);
+  const row = tlsCertificateAlgorithm(algorithm);
+  if (!row || row.family === 'rsa') {
+    log.debug('Leaving selfSignedServerCertificate(). Not one of these.');
+    throw new Error('Not a server certificate algorithm this builder ' +
+                    'makes: ' + algorithm + '. It makes ' +
+                    TLS_CERTIFICATE_ALGORITHMS.filter(function (one) {
+                      return one.family !== 'rsa';
+                    }).map(function (one) {
+                      return one.id;
+                    }).join(', ') + '; an RSA certificate is ' +
+                    'selfSignedRsaCertificate()\'s.');
+  }
+  const mlDsa = row.family === 'ml-dsa';
+  const oid = mlDsa ? mlDsaOid(algorithm) : String(row.sigOid);
   // CHECKED HERE AS WELL AS BY THE CALLER, because this is the door: a caller
   // that forgot to ask should still meet a sentence naming the algorithm, the
   // runtime and the requirement rather than node's `ERR_INVALID_ARG_VALUE`,
   // which names an argument called `type`.
-  if (!mlDsaAvailable()) {
-    log.debug('Leaving selfSignedMlDsaCertificate(). Unsupported runtime.');
+  if (mlDsa && !mlDsaAvailable()) {
+    log.debug('Leaving selfSignedServerCertificate(). Unsupported runtime.');
     throw new Error('This runtime cannot generate an ' + algorithm +
                     ' key, so no ML-DSA certificate can be built here. Node ' +
                     process.versions.node + ' is linked against OpenSSL ' +
@@ -9839,7 +10009,11 @@ function selfSignedMlDsaCertificate(opts) {
                     'every post-quantum algorithm here needs it (#363).');
   }
   // `any`: the algorithm is a variable, and the overloads want literals.
-  const pair = /** @type {any} */ (nodeCrypto.generateKeyPairSync)(algorithm);
+  // An EC key is node's type `ec` with the curve named; the EdDSA and ML-DSA
+  // ones are their own types.
+  const pair = /** @type {any} */ (nodeCrypto.generateKeyPairSync)(
+    row.family === 'ec' ? 'ec' : algorithm,
+    row.family === 'ec' ? { namedCurve: row.curve } : undefined);
   const spkiDer = pair.publicKey.export({ type: 'spki', format: 'der' });
 
   function bufferOf(bytes) {
@@ -9935,9 +10109,10 @@ function selfSignedMlDsaCertificate(opts) {
 
   const extensions = [
     extension('2.5.29.19', true, new asn1js.Sequence({ value: [] })),
-    // digitalSignature only: an ML-DSA key cannot encipher anything, so
-    // keyEncipherment — which the RSA certificate beside this one sets — would
-    // be a lie about the algorithm. RFC 9881 section 4 says the same.
+    // digitalSignature only: an ML-DSA, ECDSA or EdDSA key cannot encipher
+    // anything, so keyEncipherment — which the RSA certificate beside this
+    // one sets — would be a lie about the algorithm. RFC 9881 section 4 and
+    // RFC 8410 section 5 say the same.
     extension('2.5.29.15', true, new asn1js.BitString({
       valueHex: bufferOf([0x80]), unusedBits: 7 })),
     extension('2.5.29.37', false, new asn1js.Sequence({
@@ -9982,9 +10157,12 @@ function selfSignedMlDsaCertificate(opts) {
 
   const tbsDer = Buffer.from(tbs.toBER(false));
   // `null` as the algorithm is how node asks for the key's own built-in
-  // hashing, which is what ML-DSA does: FIPS 204 takes the message, not a
-  // digest of it.
-  const signature = nodeCrypto.sign(null, tbsDer, pair.privateKey);
+  // hashing, which is what ML-DSA and EdDSA do: FIPS 204 and RFC 8032 take
+  // the message, not a digest of it. ECDSA signs the curve's hash, written
+  // as the DER Ecdsa-Sig-Value RFC 5758 puts in the BIT STRING.
+  const signature = nodeCrypto.sign(row.hash || null, tbsDer,
+    row.family === 'ec' ? { key: pair.privateKey, dsaEncoding: 'der' }
+                        : pair.privateKey);
 
   const certificate = new asn1js.Sequence({
     value: [
@@ -10001,7 +10179,7 @@ function selfSignedMlDsaCertificate(opts) {
   // this service cannot itself load is one the listener would fail to start
   // with, at a point where the error names the socket rather than the encoder.
   new nodeCrypto.X509Certificate(certDer);
-  log.debug('Leaving selfSignedMlDsaCertificate(). ' + certDer.length +
+  log.debug('Leaving selfSignedServerCertificate(). ' + certDer.length +
             ' bytes.');
   return {
     algorithm: algorithm,
@@ -14550,16 +14728,17 @@ const COSE_SIGNATURE_ALGS = algorithmRegistry.coseTable();
 //
 // An ECDSA signature here is IEEE P1363 (RFC 9053 section 2.1), never DER.
 //
-// THE HYBRIDS SIGN HERE TOO (#2635): ML-DSA-87-ES384 and ML-DSA-65-ES384,
-// under draft-ietf-jose-pq-composite-sigs-07's provisional identifiers, are
-// family `pq` rows, so `pqSignBytes()` signs them with `pq_jose.js` (always in
-// software: no PKCS#11 mechanism signs a composite) and the signature is the
-// draft's — the ML-DSA signature, then a DER Ecdsa-Sig-Value, which is not
-// the P1363 rule above and is not meant to be. `coseSpecToSign()`'s policy
-// question is what keeps them off by default: `signature_policy.ts` signs a
-// composite COSE row only where `cose.algorithms` names it, and never with
-// `keys.postQuantumSigning` off (STS-KEYS-0282). The status-list codec and
-// mdoc never name one.
+// THE HYBRIDS SIGN HERE TOO (#2635, #2686): the five composites of
+// draft-ietf-jose-pq-composite-sigs-07, under its provisional identifiers,
+// are family `pq` rows, so `pqSignBytes()` signs them with `pq_jose.js`
+// and the signature is the draft's — the ML-DSA signature, then
+// a DER Ecdsa-Sig-Value or a raw Ed25519 signature, which is not the P1363
+// rule above and is not meant to be. `coseSpecToSign()`'s policy question
+// is what keeps them off by default: `signature_policy.ts` signs a
+// composite COSE row only where `cose.algorithms` names it, or where the
+// caller says another setting an administrator set chose it (a status-list
+// CWT, in `oid4vci.credentialSigningAlgorithm`), and never with
+// `keys.postQuantumSigning` off (STS-KEYS-0282). mdoc never names one.
 // ---------------------------------------------------------------------------
 // A CBOR head (RFC 8949 section 3), shortest form.
 function cborHead(major, length) {
@@ -14624,7 +14803,7 @@ function refuseUnacceptableCose(coseAlg) {
 }
 
 // The row to sign with, or a refusal: a broken algorithm is never signed with.
-function coseSpecToSign(coseAlg) {
+function coseSpecToSign(coseAlg, signContext) {
   log.debug("Entering coseSpecToSign(). alg=" + coseAlg);
   const spec = coseSignatureAlg(coseAlg);
   if (!spec || spec.insecure) {
@@ -14633,7 +14812,8 @@ function coseSpecToSign(coseAlg) {
     throw new Error('COSE: this service does not sign with algorithm ' +
                     String(coseAlg) + '.');
   }
-  const cause = signaturePolicy.signCause('cose', String(coseAlg));
+  const cause = signaturePolicy.signCause('cose', String(coseAlg),
+                                         signContext || undefined);
   if (cause) {
     log.debug("Leaving coseSpecToSign(). Not signed here.");
     throw errorCodes.mark(new Error(cause.message), cause.code);
@@ -14650,12 +14830,14 @@ function coseSpecToSign(coseAlg) {
  *   algorithm, a hybrid included, its bytes or `{ priv }`
  * @param protectedBytes - the encoded protected header
  * @param payload - the payload
- * @param options - `external`, the external additional authenticated data
+ * @param options - `external`, the external additional authenticated data;
+ *   `signContext`, what `signature_policy.ts`'s `signCause()` is told of the
+ *   caller (`chosenBy`, the setting that chose the algorithm; #2686)
  * @returns the signature
  */
 function coseSign1Sign(coseAlg, key, protectedBytes, payload, options) {
   log.debug("Entering coseSign1Sign(). alg=" + coseAlg);
-  const spec = coseSpecToSign(coseAlg);
+  const spec = coseSpecToSign(coseAlg, options && options.signContext);
   const toBeSigned = coseSigStructure(protectedBytes,
                                       options && options.external, payload);
   const signature = spec.family === 'pq'
@@ -14678,7 +14860,7 @@ function coseSign1Sign(coseAlg, key, protectedBytes, payload, options) {
 async function coseSign1SignAsync(coseAlg, key, protectedBytes, payload,
                                   options) {
   log.debug("Entering coseSign1SignAsync(). alg=" + coseAlg);
-  const spec = coseSpecToSign(coseAlg);
+  const spec = coseSpecToSign(coseAlg, options && options.signContext);
   if (spec.family !== 'pq') {
     log.debug("Leaving coseSign1SignAsync(). In process.");
     return coseSign1Sign(coseAlg, key, protectedBytes, payload, options);
@@ -14868,6 +15050,17 @@ function nodePublicKeyOf(key) {
   }
 }
 
+// The registry's name for a post-quantum key `pqc_x509.js` read out of a
+// SubjectPublicKeyInfo: its id is the row's own for ML-DSA and SLH-DSA and
+// RFC 10073's PKI id for a composite (#2686). '' for neither.
+function coseNameOfPqKey(pqcId) {
+  log.debug("Entering coseNameOfPqKey(). " + pqcId);
+  const row = algorithmRegistry.bySpelling('x509', pqcId) ||
+    algorithmRegistry.byId(pqcId);
+  log.debug("Leaving coseNameOfPqKey().");
+  return row ? row.id : '';
+}
+
 // Does `signature` verify over `data` under `key` with COSE algorithm
 // `coseAlg`? SYNCHRONOUS — the WebAuthn assertion is checked inside a
 // synchronous block of `authn.ts`, and every algorithm here is microseconds
@@ -14912,7 +15105,15 @@ function verifyCoseSignature(coseAlg, key, data, signature, opts) {
       if (spec.family === 'pq') {
         const read = key.kind === 'pq'
           ? pqcX509.decodeSpki(new Uint8Array(key.spki)) : null;
-        const ok = !!read && String(read.alg) === spec.name &&
+        // THE CERTIFICATE NAMES ITS KEY IN X.509's SPELLING (#2686): an
+        // ML-DSA key as `ML-DSA-87`, a composite as RFC 10073's PKI id
+        // (`mldsa87-ecdsa-p384-sha512`), while the COSE row is named
+        // `ML-DSA-87-ES384`. Compared as they stood, a composite
+        // attestation certificate never verified (nor an mdoc's, #2687):
+        // the registry maps the one to the other, and the key's bytes are
+        // RFC 10073's SerializePublicKey, what `pq_jose.js` reads.
+        const ok = !!read &&
+          coseNameOfPqKey(String(read.alg)) === spec.name &&
           !!pqJose.verify(spec.name, Buffer.from(read.pub), message, sig);
         log.debug("Leaving verifyCoseSignature(). " + spec.name +
                   " from a certificate " + ok);
@@ -19302,6 +19503,51 @@ function generateKeyPairAsync(type, options) {
           return;
         }
         resolve({ publicKey: publicKey, privateKey: privateKey });
+      });
+  });
+}
+
+/**
+ * Generates, on libuv's thread pool, the key pair of a TLS server
+ * certificate a custom listener presents (#2681): any
+ * `TLS_CERTIFICATE_ALGORITHMS` value but the bare `rsa`, whose size is the
+ * caller's to name. Node's OpenSSL makes every one of them, Ed448 and ML-DSA
+ * among them, which Web Crypto (`keyMaterialGenerateKeyPair()`) does not.
+ *
+ * @param algorithm - `rsa-3072`, `ec-p384`, `ed448`, `ml-dsa-65`, …
+ * @returns {Promise<{ publicPem: string, privatePem: string }>} the pair as
+ *   SPKI and PKCS #8 PEM
+ */
+function generateTlsServerKeyPair(algorithm) {
+  log.debug("Entering generateTlsServerKeyPair(). " + algorithm);
+  const row = tlsCertificateAlgorithm(algorithm);
+  if (!row || (row.family === 'rsa' && !row.bits)) {
+    log.debug("Leaving generateTlsServerKeyPair(). Refused.");
+    return Promise.reject(new Error('Not a TLS server key this service ' +
+      'generates: ' + algorithm + '.'));
+  }
+  const type = row.family === 'rsa' ? 'rsa'
+    : row.family === 'ec' ? 'ec' : row.id;
+  // PEM asked of node itself, so the callback is handed strings.
+  const options = Object.assign(row.family === 'rsa'
+    ? { modulusLength: row.bits }
+    : row.family === 'ec' ? { namedCurve: row.curve } : {}, {
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
+  });
+  log.debug("Leaving generateTlsServerKeyPair().");
+  return new Promise(function (resolve, reject) {
+    nodeCrypto.generateKeyPair(/** @type {any} */ (type),
+      /** @type {any} */ (options),
+      function (err, publicKey, privateKey) {
+        if (err) {
+          log.debug("Caught in generateTlsServerKeyPair(): " +
+                    ((err && err.message) || err));
+          reject(err);
+          return;
+        }
+        resolve({ publicPem: String(publicKey),
+                  privatePem: String(privateKey) });
       });
   });
 }
@@ -27206,6 +27452,7 @@ module.exports = {
   pqcX509DecodeSpki: doorPki.pqcX509DecodeSpki,
   pqcX509DecodePkcs8: doorPki.pqcX509DecodePkcs8,
   pqcX509PublicPem: doorPki.pqcX509PublicPem,
+  pqcX509PrivatePem: doorPki.pqcX509PrivatePem,
   pqcX509PublicFromPrivate: doorPki.pqcX509PublicFromPrivate,
   pqcX509Alg: doorPki.pqcX509Alg,
   pqcSignatureAlg: doorPki.pqcSignatureAlg,
@@ -27626,6 +27873,12 @@ module.exports = {
   certificateSerial: certificateSerial,
   selfSignedRsaCertificate: selfSignedRsaCertificate,
   selfSignedMlDsaCertificate: selfSignedMlDsaCertificate,
+  selfSignedServerCertificate: selfSignedServerCertificate,
+  TLS_CERTIFICATE_ALGORITHMS: TLS_CERTIFICATE_ALGORITHMS,
+  tlsCertificateAlgorithm: tlsCertificateAlgorithm,
+  tlsCertificateAlgorithmIds: tlsCertificateAlgorithmIds,
+  tlsCertificateAlgorithmsProblem: tlsCertificateAlgorithmsProblem,
+  generateTlsServerKeyPair: generateTlsServerKeyPair,
   mlDsaAvailable: mlDsaAvailable,
   ML_DSA_OIDS: ML_DSA_OIDS,
   stripPem: stripPem,

@@ -34,6 +34,8 @@
     - { title: Configuration dump, url: /configuration-dump.html }
     - { title: Trust realms, url: /trust-realms.html }
     - { title: Listeners and hosted applications, url: /listeners.html }
+    - { title: "Configuring the HTTPS listeners", url: /configure-https-listeners.html }
+    - { title: "Video: post-quantum TLS on the HTTPS listeners", url: /https-listeners-video.html }
 
 - section: Pages people read
   items:

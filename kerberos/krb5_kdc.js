@@ -1773,10 +1773,25 @@ async function resolveS4u(ctx) {
       });
     }
     let forUser;
-    // PA-S4U-X509-USER, when sent (#186): its checksum under the TGT session
-    // key, the request's nonce, and the user by name or by certificate.
+    // PA-S4U-X509-USER, when sent (#186): its checksum (under the key below),
+    // the request's nonce, and the user by name or by certificate.
     let x509 = null;
-    const tgtSessionKey = { etype: ticketPart.key.etype, key: ctx.sessionKey };
+    // THE KEY PA-S4U-X509-USER IS CHECKSUMMED UNDER (#2704): [MS-SFU] 2.2.2,
+    // "the session key from the Authenticator in the TGS request, if
+    // present. Otherwise, ... the session key of the TGT", and the SAME key
+    // for the reply's copy. MIT's client keys it with the subkey it always
+    // sends (s4u_creds.c, build_pa_s4u_x509_user()) and MIT's KDC verifies
+    // with `tgs_subkey ? tgs_subkey : tgs_session` (kdc_util.c,
+    // kdc_process_s4u_x509_user()). ONE key, chosen by the request — never
+    // "whichever verifies". FAST changes nothing: the subkey is the
+    // PA-TGS-REQ Authenticator's, not the armor key. Until #2704 this was the
+    // session key alone, and every MIT `kvno -U` was refused STS-KRB-0171.
+    const s4uSubkey = ctx.authenticator && ctx.authenticator.subkey;
+    const s4uChecksumKey = s4uSubkey
+      ? { etype: s4uSubkey.etype, key: s4uSubkey.key }
+      : { etype: ticketPart.key.etype, key: ctx.sessionKey };
+    const s4uKeyName = s4uSubkey ? 'the TGS-REQ Authenticator\'s subkey'
+                                 : 'the TGT session key';
     if (x509Pa) {
       const delegationLib = krb5Delegation();
       try {
@@ -1796,19 +1811,22 @@ async function resolveS4u(ctx) {
         kind: 'PA-S4U-X509-USER',
         note: 'names the user by ' + (x509.certificate
           ? 'certificate' + (x509.cname ? ' and name' : '') : 'name') +
-          ', checksummed under the requester\'s TGT session key'
+          ', checksummed under ' + s4uKeyName
       });
-      if (!(await delegationLib.verifyS4uX509User(x509, tgtSessionKey))) {
+      if (!(await delegationLib.verifyS4uX509User(x509, s4uChecksumKey))) {
         log.info('krb5: the PA-S4U-X509-USER checksum does not verify for ' +
-                 requesterName);
+                 requesterName + ' under ' + s4uKeyName);
         log.debug("Leaving resolveS4u().");
         return refuseS4u(intent, 41, {
           errorCode: 'STS-KRB-0171',
           crealm: ticketPart.crealm, cname: ticketPart.cname,
           realm: ctx.answeringRealm, sname: body.sname,
-          eText: 'the PA-S4U-X509-USER checksum does not verify. It is the ' +
-                 'TGT session key\'s required checksum (HMAC-MD5 for RC4) at ' +
-                 'key usage 26, over the DER of the S4UUserID.'
+          eText: 'the PA-S4U-X509-USER checksum does not verify under ' +
+                 s4uKeyName + '. It is the required checksum (HMAC-MD5 ' +
+                 'for RC4) of the Authenticator\'s subkey when the ' +
+                 'TGS-REQ carries one, and of the TGT session key ' +
+                 'otherwise ([MS-SFU] 2.2.2), at key usage 26, over the ' +
+                 'DER of the S4UUserID.'
         });
       }
       if (x509.nonce !== body.nonce) {
@@ -1953,7 +1971,7 @@ async function resolveS4u(ctx) {
     // referral TGT that carries the user's PAC, and that PAC walked back to
     // the service's realm, which issues the ticket. See crossRealmSelf().
     const across = await crossRealmSelf(ctx, forUser, intent,
-      x509 ? { parsed: x509, sessionKey: tgtSessionKey } : null);
+      x509 ? { parsed: x509, sessionKey: s4uChecksumKey } : null);
     if (across) {
       log.debug("Leaving resolveS4u(). Across a trust.");
       return across;
@@ -2023,7 +2041,7 @@ async function resolveS4u(ctx) {
       // #186: whether the ticket is FORWARDABLE, the policy's answer; and a
       // PA-S4U-X509-USER to answer in the reply.
       forwardable: !!selfDecision.allowed,
-      x509: x509 ? { parsed: x509, sessionKey: tgtSessionKey } : null,
+      x509: x509 ? { parsed: x509, sessionKey: s4uChecksumKey } : null,
       // Carried out to handleTgsReq(), which records it once the ticket has
       // actually been built — an act recorded here would be one this KDC had
       // decided to allow and might still fail to encode.
@@ -2594,6 +2612,13 @@ const PA_OTP_REQUEST = 142;
 const PA_PK_AS_REQ = 16;
 const AD_IF_RELEVANT = 1;
 
+// THE REPLIES THAT ARE A FAILURE OF THE EXCHANGE (#1590 P1): every
+// KRB_ERR_GENERIC (60) this file builds, so the exchange's unit of work is
+// rolled back rather than committed (rcbj's Q1). Any other KRB-ERROR is the
+// answer the KDC chose, and commits what the exchange wrote, as a 4xx does.
+// Weak, so a reply is held no longer than its sender holds it.
+const genericReplies = new WeakSet();
+
 function errorReply(code, options) {
   log.debug('Entering errorReply().');
   const opts = options || {};
@@ -2614,6 +2639,9 @@ function errorReply(code, options) {
     eText: opts.eText || null,
     eData: opts.eData || null
   });
+  if (code === 60 && bytes && typeof bytes === 'object') {
+    genericReplies.add(bytes);
+  }
   // THE REFUSED ATTEMPT ON THE PERSON'S PAGE (rcbj, 2026-11-16): a coded
   // refusal naming a client principal is that principal's refused attempt
   // (`authentication.refused`, which their Authentications tab lists). Here,
@@ -4823,7 +4851,7 @@ async function answerTgsReq(request, state) {
       const early = await resolveS4u({
         request: request, body: body, ticketPart: ticketPart, service: null,
         answeringRealm: answeringRealm, sessionKey: sessionKey,
-        apReq: apReq,
+        apReq: apReq, authenticator: authenticator,
         kdcKey: { etype: ownEtype,
                   key: await principals.longTermKey(ownKrbtgt, ownEtype) }
       });
@@ -5320,6 +5348,8 @@ async function answerTgsReq(request, state) {
   const s4u = await resolveS4u({
     request: request, body: body, ticketPart: ticketPart, service: service,
     answeringRealm: answeringRealm, sessionKey: sessionKey, apReq: apReq,
+    // #2704: its subkey, when it carries one, is PA-S4U-X509-USER's key.
+    authenticator: authenticator,
     // #186: the krbtgt key an evidence ticket's PAC signatures verify with.
     kdcKey: { etype: krbtgtEtype,
               key: await principals.longTermKey(krbtgt, krbtgtEtype) }
@@ -5843,7 +5873,9 @@ async function answerTgsReq(request, state) {
   // the FAST padata and make this KDC look as if it had none.
   let replyPadata = null;
   // PA-S4U-X509-USER is answered in the reply ([MS-SFU] 2.2.2, #186): the
-  // request's S4UUserID with a checksum under the TGT session key.
+  // request's S4UUserID with a checksum under the key the request's was
+  // verified with — the Authenticator's subkey when it carried one, the TGT
+  // session key otherwise (#2704; MIT's kdc_make_s4u2self_rep()).
   const x509Reply = s4u.x509
     ? await krb5Delegation().replyS4uX509User(s4u.x509.parsed,
                                               s4u.x509.sessionKey)
@@ -6288,8 +6320,32 @@ async function handleMessage(bytes, options) {
           log.debug("Leaving answer().");
           return out;
         };
-        const reply = await (barrier && typeof barrier.tracked === 'function'
-          ? barrier.tracked(arrival, answer) : answer());
+        // ONE EXCHANGE IS ONE UNIT OF WORK (#1590 P1): a throw rolls back
+        // what it wrote and goes on to the KRB_ERR_GENERIC below; a
+        // KRB_ERR_GENERIC reply rolls it back too; and one that wrote on
+        // top of an exchange that was rolled back is rolled back as well
+        // and answered KDC_ERR_SVC_UNAVAILABLE (29), which a client retries.
+        let reply;
+        try {
+          reply = await (barrier && typeof barrier.tracked === 'function'
+            ? barrier.tracked(arrival, answer) : answer());
+        } catch (e) {
+          if (barrier && typeof barrier.abandon === 'function') {
+            barrier.abandon(arrival, e);
+          }
+          throw e;
+        }
+        const doomed = barrier && typeof barrier.settleAnswered === 'function'
+          ? await barrier.settleAnswered(arrival, genericReplies.has(reply))
+          : null;
+        if (doomed) {
+          log.debug("Leaving the answer. Rolled back with another exchange.");
+          // error-code: none — the code is the doom's own (STS-STORE-0194,
+          // -0195 or -0196), logged by the barrier and carried here.
+          return errorReply(29, { errorCode: doomed.code,
+            realm: ourRealm(), sname: request.reqBody.sname,
+            eText: 'the KDC could not complete this request; try again' });
+        }
         const failed = barrier ? await barrier.commitAnswered(arrival)
                                : Object.assign([], { lost: [] });
         const lost = /** @type {any} */ (failed).lost || [];

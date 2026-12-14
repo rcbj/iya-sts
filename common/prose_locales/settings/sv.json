@@ -28,8 +28,8 @@
     "text": "Tjänstens anpassade lyssnare"
   },
   "listeners.custom|description": {
-    "en": "581b3de6168d5695",
-    "text": "HTTPS-lyssnare vid sidan av huvudporten, bundna på varje nod, som svarar för varje sfär under dess prefix: en JSON-array av { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"clientAuth\", \"tls\" }. id består av gemener, siffror och bindestreck; publicBaseUrl är det https-ursprung som dess lastbalanserare svarar under, och som URL:erna för varje applikation som annonseras på den byggs på; hostnames är de DNS-namn som ett utfärdat certifikat bär (värden i publicBaseUrl om det utelämnas); certificateFile och privateKeyFile är en operatörs certifikat (båda eller ingen — utan dem utfärdar standardsfärens certifikatutfärdare ett och förnyar det); clientAuth är none, optional (standard) eller required, vilket vägrar en handskakning utan ett klientcertifikat som kedjar till förtroendelagret; tls är TLS-inställningarna per lyssnare med sina korta namn (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, ...), där var och en ärver den tjänstegemensamma inställningen om den utelämnas. Tomt, standardvärdet, betyder inga: huvudporten svarar på allt. En lyssnare som listeners.applications namnger kan inte tas bort. Exempel: [{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]."
+    "en": "58489abeaf4f22ee",
+    "text": "HTTPS-lyssnare vid sidan av huvudporten, bundna på varje nod, som svarar för varje sfär under dess prefix: en JSON-array av { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"certificateAlgorithms\", \"clientAuth\", \"tls\" }. id består av gemener, siffror och bindestreck; publicBaseUrl är det https-ursprung som dess lastbalanserare svarar under, och som URL:erna för varje applikation som annonseras på den byggs på; hostnames är de DNS-namn som ett utfärdat certifikat bär (värden i publicBaseUrl om det utelämnas); certificateFile och privateKeyFile är en operatörs certifikat (båda eller ingen — utan dem utfärdar standardsfärens certifikatutfärdare ett och förnyar det); certificateAlgorithms är då nycklarna i de certifikat den utfärdar, vilka som helst av värdena i tls.certificateAlgorithms med högst en RSA-storlek och en ECDSA-kurva (ec-p256 om utelämnat); clientAuth är none, optional (standard) eller required, vilket vägrar en handskakning utan ett klientcertifikat som kedjar till förtroendelagret; tls är TLS-inställningarna per lyssnare med sina korta namn (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, ...), där var och en ärver den tjänstegemensamma inställningen om den utelämnas. Tomt, standardvärdet, betyder inga: huvudporten svarar på allt. En lyssnare som listeners.applications namnger kan inte tas bort. Exempel: [{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]."
   },
   "listeners.realm|label": {
     "en": "16e2d0a15946289c",
@@ -1632,8 +1632,8 @@
     "text": "Erbjudna algoritmer"
   },
   "webauthn.algorithms|description": {
-    "en": "451d668f228090a4",
-    "text": "`pubKeyCredParams`, i prioritetsordning — de COSE-algoritmer som tjänsten godtar en autentiseringsuppgift i. Namnen är JOSE-stavningar och mappas till COSE-identifierare av `authn/webauthn.js` egen tabell, vilket är modulen som verifierar signaturen: RFC 9964:s postkvantsäkra `ML-DSA-44` (-48), `ML-DSA-65` (-49) och `ML-DSA-87` (-50); RFC 9864:s fullständigt specificerade `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) och `Ed448` (-53), vars kurva kontrolleras mot nyckeln; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); RFC 8812:s `ES256K` (-47, secp256k1); och `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) och `RS512` (-259). En autentiseringsuppgift vars algoritm inte finns på listan vägras (WebAuthn Level 3 avsnitt 7.1). Ett namn utanför tabellen tas bort med en varning i stället för att skickas, eftersom att erbjuda en algoritm som tjänsten inte kan verifiera ger en autentiseringsuppgift som registreras och sedan aldrig fungerar. **Standardvärdet begär sju, i den här ordningen: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**; en autentiserare tar den första den stöder, så ordningen är en prioritet, och vilken annan algoritm som helst kan kryssas i. Vissa webbläsare i Windows är inte kompatibla med `ES384`; kryssa ur den där de används. SHA-1:s `RS1` (-65535) får namnges men erbjuds och godtas bara medan `webauthn.insecureAlgorithms` är på (endast utveckling); `webauthn.pqcOnly` begränsar listan till dess postkvantsäkra algoritmer. **De hybrida kompositerna `ML-DSA-87-ES384` och `ML-DSA-65-ES384`** (draft-ietf-jose-pq-composite-sigs-07, COSE -57 och -56) begärs aldrig som standard och får kryssas i: en signatur verifieras bara när både dess ML-DSA-halva och dess ECDSA P-384-halva gör det. Deras COSE-identifierare är utkastets begäran och ännu inte tilldelade av IANA, och få autentiserare skapar en sådan ännu."
+    "en": "76eceec573347508",
+    "text": "`pubKeyCredParams`, i prioritetsordning — de COSE-algoritmer som tjänsten godtar en autentiseringsuppgift i. Namnen är JOSE-stavningar och mappas till COSE-identifierare av `authn/webauthn.js` egen tabell, vilket är modulen som verifierar signaturen: RFC 9964:s postkvantsäkra `ML-DSA-44` (-48), `ML-DSA-65` (-49) och `ML-DSA-87` (-50); RFC 9864:s fullständigt specificerade `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) och `Ed448` (-53), vars kurva kontrolleras mot nyckeln; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); RFC 8812:s `ES256K` (-47, secp256k1); och `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) och `RS512` (-259). En autentiseringsuppgift vars algoritm inte finns på listan vägras (WebAuthn Level 3 avsnitt 7.1). Ett namn utanför tabellen tas bort med en varning i stället för att skickas, eftersom att erbjuda en algoritm som tjänsten inte kan verifiera ger en autentiseringsuppgift som registreras och sedan aldrig fungerar. **Standardvärdet begär sju, i den här ordningen: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**; en autentiserare tar den första den stöder, så ordningen är en prioritet, och vilken annan algoritm som helst kan kryssas i. Vissa webbläsare i Windows är inte kompatibla med `ES384`; kryssa ur den där de används. SHA-1:s `RS1` (-65535) får namnges men erbjuds och godtas bara medan `webauthn.insecureAlgorithms` är på (endast utveckling); `webauthn.pqcOnly` begränsar listan till dess postkvantsäkra algoritmer. **De fem hybrida kompositerna `ML-DSA-87-ES384` (-57), `ML-DSA-65-ES384` (-56), `ML-DSA-65-ES256` (-55), `ML-DSA-44-ES256` (-54) och `ML-DSA-44-Ed25519` (-58)** (draft-ietf-jose-pq-composite-sigs-07) begärs aldrig som standard och får kryssas i: en signatur verifieras bara när både dess ML-DSA-halva och dess klassiska halva (ECDSA P-384, ECDSA P-256 eller Ed25519) gör det. Deras COSE-identifierare är utkastets begäran och ännu inte tilldelade av IANA, och få autentiserare skapar en sådan ännu."
   },
   "webauthn.algorithms|csvValueNotes|ML-DSA-44": {
     "en": "0fed17862f33fa73",
@@ -1723,6 +1723,18 @@
     "en": "c7f28aecf84704b3",
     "text": "COSE -56 (preliminär) · hybrid postkvantsäker: ML-DSA-65 och ECDSA P-384, båda verifierade (draft-ietf-jose-pq-composite-sigs-07)"
   },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-65-ES256": {
+    "en": "f03806072614e9ac",
+    "text": "COSE -55 (preliminär) · hybrid postkvantsäker: ML-DSA-65 och ECDSA P-256, båda verifierade (draft-ietf-jose-pq-composite-sigs-07)"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-44-ES256": {
+    "en": "49e82058b336dc06",
+    "text": "COSE -54 (preliminär) · hybrid postkvantsäker: ML-DSA-44 och ECDSA P-256, båda verifierade (draft-ietf-jose-pq-composite-sigs-07)"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-44-Ed25519": {
+    "en": "bebfb553f156bad3",
+    "text": "COSE -58 (preliminär) · hybrid postkvantsäker: ML-DSA-44 och Ed25519, båda verifierade (draft-ietf-jose-pq-composite-sigs-07)"
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "Använd osäkra algoritmer (endast utveckling)"
@@ -1736,8 +1748,8 @@
     "text": "Begär endast postkvantsäkra algoritmer"
   },
   "webauthn.pqcOnly|description": {
-    "en": "bcc393b8d8606476",
-    "text": "På begär ENDAST de postkvantsäkra passkey-algoritmerna — RFC 9964:s `ML-DSA-44` (-48), `ML-DSA-65` (-49) och `ML-DSA-87` (-50) samt de hybrida kompositerna `ML-DSA-87-ES384` och `ML-DSA-65-ES384` — de av dem som `webauthn.algorithms` namnger, och de tre ML-DSA där den inte namnger någon. En ny passkey måste då vara postkvantsäker: en som skapats med en annan algoritm vägras vid registreringen (WebAuthn avsnitt 7.1). Det begränsar vad som BEGÄRS: en klassisk nyckel som redan registrerats fortsätter att logga in. De flesta autentiserare stöder ännu inte ML-DSA och kan inte registrera medan detta är på."
+    "en": "b3a8ae4631520d83",
+    "text": "På begär ENDAST de postkvantsäkra passkey-algoritmerna — RFC 9964:s `ML-DSA-44` (-48), `ML-DSA-65` (-49) och `ML-DSA-87` (-50) samt de fem hybrida kompositerna (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`, `ML-DSA-65-ES256`, `ML-DSA-44-ES256` och `ML-DSA-44-Ed25519`) — de av dem som `webauthn.algorithms` namnger, och de tre ML-DSA där den inte namnger någon. En ny passkey måste då vara postkvantsäker: en som skapats med en annan algoritm vägras vid registreringen (WebAuthn avsnitt 7.1). Det begränsar vad som BEGÄRS: en klassisk nyckel som redan registrerats fortsätter att logga in. De flesta autentiserare stöder ännu inte ML-DSA och kan inte registrera medan detta är på."
   },
   "webauthn.pqcAlongsideClassical|label": {
     "en": "664b4753cc8439b0",
@@ -2120,8 +2132,8 @@
     "text": "COSE-algoritmer för signering"
   },
   "cose.algorithms|description": {
-    "en": "40c6afcedd54d024",
-    "text": "COSE-algoritmerna den här sfären signerar CWT:er för statuslistor och `vc+cose`-autentiseringsuppgifter med, i ordning. **Tom, standardvärdet, lämnar det varje användningsfall gör i dag.** En hybrid (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) signeras det med bara där den här listan nämner den och `keys.postQuantumSigning` är på, och bara av VC API:ets hybrida `vc+cose`-utfärdare: mdoc och statuslistornas CWT:er använder aldrig någon. Lösennycklar styrs inte här: se `webauthn.algorithms`."
+    "en": "dac80132fe715a07",
+    "text": "COSE-algoritmerna den här sfären signerar CWT:er för statuslistor och `vc+cose`-autentiseringsuppgifter med, i ordning. **Tom, standardvärdet, lämnar det varje användningsfall gör i dag.** En hybrid (de fem kompositerna i draft-ietf-jose-pq-composite-sigs-07, `ML-DSA-87-ES384`, `ML-DSA-65-ES384`, `ML-DSA-65-ES256`, `ML-DSA-44-ES256`, `ML-DSA-44-Ed25519`) signeras det med bara där `keys.postQuantumSigning` är på, och bara där den här listan nämner den eller, för en statuslistas CWT, där `oid4vci.credentialSigningAlgorithm` gör det: CWT:n signeras i autentiseringsuppgifternas algoritm. VC API:ets post-kvantum-`vc+cose`-utfärdare (ML-DSA och de fem kompositerna) erbjuds bara där den här listan nämner deras algoritm. mdoc använder aldrig en komposit. Lösennycklar styrs inte här: se `webauthn.algorithms`."
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
@@ -5460,8 +5472,8 @@
     "text": "Signeringsalgoritm för statuslistan för åtkomsttoken"
   },
   "oauth2.accessTokenStatusListSigningAlg|description": {
-    "en": "6cbbe23648183891",
-    "text": "Algoritmen som realmens statuslista för åtkomsttoken signeras med, i både JWT- och CWT-form, med denna realms nyckel för den; token anger alg och kid, och nyckeln finns i /oauth2/jwks. RS256 som standard, som tidigare. ML-DSA-44, -65 och -87 är postkvantiska och kräver att keys.postQuantumSigning är på, och en resursserver som verifierar dem; när den är av, eller när keys.pqcOnly är på för RS256, signerar realmens standardalgoritm i stället. SLH-DSA och de sammansatta ML-DSA-algoritmerna erbjuds inte: CWT-formen har ingen identifierare för dem. Ett ändrat val får verkan vid nästa hämtning."
+    "en": "f456182c33ad3ba7",
+    "text": "Algoritmen som realmens statuslista för åtkomsttoken signeras med, i både JWT- och CWT-form, med denna realms nyckel för den; token anger alg och kid, och nyckeln finns i /oauth2/jwks. RS256 som standard, som tidigare. ML-DSA-44, -65 och -87 är postkvantiska och kräver att keys.postQuantumSigning är på, och en resursserver som verifierar dem; när den är av, eller när keys.pqcOnly är på för RS256, signerar realmens standardalgoritm i stället. De fem sammansatta ML-DSA-algoritmerna med en COSE-identifierare erbjuds på samma villkor; SLH-DSA och de två andra sammansatta algoritmerna gör det inte: CWT-formen har ingen identifierare för dem. Ett ändrat val får verkan vid nästa hämtning."
   },
   "oauth2.maxRevokedJtis|label": {
     "en": "3ab4fc47d5656fcb",
@@ -5508,32 +5520,32 @@
     "text": "Kryptering av uppdateringstoken: nyckelhantering (alg)"
   },
   "oauth2.refreshTokenEncryptionAlg|description": {
-    "en": "93e63f4a8c7ba5b2",
-    "text": "Den JWE-algoritm för nyckelhantering som varje uppdateringstoken krypteras under. En uppdateringstoken är en signerad JWT förseglad till DEN HÄR sfärens egna nycklar och är ogenomskinlig för sin klient, så valet syns inte utanför den här tjänsten. RSA-OAEP-algoritmerna använder sfärens RSA-nyckel, ECDH-ES-algoritmerna dess EC-nyckel och resten en hemlighet som är sfärens egen. PBES2 erbjuds inte: hemligheten är slumpmässig, så att sträcka ut den som ett lösenord tillför ingenting. En ändring påverkar tokens som utfärdas därefter; redan utfärdade tokens kan fortfarande öppnas, eftersom sfären har en nyckel av varje slag. RSA1_5 erbjuds inte. ML-KEM- och HPKE-algoritmerna (#82 — utkast, se keys.encryptionKemAlgs) förseglar till ett nyckelpar som HÄRLETTS från sfärens hemlighet för den algoritmen och aldrig publiceras, så att välja en här kräver ingen nyckel och ändrar inget som en klient ser; HPKE-10-KE (X-Wing) gör en uppdateringstoken som fångas i dag säker mot en framtida kvantmotståndare såväl som en klassisk."
+    "en": "9465ee3712af3344",
+    "text": "Den JWE-algoritm för nyckelhantering som varje uppdateringstoken krypteras under. En uppdateringstoken är en signerad JWT förseglad till DEN HÄR sfärens egna nycklar och är ogenomskinlig för sin klient, så valet syns inte utanför den här tjänsten. RSA-OAEP-algoritmerna använder sfärens RSA-nyckel, ECDH-ES-algoritmerna dess EC-nyckel och resten en hemlighet som är sfärens egen. PBES2 erbjuds inte: hemligheten är slumpmässig, så att sträcka ut den som ett lösenord tillför ingenting. En ändring påverkar tokens som utfärdas därefter; redan utfärdade tokens kan fortfarande öppnas, eftersom sfären har en nyckel av varje slag. RSA1_5 erbjuds inte. ML-KEM- och HPKE-algoritmerna (#82 — utkast, se keys.encryptionKemAlgs) förseglar till ett nyckelpar som HÄRLETTS från sfärens hemlighet för den algoritmen och aldrig publiceras, så att välja en här kräver ingen nyckel och ändrar inget som en klient ser; HPKE-10-KE (X-Wing) gör en uppdateringstoken som fångas i dag säker mot en framtida kvantmotståndare såväl som en klassisk. A256KW, standardvärdet, är AES-256-nyckelinpackning, som uppfyller CNSA 1.0; A128KW, A192KW och deras GCM-former ligger under det. En namngiven auktoriseringsserver kan ha en egen (refresh_token_encryption_alg)."
   },
   "oauth2.refreshTokenEncryptionEnc|label": {
     "en": "901d0b6a281af825",
     "text": "Kryptering av uppdateringstoken: innehåll (enc)"
   },
   "oauth2.refreshTokenEncryptionEnc|description": {
-    "en": "84f555c98dac2ec4",
-    "text": "JWE-algoritmen för innehållskryptering av uppdateringstokens. Liksom alg ovan läses den vid varje utfärdande och en ändring strandsätter ingen redan utfärdad token."
+    "en": "c4d43543f2ee3efa",
+    "text": "JWE-algoritmen för innehållskryptering av uppdateringstoken. A256GCM, standardvärdet, är AES-256, som CNSA 1.0 kräver; valen på 128 och 192 bitar ligger under det. En namngiven auktoriseringsserver kan ha en egen (refresh_token_encryption_enc). Liksom alg ovan läses den vid varje utfärdande, och en ändring gör ingen redan utfärdad token oanvändbar."
   },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "Kryptering av uppdateringstoken: RSA-nyckelstorlek (bitar)"
   },
   "oauth2.refreshTokenEncryptionKeyBits|description": {
-    "en": "12498c98e3526efc",
-    "text": "Modulus för den RSA-nyckel som varje sfär krypterar uppdateringstokens till under RSA-OAEP. Varje sfär har sin egen, skapad med dess nyckeluppsättning, så en ändring når nycklar som skapas EFTER den och aldrig en nyckel som redan finns — att rotera sfärens nycklar är sättet att tillämpa den."
+    "en": "53590cbb10b71ce6",
+    "text": "Modulus för den RSA-nyckel som varje realm krypterar uppdateringstoken till med RSA-OAEP. 3072 som standard i alla lägen, CNSA 1.0:s minimum; 2048 accepteras fortfarande och ligger under det. Varje realm har sin egen, skapad med dess nyckeluppsättning, så en ändring når nycklar som skapas EFTER den och aldrig en nyckel som redan finns — att rotera realmens nycklar är sättet att tillämpa den, och en token som förseglats med den ersatta nyckeln öppnas fortfarande under rotationens respitperiod."
   },
   "oauth2.refreshTokenEncryptionCurve|label": {
     "en": "181bdcb25bcbfd40",
     "text": "Kryptering av uppdateringstoken: EC-kurva"
   },
   "oauth2.refreshTokenEncryptionCurve|description": {
-    "en": "af6b82e8d9ed923c",
-    "text": "Kurvan för den EC-nyckel som varje sfär krypterar uppdateringstokens till under ECDH-ES. Liksom nyckelstorleken når en ändring nycklar som skapas efter den."
+    "en": "909c03925d8c27e7",
+    "text": "Kurvan för den EC-nyckel som varje realm krypterar uppdateringstoken till med ECDH-ES. P-384 som standard, CNSA 1.0:s kurva; P-256 ligger under det. Liksom nyckelstorleken når en ändring nycklar som skapas efter den, och en token som förseglats med den nyckel en rotation ersätter öppnas fortfarande under dess respitperiod."
   },
   "oauth2.requireSignedRequestObject|label": {
     "en": "6ab0c82c3014c186",
@@ -7024,12 +7036,60 @@
     "text": "Algoritmer för servercertifikat"
   },
   "tls.certificateAlgorithms|description": {
-    "en": "d72109bef4da2504",
-    "text": "Vilka servercertifikat huvudporten och LDAPS presenterar: \"rsa\" (standardvärdet), och valfria av ml-dsa-44, ml-dsa-65 och ml-dsa-87. MER ÄN ETT ÄR DEN INTRESSANTA INSTÄLLNINGEN — OpenSSL 3.5 serverar det certifikat som matchar de signaturalgoritmer som KLIENTEN erbjöd, så \"rsa,ml-dsa-65\" svarar en vanlig klient med RSA och en postkvantklient med ML-DSA över samma port, vilket är exakt hur en verklig migrering genomförs. Det är inte standard eftersom ett ML-DSA-certifikat avvisas av allt som är äldre än OpenSSL 3.5, inklusive openssl-programmet i dessa avbildningar."
+    "en": "df47aa1db59585c9",
+    "text": "Vilka servercertifikat huvudporten, LDAPS och felsökarens lyssnare visar, i ordning: \"rsa\" (standardvärdet; dess storlek är tls.selfSignedKeyBits), rsa-2048, rsa-3072 eller rsa-4096 (den storleken, vad tls.selfSignedKeyBits än säger), ec-p256, ec-p384 eller ec-p521 (ECDSA), ed25519 och ed448 (EdDSA) samt ml-dsa-44, ml-dsa-65 och ml-dsa-87 (postkvant, RFC 9881). Vart och ett utfärdas av tjänstens utfärdande TLS-CA. FLER ÄN ETT ÄR DEN INTRESSANTA INSTÄLLNINGEN — OpenSSL serverar det certifikat som matchar de signaturalgoritmer KLIENTEN erbjöd, så \"ec-p384,ml-dsa-87\" svarar en vanlig klient med ECDSA P-384 och en postkvantklient med ML-DSA över samma port, vilket är hur en migrering genomförs. OpenSSL håller ett certifikat per nyckeltyp, så en lista får nämna högst en RSA-storlek och högst en ECDSA-kurva; två hindrar tjänsten från att starta (STS-TLS-0103). Erbjuds inte: SLH-DSA (OpenSSL 3.5 har inget TLS-signaturschema för det), sammansatt ML-DSA (OpenSSL kan inte läsa in en sammansatt nyckel på en lyssnare, STS-PKI-0273), brainpool och DSA (utelämnade enligt policy). Nyckelutbytet är den andra halvan av en postkvantanslutning och hör till tls.groups. ML-DSA är inte standard eftersom allt äldre än OpenSSL 3.5 avvisar det. Ignoreras medan tls.certificateFile är satt."
   },
   "tls.certificateAlgorithms|restartReason": {
     "en": "50cc7c5e884cde2f",
     "text": "certifikaten utfärdas när lyssnarna binds"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa": {
+    "en": "183a2ff0a97d7425",
+    "text": "RSA, med tls.selfSignedKeyBits bitar · alla klienter · standardvärdet"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-2048": {
+    "en": "15d17974a3ccf562",
+    "text": "RSA 2048 · alla klienter"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-3072": {
+    "en": "ff7897ebc8bcc34d",
+    "text": "RSA 3072 · alla klienter · storleken för 128 bitars säkerhet"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-4096": {
+    "en": "c5ac33e003308ca0",
+    "text": "RSA 4096 · alla klienter · långsammare handskakningar"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p256": {
+    "en": "789f883530623320",
+    "text": "ECDSA P-256 (ecdsa_secp256r1_sha256) · nästan alla klienter"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p384": {
+    "en": "4b5533be1dc7f5a9",
+    "text": "ECDSA P-384 (ecdsa_secp384r1_sha384) · nästan alla klienter · kurvan i CNSA 1.0, som ES384"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p521": {
+    "en": "c5f184afc4897a90",
+    "text": "ECDSA P-521 (ecdsa_secp521r1_sha512) · färre klienter"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed25519": {
+    "en": "56f043a4a3b300cc",
+    "text": "EdDSA Ed25519 (RFC 8410) · OpenSSL- och Go-klienter, få webbläsare"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed448": {
+    "en": "5b0ac7c210c9d079",
+    "text": "EdDSA Ed448 (RFC 8410) · få klienter"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-44": {
+    "en": "f245c47d1173dd45",
+    "text": "ML-DSA-44 (mldsa44, RFC 9881) · postkvant · OpenSSL 3.5-klienter, endast TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-65": {
+    "en": "11b9e2dc94d3c09c",
+    "text": "ML-DSA-65 (mldsa65, RFC 9881) · postkvant · OpenSSL 3.5-klienter, endast TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-87": {
+    "en": "fe14a77d93217eed",
+    "text": "ML-DSA-87 (mldsa87, RFC 9881) · postkvant, nivån i CNSA 2.0 · OpenSSL 3.5-klienter, endast TLS 1.3"
   },
   "tls.certificateFile|label": {
     "en": "6a31c730001440c3",
@@ -7632,8 +7692,8 @@
     "text": "Algoritm som autentiseringsuppgifter signeras med"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "0c7bf351197fe7e1",
-    "text": "Den JWS-algoritm som dc+sd-jwt- och jwt_vc_json-autentiseringsuppgifter signeras med — postkvantalgoritmer inräknade — och den som den här sfärens statuslistor signeras med, och den som DID Configurations Domain Linkage Credential använder. Metadatans credential_signing_alg_values_supported anger den, /oauth2/jwks och /.well-known/did.json publicerar nyckeln, och den här tjänstens Verifier kontrollerar mot den. ldp_vc är bbs-2023 och påverkas inte. En redan utfärdad autentiseringsuppgift behåller den algoritm den signerades med. oid4vc.walletCompatibility avvisar här en postkvant- eller kompositalgoritm. Ett mso_mdoc signeras med COSE ES256 (-7) eller ESP256 (-9), inte med den här algoritmen. ES384 som standard (2026-12-08, #2529): NSA:s CNSA 1.0 anger ECDSA P-384 som den klassiska signaturen; en installation som uppgraderats från 1.1 behåller RS256, skrivet av uppgraderingsskriptet."
+    "en": "9e3df7dd005ae7aa",
+    "text": "Den JWS-algoritm som dc+sd-jwt- och jwt_vc_json-autentiseringsuppgifter signeras med — postkvantalgoritmer inräknade — och den som den här sfärens statuslistor signeras med, och den som DID Configurations Domain Linkage Credential använder. Metadatans credential_signing_alg_values_supported anger den, /oauth2/jwks och /.well-known/did.json publicerar nyckeln, och den här tjänstens Verifier kontrollerar mot den. ldp_vc är bbs-2023 och påverkas inte. En redan utfärdad autentiseringsuppgift behåller den algoritm den signerades med. oid4vc.walletCompatibility avvisar här en postkvant- eller kompositalgoritm. Ett mso_mdoc signeras med oid4vci.mdocSigningAlgorithm, inte med den här algoritmen. ES384 som standard (2026-12-08, #2529): NSA:s CNSA 1.0 anger ECDSA P-384 som den klassiska signaturen; en installation som uppgraderats från 1.1 behåller RS256, skrivet av uppgraderingsskriptet."
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7682,6 +7742,14 @@
   "oid4vci.mdocIssuingAuthority|description": {
     "en": "ab81dc9a73b43680",
     "text": "Namnet i common name för CA:n för utfärdande myndighet och elementet issuing_authority i varje mdoc. En plånboksinloggning ber om det här elementet, som alltid finns."
+  },
+  "oid4vci.mdocSigningAlgorithm|label": {
+    "en": "81d9bf54cfabb0f4",
+    "text": "Signaturalgoritm för mdoc"
+  },
+  "oid4vci.mdocSigningAlgorithm|description": {
+    "en": "32ee444928665914",
+    "text": "Den COSE-algoritm som Mobile Security Object i ett mso_mdoc som den här sfären utfärdar signeras med, och därmed den nyckel dess dokumentsignerare har. ES256 (-7) som standard, den algoritm som plånböcker enligt ISO/IEC 18013-5 verifierar; ett erbjudande kan fortfarande välja ESP256 (-9) under samma nyckel. ML-DSA-44, -65 och -87 (RFC 9964, COSE -48 till -50) och kompositerna ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 och ML-DSA-44-Ed25519 (draft-ietf-jose-pq-composite-sigs-07, provisoriska COSE -57, -56, -55, -54 och -58) kan väljas: ISO/IEC 18013-5 listar ingen av dem, så en vanlig plånbok verifierar inte ett sådant mdoc. Ett postkvantval signeras av en dokumentsignerare med den nyckeln under en andra utfärdande CA (IACA) med ML-DSA-87, publicerad på GET /oid4vci/mdoc-iaca efter den första; metadata nämner den först, före -7 och -9, och mdoc-statuslistan signeras också med den. Avvisas, och inget signeras i dess ställe, medan keys.postQuantumSigning är av eller oid4vc.walletCompatibility är på."
   },
   "oid4vci.credentialCertificateHeader|label": {
     "en": "dce4ddde19bfc321",
@@ -12414,6 +12482,22 @@
   "persistence.blockReportMs|description": {
     "en": "b7495d9ad12dd1b8",
     "text": "När en tråds händelseloop (frontprocessen eller en request-worker) var blockerad längre än så här många millisekunder inom ett fönster på 10 sekunder anger loggen vad tråden hade pågående (varje förfrågans metod och sökväg, utan frågesträng, och varje schemaläggarjobbs kropp med sin realm) och de längsta som avslutades i fönstret (STS-STORE-0192). Det är en diagnos på en loggrad och avgör ingenting. 0 stänger av listan."
+  },
+  "persistence.atomicUnits|label": {
+    "en": "b524c825c786d259",
+    "text": "Återställ en misslyckad operation i sin helhet"
+  },
+  "persistence.atomicUnits|description": {
+    "en": "8310454da251b474",
+    "text": "Varje HTTP-begäran, LDAP-operation och KDC-utbyte är en arbetsenhet. När den misslyckas (ett undantag, ett 5xx-svar, ett LDAP- eller KDC-fel) återställs allt den ändrade i minnet, och lagret bringas att stämma igen; en vägran som operationen själv valde (ett 4xx) behåller det den skrev. En operation som ändrade något som en annan, fortfarande pågående operation hade ändrat väntar på den, och återställs och besvaras med 503 och Retry-After när den misslyckas. Av återställer det tidigare beteendet, där bara ett värde som lagret vägrade återställdes, och är avsett som en väg tillbaka under en version."
+  },
+  "persistence.unitDependencyWaitMs|label": {
+    "en": "f2dd5f04426cb847",
+    "text": "Väntan på en operation som denna ändrade efter (ms)"
+  },
+  "persistence.unitDependencyWaitMs|description": {
+    "en": "ec7cb53d7eb65820",
+    "text": "Hur länge en operation som ändrade något som en annan, fortfarande pågående operation hade ändrat väntar på att den ska bli klar innan den besvaras. Därefter återställs operationen och besvaras med 503 och Retry-After (STS-STORE-0196). 0 väntar inte. Gäller medan persistence.atomicUnits är på."
   },
   "persistence.poolSize|label": {
     "en": "2475a81f21b49c54",

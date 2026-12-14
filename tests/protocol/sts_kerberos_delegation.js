@@ -35,6 +35,13 @@
 //      service's tickets and nothing else does.
 //   4. An edit to an entry changes the next answer; the acts are on
 //      GET /admin-api/delegation, refusals included.
+//   5. A REAL CLIENT (#2704): MIT Kerberos's `kinit -k -t` with the front
+//      end's keytab, then `kvno -U` (S4U2Self) and `kvno -U -P` (S4U2Proxy,
+//      classic and resource-based), plain and FAST-armored. MIT keys
+//      PA-S4U-X509-USER with the Authenticator's subkey it always sends
+//      ([MS-SFU] 2.2.2), and checks the reply's under the same key; this
+//      KDC tried only the TGT session key and refused every one. The suite's
+//      own client sent no subkey, which is why sections 1 and 2 passed.
 //
 // OWNED HERE (local: true): the policy is this repository's own.
 // ---------------------------------------------------------------------------
@@ -42,6 +49,10 @@
 const assert = require("assert");
 const ownPassword = require("./own_password");
 const crypto = require("crypto");
+const childProcess = require("child_process");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const facts = require("./service_facts.js");
@@ -230,6 +241,8 @@ async function setUp() {
   log.debug("Entering setUp().");
   log.info("=== set-up: four services, their delegation, two people ===");
   const keys = {};
+  // #2704: the keytabs as files, for MIT's `kinit -k -t` in section 5.
+  const keytabs = {};
   for (const role of ROLES) {
     const made = await call("POST", "/kerberos/principals/create-service",
                             { spn: "HTTP/" + host(role) });
@@ -237,6 +250,7 @@ async function setUp() {
               "create-service " +
               role + ": " + String(made.text).slice(0, 300));
     keys[role] = keysOf(made.body.keytab);
+    keytabs[role] = made.body.keytab;
   }
   const set = async function (role, attribute, mode, value) {
     log.debug("Entering set().");
@@ -290,7 +304,7 @@ async function setUp() {
     protected: await tgtWith(PROTECTED, keysOf(protectedKeytab.body.keytab))
   };
   log.debug("Leaving setUp().");
-  return { keys: keys, tgts: tgts };
+  return { keys: keys, tgts: tgts, keytabs: keytabs };
 }
 
 async function selfSection(w) {
@@ -468,6 +482,135 @@ async function entriesSection(w, ev) {
   log.debug("Leaving entriesSection().");
 }
 
+// ---------------------------------------------------------------------------
+// MIT KERBEROS (#2704), driven from a per-run krb5.conf and credential caches
+// of its own — sts_kerberos_keytab.js's arrangement: TCP only, the KDC named
+// directly, a trace written to a FILE (MIT writes nothing to a pipe).
+// ---------------------------------------------------------------------------
+const MIT = { dir: "", conf: "" };
+
+function mitAvailable() {
+  log.debug("Entering mitAvailable().");
+  const probe = childProcess.spawnSync("kvno", [], { encoding: "utf8" });
+  log.debug("Leaving mitAvailable().");
+  return !probe.error;
+}
+
+function mitSetUp() {
+  log.debug("Entering mitSetUp().");
+  MIT.dir = fs.mkdtempSync(path.join(os.tmpdir(), "sts-s4u-"));
+  MIT.conf = path.join(MIT.dir, "krb5.conf");
+  fs.writeFileSync(MIT.conf,
+    "[libdefaults]\n" +
+    "  default_realm = " + K.realm + "\n" +
+    "  dns_lookup_kdc = false\n" +
+    "  dns_lookup_realm = false\n" +
+    "  udp_preference_limit = 1\n" +
+    "  rdns = false\n" +
+    "[realms]\n" +
+    "  " + K.realm + " = {\n" +
+    "    kdc = " + K.kdcHost + ":" + K.kdcPort + "\n" +
+    "  }\n");
+  log.debug("Leaving mitSetUp().");
+}
+
+// One MIT command against the credential cache `cache`, its trace in a file
+// of `label`'s own.
+function mit(command, args, cache, label) {
+  log.debug("Entering mit(). " + command + " " + label);
+  const trace = path.join(MIT.dir, "trace-" + label);
+  const run = childProcess.spawnSync(command, args, {
+    encoding: "utf8", timeout: 30000,
+    env: Object.assign({}, process.env, {
+      KRB5_CONFIG: MIT.conf, KRB5CCNAME: "FILE:" + path.join(MIT.dir, cache),
+      KRB5_TRACE: trace })
+  });
+  let traced = "";
+  try {
+    traced = fs.readFileSync(trace, "utf8");
+  } catch (e) {
+    log.debug("Caught in mit(): " + ((e && e.message) || e));
+    // No trace written: the command never reached the library.
+    traced = "";
+  }
+  log.debug("Leaving mit(). exit " + run.status);
+  return { status: run.status, stdout: run.stdout || "",
+           stderr: run.stderr || "", trace: traced };
+}
+
+function mitSays(run) {
+  log.debug("Entering mitSays().");
+  log.debug("Leaving mitSays().");
+  return "exit " + run.status + ": " + (run.stderr || run.stdout).trim() +
+         "\n" + run.trace.split("\n").slice(-25).join("\n");
+}
+
+async function mitSection(w) {
+  log.debug("Entering mitSection().");
+  log.info("=== 5. a real client: MIT kinit -k, kvno -U, kvno -U -P ===");
+  assert.ok(mitAvailable(), "MIT Kerberos (kvno) is not installed; the " +
+            "tests image installs krb5-user (tests/Dockerfile).");
+  mitSetUp();
+  const keytab = path.join(MIT.dir, "front.keytab");
+  fs.writeFileSync(keytab, Buffer.from(String(w.keytabs.front), "base64"));
+  const front = idOf("front");
+  // The BARE name, as `kvno -U bob` is typed: MIT before 1.20 parses -U as
+  // an NT-ENTERPRISE name, so `bob@REALM` would arrive as the one component
+  // "bob@REALM", which this KDC does not resolve as a UPN.
+  const me = PERSON;
+  let run = mit("kinit", ["-k", "-t", keytab, front], "cc-front", "kinit");
+  check("5a. kinit -k -t with the front end's keytab: a TGT", function () {
+    assert.strictEqual(run.status, 0, mitSays(run));
+  });
+  // `-k` makes kvno open the ticket with the keytab, as the service would.
+  run = mit("kvno", ["-k", keytab, "-U", me, front], "cc-front", "self");
+  check("5b. kvno -U (S4U2Self, PA-S4U-X509-USER keyed by MIT's subkey): " +
+        "a ticket to the front end for the person, which its keytab opens, " +
+        "and MIT accepted the reply's checksum (#2704)", function () {
+    assert.strictEqual(run.status, 0, mitSays(run));
+    assert.ok(/keytab entry valid/.test(run.stdout), mitSays(run));
+  });
+  run = mit("kvno", ["-U", me, "-P", idOf("back")], "cc-front", "classic");
+  check("5c. kvno -U -P to the back end: S4U2Self then classic S4U2Proxy",
+        function () {
+          assert.strictEqual(run.status, 0, mitSays(run));
+        });
+  run = mit("kvno", ["-U", me, "-P", idOf("rbcd")], "cc-front", "rbcd");
+  check("5d. kvno -U -P to the resource-based back end: S4U2Self then " +
+        "S4U2Proxy with PA-PAC-OPTIONS", function () {
+    assert.strictEqual(run.status, 0, mitSays(run));
+  });
+  // FAST (RFC 6113): the AS exchange armored with the first TGT, after which
+  // MIT armors its TGS requests too. The subkey is still the PA-TGS-REQ
+  // Authenticator's, not the armor key — the case #2704 was reported in.
+  run = mit("kinit", ["-k", "-t", keytab, "-T",
+                      path.join(MIT.dir, "cc-front"), front],
+            "cc-front-fast", "kinit-fast");
+  check("5e. kinit -k -t -T (FAST-armored by the front end's TGT): a TGT",
+        function () {
+          assert.strictEqual(run.status, 0, mitSays(run));
+        });
+  run = mit("kvno", ["-k", keytab, "-U", me, front], "cc-front-fast",
+            "self-fast");
+  check("5f. kvno -U over FAST: S4U2Self accepted under the subkey (#2704)",
+        function () {
+          assert.strictEqual(run.status, 0, mitSays(run));
+          assert.ok(/keytab entry valid/.test(run.stdout), mitSays(run));
+        });
+  run = mit("kvno", ["-U", me, "-P", idOf("back")], "cc-front-fast",
+            "classic-fast");
+  check("5g. kvno -U -P over FAST: S4U2Self then S4U2Proxy", function () {
+    assert.strictEqual(run.status, 0, mitSays(run));
+  });
+  try {
+    fs.rmSync(MIT.dir, { recursive: true, force: true });
+  } catch (e) {
+    log.debug("Caught in mitSection(): " + ((e && e.message) || e));
+    // A scratch directory left in the container's /tmp harms nothing.
+  }
+  log.debug("Leaving mitSection().");
+}
+
 async function test() {
   log.debug("Entering test().");
   K.product = await facts.isProduct(api);
@@ -484,7 +627,8 @@ async function test() {
   await proxySection(w, ev);
   await forwardedSection(w);
   await entriesSection(w, ev);
-  assert.ok(checks >= 20, "only " + checks + " checks ran; a section has " +
+  await mitSection(w);
+  assert.ok(checks >= 27, "only " + checks + " checks ran; a section has " +
             "stopped being called.");
   log.info(checks + " check(s) passed.");
   log.info("Test completed successfully.");

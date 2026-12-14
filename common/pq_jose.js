@@ -568,8 +568,9 @@ function generate(alg) {
 // ---------------------------------------------------------------------------
 // A COMPOSITE KEY FROM SECRET BYTES THE CALLER ALREADY HOLDS (#2635).
 //
-// `generate()`'s key pair, made from 96 bytes instead of from the random
-// generator: the first 32 are the ML-DSA seed (FIPS 204 KeyGen_internal's
+// `generate()`'s key pair, for a composite or (#2686) an ML-DSA one, made
+// from 96 bytes instead of from the random generator: the first 32 are the
+// ML-DSA seed (FIPS 204 KeyGen_internal's
 // xi, RFC 9964 section 3.2's private key), and the other 64 make the
 // traditional half — for ECDSA a scalar reduced into [1, n - 1], whose bias
 // with 64 bytes against a 384-bit order is below 2^-128; for EdDSA the
@@ -628,8 +629,8 @@ function generateFromSeed(alg, material) {
     throw new Error('pq_jose: a composite key is made from 96 bytes, not ' +
                     bytes.length + '.');
   }
-  const spec = TRAD[cfg.trad];
   const seed = Buffer.from(bytes.subarray(0, 32));
+  const spec = TRAD[cfg.trad];
   const rest = bytes.subarray(32, 96);
   const mlKp = ML[cfg.ml].keygen(seed);
   let tradPriv;
