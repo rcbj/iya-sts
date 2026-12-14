@@ -1,6 +1,6 @@
 ---
 title: "a key rotation or CA renewal that fails leaves nothing half-done"
-kind: fix
+kind: fixed
 issue: 1590
 ---
 

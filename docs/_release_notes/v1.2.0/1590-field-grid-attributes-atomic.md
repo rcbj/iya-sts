@@ -1,6 +1,6 @@
 ---
 title: "a refused attribute in a field-grid save is left exactly as it was"
-kind: fix
+kind: fixed
 issue: 1590
 ---
 
