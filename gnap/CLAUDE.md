@@ -1624,3 +1624,14 @@ resource server's totals, `gnap.spend-purge`, capability `gnap.limits`) and
 record and format). `tests/registered_targets.js` (T6) holds the refusal in both modes.
 
 **The grace on an expired user assertion is 0 in product unless an operator set one (#1474, ASVS 5.0.0 9.2.1)**: `mode.expiredAssertionGraceS()` reads the setting's source. RFC 9635 permits a grace and does not ask for one.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`GnapProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

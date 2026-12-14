@@ -87,10 +87,11 @@ const HEAP_MIN_FLAG = '--secure-heap-min';
 // The smallest allocation the arena hands out. A power of two, as OpenSSL
 // requires; 64 keeps its two bitmaps at an eighth of a MiB for 64 MiB, where
 // 2 (node's default) would make them 8 MiB of ordinary heap.
-const HEAP_MIN = 64;
-const DEFAULT_BYTES = 64 * 1024 * 1024;
-const MAX_BYTES = 1024 * 1024 * 1024;
-const NEARLY_FULL = 0.8;
+import CommonProperties = require('./properties');
+const HEAP_MIN = CommonProperties.HEAP_MIN;
+const DEFAULT_BYTES = CommonProperties.DEFAULT_BYTES;
+const MAX_BYTES = CommonProperties.MAX_BYTES;
+const NEARLY_FULL = CommonProperties.NEARLY_FULL;
 const JOB = 'keys.memory-residency';
 const SHELL = '/bin/sh';
 const LIMITS_FILE = '/proc/self/limits';

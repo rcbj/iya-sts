@@ -571,7 +571,8 @@ const AUTOPOST_SCRIPT = [
 // whatever the answer, and a claim released where the map is not restored
 // would only be a second node's licence to resolve it again.
 // ---------------------------------------------------------------------------
-const CLAIM_SKEW_MS = 60 * 1000;
+import SamlProperties = require('./properties');
+const CLAIM_SKEW_MS = SamlProperties.CLAIM_SKEW_MS;
 
 
 interface Saml2SsoDeps {

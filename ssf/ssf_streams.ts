@@ -134,10 +134,11 @@ const streams = realms.map({ persist: 'ssf_streams.streams' });
 // process now holds what it queued or read, and a stream's queue is read
 // through the store's index (`queuedOn()`); a row lives at most
 // QUEUED_KEEP_MS, so one nobody ever collects is swept.
-const QUEUED_KEEP_MS = 7 * 24 * 3600 * 1000;
+import SsfProperties = require('./properties');
+const QUEUED_KEEP_MS = SsfProperties.QUEUED_KEEP_MS;
 // How long a stream's record waits to be written after the first of a burst
 // of events (`touchSoon()`), and the writes due, per realm and stream.
-const STREAM_TOUCH_MS = 2000;
+const STREAM_TOUCH_MS = SsfProperties.STREAM_TOUCH_MS;
 const touchesDue = new Map<string, any>();
 const queued = realms.map({
   persist: 'ssf_streams.queued',

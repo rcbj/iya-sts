@@ -107,8 +107,9 @@ const PAIRWISE_ATTRIBUTE = 'oauthDidClaimWithPairwise';
 
 // How often one omission is logged for one client and reason, and how many
 // such keys are remembered (the cap is checked at the insert).
-const LOG_EVERY_MS = 10 * 60 * 1000;
-const LOG_KEYS_MAX = 1000;
+import OauthOidcProperties = require('./properties');
+const LOG_EVERY_MS = OauthOidcProperties.LOG_EVERY_MS;
+const LOG_KEYS_MAX = OauthOidcProperties.LOG_KEYS_MAX;
 
 interface DidClaimDeps {
   log: typeof helpers.log;

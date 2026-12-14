@@ -136,8 +136,9 @@ const DISPLAY_FALLBACK: Record<string, string> = {
   oauth_resource: 'resource_name'
 };
 // The most problems a crawl keeps, and the most marks one entity carries.
-const MAX_PROBLEMS = 50;
-const MAX_MARKS = 20;
+import OidfedProperties = require('./properties');
+const MAX_PROBLEMS = OidfedProperties.MAX_PROBLEMS;
+const MAX_MARKS = OidfedProperties.MAX_MARKS;
 
 // Local collections this process made, per realm, keyed by the Entity
 // Identifier they were made for. A CACHE: re-derivable, unpersisted.

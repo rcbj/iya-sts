@@ -222,13 +222,14 @@ interface PkiAdminDeps {
 // it reads is one the row already carries, so a search costs no certificate
 // parse (#352's rule).
 // ---------------------------------------------------------------------------
-const PKI_MAX_PER_PAGE = 5;
+import AdminUiProperties = require('./properties');
+const PKI_MAX_PER_PAGE = AdminUiProperties.PKI_MAX_PER_PAGE;
 const KEY_PAIR_PER_PAGE = PKI_MAX_PER_PAGE;
 const KEY_PAIR_LIST_PARAMS = ['per', 'issuedPage', 'personsPage', 'issuedq',
                               'personsq'];
 // The longest search a link carries. A term longer than any field it could
 // match is dropped rather than echoed into every link on the page.
-const SEARCH_MAX_LENGTH = 200;
+const SEARCH_MAX_LENGTH = AdminUiProperties.SEARCH_MAX_LENGTH;
 
 // ---------------------------------------------------------------------------
 // EACH AUTHORITY'S TWO LISTS IN THE REVOCATION PANE ARE PAGED TOO (#370,

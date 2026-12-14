@@ -87,17 +87,18 @@ const PAGE = '/admin/csp-reports';
 /** The largest body read. A browser's report is a few hundred bytes. */
 const MAX_BODY_BYTES = 16 * 1024;
 /** Reports one address may send in a window. */
-const PER_ADDRESS_PER_WINDOW = 60;
+import CommonProperties = require('./properties');
+const PER_ADDRESS_PER_WINDOW = CommonProperties.PER_ADDRESS_PER_WINDOW;
 /** The window, in milliseconds. */
-const WINDOW_MS = 60 * 1000;
+const WINDOW_MS = CommonProperties.WINDOW_MS;
 /** Rows in the limiter's table before the oldest are dropped. */
 const MAX_ADDRESSES = 10000;
 /** Reports in one Reporting API batch that are looked at. */
-const MAX_BATCH = 32;
+const MAX_BATCH = CommonProperties.MAX_BATCH;
 /** Distinct directives counted a realm; the rest are `other`. */
-const MAX_DIRECTIVES = 64;
+const MAX_DIRECTIVES = CommonProperties.MAX_DIRECTIVES;
 /** Forwards outstanding at once. */
-const MAX_IN_FLIGHT = 8;
+const MAX_IN_FLIGHT = CommonProperties.MAX_IN_FLIGHT;
 
 // The content types a report arrives as. `application/json` too: a
 // Reporting API polyfill and some older browsers send it.

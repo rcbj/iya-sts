@@ -151,11 +151,12 @@ const CHALLENGE_TITLE = 'iya-sts OpenPGP key registration';
 
 // The publication register's bound per realm, as the hardware token
 // register's.
-const PUBLISHED_MAX = 5000;
+import CommonProperties = require('./properties');
+const PUBLISHED_MAX = CommonProperties.PUBLISHED_MAX;
 
 // The challenges a process holds per realm (a cache over the store, which
 // holds one per person registering).
-const CHALLENGES_MAX = 5000;
+const CHALLENGES_MAX = CommonProperties.CHALLENGES_MAX;
 
 // ---------------------------------------------------------------------------
 // THE CHALLENGES, per realm at the declaration (header). `expiresAt` in

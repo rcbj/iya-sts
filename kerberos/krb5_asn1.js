@@ -64,8 +64,9 @@ if (logLevelProblem) {
 var toBytes = kbytes.toBytes;
 var concat = kbytes.concat;
 
-var MAX_INPUT_BYTES = 2 * 1024 * 1024;
-var MAX_DEPTH = 32;
+const KerberosProperties = require("./properties");
+var MAX_INPUT_BYTES = KerberosProperties.MAX_INPUT_BYTES;
+var MAX_DEPTH = KerberosProperties.MAX_DEPTH;
 
 // Universal tags this grammar uses.
 var TAG = {

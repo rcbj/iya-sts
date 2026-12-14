@@ -51,7 +51,8 @@ const SEARCH_QUERY = ModelZod.query('account', 'findDelegateCandidates');
 
 // The fewest characters a search takes. The directory refuses fewer too
 // (`ldap_server.js`, DELEGATE_CANDIDATE_MIN); this is the door's answer.
-const SEARCH_MIN = 3;
+import PortalProperties = require('./properties');
+const SEARCH_MIN = PortalProperties.SEARCH_MIN;
 
 // THE SEARCH'S OWN BUDGET, PER WINDOW OF `security.rateLimitWindowS`
 // (sixty seconds by default), counted across the cluster

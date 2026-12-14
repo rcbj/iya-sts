@@ -269,7 +269,8 @@ import RedirectNotice = require('../common/redirect_notice');
 // `oid4vp.presentationRequestTtlS` since 2026-09-12; the constant is its
 // default. Read once per request BUILT, and the transaction carries the expiry
 // it was given.
-const VP_TTL_MS = 10 * 60 * 1000;
+import Oid4vcProperties = require('./properties');
+const VP_TTL_MS = Oid4vcProperties.VP_TTL_MS;
 // WHERE A PERSON GETS A CREDENTIAL ISSUED AGAIN (#653): the portal's wallet
 // page (`portal/portal_wallet.ts`), under the realm's prefix.
 const REISSUE_PATH = '/portal/wallet';

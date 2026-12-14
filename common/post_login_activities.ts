@@ -131,7 +131,8 @@ const LIMITS = {
 
 // The most groups one started activity names. A bound on what one start
 // resolves and what one run unions, not a design limit anybody has met.
-const MAX_GROUPS = 50;
+import CommonProperties = require('./properties');
+const MAX_GROUPS = CommonProperties.MAX_GROUPS;
 
 // The `groups` query on GET /admin-api/post-login-activities, in decoded
 // characters. One request line is what a stock Node parser accepts before
@@ -140,12 +141,12 @@ const MAX_GROUPS = 50;
 // into twelve, and 4096 * 12 stays under that reset. Fifty ordinary group
 // DNs fit. The handler refuses a longer value before groupNamesOf walks it
 // (STS-AUTHN-0496, #1434).
-const GROUPS_QUERY_MAX = 4096;
+const GROUPS_QUERY_MAX = CommonProperties.GROUPS_QUERY_MAX;
 
 // The group chooser's page: `WebKit.CHOOSER_HITS`, which the console's
 // `chooserPane()` draws twenty of at a time. Written here because this
 // library is not bundled with the console and cannot require it.
-const CHOOSER_HITS = 20;
+const CHOOSER_HITS = CommonProperties.CHOOSER_HITS;
 
 // The states, and which act moves a started activity from which.
 const STATES = ['running', 'paused', 'ended'];

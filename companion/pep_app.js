@@ -91,13 +91,14 @@ const PREFIX = "/pep-app";
 // The slow page's bound: well past any upstream timeout a test sets, and
 // short enough that a client that never gives up costs one socket for half
 // a minute at most.
-const SLOW_MAX_MS = 30000;
+const CompanionProperties = require("./properties");
+const SLOW_MAX_MS = CompanionProperties.SLOW_MAX_MS;
 // What a body may be. The proxy's own `maxBodyBytes` defaults to 1 MiB; a
 // body the proxy let through and this refused would be a 413 nobody could
 // tell from the proxy's.
-const BODY_MAX_BYTES = 8 * 1024 * 1024;
+const BODY_MAX_BYTES = CompanionProperties.BODY_MAX_BYTES;
 // Distinct paths counted. A path past the cap evicts the oldest.
-const HITS_CAP = 2000;
+const HITS_CAP = CompanionProperties.HITS_CAP;
 
 /**
  * The raw path of a request target: everything before `?`, as sent.

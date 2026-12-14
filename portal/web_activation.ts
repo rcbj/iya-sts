@@ -244,18 +244,24 @@ class ActivationPages {
     const back = step === 'ready' ? (ctx.prefix || '') + kit.BASE : ctx.here;
     const chooser = PortalShell.chooser(t, ctx.locale, back);
     let inner = '';
-    if (step === 'setup') {
-      inner = ActivationPages.setup(view, t);
-    } else if (step === 'key') {
-      inner = ActivationPages.key(view, t);
-    } else if (step === 'totp') {
-      inner = ActivationPages.totp(view, t);
-    } else if (step === 'ready') {
-      inner = ActivationPages.ready(view, t);
-    } else {
-      inner = '<h1>' + kit.esc(view.title || 'Activation link') + '</h1>' +
-        (view.refused ? '<div class="err">' + kit.esc(view.refused) +
-                        '</div>' : '');
+    switch (step) {
+      case 'setup':
+        inner = ActivationPages.setup(view, t);
+        break;
+      case 'key':
+        inner = ActivationPages.key(view, t);
+        break;
+      case 'totp':
+        inner = ActivationPages.totp(view, t);
+        break;
+      case 'ready':
+        inner = ActivationPages.ready(view, t);
+        break;
+      default:
+        inner = '<h1>' + kit.esc(view.title || 'Activation link') + '</h1>' +
+          (view.refused ? '<div class="err">' + kit.esc(view.refused) +
+                          '</div>' : '');
+        break;
     }
     return '<div class="card">' + chooser + inner + '</div>';
   }

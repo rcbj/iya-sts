@@ -109,7 +109,8 @@ const SIGN_IN_ALERT_KINDS = ['new-device', 'new-country', 'anonymiser',
 // 6.3.5): realm and person -> when, so the window holds without an outbox
 // row. Process-local and bounded; see `secondFactorRefused()`.
 const refusedSecondFactor = new Map<string, number>();
-const REFUSED_SECOND_FACTOR_CAP = 10000;
+import CommonProperties = require('./properties');
+const REFUSED_SECOND_FACTOR_CAP = CommonProperties.REFUSED_SECOND_FACTOR_CAP;
 
 // Where an expiry reminder sends the person (#2247): their portal, whose
 // pages each line of the message names.

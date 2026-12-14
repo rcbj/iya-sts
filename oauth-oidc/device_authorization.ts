@@ -67,7 +67,8 @@ const GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:device_code';
  */
 const SWEEP_JOB = 'oauth2.device-code-sweep';
 const REDEEM_SCOPE = 'oauth.device';
-const RETENTION_MS = 60 * 60 * 1000;
+import OauthOidcProperties = require('./properties');
+const RETENTION_MS = OauthOidcProperties.RETENTION_MS;
 const USER_CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
 
 // `expiresAt` (#333): the sweep's rule for a FINISHED `d|` row — kept

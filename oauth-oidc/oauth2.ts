@@ -611,9 +611,10 @@ const AS_PROFILE_PARAMS = OAuthModel.request('authorization-server');
 // defaults, kept under their old names. The ceiling on the first is half the
 // signature's own hour, which is the "never hand out one about to expire"
 // rule above written into the row.
-const SIGNED_METADATA_TTL_MS = 60 * 1000;
+import OauthOidcProperties = require('./properties');
+const SIGNED_METADATA_TTL_MS = OauthOidcProperties.SIGNED_METADATA_TTL_MS;
 
-const MAX_SIGNED_METADATA = 64;
+const MAX_SIGNED_METADATA = OauthOidcProperties.MAX_SIGNED_METADATA;
 
 // PER TRUST REALM. `realms.map()` is a Map that holds a separate one for each
 // realm and hands out the ambient realm's — so every reader below is
@@ -683,7 +684,7 @@ const signedMetadataCount = cacheRegistry.register({
 // carries the lifetime it was minted with (`ttlMs`), so a change reaches the
 // next code and never one already issued. `oauth2_bcp.js` reads the SAME
 // setting for its transaction window rather than a comment claiming a match.
-const AUTH_CODE_TTL_MS = 5 * 60 * 1000;
+const AUTH_CODE_TTL_MS = OauthOidcProperties.AUTH_CODE_TTL_MS;
 
 // PER TRUST REALM. `realms.map()` is a Map that holds a separate one for each
 // realm and hands out the ambient realm's — so every reader below is
@@ -976,7 +977,7 @@ const ID_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:id_token';
 // `oauth2.maxRequestedClaims` since 2026-09-12; the constant is its default
 // and the export below reads the setting through a getter, so the console's
 // "at most N" and this refusal cannot disagree.
-const MAX_REQUESTED_CLAIMS = 64;
+const MAX_REQUESTED_CLAIMS = OauthOidcProperties.MAX_REQUESTED_CLAIMS;
 
 // The six claims this service invents from the username, in userFor(). They are
 // the FALLBACK for a requested name the LDAP catalogue cannot produce, and the
@@ -1421,8 +1422,10 @@ const OWN_SYNC_SIGNING = /^(RS|PS|ES)(256|384|512)$|^ES256K$|^EdDSA$/;
 // seconds for the same reason, and a commit slower than that is already a
 // condition `STS-CLUSTER-0018` reports.
 // ---------------------------------------------------------------------------
-const CONCURRENT_REDEMPTION_WAIT_MS = 5000;
-const CONCURRENT_REDEMPTION_POLL_MS = 50;
+const CONCURRENT_REDEMPTION_WAIT_MS =
+  OauthOidcProperties.CONCURRENT_REDEMPTION_WAIT_MS;
+const CONCURRENT_REDEMPTION_POLL_MS =
+  OauthOidcProperties.CONCURRENT_REDEMPTION_POLL_MS;
 
 // ---------------------------------------------------------------------------
 // THE BACK-CHANNEL ENDPOINTS.

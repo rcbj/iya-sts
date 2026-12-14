@@ -589,115 +589,129 @@ class AcmeConsole {
     }
     const value = parsed.data;
     let result = null;
-    if (action === 'create-eab') {
-      const created = await core.createEabHeld({
-        target: this.entryOf(value), createdBy: actor,
-        lifetimeS: value.lifetimeS });
-      if (!created.ok) {
-        log.debug("Leaving AcmeConsole.acmeAction(). EAB refused.");
-        return this.handedOn(created, 'STS-ACME-0094');
+    switch (action) {
+      case 'create-eab': {
+        const created = await core.createEabHeld({
+          target: this.entryOf(value), createdBy: actor,
+          lifetimeS: value.lifetimeS });
+        if (!created.ok) {
+          log.debug("Leaving AcmeConsole.acmeAction(). EAB refused.");
+          return this.handedOn(created, 'STS-ACME-0094');
+        }
+        const directory = ctx.req ? this.endpointsOf(ctx.req).directory : '';
+        monitor.record(FAMILY, { operation: 'create-eab', outcome: 'credential',
+                                 status: HttpStatus.OK, principal: actor,
+                                 target: core.entryUri(created.target) });
+        result = {
+          ok: true,
+          kid: created.kid,
+          hmacKey: created.hmacKey,
+          alg: created.alg,
+          expiresAt: created.expiresAt,
+          target: created.target,
+          targetUri: core.entryUri(created.target),
+          directory: directory,
+          certbot: this.certbotLine(directory, created.kid, created.hmacKey),
+          message: 'An External Account Binding key was created for the ' +
+                   core.entryLabel(created.target) +
+                     '. The HMAC key is shown ' +
+                   'once and cannot be read back.'
+        };
+        break;
       }
-      const directory = ctx.req ? this.endpointsOf(ctx.req).directory : '';
-      monitor.record(FAMILY, { operation: 'create-eab', outcome: 'credential',
-                               status: HttpStatus.OK, principal: actor,
-                               target: core.entryUri(created.target) });
-      result = {
-        ok: true,
-        kid: created.kid,
-        hmacKey: created.hmacKey,
-        alg: created.alg,
-        expiresAt: created.expiresAt,
-        target: created.target,
-        targetUri: core.entryUri(created.target),
-        directory: directory,
-        certbot: this.certbotLine(directory, created.kid, created.hmacKey),
-        message: 'An External Account Binding key was created for the ' +
-                 core.entryLabel(created.target) + '. The HMAC key is shown ' +
-                 'once and cannot be read back.'
-      };
-    } else if (action === 'delete-eab') {
-      const deleted = core.deleteEab(value.kid, actor);
-      if (!deleted.ok) {
-        log.debug("Leaving AcmeConsole.acmeAction(). No such EAB key.");
-        return this.handedOn(deleted, 'STS-ACME-0094');
+      case 'delete-eab': {
+        const deleted = core.deleteEab(value.kid, actor);
+        if (!deleted.ok) {
+          log.debug("Leaving AcmeConsole.acmeAction(). No such EAB key.");
+          return this.handedOn(deleted, 'STS-ACME-0094');
+        }
+        result = { ok: true, kid: deleted.kid,
+                   message: 'The External Account Binding key ' + deleted.kid +
+                            ' is deleted. An account it already bound keeps ' +
+                            'its binding.' };
+        break;
       }
-      result = { ok: true, kid: deleted.kid,
-                 message: 'The External Account Binding key ' + deleted.kid +
-                          ' is deleted. An account it already bound keeps ' +
-                          'its binding.' };
-    } else if (action === 'deactivate-account') {
-      const account = store.getAccount(value.account);
-      if (!account) {
-        log.debug("Leaving AcmeConsole.acmeAction(). No such account.");
-        return this.refused('STS-ACME-0092', 'There is no ACME account "' +
-                            value.account + '" in this realm.');
+      case 'deactivate-account': {
+        const account = store.getAccount(value.account);
+        if (!account) {
+          log.debug("Leaving AcmeConsole.acmeAction(). No such account.");
+          return this.refused('STS-ACME-0092', 'There is no ACME account "' +
+                              value.account + '" in this realm.');
+        }
+        const already = account.status !== 'valid';
+        if (!already) {
+          account.status = 'deactivated';
+          account.deactivatedAt = new Date().toISOString();
+          store.saveAccount(account);
+          audit.record({
+            category: 'configuration',
+            action: 'enrollment.acme.account.deactivate',
+            protocol: 'ACME', outcome: 'success', actor: actor,
+            target: account.entry ? core.entryUri(account.entry) : '',
+            summary: 'an administrator deactivated an ACME account',
+            detail: { account: account.id, via: ctx.via || '' }
+          });
+        }
+        result = { ok: true, account: this.accountRow(account),
+                   message: already ? 'The account was already ' +
+                                      account.status + '; nothing changed.'
+                                    : 'The ACME account ' + account.id +
+                                      ' is ' +
+                                      'deactivated and authorizes nothing ' +
+                                      'more.' };
+        break;
       }
-      const already = account.status !== 'valid';
-      if (!already) {
-        account.status = 'deactivated';
-        account.deactivatedAt = new Date().toISOString();
-        store.saveAccount(account);
-        audit.record({
-          category: 'configuration',
-          action: 'enrollment.acme.account.deactivate',
-          protocol: 'ACME', outcome: 'success', actor: actor,
-          target: account.entry ? core.entryUri(account.entry) : '',
-          summary: 'an administrator deactivated an ACME account',
-          detail: { account: account.id, via: ctx.via || '' }
-        });
+      case 'revoke-certificate': {
+        const found = core.findEnrolled(value.serial, FAMILY);
+        if (!found) {
+          log.debug("Leaving AcmeConsole.acmeAction(). No such certificate.");
+          return this.refused('STS-ACME-0093', 'No certificate with serial ' +
+                              value.serial +
+                              ' was issued over ACME in this realm.');
+        }
+        if (found.record.revoked) {
+          log.debug("Leaving AcmeConsole.acmeAction(). Already revoked.");
+          return this.refused('STS-ACME-0096',
+                              'That certificate is already revoked.');
+        }
+        const done = await core.revokeEnrolled(found.record.serialHex,
+                                               value.reason || 'unspecified',
+                                               actor, { family: FAMILY });
+        if (!done.ok) {
+          log.debug("Leaving AcmeConsole.acmeAction(). The CA refused.");
+          return this.handedOn(done, 'STS-ACME-0065');
+        }
+        monitor.record(FAMILY, { operation: 'revoke-certificate',
+                                 outcome: 'revoked', status: HttpStatus.OK,
+                                 principal: actor,
+                                 target: core.entryUri(done.entry),
+                                 serialHex: done.serialHex });
+        result = { ok: true, serialHex: done.serialHex, reason: done.reason,
+                   message: 'The certificate ' + done.serialHex +
+                            ' is revoked (' +
+                            done.reason +
+                            ') and on the ACME Issuing CA\'s CRL.' };
+        break;
       }
-      result = { ok: true, account: this.accountRow(account),
-                 message: already ? 'The account was already ' +
-                                    account.status + '; nothing changed.'
-                                  : 'The ACME account ' + account.id + ' is ' +
-                                    'deactivated and authorizes nothing ' +
-                                    'more.' };
-    } else if (action === 'revoke-certificate') {
-      const found = core.findEnrolled(value.serial, FAMILY);
-      if (!found) {
-        log.debug("Leaving AcmeConsole.acmeAction(). No such certificate.");
-        return this.refused('STS-ACME-0093', 'No certificate with serial ' +
-                            value.serial +
-                            ' was issued over ACME in this realm.');
+      default: {
+        const add = action === 'add-host-name';
+        const changed = add
+          ? core.addHostName(this.entryOf(value), value.hostName, actor)
+          : core.removeHostName(this.entryOf(value), value.hostName, actor);
+        if (!changed.ok) {
+          log.debug("Leaving AcmeConsole.acmeAction(). Host name refused.");
+          return this.handedOn(changed, 'STS-ACME-0094');
+        }
+        result = { ok: true, hostNames: changed.hostNames,
+                   entryUri: core.entryUri(this.entryOf(value)),
+                   message: changed.unchanged
+                     ? 'That host name was already registered.'
+                     : 'The host names of ' +
+                       core.entryUri(this.entryOf(value)) +
+                       ' are now: ' + (changed.hostNames.join(', ') || 'none') +
+                       '.' };
+        break;
       }
-      if (found.record.revoked) {
-        log.debug("Leaving AcmeConsole.acmeAction(). Already revoked.");
-        return this.refused('STS-ACME-0096',
-                            'That certificate is already revoked.');
-      }
-      const done = await core.revokeEnrolled(found.record.serialHex,
-                                             value.reason || 'unspecified',
-                                             actor, { family: FAMILY });
-      if (!done.ok) {
-        log.debug("Leaving AcmeConsole.acmeAction(). The CA refused.");
-        return this.handedOn(done, 'STS-ACME-0065');
-      }
-      monitor.record(FAMILY, { operation: 'revoke-certificate',
-                               outcome: 'revoked', status: HttpStatus.OK,
-                               principal: actor,
-                               target: core.entryUri(done.entry),
-                               serialHex: done.serialHex });
-      result = { ok: true, serialHex: done.serialHex, reason: done.reason,
-                 message: 'The certificate ' + done.serialHex +
-                          ' is revoked (' +
-                          done.reason +
-                          ') and on the ACME Issuing CA\'s CRL.' };
-    } else {
-      const add = action === 'add-host-name';
-      const changed = add
-        ? core.addHostName(this.entryOf(value), value.hostName, actor)
-        : core.removeHostName(this.entryOf(value), value.hostName, actor);
-      if (!changed.ok) {
-        log.debug("Leaving AcmeConsole.acmeAction(). Host name refused.");
-        return this.handedOn(changed, 'STS-ACME-0094');
-      }
-      result = { ok: true, hostNames: changed.hostNames,
-                 entryUri: core.entryUri(this.entryOf(value)),
-                 message: changed.unchanged
-                   ? 'That host name was already registered.'
-                   : 'The host names of ' + core.entryUri(this.entryOf(value)) +
-                     ' are now: ' + (changed.hostNames.join(', ') || 'none') +
-                     '.' };
     }
     log.debug("Leaving AcmeConsole.acmeAction(). ok=" + result.ok);
     return result;

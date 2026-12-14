@@ -608,47 +608,57 @@ function keyArgs(name, args) {
   const lower = function (v) {
     return String(v == null ? '' : v).trim().toLowerCase();
   };
-  if (name === 'byName') {
-    const wanted = lower(a[2]);
-    a[2] = { key: lookupOf('name', wanted), rdn: wanted };
-  } else if (name === 'withNames') {
-    a[2] = (a[2] || []).map(function (one) {
-      const wanted = lower(one);
-      return { key: lookupOf('name', wanted), rdn: wanted };
-    });
-  } else if (name === 'byUuid') {
-    a[1] = { key: lookupOf('uuid', lower(a[1])) };
-  } else if (name === 'withUuids') {
-    a[1] = (a[1] || []).map(function (one) {
-      return { key: lookupOf('uuid', lower(one)) };
-    });
-  } else if (name === 'byMail') {
-    a[1] = { key: lookupOf('mail', lower(a[1])) };
-  } else if (name === 'equalUnder') {
-    a[3] = { key: lookupOf(String(a[2]), lower(a[3])) };
-  } else if (name === 'byAttribute') {
-    // An attribute `value_keys` does not hold would be answered "nobody" by
-    // a question that looks right — `classesUnder`'s reason, below (#636).
-    if (VALUE_INDEXED.indexOf(lower(a[1])) < 0) {
-      log.debug("Leaving keyArgs(). An attribute that is not indexed.");
-      throw new Error('directory_codec: byAttribute is asked only for the ' +
-                      'value-indexed attributes (' +
-                      VALUE_INDEXED.join(', ') + '), not ' + lower(a[1]));
+  switch (name) {
+    case 'byName': {
+      const wanted = lower(a[2]);
+      a[2] = { key: lookupOf('name', wanted), rdn: wanted };
+      break;
     }
-    a[2] = { key: lookupOf('attr:' + lower(a[1]), String(a[2])) };
-  } else if (name === 'classesUnder') {
-    a[2] = (a[2] || []).map(function (one) {
-      const wanted = lower(one);
-      // A class the column does not hold would be answered "nobody" by a
-      // question that looks right, so it is refused where it is asked.
-      if (CLASS_INDEXED.indexOf(wanted) < 0) {
-        log.debug("Leaving keyArgs(). A class that is not indexed.");
-        throw new Error('directory_codec: classesUnder is asked only for ' +
-                        'the group classes (' + CLASS_INDEXED.join(', ') +
-                        '), not ' + wanted);
+    case 'withNames':
+      a[2] = (a[2] || []).map(function (one) {
+        const wanted = lower(one);
+        return { key: lookupOf('name', wanted), rdn: wanted };
+      });
+      break;
+    case 'byUuid':
+      a[1] = { key: lookupOf('uuid', lower(a[1])) };
+      break;
+    case 'withUuids':
+      a[1] = (a[1] || []).map(function (one) {
+        return { key: lookupOf('uuid', lower(one)) };
+      });
+      break;
+    case 'byMail':
+      a[1] = { key: lookupOf('mail', lower(a[1])) };
+      break;
+    case 'equalUnder':
+      a[3] = { key: lookupOf(String(a[2]), lower(a[3])) };
+      break;
+    case 'byAttribute':
+      // An attribute `value_keys` does not hold would be answered "nobody" by
+      // a question that looks right — `classesUnder`'s reason, below (#636).
+      if (VALUE_INDEXED.indexOf(lower(a[1])) < 0) {
+        log.debug("Leaving keyArgs(). An attribute that is not indexed.");
+        throw new Error('directory_codec: byAttribute is asked only for the ' +
+                        'value-indexed attributes (' +
+                        VALUE_INDEXED.join(', ') + '), not ' + lower(a[1]));
       }
-      return { key: lookupOf('class', wanted) };
-    });
+      a[2] = { key: lookupOf('attr:' + lower(a[1]), String(a[2])) };
+      break;
+    case 'classesUnder':
+      a[2] = (a[2] || []).map(function (one) {
+        const wanted = lower(one);
+        // A class the column does not hold would be answered "nobody" by a
+        // question that looks right, so it is refused where it is asked.
+        if (CLASS_INDEXED.indexOf(wanted) < 0) {
+          log.debug("Leaving keyArgs(). A class that is not indexed.");
+          throw new Error('directory_codec: classesUnder is asked only for ' +
+                          'the group classes (' + CLASS_INDEXED.join(', ') +
+                          '), not ' + wanted);
+        }
+        return { key: lookupOf('class', wanted) };
+      });
+      break;
   }
   log.debug("Leaving keyArgs().");
   return a;

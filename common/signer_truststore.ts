@@ -55,8 +55,9 @@ type Json = any;
 type SignerAnchor = import('../types/certificate_trust').SignerAnchor;
 
 // As the client truststore's cap, and twice that for what hangs beneath them.
-const MAX_ANCHORS = 32;
-const MAX_INTERMEDIATES = 64;
+import CommonProperties = require('./properties');
+const MAX_ANCHORS = CommonProperties.MAX_ANCHORS;
+const MAX_INTERMEDIATES = CommonProperties.MAX_INTERMEDIATES;
 const CERTIFICATE =
   /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g;
 

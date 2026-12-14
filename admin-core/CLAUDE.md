@@ -13,6 +13,7 @@ neither of them owns.** Two files arrived on 2026-09-12 out of
 | `policy_transfer.ts` | **a realm's policies, out and back in, signed** (#1713) | `exportPolicies()`, `inspect()`, `importPolicies()`, answered by `admin_actions.ts`'s `policyTransferAction()` — see the section at the foot |
 | `dual_control.ts` | **two-person approval of high-risk acts** (#2166) | `HELD`, the one table of held `/admin-api` operations, the per-realm store of held acts, the decisions, the expiry job — see the section at the foot |
 | `create_forms.ts` | **which fields each directory create takes, and which it refuses without** (#1132) | `CreateForms.fieldsOf()`, answered as `createFields` by every `GET /admin-api/<object>/new` — see the section at the foot |
+| `properties.ts` | **the fixed bounds this directory uses** | page sizes, evidence length, certificate caps, policy-export caps, dual-control retention — see the section below |
 
 **Read each file's own header first.** They carry the argument at length: what
 may be in them, what may not, why they are not in `common/`, and why the
@@ -522,6 +523,19 @@ directory the requests ask `credentialCensusAsync()` (#621): `byKeys` five
 hundred names at a time and a `byName` per name not at `uid=<name>`, all
 asynchronous; `credentialCensus()` there is still a round trip per person,
 for a synchronous caller.
+
+## `properties.ts`: the fixed bounds (2026-12-13)
+
+The numbers this directory used to spell at the use — page sizes, the
+identity-assurance evidence length, the certificate inspect and fact caps,
+the policy-export caps, and the dual-control interval, retention and pending
+cap — are static fields of `AdminCoreProperties`. The file's header is the
+argument. It is a leaf, so it moves no route. It is not a setting and not an
+error code, and it is not a second copy of `HELD`, the create-form fields,
+the policy kinds or the action-name lists. Each module keeps the name it
+already exported, assigned from the class. `admin-ui/web_kit.ts` keeps its
+own copy of `DEFAULT_PER_PAGE` and `MAX_ROWS`, because a browser bundle
+cannot require this file; `tests/console_web_bundle.js` holds the two equal.
 
 ## `certificate_views.ts`: THE CERTIFICATE DETAILS DIALOG'S CATALOGUE (2026-09-13)
 

@@ -69,10 +69,11 @@ interface PortalDeviceDeps {
 }
 
 // Section 5.1: five wrong codes a session, then ten minutes refused.
-const WRONG_CODE_LIMIT = 5;
-const WRONG_CODE_WINDOW_MS = 10 * 60 * 1000;
+import PortalProperties = require('./properties');
+const WRONG_CODE_LIMIT = PortalProperties.WRONG_CODE_LIMIT;
+const WRONG_CODE_WINDOW_MS = PortalProperties.WRONG_CODE_WINDOW_MS;
 // The size cap on the count, checked at the insert: the oldest goes.
-const WRONG_CODE_SESSIONS = 10000;
+const WRONG_CODE_SESSIONS = PortalProperties.WRONG_CODE_SESSIONS;
 
 const FORM = ModelZod.body('account', 'answerDeviceRequest');
 

@@ -94,8 +94,9 @@ const ROTATE_NOW_JOB = 'oidfed.key-rotate-now';
 const MINT_SCOPE = 'oidfed.key-mint';
 // How long a request that met another process's mint waits for its row, and
 // how often it looks (see `awaitMinted()`).
-const MINT_WAIT_MS = 15000;
-const MINT_POLL_MS = 100;
+import OidfedProperties = require('./properties');
+const MINT_WAIT_MS = OidfedProperties.MINT_WAIT_MS;
+const MINT_POLL_MS = OidfedProperties.MINT_POLL_MS;
 const DAY_MS = 86400000;
 // The revocation reasons 8.7.3 defines.
 /**

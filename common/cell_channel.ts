@@ -88,11 +88,12 @@ const OP_PREFIX = '/_cell/v1/';
 const CELL_URN_PREFIX = SubjectUrn.CELL;
 // How long a leaf lives, and when a process re-mints its own: at half-life,
 // asked by the scheduler job below every CHECK_MS.
-const LEAF_LIFETIME_MS = 24 * 60 * 60 * 1000;
-const CHECK_MS = 60 * 60 * 1000;
+import CommonProperties = require('./properties');
+const LEAF_LIFETIME_MS = CommonProperties.LEAF_LIFETIME_MS;
+const CHECK_MS = CommonProperties.CHECK_MS;
 // The largest JSON body an operation takes or returns. Operations carry a
 // session, a subject's state, a page of directory entries — never a bulk.
-const MAX_OP_BYTES = 1024 * 1024;
+const MAX_OP_BYTES = CommonProperties.MAX_OP_BYTES;
 
 // The internal headers of a relayed request. The sending side removes every
 // one of them from what the client sent before adding its own.

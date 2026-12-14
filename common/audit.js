@@ -2746,11 +2746,12 @@ function actorOfRequest(req) {
 // number of events is the memory leak the cap above exists to prevent, arriving
 // through the side door.
 // ---------------------------------------------------------------------------
-const MAX_DETAIL_KEYS = 12;
+const CommonProperties = require('./properties');
+const MAX_DETAIL_KEYS = CommonProperties.MAX_DETAIL_KEYS;
 
-const MAX_DETAIL_LENGTH = 200;
+const MAX_DETAIL_LENGTH = CommonProperties.MAX_DETAIL_LENGTH;
 
-const MAX_SUMMARY_LENGTH = 400;
+const MAX_SUMMARY_LENGTH = CommonProperties.MAX_SUMMARY_LENGTH;
 
 function trimmed(value, limit) {
   log.debug("Entering trimmed().");
@@ -3221,7 +3222,7 @@ function audit(event) {
 // would put a live bearer credential on a page and in a JSON reply. The value
 // is capped as well, because it is caller-supplied and reaches the console's
 // markup.
-const MAX_ACTION_LENGTH = 60;
+const MAX_ACTION_LENGTH = CommonProperties.MAX_ACTION_LENGTH;
 
 function actionOf(req) {
   log.debug("Entering actionOf().");

@@ -105,7 +105,8 @@ const BASE64_ENCODING = 'http://docs.oasis-open.org/wss/2004/01/' +
 // KDC keeps those the service holds and the realm's mode permits.
 const ISSUE_ETYPES = [18, 17, 20, 19];
 // Key usage 14: a KRB-CRED's enc-part (RFC 4120 section 7.5.1).
-const KRB_CRED_ENCPART = 14;
+import KerberosProperties = require('./properties');
+const KRB_CRED_ENCPART = KerberosProperties.KRB_CRED_ENCPART;
 
 /**
  * A Kerberos ticket as a security token: the Web Services Security Kerberos

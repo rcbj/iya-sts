@@ -124,7 +124,8 @@ interface GnapHttpDeps {
 
 const log = helpers.log;
 
-const MAX_RESPONSE_BYTES = 64 * 1024;
+import GnapProperties = require('./properties');
+const MAX_RESPONSE_BYTES = GnapProperties.MAX_RESPONSE_BYTES;
 
 // THE OUTBOUND TRANSPORT POLICY, as `common/outbound_tls.ts` takes it (#171).
 // Plain http in product is admitted to loopback only — RFC 9635 section

@@ -159,7 +159,8 @@ const usedNoncesCount = cacheRegistry.register({
 
 // Orders kept per account once they are finished. A client that loops on
 // newOrder must not grow a store without bound.
-const MAX_ORDERS_PER_ACCOUNT = 1000;
+import AcmeProperties = require('./properties');
+const MAX_ORDERS_PER_ACCOUNT = AcmeProperties.MAX_ORDERS_PER_ACCOUNT;
 
 // What `AcmeStore` needs from the rest of the service: the modules this file
 // used to reach for itself, passed in so that the composition root can build

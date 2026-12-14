@@ -253,8 +253,9 @@ SURFACES.forEach(function (one) {
 // are read through the index (`keysFor()`), trimmed to the cap every
 // INBOX_TRIM_EVERY records rather than at each, and gone after
 // INBOX_KEEP_MS whatever the cap.
-const INBOX_KEEP_MS = 30 * 24 * 3600 * 1000;
-const INBOX_TRIM_EVERY = 50;
+import SsfProperties = require('./properties');
+const INBOX_KEEP_MS = SsfProperties.INBOX_KEEP_MS;
+const INBOX_TRIM_EVERY = SsfProperties.INBOX_TRIM_EVERY;
 const inbox = realms.map({
   persist: 'ssf_receivers.inbox',
   onDemand: { maxEntries: 20000 },
@@ -1824,23 +1825,31 @@ class SsfReceivers {
         return;
       }
       const format = String(subject.format || subject.subject_type || '');
-      if (format === 'aliases') {
-        (Array.isArray(subject.identifiers) ? subject.identifiers : [])
-          .forEach((one: Loose) => {
-            collect(one, depth + 1);
-          });
-      } else if (format === 'iss_sub') {
-        values.push(String(subject.sub || ''));
-      } else if (format === 'opaque') {
-        values.push(String(subject.id || ''));
-      } else if (format === 'email') {
-        values.push(String(subject.email || ''));
-      } else if (format === 'account') {
-        values.push(String(subject.uri || '').replace(/^acct:/i, ''));
-      } else if (format === 'uri') {
-        values.push(String(subject.uri || '').split('/users/')[1] || '');
-      } else if (format === 'did') {
-        values.push(String(subject.url || '').split(':').pop() || '');
+      switch (format) {
+        case 'aliases':
+          (Array.isArray(subject.identifiers) ? subject.identifiers : [])
+            .forEach((one: Loose) => {
+              collect(one, depth + 1);
+            });
+          break;
+        case 'iss_sub':
+          values.push(String(subject.sub || ''));
+          break;
+        case 'opaque':
+          values.push(String(subject.id || ''));
+          break;
+        case 'email':
+          values.push(String(subject.email || ''));
+          break;
+        case 'account':
+          values.push(String(subject.uri || '').replace(/^acct:/i, ''));
+          break;
+        case 'uri':
+          values.push(String(subject.uri || '').split('/users/')[1] || '');
+          break;
+        case 'did':
+          values.push(String(subject.url || '').split(':').pop() || '');
+          break;
       }
     };
     collect(claims.sub_id, 0);

@@ -47,7 +47,8 @@ const vz = validation.z;
 const vt = validation.types;
 
 // Rows per page.
-const PER_PAGE = 20;
+import PortalProperties = require('./properties');
+const PER_PAGE = PortalProperties.PER_PAGE;
 
 const QUERY = ModelZod.query('account', 'getShared');
 
@@ -255,30 +256,37 @@ class PortalShared {
     let result: Json;
     let message = '';
     let kind = '';
-    if (body.action === 'share') {
-      result = policy.share(owner, {
-        resource: body.resource, scopes: body.scope,
-        recipientKind: body.recipientKind, recipient: body.recipient,
-        claim: body.claim, expires: body.expires, acr: body.acr,
-        askMe: body.askMe });
-      message = t.text('portalShared.doneShared');
-      kind = 'uma.share.add';
-    } else if (body.action === 'unshare') {
-      result = policy.unshare(owner, String(body.share || ''));
-      message = t.text('portalShared.doneRemoved',
-                       { revoked: (result && result.revoked) || 0 });
-      kind = 'uma.share.remove';
-    } else if (body.action === 'approve' || body.action === 'refuse') {
-      result = this.deps.loadClaims().answer(owner, String(body.pending || ''),
-                                             body.action === 'approve');
-      message = t.text(body.action === 'approve' ? 'portalShared.doneApproved'
-                                                 : 'portalShared.doneRefused');
-      kind = 'uma.approval.answer';
-    } else {
-      result = policy.setAlfa(owner, String(body.alfa || ''));
-      message = t.text('portalShared.doneAlfa',
-                       { revoked: (result && result.revoked) || 0 });
-      kind = 'uma.policy.alfa';
+    switch (body.action) {
+      case 'share':
+        result = policy.share(owner, {
+          resource: body.resource, scopes: body.scope,
+          recipientKind: body.recipientKind, recipient: body.recipient,
+          claim: body.claim, expires: body.expires, acr: body.acr,
+          askMe: body.askMe });
+        message = t.text('portalShared.doneShared');
+        kind = 'uma.share.add';
+        break;
+      case 'unshare':
+        result = policy.unshare(owner, String(body.share || ''));
+        message = t.text('portalShared.doneRemoved',
+                         { revoked: (result && result.revoked) || 0 });
+        kind = 'uma.share.remove';
+        break;
+      case 'approve':
+      case 'refuse':
+        result = this.deps.loadClaims().answer(owner, String(body.pending ||
+          ''),
+                                               body.action === 'approve');
+        message = t.text(body.action === 'approve' ? 'portalShared.doneApproved'
+                                                   : 'portalShared.doneRefused');
+        kind = 'uma.approval.answer';
+        break;
+      default:
+        result = policy.setAlfa(owner, String(body.alfa || ''));
+        message = t.text('portalShared.doneAlfa',
+                         { revoked: (result && result.revoked) || 0 });
+        kind = 'uma.policy.alfa';
+        break;
     }
     if (!result || !result.ok) {
       const code = String((result && result.code) || 'STS-UMA-0309');

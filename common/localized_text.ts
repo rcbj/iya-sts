@@ -503,14 +503,19 @@ class LocalizedText {
       if (!parsed) {
         return;
       }
-      if (parsed.member === 'client_name') {
-        names.push({ tag: parsed.tag, text: parsed.value });
-      } else if (parsed.member === 'logo_uri') {
-        logos.push({ tag: parsed.tag, uri: parsed.value });
-      } else if (parsed.member === 'policy_uri') {
-        policies.push({ tag: parsed.tag, uri: parsed.value });
-      } else if (parsed.member === 'tos_uri') {
-        terms.push({ tag: parsed.tag, uri: parsed.value });
+      switch (parsed.member) {
+        case 'client_name':
+          names.push({ tag: parsed.tag, text: parsed.value });
+          break;
+        case 'logo_uri':
+          logos.push({ tag: parsed.tag, uri: parsed.value });
+          break;
+        case 'policy_uri':
+          policies.push({ tag: parsed.tag, uri: parsed.value });
+          break;
+        case 'tos_uri':
+          terms.push({ tag: parsed.tag, uri: parsed.value });
+          break;
       }
     });
     log.debug("Leaving LocalizedText.metadataLists().");

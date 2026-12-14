@@ -107,7 +107,8 @@ const CAPABILITIES = {
 
 // The default change-log poll where an engine has no nudge (rcbj on #677,
 // 2026-11-03): one indexed read a process a second when nothing changed.
-const POLL_WITHOUT_NUDGE_MS = 1000;
+const PersistenceProperties = require('./properties');
+const POLL_WITHOUT_NUDGE_MS = PersistenceProperties.POLL_WITHOUT_NUDGE_MS;
 
 /**
  * The engines this store can be.

@@ -141,7 +141,8 @@ const ROTATION_TARGETS = ['database-login'];
 /**
  * The longest secret name or path accepted.
  */
-const MAX_SECRET_NAME = 512;
+import CommonProperties = require('./properties');
+const MAX_SECRET_NAME = CommonProperties.MAX_SECRET_NAME;
 
 /**
  * The most owners one service account may name (#600). A bound on a list

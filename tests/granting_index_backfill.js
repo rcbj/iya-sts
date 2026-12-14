@@ -474,64 +474,77 @@ function mariaAnswer(db, text, values) {
                 [])[1] || '';
   let rows = [];
   let count = 0;
-  if (name === 'granting.state') {
-    rows = mintedRows(db, values[0], [values[1], values[2]]);
-  } else if (name === 'granting.page') {
-    const wanted = JSON.parse(values[0]);
-    const cursor = values.length > 3
-      ? { realm: values[2], dnKey: values[4] } : null;
-    db.pages.push(cursor);
-    rows = sortedEntries(db).filter(function (one) {
-      return !cursor || after(one, cursor.realm, cursor.dnKey);
-    }).slice(0, values[values.length - 1]).map(function (one) {
-      const hit = overlaps(one.attr_names, wanted);
-      // MariaDB answers JSON as text.
-      return { realm: one.realm, dn_key: one.dn_key,
-               attrs: hit ? JSON.stringify(one.attrs) : null,
-               value_keys: hit ? JSON.stringify(one.value_keys) : null };
-    });
-  } else if (name === 'granting.lock') {
-    for (let i = 0; i < values.length; i += 2) {
-      const one = db.entries.get(rowId(values[i], values[i + 1]));
-      if (one) {
-        rows.push({ realm: one.realm, dn_key: one.dn_key,
-                    attrs: JSON.stringify(one.attrs) });
-      }
-    }
-  } else if (name === 'granting.write') {
-    const one = db.entries.get(rowId(values[1], values[2]));
-    one.value_keys = JSON.parse(values[0]);
-    db.writes += 1;
-    count = 1;
-  } else if (name === 'granting.keys.delete') {
-    Array.from(db.keys).forEach(function (id) {
-      const parts = id.split(SEP);
-      if (parts[0] === values[0] && parts[1] === 'value' &&
-          parts[3] === values[1]) {
-        db.keys.delete(id);
-      }
-    });
-  } else if (name === 'granting.keys.insert') {
-    for (let i = 0; i < values.length; i += 4) {
-      db.keys.add([values[i], values[i + 1], values[i + 2], values[i + 3]]
-        .join(SEP));
-    }
-  } else if (name === 'granting.mark') {
-    insertMinted(db, values[0], values[1], values[2]);
-  } else if (name === 'granting.unmark') {
-    deleteMinted(db, values[0], values[1], values[2]);
-  } else if (name === 'q.byAttribute') {
-    const realm = values[0];
-    const kind = values[1];
-    const ks = values.slice(2, values.length - 2);
-    rows = sortedEntries(db).filter(function (one) {
-      return one.realm === realm && ks.some(function (k) {
-        return db.keys.has([realm, kind, k, one.dn_key].join(SEP));
+  switch (name) {
+    case 'granting.state':
+      rows = mintedRows(db, values[0], [values[1], values[2]]);
+      break;
+    case 'granting.page': {
+      const wanted = JSON.parse(values[0]);
+      const cursor = values.length > 3
+        ? { realm: values[2], dnKey: values[4] } : null;
+      db.pages.push(cursor);
+      rows = sortedEntries(db).filter(function (one) {
+        return !cursor || after(one, cursor.realm, cursor.dnKey);
+      }).slice(0, values[values.length - 1]).map(function (one) {
+        const hit = overlaps(one.attr_names, wanted);
+        // MariaDB answers JSON as text.
+        return { realm: one.realm, dn_key: one.dn_key,
+                 attrs: hit ? JSON.stringify(one.attrs) : null,
+                 value_keys: hit ? JSON.stringify(one.value_keys) : null };
       });
-    }).slice(0, values[values.length - 1]).map(function (one) {
-      return Object.assign(entryRow(one),
-                           { attrs: JSON.stringify(one.attrs) });
-    });
+      break;
+    }
+    case 'granting.lock':
+      for (let i = 0; i < values.length; i += 2) {
+        const one = db.entries.get(rowId(values[i], values[i + 1]));
+        if (one) {
+          rows.push({ realm: one.realm, dn_key: one.dn_key,
+                      attrs: JSON.stringify(one.attrs) });
+        }
+      }
+      break;
+    case 'granting.write': {
+      const one = db.entries.get(rowId(values[1], values[2]));
+      one.value_keys = JSON.parse(values[0]);
+      db.writes += 1;
+      count = 1;
+      break;
+    }
+    case 'granting.keys.delete':
+      Array.from(db.keys).forEach(function (id) {
+        const parts = id.split(SEP);
+        if (parts[0] === values[0] && parts[1] === 'value' &&
+            parts[3] === values[1]) {
+          db.keys.delete(id);
+        }
+      });
+      break;
+    case 'granting.keys.insert':
+      for (let i = 0; i < values.length; i += 4) {
+        db.keys.add([values[i], values[i + 1], values[i + 2], values[i + 3]]
+          .join(SEP));
+      }
+      break;
+    case 'granting.mark':
+      insertMinted(db, values[0], values[1], values[2]);
+      break;
+    case 'granting.unmark':
+      deleteMinted(db, values[0], values[1], values[2]);
+      break;
+    case 'q.byAttribute': {
+      const realm = values[0];
+      const kind = values[1];
+      const ks = values.slice(2, values.length - 2);
+      rows = sortedEntries(db).filter(function (one) {
+        return one.realm === realm && ks.some(function (k) {
+          return db.keys.has([realm, kind, k, one.dn_key].join(SEP));
+        });
+      }).slice(0, values[values.length - 1]).map(function (one) {
+        return Object.assign(entryRow(one),
+                             { attrs: JSON.stringify(one.attrs) });
+      });
+      break;
+    }
   }
   log.debug("Leaving mariaAnswer().");
   return { rows: rows, rowCount: count || rows.length, affectedRows: count };

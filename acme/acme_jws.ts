@@ -143,7 +143,8 @@ const EAB_ALGS = EnrollmentModel.names('acme', 'eab-algorithms');
 /**
  * The smallest RSA account key accepted, in bits.
  */
-const MIN_RSA_BITS = 2048;
+import AcmeProperties = require('./properties');
+const MIN_RSA_BITS = AcmeProperties.MIN_RSA_BITS;
 
 // Protected-header members this service refuses rather than ignores. `crit`
 // would require understanding an extension it has not been told about (RFC
@@ -690,17 +691,22 @@ class AcmeJws {
     log.debug("Entering AcmeJws.algorithmFitsKey().");
     const kty = String((jwk && jwk.kty) || '');
     let fits = false;
-    if (kty === 'RSA') {
-      fits = /^(RS|PS)\d{3}$/.test(alg);
-    } else if (kty === 'EC') {
-      fits = EC_CURVE_FOR[alg] === jwk.crv;
-    } else if (kty === 'OKP') {
-      fits = alg === 'EdDSA';
-    } else if (kty === 'AKP') {
-      // Its own alg and nothing else, and only while the realm accepts it:
-      // an account opened with an ML-DSA key cannot sign once
-      // keys.postQuantumSigning is turned off (#2685).
-      fits = alg === jwk.alg && accountAlgorithms().indexOf(String(alg)) >= 0;
+    switch (kty) {
+      case 'RSA':
+        fits = /^(RS|PS)\d{3}$/.test(alg);
+        break;
+      case 'EC':
+        fits = EC_CURVE_FOR[alg] === jwk.crv;
+        break;
+      case 'OKP':
+        fits = alg === 'EdDSA';
+        break;
+      case 'AKP':
+        // Its own alg and nothing else, and only while the realm accepts it:
+        // an account opened with an ML-DSA key cannot sign once
+        // keys.postQuantumSigning is turned off (#2685).
+        fits = alg === jwk.alg && accountAlgorithms().indexOf(String(alg)) >= 0;
+        break;
     }
     log.debug("Leaving AcmeJws.algorithmFitsKey(). fits=" + fits);
     return fits;
@@ -1290,21 +1296,28 @@ class AcmeJws {
     log.debug("Entering AcmeJws.normalIdentifier(). type=" + type);
     const text = String(value || '');
     let out = '';
-    if (type === 'dns') {
-      const lower = text.toLowerCase();
-      const ok = /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/
-        .test(lower) && lower.length <= 253 && !net.isIP(lower);
-      out = ok ? lower : '';
-    } else if (type === 'ip') {
-      // RFC 8738 section 3: an IPv4 dotted quad or an RFC 5952 IPv6 text form.
-      out = net.isIP(text) ? text.toLowerCase() : '';
-    } else if (type === 'email') {
-      // RFC 8823 section 3.1: an addr-spec, no display name.
-      out = /^[A-Za-z0-9.!#$%&'*+/=^_`{|}~-]{1,64}@[A-Za-z0-9.-]{1,253}$/
-        .test(text) ? text : '';
-    } else if (type === 'permanent-identifier') {
-      out = text.length <= 256 && !/[\u0000-\u001f\u007f]/.test(text) ? text
-                                                                       : '';
+    switch (type) {
+      case 'dns': {
+        const lower = text.toLowerCase();
+        const ok = /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/
+          .test(lower) && lower.length <= 253 && !net.isIP(lower);
+        out = ok ? lower : '';
+        break;
+      }
+      case 'ip':
+        // RFC 8738 section 3: an IPv4 dotted quad or an RFC 5952 IPv6 text
+        // form.
+        out = net.isIP(text) ? text.toLowerCase() : '';
+        break;
+      case 'email':
+        // RFC 8823 section 3.1: an addr-spec, no display name.
+        out = /^[A-Za-z0-9.!#$%&'*+/=^_`{|}~-]{1,64}@[A-Za-z0-9.-]{1,253}$/
+          .test(text) ? text : '';
+        break;
+      case 'permanent-identifier':
+        out = text.length <= 256 && !/[\u0000-\u001f\u007f]/.test(text) ? text
+                                                                         : '';
+        break;
     }
     log.debug("Leaving AcmeJws.normalIdentifier().");
     return out;

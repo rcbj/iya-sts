@@ -38,30 +38,37 @@ async function main() {
     return r.result && r.result.result ? r.result.result.value : undefined;
   };
   try {
-    if (cmd === 'goto') {
-      await send('Page.navigate', { url: arg });
-      await new Promise(r => setTimeout(r, 1500));
-      console.log(JSON.stringify(await evaluate('location.href')));
-    } else if (cmd === 'eval') {
-      console.log(JSON.stringify(await evaluate(arg), null, 1));
-    } else if (cmd === 'wait') {
-      const until = Date.now() + Number(extra || 20000);
-      for (;;) {
-        let v;
-        try { v = await evaluate(arg); } catch (e) { v = undefined; }
-        if (v) { console.log(JSON.stringify(v)); break; }
-        if (Date.now() > until) {
-          console.log('TIMEOUT at ' + await evaluate('location.href'));
-          process.exitCode = 1; break;
+    switch (cmd) {
+      case 'goto':
+        await send('Page.navigate', { url: arg });
+        await new Promise(r => setTimeout(r, 1500));
+        console.log(JSON.stringify(await evaluate('location.href')));
+        break;
+      case 'eval':
+        console.log(JSON.stringify(await evaluate(arg), null, 1));
+        break;
+      case 'wait': {
+        const until = Date.now() + Number(extra || 20000);
+        for (;;) {
+          let v;
+          try { v = await evaluate(arg); } catch (e) { v = undefined; }
+          if (v) { console.log(JSON.stringify(v)); break; }
+          if (Date.now() > until) {
+            console.log('TIMEOUT at ' + await evaluate('location.href'));
+            process.exitCode = 1; break;
+          }
+          await new Promise(r => setTimeout(r, 500));
         }
-        await new Promise(r => setTimeout(r, 500));
+        break;
       }
-    } else if (cmd === 'shot') {
-      const r = await send('Page.captureScreenshot', { format: 'png' });
-      fs.writeFileSync(arg, Buffer.from(r.result.data, 'base64'));
-      console.log(arg);
-    } else {
-      throw new Error('unknown command ' + cmd);
+      case 'shot': {
+        const r = await send('Page.captureScreenshot', { format: 'png' });
+        fs.writeFileSync(arg, Buffer.from(r.result.data, 'base64'));
+        console.log(arg);
+        break;
+      }
+      default:
+        throw new Error('unknown command ' + cmd);
     }
   } finally {
     ws.close();

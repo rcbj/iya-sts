@@ -251,18 +251,23 @@ function defaultSignatureAlgorithm(desc) {
 function signerDescriptor(sig, keyDesc) {
   log.debug("Entering signerDescriptor().");
   var out;
-  if (sig.kind === 'pqc') {
-    // Nothing is crossed here: the algorithm IS the key type, so the
-    // descriptor is the signature algorithm restated. It exists so that every
-    // caller can go on asking for one.
-    out = { kind: 'pqc', pqc: sig.pqc };
-  } else if (sig.kind === 'rsa') {
-    out = { kind: 'rsa', hash: sig.hash, pss: !!sig.pss };
-  } else if (sig.kind === 'okp') {
-    out = { kind: 'okp', name: sig.name || 'Ed25519' };
-  } else {
-    out = { kind: 'ec', curve: (keyDesc || {}).curve || 'P-256',
-            hash: sig.hash };
+  switch (sig.kind) {
+    case 'pqc':
+      // Nothing is crossed here: the algorithm IS the key type, so the
+      // descriptor is the signature algorithm restated. It exists so that every
+      // caller can go on asking for one.
+      out = { kind: 'pqc', pqc: sig.pqc };
+      break;
+    case 'rsa':
+      out = { kind: 'rsa', hash: sig.hash, pss: !!sig.pss };
+      break;
+    case 'okp':
+      out = { kind: 'okp', name: sig.name || 'Ed25519' };
+      break;
+    default:
+      out = { kind: 'ec', curve: (keyDesc || {}).curve || 'P-256',
+              hash: sig.hash };
+      break;
   }
   log.debug("Leaving signerDescriptor().");
   return out;
@@ -2796,104 +2801,129 @@ function describeExtension(ext) {
   var parsed = asn1js.fromBER(ext.extnValue.valueBlock.valueHexView);
   var asn1 = parsed.offset === -1 ? null : parsed.result;
   try {
-    if (name === 'basicConstraints') {
-      var bc = new pkijs.BasicConstraints({ schema: asn1 });
-      out.value = { ca: !!bc.cA,
-                    pathLen: bc.pathLenConstraint === undefined
-                      ? null : bc.pathLenConstraint };
-    } else if (name === 'keyUsage') {
-      out.value = bitsSet(asn1, KEY_USAGE_BITS);
-    } else if (name === 'netscapeCertType') {
-      out.value = bitsSet(asn1, NS_CERT_TYPE_BITS);
-    } else if (name === 'extKeyUsage') {
-      out.value = new pkijs.ExtKeyUsage({ schema: asn1 }).keyPurposes
-        .map(function (oid) { return EKU_BY_OID[oid] || oid; });
-    } else if (name === 'subjectAltName' || name === 'issuerAltName') {
-      out.value = new pkijs.GeneralNames({ schema: asn1 }).names
-        .map(describeGeneralName);
-    } else if (name === 'subjectAltPublicKeyInfo') {
-      // The extension IS a SubjectPublicKeyInfo, so it is described the same
-      // way the certificate's own key is: the algorithm by name where one is
-      // known, and the size of what it holds.
-      var altOid = (asn1.valueBlock.value[0].valueBlock.value[0])
-          .valueBlock.toString();
-      var altBits = asn1.valueBlock.value[1].valueBlock.valueHexView.length;
-      out.value = {
-        algorithm: PUBKEY_OID_NAMES[altOid] || altOid,
-        oid: altOid,
-        bytes: altBits
-      };
-    } else if (name === 'altSignatureAlgorithm') {
-      var sigOid = asn1.valueBlock.value[0].valueBlock.toString();
-      out.value = { algorithm: SIG_OID_NAMES[sigOid] || sigOid, oid: sigOid };
-    } else if (name === 'altSignatureValue') {
-      // The signature itself, which is up to 50 kB for SLH-DSA — so its
-      // LENGTH and the first bytes, rather than a page of hex nobody reads.
-      var altSig = new Uint8Array(asn1.valueBlock.valueHexView);
-      out.value = { bytes: altSig.length,
-                    starts: bytesToHex(altSig.slice(0, 16)) };
-    } else if (name === 'subjectKeyIdentifier') {
-      out.value = bytesToHex(asn1.valueBlock.valueHexView);
-    } else if (name === 'authorityKeyIdentifier') {
-      var aki = new pkijs.AuthorityKeyIdentifier({ schema: asn1 });
-      out.value = {
-        keyIdentifier: aki.keyIdentifier
-          ? bytesToHex(aki.keyIdentifier.valueBlock.valueHexView) : null,
-        issuer: aki.authorityCertIssuer
-          ? aki.authorityCertIssuer.map(describeGeneralName) : null,
-        serial: aki.authorityCertSerialNumber
-          ? bytesToHex(aki.authorityCertSerialNumber.valueBlock.valueHexView)
-          : null
-      };
-    } else if (name === 'cRLDistributionPoints' || name === 'freshestCRL') {
-      out.value = new pkijs.CRLDistributionPoints({ schema: asn1 })
-        .distributionPoints.map(function (point) {
-          return (point.distributionPoint || []).map(describeGeneralName)
-              .join(', ');
+    switch (name) {
+      case 'basicConstraints':
+        var bc = new pkijs.BasicConstraints({ schema: asn1 });
+        out.value = { ca: !!bc.cA,
+                      pathLen: bc.pathLenConstraint === undefined
+                        ? null : bc.pathLenConstraint };
+        break;
+      case 'keyUsage':
+        out.value = bitsSet(asn1, KEY_USAGE_BITS);
+        break;
+      case 'netscapeCertType':
+        out.value = bitsSet(asn1, NS_CERT_TYPE_BITS);
+        break;
+      case 'extKeyUsage':
+        out.value = new pkijs.ExtKeyUsage({ schema: asn1 }).keyPurposes
+          .map(function (oid) { return EKU_BY_OID[oid] || oid; });
+        break;
+      case 'subjectAltName':
+      case 'issuerAltName':
+        out.value = new pkijs.GeneralNames({ schema: asn1 }).names
+          .map(describeGeneralName);
+        break;
+      case 'subjectAltPublicKeyInfo':
+        // The extension IS a SubjectPublicKeyInfo, so it is described the same
+        // way the certificate's own key is: the algorithm by name where one is
+        // known, and the size of what it holds.
+        var altOid = (asn1.valueBlock.value[0].valueBlock.value[0])
+            .valueBlock.toString();
+        var altBits = asn1.valueBlock.value[1].valueBlock.valueHexView.length;
+        out.value = {
+          algorithm: PUBKEY_OID_NAMES[altOid] || altOid,
+          oid: altOid,
+          bytes: altBits
+        };
+        break;
+      case 'altSignatureAlgorithm':
+        var sigOid = asn1.valueBlock.value[0].valueBlock.toString();
+        out.value = { algorithm: SIG_OID_NAMES[sigOid] || sigOid, oid: sigOid };
+        break;
+      case 'altSignatureValue':
+        // The signature itself, which is up to 50 kB for SLH-DSA — so its
+        // LENGTH and the first bytes, rather than a page of hex nobody reads.
+        var altSig = new Uint8Array(asn1.valueBlock.valueHexView);
+        out.value = { bytes: altSig.length,
+                      starts: bytesToHex(altSig.slice(0, 16)) };
+        break;
+      case 'subjectKeyIdentifier':
+        out.value = bytesToHex(asn1.valueBlock.valueHexView);
+        break;
+      case 'authorityKeyIdentifier':
+        var aki = new pkijs.AuthorityKeyIdentifier({ schema: asn1 });
+        out.value = {
+          keyIdentifier: aki.keyIdentifier
+            ? bytesToHex(aki.keyIdentifier.valueBlock.valueHexView) : null,
+          issuer: aki.authorityCertIssuer
+            ? aki.authorityCertIssuer.map(describeGeneralName) : null,
+          serial: aki.authorityCertSerialNumber
+            ? bytesToHex(aki.authorityCertSerialNumber.valueBlock.valueHexView)
+            : null
+        };
+        break;
+      case 'cRLDistributionPoints':
+      case 'freshestCRL':
+        out.value = new pkijs.CRLDistributionPoints({ schema: asn1 })
+          .distributionPoints.map(function (point) {
+            return (point.distributionPoint || []).map(describeGeneralName)
+                .join(', ');
+          });
+        break;
+      case 'authorityInfoAccess':
+      case 'subjectInfoAccess':
+        out.value = new pkijs.InfoAccess({ schema: asn1 }).accessDescriptions
+          .map(function (access) {
+            return (AIA_BY_OID[access.accessMethod] || access.accessMethod) +
+                ': ' + describeGeneralName(access.accessLocation);
+          });
+        break;
+      case 'certificatePolicies':
+        out.value = new pkijs.CertificatePolicies({ schema: asn1 })
+          .certificatePolicies.map(function (info) {
+            return { oid: info.policyIdentifier,
+                     qualifiers: (info.policyQualifiers || []).length };
+          });
+        break;
+      case 'policyMappings':
+        out.value = new pkijs.PolicyMappings({ schema: asn1 }).mappings
+          .map(function (m) {
+            return m.issuerDomainPolicy + ' -> ' + m.subjectDomainPolicy;
+          });
+        break;
+      case 'policyConstraints':
+        var pc = new pkijs.PolicyConstraints({ schema: asn1 });
+        out.value = { requireExplicitPolicy: pc.requireExplicitPolicy,
+                      inhibitPolicyMapping: pc.inhibitPolicyMapping };
+        break;
+      case 'nameConstraints':
+        var nc = new pkijs.NameConstraints({ schema: asn1 });
+        out.value = {
+          permitted: (nc.permittedSubtrees || []).map(function (t) {
+            return describeGeneralName(t.base);
+          }),
+          excluded: (nc.excludedSubtrees || []).map(function (t) {
+            return describeGeneralName(t.base);
+          })
+        };
+        break;
+      case 'inhibitAnyPolicy':
+        out.value = asn1.valueBlock.valueDec;
+        break;
+      case 'ocspNoCheck':
+        out.value = 'present';
+        break;
+      case 'netscapeComment':
+        out.value = asn1.valueBlock.value;
+        break;
+      case 'tlsFeature':
+        out.value = asn1.valueBlock.value.map(function (v) {
+          return v.valueBlock.valueDec;
         });
-    } else if (name === 'authorityInfoAccess' || name === 'subjectInfoAccess') {
-      out.value = new pkijs.InfoAccess({ schema: asn1 }).accessDescriptions
-        .map(function (access) {
-          return (AIA_BY_OID[access.accessMethod] || access.accessMethod) +
-              ': ' + describeGeneralName(access.accessLocation);
-        });
-    } else if (name === 'certificatePolicies') {
-      out.value = new pkijs.CertificatePolicies({ schema: asn1 })
-        .certificatePolicies.map(function (info) {
-          return { oid: info.policyIdentifier,
-                   qualifiers: (info.policyQualifiers || []).length };
-        });
-    } else if (name === 'policyMappings') {
-      out.value = new pkijs.PolicyMappings({ schema: asn1 }).mappings
-        .map(function (m) {
-          return m.issuerDomainPolicy + ' -> ' + m.subjectDomainPolicy;
-        });
-    } else if (name === 'policyConstraints') {
-      var pc = new pkijs.PolicyConstraints({ schema: asn1 });
-      out.value = { requireExplicitPolicy: pc.requireExplicitPolicy,
-                    inhibitPolicyMapping: pc.inhibitPolicyMapping };
-    } else if (name === 'nameConstraints') {
-      var nc = new pkijs.NameConstraints({ schema: asn1 });
-      out.value = {
-        permitted: (nc.permittedSubtrees || []).map(function (t) {
-          return describeGeneralName(t.base);
-        }),
-        excluded: (nc.excludedSubtrees || []).map(function (t) {
-          return describeGeneralName(t.base);
-        })
-      };
-    } else if (name === 'inhibitAnyPolicy') {
-      out.value = asn1.valueBlock.valueDec;
-    } else if (name === 'ocspNoCheck') {
-      out.value = 'present';
-    } else if (name === 'netscapeComment') {
-      out.value = asn1.valueBlock.value;
-    } else if (name === 'tlsFeature') {
-      out.value = asn1.valueBlock.value.map(function (v) {
-        return v.valueBlock.valueDec;
-      });
-    } else {
-      out.value = bytesToHex(ext.extnValue.valueBlock.valueHexView);
+        break;
+      default:
+        out.value = bytesToHex(ext.extnValue.valueBlock.valueHexView);
+        break;
     }
   } catch (e) {
     log.warn('describeExtension(' + ext.extnID + '): ' + e.message);

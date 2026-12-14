@@ -168,14 +168,16 @@ const FAPI2_SIGNING_ALGS = ['PS256', 'ES256', 'EdDSA'];
 // FAPI 2.0 section 5.3.2.2 item 1.
 const FAPI2_RESPONSE_TYPES = ['code'];
 // FAPI 2.0 section 5.4.1 item 5: an elliptic curve key of 224 bits or more.
-const FAPI2_MIN_EC_BITS = 224;
+const OauthOidcProperties = require('./properties');
+const FAPI2_MIN_EC_BITS = OauthOidcProperties.FAPI2_MIN_EC_BITS;
 // FAPI 2.0 section 5.3.2.1 item 11 and 5.3.2.2 item 12.
-const FAPI2_MAX_CODE_LIFETIME_S = 60;
-const FAPI2_MAX_REQUEST_URI_LIFETIME_S = 599;
+const FAPI2_MAX_CODE_LIFETIME_S = OauthOidcProperties.FAPI2_MAX_CODE_LIFETIME_S;
+const FAPI2_MAX_REQUEST_URI_LIFETIME_S =
+  OauthOidcProperties.FAPI2_MAX_REQUEST_URI_LIFETIME_S;
 // FAPI 2.0 section 5.3.2.1 item 13: an iat or nbf more than 60 seconds in the
 // future is rejected (and one up to 10 seconds ahead accepted, which every
 // skew setting here already allows).
-const FAPI2_MAX_FUTURE_S = 60;
+const FAPI2_MAX_FUTURE_S = OauthOidcProperties.FAPI2_MAX_FUTURE_S;
 const ADVANCED_DEFAULT_SIGNING_ALG = 'PS256';
 const FORBIDDEN_ENCRYPTION_ALGS = ['RSA1_5'];
 
@@ -211,18 +213,19 @@ const ENCRYPTION_ALG_LISTS = ['id_token_encryption_alg_values_supported',
 /**
  * The longest lifetime a request object may have under FAPI 1.0 Advanced.
  */
-const MAX_REQUEST_OBJECT_LIFETIME_S = 3600;
-const MAX_REQUEST_OBJECT_AGE_S = 3600;
+const MAX_REQUEST_OBJECT_LIFETIME_S =
+  OauthOidcProperties.MAX_REQUEST_OBJECT_LIFETIME_S;
+const MAX_REQUEST_OBJECT_AGE_S = OauthOidcProperties.MAX_REQUEST_OBJECT_AGE_S;
 
 // Section 5.2.2 items 5 and 6.
 /**
  * The smallest RSA key a client may register.
  */
-const MIN_RSA_BITS = 2048;
+const MIN_RSA_BITS = OauthOidcProperties.MIN_RSA_BITS;
 /**
  * The smallest elliptic-curve key a client may register.
  */
-const MIN_EC_BITS = 160;
+const MIN_EC_BITS = OauthOidcProperties.MIN_EC_BITS;
 
 // Section 5.2.2 item 21: "should issue access tokens with a lifetime of under
 // 10 minutes unless the tokens are sender-constrained". A SHOULD, enforced as
@@ -231,7 +234,8 @@ const MIN_EC_BITS = 160;
  * The longest lifetime of an access token that is not sender-constrained, under
  * FAPI 1.0.
  */
-const MAX_UNBOUND_ACCESS_TOKEN_S = 600;
+const MAX_UNBOUND_ACCESS_TOKEN_S =
+  OauthOidcProperties.MAX_UNBOUND_ACCESS_TOKEN_S;
 
 // ---------------------------------------------------------------------------
 // WHAT FAPI 1.0 BASELINE ASKS OF THE AUTHORIZATION SERVER, row by row.

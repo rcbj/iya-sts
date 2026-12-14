@@ -109,8 +109,9 @@ interface HotpDeps {
 
 // The bounds the settings rows also state; held here so a value that reaches
 // this module some other way is clamped the same.
-const MAX_WINDOW = 100;
-const MAX_RESYNC_WINDOW = 1000;
+import CommonProperties = require('./properties');
+const MAX_WINDOW = CommonProperties.MAX_WINDOW;
+const MAX_RESYNC_WINDOW = CommonProperties.MAX_RESYNC_WINDOW;
 
 /**
  * Counter-based one-time passwords (RFC 4226) as a second factor: the

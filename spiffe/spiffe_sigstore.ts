@@ -830,28 +830,36 @@ class SigstoreVerifier {
       return Buffer.from(String(b64 || ''), 'base64').toString('utf8');
     };
     let out = null;
-    if (kind === 'hashedrekord' || kind === 'rekord') {
-      out = { kind: kind,
-              signature: String(((spec.signature || {}).content) || ''),
-              publicKeyPem: decode((((spec.signature || {}).publicKey) ||
-                                    {}).content),
-              hashAlg: String((((spec.data || {}).hash) || {}).algorithm ||
-                              ''),
-              hashValue: String((((spec.data || {}).hash) || {}).value || '') };
-    } else if (kind === 'intoto') {
-      const envelope = ((spec.content || {}).envelope) || {};
-      const first = (envelope.signatures || [])[0] || {};
-      out = { kind: kind, signature: '',
-              publicKeyPem: decode(first.publicKey),
-              hashAlg: String((((spec.content || {}).hash) || {}).algorithm ||
-                              ''),
-              hashValue: String((((spec.content || {}).hash) || {}).value ||
-                                '') };
-    } else if (kind === 'dsse') {
-      const first = (spec.signatures || [])[0] || {};
-      out = { kind: kind, signature: '', publicKeyPem: decode(first.verifier),
-              hashAlg: String((spec.envelopeHash || {}).algorithm || ''),
-              hashValue: String((spec.envelopeHash || {}).value || '') };
+    switch (kind) {
+      case 'hashedrekord':
+      case 'rekord':
+        out = { kind: kind,
+                signature: String(((spec.signature || {}).content) || ''),
+                publicKeyPem: decode((((spec.signature || {}).publicKey) ||
+                                      {}).content),
+                hashAlg: String((((spec.data || {}).hash) || {}).algorithm ||
+                                ''),
+                hashValue: String((((spec.data || {}).hash) || {}).value ||
+                  '') };
+        break;
+      case 'intoto': {
+        const envelope = ((spec.content || {}).envelope) || {};
+        const first = (envelope.signatures || [])[0] || {};
+        out = { kind: kind, signature: '',
+                publicKeyPem: decode(first.publicKey),
+                hashAlg: String((((spec.content || {}).hash) || {}).algorithm ||
+                                ''),
+                hashValue: String((((spec.content || {}).hash) || {}).value ||
+                                  '') };
+        break;
+      }
+      case 'dsse': {
+        const first = (spec.signatures || [])[0] || {};
+        out = { kind: kind, signature: '', publicKeyPem: decode(first.verifier),
+                hashAlg: String((spec.envelopeHash || {}).algorithm || ''),
+                hashValue: String((spec.envelopeHash || {}).value || '') };
+        break;
+      }
     }
     if (!out) {
       log.debug("Leaving SigstoreVerifier.rekorEntry(). Unsupported.");

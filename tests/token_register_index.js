@@ -94,33 +94,40 @@ function childMain() {
       const kind = i % 6;
       // 0 live access token by username; 1 live refresh by sub only;
       // 2 expired; 3 revoked; 4 an ID token (live); 5 nothing.
-      if (kind === 0) {
-        helpers.signJwt({ iss: 'https://sts.example', sub: sub, aud: 'c',
-          typ: 'Bearer', jti: 'ti-a-' + i, username: who, iat: now,
-          exp: now + 600 }, {});
-        expected[i] = true;
-      } else if (kind === 1) {
-        helpers.signJwt({ iss: 'https://sts.example', sub: sub, aud: 'c',
-          typ: 'Refresh', jti: 'ti-r-' + i, iat: now, exp: now + 600 }, {});
-        expected[i] = true;
-      } else if (kind === 2) {
-        helpers.signJwt({ iss: 'https://sts.example', sub: sub, aud: 'c',
-          typ: 'Bearer', jti: 'ti-e-' + i, username: who, iat: now - 7200,
-          exp: now - 3600 }, {});
-        expected[i] = false;
-      } else if (kind === 3) {
-        helpers.signJwt({ iss: 'https://sts.example', sub: sub, aud: 'c',
-          typ: 'Bearer', jti: 'ti-v-' + i, username: who, iat: now,
-          exp: now + 600 }, {});
-        stats.revoke('ti-v-' + i, 'token_register_index');
-        expected[i] = false;
-      } else if (kind === 4) {
-        helpers.signJwt({ iss: 'https://sts.example', sub: sub, aud: 'c',
-          jti: 'ti-i-' + i, username: who, iat: now, exp: now + 600 },
-          {}, { kind: 'id_token' });
-        expected[i] = null;
-      } else {
-        expected[i] = false;
+      switch (kind) {
+        case 0:
+          helpers.signJwt({ iss: 'https://sts.example', sub: sub, aud: 'c',
+            typ: 'Bearer', jti: 'ti-a-' + i, username: who, iat: now,
+            exp: now + 600 }, {});
+          expected[i] = true;
+          break;
+        case 1:
+          helpers.signJwt({ iss: 'https://sts.example', sub: sub, aud: 'c',
+            typ: 'Refresh', jti: 'ti-r-' + i, iat: now, exp: now + 600 }, {});
+          expected[i] = true;
+          break;
+        case 2:
+          helpers.signJwt({ iss: 'https://sts.example', sub: sub, aud: 'c',
+            typ: 'Bearer', jti: 'ti-e-' + i, username: who, iat: now - 7200,
+            exp: now - 3600 }, {});
+          expected[i] = false;
+          break;
+        case 3:
+          helpers.signJwt({ iss: 'https://sts.example', sub: sub, aud: 'c',
+            typ: 'Bearer', jti: 'ti-v-' + i, username: who, iat: now,
+            exp: now + 600 }, {});
+          stats.revoke('ti-v-' + i, 'token_register_index');
+          expected[i] = false;
+          break;
+        case 4:
+          helpers.signJwt({ iss: 'https://sts.example', sub: sub, aud: 'c',
+            jti: 'ti-i-' + i, username: who, iat: now, exp: now + 600 },
+            {}, { kind: 'id_token' });
+          expected[i] = null;
+          break;
+        default:
+          expected[i] = false;
+          break;
       }
     }
     const wrong = [];

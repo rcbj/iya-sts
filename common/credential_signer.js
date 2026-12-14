@@ -124,16 +124,17 @@ const KEY_USAGE = ['digitalSignature'];
 // The most issuer identifiers one certificate names. A deployment with more
 // names than this has a configuration nobody can reason about, and a
 // certificate the size of a page is one no wallet should have to parse.
-const MAX_URIS = 64;
+const CommonProperties = require('./properties');
+const MAX_URIS = CommonProperties.MAX_URIS;
 // How long a request waits for a certificate to be issued before the
 // credential is signed with whatever is held: `helpers.js`'s
 // CERTIFICATE_WAIT_MS, and for its reason.
-const CERTIFICATE_WAIT_MS = 5000;
+const CERTIFICATE_WAIT_MS = CommonProperties.CERTIFICATE_WAIT_MS;
 // The claim a node takes to mint one key family of a realm, and how long a
 // node that lost it waits for the winner's key — the signer groups' numbers.
 const MINT_SCOPE = 'keys.credential-signer-mint';
-const MINT_WAIT_MS = 15000;
-const MINT_POLL_MS = 100;
+const MINT_WAIT_MS = CommonProperties.MINT_WAIT_MS;
+const MINT_POLL_MS = CommonProperties.MINT_POLL_MS;
 
 // One generation per realm and slot in this process at a time.
 const minting = new Map();

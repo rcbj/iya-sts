@@ -183,11 +183,12 @@ const DELIVER_JOB = 'mail.deliver';
 // STS-MAIL-0248's claim, once for the cluster (`noteAmbiguity()`): its
 // scope, and how long a claim lasts if nobody gives it back.
 const AMBIGUITY_SCOPE = 'mail.ambiguity';
-const AMBIGUITY_CLAIM_MS = 24 * 60 * 60 * 1000;
+import CommonProperties = require('./properties');
+const AMBIGUITY_CLAIM_MS = CommonProperties.AMBIGUITY_CLAIM_MS;
 
 // How long a build problem of a transport `default` found configured is
 // believed before `available()` tries the build again (`configuredBuilds()`).
-const PROBE_AGAIN_MS = 60 * 1000;
+const PROBE_AGAIN_MS = CommonProperties.PROBE_AGAIN_MS;
 
 // The settings a transport is built from — its fingerprint (header point 1).
 const TRANSPORT_KEYS = [
@@ -213,7 +214,7 @@ const TRANSPORT_KEYS = [
 // setting changing or a restart. A check at the send, not a timer. A
 // constant: an hour is far inside any rotation's overlap, and one read of
 // each secret an hour per process is nothing to a secret store.
-const REBUILD_AFTER_MS = 60 * 60 * 1000;
+const REBUILD_AFTER_MS = CommonProperties.REBUILD_AFTER_MS;
 
 // The known relays `mail.smtpPreset` names.
 const PRESETS = {

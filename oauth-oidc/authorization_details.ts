@@ -162,7 +162,8 @@ const COMMON_STRINGS = ['identifier'];
 // edited definition is a different entry and nothing has to be invalidated; the
 // bound only stops a process that has seen a great many from holding them all.
 const definitionCache = new Map();
-const MAX_CACHED_DEFINITIONS = 512;
+import OauthOidcProperties = require('./properties');
+const MAX_CACHED_DEFINITIONS = OauthOidcProperties.MAX_CACHED_DEFINITIONS;
 
 // Described to `/admin/caches` (#74, rule 3ap). A row names the type and how
 // long its definition is; the definition and its compiled schema stay here.

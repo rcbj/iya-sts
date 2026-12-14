@@ -335,7 +335,8 @@ const SYNTAXES = Object.freeze([
 /**
  * The most custom attributes one realm may define.
  */
-const MAX_DEFINITIONS = 100;
+import CommonProperties = require('./properties');
+const MAX_DEFINITIONS = CommonProperties.MAX_DEFINITIONS;
 
 /**
  * What the kind calls one profile, in a refusal (#1241).

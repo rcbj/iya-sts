@@ -459,25 +459,31 @@ class SelfIssuedPages {
     const value = location && location.value ? String(location.value) : '';
     let shown = '';
     let tip = '';
-    if (kind === 'web') {
-      shown = SelfIssuedPages.hostOf(value) ||
-        t.text('portalSelfIssued.locationWeb');
-      tip = t.text('portalSelfIssued.locationWebTip', { url: value });
-    } else if (kind === 'app') {
-      shown = value || t.text('portalSelfIssued.locationAppUnnamed');
-      tip = value ? t.text('portalSelfIssued.locationAppTip', { name: value })
-                  : t.text('portalSelfIssued.locationAppUnnamedTip');
-    } else if (kind === 'dc_api') {
-      shown = t.text('portalSelfIssued.locationDcApi');
-      tip = value
-        ? t.text('portalSelfIssued.locationDcApiOriginTip', { origin: value })
-        : t.text('portalSelfIssued.locationDcApiTip');
-    } else if (kind === 'admin') {
-      shown = t.text('portalSelfIssued.locationAdmin');
-      tip = t.text('portalSelfIssued.locationAdminTip');
-    } else {
-      shown = t.text('portalSelfIssued.locationNone');
-      tip = t.text('portalSelfIssued.locationNoneTip');
+    switch (kind) {
+      case 'web':
+        shown = SelfIssuedPages.hostOf(value) ||
+          t.text('portalSelfIssued.locationWeb');
+        tip = t.text('portalSelfIssued.locationWebTip', { url: value });
+        break;
+      case 'app':
+        shown = value || t.text('portalSelfIssued.locationAppUnnamed');
+        tip = value ? t.text('portalSelfIssued.locationAppTip', { name: value })
+                    : t.text('portalSelfIssued.locationAppUnnamedTip');
+        break;
+      case 'dc_api':
+        shown = t.text('portalSelfIssued.locationDcApi');
+        tip = value
+          ? t.text('portalSelfIssued.locationDcApiOriginTip', { origin: value })
+          : t.text('portalSelfIssued.locationDcApiTip');
+        break;
+      case 'admin':
+        shown = t.text('portalSelfIssued.locationAdmin');
+        tip = t.text('portalSelfIssued.locationAdminTip');
+        break;
+      default:
+        shown = t.text('portalSelfIssued.locationNone');
+        tip = t.text('portalSelfIssued.locationNoneTip');
+        break;
     }
     return '<span class="oneline location" title="' + kit.esc(tip) + '">' +
       kit.esc(shown) + '</span>';

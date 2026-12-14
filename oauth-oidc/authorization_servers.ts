@@ -598,7 +598,8 @@ const ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,63}$/;
 // `oauth2.maxAuthorizationServerProfiles` since 2026-09-12; the constant is its
 // default and the export below is a getter over the setting. See `ensure()`.
 // ---------------------------------------------------------------------------
-const MAX_PROFILES = 200;
+import OauthOidcProperties = require('./properties');
+const MAX_PROFILES = OauthOidcProperties.MAX_PROFILES;
 
 /**
  * Several authorization servers out of one process: each a profile, selected by

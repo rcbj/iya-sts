@@ -6845,3 +6845,14 @@ string, an array holding a non-string — are `invalid_client_metadata`
 (RFC 7591 section 3.2.2), `STS-OAUTH-1007`. Until then each was recorded
 under `STS-OAUTH-1005` and accepted. A member the model does not name is
 still ignored, as section 2 says.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`OauthOidcProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

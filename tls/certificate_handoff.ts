@@ -91,13 +91,14 @@ const CONTINUE_PATH = '/authn/certificate/continue';
 const LOGIN_PATH = '/authn/login';
 
 /** How long a handoff is live, seconds: a PIN prompt and a card. */
-const HANDOFF_S = 300;
+import TlsProperties = require('./properties');
+const HANDOFF_S = TlsProperties.HANDOFF_S;
 
 // 43, or 55 once a cell stamp is appended (#1342). Lookup strips nothing.
 const HANDOFF_ID = /^[A-Za-z0-9_-]{43}(?:[A-Za-z0-9_-]{12})?$/;
 
 /** How long a cross-host continuation or a navigation token is live. */
-const CONTINUATION_S = 60;
+const CONTINUATION_S = TlsProperties.CONTINUATION_S;
 
 // The key `digestOf()` falls back to where the keystore holds no digest
 // key. Made at first use, never written down: a restart forgets every

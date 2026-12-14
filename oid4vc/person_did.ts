@@ -114,7 +114,8 @@ const CUSTODIES = Object.freeze(['wallet', 'realm', 'download']);
 // `/users` row). The index is cell-tier: an unstamped id names no cell.
 const RID_TEXT = '[A-Za-z0-9_-]{22}(?:[A-Za-z0-9_-]{12})?';
 const RID = new RegExp('^' + RID_TEXT + '$');
-const RID_BITS = 128;
+import Oid4vcProperties = require('./properties');
+const RID_BITS = Oid4vcProperties.RID_BITS;
 
 // A wallet act's marker on the self-issued round trip: create the DID, the
 // change's authorization (by a key of the current version), or the new key.
@@ -125,14 +126,14 @@ const PERSON_DID = new RegExp('^did:web:[^?#]*:users:(' + RID_TEXT + ')$');
 
 // How long an authorization by the current key waits for the new key's
 // proof: two self-issued round trips, each at most `oid4vp.signInTtlS`.
-const PENDING_TTL_S = 600;
+const PENDING_TTL_S = Oid4vcProperties.PENDING_TTL_S;
 
 // Bounds that keep one entry's value finite. A version is never rewritten,
 // so a DID whose history is full takes no more changes (STS-VC-0176); a
 // deactivated DID keeps its value (its address answers 410 for good), so a
 // person may hold at most MAX_RECORDS values, active or not.
-const MAX_VERSIONS = 50;
-const MAX_RECORDS = 25;
+const MAX_VERSIONS = Oid4vcProperties.MAX_VERSIONS;
+const MAX_RECORDS = Oid4vcProperties.MAX_RECORDS;
 
 // The `by` a wallet act writes, which is the self-issued enrolment's.
 const SELF_BY = 'self (SIOPv2)';

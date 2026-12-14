@@ -69,45 +69,54 @@ class EnrollmentModel {
     const vz: any = validation.z;
     const vt: any = validation.types;
     let out: any;
-    if (field.json === 'string') {
-      out = vz.string();
-      if (field.minLength !== undefined) {
-        out = out.min(field.minLength);
-      }
-      if (field.maxLength !== undefined) {
-        out = out.max(field.maxLength);
-      }
-      if (field.pattern !== undefined) {
-        out = field.patternMessage !== undefined
-          ? out.regex(new RegExp(field.pattern), field.patternMessage)
-          : out.regex(new RegExp(field.pattern));
-      }
-    } else if (field.json === 'integer') {
-      out = input === 'query' ? vt.integer(field.minimum, field.maximum)
-        : vz.number().int().min(field.minimum).max(field.maximum);
-    } else if (field.json === 'boolean') {
-      out = vz.boolean();
-    } else if (field.json === 'any') {
-      out = vz.any();
-    } else if (field.json === 'literal') {
-      out = vz.literal(field.value);
-    } else if (field.json === 'enum') {
-      out = vt.oneOf(field.values);
-    } else if (field.json === 'array') {
-      out = vz.array(EnrollmentModel.fieldType(field.items, input));
-      if (field.minItems !== undefined) {
-        out = out.min(field.minItems);
-      }
-      if (field.maxItems !== undefined) {
-        out = out.max(field.maxItems);
-      }
-    } else if (field.json === 'object') {
-      out = EnrollmentModel.objectOf(field.shape.others, field.shape.fields,
-                                     input);
-    } else {
-      log.debug("Leaving EnrollmentModel.fieldType(). An unknown type.");
-      throw new TypeError('No validator can be generated for the type ' +
-                          field.json + ' of ' + field.name);
+    switch (field.json) {
+      case 'string':
+        out = vz.string();
+        if (field.minLength !== undefined) {
+          out = out.min(field.minLength);
+        }
+        if (field.maxLength !== undefined) {
+          out = out.max(field.maxLength);
+        }
+        if (field.pattern !== undefined) {
+          out = field.patternMessage !== undefined
+            ? out.regex(new RegExp(field.pattern), field.patternMessage)
+            : out.regex(new RegExp(field.pattern));
+        }
+        break;
+      case 'integer':
+        out = input === 'query' ? vt.integer(field.minimum, field.maximum)
+          : vz.number().int().min(field.minimum).max(field.maximum);
+        break;
+      case 'boolean':
+        out = vz.boolean();
+        break;
+      case 'any':
+        out = vz.any();
+        break;
+      case 'literal':
+        out = vz.literal(field.value);
+        break;
+      case 'enum':
+        out = vt.oneOf(field.values);
+        break;
+      case 'array':
+        out = vz.array(EnrollmentModel.fieldType(field.items, input));
+        if (field.minItems !== undefined) {
+          out = out.min(field.minItems);
+        }
+        if (field.maxItems !== undefined) {
+          out = out.max(field.maxItems);
+        }
+        break;
+      case 'object':
+        out = EnrollmentModel.objectOf(field.shape.others, field.shape.fields,
+                                       input);
+        break;
+      default:
+        log.debug("Leaving EnrollmentModel.fieldType(). An unknown type.");
+        throw new TypeError('No validator can be generated for the type ' +
+                            field.json + ' of ' + field.name);
     }
     log.debug("Leaving EnrollmentModel.fieldType().");
     return out;

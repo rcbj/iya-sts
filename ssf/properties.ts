@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: properties.ts
+//
+// The fixed numeric bounds of ssf/. One leaf
+// class, static fields, requiring nothing, so a require of it
+// moves no route and closes no cycle. It has no function, so
+// it has no Entering/Leaving pair: one would be a debug line
+// nothing calls.
+//
+// A field is a number the source used to spell at the use. It
+// is not a setting (those stay rows of common/config.js) and
+// not an error code (those stay common/error_codes.js).
+// 0, 1, -1 and a numeric radix stay at the use. The module that
+// published a name keeps publishing it, assigned from here.
+//
+
+class SsfProperties {
+  // ssf/application_sessions.ts
+  static readonly ENDED_GRACE_MS = 120 * 1000;
+  // ssf/application_sessions.ts
+  static readonly MAX_ENDED = 5000;
+  // ssf/service_signals.ts
+  static readonly BATCH = 50;
+  // ssf/ssf_dead_letter_report.ts
+  static readonly MAX_BUCKETS = 60;
+  // ssf/ssf_dead_letter_report.ts
+  static readonly SWEEPS_KEPT = 20;
+  // ssf/ssf_http.ts
+  static readonly MAX_BODY_BYTES = 64 * 1024;
+  // ssf/ssf_receivers.ts
+  static readonly INBOX_KEEP_MS = 30 * 24 * 3600 * 1000;
+  // ssf/ssf_receivers.ts
+  static readonly INBOX_TRIM_EVERY = 50;
+  // ssf/ssf_streams.ts
+  static readonly QUEUED_KEEP_MS = 7 * 24 * 3600 * 1000;
+  // ssf/ssf_streams.ts
+  static readonly STREAM_TOUCH_MS = 2000;
+  // ssf/ssf_transmitters.ts
+  static readonly POLL_MARK_RECHECK_MS = 250;
+}
+export = SsfProperties;

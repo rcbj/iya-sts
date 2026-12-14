@@ -1913,7 +1913,8 @@ function windowedFind(name, args, predicate, info) {
 // added from memory, and the window adds what this process changed and has
 // not written (`findWindowed()`).
 const EQUALITY_INDEXED = { uid: 'name', mail: 'mail' };
-const NARROWED_SEARCH_CAP = 1000;
+const LdapProperties = require('./properties');
+const NARROWED_SEARCH_CAP = LdapProperties.NARROWED_SEARCH_CAP;
 
 // The index lookups whose union holds every match of `filter`, or null when
 // none can be named (#320): an indexed equality is one lookup; an AND is the
@@ -1922,7 +1923,7 @@ const NARROWED_SEARCH_CAP = 1000;
 // a NOT, a presence, a substring, a non-indexed attribute — names nothing.
 // Bounded in depth and in lookups, so no filter turns one search into an
 // unbounded number of questions.
-const MAX_NARROWING_LOOKUPS = 16;
+const MAX_NARROWING_LOOKUPS = LdapProperties.MAX_NARROWING_LOOKUPS;
 
 /**
  * The `{ kind, value }` index lookups whose union is a superset of a
@@ -2134,7 +2135,7 @@ async function eachHolderOfAnyAsync(attributes, fn) {
 // they mean is the caller's (`credentials.ts`, `devices.ts`), the census's
 // division of labour — and never the whole entry.
 // ---------------------------------------------------------------------------
-const HOLDER_SCAN_SLICE = 2000;
+const HOLDER_SCAN_SLICE = LdapProperties.HOLDER_SCAN_SLICE;
 
 /**
  * The people or devices of the ambient realm holding an attribute, with the
@@ -2350,7 +2351,7 @@ async function holderCountAsync(kind, attribute, upTo) {
 // as `credentialTallies()` says it: the in-memory directory keeps no index
 // per attribute.
 // ---------------------------------------------------------------------------
-const PASSKEY_SCAN_PAGE = 500;
+const PASSKEY_SCAN_PAGE = LdapProperties.PASSKEY_SCAN_PAGE;
 
 // One person as the report is handed them. Called once per entry a scan
 // reads, which is every holder of a realm on a recount: no Entering/Leaving
@@ -2371,7 +2372,7 @@ function passkeyRowOf(stored) {
 // `POLICY_HOLDER_READ` holders and saying so where it stopped first. A kind
 // hands it to its policy module in its `setDirectory()` hooks.
 // ---------------------------------------------------------------------------
-const POLICY_HOLDER_READ = 10000;
+const POLICY_HOLDER_READ = LdapProperties.POLICY_HOLDER_READ;
 
 // One holder as the walk hands it over: the name and the reference's value.
 // Called once per holder read: no Entering/Leaving pair, the hot-path
@@ -2864,7 +2865,7 @@ const usernameIndexes = realms.keyed(function () {
 const userNameAnswers = realms.keyed(function () {
   return { version: -1, usersDn: '', generation: 0, answers: null };
 });
-const USER_NAME_ANSWERS_MAX = 64;
+const USER_NAME_ANSWERS_MAX = LdapProperties.USER_NAME_ANSWERS_MAX;
 // How deep the gate's synchronous checks are (`withRememberedUserNames()`).
 // Zero everywhere else, so no other read sees a remembered answer.
 let rememberedNameReads = 0;
@@ -3118,7 +3119,7 @@ function subtreeVersion(containerDn) {
 // handful of fixed ones (applications, policies, roles, password policies),
 // so this is met only if something starts listing arbitrary containers; the
 // oldest listing then goes and is walked again when next asked for.
-const MAX_SUBTREE_LISTINGS = 64;
+const MAX_SUBTREE_LISTINGS = LdapProperties.MAX_SUBTREE_LISTINGS;
 // (Declared here, beside the listings, because `entriesUnder()` runs while
 // this file is still loading.)
 
@@ -3459,7 +3460,7 @@ function noteServiceAccountsTouched(dn, after) {
 // The DNs a watch may record are bounded (`HELD_NAMES_TOUCH_LIMIT`); past
 // that it records "everything", the conservative answer.
 // ---------------------------------------------------------------------------
-const HELD_NAMES_TOUCH_LIMIT = 4096;
+const HELD_NAMES_TOUCH_LIMIT = LdapProperties.HELD_NAMES_TOUCH_LIMIT;
 
 // Hot path (every write): no Entering/Leaving pair, the exception the code
 // style allows, stated as it requires — with no add between its question
@@ -4126,7 +4127,7 @@ function entryUuidOf(stored) {
 // `mergeCreateRace()` and `applyEntry()` below are the whole of it.
 // ---------------------------------------------------------------------------
 const ENTRY_UUID_ALIAS = 'stsentryuuidalias';
-const CREATE_RACE_WINDOW_S = 60;
+const CREATE_RACE_WINDOW_S = LdapProperties.CREATE_RACE_WINDOW_S;
 
 // ---------------------------------------------------------------------------
 // `stsProvisionedBy`: WHO CREATED THIS ENTRY, WHEN IT WAS NOT THIS SERVICE'S
@@ -4505,11 +4506,11 @@ function rebuildUuidIndex(cache) {
 // (`findWindowed()`'s `readOnly`) — the same answers as one `entryByUuid()`
 // per value, a primary value before an alias.
 // ---------------------------------------------------------------------------
-const UUID_BATCH = 500;
+const UUID_BATCH = LdapProperties.UUID_BATCH;
 // How many of a long list's store questions are asked at once (2026-10-21):
 // enough to overlap their round trips, few enough to leave the read pool to
 // the sign-ins beside them.
-const STORE_BATCHES_AT_ONCE = 4;
+const STORE_BATCHES_AT_ONCE = LdapProperties.STORE_BATCHES_AT_ONCE;
 
 /**
  * Finds the entries of the ambient realm holding each of a list of
@@ -7276,7 +7277,7 @@ function existingUserEntry(name) {
 // time, so a page of registry names with no entry is a handful of round
 // trips of the driver's read pool rather than one after another.
 // ---------------------------------------------------------------------------
-const BY_NAME_AT_ONCE = 8;
+const BY_NAME_AT_ONCE = LdapProperties.BY_NAME_AT_ONCE;
 
 /**
  * Finds each name's entry as `existingUserEntry()` does, asking the store
@@ -15467,7 +15468,7 @@ function noteDeviceIndexWrite(stored, wasCurrent) {
 // One synchronous round trip per lookup, whatever the directory holds; the
 // lookups are synchronous because `common/devices.ts`' are.
 // ---------------------------------------------------------------------------
-const DEVICE_OWNER_LIMIT = 1000;
+const DEVICE_OWNER_LIMIT = LdapProperties.DEVICE_OWNER_LIMIT;
 
 // The entries directly under `ou=devices` holding `wanted` in `name`, asked
 // of the store, at most `limit` (a windowed process only).
@@ -17460,7 +17461,7 @@ function censusOfEntry(stored) {
 // memory, where there is no other process to lag behind), and the page draws
 // both.
 // ---------------------------------------------------------------------------
-const CREDENTIAL_TALLIES_KEPT_MS = 10000;
+const CREDENTIAL_TALLIES_KEPT_MS = LdapProperties.CREDENTIAL_TALLIES_KEPT_MS;
 const credentialTalliesMemo = realms.keyed(function () {
   return { version: -1, at: 0, spec: '', value: null };
 });
@@ -18898,7 +18899,7 @@ const SASL_MECHANISMS = ['EXTERNAL'];
 // about once in sixty probes under a full run's load (memory and
 // single-node modes, run 21), and 5 of 8 loaded runs of it by hand; with the
 // delay, none of 18. The fork's fifth change; asked of each server below.
-const ERROR_CLOSE_MS = 2000;
+const ERROR_CLOSE_MS = LdapProperties.ERROR_CLOSE_MS;
 
 // ---------------------------------------------------------------------------
 // `saslMechanisms` and `bindDnFromHandler` (#1047): SASL EXTERNAL reaches
@@ -20773,48 +20774,56 @@ function operationRequest(operation, req) {
     remoteAddress: String((req.connection &&
                            req.connection.remoteAddress) || '')
   };
-  if (operation === 'bind') {
-    shape.credentials = req.credentials === undefined ? '' :
-                        String(req.credentials);
-    // A SASL BIND'S MECHANISM, ITS CREDENTIALS AND THE CONNECTION'S
-    // CERTIFICATE (#1047): the certificate is a fact about a socket only
-    // this process holds, read by `withConnectionCertificate()`, so it
-    // travels as the bound DN does.
-    if (req.authentication === 'sasl') {
-      shape.sasl = {
-        mechanism: String(req.mechanism || ''),
-        credentials: Buffer.isBuffer(req.saslCredentials)
-          ? req.saslCredentials.toString('base64') : null,
-        external: externalShape(req.stsExternal)
-      };
-    }
-  } else if (operation === 'add') {
-    shape.attributes = plainAttributes(req.attributes);
-  } else if (operation === 'modify') {
-    shape.changes = plainChanges(req.changes);
-  } else if (operation === 'modifyDN') {
-    shape.newRdn = req.newRdn ? req.newRdn.toString() : '';
-    shape.newSuperior = req.newSuperior ? req.newSuperior.toString() : '';
-    // Carried since 2026-09-14, when the handler started honouring it: a rename
-    // answered by a worker would otherwise leave the old name resolving.
-    shape.deleteOldRdn = !!req.deleteOldRdn;
-  } else if (operation === 'compare') {
-    shape.attribute = String(req.attribute || '');
-    shape.value = String(req.value === undefined ? '' : req.value);
-  } else if (operation === 'search') {
-    // THE SCOPE TRAVELS AS THE NUMBER ldapjs PUT ON THE REQUEST, because
-    // `scopeOf()` reads `req.scope` and defaults a non-number to 2 (sub).
-    // Sending the word and re-deriving the number at the far end would be a
-    // second spelling of the same three values.
-    shape.scope = typeof req.scope === 'number' ? req.scope : 2;
-    shape.filter = req.filter ? req.filter.toString() : '(objectclass=*)';
-    shape.attributes = (req.attributes || []).map(function (a) {
-      return String(a);
-    });
-    shape.sizeLimit = parseInt(req.sizeLimit, 10) || 0;
-    // THE CLIENT'S TIME LIMIT TRAVELS TOO (#616): a windowed search stops
-    // paging at the shorter of it and `ldap.timeLimit`.
-    shape.timeLimit = parseInt(req.timeLimit, 10) || 0;
+  switch (operation) {
+    case 'bind':
+      shape.credentials = req.credentials === undefined ? '' :
+                          String(req.credentials);
+      // A SASL BIND'S MECHANISM, ITS CREDENTIALS AND THE CONNECTION'S
+      // CERTIFICATE (#1047): the certificate is a fact about a socket only
+      // this process holds, read by `withConnectionCertificate()`, so it
+      // travels as the bound DN does.
+      if (req.authentication === 'sasl') {
+        shape.sasl = {
+          mechanism: String(req.mechanism || ''),
+          credentials: Buffer.isBuffer(req.saslCredentials)
+            ? req.saslCredentials.toString('base64') : null,
+          external: externalShape(req.stsExternal)
+        };
+      }
+      break;
+    case 'add':
+      shape.attributes = plainAttributes(req.attributes);
+      break;
+    case 'modify':
+      shape.changes = plainChanges(req.changes);
+      break;
+    case 'modifyDN':
+      shape.newRdn = req.newRdn ? req.newRdn.toString() : '';
+      shape.newSuperior = req.newSuperior ? req.newSuperior.toString() : '';
+      // Carried since 2026-09-14, when the handler started honouring it: a
+      // rename
+      // answered by a worker would otherwise leave the old name resolving.
+      shape.deleteOldRdn = !!req.deleteOldRdn;
+      break;
+    case 'compare':
+      shape.attribute = String(req.attribute || '');
+      shape.value = String(req.value === undefined ? '' : req.value);
+      break;
+    case 'search':
+      // THE SCOPE TRAVELS AS THE NUMBER ldapjs PUT ON THE REQUEST, because
+      // `scopeOf()` reads `req.scope` and defaults a non-number to 2 (sub).
+      // Sending the word and re-deriving the number at the far end would be a
+      // second spelling of the same three values.
+      shape.scope = typeof req.scope === 'number' ? req.scope : 2;
+      shape.filter = req.filter ? req.filter.toString() : '(objectclass=*)';
+      shape.attributes = (req.attributes || []).map(function (a) {
+        return String(a);
+      });
+      shape.sizeLimit = parseInt(req.sizeLimit, 10) || 0;
+      // THE CLIENT'S TIME LIMIT TRAVELS TOO (#616): a windowed search stops
+      // paging at the shorter of it and `ldap.timeLimit`.
+      shape.timeLimit = parseInt(req.timeLimit, 10) || 0;
+      break;
   }
   log.debug('Leaving operationRequest().');
   return shape;
@@ -20847,32 +20856,39 @@ function operationContext(operation, shape) {
                   remoteAddress: shape.remoteAddress || '',
                   ldap: { bindDN: shape.boundDn || 'cn=anonymous' } }
   };
-  if (operation === 'bind') {
-    req.credentials = shape.credentials || '';
-    if (shape.sasl) {
-      req.authentication = 'sasl';
-      req.mechanism = String(shape.sasl.mechanism || '');
-      req.saslCredentials = typeof shape.sasl.credentials === 'string'
-        ? Buffer.from(shape.sasl.credentials, 'base64') : null;
-      req.stsExternal = externalFromShape(shape.sasl.external);
-    }
-  } else if (operation === 'add') {
-    req.attributes = shape.attributes || [];
-  } else if (operation === 'modify') {
-    req.changes = shape.changes || [];
-  } else if (operation === 'modifyDN') {
-    req.newRdn = shape.newRdn || '';
-    req.newSuperior = shape.newSuperior || '';
-    req.deleteOldRdn = !!shape.deleteOldRdn;
-  } else if (operation === 'compare') {
-    req.attribute = shape.attribute || '';
-    req.value = shape.value || '';
-  } else if (operation === 'search') {
-    req.scope = typeof shape.scope === 'number' ? shape.scope : 2;
-    req.filter = ldap.parseFilter(shape.filter || '(objectclass=*)');
-    req.attributes = shape.attributes || [];
-    req.sizeLimit = shape.sizeLimit || 0;
-    req.timeLimit = shape.timeLimit || 0;
+  switch (operation) {
+    case 'bind':
+      req.credentials = shape.credentials || '';
+      if (shape.sasl) {
+        req.authentication = 'sasl';
+        req.mechanism = String(shape.sasl.mechanism || '');
+        req.saslCredentials = typeof shape.sasl.credentials === 'string'
+          ? Buffer.from(shape.sasl.credentials, 'base64') : null;
+        req.stsExternal = externalFromShape(shape.sasl.external);
+      }
+      break;
+    case 'add':
+      req.attributes = shape.attributes || [];
+      break;
+    case 'modify':
+      req.changes = shape.changes || [];
+      break;
+    case 'modifyDN':
+      req.newRdn = shape.newRdn || '';
+      req.newSuperior = shape.newSuperior || '';
+      req.deleteOldRdn = !!shape.deleteOldRdn;
+      break;
+    case 'compare':
+      req.attribute = shape.attribute || '';
+      req.value = shape.value || '';
+      break;
+    case 'search':
+      req.scope = typeof shape.scope === 'number' ? shape.scope : 2;
+      req.filter = ldap.parseFilter(shape.filter || '(objectclass=*)');
+      req.attributes = shape.attributes || [];
+      req.sizeLimit = shape.sizeLimit || 0;
+      req.timeLimit = shape.timeLimit || 0;
+      break;
   }
   log.debug('Leaving operationContext().');
   return req;
@@ -23429,44 +23445,53 @@ function ldapModifyNow(req, res, next) {
     }
     log.debug('ldap: change ' + (i + 1) + ' is ' + operation + ' ' + type +
               ' with ' + values.length + ' value(s).');
-    if (operation === 'add') {
-      const before = working[type] || [];
-      const added = values.filter(function (v) {
-        return before.indexOf(v) === -1;
-      });
-      working[type] = before.concat(added);
-    } else if (operation === 'replace') {
-      if (values.length === 0) {
-        delete working[type];
-      } else {
-        working[type] = values;
-      }
-    } else if (operation === 'delete') {
-      if (!working[type]) {
-        log.debug('Leaving the LDAP modify handler. ' + type +
-                  ' is not there.');
-        return next(ldapRefusal(req, 'STS-LDAP-0017', 'a modify of ' + dn +
-          ' deleted the attribute ' + type + ', which the entry does not hold',
-          new ldap.NoSuchAttributeError(type), dn));
-      }
-      if (values.length === 0) {
-        delete working[type];
-      } else {
-        working[type] = working[type].filter(function (v) {
-          return values.indexOf(v) === -1;
+    switch (operation) {
+      case 'add': {
+        const before = working[type] || [];
+        const added = values.filter(function (v) {
+          return before.indexOf(v) === -1;
         });
-        // An attribute with no values does not exist. RFC 4511 section 4.1.7:
-        // an attribute always has at least one value, so deleting the last one
-        // deletes the attribute — which is why a subsequent delete of the same
-        // attribute is a 16 rather than a no-op.
-        if (working[type].length === 0) delete working[type];
+        working[type] = before.concat(added);
+        break;
       }
-    } else {
-      log.debug('Leaving the LDAP modify handler. Unknown operation.');
-      return next(ldapRefusal(req, 'STS-LDAP-0016', 'a modify of ' + dn +
-        ' named an unknown change operation',
-        new ldap.ProtocolError('unknown modify operation "' + operation + '"'),
-        dn));
+      case 'replace':
+        if (values.length === 0) {
+          delete working[type];
+        } else {
+          working[type] = values;
+        }
+        break;
+      case 'delete':
+        if (!working[type]) {
+          log.debug('Leaving the LDAP modify handler. ' + type +
+                    ' is not there.');
+          return next(ldapRefusal(req, 'STS-LDAP-0017', 'a modify of ' + dn +
+            ' deleted the attribute ' + type +
+              ', which the entry does not hold',
+            new ldap.NoSuchAttributeError(type), dn));
+        }
+        if (values.length === 0) {
+          delete working[type];
+        } else {
+          working[type] = working[type].filter(function (v) {
+            return values.indexOf(v) === -1;
+          });
+          // An attribute with no values does not exist. RFC 4511 section 4.1.7:
+          // an attribute always has at least one value, so deleting the last
+          // one
+          // deletes the attribute — which is why a subsequent delete of the
+          // same
+          // attribute is a 16 rather than a no-op.
+          if (working[type].length === 0) delete working[type];
+        }
+        break;
+      default:
+        log.debug('Leaving the LDAP modify handler. Unknown operation.');
+        return next(ldapRefusal(req, 'STS-LDAP-0016', 'a modify of ' + dn +
+          ' named an unknown change operation',
+          new ldap.ProtocolError('unknown modify operation "' + operation +
+            '"'),
+          dn));
     }
   }
   // A PIV CARD UUID THIS MODIFY WRITES (#1955 P2), normalised in the working
@@ -25144,14 +25169,14 @@ function directoryEntryMatches(stored, needle) {
 // How many entries a windowed page's `q` looks inside, at most: ten pages of
 // the window's own page size. A bound on one request's reading, not a
 // setting — the answer says when it was reached.
-const DIRECTORY_SEARCH_SCAN = 5000;
-const DIRECTORY_SEARCH_PAGE = 500;
+const DIRECTORY_SEARCH_SCAN = LdapProperties.DIRECTORY_SEARCH_SCAN;
+const DIRECTORY_SEARCH_PAGE = LdapProperties.DIRECTORY_SEARCH_PAGE;
 // How far `persistence/directory_queries.js`'s `rdnPage` and
 // `containerPage` walk: their offset and their walk are capped here, so a
 // deep page cannot become a walk of the container. Kept equal to theirs.
 // It is also the cap a needle search's COUNT stops at (#1308,
 // `rdnCount`'s `RDN_COUNT_CAP`): a match past it could never be paged to.
-const WINDOWED_PAGE_CAP = 100000;
+const WINDOWED_PAGE_CAP = LdapProperties.WINDOWED_PAGE_CAP;
 
 /**
  * `/admin/ldap/directory` in a windowed process: counted, filtered by origin
@@ -29251,9 +29276,10 @@ async function residentsPageAsync(after, limit) {
 //     this would have shown. In memory the realm's people are held already
 //     (`personRows()`) and the match is exact.
 // ---------------------------------------------------------------------------
-const DELEGATE_CANDIDATE_CAP = 10;
-const DELEGATE_CANDIDATE_OVERFETCH = 5;
-const DELEGATE_CANDIDATE_MIN = 3;
+const DELEGATE_CANDIDATE_CAP = LdapProperties.DELEGATE_CANDIDATE_CAP;
+const DELEGATE_CANDIDATE_OVERFETCH =
+  LdapProperties.DELEGATE_CANDIDATE_OVERFETCH;
+const DELEGATE_CANDIDATE_MIN = LdapProperties.DELEGATE_CANDIDATE_MIN;
 
 /**
  * Why an entry is not one a person may find as a delegate, or '' when it is.
@@ -31198,7 +31224,7 @@ function bootstrapAdministratorOwner() {
 // ---------------------------------------------------------------------------
 const { AsyncLocalStorage } = require('async_hooks');
 const personBatches = new AsyncLocalStorage();
-const PERSON_BATCH_CHUNK = 500;
+const PERSON_BATCH_CHUNK = LdapProperties.PERSON_BATCH_CHUNK;
 
 /**
  * Runs `fn` as one batch of person deletes: what each deleted person held is
@@ -31639,7 +31665,7 @@ function moveGroupMemberships(oldDn, newDn, oldName, newName) {
 const OWNER_REFERENCE_ATTRIBUTES = ['owner', 'stsserviceaccountowner'];
 // The most entries one store question may answer; past it the line says some
 // may still name the DN (STS-ADMIN-0923). An owner is named on few objects.
-const OWNER_REFERENCE_LIMIT = 1000;
+const OWNER_REFERENCE_LIMIT = LdapProperties.OWNER_REFERENCE_LIMIT;
 
 // Whether owner values name `key` (a normalised DN). Called for every
 // resident entry's owner attributes from entriesNamingOwner(): no
@@ -32993,7 +33019,7 @@ function setGroupMail(group, mail, options) {
 // nothing in this service reads `owner` to decide anything.
 // ---------------------------------------------------------------------------
 /** The most owners a group may name; for more, name a group. */
-const MAX_GROUP_OWNERS = 25;
+const MAX_GROUP_OWNERS = LdapProperties.MAX_GROUP_OWNERS;
 
 /**
  * Describes a group's `owner` values: each resolved to a person or a group

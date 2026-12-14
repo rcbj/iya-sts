@@ -486,7 +486,8 @@ let stopped = false;
 
 // At most two minted saves in flight per process (#877). The pool's floor
 // of four is one directory flush, these two, and the change-log pull.
-const MAX_MINTED_IN_FLIGHT = 2;
+const PersistenceProperties = require('./properties');
+const MAX_MINTED_IN_FLIGHT = PersistenceProperties.MAX_MINTED_IN_FLIGHT;
 // Saves already sent and not yet settled. `takenAt` is 0 unless that take
 // emptied the journal; `readAt` is the generation at the take either way.
 // `any[]`: null is the only starting value a checker would otherwise freeze,
@@ -689,7 +690,7 @@ let realmOnlyKeylessWarned = false;
 // write; the row is dropped instead, and this is the record of it beside the
 // post-mortem audit the hook below writes.
 let droppedPoison = 0;
-const POISON_DROP_HISTORY = 20;
+const POISON_DROP_HISTORY = PersistenceProperties.POISON_DROP_HISTORY;
 const poisonDrops = [];
 // Writes the post-mortem audit row for a dropped poison batch. persistence_minted
 // MUST NOT require common/audit.js — audit.js requires persistence_replication,
@@ -1329,7 +1330,7 @@ function endPrefetch() {
 // id: a change under it within the interval is skipped without another read,
 // so a page of another build's rows is not a read of the data-key rows each.
 const unheldAfterRefresh = new Map();
-const UNHELD_RECHECK_MS = 2000;
+const UNHELD_RECHECK_MS = PersistenceProperties.UNHELD_RECHECK_MS;
 // THE READS BEFORE A CHANGE IS SKIPPED (#1118, 2026-10-28). One read of the
 // data-key rows was not enough: it could be a read already in flight, sent
 // before the new key's row committed, and run #7 dropped a new realm's first
@@ -1338,13 +1339,13 @@ const UNHELD_RECHECK_MS = 2000;
 // (`persistence_replication.js`), a key is read for up to UNHELD_READS times,
 // each a FRESH read (`refreshDekRows({ fresh: true })`), a pause between, and
 // every change under that key shares the one wait.
-const UNHELD_READS = 5;
-const UNHELD_READ_PAUSE_MS = 200;
+const UNHELD_READS = PersistenceProperties.UNHELD_READS;
+const UNHELD_READ_PAUSE_MS = PersistenceProperties.UNHELD_READ_PAUSE_MS;
 // The wait in progress for a key, by key id: a promise of whether it is held.
 const unheldWaits = new Map();
 // The keys STS-STORE-0089 has been said for.
 const unheldWarned = new Set();
-const UNHELD_TRACKED_MAX = 1000;
+const UNHELD_TRACKED_MAX = PersistenceProperties.UNHELD_TRACKED_MAX;
 
 // The id of the data encryption key a sealed name half names, when this
 // process does not hold it; null otherwise (held, or not sealed at all).
@@ -3694,7 +3695,7 @@ let demandBridge = null;
 // merges, whose keys are recomputed from the merged row in the transaction.
 // ---------------------------------------------------------------------------
 const committedLookups = new Map();
-const COMMITTED_LOOKUPS_MAX = 100000;
+const COMMITTED_LOOKUPS_MAX = PersistenceProperties.COMMITTED_LOOKUPS_MAX;
 
 // The lookups to write, or null when they are the committed ones. The sort
 // value is part of what is compared (2026-10-22, #820): a row whose index
@@ -4031,10 +4032,10 @@ function loadResidentKeys(filter) {
 // CONFLICT DO NOTHING), and the mark is written only after a complete walk.
 // ---------------------------------------------------------------------------
 const BACKFILL_JOB = 'persistence.minted-index-backfill';
-const BACKFILL_EVERY_MS = 5 * 60 * 1000;
-const BACKFILL_BATCH = 1000;
-const BACKFILL_PAUSE_MS = 10;
-const BACKFILL_HEAP_SHARE = 0.85;
+const BACKFILL_EVERY_MS = PersistenceProperties.BACKFILL_EVERY_MS;
+const BACKFILL_BATCH = PersistenceProperties.BACKFILL_BATCH;
+const BACKFILL_PAUSE_MS = PersistenceProperties.BACKFILL_PAUSE_MS;
+const BACKFILL_HEAP_SHARE = PersistenceProperties.BACKFILL_HEAP_SHARE;
 // The handles this process filed and marked: nothing is left to do for them.
 const indexBackfilled = new Set();
 let backfillJobRegistered = false;
@@ -4646,7 +4647,7 @@ function onDemandCountAsync(handle, realmId) {
 // asked instead, which is milliseconds at that size. The threshold is an
 // on-demand store's held bound (20,000): a store that would fit in memory is
 // counted, one that would not is estimated, and the answer says which.
-const ESTIMATE_EXACT_BELOW = 20000;
+const ESTIMATE_EXACT_BELOW = PersistenceProperties.ESTIMATE_EXACT_BELOW;
 
 /**
  * How many live rows an on-demand store holds in one realm: the planner's
@@ -4793,7 +4794,7 @@ function nameOfRow(row) {
 // worker's busy time on 8081 went to applying other processes' changes.
 // Held for the page only (`endPrefetch()` drops it) and bounded.
 const openedNames = new Map();
-const OPENED_NAMES_MAX = 20000;
+const OPENED_NAMES_MAX = PersistenceProperties.OPENED_NAMES_MAX;
 
 function nameOfChangeHalf(text) {
   log.debug("Entering nameOfChangeHalf().");
@@ -4924,15 +4925,15 @@ function settleDecided(result) {
             merged.length + " merged.");
 }
 
-const TOMBSTONE_SWEEP_MS = 10 * 60 * 1000;
+const TOMBSTONE_SWEEP_MS = PersistenceProperties.TOMBSTONE_SWEEP_MS;
 // The sweep's scheduler job (#49 P5): see ensureTombstoneJob().
 const TOMBSTONE_JOB = 'persistence.tombstone-purge';
 // The global tier's half (#1313): see the paragraph below.
 const TOMBSTONE_GLOBAL_JOB = 'persistence.tombstone-purge-global';
 // Per tier, the expiry purge's bounds (EXPIRY_PURGE_BATCH and _MAX_BATCHES,
 // below): a sweep is a few short statements, never one delete of a backlog.
-const TOMBSTONE_BATCH = 5000;
-const TOMBSTONE_MAX_BATCHES = 20;
+const TOMBSTONE_BATCH = PersistenceProperties.TOMBSTONE_BATCH;
+const TOMBSTONE_MAX_BATCHES = PersistenceProperties.TOMBSTONE_MAX_BATCHES;
 let tombstoneJobRegistered = false;
 
 // THE SWEEP IS A SCHEDULER JOB (#49 P5): `persistence.tombstone-purge`, a
@@ -5170,12 +5171,12 @@ function ensureTombstoneJob(schedulerInstance) {
 // (#695, below: in a service deployed as cells each tier is its own job).
 // ---------------------------------------------------------------------------
 const EXPIRY_PURGE_JOB = 'persistence.minted-expiry-purge';
-const EXPIRY_PURGE_MS = 5 * 60 * 1000;
-const EXPIRY_PURGE_BATCH = 5000;
-const EXPIRY_PURGE_MAX_BATCHES = 20;
+const EXPIRY_PURGE_MS = PersistenceProperties.EXPIRY_PURGE_MS;
+const EXPIRY_PURGE_BATCH = PersistenceProperties.EXPIRY_PURGE_BATCH;
+const EXPIRY_PURGE_MAX_BATCHES = PersistenceProperties.EXPIRY_PURGE_MAX_BATCHES;
 // A realm another node is creating writes its minted rows and its registry
 // row in two transactions; an hour is far longer than the gap between them.
-const ORPHAN_GRACE_MS = 60 * 60 * 1000;
+const ORPHAN_GRACE_MS = PersistenceProperties.ORPHAN_GRACE_MS;
 let expiryPurgeJobRegistered = false;
 
 // ---------------------------------------------------------------------------
@@ -5669,7 +5670,7 @@ function nullExpiryOnly() {
 // started); this keeps it right if something does.
 // ---------------------------------------------------------------------------
 /** How long one slice of the restore may hold the event loop. */
-const RESTORE_SLICE_MS = 50;
+const RESTORE_SLICE_MS = PersistenceProperties.RESTORE_SLICE_MS;
 
 /**
  * Runs `fn` over `rows` in slices of at most `RESTORE_SLICE_MS`, with the
@@ -6145,7 +6146,7 @@ function reset() {
 // How many sealed bodies one backfill transaction opens. The ceiling: a
 // start that cannot finish a page of this size is the upgrade, not a
 // smaller page.
-const SESSION_INDEX_BATCH = 500;
+const SESSION_INDEX_BATCH = PersistenceProperties.SESSION_INDEX_BATCH;
 
 function sessionIndexChangeFloor() {
   log.debug("Entering sessionIndexChangeFloor().");
@@ -6156,7 +6157,7 @@ function sessionIndexChangeFloor() {
 // How many skipped bodies the backfill names one line each; past it only the
 // count at the end says more (a store whose every body is unreadable must not
 // write a line per row).
-const SESSION_SKIP_LINES = 10;
+const SESSION_SKIP_LINES = PersistenceProperties.SESSION_SKIP_LINES;
 
 // Fills `sts_sessions` from sealed `authn.sessions` rows until the completion
 // row commits with the last page (#350). A non-empty table is not that mark:

@@ -76,7 +76,8 @@ const log = require('bunyan').createLogger({
 const KINDS = Object.freeze(['flush', 'mintedFlush', 'keyRow']);
 
 // How many of each kind's latest operations the spread is taken over.
-const WINDOW = 256;
+const PersistenceProperties = require('./properties');
+const WINDOW = PersistenceProperties.WINDOW;
 
 // The statements that open a transaction, on either engine.
 const OPENS_TRANSACTION = /^\s*(BEGIN|START\s+TRANSACTION)\b/i;

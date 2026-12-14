@@ -688,7 +688,8 @@ function listenerCertificatesOfLiveNodes() {
 // node shows is therefore up to that old plus a heartbeat, and the page says
 // how old.
 // ---------------------------------------------------------------------------
-const CACHE_REPORT_MS = 30000;
+const ClusterProperties = require('./properties');
+const CACHE_REPORT_MS = ClusterProperties.CACHE_REPORT_MS;
 const CACHE_REPORT_JOB = 'cluster.cache-report';
 let cacheReport = null;
 

@@ -3886,7 +3886,8 @@ const JWT_SVID_TYP: string = SpiffeModel.registry('jwt-svid-typ')[0];
 // writing before it falls back to a self-signed authority. A branch is built
 // in well under a second; this is room for a slow key algorithm and a busy
 // store.
-const SPIFFE_BRANCH_WAIT_MS = 20000;
+import SpiffeProperties = require('./properties');
+const SPIFFE_BRANCH_WAIT_MS = SpiffeProperties.SPIFFE_BRANCH_WAIT_MS;
 // The authorities' scheduler job (#49 P5): see registerRotationJob().
 const ROTATION_JOB = 'spiffe.authority-rotation';
 
@@ -3928,9 +3929,9 @@ const building = new Map();
 // Issuing CA, which `common/pki.js` builds once for the cluster. This guards
 // the self-signed fallback of a realm with no hierarchy.
 // ---------------------------------------------------------------------------
-const ESTABLISH_CLAIM_MS = 60000;
-const ESTABLISH_WAIT_MS = 120000;
-const ESTABLISH_POLL_MS = 250;
+const ESTABLISH_CLAIM_MS = SpiffeProperties.ESTABLISH_CLAIM_MS;
+const ESTABLISH_WAIT_MS = SpiffeProperties.ESTABLISH_WAIT_MS;
+const ESTABLISH_POLL_MS = SpiffeProperties.ESTABLISH_POLL_MS;
 
 // This realm's federated bundles, less any named after a served trust domain.
 // Every reader that TRUSTS a bundle — the SVID verifier, the Workload API's
@@ -3970,7 +3971,7 @@ const warnedShadows = new Set();
  * The default of `spiffe.retainedAuthorities`, kept for the pages that print
  * it.
  */
-const MAX_RETAINED_AUTHORITIES = 4;
+const MAX_RETAINED_AUTHORITIES = SpiffeProperties.MAX_RETAINED_AUTHORITIES;
 
 // DECLARED AT REQUIRE TIME (cluster/CLAUDE.md): a realm's JWT authority and
 // its self-signed X.509 fallback are established once for the cluster

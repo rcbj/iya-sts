@@ -69,7 +69,8 @@ var toBytes = kbytes.toBytes;
 // Constants, named because a bare number in a message builder is unreviewable.
 // ---------------------------------------------------------------------------
 
-var PVNO = 5;
+const KerberosProperties = require("./properties");
+var PVNO = KerberosProperties.PVNO;
 
 var MSG_TYPE = {
   AS_REQ: 10,

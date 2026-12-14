@@ -2100,9 +2100,10 @@ function checkPostLogoutRedirectUri(opts) {
 // a credential accepted twice, because the code itself is single use
 // independently of this store. That is the difference from the assertion
 // replay caches, which refuse rather than forget.
-const TRANSACTION_TTL_MS = 10 * 60 *
-                           1000;   // the DEFAULT: twice a five-minute code
-const MAX_TRANSACTIONS = 500;                // the DEFAULT of the cap
+const OauthOidcProperties = require('./properties');
+const TRANSACTION_TTL_MS = OauthOidcProperties.TRANSACTION_TTL_MS;   // the DEFAULT: twice a five-minute code
+const MAX_TRANSACTIONS =
+  OauthOidcProperties.MAX_TRANSACTIONS;                // the DEFAULT of the cap
 
 function transactionTtlMs() {
   log.debug("Entering transactionTtlMs().");
@@ -3243,7 +3244,7 @@ function refreshFamilyWindowMs() {
 //
 // `MAX_REFRESH_TOKENS` is the default, kept under its old name.
 // ---------------------------------------------------------------------------
-const MAX_REFRESH_TOKENS = 2000;
+const MAX_REFRESH_TOKENS = OauthOidcProperties.MAX_REFRESH_TOKENS;
 
 function maxRefreshTokens() {
   log.debug("Entering maxRefreshTokens().");

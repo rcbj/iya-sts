@@ -395,12 +395,16 @@ function child() {
     const tally = { allocated: walked.length, valid: 0, invalid: 0,
                     suspended: 0 };
     walked.forEach(function (row) {
-      if (row.status === 'VALID') {
-        tally.valid++;
-      } else if (row.status === 'INVALID') {
-        tally.invalid++;
-      } else if (row.status === 'SUSPENDED') {
-        tally.suspended++;
+      switch (row.status) {
+        case 'VALID':
+          tally.valid++;
+          break;
+        case 'INVALID':
+          tally.invalid++;
+          break;
+        case 'SUSPENDED':
+          tally.suspended++;
+          break;
       }
     });
     const walksBefore = walks;

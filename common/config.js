@@ -26098,29 +26098,34 @@ function perListenerRow(spec, owner) {
   /** @type {any} */
   const row = { key: key, group: 'Listener: ' + owner.label,
                 label: label, runtime: base.runtime };
-  if (base.type === 'bool') {
-    row.type = 'enum';
-    row.enumValues = ['inherit', 'on', 'off'];
-    row.dflt = 'inherit';
-  } else if (base.type === 'enum') {
-    row.type = 'enum';
-    row.enumValues = ['inherit'].concat(base.enumValues);
-    row.dflt = 'inherit';
-  } else if (base.type === 'int') {
-    // A number has no empty value, so INHERIT is -1, below every real
-    // value of these rows (whose least is 0).
-    row.type = 'int';
-    row.dflt = -1;
-    row.min = -1;
-    row.max = base.max;
-  } else {
-    row.type = base.type;
-    row.dflt = '';
-    ['csvValues', 'ordered', 'csvValueNotes'].forEach(function (name) {
-      if (base[name] !== undefined) {
-        row[name] = base[name];
-      }
-    });
+  switch (base.type) {
+    case 'bool':
+      row.type = 'enum';
+      row.enumValues = ['inherit', 'on', 'off'];
+      row.dflt = 'inherit';
+      break;
+    case 'enum':
+      row.type = 'enum';
+      row.enumValues = ['inherit'].concat(base.enumValues);
+      row.dflt = 'inherit';
+      break;
+    case 'int':
+      // A number has no empty value, so INHERIT is -1, below every real
+      // value of these rows (whose least is 0).
+      row.type = 'int';
+      row.dflt = -1;
+      row.min = -1;
+      row.max = base.max;
+      break;
+    default:
+      row.type = base.type;
+      row.dflt = '';
+      ['csvValues', 'ordered', 'csvValueNotes'].forEach(function (name) {
+        if (base[name] !== undefined) {
+          row[name] = base[name];
+        }
+      });
+      break;
   }
   row.perProcess = true;
   row.env = 'STS_LISTENER_' +

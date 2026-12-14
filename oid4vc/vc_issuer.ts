@@ -275,7 +275,8 @@ const vciNonces = realms.map({ persist: 'vc_issuer.vciNonces', retain: 'age',
 
 // `oid4vci.cNonceTtlS` since 2026-09-12; the constant is its default and keeps
 // its exported name.
-const VCI_NONCE_TTL_MS = 5 * 60 * 1000;
+import Oid4vcProperties = require('./properties');
+const VCI_NONCE_TTL_MS = Oid4vcProperties.VCI_NONCE_TTL_MS;
 
 // Described to `/admin/caches` (#74, rule 3ap). The value IS the expiry, in
 // milliseconds.
@@ -323,7 +324,7 @@ const IMPLEMENTED_ENC_VALUES = ['A128GCM', 'A256GCM'];
 
 // How long a spent c_nonce's claim outlives the nonce: see
 // spendProofNonces().
-const CLAIM_SKEW_MS = 60 * 1000;
+const CLAIM_SKEW_MS = Oid4vcProperties.CLAIM_SKEW_MS;
 
 // ---------------------------------------------------------------------------
 // Notification ids (OID4VCI section 11).
@@ -2466,21 +2467,26 @@ class VcIssuer {
       base: credentialIssuer, format: format, configId: configId,
       expiresAt: Date.now() + this.credentialLifetimeSeconds() * 1000 });
     let built;
-    if (format === 'mso_mdoc') {
-      built = await this.buildMdoc(subjectClaims, holderJwk,
-                                   credentialIssuer, status, chosen);
-    } else if (format === 'ldp_vc') {
-      built = await this.buildLdpVc(subjectClaims, holderJwk,
-                                    credentialIssuer, issuerDid, status,
-                                    holderKid || '', configId);
-    } else if (format === 'jwt_vc_json') {
-      built = await this.buildJwtVcJson(subjectClaims, holderJwk,
+    switch (format) {
+      case 'mso_mdoc':
+        built = await this.buildMdoc(subjectClaims, holderJwk,
+                                     credentialIssuer, status, chosen);
+        break;
+      case 'ldp_vc':
+        built = await this.buildLdpVc(subjectClaims, holderJwk,
+                                      credentialIssuer, issuerDid, status,
+                                      holderKid || '', configId);
+        break;
+      case 'jwt_vc_json':
+        built = await this.buildJwtVcJson(subjectClaims, holderJwk,
+                                          credentialIssuer, issuerDid, status,
+                                          jwsAlg, holderKid || '');
+        break;
+      default:
+        built = await this.buildSdJwtVc(subjectClaims, holderJwk,
                                         credentialIssuer, issuerDid, status,
                                         jwsAlg, holderKid || '');
-    } else {
-      built = await this.buildSdJwtVc(subjectClaims, holderJwk,
-                                      credentialIssuer, issuerDid, status,
-                                      jwsAlg, holderKid || '');
+        break;
     }
     // Counted here, at the one point all three formats meet. The expiry is read
     // from whichever member the format uses to state it — `exp` in the two JWT

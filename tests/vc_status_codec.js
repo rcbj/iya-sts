@@ -335,14 +335,19 @@ function keysFor(alg) {
              Buffer.from(generated.priv).toString('base64url') }, pub),
              publicKey: pub };
   }
-  if (alg === 'EdDSA') {
-    pair = nodeCrypto.generateKeyPairSync('ed25519');
-  } else if (alg === 'ES256') {
-    pair = nodeCrypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
-  } else if (alg === 'ES256K') {
-    pair = nodeCrypto.generateKeyPairSync('ec', { namedCurve: 'secp256k1' });
-  } else {
-    pair = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  switch (alg) {
+    case 'EdDSA':
+      pair = nodeCrypto.generateKeyPairSync('ed25519');
+      break;
+    case 'ES256':
+      pair = nodeCrypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+      break;
+    case 'ES256K':
+      pair = nodeCrypto.generateKeyPairSync('ec', { namedCurve: 'secp256k1' });
+      break;
+    default:
+      pair = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+      break;
   }
   log.debug("Leaving keysFor().");
   // The public half as a JWK, the way a verifier is handed one.

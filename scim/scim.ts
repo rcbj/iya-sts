@@ -381,7 +381,8 @@ const REFUSED_USERNAME = 'invalid';
 // RFC 7644 section 3.4.2.2 sets no length on a filter, so this is this
 // service's own bound. A real filter over a dozen attributes is a few hundred
 // characters; 4096 leaves room for one nobody would write by hand.
-const SCIM_QUERY_MAX = 4096;
+import ScimProperties = require('./properties');
+const SCIM_QUERY_MAX = ScimProperties.SCIM_QUERY_MAX;
 
 // The URN a SearchRequest body must carry (section 3.4.3), written once.
 const SEARCH_REQUEST_URN =

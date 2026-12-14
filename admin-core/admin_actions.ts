@@ -758,7 +758,9 @@ const MFA_ACTIONS = ['clear-totp', 'clear-key', 'clear-email-factor',
                      'clear-yubi'];
 
 // The shortest statement of how a person's identity was verified (#1504).
-const MIN_EVIDENCE_LENGTH = 8;
+// The number is `AdminCoreProperties.MIN_EVIDENCE_LENGTH`.
+import AdminCoreProperties = require('./properties');
+const MIN_EVIDENCE_LENGTH = AdminCoreProperties.MIN_EVIDENCE_LENGTH;
 
 // BUILT FROM THE SWITCH BELOW RATHER THAN TYPED, for the reason
 // PERMISSION_ACTIONS gives at its own site: this repository's own
@@ -4715,6 +4717,1864 @@ class AdminActions {
     return !service;
   }
 
+  // AN ADMINISTRATOR UPGRADES A PERSON'S CLASSICAL PASSKEY (#939). The
+  // assertion and ML-DSA registration both run in the operator's browser;
+  // credentials.ts spends the proof before issuing the registration
+  // challenge and preserves the old key until that registration verifies.
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private passkeyUpgradeAction(action, body, context, ctx) {
+    const { credentials, auditLog, accountSignals } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    if (!who) {
+      return this.refused('STS-ADMIN-0518', { ok: false,
+        errors: ['Name the person whose passkey is being upgraded.'] });
+    }
+    const authn = require('../authn/authn');
+    const webauthnPolicy = require('../authn/webauthn_policy');
+    const passkeyPolicy = require('../common/passkey_policy');
+    const rpId = ctx.base ? authn.rpIdOf(ctx.base) : '';
+    const audit = function (name, outcome, detail) {
+      auditLog.record({ category: 'authentication', action: name,
+        actor: ctx.actor, target: who, outcome: outcome,
+        summary: 'administrator ' + (outcome === 'success' ?
+          'advanced' : 'could not advance') + ' a passkey upgrade for ' +
+          who, detail: Object.assign({ username: who, via: ctx.via },
+                                     detail || {}) });
+    };
+    if (action === 'cancel-passkey-upgrade') {
+      const pending = credentials.pendingKeyUpgradeFor(who);
+      if (!pending || (body.upgradeId &&
+          String(body.upgradeId) !== String(pending.id))) {
+        return this.refused('STS-AUTHN-0454', { ok: false,
+          errors: ['There is no matching passkey upgrade in progress.'] });
+      }
+      credentials.abandonKeyEnrolment(who);
+      audit('admin.passkey.upgrade-cancelled', 'success', {});
+      return { ok: true, message: 'The pending passkey upgrade was cancelled.' };
+    }
+    if (action === 'begin-passkey-upgrade') {
+      const rpRefusal = ctx.base ? authn.rpIdProblem(ctx.base) : '';
+      if (rpRefusal) {
+        return this.refused('STS-AUTHN-0446', { ok: false,
+          errors: [rpRefusal] });
+      }
+      const begun = passkeyPolicy.withSelection(who, '', function () {
+        return credentials.beginKeyUpgrade(who,
+          String(body.credentialId || ''));
+      });
+      if (!begun.ok) {
+        audit('admin.passkey.upgrade-refused', 'failure',
+          { stage: 'begin', errors: begun.errors || [] });
+        return this.refusedBy('STS-AUTHN-0450', begun);
+      }
+      audit('admin.passkey.upgrade-started', 'success', {
+        stage: 'begin', mode: begun.mode, lane: begun.lane,
+        previousAlgorithm: begun.previousAlgorithm });
+      // THE ONE BUILDER OF AN ASSERTION'S OPTIONS (#1955 P7): its user
+      // verification, and the `appid` extension where the key upgraded is
+      // a permitted legacy U2F key — the two members this answer carries.
+      const proofOptions = webauthnPolicy.assertionOptions(rpId,
+        credentials.keysOf(who).filter(function (one) {
+          return String(one.credentialId) === String(begun.credentialId);
+        }));
+      return { ok: true, upgradeId: begun.upgradeId,
+        ceremony: { challenge: begun.challenge, rpId: rpId,
+          allow: begun.credentialId,
+          options: Object.assign({ userVerification:
+            proofOptions.userVerification },
+            proofOptions.appid ? { appid: proofOptions.appid } : {}) } };
+    }
+    let posted: any = null;
+    try {
+      posted = typeof body.credential === 'string'
+        ? JSON.parse(body.credential || 'null') : body.credential;
+    } catch (e) { posted = null; }
+    const upgradeId = String(body.upgradeId || '');
+    if (action === 'prove-passkey-upgrade') {
+      const checked = passkeyPolicy.withSelection(who, '', function () {
+        return credentials.proveKeyUpgrade(who, upgradeId, posted, {
+          origin: authn.expectedOriginFor(ctx.base, posted || {}),
+          rpId: rpId });
+      });
+      const self = this;
+      return Promise.resolve(checked).then(function (proven) {
+        if (!proven.ok) {
+          audit('admin.passkey.upgrade-refused', 'failure',
+            { stage: 'proof', errors: proven.errors || [] });
+          return self.refusedBy('STS-AUTHN-0455', proven);
+        }
+        const options = passkeyPolicy.withSelection(who, '', function () {
+          const pending = credentials.pendingKeyUpgradeFor(who);
+          return webauthnPolicy.upgradeCreationOptions(rpId,
+            pending ? pending.kind : '');
+        });
+        const display = passkeyPolicy.withSelection(who, '', function () {
+          return passkeyPolicy.displayNameFor(who, who);
+        });
+        const user = credentials.laneUser(who, display, proven.lane);
+        audit('admin.passkey.upgrade-proved', 'success',
+          { stage: 'proof', lane: proven.lane });
+        return { ok: true, ceremony: { challenge: proven.challenge,
+          rpId: rpId, user: { id: proven.userHandle, name: user.name,
+                              displayName: user.displayName },
+          exclude: proven.exclude, options: options } };
+      });
+    }
+    const self = this;
+    const finishing = passkeyPolicy.withSelection(who, '', function () {
+      return credentials.confirmKeyUpgrade(who, upgradeId, posted, {
+        origin: authn.expectedOriginFor(ctx.base, posted || {}), rpId: rpId });
+    });
+    return Promise.resolve(finishing).then(function (done) {
+      if (!done.ok) {
+        audit('admin.passkey.upgrade-refused', 'failure',
+          { stage: 'registration', errors: done.errors || [] });
+        return self.refusedBy('STS-AUTHN-0458', done);
+      }
+      const enrolled = credentials.keysOf(who).filter(function (one) {
+        return String(one.credentialId) === String(done.credentialId);
+      })[0] || null;
+      accountSignals.credentialChanged({ username: who,
+        credentialType: accountSignals.keyCredentialType(enrolled),
+        fido2Aaguid: String((enrolled && enrolled.aaguid) || ''),
+        friendlyName: String((enrolled && enrolled.label) || ''),
+        changeType: done.mode === 'replace' ? 'update' : 'create',
+        initiatingEntity: 'admin', via: 'admin passkey upgrade',
+        reasonAdmin: ctx.actor + ' upgraded a classical passkey for ' + who,
+        reasonUser: 'An administrator upgraded one of your passkeys.' });
+      audit('admin.passkey.upgraded', 'success', { stage: 'registration',
+        mode: done.mode, lane: done.lane,
+        previousAlgorithm: done.previousAlgorithm,
+        algorithm: done.algorithm });
+      return { ok: true, message: 'The passkey was upgraded.',
+        credentialId: done.credentialId, mode: done.mode,
+        previousAlgorithm: done.previousAlgorithm,
+        algorithm: done.algorithm, lane: done.lane };
+    });
+  }
+
+  // DISABLE OR ENABLE AN ACCOUNT (2026-09-17, #36 follow-up). One call into
+  // `common/account_state.ts`, which writes the lock and — for a disable —
+  // ends everything the person holds through the global logout, so the
+  // console, the API and a SCIM `active: false` have the same consequence.
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private accountDisabledAction(action, body, context, ctx) {
+    const { log } = this.deps;
+    const { accountState } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    if (!who) {
+      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
+          'the person in `user`.'] });
+    }
+    const riscReason = String(body.riscReason || '');
+    if (riscReason && ['hijacking', 'bulk-account'].indexOf(riscReason) < 0) {
+      log.debug("Leaving AdminActions.usersAction(). Not a RISC reason.");
+      return this.refused('STS-ADMIN-0794', { ok: false, errors: ['"' +
+        riscReason + '" is not a reason RISC account-disabled carries; ' +
+        'it is hijacking or bulk-account (RISC 1.0 section 2.2), or ' +
+        'none.'] });
+    }
+    const answer = accountState.setDisabled(who, action === 'disable', {
+      actor: ctx.actor, via: ctx.via,
+      reason: String(body.reason || ''),
+      // RISC account-disabled's `reason` (#146): `hijacking` or
+      // `bulk-account`, or nothing — never invented.
+      riscReason: riscReason });
+    if (!answer.ok) {
+      log.debug("Leaving AdminActions.usersAction(). The " + action +
+                " was refused.");
+      return this.refused(errorCodes.codeOf(answer) || 'STS-ADMIN-0793',
+                          { ok: false, errors: answer.errors ||
+                            ['The account could not be ' + action + 'd.'] });
+    }
+    log.debug("Leaving AdminActions.usersAction(). " + action + "d " + who +
+              ".");
+    return { ok: true, username: who, disabled: answer.disabled,
+             changed: answer.changed, ended: answer.ended || null,
+             message: answer.message };
+  }
+
+  // ONE OF A PERSON'S ATTRIBUTES, SET, ADDED TO OR REMOVED FROM (#228).
+  // `ldap/person_editor.ts` decides everything — which attributes, what a
+  // value may be, the audit row — and the directory writes it; this names
+  // the three actions and the person. The same three the application
+  // editor offers, with `-attribute` on each because this resource's other
+  // actions are verbs about the PERSON.
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private personAttributeAction(action, body, context, ctx) {
+    const { log } = this.deps;
+    const { personEditor } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    if (!who) {
+      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
+          'the person in `user`.'] });
+    }
+    const result = personEditor.update(who, {
+      attribute: body.attribute,
+      mode: action.slice(0, action.indexOf('-')),
+      value: body.value
+    }, { actor: ctx.actor, via: ctx.via });
+    log.debug("Leaving AdminActions.usersAction(). " + action + " " +
+              (result.ok ? "ok." : "refused."));
+    return this.refusedBy('STS-ADMIN-0819', result);
+  }
+
+  // A MESSAGE-SIGNING CERTIFICATE (#521), issued to the person or revoked.
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private personSigningCertificateAction(action, body, context, ctx) {
+    const { log } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    if (!who) {
+      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      return this.refused('STS-ADMIN-0518', { ok: false,
+        errors: ['Name the person in `user`.'] });
+    }
+    if (!require('../ldap/ldap_server').storedCertificatesOf('person',
+                                                             who)) {
+      log.debug("Leaving AdminActions.usersAction(). No entry.");
+      return this.refused('STS-ADMIN-0905', { ok: false,
+        errors: ['There is no person called "' + who + '" here, and ' +
+                 'issuing a certificate creates nobody.'] });
+    }
+    log.debug("Leaving AdminActions.usersAction(). A message-signing " +
+              "certificate.");
+    return this.signingCertificateAction(action, 'person', who, body);
+  }
+
+  // A TLS CLIENT CERTIFICATE, issued to the person from this realm's CA
+  // and mapped to them by the register. The subject is rebuilt from the
+  // entry. The same two names an application already has; this branch is
+  // the person's.
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private personTlsCertificateAction(action, body, context, ctx) {
+    const { log } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    if (!who) {
+      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      return this.refused('STS-ADMIN-0939', { ok: false,
+        errors: ['Name the person in `user`.'] });
+    }
+    if (!require('../ldap/ldap_server').storedCertificatesOf('person',
+                                                             who)) {
+      log.debug("Leaving AdminActions.usersAction(). No entry.");
+      return this.refused('STS-ADMIN-0939', { ok: false,
+        errors: ['There is no person called "' + who + '" here, and ' +
+                 'issuing a certificate creates nobody.'] });
+    }
+    log.debug("Leaving AdminActions.usersAction(). A TLS client " +
+              "certificate.");
+    return this.tlsClientCertificateAction(action, who, body);
+  }
+
+  // ISSUE AN ACTIVATION LINK (2026-09-06). How somebody provisioned through
+  // /admin-api, SCIM or an LDAP add comes to have a way in.
+  //
+  // **THE LINK IS RETURNED ONCE AND NEVER AGAIN**, like the bootstrap
+  // password and a client secret, because what is stored is a hash — this
+  // service cannot produce it a second time, only replace it. Issuing again
+  // invalidates the previous one, which is also how a link that expired or
+  // was never delivered is replaced.
+  //
+  // It is an ADMIN act rather than a self-service one, deliberately. Before
+  // #63 there was no mail channel, and a self-service "send me a link" form
+  // would have had to show the link on screen — handing any visitor an
+  // activation link for any unactivated account, an account takeover with a
+  // username as the only input. There is a mail channel now, and the
+  // administrator may send the link through it (`deliver: "mail"`); an
+  // unactivated account still has no self-service door, because until it
+  // is activated nobody has proved the address on it is theirs.
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private issueActivationAction(action, body, context, ctx) {
+    const { log, credentials, auditLog, accountSignals } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    if (!who) {
+      log.debug("Leaving tokenAction(). No user was named.");
+      return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
+                                   'the person to issue an activation link ' +
+                                        'for.'] });
+    }
+    const issued = credentials.issueActivation(who);
+    if (!issued.ok) {
+      log.debug("Leaving tokenAction(). The activation link was refused.");
+      return this.refusedBy('STS-ADMIN-0519', issued);
+    }
+    auditLog.record({
+      category: 'authentication', action: 'activation.issued',
+      actor: ctx.actor, target: who, outcome: 'success',
+      summary: 'an activation link was issued for ' + who,
+      detail: { expiresAt: issued.expiresAt }
+    });
+    const mailed = this.mailedLink('activation', who, issued.token, body,
+                                   ctx.actor, 'the users page');
+    // AN ACTIVATION LINK FOR SOMEBODY WHO ALREADY EXISTS SETS THEIR
+    // CREDENTIALS (#235), as its peer issue-password-reset does, and says
+    // the same two RISC events: recovery-activated and
+    // account-credential-change-required. A person CREATED with an
+    // activation link (the `create` action) is a new account and sends
+    // nothing — RISC has no event for one appearing.
+    accountSignals.credentialChangeRequired({ username: who,
+      reasonAdmin: 'An administrator issued an activation link for ' +
+                   who + '.' });
+    accountSignals.recoveryActivated({ username: who,
+      mailed: !!(mailed && mailed.ok),
+      reasonAdmin: 'An administrator started account recovery for ' + who +
+                   ' with an activation link.' });
+    if (mailed && mailed.ok) {
+      log.debug("Leaving AdminActions.usersAction(). Mailed.");
+      return { ok: true, username: who, expiresAt: issued.expiresAt,
+               mailedTo: mailed.mailedTo,
+               message: 'An activation link for ' + who + ', valid until ' +
+                        issued.expiresAt + ', was MAILED to ' +
+                        mailed.mailedTo + ' and is not shown here. Issuing ' +
+                        'another invalidates it.' };
+    }
+    log.debug("Leaving AdminActions.usersAction().");
+    return { ok: true, username: who, expiresAt: issued.expiresAt,
+             mailError: mailed ? (mailed.errors || []).join(' ') : undefined,
+             // THE ONLY TIME THIS VALUE EXISTS OUTSIDE THE PERSON'S BROWSER.
+             activationUrl: '/portal/activate?user=' +
+                            encodeURIComponent(who) + '#token=' +
+                            encodeURIComponent(issued.token),
+             message: 'An activation link for ' + who + ' is valid until ' +
+                      issued.expiresAt +
+                      '. IT IS SHOWN ONCE — this service ' +
+                      'stores only a hash and cannot produce it again. ' +
+                      'Send it to them by whatever channel you already ' +
+                      'use; anybody who has it can complete the account ' +
+                      'setup, so treat it as the credential it is. Issuing ' +
+                      'another invalidates this one.' };
+  }
+
+  // ---------------------------------------------------------------------
+  // THE TWO SECOND-FACTOR REMOVALS (2026-09-10). THEY WERE `POST /admin/mfa`.
+  //
+  // They are here rather than on a resource of their own because the buttons
+  // are here: the roster moved onto this page's columns and the per-person
+  // detail onto this page's drill-down, and an action resource whose page no
+  // longer exists is exactly the console/API drift rule 7 is written against.
+  //
+  // **THEY ARE NOT THE SAME ACT AND THE DIFFERENCE IS WHICH ONE CAN LOCK
+  // SOMEBODY OUT.** Clearing an authenticator app cannot: a one-time code is
+  // never a primary credential here, so it drops the account to one factor
+  // and never to none. Removing a KEY can — it may be the only credential on
+  // the account — which is why it goes through `credentials.removeKey()`
+  // rather than a write of its own: that function is where the last-way-in
+  // refusal lives, and an operator must not be able to do what the person
+  // themselves is stopped from doing.
+  //
+  // **THERE IS NO ENROL OF AN AUTHENTICATOR APP BESIDE THEM AND THERE
+  // CANNOT BE.** Enrolling one means being shown a shared secret, and an
+  // administrative door that handed one out would mint a working second
+  // factor for any account. A PASSKEY is the one exception since #945,
+  // and it is not that door: the ceremony runs in the administrator's own
+  // browser against an authenticator THEY hold and hand over, nothing
+  // secret is shown, the passkey policy must allow it (`adminEnrolment`,
+  // off by default), the key records who enrolled it and the person is
+  // told — `begin-passkey-enrolment` below. The person's own authenticator
+  // is still enrolled where the person is: `/portal`, or an activation
+  // link, which is itself a credential.
+  // ---------------------------------------------------------------------
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private clearTotpAction(action, body, context, ctx) {
+    const { log, credentials, auditLog, accountSignals } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    if (!who) {
+      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      return this.refused('STS-ADMIN-0518', { ok: false,
+                                              errors: ['Name the ' +
+                                   'person whose authenticator app is ' +
+                                        'being cleared.'] });
+    }
+    const unproved = this.evidenceRefusal(body);
+    if (unproved) {
+      log.debug("Leaving AdminActions.usersAction(). No evidence.");
+      return unproved;
+    }
+    const result = credentials.removeTotp(who);
+    // THE SESSIONS THE APP'S CODES SIGNED IN END (#722) — before the
+    // audit row below, which counts them.
+    const ended = result.ok
+      ? this.endFactorSessions(who, { kind: 'totp' }, ctx,
+                               'the authenticator app')
+      : null;
+    auditLog.record({
+      category: 'authentication', action: 'admin.mfa.totp.cleared',
+      actor: ctx.actor, target: who, outcome: result.ok ? 'success' :
+                                              'failure',
+      summary: (result.ok ? 'cleared' : 'could not clear') +
+               ' the authenticator app enrolment for ' + who,
+      detail: { username: who, via: ctx.via,
+                evidence: this.evidenceOf(body),
+                sessionsEnded: ended ? ended.sessionsEnded : undefined,
+                errors: result.ok ? undefined : (result.errors || []) }
+    });
+    if (result.ok) {
+      accountSignals.credentialChanged({ username: who,
+        credentialType: accountSignals.TOTP_CREDENTIAL_TYPE,
+        changeType: 'delete', via: ctx.via,
+        reasonAdmin: 'An administrator cleared the authenticator app of ' +
+                     who + '.',
+        reasonUser: 'Your authenticator app was removed from your ' +
+                    'account.' });
+      log.info('admin: the authenticator app for "' + who +
+               '" was cleared by ' +
+               (ctx.actor || 'an unnamed caller') + ' (' + ctx.via + '). ' +
+               'That account is down to one factor and they can enrol ' +
+               'again from /portal/mfa.');
+    }
+    if (ended) {
+      result.sessionsEnded = ended.sessionsEnded;
+      result.message = 'The authenticator app of ' + who + ' is ' +
+        'cleared.' + this.sessionsEndedSentence(ended);
+    }
+    log.debug("Leaving AdminActions.usersAction(). clear-totp " +
+              (result.ok ? "ok." : "refused."));
+    return this.refusedBy('STS-ADMIN-0520', result);
+  }
+
+  // ---------------------------------------------------------------------
+  // A ONE-TIME CODE TOKEN (HOTP, #1955 P4): `clear-totp`'s act for the
+  // other kind of code, under the same evidence rule and with the same
+  // session ending. A token imported from a vendor's file and lost with
+  // its YubiKey is better reported lost (Directory → Hardware tokens),
+  // which retires every credential on it; this clears the one.
+  // ---------------------------------------------------------------------
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private clearHotpAction(action, body, context, ctx) {
+    const { log, credentials, auditLog, accountSignals } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    if (!who) {
+      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      return this.refused('STS-ADMIN-0518', { ok: false,
+        errors: ['Name the person whose one-time code token is being ' +
+                 'cleared.'] });
+    }
+    const unproved = this.evidenceRefusal(body);
+    if (unproved) {
+      log.debug("Leaving AdminActions.usersAction(). No evidence.");
+      return unproved;
+    }
+    const result = credentials.removeHotp(who);
+    const ended = result.ok
+      ? this.endFactorSessions(who, { kind: 'hotp' }, ctx,
+                               'the one-time code token')
+      : null;
+    auditLog.record({
+      category: 'authentication', action: 'admin.mfa.hotp.cleared',
+      actor: ctx.actor, target: who,
+      outcome: result.ok ? 'success' : 'failure',
+      summary: (result.ok ? 'cleared' : 'could not clear') +
+               ' the one-time code token of ' + who,
+      detail: { username: who, via: ctx.via,
+                evidence: this.evidenceOf(body),
+                sessionsEnded: ended ? ended.sessionsEnded : undefined,
+                errors: result.ok ? undefined : (result.errors || []) }
+    });
+    if (result.ok) {
+      accountSignals.credentialChanged({ username: who,
+        credentialType: accountSignals.HOTP_CREDENTIAL_TYPE,
+        changeType: 'delete', via: ctx.via,
+        reasonAdmin: 'An administrator cleared the one-time code token ' +
+                     'of ' + who + '.',
+        reasonUser: 'Your one-time code token was removed from your ' +
+                    'account.' });
+      log.info('admin: the one-time code token of "' + who + '" was ' +
+               'cleared by ' + (ctx.actor || 'an unnamed caller') + ' (' +
+               ctx.via + ').');
+      result.sessionsEnded = ended ? ended.sessionsEnded : 0;
+      result.message = 'The one-time code token of ' + who + ' is ' +
+        'cleared.' + (ended ? this.sessionsEndedSentence(ended) : '');
+    }
+    log.debug("Leaving AdminActions.usersAction(). clear-hotp " +
+              (result.ok ? "ok." : "refused."));
+    return this.refusedBy('STS-ADMIN-0520', result);
+  }
+
+  // ---------------------------------------------------------------------
+  // A YUBIKEY OTP (#1955 P5): the same act as clear-hotp. The AES key is
+  // held here, so clearing takes it off the entry and retires the public
+  // identity. A token lost with the key is better reported lost
+  // (Directory → Hardware tokens), which retires every credential on it.
+  // ---------------------------------------------------------------------
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private clearYubiOtpAction(action, body, context, ctx) {
+    const { log, credentials, auditLog, accountSignals } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    if (!who) {
+      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      return this.refused('STS-ADMIN-0518', { ok: false,
+        errors: ['Name the person whose YubiKey OTP is being cleared.'] });
+    }
+    const unproved = this.evidenceRefusal(body);
+    if (unproved) {
+      log.debug("Leaving AdminActions.usersAction(). No evidence.");
+      return unproved;
+    }
+    if (!credentials.yubiStatusOf(who)) {
+      log.debug("Leaving AdminActions.usersAction(). No YubiKey OTP.");
+      return this.refused('STS-YUBIOTP-0030', { ok: false,
+        errors: ['No YubiKey OTP is enrolled for ' + who + '.'] });
+    }
+    const result = credentials.removeYubiOtp(who);
+    const ended = result.ok
+      ? this.endFactorSessions(who, { kind: 'yubiotp' }, ctx,
+                               'the YubiKey OTP')
+      : null;
+    auditLog.record({
+      category: 'authentication', action: 'admin.mfa.yubiotp.cleared',
+      actor: ctx.actor, target: who,
+      outcome: result.ok ? 'success' : 'failure',
+      summary: (result.ok ? 'cleared' : 'could not clear') +
+               ' the YubiKey OTP of ' + who,
+      detail: { username: who, via: ctx.via,
+                evidence: this.evidenceOf(body),
+                sessionsEnded: ended ? ended.sessionsEnded : undefined,
+                errors: result.ok ? undefined : (result.errors || []) }
+    });
+    if (result.ok) {
+      accountSignals.credentialChanged({ username: who,
+        credentialType: accountSignals.YUBIOTP_CREDENTIAL_TYPE,
+        changeType: 'delete', via: ctx.via,
+        reasonAdmin: 'An administrator cleared the YubiKey OTP of ' +
+                     who + '.',
+        reasonUser: 'Your YubiKey OTP was removed from your account.' });
+      log.info('admin: the YubiKey OTP of "' + who + '" was cleared by ' +
+               (ctx.actor || 'an unnamed caller') + ' (' + ctx.via + ').');
+      result.sessionsEnded = ended ? ended.sessionsEnded : 0;
+      result.message = 'The YubiKey OTP of ' + who + ' is cleared.' +
+        (ended ? this.sessionsEndedSentence(ended) : '');
+    }
+    log.debug("Leaving AdminActions.usersAction(). clear-yubi " +
+              (result.ok ? "ok." : "refused."));
+    return this.refusedBy('STS-YUBIOTP-0010', result);
+  }
+
+  // ---------------------------------------------------------------------
+  // THE THIRD REMOVAL (2026-09-10), AND IT STOPPED BEING AN ISSUING CONTROL
+  // ON 2026-09-11.
+  //
+  // Clearing an authenticator app or a key takes a factor AWAY and that is
+  // all it does. Clearing the recovery codes used to do something else as
+  // well: it **re-armed the automatic issue**, because `ensureBackupCodes()`
+  // did nothing while a set existed, so the next second factor the person
+  // enrolled issued a new one. That was the whole path to a second set and it
+  // was deliberately an operator's act.
+  //
+  // **THAT PATH IS GONE AND SO IS THE ARGUMENT FOR IT BEING AN OPERATOR'S.**
+  // A person generates their own set from `/portal/mfa` now, as often as they
+  // like, because there is no way to SEE a set they already have — so a
+  // Replace control is the only answer to having lost one. This button is
+  // therefore a plain removal again: it takes the way back away and nothing
+  // re-arms.
+  //
+  // **IT IS KEPT BECAUSE THE OTHER REASON FOR IT NEVER WENT AWAY**: a set
+  // this process cannot read, or one an operator has reason to believe has
+  // been copied, is an operator's to remove — and unlike the person, an
+  // operator can do it without being shown ten new strings.
+  //
+  // **IT CANNOT LOCK ANYBODY OUT** — a recovery code is never a way in on its
+  // own, so the account keeps whatever it had. What it removes is the thing
+  // that stops a lost phone being final, which is why it is audited like the
+  // other two and why the button says so.
+  // ---------------------------------------------------------------------
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private clearBackupCodesAction(action, body, context, ctx) {
+    const { log, credentials, auditLog, accountSignals } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    if (!who) {
+      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
+                                   'the person whose recovery codes are ' +
+                                        'being cleared.'] });
+    }
+    const unproved = this.evidenceRefusal(body);
+    if (unproved) {
+      log.debug("Leaving AdminActions.usersAction(). No evidence.");
+      return unproved;
+    }
+    const result = credentials.removeBackupCodes(who);
+    // THE SESSIONS A RECOVERY CODE SIGNED IN END (#722).
+    const ended = result.ok
+      ? this.endFactorSessions(who, { kind: 'backup-code' }, ctx,
+                               'the recovery codes')
+      : null;
+    auditLog.record({
+      category: 'authentication', action: 'admin.mfa.backup-codes.cleared',
+      actor: ctx.actor, target: who, outcome: result.ok ? 'success' :
+                                              'failure',
+      summary: (result.ok ? 'cleared' : 'could not clear') +
+               ' the recovery codes for ' + who,
+      detail: { username: who, via: ctx.via,
+                evidence: this.evidenceOf(body),
+                sessionsEnded: ended ? ended.sessionsEnded : undefined,
+                errors: result.ok ? undefined : (result.errors || []) }
+    });
+    if (result.ok) {
+      accountSignals.recoveryInformationChanged({ username: who,
+        changeType: 'delete', initiatingEntity: 'admin', via: ctx.via,
+        reasonAdmin: 'An administrator cleared the recovery codes of ' + who +
+                     '.' });
+      log.info('admin: the recovery codes for "' + who +
+               '" were cleared by ' +
+               (ctx.actor || 'an unnamed caller') + ' (' + ctx.via + '). ' +
+               'The next second factor they enrol issues a new set.');
+    }
+    if (ended) {
+      result.sessionsEnded = ended.sessionsEnded;
+      result.message = 'The recovery codes of ' + who + ' are cleared.' +
+        this.sessionsEndedSentence(ended);
+    }
+    log.debug("Leaving AdminActions.usersAction(). clear-backup-codes " +
+              (result.ok ? "ok." : "refused."));
+    return this.refusedBy('STS-ADMIN-0521', result);
+  }
+
+  // ---------------------------------------------------------------------
+  // THE EMAILED SECOND FACTOR, TURNED OFF (#64). The fourth removal, and
+  // like clearing an authenticator app it cannot lock anybody out: an
+  // emailed factor is a second factor, and the account keeps its first.
+  // There is no Turn On beside it: the opt-in is the person's (D8).
+  // ---------------------------------------------------------------------
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private clearEmailFactorAction(action, body, context, ctx) {
+    const { log } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    if (!who) {
+      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
+                                   'the person whose emailed second ' +
+                                   'factor is being turned off.'] });
+    }
+    const unproved = this.evidenceRefusal(body);
+    if (unproved) {
+      log.debug("Leaving AdminActions.usersAction(). No evidence.");
+      return unproved;
+    }
+    const result = require('../common/mail_factor').clear(who, ctx.actor,
+      ctx.via, 'turned off by an administrator' + this.evidenceNote(body));
+    // THE SESSIONS THE EMAILED SECOND FACTOR SIGNED IN END (#722), and
+    // only when it was on: a person who had none has none to end.
+    const ended = result.ok && result.removed
+      ? this.endFactorSessions(who, { kind: 'email' }, ctx,
+                               'the emailed second factor')
+      : null;
+    log.info('admin: the emailed second factor of "' + who + '" was ' +
+             (result.removed ? 'turned off' : 'already off') + ' by ' +
+             (ctx.actor || 'an unnamed caller') + ' (' + ctx.via + ').');
+    log.debug("Leaving AdminActions.usersAction(). clear-email-factor.");
+    return result.ok
+      ? { ok: true, removed: !!result.removed,
+          sessionsEnded: ended ? ended.sessionsEnded : 0,
+          message: result.removed
+            ? 'The emailed second factor of ' + who + ' is off. They ' +
+              'turn it on again at /portal/mfa.' +
+              this.sessionsEndedSentence(ended)
+            : who + ' had no emailed second factor.' }
+      : this.refused('STS-ADMIN-0814', { ok: false, errors: ['The ' +
+          'emailed second factor of ' + who + ' could not be turned ' +
+          'off.'] });
+  }
+
+  // ---------------------------------------------------------------------
+  // A PERSON'S ADDRESS, SET BY AN ADMINISTRATOR (#64). It is VERIFIED — an
+  // administrator is one of the trusted sources the ticket names — and the
+  // directory tells the former address it changed. Checked here for being
+  // an address this service could send to; the directory writes it.
+  // ---------------------------------------------------------------------
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private setMailAction(action, body, context, ctx) {
+    const { log, auditLog } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    const address = String(body.mail || '').trim();
+    if (!who) {
+      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
+                                   'the person whose address is being ' +
+                                   'set.'] });
+    }
+    const bad = address
+      ? require('../common/mail_transports').addressProblem(address)
+      : 'is empty';
+    if (bad) {
+      log.debug("Leaving AdminActions.usersAction(). Not an address.");
+      return this.refused('STS-ADMIN-0815', { ok: false, errors: ['"' +
+        address.slice(0, 80) + '" is not an address this service can ' +
+        'send to: it ' + bad + '.'] });
+    }
+    const dir = require('../common/mail').directory();
+    const self = this;
+    // writeAddress() is a promise (#644). Returning it from this
+    // synchronous function is what the management API already awaits.
+    return (async function () {
+      const written = dir && typeof dir.writeAddress === 'function'
+        ? await dir.writeAddress(who, address, 'admin') : null;
+      const ok = written === true || (written && written.ok === true);
+      auditLog.record({
+        category: 'admin', action: 'admin.mail.set',
+        actor: ctx.actor, target: who, outcome: ok ? 'success' : 'failure',
+        summary: (ok ? 'set' : 'could not set') + ' the address of ' + who,
+        detail: { username: who, via: ctx.via } });
+      log.debug("Leaving AdminActions.usersAction(). set-mail " +
+                (ok ? "ok." : "refused."));
+      return ok
+        ? { ok: true, mail: address, verified: true,
+            message: 'The address of ' + who + ' is ' + address + ', and ' +
+                     'it is verified: an administrator set it.' }
+        : self.refused('STS-ADMIN-0816', { ok: false, errors: ['There is ' +
+            'no person called "' + who + '" in this realm, or the ' +
+            'directory would not write the address.'] });
+    })();
+  }
+
+  // ---------------------------------------------------------------------
+  // A PERSON'S SIGN-IN NAMES (#644). An administrator stores an email
+  // live, unless it is already somebody else's address. The directory
+  // records that refusal on its own line; this answer marks 0909 and
+  // does not repeat the name. The directory is reached through the
+  // cache, so a call before it has loaded does not start a load.
+  // ---------------------------------------------------------------------
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private setPseudonymsAction(action, body, context, ctx) {
+    const { log, auditLog } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    const hasAdd = Object.prototype.hasOwnProperty.call(body, 'add');
+    const hasRemove = Object.prototype.hasOwnProperty.call(body,
+                                                            'remove');
+    const hasCancel = Object.prototype.hasOwnProperty.call(body,
+                                                            'cancelPending');
+    const picked = (hasAdd ? 1 : 0) + (hasRemove ? 1 : 0) +
+                   (hasCancel ? 1 : 0);
+    const add = String(body.add == null ? '' : body.add).trim();
+    const remove = String(body.remove == null ? '' : body.remove).trim();
+    const cancelText = String(body.cancelPending == null ? ''
+                               : body.cancelPending).trim().toLowerCase();
+    const cancelYes = cancelText === 'true' || cancelText === 'on' ||
+                      cancelText === '1' || cancelText === 'yes';
+    if (!who || picked !== 1 || (hasAdd && !add) ||
+        (hasRemove && !remove) || (hasCancel && !cancelYes)) {
+      log.debug("Leaving AdminActions.usersAction(). A malformed " +
+                "set-pseudonyms.");
+      return this.refused('STS-ADMIN-0908', { ok: false, errors: ['Name ' +
+        'the person and exactly one of add, remove or cancelPending.'] });
+    }
+    const op = hasAdd ? 'add' : (hasRemove ? 'remove' : 'cancel');
+    const value = hasAdd ? add : (hasRemove ? remove : '');
+    const cached = require.cache[require.resolve('../ldap/ldap_server')];
+    const dir = cached && cached.exports;
+    const self = this;
+    return (async function () {
+      const written = dir && typeof dir.writePseudonyms === 'function'
+        ? await dir.writePseudonyms(who, { op: op, value: value,
+                                           source: 'admin' })
+        : null;
+      const ok = !!(written && written.ok === true);
+      const names = ok && written.pseudonyms ? written.pseudonyms : [];
+      const email = value
+        ? require('../common/mail_transports').addressProblem(value) === ''
+        : false;
+      auditLog.record({
+        category: 'admin', action: 'admin.pseudonym.set',
+        actor: ctx.actor, target: who,
+        outcome: ok ? 'success' : 'failure',
+        summary: (ok ? 'changed' : 'could not change') +
+                 ' the sign-in names of ' + who,
+        detail: { username: who, via: ctx.via, op: op,
+                  length: names.length, email: email } });
+      log.debug("Leaving AdminActions.usersAction(). set-pseudonyms " +
+                (ok ? "ok." : "refused."));
+      return ok
+        ? { ok: true, pseudonyms: names,
+            pending: written.pending === true ? null
+                                              : (written.pending || null),
+            message: 'The sign-in names of ' + who + ' were changed.' }
+        : self.refused('STS-ADMIN-0909', { ok: false, errors: ['There is ' +
+            'no person called "' + who + '" in this realm, or the ' +
+            'directory would not write the name.'] });
+    })();
+  }
+
+  // A LANGUAGE OF A NAME, ADDRESS, PROFILE OR WEBSITE (#1328). One cell
+  // of stsLocalizedClaims. The directory is the claim-locales slot, not
+  // a second write of the attribute, so the caps and the tag check are
+  // the same door the portal uses. The value is not on the audit row.
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private setLocalizedClaimsAction(action, body, context, ctx) {
+    const { log, auditLog } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    if (!who) {
+      log.debug("Leaving AdminActions.usersAction(). A malformed " +
+                "set-localized-claims.");
+      return this.refused('STS-ADMIN-1100', { ok: false, errors: [
+        'Name the person.'] });
+    }
+    const locales = require('../common/claim_locales');
+    const written = locales.writeCell(who, body);
+    const ok = !!(written && written.ok === true);
+    auditLog.record({
+      category: 'admin', action: 'admin.localized-claims.set',
+      actor: ctx.actor, target: who,
+      outcome: ok ? 'success' : 'failure',
+      summary: (ok ? 'changed' : 'could not change') +
+               ' a language of ' + who,
+      detail: { username: who, via: ctx.via,
+                claim: String(body.claim || ''),
+                locale: String(body.locale || '') } });
+    log.debug("Leaving AdminActions.usersAction(). " +
+              "set-localized-claims " + (ok ? "ok." : "refused."));
+    if (ok) {
+      return { ok: true, claims: written.claims,
+               offered: written.offered,
+               message: 'The languages of ' + who + ' were changed.' };
+    }
+    const malformed = written && written.reason === 'malformed';
+    return this.refused(malformed ? 'STS-ADMIN-1100' : 'STS-ADMIN-1101',
+      { ok: false, errors: [(written && written.error) ||
+        'The directory would not write the language document.'] });
+  }
+
+  // ENTERPRISE EXTENSIONS SECTION 2.3 (#148): the account id a client
+  // knows this person by, sent to that client as the ID Token's `aud_sub`.
+  // An empty value removes it. Learned values arrive with Provider
+  // Commands (#151); this is the administrator's door.
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private setAudSubAction(action, body, context, ctx) {
+    const { log, credentials, auditLog } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    const client = String(body.client || '').trim();
+    const value = String(body.value || '').trim();
+    if (!who || !client || /\s/.test(client) || value.length > 255 ||
+        /[\u0000-\u001f]/.test(value)) {
+      log.debug("Leaving AdminActions.usersAction(). A malformed aud_sub.");
+      return this.refused('STS-ADMIN-0817', { ok: false, errors: ['Name ' +
+        'the person and the client (a client_id, no spaces), and give an ' +
+        'aud_sub of at most 255 characters with no control characters — ' +
+        'or none, to remove it.'] });
+    }
+    const prefix = client + ' ';
+    const kept = credentials.audSubsOf(who).filter(function (v) {
+      return String(v).indexOf(prefix) !== 0;
+    });
+    const written = credentials.writeAudSubs(who, value
+      ? kept.concat([prefix + value]) : kept);
+    auditLog.record({
+      category: 'admin', action: 'admin.aud-sub.set',
+      actor: ctx.actor, target: who, outcome: written ? 'success'
+                                                      : 'failure',
+      summary: (written ? (value ? 'set' : 'removed') : 'could not set') +
+               ' the aud_sub of ' + who + ' at ' + client,
+      detail: { username: who, client: client, via: ctx.via } });
+    log.debug("Leaving AdminActions.usersAction(). set-aud-sub " +
+              (written ? "ok." : "refused."));
+    return written
+      ? { ok: true, message: value ? 'The ID Tokens ' + client +
+          ' is issued for ' + who + ' carry aud_sub "' + value + '".'
+                                   : 'The aud_sub of ' + who + ' at ' +
+          client + ' was removed.' }
+      : this.refused('STS-ADMIN-0818', { ok: false, errors: ['There is ' +
+          'no person called "' + who + '" in this realm, or the directory ' +
+          'would not write the aud_sub.'] });
+  }
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private clearKeyAction(action, body, context, ctx) {
+    const { log, credentials, auditLog, accountSignals } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    if (!who) {
+      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
+                                   'the person whose security key is being ' +
+                                        'removed.'] });
+    }
+    const unproved = this.evidenceRefusal(body);
+    if (unproved) {
+      log.debug("Leaving AdminActions.usersAction(). No evidence.");
+      return unproved;
+    }
+    // THROUGH `removeKey()` AND NOT A WRITE OF ITS OWN — see the header: that
+    // function carries the refusal that matters.
+    const going = credentials.keysOf(who).filter(function (one) {
+      return one.credentialId === String(body.credentialId || '');
+    })[0];
+    const result = credentials.removeKey(who, String(body.credentialId ||
+                                                     ''));
+    if (result.ok) {
+      accountSignals.credentialChanged({ username: who,
+        credentialType: accountSignals.keyCredentialType(going),
+        fido2Aaguid: String((going && going.aaguid) || ''),
+        changeType: 'delete', via: ctx.via,
+        friendlyName: going ? String(going.label || '') : '',
+        reasonAdmin: 'An administrator removed a passkey of ' + who +
+                     '.',
+        reasonUser: 'A security key was removed from your account.' });
+    }
+    // THE SESSIONS THAT KEY SIGNED IN END (#722) — as the first factor or
+    // as a step; every other session of theirs stays.
+    const ended = result.ok
+      ? this.endFactorSessions(who, { kind: 'webauthn',
+          credentialId: String(body.credentialId || '') }, ctx,
+          'a security key')
+      : null;
+    auditLog.record({
+      category: 'authentication', action: 'admin.mfa.key.cleared',
+      actor: ctx.actor, target: who, outcome: result.ok ? 'success' :
+                                              'failure',
+      summary: (result.ok ? 'removed' : 'could not remove') +
+               ' a security key for ' + who,
+      detail: { evidence: this.evidenceOf(body), username: who, via: ctx.via,
+                credentialId: String(body.credentialId || ''),
+                sessionsEnded: ended ? ended.sessionsEnded : undefined,
+                errors: result.ok ? undefined : (result.errors || []) }
+    });
+    if (ended) {
+      result.sessionsEnded = ended.sessionsEnded;
+      result.message = 'The security key is removed from ' + who + '.' +
+        this.sessionsEndedSentence(ended);
+    }
+    log.debug("Leaving AdminActions.usersAction(). clear-key " +
+              (result.ok ? "ok." : "refused."));
+    return this.refusedBy('STS-ADMIN-0522', result);
+  }
+
+  // RENAMING SOMEBODY'S PASSKEY (#470, 2026-10-06; rcbj's decision D on
+  // the ticket). THROUGH `credentials.renameKey()`, the one writer the
+  // person's own `/portal/rename-key` also calls, so the two doors cannot
+  // disagree about what a name may be; an empty name restores the default.
+  // Audited, and no CAEP event: a name says nothing about what the key
+  // proves.
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private renameKeyAction(action, body, context, ctx) {
+    const { log, credentials, auditLog } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    if (!who) {
+      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      return this.refused('STS-ADMIN-0849', { ok: false, errors: ['Name ' +
+        'the person whose passkey is being renamed.'] });
+    }
+    const result = credentials.renameKey(who,
+      String(body.credentialId || ''), String(body.label || ''));
+    auditLog.record({
+      category: 'authentication', action: 'admin.mfa.key.renamed',
+      actor: ctx.actor, target: who,
+      outcome: result.ok ? 'success' : 'failure',
+      summary: (result.ok ? 'renamed' : 'could not rename') +
+               ' a passkey of ' + who,
+      detail: { username: who, via: ctx.via,
+                credentialId: String(body.credentialId || ''),
+                from: result.ok ? result.previous : undefined,
+                to: result.ok ? result.label : undefined,
+                errors: result.ok ? undefined : (result.errors || []) }
+    });
+    log.debug("Leaving AdminActions.usersAction(). rename-key " +
+              (result.ok ? "ok." : "refused."));
+    return result.ok
+      ? { ok: true, message: 'The passkey of ' + who + ' is now called "' +
+          result.label + '".', label: result.label }
+      : this.refusedBy('STS-ADMIN-0850', result);
+  }
+
+  // A LEGACY FIDO U2F CREDENTIAL IMPORTED ONTO A PERSON (#1955 P7, rcbj's
+  // reversal of the issue's D5). THROUGH `credentials.importU2fKey()`,
+  // which checks the four values and writes through `addKey()`, the one
+  // writer — so the duplicate check, the cap and the registration rules of
+  // the person's passkey policy hold. Off until `webauthn.u2fAppIds` names
+  // the AppID (STS-AUTHN-0561). The importer is the caller, recorded on the
+  // key; audited, and no ceremony ran, so nothing about the key is
+  // attested — the console says so.
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private importU2fKeyAction(action, body, context, ctx) {
+    const { log, credentials, auditLog, accountSignals } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    if (!who) {
+      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      return this.refused('STS-ADMIN-0951', { ok: false, errors: ['Name ' +
+        'the person the U2F security key is imported for, in `user`.'] });
+    }
+    const admin: any = (context && (context as any).admin) || {};
+    const result = credentials.importU2fKey(who, {
+      keyHandle: body.keyHandle, publicKey: body.publicKey,
+      appId: body.appId, counter: body.counter, label: body.label
+    }, { importedBy: { username: String(admin.username || ctx.actor ||
+                                        'operator'),
+                       sub: String(admin.sub || ''), at: Date.now() } });
+    // A CREDENTIAL ADDED TO SOMEBODY BY AN ADMINISTRATOR IS TOLD (the #1955
+    // review): CAEP credential-change `create` and, through the same
+    // call, the person's own security notice by mail — as every other
+    // administrator's change to how somebody signs in is.
+    if (result.ok) {
+      accountSignals.credentialChanged({ username: who,
+        credentialType: 'fido-u2f', changeType: 'create',
+        friendlyName: String(body.label || ''), via: ctx.via,
+        initiatingEntity: 'admin',
+        reasonAdmin: 'An administrator imported a U2F security key for ' +
+                     who + '.',
+        reasonUser: 'A security key was added to your account by an ' +
+                    'administrator.' });
+    }
+    auditLog.record({
+      category: 'authentication', action: 'admin.mfa.key.imported',
+      actor: ctx.actor, target: who,
+      outcome: result.ok ? 'success' : 'failure',
+      summary: (result.ok ? 'imported' : 'could not import') +
+               ' a U2F security key for ' + who,
+      detail: { username: who, via: ctx.via,
+                appId: String(body.appId || '').slice(0, 200),
+                credentialId: result.ok
+                  ? String(result.credentialId || '') : undefined,
+                errors: result.ok ? undefined : (result.errors || []) }
+    });
+    log.debug("Leaving AdminActions.usersAction(). import-u2f-key " +
+              (result.ok ? "ok." : "refused."));
+    return result.ok
+      ? { ok: true, message: 'A U2F security key registered under ' +
+          String(body.appId || '') + ' is imported for ' + who + '. It ' +
+          'answers a second-factor step only.' }
+      // THE ERRORS AND THE CODE ONLY: the writer's `reason` is a member
+      // this operation's answer does not carry.
+      : this.refusedBy('STS-ADMIN-0952', this.deps.errorCodes.mark(
+          { ok: false, errors: (result.errors || []).slice() },
+          this.deps.errorCodes.codeOf(result) || 'STS-ADMIN-0952'));
+  }
+
+  // ---------------------------------------------------------------------
+  // AN ADMINISTRATOR ENROLS A PASSKEY ON SOMEBODY'S BEHALF (#945, rule
+  // 3cv). Two acts, as the person's own enrolment is two steps: `begin`
+  // mints a challenge bound to this administrator, the person and the
+  // lane and answers the ceremony to run (`ceremony`); the console runs
+  // it in the ADMINISTRATOR'S browser — `navigator.credentials.create()`
+  // under the person's user handle, the realm's RP ID — and `finish`
+  // posts what the browser produced, verified exactly as the person's own
+  // registration is and written through the same writer, marked
+  // `enrolledBy`. rcbj's decision on the ticket: no import of a
+  // registration produced elsewhere, so there is no third act.
+  //
+  // The header above this block's siblings said there could be no enrol
+  // here, because "this console is not that browser". That was an
+  // argument about the PERSON'S authenticator, and it still holds: the
+  // administrator cannot touch it. What changed is the case: a key the
+  // organisation issues, which the administrator holds, registers in the
+  // administrator's browser and is handed over — and the person is told
+  // (CAEP and a security notice), the key says who enrolled it, and the
+  // passkey policy must allow it (`adminEnrolment`, off by default).
+  //
+  // THE ADMINISTRATOR IS THE TOKEN'S SUBJECT, never a body field: the API
+  // hands `admin` over from what its gate verified (`callerPersonOf()`),
+  // so an enrolment cannot be recorded against a name a caller chose.
+  // ---------------------------------------------------------------------
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private beginPasskeyEnrolmentAction(action, body, context, ctx) {
+    const { log, credentials, auditLog } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    if (!who) {
+      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
+        'the person the passkey is for, in `user`.'] });
+    }
+    // A NAME NO PERSON CAN HAVE IS REFUSED BEFORE THE PENDING RECORD
+    // (the fuzz run on 7fc43a1de): it is keyed by the administrator and
+    // the person joined with a newline, and a finish spends it before
+    // anything else — so a NUL here was journalled into a store PostgreSQL
+    // cannot hold (STS-STORE-0063), and a newline could name another
+    // administrator's record.
+    if (/[\u0000-\u001f\u007f]/.test(who) || config.unstorableText(who)) {
+      log.debug("Leaving AdminActions.usersAction(). A name no person " +
+                "holds.");
+      return this.refused('STS-AUTHN-0556', { ok: false, errors: ['The ' +
+        'person\'s name holds a control character or text that cannot ' +
+        'be stored, so no person has it. Nothing was started or spent.'] });
+    }
+    const authn = require('../authn/authn');
+    const webauthnPolicy = require('../authn/webauthn_policy');
+    const passkeyPolicy = require('../common/passkey_policy');
+    // THE SAME ADDRESS RULE THE PERSON'S OWN CEREMONY APPLIES: an RP ID
+    // that does not fit the address the console is on is refused before
+    // anybody touches a key, rather than replaced.
+    const rpRefusal = ctx.base ? authn.rpIdProblem(ctx.base) : '';
+    if (rpRefusal) {
+      log.debug("Leaving AdminActions.usersAction(). The RP ID does not " +
+                "fit.");
+      return this.refused('STS-AUTHN-0446', { ok: false,
+                                              errors: [rpRefusal] });
+    }
+    // THE SWITCH BEFORE THE MISSING ADMINISTRATOR (#945).
+    // beginAdminKeyEnrolment() names the token's subject first
+    // (STS-AUTHN-0445), so an open call while adminEnrolment is off
+    // would never say so. This door asks the switch first — the order
+    // the operation describes — and uses that method's own sentence.
+    // The constant is not on the credentials module export.
+    passkeyPolicy.select(who, '');
+    let begun;
+    if (!passkeyPolicy.adminEnrolmentAllowed()) {
+      begun = this.refused('STS-AUTHN-0440', { ok: false,
+        reason: 'admin-enrolment',
+        errors: ['This person\'s passkey policy does not let an ' +
+          'administrator enrol a passkey for them (adminEnrolment ' +
+          'is off). Turn it on under Directory → Policies → ' +
+          'Passkeys, or have them create one themselves on their ' +
+          'account page.'] });
+    } else {
+      // `body.role` IS ACCEPTED AND IGNORED SINCE #1135: a key carries
+      // no role, so the old field a caller may still send asks nothing.
+      begun = credentials.beginAdminKeyEnrolment(who, context &&
+        (context as any).admin, {
+        kind: String(body.kind || ''),
+        lane: String(body.lane || '') });
+    }
+    if (!begun.ok) {
+      auditLog.record({
+        category: 'authentication', action: 'admin.passkey.enrolment-refused',
+        errorCode: errorCodes.codeOf(begun) || 'STS-AUTHN-0440',
+        actor: ctx.actor, target: who, outcome: 'failure',
+        summary: 'could not start enrolling a passkey for ' + who,
+        detail: { username: who, via: ctx.via, stage: 'begin',
+                  reason: begun.reason || '',
+                  errors: begun.errors || [] } });
+      log.debug("Leaving AdminActions.usersAction(). The begin was " +
+                "refused.");
+      return this.refusedBy('STS-AUTHN-0440', begun);
+    }
+    const rpId = authn.rpIdOf(ctx.base);
+    // THE OPTIONS THE PERSON'S OWN CEREMONY IS ARMED WITH (the realm's
+    // attestation, user verification, resident key, hints, timeout), with
+    // THE ALGORITHMS THE PENDING RECORD CARRIES — the one call site
+    // `credentials.adminEnrolmentAlgorithms()` answered, and the list the
+    // finish is held to.
+    const options = webauthnPolicy.creationOptions(rpId, begun.kind,
+                                                   begun.lane, false);
+    options.algorithms = begun.algorithms.slice();
+    // THE NAME THE PROMPT SHOWS (#533): the person's, by the passkey
+    // policy's userDisplayName, the post-quantum lane's naming ML-DSA
+    // (#643) — the person's own prompt's name, on the administrator's
+    // screen.
+    const display = passkeyPolicy.withSelection(who, '', function () {
+      return passkeyPolicy.displayNameFor(who, who);
+    });
+    const user = credentials.laneUser(who, display, begun.lane);
+    auditLog.record({
+      category: 'authentication', action: 'admin.passkey.enrolment-started',
+      actor: ctx.actor, target: who, outcome: 'success',
+      summary: 'started enrolling a passkey for ' + who,
+      detail: { username: who, via: ctx.via,
+                lane: begun.lane, kind: begun.kind || 'any',
+                excluded: begun.exclude.length } });
+    log.info('admin: ' + (ctx.actor || 'an unnamed caller') + ' (' +
+             ctx.via + ') started enrolling a passkey for "' + who +
+             '".');
+    log.debug("Leaving AdminActions.usersAction(). begin-passkey-" +
+              "enrolment minted a challenge.");
+    return { ok: true, username: who, enrolmentId: begun.enrolmentId,
+             lane: begun.lane, kind: begun.kind,
+             expiresAt: begun.expiresAt,
+             // WHAT THE CONSOLE'S SCRIPT HANDS
+             // `navigator.credentials.create()`, every byte string as
+             // base64url: the challenge, the person's user handle and
+             // the keys excluded.
+             ceremony: { challenge: begun.challenge, rpId: rpId,
+                         user: { id: begun.userHandle, name: user.name,
+                                 displayName: user.displayName },
+                         exclude: begun.exclude.slice(),
+                         options: options },
+             message: 'A passkey enrolment for ' + who + ' is waiting ' +
+                      'for your authenticator until ' + begun.expiresAt +
+                      '.' };
+  }
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private finishPasskeyEnrolmentAction(action, body, context, ctx) {
+    const { log, credentials } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    if (!who) {
+      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
+        'the person the passkey is for, in `user`.'] });
+    }
+    // A NAME NO PERSON CAN HAVE IS REFUSED BEFORE THE PENDING RECORD
+    // (the fuzz run on 7fc43a1de): it is keyed by the administrator and
+    // the person joined with a newline, and a finish spends it before
+    // anything else — so a NUL here was journalled into a store PostgreSQL
+    // cannot hold (STS-STORE-0063), and a newline could name another
+    // administrator's record.
+    if (/[\u0000-\u001f\u007f]/.test(who) || config.unstorableText(who)) {
+      log.debug("Leaving AdminActions.usersAction(). A name no person " +
+                "holds.");
+      return this.refused('STS-AUTHN-0556', { ok: false, errors: ['The ' +
+        'person\'s name holds a control character or text that cannot ' +
+        'be stored, so no person has it. Nothing was started or spent.'] });
+    }
+    const admin = context && (context as any).admin;
+    let posted: any = null;
+    try {
+      posted = typeof body.credential === 'string'
+        ? JSON.parse(body.credential || 'null')
+        : (body.credential && typeof body.credential === 'object'
+          ? body.credential : null);
+    } catch (e) {
+      log.debug("Caught in AdminActions.usersAction(): " +
+                ((e && e.message) || e));
+      // Not JSON: a hand-made request, answered below.
+      posted = null;
+    }
+    if (!posted || typeof posted !== 'object') {
+      // SPENT ALL THE SAME: a finish is single use whatever it carries.
+      const by = credentials.enrolledByOf(admin);
+      if (by) {
+        credentials.abandonAdminKeyEnrolment(by.username, who);
+      }
+      log.debug("Leaving AdminActions.usersAction(). No ceremony result.");
+      return this.refused('STS-AUTHN-0448', { ok: false, errors: ['No ' +
+        'ceremony result was sent: `credential` is the browser\'s ' +
+        'registration as JSON. A passkey is created by a browser, and ' +
+        'there is no form that can do it. Start again.'] });
+    }
+    const authn = require('../authn/authn');
+    const rpRefusal = ctx.base ? authn.rpIdProblem(ctx.base) : '';
+    if (rpRefusal) {
+      const by = credentials.enrolledByOf(admin);
+      if (by) {
+        credentials.abandonAdminKeyEnrolment(by.username, who);
+      }
+      log.debug("Leaving AdminActions.usersAction(). The RP ID does not " +
+                "fit.");
+      return this.refused('STS-AUTHN-0446', { ok: false,
+                                              errors: [rpRefusal] });
+    }
+    const self = this;
+    log.debug("Leaving AdminActions.usersAction(). finish-passkey-" +
+              "enrolment answers when the verification settles.");
+    return credentials.confirmAdminKeyEnrolment(who, admin,
+      String(body.enrolmentId || ''), posted,
+      { origin: authn.expectedOriginFor(ctx.base, posted),
+        rpId: authn.rpIdOf(ctx.base) }).then(function (done) {
+      return self.adminKeyEnrolled(who, done, ctx);
+    }, function (e) {
+      log.debug("Caught in AdminActions.usersAction(): " +
+                ((e && e.message) || e));
+      log.error(errorCodes.tag('STS-AUTHN-0447') + 'admin: finishing a ' +
+                'passkey enrolment for ' + who + ' threw: ' +
+                ((e && e.message) || e));
+      return self.refused('STS-AUTHN-0447', { ok: false, errors: ['The ' +
+        'passkey could not be registered. Start again.'] });
+    });
+  }
+
+  // SET A PASSWORD ON SOMEBODY WHO IS ALREADY HERE (2026-09-06).
+  //
+  // **IT EXISTED IN PROSE BEFORE IT EXISTED IN CODE**, which is the reason it
+  // is here rather than only inside `create` below: `credentials.js` names
+  // `POST /admin-api/users/set-password` twice — in the sentence a refused
+  // sign-in gets, and in the product-mode bootstrap banner that tells an
+  // operator to change the generated password — and no such operation was
+  // ever written. Somebody following either instruction got a 404 naming an
+  // endpoint this service documents.
+  //
+  // It is `credentials.setPassword()`: hashed there, never here, and never
+  // written as an attribute — which is also why `userPassword` is refused
+  // by the attribute door on `create`. A GENERATED password sets `pwdReset`
+  // (#1446, ASVS 5.0.0 6.4.1): it may be used once, to choose another, and
+  // cannot become the long-term password. **ONE THE ADMINISTRATOR TYPED
+  // DOES TOO SINCE #2160** (ASVS 5.0.0 6.4.6, rcbj 2026-11-24), where
+  // passwords are verified: the administrator knows it, so it is a
+  // temporary password like a generated one (`typedPasswordIsTemporary()`
+  // says where, and why not for a service account). Typed passwords are
+  // still accepted. Neither signs the person out, which is what
+  // `reset-password` does
+  // besides the password. What it shares with that door, since #960, is
+  // the recovery note: a passkey holder's next password sign-in is held
+  // by `recoveryAssurance` until a passkey signs them in.
+  // `noteRecovery()` writes nothing when they hold no passkey or the row
+  // is `any`, and a failed write is already logged (STS-AUTHN-0382).
+  // Either way this action still answers that the password was set.
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private setPasswordAction(action, body, context, ctx) {
+    const { log, credentials, auditLog, accountSignals } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    if (!who) {
+      log.debug("Leaving AdminActions.usersAction(). No user was named.");
+      return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
+          'the person whose password to set.'] });
+    }
+    const wanted = String(body.password || '');
+    const generate = this.truthy(body.generate);
+    if (!wanted && !generate) {
+      log.debug("Leaving AdminActions.usersAction(). No password.");
+      return this.refused('STS-ADMIN-0523', { ok: false, errors: ['Send ' +
+                                   '`password` with the password to set, ' +
+                                   'or `generate` to have one made up and ' +
+                                        'returned once.'] });
+    }
+    // A CONFIRMATION IS CHECKED WHERE ONE WAS SENT AND NOT REQUIRED. The
+    // console's form always sends it, because a mistyped password nobody can
+    // read back is a locked-out person; an API caller sending one value has
+    // nothing to mistype against.
+    if (!generate && body.passwordConfirm !== undefined &&
+        String(body.passwordConfirm) !== wanted) {
+      log.debug("Leaving AdminActions.usersAction(). The two passwords " +
+                "differ.");
+      return this.refused('STS-ADMIN-0524', { ok: false, errors: ['The two ' +
+                                   'passwords do not match. Nothing was ' +
+                                        'changed.'] });
+    }
+    const password = generate ? credentials.generatePassword(who) : wanted;
+    const set = credentials.setPassword(who, password,
+                                        { generated: generate });
+    if (!set.ok) {
+      log.debug("Leaving AdminActions.usersAction(). The password was " +
+                "refused.");
+      return this.refusedBy('STS-ADMIN-0525', set);
+    }
+    const temporary = generate || this.typedPasswordIsTemporary(who);
+    if (temporary) {
+      credentials.setPasswordResetRequired(who, true);
+    }
+    // A passkey holder's recovery, noted the way `reset-password` notes
+    // it (#960). False — no passkey, assurance `any`, or a write already
+    // logged — does not fail the action: the password is set either way.
+    credentials.noteRecovery(who, 'admin-password');
+    accountSignals.credentialChanged({ username: who,
+      credentialType: 'password', changeType: 'update', via: ctx.via,
+      reasonAdmin: 'An administrator set the password of ' + who + '.',
+      reasonUser: 'Your password was changed by an administrator.' });
+    auditLog.record({
+      category: 'authentication', action: 'password.set',
+      // THE SUBJECT THE CALLER PASSED (#966), which for this API is the
+      // verified token. The three create rows below record `ctx.actor` too.
+      actor: ctx.actor, target: who, outcome: 'success',
+      summary: 'a password was set for ' + who + ' by an administrator',
+      // NO PASSWORD AND NO HASH IN THE AUDIT ROW, generated or typed. The row
+      // records that it happened and by which door; the value existed in one
+      // response and in one log line's absence.
+      detail: { generated: generate, mustChange: temporary }
+    });
+    log.debug("Leaving AdminActions.usersAction().");
+    return { ok: true, username: who, generated: generate,
+             // ONLY WHERE IT WAS GENERATED. Echoing a password the caller
+             // already holds back to them buys nothing and puts it in a
+             // second place — a proxy log, a browser history, a test fixture.
+             password: generate ? password : undefined,
+             message: generate
+               ? 'A password for ' + who + ' has been generated and set. ' +
+                 'IT IS SHOWN ONCE — this service stores a scrypt hash and ' +
+                 'cannot produce it again, only replace it. It must be ' +
+                 'changed at the next sign-in.'
+               : 'The password for ' + who + ' is set. It is stored as a ' +
+                 'hash and cannot be shown again.' + (temporary
+                   ? ' It is a temporary password: they must choose ' +
+                     'their own at their next sign-in.'
+                   : '') };
+  }
+
+  // THE PERSON AS AN LDIF FILE (2026-11-14), the application page's #546
+  // pattern on a person's page. `ldap/person_ldif.ts` decides what goes in
+  // and what comes out; this is the transport — the file answered as a
+  // named attachment the console saves (`files`) and as `ldif` for a
+  // script, and an import read from the console's file input (`file`, its
+  // name and text) or from `ldif` — and the Shared Signals an import of
+  // credentials owes, as every other door that gives a person one says
+  // (#145).
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private exportLdifAction(action, body, context, ctx) {
+    const { log } = this.deps;
+    const { personLdif } = this.deps;
+    const who = String(body.user || body.username || '').trim();
+    if (!who) {
+      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
+          'the person in `user`.'] });
+    }
+    const withCredentials = body.credentials === true ||
+      ['true', 'on', '1'].indexOf(String(body.credentials || '')
+        .toLowerCase()) >= 0;
+    const exported: any = personLdif.exportPerson(who,
+      { credentials: withCredentials, actor: ctx.actor });
+    if (!exported || exported.ok === false) {
+      log.debug("Leaving AdminActions.usersAction(). export-ldif refused.");
+      return exported;
+    }
+    log.debug("Leaving AdminActions.usersAction(). export-ldif.");
+    return { ok: true, changed: false, username: exported.username,
+             credentials: exported.credentials,
+             attributes: exported.attributes, leftOut: exported.leftOut,
+             ldif: exported.ldif,
+             message: '"' + exported.username + '" exported to ' +
+                      exported.fileName +
+                      (exported.credentials
+                        ? ', WITH their credential material, unencrypted.'
+                        : ', without credential material.'),
+             files: [{ name: exported.fileName, mime: 'text/plain',
+                       base64: Buffer.from(exported.ldif, 'utf8')
+                         .toString('base64') }] };
+  }
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private importLdifAction(action, body, context, ctx) {
+    const { log, accountSignals } = this.deps;
+    const { personLdif } = this.deps;
+    const given: any = body.file;
+    const file = given && typeof given === 'object'
+      ? String(given.text || '') : '';
+    const text = String(body.ldif || '').trim() ? String(body.ldif) : file;
+    const imported: any = personLdif.importPerson(text,
+      { actor: ctx.actor });
+    if (!imported || imported.ok === false) {
+      log.debug("Leaving AdminActions.usersAction(). import-ldif refused.");
+      return this.refusedBy('STS-LDAP-0216', imported || { ok: false,
+        errors: ['The import was refused.'] });
+    }
+    const who = imported.username;
+    const said = { username: who, changeType: 'create',
+                   initiatingEntity: 'admin', via: ctx.via,
+                   reasonAdmin: 'An administrator imported ' + who +
+                                ' from an LDIF file, with credentials.',
+                   reasonUser: 'Your account was created with ' +
+                               'credentials an administrator imported.' };
+    const kinds = imported.credentialKinds || [];
+    // ONE MAIL FOR THE IMPORT (#2163), a line per kind.
+    accountSignals.batch(function () {
+      if (kinds.indexOf('password') >= 0 ||
+          kinds.indexOf('app-passwords') >= 0) {
+        accountSignals.credentialChanged(Object.assign({},
+          said, { credentialType: 'password' }));
+      }
+      if (kinds.indexOf('totp') >= 0) {
+        accountSignals.credentialChanged(Object.assign({},
+          said, { credentialType: accountSignals.TOTP_CREDENTIAL_TYPE }));
+      }
+      if (kinds.indexOf('passkey') >= 0) {
+        accountSignals.credentialChanged(Object.assign({},
+          said,
+          { credentialType: accountSignals.keyCredentialType(null) }));
+      }
+      if (kinds.indexOf('certificate') >= 0) {
+        accountSignals.credentialChanged(Object.assign({},
+          said, { credentialType: 'x509' }));
+      }
+    });
+    log.debug("Leaving AdminActions.usersAction(). import-ldif.");
+    return { ok: true, changed: true, username: who, dn: imported.dn,
+             attributes: imported.attributes,
+             credentials: imported.credentials,
+             kerberosKeys: false,
+             message: '"' + who + '" was imported' +
+                      (imported.credentials.length
+                        ? ' with ' + imported.credentials.join(', ') +
+                          '. No Kerberos key is derived from a stored ' +
+                          'hash: set the password again for Kerberos.'
+                        : ', with no credential.') };
+  }
+
+  // Split out of usersAction() so that function reads as a
+  // dispatch. The lines below are the arm as it stood there,
+  // including every "Leaving AdminActions.usersAction()" line.
+  // No Entering/Leaving pair: one would add a debug line.
+  private createPersonAction(action, body, context, ctx) {
+    const { log, credentials, auditLog, accountSignals } = this.deps;
+    if (!directoryWriter) {
+      log.debug("Leaving AdminActions.usersAction(). No directory is " +
+                "loaded.");
+      return this.refused('STS-ADMIN-0501', { ok: false, errors: ['No LDAP ' +
+                                   'directory is loaded in this process, ' +
+                                   'so there is nowhere to put a person. ' +
+                                   'The rest of this page is unaffected — ' +
+                                   'it reports what this service has seen, ' +
+                                        'which does not come from the ' +
+                                        'directory.'] });
+    }
+    const username = String(body.username || body.user || '').trim();
+    // WHAT THE OPERATOR TYPED, AND WHETHER TO MAKE UP THE REST.
+    //
+    // **`invent` DEFAULTS TO TRUE AND THAT IS BACKWARDS COMPATIBILITY RATHER
+    // THAN A PREFERENCE.** Every caller that predates /admin/users/new — the
+    // list page's own row, `POST /admin-api/users/create`, a test — asked for
+    // a person and got the invented one, and the API's published description
+    // still promises it. The new page sends `invent=no` explicitly, which is
+    // the whole of how "no value is recorded" is expressed.
+    const typed = this.userFieldsFrom(body);
+    const invent = body.invent === undefined ? true :
+                   this.truthy(body.invent);
+    // A SERVICE ACCOUNT FROM THE START (#221): checked BEFORE the person
+    // exists, so a refused owner or destination leaves nobody behind as an
+    // ordinary person.
+    const asServiceAccount = this.truthy(body.serviceAccount);
+    // THE NAMED SERVICE-ACCOUNT POLICY A CREATE NAMES (#1240), a field
+    // like any other on the form: held only by a service account, naming
+    // one the realm holds, and the policy whose `requireOwner` the
+    // precheck below asks.
+    const typedReference = typed.stsServiceAccountPolicy;
+    const policyReference = Array.isArray(typedReference)
+      ? typedReference[0] : typedReference;
+    const referenceRefused = this.deps.serviceAccountPolicy.writeRefusal({
+      stsServiceAccount: asServiceAccount ? 'TRUE' : '',
+      stsServiceAccountPolicy: policyReference === undefined ? ''
+        : String(policyReference) });
+    if (referenceRefused) {
+      log.debug("Leaving AdminActions.usersAction(). The service-account " +
+                "policy reference was refused before the create.");
+      return this.refusedBy(referenceRefused.code,
+        { ok: false, errors: [referenceRefused.message] });
+    }
+    if (asServiceAccount) {
+      const { serviceAccounts } = this.deps;
+      const precheck = serviceAccounts.check(
+        Object.assign({}, body, { policy: policyReference === undefined
+          ? '' : String(policyReference) }), '');
+      if (precheck.ok !== true) {
+        log.debug("Leaving AdminActions.usersAction(). The service " +
+                  "account was refused before the create.");
+        return this.refusedBy('STS-SVCACCT-0027', precheck);
+      }
+    }
+    const result = directoryWriter(username, {
+      origin: 'console',
+      note: String(body.note || '').trim() ||
+            'created by hand on the admin console rather than by ' +
+            'authenticating',
+      channel: 'console',
+      attributes: typed,
+      invent: invent,
+      // A SERVICE ACCOUNT IS NOT A PERSON BEING DESCRIBED (#396): the
+      // attribute policy's given name and address are not asked of it.
+      requiredExempt: asServiceAccount ? 'service account' : ''
+    });
+    if (!result.ok) {
+      log.debug("Leaving AdminActions.usersAction(). create refused.");
+      return this.refusedBy('STS-ADMIN-0526', result);
+    }
+    // ------------------------------------------------------------------
+    // AND THE CREDENTIAL, WHICH IS A SECOND ACT ON A PERSON WHO NOW EXISTS.
+    //
+    // **THE ORDER IS LOAD-BEARING AND SO IS THE FAILURE MODE.** A password
+    // can only be written onto an entry, so the entry has to be there first —
+    // and that means a create whose credential step fails has ALREADY put
+    // somebody in the directory. It is reported as a SUCCESS carrying a loud
+    // failure rather than as a failure, because answering `ok: false` would
+    // send an operator to press Create again and meet "that username is
+    // taken", which is the least informative true sentence available.
+    //
+    // Four modes and **`generate` is the default since 2026-09-12**, on this
+    // door and on the console's form alike. It was `none`, because that is
+    // what this door did before there were any modes and development checks
+    // no password; but a person created with nothing is, in product mode, a
+    // person who cannot sign in, and rcbj asked for the default to be a
+    // generated password drawn against the password policy and handed back
+    // ONCE. A caller that wants nobody holding anything sends `none`.
+    //
+    // **WHAT IT COSTS IS ONE SCRYPT HASH PER CREATE** — about 70ms on the one
+    // thread every socket is answered from — which is nothing for a person
+    // and five minutes for a bulk load of five thousand; the bulk-load job
+    // sends `none` for exactly that reason.
+    // ------------------------------------------------------------------
+    const credential = String(body.credential || DEFAULT_CREDENTIAL).trim() ||
+                       DEFAULT_CREDENTIAL;
+    const answer: Record<string, any> = { ok: true, dn: result.dn,
+                                          username: result.username,
+                     entry: result.entry, typed: result.typed || [],
+                     invented: !!result.invented, credential: credential };
+    let credentialSaid = '';
+    if (asServiceAccount) {
+      const { serviceAccounts } = this.deps;
+      const flagged = serviceAccounts.set(result.username, {
+        serviceAccount: true, owners: body.owners,
+        destination: body.destination, secretName: body.secretName });
+      answer.serviceAccount = !!flagged.ok;
+      if (!flagged.ok) {
+        // THE CREATE IS UNDONE (ASVS 5.0.0 2.3.3, #1590's smaller option).
+        // The precheck above passed, so this is the directory refusing the
+        // write. Kept, the entry would be an ORDINARY person under the
+        // name a service account was asked for: no owner, and the
+        // password policy and sign-in rules of a person. It is deleted
+        // through the same door a person's delete takes, before any
+        // credential is given to it, and the create is refused.
+        const why = ((flagged as any).errors || []).join(' ');
+        const ldap = require('../ldap/ldap_server');
+        // `undo`: nothing outside is told of a person who never stood —
+        // no RISC account-purged, no outbound SCIM delete, no audit row
+        // (the create's row and this refusal's call-log row are the pair).
+        const undone = ldap.deletePerson(result.dn, { undo: true,
+          door: ctx.via === 'api' ? 'POST /admin-api/users/create'
+                                  : 'the admin console' });
+        log.error(this.deps.errorCodes.tag('STS-SVCACCT-0069') +
+                  'admin: "' +
+                  result.username + '" was created and could not be made ' +
+                  'a service account (' + why + '); ' +
+                  (undone && undone.ok ? 'the entry was deleted again.'
+                    : 'the entry could NOT be deleted again.'));
+        log.debug("Leaving AdminActions.usersAction(). Service account " +
+                  "refused after the create; undone.");
+        return this.refused('STS-SVCACCT-0069', { ok: false, errors: [
+          (undone && undone.ok
+            ? 'Nobody was created: "' + result.username + '" could not be ' +
+              'made a service account (' + why + '), so the entry was ' +
+              'removed again.'
+            : '"' + result.username + '" was created and could not be ' +
+              'made a service account (' + why + '), and the entry could ' +
+              'not be removed again: delete it before creating it once ' +
+              'more.')] });
+      } else {
+        auditLog.record({
+          category: 'admin', action: 'admin.service-account.set',
+          // `ctx.actor`: the subject the caller passed (#966).
+          actor: ctx.actor, target: result.username,
+          outcome: 'success',
+          summary: result.username + ' was created as a service account',
+          detail: { owners: (((flagged as any).account || {}).owners ||
+                             []).map(function (one) {
+                      return one.dn;
+                    }),
+                    destination: String(body.destination || ''),
+                    via: ctx.via }
+        });
+      }
+    }
+    switch (credential) {
+      case 'password':
+      case 'generate': {
+        const generated = credential === 'generate';
+        if (!generated && String(body.password || '') === '') {
+          answer.credentialError = 'No password was sent, so none was set.';
+        } else if (!generated && body.passwordConfirm !== undefined &&
+                   String(body.passwordConfirm) !== String(body.password ||
+                                                           '')) {
+          answer.credentialError = 'The two passwords do not match, so none ' +
+                                   'was set.';
+        } else {
+          const password = generated ?
+                           credentials.generatePassword(result.username)
+                                     : String(body.password || '');
+          const set = credentials.setPassword(result.username, password,
+                                              { generated: generated });
+          if (!set.ok) {
+            answer.credentialError = (set.errors || []).join(' ');
+          } else {
+            auditLog.record({
+              category: 'authentication', action: 'password.set',
+              // `ctx.actor`: the subject the caller passed (#966).
+              actor: ctx.actor, target: result.username,
+              outcome: 'success',
+              summary: 'a password was set for ' + result.username +
+                       ' as they were created',
+              detail: { generated: generated,
+                        mustChange: generated
+                          ? mode.verifiesCredentials()
+                          : this.typedPasswordIsTemporary(result.username) }
+            });
+            // CAEP credential-change (#145): the person's first password.
+            accountSignals.credentialChanged({ username: result.username,
+              credentialType: 'password', changeType: 'create',
+              initiatingEntity: 'admin', via: ctx.via,
+              reasonAdmin: 'An administrator set a password for ' +
+                           result.username + ' as they were created.',
+              reasonUser: 'A password was set for your new account.' });
+            answer.passwordSet = true;
+            answer.generated = generated;
+            if (generated) {
+              // MUST BE CHANGED AT FIRST USE (#1446, ASVS 5.0.0 6.4.1), in
+              // product; development keeps it, as every fixture signs
+              // in with it.
+              if (mode.verifiesCredentials()) {
+                credentials.setPasswordResetRequired(result.username, true);
+              }
+              // THE ONLY TIME THIS VALUE EXISTS OUTSIDE THE HASH.
+              answer.password = password;
+              credentialSaid = ' A password has been GENERATED for them and ' +
+                'is shown once: this service stores a scrypt hash and cannot ' +
+                'produce it again, only replace it.';
+            } else {
+              credentialSaid = ' The password you typed is set, stored as a ' +
+                'scrypt hash, and cannot be shown again by anybody including ' +
+                'this console.';
+              // A TYPED ONE IS TEMPORARY TOO (#2160, ASVS 5.0.0 6.4.6),
+              // where passwords are verified: the administrator knows it.
+              if (this.typedPasswordIsTemporary(result.username)) {
+                credentials.setPasswordResetRequired(result.username, true);
+                credentialSaid += ' It is a temporary password: they must ' +
+                  'choose their own at their next sign-in.';
+              }
+            }
+          }
+        }
+        break;
+      }
+      case 'activation': {
+        const issued = credentials.issueActivation(result.username);
+        if (!issued.ok) {
+          answer.credentialError = (issued.errors || []).join(' ');
+        } else {
+          auditLog.record({
+            category: 'authentication', action: 'activation.issued',
+            // `ctx.actor`: the subject the caller passed (#966).
+            actor: ctx.actor, target: result.username,
+            outcome: 'success',
+            summary: 'an activation link was issued for ' + result.username +
+                     ' as they were created',
+            detail: { expiresAt: issued.expiresAt }
+          });
+          answer.expiresAt = issued.expiresAt;
+          const mailed = this.mailedLink('activation', result.username,
+                                         issued.token, body, ctx.actor,
+                                         'the new user screen');
+          if (mailed && mailed.ok) {
+            answer.mailedTo = mailed.mailedTo;
+            credentialSaid = ' They have NO credential and an activation ' +
+              'link instead, valid until ' + issued.expiresAt + ', which was ' +
+              'MAILED to ' + mailed.mailedTo + ' and is not shown here.';
+          } else {
+            answer.activationUrl = '/portal/activate?user=' +
+                                   encodeURIComponent(result.username) +
+                                   '#token=' +
+                                   encodeURIComponent(issued.token);
+            if (mailed) {
+              answer.mailError = (mailed.errors || []).join(' ');
+            }
+            credentialSaid = (mailed ? ' THE LINK WAS NOT MAILED: ' +
+                answer.mailError : '') + ' They have NO credential and an ' +
+              'activation link instead, valid until ' + issued.expiresAt +
+              ' and shown once. They choose a password, a security key or ' +
+              'both at it; nothing about this account is decided until they ' +
+              'do.';
+          }
+        }
+        break;
+      }
+      // `none` sets nothing. Any other value is refused
+      // below.
+      case 'none':
+        break;
+      default:
+        answer.credentialError = 'Unknown credential option "' + credential +
+          '". The four are: none, password, generate, activation. Nothing ' +
+          'was set.';
+        break;
+    }
+    if (answer.credentialError) {
+      credentialSaid = ' THE PERSON EXISTS AND HAS NO CREDENTIAL: ' +
+        answer.credentialError + ' Set one from their row on Users rather ' +
+        'than creating them again — the name is taken now, by this entry.';
+    }
+    // THE ENTRY WITH ITS CREDENTIALS MASKED, AND MASKED HERE, LAST
+    // (2026-11-14, found by #444's port). `result.entry` is the entry as
+    // the directory holds it, so by now the credential step above has
+    // written to it: `userPassword` and `pwdHistory` for a password, and
+    // `stsActivationToken` for an activation link — a scrypt hash and a
+    // token's hash this answer carried until then. Masked with the one
+    // function every `GET /admin-api/ldap/*` answer uses, over the list
+    // in `models/directory/names.tsp`; masked after the credential step
+    // because a copy taken before it would still share the live entry.
+    // The value an administrator hands over is not on the entry and is
+    // untouched: a generated password stays in `password`, once, and an
+    // activation link in `activationUrl`.
+    answer.entry = result.entry
+      ? DirectorySecrets.withoutSecrets(result.entry) : result.entry;
+    log.debug("Leaving AdminActions.usersAction(). Created " + result.dn +
+              ".");
+    answer.message = result.dn + ' now exists in the directory' +
+      (result.invented
+        ? ', with the invented person behind that name written onto it — ' +
+          'so a credential issued ' +
+          'for ' + result.username + ' and an ldapsearch ' +
+          'for that entry say the same thing.'
+        : ', carrying ' + (answer.typed.length
+            ? 'the ' + answer.typed.length + ' attribute(s) you typed and ' +
+                                             'nothing else'
+            : 'no attributes at all beyond its object classes and its uid') +
+          '. Nothing was invented for it.') +
+      credentialSaid +
+      ' They will NOT appear in the table on the Users page until they ' +
+      'authenticate somewhere: that list is who this service has seen, and ' +
+      'the entry is what the directory HOLDS.';
+    log.debug("Leaving AdminActions.usersAction().");
+    return answer;
+  }
+
   /**
    * Performs a `/admin/users` action on a person: create, set a password or
    * mail address, issue an activation link, clear a second factor, disable or
@@ -4771,180 +6631,14 @@ class AdminActions {
                   // body's: no API caller can set it.
                   expectSubject: String(given.expectSubject || '') };
 
-    // AN ADMINISTRATOR UPGRADES A PERSON'S CLASSICAL PASSKEY (#939). The
-    // assertion and ML-DSA registration both run in the operator's browser;
-    // credentials.ts spends the proof before issuing the registration
-    // challenge and preserves the old key until that registration verifies.
     if (['begin-passkey-upgrade', 'prove-passkey-upgrade',
          'finish-passkey-upgrade', 'cancel-passkey-upgrade']
           .indexOf(action) >= 0) {
-      const who = String(body.user || body.username || '').trim();
-      if (!who) {
-        return this.refused('STS-ADMIN-0518', { ok: false,
-          errors: ['Name the person whose passkey is being upgraded.'] });
-      }
-      const authn = require('../authn/authn');
-      const webauthnPolicy = require('../authn/webauthn_policy');
-      const passkeyPolicy = require('../common/passkey_policy');
-      const rpId = ctx.base ? authn.rpIdOf(ctx.base) : '';
-      const audit = function (name, outcome, detail) {
-        auditLog.record({ category: 'authentication', action: name,
-          actor: ctx.actor, target: who, outcome: outcome,
-          summary: 'administrator ' + (outcome === 'success' ?
-            'advanced' : 'could not advance') + ' a passkey upgrade for ' +
-            who, detail: Object.assign({ username: who, via: ctx.via },
-                                       detail || {}) });
-      };
-      if (action === 'cancel-passkey-upgrade') {
-        const pending = credentials.pendingKeyUpgradeFor(who);
-        if (!pending || (body.upgradeId &&
-            String(body.upgradeId) !== String(pending.id))) {
-          return this.refused('STS-AUTHN-0454', { ok: false,
-            errors: ['There is no matching passkey upgrade in progress.'] });
-        }
-        credentials.abandonKeyEnrolment(who);
-        audit('admin.passkey.upgrade-cancelled', 'success', {});
-        return { ok: true, message: 'The pending passkey upgrade was cancelled.' };
-      }
-      if (action === 'begin-passkey-upgrade') {
-        const rpRefusal = ctx.base ? authn.rpIdProblem(ctx.base) : '';
-        if (rpRefusal) {
-          return this.refused('STS-AUTHN-0446', { ok: false,
-            errors: [rpRefusal] });
-        }
-        const begun = passkeyPolicy.withSelection(who, '', function () {
-          return credentials.beginKeyUpgrade(who,
-            String(body.credentialId || ''));
-        });
-        if (!begun.ok) {
-          audit('admin.passkey.upgrade-refused', 'failure',
-            { stage: 'begin', errors: begun.errors || [] });
-          return this.refusedBy('STS-AUTHN-0450', begun);
-        }
-        audit('admin.passkey.upgrade-started', 'success', {
-          stage: 'begin', mode: begun.mode, lane: begun.lane,
-          previousAlgorithm: begun.previousAlgorithm });
-        // THE ONE BUILDER OF AN ASSERTION'S OPTIONS (#1955 P7): its user
-        // verification, and the `appid` extension where the key upgraded is
-        // a permitted legacy U2F key — the two members this answer carries.
-        const proofOptions = webauthnPolicy.assertionOptions(rpId,
-          credentials.keysOf(who).filter(function (one) {
-            return String(one.credentialId) === String(begun.credentialId);
-          }));
-        return { ok: true, upgradeId: begun.upgradeId,
-          ceremony: { challenge: begun.challenge, rpId: rpId,
-            allow: begun.credentialId,
-            options: Object.assign({ userVerification:
-              proofOptions.userVerification },
-              proofOptions.appid ? { appid: proofOptions.appid } : {}) } };
-      }
-      let posted: any = null;
-      try {
-        posted = typeof body.credential === 'string'
-          ? JSON.parse(body.credential || 'null') : body.credential;
-      } catch (e) { posted = null; }
-      const upgradeId = String(body.upgradeId || '');
-      if (action === 'prove-passkey-upgrade') {
-        const checked = passkeyPolicy.withSelection(who, '', function () {
-          return credentials.proveKeyUpgrade(who, upgradeId, posted, {
-            origin: authn.expectedOriginFor(ctx.base, posted || {}),
-            rpId: rpId });
-        });
-        const self = this;
-        return Promise.resolve(checked).then(function (proven) {
-          if (!proven.ok) {
-            audit('admin.passkey.upgrade-refused', 'failure',
-              { stage: 'proof', errors: proven.errors || [] });
-            return self.refusedBy('STS-AUTHN-0455', proven);
-          }
-          const options = passkeyPolicy.withSelection(who, '', function () {
-            const pending = credentials.pendingKeyUpgradeFor(who);
-            return webauthnPolicy.upgradeCreationOptions(rpId,
-              pending ? pending.kind : '');
-          });
-          const display = passkeyPolicy.withSelection(who, '', function () {
-            return passkeyPolicy.displayNameFor(who, who);
-          });
-          const user = credentials.laneUser(who, display, proven.lane);
-          audit('admin.passkey.upgrade-proved', 'success',
-            { stage: 'proof', lane: proven.lane });
-          return { ok: true, ceremony: { challenge: proven.challenge,
-            rpId: rpId, user: { id: proven.userHandle, name: user.name,
-                                displayName: user.displayName },
-            exclude: proven.exclude, options: options } };
-        });
-      }
-      const self = this;
-      const finishing = passkeyPolicy.withSelection(who, '', function () {
-        return credentials.confirmKeyUpgrade(who, upgradeId, posted, {
-          origin: authn.expectedOriginFor(ctx.base, posted || {}), rpId: rpId });
-      });
-      return Promise.resolve(finishing).then(function (done) {
-        if (!done.ok) {
-          audit('admin.passkey.upgrade-refused', 'failure',
-            { stage: 'registration', errors: done.errors || [] });
-          return self.refusedBy('STS-AUTHN-0458', done);
-        }
-        const enrolled = credentials.keysOf(who).filter(function (one) {
-          return String(one.credentialId) === String(done.credentialId);
-        })[0] || null;
-        accountSignals.credentialChanged({ username: who,
-          credentialType: accountSignals.keyCredentialType(enrolled),
-          fido2Aaguid: String((enrolled && enrolled.aaguid) || ''),
-          friendlyName: String((enrolled && enrolled.label) || ''),
-          changeType: done.mode === 'replace' ? 'update' : 'create',
-          initiatingEntity: 'admin', via: 'admin passkey upgrade',
-          reasonAdmin: ctx.actor + ' upgraded a classical passkey for ' + who,
-          reasonUser: 'An administrator upgraded one of your passkeys.' });
-        audit('admin.passkey.upgraded', 'success', { stage: 'registration',
-          mode: done.mode, lane: done.lane,
-          previousAlgorithm: done.previousAlgorithm,
-          algorithm: done.algorithm });
-        return { ok: true, message: 'The passkey was upgraded.',
-          credentialId: done.credentialId, mode: done.mode,
-          previousAlgorithm: done.previousAlgorithm,
-          algorithm: done.algorithm, lane: done.lane };
-      });
+      return this.passkeyUpgradeAction(action, body, context, ctx);
     }
 
-    // DISABLE OR ENABLE AN ACCOUNT (2026-09-17, #36 follow-up). One call into
-    // `common/account_state.ts`, which writes the lock and — for a disable —
-    // ends everything the person holds through the global logout, so the
-    // console, the API and a SCIM `active: false` have the same consequence.
     if (action === 'disable' || action === 'enable') {
-      const { accountState } = this.deps;
-      const who = String(body.user || body.username || '').trim();
-      if (!who) {
-        log.debug("Leaving AdminActions.usersAction(). No person named.");
-        return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
-            'the person in `user`.'] });
-      }
-      const riscReason = String(body.riscReason || '');
-      if (riscReason && ['hijacking', 'bulk-account'].indexOf(riscReason) < 0) {
-        log.debug("Leaving AdminActions.usersAction(). Not a RISC reason.");
-        return this.refused('STS-ADMIN-0794', { ok: false, errors: ['"' +
-          riscReason + '" is not a reason RISC account-disabled carries; ' +
-          'it is hijacking or bulk-account (RISC 1.0 section 2.2), or ' +
-          'none.'] });
-      }
-      const answer = accountState.setDisabled(who, action === 'disable', {
-        actor: ctx.actor, via: ctx.via,
-        reason: String(body.reason || ''),
-        // RISC account-disabled's `reason` (#146): `hijacking` or
-        // `bulk-account`, or nothing — never invented.
-        riscReason: riscReason });
-      if (!answer.ok) {
-        log.debug("Leaving AdminActions.usersAction(). The " + action +
-                  " was refused.");
-        return this.refused(errorCodes.codeOf(answer) || 'STS-ADMIN-0793',
-                            { ok: false, errors: answer.errors ||
-                              ['The account could not be ' + action + 'd.'] });
-      }
-      log.debug("Leaving AdminActions.usersAction(). " + action + "d " + who +
-                ".");
-      return { ok: true, username: who, disabled: answer.disabled,
-               changed: answer.changed, ended: answer.ended || null,
-               message: answer.message };
+      return this.accountDisabledAction(action, body, context, ctx);
     }
 
     // THE PERSON DELETED (rcbj, 2026-11-16): the directory's one person
@@ -4954,29 +6648,9 @@ class AdminActions {
       return this.deletePersonAction(body, ctx);
     }
 
-    // ONE OF A PERSON'S ATTRIBUTES, SET, ADDED TO OR REMOVED FROM (#228).
-    // `ldap/person_editor.ts` decides everything — which attributes, what a
-    // value may be, the audit row — and the directory writes it; this names
-    // the three actions and the person. The same three the application
-    // editor offers, with `-attribute` on each because this resource's other
-    // actions are verbs about the PERSON.
     if (action === 'set-attribute' || action === 'add-attribute' ||
         action === 'remove-attribute') {
-      const { personEditor } = this.deps;
-      const who = String(body.user || body.username || '').trim();
-      if (!who) {
-        log.debug("Leaving AdminActions.usersAction(). No person named.");
-        return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
-            'the person in `user`.'] });
-      }
-      const result = personEditor.update(who, {
-        attribute: body.attribute,
-        mode: action.slice(0, action.indexOf('-')),
-        value: body.value
-      }, { actor: ctx.actor, via: ctx.via });
-      log.debug("Leaving AdminActions.usersAction(). " + action + " " +
-                (result.ok ? "ok." : "refused."));
-      return this.refusedBy('STS-ADMIN-0819', result);
+      return this.personAttributeAction(action, body, context, ctx);
     }
 
     // SEVERAL OF A PERSON'S ATTRIBUTES AT ONCE (2026-10-01), the Save of a
@@ -4993,49 +6667,14 @@ class AdminActions {
       return this.storedCertificateAction(action, body, ctx);
     }
 
-    // A MESSAGE-SIGNING CERTIFICATE (#521), issued to the person or revoked.
     if (action === 'issue-signing-certificate' ||
         action === 'revoke-signing-certificate') {
-      const who = String(body.user || body.username || '').trim();
-      if (!who) {
-        log.debug("Leaving AdminActions.usersAction(). No person named.");
-        return this.refused('STS-ADMIN-0518', { ok: false,
-          errors: ['Name the person in `user`.'] });
-      }
-      if (!require('../ldap/ldap_server').storedCertificatesOf('person',
-                                                               who)) {
-        log.debug("Leaving AdminActions.usersAction(). No entry.");
-        return this.refused('STS-ADMIN-0905', { ok: false,
-          errors: ['There is no person called "' + who + '" here, and ' +
-                   'issuing a certificate creates nobody.'] });
-      }
-      log.debug("Leaving AdminActions.usersAction(). A message-signing " +
-                "certificate.");
-      return this.signingCertificateAction(action, 'person', who, body);
+      return this.personSigningCertificateAction(action, body, context, ctx);
     }
 
-    // A TLS CLIENT CERTIFICATE, issued to the person from this realm's CA
-    // and mapped to them by the register. The subject is rebuilt from the
-    // entry. The same two names an application already has; this branch is
-    // the person's.
     if (action === 'issue-tls-client-certificate' ||
         action === 'revoke-tls-client-certificate') {
-      const who = String(body.user || body.username || '').trim();
-      if (!who) {
-        log.debug("Leaving AdminActions.usersAction(). No person named.");
-        return this.refused('STS-ADMIN-0939', { ok: false,
-          errors: ['Name the person in `user`.'] });
-      }
-      if (!require('../ldap/ldap_server').storedCertificatesOf('person',
-                                                               who)) {
-        log.debug("Leaving AdminActions.usersAction(). No entry.");
-        return this.refused('STS-ADMIN-0939', { ok: false,
-          errors: ['There is no person called "' + who + '" here, and ' +
-                   'issuing a certificate creates nobody.'] });
-      }
-      log.debug("Leaving AdminActions.usersAction(). A TLS client " +
-                "certificate.");
-      return this.tlsClientCertificateAction(action, who, body);
+      return this.personTlsCertificateAction(action, body, context, ctx);
     }
 
     // A FEDERATION LINK, MADE OR REMOVED BY AN ADMINISTRATOR (#109).
@@ -5051,1469 +6690,80 @@ class AdminActions {
       return credentialAnswer;
     }
 
-    // ISSUE AN ACTIVATION LINK (2026-09-06). How somebody provisioned through
-    // /admin-api, SCIM or an LDAP add comes to have a way in.
-    //
-    // **THE LINK IS RETURNED ONCE AND NEVER AGAIN**, like the bootstrap
-    // password and a client secret, because what is stored is a hash — this
-    // service cannot produce it a second time, only replace it. Issuing again
-    // invalidates the previous one, which is also how a link that expired or
-    // was never delivered is replaced.
-    //
-    // It is an ADMIN act rather than a self-service one, deliberately. Before
-    // #63 there was no mail channel, and a self-service "send me a link" form
-    // would have had to show the link on screen — handing any visitor an
-    // activation link for any unactivated account, an account takeover with a
-    // username as the only input. There is a mail channel now, and the
-    // administrator may send the link through it (`deliver: "mail"`); an
-    // unactivated account still has no self-service door, because until it
-    // is activated nobody has proved the address on it is theirs.
     if (action === 'issue-activation') {
-      const who = String(body.user || body.username || '').trim();
-      if (!who) {
-        log.debug("Leaving tokenAction(). No user was named.");
-        return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
-                                     'the person to issue an activation link ' +
-                                          'for.'] });
-      }
-      const issued = credentials.issueActivation(who);
-      if (!issued.ok) {
-        log.debug("Leaving tokenAction(). The activation link was refused.");
-        return this.refusedBy('STS-ADMIN-0519', issued);
-      }
-      auditLog.record({
-        category: 'authentication', action: 'activation.issued',
-        actor: ctx.actor, target: who, outcome: 'success',
-        summary: 'an activation link was issued for ' + who,
-        detail: { expiresAt: issued.expiresAt }
-      });
-      const mailed = this.mailedLink('activation', who, issued.token, body,
-                                     ctx.actor, 'the users page');
-      // AN ACTIVATION LINK FOR SOMEBODY WHO ALREADY EXISTS SETS THEIR
-      // CREDENTIALS (#235), as its peer issue-password-reset does, and says
-      // the same two RISC events: recovery-activated and
-      // account-credential-change-required. A person CREATED with an
-      // activation link (the `create` action) is a new account and sends
-      // nothing — RISC has no event for one appearing.
-      accountSignals.credentialChangeRequired({ username: who,
-        reasonAdmin: 'An administrator issued an activation link for ' +
-                     who + '.' });
-      accountSignals.recoveryActivated({ username: who,
-        mailed: !!(mailed && mailed.ok),
-        reasonAdmin: 'An administrator started account recovery for ' + who +
-                     ' with an activation link.' });
-      if (mailed && mailed.ok) {
-        log.debug("Leaving AdminActions.usersAction(). Mailed.");
-        return { ok: true, username: who, expiresAt: issued.expiresAt,
-                 mailedTo: mailed.mailedTo,
-                 message: 'An activation link for ' + who + ', valid until ' +
-                          issued.expiresAt + ', was MAILED to ' +
-                          mailed.mailedTo + ' and is not shown here. Issuing ' +
-                          'another invalidates it.' };
-      }
-      log.debug("Leaving AdminActions.usersAction().");
-      return { ok: true, username: who, expiresAt: issued.expiresAt,
-               mailError: mailed ? (mailed.errors || []).join(' ') : undefined,
-               // THE ONLY TIME THIS VALUE EXISTS OUTSIDE THE PERSON'S BROWSER.
-               activationUrl: '/portal/activate?user=' +
-                              encodeURIComponent(who) + '#token=' +
-                              encodeURIComponent(issued.token),
-               message: 'An activation link for ' + who + ' is valid until ' +
-                        issued.expiresAt +
-                        '. IT IS SHOWN ONCE — this service ' +
-                        'stores only a hash and cannot produce it again. ' +
-                        'Send it to them by whatever channel you already ' +
-                        'use; anybody who has it can complete the account ' +
-                        'setup, so treat it as the credential it is. Issuing ' +
-                        'another invalidates this one.' };
+      return this.issueActivationAction(action, body, context, ctx);
     }
 
-
-    // ---------------------------------------------------------------------
-    // THE TWO SECOND-FACTOR REMOVALS (2026-09-10). THEY WERE `POST /admin/mfa`.
-    //
-    // They are here rather than on a resource of their own because the buttons
-    // are here: the roster moved onto this page's columns and the per-person
-    // detail onto this page's drill-down, and an action resource whose page no
-    // longer exists is exactly the console/API drift rule 7 is written against.
-    //
-    // **THEY ARE NOT THE SAME ACT AND THE DIFFERENCE IS WHICH ONE CAN LOCK
-    // SOMEBODY OUT.** Clearing an authenticator app cannot: a one-time code is
-    // never a primary credential here, so it drops the account to one factor
-    // and never to none. Removing a KEY can — it may be the only credential on
-    // the account — which is why it goes through `credentials.removeKey()`
-    // rather than a write of its own: that function is where the last-way-in
-    // refusal lives, and an operator must not be able to do what the person
-    // themselves is stopped from doing.
-    //
-    // **THERE IS NO ENROL OF AN AUTHENTICATOR APP BESIDE THEM AND THERE
-    // CANNOT BE.** Enrolling one means being shown a shared secret, and an
-    // administrative door that handed one out would mint a working second
-    // factor for any account. A PASSKEY is the one exception since #945,
-    // and it is not that door: the ceremony runs in the administrator's own
-    // browser against an authenticator THEY hold and hand over, nothing
-    // secret is shown, the passkey policy must allow it (`adminEnrolment`,
-    // off by default), the key records who enrolled it and the person is
-    // told — `begin-passkey-enrolment` below. The person's own authenticator
-    // is still enrolled where the person is: `/portal`, or an activation
-    // link, which is itself a credential.
-    // ---------------------------------------------------------------------
     if (action === 'clear-totp') {
-      const who = String(body.user || body.username || '').trim();
-      if (!who) {
-        log.debug("Leaving AdminActions.usersAction(). No person named.");
-        return this.refused('STS-ADMIN-0518', { ok: false,
-                                                errors: ['Name the ' +
-                                     'person whose authenticator app is ' +
-                                          'being cleared.'] });
-      }
-      const unproved = this.evidenceRefusal(body);
-      if (unproved) {
-        log.debug("Leaving AdminActions.usersAction(). No evidence.");
-        return unproved;
-      }
-      const result = credentials.removeTotp(who);
-      // THE SESSIONS THE APP'S CODES SIGNED IN END (#722) — before the
-      // audit row below, which counts them.
-      const ended = result.ok
-        ? this.endFactorSessions(who, { kind: 'totp' }, ctx,
-                                 'the authenticator app')
-        : null;
-      auditLog.record({
-        category: 'authentication', action: 'admin.mfa.totp.cleared',
-        actor: ctx.actor, target: who, outcome: result.ok ? 'success' :
-                                                'failure',
-        summary: (result.ok ? 'cleared' : 'could not clear') +
-                 ' the authenticator app enrolment for ' + who,
-        detail: { username: who, via: ctx.via,
-                  evidence: this.evidenceOf(body),
-                  sessionsEnded: ended ? ended.sessionsEnded : undefined,
-                  errors: result.ok ? undefined : (result.errors || []) }
-      });
-      if (result.ok) {
-        accountSignals.credentialChanged({ username: who,
-          credentialType: accountSignals.TOTP_CREDENTIAL_TYPE,
-          changeType: 'delete', via: ctx.via,
-          reasonAdmin: 'An administrator cleared the authenticator app of ' +
-                       who + '.',
-          reasonUser: 'Your authenticator app was removed from your ' +
-                      'account.' });
-        log.info('admin: the authenticator app for "' + who +
-                 '" was cleared by ' +
-                 (ctx.actor || 'an unnamed caller') + ' (' + ctx.via + '). ' +
-                 'That account is down to one factor and they can enrol ' +
-                 'again from /portal/mfa.');
-      }
-      if (ended) {
-        result.sessionsEnded = ended.sessionsEnded;
-        result.message = 'The authenticator app of ' + who + ' is ' +
-          'cleared.' + this.sessionsEndedSentence(ended);
-      }
-      log.debug("Leaving AdminActions.usersAction(). clear-totp " +
-                (result.ok ? "ok." : "refused."));
-      return this.refusedBy('STS-ADMIN-0520', result);
+      return this.clearTotpAction(action, body, context, ctx);
     }
 
-    // ---------------------------------------------------------------------
-    // A ONE-TIME CODE TOKEN (HOTP, #1955 P4): `clear-totp`'s act for the
-    // other kind of code, under the same evidence rule and with the same
-    // session ending. A token imported from a vendor's file and lost with
-    // its YubiKey is better reported lost (Directory → Hardware tokens),
-    // which retires every credential on it; this clears the one.
-    // ---------------------------------------------------------------------
     if (action === 'clear-hotp') {
-      const who = String(body.user || body.username || '').trim();
-      if (!who) {
-        log.debug("Leaving AdminActions.usersAction(). No person named.");
-        return this.refused('STS-ADMIN-0518', { ok: false,
-          errors: ['Name the person whose one-time code token is being ' +
-                   'cleared.'] });
-      }
-      const unproved = this.evidenceRefusal(body);
-      if (unproved) {
-        log.debug("Leaving AdminActions.usersAction(). No evidence.");
-        return unproved;
-      }
-      const result = credentials.removeHotp(who);
-      const ended = result.ok
-        ? this.endFactorSessions(who, { kind: 'hotp' }, ctx,
-                                 'the one-time code token')
-        : null;
-      auditLog.record({
-        category: 'authentication', action: 'admin.mfa.hotp.cleared',
-        actor: ctx.actor, target: who,
-        outcome: result.ok ? 'success' : 'failure',
-        summary: (result.ok ? 'cleared' : 'could not clear') +
-                 ' the one-time code token of ' + who,
-        detail: { username: who, via: ctx.via,
-                  evidence: this.evidenceOf(body),
-                  sessionsEnded: ended ? ended.sessionsEnded : undefined,
-                  errors: result.ok ? undefined : (result.errors || []) }
-      });
-      if (result.ok) {
-        accountSignals.credentialChanged({ username: who,
-          credentialType: accountSignals.HOTP_CREDENTIAL_TYPE,
-          changeType: 'delete', via: ctx.via,
-          reasonAdmin: 'An administrator cleared the one-time code token ' +
-                       'of ' + who + '.',
-          reasonUser: 'Your one-time code token was removed from your ' +
-                      'account.' });
-        log.info('admin: the one-time code token of "' + who + '" was ' +
-                 'cleared by ' + (ctx.actor || 'an unnamed caller') + ' (' +
-                 ctx.via + ').');
-        result.sessionsEnded = ended ? ended.sessionsEnded : 0;
-        result.message = 'The one-time code token of ' + who + ' is ' +
-          'cleared.' + (ended ? this.sessionsEndedSentence(ended) : '');
-      }
-      log.debug("Leaving AdminActions.usersAction(). clear-hotp " +
-                (result.ok ? "ok." : "refused."));
-      return this.refusedBy('STS-ADMIN-0520', result);
+      return this.clearHotpAction(action, body, context, ctx);
     }
 
-    // ---------------------------------------------------------------------
-    // A YUBIKEY OTP (#1955 P5): the same act as clear-hotp. The AES key is
-    // held here, so clearing takes it off the entry and retires the public
-    // identity. A token lost with the key is better reported lost
-    // (Directory → Hardware tokens), which retires every credential on it.
-    // ---------------------------------------------------------------------
     if (action === 'clear-yubi') {
-      const who = String(body.user || body.username || '').trim();
-      if (!who) {
-        log.debug("Leaving AdminActions.usersAction(). No person named.");
-        return this.refused('STS-ADMIN-0518', { ok: false,
-          errors: ['Name the person whose YubiKey OTP is being cleared.'] });
-      }
-      const unproved = this.evidenceRefusal(body);
-      if (unproved) {
-        log.debug("Leaving AdminActions.usersAction(). No evidence.");
-        return unproved;
-      }
-      if (!credentials.yubiStatusOf(who)) {
-        log.debug("Leaving AdminActions.usersAction(). No YubiKey OTP.");
-        return this.refused('STS-YUBIOTP-0030', { ok: false,
-          errors: ['No YubiKey OTP is enrolled for ' + who + '.'] });
-      }
-      const result = credentials.removeYubiOtp(who);
-      const ended = result.ok
-        ? this.endFactorSessions(who, { kind: 'yubiotp' }, ctx,
-                                 'the YubiKey OTP')
-        : null;
-      auditLog.record({
-        category: 'authentication', action: 'admin.mfa.yubiotp.cleared',
-        actor: ctx.actor, target: who,
-        outcome: result.ok ? 'success' : 'failure',
-        summary: (result.ok ? 'cleared' : 'could not clear') +
-                 ' the YubiKey OTP of ' + who,
-        detail: { username: who, via: ctx.via,
-                  evidence: this.evidenceOf(body),
-                  sessionsEnded: ended ? ended.sessionsEnded : undefined,
-                  errors: result.ok ? undefined : (result.errors || []) }
-      });
-      if (result.ok) {
-        accountSignals.credentialChanged({ username: who,
-          credentialType: accountSignals.YUBIOTP_CREDENTIAL_TYPE,
-          changeType: 'delete', via: ctx.via,
-          reasonAdmin: 'An administrator cleared the YubiKey OTP of ' +
-                       who + '.',
-          reasonUser: 'Your YubiKey OTP was removed from your account.' });
-        log.info('admin: the YubiKey OTP of "' + who + '" was cleared by ' +
-                 (ctx.actor || 'an unnamed caller') + ' (' + ctx.via + ').');
-        result.sessionsEnded = ended ? ended.sessionsEnded : 0;
-        result.message = 'The YubiKey OTP of ' + who + ' is cleared.' +
-          (ended ? this.sessionsEndedSentence(ended) : '');
-      }
-      log.debug("Leaving AdminActions.usersAction(). clear-yubi " +
-                (result.ok ? "ok." : "refused."));
-      return this.refusedBy('STS-YUBIOTP-0010', result);
+      return this.clearYubiOtpAction(action, body, context, ctx);
     }
 
-    // ---------------------------------------------------------------------
-    // THE THIRD REMOVAL (2026-09-10), AND IT STOPPED BEING AN ISSUING CONTROL
-    // ON 2026-09-11.
-    //
-    // Clearing an authenticator app or a key takes a factor AWAY and that is
-    // all it does. Clearing the recovery codes used to do something else as
-    // well: it **re-armed the automatic issue**, because `ensureBackupCodes()`
-    // did nothing while a set existed, so the next second factor the person
-    // enrolled issued a new one. That was the whole path to a second set and it
-    // was deliberately an operator's act.
-    //
-    // **THAT PATH IS GONE AND SO IS THE ARGUMENT FOR IT BEING AN OPERATOR'S.**
-    // A person generates their own set from `/portal/mfa` now, as often as they
-    // like, because there is no way to SEE a set they already have — so a
-    // Replace control is the only answer to having lost one. This button is
-    // therefore a plain removal again: it takes the way back away and nothing
-    // re-arms.
-    //
-    // **IT IS KEPT BECAUSE THE OTHER REASON FOR IT NEVER WENT AWAY**: a set
-    // this process cannot read, or one an operator has reason to believe has
-    // been copied, is an operator's to remove — and unlike the person, an
-    // operator can do it without being shown ten new strings.
-    //
-    // **IT CANNOT LOCK ANYBODY OUT** — a recovery code is never a way in on its
-    // own, so the account keeps whatever it had. What it removes is the thing
-    // that stops a lost phone being final, which is why it is audited like the
-    // other two and why the button says so.
-    // ---------------------------------------------------------------------
     if (action === 'clear-backup-codes') {
-      const who = String(body.user || body.username || '').trim();
-      if (!who) {
-        log.debug("Leaving AdminActions.usersAction(). No person named.");
-        return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
-                                     'the person whose recovery codes are ' +
-                                          'being cleared.'] });
-      }
-      const unproved = this.evidenceRefusal(body);
-      if (unproved) {
-        log.debug("Leaving AdminActions.usersAction(). No evidence.");
-        return unproved;
-      }
-      const result = credentials.removeBackupCodes(who);
-      // THE SESSIONS A RECOVERY CODE SIGNED IN END (#722).
-      const ended = result.ok
-        ? this.endFactorSessions(who, { kind: 'backup-code' }, ctx,
-                                 'the recovery codes')
-        : null;
-      auditLog.record({
-        category: 'authentication', action: 'admin.mfa.backup-codes.cleared',
-        actor: ctx.actor, target: who, outcome: result.ok ? 'success' :
-                                                'failure',
-        summary: (result.ok ? 'cleared' : 'could not clear') +
-                 ' the recovery codes for ' + who,
-        detail: { username: who, via: ctx.via,
-                  evidence: this.evidenceOf(body),
-                  sessionsEnded: ended ? ended.sessionsEnded : undefined,
-                  errors: result.ok ? undefined : (result.errors || []) }
-      });
-      if (result.ok) {
-        accountSignals.recoveryInformationChanged({ username: who,
-          changeType: 'delete', initiatingEntity: 'admin', via: ctx.via,
-          reasonAdmin: 'An administrator cleared the recovery codes of ' + who +
-                       '.' });
-        log.info('admin: the recovery codes for "' + who +
-                 '" were cleared by ' +
-                 (ctx.actor || 'an unnamed caller') + ' (' + ctx.via + '). ' +
-                 'The next second factor they enrol issues a new set.');
-      }
-      if (ended) {
-        result.sessionsEnded = ended.sessionsEnded;
-        result.message = 'The recovery codes of ' + who + ' are cleared.' +
-          this.sessionsEndedSentence(ended);
-      }
-      log.debug("Leaving AdminActions.usersAction(). clear-backup-codes " +
-                (result.ok ? "ok." : "refused."));
-      return this.refusedBy('STS-ADMIN-0521', result);
+      return this.clearBackupCodesAction(action, body, context, ctx);
     }
 
-    // ---------------------------------------------------------------------
-    // THE EMAILED SECOND FACTOR, TURNED OFF (#64). The fourth removal, and
-    // like clearing an authenticator app it cannot lock anybody out: an
-    // emailed factor is a second factor, and the account keeps its first.
-    // There is no Turn On beside it: the opt-in is the person's (D8).
-    // ---------------------------------------------------------------------
     if (action === 'clear-email-factor') {
-      const who = String(body.user || body.username || '').trim();
-      if (!who) {
-        log.debug("Leaving AdminActions.usersAction(). No person named.");
-        return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
-                                     'the person whose emailed second ' +
-                                     'factor is being turned off.'] });
-      }
-      const unproved = this.evidenceRefusal(body);
-      if (unproved) {
-        log.debug("Leaving AdminActions.usersAction(). No evidence.");
-        return unproved;
-      }
-      const result = require('../common/mail_factor').clear(who, ctx.actor,
-        ctx.via, 'turned off by an administrator' + this.evidenceNote(body));
-      // THE SESSIONS THE EMAILED SECOND FACTOR SIGNED IN END (#722), and
-      // only when it was on: a person who had none has none to end.
-      const ended = result.ok && result.removed
-        ? this.endFactorSessions(who, { kind: 'email' }, ctx,
-                                 'the emailed second factor')
-        : null;
-      log.info('admin: the emailed second factor of "' + who + '" was ' +
-               (result.removed ? 'turned off' : 'already off') + ' by ' +
-               (ctx.actor || 'an unnamed caller') + ' (' + ctx.via + ').');
-      log.debug("Leaving AdminActions.usersAction(). clear-email-factor.");
-      return result.ok
-        ? { ok: true, removed: !!result.removed,
-            sessionsEnded: ended ? ended.sessionsEnded : 0,
-            message: result.removed
-              ? 'The emailed second factor of ' + who + ' is off. They ' +
-                'turn it on again at /portal/mfa.' +
-                this.sessionsEndedSentence(ended)
-              : who + ' had no emailed second factor.' }
-        : this.refused('STS-ADMIN-0814', { ok: false, errors: ['The ' +
-            'emailed second factor of ' + who + ' could not be turned ' +
-            'off.'] });
+      return this.clearEmailFactorAction(action, body, context, ctx);
     }
 
-    // ---------------------------------------------------------------------
-    // A PERSON'S ADDRESS, SET BY AN ADMINISTRATOR (#64). It is VERIFIED — an
-    // administrator is one of the trusted sources the ticket names — and the
-    // directory tells the former address it changed. Checked here for being
-    // an address this service could send to; the directory writes it.
-    // ---------------------------------------------------------------------
     if (action === 'set-mail') {
-      const who = String(body.user || body.username || '').trim();
-      const address = String(body.mail || '').trim();
-      if (!who) {
-        log.debug("Leaving AdminActions.usersAction(). No person named.");
-        return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
-                                     'the person whose address is being ' +
-                                     'set.'] });
-      }
-      const bad = address
-        ? require('../common/mail_transports').addressProblem(address)
-        : 'is empty';
-      if (bad) {
-        log.debug("Leaving AdminActions.usersAction(). Not an address.");
-        return this.refused('STS-ADMIN-0815', { ok: false, errors: ['"' +
-          address.slice(0, 80) + '" is not an address this service can ' +
-          'send to: it ' + bad + '.'] });
-      }
-      const dir = require('../common/mail').directory();
-      const self = this;
-      // writeAddress() is a promise (#644). Returning it from this
-      // synchronous function is what the management API already awaits.
-      return (async function () {
-        const written = dir && typeof dir.writeAddress === 'function'
-          ? await dir.writeAddress(who, address, 'admin') : null;
-        const ok = written === true || (written && written.ok === true);
-        auditLog.record({
-          category: 'admin', action: 'admin.mail.set',
-          actor: ctx.actor, target: who, outcome: ok ? 'success' : 'failure',
-          summary: (ok ? 'set' : 'could not set') + ' the address of ' + who,
-          detail: { username: who, via: ctx.via } });
-        log.debug("Leaving AdminActions.usersAction(). set-mail " +
-                  (ok ? "ok." : "refused."));
-        return ok
-          ? { ok: true, mail: address, verified: true,
-              message: 'The address of ' + who + ' is ' + address + ', and ' +
-                       'it is verified: an administrator set it.' }
-          : self.refused('STS-ADMIN-0816', { ok: false, errors: ['There is ' +
-              'no person called "' + who + '" in this realm, or the ' +
-              'directory would not write the address.'] });
-      })();
+      return this.setMailAction(action, body, context, ctx);
     }
 
-    // ---------------------------------------------------------------------
-    // A PERSON'S SIGN-IN NAMES (#644). An administrator stores an email
-    // live, unless it is already somebody else's address. The directory
-    // records that refusal on its own line; this answer marks 0909 and
-    // does not repeat the name. The directory is reached through the
-    // cache, so a call before it has loaded does not start a load.
-    // ---------------------------------------------------------------------
     if (action === 'set-pseudonyms') {
-      const who = String(body.user || body.username || '').trim();
-      const hasAdd = Object.prototype.hasOwnProperty.call(body, 'add');
-      const hasRemove = Object.prototype.hasOwnProperty.call(body,
-                                                              'remove');
-      const hasCancel = Object.prototype.hasOwnProperty.call(body,
-                                                              'cancelPending');
-      const picked = (hasAdd ? 1 : 0) + (hasRemove ? 1 : 0) +
-                     (hasCancel ? 1 : 0);
-      const add = String(body.add == null ? '' : body.add).trim();
-      const remove = String(body.remove == null ? '' : body.remove).trim();
-      const cancelText = String(body.cancelPending == null ? ''
-                                 : body.cancelPending).trim().toLowerCase();
-      const cancelYes = cancelText === 'true' || cancelText === 'on' ||
-                        cancelText === '1' || cancelText === 'yes';
-      if (!who || picked !== 1 || (hasAdd && !add) ||
-          (hasRemove && !remove) || (hasCancel && !cancelYes)) {
-        log.debug("Leaving AdminActions.usersAction(). A malformed " +
-                  "set-pseudonyms.");
-        return this.refused('STS-ADMIN-0908', { ok: false, errors: ['Name ' +
-          'the person and exactly one of add, remove or cancelPending.'] });
-      }
-      const op = hasAdd ? 'add' : (hasRemove ? 'remove' : 'cancel');
-      const value = hasAdd ? add : (hasRemove ? remove : '');
-      const cached = require.cache[require.resolve('../ldap/ldap_server')];
-      const dir = cached && cached.exports;
-      const self = this;
-      return (async function () {
-        const written = dir && typeof dir.writePseudonyms === 'function'
-          ? await dir.writePseudonyms(who, { op: op, value: value,
-                                             source: 'admin' })
-          : null;
-        const ok = !!(written && written.ok === true);
-        const names = ok && written.pseudonyms ? written.pseudonyms : [];
-        const email = value
-          ? require('../common/mail_transports').addressProblem(value) === ''
-          : false;
-        auditLog.record({
-          category: 'admin', action: 'admin.pseudonym.set',
-          actor: ctx.actor, target: who,
-          outcome: ok ? 'success' : 'failure',
-          summary: (ok ? 'changed' : 'could not change') +
-                   ' the sign-in names of ' + who,
-          detail: { username: who, via: ctx.via, op: op,
-                    length: names.length, email: email } });
-        log.debug("Leaving AdminActions.usersAction(). set-pseudonyms " +
-                  (ok ? "ok." : "refused."));
-        return ok
-          ? { ok: true, pseudonyms: names,
-              pending: written.pending === true ? null
-                                                : (written.pending || null),
-              message: 'The sign-in names of ' + who + ' were changed.' }
-          : self.refused('STS-ADMIN-0909', { ok: false, errors: ['There is ' +
-              'no person called "' + who + '" in this realm, or the ' +
-              'directory would not write the name.'] });
-      })();
+      return this.setPseudonymsAction(action, body, context, ctx);
     }
 
-    // A LANGUAGE OF A NAME, ADDRESS, PROFILE OR WEBSITE (#1328). One cell
-    // of stsLocalizedClaims. The directory is the claim-locales slot, not
-    // a second write of the attribute, so the caps and the tag check are
-    // the same door the portal uses. The value is not on the audit row.
     if (action === 'set-localized-claims') {
-      const who = String(body.user || body.username || '').trim();
-      if (!who) {
-        log.debug("Leaving AdminActions.usersAction(). A malformed " +
-                  "set-localized-claims.");
-        return this.refused('STS-ADMIN-1100', { ok: false, errors: [
-          'Name the person.'] });
-      }
-      const locales = require('../common/claim_locales');
-      const written = locales.writeCell(who, body);
-      const ok = !!(written && written.ok === true);
-      auditLog.record({
-        category: 'admin', action: 'admin.localized-claims.set',
-        actor: ctx.actor, target: who,
-        outcome: ok ? 'success' : 'failure',
-        summary: (ok ? 'changed' : 'could not change') +
-                 ' a language of ' + who,
-        detail: { username: who, via: ctx.via,
-                  claim: String(body.claim || ''),
-                  locale: String(body.locale || '') } });
-      log.debug("Leaving AdminActions.usersAction(). " +
-                "set-localized-claims " + (ok ? "ok." : "refused."));
-      if (ok) {
-        return { ok: true, claims: written.claims,
-                 offered: written.offered,
-                 message: 'The languages of ' + who + ' were changed.' };
-      }
-      const malformed = written && written.reason === 'malformed';
-      return this.refused(malformed ? 'STS-ADMIN-1100' : 'STS-ADMIN-1101',
-        { ok: false, errors: [(written && written.error) ||
-          'The directory would not write the language document.'] });
+      return this.setLocalizedClaimsAction(action, body, context, ctx);
     }
 
-    // ENTERPRISE EXTENSIONS SECTION 2.3 (#148): the account id a client
-    // knows this person by, sent to that client as the ID Token's `aud_sub`.
-    // An empty value removes it. Learned values arrive with Provider
-    // Commands (#151); this is the administrator's door.
     if (action === 'set-aud-sub') {
-      const who = String(body.user || body.username || '').trim();
-      const client = String(body.client || '').trim();
-      const value = String(body.value || '').trim();
-      if (!who || !client || /\s/.test(client) || value.length > 255 ||
-          /[\u0000-\u001f]/.test(value)) {
-        log.debug("Leaving AdminActions.usersAction(). A malformed aud_sub.");
-        return this.refused('STS-ADMIN-0817', { ok: false, errors: ['Name ' +
-          'the person and the client (a client_id, no spaces), and give an ' +
-          'aud_sub of at most 255 characters with no control characters — ' +
-          'or none, to remove it.'] });
-      }
-      const prefix = client + ' ';
-      const kept = credentials.audSubsOf(who).filter(function (v) {
-        return String(v).indexOf(prefix) !== 0;
-      });
-      const written = credentials.writeAudSubs(who, value
-        ? kept.concat([prefix + value]) : kept);
-      auditLog.record({
-        category: 'admin', action: 'admin.aud-sub.set',
-        actor: ctx.actor, target: who, outcome: written ? 'success'
-                                                        : 'failure',
-        summary: (written ? (value ? 'set' : 'removed') : 'could not set') +
-                 ' the aud_sub of ' + who + ' at ' + client,
-        detail: { username: who, client: client, via: ctx.via } });
-      log.debug("Leaving AdminActions.usersAction(). set-aud-sub " +
-                (written ? "ok." : "refused."));
-      return written
-        ? { ok: true, message: value ? 'The ID Tokens ' + client +
-            ' is issued for ' + who + ' carry aud_sub "' + value + '".'
-                                     : 'The aud_sub of ' + who + ' at ' +
-            client + ' was removed.' }
-        : this.refused('STS-ADMIN-0818', { ok: false, errors: ['There is ' +
-            'no person called "' + who + '" in this realm, or the directory ' +
-            'would not write the aud_sub.'] });
+      return this.setAudSubAction(action, body, context, ctx);
     }
 
     if (action === 'clear-key') {
-      const who = String(body.user || body.username || '').trim();
-      if (!who) {
-        log.debug("Leaving AdminActions.usersAction(). No person named.");
-        return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
-                                     'the person whose security key is being ' +
-                                          'removed.'] });
-      }
-      const unproved = this.evidenceRefusal(body);
-      if (unproved) {
-        log.debug("Leaving AdminActions.usersAction(). No evidence.");
-        return unproved;
-      }
-      // THROUGH `removeKey()` AND NOT A WRITE OF ITS OWN — see the header: that
-      // function carries the refusal that matters.
-      const going = credentials.keysOf(who).filter(function (one) {
-        return one.credentialId === String(body.credentialId || '');
-      })[0];
-      const result = credentials.removeKey(who, String(body.credentialId ||
-                                                       ''));
-      if (result.ok) {
-        accountSignals.credentialChanged({ username: who,
-          credentialType: accountSignals.keyCredentialType(going),
-          fido2Aaguid: String((going && going.aaguid) || ''),
-          changeType: 'delete', via: ctx.via,
-          friendlyName: going ? String(going.label || '') : '',
-          reasonAdmin: 'An administrator removed a passkey of ' + who +
-                       '.',
-          reasonUser: 'A security key was removed from your account.' });
-      }
-      // THE SESSIONS THAT KEY SIGNED IN END (#722) — as the first factor or
-      // as a step; every other session of theirs stays.
-      const ended = result.ok
-        ? this.endFactorSessions(who, { kind: 'webauthn',
-            credentialId: String(body.credentialId || '') }, ctx,
-            'a security key')
-        : null;
-      auditLog.record({
-        category: 'authentication', action: 'admin.mfa.key.cleared',
-        actor: ctx.actor, target: who, outcome: result.ok ? 'success' :
-                                                'failure',
-        summary: (result.ok ? 'removed' : 'could not remove') +
-                 ' a security key for ' + who,
-        detail: { evidence: this.evidenceOf(body), username: who, via: ctx.via,
-                  credentialId: String(body.credentialId || ''),
-                  sessionsEnded: ended ? ended.sessionsEnded : undefined,
-                  errors: result.ok ? undefined : (result.errors || []) }
-      });
-      if (ended) {
-        result.sessionsEnded = ended.sessionsEnded;
-        result.message = 'The security key is removed from ' + who + '.' +
-          this.sessionsEndedSentence(ended);
-      }
-      log.debug("Leaving AdminActions.usersAction(). clear-key " +
-                (result.ok ? "ok." : "refused."));
-      return this.refusedBy('STS-ADMIN-0522', result);
+      return this.clearKeyAction(action, body, context, ctx);
     }
 
-    // RENAMING SOMEBODY'S PASSKEY (#470, 2026-10-06; rcbj's decision D on
-    // the ticket). THROUGH `credentials.renameKey()`, the one writer the
-    // person's own `/portal/rename-key` also calls, so the two doors cannot
-    // disagree about what a name may be; an empty name restores the default.
-    // Audited, and no CAEP event: a name says nothing about what the key
-    // proves.
     if (action === 'rename-key') {
-      const who = String(body.user || body.username || '').trim();
-      if (!who) {
-        log.debug("Leaving AdminActions.usersAction(). No person named.");
-        return this.refused('STS-ADMIN-0849', { ok: false, errors: ['Name ' +
-          'the person whose passkey is being renamed.'] });
-      }
-      const result = credentials.renameKey(who,
-        String(body.credentialId || ''), String(body.label || ''));
-      auditLog.record({
-        category: 'authentication', action: 'admin.mfa.key.renamed',
-        actor: ctx.actor, target: who,
-        outcome: result.ok ? 'success' : 'failure',
-        summary: (result.ok ? 'renamed' : 'could not rename') +
-                 ' a passkey of ' + who,
-        detail: { username: who, via: ctx.via,
-                  credentialId: String(body.credentialId || ''),
-                  from: result.ok ? result.previous : undefined,
-                  to: result.ok ? result.label : undefined,
-                  errors: result.ok ? undefined : (result.errors || []) }
-      });
-      log.debug("Leaving AdminActions.usersAction(). rename-key " +
-                (result.ok ? "ok." : "refused."));
-      return result.ok
-        ? { ok: true, message: 'The passkey of ' + who + ' is now called "' +
-            result.label + '".', label: result.label }
-        : this.refusedBy('STS-ADMIN-0850', result);
+      return this.renameKeyAction(action, body, context, ctx);
     }
 
-    // A LEGACY FIDO U2F CREDENTIAL IMPORTED ONTO A PERSON (#1955 P7, rcbj's
-    // reversal of the issue's D5). THROUGH `credentials.importU2fKey()`,
-    // which checks the four values and writes through `addKey()`, the one
-    // writer — so the duplicate check, the cap and the registration rules of
-    // the person's passkey policy hold. Off until `webauthn.u2fAppIds` names
-    // the AppID (STS-AUTHN-0561). The importer is the caller, recorded on the
-    // key; audited, and no ceremony ran, so nothing about the key is
-    // attested — the console says so.
     if (action === 'import-u2f-key') {
-      const who = String(body.user || body.username || '').trim();
-      if (!who) {
-        log.debug("Leaving AdminActions.usersAction(). No person named.");
-        return this.refused('STS-ADMIN-0951', { ok: false, errors: ['Name ' +
-          'the person the U2F security key is imported for, in `user`.'] });
-      }
-      const admin: any = (context && (context as any).admin) || {};
-      const result = credentials.importU2fKey(who, {
-        keyHandle: body.keyHandle, publicKey: body.publicKey,
-        appId: body.appId, counter: body.counter, label: body.label
-      }, { importedBy: { username: String(admin.username || ctx.actor ||
-                                          'operator'),
-                         sub: String(admin.sub || ''), at: Date.now() } });
-      // A CREDENTIAL ADDED TO SOMEBODY BY AN ADMINISTRATOR IS TOLD (the #1955
-      // review): CAEP credential-change `create` and, through the same
-      // call, the person's own security notice by mail — as every other
-      // administrator's change to how somebody signs in is.
-      if (result.ok) {
-        accountSignals.credentialChanged({ username: who,
-          credentialType: 'fido-u2f', changeType: 'create',
-          friendlyName: String(body.label || ''), via: ctx.via,
-          initiatingEntity: 'admin',
-          reasonAdmin: 'An administrator imported a U2F security key for ' +
-                       who + '.',
-          reasonUser: 'A security key was added to your account by an ' +
-                      'administrator.' });
-      }
-      auditLog.record({
-        category: 'authentication', action: 'admin.mfa.key.imported',
-        actor: ctx.actor, target: who,
-        outcome: result.ok ? 'success' : 'failure',
-        summary: (result.ok ? 'imported' : 'could not import') +
-                 ' a U2F security key for ' + who,
-        detail: { username: who, via: ctx.via,
-                  appId: String(body.appId || '').slice(0, 200),
-                  credentialId: result.ok
-                    ? String(result.credentialId || '') : undefined,
-                  errors: result.ok ? undefined : (result.errors || []) }
-      });
-      log.debug("Leaving AdminActions.usersAction(). import-u2f-key " +
-                (result.ok ? "ok." : "refused."));
-      return result.ok
-        ? { ok: true, message: 'A U2F security key registered under ' +
-            String(body.appId || '') + ' is imported for ' + who + '. It ' +
-            'answers a second-factor step only.' }
-        // THE ERRORS AND THE CODE ONLY: the writer's `reason` is a member
-        // this operation's answer does not carry.
-        : this.refusedBy('STS-ADMIN-0952', this.deps.errorCodes.mark(
-            { ok: false, errors: (result.errors || []).slice() },
-            this.deps.errorCodes.codeOf(result) || 'STS-ADMIN-0952'));
+      return this.importU2fKeyAction(action, body, context, ctx);
     }
 
-    // ---------------------------------------------------------------------
-    // AN ADMINISTRATOR ENROLS A PASSKEY ON SOMEBODY'S BEHALF (#945, rule
-    // 3cv). Two acts, as the person's own enrolment is two steps: `begin`
-    // mints a challenge bound to this administrator, the person and the
-    // lane and answers the ceremony to run (`ceremony`); the console runs
-    // it in the ADMINISTRATOR'S browser — `navigator.credentials.create()`
-    // under the person's user handle, the realm's RP ID — and `finish`
-    // posts what the browser produced, verified exactly as the person's own
-    // registration is and written through the same writer, marked
-    // `enrolledBy`. rcbj's decision on the ticket: no import of a
-    // registration produced elsewhere, so there is no third act.
-    //
-    // The header above this block's siblings said there could be no enrol
-    // here, because "this console is not that browser". That was an
-    // argument about the PERSON'S authenticator, and it still holds: the
-    // administrator cannot touch it. What changed is the case: a key the
-    // organisation issues, which the administrator holds, registers in the
-    // administrator's browser and is handed over — and the person is told
-    // (CAEP and a security notice), the key says who enrolled it, and the
-    // passkey policy must allow it (`adminEnrolment`, off by default).
-    //
-    // THE ADMINISTRATOR IS THE TOKEN'S SUBJECT, never a body field: the API
-    // hands `admin` over from what its gate verified (`callerPersonOf()`),
-    // so an enrolment cannot be recorded against a name a caller chose.
-    // ---------------------------------------------------------------------
     if (action === 'begin-passkey-enrolment') {
-      const who = String(body.user || body.username || '').trim();
-      if (!who) {
-        log.debug("Leaving AdminActions.usersAction(). No person named.");
-        return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
-          'the person the passkey is for, in `user`.'] });
-      }
-      // A NAME NO PERSON CAN HAVE IS REFUSED BEFORE THE PENDING RECORD
-      // (the fuzz run on 7fc43a1de): it is keyed by the administrator and
-      // the person joined with a newline, and a finish spends it before
-      // anything else — so a NUL here was journalled into a store PostgreSQL
-      // cannot hold (STS-STORE-0063), and a newline could name another
-      // administrator's record.
-      if (/[\u0000-\u001f\u007f]/.test(who) || config.unstorableText(who)) {
-        log.debug("Leaving AdminActions.usersAction(). A name no person " +
-                  "holds.");
-        return this.refused('STS-AUTHN-0556', { ok: false, errors: ['The ' +
-          'person\'s name holds a control character or text that cannot ' +
-          'be stored, so no person has it. Nothing was started or spent.'] });
-      }
-      const authn = require('../authn/authn');
-      const webauthnPolicy = require('../authn/webauthn_policy');
-      const passkeyPolicy = require('../common/passkey_policy');
-      // THE SAME ADDRESS RULE THE PERSON'S OWN CEREMONY APPLIES: an RP ID
-      // that does not fit the address the console is on is refused before
-      // anybody touches a key, rather than replaced.
-      const rpRefusal = ctx.base ? authn.rpIdProblem(ctx.base) : '';
-      if (rpRefusal) {
-        log.debug("Leaving AdminActions.usersAction(). The RP ID does not " +
-                  "fit.");
-        return this.refused('STS-AUTHN-0446', { ok: false,
-                                                errors: [rpRefusal] });
-      }
-      // THE SWITCH BEFORE THE MISSING ADMINISTRATOR (#945).
-      // beginAdminKeyEnrolment() names the token's subject first
-      // (STS-AUTHN-0445), so an open call while adminEnrolment is off
-      // would never say so. This door asks the switch first — the order
-      // the operation describes — and uses that method's own sentence.
-      // The constant is not on the credentials module export.
-      passkeyPolicy.select(who, '');
-      let begun;
-      if (!passkeyPolicy.adminEnrolmentAllowed()) {
-        begun = this.refused('STS-AUTHN-0440', { ok: false,
-          reason: 'admin-enrolment',
-          errors: ['This person\'s passkey policy does not let an ' +
-            'administrator enrol a passkey for them (adminEnrolment ' +
-            'is off). Turn it on under Directory → Policies → ' +
-            'Passkeys, or have them create one themselves on their ' +
-            'account page.'] });
-      } else {
-        // `body.role` IS ACCEPTED AND IGNORED SINCE #1135: a key carries
-        // no role, so the old field a caller may still send asks nothing.
-        begun = credentials.beginAdminKeyEnrolment(who, context &&
-          (context as any).admin, {
-          kind: String(body.kind || ''),
-          lane: String(body.lane || '') });
-      }
-      if (!begun.ok) {
-        auditLog.record({
-          category: 'authentication', action: 'admin.passkey.enrolment-refused',
-          errorCode: errorCodes.codeOf(begun) || 'STS-AUTHN-0440',
-          actor: ctx.actor, target: who, outcome: 'failure',
-          summary: 'could not start enrolling a passkey for ' + who,
-          detail: { username: who, via: ctx.via, stage: 'begin',
-                    reason: begun.reason || '',
-                    errors: begun.errors || [] } });
-        log.debug("Leaving AdminActions.usersAction(). The begin was " +
-                  "refused.");
-        return this.refusedBy('STS-AUTHN-0440', begun);
-      }
-      const rpId = authn.rpIdOf(ctx.base);
-      // THE OPTIONS THE PERSON'S OWN CEREMONY IS ARMED WITH (the realm's
-      // attestation, user verification, resident key, hints, timeout), with
-      // THE ALGORITHMS THE PENDING RECORD CARRIES — the one call site
-      // `credentials.adminEnrolmentAlgorithms()` answered, and the list the
-      // finish is held to.
-      const options = webauthnPolicy.creationOptions(rpId, begun.kind,
-                                                     begun.lane, false);
-      options.algorithms = begun.algorithms.slice();
-      // THE NAME THE PROMPT SHOWS (#533): the person's, by the passkey
-      // policy's userDisplayName, the post-quantum lane's naming ML-DSA
-      // (#643) — the person's own prompt's name, on the administrator's
-      // screen.
-      const display = passkeyPolicy.withSelection(who, '', function () {
-        return passkeyPolicy.displayNameFor(who, who);
-      });
-      const user = credentials.laneUser(who, display, begun.lane);
-      auditLog.record({
-        category: 'authentication', action: 'admin.passkey.enrolment-started',
-        actor: ctx.actor, target: who, outcome: 'success',
-        summary: 'started enrolling a passkey for ' + who,
-        detail: { username: who, via: ctx.via,
-                  lane: begun.lane, kind: begun.kind || 'any',
-                  excluded: begun.exclude.length } });
-      log.info('admin: ' + (ctx.actor || 'an unnamed caller') + ' (' +
-               ctx.via + ') started enrolling a passkey for "' + who +
-               '".');
-      log.debug("Leaving AdminActions.usersAction(). begin-passkey-" +
-                "enrolment minted a challenge.");
-      return { ok: true, username: who, enrolmentId: begun.enrolmentId,
-               lane: begun.lane, kind: begun.kind,
-               expiresAt: begun.expiresAt,
-               // WHAT THE CONSOLE'S SCRIPT HANDS
-               // `navigator.credentials.create()`, every byte string as
-               // base64url: the challenge, the person's user handle and
-               // the keys excluded.
-               ceremony: { challenge: begun.challenge, rpId: rpId,
-                           user: { id: begun.userHandle, name: user.name,
-                                   displayName: user.displayName },
-                           exclude: begun.exclude.slice(),
-                           options: options },
-               message: 'A passkey enrolment for ' + who + ' is waiting ' +
-                        'for your authenticator until ' + begun.expiresAt +
-                        '.' };
+      return this.beginPasskeyEnrolmentAction(action, body, context, ctx);
     }
 
     if (action === 'finish-passkey-enrolment') {
-      const who = String(body.user || body.username || '').trim();
-      if (!who) {
-        log.debug("Leaving AdminActions.usersAction(). No person named.");
-        return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
-          'the person the passkey is for, in `user`.'] });
-      }
-      // A NAME NO PERSON CAN HAVE IS REFUSED BEFORE THE PENDING RECORD
-      // (the fuzz run on 7fc43a1de): it is keyed by the administrator and
-      // the person joined with a newline, and a finish spends it before
-      // anything else — so a NUL here was journalled into a store PostgreSQL
-      // cannot hold (STS-STORE-0063), and a newline could name another
-      // administrator's record.
-      if (/[\u0000-\u001f\u007f]/.test(who) || config.unstorableText(who)) {
-        log.debug("Leaving AdminActions.usersAction(). A name no person " +
-                  "holds.");
-        return this.refused('STS-AUTHN-0556', { ok: false, errors: ['The ' +
-          'person\'s name holds a control character or text that cannot ' +
-          'be stored, so no person has it. Nothing was started or spent.'] });
-      }
-      const admin = context && (context as any).admin;
-      let posted: any = null;
-      try {
-        posted = typeof body.credential === 'string'
-          ? JSON.parse(body.credential || 'null')
-          : (body.credential && typeof body.credential === 'object'
-            ? body.credential : null);
-      } catch (e) {
-        log.debug("Caught in AdminActions.usersAction(): " +
-                  ((e && e.message) || e));
-        // Not JSON: a hand-made request, answered below.
-        posted = null;
-      }
-      if (!posted || typeof posted !== 'object') {
-        // SPENT ALL THE SAME: a finish is single use whatever it carries.
-        const by = credentials.enrolledByOf(admin);
-        if (by) {
-          credentials.abandonAdminKeyEnrolment(by.username, who);
-        }
-        log.debug("Leaving AdminActions.usersAction(). No ceremony result.");
-        return this.refused('STS-AUTHN-0448', { ok: false, errors: ['No ' +
-          'ceremony result was sent: `credential` is the browser\'s ' +
-          'registration as JSON. A passkey is created by a browser, and ' +
-          'there is no form that can do it. Start again.'] });
-      }
-      const authn = require('../authn/authn');
-      const rpRefusal = ctx.base ? authn.rpIdProblem(ctx.base) : '';
-      if (rpRefusal) {
-        const by = credentials.enrolledByOf(admin);
-        if (by) {
-          credentials.abandonAdminKeyEnrolment(by.username, who);
-        }
-        log.debug("Leaving AdminActions.usersAction(). The RP ID does not " +
-                  "fit.");
-        return this.refused('STS-AUTHN-0446', { ok: false,
-                                                errors: [rpRefusal] });
-      }
-      const self = this;
-      log.debug("Leaving AdminActions.usersAction(). finish-passkey-" +
-                "enrolment answers when the verification settles.");
-      return credentials.confirmAdminKeyEnrolment(who, admin,
-        String(body.enrolmentId || ''), posted,
-        { origin: authn.expectedOriginFor(ctx.base, posted),
-          rpId: authn.rpIdOf(ctx.base) }).then(function (done) {
-        return self.adminKeyEnrolled(who, done, ctx);
-      }, function (e) {
-        log.debug("Caught in AdminActions.usersAction(): " +
-                  ((e && e.message) || e));
-        log.error(errorCodes.tag('STS-AUTHN-0447') + 'admin: finishing a ' +
-                  'passkey enrolment for ' + who + ' threw: ' +
-                  ((e && e.message) || e));
-        return self.refused('STS-AUTHN-0447', { ok: false, errors: ['The ' +
-          'passkey could not be registered. Start again.'] });
-      });
+      return this.finishPasskeyEnrolmentAction(action, body, context, ctx);
     }
 
-    // SET A PASSWORD ON SOMEBODY WHO IS ALREADY HERE (2026-09-06).
-    //
-    // **IT EXISTED IN PROSE BEFORE IT EXISTED IN CODE**, which is the reason it
-    // is here rather than only inside `create` below: `credentials.js` names
-    // `POST /admin-api/users/set-password` twice — in the sentence a refused
-    // sign-in gets, and in the product-mode bootstrap banner that tells an
-    // operator to change the generated password — and no such operation was
-    // ever written. Somebody following either instruction got a 404 naming an
-    // endpoint this service documents.
-    //
-    // It is `credentials.setPassword()`: hashed there, never here, and never
-    // written as an attribute — which is also why `userPassword` is refused
-    // by the attribute door on `create`. A GENERATED password sets `pwdReset`
-    // (#1446, ASVS 5.0.0 6.4.1): it may be used once, to choose another, and
-    // cannot become the long-term password. **ONE THE ADMINISTRATOR TYPED
-    // DOES TOO SINCE #2160** (ASVS 5.0.0 6.4.6, rcbj 2026-11-24), where
-    // passwords are verified: the administrator knows it, so it is a
-    // temporary password like a generated one (`typedPasswordIsTemporary()`
-    // says where, and why not for a service account). Typed passwords are
-    // still accepted. Neither signs the person out, which is what
-    // `reset-password` does
-    // besides the password. What it shares with that door, since #960, is
-    // the recovery note: a passkey holder's next password sign-in is held
-    // by `recoveryAssurance` until a passkey signs them in.
-    // `noteRecovery()` writes nothing when they hold no passkey or the row
-    // is `any`, and a failed write is already logged (STS-AUTHN-0382).
-    // Either way this action still answers that the password was set.
     if (action === 'set-password') {
-      const who = String(body.user || body.username || '').trim();
-      if (!who) {
-        log.debug("Leaving AdminActions.usersAction(). No user was named.");
-        return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
-            'the person whose password to set.'] });
-      }
-      const wanted = String(body.password || '');
-      const generate = this.truthy(body.generate);
-      if (!wanted && !generate) {
-        log.debug("Leaving AdminActions.usersAction(). No password.");
-        return this.refused('STS-ADMIN-0523', { ok: false, errors: ['Send ' +
-                                     '`password` with the password to set, ' +
-                                     'or `generate` to have one made up and ' +
-                                          'returned once.'] });
-      }
-      // A CONFIRMATION IS CHECKED WHERE ONE WAS SENT AND NOT REQUIRED. The
-      // console's form always sends it, because a mistyped password nobody can
-      // read back is a locked-out person; an API caller sending one value has
-      // nothing to mistype against.
-      if (!generate && body.passwordConfirm !== undefined &&
-          String(body.passwordConfirm) !== wanted) {
-        log.debug("Leaving AdminActions.usersAction(). The two passwords " +
-                  "differ.");
-        return this.refused('STS-ADMIN-0524', { ok: false, errors: ['The two ' +
-                                     'passwords do not match. Nothing was ' +
-                                          'changed.'] });
-      }
-      const password = generate ? credentials.generatePassword(who) : wanted;
-      const set = credentials.setPassword(who, password,
-                                          { generated: generate });
-      if (!set.ok) {
-        log.debug("Leaving AdminActions.usersAction(). The password was " +
-                  "refused.");
-        return this.refusedBy('STS-ADMIN-0525', set);
-      }
-      const temporary = generate || this.typedPasswordIsTemporary(who);
-      if (temporary) {
-        credentials.setPasswordResetRequired(who, true);
-      }
-      // A passkey holder's recovery, noted the way `reset-password` notes
-      // it (#960). False — no passkey, assurance `any`, or a write already
-      // logged — does not fail the action: the password is set either way.
-      credentials.noteRecovery(who, 'admin-password');
-      accountSignals.credentialChanged({ username: who,
-        credentialType: 'password', changeType: 'update', via: ctx.via,
-        reasonAdmin: 'An administrator set the password of ' + who + '.',
-        reasonUser: 'Your password was changed by an administrator.' });
-      auditLog.record({
-        category: 'authentication', action: 'password.set',
-        // THE SUBJECT THE CALLER PASSED (#966), which for this API is the
-        // verified token. The three create rows below record `ctx.actor` too.
-        actor: ctx.actor, target: who, outcome: 'success',
-        summary: 'a password was set for ' + who + ' by an administrator',
-        // NO PASSWORD AND NO HASH IN THE AUDIT ROW, generated or typed. The row
-        // records that it happened and by which door; the value existed in one
-        // response and in one log line's absence.
-        detail: { generated: generate, mustChange: temporary }
-      });
-      log.debug("Leaving AdminActions.usersAction().");
-      return { ok: true, username: who, generated: generate,
-               // ONLY WHERE IT WAS GENERATED. Echoing a password the caller
-               // already holds back to them buys nothing and puts it in a
-               // second place — a proxy log, a browser history, a test fixture.
-               password: generate ? password : undefined,
-               message: generate
-                 ? 'A password for ' + who + ' has been generated and set. ' +
-                   'IT IS SHOWN ONCE — this service stores a scrypt hash and ' +
-                   'cannot produce it again, only replace it. It must be ' +
-                   'changed at the next sign-in.'
-                 : 'The password for ' + who + ' is set. It is stored as a ' +
-                   'hash and cannot be shown again.' + (temporary
-                     ? ' It is a temporary password: they must choose ' +
-                       'their own at their next sign-in.'
-                     : '') };
+      return this.setPasswordAction(action, body, context, ctx);
     }
 
-    // THE PERSON AS AN LDIF FILE (2026-11-14), the application page's #546
-    // pattern on a person's page. `ldap/person_ldif.ts` decides what goes in
-    // and what comes out; this is the transport — the file answered as a
-    // named attachment the console saves (`files`) and as `ldif` for a
-    // script, and an import read from the console's file input (`file`, its
-    // name and text) or from `ldif` — and the Shared Signals an import of
-    // credentials owes, as every other door that gives a person one says
-    // (#145).
     if (action === 'export-ldif') {
-      const { personLdif } = this.deps;
-      const who = String(body.user || body.username || '').trim();
-      if (!who) {
-        log.debug("Leaving AdminActions.usersAction(). No person named.");
-        return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
-            'the person in `user`.'] });
-      }
-      const withCredentials = body.credentials === true ||
-        ['true', 'on', '1'].indexOf(String(body.credentials || '')
-          .toLowerCase()) >= 0;
-      const exported: any = personLdif.exportPerson(who,
-        { credentials: withCredentials, actor: ctx.actor });
-      if (!exported || exported.ok === false) {
-        log.debug("Leaving AdminActions.usersAction(). export-ldif refused.");
-        return exported;
-      }
-      log.debug("Leaving AdminActions.usersAction(). export-ldif.");
-      return { ok: true, changed: false, username: exported.username,
-               credentials: exported.credentials,
-               attributes: exported.attributes, leftOut: exported.leftOut,
-               ldif: exported.ldif,
-               message: '"' + exported.username + '" exported to ' +
-                        exported.fileName +
-                        (exported.credentials
-                          ? ', WITH their credential material, unencrypted.'
-                          : ', without credential material.'),
-               files: [{ name: exported.fileName, mime: 'text/plain',
-                         base64: Buffer.from(exported.ldif, 'utf8')
-                           .toString('base64') }] };
+      return this.exportLdifAction(action, body, context, ctx);
     }
+
     if (action === 'import-ldif') {
-      const { personLdif } = this.deps;
-      const given: any = body.file;
-      const file = given && typeof given === 'object'
-        ? String(given.text || '') : '';
-      const text = String(body.ldif || '').trim() ? String(body.ldif) : file;
-      const imported: any = personLdif.importPerson(text,
-        { actor: ctx.actor });
-      if (!imported || imported.ok === false) {
-        log.debug("Leaving AdminActions.usersAction(). import-ldif refused.");
-        return this.refusedBy('STS-LDAP-0216', imported || { ok: false,
-          errors: ['The import was refused.'] });
-      }
-      const who = imported.username;
-      const said = { username: who, changeType: 'create',
-                     initiatingEntity: 'admin', via: ctx.via,
-                     reasonAdmin: 'An administrator imported ' + who +
-                                  ' from an LDIF file, with credentials.',
-                     reasonUser: 'Your account was created with ' +
-                                 'credentials an administrator imported.' };
-      const kinds = imported.credentialKinds || [];
-      // ONE MAIL FOR THE IMPORT (#2163), a line per kind.
-      accountSignals.batch(function () {
-        if (kinds.indexOf('password') >= 0 ||
-            kinds.indexOf('app-passwords') >= 0) {
-          accountSignals.credentialChanged(Object.assign({},
-            said, { credentialType: 'password' }));
-        }
-        if (kinds.indexOf('totp') >= 0) {
-          accountSignals.credentialChanged(Object.assign({},
-            said, { credentialType: accountSignals.TOTP_CREDENTIAL_TYPE }));
-        }
-        if (kinds.indexOf('passkey') >= 0) {
-          accountSignals.credentialChanged(Object.assign({},
-            said,
-            { credentialType: accountSignals.keyCredentialType(null) }));
-        }
-        if (kinds.indexOf('certificate') >= 0) {
-          accountSignals.credentialChanged(Object.assign({},
-            said, { credentialType: 'x509' }));
-        }
-      });
-      log.debug("Leaving AdminActions.usersAction(). import-ldif.");
-      return { ok: true, changed: true, username: who, dn: imported.dn,
-               attributes: imported.attributes,
-               credentials: imported.credentials,
-               kerberosKeys: false,
-               message: '"' + who + '" was imported' +
-                        (imported.credentials.length
-                          ? ' with ' + imported.credentials.join(', ') +
-                            '. No Kerberos key is derived from a stored ' +
-                            'hash: set the password again for Kerberos.'
-                          : ', with no credential.') };
+      return this.importLdifAction(action, body, context, ctx);
     }
 
     if (action === 'create') {
-      if (!directoryWriter) {
-        log.debug("Leaving AdminActions.usersAction(). No directory is " +
-                  "loaded.");
-        return this.refused('STS-ADMIN-0501', { ok: false, errors: ['No LDAP ' +
-                                     'directory is loaded in this process, ' +
-                                     'so there is nowhere to put a person. ' +
-                                     'The rest of this page is unaffected — ' +
-                                     'it reports what this service has seen, ' +
-                                          'which does not come from the ' +
-                                          'directory.'] });
-      }
-      const username = String(body.username || body.user || '').trim();
-      // WHAT THE OPERATOR TYPED, AND WHETHER TO MAKE UP THE REST.
-      //
-      // **`invent` DEFAULTS TO TRUE AND THAT IS BACKWARDS COMPATIBILITY RATHER
-      // THAN A PREFERENCE.** Every caller that predates /admin/users/new — the
-      // list page's own row, `POST /admin-api/users/create`, a test — asked for
-      // a person and got the invented one, and the API's published description
-      // still promises it. The new page sends `invent=no` explicitly, which is
-      // the whole of how "no value is recorded" is expressed.
-      const typed = this.userFieldsFrom(body);
-      const invent = body.invent === undefined ? true :
-                     this.truthy(body.invent);
-      // A SERVICE ACCOUNT FROM THE START (#221): checked BEFORE the person
-      // exists, so a refused owner or destination leaves nobody behind as an
-      // ordinary person.
-      const asServiceAccount = this.truthy(body.serviceAccount);
-      // THE NAMED SERVICE-ACCOUNT POLICY A CREATE NAMES (#1240), a field
-      // like any other on the form: held only by a service account, naming
-      // one the realm holds, and the policy whose `requireOwner` the
-      // precheck below asks.
-      const typedReference = typed.stsServiceAccountPolicy;
-      const policyReference = Array.isArray(typedReference)
-        ? typedReference[0] : typedReference;
-      const referenceRefused = this.deps.serviceAccountPolicy.writeRefusal({
-        stsServiceAccount: asServiceAccount ? 'TRUE' : '',
-        stsServiceAccountPolicy: policyReference === undefined ? ''
-          : String(policyReference) });
-      if (referenceRefused) {
-        log.debug("Leaving AdminActions.usersAction(). The service-account " +
-                  "policy reference was refused before the create.");
-        return this.refusedBy(referenceRefused.code,
-          { ok: false, errors: [referenceRefused.message] });
-      }
-      if (asServiceAccount) {
-        const { serviceAccounts } = this.deps;
-        const precheck = serviceAccounts.check(
-          Object.assign({}, body, { policy: policyReference === undefined
-            ? '' : String(policyReference) }), '');
-        if (precheck.ok !== true) {
-          log.debug("Leaving AdminActions.usersAction(). The service " +
-                    "account was refused before the create.");
-          return this.refusedBy('STS-SVCACCT-0027', precheck);
-        }
-      }
-      const result = directoryWriter(username, {
-        origin: 'console',
-        note: String(body.note || '').trim() ||
-              'created by hand on the admin console rather than by ' +
-              'authenticating',
-        channel: 'console',
-        attributes: typed,
-        invent: invent,
-        // A SERVICE ACCOUNT IS NOT A PERSON BEING DESCRIBED (#396): the
-        // attribute policy's given name and address are not asked of it.
-        requiredExempt: asServiceAccount ? 'service account' : ''
-      });
-      if (!result.ok) {
-        log.debug("Leaving AdminActions.usersAction(). create refused.");
-        return this.refusedBy('STS-ADMIN-0526', result);
-      }
-      // ------------------------------------------------------------------
-      // AND THE CREDENTIAL, WHICH IS A SECOND ACT ON A PERSON WHO NOW EXISTS.
-      //
-      // **THE ORDER IS LOAD-BEARING AND SO IS THE FAILURE MODE.** A password
-      // can only be written onto an entry, so the entry has to be there first —
-      // and that means a create whose credential step fails has ALREADY put
-      // somebody in the directory. It is reported as a SUCCESS carrying a loud
-      // failure rather than as a failure, because answering `ok: false` would
-      // send an operator to press Create again and meet "that username is
-      // taken", which is the least informative true sentence available.
-      //
-      // Four modes and **`generate` is the default since 2026-09-12**, on this
-      // door and on the console's form alike. It was `none`, because that is
-      // what this door did before there were any modes and development checks
-      // no password; but a person created with nothing is, in product mode, a
-      // person who cannot sign in, and rcbj asked for the default to be a
-      // generated password drawn against the password policy and handed back
-      // ONCE. A caller that wants nobody holding anything sends `none`.
-      //
-      // **WHAT IT COSTS IS ONE SCRYPT HASH PER CREATE** — about 70ms on the one
-      // thread every socket is answered from — which is nothing for a person
-      // and five minutes for a bulk load of five thousand; the bulk-load job
-      // sends `none` for exactly that reason.
-      // ------------------------------------------------------------------
-      const credential = String(body.credential || DEFAULT_CREDENTIAL).trim() ||
-                         DEFAULT_CREDENTIAL;
-      const answer: Record<string, any> = { ok: true, dn: result.dn,
-                                            username: result.username,
-                       entry: result.entry, typed: result.typed || [],
-                       invented: !!result.invented, credential: credential };
-      let credentialSaid = '';
-      if (asServiceAccount) {
-        const { serviceAccounts } = this.deps;
-        const flagged = serviceAccounts.set(result.username, {
-          serviceAccount: true, owners: body.owners,
-          destination: body.destination, secretName: body.secretName });
-        answer.serviceAccount = !!flagged.ok;
-        if (!flagged.ok) {
-          // THE CREATE IS UNDONE (ASVS 5.0.0 2.3.3, #1590's smaller option).
-          // The precheck above passed, so this is the directory refusing the
-          // write. Kept, the entry would be an ORDINARY person under the
-          // name a service account was asked for: no owner, and the
-          // password policy and sign-in rules of a person. It is deleted
-          // through the same door a person's delete takes, before any
-          // credential is given to it, and the create is refused.
-          const why = ((flagged as any).errors || []).join(' ');
-          const ldap = require('../ldap/ldap_server');
-          // `undo`: nothing outside is told of a person who never stood —
-          // no RISC account-purged, no outbound SCIM delete, no audit row
-          // (the create's row and this refusal's call-log row are the pair).
-          const undone = ldap.deletePerson(result.dn, { undo: true,
-            door: ctx.via === 'api' ? 'POST /admin-api/users/create'
-                                    : 'the admin console' });
-          log.error(this.deps.errorCodes.tag('STS-SVCACCT-0069') +
-                    'admin: "' +
-                    result.username + '" was created and could not be made ' +
-                    'a service account (' + why + '); ' +
-                    (undone && undone.ok ? 'the entry was deleted again.'
-                      : 'the entry could NOT be deleted again.'));
-          log.debug("Leaving AdminActions.usersAction(). Service account " +
-                    "refused after the create; undone.");
-          return this.refused('STS-SVCACCT-0069', { ok: false, errors: [
-            (undone && undone.ok
-              ? 'Nobody was created: "' + result.username + '" could not be ' +
-                'made a service account (' + why + '), so the entry was ' +
-                'removed again.'
-              : '"' + result.username + '" was created and could not be ' +
-                'made a service account (' + why + '), and the entry could ' +
-                'not be removed again: delete it before creating it once ' +
-                'more.')] });
-        } else {
-          auditLog.record({
-            category: 'admin', action: 'admin.service-account.set',
-            // `ctx.actor`: the subject the caller passed (#966).
-            actor: ctx.actor, target: result.username,
-            outcome: 'success',
-            summary: result.username + ' was created as a service account',
-            detail: { owners: (((flagged as any).account || {}).owners ||
-                               []).map(function (one) {
-                        return one.dn;
-                      }),
-                      destination: String(body.destination || ''),
-                      via: ctx.via }
-          });
-        }
-      }
-      if (credential === 'password' || credential === 'generate') {
-        const generated = credential === 'generate';
-        if (!generated && String(body.password || '') === '') {
-          answer.credentialError = 'No password was sent, so none was set.';
-        } else if (!generated && body.passwordConfirm !== undefined &&
-                   String(body.passwordConfirm) !== String(body.password ||
-                                                           '')) {
-          answer.credentialError = 'The two passwords do not match, so none ' +
-                                   'was set.';
-        } else {
-          const password = generated ?
-                           credentials.generatePassword(result.username)
-                                     : String(body.password || '');
-          const set = credentials.setPassword(result.username, password,
-                                              { generated: generated });
-          if (!set.ok) {
-            answer.credentialError = (set.errors || []).join(' ');
-          } else {
-            auditLog.record({
-              category: 'authentication', action: 'password.set',
-              // `ctx.actor`: the subject the caller passed (#966).
-              actor: ctx.actor, target: result.username,
-              outcome: 'success',
-              summary: 'a password was set for ' + result.username +
-                       ' as they were created',
-              detail: { generated: generated,
-                        mustChange: generated
-                          ? mode.verifiesCredentials()
-                          : this.typedPasswordIsTemporary(result.username) }
-            });
-            // CAEP credential-change (#145): the person's first password.
-            accountSignals.credentialChanged({ username: result.username,
-              credentialType: 'password', changeType: 'create',
-              initiatingEntity: 'admin', via: ctx.via,
-              reasonAdmin: 'An administrator set a password for ' +
-                           result.username + ' as they were created.',
-              reasonUser: 'A password was set for your new account.' });
-            answer.passwordSet = true;
-            answer.generated = generated;
-            if (generated) {
-              // MUST BE CHANGED AT FIRST USE (#1446, ASVS 5.0.0 6.4.1), in
-              // product; development keeps it, as every fixture signs in with it.
-              if (mode.verifiesCredentials()) {
-                credentials.setPasswordResetRequired(result.username, true);
-              }
-              // THE ONLY TIME THIS VALUE EXISTS OUTSIDE THE HASH.
-              answer.password = password;
-              credentialSaid = ' A password has been GENERATED for them and ' +
-                'is shown once: this service stores a scrypt hash and cannot ' +
-                'produce it again, only replace it.';
-            } else {
-              credentialSaid = ' The password you typed is set, stored as a ' +
-                'scrypt hash, and cannot be shown again by anybody including ' +
-                'this console.';
-              // A TYPED ONE IS TEMPORARY TOO (#2160, ASVS 5.0.0 6.4.6),
-              // where passwords are verified: the administrator knows it.
-              if (this.typedPasswordIsTemporary(result.username)) {
-                credentials.setPasswordResetRequired(result.username, true);
-                credentialSaid += ' It is a temporary password: they must ' +
-                  'choose their own at their next sign-in.';
-              }
-            }
-          }
-        }
-      } else if (credential === 'activation') {
-        const issued = credentials.issueActivation(result.username);
-        if (!issued.ok) {
-          answer.credentialError = (issued.errors || []).join(' ');
-        } else {
-          auditLog.record({
-            category: 'authentication', action: 'activation.issued',
-            // `ctx.actor`: the subject the caller passed (#966).
-            actor: ctx.actor, target: result.username,
-            outcome: 'success',
-            summary: 'an activation link was issued for ' + result.username +
-                     ' as they were created',
-            detail: { expiresAt: issued.expiresAt }
-          });
-          answer.expiresAt = issued.expiresAt;
-          const mailed = this.mailedLink('activation', result.username,
-                                         issued.token, body, ctx.actor,
-                                         'the new user screen');
-          if (mailed && mailed.ok) {
-            answer.mailedTo = mailed.mailedTo;
-            credentialSaid = ' They have NO credential and an activation ' +
-              'link instead, valid until ' + issued.expiresAt + ', which was ' +
-              'MAILED to ' + mailed.mailedTo + ' and is not shown here.';
-          } else {
-            answer.activationUrl = '/portal/activate?user=' +
-                                   encodeURIComponent(result.username) +
-                                   '#token=' +
-                                   encodeURIComponent(issued.token);
-            if (mailed) {
-              answer.mailError = (mailed.errors || []).join(' ');
-            }
-            credentialSaid = (mailed ? ' THE LINK WAS NOT MAILED: ' +
-                answer.mailError : '') + ' They have NO credential and an ' +
-              'activation link instead, valid until ' + issued.expiresAt +
-              ' and shown once. They choose a password, a security key or ' +
-              'both at it; nothing about this account is decided until they ' +
-              'do.';
-          }
-        }
-      } else if (credential !== 'none') {
-        answer.credentialError = 'Unknown credential option "' + credential +
-          '". The four are: none, password, generate, activation. Nothing ' +
-          'was set.';
-      }
-      if (answer.credentialError) {
-        credentialSaid = ' THE PERSON EXISTS AND HAS NO CREDENTIAL: ' +
-          answer.credentialError + ' Set one from their row on Users rather ' +
-          'than creating them again — the name is taken now, by this entry.';
-      }
-      // THE ENTRY WITH ITS CREDENTIALS MASKED, AND MASKED HERE, LAST
-      // (2026-11-14, found by #444's port). `result.entry` is the entry as
-      // the directory holds it, so by now the credential step above has
-      // written to it: `userPassword` and `pwdHistory` for a password, and
-      // `stsActivationToken` for an activation link — a scrypt hash and a
-      // token's hash this answer carried until then. Masked with the one
-      // function every `GET /admin-api/ldap/*` answer uses, over the list
-      // in `models/directory/names.tsp`; masked after the credential step
-      // because a copy taken before it would still share the live entry.
-      // The value an administrator hands over is not on the entry and is
-      // untouched: a generated password stays in `password`, once, and an
-      // activation link in `activationUrl`.
-      answer.entry = result.entry
-        ? DirectorySecrets.withoutSecrets(result.entry) : result.entry;
-      log.debug("Leaving AdminActions.usersAction(). Created " + result.dn +
-                ".");
-      answer.message = result.dn + ' now exists in the directory' +
-        (result.invented
-          ? ', with the invented person behind that name written onto it — ' +
-            'so a credential issued ' +
-            'for ' + result.username + ' and an ldapsearch ' +
-            'for that entry say the same thing.'
-          : ', carrying ' + (answer.typed.length
-              ? 'the ' + answer.typed.length + ' attribute(s) you typed and ' +
-                                               'nothing else'
-              : 'no attributes at all beyond its object classes and its uid') +
-            '. Nothing was invented for it.') +
-        credentialSaid +
-        ' They will NOT appear in the table on the Users page until they ' +
-        'authenticate somewhere: that list is who this service has seen, and ' +
-        'the entry is what the directory HOLDS.';
-      log.debug("Leaving AdminActions.usersAction().");
-      return answer;
+      return this.createPersonAction(action, body, context, ctx);
     }
 
     log.debug("Leaving AdminActions.usersAction(). Unknown action.");
@@ -7909,26 +8159,31 @@ class AdminActions {
     }
     const policy = String(result.policy || '');
     let message;
-    if (action === 'fga-enable') {
-      message = 'Fine-grained authorization is enforced on "' + identifier +
-        '": every authorization detail of its types, and every AuthZEN ' +
-        'evaluation about it, is decided by its policy "' + policy +
-        '" from the next request.' + AdminActions.pepGrantSentence(
-          result.peps);
-    } else if (action === 'fga-disable') {
-      message = 'Fine-grained authorization is no longer enforced on "' +
-        identifier + '". Its policy is kept as it is.';
-    } else if (action === 'fga-create-policy') {
-      message = result.created
-        ? 'Created "' + policy + '", the fine-grained authorization ' +
-          'policy of "' + identifier + '", from the fga-default template.'
-        : '"' + identifier + '" already has its policy "' + policy + '".';
-    } else {
-      message = 'The policy "' + policy + '" of "' + identifier + '" was ' +
-        'reset to the fga-default template: one rule permitting every ' +
-        'detail.' + (result.enforced
-          ? ' It is enforced, so every detail of its types is permitted ' +
-            'until that rule is narrowed.' : '');
+    switch (action) {
+      case 'fga-enable':
+        message = 'Fine-grained authorization is enforced on "' + identifier +
+          '": every authorization detail of its types, and every AuthZEN ' +
+          'evaluation about it, is decided by its policy "' + policy +
+          '" from the next request.' + AdminActions.pepGrantSentence(
+            result.peps);
+        break;
+      case 'fga-disable':
+        message = 'Fine-grained authorization is no longer enforced on "' +
+          identifier + '". Its policy is kept as it is.';
+        break;
+      case 'fga-create-policy':
+        message = result.created
+          ? 'Created "' + policy + '", the fine-grained authorization ' +
+            'policy of "' + identifier + '", from the fga-default template.'
+          : '"' + identifier + '" already has its policy "' + policy + '".';
+        break;
+      default:
+        message = 'The policy "' + policy + '" of "' + identifier + '" was ' +
+          'reset to the fga-default template: one rule permitting every ' +
+          'detail.' + (result.enforced
+            ? ' It is enforced, so every detail of its types is permitted ' +
+              'until that rule is narrowed.' : '');
+        break;
     }
     log.debug("Leaving AdminActions.fgaAction().");
     return { ok: true, application: identifier, policy: policy,
@@ -9060,27 +9315,37 @@ class AdminActions {
       const fields = (entry && entry.fields) || {};
       const asked = String(body.secret || '').trim();
       let value = '';
-      if (entry && asked === 'registration-access-token') {
-        value = String([].concat(fields.appRegistrationAccessToken || [])[0] ||
-                       '');
-      } else if (entry && asked !== 'didPrivateKeys' &&
-                 // A WITHHELD credential (a secret destination's, #221 P3)
-                 // is sealed too and is never revealed: it leaves this
-                 // service only on the wire to its own secrets manager.
-                 (applications.WITHHELD_FIELDS || []).indexOf(asked) < 0 &&
-                 (applications.SEALED_FIELDS || []).indexOf(asked) >= 0) {
-        // A SEALED CREDENTIAL BY ITS ATTRIBUTE (#446): an RFC 7523 or RFC
-        // 7522 signing key an operator collects to sign the assertions,
-        // GNAP's shared key or macaroon root key. The registry opens it; the
-        // answers that list the application never carry it. A DID's private
-        // keys are handed over when they are generated, and only then.
-        value = String([].concat(fields[asked] || [])[0] || '');
-      } else if (entry && asked) {
-        applications.clientSecretRecordsOf(fields).forEach(function (rec) {
-          if (rec.id === asked) {
-            value = String(rec.secret || '');
+      // `entry && asked` is the string only when both are present, so a
+      // missing entry matches no case. `didPrivateKeys` is not sealed
+      // here, so it falls through to the secret scan.
+      switch (entry && asked) {
+        case 'registration-access-token':
+          value = String([].concat(
+            fields.appRegistrationAccessToken || [])[0] || '');
+          break;
+        default:
+          if (entry && asked !== 'didPrivateKeys' &&
+              // A WITHHELD credential (a secret destination's, #221 P3)
+              // is sealed too and is never revealed: it leaves this
+              // service only on the wire to its own secrets manager.
+              (applications.WITHHELD_FIELDS || []).indexOf(asked) < 0 &&
+              (applications.SEALED_FIELDS || []).indexOf(asked) >= 0) {
+            // A SEALED CREDENTIAL BY ITS ATTRIBUTE (#446): an RFC 7523
+            // or RFC 7522 signing key an operator collects to sign the
+            // assertions, GNAP's shared key or macaroon root key. The
+            // registry opens it; the answers that list the application
+            // never carry it. A DID's private keys are handed over when
+            // they are generated, and only then.
+            value = String([].concat(fields[asked] || [])[0] || '');
+          } else if (entry && asked) {
+            applications.clientSecretRecordsOf(fields).forEach(
+              function (rec) {
+                if (rec.id === asked) {
+                  value = String(rec.secret || '');
+                }
+              });
           }
-        });
+          break;
       }
       if (!value) {
         log.debug("Leaving AdminActions.applicationsAction(). reveal-secret " +
@@ -13347,19 +13612,28 @@ class AdminActions {
       }
       const raw = body.value === undefined ? '' : String(body.value);
       const changes: Record<string, any> = {};
-      if (field === 'selectors') {
-        changes.selectors = this.spiffeCommaList(raw)
-          .map(spiffeRegistry.parseSelector).filter(Boolean);
-      } else if (field === 'dnsNames' || field === 'federatesWith') {
-        changes[field] = this.spiffeCommaList(raw);
-      } else if (field === 'x509SvidTtl' || field === 'jwtSvidTtl' ||
-                 field === 'expiresAt') {
-        changes[field] = parseInt(raw, 10) || 0;
-      } else if (field === 'admin' || field === 'downstream' ||
-                 field === 'storeSvid') {
-        changes[field] = /^(1|true|yes|on)$/i.test(raw.trim());
-      } else {
-        changes[field] = raw.trim();
+      switch (field) {
+        case 'selectors':
+          changes.selectors = this.spiffeCommaList(raw)
+            .map(spiffeRegistry.parseSelector).filter(Boolean);
+          break;
+        case 'dnsNames':
+        case 'federatesWith':
+          changes[field] = this.spiffeCommaList(raw);
+          break;
+        case 'x509SvidTtl':
+        case 'jwtSvidTtl':
+        case 'expiresAt':
+          changes[field] = parseInt(raw, 10) || 0;
+          break;
+        case 'admin':
+        case 'downstream':
+        case 'storeSvid':
+          changes[field] = /^(1|true|yes|on)$/i.test(raw.trim());
+          break;
+        default:
+          changes[field] = raw.trim();
+          break;
       }
       const result = spiffeRegistry.updateEntry(id, changes, trustDomain, '');
       log.debug("Leaving AdminActions.spiffeEntriesAction(). update " +
@@ -14158,45 +14432,54 @@ class AdminActions {
     const ctx = { actor: String((context || {}).actor || ''),
                   via: String((context || {}).via || 'console') };
     let result;
-    if (action === 'create-service') {
-      result = krb5PersonKeys.createServicePrincipal(asked.spn, ctx);
-    } else if (action === 'rotate-service') {
-      result = krb5PersonKeys.rotateServicePrincipal(asked.spn, ctx);
-    } else if (action === 'delete-service') {
-      result = krb5PersonKeys.deleteServicePrincipal(asked.spn, ctx);
-    } else if (action === 'clear-person-keys') {
-      result = krb5PersonKeys.clearPersonKeys(asked.username, ctx);
-    } else if (action === 'drop-previous-service-keys') {
-      result = krb5PersonKeys.dropPreviousServiceKeys(asked.spn, ctx);
-    } else if (action === 'drop-previous-person-keys') {
-      result = krb5PersonKeys.dropPreviousPersonKeys(asked.username, ctx);
-    } else if (action === 'rotate-krbtgt' ||
-               action === 'rotate-krbtgt-invalidate') {
-      result = this.deps.krbtgtRotation().requestRotation(realms.currentId(),
-        { invalidate: action === 'rotate-krbtgt-invalidate',
-          confirm: asked.confirm, requestedBy: ctx.actor, via: ctx.via,
-          channel: ctx.via === 'api' ? 'api' : 'console' });
-    } else if (action === 'reset-person-keytab') {
-      // A PROMISE, and the one action here that answers one: both callers
-      // resolve whatever this returns.
-      log.debug("Leaving AdminActions.kerberosPrincipalsAction(). " +
-                "Asynchronous.");
-      return this.resetPersonKeytab(asked, ctx).then(function (answer) {
-        if (answer && answer.ok) {
-          answer.trustRealm = realms.currentId();
-        }
-        return self.refusedBy('STS-ADMIN-0602', answer);
-      });
-    } else {
-      // THE HOUSE SENTENCE, which `tests/protocol/sts_admin_api_operations.js`
-      // and `tests/protocol/admin_api.js` both READ.
-      log.debug("Leaving AdminActions.kerberosPrincipalsAction(). Unknown " +
-                "action.");
-      return this.refused('STS-ADMIN-0602', { ok: false,
-                                              errors: ['Unknown action "' +
-        action + '". There are ' +
-        numberWord(KERBEROS_PRINCIPAL_ACTIONS.length) +
-        ': ' + KERBEROS_PRINCIPAL_ACTIONS.join(', ') + '.'] });
+    switch (action) {
+      case 'create-service':
+        result = krb5PersonKeys.createServicePrincipal(asked.spn, ctx);
+        break;
+      case 'rotate-service':
+        result = krb5PersonKeys.rotateServicePrincipal(asked.spn, ctx);
+        break;
+      case 'delete-service':
+        result = krb5PersonKeys.deleteServicePrincipal(asked.spn, ctx);
+        break;
+      case 'clear-person-keys':
+        result = krb5PersonKeys.clearPersonKeys(asked.username, ctx);
+        break;
+      case 'drop-previous-service-keys':
+        result = krb5PersonKeys.dropPreviousServiceKeys(asked.spn, ctx);
+        break;
+      case 'drop-previous-person-keys':
+        result = krb5PersonKeys.dropPreviousPersonKeys(asked.username, ctx);
+        break;
+      case 'rotate-krbtgt':
+      case 'rotate-krbtgt-invalidate':
+        result = this.deps.krbtgtRotation().requestRotation(realms.currentId(),
+          { invalidate: action === 'rotate-krbtgt-invalidate',
+            confirm: asked.confirm, requestedBy: ctx.actor, via: ctx.via,
+            channel: ctx.via === 'api' ? 'api' : 'console' });
+        break;
+      case 'reset-person-keytab':
+        // A PROMISE, and the one action here that answers one: both callers
+        // resolve whatever this returns.
+        log.debug("Leaving AdminActions.kerberosPrincipalsAction(). " +
+                  "Asynchronous.");
+        return this.resetPersonKeytab(asked, ctx).then(function (answer) {
+          if (answer && answer.ok) {
+            answer.trustRealm = realms.currentId();
+          }
+          return self.refusedBy('STS-ADMIN-0602', answer);
+        });
+      default:
+        // THE HOUSE SENTENCE, which
+        // `tests/protocol/sts_admin_api_operations.js`
+        // and `tests/protocol/admin_api.js` both READ.
+        log.debug("Leaving AdminActions.kerberosPrincipalsAction(). Unknown " +
+                  "action.");
+        return this.refused('STS-ADMIN-0602', { ok: false,
+                                                errors: ['Unknown action "' +
+          action + '". There are ' +
+          numberWord(KERBEROS_PRINCIPAL_ACTIONS.length) +
+          ': ' + KERBEROS_PRINCIPAL_ACTIONS.join(', ') + '.'] });
     }
     if (result && typeof result.then === 'function') {
       // A GUARDED DROP (#2503) answers once the store has decided its write,
@@ -14358,65 +14641,76 @@ class AdminActions {
     }
     let result;
     let detail = '';
-    if (action === 'add') {
-      result = trusts.add(this.trustInput(asked, null));
-      detail = 'added a trust with ' + partner;
-    } else if (action === 'update') {
-      const input = this.trustInput(asked, existing);
-      delete input.partnerRealm;
-      result = trusts.update(partner, input);
-      detail = 'changed the trust with ' + partner;
-    } else if (action === 'enable' || action === 'disable') {
-      result = trusts.setEnabled(partner, action === 'enable');
-      detail = (action === 'enable' ? 'enabled' : 'disabled') +
-               ' the trust with ' + partner;
-    } else if (action === 'rotate-key') {
-      const source = String(asked.keySource || (asked.password ? 'password' :
-                                                ''));
-      result = trusts.rotateKey(partner, {
-        side: asked.side, mirror: asked.mirror,
-        password: source === 'password' ? String(asked.password || '') :
-          undefined,
-        generate: source === 'generate'
-      });
-      detail = 'rotated the ' + ((result && result.rotated) || []).join(' and ') +
-               ' key(s) of the trust with ' + partner +
-               (result && result.there ? ', on both realms' : '');
-    } else if (action === 'remove') {
-      if (String(asked.confirm || '') !== partner) {
-        log.debug("Leaving AdminActions.kerberosTrustsAction(). Not " +
-                  "confirmed.");
-        return this.refused('STS-ADMIN-0860', { ok: false, errors: [
-          'Removing a trust takes its keys with it, so it is confirmed by ' +
-          'typing the partner realm, ' + partner + ', into confirm.'] });
+    switch (action) {
+      case 'add':
+        result = trusts.add(this.trustInput(asked, null));
+        detail = 'added a trust with ' + partner;
+        break;
+      case 'update': {
+        const input = this.trustInput(asked, existing);
+        delete input.partnerRealm;
+        result = trusts.update(partner, input);
+        detail = 'changed the trust with ' + partner;
+        break;
       }
-      result = trusts.remove(partner);
-      detail = 'removed the trust with ' + partner;
-    } else {
-      // PAIR: the matching record on the other trust realm for a record
-      // held here, or — with `otherRealm` — both records at once.
-      if (asked.otherRealm) {
+      case 'enable':
+      case 'disable':
+        result = trusts.setEnabled(partner, action === 'enable');
+        detail = (action === 'enable' ? 'enabled' : 'disabled') +
+                 ' the trust with ' + partner;
+        break;
+      case 'rotate-key': {
         const source = String(asked.keySource || (asked.password ? 'password' :
-                                                  'generate'));
-        const input = this.trustInput(asked, null);
-        result = trusts.pair(String(asked.otherRealm), {
-          direction: asked.direction === 'inbound' ? 'incoming' :
-            (asked.direction === 'outbound' ? 'outgoing' : 'both'),
+                                                  ''));
+        result = trusts.rotateKey(partner, {
+          side: asked.side, mirror: asked.mirror,
           password: source === 'password' ? String(asked.password || '') :
             undefined,
-          attributes: input.attributes, enctypes: input.enctypes,
-          suffixes: input.suffixes,
-          partnerSuffixes: this.trustInput({ suffixes:
-            asked.partnerSuffixes }, null).suffixes
+          generate: source === 'generate'
         });
-        detail = 'paired this realm with trust realm ' + asked.otherRealm;
-      } else {
-        result = trusts.mirror(partner);
-        detail = (result && result.created ? 'wrote' : 'matched the keys ' +
-                  'of') + ' the record for this realm in trust realm ' +
-                 (result && result.otherRealm || '') + ', pairing the ' +
-                 'trust with ' + partner;
+        detail = 'rotated the ' +
+          ((result && result.rotated) || []).join(' and ') +
+          ' key(s) of the trust with ' + partner +
+          (result && result.there ? ', on both realms' : '');
+        break;
       }
+      case 'remove':
+        if (String(asked.confirm || '') !== partner) {
+          log.debug("Leaving AdminActions.kerberosTrustsAction(). Not " +
+                    "confirmed.");
+          return this.refused('STS-ADMIN-0860', { ok: false, errors: [
+            'Removing a trust takes its keys with it, so it is confirmed by ' +
+            'typing the partner realm, ' + partner + ', into confirm.'] });
+        }
+        result = trusts.remove(partner);
+        detail = 'removed the trust with ' + partner;
+        break;
+      default:
+        // PAIR: the matching record on the other trust realm for a record
+        // held here, or — with `otherRealm` — both records at once.
+        if (asked.otherRealm) {
+          const source = String(asked.keySource ||
+            (asked.password ? 'password' : 'generate'));
+          const input = this.trustInput(asked, null);
+          result = trusts.pair(String(asked.otherRealm), {
+            direction: asked.direction === 'inbound' ? 'incoming' :
+              (asked.direction === 'outbound' ? 'outgoing' : 'both'),
+            password: source === 'password' ? String(asked.password || '') :
+              undefined,
+            attributes: input.attributes, enctypes: input.enctypes,
+            suffixes: input.suffixes,
+            partnerSuffixes: this.trustInput({ suffixes:
+              asked.partnerSuffixes }, null).suffixes
+          });
+          detail = 'paired this realm with trust realm ' + asked.otherRealm;
+        } else {
+          result = trusts.mirror(partner);
+          detail = (result && result.created ? 'wrote' : 'matched the keys ' +
+                    'of') + ' the record for this realm in trust realm ' +
+                   (result && result.otherRealm || '') + ', pairing the ' +
+                   'trust with ' + partner;
+        }
+        break;
     }
     if (!result || !result.ok) {
       const errors = ((result && result.errors) || []);

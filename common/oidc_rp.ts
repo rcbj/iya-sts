@@ -474,12 +474,13 @@ const ASSERTION_TYPE =
   'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
 const SURFACE_KEY_ALG = 'ec-p256';
 const SURFACE_SIGNING_ALG = 'ES256';
-const SURFACE_KEY_DAYS = 365;
-const KEY_RENEW_BEFORE_MS = 30 * 24 * 3600 * 1000;
-const ASSERTION_LIFETIME_S = 60;
+import CommonProperties = require('./properties');
+const SURFACE_KEY_DAYS = CommonProperties.SURFACE_KEY_DAYS;
+const KEY_RENEW_BEFORE_MS = CommonProperties.KEY_RENEW_BEFORE_MS;
+const ASSERTION_LIFETIME_S = CommonProperties.ASSERTION_LIFETIME_S;
 // A signed request object's lifetime under FAPI 1.0 Advanced (#139): well
 // inside Part 2's sixty minutes, because it is used within a redirect.
-const REQUEST_OBJECT_LIFETIME_S = 300;
+const REQUEST_OBJECT_LIFETIME_S = CommonProperties.REQUEST_OBJECT_LIFETIME_S;
 const PAR_PATH = '/oauth2/par';
 
 // A flow in progress, per realm, keyed by the DIGEST of its `state` (#614,
@@ -509,7 +510,7 @@ const flows = realms.map({
 // `federation_sp.ts` gives about a shared cap: one realm's flood would
 // otherwise evict another realm's in-flight sign-ins. `oidcRp.maxFlows` since
 // 2026-09-12; this is its default.
-const MAX_FLOWS = 200;
+const MAX_FLOWS = CommonProperties.MAX_FLOWS;
 // How long somebody has to get through the sign-in screen. It is the
 // pending-authentication record's own lifetime over in `authn.js`, and the two
 // are deliberately the same: a flow that outlived the screen it is waiting on
@@ -519,19 +520,19 @@ const MAX_FLOWS = 200;
 // **THEY WERE "THE SAME" AS TWO LITERALS UNTIL 2026-09-12**, which is the one
 // way that sentence can quietly stop being true. Both read `authn.pendingTtlS`
 // now, so they cannot differ.
-const FLOW_TTL_MS = 10 * 60 * 1000;
+const FLOW_TTL_MS = CommonProperties.FLOW_TTL_MS;
 // The back channel's bounds. Both are `federation_http.ts`'s and are set to
 // the same values for the same reasons. The timeout is
 // `oidcRp.backChannelTimeoutS` since 2026-09-12; the body cap is not a
 // deployment decision.
-const BACK_CHANNEL_TIMEOUT_MS = 10 * 1000;
+const BACK_CHANNEL_TIMEOUT_MS = CommonProperties.BACK_CHANNEL_TIMEOUT_MS;
 const MAX_BODY_BYTES = 256 * 1024;
 // How many redirect URIs the two entries may carry before learning stops —
 // `oidcRp.maxRedirectUris`. See `ensureRedirectUri()`.
-const MAX_REDIRECT_URIS = 20;
+const MAX_REDIRECT_URIS = CommonProperties.MAX_REDIRECT_URIS;
 
 // See section 4 below, above `renewing`.
-const RENEW_BEFORE_EXPIRY_S = 60;
+const RENEW_BEFORE_EXPIRY_S = CommonProperties.RENEW_BEFORE_EXPIRY_S;
 // Keyed by the realm the session lives in and the session id. Process-wide
 // rather than `realms.map()` because it is keyed BY realm already and holds a
 // promise for one back-channel round trip: nothing to persist, and nothing
@@ -539,7 +540,7 @@ const RENEW_BEFORE_EXPIRY_S = 60;
 // one request worker.
 const renewing = new Map<string, Promise<RenewalAnswer>>();
 
-const RENEWAL_POLL_MS = 50;
+const RENEWAL_POLL_MS = CommonProperties.RENEWAL_POLL_MS;
 
 /**
  * This service's own hosted surfaces as OpenID Connect relying parties of its

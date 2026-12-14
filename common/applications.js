@@ -4115,7 +4115,8 @@ const ssfAllowedCache = realms.keyed(function () {
 // The answers kept per realm (2026-09-18). One per principal a Shared Signals
 // event has been about, so it grew with the people; at the bound the oldest
 // answer goes and is looked up again when next needed.
-const MAX_SSF_ALLOWED_ANSWERS = 4096;
+const CommonProperties = require('./properties');
+const MAX_SSF_ALLOWED_ANSWERS = CommonProperties.MAX_SSF_ALLOWED_ANSWERS;
 
 // Described to `/admin/caches` (#74, rule 3ap). A realm's answers are current
 // while its ou=applications has not changed since they were kept; the
@@ -7418,11 +7419,12 @@ const LIMITS_SCHEMA_TYPES = ['object', 'string', 'number', 'integer',
 
 // The longest maxLifetimeS a type may declare: a year, past which "maximum"
 // says nothing a token lifetime setting does not.
-const ACCESS_TYPE_MAX_LIFETIME_S = 31536000;
+const ACCESS_TYPE_MAX_LIFETIME_S = CommonProperties.ACCESS_TYPE_MAX_LIFETIME_S;
 
 // The largest definition an entry may hold: a schema is data a person wrote,
 // and every authorization request carrying the type compiles it once.
-const AUTHORIZATION_DETAILS_DEFINITION_MAX = 65536;
+const AUTHORIZATION_DETAILS_DEFINITION_MAX =
+  CommonProperties.AUTHORIZATION_DETAILS_DEFINITION_MAX;
 
 let authorizationDetailsAjv = null;
 
@@ -7647,7 +7649,7 @@ function authorizationDetailsTypeOf(value) {
 // already hold — and the console's Access types tab and /admin/mode's
 // `access-type-schemas` row show every stored one that fails.
 // ---------------------------------------------------------------------------
-const ACCESS_TYPE_PATTERN_MAX = 1024;
+const ACCESS_TYPE_PATTERN_MAX = CommonProperties.ACCESS_TYPE_PATTERN_MAX;
 
 // Every `pattern` keyword of a schema in the subset, each held to the bound.
 // As a sentence naming the path, or ''.
@@ -8161,7 +8163,7 @@ function authzenAttributeProblem(attribute, value) {
 // ---------------------------------------------------------------------------
 const STEP_UP_ACR_VALUE = /^[\x21\x23-\x5B\x5D-\x7E]{1,256}$/;
 
-const STEP_UP_MAX_AGE_LIMIT = 315360000;
+const STEP_UP_MAX_AGE_LIMIT = CommonProperties.STEP_UP_MAX_AGE_LIMIT;
 
 // One attribute value written through the console or `/admin-api`, as
 // `{ code, message }` or null. A CLEAR is never refused.
@@ -8984,7 +8986,7 @@ function shortName(identifier) {
     .slice(0, 12);
 }
 
-const MAX_RDN_LENGTH = 64;
+const MAX_RDN_LENGTH = CommonProperties.MAX_RDN_LENGTH;
 
 /**
  * Returns the `cn` for an identifier: itself, or a short stable name when it is
@@ -9316,7 +9318,7 @@ function loadNow(identifier) {
 // Bounded at MAX_LOAD_MEMO identifiers per realm per clock: past it the
 // kept answers are dropped and read again.
 // ---------------------------------------------------------------------------
-const MAX_LOAD_MEMO = 256;
+const MAX_LOAD_MEMO = CommonProperties.MAX_LOAD_MEMO;
 
 const loadMemo = realms.keyed(function () {
   return { version: null, byIdentifier: new Map() };
@@ -13322,48 +13324,56 @@ function announceScopeRemoval(identifier, record, attribute, value) {
   let clients = [];
   let carried = null;
   try {
-    if (attribute === 'oauthDelegatedPermission') {
-      const enforced = !mode.honoursUngrantedPermissions() ||
-        !!config.value('oauth2.delegatedPermissionsEnforced');
-      const defined = enforced ? forPermission(value) : null;
-      if (defined && defined.baseUri) {
-        removed = defined.name;
-        match = function (token) {
-          return token.claimSet === 'access_token' &&
-                 token.client_id === identifier &&
-                 audiences(token, defined.baseUri) && has(token.scope, removed);
-        };
-        clients = [identifier];
-        carried = { scopes: [removed, String(value)],
-                    audience: defined.baseUri };
+    switch (attribute) {
+      case 'oauthDelegatedPermission': {
+        const enforced = !mode.honoursUngrantedPermissions() ||
+          !!config.value('oauth2.delegatedPermissionsEnforced');
+        const defined = enforced ? forPermission(value) : null;
+        if (defined && defined.baseUri) {
+          removed = defined.name;
+          match = function (token) {
+            return token.claimSet === 'access_token' &&
+                   token.client_id === identifier &&
+                   audiences(token, defined.baseUri) && has(token.scope,
+                     removed);
+          };
+          clients = [identifier];
+          carried = { scopes: [removed, String(value)],
+                      audience: defined.baseUri };
+        }
+        break;
       }
-    } else if (attribute === 'oauthPermission') {
-      const base = permissionBaseOf((record.fields || {})
-        .oauthPermissionBaseUri);
-      removed = parsePermissionValue(value).name;
-      if (base && removed) {
-        match = function (token) {
-          return token.claimSet === 'access_token' &&
-                 audiences(token, base) && has(token.scope, removed);
-        };
-        const id = permissionIdOf(base, removed);
-        const kept = listing();
-        clients = kept ? (kept.byDelegatedPermission.get(id) || [])
-          .map(function (item) {
-            return String(item.record.identifier || '');
-          }).filter(Boolean) : [];
-        carried = { scopes: [removed, id], audience: base };
+      case 'oauthPermission': {
+        const base = permissionBaseOf((record.fields || {})
+          .oauthPermissionBaseUri);
+        removed = parsePermissionValue(value).name;
+        if (base && removed) {
+          match = function (token) {
+            return token.claimSet === 'access_token' &&
+                   audiences(token, base) && has(token.scope, removed);
+          };
+          const id = permissionIdOf(base, removed);
+          const kept = listing();
+          clients = kept ? (kept.byDelegatedPermission.get(id) || [])
+            .map(function (item) {
+              return String(item.record.identifier || '');
+            }).filter(Boolean) : [];
+          carried = { scopes: [removed, id], audience: base };
+        }
+        break;
       }
-    } else if (attribute === 'oauthAllowedScope') {
-      const judged = require('./scope_policy').judge(value, identifier);
-      if (judged.kept.indexOf(value) < 0) {
-        removed = value;
-        match = function (token) {
-          return token.claimSet === 'access_token' &&
-                 token.client_id === identifier && has(token.scope, removed);
-        };
-        clients = [identifier];
-        carried = { scopes: [removed] };
+      case 'oauthAllowedScope': {
+        const judged = require('./scope_policy').judge(value, identifier);
+        if (judged.kept.indexOf(value) < 0) {
+          removed = value;
+          match = function (token) {
+            return token.claimSet === 'access_token' &&
+                   token.client_id === identifier && has(token.scope, removed);
+          };
+          clients = [identifier];
+          carried = { scopes: [removed] };
+        }
+        break;
       }
     }
     if (!match) {
@@ -13911,7 +13921,7 @@ function sweepClientSecrets(nowMs) {
 // this gives it a turn every CLIENT_SECRET_SWEEP_SLICE applications. The
 // decisions are `sweepClientSecretOf()`'s, the same as the form above.
 /** Applications judged between two turns of the event loop (#704). */
-const CLIENT_SECRET_SWEEP_SLICE = 50;
+const CLIENT_SECRET_SWEEP_SLICE = CommonProperties.CLIENT_SECRET_SWEEP_SLICE;
 
 /**
  * `sweepClientSecrets()`, a turn of the event loop every
@@ -18624,7 +18634,8 @@ function forServicePrincipal(spn) {
 // principal all day says it once per process (and once more after the
 // set is cleared at its bound).
 const kerberosConflictsSaid = new Set();
-const KERBEROS_CONFLICTS_SAID_MAX = 1000;
+const KERBEROS_CONFLICTS_SAID_MAX =
+  CommonProperties.KERBEROS_CONFLICTS_SAID_MAX;
 
 /**
  * Says a Kerberos service conflict at warn, once per process.

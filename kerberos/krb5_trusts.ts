@@ -194,17 +194,18 @@ const DEFAULT_ENCTYPES = [18, 17];
 
 // [MS-ADTS] 6.1.6.7.15 trustType: 2 an Active Directory domain (a PAC with
 // a domain SID), 3 a non-Windows Kerberos realm.
-const TRUST_TYPE_UPLEVEL = 2;
-const TRUST_TYPE_MIT = 3;
+import KerberosProperties = require('./properties');
+const TRUST_TYPE_UPLEVEL = KerberosProperties.TRUST_TYPE_UPLEVEL;
+const TRUST_TYPE_MIT = KerberosProperties.TRUST_TYPE_MIT;
 
 // A trust password shorter than this is refused: it is the only secret
 // between two KDCs, and a guessable one is every ticket the partner accepts.
-const MIN_PASSWORD_LENGTH = 16;
+const MIN_PASSWORD_LENGTH = KerberosProperties.MIN_PASSWORD_LENGTH;
 
 // The most records one realm may hold. A bound on the register, and so on
 // the cache below; a realm that trusts more partners than this is not a
 // shape this service is built for.
-const MAX_RECORDS = 256;
+const MAX_RECORDS = KerberosProperties.MAX_RECORDS;
 
 // What `keystore.seal()` counts the keys under, for `/admin/encryption`.
 const SEAL_LABEL = 'kerberos-trust-keys';

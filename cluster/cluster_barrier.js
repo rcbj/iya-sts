@@ -128,7 +128,8 @@ const unitCounts = { rolledBack: 0, refused: 0, closedUnanswered: 0 };
 // does, the connection is DESTROYED rather than completed, so the client
 // sees a failed exchange and never a finished success.
 // ---------------------------------------------------------------------------
-const RETRY_AFTER_S = 5;
+const ClusterProperties = require('./properties');
+const RETRY_AFTER_S = ClusterProperties.RETRY_AFTER_S;
 const KEPT_ON_REFUSAL = /^(content-security-policy|x-content-type-options|x-frame-options|referrer-policy|strict-transport-security|access-control-.*|vary|cross-origin-.*|permissions-policy)$/i;
 const REFUSED_BODY = JSON.stringify({
   error: 'temporarily_unavailable',

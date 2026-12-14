@@ -95,12 +95,16 @@ function stripComments(source) {
         i += 2;
         continue;
       }
-      if (c === '\'') {
-        state = 'sq';
-      } else if (c === '"') {
-        state = 'dq';
-      } else if (c === '`') {
-        state = 'bt';
+      switch (c) {
+        case '\'':
+          state = 'sq';
+          break;
+        case '"':
+          state = 'dq';
+          break;
+        case '`':
+          state = 'bt';
+          break;
       }
       out += c;
       i += 1;

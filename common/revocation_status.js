@@ -557,7 +557,8 @@ function selfSigned(cert) {
 // suite run, and every client-certificate request re-parsing ~2,000
 // certificates with the event loop stopped for seconds.
 const parsed = new Map();
-const PARSE_MEMO_ENTRIES = 8192;
+const CommonProperties = require('./properties');
+const PARSE_MEMO_ENTRIES = CommonProperties.PARSE_MEMO_ENTRIES;
 // The pkijs reading of a certificate, beside the X509Certificate it was read
 // from. Keyed on the OBJECT, so it lives exactly as long as the parsed tier
 // (or the presented chain) that holds it, and needs no bound of its own.
@@ -612,11 +613,11 @@ const presentedChains = realms.sharedMap({
   scope: 'shared',
   expiresAt: realms.expiryField('until', 1)
 });
-const PRESENTED_CHAIN_ENTRIES = 1024;
+const PRESENTED_CHAIN_ENTRIES = CommonProperties.PRESENTED_CHAIN_ENTRIES;
 // The floor of a row's life: an hour, or the main port's session lifetime and
 // a minute more when that is longer. A row outliving every session it serves
 // costs a few hundred bytes; one gone early costs a refusal under hard-fail.
-const PRESENTED_CHAIN_FLOOR_MS = 3600 * 1000;
+const PRESENTED_CHAIN_FLOOR_MS = CommonProperties.PRESENTED_CHAIN_FLOOR_MS;
 
 function leafKey(raw) {
   log.debug("Entering leafKey().");
@@ -1066,10 +1067,10 @@ const OID = {
   AD_CA_ISSUERS: '1.3.6.1.5.5.7.48.2',
   SHA1: '1.3.14.3.2.26'
 };
-const ALL_REASONS = 0x1FE;
-const REASON_CERTIFICATE_HOLD = 6;
-const REASON_REMOVE_FROM_CRL = 8;
-const KEY_USAGE_CRL_SIGN = 6;
+const ALL_REASONS = CommonProperties.ALL_REASONS;
+const REASON_CERTIFICATE_HOLD = CommonProperties.REASON_CERTIFICATE_HOLD;
+const REASON_REMOVE_FROM_CRL = CommonProperties.REASON_REMOVE_FROM_CRL;
+const KEY_USAGE_CRL_SIGN = CommonProperties.KEY_USAGE_CRL_SIGN;
 // The CertID digests a response may be keyed by. This file ASKS with SHA-1 and
 // matches an answer keyed by any of these, because a responder may re-key.
 // The names are `crypto.js`'s `OCSP_CERT_ID_HASHES` (#453).
@@ -1581,7 +1582,7 @@ function vetRevocationHost(host) {
 // later refusal is said again — once it is dialled. Bounded; past the bound
 // the oldest is forgotten and may be said again.
 const refusedHosts = new Set();
-const REFUSED_HOSTS_HELD = 256;
+const REFUSED_HOSTS_HELD = CommonProperties.REFUSED_HOSTS_HELD;
 
 function noteRefusedHost(host, vetted) {
   log.debug("Entering noteRefusedHost().");
@@ -1660,28 +1661,34 @@ function readPoint(pointElement) {
   childrenOf(pointElement).forEach(function (field) {
     const tag = contextTagOf(field);
     try {
-      if (tag === 0) {
-        const name = pointNameOf(field);
-        point.relative = name.relative;
-        point.relativeRdn = name.rdn;
-        name.names.forEach(function (one) {
-          point.keys.push(generalNameKey(one));
-          const uri = one.type === 6 ? String(one.value || '') : '';
-          const verdict = uri ? dialability(uri) : null;
-          if (verdict && verdict.dial) {
-            point.urls.push(uri);
-          } else if (uri) {
-            point.other.push(uri + ' (' + verdict.why + ')');
-          }
-        });
-      } else if (tag === 1) {
-        point.reasons = reasonMaskOf(field.valueBlock.valueHexView);
-      } else if (tag === 2) {
-        point.crlIssuerNamed = true;
-        const dn = generalNamesOf(field).filter(function (one) {
-          return one.type === 4;
-        })[0];
-        point.crlIssuer = dn ? dn.value : null;
+      switch (tag) {
+        case 0: {
+          const name = pointNameOf(field);
+          point.relative = name.relative;
+          point.relativeRdn = name.rdn;
+          name.names.forEach(function (one) {
+            point.keys.push(generalNameKey(one));
+            const uri = one.type === 6 ? String(one.value || '') : '';
+            const verdict = uri ? dialability(uri) : null;
+            if (verdict && verdict.dial) {
+              point.urls.push(uri);
+            } else if (uri) {
+              point.other.push(uri + ' (' + verdict.why + ')');
+            }
+          });
+          break;
+        }
+        case 1:
+          point.reasons = reasonMaskOf(field.valueBlock.valueHexView);
+          break;
+        case 2: {
+          point.crlIssuerNamed = true;
+          const dn = generalNamesOf(field).filter(function (one) {
+            return one.type === 4;
+          })[0];
+          point.crlIssuer = dn ? dn.value : null;
+          break;
+        }
       }
     } catch (e) {
       // A field this file could not read. The point keeps what WAS read, and a
@@ -2782,21 +2789,29 @@ function readIssuingDistributionPoint(ext) {
   childrenOf(derParse(ext.extnValue.valueBlock.valueHexView)).forEach(
       function (field) {
     const tag = contextTagOf(field);
-    if (tag === 0) {
-      const name = pointNameOf(field);
-      out.relative = name.relative;
-      out.relativeRdn = name.rdn;
-      out.keys = name.names.map(generalNameKey);
-    } else if (tag === 1) {
-      out.onlyUser = booleanOf(field);
-    } else if (tag === 2) {
-      out.onlyCa = booleanOf(field);
-    } else if (tag === 3) {
-      out.reasons = reasonMaskOf(field.valueBlock.valueHexView);
-    } else if (tag === 4) {
-      out.indirect = booleanOf(field);
-    } else if (tag === 5) {
-      out.onlyAttribute = booleanOf(field);
+    switch (tag) {
+      case 0: {
+        const name = pointNameOf(field);
+        out.relative = name.relative;
+        out.relativeRdn = name.rdn;
+        out.keys = name.names.map(generalNameKey);
+        break;
+      }
+      case 1:
+        out.onlyUser = booleanOf(field);
+        break;
+      case 2:
+        out.onlyCa = booleanOf(field);
+        break;
+      case 3:
+        out.reasons = reasonMaskOf(field.valueBlock.valueHexView);
+        break;
+      case 4:
+        out.indirect = booleanOf(field);
+        break;
+      case 5:
+        out.onlyAttribute = booleanOf(field);
+        break;
     }
   });
   log.debug('Leaving readIssuingDistributionPoint(). indirect=' + out.indirect);
@@ -4194,7 +4209,7 @@ function crlRevokedResult(target, got, context, delta, entry) {
 // failure log is kept free of. Bounded, because the addresses are somebody
 // else's bytes.
 const warnedNotDialled = new Set();
-const WARNED_NOT_DIALLED_MAX = 256;
+const WARNED_NOT_DIALLED_MAX = CommonProperties.WARNED_NOT_DIALLED_MAX;
 
 function warnNotDialled(subject, addresses) {
   log.debug('Entering warnNotDialled().');
@@ -4307,7 +4322,7 @@ async function inHandDelta(inHand, context, got) {
 // (`crlSignerFromCaIssuers()` authorised it against the path).
 // '' when it may sign, otherwise why not.
 // ---------------------------------------------------------------------------
-const CRL_SIGNER_DEPTH = 3;
+const CRL_SIGNER_DEPTH = CommonProperties.CRL_SIGNER_DEPTH;
 
 async function crlSignerStatusProblem(got, context, target, inHand, depth) {
   log.debug('Entering crlSignerStatusProblem().');

@@ -84,7 +84,8 @@ const CLIENT_ASSERTION_TYPE =
 // FAPI 2.0 limits a `private_key_jwt` to 60 seconds. A request object this
 // profile signs uses the same bound: a shorter lifetime is still acceptable
 // to a server that allows up to an hour.
-const ASSERTION_LIFETIME_S = 60;
+import FederationProperties = require('./properties');
+const ASSERTION_LIFETIME_S = FederationProperties.ASSERTION_LIFETIME_S;
 
 type Json = any;
 

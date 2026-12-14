@@ -76,9 +76,10 @@ type Json = any;
 const SCOPE = 'gnap.spend';
 // The scheduler job that deletes the rows of ended grants.
 const PURGE_JOB = 'gnap.spend-purge';
-const PURGE_EVERY_MS = 3600000;
+import GnapProperties = require('./properties');
+const PURGE_EVERY_MS = GnapProperties.PURGE_EVERY_MS;
 // A grant with no recorded end is held this long past its last spend.
-const DEFAULT_HOLD_S = 86400;
+const DEFAULT_HOLD_S = GnapProperties.DEFAULT_HOLD_S;
 
 // key -> { period, amount (millionths, a decimal string), count, expiresAt }
 // THE LEDGER where no store is shared: persisted, so a restart of the one

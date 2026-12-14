@@ -214,7 +214,8 @@ const LABEL_SHAPE = /^[a-z][a-z-]{0,39}$/;
 
 // The largest Authorization header read. A Basic credential for a 256-character
 // name and a long password is well inside it.
-const MAX_AUTHORIZATION = 4096;
+import EstProperties = require('./properties');
+const MAX_AUTHORIZATION = EstProperties.MAX_AUTHORIZATION;
 
 // The statuses a refusal is COUNTED at against the caller's rate limit: the
 // ones a guessing client produces, the model's `refusal-statuses` rows marked

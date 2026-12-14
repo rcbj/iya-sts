@@ -496,7 +496,8 @@ function dropSettledWaiter() {
 // generation become every keyed request's (spilledTickets,
 // spilledGeneration), so an eviction costs waiting, never a stale read.
 // ---------------------------------------------------------------------------
-const CLIENT_KEYS_MAX = 20000;
+const CommonProperties = require('./properties');
+const CLIENT_KEYS_MAX = CommonProperties.CLIENT_KEYS_MAX;
 // THE WRITES NO BROWSER MADE (2026-10-22, the full run). A request with no
 // client key — a relying party's server, an API caller — writes what a
 // browser's request then reads: a GNAP grant before its interaction start
@@ -513,7 +514,8 @@ const CLIENT_KEYS_MAX = 20000;
 // browser nor the next refresh of a different token waits for it.
 const SHARED_KEY = '*';
 // How many of the oldest keys each dispatch looks at to drop.
-const CLIENT_KEYS_PRUNED_PER_DISPATCH = 4;
+const CLIENT_KEYS_PRUNED_PER_DISPATCH =
+  CommonProperties.CLIENT_KEYS_PRUNED_PER_DISPATCH;
 // key -> { tickets: Set<ticket>, writes: Map<worker pid, generation> }, in
 // least-recently-used order.
 const clientStates = new Map();
@@ -575,7 +577,7 @@ let globalDispatches = 0;
 // The largest token request body read before the barrier. A code exchange
 // is a few hundred bytes; a client assertion or an attestation makes it a
 // few kilobytes.
-const CODE_BODY_MAX = 16 * 1024;
+const CODE_BODY_MAX = CommonProperties.CODE_BODY_MAX;
 // The token endpoint: the default authorization server's, a named one's
 // (`/<as>/oauth2/token`), and either under a realm. The pool reads
 // `originalUrl`, which keeps the `/realm/<id>` prefix app.js strips.
@@ -642,10 +644,10 @@ let codeKeysLearnt = 0;
 // The largest token RESPONSE buffered to read `refresh_token` out of it.
 // The grant's own body stays at CODE_BODY_MAX; a token response also
 // carries the access token and the ID token.
-const REFRESH_LEARN_MAX = 64 * 1024;
+const REFRESH_LEARN_MAX = CommonProperties.REFRESH_LEARN_MAX;
 // The longest refresh token used as a key. A longer one stays the global
 // wait: the form that carries it is then past CODE_BODY_MAX anyway.
-const REFRESH_TOKEN_MAX = 12 * 1024;
+const REFRESH_TOKEN_MAX = CommonProperties.REFRESH_TOKEN_MAX;
 let refreshKeyedDispatches = 0;
 let refreshKeysLearnt = 0;
 
@@ -1663,12 +1665,12 @@ function ticketAbandoned(entry, ticket) {
 // slow flush, it is a lost announcement, and the log line says which one so
 // that the next leak is reported rather than inferred from the latency.
 // ---------------------------------------------------------------------------
-const REAP_AFTER_MS = 30000;
+const REAP_AFTER_MS = CommonProperties.REAP_AFTER_MS;
 let reaped = 0;
 // How many dropped tickets one STS-WORKER-0008 line describes; the rest are
 // counted. Enough to show a pattern, few enough that a backlog of thousands
 // is still one readable line.
-const REAP_DESCRIBED = 5;
+const REAP_DESCRIBED = CommonProperties.REAP_DESCRIBED;
 
 // `at` is the clock, and it is a parameter for one reason: the threshold is
 // thirty seconds and a test that waited thirty seconds to assert one `if` is a
@@ -1768,7 +1770,7 @@ function reapStuckTickets(need, clock) {
 // Nothing else reads these lines: the counts an operator can rely on are
 // `stats().tickets`, and no audit row was ever written for either code.
 // ---------------------------------------------------------------------------
-const WARN_WINDOW_MS = 1000;
+const WARN_WINDOW_MS = CommonProperties.WARN_WINDOW_MS;
 const sparedWarnings = new Map();
 
 function warnSparingly(code, message) {
@@ -2187,13 +2189,13 @@ function sessionCookieName(bit) {
 
 // A worker that exits within this long of being forked, having served no
 // request, did not fail — it never started.
-const QUICK_EXIT_MS = 5000;
-const QUICK_EXIT_LIMIT = 3;
+const QUICK_EXIT_MS = CommonProperties.QUICK_EXIT_MS;
+const QUICK_EXIT_LIMIT = CommonProperties.QUICK_EXIT_LIMIT;
 
 // How many sessions the affinity map remembers, and the same argument
 // worker_pool.js makes for its cap: forgetting an entry re-routes the next
 // request and loses nothing, because correctness was never in the routing.
-const AFFINITY_MAX = 5000;
+const AFFINITY_MAX = CommonProperties.AFFINITY_MAX;
 
 // ---------------------------------------------------------------------------
 // TWO POOLS, ONE TABLE OF WORKERS (2026-09-13).
@@ -2320,10 +2322,10 @@ giveUpState[SURFACE_POOL] = { attempt: 0, at: 0, delay: 0, timer: null,
 // The longest a cool-down grows to. An hour is long enough that a broken
 // configuration is not forking, and short enough that a node which recovers
 // is not left on one thread until somebody restarts it.
-const GIVE_UP_RETRY_CAP_MS = 60 * 60 * 1000;
+const GIVE_UP_RETRY_CAP_MS = CommonProperties.GIVE_UP_RETRY_CAP_MS;
 // `workers.giveUpRetryMs`'s default, which the row in config.js also
 // carries: five minutes. Used where the setting cannot be read.
-const GIVE_UP_RETRY_DEFAULT_MS = 300000;
+const GIVE_UP_RETRY_DEFAULT_MS = CommonProperties.GIVE_UP_RETRY_DEFAULT_MS;
 
 // How long the pool waits before trying again. `attempt` 0 is the setting;
 // each failed attempt doubles it, and the cap above is the ceiling. 0 — the
@@ -2403,7 +2405,7 @@ replaced[SURFACE_POOL] = 0;
 // the process whose whole job is request/response I/O; it keeps no list and
 // nothing grows. That is below the cost of the headers proxy() already copies.
 // ---------------------------------------------------------------------------
-const RECENT_WEIGHT = 0.1;
+const RECENT_WEIGHT = CommonProperties.RECENT_WEIGHT;
 function freshHistory() {
   log.debug("Entering freshHistory().");
   log.debug("Leaving freshHistory().");
@@ -3892,7 +3894,7 @@ function receivePublishedPki(entry, published) {
 // ---------------------------------------------------------------------------
 // Long enough for a worker to build a branch under the slowest key algorithm
 // `/admin/pki` offers, and short next to leaving a listener stale for good.
-const LISTENER_BRANCH_GRACE_MS = 30000;
+const LISTENER_BRANCH_GRACE_MS = CommonProperties.LISTENER_BRANCH_GRACE_MS;
 let listenerPass = null;          // the pass running now, or null
 let listenerPassAgain = null;     // null, or { repair } for the pass after it
 let listenerRepairTimer = null;
@@ -4928,7 +4930,7 @@ function reap(entry, code, reason) {
 // Each line carries the worker's last memory report, when it sent one, and
 // the latest exits are in `stats().memory.exits`.
 // ---------------------------------------------------------------------------
-const EXITS_KEPT = 20;
+const EXITS_KEPT = CommonProperties.EXITS_KEPT;
 let recentExits = [];
 // The container's OOM-kill count when last read; null until it is read.
 let oomSeen = null;
@@ -5230,8 +5232,8 @@ let startsInFlight = 0;
 // in the air at once, which is #342's failure, and the room is measured
 // rather than assumed. A positive setting is a fixed width, as before.
 // ---------------------------------------------------------------------------
-const MIN_START_BYTES = 128 * 1024 * 1024;
-const START_WIDTH_MAX = 64;
+const MIN_START_BYTES = CommonProperties.MIN_START_BYTES;
+const START_WIDTH_MAX = CommonProperties.START_WIDTH_MAX;
 const MIB = 1024 * 1024;
 // What the first start under the automatic width cost, once measured.
 let measuredStartBytes = 0;
@@ -6736,9 +6738,9 @@ function localWriteCount() {
 const BARRIER_FREE_WRITES = { 'ldap.add': true, 'ldap.modify': true,
                               'ldap.del': true, 'ldap.modifyDN': true };
 // The keys kept, at most; past it the oldest records go and the floor rises.
-const KEY_LOG_LIMIT = 4096;
+const KEY_LOG_LIMIT = CommonProperties.KEY_LOG_LIMIT;
 // The keys one write may be handed; past it the pull is the cheaper catch-up.
-const OPERATION_KEYS_LIMIT = 512;
+const OPERATION_KEYS_LIMIT = CommonProperties.OPERATION_KEYS_LIMIT;
 // The generation of the latest announced write that was not only windowed
 // directory rows.
 let lastSharedGeneration = 0;
@@ -6958,14 +6960,15 @@ function mayWrite(method) {
 // `persistence_replication.js`'s 4,600 ms SYNC_DEADLINE_MS so a worker that
 // can answer answers inside it.
 // ---------------------------------------------------------------------------
-const BARRIER_ROUND_MS = 5000;
+const BARRIER_ROUND_MS = CommonProperties.BARRIER_ROUND_MS;
 // The least time between two rounds one reader starts, so that a worker whose
 // store answers "not caught up" at once (a read that failed) is not asked in
 // a tight loop for thirty seconds.
-const BARRIER_ROUND_SPACING_MS = 250;
+const BARRIER_ROUND_SPACING_MS = CommonProperties.BARRIER_ROUND_SPACING_MS;
 // The row's default, for a process with no configuration at all (an
 // in-process job that loaded this module on its own).
-const READ_BARRIER_TIMEOUT_DEFAULT_MS = 30000;
+const READ_BARRIER_TIMEOUT_DEFAULT_MS =
+  CommonProperties.READ_BARRIER_TIMEOUT_DEFAULT_MS;
 
 // Readers a run-out barrier refused (STS-WORKER-0053, STS-WORKER-0054) and
 // rounds that came back without the worker caught up, for stats().
@@ -7724,13 +7727,13 @@ function middleware(options) {
 // worker at once; see the block above the body's `data` handler in proxy(). The
 // body parsers' own limit (`common/app.js`), which is the size past which a
 // body is either refused on its headers or streamed.
-const PROMPT_HEADERS_BYTES = 5 * 1024 * 1024;
+const PROMPT_HEADERS_BYTES = CommonProperties.PROMPT_HEADERS_BYTES;
 
 // The largest body proxy() keeps a copy of, so that a request none of whose
 // bytes reached its worker can be sent again (#77). Every body the service
 // accepts in JSON, a form or a SCIM call is far below it; a dataset upload is
 // above it and is simply never repeated.
-const REPLAY_BODY_BYTES = 1024 * 1024;
+const REPLAY_BODY_BYTES = CommonProperties.REPLAY_BODY_BYTES;
 
 // The largest header block proxy() reads back from a worker's ANSWER (#1225).
 // Node's HTTP parser refuses a block past 16 KiB by default, and on this hop
@@ -7744,7 +7747,8 @@ const REPLAY_BODY_BYTES = 1024 * 1024;
 // anything a client sends (the listener's own limit on REQUEST headers is
 // unchanged), and nothing this service builds comes near it — a Redirect
 // message is warned about from saml2.redirectWarnLength (8000) on.
-const WORKER_ANSWER_MAX_HEADER_BYTES = 1024 * 1024;
+const WORKER_ANSWER_MAX_HEADER_BYTES =
+  CommonProperties.WORKER_ANSWER_MAX_HEADER_BYTES;
 
 // How many requests were sent again that way, for stats().
 let replayCount = 0;
@@ -9277,7 +9281,7 @@ function removeSocketDir() {
 // seconds); a report older than three windows is no report.
 // ---------------------------------------------------------------------------
 const schedulerRuns = new Map();
-const LOOP_LAG_FRESH_MS = 30 * 1000;
+const LOOP_LAG_FRESH_MS = CommonProperties.LOOP_LAG_FRESH_MS;
 
 /**
  * What the scheduler's leader hands a cluster job's body to (#408).
@@ -9491,7 +9495,7 @@ function failSchedulerRunsOf(entry, code, reason) {
 // retiring: `replacementFor()` decides as it does for a death, and a worker
 // it would not replace is left serving, wedged, with the line saying why.
 // ---------------------------------------------------------------------------
-const RETIRE_DRAIN_MS = 8000;
+const RETIRE_DRAIN_MS = CommonProperties.RETIRE_DRAIN_MS;
 
 /**
  * Retires a worker that reported its change-log pull wedged on its own

@@ -107,7 +107,8 @@ interface QueryShapeCheck {
 
 // How much of a parameter's name a refusal repeats: enough to recognise, not
 // enough to carry anything.
-const MAX_NAME_SAID = 128;
+import CommonProperties = require('./properties');
+const MAX_NAME_SAID = CommonProperties.MAX_NAME_SAID;
 
 // How deep `collect()` follows a schema. The request schemas here nest two or
 // three levels; the bound is for a `$ref` cycle, which a components section
@@ -547,17 +548,23 @@ class ClosedSets {
       return false;
     }
     let fits = true;
-    if (type === 'array') {
-      const items = (schema.items && schema.items.type) ? schema.items : null;
-      fits = !items || raw.split(',').every(function (one) {
-        return ClosedSets.fitsQueryType(items, one.trim());
-      });
-    } else if (type === 'integer') {
-      fits = /^[+-]?\d+$/.test(raw.trim());
-    } else if (type === 'number') {
-      fits = raw.trim() !== '' && isFinite(Number(raw));
-    } else if (type === 'boolean') {
-      fits = /^(true|false|1|0|yes|no|on|off)$/i.test(raw.trim());
+    switch (type) {
+      case 'array': {
+        const items = (schema.items && schema.items.type) ? schema.items : null;
+        fits = !items || raw.split(',').every(function (one) {
+          return ClosedSets.fitsQueryType(items, one.trim());
+        });
+        break;
+      }
+      case 'integer':
+        fits = /^[+-]?\d+$/.test(raw.trim());
+        break;
+      case 'number':
+        fits = raw.trim() !== '' && isFinite(Number(raw));
+        break;
+      case 'boolean':
+        fits = /^(true|false|1|0|yes|no|on|off)$/i.test(raw.trim());
+        break;
     }
     log.debug("Leaving ClosedSets.fitsQueryType(). " + fits);
     return fits;

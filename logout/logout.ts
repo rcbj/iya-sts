@@ -292,7 +292,8 @@ const RESULT_SECRET = 'logout-result';
 const RESULT_LABEL = 'sts-logout-result-v1';
 // How long a sealed result may be drawn: the runtime posts it at once, and a
 // copy drawn later only fans out again to sessions that have already ended.
-const RESULT_TTL_MS = 5 * 60 * 1000;
+import LogoutProperties = require('./properties');
+const RESULT_TTL_MS = LogoutProperties.RESULT_TTL_MS;
 const SIGNED_OUT_FORM = validation.z.looseObject({
   result: validation.z.string().max(4 * 1024 * 1024)
 });

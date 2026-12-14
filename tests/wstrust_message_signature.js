@@ -160,23 +160,28 @@ function keyInfoFor(form, certPem, pkiModule) {
   log.debug("Entering keyInfoFor(). " + form);
   const x509 = new nodeCrypto.X509Certificate(certPem);
   let inner = '<wsse:Reference URI="#x509" ValueType="' + X509V3 + '"/>';
-  if (form === 'thumbprint') {
-    inner = '<wsse:KeyIdentifier ValueType="' + THUMBPRINT +
-      '" EncodingType="' + BASE64 + '">' +
-      nodeCrypto.createHash('sha1').update(x509.raw).digest('base64') +
-      '</wsse:KeyIdentifier>';
-  } else if (form === 'ski') {
-    const hex = pkiModule.pathFactsOf(pkiModule.certificateFromDer(x509.raw))
-      .keyIdentifier;
-    inner = '<wsse:KeyIdentifier ValueType="' + SKI + '" EncodingType="' +
-      BASE64 + '">' + Buffer.from(hex, 'hex').toString('base64') +
-      '</wsse:KeyIdentifier>';
-  } else if (form === 'issuer-serial') {
-    inner = '<ds:X509Data xmlns:ds="http://www.w3.org/2000/09/xmldsig#">' +
-      '<ds:X509IssuerSerial><ds:X509IssuerName>' +
-      x509.issuer.split('\n').join(',') + '</ds:X509IssuerName>' +
-      '<ds:X509SerialNumber>' + BigInt('0x' + x509.serialNumber).toString() +
-      '</ds:X509SerialNumber></ds:X509IssuerSerial></ds:X509Data>';
+  switch (form) {
+    case 'thumbprint':
+      inner = '<wsse:KeyIdentifier ValueType="' + THUMBPRINT +
+        '" EncodingType="' + BASE64 + '">' +
+        nodeCrypto.createHash('sha1').update(x509.raw).digest('base64') +
+        '</wsse:KeyIdentifier>';
+      break;
+    case 'ski': {
+      const hex = pkiModule.pathFactsOf(pkiModule.certificateFromDer(x509.raw))
+        .keyIdentifier;
+      inner = '<wsse:KeyIdentifier ValueType="' + SKI + '" EncodingType="' +
+        BASE64 + '">' + Buffer.from(hex, 'hex').toString('base64') +
+        '</wsse:KeyIdentifier>';
+      break;
+    }
+    case 'issuer-serial':
+      inner = '<ds:X509Data xmlns:ds="http://www.w3.org/2000/09/xmldsig#">' +
+        '<ds:X509IssuerSerial><ds:X509IssuerName>' +
+        x509.issuer.split('\n').join(',') + '</ds:X509IssuerName>' +
+        '<ds:X509SerialNumber>' + BigInt('0x' + x509.serialNumber).toString() +
+        '</ds:X509SerialNumber></ds:X509IssuerSerial></ds:X509Data>';
+      break;
   }
   log.debug("Leaving keyInfoFor().");
   return '<ds:KeyInfo><wsse:SecurityTokenReference>' + inner +

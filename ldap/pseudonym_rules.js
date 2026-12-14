@@ -32,8 +32,9 @@ const UUID_SHAPED =
 // so a later widening of that class still refuses a passkey lane name.
 const LANE_NAME = /\+(ml-dsa(-[0-9]+)?|pqc)$/i;
 
-const CAP = 8;
-const MAX_LENGTH = 254;
+const LdapProperties = require('./properties');
+const CAP = LdapProperties.CAP;
+const MAX_LENGTH = LdapProperties.MAX_LENGTH;
 const RESERVED_NAME = 'invalid';
 
 /**

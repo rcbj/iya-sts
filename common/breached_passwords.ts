@@ -59,9 +59,10 @@ type Json = any;
 
 // How long a password's verdict stands for `preparePassword()` to read: the
 // time between a door screening it and the same request setting it.
-const VERDICT_MS = 5 * 60 * 1000;
+import CommonProperties = require('./properties');
+const VERDICT_MS = CommonProperties.VERDICT_MS;
 // The most verdicts one process holds; the oldest go first.
-const MAX_VERDICTS = 1000;
+const MAX_VERDICTS = CommonProperties.MAX_VERDICTS;
 
 // prefix -> { at, counts: Map<suffix, count> }
 const ranges = new Map<string, Json>();

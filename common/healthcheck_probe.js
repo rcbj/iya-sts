@@ -55,7 +55,8 @@ const tls = require('tls');
 const nodeCrypto = require('crypto');
 const HttpStatus = require('./http_status');
 
-const TIMEOUT_MS = 4000;
+const CommonProperties = require('./properties');
+const TIMEOUT_MS = CommonProperties.TIMEOUT_MS;
 const env = process.env;
 const PORT = Number(env.STS_PORT || 8081);
 const PKI_PORT = Number(env.PKI_HTTP_PORT || 8082);

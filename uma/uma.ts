@@ -103,19 +103,20 @@ const DESCRIPTION_MEMBERS = Object.freeze(['resource_scopes', 'description',
                                            'icon_uri', 'name', 'type']);
 
 // Bounds on what one request may carry, beside the settings.
-const MAX_SCOPE_LENGTH = 256;
-const MAX_NAME_LENGTH = 512;
-const MAX_TYPE_LENGTH = 512;
-const MAX_DESCRIPTION_LENGTH = 4096;
-const MAX_ICON_URI_LENGTH = 2048;
-const MAX_PERMISSIONS = 100;
+import UmaProperties = require('./properties');
+const MAX_SCOPE_LENGTH = UmaProperties.MAX_SCOPE_LENGTH;
+const MAX_NAME_LENGTH = UmaProperties.MAX_NAME_LENGTH;
+const MAX_TYPE_LENGTH = UmaProperties.MAX_TYPE_LENGTH;
+const MAX_DESCRIPTION_LENGTH = UmaProperties.MAX_DESCRIPTION_LENGTH;
+const MAX_ICON_URI_LENGTH = UmaProperties.MAX_ICON_URI_LENGTH;
+const MAX_PERMISSIONS = UmaProperties.MAX_PERMISSIONS;
 
 // A printable string with no control character.
 const PRINTABLE = /^[^\x00-\x1f\x7f]+$/;
 
 // The sweep's id and how often it runs.
 const JOB = 'uma.sweep';
-const JOB_EVERY_MS = 10 * 60 * 1000;
+const JOB_EVERY_MS = UmaProperties.JOB_EVERY_MS;
 
 interface Capabilities {
   // The `uma-ticket` grant is performed at the token endpoint (phase 4).

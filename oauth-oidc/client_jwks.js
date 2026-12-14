@@ -56,7 +56,8 @@ const HttpStatus = require('../common/http_status');
 /**
  * The most key sets the per-realm cache holds.
  */
-const MAX_CACHED_KEY_SETS = 256;
+const OauthOidcProperties = require('./properties');
+const MAX_CACHED_KEY_SETS = OauthOidcProperties.MAX_CACHED_KEY_SETS;
 
 // realm -> uri -> { jwks, fetchedAt, until }
 const keySets = realms.map();

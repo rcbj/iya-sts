@@ -455,16 +455,20 @@ async function signIn(who, how, given) {
     const pageName = how === "code" ? "backup-code" : undefined;
     const st = await authnSignin.step(answer.location,
       { cookie: answer.cookie, headers: HEADERS, page: pageName });
-    if (how === "passkey") {
-      answer = await authnSignin.passkeyStep(st, function (c) {
-        return g.key.assert(c.challenge);
-      }, { headers: HEADERS });
-    } else if (how === "totp") {
-      answer = await authnSignin.stepAct(st, "totp",
-        { code: totp(g.secret, g.step || 0) }, { headers: HEADERS });
-    } else if (how === "code") {
-      answer = await authnSignin.stepAct(st, "backup-code",
-        { code: g.code }, { headers: HEADERS });
+    switch (how) {
+      case "passkey":
+        answer = await authnSignin.passkeyStep(st, function (c) {
+          return g.key.assert(c.challenge);
+        }, { headers: HEADERS });
+        break;
+      case "totp":
+        answer = await authnSignin.stepAct(st, "totp",
+          { code: totp(g.secret, g.step || 0) }, { headers: HEADERS });
+        break;
+      case "code":
+        answer = await authnSignin.stepAct(st, "backup-code",
+          { code: g.code }, { headers: HEADERS });
+        break;
     }
   }
   jarFrom(b, answer.cookie);

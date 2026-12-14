@@ -72,11 +72,12 @@ const HttpStatus = require('../common/http_status');
 const log = util.logger("iya-sts-companion-pep-app-identity");
 
 const COOKIE = "pep_app_saml";
-const MAX_SESSIONS = 2000;
-const SESSION_TTL_MS = 60 * 60 * 1000;
-const JWKS_TTL_MS = 60 * 1000;
-const FETCH_MAX_BYTES = 1024 * 1024;
-const FETCH_TIMEOUT_MS = 10000;
+const CompanionProperties = require("./properties");
+const MAX_SESSIONS = CompanionProperties.MAX_SESSIONS;
+const SESSION_TTL_MS = CompanionProperties.SESSION_TTL_MS;
+const JWKS_TTL_MS = CompanionProperties.JWKS_TTL_MS;
+const FETCH_MAX_BYTES = CompanionProperties.FETCH_MAX_BYTES;
+const FETCH_TIMEOUT_MS = CompanionProperties.FETCH_TIMEOUT_MS;
 
 /**
  * base64url (or base64) text as a Buffer.

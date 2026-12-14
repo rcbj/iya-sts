@@ -168,7 +168,8 @@ const PROFILE_DESCRIPTIONS = {
 };
 
 // Rows per page of an account's orders list (section 7.1.2.1).
-const ORDERS_PER_PAGE = 100;
+import AcmeProperties = require('./properties');
+const ORDERS_PER_PAGE = AcmeProperties.ORDERS_PER_PAGE;
 
 // A path segment this service minted: base64url, bounded. Anything else in an
 // `:id` is a 404 before a store is looked at.
@@ -1189,12 +1190,16 @@ class Acme {
           'to. An account is issued certificates for its own entry only.';
     }
     const requested = { uris: [], dns: [], ips: [], emails: [], upns: [] };
-    if (identifier.type === 'dns') {
-      requested.dns.push(identifier.value);
-    } else if (identifier.type === 'ip') {
-      requested.ips.push(identifier.value);
-    } else if (identifier.type === 'email') {
-      requested.emails.push(identifier.value);
+    switch (identifier.type) {
+      case 'dns':
+        requested.dns.push(identifier.value);
+        break;
+      case 'ip':
+        requested.ips.push(identifier.value);
+        break;
+      case 'email':
+        requested.emails.push(identifier.value);
+        break;
     }
     // A DRY RUN of the core's own naming rule, so ownership has one definition.
     const names = core.namesFor(resolved, 'digital-signature', requested);
@@ -2691,7 +2696,7 @@ const ALLOWED_METHODS = EnrollmentModel.operations('acme')
 // is the last third of the validity; for a revoked certificate it is an hour
 // in the past, which RFC 9773 section 4.2 tells a client means renew now.
 // ---------------------------------------------------------------------------
-const RENEWAL_RETRY_AFTER_S = 21600;
+const RENEWAL_RETRY_AFTER_S = AcmeProperties.RENEWAL_RETRY_AFTER_S;
 
 log.info('The ACME server is registered at ' + PREFIX + '/directory (RFC ' +
          '8555, RFC 9773 renewal information, draft-ietf-acme-profiles), ' +

@@ -744,20 +744,27 @@ class RiscRegister {
     }
     const format = String(body.format || body.subject_type || '');
     let candidate = '';
-    if (format === 'iss_sub') {
-      candidate = String(body.sub || '');
-    } else if (format === 'email') {
-      candidate = String(body.email || '');
-    } else if (format === 'phone_number') {
-      // A phone subject was never read back until #146, so a transmitted
-      // identifier-changed about a number matched no account at all.
-      candidate = String(body.phone_number || '');
-    } else if (format === 'opaque') {
-      candidate = String(body.id || '');
-    } else if (format === 'account') {
-      candidate = String(body.uri || '').replace(/^acct:/, '');
-    } else if (format === 'uri') {
-      candidate = String(body.uri || '').split('/').pop();
+    switch (format) {
+      case 'iss_sub':
+        candidate = String(body.sub || '');
+        break;
+      case 'email':
+        candidate = String(body.email || '');
+        break;
+      case 'phone_number':
+        // A phone subject was never read back until #146, so a transmitted
+        // identifier-changed about a number matched no account at all.
+        candidate = String(body.phone_number || '');
+        break;
+      case 'opaque':
+        candidate = String(body.id || '');
+        break;
+      case 'account':
+        candidate = String(body.uri || '').replace(/^acct:/, '');
+        break;
+      case 'uri':
+        candidate = String(body.uri || '').split('/').pop();
+        break;
     }
     const found = this.matchAccount(candidate);
     log.debug("Leaving RiscRegister.accountIdOf(). " + (found || '(none)'));

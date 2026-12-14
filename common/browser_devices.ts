@@ -99,7 +99,8 @@ const JWE_ENC = 'A256GCM';
 /**
  * The largest token a cookie may carry; a larger one is not issued.
  */
-const MAX_TOKEN_BYTES = 3900;
+import CommonProperties = require('./properties');
+const MAX_TOKEN_BYTES = CommonProperties.MAX_TOKEN_BYTES;
 // The clients whose sign-ins are never answered by a remembered browser
 // without a second factor (rcbj: "never valid for admin or user portal"),
 // and the debugger, which only administrators reach.

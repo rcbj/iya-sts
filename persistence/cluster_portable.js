@@ -69,10 +69,11 @@ const log = require('bunyan').createLogger({
 
 // How many times a value that only rises re-asks after losing a race to an
 // insert. Two is enough: the second UPDATE finds the row the race made.
-const RACE_RETRIES = 3;
+const PersistenceProperties = require('./properties');
+const RACE_RETRIES = PersistenceProperties.RACE_RETRIES;
 // How many times a transaction the engine refused with a deadlock or a lock
 // timeout is run again (see inTransaction()).
-const TRANSACTION_RETRIES = 8;
+const TRANSACTION_RETRIES = PersistenceProperties.TRANSACTION_RETRIES;
 
 // The fence's share-lock name. The same spelling as
 // `persistence_postgres.js`'s `fenceLockName`: the identity is in the name

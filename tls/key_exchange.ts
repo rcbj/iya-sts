@@ -58,13 +58,14 @@ config.registerLogger(log);
 type Json = any;
 
 /** At most this many distinct groups are counted per listener. */
-const MAX_GROUPS = 32;
+import TlsProperties = require('./properties');
+const MAX_GROUPS = TlsProperties.MAX_GROUPS;
 
 /** At most this many listeners are counted. */
-const MAX_LISTENERS = 64;
+const MAX_LISTENERS = TlsProperties.MAX_LISTENERS;
 
 /** The context tag OpenSSL's SSL_SESSION_ASN1 keeps `kex_group` under. */
-const KEX_GROUP_TAG = 0xb3;
+const KEX_GROUP_TAG = TlsProperties.KEX_GROUP_TAG;
 
 interface GroupRow {
   name: string;

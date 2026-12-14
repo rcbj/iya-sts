@@ -198,7 +198,8 @@ const BINDING_COOKIE = 'sts_wallet_binding';
 
 // A claim outlives the transaction by the clock disagreement the other
 // single-use values allow, for `vc_offers.ts`'s reason.
-const CLAIM_SKEW_MS = 60 * 1000;
+import Oid4vcProperties = require('./properties');
+const CLAIM_SKEW_MS = Oid4vcProperties.CLAIM_SKEW_MS;
 
 // Where an enrolment is started from and returns to (#129).
 const ENROL_HOME = '/portal/self-issued';

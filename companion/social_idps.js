@@ -54,7 +54,8 @@ const STEAM_CLAIMED = "https://steamcommunity.com/openid/id/" + STEAM_ID;
 const OPENID2_NS = "http://specs.openid.net/auth/2.0";
 const BLUESKY_DID = "did:plc:abcdefghijklmnopqrstuvwx";
 const DPOP_NONCE = "companion-dpop-nonce";
-const MAP_CAP = 2000;
+const CompanionProperties = require("./properties");
+const MAP_CAP = CompanionProperties.MAP_CAP;
 const PICTURE = "https://example.com/a.png";
 
 /**
@@ -1441,21 +1442,28 @@ class SocialIdps {
     log.debug("Entering SocialIdps.clientOk().");
     const authorization = String(headers.authorization || "");
     let ok = false;
-    if (row.auth === "tiktok") {
-      ok = !authorization && form.client_key === this.clientId(row) &&
-           form.client_secret === SECRET;
-    } else if (row.auth === "apple") {
-      ok = !authorization && form.client_id === APPLE_CLIENT &&
-           this.appleSecretOk(form.client_secret, form.client_id);
-    } else if (row.auth === "post") {
-      ok = !authorization && form.client_id === this.clientId(row) &&
-           form.client_secret === SECRET;
-    } else if (row.auth === "basic") {
-      const pair = basicPair(authorization);
-      ok = !!pair && pair.user === this.clientId(row) &&
-           pair.pass === SECRET;
-    } else {
-      ok = true;
+    switch (row.auth) {
+      case "tiktok":
+        ok = !authorization && form.client_key === this.clientId(row) &&
+             form.client_secret === SECRET;
+        break;
+      case "apple":
+        ok = !authorization && form.client_id === APPLE_CLIENT &&
+             this.appleSecretOk(form.client_secret, form.client_id);
+        break;
+      case "post":
+        ok = !authorization && form.client_id === this.clientId(row) &&
+             form.client_secret === SECRET;
+        break;
+      case "basic": {
+        const pair = basicPair(authorization);
+        ok = !!pair && pair.user === this.clientId(row) &&
+             pair.pass === SECRET;
+        break;
+      }
+      default:
+        ok = true;
+        break;
     }
     log.debug("Leaving SocialIdps.clientOk(). " + ok);
     return ok;

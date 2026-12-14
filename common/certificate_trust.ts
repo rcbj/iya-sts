@@ -576,8 +576,9 @@ const lastAudit = realms.map({ persist: 'pki.pins.lastAudit' });
 // wait (`pinnedSync()`). Keyed by fingerprint, so it is about a certificate and
 // not a realm, and the policy is applied when the answer was fetched: the
 // lifetime is short for that reason.
-const MAX_PIN_VERDICTS = 1024;
-const PIN_VERDICT_MS = 300000;
+import CommonProperties = require('./properties');
+const MAX_PIN_VERDICTS = CommonProperties.MAX_PIN_VERDICTS;
+const PIN_VERDICT_MS = CommonProperties.PIN_VERDICT_MS;
 const pinVerdicts = new Map<string, Json>();
 const pinVerdictCount = cacheRegistry.register({
   name: 'pki.pinned-verdicts',
@@ -957,67 +958,75 @@ class CertificateTrust {
     for (let i = 0; i < sources.length; i++) {
       const source = sources[i];
       let result: Json = null;
-      if (source === 'realm') {
-        if (rule.leaf.mayBeCa) {
+      switch (source) {
+        case 'realm':
+          if (rule.leaf.mayBeCa) {
+            result = await pki.verifyPathToAnchors(certs.leaf, certs.chain,
+                                                   'realm', pathOpts);
+          } else {
+            const leafy = await pki.verifyLeaf(realmId,
+              CertificateTrust.pemOf(certs.leaf),
+              certs.chain.map(CertificateTrust.pemOf), { revocation: false });
+            result = leafy.ok ?
+              { ok: true, chain: [certs.leaf].concat(certs.chain)
+                .map(function (der: Buffer) {
+                  return { der: der };
+                }) } :
+              { ok: false, check: 'no-path', reason: leafy.why };
+          }
+          break;
+        case 'registered-root': {
+          const registered = m.registered && (m.registered.chain || []);
+          const roots = (registered || []).map(CertificateTrust.derOf)
+            .filter(Boolean).filter(function (der: Buffer) {
+              const entry = pki.certificateFromDer(der);
+              return entry.x509.subject === entry.x509.issuer;
+            }).map(function (der: Buffer) {
+              return pki.certificateFromDer(der);
+            });
+          if (roots.length) {
+            result = await pki.verifyPathToAnchors(certs.leaf,
+              registered.map(CertificateTrust.derOf).filter(Boolean)
+                .concat(certs.chain), roots, pathOpts);
+          }
+          break;
+        }
+        case 'signer-truststore':
           result = await pki.verifyPathToAnchors(certs.leaf, certs.chain,
-                                                 'realm', pathOpts);
-        } else {
-          const leafy = await pki.verifyLeaf(realmId,
-            CertificateTrust.pemOf(certs.leaf),
-            certs.chain.map(CertificateTrust.pemOf), { revocation: false });
-          result = leafy.ok ?
-            { ok: true, chain: [certs.leaf].concat(certs.chain)
-              .map(function (der: Buffer) {
-                return { der: der };
-              }) } :
-            { ok: false, check: 'no-path', reason: leafy.why };
-        }
-      } else if (source === 'registered-root') {
-        const registered = m.registered && (m.registered.chain || []);
-        const roots = (registered || []).map(CertificateTrust.derOf)
-          .filter(Boolean).filter(function (der: Buffer) {
-            const entry = pki.certificateFromDer(der);
-            return entry.x509.subject === entry.x509.issuer;
-          }).map(function (der: Buffer) {
-            return pki.certificateFromDer(der);
-          });
-        if (roots.length) {
-          result = await pki.verifyPathToAnchors(certs.leaf,
-            registered.map(CertificateTrust.derOf).filter(Boolean)
-              .concat(certs.chain), roots, pathOpts);
-        }
-      } else if (source === 'signer-truststore') {
-        result = await pki.verifyPathToAnchors(certs.leaf, certs.chain,
-                                               'signer-truststore', pathOpts);
-      } else if (source === 'client-truststore') {
-        // OpenSSL built this one against the truststore; the verdict it gave
-        // is the caller's to hand over, and the rules are asked here.
-        if (m.peer && m.verified === true) {
-          const problem = pki.peerChainProblem(m.peer);
-          result = problem ?
-            { ok: false, check: problem.check, reason: problem.why } :
-            { ok: true, chain: [certs.leaf].concat(certs.chain)
-              .map(function (der: Buffer) {
-                return { der: der };
-              }) };
-        }
-      } else if (source === 'caller') {
-        // What the site hands in (a dynamic set: an authenticator's MDS
-        // roots, this realm's own IACA) AND what the use case's truststores
-        // hold (#2118): the site no longer reads an anchor setting itself.
-        // A purpose that also names `signer-truststore` reaches the
-        // assigned list there, under that name, next.
-        const assigned = sources.indexOf('signer-truststore') >= 0 ?
-          { anchors: [], intermediates: [] } :
-          CertificateTrust.assignedAnchors(purpose.id,
-            Object.assign({}, opts, { realmId: realmId }));
-        const roots = (opts.anchors || []).map(CertificateTrust.derOf)
-          .filter(Boolean).map(function (der: Buffer) {
-            return pki.certificateFromDer(der);
-          }).concat(assigned.anchors);
-        if (roots.length) {
-          result = await pki.verifyPathToAnchors(certs.leaf,
-            certs.chain.concat(assigned.intermediates), roots, pathOpts);
+                                                 'signer-truststore', pathOpts);
+          break;
+        case 'client-truststore':
+          // OpenSSL built this one against the truststore; the verdict it gave
+          // is the caller's to hand over, and the rules are asked here.
+          if (m.peer && m.verified === true) {
+            const problem = pki.peerChainProblem(m.peer);
+            result = problem ?
+              { ok: false, check: problem.check, reason: problem.why } :
+              { ok: true, chain: [certs.leaf].concat(certs.chain)
+                .map(function (der: Buffer) {
+                  return { der: der };
+                }) };
+          }
+          break;
+        case 'caller': {
+          // What the site hands in (a dynamic set: an authenticator's MDS
+          // roots, this realm's own IACA) AND what the use case's truststores
+          // hold (#2118): the site no longer reads an anchor setting itself.
+          // A purpose that also names `signer-truststore` reaches the
+          // assigned list there, under that name, next.
+          const assigned = sources.indexOf('signer-truststore') >= 0 ?
+            { anchors: [], intermediates: [] } :
+            CertificateTrust.assignedAnchors(purpose.id,
+              Object.assign({}, opts, { realmId: realmId }));
+          const roots = (opts.anchors || []).map(CertificateTrust.derOf)
+            .filter(Boolean).map(function (der: Buffer) {
+              return pki.certificateFromDer(der);
+            }).concat(assigned.anchors);
+          if (roots.length) {
+            result = await pki.verifyPathToAnchors(certs.leaf,
+              certs.chain.concat(assigned.intermediates), roots, pathOpts);
+          }
+          break;
         }
       }
       if (result && result.ok) {

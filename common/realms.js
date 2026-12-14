@@ -133,7 +133,8 @@ const DEFAULT_ID = 'default';
 // How long an on-demand store remembers a key the store said is absent
 // (#820 part 2; see map()). Every write that could make it present forgets
 // it sooner; this is the backstop.
-const ABSENT_MS = 60 * 1000;
+const CommonProperties = require('./properties');
+const ABSENT_MS = CommonProperties.ABSENT_MS;
 
 /**
  * The default realm's record: built in, never stored, and never removed or
@@ -2599,7 +2600,7 @@ function built(realm, origin) {
 // The margin, past `realms.removalDeliveryTimeoutS`, after which a mark is
 // taken to belong to a removal that is no longer running: the final
 // `remove()` and its purges, and two nodes' clocks.
-const RETIRING_GRACE_MS = 30000;
+const RETIRING_GRACE_MS = CommonProperties.RETIRING_GRACE_MS;
 
 // The realms whose `retire()` is running in THIS process.
 const retiringHere = new Set();
@@ -3767,7 +3768,7 @@ class IndexedMap extends Map {
  */
 // The rows `pageFrom()` answers per page of a map held whole: a durable
 // job's slice, the size of an on-demand store's page.
-const PAGE_FROM_ROWS = 500;
+const PAGE_FROM_ROWS = CommonProperties.PAGE_FROM_ROWS;
 
 function map(options) {
   log.debug("Entering map().");
@@ -5076,22 +5077,27 @@ function segmentedArr(options, per, size) {
     log.debug("Entering mutated().");
     const real = per.of(id);
     const base = baseOf(id);
-    if (prop === 'push') {
-      journal(id, keysOver(base + before, base + real.length));
-    } else if (prop === 'shift') {
-      if (before > 0) {
-        const next = base + 1;
-        bases.set(id, next);
-        if (next % size === 0) {
-          journal(id, [String(next / size - 1)]);
+    switch (prop) {
+      case 'push':
+        journal(id, keysOver(base + before, base + real.length));
+        break;
+      case 'shift':
+        if (before > 0) {
+          const next = base + 1;
+          bases.set(id, next);
+          if (next % size === 0) {
+            journal(id, [String(next / size - 1)]);
+          }
         }
-      }
-    } else if (prop === 'pop') {
-      if (before > 0) {
-        journal(id, keysOver(base + before - 1, base + before));
-      }
-    } else {
-      journal(id, keysOver(base, base + Math.max(before, real.length)));
+        break;
+      case 'pop':
+        if (before > 0) {
+          journal(id, keysOver(base + before - 1, base + before));
+        }
+        break;
+      default:
+        journal(id, keysOver(base, base + Math.max(before, real.length)));
+        break;
     }
     log.debug("Leaving mutated().");
   }

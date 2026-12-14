@@ -122,11 +122,12 @@ const ACTIONS = ['import', 'activate', 'rollback', 'delete', 'reload',
 const NAMED_ACTIONS = ACTIONS.concat(['upload']);
 
 // The failure page's size, and the window it reads.
-const FAILURES_PER_PAGE = 50;
+import AdminUiProperties = require('./properties');
+const FAILURES_PER_PAGE = AdminUiProperties.FAILURES_PER_PAGE;
 // The standings table's page size when `per` does not say; the assessments
 // take the console's default.
-const SUBJECTS_PER_PAGE = 25;
-const FAILURE_WINDOW_MS = 7 * 86400000;
+const SUBJECTS_PER_PAGE = AdminUiProperties.SUBJECTS_PER_PAGE;
+const FAILURE_WINDOW_MS = AdminUiProperties.FAILURE_WINDOW_MS;
 
 interface RiskAdminDeps {
   log: typeof helpers.log;

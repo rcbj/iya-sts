@@ -66,9 +66,10 @@ const KEEP = 5;
 // A path segment longer than this is not echoed: a handle or a token can be
 // a path segment (`/gnap/token/:handle`), and a log line is not where it
 // belongs. A realm id (the segment after `realm`) is kept.
-const SEGMENT_MAX = 24;
+import CommonProperties = require('./properties');
+const SEGMENT_MAX = CommonProperties.SEGMENT_MAX;
 // And a path is cut here, so a report line stays a line.
-const PATH_MAX = 160;
+const PATH_MAX = CommonProperties.PATH_MAX;
 
 interface Entry {
   kind: string;

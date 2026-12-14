@@ -76,8 +76,9 @@ interface FaultLog {
 // Distinct faults remembered for the throttle. A bound, not a cache: past
 // it the oldest is forgotten, and a forgotten fault that recurs is simply
 // logged in full again.
-const MAX_SIGNATURES = 500;
-const FULL_LINES = 3;
+import CommonProperties = require('./properties');
+const MAX_SIGNATURES = CommonProperties.MAX_SIGNATURES;
+const FULL_LINES = CommonProperties.FULL_LINES;
 
 /**
  * Where unexpected errors are contained: the process handlers and the

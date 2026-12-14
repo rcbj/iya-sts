@@ -59,8 +59,9 @@ const log = bunyan.createLogger({ name: 'sts-holder-lock' });
 config.registerLogger(log);
 
 const SCOPE = 'pki.holder-issuance';
-const TTL_MS = 5 * 60 * 1000;
-const SAFETY_MS = 60 * 1000;
+const CommonProperties = require('./properties');
+const TTL_MS = CommonProperties.TTL_MS;
+const SAFETY_MS = CommonProperties.SAFETY_MS;
 
 /**
  * A holder's name as the lock reads it: trimmed and case-folded, as the

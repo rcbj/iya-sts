@@ -1718,23 +1718,28 @@ class ProviderCommands {
     const actions = ['send-account', 'send-tenant', 'retry-delivery'];
     const action = String(b.action || '');
     let result: Json;
-    if (action === 'send-account') {
-      result = this.send(String(b.clientId || ''), String(b.command || ''),
-                         String(b.username || '').trim(),
-                         { actor: c.actor, base: c.base,
-                           trigger: 'an administrator (' +
-                                    (c.via || 'console') + ')' });
-    } else if (action === 'send-tenant') {
-      result = this.startTenant(String(b.clientId || ''),
-                                String(b.command || ''),
-                                { actor: c.actor, base: c.base });
-    } else if (action === 'retry-delivery') {
-      result = this.retryDelivery(String(b.delivery || ''), c.actor);
-    } else {
-      result = errorCodes.mark({ ok: false, message: 'Unknown action "' +
-        action + '". The ' + actions.length + ' are: ' +
-        actions.slice(0, -1).join(', ') + ' and ' +
-        actions[actions.length - 1] + '.' }, 'STS-OAUTH-0776');
+    switch (action) {
+      case 'send-account':
+        result = this.send(String(b.clientId || ''), String(b.command || ''),
+                           String(b.username || '').trim(),
+                           { actor: c.actor, base: c.base,
+                             trigger: 'an administrator (' +
+                                      (c.via || 'console') + ')' });
+        break;
+      case 'send-tenant':
+        result = this.startTenant(String(b.clientId || ''),
+                                  String(b.command || ''),
+                                  { actor: c.actor, base: c.base });
+        break;
+      case 'retry-delivery':
+        result = this.retryDelivery(String(b.delivery || ''), c.actor);
+        break;
+      default:
+        result = errorCodes.mark({ ok: false, message: 'Unknown action "' +
+          action + '". The ' + actions.length + ' are: ' +
+          actions.slice(0, -1).join(', ') + ' and ' +
+          actions[actions.length - 1] + '.' }, 'STS-OAUTH-0776');
+        break;
     }
     if (!result.ok && !result.errors) {
       result.errors = [String(result.message || 'refused')];

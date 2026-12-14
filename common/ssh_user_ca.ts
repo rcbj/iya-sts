@@ -70,12 +70,13 @@ type Json = any;
 
 // The defaults of the two lifetime settings: what the code held until the
 // #1955 review.
-const SOFTWARE_LIFETIME_S = 300;
-const HARDWARE_LIFETIME_S = 3600;
+import CommonProperties = require('./properties');
+const SOFTWARE_LIFETIME_S = CommonProperties.SOFTWARE_LIFETIME_S;
+const HARDWARE_LIFETIME_S = CommonProperties.HARDWARE_LIFETIME_S;
 // pki.personSshCertificateMax's default, where the setting cannot be asked.
-const DEFAULT_PERSON_MAX = 20;
+const DEFAULT_PERSON_MAX = CommonProperties.DEFAULT_PERSON_MAX;
 const KRL_JOB = 'ssh-user-ca.krl';
-const KRL_EVERY_MS = 5 * 60 * 1000;
+const KRL_EVERY_MS = CommonProperties.KRL_EVERY_MS;
 
 // Names that are never a GROUP principal (header): the system accounts a
 // Unix host has, whose certificate would be a root shell or a service's.
@@ -87,7 +88,7 @@ const RESERVED = ['root', 'toor', 'daemon', 'bin', 'sys', 'sync', 'adm',
 
 // The largest challenge accepted beside an attestation: `ssh-keygen`
 // writes 32 random bytes unless given a file.
-const MAX_CHALLENGE = 1024;
+const MAX_CHALLENGE = CommonProperties.MAX_CHALLENGE;
 
 const BASE64 =
   /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;

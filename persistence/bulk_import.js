@@ -83,15 +83,16 @@ const log = require('bunyan').createLogger({
   level: process.env.STS_LOG_LEVEL || process.env.LOG_LEVEL || 'info' });
 
 const ORIGIN = 'bulk import';
-const DEFAULT_BATCH = 5000;
-const MAX_BATCH = 50000;
+const PersistenceProperties = require('./properties');
+const DEFAULT_BATCH = PersistenceProperties.DEFAULT_BATCH;
+const MAX_BATCH = PersistenceProperties.MAX_BATCH;
 // How recently a change reader must have reported to be a running service:
 // four of its 15-second reports.
-const LIVE_WINDOW_MS = 60 * 1000;
+const LIVE_WINDOW_MS = PersistenceProperties.LIVE_WINDOW_MS;
 // How many refused records the report lists by name.
-const EXAMPLES = 20;
+const EXAMPLES = PersistenceProperties.EXAMPLES;
 // The schema version this was written against (#623's `dek_keys`).
-const MIN_SCHEMA = 17;
+const MIN_SCHEMA = PersistenceProperties.MIN_SCHEMA;
 
 // ---------------------------------------------------------------------------
 // WHAT A RECORD MAY CARRY. An ALLOWLIST, so a file cannot bring a credential

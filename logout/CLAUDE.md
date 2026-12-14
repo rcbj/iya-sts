@@ -945,3 +945,14 @@ their realm and service provider off the session even when the session ends
 in the same act (the `oidc-rp` row leaves the client on it), so by the time
 `dropSession()` announces the end those parties were gone. A lazy require of
 a library; no Shared Signals, nothing kept.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`LogoutProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

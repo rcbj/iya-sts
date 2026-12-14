@@ -69,7 +69,8 @@ type Json = any;
 /**
  * How often each node writes its snapshot, in milliseconds.
  */
-const INTERVAL_MS = 15000;
+import ClusterProperties = require('./properties');
+const INTERVAL_MS = ClusterProperties.INTERVAL_MS;
 
 /**
  * A snapshot older than this is drawn as stale: three intervals.
@@ -90,7 +91,7 @@ const PURGE_JOB_ID = 'cluster.node-snapshot-purge';
 /**
  * How often the purge runs: hourly.
  */
-const PURGE_EVERY_MS = 60 * 60 * 1000;
+const PURGE_EVERY_MS = ClusterProperties.PURGE_EVERY_MS;
 
 // An IPv4 literal, wherever it is in a string. IPv6 is not matched: nothing
 // on these pages is IPv6, and a pattern loose enough to find one would find

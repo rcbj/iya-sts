@@ -230,20 +230,26 @@ function handle(req, res, raw) {
     scimError(res, HttpStatus.NOT_FOUND);
     return;
   }
-  if (req.method === "GET") {
-    reply(res, HttpStatus.OK, withMeta(r, type));
-  } else if (req.method === "PUT") {
-    r.body = body;
-    reply(res, HttpStatus.OK, withMeta(r, type));
-  } else if (req.method === "PATCH") {
-    patchResource(r, body.Operations);
-    reply(res, HttpStatus.OK, withMeta(r, type));
-  } else if (req.method === "DELETE") {
-    delete store[id];
-    res.writeHead(HttpStatus.NO_CONTENT);
-    res.end();
-  } else {
-    scimError(res, HttpStatus.METHOD_NOT_ALLOWED);
+  switch (req.method) {
+    case "GET":
+      reply(res, HttpStatus.OK, withMeta(r, type));
+      break;
+    case "PUT":
+      r.body = body;
+      reply(res, HttpStatus.OK, withMeta(r, type));
+      break;
+    case "PATCH":
+      patchResource(r, body.Operations);
+      reply(res, HttpStatus.OK, withMeta(r, type));
+      break;
+    case "DELETE":
+      delete store[id];
+      res.writeHead(HttpStatus.NO_CONTENT);
+      res.end();
+      break;
+    default:
+      scimError(res, HttpStatus.METHOD_NOT_ALLOWED);
+      break;
   }
   log.debug("Leaving handle().");
 }

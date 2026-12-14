@@ -64,7 +64,8 @@ interface RequestCheck {
 }
 
 // How much of a header's name a refusal repeats.
-const MAX_NAME_SAID = 128;
+import CommonProperties = require('./properties');
+const MAX_NAME_SAID = CommonProperties.MAX_NAME_SAID;
 
 // HTTP's own request headers: RFC 9110 and RFC 9111 (semantics and caching),
 // RFC 9112 and RFC 9113 (the connection's), the RFCs that added one (6265

@@ -515,7 +515,8 @@ interface ClientParts {
 /**
  * The most client rules one profile holds (#1112).
  */
-const MAX_CLIENT_RULES = 20;
+import CommonProperties = require('./properties');
+const MAX_CLIENT_RULES = CommonProperties.MAX_CLIENT_RULES;
 
 // The rows a registration's algorithms are resolved from (#940), handed to
 // `webauthn_policy.ts` where they are not the selected profile's own.
@@ -2869,67 +2870,83 @@ class PasskeyPolicy {
     // an English fragment passed in.
     const stage = registering ? 'registration' : 'sign-in';
     let why: string | Sentence;
-    if (reason === 'backup-eligible') {
-      why = Sentence.say('refusals.passkey.backupEligible', { at: stage });
-    } else if (reason === 'pin-length') {
-      const value = asked.minPinLength;
-      why = value === null || value === undefined
-        ? Sentence.say('refusals.passkey.pinLengthUnreported', {
-            at: stage, min: String(policy.minPinLength) })
-        : Sentence.say('refusals.passkey.pinLengthShort', {
-            at: stage, value: String(value),
-            min: String(policy.minPinLength) });
-    } else if (reason === 'cred-protect') {
-      // #1955 P7: CTAP 2.1 section 12.1, at registration only.
-      why = Sentence.say('refusals.passkey.credProtect', {
-        level: String(asked.credProtect || 1),
-        note: asked.credProtectUnattested === true ? 'unattested'
-          : (asked.credProtectReported === false ? 'unreported' : 'none'),
-        required: String(policy.credProtectLevel || '') });
-    } else if (reason === 'serial-missing') {
-      why = Sentence.say('refusals.passkey.serialMissing');
-    } else if (reason === 'post-quantum') {
-      why = Sentence.say('refusals.passkey.postQuantum', {
-        at: stage, algorithm: String(asked.algorithm || ''),
-        known: String(asked.algorithm || '') ? 'yes' : 'no',
-        setting: String(policy.postQuantumRequired || '') });
-    } else if (reason === 'attestation-algorithm') {
-      const a = asked.attestationAlgorithm || {};
-      const signed = [].concat(a.statements || [], a.certificates || [])
-        .filter(Boolean).slice(0, 8).join(', ');
-      const required = (policy.attestationAlgorithms || []).join(', ');
-      why = Sentence.say('refusals.passkey.attestationAlgorithm', {
-        at: stage,
-        state: !a.verified || !a.trusted ? 'untrusted'
-          : (!(a.certificates || []).length ? 'nocert'
-            : (signed ? 'signed' : 'unrecorded')),
-        signed: signed, required: required,
-        anyRequired: required ? 'yes' : 'no' });
-    } else if (reason === 'profile-algorithm') {
-      // #940: the population's own list, by the profile's name, so the
-      // person and the operator read which profile said no.
-      const offered = (policy.registrationAlgorithms || []).join(', ');
-      why = Sentence.say('refusals.passkey.profileAlgorithm', {
-        algorithm: String(asked.algorithm || ''),
-        known: String(asked.algorithm || '') ? 'yes' : 'no',
-        profile: String(asked.profile || DEFAULT_PROFILE),
-        offered: offered, anyOffered: offered ? 'yes' : 'no',
-        mode: String(policy.registrationMode || '') });
-    } else if (reason === 'serial-not-held') {
-      why = Sentence.say('refusals.passkey.serialNotHeld', {
-        serial: String(asked.serial || '').slice(0, 64),
-        attribute: String(policy.enterpriseSerialAttribute) });
-    } else if (reason === 'recovery-self-service') {
-      why = Sentence.say('refusals.passkey.recoverySelfService');
-    } else if (reason === 'recovery-enrol-first') {
-      why = Sentence.say('refusals.passkey.recoveryEnrolFirst');
-    } else {
-      // An attestation rule's own sentence stays as the attestation module
-      // wrote it (text); the issuance policy's catch-all is a sentence.
-      const sentences = (facts.attestationSentences || {}) as
-        Record<string, string>;
-      why = sentences[reason] ||
-        Sentence.say('refusals.passkey.issuancePolicy', { at: stage });
+    switch (reason) {
+      case 'backup-eligible':
+        why = Sentence.say('refusals.passkey.backupEligible', { at: stage });
+        break;
+      case 'pin-length': {
+        const value = asked.minPinLength;
+        why = value === null || value === undefined
+          ? Sentence.say('refusals.passkey.pinLengthUnreported', {
+              at: stage, min: String(policy.minPinLength) })
+          : Sentence.say('refusals.passkey.pinLengthShort', {
+              at: stage, value: String(value),
+              min: String(policy.minPinLength) });
+        break;
+      }
+      case 'cred-protect':
+        // #1955 P7: CTAP 2.1 section 12.1, at registration only.
+        why = Sentence.say('refusals.passkey.credProtect', {
+          level: String(asked.credProtect || 1),
+          note: asked.credProtectUnattested === true ? 'unattested'
+            : (asked.credProtectReported === false ? 'unreported' : 'none'),
+          required: String(policy.credProtectLevel || '') });
+        break;
+      case 'serial-missing':
+        why = Sentence.say('refusals.passkey.serialMissing');
+        break;
+      case 'post-quantum':
+        why = Sentence.say('refusals.passkey.postQuantum', {
+          at: stage, algorithm: String(asked.algorithm || ''),
+          known: String(asked.algorithm || '') ? 'yes' : 'no',
+          setting: String(policy.postQuantumRequired || '') });
+        break;
+      case 'attestation-algorithm': {
+        const a = asked.attestationAlgorithm || {};
+        const signed = [].concat(a.statements || [], a.certificates || [])
+          .filter(Boolean).slice(0, 8).join(', ');
+        const required = (policy.attestationAlgorithms || []).join(', ');
+        why = Sentence.say('refusals.passkey.attestationAlgorithm', {
+          at: stage,
+          state: !a.verified || !a.trusted ? 'untrusted'
+            : (!(a.certificates || []).length ? 'nocert'
+              : (signed ? 'signed' : 'unrecorded')),
+          signed: signed, required: required,
+          anyRequired: required ? 'yes' : 'no' });
+        break;
+      }
+      case 'profile-algorithm': {
+        // #940: the population's own list, by the profile's name, so the
+        // person and the operator read which profile said no.
+        const offered = (policy.registrationAlgorithms || []).join(', ');
+        why = Sentence.say('refusals.passkey.profileAlgorithm', {
+          algorithm: String(asked.algorithm || ''),
+          known: String(asked.algorithm || '') ? 'yes' : 'no',
+          profile: String(asked.profile || DEFAULT_PROFILE),
+          offered: offered, anyOffered: offered ? 'yes' : 'no',
+          mode: String(policy.registrationMode || '') });
+        break;
+      }
+      case 'serial-not-held':
+        why = Sentence.say('refusals.passkey.serialNotHeld', {
+          serial: String(asked.serial || '').slice(0, 64),
+          attribute: String(policy.enterpriseSerialAttribute) });
+        break;
+      case 'recovery-self-service':
+        why = Sentence.say('refusals.passkey.recoverySelfService');
+        break;
+      case 'recovery-enrol-first':
+        why = Sentence.say('refusals.passkey.recoveryEnrolFirst');
+        break;
+      default: {
+        // An attestation rule's own sentence stays as the attestation module
+        // wrote it (text); the issuance policy's catch-all is a sentence.
+        const sentences = (facts.attestationSentences || {}) as
+          Record<string, string>;
+        why = sentences[reason] ||
+          Sentence.say('refusals.passkey.issuancePolicy', { at: stage });
+        break;
+      }
     }
     log.debug("Leaving PasskeyPolicy.sentenceFor().");
     return why;

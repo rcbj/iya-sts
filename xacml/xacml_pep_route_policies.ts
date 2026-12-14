@@ -87,7 +87,8 @@ const { log } = helpers;
 
 // The proxy's HTTPS listener's default port, PEP_PROXY_HTTPS_PORT's, for a
 // PEP that has not reported its listeners yet.
-const PROXY_HTTPS_PORT = 9543;
+import XacmlProperties = require('./properties');
+const PROXY_HTTPS_PORT = XacmlProperties.PROXY_HTTPS_PORT;
 const ROLE_ATTRIBUTE = 'urn:sts:xacml:role';
 
 // What `xacml_store.ts` answers about one policy.

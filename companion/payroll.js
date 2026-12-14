@@ -61,9 +61,10 @@ const HttpStatus = require('../common/http_status');
 
 const log = util.logger("iya-sts-companion");
 
-const MAX_PENDING = 5;
-const PENDING_TTL_MS = 10 * 60 * 1000;
-const CLOCK_SKEW_S = 60;
+const CompanionProperties = require("./properties");
+const MAX_PENDING = CompanionProperties.MAX_PENDING;
+const PENDING_TTL_MS = CompanionProperties.PENDING_TTL_MS;
+const CLOCK_SKEW_S = CompanionProperties.CLOCK_SKEW_S;
 
 // The payslip every person is shown: invented, and the same for everybody,
 // because what the demonstration is about is who got in, and how.

@@ -80,7 +80,8 @@ const log = require('bunyan').createLogger({
 
 // How many times a transaction MariaDB refused with a deadlock or a lock
 // timeout is run again.
-const TRANSACTION_RETRIES = 8;
+const PersistenceProperties = require('./properties');
+const TRANSACTION_RETRIES = PersistenceProperties.TRANSACTION_RETRIES;
 
 // THE KEYED COLUMNS' WIDTHS ON MARIADB (`mariadb/CLAUDE.md`, *Size limits*).
 // A value longer than its column is refused there by strict mode, except

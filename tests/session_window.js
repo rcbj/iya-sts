@@ -50,12 +50,16 @@ let queryFn = function () {
 function emptyAnswer(name) {
   log.debug("Entering emptyAnswer().");
   let out = [];
-  if (name === 'session.exists') {
-    out = { hit: false };
-  } else if (name === 'session.count') {
-    out = { n: 0 };
-  } else if (name === 'session.read') {
-    out = null;
+  switch (name) {
+    case 'session.exists':
+      out = { hit: false };
+      break;
+    case 'session.count':
+      out = { n: 0 };
+      break;
+    case 'session.read':
+      out = null;
+      break;
   }
   log.debug("Leaving emptyAnswer().");
   return out;

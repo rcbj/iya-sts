@@ -70,10 +70,11 @@ const JOB = 'krb5.s2k-grace';
 const RECORD = 'start';
 // How often the job runs: soon after a start, and the summary is held to
 // once a day below.
-const EVERY_MS = 5 * 60 * 1000;
+const KerberosProperties = require('./properties');
+const EVERY_MS = KerberosProperties.EVERY_MS;
 // How long the claim is held once the instant is written: long enough for
 // the change log to carry the row to every node.
-const CLAIM_MS = 10 * 60 * 1000;
+const CLAIM_MS = KerberosProperties.CLAIM_MS;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const store = realms.map({ persist: 'krb5.s2kGraceStart' });

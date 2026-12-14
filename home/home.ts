@@ -246,9 +246,10 @@ const LOGO_PATH = path.join(__dirname, 'assets', 'logo.png');
 const LOGO_ROUTE = '/logo.png';
 
 // The logo's own size: drawn at half of it, so it is sharp on a 2x display.
-const LOGO_WIDTH = 906;
+import HomeProperties = require('./properties');
+const LOGO_WIDTH = HomeProperties.LOGO_WIDTH;
 
-const LOGO_HEIGHT = 269;
+const LOGO_HEIGHT = HomeProperties.LOGO_HEIGHT;
 
 // ---------------------------------------------------------------------------
 // THE STATIC SURFACE'S PATHS (#579). Each is EXACT or under `/home-api`, all

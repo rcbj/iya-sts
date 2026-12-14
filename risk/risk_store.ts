@@ -82,11 +82,12 @@ const RISK_GROUP = ['riskListDatasets', 'riskListVersions', 'riskBeginVersion',
                     'riskAmendAssessment'];
 
 // The most assessments one realm holds in memory, as for failures.
-const MAX_MEMORY_ASSESSMENTS = 50000;
+import RiskProperties = require('./properties');
+const MAX_MEMORY_ASSESSMENTS = RiskProperties.MAX_MEMORY_ASSESSMENTS;
 
 // The most failures one realm holds in memory; the oldest go first. A bound
 // on a process, not a retention policy — `risk.failureRetentionDays` is that.
-const MAX_MEMORY_FAILURES = 50000;
+const MAX_MEMORY_FAILURES = RiskProperties.MAX_MEMORY_FAILURES;
 
 // IPv6 sorts after IPv4, as `inet` does, by lifting it above every IPv4
 // value.
@@ -1943,35 +1944,39 @@ class RiskStore {
                                                            limit));
     }
     let removed = 0;
-    if (table === 'assessments') {
-      this.assessments.forEach(function (held: Json[], realm: string,
-                                         all: Map<string, Json[]>): void {
-        const kept = held.filter(function (a: Json): boolean {
-          return a.at >= beforeMs;
+    switch (table) {
+      case 'assessments':
+        this.assessments.forEach(function (held: Json[], realm: string,
+                                           all: Map<string, Json[]>): void {
+          const kept = held.filter(function (a: Json): boolean {
+            return a.at >= beforeMs;
+          });
+          removed += held.length - kept.length;
+          all.set(realm, kept);
         });
-        removed += held.length - kept.length;
-        all.set(realm, kept);
-      });
-    } else if (table === 'counts') {
-      this.counts.forEach(function (bySubject): void {
-        bySubject.forEach(function (held): void {
+        break;
+      case 'counts':
+        this.counts.forEach(function (bySubject): void {
+          bySubject.forEach(function (held): void {
+            held.forEach(function (row: Json, k: string): void {
+              if (row.lastAt < beforeMs) {
+                held.delete(k);
+                removed += 1;
+              }
+            });
+          });
+        });
+        break;
+      case 'sessions':
+        this.sessionContexts.forEach(function (held): void {
           held.forEach(function (row: Json, k: string): void {
-            if (row.lastAt < beforeMs) {
+            if (row.updatedAt < beforeMs) {
               held.delete(k);
               removed += 1;
             }
           });
         });
-      });
-    } else if (table === 'sessions') {
-      this.sessionContexts.forEach(function (held): void {
-        held.forEach(function (row: Json, k: string): void {
-          if (row.updatedAt < beforeMs) {
-            held.delete(k);
-            removed += 1;
-          }
-        });
-      });
+        break;
     }
     log.debug("Leaving RiskStore.purgeHistory(). Memory, " + removed + ".");
     return Promise.resolve(removed);

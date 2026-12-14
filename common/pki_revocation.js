@@ -1400,7 +1400,8 @@ function revokedEntryOf(one) {
 }
 
 /** Revocations made CRL entries between two turns of the loop (#704). */
-const CRL_BUILD_SLICE = 500;
+const CommonProperties = require('./properties');
+const CRL_BUILD_SLICE = CommonProperties.CRL_BUILD_SLICE;
 
 // ONE SIGNING AT A TIME PER AUTHORITY IN A PROCESS (2026-11-10). Callers that
 // ask for the same authority's list while one is being signed share it: the

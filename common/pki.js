@@ -2103,13 +2103,14 @@ function coordinatesPkiBuilds() {
   return !!merges;
 }
 
-const CLUSTER_BUILD_CLAIM_MS = 120000;
-const CLUSTER_BUILD_WAIT_MS = 180000;
-const CLUSTER_BUILD_POLL_MS = 250;
+const CommonProperties = require('./properties');
+const CLUSTER_BUILD_CLAIM_MS = CommonProperties.CLUSTER_BUILD_CLAIM_MS;
+const CLUSTER_BUILD_WAIT_MS = CommonProperties.CLUSTER_BUILD_WAIT_MS;
+const CLUSTER_BUILD_POLL_MS = CommonProperties.CLUSTER_BUILD_POLL_MS;
 // The longest pause between two looks at a held claim: the poll backs off
 // from CLUSTER_BUILD_POLL_MS to this, doubling, so a caller that waits long
 // does not ask the store four times a second for all of it.
-const CLUSTER_BUILD_POLL_MAX_MS = 2000;
+const CLUSTER_BUILD_POLL_MAX_MS = CommonProperties.CLUSTER_BUILD_POLL_MAX_MS;
 
 // ---------------------------------------------------------------------------
 // A BUILD IS WAITED FOR A BOUNDED TIME, ALL OF IT COUNTED (CI run #250,
@@ -2765,9 +2766,11 @@ function realmRemovedDuringBuild(id, kind, since) {
 // limit. SLH-DSA-256f (49856) does not, whether it is the alternative key
 // (#1421) or the signing key itself (#1432), and the listener then fails
 // every handshake.
-const LISTENER_CERT_LIST_MAX = 102400;
-const LISTENER_CLASSICAL_CHAIN_BUDGET = 16384;
-const PROCESS_LISTENER_ALT_SIGNATURES = 2;
+const LISTENER_CERT_LIST_MAX = CommonProperties.LISTENER_CERT_LIST_MAX;
+const LISTENER_CLASSICAL_CHAIN_BUDGET =
+  CommonProperties.LISTENER_CLASSICAL_CHAIN_BUDGET;
+const PROCESS_LISTENER_ALT_SIGNATURES =
+  CommonProperties.PROCESS_LISTENER_ALT_SIGNATURES;
 
 // A classical id contributes nothing: its signature already sits in the
 // 16384-byte budget. A post-quantum id contributes its FIPS signature
@@ -4831,7 +4834,7 @@ const ANY_POLICY = '2.5.29.32.0';
 // the product of the policies and mappings along the path, and an unbounded
 // one is a denial of service (CVE-2023-0464 in OpenSSL); a path past it is
 // refused rather than evaluated.
-const PATH_MAX_POLICY_NODES = 10000;
+const PATH_MAX_POLICY_NODES = CommonProperties.PATH_MAX_POLICY_NODES;
 // Every extension this module reads and so may accept marked critical. The
 // purpose extensions (keyUsage, extKeyUsage) are the caller's to ask about,
 // and understanding them is what lets a caller ask.
@@ -4869,13 +4872,13 @@ const PATH_EVALUATED_FORMS = ['email', 'dns', 'uri', 'ip', 'dn'];
 // `maxChainSignatureChecks` is 100; this is higher because a failed rule
 // check makes the builder try the next path rather than stop. x509-limbo's
 // `pathological::` cases are what these are held to.
-const PATH_MAX_LENGTH = 12;
-const PATH_MAX_SIGNATURES = 256;
+const PATH_MAX_LENGTH = CommonProperties.PATH_MAX_LENGTH;
+const PATH_MAX_SIGNATURES = CommonProperties.PATH_MAX_SIGNATURES;
 // And the name-constraint work one path may cost: names times subtrees,
 // summed over every constraining CA. OpenSSL's NAME_CHECK_MAX is the same
 // 2^20; a path past it is refused rather than evaluated, because what it
 // buys an attacker is CPU (x509-limbo `pathological::nc-dos-*`).
-const PATH_MAX_NAME_CHECKS = 1 << 20;
+const PATH_MAX_NAME_CHECKS = CommonProperties.PATH_MAX_NAME_CHECKS;
 
 // One DER value from bytes, refusing trailing bytes: an extension value that
 // is one value followed by something else is not the value it claims to be.
@@ -4956,22 +4959,29 @@ function generalNameOf(node) {
     throw new Error('a GeneralName has tag ' + node.idBlock.tagNumber);
   }
   let value = null;
-  if (form === 'email' || form === 'dns' || form === 'uri') {
-    if (node.idBlock.isConstructed) {
-      throw new Error('a ' + form + ' GeneralName is constructed');
+  switch (form) {
+    case 'email':
+    case 'dns':
+    case 'uri':
+      if (node.idBlock.isConstructed) {
+        throw new Error('a ' + form + ' GeneralName is constructed');
+      }
+      value = asciiOf(node);
+      break;
+    case 'ip':
+      if (node.idBlock.isConstructed) {
+        throw new Error('an iPAddress GeneralName is constructed');
+      }
+      value = Buffer.from(node.valueBlock.valueHexView || []);
+      break;
+    case 'dn': {
+      const inner = node.valueBlock && node.valueBlock.value;
+      if (!inner || inner.length !== 1) {
+        throw new Error('a directoryName holds no single Name');
+      }
+      value = rdnsOfName(inner[0]);
+      break;
     }
-    value = asciiOf(node);
-  } else if (form === 'ip') {
-    if (node.idBlock.isConstructed) {
-      throw new Error('an iPAddress GeneralName is constructed');
-    }
-    value = Buffer.from(node.valueBlock.valueHexView || []);
-  } else if (form === 'dn') {
-    const inner = node.valueBlock && node.valueBlock.value;
-    if (!inner || inner.length !== 1) {
-      throw new Error('a directoryName holds no single Name');
-    }
-    value = rdnsOfName(inner[0]);
   }
   log.debug("Leaving generalNameOf(). " + form);
   return { form: form, value: value };
@@ -5102,35 +5112,41 @@ function constraintBaseProblem(subtree) {
   log.debug("Entering constraintBaseProblem(). " + subtree.form);
   const v = subtree.value;
   let problem = '';
-  if (subtree.form === 'dns') {
-    // An empty dNSName constraint is the whole namespace; a leading period
-    // is URI syntax, not dNSName (section 4.2.1.10), and a `*` is never a
-    // constraint.
-    if (v === null || (v !== '' && !hostNameValid(v, false))) {
-      problem = 'the dNSName constraint "' + v + '" is not a host name';
-    }
-  } else if (subtree.form === 'email') {
-    const at = v === null ? -1 : v.indexOf('@');
-    if (v === null || !v) {
-      problem = 'an rfc822Name constraint is empty or not ASCII';
-    } else if (at >= 0) {
-      if (at === 0 || v.indexOf('@', at + 1) >= 0 ||
-          !hostNameValid(v.slice(at + 1), false)) {
-        problem = 'the rfc822Name constraint "' + v + '" is not a mailbox';
+  switch (subtree.form) {
+    case 'dns':
+      // An empty dNSName constraint is the whole namespace; a leading period
+      // is URI syntax, not dNSName (section 4.2.1.10), and a `*` is never a
+      // constraint.
+      if (v === null || (v !== '' && !hostNameValid(v, false))) {
+        problem = 'the dNSName constraint "' + v + '" is not a host name';
       }
-    } else if (!hostNameValid(v.replace(/^\./, ''), false)) {
-      problem = 'the rfc822Name constraint "' + v + '" is not a host or ' +
-                'domain';
+      break;
+    case 'email': {
+      const at = v === null ? -1 : v.indexOf('@');
+      if (v === null || !v) {
+        problem = 'an rfc822Name constraint is empty or not ASCII';
+      } else if (at >= 0) {
+        if (at === 0 || v.indexOf('@', at + 1) >= 0 ||
+            !hostNameValid(v.slice(at + 1), false)) {
+          problem = 'the rfc822Name constraint "' + v + '" is not a mailbox';
+        }
+      } else if (!hostNameValid(v.replace(/^\./, ''), false)) {
+        problem = 'the rfc822Name constraint "' + v + '" is not a host or ' +
+                  'domain';
+      }
+      break;
     }
-  } else if (subtree.form === 'uri') {
-    if (v === null || !hostNameValid(v.replace(/^\./, ''), false)) {
-      problem = 'the URI constraint "' + v + '" is not a host or domain';
-    }
-  } else if (subtree.form === 'ip') {
-    if (!ipConstraintValid(v)) {
-      problem = 'an iPAddress constraint is not an address and a ' +
-                'contiguous mask of one family';
-    }
+    case 'uri':
+      if (v === null || !hostNameValid(v.replace(/^\./, ''), false)) {
+        problem = 'the URI constraint "' + v + '" is not a host or domain';
+      }
+      break;
+    case 'ip':
+      if (!ipConstraintValid(v)) {
+        problem = 'an iPAddress constraint is not an address and a ' +
+                  'contiguous mask of one family';
+      }
+      break;
   }
   log.debug("Leaving constraintBaseProblem().");
   return problem;
@@ -5162,41 +5178,51 @@ function nameWithinSubtree(name, subtree) {
   log.debug("Entering nameWithinSubtree(). " + name.form);
   const c = subtree.value;
   let inside = false;
-  if (name.form === 'dns') {
-    const n = String(name.value).toLowerCase().replace(/^\*\./, '');
-    const base = String(c).toLowerCase();
-    inside = base === '' || n === base || n.endsWith('.' + base);
-  } else if (name.form === 'email') {
-    const at = name.value.lastIndexOf('@');
-    const host = name.value.slice(at + 1).toLowerCase();
-    if (c.indexOf('@') >= 0) {
-      const cat = c.lastIndexOf('@');
-      inside = name.value.slice(0, at) === c.slice(0, cat) &&
-               host === c.slice(cat + 1).toLowerCase();
-    } else if (c.charAt(0) === '.') {
-      inside = host.endsWith(c.toLowerCase());
-    } else {
-      inside = host === c.toLowerCase();
+  switch (name.form) {
+    case 'dns': {
+      const n = String(name.value).toLowerCase().replace(/^\*\./, '');
+      const base = String(c).toLowerCase();
+      inside = base === '' || n === base || n.endsWith('.' + base);
+      break;
     }
-  } else if (name.form === 'uri') {
-    const host = uriHostOf(name.value);
-    const base = String(c).toLowerCase();
-    inside = !!host && (base.charAt(0) === '.' ? host.endsWith(base)
-                                                : host === base);
-  } else if (name.form === 'ip') {
-    const half = c.length / 2;
-    if (name.value.length === half) {
-      inside = true;
-      for (let i = 0; i < half; i++) {
-        if ((name.value[i] & c[half + i]) !== (c[i] & c[half + i])) {
-          inside = false;
+    case 'email': {
+      const at = name.value.lastIndexOf('@');
+      const host = name.value.slice(at + 1).toLowerCase();
+      if (c.indexOf('@') >= 0) {
+        const cat = c.lastIndexOf('@');
+        inside = name.value.slice(0, at) === c.slice(0, cat) &&
+                 host === c.slice(cat + 1).toLowerCase();
+      } else if (c.charAt(0) === '.') {
+        inside = host.endsWith(c.toLowerCase());
+      } else {
+        inside = host === c.toLowerCase();
+      }
+      break;
+    }
+    case 'uri': {
+      const host = uriHostOf(name.value);
+      const base = String(c).toLowerCase();
+      inside = !!host && (base.charAt(0) === '.' ? host.endsWith(base)
+                                                  : host === base);
+      break;
+    }
+    case 'ip': {
+      const half = c.length / 2;
+      if (name.value.length === half) {
+        inside = true;
+        for (let i = 0; i < half; i++) {
+          if ((name.value[i] & c[half + i]) !== (c[i] & c[half + i])) {
+            inside = false;
+          }
         }
       }
+      break;
     }
-  } else if (name.form === 'dn') {
-    inside = c.length <= name.value.length && c.every(function (rdn, at) {
-      return name.value[at] === rdn;
-    });
+    case 'dn':
+      inside = c.length <= name.value.length && c.every(function (rdn, at) {
+        return name.value[at] === rdn;
+      });
+      break;
   }
   log.debug("Leaving nameWithinSubtree(). " + inside);
   return inside;
@@ -6279,24 +6305,29 @@ async function signerProblem(leafPem, links, opts) {
 function authoritySentence(problem, subject) {
   log.debug("Entering authoritySentence(). check=" + problem.check);
   let out;
-  if (problem.check === 'not-ca') {
-    out = 'The certificate "' + subject + '" signs the one below it and is ' +
-          'not a certificate authority (it carries no basicConstraints ' +
-          'cA=TRUE). A chain through an end-entity certificate verifies ' +
-          'every signature and vouches for nothing.';
-  } else if (problem.check === 'key-cert-sign') {
-    out = 'The certificate "' + subject + '" carries a KeyUsage that does ' +
-          'not permit keyCertSign, so it may not sign the certificate below ' +
-          'it.';
-  } else if (problem.check === 'path-len') {
-    out = 'The certificate "' + subject + '" allows ' + problem.pathLen +
-          ' intermediate CA certificate(s) below it and the chain puts ' +
-          problem.below + ' there.';
-  } else {
-    // The rules #201 added — name constraints, a critical extension nothing
-    // here implements, a certificate RFC 5280 section 4 refuses — say which
-    // certificate in their own sentence.
-    out = 'The certificate path breaks RFC 5280: ' + problem.why + '.';
+  switch (problem.check) {
+    case 'not-ca':
+      out = 'The certificate "' + subject + '" signs the one below it and is ' +
+            'not a certificate authority (it carries no basicConstraints ' +
+            'cA=TRUE). A chain through an end-entity certificate verifies ' +
+            'every signature and vouches for nothing.';
+      break;
+    case 'key-cert-sign':
+      out = 'The certificate "' + subject + '" carries a KeyUsage that does ' +
+            'not permit keyCertSign, so it may not sign the certificate below ' +
+            'it.';
+      break;
+    case 'path-len':
+      out = 'The certificate "' + subject + '" allows ' + problem.pathLen +
+            ' intermediate CA certificate(s) below it and the chain puts ' +
+            problem.below + ' there.';
+      break;
+    default:
+      // The rules #201 added — name constraints, a critical extension nothing
+      // here implements, a certificate RFC 5280 section 4 refuses — say which
+      // certificate in their own sentence.
+      out = 'The certificate path breaks RFC 5280: ' + problem.why + '.';
+      break;
   }
   log.debug("Leaving authoritySentence().");
   return out;
@@ -8285,7 +8316,8 @@ function describeCertificate(one) {
 // ---------------------------------------------------------------------------
 // How many times `certify()` signs again when the authority it signed with was
 // replaced during the signature — see the block above its `saveRow()`.
-const CERTIFY_ISSUER_MOVED_RETRIES = 3;
+const CERTIFY_ISSUER_MOVED_RETRIES =
+  CommonProperties.CERTIFY_ISSUER_MOVED_RETRIES;
 
 /**
  * The organisation and country a leaf's subject uses: the scope's own, and
@@ -9428,10 +9460,10 @@ const VERIFIER_SLOT = 'oid4vp-verifier';
  * How many OpenID4VP Verifier certificates (one per DNS name) a realm holds
  * at most.
  */
-const MAX_VERIFIER_CERTIFICATES = 16;
+const MAX_VERIFIER_CERTIFICATES = CommonProperties.MAX_VERIFIER_CERTIFICATES;
 // A certificate this close to its end is renewed before it is used, so a
 // wallet is never handed one that expires while the request is in flight.
-const VERIFIER_RENEW_BEFORE_MS = 86400000;
+const VERIFIER_RENEW_BEFORE_MS = CommonProperties.VERIFIER_RENEW_BEFORE_MS;
 
 function verifierSlotFor(dnsName) {
   log.debug("Entering verifierSlotFor().");
@@ -10173,7 +10205,7 @@ function describeIssuer(scopeId, useCaseId) {
 // the default it replaces and as a GETTER on this module's exports, so
 // `common/pki_authoring.ts`'s view — which reads `pki.MAX_OBJECTS` — draws the
 // live cap without being edited.
-const MAX_OBJECTS = 200;
+const MAX_OBJECTS = CommonProperties.MAX_OBJECTS;
 
 /**
  * Answers how many objects a realm's object store may hold
@@ -12293,12 +12325,12 @@ function subjectCnOf(subject) {
 // under a Root that expires first waits for the Root's renewal — which is
 // why the job renews top down, Root first.
 // ===========================================================================
-const CA_RENEW_DAY_MS = 86400000;
+const CA_RENEW_DAY_MS = CommonProperties.CA_RENEW_DAY_MS;
 // The fewest days a renewal must add to an authority's expiry, or it is not
 // made (a parent's own expiry clips it).
 const CA_RENEW_MIN_GAIN_MS = CA_RENEW_DAY_MS;
 // How many renewed-away certificates a tier keeps for the register.
-const CA_RENEW_KEPT = 4;
+const CA_RENEW_KEPT = CommonProperties.CA_RENEW_KEPT;
 
 // The lead before expiry inside which a tier is renewed, in milliseconds.
 function caRenewalLeadMs(tierName) {
@@ -13175,7 +13207,7 @@ const PINNED_CURVE_SLOTS = {
 const PINNED_PQ_SLOTS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87',
                          'SLH-DSA-SHA2-128s', 'SLH-DSA-SHAKE-128s']
   .concat(algorithmRegistry.compositeJoseNames());
-const PINNED_RSA_MIN_BITS = 2048;
+const PINNED_RSA_MIN_BITS = CommonProperties.PINNED_RSA_MIN_BITS;
 
 // Is the setting on in the realm this scope names? Read INSIDE that realm,
 // because the console may act on a realm other than the one the request
@@ -15902,21 +15934,25 @@ function attestationCertificateFacts(der) {
       critical: !!ext.critical,
       value: Buffer.from(ext.extnValue.valueBlock.valueHexView) };
     try {
-      if (ext.extnID === '2.5.29.19') {
-        ca = !!(ext.parsedValue && ext.parsedValue.cA);
-      } else if (ext.extnID === '2.5.29.37') {
-        eku = ((ext.parsedValue && ext.parsedValue.keyPurposes) || [])
-          .map(String);
-      } else if (ext.extnID === '2.5.29.17') {
-        ((ext.parsedValue && ext.parsedValue.altNames) || [])
-          .forEach(function (name) {
-            if (name.type === 4 && name.value &&
-                Array.isArray(name.value.typesAndValues)) {
-              name.value.typesAndValues.forEach(function (tv) {
-                sanDirectoryTypes.push(String(tv.type));
-              });
-            }
-          });
+      switch (ext.extnID) {
+        case '2.5.29.19':
+          ca = !!(ext.parsedValue && ext.parsedValue.cA);
+          break;
+        case '2.5.29.37':
+          eku = ((ext.parsedValue && ext.parsedValue.keyPurposes) || [])
+            .map(String);
+          break;
+        case '2.5.29.17':
+          ((ext.parsedValue && ext.parsedValue.altNames) || [])
+            .forEach(function (name) {
+              if (name.type === 4 && name.value &&
+                  Array.isArray(name.value.typesAndValues)) {
+                name.value.typesAndValues.forEach(function (tv) {
+                  sanDirectoryTypes.push(String(tv.type));
+                });
+              }
+            });
+          break;
       }
     } catch (e) {
       log.debug("Caught in attestationCertificateFacts(): " +
@@ -16135,7 +16171,7 @@ const SSH_CERT_SUFFIX = '-cert-v01@openssh.com';
  * SSH_CERT_TYPE_HOST, the certificate type of an SSH host certificate
  * (PROTOCOL.certkeys).
  */
-const SSH_HOST_CERT = 2;
+const SSH_HOST_CERT = CommonProperties.SSH_HOST_CERT;
 // Go's CertTimeInfinity, and the largest time Go treats as a time.
 const SSH_FOREVER = BigInt('0xffffffffffffffff');
 const SSH_LATEST = BigInt('0x7fffffffffffffff');
@@ -16592,7 +16628,7 @@ async function checkSshHostCertificate(cert, principal, authorities,
 // ---------------------------------------------------------------------------
 
 const SSH_USER_CA_USE_CASE = 'ssh-user-ca';
-const SSH_USER_CA_LIFETIME_MAX_S = 3600;
+const SSH_USER_CA_LIFETIME_MAX_S = CommonProperties.SSH_USER_CA_LIFETIME_MAX_S;
 
 /**
  * Ensures this realm has one SSH user CA, coordinated through the PKI row.
@@ -17674,8 +17710,10 @@ function buildSshCertificate(spec) {
 const KRL_MAGIC = BigInt('0x5353484b524c0a00');
 const KRL_FORMAT_VERSION = 1;
 const KRL_SECTION_CERTIFICATES = 1;
-const KRL_SECTION_FINGERPRINT_SHA256 = 5;
-const KRL_SECTION_CERT_SERIAL_LIST = 0x20;
+const KRL_SECTION_FINGERPRINT_SHA256 =
+  CommonProperties.KRL_SECTION_FINGERPRINT_SHA256;
+const KRL_SECTION_CERT_SERIAL_LIST =
+  CommonProperties.KRL_SECTION_CERT_SERIAL_LIST;
 
 /**
  * Writes an OpenSSH key revocation list (PROTOCOL.krl): for each authority,

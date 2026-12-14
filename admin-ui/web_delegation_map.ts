@@ -949,76 +949,91 @@ class DelegationDrawing {
   private edgeLabelLines(edge, labelOf) {
     const self = this;
     const lines = [];
-    if (edge.relation === 'issued') {
-      lines.push('issued to');
-      if (edge.protocols && edge.protocols.length) {
-        lines.push(edge.protocols.join(', '));
-      }
-    } else if (edge.relation === 'signed-in') {
-      // ONE STATEMENT AND THEN A LIST — see `signedInLines()`. There is
-      // exactly one of these lines per person, and what varies is on it: `1 ×
-      // OAuth 2.0 / OIDC (sign-in screen)`, `2 × OAuth 2.0 (token exchange)`.
-      lines.push('signed in');
-      self.signedInLines(edge).forEach(function (one) {
-        lines.push(one);
-      });
-    } else if (edge.relation === 'issued-for') {
-      // AND THE GRANT, WHICH IS THE WHOLE LABEL. `typeLabel` carries the flow's
-      // own name — `Authorization Code grant`, `Refresh Token grant` — so this
-      // is the same expression the mechanism gets on a delegation line, which
-      // is what makes the two read as one picture.
-      lines.push(edge.typeLabel ? self.shortType(edge.typeLabel)
-                                : 'issued for');
-    } else if (edge.relation === 'may-delegate') {
-      // THE MECHANISM AND WHETHER IT HAS BEEN USED, in words as well as in
-      // the dash, for may-reach's reason. The attribute is in the tooltip.
-      lines.push('may delegate');
-      lines.push(edge.mechanism === 'resource-based' ? 'resource-based'
-                                                     : 'constrained');
-      lines.push(edge.used ? 'used' : 'never used');
-    } else if (edge.relation === 'may-reach') {
-      // THE PERMISSION IS THE WHOLE LABEL, and it is the NAME rather than the
-      // identifier: the base URI is what the box at the far end is called, so
-      // repeating it on every line into that box would be the same forty
-      // characters drawn once per edge. The `<title>` carries the identifier.
-      lines.push('may reach');
-      if (edge.permissionName) {
-        lines.push(self.trim(edge.permissionName, 22));
-      }
-      // AND WHETHER IT HAS EVER BEEN ASKED FOR, said in words as well as in the
-      // dash. A picture that carried the distinction only in a line style would
-      // be one where the single most useful thing on it was invisible to
-      // anybody who had not read the key.
-      lines.push(edge.asked ? 'asked for' : 'never asked for');
-      if (edge.typeLabel) {
-        lines.push(self.shortType(edge.typeLabel));
-      }
-    } else {
-      lines.push(edge.subject
-        ? 'reaches as ' + self.trim(labelOf(edge.subject), 20) : 'reaches');
-      // AND WHAT IT MAY DO THERE, on every line that came out of a CREDENTIAL.
-      //
-      // `user_graph.js` puts a `permissions` array on a `reaches` line it built
-      // from a token and the identical relation out of `delegation.js` carries
-      // none, which is what this test is: an ACT has no scope claim behind it,
-      // so a line about one has nothing to say here and says nothing rather
-      // than saying `default permissions` about a Kerberos ticket.
-      //
-      // **AN EMPTY ARRAY IS AN ANSWER AND IS DRAWN AS ONE.** The token named
-      // this resource — by the client_id spelling, which takes the value off
-      // the scope claim — and asked for none of its permissions, and `default
-      // permissions` is this service's word for that. Leaving the line blank
-      // there would make the commonest case indistinguishable from a line the
-      // renderer has not been taught about, and it is exactly the distinction
-      // the configured picture makes with `never asked for`.
-      if (edge.permissions) {
-        lines.push(edge.permissions.length
-          ? self.trim(edge.permissions.join(', '), 26)
-          : 'default permissions');
-      }
-      if (edge.typeLabel) {
-        lines.push(self.shortType(edge.typeLabel));
-      }
+    switch (edge.relation) {
+      case 'issued':
+        lines.push('issued to');
+        if (edge.protocols && edge.protocols.length) {
+          lines.push(edge.protocols.join(', '));
+        }
+        break;
+      case 'signed-in':
+        // ONE STATEMENT AND THEN A LIST — see `signedInLines()`. There is
+        // exactly one of these lines per person, and what varies is on it: `1 ×
+        // OAuth 2.0 / OIDC (sign-in screen)`, `2 × OAuth 2.0 (token exchange)`.
+        lines.push('signed in');
+        self.signedInLines(edge).forEach(function (one) {
+          lines.push(one);
+        });
+        break;
+      case 'issued-for':
+        // AND THE GRANT, WHICH IS THE WHOLE LABEL. `typeLabel` carries the
+        // flow's
+        // own name — `Authorization Code grant`, `Refresh Token grant` — so
+        // this
+        // is the same expression the mechanism gets on a delegation line, which
+        // is what makes the two read as one picture.
+        lines.push(edge.typeLabel ? self.shortType(edge.typeLabel)
+                                  : 'issued for');
+        break;
+      case 'may-delegate':
+        // THE MECHANISM AND WHETHER IT HAS BEEN USED, in words as well as in
+        // the dash, for may-reach's reason. The attribute is in the tooltip.
+        lines.push('may delegate');
+        lines.push(edge.mechanism === 'resource-based' ? 'resource-based'
+                                                       : 'constrained');
+        lines.push(edge.used ? 'used' : 'never used');
+        break;
+      case 'may-reach':
+        // THE PERMISSION IS THE WHOLE LABEL, and it is the NAME rather than the
+        // identifier: the base URI is what the box at the far end is called, so
+        // repeating it on every line into that box would be the same forty
+        // characters drawn once per edge. The `<title>` carries the identifier.
+        lines.push('may reach');
+        if (edge.permissionName) {
+          lines.push(self.trim(edge.permissionName, 22));
+        }
+        // AND WHETHER IT HAS EVER BEEN ASKED FOR, said in words as well as in
+        // the
+        // dash. A picture that carried the distinction only in a line style
+        // would
+        // be one where the single most useful thing on it was invisible to
+        // anybody who had not read the key.
+        lines.push(edge.asked ? 'asked for' : 'never asked for');
+        if (edge.typeLabel) {
+          lines.push(self.shortType(edge.typeLabel));
+        }
+        break;
+      default:
+        lines.push(edge.subject
+          ? 'reaches as ' + self.trim(labelOf(edge.subject), 20) : 'reaches');
+        // AND WHAT IT MAY DO THERE, on every line that came out of a
+        // CREDENTIAL.
+        //
+        // `user_graph.js` puts a `permissions` array on a `reaches` line it
+        // built
+        // from a token and the identical relation out of `delegation.js`
+        // carries
+        // none, which is what this test is: an ACT has no scope claim behind
+        // it,
+        // so a line about one has nothing to say here and says nothing rather
+        // than saying `default permissions` about a Kerberos ticket.
+        //
+        // **AN EMPTY ARRAY IS AN ANSWER AND IS DRAWN AS ONE.** The token named
+        // this resource — by the client_id spelling, which takes the value off
+        // the scope claim — and asked for none of its permissions, and `default
+        // permissions` is this service's word for that. Leaving the line blank
+        // there would make the commonest case indistinguishable from a line the
+        // renderer has not been taught about, and it is exactly the distinction
+        // the configured picture makes with `never asked for`.
+        if (edge.permissions) {
+          lines.push(edge.permissions.length
+            ? self.trim(edge.permissions.join(', '), 26)
+            : 'default permissions');
+        }
+        if (edge.typeLabel) {
+          lines.push(self.shortType(edge.typeLabel));
+        }
+        break;
     }
     const counts = [];
     // A CREDENTIAL COUNT WHERE THE LINE IS ABOUT CREDENTIALS, an act count
@@ -2093,104 +2108,119 @@ class DelegationDrawing {
   private edgeTitle(edge) {
     const self = this;
     const parts = [];
-    if (edge.relation === 'issued') {
-      parts.push('This service issued to this party.');
-      if (edge.protocols && edge.protocols.length) {
-        parts.push('Asked over: ' + edge.protocols.join(', ') + '.');
-      }
-    } else if (edge.relation === 'signed-in') {
-      parts.push('This party AUTHENTICATED to this service — the sign-in ' +
-                 'that everything else here rests on.');
-    } else if (edge.relation === 'issued-for') {
-      parts.push('A credential NAMING this party was issued to that one, by ' +
-                 'an ordinary grant rather than by a delegation.');
-    } else if (edge.relation === 'may-delegate') {
-      parts.push('MAY delegate — a configured relationship, not something ' +
-                 'that has happened: ' + (edge.attribute || 'an attribute') +
-                 ' on ' + (edge.setOn || 'an entry') +
-                 (edge.mechanism === 'resource-based'
-                   ? ' (resource-based: the target names who may act ' +
-                     'toward it)'
-                   : ' (constrained: the source names where it may hand ' +
-                     'a subject on)') +
-                 '. The same controls decide the OAuth 2.0 token exchange, ' +
-                 'WS-Trust and Kerberos.');
-      parts.push(edge.used
-        ? 'An act HAS crossed it.'
-        : 'No act has crossed it yet.');
-    } else if (edge.relation === 'may-reach') {
-      // THE TOOLTIP CARRIES THE FULL IDENTIFIER, which the label deliberately
-      // does not (see edgeLabelLines()). It is also the one thing on this
-      // picture a reader can copy into a client's `scope` and have work, so it
-      // is quoted exactly rather than described.
-      parts.push('MAY reach — a configured delegated permission, not ' +
-                 'something that has happened.');
-      if (edge.permissionId) {
-        parts.push('The permission is ' + edge.permissionId +
-                   '. A client sends that string as an OAuth scope; the ' +
-                   'access token comes back audienced to ' +
-                   (edge.baseUri || 'the ' +
-                       'base URI') +
-                   ' with "' + (edge.permissionName || '') + '" on its scope ' +
-                       'claim.');
-      }
-      if (edge.description) {
-        parts.push(edge.description);
-      }
-      parts.push(edge.asked
-        ? 'This client HAS asked for it: the scope is recorded on its entry.'
-        : 'This client has NEVER asked for it — the grant is configured and ' +
-          'unused.');
-    } else if (edge.relation === 'acts-for') {
-      parts.push('Acts on behalf of.');
-    } else {
-      parts.push('Reaches' + (edge.subject ? ' as ' + edge.subject : '') +
-                 ' — what the credential is FOR.');
-      // WHICH AUDIENCE, WHEN THE BOX IS NOT NAMED AFTER IT. A token addressed
-      // to `https://apigw1.example.com` is drawn as the application that
-      // registered that URI, and without this line there is nothing anywhere on
-      // the page connecting the two — the label says who the credential is for
-      // and the box says a name the token never mentions. Said only where they
-      // DIFFER: on a line whose box IS the audience it would be the same string
-      // twice.
-      if (edge.audience && edge.audience !== edge.to) {
-        parts.push('Addressed to ' + edge.audience +
-                   (edge.audienceRegistered
-                     ? ', which this party has registered on oauthAudience.'
-                     : ', which no application here has registered — so it ' +
-                       'is drawn as itself.'));
-      }
-      // AND THE PERMISSIONS, IN FULL, because the label is capped at 26
-      // characters and a resource exposing six of them would be cut there. The
-      // scope claim goes with them: a reader asking why a line says `default
-      // permissions` is asking what the token DID carry, and `openid profile`
-      // is the whole answer in the ordinary case.
-      if (edge.permissions && edge.permissions.length) {
-        parts.push('Carries the delegated permission' +
-                   (edge.permissions.length === 1 ? ' ' : 's ') +
-                   edge.permissions.join(', ') + ' — the names on the ' +
-                   'token\'s scope claim that this resource DEFINES. A ' +
-                   'client asks for one by sending the whole identifier (the ' +
-                   'base URI followed by the name) as a scope; the token ' +
-                   'comes back audienced to the base with the bare name on ' +
-                   'its scope claim. Whether ' +
-                   'the client was GRANTED it is the configured register\'s ' +
-                   'question and is at /admin/delegation/allowed — this line ' +
-                   'is what was issued; product mode refuses an ungranted ' +
-                   'permission, and in development ' +
-                   'oauth2.delegatedPermissionsEnforced is off by default.');
-      } else if (edge.permissions) {
-        parts.push('DEFAULT PERMISSIONS: the token names this resource and ' +
-                   'none of its delegated permissions. That is what a scope ' +
-                   'naming the resource\'s client_id produces — the value ' +
-                   'becomes the audience and comes off the scope claim, so ' +
-                   'nothing on the token asks for anything in particular. It ' +
-                   'is also what a resource that defines no permissions can ' +
-                   'ever produce.');
-      }
-      if (edge.scopes && edge.scopes.length) {
-        parts.push('The scope claim carries: ' + edge.scopes.join(' ') + '.');
-      }
+    switch (edge.relation) {
+      case 'issued':
+        parts.push('This service issued to this party.');
+        if (edge.protocols && edge.protocols.length) {
+          parts.push('Asked over: ' + edge.protocols.join(', ') + '.');
+        }
+        break;
+      case 'signed-in':
+        parts.push('This party AUTHENTICATED to this service — the sign-in ' +
+                   'that everything else here rests on.');
+        break;
+      case 'issued-for':
+        parts.push('A credential NAMING this party was issued to that one, by ' +
+                   'an ordinary grant rather than by a delegation.');
+        break;
+      case 'may-delegate':
+        parts.push('MAY delegate — a configured relationship, not something ' +
+                   'that has happened: ' + (edge.attribute || 'an attribute') +
+                   ' on ' + (edge.setOn || 'an entry') +
+                   (edge.mechanism === 'resource-based'
+                     ? ' (resource-based: the target names who may act ' +
+                       'toward it)'
+                     : ' (constrained: the source names where it may hand ' +
+                       'a subject on)') +
+                   '. The same controls decide the OAuth 2.0 token exchange, ' +
+                   'WS-Trust and Kerberos.');
+        parts.push(edge.used
+          ? 'An act HAS crossed it.'
+          : 'No act has crossed it yet.');
+        break;
+      case 'may-reach':
+        // THE TOOLTIP CARRIES THE FULL IDENTIFIER, which the label deliberately
+        // does not (see edgeLabelLines()). It is also the one thing on this
+        // picture a reader can copy into a client's `scope` and have work, so
+        // it
+        // is quoted exactly rather than described.
+        parts.push('MAY reach — a configured delegated permission, not ' +
+                   'something that has happened.');
+        if (edge.permissionId) {
+          parts.push('The permission is ' + edge.permissionId +
+                     '. A client sends that string as an OAuth scope; the ' +
+                     'access token comes back audienced to ' +
+                     (edge.baseUri || 'the ' +
+                         'base URI') +
+                     ' with "' + (edge.permissionName || '') +
+                       '" on its scope ' +
+                         'claim.');
+        }
+        if (edge.description) {
+          parts.push(edge.description);
+        }
+        parts.push(edge.asked
+          ? 'This client HAS asked for it: the scope is recorded on its entry.'
+          : 'This client has NEVER asked for it — the grant is configured and ' +
+            'unused.');
+        break;
+      case 'acts-for':
+        parts.push('Acts on behalf of.');
+        break;
+      default:
+        parts.push('Reaches' + (edge.subject ? ' as ' + edge.subject : '') +
+                   ' — what the credential is FOR.');
+        // WHICH AUDIENCE, WHEN THE BOX IS NOT NAMED AFTER IT. A token addressed
+        // to `https://apigw1.example.com` is drawn as the application that
+        // registered that URI, and without this line there is nothing anywhere
+        // on
+        // the page connecting the two — the label says who the credential is
+        // for
+        // and the box says a name the token never mentions. Said only where
+        // they
+        // DIFFER: on a line whose box IS the audience it would be the same
+        // string
+        // twice.
+        if (edge.audience && edge.audience !== edge.to) {
+          parts.push('Addressed to ' + edge.audience +
+                     (edge.audienceRegistered
+                       ? ', which this party has registered on oauthAudience.'
+                       : ', which no application here has registered — so it ' +
+                         'is drawn as itself.'));
+        }
+        // AND THE PERMISSIONS, IN FULL, because the label is capped at 26
+        // characters and a resource exposing six of them would be cut there.
+        // The
+        // scope claim goes with them: a reader asking why a line says `default
+        // permissions` is asking what the token DID carry, and `openid profile`
+        // is the whole answer in the ordinary case.
+        if (edge.permissions && edge.permissions.length) {
+          parts.push('Carries the delegated permission' +
+                     (edge.permissions.length === 1 ? ' ' : 's ') +
+                     edge.permissions.join(', ') + ' — the names on the ' +
+                     'token\'s scope claim that this resource DEFINES. A ' +
+                     'client asks for one by sending the whole identifier (the ' +
+                     'base URI followed by the name) as a scope; the token ' +
+                     'comes back audienced to the base with the bare name on ' +
+                     'its scope claim. Whether ' +
+                     'the client was GRANTED it is the configured register\'s ' +
+                     'question and is at /admin/delegation/allowed — this line ' +
+                     'is what was issued; product mode refuses an ungranted ' +
+                     'permission, and in development ' +
+                     'oauth2.delegatedPermissionsEnforced is off by default.');
+        } else if (edge.permissions) {
+          parts.push('DEFAULT PERMISSIONS: the token names this resource and ' +
+                     'none of its delegated permissions. That is what a scope ' +
+                     'naming the resource\'s client_id produces — the value ' +
+                     'becomes the audience and comes off the scope claim, so ' +
+                     'nothing on the token asks for anything in particular. It ' +
+                     'is also what a resource that defines no permissions can ' +
+                     'ever produce.');
+        }
+        if (edge.scopes && edge.scopes.length) {
+          parts.push('The scope claim carries: ' + edge.scopes.join(' ') + '.');
+        }
+        break;
     }
     if (edge.typeLabel) {
       // The protocol only where the line HAS one. A sign-in line carries

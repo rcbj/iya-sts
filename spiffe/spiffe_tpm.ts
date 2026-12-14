@@ -64,7 +64,8 @@ const CURVES = { 0x0003: { crv: 'P-256', bytes: 32 },
                  0x0004: { crv: 'P-384', bytes: 48 },
                  0x0005: { crv: 'P-521', bytes: 66 } };
 // TPMA_OBJECT sign (bit 18).
-const ATTRIBUTE_SIGN = 0x00040000;
+import SpiffeProperties = require('./properties');
+const ATTRIBUTE_SIGN = SpiffeProperties.ATTRIBUTE_SIGN;
 // TPMA_OBJECT fixedTPM (bit 1), fixedParent (bit 4) and restricted (bit 16)
 // (Part 2, table 31). An attestation key is all three as well as sign: a
 // restricted signing key signs only digests the TPM itself produced
@@ -72,12 +73,12 @@ const ATTRIBUTE_SIGN = 0x00040000;
 // cannot have been imported or duplicated, so its certification speaks for
 // THIS TPM. go-attestation and SPIRE's TPM attestation hold an AK to the
 // same set.
-const ATTRIBUTE_FIXED_TPM = 0x00000002;
-const ATTRIBUTE_FIXED_PARENT = 0x00000010;
-const ATTRIBUTE_RESTRICTED = 0x00010000;
+const ATTRIBUTE_FIXED_TPM = SpiffeProperties.ATTRIBUTE_FIXED_TPM;
+const ATTRIBUTE_FIXED_PARENT = SpiffeProperties.ATTRIBUTE_FIXED_PARENT;
+const ATTRIBUTE_RESTRICTED = SpiffeProperties.ATTRIBUTE_RESTRICTED;
 // TPM_GENERATED_VALUE and TPM_ST_ATTEST_CERTIFY.
-const GENERATED = 0xff544347;
-const ST_ATTEST_CERTIFY = 0x8017;
+const GENERATED = SpiffeProperties.GENERATED;
+const ST_ATTEST_CERTIFY = SpiffeProperties.ST_ATTEST_CERTIFY;
 
 class Reader {
   private at = 0;

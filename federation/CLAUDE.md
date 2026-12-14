@@ -3250,3 +3250,14 @@ with the accepted path beside each (10v–10ab), and (10am, 10an) a partner
 demanding nonces at the push, the token request, the refresh and UserInfo
 with no assertion or request object jti sent twice and the two servers'
 nonces kept apart. 1h and 1i hold `STS-FED-0253`.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`FederationProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

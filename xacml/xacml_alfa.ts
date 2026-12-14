@@ -1135,33 +1135,40 @@ class AlfaLanguage {
       while (!is('}')) {
         const key = expectWord();
         expect('=');
-        if (key === 'category') {
-          const token = next();
-          declared.category = token.kind === 'string' ? token.value
-            : ownMembers.read(CATEGORY_NAMES, token.value);
-          if (!declared.category) {
-            throw model.syntaxError(
-              'Unknown category "' + token.value + '" at line ' + token.line +
-              '. The names are: ' + Object.keys(CATEGORY_NAMES).join(', ') +
-              ', or a category URI in quotes.');
+        switch (key) {
+          case 'category': {
+            const token = next();
+            declared.category = token.kind === 'string' ? token.value
+              : ownMembers.read(CATEGORY_NAMES, token.value);
+            if (!declared.category) {
+              throw model.syntaxError(
+                'Unknown category "' + token.value + '" at line ' + token.line +
+                '. The names are: ' + Object.keys(CATEGORY_NAMES).join(', ') +
+                ', or a category URI in quotes.');
+            }
+            break;
           }
-        } else if (key === 'id') {
-          declared.attributeId = expectString();
-        } else if (key === 'type') {
-          const token = next();
-          const wanted = token.kind === 'string' ? token.value : token.value;
-          const found = Object.keys(datatypes.TYPES).filter(function (uri) {
-            return datatypes.TYPES[uri].name === wanted || uri === wanted;
-          })[0];
-          if (!found) {
-            throw model.syntaxError(
-              'Unknown datatype "' + wanted + '" at line ' + token.line + '.');
+          case 'id':
+            declared.attributeId = expectString();
+            break;
+          case 'type': {
+            const token = next();
+            const wanted = token.kind === 'string' ? token.value : token.value;
+            const found = Object.keys(datatypes.TYPES).filter(function (uri) {
+              return datatypes.TYPES[uri].name === wanted || uri === wanted;
+            })[0];
+            if (!found) {
+              throw model.syntaxError(
+                'Unknown datatype "' + wanted + '" at line ' + token.line +
+                  '.');
+            }
+            declared.dataType = found;
+            break;
           }
-          declared.dataType = found;
-        } else {
-          throw model.syntaxError(
-            'An attribute declaration takes category, id and type; "' + key +
-            '" is not one of them.');
+          default:
+            throw model.syntaxError(
+              'An attribute declaration takes category, id and type; "' + key +
+              '" is not one of them.');
         }
       }
       expect('}');

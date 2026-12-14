@@ -212,11 +212,12 @@ const CREDENTIAL_SETTING = 'security.freeFormCredentials';
 
 // How long a model that would not compile is answered from the memory of
 // that failure before one request compiles it again.
-const RETRY_MS = 60 * 1000;
+import CommonProperties = require('./properties');
+const RETRY_MS = CommonProperties.RETRY_MS;
 
 // A distinct failure is logged once; the bound keeps a shape that varies by
 // request from growing this set without limit.
-const MAX_LOGGED = 2000;
+const MAX_LOGGED = CommonProperties.MAX_LOGGED;
 
 const FAILED_BODY = JSON.stringify({
   error: 'server_error',

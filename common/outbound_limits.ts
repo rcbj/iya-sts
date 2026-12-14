@@ -154,15 +154,16 @@ class KeyedHttpsAgent extends https.Agent {
 }
 
 // How long a kept-alive socket may stay idle in the pool.
-const IDLE_SOCKET_MS = 30000;
+import CommonProperties = require('./properties');
+const IDLE_SOCKET_MS = CommonProperties.IDLE_SOCKET_MS;
 
 // The most a request-target (path and query) may take, in bytes: RFC 9110
 // section 4.1's "at least 8000 octets", rounded to 8 KiB (#2247).
-const MAX_REQUEST_TARGET_BYTES = 8192;
+const MAX_REQUEST_TARGET_BYTES = CommonProperties.MAX_REQUEST_TARGET_BYTES;
 
 // The most the header fields of one request may take, in bytes, counted as
 // `name: value` plus the CRLF: Node.js's default `maxHeaderSize` (#2247).
-const MAX_HEADER_BYTES = 16384;
+const MAX_HEADER_BYTES = CommonProperties.MAX_HEADER_BYTES;
 
 // Whether the warning that requests are waiting for a socket stands.
 let waitingNoted = false;

@@ -309,20 +309,26 @@ function verifies(token, jwks) {
   const signature = Buffer.from(pieces[2], "base64url");
   const key = nodeCrypto.createPublicKey({ key: jwk, format: "jwk" });
   let good = false;
-  if (header.alg === "RS256") {
-    good = nodeCrypto.verify("sha256", input, key, signature);
-  } else if (header.alg === "PS256") {
-    good = nodeCrypto.verify("sha256", input, { key: key,
-      padding: nodeCrypto.constants.RSA_PKCS1_PSS_PADDING,
-      saltLength: 32 }, signature);
-  } else if (header.alg === "ES256" || header.alg === "ES384") {
-    // ES384 is ssf.signingAlgorithm's default since #2529.
-    good = nodeCrypto.verify(header.alg === "ES384" ? "sha384" : "sha256",
-      input, { key: key, dsaEncoding: "ieee-p1363" }, signature);
-  } else {
-    assert.fail("this job verifies RS256, PS256, ES256 and ES384; the SET " +
-                "is " +
-                header.alg + " (ssf.signingAlgorithm)");
+  switch (header.alg) {
+    case "RS256":
+      good = nodeCrypto.verify("sha256", input, key, signature);
+      break;
+    case "PS256":
+      good = nodeCrypto.verify("sha256", input, { key: key,
+        padding: nodeCrypto.constants.RSA_PKCS1_PSS_PADDING,
+        saltLength: 32 }, signature);
+      break;
+    case "ES256":
+    case "ES384":
+      // ES384 is ssf.signingAlgorithm's default since #2529.
+      good = nodeCrypto.verify(header.alg === "ES384" ? "sha384" : "sha256",
+        input, { key: key, dsaEncoding: "ieee-p1363" }, signature);
+      break;
+    default:
+      assert.fail("this job verifies RS256, PS256, ES256 and ES384; the SET " +
+                  "is " +
+                  header.alg + " (ssf.signingAlgorithm)");
+      break;
   }
   log.debug("Leaving verifies(). " + good);
   return good;

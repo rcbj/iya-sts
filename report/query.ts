@@ -47,8 +47,9 @@ import Limits = require('./limits');
 
 const log = bunyan.createLogger({ name: 'sts-report-query' });
 
-const WHERE_DEPTH = 8;
-const STAMP_CAP = 40;
+import ReportProperties = require('./properties');
+const WHERE_DEPTH = ReportProperties.WHERE_DEPTH;
+const STAMP_CAP = ReportProperties.STAMP_CAP;
 
 // The six forms a filter node takes, as the model names them.
 const FORMS = ['FilterLogical', 'FilterNot', 'FilterIsNull', 'FilterValue',

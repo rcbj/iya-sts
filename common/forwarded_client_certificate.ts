@@ -81,9 +81,10 @@ type Json = any;
 
 const CERT_HEADER = 'client-cert';
 const CHAIN_HEADER = 'client-cert-chain';
-const MAX_HEADER = 32768;
+import CommonProperties = require('./properties');
+const MAX_HEADER = CommonProperties.MAX_HEADER;
 const MAX_CHAIN = 8;
-const RECORD_EVERY_MS = 60000;
+const RECORD_EVERY_MS = CommonProperties.RECORD_EVERY_MS;
 const BYTE_SEQUENCE = /^:([A-Za-z0-9+/]+={0,2}):$/;
 const PINS_SETTING = 'tls.trustedProxyCertificates';
 

@@ -301,3 +301,14 @@ revoked still answers for it.
   module on the client assertion's `aud` (fixed, the same file); a run
   with both fixes is owed;
 - a post-quantum Federation Entity Key end to end.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`OidfedProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

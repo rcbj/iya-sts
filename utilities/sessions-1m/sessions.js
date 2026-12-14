@@ -553,7 +553,8 @@ async function doLogin(n) {
 // People whose first sign-in failed, tried again a minute later (in order,
 // at most five a second), not after the cursor is through everybody.
 const retryLater = [];
-const RETRY_AFTER_MS = 60000;
+const UtilitiesProperties = require("../properties");
+const RETRY_AFTER_MS = UtilitiesProperties.RETRY_AFTER_MS;
 // First sign-ins refused this run, per person; see the catch in login().
 const attempts = {};
 const MAX_LOGIN_ATTEMPTS = Math.max(1,

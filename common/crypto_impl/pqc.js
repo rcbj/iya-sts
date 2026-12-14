@@ -1615,7 +1615,8 @@ function x25519Shared(sk, pk) {
 }
 
 var XWING_LABEL = new Uint8Array([0x5c, 0x2e, 0x2f, 0x2f, 0x5e, 0x5c]);
-var XWING_CT_ML = 1088;
+const CryptoImplProperties = require("./properties");
+var XWING_CT_ML = CryptoImplProperties.XWING_CT_ML;
 // The draft's expansion of the seed, SHAKE256 (FIPS 202), on OpenSSL. A
 // name rather than a literal, which `tests/crypto_algorithm_inventory.js`
 // lists among its dynamic digest names: the catalogue it reads names the

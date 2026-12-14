@@ -123,7 +123,8 @@ const KEK_ROTATE_JOB = 'keys.kek-rotate-now';
 // The same key, rotated once it has been seen for keys.kekMaxAgeDays.
 const KEK_AGE_JOB = 'keys.kek-age';
 const KEK_AGE_KEY = 'current';
-const HOUR_MS = 3600000;
+import CommonProperties = require('./properties');
+const HOUR_MS = CommonProperties.HOUR_MS;
 const DAY_MS = 86400000;
 // THE AGE JOB'S DUE DATE IS SPREAD BY UP TO THREE DAYS PER CELL AND REALM
 // (the review of #2347). Two cells that first saw one multi-region key on
@@ -135,14 +136,14 @@ const KEK_JITTER_MAX_MS = 72 * HOUR_MS;
 // How many rows of each table one pass re-seals per DEK. A pass that leaves
 // rows behind is followed by the next, an hour later; the bound keeps one
 // pass from holding a database connection for minutes.
-const RESEAL_BATCH = 500;
+const RESEAL_BATCH = CommonProperties.RESEAL_BATCH;
 // How long one pass of either job may spend bringing the directory's
 // data-key index up to date for the entries written before it existed
 // (#623, schema version 17): those are opened on this process's thread, a
 // page at a time with a yield between pages, so the bound is what one pass
 // may cost the front process. Once every entry is indexed — after a few
 // passes, once — a pass spends nothing here but one indexed probe.
-const INDEX_BUDGET_MS = 10000;
+const INDEX_BUDGET_MS = CommonProperties.INDEX_BUDGET_MS;
 // HOW SOON THE RE-ENCRYPTION JOB RUNS AGAIN WHILE THAT INDEX IS INCOMPLETE
 // (#618, 2026-10-14). On 8081 one pass indexed about 46,500 entries in its
 // ten seconds and the job ran hourly, so the 2.93M entries written before
@@ -152,7 +153,7 @@ const INDEX_BUDGET_MS = 10000;
 // job indexes on every pass, and comes back every five minutes until the
 // index is complete: ten seconds of the front process in every three
 // hundred, about 3%, for some five hours at 2.9M, then hourly again.
-const INDEX_CATCHUP_MS = 5 * 60 * 1000;
+const INDEX_CATCHUP_MS = CommonProperties.INDEX_CATCHUP_MS;
 
 interface DataKeyRotationDeps {
   log: typeof helpers.log;

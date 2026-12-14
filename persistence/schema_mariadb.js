@@ -50,7 +50,8 @@
  */
 const ModelTables = require('../common/model_tables');
 
-const SCHEMA_VERSION = 34;
+const PersistenceProperties = require('./properties');
+const SCHEMA_VERSION = PersistenceProperties.SCHEMA_VERSION;
 
 /**
  * Every table and index of the MariaDB schema, each `{ name, statement }`, in

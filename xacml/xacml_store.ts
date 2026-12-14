@@ -252,7 +252,8 @@ const parsed = new Map();
 // the entry to the back, so what goes at the bound is a parse nothing has
 // asked for longest — most often an edited policy's old text — and a parse
 // that is asked for again is simply done again.
-const MAX_PARSED_POLICIES = 1024;
+import XacmlProperties = require('./properties');
+const MAX_PARSED_POLICIES = XacmlProperties.MAX_PARSED_POLICIES;
 
 // Described to `/admin/caches` (#74, rule 3ap).
 const parsedCount = cacheRegistry.register({
@@ -1702,13 +1703,13 @@ class XacmlStore {
 // `persistence/tiers.js` keeps in the global tier; and how long a claim to
 // number one change holds before another process may take it over.
 const REVISION_SCOPE = 'xacml.policy-revision';
-const REVISION_CLAIM_MS = 30000;
+const REVISION_CLAIM_MS = XacmlProperties.REVISION_CLAIM_MS;
 
 // How long a process that lost the claim to number a change waits for the
 // holder's stamp, and how often it looks (#2352): a claim's lifetime and a
 // little more, so a holder that died is taken over before it gives up.
 const REVISION_WAIT_MS = REVISION_CLAIM_MS + 5000;
-const REVISION_POLL_MS = 100;
+const REVISION_POLL_MS = XacmlProperties.REVISION_POLL_MS;
 
 // Set while `seed()` writes (#2352): the seed starts no reconcile.
 let seeding = false;
@@ -1720,7 +1721,7 @@ let seeding = false;
 // well inside a PEP's own pull timeout and its fifteen-second interval. Past
 // it the pull is 503 with Retry-After and the flight finishes in the
 // background, rather than holding the request for a dead holder's thirty.
-const REQUEST_WAIT_MS = 3000;
+const REQUEST_WAIT_MS = XacmlProperties.REQUEST_WAIT_MS;
 
 // HOW LONG THE COUNTER'S HIGH-WATER MARK IS WAITED FOR (#2376): one
 // second. `highest()` is a no-op upsert and a read of one row by its primary
@@ -1729,18 +1730,18 @@ const REQUEST_WAIT_MS = 3000;
 // three, so a HANGING store would otherwise spend the whole answer and turn
 // a pull that could have served the record into a 503. One second leaves two
 // of the three for the rest of the flight.
-const HIGHEST_TIMEOUT_MS = 1000;
+const HIGHEST_TIMEOUT_MS = XacmlProperties.HIGHEST_TIMEOUT_MS;
 
 // After the mark could not be read, how long the record is served without
 // asking again (#2376): five seconds. An outage then costs one attempt per
 // realm per five seconds, not one per poll, and a recovered store is asked
 // within a third of a PEP's fifteen-second interval.
-const OUTAGE_RETRY_MS = 5000;
+const OUTAGE_RETRY_MS = XacmlProperties.OUTAGE_RETRY_MS;
 const outageUntil: Map<string, number> = new Map();
 
 // How many rounds one flight runs while something it did not number is
 // still pending (a write made during it); the next read starts another.
-const FLIGHT_ROUNDS = 3;
+const FLIGHT_ROUNDS = XacmlProperties.FLIGHT_ROUNDS;
 
 // The ONE reconcile flight of a realm in this process (#2352, #2376): every
 // caller during it shares it.

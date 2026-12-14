@@ -3630,8 +3630,9 @@ const DEK_ID_PATTERN = /^[A-Za-z0-9_.-]{8,200}$/;
 // A bound on DEKs derived from ids nobody here made: an id is attacker-shaped
 // only for somebody who can already write the store, and the bound keeps even
 // that from growing a map without end.
-const MAX_DERIVED_DEKS = 4096;
-const DEK_RELOAD_INTERVAL_MS = 2000;
+const CommonProperties = require('./properties');
+const MAX_DERIVED_DEKS = CommonProperties.MAX_DERIVED_DEKS;
+const DEK_RELOAD_INTERVAL_MS = CommonProperties.DEK_RELOAD_INTERVAL_MS;
 const deks = new Map();        // DEK id -> record
 const dekActive = new Map();   // scope|realm|class -> DEK id
 // The derived key each slot seals under in THIS process (ASVS 11.3.4): a
@@ -4527,10 +4528,10 @@ function parseDekRow(text) {
 // How many data keys a row's adoption unwraps at once (#639): enough that a
 // row of a realm's keys is one or two round trips to a KMS, few enough not
 // to queue a burst on it when every worker starts together.
-const UNWRAPS_AT_ONCE = 8;
+const UNWRAPS_AT_ONCE = CommonProperties.UNWRAPS_AT_ONCE;
 // And how many data-key rows a start adopts at once (#639): with the above,
 // at most 32 unwraps in flight from one process.
-const DEK_ROWS_AT_ONCE = 4;
+const DEK_ROWS_AT_ONCE = CommonProperties.DEK_ROWS_AT_ONCE;
 
 // Runs `fn` over `list` at most `size` at a time and answers its results in
 // the list's order.
@@ -5226,13 +5227,13 @@ function dataKeys() {
 // NIST SP 800-38D section 8.3: random 96-bit IVs, at most 2^32 invocations,
 // less 2^24 for the advances (at most 64 a process a key) that can pass a
 // bound every process last saw: room for 2^18 processes.
-const GCM_RANDOM_IV_LIMIT = 4294967296 - 16777216;
-const DEFAULT_ENCRYPTION_BOUND = 2147483648;
-const DEFAULT_ENCRYPTION_BLOCK = 16384;
+const GCM_RANDOM_IV_LIMIT = CommonProperties.GCM_RANDOM_IV_LIMIT;
+const DEFAULT_ENCRYPTION_BOUND = CommonProperties.DEFAULT_ENCRYPTION_BOUND;
+const DEFAULT_ENCRYPTION_BLOCK = CommonProperties.DEFAULT_ENCRYPTION_BLOCK;
 // The share of the bound at which a rotation is asked for.
-const USAGE_HIGH_WATER = 0.75;
+const USAGE_HIGH_WATER = CommonProperties.USAGE_HIGH_WATER;
 // The most a process seals under a key with no block held, charged later.
-const ADVANCE_MAX = 64;
+const ADVANCE_MAX = CommonProperties.ADVANCE_MAX;
 // This process's tag in the id of a derived key only it seals under.
 let usageTag = '';
 
@@ -5624,7 +5625,7 @@ function grantAsks(asks) {
 // rest are counted, and said again as one summary at most every
 // RESERVATION_SUMMARY_MS, on the next failure after it (no timer); the
 // first reservation that lands says the outage is over, with the count.
-const RESERVATION_SUMMARY_MS = 5 * 60 * 1000;
+const RESERVATION_SUMMARY_MS = CommonProperties.RESERVATION_SUMMARY_MS;
 let reservationOutage = null;
 
 // One failed reservation write: the outage begun, or counted.
@@ -6752,7 +6753,7 @@ function keyedDigest(label, text) {
 // what it came from. The rows on `/admin/caches` name the label only.
 // Bounded at MAX_DERIVED_DIGEST_KEYS labels; `reset()` drops them.
 // ---------------------------------------------------------------------------
-const MAX_DERIVED_DIGEST_KEYS = 64;
+const MAX_DERIVED_DIGEST_KEYS = CommonProperties.MAX_DERIVED_DIGEST_KEYS;
 
 /** @type {Map<string, {ikm: any, key: any}>} */
 const derivedDigestKeys = new Map();
@@ -7561,9 +7562,9 @@ const PEM_BEGIN = Buffer.from('-----BEGIN ', 'latin1');
 const PEM_DASHES = Buffer.from('-----', 'latin1');
 const PEM_LABEL = new RegExp('^(?:[\\x21-\\x2C\\x2E-\\x7E]' +
                              '(?:[- ]?[\\x21-\\x2C\\x2E-\\x7E])*)?$');
-const BYTE_EQUALS = 61;
-const BYTE_CR = 13;
-const BYTE_LF = 10;
+const BYTE_EQUALS = CommonProperties.BYTE_EQUALS;
+const BYTE_CR = CommonProperties.BYTE_CR;
+const BYTE_LF = CommonProperties.BYTE_LF;
 // Every tier's sealed keys, by the held tier: `{ privateKeyPem: record,
 // altPrivateKeyPem: record }`. Weak, so a tier nobody holds takes its
 // sealed copies with it.
@@ -8898,7 +8899,7 @@ function holdAndWritePki(id, chain) {
 const writes = new Map();        // row key -> { tail, queued, pending }
 // How many times `applyStoredChange()` waits for a write of its own to land
 // before it answers `pending` (see its header).
-const APPLY_WAIT_ROUNDS = 3;
+const APPLY_WAIT_ROUNDS = CommonProperties.APPLY_WAIT_ROUNDS;
 const lastOutcome = new Map();   // row key -> what its last write decided
 // row key -> { payload, perform } of a write whose outcome carried `error`,
 // until a later write of the row succeeds (#351). `retryFailed()` queues it

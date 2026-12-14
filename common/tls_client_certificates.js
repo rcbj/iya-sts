@@ -401,7 +401,8 @@ const APPLICATION_URN = SubjectUrn.APPLICATION;
 /**
  * The shortest password a PKCS#12 file is protected with.
  */
-const PKCS12_PASSWORD_MIN = 8;
+const CommonProperties = require('./properties');
+const PKCS12_PASSWORD_MIN = CommonProperties.PKCS12_PASSWORD_MIN;
 
 // ---------------------------------------------------------------------------
 // TWO KINDS OF HOLDER SINCE 2026-09-13, AND THE SLOT SAYS WHICH.
@@ -656,7 +657,7 @@ const holderIndex = realms.map({ persist: 'tls_client_certificates.held' });
 // begin a row's key, which is `<purpose>|<kind>|<holder>`. A store that
 // never held the old marker walks once more, which merges what it holds.
 const BACKFILLED = '#backfilled|';
-const BACKFILL_SLICE = 200;
+const BACKFILL_SLICE = CommonProperties.BACKFILL_SLICE;
 const backfillsRunning = {};
 const holderLockModule = require('./holder_lock');
 
@@ -1288,9 +1289,9 @@ function revocation() {
 // ---------------------------------------------------------------------------
 const owedIndex = realms.map({ persist: 'tls_client_certificates.owed' });
 const OWED_JOB = 'pki.tls-owed-revocations';
-const OWED_INTERVAL_MS = 5 * 60 * 1000;
-const OWED_SLICE = 50;
-const OWED_SLICES_PER_RUN = 20;
+const OWED_INTERVAL_MS = CommonProperties.OWED_INTERVAL_MS;
+const OWED_SLICE = CommonProperties.OWED_SLICE;
+const OWED_SLICES_PER_RUN = CommonProperties.OWED_SLICES_PER_RUN;
 let owedJobRegistered = false;
 
 function settleKey(purposeId, kind, holder) {
@@ -2933,7 +2934,7 @@ function issuerPems(trust) {
 // would recognise a certificate its successor never issued.
 // ---------------------------------------------------------------------------
 const memo = new Map();
-const MEMO_ENTRIES = 256;
+const MEMO_ENTRIES = CommonProperties.MEMO_ENTRIES;
 
 // Described to `/admin/caches` (#74, rule 3ap). A row is the leaf's digest
 // and what it was mapped to — the identity's kind and name, never the

@@ -77,15 +77,16 @@ const APPLICATION_CALLBACK = 'appAuthzenCallbackUri';
 const APPLICATION_CALLBACK_CONFIG = 'appAuthzenCallbackConfig';
 
 // The most callback URLs one caller may have registered.
-const MAX_CALLBACKS = 8;
+import AuthzenProperties = require('./properties');
+const MAX_CALLBACKS = AuthzenProperties.MAX_CALLBACKS;
 
 // The most access requests the tab lists.
-const MAX_REQUESTS = 200;
+const MAX_REQUESTS = AuthzenProperties.MAX_REQUESTS;
 
 // The most members the tab lists, and the most applications one caller may
 // be scoped to. Bounds, because both are drawn on one page.
-const MAX_MEMBERS = 200;
-const MAX_SCOPE = 64;
+const MAX_MEMBERS = AuthzenProperties.MAX_MEMBERS;
+const MAX_SCOPE = AuthzenProperties.MAX_SCOPE;
 
 // The acts.
 const ACTIONS = Object.freeze(['set-attribute', 'remove-attribute',
@@ -97,7 +98,7 @@ const ACTIONS = Object.freeze(['set-attribute', 'remove-attribute',
 
 // The most holders of REMOTE_PEPS one enable grants (#1210), for
 // MAX_MEMBERS' reason: the answer and the tab list each of them.
-const MAX_PEP_GRANT = 200;
+const MAX_PEP_GRANT = AuthzenProperties.MAX_PEP_GRANT;
 
 // What the directory slot carries.
 interface DirectoryHooks {

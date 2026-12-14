@@ -55,7 +55,8 @@ const DEFAULT_TEMPLATE = '/{{ .PluginName }}/{{ .ProjectID }}/' +
  */
 const COMPUTE_PACKAGE = '@google-cloud/compute';
 // go-jose's jwt.DefaultLeeway.
-const LEEWAY_SECONDS = 60;
+import SpiffeProperties = require('./properties');
+const LEEWAY_SECONDS = SpiffeProperties.LEEWAY_SECONDS;
 
 interface GcpIitDeps {
   log: typeof log;

@@ -243,17 +243,18 @@ const KINDS = ['post-quantum-only', 'classical-only', 'both', 'none'];
 const LISTS = KINDS.concat(['holding', 'algorithm', 'model']);
 
 // How many holders the recount reads between two `stillOwner()` questions.
-const RECOUNT_SLICE = 5000;
+import CommonProperties = require('./properties');
+const RECOUNT_SLICE = CommonProperties.RECOUNT_SLICE;
 // How many entries one list request may read before it stops and says so.
-const LIST_SCAN = 20000;
+const LIST_SCAN = CommonProperties.LIST_SCAN;
 // How many members a group or profile filter reads.
-const POPULATION_LIMIT = 50000;
+const POPULATION_LIMIT = CommonProperties.POPULATION_LIMIT;
 // How many rows an export carries at most.
-const EXPORT_LIMIT = 100000;
+const EXPORT_LIMIT = CommonProperties.EXPORT_LIMIT;
 // THE MODEL TABLE IS BOUNDED. An AAGUID is what an authenticator says it
 // is, so a table keyed by it is a table a client can grow: past this many
 // distinct AAGUIDs a row folds the rest into `(other)`.
-const MAX_MODELS = 1000;
+const MAX_MODELS = CommonProperties.MAX_MODELS;
 // The page sizes a list offers, the first the default.
 const PER_DEFAULT = 50;
 const PER_MAX = 500;
@@ -263,9 +264,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // day; past this many profiles the rest are named in the row as skipped,
 // so a realm with hundreds of profiles does not turn the daily recount
 // into hundreds of population reads.
-const HISTORY_PROFILES = 25;
+const HISTORY_PROFILES = CommonProperties.HISTORY_PROFILES;
 // The retention when the setting cannot be read: `config.js`'s default.
-const HISTORY_DAYS_DEFAULT = 400;
+const HISTORY_DAYS_DEFAULT = CommonProperties.HISTORY_DAYS_DEFAULT;
 
 // The baseline is the latest count, whole: an ASSIGNMENT.
 const baselineStore = realms.map({ persist: BASELINE_HANDLE });

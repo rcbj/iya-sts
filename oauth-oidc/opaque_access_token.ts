@@ -115,11 +115,12 @@ interface OpaqueAccessTokenDeps {
 
 // 32 bytes is 256 bits. base64url of that is 43 characters, no padding,
 // and the alphabet has no `.`, which is what tells a handle from a JWT.
-const HANDLE_BYTES = 32;
+import OauthOidcProperties = require('./properties');
+const HANDLE_BYTES = OauthOidcProperties.HANDLE_BYTES;
 
 // A draw that collides is reminted. Three collisions is STS-OAUTH-0984,
 // not the cap (STS-OAUTH-0979).
-const COLLISION_TRIES = 3;
+const COLLISION_TRIES = OauthOidcProperties.COLLISION_TRIES;
 
 // One bucket for every door that is offered a handle it does not hold:
 // presentation, introspection and revocation. Successes are not counted.

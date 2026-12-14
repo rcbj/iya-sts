@@ -80,10 +80,11 @@ import clusterSecrets = require('../cluster/cluster_secrets');
 // under the shared secret, cut to the length `handle(18)` mints (18 bytes,
 // 24 base64url characters), so a derived one has the shape of a random one.
 const INSTANCE_ID_LABEL = 'gnap-instance-id';
-const INSTANCE_ID_LENGTH = 24;
+import GnapProperties = require('./properties');
+const INSTANCE_ID_LENGTH = GnapProperties.INSTANCE_ID_LENGTH;
 // A record used by reference is refreshed at most this often, so a client
 // polling with its instance identifier does not write the store each time.
-const INSTANCE_TOUCH_S = 60;
+const INSTANCE_TOUCH_S = GnapProperties.INSTANCE_TOUCH_S;
 
 // The parts of a `realms.map()` store this module uses. Rows are JSON
 // (header), so `any`.
@@ -296,8 +297,8 @@ const STATE = { PROCESSING: 'processing', PENDING: 'pending',
 // SPENDING A SINGLE-USE VALUE ACROSS THE CLUSTER — the two lifetimes; see
 // spend() below.
 // ---------------------------------------------------------------------------
-const CLAIM_SKEW_S = 60;
-const UNBOUNDED_LIFETIME_S = 24 * 60 * 60;
+const CLAIM_SKEW_S = GnapProperties.CLAIM_SKEW_S;
+const UNBOUNDED_LIFETIME_S = GnapProperties.UNBOUNDED_LIFETIME_S;
 
 /**
  * Everything GNAP mints, per trust realm, in one place: the grant as the

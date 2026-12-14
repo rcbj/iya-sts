@@ -62,16 +62,17 @@ import HttpStatus = require('./http_status');
 
 type Json = any;
 
-const ID_BYTES = 32;
-const REDEMPTION_BYTES = 16;
+import CommonProperties = require('./properties');
+const ID_BYTES = CommonProperties.ID_BYTES;
+const REDEMPTION_BYTES = CommonProperties.REDEMPTION_BYTES;
 const ID_PATTERN = /^[A-Za-z0-9_-]{43}$/;
-const REDRAWS = 3;
-const CONCURRENT_MS = 2000;
-const EXPIRE_MS = 60 * 1000;
-const PURGE_BODY_MS = 10 * 60 * 1000;
-const PURGE_TOMBSTONE_MS = 24 * 60 * 60 * 1000;
-const RETIRE_PENDING_MS = 5 * 60 * 1000;
-const UNAVAILABLE_WINDOW_MS = 60 * 1000;
+const REDRAWS = CommonProperties.REDRAWS;
+const CONCURRENT_MS = CommonProperties.CONCURRENT_MS;
+const EXPIRE_MS = CommonProperties.EXPIRE_MS;
+const PURGE_BODY_MS = CommonProperties.PURGE_BODY_MS;
+const PURGE_TOMBSTONE_MS = CommonProperties.PURGE_TOMBSTONE_MS;
+const RETIRE_PENDING_MS = CommonProperties.RETIRE_PENDING_MS;
+const UNAVAILABLE_WINDOW_MS = CommonProperties.UNAVAILABLE_WINDOW_MS;
 
 // The MariaDB widths. A value wider than its column is refused at create
 // rather than clipped, so two different subjects cannot become one stored

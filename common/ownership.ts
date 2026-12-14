@@ -397,40 +397,49 @@ class Ownership {
       return out;
     }
     try {
-      if (out.kind === 'role') {
-        const row = this.deps.roles().read(out.name);
-        if (row) {
-          out.found = true;
-          out.name = row.name;
-          out.dn = String(row.dn || '');
-          out.owners = (row.owners || []).map(String);
+      switch (out.kind) {
+        case 'role': {
+          const row = this.deps.roles().read(out.name);
+          if (row) {
+            out.found = true;
+            out.name = row.name;
+            out.dn = String(row.dn || '');
+            out.owners = (row.owners || []).map(String);
+          }
+          break;
         }
-      } else if (out.kind === 'group') {
-        const group = this.deps.ldap().groupOwnership(out.name);
-        if (group) {
-          out.found = true;
-          out.name = group.cn || group.dn;
-          out.dn = group.dn;
-          out.owners = group.owners.slice(0);
+        case 'group': {
+          const group = this.deps.ldap().groupOwnership(out.name);
+          if (group) {
+            out.found = true;
+            out.name = group.cn || group.dn;
+            out.dn = group.dn;
+            out.owners = group.owners.slice(0);
+          }
+          break;
         }
-      } else if (out.kind === 'service-account') {
-        const facts = this.deps.serviceAccounts().of(out.name);
-        if (facts) {
-          out.found = true;
-          out.name = facts.username;
-          out.dn = facts.dn;
-          out.owners = (facts.owners || []).map(function (one: Json) {
-            return String(one.dn);
-          });
+        case 'service-account': {
+          const facts = this.deps.serviceAccounts().of(out.name);
+          if (facts) {
+            out.found = true;
+            out.name = facts.username;
+            out.dn = facts.dn;
+            out.owners = (facts.owners || []).map(function (one: Json) {
+              return String(one.dn);
+            });
+          }
+          break;
         }
-      } else {
-        const app = this.deps.applications().get(out.name);
-        if (app) {
-          out.found = true;
-          out.name = String(app.identifier);
-          out.dn = String(app.dn || '');
-          out.owners = [].concat((app.fields || {}).appOwner || [])
-            .map(String).filter(Boolean);
+        default: {
+          const app = this.deps.applications().get(out.name);
+          if (app) {
+            out.found = true;
+            out.name = String(app.identifier);
+            out.dn = String(app.dn || '');
+            out.owners = [].concat((app.fields || {}).appOwner || [])
+              .map(String).filter(Boolean);
+          }
+          break;
         }
       }
     } catch (e) {
@@ -553,30 +562,54 @@ class Ownership {
       const roles = this.deps.roles();
       const protectedRoles = this.protectedRoles();
       const protectedNames = Object.keys(protectedRoles);
-      if (kind === 'role') {
-        if (roles.isBuiltIn(wanted)) {
-          reasons.push('it is a built-in role, computed rather than stored');
-        } else if (protectedRoles[wanted]) {
-          reasons.push(protectedRoles[wanted]);
+      switch (kind) {
+        case 'role': {
+          if (roles.isBuiltIn(wanted)) {
+            reasons.push('it is a built-in role, computed rather than stored');
+          } else if (protectedRoles[wanted]) {
+            reasons.push(protectedRoles[wanted]);
+          }
+          const row = roles.read(wanted);
+          if (row && row.ownerProtected) {
+            reasons.push(MARKED);
+          }
+          break;
         }
-        const row = roles.read(wanted);
-        if (row && row.ownerProtected) {
-          reasons.push(MARKED);
+        case 'group': {
+          const group = this.deps.ldap().groupOwnership(wanted);
+          if (group) {
+            const cn = String(group.cn || '').toLowerCase();
+            if (this.grantingGroups().indexOf(cn) >= 0) {
+              reasons.push('it is a group this service grants a role or the ' +
+                           'console roster through by its name');
+            }
+            const inRole = roles.all().filter(function (row: Json) {
+              return protectedNames.indexOf(row.name) >= 0 &&
+                (row.groups || []).some(function (one: string) {
+                  return String(one).toLowerCase() === cn ||
+                         Ownership.dnKey(one) === Ownership.dnKey(group.dn);
+                });
+            }).map(function (row: Json) {
+              return row.name;
+            });
+            if (inRole.length) {
+              reasons.push('it is a member of ' + inRole.join(', ') +
+                           ', which no owner may administer');
+            }
+            if (group.ownerProtected) {
+              reasons.push(MARKED);
+            }
+          }
+          break;
         }
-      } else if (kind === 'group') {
-        const group = this.deps.ldap().groupOwnership(wanted);
-        if (group) {
-          const cn = String(group.cn || '').toLowerCase();
-          if (this.grantingGroups().indexOf(cn) >= 0) {
-            reasons.push('it is a group this service grants a role or the ' +
-                         'console roster through by its name');
+        case 'application': {
+          const applications = this.deps.applications();
+          if (applications.isInternalIdentifier(wanted)) {
+            reasons.push('it is one of this service\'s own applications');
           }
           const inRole = roles.all().filter(function (row: Json) {
             return protectedNames.indexOf(row.name) >= 0 &&
-              (row.groups || []).some(function (one: string) {
-                return String(one).toLowerCase() === cn ||
-                       Ownership.dnKey(one) === Ownership.dnKey(group.dn);
-              });
+              (row.applications || []).indexOf(wanted) >= 0;
           }).map(function (row: Json) {
             return row.name;
           });
@@ -584,58 +617,43 @@ class Ownership {
             reasons.push('it is a member of ' + inRole.join(', ') +
                          ', which no owner may administer');
           }
-          if (group.ownerProtected) {
+          const permissions = this.protectedPermissions();
+          // Declared, or since #1141 held by a delegated permission grant on
+          // one of this service's APIs.
+          const declared = (this.deps.scopePolicy().declaredScopes(wanted) ||
+                            []).concat(this.deps.scopePolicy()
+                              .delegatedPermissionScopes(wanted))
+            .filter(function (one: string) {
+            return permissions.indexOf(one) >= 0;
+          });
+          if (declared.length) {
+            reasons.push('it declares ' + declared.join(', ') + ', a ' +
+                         'permission of this service no owner may come to ' +
+                         'hold');
+          }
+          if (applications.ownerProtected(wanted)) {
             reasons.push(MARKED);
           }
+          break;
         }
-      } else if (kind === 'application') {
-        const applications = this.deps.applications();
-        if (applications.isInternalIdentifier(wanted)) {
-          reasons.push('it is one of this service\'s own applications');
-        }
-        const inRole = roles.all().filter(function (row: Json) {
-          return protectedNames.indexOf(row.name) >= 0 &&
-            (row.applications || []).indexOf(wanted) >= 0;
-        }).map(function (row: Json) {
-          return row.name;
-        });
-        if (inRole.length) {
-          reasons.push('it is a member of ' + inRole.join(', ') +
-                       ', which no owner may administer');
-        }
-        const permissions = this.protectedPermissions();
-        // Declared, or since #1141 held by a delegated permission grant on
-        // one of this service's APIs.
-        const declared = (this.deps.scopePolicy().declaredScopes(wanted) ||
-                          []).concat(this.deps.scopePolicy()
-                            .delegatedPermissionScopes(wanted))
-          .filter(function (one: string) {
-          return permissions.indexOf(one) >= 0;
-        });
-        if (declared.length) {
-          reasons.push('it declares ' + declared.join(', ') + ', a ' +
-                       'permission of this service no owner may come to ' +
-                       'hold');
-        }
-        if (applications.ownerProtected(wanted)) {
-          reasons.push(MARKED);
-        }
-      } else if (kind === 'service-account') {
-        const facts = this.deps.serviceAccounts().of(wanted);
-        const held = facts ? roles.rolesOf({
-          kind: 'user', name: facts.username, authenticated: true
-        }) : [];
-        const closing = held.filter(function (role: string) {
-          return protectedNames.indexOf(role) >= 0 ||
-                 role === 'REMOTE_PEPS' || role === 'XACML_USER' ||
-                 role === 'AUTHZEN_PEPS';
-        });
-        if (closing.length) {
-          reasons.push('it holds ' + closing.join(', ') + ', which no ' +
-                       'owner may come to hold through it');
-        }
-        if (facts && facts.ownerProtected) {
-          reasons.push(MARKED);
+        case 'service-account': {
+          const facts = this.deps.serviceAccounts().of(wanted);
+          const held = facts ? roles.rolesOf({
+            kind: 'user', name: facts.username, authenticated: true
+          }) : [];
+          const closing = held.filter(function (role: string) {
+            return protectedNames.indexOf(role) >= 0 ||
+                   role === 'REMOTE_PEPS' || role === 'XACML_USER' ||
+                   role === 'AUTHZEN_PEPS';
+          });
+          if (closing.length) {
+            reasons.push('it holds ' + closing.join(', ') + ', which no ' +
+                         'owner may come to hold through it');
+          }
+          if (facts && facts.ownerProtected) {
+            reasons.push(MARKED);
+          }
+          break;
         }
       }
     } catch (e) {
@@ -681,18 +699,23 @@ class Ownership {
                'Send `name`.'] }, 'STS-API-0134');
     }
     let done: Json;
-    if (kind === 'role') {
-      done = this.deps.roles().setOwnerProtected(what, wanted);
-      if (!done.ok) {
-        done = { ok: false, errors: [done.why] };
-        errorCodes.mark(done, 'STS-XACML-0057');
-      }
-    } else if (kind === 'group') {
-      done = this.deps.ldap().setGroupOwnerProtected(what, wanted, options);
-    } else if (kind === 'service-account') {
-      done = this.deps.serviceAccounts().setOwnerProtected(what, wanted);
-    } else {
-      done = this.deps.applications().setOwnerProtected(what, wanted);
+    switch (kind) {
+      case 'role':
+        done = this.deps.roles().setOwnerProtected(what, wanted);
+        if (!done.ok) {
+          done = { ok: false, errors: [done.why] };
+          errorCodes.mark(done, 'STS-XACML-0057');
+        }
+        break;
+      case 'group':
+        done = this.deps.ldap().setGroupOwnerProtected(what, wanted, options);
+        break;
+      case 'service-account':
+        done = this.deps.serviceAccounts().setOwnerProtected(what, wanted);
+        break;
+      default:
+        done = this.deps.applications().setOwnerProtected(what, wanted);
+        break;
     }
     if (!done || done.ok !== true) {
       log.debug("Leaving Ownership.setProtected(). Refused.");

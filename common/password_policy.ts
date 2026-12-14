@@ -242,7 +242,8 @@ interface PolicyResult {
 // asked of each, so a test can supply exactly that and nothing more.
 // The shortest word the context check looks for: a shorter one would refuse
 // good passwords by chance.
-const MIN_CONTEXT_WORD = 4;
+import CommonProperties = require('./properties');
+const MIN_CONTEXT_WORD = CommonProperties.MIN_CONTEXT_WORD;
 
 // What this service is called (#1505).
 const SERVICE_WORDS = ['iya-sts', 'iyasec', 'iya cybersecurity'];
@@ -283,7 +284,7 @@ const NOUN = 'password policy';
  * (the upgrade check asks the profile then). Bounded.
  */
 const MISSING_SAID = new Set<string>();
-const MISSING_SAID_MAX = 1000;
+const MISSING_SAID_MAX = CommonProperties.MISSING_SAID_MAX;
 
 // The two characters the generator leaves out of its symbol pool. See the
 // header.
@@ -358,7 +359,7 @@ class PasswordGenerator {
 // of a single draw passing is well above one in ten, so a thousand failures
 // in a row is not bad luck, it is a profile this function cannot satisfy, and
 // saying so beats a request that never returns.
-const MAX_DRAWS = 1000;
+const MAX_DRAWS = CommonProperties.MAX_DRAWS;
 
 // ---------------------------------------------------------------------------
 // THE FIELDS. ONE TABLE, AND EVERYTHING ELSE IS READ FROM IT: the schema this

@@ -1,0 +1,131 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: properties.ts
+//
+// The fixed numeric bounds of oauth-oidc/. One leaf
+// class, static fields, requiring nothing, so a require of it
+// moves no route and closes no cycle. It has no function, so
+// it has no Entering/Leaving pair: one would be a debug line
+// nothing calls.
+//
+// A field is a number the source used to spell at the use. It
+// is not a setting (those stay rows of common/config.js) and
+// not an error code (those stay common/error_codes.js).
+// 0, 1, -1 and a numeric radix stay at the use. The module that
+// published a name keeps publishing it, assigned from here.
+//
+
+class OauthOidcProperties {
+  // oauth-oidc/access_token_status.ts
+  static readonly LIST_SIZE = 16777216;
+  // oauth-oidc/access_token_status.ts
+  static readonly CLAIM_SKEW_MS = 60 * 1000;
+  // oauth-oidc/access_token_status.ts
+  static readonly ALLOCATION_ATTEMPTS = 32;
+  // oauth-oidc/access_token_status.ts
+  static readonly BLOCK_SIZE = 1024;
+  // oauth-oidc/access_token_status.ts
+  static readonly BLOCK_USE_MS = 5 * 60 * 1000;
+  // oauth-oidc/access_token_status.ts
+  static readonly BLOCK_ATTEMPTS = 32;
+  // oauth-oidc/access_token_status.ts
+  static readonly MAX_SIGNED = 1024;
+  // oauth-oidc/authorization_details.ts
+  static readonly MAX_CACHED_DEFINITIONS = 512;
+  // oauth-oidc/authorization_revocation.ts
+  static readonly SLICE = 100;
+  // oauth-oidc/authorization_revocation.ts
+  static readonly SLICE_CLAIM_MS = 2 * 60 * 1000;
+  // oauth-oidc/authorization_revocation.ts
+  static readonly DRAIN_EVERY_MS = 5000;
+  // oauth-oidc/authorization_revocation.ts
+  static readonly CHANGE_MARGIN_MS = 60 * 1000;
+  // oauth-oidc/authorization_revocation.ts
+  static readonly SCAN_PAGES_PER_RUN = 20;
+  // oauth-oidc/authorization_servers.ts
+  static readonly MAX_PROFILES = 200;
+  // oauth-oidc/backchannel_logout.ts
+  static readonly EXPIRY_MARGIN_S = 5;
+  // oauth-oidc/ciba.ts and others
+  static readonly RETENTION_MS = 60 * 60 * 1000;
+  // oauth-oidc/claims_providers.ts
+  static readonly HOLDER_SLICE = 50;
+  // oauth-oidc/claims_providers.ts
+  static readonly FLOW_TTL_MS = 10 * 60 * 1000;
+  // oauth-oidc/claims_providers.ts
+  static readonly REFRESH_AHEAD_MS = 5 * 60 * 1000;
+  // oauth-oidc/client_jwks.js
+  static readonly MAX_CACHED_KEY_SETS = 256;
+  // oauth-oidc/consent_screen.ts
+  static readonly CONSENT_TTL_MS = 10 * 60 * 1000;
+  // oauth-oidc/did_claim.ts
+  static readonly LOG_EVERY_MS = 10 * 60 * 1000;
+  // oauth-oidc/did_claim.ts
+  static readonly LOG_KEYS_MAX = 1000;
+  // oauth-oidc/dpop.ts
+  static readonly IAT_SKEW_SECONDS = 300;
+  // oauth-oidc/dpop.ts
+  static readonly NONCE_TTL_SECONDS = 300;
+  // oauth-oidc/fapi.js
+  static readonly FAPI2_MIN_EC_BITS = 224;
+  // oauth-oidc/fapi.js
+  static readonly FAPI2_MAX_CODE_LIFETIME_S = 60;
+  // oauth-oidc/fapi.js
+  static readonly FAPI2_MAX_REQUEST_URI_LIFETIME_S = 599;
+  // oauth-oidc/fapi.js
+  static readonly FAPI2_MAX_FUTURE_S = 60;
+  // oauth-oidc/fapi.js
+  static readonly MAX_REQUEST_OBJECT_LIFETIME_S = 3600;
+  // oauth-oidc/fapi.js
+  static readonly MAX_REQUEST_OBJECT_AGE_S = 3600;
+  // oauth-oidc/fapi.js
+  static readonly MIN_RSA_BITS = 2048;
+  // oauth-oidc/fapi.js
+  static readonly MIN_EC_BITS = 160;
+  // oauth-oidc/fapi.js
+  static readonly MAX_UNBOUND_ACCESS_TOKEN_S = 600;
+  // oauth-oidc/oauth2.ts
+  static readonly SIGNED_METADATA_TTL_MS = 60 * 1000;
+  // oauth-oidc/oauth2.ts
+  static readonly MAX_SIGNED_METADATA = 64;
+  // oauth-oidc/oauth2.ts
+  static readonly AUTH_CODE_TTL_MS = 5 * 60 * 1000;
+  // oauth-oidc/oauth2.ts
+  static readonly MAX_REQUESTED_CLAIMS = 64;
+  // oauth-oidc/oauth2.ts
+  static readonly CONCURRENT_REDEMPTION_WAIT_MS = 5000;
+  // oauth-oidc/oauth2.ts
+  static readonly CONCURRENT_REDEMPTION_POLL_MS = 50;
+  // oauth-oidc/oauth21.js
+  static readonly MAX_CODE_TTL_MS = 10 * 60 * 1000;
+  // oauth-oidc/oauth2_bcp.js
+  static readonly TRANSACTION_TTL_MS =
+    10 * 60 *
+                           1000;
+  // oauth-oidc/oauth2_bcp.js
+  static readonly MAX_TRANSACTIONS = 500;
+  // oauth-oidc/oauth2_bcp.js
+  static readonly MAX_REFRESH_TOKENS = 2000;
+  // oauth-oidc/oauth2_monitor.ts
+  static readonly MAX_KEYS = 50;
+  // oauth-oidc/oauth2_monitor_console.ts
+  static readonly MAX_LIMIT = 500;
+  // oauth-oidc/oauth2_monitor_console.ts
+  static readonly DEFAULT_LIMIT = 50;
+  // oauth-oidc/oauth_grant_signals.ts
+  static readonly ANNOUNCED_CAP = 5000;
+  // oauth-oidc/opaque_access_token.ts
+  static readonly HANDLE_BYTES = 32;
+  // oauth-oidc/opaque_access_token.ts
+  static readonly COLLISION_TRIES = 3;
+  // oauth-oidc/par.ts
+  static readonly REFERENCE_BYTES = 32;
+  // oauth-oidc/request_object.ts
+  static readonly MAX_CACHED_REQUEST_URIS = 256;
+  // oauth-oidc/step_up.ts
+  static readonly MAX_AGE_LIMIT = 315360000;
+}
+export = OauthOidcProperties;

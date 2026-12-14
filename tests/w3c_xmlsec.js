@@ -326,68 +326,78 @@ function keysOfKeyInfo(keyInfo, doc, published) {
   let byReference = false;
   childElements(keyInfo).forEach(function (el) {
     const name = el.localName;
-    if (name === 'X509Data') {
-      byLocal(el, 'X509Certificate').forEach(function (c) {
-        add(new nodeCrypto.X509Certificate(b64(c.textContent)).publicKey);
-      });
-      if (!byLocal(el, 'X509Certificate').length) {
-        byReference = true;
-      }
-    } else if (name === 'DEREncodedKeyValue') {
-      add(nodeCrypto.createPublicKey({ key: b64(el.textContent),
-                                       format: 'der', type: 'spki' }));
-    } else if (name === 'KeyValue') {
-      const rsa = byLocal(el, 'RSAKeyValue')[0];
-      const dsa = byLocal(el, 'DSAKeyValue')[0];
-      const ec = byLocal(el, 'ECKeyValue')[0];
-      const ec4050 = byLocal(el, 'ECDSAKeyValue')[0];
-      if (rsa) {
-        add(nodeCrypto.createPublicKey({ format: 'jwk', key: { kty: 'RSA',
-          n: b64(byLocal(rsa, 'Modulus')[0].textContent)
-            .toString('base64url'),
-          e: b64(byLocal(rsa, 'Exponent')[0].textContent)
-            .toString('base64url') } }));
-      } else if (dsa) {
-        add(dsaPublicKey(dsa));
-      } else if (ec) {
-        const curve = byLocal(ec, 'NamedCurve')[0];
-        const point = b64(byLocal(ec, 'PublicKey')[0].textContent);
-        const spec = EC_CURVES[curve ? curve.getAttribute('URI') : ''];
-        if (spec && point[0] === 4) {
-          add(ecPublicKey(curve.getAttribute('URI'),
-                          point.subarray(1, 1 + spec.bytes),
-                          point.subarray(1 + spec.bytes)));
+    switch (name) {
+      case 'X509Data':
+        byLocal(el, 'X509Certificate').forEach(function (c) {
+          add(new nodeCrypto.X509Certificate(b64(c.textContent)).publicKey);
+        });
+        if (!byLocal(el, 'X509Certificate').length) {
+          byReference = true;
         }
-      } else if (ec4050) {
-        // RFC 4050: the curve by URN and the point as two decimal integers.
-        const curve = byLocal(ec4050, 'NamedCurve')[0];
-        const urn = curve ? curve.getAttribute('URN') : '';
-        const spec = EC_CURVES[urn];
-        if (spec) {
-          add(ecPublicKey(urn, fixedBytes(
-            byLocal(ec4050, 'X')[0].getAttribute('Value'), spec.bytes),
-          fixedBytes(byLocal(ec4050, 'Y')[0].getAttribute('Value'),
-                     spec.bytes)));
+        break;
+      case 'DEREncodedKeyValue':
+        add(nodeCrypto.createPublicKey({ key: b64(el.textContent),
+                                         format: 'der', type: 'spki' }));
+        break;
+      case 'KeyValue': {
+        const rsa = byLocal(el, 'RSAKeyValue')[0];
+        const dsa = byLocal(el, 'DSAKeyValue')[0];
+        const ec = byLocal(el, 'ECKeyValue')[0];
+        const ec4050 = byLocal(el, 'ECDSAKeyValue')[0];
+        if (rsa) {
+          add(nodeCrypto.createPublicKey({ format: 'jwk', key: { kty: 'RSA',
+            n: b64(byLocal(rsa, 'Modulus')[0].textContent)
+              .toString('base64url'),
+            e: b64(byLocal(rsa, 'Exponent')[0].textContent)
+              .toString('base64url') } }));
+        } else if (dsa) {
+          add(dsaPublicKey(dsa));
+        } else if (ec) {
+          const curve = byLocal(ec, 'NamedCurve')[0];
+          const point = b64(byLocal(ec, 'PublicKey')[0].textContent);
+          const spec = EC_CURVES[curve ? curve.getAttribute('URI') : ''];
+          if (spec && point[0] === 4) {
+            add(ecPublicKey(curve.getAttribute('URI'),
+                            point.subarray(1, 1 + spec.bytes),
+                            point.subarray(1 + spec.bytes)));
+          }
+        } else if (ec4050) {
+          // RFC 4050: the curve by URN and the point as two decimal integers.
+          const curve = byLocal(ec4050, 'NamedCurve')[0];
+          const urn = curve ? curve.getAttribute('URN') : '';
+          const spec = EC_CURVES[urn];
+          if (spec) {
+            add(ecPublicKey(urn, fixedBytes(
+              byLocal(ec4050, 'X')[0].getAttribute('Value'), spec.bytes),
+            fixedBytes(byLocal(ec4050, 'Y')[0].getAttribute('Value'),
+                       spec.bytes)));
+          }
         }
+        break;
       }
-    } else if (name === 'KeyInfoReference') {
-      const id = String(el.getAttribute('URI') || '').replace(/^#/, '');
-      const target = byIdAttribute(doc, id);
-      if (target) {
-        keysOfKeyInfo(target, doc, published).forEach(add);
+      case 'KeyInfoReference': {
+        const id = String(el.getAttribute('URI') || '').replace(/^#/, '');
+        const target = byIdAttribute(doc, id);
+        if (target) {
+          keysOfKeyInfo(target, doc, published).forEach(add);
+        }
+        break;
       }
-    } else if (name === 'KeyName') {
-      byReference = true;
-    } else if (name === 'RetrievalMethod') {
-      const uri = String(el.getAttribute('URI') || '');
-      const target = uri.indexOf('#') === 0
-        ? byIdAttribute(doc, uri.slice(1)) : null;
-      if (target && target.localName === 'X509Data') {
-        const holder = doc.createElementNS(DS, 'KeyInfo');
-        holder.appendChild(target.cloneNode(true));
-        keysOfKeyInfo(holder, doc, published).forEach(add);
-      } else if (uri.indexOf('#') === 0) {
+      case 'KeyName':
         byReference = true;
+        break;
+      case 'RetrievalMethod': {
+        const uri = String(el.getAttribute('URI') || '');
+        const target = uri.indexOf('#') === 0
+          ? byIdAttribute(doc, uri.slice(1)) : null;
+        if (target && target.localName === 'X509Data') {
+          const holder = doc.createElementNS(DS, 'KeyInfo');
+          holder.appendChild(target.cloneNode(true));
+          keysOfKeyInfo(holder, doc, published).forEach(add);
+        } else if (uri.indexOf('#') === 0) {
+          byReference = true;
+        }
+        break;
       }
     }
   });

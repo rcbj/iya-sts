@@ -61,9 +61,10 @@ import VcAlgorithms = require('./vc_algorithms');
 const { Tagged } = codec;
 
 const TAG_TDATE = 0;
-const TAG_FULL_DATE = 1004;
-const TAG_ENCODED_CBOR = 24;
-const X5CHAIN = 33;
+import Oid4vcProperties = require('./properties');
+const TAG_FULL_DATE = Oid4vcProperties.TAG_FULL_DATE;
+const TAG_ENCODED_CBOR = Oid4vcProperties.TAG_ENCODED_CBOR;
+const X5CHAIN = Oid4vcProperties.X5CHAIN;
 const SIGNING_ALGS = ['-7', '-9'];
 // The setting that chooses a post-quantum MSO algorithm, named to the
 // signature policy (`signature_policy.ts`'s `chosenBy`) and in refusals.

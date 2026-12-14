@@ -238,7 +238,8 @@ import cacheRegistry = require('./cache_registry');
 // verdict is about THIS process's keys, so another process's answer would be
 // the wrong one to share, and no write anywhere can change it.
 // ===========================================================================
-const TOTP_VERDICTS_MAX = 20000;
+import CommonProperties = require('./properties');
+const TOTP_VERDICTS_MAX = CommonProperties.TOTP_VERDICTS_MAX;
 const totpVerdicts = new Map<string, { epoch: number; opens: boolean }>();
 const totpVerdictCount = cacheRegistry.register({
   name: 'credentials.totp-verdicts',

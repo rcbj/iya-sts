@@ -120,10 +120,11 @@ const log = helpers.log;
 // A moved grant's forwarding row lives this long past the grant's own expiry,
 // so a client polling a grant that has just expired is told so by the cell
 // that holds it rather than by one that has forgotten it moved.
-const MOVED_GRACE_S = 600;
+import GnapProperties = require('./properties');
+const MOVED_GRACE_S = GnapProperties.MOVED_GRACE_S;
 // The most forwarding rows a realm keeps; a move is one per traveller's
 // grant, and a row past its time is never answered.
-const MOVED_CAP = 5000;
+const MOVED_CAP = GnapProperties.MOVED_CAP;
 
 // Where a grant went, per realm: the grant id and each of its interaction
 // handles → `{ cell, until }`. Persisted, so every node of this cell knows

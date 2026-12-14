@@ -58,8 +58,9 @@ const log = require('bunyan').createLogger({
 const JOB = 'krb5.keytab-export-backfill';
 const RECORD = 'record';
 // How often a realm not yet backfilled is tried, and the people a slice.
-const EVERY_MS = 5 * 60 * 1000;
-const SLICE = 100;
+const KerberosProperties = require('./properties');
+const EVERY_MS = KerberosProperties.EVERY_MS;
+const SLICE = KerberosProperties.SLICE;
 
 const store = realms.map({ persist: 'krb5.keytabBackfill' });
 

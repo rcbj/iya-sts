@@ -253,25 +253,60 @@ function parseArgs(argv) {
     const eq = arg.indexOf('=');
     const name = eq > 0 ? arg.slice(0, eq) : arg;
     const value = eq > 0 ? arg.slice(eq + 1) : '';
-    if (name === '--url') { opts.url = value; }
-    else if (name === '--out') { opts.out = value; }
-    else if (name === '--subject') { opts.subject = value; }
-    else if (name === '--root-subject') { opts.rootSubject = value; }
-    else if (name === '--years') { opts.years = parseInt(value, 10) || 1; }
-    else if (name === '--quiet') { opts.quiet = true; }
-    else if (name === '--store-on') { opts.storeOn = value; }
-    else if (name === '--realm') { opts.realm = value; }
-    else if (name === '--assertion') { opts.assertion = true; }
-    else if (name === '--name') { opts.name = value; }
-    else if (name === '--key-alg') { opts.keyAlg = value; }
-    else if (name === '--csr-only') { opts.csrOnly = true; }
-    else if (name === '--reuse-key') { opts.reuseKey = true; }
-    else if (name === '--revoke-previous') { opts.revokePrevious = true; }
-    else if (name === '--crl-base') {
-      opts.crlBase = value.replace(/\/+$/, '');
+    switch (name) {
+      case '--url':
+        opts.url = value; 
+        break;
+      case '--out':
+        opts.out = value; 
+        break;
+      case '--subject':
+        opts.subject = value; 
+        break;
+      case '--root-subject':
+        opts.rootSubject = value; 
+        break;
+      case '--years':
+        opts.years = parseInt(value, 10) || 1; 
+        break;
+      case '--quiet':
+        opts.quiet = true; 
+        break;
+      case '--store-on':
+        opts.storeOn = value; 
+        break;
+      case '--realm':
+        opts.realm = value; 
+        break;
+      case '--assertion':
+        opts.assertion = true; 
+        break;
+      case '--name':
+        opts.name = value; 
+        break;
+      case '--key-alg':
+        opts.keyAlg = value; 
+        break;
+      case '--csr-only':
+        opts.csrOnly = true; 
+        break;
+      case '--reuse-key':
+        opts.reuseKey = true; 
+        break;
+      case '--revoke-previous':
+        opts.revokePrevious = true; 
+        break;
+      case '--crl-base':
+        opts.crlBase = value.replace(/\/+$/, '');
+        break;
+      case '--help':
+      case '-h':
+        opts.help = true; 
+        break;
+      default:
+        opts.unknown = (opts.unknown || []).concat(arg); 
+        break;
     }
-    else if (name === '--help' || name === '-h') { opts.help = true; }
-    else { opts.unknown = (opts.unknown || []).concat(arg); }
   });
   log.debug("Leaving parseArgs().");
   return opts;

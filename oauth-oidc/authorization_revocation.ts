@@ -225,7 +225,8 @@ import stsCrypto = require('../common/crypto');
 type Json = any;
 
 // The subjects of one step: inside the write, and per chunk of the drain.
-const SLICE = 100;
+import OauthOidcProperties = require('./properties');
+const SLICE = OauthOidcProperties.SLICE;
 
 // The token kinds an authorization rides on: the two OAuth halves of a
 // grant and GNAP's JWT access token. An ID Token is not a credential any
@@ -238,21 +239,21 @@ const SLICE_SCOPE = 'oauth2.authorization-revocation';
 
 // How long a claimed slice is held: longer than a slice takes, short enough
 // that a node that died holding one costs the change two minutes.
-const SLICE_CLAIM_MS = 2 * 60 * 1000;
+const SLICE_CLAIM_MS = OauthOidcProperties.SLICE_CLAIM_MS;
 
 // How often a realm's pending changes are looked at. The job is off in a
 // realm with none, so this costs a map's size per realm per tick.
-const DRAIN_EVERY_MS = 5000;
+const DRAIN_EVERY_MS = OauthOidcProperties.DRAIN_EVERY_MS;
 
 // How far after a change a token's claims may have been read from a
 // lagging copy of the directory and still be held to it (see the header):
 // twice `workers.readBarrierTimeoutMs`' default.
-const CHANGE_MARGIN_MS = 60 * 1000;
+const CHANGE_MARGIN_MS = OauthOidcProperties.CHANGE_MARGIN_MS;
 
 // The most pages of the token register one run of the job walks for a
 // realm-wide re-decision: 20 pages of 500, 10 000 records a run, 2 000 a
 // second at the job's 5 s. A larger register is walked over several runs.
-const SCAN_PAGES_PER_RUN = 20;
+const SCAN_PAGES_PER_RUN = OauthOidcProperties.SCAN_PAGES_PER_RUN;
 
 // How old a chunk with no header must be before the job removes it: a
 // header is written just after its chunks, so a younger one may be another

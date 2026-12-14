@@ -74,8 +74,9 @@ import HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'sts-report-sources' });
 
-const PAGE = 150;
-const STAMP_MS = 60000;
+import ReportProperties = require('./properties');
+const PAGE = ReportProperties.PAGE;
+const STAMP_MS = ReportProperties.STAMP_MS;
 const FENCE_GONE = 'STS-REPORT-0025';
 
 let reportReader: ((plan: any, take: (row: any) => boolean,
@@ -90,9 +91,9 @@ let reportDirectory: any = null;
 // shortest substring the trigram index is asked, how many rows a substring
 // or a mail lookup is asked for — an answer that fills it is not whole, and
 // the read falls back — and the one refusal this file adds.
-const INDEX_LOOKUP_CAP = 16;
-const NEEDLE_MIN = 3;
-const CANDIDATE_CAP = 1000;
+const INDEX_LOOKUP_CAP = ReportProperties.INDEX_LOOKUP_CAP;
+const NEEDLE_MIN = ReportProperties.NEEDLE_MIN;
+const CANDIDATE_CAP = ReportProperties.CANDIDATE_CAP;
 const UNBOUNDED_FILTER = 'STS-REPORT-0036';
 const TOO_MANY_HOLDERS = 'STS-REPORT-0039';
 
@@ -1605,15 +1606,22 @@ function reportCertKeyAlg(pem: string): string {
     const details: any = key.asymmetricKeyDetails || {};
     const curves: Record<string, string> = { prime256v1: 'P-256',
       secp384r1: 'P-384', secp521r1: 'P-521', secp256k1: 'secp256k1' };
-    if (type === 'rsa' || type === 'rsa-pss') {
-      name = 'RSA-' + String(details.modulusLength || '');
-    } else if (type === 'ec') {
-      name = curves[String(details.namedCurve)] ||
-        String(details.namedCurve || 'EC');
-    } else if (type === 'ed25519' || type === 'ed448') {
-      name = type === 'ed25519' ? 'Ed25519' : 'Ed448';
-    } else {
-      name = type.toUpperCase();
+    switch (type) {
+      case 'rsa':
+      case 'rsa-pss':
+        name = 'RSA-' + String(details.modulusLength || '');
+        break;
+      case 'ec':
+        name = curves[String(details.namedCurve)] ||
+          String(details.namedCurve || 'EC');
+        break;
+      case 'ed25519':
+      case 'ed448':
+        name = type === 'ed25519' ? 'Ed25519' : 'Ed448';
+        break;
+      default:
+        name = type.toUpperCase();
+        break;
     }
   } catch (e) {
     // Not a certificate this runtime can read (a composite key, say): the
@@ -1640,7 +1648,7 @@ function reportCertIssuedAt(pem: string): string | null {
   log.debug("Leaving reportCertIssuedAt().");
   return out;
 }
-const GROUP_MEMBERS_MAX = 50000;
+const GROUP_MEMBERS_MAX = ReportProperties.GROUP_MEMBERS_MAX;
 
 function reportParsedValues(values: string[]): any[] {
   log.debug("Entering reportParsedValues().");
@@ -3014,34 +3022,49 @@ async function reportReadSource(plan: any, rows: any, control: any):
     Promise<void> {
   log.debug("Entering reportReadSource().");
   const source = plan.source;
-  if (source === 'users') {
-    await reportReadUsers(rows, control);
-  } else if (source === 'groups') {
-    await reportReadGroups(rows, control);
-  } else if (source === 'applications') {
-    await reportReadApplications(rows, control);
-  } else if (source === 'federation') {
-    await reportReadFederation(rows, control);
-  } else if (source === 'authMechanisms') {
-    await reportReadMechanisms(rows, control);
-  } else if (source === 'auditEvents') {
-    await reportReadAudit(rows, control);
-  } else if (source === 'authActivity') {
-    await reportReadActivity(rows, control);
-  } else if (source === 'serviceMetrics') {
-    await reportReadMetrics(rows, control);
-  } else if (source === 'reportJobs') {
-    await reportReadJobRows(rows, control);
-  } else if (source === 'attributeSources') {
-    await reportReadAttributeSources(rows, control);
-  } else if (source === 'credentialHolders') {
-    await reportReadCredentialHolders(rows, control);
-  } else if (source === 'postLoginProgress') {
-    await reportReadPostLogin(rows, control);
-  } else if (source === 'passkeyHistory') {
-    await reportReadPasskeyHistory(rows, control);
-  } else if (source === 'passkeyCeremonies') {
-    await reportReadPasskeyCeremonies(rows, control);
+  switch (source) {
+    case 'users':
+      await reportReadUsers(rows, control);
+      break;
+    case 'groups':
+      await reportReadGroups(rows, control);
+      break;
+    case 'applications':
+      await reportReadApplications(rows, control);
+      break;
+    case 'federation':
+      await reportReadFederation(rows, control);
+      break;
+    case 'authMechanisms':
+      await reportReadMechanisms(rows, control);
+      break;
+    case 'auditEvents':
+      await reportReadAudit(rows, control);
+      break;
+    case 'authActivity':
+      await reportReadActivity(rows, control);
+      break;
+    case 'serviceMetrics':
+      await reportReadMetrics(rows, control);
+      break;
+    case 'reportJobs':
+      await reportReadJobRows(rows, control);
+      break;
+    case 'attributeSources':
+      await reportReadAttributeSources(rows, control);
+      break;
+    case 'credentialHolders':
+      await reportReadCredentialHolders(rows, control);
+      break;
+    case 'postLoginProgress':
+      await reportReadPostLogin(rows, control);
+      break;
+    case 'passkeyHistory':
+      await reportReadPasskeyHistory(rows, control);
+      break;
+    case 'passkeyCeremonies':
+      await reportReadPasskeyCeremonies(rows, control);
+      break;
   }
   log.debug("Leaving reportReadSource().");
 }
@@ -3341,7 +3364,7 @@ function reportNotice(job: any, username: string): any {
 // unchanged. The group search the definition page draws its pane from
 // (`reportGroupSearch()`) reads the same resident groups, five a page.
 // ---------------------------------------------------------------------------
-const GROUP_PAGE = 5;
+const GROUP_PAGE = ReportProperties.GROUP_PAGE;
 
 function reportGroupRows(ldap: any): any[] {
   log.debug("Entering reportGroupRows().");
@@ -4082,14 +4105,19 @@ function reportGateEight(kind: string, a?: any, b?: any): any {
 function reportPastTheGate(kind: string, a?: any, b?: any): any {
   log.debug("Entering reportPastTheGate().");
   let out: any;
-  if (kind === 'drain') {
-    out = reportDrainWork(a);
-  } else if (kind === 'retain') {
-    out = reportRetainWork(a);
-  } else if (kind === 'schedule') {
-    out = reportScheduleWork(a);
-  } else {
-    out = reportReadWork(a, b);
+  switch (kind) {
+    case 'drain':
+      out = reportDrainWork(a);
+      break;
+    case 'retain':
+      out = reportRetainWork(a);
+      break;
+    case 'schedule':
+      out = reportScheduleWork(a);
+      break;
+    default:
+      out = reportReadWork(a, b);
+      break;
   }
   log.debug("Leaving reportPastTheGate().");
   return out;

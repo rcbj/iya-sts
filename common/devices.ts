@@ -305,12 +305,13 @@ const ANDROID_MARKER_ATTRIBUTE = 'stsDeviceAndroidKey';
 const ANDROID_READ_ATTRIBUTES = ['cn', 'stsdevicekey', 'stsdeviceandroidkey'];
 // How many devices the marker's backfill rewrites between two yields to the
 // event loop.
-const ANDROID_BATCH = 200;
+import CommonProperties = require('./properties');
+const ANDROID_BATCH = CommonProperties.ANDROID_BATCH;
 // JWK members that make a key PRIVATE (RFC 7518 section 6, RFC 8037, and
 // the ML-DSA JOSE draft's `priv` and `seed`): a device key here is public.
 const PRIVATE_JWK_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k',
                              'priv', 'seed'];
-const MAX_LABEL = 128;
+const MAX_LABEL = CommonProperties.MAX_LABEL;
 
 interface Attestation {
   level: string;

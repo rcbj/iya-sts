@@ -128,7 +128,8 @@ const MAX_CHAIN = 10;
 
 // How many stored chains are asked about between two turns of the event
 // loop (and two `stillOwner()` questions).
-const RECHECK_BATCH = 50;
+import CommonProperties = require('./properties');
+const RECHECK_BATCH = CommonProperties.RECHECK_BATCH;
 
 // The marker's backfill, by version: a realm whose last recheck recorded an
 // older one (or none) is backfilled before it is rechecked. Raised if what

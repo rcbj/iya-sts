@@ -139,17 +139,18 @@ const STARTED_AT = Date.now();
  * The most token records the register keeps; beyond it the oldest are forgotten
  * and counted.
  */
-const MAX_TOKENS = 5000;
+const CommonProperties = require('./properties');
+const MAX_TOKENS = CommonProperties.MAX_TOKENS;
 /**
  * The most non-JWT artifact records (assertions, tickets, SVIDs, credentials)
  * the register keeps.
  */
-const MAX_ARTIFACTS = 5000;
-const MAX_CALL_PATHS = 500;
+const MAX_ARTIFACTS = CommonProperties.MAX_ARTIFACTS;
+const MAX_CALL_PATHS = CommonProperties.MAX_CALL_PATHS;
 /**
  * The most identities the user register keeps.
  */
-const MAX_USERS = 2000;
+const MAX_USERS = CommonProperties.MAX_USERS;
 
 // How many authentication events one user keeps. The users page shows a
 // person's history and a person signing in repeatedly is the normal case here —
@@ -161,7 +162,7 @@ const MAX_USERS = 2000;
  * How many authentication events one identity keeps; older ones are dropped and
  * counted.
  */
-const MAX_EVENTS_PER_USER = 50;
+const MAX_EVENTS_PER_USER = CommonProperties.MAX_EVENTS_PER_USER;
 
 // ---------------------------------------------------------------------------
 // Endpoint call statistics.
@@ -436,7 +437,7 @@ const tokenHolders = realms.map({
 // a row outlives its holder's last token by up to a day, which no reader
 // minds: the row's token COUNTS are the index's (`userRow()`), and
 // `lastExp` decides nothing but when the row expires.
-const HOLDER_HEADROOM_S = 86400;
+const HOLDER_HEADROOM_S = CommonProperties.HOLDER_HEADROOM_S;
 
 /**
  * Notes the holder of a token just recorded, when that holder is new or the
@@ -702,7 +703,7 @@ function governedKey(kind, value) {
 // policy edit, and a revoked refresh token cannot recover): its next
 // REFRESH decides it, where the refresh token carries the whole details and
 // `tokenSet()` asks the current FGA policy of each.
-const DETAILS_MAX_BYTES = 2048;
+const DETAILS_MAX_BYTES = CommonProperties.DETAILS_MAX_BYTES;
 
 // The SHA-256 of a token's `authorization_details` as it was signed,
 // base64url: which grant a record is, whether or not the details were kept,
@@ -762,7 +763,7 @@ function detailsKept(value) {
 // A claim's values as a bounded list of strings, for `recordJwt()`: an
 // array, a space-separated string, or nothing. Called for every token this
 // service issues, so no Entering/Leaving pair.
-const CARRIED_MAX = 64;
+const CARRIED_MAX = CommonProperties.CARRIED_MAX;
 
 function claimNames(value) {
   const list = Array.isArray(value) ? value
@@ -1163,7 +1164,7 @@ let tokenPurgeRegistered = false;
 // again in each slice (`realms.run()`), because a turn of the loop ends the
 // ambient realm.
 /** Entries of the token register walked between two turns of the loop. */
-const PURGE_SLICE = 500;
+const PURGE_SLICE = CommonProperties.PURGE_SLICE;
 
 // Walks a Map PURGE_SLICE entries at a time, each slice inside `realm`, a
 // turn of the event loop between slices.
@@ -1428,7 +1429,7 @@ function revokedExpOf(value) {
 // `revocationReclaims()` counts the walks. `STS-OAUTH-0787` (a revocation
 // forgotten) is retired with it.
 // ---------------------------------------------------------------------------
-const RECLAIM_EVERY_MS = 60000;
+const RECLAIM_EVERY_MS = CommonProperties.RECLAIM_EVERY_MS;
 const reclaimedAt = new Map();
 let revocationReclaimWalks = 0;
 let revocationsOverCapLoggedAt = 0;
@@ -2392,7 +2393,7 @@ const SCIM_RESOURCE_TYPES = ['User', 'Group', 'Bulk', 'ServiceProviderConfig',
 /**
  * How many SCIM requests the monitor remembers individually.
  */
-const SCIM_RECENT = 50;
+const SCIM_RECENT = CommonProperties.SCIM_RECENT;
 
 // HOW MANY DISTINCT CALLERS ARE REMEMBERED. A cap for the same reason and a
 // sharper one: the principal is whatever the caller typed — Basic here accepts
@@ -2403,7 +2404,7 @@ const SCIM_RECENT = 50;
 /**
  * How many distinct SCIM callers the monitor's per-client breakdown remembers.
  */
-const SCIM_MAX_CLIENTS = 200;
+const SCIM_MAX_CLIENTS = CommonProperties.SCIM_MAX_CLIENTS;
 
 function freshScimCounts() {
   log.debug("Entering freshScimCounts().");
@@ -3293,7 +3294,7 @@ function withSubjectsResolved(fn) {
 // costs the tokens of deleted people one question a walk.
 // ---------------------------------------------------------------------------
 // How long a memo's answers are used from the walk that asked them all.
-const SUBJECT_NAMES_KEPT_MS = 120000;
+const SUBJECT_NAMES_KEPT_MS = CommonProperties.SUBJECT_NAMES_KEPT_MS;
 // Moved by every rename and delete of a person this process makes.
 let subjectNamesGeneration = 0;
 
@@ -7777,7 +7778,7 @@ function issuedSetByKey(setKey) {
 // would read as "nothing issued".
 // ---------------------------------------------------------------------------
 // How many of the newest records the store-backed list reads.
-const ISSUED_NEWEST = 500;
+const ISSUED_NEWEST = CommonProperties.ISSUED_NEWEST;
 
 /**
  * Lists the issued sets from the store: one session's, or the newest.
@@ -8240,10 +8241,20 @@ function buildUserRowsResolved(onlyKey) {
     }
     row.tokens.issued++;
     const state = tokenStateOf(record, nowMs);
-    if (state === 'valid') row.tokens.valid++;
-    else if (state === 'expired') row.tokens.expired++;
-    else if (state === 'revoked') row.tokens.revoked++;
-    else row.tokens.other++;
+    switch (state) {
+      case 'valid':
+        row.tokens.valid++;
+        break;
+      case 'expired':
+        row.tokens.expired++;
+        break;
+      case 'revoked':
+        row.tokens.revoked++;
+        break;
+      default:
+        row.tokens.other++;
+        break;
+    }
     if (record.issuedAt > row.lastActivityAt) row.lastActivityAt =
         record.issuedAt;
   });
@@ -8562,7 +8573,7 @@ function revokeWhere(predicate, via, how, candidates) {
 }
 
 // How many revocations `revokeWhereAsync()` makes between yields.
-const REVOKE_BATCH = 500;
+const REVOKE_BATCH = CommonProperties.REVOKE_BATCH;
 
 /**
  * `revokeWhere()` with no candidates, for a request that may wait (#820):
@@ -8892,11 +8903,23 @@ function snapshot(opts) {
     row.issued++;
     if (record.jkt) row.bound++;
     const state = tokenStateOf(record, nowMs);
-    if (state === 'valid') row.valid++;
-    else if (state === 'expired') row.expired++;
-    else if (state === 'revoked') row.revoked++;
-    else if (state === 'not yet valid') row.notYetValid++;
-    else row.noExpiry++;
+    switch (state) {
+      case 'valid':
+        row.valid++;
+        break;
+      case 'expired':
+        row.expired++;
+        break;
+      case 'revoked':
+        row.revoked++;
+        break;
+      case 'not yet valid':
+        row.notYetValid++;
+        break;
+      default:
+        row.noExpiry++;
+        break;
+    }
   });
 
   const artifactKinds = new Map();

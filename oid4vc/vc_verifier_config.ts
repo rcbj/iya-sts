@@ -147,7 +147,8 @@ interface VcVerifierConfigDeps {
 //
 // `oid4vp.maxRequestedClaims` since 2026-09-12; the constant is the default and
 // the export is a getter over the setting.
-const MAX_REQUESTED = 40;
+import Oid4vcProperties = require('./properties');
+const MAX_REQUESTED = Oid4vcProperties.MAX_REQUESTED;
 
 // The DCQL credential query's id, which is also the key the vp_token is a
 // member of when the presentation comes back (OID4VP section 8.1). It lives

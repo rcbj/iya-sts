@@ -304,3 +304,14 @@ token from the same sign-in (`owner:read`, `owner:write`; `portal/CLAUDE.md`,
 `mgmt-api/CLAUDE.md` *OWNERS*). This API's gate and `account:manage` are
 unchanged; the portal's sign-in names this API and `/admin-api` as its two
 resources, and the code is redeemed for this one.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`AccountApiProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

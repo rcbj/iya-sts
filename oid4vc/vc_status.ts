@@ -117,9 +117,10 @@ type RouteApp = typeof app;
  * The number of indexes in a list: the Bitstring Status List's minimum, and a
  * Token Status List of the same length.
  */
-const LIST_SIZE = 131072;
+import Oid4vcProperties = require('./properties');
+const LIST_SIZE = Oid4vcProperties.LIST_SIZE;
 // Two bits: VALID, INVALID and SUSPENDED all fit (draft section 7.1).
-const TSL_BITS = 2;
+const TSL_BITS = Oid4vcProperties.TSL_BITS;
 /**
  * The VALID status value.
  */
@@ -131,7 +132,7 @@ const INVALID = 1;
 /**
  * The SUSPENDED status value.
  */
-const SUSPENDED = 2;
+const SUSPENDED = Oid4vcProperties.SUSPENDED;
 /**
  * Each status value's name.
  */
@@ -142,10 +143,10 @@ const DAY_MS = 86400000;
 // and still held: `caches.eject-expired` removes those, so this is a margin
 // for a job that was switched off, not a window anything relies on
 // (2026-10-22, #820).
-const EXPIRED_LOOKBACK_DAYS = 7;
+const EXPIRED_LOOKBACK_DAYS = Oid4vcProperties.EXPIRED_LOOKBACK_DAYS;
 // How many days back a page of the newest entries walks, by allocation day:
 // past every credential lifetime this service issues (#820).
-const ALLOCATED_LOOKBACK_DAYS = 800;
+const ALLOCATED_LOOKBACK_DAYS = Oid4vcProperties.ALLOCATED_LOOKBACK_DAYS;
 
 // The paths, under a realm's prefix.
 /**
@@ -183,12 +184,12 @@ const VC_JWT_TYPE = 'application/vc+jwt';
 
 // A claim outlives the credential by the skew the other single-use values
 // allow.
-const CLAIM_SKEW_MS = 60 * 1000;
+const CLAIM_SKEW_MS = Oid4vcProperties.CLAIM_SKEW_MS;
 // How long a failed fetch is remembered, so a partner that is down is not
 // dialled on every presentation.
-const NEGATIVE_CACHE_MS = 30 * 1000;
+const NEGATIVE_CACHE_MS = Oid4vcProperties.NEGATIVE_CACHE_MS;
 // How many foreign lists one process remembers.
-const MAX_FETCHED = 256;
+const MAX_FETCHED = Oid4vcProperties.MAX_FETCHED;
 
 // idx -> { status, format, configId, artifactKey, expiresAt, allocatedAt,
 //          changedAt, via }
@@ -235,7 +236,7 @@ const signedTokens = new Map<string, any>();
 // A few documents per realm (one per kind of list), so the bound is only ever
 // met by a process serving a great many realms; the oldest then goes and is
 // signed again when it is next asked for (2026-09-18).
-const MAX_SIGNED_TOKENS = 1024;
+const MAX_SIGNED_TOKENS = Oid4vcProperties.MAX_SIGNED_TOKENS;
 
 const entriesCount = cacheRegistry.register({
   name: 'oid4vci.status-entries',

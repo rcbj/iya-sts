@@ -97,26 +97,43 @@ function reportHttpStatus(code: string): number {
   if (code === 'STS-REPORT-0038') {
     status = HttpStatus.FORBIDDEN;
   }
-  if (code === 'STS-REPORT-0001' || code === 'STS-REPORT-0019' ||
-      code === 'STS-REPORT-0020') {
-    status = HttpStatus.NOT_FOUND;
-  } else if (code === 'STS-REPORT-0021') {
-    status = HttpStatus.CONFLICT;
-  } else if (code === 'STS-REPORT-0022' || code === 'STS-REPORT-0029') {
-    status = HttpStatus.GONE;
-  } else if (code === 'STS-REPORT-0023' || code === 'STS-REPORT-0063') {
-    status = HttpStatus.TOO_MANY_REQUESTS;
-  } else if (code === 'STS-REPORT-0011' || code === 'STS-REPORT-0016' ||
-      code === 'STS-REPORT-0017' || code === 'STS-REPORT-0018' ||
-      code === 'STS-REPORT-0044' || code === 'STS-REPORT-0045' ||
-      code === 'STS-REPORT-0061') {
-    status = HttpStatus.FORBIDDEN;
-  } else if (code === 'STS-REPORT-0006' || code === 'STS-REPORT-0007' ||
-      code === 'STS-REPORT-0008' || code === 'STS-REPORT-0009' ||
-      code === 'STS-REPORT-0010' || code === 'STS-REPORT-0012' ||
-      code === 'STS-REPORT-0013' || code === 'STS-REPORT-0014' ||
-      code === 'STS-REPORT-0015') {
-    status = HttpStatus.UNAUTHORIZED;
+  switch (code) {
+    case 'STS-REPORT-0001':
+    case 'STS-REPORT-0019':
+    case 'STS-REPORT-0020':
+      status = HttpStatus.NOT_FOUND;
+      break;
+    case 'STS-REPORT-0021':
+      status = HttpStatus.CONFLICT;
+      break;
+    case 'STS-REPORT-0022':
+    case 'STS-REPORT-0029':
+      status = HttpStatus.GONE;
+      break;
+    case 'STS-REPORT-0023':
+    case 'STS-REPORT-0063':
+      status = HttpStatus.TOO_MANY_REQUESTS;
+      break;
+    case 'STS-REPORT-0011':
+    case 'STS-REPORT-0016':
+    case 'STS-REPORT-0017':
+    case 'STS-REPORT-0018':
+    case 'STS-REPORT-0044':
+    case 'STS-REPORT-0045':
+    case 'STS-REPORT-0061':
+      status = HttpStatus.FORBIDDEN;
+      break;
+    case 'STS-REPORT-0006':
+    case 'STS-REPORT-0007':
+    case 'STS-REPORT-0008':
+    case 'STS-REPORT-0009':
+    case 'STS-REPORT-0010':
+    case 'STS-REPORT-0012':
+    case 'STS-REPORT-0013':
+    case 'STS-REPORT-0014':
+    case 'STS-REPORT-0015':
+      status = HttpStatus.UNAUTHORIZED;
+      break;
   }
   log.debug("Leaving reportHttpStatus().");
   return status;
@@ -1197,9 +1214,10 @@ function reportRealmsView(): any {
 // one owner (`?owner=`, a subject or a username). A non-administrator who
 // names an owner is refused rather than narrowed to their own, so the
 // answer never quietly means something other than what was asked.
-const SCHEDULES_PER = 20;
-const SCHEDULES_PER_MAX = 100;
-const SCHEDULE_JOBS_SHOWN = 5;
+import ReportProperties = require('./properties');
+const SCHEDULES_PER = ReportProperties.SCHEDULES_PER;
+const SCHEDULES_PER_MAX = ReportProperties.SCHEDULES_PER_MAX;
+const SCHEDULE_JOBS_SHOWN = ReportProperties.SCHEDULE_JOBS_SHOWN;
 
 function reportOwnerAsked(asked: string): string {
   log.debug("Entering reportOwnerAsked().");
@@ -1359,7 +1377,7 @@ function reportServeAnnouncements(
 // portal's fail-closed rule), and an application, which is nobody, sees none.
 // The person is their username, their subject and their address, which the
 // directory is asked for — what the portal reads off its session.
-const SIGNALS_PER_PAGE = 20;
+const SIGNALS_PER_PAGE = ReportProperties.SIGNALS_PER_PAGE;
 
 async function reportServeSignals(
     req: ReportRequest<'getSignals'>,
@@ -1615,8 +1633,8 @@ async function reportAcceptQuery(
 // `per` and `total` beside the rows, so the application draws the pager
 // the console draws. The jobs list keeps its cursor (`after`, `limit`) for
 // a caller that pages that way.
-const LIST_PER = 50;
-const LIST_PER_MAX = 200;
+const LIST_PER = ReportProperties.LIST_PER;
+const LIST_PER_MAX = ReportProperties.LIST_PER_MAX;
 
 function reportPaging(query: any, rowCount: number): any {
   log.debug("Entering reportPaging().");

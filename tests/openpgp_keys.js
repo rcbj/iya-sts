@@ -86,14 +86,19 @@ async function keyFor(address, kind, date) {
   log.debug("Entering keyFor(). " + kind);
   const options = { userIDs: [{ name: 'P6 test', email: address }],
                     format: 'object', date: date || new Date() };
-  if (kind === 'v6') {
-    Object.assign(options, { type: 'curve25519', config: { v6Keys: true } });
-  } else if (kind === 'rsa') {
-    Object.assign(options, { type: 'rsa', rsaBits: 3072 });
-  } else if (kind === 'rsa2048') {
-    Object.assign(options, { type: 'rsa', rsaBits: 2048 });
-  } else {
-    Object.assign(options, { type: 'ecc', curve: 'curve25519Legacy' });
+  switch (kind) {
+    case 'v6':
+      Object.assign(options, { type: 'curve25519', config: { v6Keys: true } });
+      break;
+    case 'rsa':
+      Object.assign(options, { type: 'rsa', rsaBits: 3072 });
+      break;
+    case 'rsa2048':
+      Object.assign(options, { type: 'rsa', rsaBits: 2048 });
+      break;
+    default:
+      Object.assign(options, { type: 'ecc', curve: 'curve25519Legacy' });
+      break;
   }
   const made = await openpgp.generateKey(options);
   log.debug("Leaving keyFor().");

@@ -556,20 +556,26 @@ function patternNames(pattern, out) {
     log.debug("Leaving patternNames().");
     return out;
   }
-  if (pattern.type === 'Identifier') {
-    out.push(pattern.name);
-  } else if (pattern.type === 'ObjectPattern') {
-    pattern.properties.forEach(function (p) {
-      patternNames(p.type === 'RestElement' ? p.argument : p.value, out);
-    });
-  } else if (pattern.type === 'ArrayPattern') {
-    pattern.elements.forEach(function (e) {
-      patternNames(e, out);
-    });
-  } else if (pattern.type === 'AssignmentPattern') {
-    patternNames(pattern.left, out);
-  } else if (pattern.type === 'RestElement') {
-    patternNames(pattern.argument, out);
+  switch (pattern.type) {
+    case 'Identifier':
+      out.push(pattern.name);
+      break;
+    case 'ObjectPattern':
+      pattern.properties.forEach(function (p) {
+        patternNames(p.type === 'RestElement' ? p.argument : p.value, out);
+      });
+      break;
+    case 'ArrayPattern':
+      pattern.elements.forEach(function (e) {
+        patternNames(e, out);
+      });
+      break;
+    case 'AssignmentPattern':
+      patternNames(pattern.left, out);
+      break;
+    case 'RestElement':
+      patternNames(pattern.argument, out);
+      break;
   }
   log.debug("Leaving patternNames().");
   return out;
@@ -998,18 +1004,24 @@ function discoverFile(rel, source, packageNames) {
       return;
     }
     let body = [];
-    if (node.type === 'Program' || node.type === 'BlockStatement' ||
-        node.type === 'StaticBlock') {
-      body = node.body;
-    } else if (node.type === 'SwitchStatement') {
-      node.cases.forEach(function (c) {
-        body = body.concat(c.consequent);
-      });
-    } else if (node.type === 'ForStatement') {
-      body = node.init ? [node.init] : [];
-    } else if (node.type === 'ForInStatement' ||
-               node.type === 'ForOfStatement') {
-      body = [node.left];
+    switch (node.type) {
+      case 'Program':
+      case 'BlockStatement':
+      case 'StaticBlock':
+        body = node.body;
+        break;
+      case 'SwitchStatement':
+        node.cases.forEach(function (c) {
+          body = body.concat(c.consequent);
+        });
+        break;
+      case 'ForStatement':
+        body = node.init ? [node.init] : [];
+        break;
+      case 'ForInStatement':
+      case 'ForOfStatement':
+        body = [node.left];
+        break;
     }
     body.forEach(function (stmt) {
       if (stmt.type === 'VariableDeclaration') {

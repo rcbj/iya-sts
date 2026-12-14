@@ -1479,16 +1479,22 @@ async function runFile(t, file, apps, totals) {
           accepted = false;
         }
         let good;
-        if (want.expect === 'accept') {
-          good = accepted;
-        } else if (want.expect === 'reject') {
-          good = !accepted;
-        } else if (want.expect === 'no-document') {
-          good = !accepted;
-        } else if (want.expect === 'either') {
-          good = true;
-        } else {
-          good = false;
+        switch (want.expect) {
+          case 'accept':
+            good = accepted;
+            break;
+          case 'reject':
+            good = !accepted;
+            break;
+          case 'no-document':
+            good = !accepted;
+            break;
+          case 'either':
+            good = true;
+            break;
+          default:
+            good = false;
+            break;
         }
         if (want.why && want.expect !== 'either') {
           count.profile++;

@@ -74,7 +74,8 @@ const CA_JOB = 'pki.ca-renew';
 const CREDENTIAL_JOB = 'keys.credential-signer-rotate';
 /** The request-decryption key rotation job. */
 const ENCRYPTION_JOB = 'keys.encryption-key-rotate';
-const HOUR_MS = 3600000;
+import CommonProperties = require('./properties');
+const HOUR_MS = CommonProperties.HOUR_MS;
 const DAY_MS = 86400000;
 
 // ---------------------------------------------------------------------------

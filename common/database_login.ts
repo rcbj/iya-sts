@@ -104,7 +104,8 @@ const PROFILE = 'database-login';
  * The interval the profile is made with: the service-account policy's own
  * default (`rotationIntervalDays`, 30).
  */
-const INTERVAL_DAYS = 30;
+import CommonProperties = require('./properties');
+const INTERVAL_DAYS = CommonProperties.INTERVAL_DAYS;
 
 /**
  * The providers a database password can be pushed to.

@@ -584,7 +584,8 @@ function snapshotRowOf(d, counted, at) {
 // test. Null when neither, and the caller lists the rows instead.
 // ---------------------------------------------------------------------------
 /** Entries walked between two turns of the event loop (#704). */
-const TALLY_SLICE = 500;
+const CommonProperties = require('./properties');
+const TALLY_SLICE = CommonProperties.TALLY_SLICE;
 
 function nextTurn() {
   log.debug("Entering nextTurn().");

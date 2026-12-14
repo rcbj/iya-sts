@@ -185,7 +185,8 @@ const CONSENT_SCRIPT_PATH = '/oauth2/consent.js';
 // day for exactly the sentence above: two settings that must agree are a
 // setting and a comment claiming a match. The constant is the fallback for a
 // process whose table predates the row.
-const CONSENT_TTL_MS = 10 * 60 * 1000;
+import OauthOidcProperties = require('./properties');
+const CONSENT_TTL_MS = OauthOidcProperties.CONSENT_TTL_MS;
 
 // ---------------------------------------------------------------------------
 // PER REALM, BECAUSE EVERYTHING THIS RECORD POINTS AT IS.

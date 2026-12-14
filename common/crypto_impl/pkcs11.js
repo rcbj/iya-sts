@@ -287,7 +287,8 @@ function pqRowOf(alg) {
 
 // ML-DSA-87's signature is 4627 octets, SLH-DSA-128s's 7856. 1024 was the
 // classical room.
-const SIGN_ROOM = 16384;
+const CryptoImplProperties = require('./properties');
+const SIGN_ROOM = CryptoImplProperties.SIGN_ROOM;
 const SIGNING = Object.freeze({
   RS256: { kty: 'RSA', mech: CK.CKM_SHA256_RSA_PKCS },
   RS384: { kty: 'RSA', mech: CK.CKM_SHA384_RSA_PKCS },
@@ -1115,10 +1116,10 @@ function drained(entry) {
 // for its own thread only; the outage channel still tells the others.
 // ---------------------------------------------------------------------------
 const REINIT_ENV_KEY = 'iya-sts-pkcs11-reinit:v1';
-const REINIT_SLOTS = 32;
-const REINIT_SLOT_INTS = 3;
-const REINIT_LOCK_WAIT_MS = 30000;
-const REINIT_LOCK_WAIT_SYNC_MS = 2000;
+const REINIT_SLOTS = CryptoImplProperties.REINIT_SLOTS;
+const REINIT_SLOT_INTS = CryptoImplProperties.REINIT_SLOT_INTS;
+const REINIT_LOCK_WAIT_MS = CryptoImplProperties.REINIT_LOCK_WAIT_MS;
+const REINIT_LOCK_WAIT_SYNC_MS = CryptoImplProperties.REINIT_LOCK_WAIT_SYNC_MS;
 
 const REINIT_TABLE = (function () {
   let table = null;

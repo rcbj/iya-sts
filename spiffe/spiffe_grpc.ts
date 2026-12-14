@@ -2971,9 +2971,10 @@ const LOCAL_METHODS = new Map();
 //     its place, which would hand every workload an SVID from an authority of
 //     the attacker's choosing.
 // ---------------------------------------------------------------------------
-const PRIVATE_DIRECTORY_MODE = 0o700;
-const PUBLIC_DIRECTORY_MODE = 0o755;
-const PRIVATE_SOCKET_MODE = 0o600;
+import SpiffeProperties = require('./properties');
+const PRIVATE_DIRECTORY_MODE = SpiffeProperties.PRIVATE_DIRECTORY_MODE;
+const PUBLIC_DIRECTORY_MODE = SpiffeProperties.PUBLIC_DIRECTORY_MODE;
+const PRIVATE_SOCKET_MODE = SpiffeProperties.PRIVATE_SOCKET_MODE;
 
 // Standalone, build the default now, as loading this module always did.
 slot.buildNowUnlessDeferred();

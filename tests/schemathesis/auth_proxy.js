@@ -404,54 +404,65 @@ async function signIn() {
   const say = function (message) {
     log.info(message);
   };
-  if (AUTH === "dpop-portal") {
-    const portal = require("../protocol/portal_signin")
-      .signInToThePortal(REALM_BASE, USER, say, { password: PASSWORD });
-    const wrapper = await portal;
-    session.key = wrapper.key;
-    session.token = wrapper.token;
-    session.refresh = wrapper.refresh;
-    session.wrapper = wrapper;
-  } else if (AUTH === "dpop-console") {
-    const wrapper = await require("../protocol/console_signin")
-      .signInToTheConsole(REALM_BASE, USER, say, { password: PASSWORD });
-    session.key = wrapper.key;
-    session.token = wrapper.token;
-    session.refresh = wrapper.refresh;
-    session.wrapper = wrapper;
-  } else if (AUTH === "dpop-report") {
-    const wrapper = await require("../protocol/report_signin")
-      .signInToReport(REALM_BASE, USER, say, { password: PASSWORD });
-    session.key = wrapper.key;
-    session.token = wrapper.token;
-    session.refresh = wrapper.refresh;
-    session.wrapper = wrapper;
-  } else if (AUTH === "dpop-pep") {
-    // THE CONTROL PLANE AS A PEP (rust/bins/xacml-pep/src/credential.rs, in
-    // node through pep-credential.js): an RFC 7523 self-assertion signed with
-    // the PEP's key, for a DPoP-bound `xacml:pep` token audienced to the
-    // realm's /xacml/pep. The proofs are signed per request by the same key.
-    const credentials = require("../tools/pep-credential.js");
-    session.pepKey = session.pepKey ||
-      require("fs").readFileSync(PEP_KEY_FILE, "utf8");
-    const got = await credentials.pepAccessToken(REALM_BASE, PEP_NAME,
-      session.pepKey, "xacml:pep", "/xacml/pep");
-    if (!got.token) {
-      throw new Error("the PEP's token request answered " + got.status +
-        " " + String(got.text || "").slice(0, 300));
+  switch (AUTH) {
+    case "dpop-portal": {
+      const portal = require("../protocol/portal_signin")
+        .signInToThePortal(REALM_BASE, USER, say, { password: PASSWORD });
+      const wrapper = await portal;
+      session.key = wrapper.key;
+      session.token = wrapper.token;
+      session.refresh = wrapper.refresh;
+      session.wrapper = wrapper;
+      break;
     }
-    session.token = got.token;
-    session.nonce = "";
-  } else if (AUTH === "authn") {
-    // The authn-api operations take no token; its POSTs are bound (an Origin,
-    // and X-CSRF-Token matching the sts_session cookie). A portal sign-in
-    // yields that cookie; the CSRF value a bogus pending id cannot satisfy
-    // anyway, so this is best-effort and most authn POSTs exercise a refusal.
-    const wrapper = await require("../protocol/portal_signin")
-      .signInToThePortal(REALM_BASE, USER, say, { password: PASSWORD });
-    session.cookie = wrapper.cookie || "";
-    const match = /(?:^|;\s*)sts_session=([^;]+)/.exec(session.cookie);
-    session.csrf = match ? match[1] : "";
+    case "dpop-console": {
+      const wrapper = await require("../protocol/console_signin")
+        .signInToTheConsole(REALM_BASE, USER, say, { password: PASSWORD });
+      session.key = wrapper.key;
+      session.token = wrapper.token;
+      session.refresh = wrapper.refresh;
+      session.wrapper = wrapper;
+      break;
+    }
+    case "dpop-report": {
+      const wrapper = await require("../protocol/report_signin")
+        .signInToReport(REALM_BASE, USER, say, { password: PASSWORD });
+      session.key = wrapper.key;
+      session.token = wrapper.token;
+      session.refresh = wrapper.refresh;
+      session.wrapper = wrapper;
+      break;
+    }
+    case "dpop-pep": {
+      // THE CONTROL PLANE AS A PEP (rust/bins/xacml-pep/src/credential.rs, in
+      // node through pep-credential.js): an RFC 7523 self-assertion signed with
+      // the PEP's key, for a DPoP-bound `xacml:pep` token audienced to the
+      // realm's /xacml/pep. The proofs are signed per request by the same key.
+      const credentials = require("../tools/pep-credential.js");
+      session.pepKey = session.pepKey ||
+        require("fs").readFileSync(PEP_KEY_FILE, "utf8");
+      const got = await credentials.pepAccessToken(REALM_BASE, PEP_NAME,
+        session.pepKey, "xacml:pep", "/xacml/pep");
+      if (!got.token) {
+        throw new Error("the PEP's token request answered " + got.status +
+          " " + String(got.text || "").slice(0, 300));
+      }
+      session.token = got.token;
+      session.nonce = "";
+      break;
+    }
+    case "authn": {
+      // The authn-api operations take no token; its POSTs are bound (an Origin,
+      // and X-CSRF-Token matching the sts_session cookie). A portal sign-in
+      // yields that cookie; the CSRF value a bogus pending id cannot satisfy
+      // anyway, so this is best-effort and most authn POSTs exercise a refusal.
+      const wrapper = await require("../protocol/portal_signin")
+        .signInToThePortal(REALM_BASE, USER, say, { password: PASSWORD });
+      session.cookie = wrapper.cookie || "";
+      const match = /(?:^|;\s*)sts_session=([^;]+)/.exec(session.cookie);
+      session.csrf = match ? match[1] : "";
+      break;
+    }
   }
   log.debug("Leaving signIn().");
 }
@@ -478,26 +489,32 @@ function outboundHeaders(req, url) {
     headers[name] = req.headers[name];
   });
   headers.host = SERVICE.host;
-  if (AUTH === "dpop-portal" || AUTH === "dpop-console" ||
-      AUTH === "dpop-report") {
-    const token = currentToken();
-    headers.authorization = "DPoP " + token;
-    headers.dpop = session.key.proof(req.method, url, token);
-  } else if (AUTH === "dpop-pep") {
-    headers.authorization = "DPoP " + session.token;
-    headers.dpop = require("../tools/pep-credential.js").dpopProof(
-      session.pepKey, req.method, url, session.token, session.nonce);
-  } else if (AUTH === "authn") {
-    if (session.cookie) {
-      headers.cookie = session.cookie +
-        (req.headers.cookie ? "; " + req.headers.cookie : "");
+  switch (AUTH) {
+    case "dpop-portal":
+    case "dpop-console":
+    case "dpop-report": {
+      const token = currentToken();
+      headers.authorization = "DPoP " + token;
+      headers.dpop = session.key.proof(req.method, url, token);
+      break;
     }
-    headers.origin = session.origin;
-    // A POST's binding (#571). Added to a GET it is a header that operation
-    // does not declare, which `/authn-api` refuses (#1483).
-    if (session.csrf && req.method !== "GET" && req.method !== "HEAD") {
-      headers["x-csrf-token"] = session.csrf;
-    }
+    case "dpop-pep":
+      headers.authorization = "DPoP " + session.token;
+      headers.dpop = require("../tools/pep-credential.js").dpopProof(
+        session.pepKey, req.method, url, session.token, session.nonce);
+      break;
+    case "authn":
+      if (session.cookie) {
+        headers.cookie = session.cookie +
+          (req.headers.cookie ? "; " + req.headers.cookie : "");
+      }
+      headers.origin = session.origin;
+      // A POST's binding (#571). Added to a GET it is a header that operation
+      // does not declare, which `/authn-api` refuses (#1483).
+      if (session.csrf && req.method !== "GET" && req.method !== "HEAD") {
+        headers["x-csrf-token"] = session.csrf;
+      }
+      break;
   }
   log.debug("Leaving outboundHeaders().");
   return headers;

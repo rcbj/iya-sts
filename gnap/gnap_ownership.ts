@@ -83,11 +83,12 @@ type Json = any;
 // The attribute a resource server declares its lookup in.
 const LOOKUP_ATTRIBUTE = 'gnapOwnerLookupUri';
 // The most owners a realm's cache holds, and the most bytes an answer may be.
-const MAX_CACHED_OWNERS = 1024;
-const MAX_ANSWER_BYTES = 16384;
+import GnapProperties = require('./properties');
+const MAX_CACHED_OWNERS = GnapProperties.MAX_CACHED_OWNERS;
+const MAX_ANSWER_BYTES = GnapProperties.MAX_ANSWER_BYTES;
 // The most lookups one prefetch makes: a request names a bounded number of
 // rights, and this is the bound on what it can make this service dial.
-const MAX_LOOKUPS_PER_PREFETCH = 16;
+const MAX_LOOKUPS_PER_PREFETCH = GnapProperties.MAX_LOOKUPS_PER_PREFETCH;
 
 // rs \0 identifier -> { owner, until }
 const owners = realms.map();

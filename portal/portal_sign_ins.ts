@@ -65,13 +65,14 @@ interface PortalSignInsDeps {
 // same number is `audit.authenticationHistoryDays`'s default, so a realm
 // that has not changed the setting lists the same window this page always
 // listed.
-const DAYS = 30;
+import PortalProperties = require('./properties');
+const DAYS = PortalProperties.DAYS;
 // A PAGE AT A TIME (#313's sweep). Thirty days of sign-ins is as many rows
 // as the person signed in, and the page drew the risk engine's default fifty
 // of them and silently stopped there. The store pages in SQL — `limit` and
 // `offset`, and `total` for the whole thirty days — so a page reads twenty
 // rows whatever the person has.
-const PER_PAGE = 20;
+const PER_PAGE = PortalProperties.PER_PAGE;
 
 const PAGE_QUERY = ModelZod.query('account', 'getSignIns');
 

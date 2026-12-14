@@ -70,7 +70,8 @@ type NodeAttestationContext =
 type NodeAttestationResult =
   import('../types/spiffe-attestation').NodeAttestationResult;
 
-const NONCE_LENGTH = 32;
+import SpiffeProperties = require('./properties');
+const NONCE_LENGTH = SpiffeProperties.NONCE_LENGTH;
 const DEFAULT_TEMPLATE_CN = '/{{ .PluginName }}/{{ .Fingerprint }}';
 const DEFAULT_TEMPLATE_SVID = '/{{ .PluginName }}/{{ .SVIDPathTrimmed }}';
 // ECDSA's r and s are each this many bytes on the curves SPIRE's agents use.

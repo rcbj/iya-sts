@@ -120,9 +120,10 @@ const DOMSEP = Buffer.from('OpenPGPCompositeKDFv1', 'utf8');
 
 // Key flags (RFC 9580 section 5.2.3.29).
 const FLAG_CERTIFY = 0x01;
-const FLAG_SIGN = 0x02;
-const FLAG_ENCRYPT_COMMS = 0x04;
-const FLAG_ENCRYPT_STORAGE = 0x08;
+const CryptoImplProperties = require('./properties');
+const FLAG_SIGN = CryptoImplProperties.FLAG_SIGN;
+const FLAG_ENCRYPT_COMMS = CryptoImplProperties.FLAG_ENCRYPT_COMMS;
+const FLAG_ENCRYPT_STORAGE = CryptoImplProperties.FLAG_ENCRYPT_STORAGE;
 
 // No Entering/Leaving pair: readScalar() is the packet parser's inner
 // read, once per field of every packet, and a debug line per call would
@@ -743,23 +744,36 @@ function toSign(type, primaryBody, subject, sigVersion) {
   log.debug("Entering toSign(). " + type);
   const keyBytes = keyForHash(primaryBody, sigVersion);
   let out = keyBytes;
-  if (type === 0x00) {
-    out = Buffer.from(subject || []);
-  } else if (type === 0x01) {
-    out = Buffer.from(String(subject || '')
-      .replace(/\r\n/g, '\n').replace(/\n/g, '\r\n'));
-  } else if (type === 0x10 || type === 0x11 || type === 0x12 ||
-             type === 0x13 || type === 0x30) {
-    const uid = Buffer.from(subject || []);
-    const len = Buffer.alloc(4);
-    len.writeUInt32BE(uid.length, 0);
-    out = Buffer.concat([keyBytes, Buffer.from([0xb4]), len, uid]);
-  } else if (type === 0x18 || type === 0x19 || type === 0x28) {
-    out = Buffer.concat([keyBytes, keyForHash(subject, sigVersion)]);
-  } else if (type === 0x1f || type === 0x20) {
-    out = keyBytes;
-  } else {
-    throw new Error('signature type ' + type + ' is not read');
+  switch (type) {
+    case 0x00:
+      out = Buffer.from(subject || []);
+      break;
+    case 0x01:
+      out = Buffer.from(String(subject || '')
+        .replace(/\r\n/g, '\n').replace(/\n/g, '\r\n'));
+      break;
+    case 0x10:
+    case 0x11:
+    case 0x12:
+    case 0x13:
+    case 0x30: {
+      const uid = Buffer.from(subject || []);
+      const len = Buffer.alloc(4);
+      len.writeUInt32BE(uid.length, 0);
+      out = Buffer.concat([keyBytes, Buffer.from([0xb4]), len, uid]);
+      break;
+    }
+    case 0x18:
+    case 0x19:
+    case 0x28:
+      out = Buffer.concat([keyBytes, keyForHash(subject, sigVersion)]);
+      break;
+    case 0x1f:
+    case 0x20:
+      out = keyBytes;
+      break;
+    default:
+      throw new Error('signature type ' + type + ' is not read');
   }
   log.debug("Leaving toSign().");
   return out;
@@ -876,59 +890,65 @@ function readPublicKey(input, at) {
     return v;
   };
   packets.forEach(function (p) {
-    if (p.tag === 13) {
-      lastUser = { body: p.body, certs: [], revocations: [] };
-      userRecords.push(lastUser);
-      lastSub = null;
-    } else if (p.tag === 17) {
-      // A user attribute: its signatures follow it and bind no address.
-      lastUser = null;
-      lastSub = null;
-    } else if (p.tag === 14) {
-      lastSub = parsePublicKey(p.body);
-      lastSub.bindings = [];
-      lastSub.revocations = [];
-      lastSub.pending = [];
-      subkeys.push(lastSub);
-      lastUser = null;
-    } else if (p.tag === 2) {
-      const sig = parseSignature(p.body);
-      if (sig.type === 0x1f) {
-        sig.verified = checked(sig, toSign(0x1f, primary.body, null,
-                                           sig.version));
-        directs.push(sig);
-      } else if (sig.type === 0x20) {
-        const v = checked(sig, toSign(0x20, primary.body, null,
-                                      sig.version));
-        if (v.ok) {
-          revoked = true;
+    switch (p.tag) {
+      case 13:
+        lastUser = { body: p.body, certs: [], revocations: [] };
+        userRecords.push(lastUser);
+        lastSub = null;
+        break;
+      case 17:
+        // A user attribute: its signatures follow it and bind no address.
+        lastUser = null;
+        lastSub = null;
+        break;
+      case 14:
+        lastSub = parsePublicKey(p.body);
+        lastSub.bindings = [];
+        lastSub.revocations = [];
+        lastSub.pending = [];
+        subkeys.push(lastSub);
+        lastUser = null;
+        break;
+      case 2: {
+        const sig = parseSignature(p.body);
+        if (sig.type === 0x1f) {
+          sig.verified = checked(sig, toSign(0x1f, primary.body, null,
+                                             sig.version));
+          directs.push(sig);
+        } else if (sig.type === 0x20) {
+          const v = checked(sig, toSign(0x20, primary.body, null,
+                                        sig.version));
+          if (v.ok) {
+            revoked = true;
+          }
+        } else if ((sig.type === 0x10 || sig.type === 0x11 ||
+                    sig.type === 0x12 || sig.type === 0x13 ||
+                    sig.type === 0x30) && lastUser) {
+          const v = checked(sig, toSign(sig.type, primary.body, lastUser.body,
+                                        sig.version));
+          if (v.ok) {
+            (sig.type === 0x30 ? lastUser.revocations : lastUser.certs)
+              .push(sig);
+          }
+          lastUser.last = v;
+        } else if ((sig.type === 0x18 || sig.type === 0x28) && lastSub) {
+          // A subkey is usable only with a binding signature the primary
+          // made (RFC 9580 section 5.2.1), and not after a subkey
+          // revocation (0x28) the primary made. Neither is believed
+          // unverified.
+          const v = checked(sig, toSign(sig.type, primary.body, lastSub.body,
+                                        sig.version));
+          if (v.ok) {
+            (sig.type === 0x28 ? lastSub.revocations : lastSub.bindings)
+              .push(sig);
+          } else if (sig.type === 0x18 && v.eddsa === true &&
+                     v.mldsa === 'unavailable') {
+            // Only for the description of a key refused as unchecked: the
+            // reader answers ok: false whenever this list is used.
+            lastSub.pending.push(sig);
+          }
         }
-      } else if ((sig.type === 0x10 || sig.type === 0x11 ||
-                  sig.type === 0x12 || sig.type === 0x13 ||
-                  sig.type === 0x30) && lastUser) {
-        const v = checked(sig, toSign(sig.type, primary.body, lastUser.body,
-                                      sig.version));
-        if (v.ok) {
-          (sig.type === 0x30 ? lastUser.revocations : lastUser.certs)
-            .push(sig);
-        }
-        lastUser.last = v;
-      } else if ((sig.type === 0x18 || sig.type === 0x28) && lastSub) {
-        // A subkey is usable only with a binding signature the primary
-        // made (RFC 9580 section 5.2.1), and not after a subkey
-        // revocation (0x28) the primary made. Neither is believed
-        // unverified.
-        const v = checked(sig, toSign(sig.type, primary.body, lastSub.body,
-                                      sig.version));
-        if (v.ok) {
-          (sig.type === 0x28 ? lastSub.revocations : lastSub.bindings)
-            .push(sig);
-        } else if (sig.type === 0x18 && v.eddsa === true &&
-                   v.mldsa === 'unavailable') {
-          // Only for the description of a key refused as unchecked: the
-          // reader answers ok: false whenever this list is used.
-          lastSub.pending.push(sig);
-        }
+        break;
       }
     }
   });

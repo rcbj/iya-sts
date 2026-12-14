@@ -327,7 +327,8 @@ const digestNonces = realms.map({
 // is what journals it.
 const digestCounts = realms.map({ persist: 'scim.digestCounts',
                                   retain: 'age' });
-const MAX_COUNTS_PER_NONCE = 1024;
+import ScimProperties = require('./properties');
+const MAX_COUNTS_PER_NONCE = ScimProperties.MAX_COUNTS_PER_NONCE;
 
 // The challenges this server has issued, and the (kid, challenge, nonce)
 // triples it has already seen. Both bounded: a challenge is something anybody

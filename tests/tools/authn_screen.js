@@ -316,24 +316,31 @@ function bodyFor(action, f) {
   };
   const fields = f || {};
   let out = {};
-  if (action === 'login') {
-    out = { username: fields.username, password: fields.password,
-            use_webauthn: flag(fields.use_webauthn),
-            webauthn_only: flag(fields.webauthn_only),
-            remember_browser: flag(fields.remember_browser),
-            device_fp: fields.device_fp || undefined };
-  } else if (action === 'anonymous' || action === 'certificate') {
-    out = { remember_browser: flag(fields.remember_browser),
-            device_fp: fields.device_fp || undefined };
-  } else if (action === 'email-code' || action === 'email-link') {
-    out = { username: fields.username,
-            kind: action === 'email-link' ? 'link' : 'code',
-            remember_browser: flag(fields.remember_browser),
-            device_fp: fields.device_fp || undefined };
-  } else if (action === 'passkey') {
-    out = { credential: fields.passkey_credential || fields.credential,
-            remember_browser: flag(fields.remember_browser),
-            device_fp: fields.device_fp || undefined };
+  switch (action) {
+    case 'login':
+      out = { username: fields.username, password: fields.password,
+              use_webauthn: flag(fields.use_webauthn),
+              webauthn_only: flag(fields.webauthn_only),
+              remember_browser: flag(fields.remember_browser),
+              device_fp: fields.device_fp || undefined };
+      break;
+    case 'anonymous':
+    case 'certificate':
+      out = { remember_browser: flag(fields.remember_browser),
+              device_fp: fields.device_fp || undefined };
+      break;
+    case 'email-code':
+    case 'email-link':
+      out = { username: fields.username,
+              kind: action === 'email-link' ? 'link' : 'code',
+              remember_browser: flag(fields.remember_browser),
+              device_fp: fields.device_fp || undefined };
+      break;
+    case 'passkey':
+      out = { credential: fields.passkey_credential || fields.credential,
+              remember_browser: flag(fields.remember_browser),
+              device_fp: fields.device_fp || undefined };
+      break;
   }
   Object.keys(out).forEach(function (k) {
     if (out[k] === undefined) {

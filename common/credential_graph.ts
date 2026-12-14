@@ -122,7 +122,8 @@ import InstanceSlot = require('./instance_slot');
  * How many generations the walk follows before it stops and reports that
  * it was truncated.
  */
-const MAX_GENERATIONS = 50;
+import CommonProperties = require('./properties');
+const MAX_GENERATIONS = CommonProperties.MAX_GENERATIONS;
 
 // What the lineage needs from the rest of the service: the logger, the two
 // registers it joins, and the person's graph for the rules both pages share.

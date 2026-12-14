@@ -126,13 +126,14 @@ const STORE_HANDLE = 'passkey_clients.learned';
 /** The scheduler job that removes entries whose failures aged out. */
 const SWEEP_JOB = 'passkeys.client-learning-sweep';
 /** The most entries one realm holds. */
-const MAX_ENTRIES = 500;
+import CommonProperties = require('./properties');
+const MAX_ENTRIES = CommonProperties.MAX_ENTRIES;
 /** The most failures one entry keeps (the threshold's own bound). */
-const MAX_FAILURES = 50;
+const MAX_FAILURES = CommonProperties.MAX_FAILURES;
 /** The page sizes the list offers. */
 const PER_DEFAULT = 25;
 const PER_MAX = 200;
-const HOUR_MS = 60 * 60 * 1000;
+const HOUR_MS = CommonProperties.HOUR_MS;
 /** The browser's error name that counts. */
 const COUNTED_ERROR = 'NotSupportedError';
 /** The acts this module answers, as the passkey policy's kind names them. */

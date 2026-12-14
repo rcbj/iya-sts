@@ -228,7 +228,8 @@ var SIGNATURE_TYPE_NAMES = {
 
 // All four PAC signatures use this one. Named for what [MS-KILE] calls it,
 // because the number alone reads like an arbitrary choice.
-var KERB_NON_KERB_CKSUM_SALT = 17;
+const KerberosProperties = require("./properties");
+var KERB_NON_KERB_CKSUM_SALT = KerberosProperties.KERB_NON_KERB_CKSUM_SALT;
 
 function profileForSignatureType(signatureType) {
   log.debug("Entering profileForSignatureType().");
@@ -338,8 +339,8 @@ var USER_FLAGS = [
   [0x00002000, "L LMV2_NTLMV2 (NTLM only)"]
 ];
 
-var USER_FLAG_EXTRA_SIDS = 0x00000020;
-var USER_FLAG_RESOURCE_GROUPS = 0x00000200;
+var USER_FLAG_EXTRA_SIDS = KerberosProperties.USER_FLAG_EXTRA_SIDS;
+var USER_FLAG_RESOURCE_GROUPS = KerberosProperties.USER_FLAG_RESOURCE_GROUPS;
 
 // PAC_ATTRIBUTES_INFO flags, [MS-PAC] section 2.14.
 var PAC_ATTRIBUTE_FLAGS = [
@@ -349,7 +350,8 @@ var PAC_ATTRIBUTE_FLAGS = [
 
 // UPN_DNS_INFO flags, [MS-PAC] section 2.10.
 var UPN_DNS_FLAG_NO_UPN_ATTRIBUTE = 0x00000001;   // U
-var UPN_DNS_FLAG_EXTENDED = 0x00000002;           // S
+var UPN_DNS_FLAG_EXTENDED =
+  KerberosProperties.UPN_DNS_FLAG_EXTENDED;           // S
 
 // Well-known RIDs within a domain, and well-known SIDs that are not
 // domain-relative. Rendering `S-1-5-21-…-512` without saying "Domain Admins"
@@ -532,7 +534,7 @@ function findPacs(authorizationData) {
 // Parsing.
 // ---------------------------------------------------------------------------
 
-var MAX_BUFFERS = 64;
+var MAX_BUFFERS = KerberosProperties.MAX_BUFFERS;
 
 // PACTYPE, [MS-PAC] section 2.3. NOT NDR — a plain little-endian struct, with
 // every buffer offset a multiple of 8.
@@ -1124,7 +1126,7 @@ var CLAIMS_COMPRESSION_NAMES = {
 // NDR reader's MAX_NDR_BYTES (1 MiB) is lower and is what actually bounds a
 // read; this is what a DECOMPRESSED size is checked against before anything is
 // allocated, because that number is chosen by whoever compressed the set.
-var CLAIMS_MAX_SIZE = 10 * 1024 * 1024;
+var CLAIMS_MAX_SIZE = KerberosProperties.CLAIMS_MAX_SIZE;
 
 function claimTypeName(t) {
   log.debug("Entering claimTypeName().");

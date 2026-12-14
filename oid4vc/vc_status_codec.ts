@@ -93,7 +93,8 @@ const JWT_TYPE = 'statuslist+jwt';
  * The smallest Bitstring Status List a verifier accepts, in entries (W3C
  * sections 2.2 and 3.2).
  */
-const BITSTRING_MIN_ENTRIES = 131072;
+import Oid4vcProperties = require('./properties');
+const BITSTRING_MIN_ENTRIES = Oid4vcProperties.BITSTRING_MIN_ENTRIES;
 /**
  * The Bitstring Status List purposes: `refresh`, `revocation`, `suspension` and
  * `message`.
@@ -103,11 +104,11 @@ const BITSTRING_PURPOSES = ['refresh', 'revocation', 'suspension', 'message'];
 // A status list is small; one that inflates past this is refused. 2^20
 // tokens at eight bits is one mebibyte, so this leaves a wide margin and is
 // still nothing like what a bomb expands to.
-const DEFAULT_MAX_INFLATED = 32 * 1024 * 1024;
+const DEFAULT_MAX_INFLATED = Oid4vcProperties.DEFAULT_MAX_INFLATED;
 
 // How deep a CBOR item may nest before the decoder refuses it. A Status List
 // Token nests four deep; this is generous and still stops a stack overflow.
-const CBOR_MAX_DEPTH = 64;
+const CBOR_MAX_DEPTH = Oid4vcProperties.CBOR_MAX_DEPTH;
 
 // COSE algorithm identifiers (IANA "COSE Algorithms"), by JOSE name. The
 // ML-DSA rows are RFC 9964's (published from draft-ietf-cose-dilithium), and

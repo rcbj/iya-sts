@@ -133,19 +133,20 @@ const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'sts-write-scope' });
 
-const KEPT_MS = 120000;
-const MAX_DROPS = 10000;
-const MAX_IDS = 100000;
+const PersistenceProperties = require('./properties');
+const KEPT_MS = PersistenceProperties.KEPT_MS;
+const MAX_DROPS = PersistenceProperties.MAX_DROPS;
+const MAX_IDS = PersistenceProperties.MAX_IDS;
 // The backstops (#2483). A key with frames is one entry of `frames`; a key
 // a request owns is one of `owners`. Tens of thousands of keys in flight at
 // once is already far past one process's traffic between two flushes.
-const MAX_FRAMES = 100000;
-const MAX_OWNERS = 200000;
+const MAX_FRAMES = PersistenceProperties.MAX_FRAMES;
+const MAX_OWNERS = PersistenceProperties.MAX_OWNERS;
 // Record ids degraded past a cap, so a stamp already written under one is
 // read as no request's. Oldest first; only the newest are kept.
-const MAX_DEGRADED = 10000;
+const MAX_DEGRADED = PersistenceProperties.MAX_DEGRADED;
 // One overflow line, then at most one a minute with the count.
-const OVERFLOW_LOG_MS = 60000;
+const OVERFLOW_LOG_MS = PersistenceProperties.OVERFLOW_LOG_MS;
 
 /** @type {AsyncLocalStorage<any>} */
 const scope = new AsyncLocalStorage();

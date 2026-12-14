@@ -66,12 +66,13 @@ config.registerLogger(log);
 
 // How often a database store is swept of expired claims. Idempotent, so every
 // node may do it; expired rows are ignored by every read in the meantime.
-const PURGE_INTERVAL_MS = 60 * 1000;
+const ClusterProperties = require('./properties');
+const PURGE_INTERVAL_MS = ClusterProperties.PURGE_INTERVAL_MS;
 // How often this process's memory store is swept, counted in claims.
-const MEMORY_SWEEP_EVERY = 256;
+const MEMORY_SWEEP_EVERY = ClusterProperties.MEMORY_SWEEP_EVERY;
 // A ceiling on a claim's lifetime, so a caller that passes nonsense cannot make
 // a row outlive every value it could guard.
-const MAX_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_TTL_MS = ClusterProperties.MAX_TTL_MS;
 
 // scope \0 realm \0 digest -> { reservation, expiresAt }
 const memory = new Map();
@@ -359,7 +360,7 @@ function claim(opts) {
 // is flushed as one line when the minute is up. Every refusal is still at
 // debug, and the caller still gets `reason: 'store'` each time.
 // ---------------------------------------------------------------------------
-const STORE_FAILURE_WINDOW_MS = 60 * 1000;
+const STORE_FAILURE_WINDOW_MS = ClusterProperties.STORE_FAILURE_WINDOW_MS;
 let storeFailureSince = 0;
 let storeFailuresQuiet = 0;
 let storeFailureScopes = {};
@@ -878,7 +879,7 @@ function selectAbandoned(rows, ctx) {
 // publish it does not wait for is made at least this long before any
 // release could happen, and is still checked at its response's commit.
 // ---------------------------------------------------------------------------
-const ORIGIN_LAPSE_GRACE_MS = 90 * 1000;
+const ORIGIN_LAPSE_GRACE_MS = ClusterProperties.ORIGIN_LAPSE_GRACE_MS;
 
 /**
  * Releases the live claims of one scope whose holder has gone. With no

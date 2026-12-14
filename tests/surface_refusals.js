@@ -185,37 +185,49 @@ function memberProblem(surface, status, body) {
   const oauthCode = status === HttpStatus.TOO_MANY_REQUESTS ?
     'too_many_requests' : 'invalid_request';
   let ok = false;
-  if (surface === 'management' || surface === 'account') {
-    ok = keys === 'errors,ok' && body.ok === false &&
-      Array.isArray(body.errors) && body.errors.length === 1 &&
-      said(body.errors[0]);
-  } else if (surface === 'authn') {
-    ok = keys === 'error,error_description,errors,ok' && body.ok === false &&
-      body.error === oauthCode && said(body.error_description) &&
-      body.errors[0] === body.error_description;
-  } else if (surface === 'report') {
-    ok = keys === 'error,error_description' && body.error === oauthCode &&
-      said(body.error_description);
-  } else if (surface === 'pep') {
-    ok = (status === HttpStatus.TOO_MANY_REQUESTS ?
-      keys === 'error,error_description,retryAfterS' && body.retryAfterS >= 1 :
-      keys === 'error,error_description') &&
-      body.error === oauthCode && said(body.error_description);
-  } else if (surface === 'authzen') {
-    ok = keys === 'error' && body.error.status === status &&
-      Object.keys(body.error).sort().join(',') === 'message,status' &&
-      said(body.error.message);
-  } else if (surface === 'scim') {
-    ok = Array.isArray(body.schemas) && body.schemas[0] === SCIM_ERROR &&
-      body.status === String(status) && said(body.detail) &&
-      (status === HttpStatus.BAD_REQUEST ? ['invalidSyntax', 'invalidValue']
-        .indexOf(body.scimType) >= 0 : body.scimType === undefined);
-  } else if (surface === 'oauth') {
-    ok = keys === 'error,error_description' &&
-      body.error === 'invalid_request' && said(body.error_description);
-  } else if (surface === 'gnap') {
-    ok = keys === 'error' && body.error.code === 'invalid_request' &&
-      said(body.error.description);
+  switch (surface) {
+    case 'management':
+    case 'account':
+      ok = keys === 'errors,ok' && body.ok === false &&
+        Array.isArray(body.errors) && body.errors.length === 1 &&
+        said(body.errors[0]);
+      break;
+    case 'authn':
+      ok = keys === 'error,error_description,errors,ok' && body.ok === false &&
+        body.error === oauthCode && said(body.error_description) &&
+        body.errors[0] === body.error_description;
+      break;
+    case 'report':
+      ok = keys === 'error,error_description' && body.error === oauthCode &&
+        said(body.error_description);
+      break;
+    case 'pep':
+      ok = (status === HttpStatus.TOO_MANY_REQUESTS ?
+        keys === 'error,error_description,retryAfterS' &&
+          body.retryAfterS >= 1 :
+        keys === 'error,error_description') &&
+        body.error === oauthCode && said(body.error_description);
+      break;
+    case 'authzen':
+      ok = keys === 'error' && body.error.status === status &&
+        Object.keys(body.error).sort().join(',') === 'message,status' &&
+        said(body.error.message);
+      break;
+    case 'scim':
+      ok = Array.isArray(body.schemas) && body.schemas[0] === SCIM_ERROR &&
+        body.status === String(status) && said(body.detail) &&
+        (status === HttpStatus.BAD_REQUEST ?
+          ['invalidSyntax', 'invalidValue'].indexOf(body.scimType) >= 0 :
+          body.scimType === undefined);
+      break;
+    case 'oauth':
+      ok = keys === 'error,error_description' &&
+        body.error === 'invalid_request' && said(body.error_description);
+      break;
+    case 'gnap':
+      ok = keys === 'error' && body.error.code === 'invalid_request' &&
+        said(body.error.description);
+      break;
   }
   log.debug("Leaving memberProblem().");
   return ok ? '' : 'members ' + JSON.stringify(body).slice(0, 300);

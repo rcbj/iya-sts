@@ -87,7 +87,8 @@ const ROTATE_NOW_JOB = 'krb5.krbtgt-rotate-now';
  * The id of the scheduled service principal key rotation job (#2220).
  */
 const SERVICE_ROTATE_JOB = 'krb5.service-key-rotate';
-const CHECK_EVERY_MS = 3600000;
+import KerberosProperties = require('./properties');
+const CHECK_EVERY_MS = KerberosProperties.CHECK_EVERY_MS;
 const DAY_MS = 86400000;
 // The word a person types to confirm "rotate and invalidate".
 /**

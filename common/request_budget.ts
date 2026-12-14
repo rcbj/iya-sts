@@ -21,7 +21,8 @@ import helpers = require('./helpers');
 import SurfaceRefusals = require('./surface_refusals');
 import HttpStatus = require('./http_status');
 
-const WINDOW_MS = 60000;
+import CommonProperties = require('./properties');
+const WINDOW_MS = CommonProperties.WINDOW_MS;
 const MAX_ADDRESSES = 200000;
 const EXEMPT = /^\/healthcheck(?:$|\?)/;
 

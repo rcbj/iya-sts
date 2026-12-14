@@ -95,11 +95,12 @@ const BINDING_COOKIE = 'sts_email_binding';
 
 // How often the waiting page of a link asks again whether it was opened —
 // the `<meta>` refresh it had, a poll in the browser since #573.
-const WAIT_REFRESH_S = 4;
+import AuthnProperties = require('./properties');
+const WAIT_REFRESH_S = AuthnProperties.WAIT_REFRESH_S;
 
 // A claim outlives the step by the clock disagreement other single-use values
 // allow.
-const CLAIM_SKEW_MS = 60 * 1000;
+const CLAIM_SKEW_MS = AuthnProperties.CLAIM_SKEW_MS;
 
 // THE FORMS ARE GONE (#573): the bodies of the acts are `/authn-api`'s,
 // declared and checked in `authn/authn_api.ts`.

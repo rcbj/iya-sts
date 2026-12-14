@@ -187,12 +187,13 @@ const FORMATS: Record<string, Json> = {
 };
 
 // Rows written to the store in one statement.
-const BATCH_ROWS = 5000;
+import RiskProperties = require('./properties');
+const BATCH_ROWS = RiskProperties.BATCH_ROWS;
 // Rows deleted in one statement when a version goes.
-const DELETE_BATCH = 20000;
+const DELETE_BATCH = RiskProperties.DELETE_BATCH;
 // How many lookups a process keeps; the oldest go first. Cleared whenever a
 // version is activated anywhere.
-const MAX_CACHED_LOOKUPS = 10000;
+const MAX_CACHED_LOOKUPS = RiskProperties.MAX_CACHED_LOOKUPS;
 // The two scheduler jobs.
 /** The id of the dataset-directory import job. */
 const DIRECTORY_JOB = 'risk.dataset-directory';
@@ -204,9 +205,9 @@ const RETENTION_JOB = 'risk.retention';
 /** The id of the FIDO MDS3 download job. */
 const MDS_JOB = 'risk.mds-refresh';
 // BLOB entries made rows between two turns of the loop (#704; importMds()).
-const MDS_ENTRY_SLICE = 100;
-const MDS_OVERDUE_EVERY_MS = 60 * 60 * 1000;
-const RETENTION_EVERY_MS = 60 * 60 * 1000;
+const MDS_ENTRY_SLICE = RiskProperties.MDS_ENTRY_SLICE;
+const MDS_OVERDUE_EVERY_MS = RiskProperties.MDS_OVERDUE_EVERY_MS;
+const RETENTION_EVERY_MS = RiskProperties.RETENTION_EVERY_MS;
 // A VERSION LEFT `loading` BY A PROCESS THAT STOPPED (#215): marked refused
 // by this cluster job once it has made no progress for
 // `risk.importStallMinutes`. See `abandonStalled()`.
@@ -231,7 +232,7 @@ const STALLED_JOB = 'risk.stalled-imports';
 // store at all (no NUL, no lone surrogate): they are free text and stay so.
 // The value is never repeated back.
 // ---------------------------------------------------------------------------
-const VERSION_MAX = 200;
+const VERSION_MAX = RiskProperties.VERSION_MAX;
 const VERSION_FORBIDDEN = new RegExp(
   '[\\u0000-\\u001f\\u007f-\\u009f]|' +
   '[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])|' +

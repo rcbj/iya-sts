@@ -421,61 +421,70 @@ async function operate(prepared, plan, id, moduleName, findings) {
   const short = moduleName.replace(/^openid-ssf-receiver-/, "");
   const inboxBefore = await arrivals(prepared);
   const seenBefore = inboxBefore.length;
-  if (short === "happypath") {
-    await signals(prepared, "signals-read-stream");
-    await signals(prepared, "signals-update-stream");
-    await signals(prepared, "signals-replace-stream");
-    await signals(prepared, "signals-delete-stream");
-  } else if (short === "stream-create-delete") {
-    await signals(prepared, "signals-delete-stream");
-  } else if (short === "stream-status-update") {
-    await signals(prepared, "signals-set-status",
-                  { status: "paused", reason: "conformance" });
-    await signals(prepared, "signals-delete-stream");
-  } else if (short === "stream-verification") {
-    await signals(prepared, "signals-verify");
-    await deliverUntil(prepared, plan, id, "the verification",
-      async function () {
-        const view = (await report(prepared)).relationships || [];
-        return view.some(function (r) {
-          return r.relationship === RELATIONSHIP && !!r.verifiedAt;
-        });
-      });
-    await signals(prepared, "signals-delete-stream");
-  } else if (short === "unsolicited-stream-verification") {
-    await deliverUntil(prepared, plan, id, "the unsolicited verification",
-      async function () {
-        return (await arrivals(prepared)).some(function (row) {
-          return (row.reactions || []).some(function (x) {
-            return x.event === "verification" &&
-                   /transmitter-initiated/.test(String(x.why || ""));
+  switch (short) {
+    case "happypath":
+      await signals(prepared, "signals-read-stream");
+      await signals(prepared, "signals-update-stream");
+      await signals(prepared, "signals-replace-stream");
+      await signals(prepared, "signals-delete-stream");
+      break;
+    case "stream-create-delete":
+      await signals(prepared, "signals-delete-stream");
+      break;
+    case "stream-status-update":
+      await signals(prepared, "signals-set-status",
+                    { status: "paused", reason: "conformance" });
+      await signals(prepared, "signals-delete-stream");
+      break;
+    case "stream-verification":
+      await signals(prepared, "signals-verify");
+      await deliverUntil(prepared, plan, id, "the verification",
+        async function () {
+          const view = (await report(prepared)).relationships || [];
+          return view.some(function (r) {
+            return r.relationship === RELATIONSHIP && !!r.verifiedAt;
           });
         });
-      });
-    await signals(prepared, "signals-delete-stream");
-  } else if (short === "stream-supported-events" ||
-             short === "stream-caep-interop") {
-    const liveBefore = await signIn(prepared);
-    if (short === "stream-caep-interop") {
-      await signals(prepared, "signals-read-stream");
-      await signals(prepared, "signals-read-status");
-    }
-    await signals(prepared, "signals-verify");
-    // Every event delivered once per subject, and acknowledged: the
-    // supported-events module says so; the interop module ends.
-    await deliverUntil(prepared, plan, id, "the events", async function () {
-      return short === "stream-caep-interop"
-        ? (await moduleStatus(id)) === "FINISHED"
-        : await moduleSaid(id, /Detected expected delivery & ack/);
-    });
-    log.info("    " + ((await arrivals(prepared)).length - seenBefore) +
-             " SET(s) arrived");
-    await effectOf(prepared, plan, liveBefore, findings, inboxBefore);
-    if (short === "stream-supported-events") {
       await signals(prepared, "signals-delete-stream");
+      break;
+    case "unsolicited-stream-verification":
+      await deliverUntil(prepared, plan, id, "the unsolicited verification",
+        async function () {
+          return (await arrivals(prepared)).some(function (row) {
+            return (row.reactions || []).some(function (x) {
+              return x.event === "verification" &&
+                     /transmitter-initiated/.test(String(x.why || ""));
+            });
+          });
+        });
+      await signals(prepared, "signals-delete-stream");
+      break;
+    case "stream-supported-events":
+    case "stream-caep-interop": {
+      const liveBefore = await signIn(prepared);
+      if (short === "stream-caep-interop") {
+        await signals(prepared, "signals-read-stream");
+        await signals(prepared, "signals-read-status");
+      }
+      await signals(prepared, "signals-verify");
+      // Every event delivered once per subject, and acknowledged: the
+      // supported-events module says so; the interop module ends.
+      await deliverUntil(prepared, plan, id, "the events", async function () {
+        return short === "stream-caep-interop"
+          ? (await moduleStatus(id)) === "FINISHED"
+          : await moduleSaid(id, /Detected expected delivery & ack/);
+      });
+      log.info("    " + ((await arrivals(prepared)).length - seenBefore) +
+               " SET(s) arrived");
+      await effectOf(prepared, plan, liveBefore, findings, inboxBefore);
+      if (short === "stream-supported-events") {
+        await signals(prepared, "signals-delete-stream");
+      }
+      break;
     }
-  } else {
-    findings.push(plan.key + ": no operator for " + moduleName);
+    default:
+      findings.push(plan.key + ": no operator for " + moduleName);
+      break;
   }
   log.debug("Leaving operate(). " + short);
 }

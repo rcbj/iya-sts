@@ -137,9 +137,10 @@ const API_TYPES = ['application/octet-stream', 'application/gzip',
                    'application/zip'];
 
 // Multipart bounds: one file, a handful of short fields.
-const MAX_FIELDS = 32;
-const MAX_FIELD_BYTES = 64 * 1024;
-const MAX_PARTS = 40;
+import RiskProperties = require('./properties');
+const MAX_FIELDS = RiskProperties.MAX_FIELDS;
+const MAX_FIELD_BYTES = RiskProperties.MAX_FIELD_BYTES;
+const MAX_PARTS = RiskProperties.MAX_PARTS;
 
 // This process's own mark on the files it writes, so the clean-up job can
 // tell its files from another process's.

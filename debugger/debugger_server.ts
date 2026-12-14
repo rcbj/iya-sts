@@ -1499,7 +1499,8 @@ const app = Http2Express.adapt(express());
 // moved. `serverCertificate()` verifies the chain it answers about, so asking
 // on every call would put that work on the hot path for a change an operator
 // makes a few times in a deployment's life.
-const ANCHOR_CHECK_MS = 5000;
+import DebuggerProperties = require('./properties');
+const ANCHOR_CHECK_MS = DebuggerProperties.ANCHOR_CHECK_MS;
 let anchorCheckedAt = 0;
 // Whether listen() has asked `tls_server.js` to say when the listener
 // certificate changes (CI run #510).
@@ -1509,7 +1510,7 @@ let anchorObserved = false;
 // THE STATIC SITE.
 // ---------------------------------------------------------------------------
 const substitutedCache = new Map();
-const SUBSTITUTED_CACHE_MAX = 400;
+const SUBSTITUTED_CACHE_MAX = DebuggerProperties.SUBSTITUTED_CACHE_MAX;
 
 // Described to `/admin/caches` (#74, rule 3ap). An entry is current while the
 // file on disk still has the modification time it was read at; an older
