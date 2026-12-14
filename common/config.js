@@ -283,10 +283,11 @@ const bunyan = require('bunyan');
 // obligation until #1280):
 //
 // * every logger is covered: the shared `sts` logger, the hundred or so that
-//   modules make for themselves, child loggers, and the vendored and
-//   parent-owned modules' loggers (the eight krb5 codecs included), none of
-//   which is edited. A method is looked up on the prototype at each call, so
-//   a logger made BEFORE this ran is covered as well;
+//   modules make for themselves, child loggers, and the eight krb5 codec
+//   loggers. Those codecs are this service's own since #1280, previously
+//   copies of the parent's, and are not re-synced; they still build a
+//   logger of their own. A method is looked up on the prototype at each
+//   call, so a logger made BEFORE this ran is covered as well;
 // * the level is read at the CALL, not cached, so `logger.level()` at runtime
 //   (applyLogLevel() below, STS_LOG_LEVEL, the console) takes effect at once in
 //   both directions, and a child that bunyan gave a level of its own is judged
@@ -1029,6 +1030,26 @@ const VC_PQ_SIGNING_ALGS = algorithmRegistry.postQuantumJoseNames();
 // revision they come from (#2630): the passkey picker's notes read them here
 // rather than writing a number of their own.
 const PROVISIONAL_COSE = algorithmRegistry.provisionalCoseIds();
+// Their names, strongest first: the five of
+// draft-ietf-jose-pq-composite-sigs-07 since #2686.
+const PROVISIONAL_COMPOSITES = Object.keys(PROVISIONAL_COSE.ids);
+
+/**
+ * The passkey picker's note for a hybrid composite (#2630, #2686): its
+ * provisional COSE identifier and revision, read from the registry.
+ *
+ * @param name - the composite's JOSE name
+ * @param classical - its classical half, as a reader names it
+ * @returns the note
+ */
+function compositeNote(name, classical) {
+  log.debug("Entering compositeNote(). " + name);
+  const ml = name.replace(/-(ES256|ES384|Ed25519)$/, '');
+  log.debug("Leaving compositeNote().");
+  return 'COSE ' + PROVISIONAL_COSE.ids[name] + ' (provisional) · hybrid ' +
+    'post-quantum: ' + ml + ' and ' + classical + ', both verified (' +
+    PROVISIONAL_COSE.revision + ')';
+}
 
 // THE TLS 1.2 CIPHER SUITES THE PICKER OFFERS (#2546, 2026-12-09), each
 // [OpenSSL name, note], for `tls.ciphers` and every listener's copy. Every
@@ -4173,14 +4194,15 @@ const SETTINGS = [
     // inverted.
     // The default's seven first, in its order (#1150, #2438), then the
     // rest in the order they had.
-    // THE TWO HYBRID COMPOSITES LAST (#2630), unticked: offered on the
+    // THE HYBRID COMPOSITES LAST (#2630, #2686), unticked: offered on the
     // picker for an administrator to tick and order, never requested by
     // default, because their COSE identifiers are still a draft's request.
+    // All five of draft-ietf-jose-pq-composite-sigs-07's since #2686, in
+    // the registry's order, read from it so a sixth cannot be missed here.
     csvValues: ['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44', 'ES384', 'EdDSA',
                 'ES256', 'RS256', 'ESP256', 'Ed25519', 'ESP384', 'ESP512',
                 'ES512', 'Ed448', 'ES256K', 'PS256', 'PS384', 'PS512',
-                'RS384', 'RS512', 'RS1', 'ML-DSA-87-ES384',
-                'ML-DSA-65-ES384'],
+                'RS384', 'RS512', 'RS1'].concat(PROVISIONAL_COMPOSITES),
     // AN ORDERED CHOICE (2026-10-01, rcbj: "explicitly choose, by
     // checkboxes, which algorithms are requested and an order of
     // preference"): the console draws a checkbox and an order number per
@@ -4196,8 +4218,8 @@ const SETTINGS = [
     selectAll: {
       onlyWhileOn: { 'webauthn.insecureAlgorithms': ['RS1'] },
       aloneWhileOn: { 'webauthn.pqcOnly': ['ML-DSA-87', 'ML-DSA-65',
-                                           'ML-DSA-44', 'ML-DSA-87-ES384',
-                                           'ML-DSA-65-ES384'] }
+                                           'ML-DSA-44']
+                                           .concat(PROVISIONAL_COMPOSITES) }
     },
     csvValueNotes: {
       'ML-DSA-44': 'COSE -48 · post-quantum, RFC 9964 (NIST category 2)',
@@ -4225,14 +4247,11 @@ const SETTINGS = [
            'webauthn.insecureAlgorithms is on (development only)',
       // The identifier is read from the registry, the one place a
       // provisional one is written (#2630).
-      'ML-DSA-87-ES384': 'COSE ' + PROVISIONAL_COSE.ids['ML-DSA-87-ES384'] +
-                         ' (provisional) · hybrid post-quantum: ML-DSA-87 ' +
-                         'and ECDSA P-384, both verified (' +
-                         PROVISIONAL_COSE.revision + ')',
-      'ML-DSA-65-ES384': 'COSE ' + PROVISIONAL_COSE.ids['ML-DSA-65-ES384'] +
-                         ' (provisional) · hybrid post-quantum: ML-DSA-65 ' +
-                         'and ECDSA P-384, both verified (' +
-                         PROVISIONAL_COSE.revision + ')'
+      'ML-DSA-87-ES384': compositeNote('ML-DSA-87-ES384', 'ECDSA P-384'),
+      'ML-DSA-65-ES384': compositeNote('ML-DSA-65-ES384', 'ECDSA P-384'),
+      'ML-DSA-65-ES256': compositeNote('ML-DSA-65-ES256', 'ECDSA P-256'),
+      'ML-DSA-44-ES256': compositeNote('ML-DSA-44-ES256', 'ECDSA P-256'),
+      'ML-DSA-44-Ed25519': compositeNote('ML-DSA-44-Ed25519', 'Ed25519')
     },
     description: '`pubKeyCredParams`, in preference order — the COSE ' +
                  'algorithms this service will accept a credential in. The ' +
@@ -4263,15 +4282,17 @@ const SETTINGS = [
                  'while `webauthn.insecureAlgorithms` is on (development ' +
                  'only); `webauthn.pqcOnly` narrows the list to its ' +
                  'post-quantum algorithms. ' +
-                 '**The hybrid composites `ML-DSA-87-ES384` and ' +
-                 '`ML-DSA-65-ES384`** (' + PROVISIONAL_COSE.revision +
-                 ', COSE ' + PROVISIONAL_COSE.ids['ML-DSA-87-ES384'] +
-                 ' and ' + PROVISIONAL_COSE.ids['ML-DSA-65-ES384'] +
+                 '**The five hybrid composites ' +
+                 PROVISIONAL_COMPOSITES.map(function (name) {
+                   return '`' + name + '` (' + PROVISIONAL_COSE.ids[name] +
+                     ')';
+                 }).join(', ') + '** (' + PROVISIONAL_COSE.revision +
                  ') are never requested by default and may be ticked: ' +
                  'a signature verifies only when its ML-DSA half and its ' +
-                 'ECDSA P-384 half both do. Their COSE identifiers are the ' +
-                 'draft\'s request and not yet assigned by IANA, and few ' +
-                 'authenticators make one yet.' },
+                 'classical half (ECDSA P-384, ECDSA P-256 or Ed25519) both ' +
+                 'do. Their COSE identifiers are the draft\'s request and ' +
+                 'not yet assigned by IANA, and few authenticators make one ' +
+                 'yet.' },
 
   // THE TWO ALGORITHM FLAGS (2026-10-01, rcbj). Per realm, like every
   // runtime row. `authn/webauthn_policy.ts` reads both.
@@ -4296,8 +4317,10 @@ const SETTINGS = [
     runtime: true,
     description: 'On requests ONLY the post-quantum passkey algorithms — RFC ' +
                  '9964\'s `ML-DSA-44` (-48), `ML-DSA-65` (-49) and ' +
-                 '`ML-DSA-87` (-50), and the hybrid composites ' +
-                 '`ML-DSA-87-ES384` and `ML-DSA-65-ES384` — whichever of ' +
+                 '`ML-DSA-87` (-50), and the five hybrid composites (' +
+                 PROVISIONAL_COMPOSITES.map(function (name) {
+                   return '`' + name + '`';
+                 }).join(', ') + ') — whichever of ' +
                  'them `webauthn.algorithms` names, and the three ML-DSA ' +
                  'where it names none. A new passkey must then be ' +
                  'post-quantum: one made with ' +
@@ -5301,11 +5324,18 @@ const SETTINGS = [
     ordered: true,
     description: 'The COSE algorithms this realm signs status-list CWTs and ' +
                  '`vc+cose` credentials with, in order. **Empty, the default, ' +
-                 'leaves what each use case does today.** A hybrid ' +
-                 '(`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) is signed with only ' +
-                 'where this list names it and `keys.postQuantumSigning` is ' +
-                 'on, and only by the VC API\'s hybrid `vc+cose` issuers: ' +
-                 'mdoc and the status-list CWTs never use one. Passkeys are ' +
+                 'leaves what each use case does today.** A hybrid (the ' +
+                 'five composites of ' + PROVISIONAL_COSE.revision + ', ' +
+                 PROVISIONAL_COMPOSITES.map(function (name) {
+                   return '`' + name + '`';
+                 }).join(', ') + ') is signed with only where ' +
+                 '`keys.postQuantumSigning` is on, and only where this list ' +
+                 'names it or, for a status-list CWT, where ' +
+                 '`oid4vci.credentialSigningAlgorithm` does: the CWT is ' +
+                 'signed in the credentials\' algorithm. The VC API\'s ' +
+                 'post-quantum `vc+cose` issuers (ML-DSA and the five ' +
+                 'composites) are offered only where this list names their ' +
+                 'algorithm. mdoc never uses a composite. Passkeys are ' +
                  'not governed here: see `webauthn.algorithms`.' },
   { key: 'cose.acceptedAlgorithms', group: 'Signing algorithms',
     label: 'COSE algorithms accepted',
@@ -9978,10 +10008,11 @@ const SETTINGS = [
   // The console's Build form has always taken years per tier. The startup
   // auto-build, a realm created at runtime and the repair `certify()` makes
   // on a stale branch take no form, so until these rows they could only ever
-  // build the vendored profiles' twenty, ten and five. ZERO means exactly that
-  // — the profile's own number — so an unedited service builds what it did,
-  // and a change to what an Intermediate CA IS still reaches this service from
-  // the parent project's table rather than being frozen in a default here.
+  // build the profiles' twenty, ten and five. ZERO means exactly that —
+  // the profile's own number in `common/crypto_impl/x509.js` — so an
+  // unedited service builds what it did. That module is this service's own
+  // since #1280, previously a copy of the parent's, and is not re-synced;
+  // a change to a profile is an edit there, not a pull from the parent.
   // ---------------------------------------------------------------------
   { key: 'pki.rootLifetimeYears', group: 'PKI',
     label: 'Root CA lifetime (years, 0 = the profile\'s)',
@@ -11420,11 +11451,12 @@ const SETTINGS = [
   // (`signingKeyForAsync()`, `signJwsAsync()`, the CWT's
   // `statusListCwtAsync()`). ONE ALGORITHM SIGNS BOTH FORMS, so the list is
   // what both can sign: the status list's COSE table (`cose.status`), which
-  // is every classical asymmetric JWS algorithm and ML-DSA-44, -65 and -87
-  // (RFC 9964). SLH-DSA has no COSE identifier there, and a Status List
-  // Token is exempt from the hybrids (#2635, `vc_status_codec.ts`'s
-  // `cwtInput()`): an algorithm the CWT form could not sign would fail every
-  // resource server that asks for that form. The token's header names the
+  // is every classical asymmetric JWS algorithm, ML-DSA-44, -65 and -87
+  // (RFC 9964) and, since #2686, the five draft -07 composites at their
+  // provisional COSE numbers, which `vc_status_codec.ts`'s `cwtInput()`
+  // signs. SLH-DSA and the two -03 composites have no COSE identifier, and
+  // an algorithm the CWT form could not sign would fail every resource
+  // server that asks for that form, so they are not offered. The token's header names the
   // alg and the published kid of the key that signed it, which is in
   // /oauth2/jwks.
   { key: 'oauth2.accessTokenStatusListSigningAlg', group: 'OAuth 2.0 / OIDC',
@@ -11444,8 +11476,10 @@ const SETTINGS = [
                  'keys.postQuantumSigning on, and a resource server that ' +
                  'verifies them; with it off, or with keys.pqcOnly on for ' +
                  'RS256, the realm\'s default algorithm signs instead. ' +
-                 'SLH-DSA and the composite ML-DSA algorithms are not ' +
-                 'offered: the CWT form has no identifier for them. A ' +
+                 'The five composite ML-DSA algorithms with a COSE ' +
+                 'identifier are offered on the same terms; SLH-DSA and ' +
+                 'the other two composites are not: the CWT form has no ' +
+                 'identifier for them. A ' +
                  'changed choice takes effect at the next fetch.' },
 
   { key: 'oauth2.maxRevokedJtis', group: 'OAuth 2.0 / OIDC',
@@ -23900,8 +23934,8 @@ const SETTINGS = [
     // longer than the lifetime less one heartbeat costs the node its
     // membership. The largest such computation a supported console action
     // still makes on the thread is an SLH-DSA-SHAKE-128s signature on
-    // /admin/pki's authoring pane — 13.7s measured with the vendored signer
-    // — past 10000 − 2000 and inside 30000 − 2000 with twice its length to
+    // /admin/pki's authoring pane — 13.7s measured — past 10000 − 2000
+    // and inside 30000 − 2000 with twice its length to
     // spare. The cost is a crashed ACTIVE-PASSIVE node's takeover (up to 30s
     // rather than 10s); a clean stop hands its lease over in one heartbeat
     // either way. `cluster/CLAUDE.md`, *A node's thread and its lifetime*.
@@ -26842,15 +26876,16 @@ function text(key) {
 // logger in helpers.js that every protocol module destructures. Several
 // libraries that make a logger of their own (realms.js, persistence.js, the
 // cluster modules among them) register it here too; one that does not keeps
-// the level it started with. **The eight `krb5_*` codec modules are the
-// exception and cannot be included**: they are byte-identical copies of the
-// parent project's `common/krb5/*` files, kept honest by its
-// `tests/krb5_codec_sync.js`, so a line added to them here would fail that
-// test. Each builds its own logger from
-// CONFIG_FILE at load and therefore keeps the level the process STARTED with —
-// which is ASN.1 and crypto tracing, not the service's account of what it did.
-// Say so rather than quietly leaving a gap: somebody who turns the level down
-// to quieten a run and still sees krb5_asn1 lines is looking at this paragraph.
+// the level it started with. **The eight `krb5_*` codec modules are not
+// registered here.** Each builds its own logger from CONFIG_FILE at load
+// and therefore keeps the level the process STARTED with — ASN.1 and
+// crypto tracing, not the service's account of what it did. They are this
+// service's own since #1280, previously copies of the parent project's
+// `common/krb5/*`, and are not re-synced. The parent's
+// `tests/krb5_codec_sync.js` is that project's and is not in this tree.
+// Say so rather than quietly leaving a gap: somebody who turns the level
+// down to quieten a run and still sees krb5_asn1 lines is looking at this
+// paragraph.
 // ---------------------------------------------------------------------------
 const loggers = [];
 

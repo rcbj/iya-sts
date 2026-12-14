@@ -100,9 +100,10 @@
 // both.
 //
 // THE CLIENT is `krb5_wire.js` beside this file (a local helper): the
-// service's vendored codec for the wire format, and the assembly — key
-// usages, checksums, the GSS 0x8003 field, the SPNEGO wrapping — written out
-// there rather than borrowed from the KDC or acceptor it is testing.
+// service's own codec (since #1280, not a vendored parent copy) for the
+// wire format, and the assembly — key usages, checksums, the GSS 0x8003
+// field and the SPNEGO wrapping — written out there rather than borrowed
+// from the KDC or acceptor it is testing.
 //
 // OWNED HERE (local: true): it drives this repository's own sockets and
 // sign-in door, against the address the service is published at.
@@ -122,7 +123,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand run without one still loads,
-  // for the reason tests/vendored/wait_for.js gives.
+  // for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }

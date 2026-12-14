@@ -43,7 +43,7 @@
 // reaches the directory through `setDirectory()`, which `ldap/ldap_server.js`
 // fills — a require in that direction would drag every `/ldap` route to the
 // front of the router. Beyond `common/`'s leaves (helpers, config, audit,
-// error_codes, keystore, mode, realms and the two vendored PKI modules) it
+// error_codes, keystore, mode, realms, `key_material` and `x509`) it
 // requires `common/pki.js`, `common/credentials.ts`,
 // `common/applications.js`, `admin-ui/admin_rbac.ts`, `oauth-oidc/mtls.js`
 // and `cluster/cluster_claims.js` / `cluster_capabilities.js`, all
@@ -1824,8 +1824,8 @@ class CertEnrollment {
   // is different: the CSR is the ONLY thing binding the key to the request, and
   // an unverified one lets somebody enroll a public key they do not hold — then
   // present somebody else's certificate as their own. So the signature is
-  // checked with the request's own key, for every algorithm the vendored
-  // encoder can make: RSA and ECDSA through pkijs, Ed25519 through Web Crypto
+  // checked with the request's own key, for every algorithm `x509.js`
+  // can make: RSA and ECDSA through pkijs, Ed25519 through Web Crypto
   // (pkijs cannot read an Ed25519 SPKI), and the post-quantum and composite
   // families through `x509.verifyBytes()`.
   //

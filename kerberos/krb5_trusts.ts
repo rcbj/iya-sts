@@ -85,7 +85,7 @@ import stsCrypto = require('../common/crypto');
 import cacheRegistry = require('../common/cache_registry');
 import InstanceSlot = require('../common/instance_slot');
 import Classes = require('../common/domain_classes');
-// The vendored PAC codec (#430 Phase 2), for SID filtering: it requires only
+// The PAC codec (#430 Phase 2), for SID filtering: it requires only
 // the rest of the codec, which the KDC already loads.
 import kpac = require('./krb5_pac');
 

@@ -3419,9 +3419,10 @@ const JOBS = [
 // THE HELPERS, and `env/local.js`. None of these is a job; every one of them is
 // reached by a `require` from at least one job above, which is the whole reason
 // it is here. The set was computed as the transitive local-require closure of
-// the copied jobs, not chosen — so a job that grows a new
-// `require('./x.js')` over there arrives here as a MISSING MODULE at load time,
-// which is a failed job with a name in it rather than a silent gap.
+// the jobs, not chosen. Nothing copies a new require in from the parent
+// (#430, 2026-10-23): a `require('./x.js')` that names nothing in this
+// directory fails at load as MODULE_NOT_FOUND, a failed job with a name in
+// it rather than a silent gap.
 // ---------------------------------------------------------------------------
 const HELPERS = [
   'browser_flags.js',
@@ -3439,18 +3440,15 @@ const HELPERS = [
 ];
 
 // ---------------------------------------------------------------------------
-// THE HELPERS THAT ARE OURS (2026-09-06). Same idea as a job's `local: true`
-// and it needed a list of its own for the same reason: `HELPERS` above is
-// vendored FROM the parent, and a file of ours listed there is reported GONE
-// UPSTREAM by `--vendor-check` for ever — which is a permanent red line about
-// a file that is exactly where it should be.
+// THE HELPERS THAT ARE OURS (2026-09-06). Same idea as a job's `local: true`.
+// `HELPERS` above began as the parent's require closure. `--vendor-check` is
+// gone with the sync (#430, 2026-10-23): a file in either list is maintained
+// here, and neither list says which repository may edit it. See the header.
 //
-// They are still listed rather than merely present, because the reason HELPERS
-// exists at all is the other half of that check: the set was computed as the
-// transitive local-require closure of the jobs, so a job that grows a
-// `require('./x.js')` arrives as a MISSING MODULE at load time rather than as
-// a silent gap. A local helper that nothing lists gets that guarantee from
-// nothing.
+// They stay listed rather than merely present so that closure is written
+// down. A helper that nothing lists is still loaded by the `require` that
+// names it; the list is the record, not a gate that reports it GONE
+// upstream.
 const LOCAL_HELPERS = [
   // D12 (#444, phase 5): the plumbing of the six OAuth wire jobs above —
   // throwaway realms, applications and a person through /admin-api, a
@@ -3565,7 +3563,8 @@ const LOCAL_HELPERS = [
   'gnap_flow.js',
   // ACME's independent client (RFC 8555 flattened JWS, RFC 7638, the External
   // Account Binding MAC, RFC 9773's certificate identifier). Node's crypto, the
-  // vendored PKI encoder for CSRs and pkijs; nothing from acme/.
+  // common/crypto_impl for CSRs (its own since #1280) and pkijs; nothing
+  // from acme/.
   'acme_client.js',
   // EST's independent client (RFC 7030, RFC 8951): a DER reader, the
   // certs-only, csrattrs and multipart parsers, and a KEM template CSR.
@@ -3603,7 +3602,8 @@ const LOCAL_HELPERS = [
   // told to trust through a `…CaFile` setting, for the jobs that run a push
   // or notify listener of their own — product mode ignores every skip of
   // verification — and the directory shared with the service its certificate
-  // is written to. The vendored PKI encoder; no key material is committed.
+  // is written to. common/crypto_impl's encoder (its own since #1280); no
+  // key material is committed.
   'outbound_test_ca.js',
   // A CRL DISTRIBUTION POINT FOR A CA A TEST MADE (#174): an empty list
   // signed by that CA, served from the job's own process on the address the
@@ -3677,10 +3677,10 @@ const LOCAL_HELPERS = [
 // here as MODULE_NOT_FOUND at load, which is a failed job with a name in it.
 //
 // The modules the jobs reach in THIS repository — `bbs2023.js` in
-// common/vendored/, `client_auth.js` in oauth-oidc/ — are NOT vendored and
-// must not be: they are the code under test. `run-report.js` points
-// MOCK_STS_DIR at the repository root so `module_paths.js` finds them where
-// they actually live.
+// common/crypto_impl/ (this service's own since #663; the other engines
+// since #1280), `client_auth.js` in oauth-oidc/ — are the code under test,
+// not copies of the client's. `run-report.js` points MOCK_STS_DIR at the
+// repository root so `module_paths.js` finds them where they actually live.
 // ---------------------------------------------------------------------------
 const CLIENT_MODULES = [
   // named directly by a job

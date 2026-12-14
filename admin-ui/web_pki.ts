@@ -1314,12 +1314,12 @@ class PkiPage {
   // argued away: only the PUBLIC key crosses, the one byte-layout difference is
   // written out in `common/pki.js`'s `pqSubjectPublicKeyPem()`, and
   // `tests/pq_key_certification.js` holds a `pq_jose.js` signature verifying
-  // under the vendored reading against the certificate. `common/pki.js` argues
-  // it above `PQ_JOSE_IN_X509`. The ML-DSA listener certificate, which was
-  // self-signed beside the certified RSA one, came under the TLS Issuing CA the
-  // same day. **It is still a note rather than nothing** because two keys
-  // remain outside by their nature, and a reader deciding what to pin needs
-  // both named.
+  // under `pqc_x509.js`'s reading against the certificate. `common/pki.js`
+  // argues it above `PQ_JOSE_IN_X509`. The ML-DSA listener certificate,
+  // which was self-signed beside the certified RSA one, came under the TLS
+  // Issuing CA the same day. **It is still a note rather than nothing**
+  // because two keys remain outside by their nature, and a reader deciding
+  // what to pin needs both named.
   //
   // A page that drew a tree and let a reader conclude "everything is under it"
   // would be the most consequential untruth this console could tell about key

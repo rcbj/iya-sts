@@ -11,11 +11,11 @@
 // Nothing in the in-process half of `tests/` needs this — the whole point of
 // that half is that it drives modules IN PROCESS and binds no port (see
 // tests/CLAUDE.md). This module exists for the report generator's OTHER half:
-// the protocol jobs under `tests/protocol/` (copies of the parent project's)
-// that drive this service over HTTP, which `tests/tools/run-report.js` runs
-// against the WORKING TREE rather than against the `sts/` gitlink the
-// parent's own suite is pinned to. Those need a listener, and somebody has to
-// own its lifetime.
+// the protocol jobs under `tests/protocol/` (they began as the parent's
+// copies; maintained here since #430) that drive this service over HTTP,
+// which `tests/tools/run-report.js` runs against the WORKING TREE rather
+// than against the `sts/` gitlink the parent's own suite is pinned to.
+// Those need a listener, and somebody has to own its lifetime.
 //
 // THREE THINGS HERE ARE NOT INCIDENTAL, and each is a mistake this repository
 // has already made once:
@@ -196,12 +196,12 @@ async function findPortBlock(preferredBase, log) {
 // want less. Every appconfig file in env/ has said `info` since 2026-09-12.
 //
 // THE LEVEL TAKES TWO OPTIONS AND NOT ONE, which is easy to get wrong: opts.
-// logLevel reaches the loggers config.js registers, and the eight VENDORED
-// modules under common/crypto_impl/ each build their own from
-// `require(process.env.CONFIG_FILE).logLevel` at load and never see it. So a
-// caller that wants those loud or quiet passes opts.configFile as well. Left
-// empty, the fallback below is ./env/local.js, whose level is `info` — and
-// ./env/test.js has been identical to it since the same day.
+// logLevel reaches the loggers config.js registers, and the engines under
+// common/crypto_impl/ (this service's own since #1280) each build their own
+// from `require(process.env.CONFIG_FILE).logLevel` at load and never see it.
+// So a caller that wants those loud or quiet passes opts.configFile as well.
+// Left empty, the fallback below is ./env/local.js, whose level is `info` —
+// and ./env/test.js has been identical to it since the same day.
 // ---------------------------------------------------------------------------
 function environmentFor(base, opts) {
   log.debug('Entering environmentFor(). base=' + base);

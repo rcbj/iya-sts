@@ -51,9 +51,9 @@ const path = require('path');
 const http = require('http');
 const https = require('https');
 const childProcess = require('child_process');
-// The run-time CA the HTTP jobs use, built by the vendored PKI encoder
-// (`common/crypto_impl/x509.js`): one certificate encoder, and no key material
-// on disk in the repository (#171).
+// The run-time CA the HTTP jobs use, built by this service's X.509 encoder
+// (`common/crypto_impl/x509.js`, its own since #1280): one certificate
+// encoder, and no key material on disk in the repository (#171).
 const testCa = require('./protocol/outbound_test_ca');
 
 const log = require('bunyan').createLogger({ name: 'outbound_tls',

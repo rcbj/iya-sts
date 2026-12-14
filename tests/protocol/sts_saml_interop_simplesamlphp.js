@@ -34,7 +34,7 @@
 // everything it receives) gained no WARNING or worse, nor Apache's error log
 // an error, while it ran.
 //
-// `local: true`, `samlPeer: 'simplesamlphp'` (tests/vendored/MANIFEST.js).
+// `local: true`, `samlPeer: 'simplesamlphp'` (tests/protocol/MANIFEST.js).
 // ===========================================================================
 
 "use strict";

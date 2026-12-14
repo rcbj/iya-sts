@@ -105,9 +105,9 @@ const TRANSFORM_ENVELOPED = DS + 'enveloped-signature';
 
 // ---------------------------------------------------------------------------
 // THE EXCEPTIONS: every reason a case is not expected to verify or decrypt,
-// each a deliberate property of this service or a documented limit of the
-// vendored engine it may not edit (common/crypto_impl/CLAUDE.md). A case is
-// filed under the FIRST that applies, in this order.
+// each a deliberate property of this service or a documented limit of
+// `common/crypto_impl/xmldsig.js` (this service's own since #363). A case
+// is filed under the FIRST that applies, in this order.
 // ---------------------------------------------------------------------------
 const EXCEPTIONS = {
   c14n11: 'Canonical XML 1.1 is not implemented: the vendored engine offers ' +
@@ -627,7 +627,7 @@ function signatureExpectation(file, a, sha1On, product) {
   return out;
 }
 
-// The key text crypto.js strips from a Signature before the vendored engine
+// The key text crypto.js strips from a Signature before xmldsig.js
 // sees it, for the same reason: the engine would read a certificate with
 // forge, which reads RSA only, and the key here is already decided.
 function withoutCertificateText(xml) {
@@ -643,7 +643,7 @@ function withoutCertificateText(xml) {
 // one has no such element, and that function is element-bound BY DESIGN (the
 // signature-wrapping defence its header argues), so it is driven through
 // exactly the pieces verifyXmlSignature() is built from: the algorithm
-// verdict, the vendored engine, and crypto.js's verifier primitive.
+// verdict, xmldsig.js, and crypto.js's verifier primitive.
 function verifyWithKey(stsCrypto, a, xml, key) {
   log.debug("Entering verifyWithKey().");
   const pem = key.export({ type: 'spki', format: 'pem' }).toString();
@@ -768,11 +768,11 @@ function c14nCase(t, stsCrypto, counts, id, file, expectedFiles) {
   if (outcome === 'fail' && a.c14n.indexOf('xml-exc-c14n') < 0) {
     // THE ONE KNOWN ENGINE DEFECT, CONFIRMED RATHER THAN ASSUMED: C14N 1.0
     // section 2.4 renders the xml:* attributes of the apex's ancestors on
-    // the apex, and the vendored canonicalizer does not. If adding them —
-    // on a copy, here — makes the output the published one, that is the
-    // whole difference, and it is recorded as the parent's to fix; the
-    // engine's SIGNER omits them the same way, so a verifier-only fix in
-    // crypto.js would break this service's own inclusive signatures.
+    // the apex, and xmldsig.js does not. If adding them — on a copy, here —
+    // makes the output the published one, that is the whole difference (the
+    // engine is this service's own since #363). The engine's SIGNER omits
+    // them the same way, so a verifier-only fix in crypto.js would break
+    // this service's own inclusive signatures.
     const copy = parse(xml);
     const copySig = byLocal(copy, 'Signature').filter(function (el) {
       return el.namespaceURI === DS;
@@ -816,12 +816,13 @@ function c14nCase(t, stsCrypto, counts, id, file, expectedFiles) {
     // and the canonicalizer under test is handed its node-set: a document
     // parsed afresh for each Reference, with COMMENTS REMOVED for the two
     // bare-name forms ("" and "#id") and kept for #xpointer(id('id')). The
-    // vendored engine does not remove them for "" and "#id" under a
+    // xmldsig.js does not remove them for "" and "#id" under a
     // #WithComments method — on its signing side as well as its verifying
     // one, so the two agree with each other and not with the specification
-    // (recorded on #193 for the parent project). #xpointer(/) is the
-    // DOCUMENT node, whose comments and PIs outside the document element
-    // an element-apex canonicalizer cannot emit: an exception.
+    // (recorded on #193; the engine is this service's own since #363).
+    // #xpointer(/) is the DOCUMENT node, whose comments and PIs outside
+    // the document element an element-apex canonicalizer cannot emit:
+    // an exception.
     const fresh = parse(xml);
     const target = uri === '#xpointer(/)' ? null
       : referenceTarget(fresh, uri);

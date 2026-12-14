@@ -58,7 +58,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -72,7 +72,8 @@ if (appconfigProblem) {
 }
 
 const REPO = process.env.MOCK_STS_DIR || path.join(__dirname, "..", "..");
-// The parent project's own PKI code, for building CSRs — the arrangement
+// This service's `common/crypto_impl`, for building CSRs — its own since
+// #1280, not a vendored parent copy. The arrangement
 // `sts_user_credentials.js` already uses. Nothing from the enrollment core.
 const x509 = require(path.join(REPO, "common", "crypto_impl", "x509.js"));
 const keys = require(path.join(REPO, "common", "crypto_impl",

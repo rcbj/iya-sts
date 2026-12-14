@@ -61,7 +61,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -74,8 +74,9 @@ if (appconfigProblem) {
             appconfigProblem.message);
 }
 
-// The parent project's independent PKI code, for the EC and ML-KEM keys forge
-// cannot make, and pkijs for the CRL and OCSP messages.
+// This service's `common/crypto_impl` (its own since #1280, not a vendored
+// parent copy), for the EC and ML-KEM keys forge cannot make, and pkijs
+// for the CRL and OCSP messages.
 const REPO = process.env.MOCK_STS_DIR || path.join(__dirname, "..", "..");
 const x509 = require(path.join(REPO, "common", "crypto_impl", "x509.js"));
 const keys = require(path.join(REPO, "common", "crypto_impl",

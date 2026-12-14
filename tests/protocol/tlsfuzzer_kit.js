@@ -73,7 +73,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -1530,7 +1530,7 @@ module.exports = {
 };
 
 // ---------------------------------------------------------------------------
-// BY HAND: node tests/vendored/tlsfuzzer_kit.js <listener> <host> <port>
+// BY HAND: node tests/protocol/tlsfuzzer_kit.js <listener> <host> <port>
 //   [script-substring...] — with STS_TLSFUZZER_DIR pointing at a tree
 // build-tlsfuzzer.sh made, and STS_TLSFUZZER_CERTS at a directory holding
 // <kind>.key and <kind>.crt for each client certificate the plan names.

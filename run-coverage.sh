@@ -34,14 +34,14 @@
 #     protocol  — a throwaway copy of THIS WORKING TREE (of the tests IMAGE
 #                 built from it, in a containerized run — which is the same
 #                 tree one `COPY . ./` later), driven over HTTP by
-#                 the jobs in tests/protocol/ (MANIFEST.js is the count: some
-#                 vendored from the parent, the `local: true` ones this
-#                 repository's own). This is where every protocol family is
+#                 the jobs in tests/protocol/ (MANIFEST.js is the count:
+#                 maintained here since #430, the `local: true` ones written
+#                 here from the start). This is where every protocol family is
 #                 actually exercised, and it
 #                 is ON BY DEFAULT since 2026-08-28. It used to need
 #                 --protocol, on the argument that it wanted the parent
 #                 checkout beside this one — an argument that expired the same
-#                 day, when those jobs were vendored and stopped needing one.
+#                 day, when those jobs moved here and stopped needing one.
 #                 A coverage report whose default omitted the half where the
 #                 protocols actually run is a report that gets read wrongly.
 #                 --no-protocol is the way back.
@@ -254,14 +254,14 @@ unset STS_TEST_SERVICE_URL
 # service's own account of what it did is the thing being read.
 #
 # THE APPCONFIG FILE IS THE OTHER HALF OF THE LEVEL and this block cannot set
-# it: run-report.js starts the service in process here, and the VENDORED
-# modules under common/crypto_impl/ each build a bunyan logger at load from
+# it: run-report.js starts the service in process here, and the modules
+# under common/crypto_impl/ each build a bunyan logger at load from
 # `require(process.env.CONFIG_FILE).logLevel`, never seeing STS_LOG_LEVEL. So
 # the file is chosen the way ./run-tests.sh chooses its own, and by the
 # same rule — the level picks it, a STS_TEST_CONFIG_FILE named in the
 # environment wins, and trace or debug asks for the whole record and gets
 # env/local.js with it — which is at `info` itself since 2026-09-12, like every
-# appconfig file in env/, so the vendored modules stay at info on that run.
+# appconfig file in env/, so the crypto_impl modules stay at info on that run.
 # ---------------------------------------------------------------------------
 STS_TEST_CONFIG_FILE="${STS_TEST_CONFIG_FILE:-}"
 [ -n "${STS_LOG_LEVEL_ARG}" ] && STS_LOG_LEVEL="${STS_LOG_LEVEL_ARG}"

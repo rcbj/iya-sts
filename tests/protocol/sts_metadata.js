@@ -66,7 +66,7 @@ const CONSOLE_USER = "sts-metadata-test";
 
 // ---------------------------------------------------------------------------
 // A sign-in as the console. It was three fetches, lifted from
-// tests/vendored/admin_api.js; it is `console_signin.js`'s walk now (below).
+// tests/protocol/admin_api.js; it is `console_signin.js`'s walk now (below).
 //
 // The role comes from the bootstrap window (`admin-ui/admin_rbac.ts`,
 // `rolesOf()`): until the seeded bootstrap administrator first signs in to the

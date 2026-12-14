@@ -29,8 +29,9 @@
 //   B. THE WIRING. Warming a realm's keys certifies them, in that realm, and
 //      in no other.
 //   C. THE CROSSING IS A CHECK. A signature made by `pq_jose.js` verifies
-//      under the VENDORED X.509 reading against the public key read back out
-//      of the certificate. That is the independence `common/crypto_impl/CLAUDE.md`
+//      under the X.509 reading (`pqc_x509.js`, own since #363) against the
+//      public key read back out of the certificate. That is the independence
+//      `common/crypto_impl/CLAUDE.md`
 //      insists on being USED: two readings that disagree now fail here, where
 //      before a certificate simply did not exist to disagree with. And the one
 //      translation — the ECDSA half's 0x04 — is shown to matter.

@@ -14,8 +14,8 @@
 // that process ever calls it or not. #348 measured which packages are worth
 // deferring (the numbers are on the ticket): the gRPC runtime and its proto
 // loader, which only the front process needs when it binds the SPIFFE
-// sockets, and `jsonld` (through the vendored `bbs2023.js`), which only a
-// credential issuance, a presentation or a VC-API call needs.
+// sockets, and `jsonld` (through `bbs2023.js`), which only a credential
+// issuance, a presentation or a VC-API call needs.
 //
 // `LazyModule.of()` hands back a stand-in for the module that requires it
 // the first time a property is READ, and forwards to it from then on. So a
@@ -28,11 +28,13 @@
 //     loads nothing — only a property read does. That is what lets a class
 //     keep the module in its deps (#50) without paying for it at build.
 //   * **IT CHANGES NO LOAD-TIME EFFECT OF THIS SERVICE.** Use it only for a
-//     package (or a vendored copy) with no side effect on this service when
-//     it loads — no slot filled, no route registered, no store declared.
-//     A module of THIS service stays an ordinary require, because the order
-//     those run in is the require order (root CLAUDE.md), and moving one to
-//     first use would move its effects to wherever that happens to be.
+//     package, or for a module whose load fills no slot, registers no
+//     route and declares no store. `bbs2023.js` is this service's own
+//     since #663, not re-synced, and is deferred because it pulls
+//     `jsonld` and declares none of those. A module that does any of
+//     them stays an ordinary require, because the order those run in is
+//     the require order (root CLAUDE.md), and moving one to first use
+//     would move its effects to wherever that happens to be.
 //
 // A load that fails is thrown to the caller, as a top-level require's
 // failure would have been at start, and logged under STS-CORE-0140 first —

@@ -72,9 +72,11 @@ const SKIP_PATHS = ['.claude', 'node-ldapjs', 'debugger/embedded',
 // upstream: REUSE.toml declares them.
 const THIRD_PARTY = ['spiffe/protos/',
                          'xacml/conformance/', 'admin-ui/natural_earth/'];
-// The parent project's protocol jobs, copied here unedited. common/crypto_impl/
-// and the eight Kerberos codec modules left this list in #1280: they are this
-// service's own and carry its header.
+// The protocol jobs began as the parent's copies and are maintained here
+// since #430 (2026-10-23). MIT_SNAPSHOTS still skips that directory in the
+// header walk below: REUSE.toml declares it, and a file's own header wins.
+// common/crypto_impl/ and the eight Kerberos codec modules left this list
+// in #1280: they are this service's own and carry its header.
 const MIT_SNAPSHOTS = ['tests/protocol/'];
 
 // Which files can carry a comment, and so must carry the header.

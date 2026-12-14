@@ -40,8 +40,9 @@
 #   needs node and npm; the Pages job uses it, on a runner that has both.
 #
 # What is documented is tests/tools/jsdoc/typedoc.json: server.js,
-# sts_metadata.ts and every service directory, never the vendored copies (the
-# eight Kerberos codec copies, common/crypto_impl/, debugger/embedded/).
+# sts_metadata.ts and every service directory. The TypeDoc exclude list
+# leaves out the eight Kerberos codecs, common/crypto_impl/ and
+# debugger/embedded/.
 #
 # Options:
 #   --out=DIR               where the pages go (default ./apidocs). Emptied

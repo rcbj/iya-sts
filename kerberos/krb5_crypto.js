@@ -19,11 +19,10 @@
 // nothing here will produce or accept one.
 //
 // EVERYTHING IN THIS FILE IS ASYNC, and that is not a style choice. Web Crypto
-// is promise-based, and this module runs in the browser as well as in node —
-// `globalThis.crypto.subtle` in both, so there is one code path rather than
-// two. It must not `require("crypto")`: browserify would substitute
-// crypto-browserify and ship `elliptic` (GHSA-848j-6mx2-7j84, no patched
-// version) into the bundle. See client/CLAUDE.md.
+// is promise-based, and this file uses `globalThis.crypto.subtle`, so there is
+// one code path. It does not `require("crypto")`. Until #1280 the parent
+// debugger browserified this file, and that require pulled in `elliptic`
+// (GHSA-848j-6mx2-7j84). The copy ended; the require stays out.
 //
 // Three things here are the ones that go wrong, and each fails as an opaque
 // integrity error rather than as anything that names itself:

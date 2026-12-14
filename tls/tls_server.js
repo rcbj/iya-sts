@@ -1114,7 +1114,7 @@ function fingerprintOf(pem) {
 //
 // The ML-DSA certificate is built by common/crypto.js's own encoder over
 // node's OpenSSL, not by node-forge (which cannot represent the key) and not
-// by anything vendored from the debugger (which would make the two sides share
+// by the debugger's own PKI reading (which would make the two sides share
 // one reading of RFC 9881 — see the note on selfSignedMlDsaCertificate()).
 //
 // WHAT IT COSTS, and it is the reason the default is RSA alone: an ML-DSA
@@ -2176,8 +2176,8 @@ function notifyCertificateObservers(algorithm) {
   // `makeMlDsaServerCertificate()`, and what crosses to `common/pki.js`
   // is its public SubjectPublicKeyInfo, exported by that same OpenSSL —
   // so the certificate encoder is handed RFC 9881 octets it did not
-  // write. The ISSUING CA signs; nothing here asks the vendored module to
-  // sign with an ML-DSA key.
+  // write. The ISSUING CA signs; nothing here asks this service's own
+  // X.509 encoder (`x509.js`, since #1280) to sign with an ML-DSA key.
   //
   // A slot per algorithm (`server:ml-dsa-65`) and not a second `server`,
   // because the register's handle is (use case, slot) and two records in

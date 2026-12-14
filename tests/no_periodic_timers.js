@@ -12,7 +12,7 @@
 // rcbj, 2026-09-21: anything this service does periodically in the
 // background is a job on `cluster/scheduler.ts`, and no module starts a
 // repeating timer of its own. This test reads the service's own source —
-// every `.js` and `.ts` outside the vendored copies, the tests, the embedded
+// every `.js` and `.ts` outside the tests, the embedded
 // debugger's build output, the remote PEP (a second container) and the
 // Terraform — and finds every REPEATING timer:
 //

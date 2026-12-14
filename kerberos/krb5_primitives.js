@@ -18,16 +18,17 @@
 //
 // The last line is the one that surprises people. `crypto.subtle` supports
 // exactly SHA-1, SHA-256, SHA-384 and SHA-512, so MD5 has to be written out
-// even though node has it — this module is bundled into the browser, where the
-// node implementation does not exist, and a module that behaves differently in
-// the two places is worse than one that is slower in both.
+// even though node has it. Until #1280 this module was copied into the
+// parent debugger's browser bundle, where node's crypto does not exist, and
+// a module that behaved differently in the two places was worse than one
+// that is slower in both. That copy ended; MD5 stays written out so the one
+// path remains.
 //
-// **This file must not `require("crypto")`.** It is staged into client/src and
-// bundled by browserify, which substitutes a bare `require("crypto")` with the
-// whole crypto-browserify shim — and that shim contains `elliptic`, which
-// carries GHSA-848j-6mx2-7j84 with no patched version in existence. See
-// "Keeping elliptic out of the bundles" in client/CLAUDE.md;
-// tests/jwk_pem_encoding.js fails the build if this rule is broken.
+// **This file must not `require("crypto")`.** MD4, MD5 and RC4 are written
+// here, and `krb5_crypto.js` uses `globalThis.crypto.subtle`, so the two
+// share one path. Until #1280 the parent debugger browserified this file,
+// and a `require("crypto")` pulled crypto-browserify and `elliptic`
+// (GHSA-848j-6mx2-7j84). That copy ended; the require stays out.
 //
 // MD4 and RC4 are here because etype 23 (arcfour-hmac-md5) needs them, and
 // etype 23 is here because it is what the estates that actually need debugging
