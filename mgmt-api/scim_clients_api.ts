@@ -23,11 +23,8 @@ import ApiRows = require('../common/api_rows');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
-import Rules = require('../scim/scim_client_rules');
 import ResponseModelKit = require('../common/response_model_kit');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 interface ScimClientsApiDeps {
@@ -39,118 +36,6 @@ interface ScimClientsApiDeps {
 }
 
 const BASE = '/admin-api';
-
-// A client's members, as `add-client` and `update-client` take them. The
-// closed sets are `scim_client_rules.ts`'s, so the document cannot offer what
-// the client refuses.
-function clientProperties(): Json {
-  helpers.log.debug("Entering clientProperties().");
-  const list = { oneOf: [{ type: 'string', maxLength: 8192 },
-                         { type: 'array', maxItems: 256,
-                           items: { type: 'string', maxLength: 2048 } }] };
-  helpers.log.debug("Leaving clientProperties().");
-  return {
-    identifier: { type: 'string', minLength: 1, maxLength: 512,
-                  description: 'The client\'s application identifier (add ' +
-                               'only): the entry it is filed under in ' +
-                               'ou=applications.' },
-    id: { type: 'string', maxLength: 2048,
-          description: 'The client: its identifier or its entry\'s DN.' },
-    name: { type: 'string', maxLength: 256,
-            description: 'What to call it on a page.' },
-    enabled: { type: 'string', enum: ['true', 'false'],
-               description: 'Whether changes are pushed. A new client is ' +
-                            'off until this says true.' },
-    baseUrl: { type: 'string', maxLength: 2048,
-               description: 'The service provider\'s SCIM base URI (RFC ' +
-                            '7644 section 1.3): https, no user name, no ' +
-                            'query.' },
-    authMethod: { type: 'string', enum: Rules.AUTH_METHODS.slice(),
-                  description: 'basic, oauth2 (client_credentials), or none ' +
-                               '(only with a TLS client certificate).' },
-    username: { type: 'string', maxLength: 512,
-                description: 'basic: the user name.' },
-    password: { type: 'string', maxLength: 4096, writeOnly: true,
-                description: 'basic: the password, write-only. On a change, ' +
-                             'empty keeps the one set.' },
-    tokenEndpoint: { type: 'string', maxLength: 2048,
-                     description: 'oauth2: the token endpoint.' },
-    oauthClientId: { type: 'string', maxLength: 512,
-                     description: 'oauth2: the client_id.' },
-    oauthClientSecret: { type: 'string', maxLength: 4096, writeOnly: true,
-                         description: 'oauth2: the client secret, ' +
-                                      'write-only.' },
-    oauthClientAuth: { type: 'string', enum: Rules.OAUTH_CLIENT_AUTH.slice(),
-                       description: 'oauth2: how the client authenticates ' +
-                                    'at the token endpoint.' },
-    oauthScope: { type: 'string', maxLength: 1024,
-                  description: 'oauth2: the scope asked for, if any.' },
-    oauthResource: { type: 'string', maxLength: 2048,
-                     description: 'oauth2: an RFC 8707 resource, if any.' },
-    tlsSource: { type: 'string', enum: Rules.TLS_SOURCES.slice(),
-                 description: 'The TLS client certificate: none, issued ' +
-                              '(issue-certificate) or uploaded.' },
-    tlsCertificate: { type: 'string', maxLength: 65536,
-                      description: 'uploaded: the PEM certificate and its ' +
-                                   'chain.' },
-    tlsPrivateKey: { type: 'string', maxLength: 65536, writeOnly: true,
-                     description: 'uploaded: the PEM private key, ' +
-                                  'write-only.' },
-    caCertificates: { type: 'string', maxLength: 65536,
-                      description: 'PEM certificates trusted for the ' +
-                                   'service provider beside the public ' +
-                                   'roots.' },
-    scopeMode: { type: 'string', enum: Rules.SCOPE_MODES.slice(),
-                 description: 'Who is pushed: all, groups, or filter.' },
-    scopeGroups: Object.assign({ description: 'groups: the groups whose ' +
-                                 'members are pushed, by cn or DN.' }, list),
-    scopeFilter: { type: 'string', maxLength: 4096,
-                   description: 'filter: an RFC 4515 LDAP filter.' },
-    groupMode: { type: 'string', enum: Rules.GROUP_MODES.slice(),
-                 description: 'Which groups are pushed: none, selected, ' +
-                              'member-groups or all.' },
-    groups: Object.assign({ description: 'selected: the groups pushed, by ' +
-                            'cn or DN.' }, list),
-    deprovision: { type: 'string', enum: Rules.DEPROVISION.slice(),
-                   description: 'What leaving the scope does there: ' +
-                                'deactivate (active false) or delete.' },
-    reconcileMinutes: { type: 'string', pattern: '^[0-9]{1,6}$',
-                        description: 'Minutes between scheduled ' +
-                                     'reconciliations; 0 is on demand ' +
-                                     'only.' },
-    maxRequestsPerSecond: { type: 'string', pattern: '^[0-9]{0,6}$',
-                            description: 'The most requests a second the ' +
-                                         'service provider is sent; every ' +
-                                         'request waits for its turn ' +
-                                         'rather than failing. Empty or 0 ' +
-                                         'is no limit. In a service ' +
-                                         'deployed as cells each pushing ' +
-                                         'cell may send this divided by ' +
-                                         'the pushing cells, rounded up ' +
-                                         '(#553).' },
-    jurisdiction: { type: 'string', maxLength: 32,
-                    description: 'A service deployed as cells (#553): the ' +
-                                 'jurisdiction the service provider is in, ' +
-                                 'as the cell map spells one (us, eu, ca). ' +
-                                 'Each person\'s home cell asks the ' +
-                                 'issuance policy (release-attributes, ' +
-                                 'purpose scim-provision) before pushing ' +
-                                 'them there; a refusal leaves them out of ' +
-                                 'scope. Empty is unknown, which the strict ' +
-                                 'default never releases to. Ignored in a ' +
-                                 'service that is one cell.' },
-    cells: Object.assign({ description: 'A service deployed as cells ' +
-                           '(#553): the cells that push to the service ' +
-                           'provider, by id; empty is every cell. Ignored ' +
-                           'in a service that is one cell.' }, list),
-    cell: { type: 'string', maxLength: 64,
-            description: 'A service deployed as cells (#553): the cell the ' +
-                         'act is sent to. Without it the act goes to every ' +
-                         'cell that pushes to the client, and the answer ' +
-                         'lists each cell\'s result. Refused in a service ' +
-                         'that is one cell.' }
-  };
-}
 
 /**
  * The `/admin-api/scim/clients` operations: the clients, one client's page
@@ -230,38 +115,6 @@ class ScimClientsApi {
     const { log, parseBody, errorCodes, loadClients } = this.deps;
     const self = this;
     log.debug("Entering ScimClientsApi.buildRoutes().");
-    const P = clientProperties();
-    const definition = ['name', 'enabled', 'baseUrl', 'authMethod',
-                        'username', 'password', 'tokenEndpoint',
-                        'oauthClientId', 'oauthClientSecret',
-                        'oauthClientAuth', 'oauthScope', 'oauthResource',
-                        'tlsSource', 'tlsCertificate', 'tlsPrivateKey',
-                        'caCertificates', 'scopeMode', 'scopeGroups',
-                        'scopeFilter', 'groupMode', 'groups', 'deprovision',
-                        'reconcileMinutes', 'maxRequestsPerSecond',
-                        'jurisdiction', 'cells'];
-    const pick = function (names: string[]): Json {
-      const out: Json = {};
-      names.forEach(function (name) {
-        out[name] = P[name];
-      });
-      return out;
-    };
-    // The five acts on a cell's own queue take `cell` (#553).
-    const byIdInCell = function (): Json {
-      return { type: 'object',
-               properties: { id: P.id, cell: P.cell },
-               required: ['id'],
-               examples: [{ id: 'partner-idp' },
-                          { id: 'partner-idp', cell: 'euc1' }],
-               additionalProperties: false };
-    };
-    const byId = function (extra?: Json): Json {
-      return { type: 'object',
-               properties: Object.assign({ id: P.id }, extra || {}),
-               required: ['id'], examples: [{ id: 'partner-idp' }],
-               additionalProperties: false };
-    };
     const ROUTES: IyaApi.AdminRow[] = [
       { method: 'GET', path: BASE + '/scim/clients',
         tag: 'SCIM', operationId: 'getScimClients',

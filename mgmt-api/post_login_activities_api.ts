@@ -28,8 +28,6 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 interface ActivitiesApiDeps {
@@ -121,16 +119,6 @@ class PostLoginActivitiesApi {
     const self = this;
     log.debug("Entering PostLoginActivitiesApi.buildRoutes().");
     const activities = loadActivities();
-    const L = activities.LIMITS;
-    const idBody = function (what: string): Json {
-      return {
-        type: 'object',
-        properties: { id: { type: 'string', maxLength: 64,
-                            description: what } },
-        required: ['id'], examples: [{ id: 'pla-AbCdEfGhIjKl' }],
-        additionalProperties: false
-      };
-    };
     const ROUTES: IyaApi.AdminRow[] = [
       { method: 'GET', path: BASE + '/post-login-activities',
         tag: 'Directory', operationId: 'getPostLoginActivities',

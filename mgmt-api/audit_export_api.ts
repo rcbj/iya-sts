@@ -22,8 +22,6 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 interface AuditExportApiDeps {
@@ -188,20 +186,6 @@ class AuditExportApi {
             loadAdmin } = this.deps;
     const self = this;
     log.debug("Entering AuditExportApi.buildRoutes().");
-    const p = AuditExportApi.properties();
-    const fields = {
-      id: p.id, name: p.name, type: p.type, enabled: p.enabled,
-      excludeAttributes: p.excludeAttributes, host: p.host, port: p.port,
-      transport: p.transport, facility: p.facility, appName: p.appName,
-      path: p.path, mode: p.mode, rotateBytes: p.rotateBytes, url: p.url,
-      template: p.template, contentType: p.contentType, headers: p.headers,
-      secretHeaders: p.secretHeaders, token: p.token, index: p.index,
-      sourcetype: p.sourcetype, source: p.source, ack: p.ack
-    };
-    const idOnly = {
-      type: 'object', properties: { id: p.id }, required: ['id'],
-      examples: [{ id: 'siem' }], additionalProperties: false
-    };
     const ROUTES: IyaApi.AdminRow[] = [
       { method: 'GET', path: BASE + '/audit-export',
         tag: 'Monitoring', operationId: 'getAuditExport',

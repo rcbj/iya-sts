@@ -23,8 +23,6 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 interface AuthzenApiDeps {
@@ -36,38 +34,6 @@ interface AuthzenApiDeps {
 }
 
 const BASE = '/admin-api';
-
-// The members a catalogue row takes, as `set-attribute` takes them.
-const ROW_PROPERTIES = {
-  object: { type: 'string', enum: ['subject', 'resource', 'action',
-                                   'context'],
-            description: 'The AuthZEN object the property is on.' },
-  property: { type: 'string', minLength: 1, maxLength: 400,
-              description: 'The property\'s name, or a dotted path into a ' +
-                           'nested object (owner.country). For context, the ' +
-                           'member\'s name; context.application is ' +
-                           'reserved.' },
-  attributeId: { type: 'string', minLength: 1, maxLength: 512,
-                 description: 'The XACML attribute it is sent as. Never ' +
-                              'urn:sts:xacml:*, subject-id, resource-id or ' +
-                              'action-id, nor a bare directory name in a ' +
-                              'subject category.' },
-  category: { type: 'string', maxLength: 128,
-              description: 'access-subject, resource, action, environment ' +
-                           '(or another XACML category, or its URI); the ' +
-                           'object\'s own when empty.' },
-  dataType: { type: 'string', maxLength: 128,
-              description: 'string, boolean, integer, double, date, ' +
-                           'dateTime, time, anyURI, dayTimeDuration, ' +
-                           'yearMonthDuration, hexBinary, base64Binary, ' +
-                           'rfc822Name, x500Name, dnsName, ipAddress, or the ' +
-                           'type\'s URI; string when empty.' },
-  multiplicity: { type: 'string', enum: ['single', 'bag'],
-                  description: 'single (one value) or bag (a JSON array); ' +
-                               'single when left out.' },
-  description: { type: 'string', maxLength: 500,
-                 description: 'Free text for administrators.' }
-};
 
 /**
  * The `/admin-api/xacml/authzen` operations: the AuthZEN tab and its three

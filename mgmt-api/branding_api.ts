@@ -313,7 +313,6 @@ class BrandingApi {
     const { log, parseBody, errorCodes: codes, loadBranding } = this.deps;
     const self = this;
     log.debug("Entering BrandingApi.buildRoutes().");
-    const schema = BrandingApi.saveSchema();
     const failed = function (res: Res, e: any, what: string): void {
       log.debug("Entering failed(). " + what);
       log.error(codes.tag('STS-API-0038') + 'branding: ' + what +

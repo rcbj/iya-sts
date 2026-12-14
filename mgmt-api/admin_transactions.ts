@@ -53,9 +53,10 @@ interface AdminTransactionsDeps {
  */
 class AdminTransactions {
   /**
-   * @param deps - the log
+   * @param deps - the log. Not kept: every method is static and reads the
+   *   API's own deps (#2744).
    */
-  constructor(private readonly deps: AdminTransactionsDeps) {
+  constructor(deps: AdminTransactionsDeps) {
     deps.log.debug("Entering AdminTransactions.constructor().");
     deps.log.debug("Leaving AdminTransactions.constructor().");
   }
