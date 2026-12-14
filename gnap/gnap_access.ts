@@ -164,7 +164,8 @@ const TOKEN_FLAGS = ['bearer', 'durable'];
 
 // The cross-product cap. Four dimensions of five values each is 625 points,
 // which is already more than any requirement this service's RS states.
-const MAX_POINTS = 1024;
+import GnapProperties = require('./properties');
+const MAX_POINTS = GnapProperties.MAX_POINTS;
 
 // A base64url SHA-256 digest: what `jkt` (RFC 7638) and `x5t#S256` (RFC 8705)
 // both are.
@@ -191,7 +192,7 @@ const CONTROL_RE = /[\x00-\x1f\x7f]/;
 // this authorization server ISSUES is `gnap.maxDerivationDepth`, which is
 // smaller and is asked where a derivation is decided.
 // ---------------------------------------------------------------------------
-const MAX_ACTOR_CHAIN = 16;
+const MAX_ACTOR_CHAIN = GnapProperties.MAX_ACTOR_CHAIN;
 
 /**
  * RFC 9635 section 8 access rights as a token reads them, and the four checks

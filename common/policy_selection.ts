@@ -156,11 +156,12 @@ const MIN_PRECEDENCE = 1;
 /**
  * The highest precedence a named policy may have.
  */
-const MAX_PRECEDENCE = 1000;
+import CommonProperties = require('./properties');
+const MAX_PRECEDENCE = CommonProperties.MAX_PRECEDENCE;
 /**
  * Where a named policy ranks when its entry says nothing readable.
  */
-const DEFAULT_PRECEDENCE = 100;
+const DEFAULT_PRECEDENCE = CommonProperties.DEFAULT_PRECEDENCE;
 
 /**
  * Chooses a kind's named policy for a person and an application.

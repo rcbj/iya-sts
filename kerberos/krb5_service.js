@@ -175,7 +175,8 @@ const replayCache = realms.map({
 
 // How much longer than the replay window an Authenticator's cluster claim
 // lives: two nodes' clocks may disagree about when the window ends (#46).
-const CLAIM_SKEW_MS = 60 * 1000;
+const KerberosProperties = require('./properties');
+const CLAIM_SKEW_MS = KerberosProperties.CLAIM_SKEW_MS;
 
 function replayKey(authenticator) {
   log.debug("Entering replayKey().");

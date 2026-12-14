@@ -176,7 +176,8 @@ const ATTEMPT_SCOPE = 'oauth2.backchannel-attempt';
 const STATES = outbound.STATES;
 
 // A token this close to its `exp` is signed again before a retry.
-const EXPIRY_MARGIN_S = 5;
+import OauthOidcProperties = require('./properties');
+const EXPIRY_MARGIN_S = OauthOidcProperties.EXPIRY_MARGIN_S;
 
 // One delivery — a row of the store: `outbound_delivery.ts`'s generic fields
 // and these. The token IS on it: a Logout Token is not a credential anybody

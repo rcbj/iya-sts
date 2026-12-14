@@ -60,11 +60,13 @@ type Json = any;
 
 // [MS-SFU] 2.2.2: PA-S4U-X509-USER's checksum is key usage 26, and 27 in a
 // reply when the request set KERB_S4U_OPTIONS_use_reply_key_usage.
-const S4U_X509_USER_CKSUM = 26;
-const S4U_X509_USER_REPLY_CKSUM = 27;
+import KerberosProperties = require('./properties');
+const S4U_X509_USER_CKSUM = KerberosProperties.S4U_X509_USER_CKSUM;
+const S4U_X509_USER_REPLY_CKSUM = KerberosProperties.S4U_X509_USER_REPLY_CKSUM;
 // The options are a BIT STRING counted from the most significant bit:
 // 0x20000000 is bit 2.
-const OPTION_USE_REPLY_KEY_USAGE = 2;
+const OPTION_USE_REPLY_KEY_USAGE =
+  KerberosProperties.OPTION_USE_REPLY_KEY_USAGE;
 
 /**
  * The Kerberos side of the delegation policy (#186): the parties of an S4U

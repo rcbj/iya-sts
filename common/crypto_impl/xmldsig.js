@@ -2337,16 +2337,21 @@ function filter2Includer(doc, filters) {
       return false;
     };
     var op = (f.filter || 'intersect').toLowerCase();
-    if (op === 'subtract') {
-      predicate = andPredicate(predicate, function (n) { return !closure(n); });
-    } else if (op === 'intersect') {
-      predicate = andPredicate(predicate, closure);
-    } else if (op === 'union') {
-      var prior = predicate;
-      predicate = function (n) { return closure(n) || (!prior || prior(n)); };
-    } else {
-      throw new Error('XPath Filter 2.0: unknown Filter "' + f.filter +
-          '" — it must be intersect, subtract or union.');
+    switch (op) {
+      case 'subtract':
+        predicate = andPredicate(predicate,
+          function (n) { return !closure(n); });
+        break;
+      case 'intersect':
+        predicate = andPredicate(predicate, closure);
+        break;
+      case 'union':
+        var prior = predicate;
+        predicate = function (n) { return closure(n) || (!prior || prior(n)); };
+        break;
+      default:
+        throw new Error('XPath Filter 2.0: unknown Filter "' + f.filter +
+            '" — it must be intersect, subtract or union.');
     }
   });
   log.debug("Leaving filter2Includer().");
@@ -2733,41 +2738,47 @@ function signXml(xml, opts) {
   }
 
   var sigDoc, target, refUri, objectNode = null;
-  if (mode === 'enveloping') {
-    var objectId = o.objectId || ('obj-' + genId().slice(2));
-    sigDoc = new DOMParser().parseFromString(
-      '<ds:Signature xmlns:ds="' + DS_NS + '"><ds:Object Id="' +
-      xmlEscape(objectId) + '"/></ds:Signature>', 'application/xml');
-    objectNode = directChildByLocal(sigDoc.documentElement, 'Object');
-    objectNode.appendChild(sigDoc.importNode(doc.documentElement, true));
-    target = objectNode;
-    refUri = '#' + objectId;
-  } else if (mode === 'detached') {
-    var rootId = idOf(doc.documentElement);
-    if (!rootId) {
-      // A detached Reference names what it covers, and "" means "the document
-      // containing the signature" — which, for a standalone <ds:Signature>, is
-      // the signature itself. So the referenced document gets an Id, and the
-      // caller is told, because the document that verifies is now this one and
-      // not the one they typed.
-      rootId = genId();
-      doc.documentElement.setAttribute('ID', rootId);
-      notes.push('The referenced document had no ID attribute, so ID="' +
-          rootId + '" was added to its root element. A detached Reference ' +
-          'has to name what it covers, and the document that verifies is the ' +
-          'one returned below.');
-    }
-    sigDoc = new DOMParser().parseFromString(
-      '<ds:Signature xmlns:ds="' + DS_NS + '"/>', 'application/xml');
-    target = doc.documentElement;
-    refUri = '#' + rootId;
-  } else if (mode === 'enveloped') {
-    sigDoc = doc;
-    target = doc.documentElement;
-    var id = idOf(doc.documentElement);
-    refUri = id ? ('#' + id) : '';
-  } else {
-    throw new Error('Unknown signature type: ' + mode);
+  switch (mode) {
+    case 'enveloping':
+      var objectId = o.objectId || ('obj-' + genId().slice(2));
+      sigDoc = new DOMParser().parseFromString(
+        '<ds:Signature xmlns:ds="' + DS_NS + '"><ds:Object Id="' +
+        xmlEscape(objectId) + '"/></ds:Signature>', 'application/xml');
+      objectNode = directChildByLocal(sigDoc.documentElement, 'Object');
+      objectNode.appendChild(sigDoc.importNode(doc.documentElement, true));
+      target = objectNode;
+      refUri = '#' + objectId;
+      break;
+    case 'detached':
+      var rootId = idOf(doc.documentElement);
+      if (!rootId) {
+        // A detached Reference names what it covers, and "" means "the document
+        // containing the signature" — which, for a standalone <ds:Signature>,
+        // is
+        // the signature itself. So the referenced document gets an Id, and the
+        // caller is told, because the document that verifies is now this one
+        // and
+        // not the one they typed.
+        rootId = genId();
+        doc.documentElement.setAttribute('ID', rootId);
+        notes.push('The referenced document had no ID attribute, so ID="' +
+            rootId + '" was added to its root element. A detached Reference ' +
+            'has to name what it covers, and the document that verifies is the ' +
+            'one returned below.');
+      }
+      sigDoc = new DOMParser().parseFromString(
+        '<ds:Signature xmlns:ds="' + DS_NS + '"/>', 'application/xml');
+      target = doc.documentElement;
+      refUri = '#' + rootId;
+      break;
+    case 'enveloped':
+      sigDoc = doc;
+      target = doc.documentElement;
+      var id = idOf(doc.documentElement);
+      refUri = id ? ('#' + id) : '';
+      break;
+    default:
+      throw new Error('Unknown signature type: ' + mode);
   }
   if (o.refUri != null && o.refUri !== '') refUri = o.refUri;
 

@@ -100,9 +100,10 @@ type Req = any;
  */
 const REFRESH_JOB = 'oauth2.claim-sources-refresh';
 // Holders whose links the refresh opens between two turns of the loop (#704).
-const HOLDER_SLICE = 50;
-const FLOW_TTL_MS = 10 * 60 * 1000;
-const REFRESH_AHEAD_MS = 5 * 60 * 1000;
+import OauthOidcProperties = require('./properties');
+const HOLDER_SLICE = OauthOidcProperties.HOLDER_SLICE;
+const FLOW_TTL_MS = OauthOidcProperties.FLOW_TTL_MS;
+const REFRESH_AHEAD_MS = OauthOidcProperties.REFRESH_AHEAD_MS;
 /**
  * How a provider's claims are handed on: aggregated or distributed.
  */
@@ -1462,61 +1463,67 @@ class ClaimsProviders {
       return errorCodes.mark({ ok: false, errors: [error] }, code);
     };
     let message = '';
-    if (action === 'add-provider' || action === 'update-provider') {
-      const exists = !!this.get(String(body.id || ''));
-      if (action === 'add-provider' && exists) {
-        return refuse('STS-OAUTH-0686', 'a Claims Provider "' + body.id +
-                      '" is already registered');
-      }
-      if (action === 'update-provider' && !exists) {
-        return refuse('STS-OAUTH-0686', 'there is no Claims Provider "' +
-                      body.id + '"');
-      }
-      const record = Object.assign({}, action === 'update-provider'
-        ? this.get(String(body.id)) : {}, body);
-      if (String(body.discover || '') === 'true' || body.discover === true) {
-        const found = await this.discover(String(record.issuer || ''));
-        if (!found.ok) {
-          return refuse('STS-OAUTH-0687', 'discovery at ' + record.issuer +
-                        ' failed: ' + found.why);
+    switch (action) {
+      case 'add-provider':
+      case 'update-provider': {
+        const exists = !!this.get(String(body.id || ''));
+        if (action === 'add-provider' && exists) {
+          return refuse('STS-OAUTH-0686', 'a Claims Provider "' + body.id +
+                        '" is already registered');
         }
-        record.authorizationEndpoint = record.authorizationEndpoint ||
-          found.metadata.authorization_endpoint;
-        record.tokenEndpoint = record.tokenEndpoint ||
-          found.metadata.token_endpoint;
-        record.claimsEndpoint = record.claimsEndpoint ||
-          found.metadata.userinfo_endpoint;
-        record.jwksUri = record.jwksUri || found.metadata.jwks_uri;
+        if (action === 'update-provider' && !exists) {
+          return refuse('STS-OAUTH-0686', 'there is no Claims Provider "' +
+                        body.id + '"');
+        }
+        const record = Object.assign({}, action === 'update-provider'
+          ? this.get(String(body.id)) : {}, body);
+        if (String(body.discover || '') === 'true' || body.discover === true) {
+          const found = await this.discover(String(record.issuer || ''));
+          if (!found.ok) {
+            return refuse('STS-OAUTH-0687', 'discovery at ' + record.issuer +
+                          ' failed: ' + found.why);
+          }
+          record.authorizationEndpoint = record.authorizationEndpoint ||
+            found.metadata.authorization_endpoint;
+          record.tokenEndpoint = record.tokenEndpoint ||
+            found.metadata.token_endpoint;
+          record.claimsEndpoint = record.claimsEndpoint ||
+            found.metadata.userinfo_endpoint;
+          record.jwksUri = record.jwksUri || found.metadata.jwks_uri;
+        }
+        const problem = this.save(record, body.clientSecret === undefined ||
+                                  body.clientSecret === '' ? undefined :
+                                  String(body.clientSecret));
+        if (problem) {
+          return refuse('STS-OAUTH-0686', problem);
+        }
+        message = 'Claims Provider "' + body.id + '" ' +
+                  (action === 'add-provider' ? 'registered' : 'updated') + '.';
+        break;
       }
-      const problem = this.save(record, body.clientSecret === undefined ||
-                                body.clientSecret === '' ? undefined :
-                                String(body.clientSecret));
-      if (problem) {
-        return refuse('STS-OAUTH-0686', problem);
-      }
-      message = 'Claims Provider "' + body.id + '" ' +
-                (action === 'add-provider' ? 'registered' : 'updated') + '.';
-    } else if (action === 'remove-provider') {
-      if (!this.remove(String(body.id || ''))) {
-        return refuse('STS-OAUTH-0686', 'there is no Claims Provider "' +
-                      body.id + '"');
-      }
-      message = 'Claims Provider "' + body.id + '" removed. Links to it ' +
-                'stay on each entry and are never used.';
-    } else if (action === 'revoke-link') {
-      if (!this.unlink(String(body.username || ''),
-                       String(body.provider || ''))) {
-        return refuse('STS-OAUTH-0686', '"' + body.username + '" has no ' +
-                      'link to "' + body.provider + '"');
-      }
-      message = 'The link of "' + body.username + '" to "' + body.provider +
-                '" was revoked.';
-    } else {
-      // The sentence `tests/protocol/admin_api.js` reads to check that every
-      // console action has an operation: it names them, with their count.
-      return refuse('STS-OAUTH-0686', 'Unknown action "' + action + '". ' +
-                    'The four are: add-provider, update-provider, ' +
-                    'remove-provider and revoke-link.');
+      case 'remove-provider':
+        if (!this.remove(String(body.id || ''))) {
+          return refuse('STS-OAUTH-0686', 'there is no Claims Provider "' +
+                        body.id + '"');
+        }
+        message = 'Claims Provider "' + body.id + '" removed. Links to it ' +
+                  'stay on each entry and are never used.';
+        break;
+      case 'revoke-link':
+        if (!this.unlink(String(body.username || ''),
+                         String(body.provider || ''))) {
+          return refuse('STS-OAUTH-0686', '"' + body.username + '" has no ' +
+                        'link to "' + body.provider + '"');
+        }
+        message = 'The link of "' + body.username + '" to "' + body.provider +
+                  '" was revoked.';
+        break;
+      default:
+        // The sentence `tests/protocol/admin_api.js` reads to check that every
+        // console action has an operation: it names them, with their count.
+        return refuse('STS-OAUTH-0686', 'Unknown action "' + action + '". ' +
+                      'The four are: add-provider, update-provider, ' +
+                      'remove-provider and revoke-link.');
     }
     try {
       audit().record({ category: 'admin',

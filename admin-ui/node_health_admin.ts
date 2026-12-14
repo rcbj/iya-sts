@@ -181,21 +181,22 @@ const PAGE = '/admin/node-health';
 
 // How long the page waits for the request workers, and for each request to
 // the ECS task metadata endpoint.
-const ASK_WORKERS_MS = 1000;
+import AdminUiProperties = require('./properties');
+const ASK_WORKERS_MS = AdminUiProperties.ASK_WORKERS_MS;
 // How long the debugger's api child is waited for.
-const ASK_CHILDREN_MS = 500;
+const ASK_CHILDREN_MS = AdminUiProperties.ASK_CHILDREN_MS;
 // How long a garbage collection in the worker threads is waited for (#611):
 // a full collection of a large heap takes longer than a status answer, and
 // a thread still collecting at the bound is listed as not having answered.
-const ASK_GC_MS = 10000;
+const ASK_GC_MS = AdminUiProperties.ASK_GC_MS;
 // The one action of `POST /admin-api/node-health/{action}` (#611).
 const COLLECT_ACTION = 'collect-garbage';
-const ECS_TIMEOUT_MS = 1000;
+const ECS_TIMEOUT_MS = AdminUiProperties.ECS_TIMEOUT_MS;
 // The interval between two CPU samples taken for one page, and the ages
 // between which a kept sample is used instead.
-const SAMPLE_MS = 500;
-const MIN_WINDOW_US = 250 * 1000;
-const MAX_WINDOW_US = 60 * 1000 * 1000;
+const SAMPLE_MS = AdminUiProperties.SAMPLE_MS;
+const MIN_WINDOW_US = AdminUiProperties.MIN_WINDOW_US;
+const MAX_WINDOW_US = AdminUiProperties.MAX_WINDOW_US;
 
 const MIB = 1024 * 1024;
 

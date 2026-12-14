@@ -219,7 +219,8 @@ const SIGNING_ALGS: string[] = stsCrypto.JWS_ASYMMETRIC_ALGS.slice(0);
 // const is the one thing a runtime override cannot reach. The export below
 // keeps its old name and is now the DEFAULT, for any reader that wanted the
 // number; `iatSkewSeconds()` is the live value.
-const IAT_SKEW_SECONDS = 300;
+import OauthOidcProperties = require('./properties');
+const IAT_SKEW_SECONDS = OauthOidcProperties.IAT_SKEW_SECONDS;
 
 // Replay detection (section 11.1). A `jti` seen once is refused thereafter. In
 // a real deployment this is a shared cache with an eviction policy; here it is
@@ -352,7 +353,7 @@ const issuedNonces = realms.map({
 });
 // The default of `oauth2.dpopNonceTtlS`, kept under its old name for the same
 // reason IAT_SKEW_SECONDS is.
-const NONCE_TTL_SECONDS = 300;
+const NONCE_TTL_SECONDS = OauthOidcProperties.NONCE_TTL_SECONDS;
 
 // The two stores above, described to `/admin/caches` (#74, rule 3ap). Both
 // values are the SECOND something was seen or issued; the deadline is that

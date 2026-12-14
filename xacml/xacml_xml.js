@@ -654,16 +654,21 @@ function readPolicySet(node) {
   const children = [];
   elementChildren(node).forEach(function (child) {
     const name = localName(child);
-    if (name === 'Policy') {
-      children.push(readPolicy(child));
-    } else if (name === 'PolicySet') {
-      children.push(readPolicySet(child));
-    } else if (name === 'PolicyIdReference') {
-      children.push({ kind: 'PolicyIdReference', ref: textOf(child).trim(),
-                      version: attribute(child, 'Version') });
-    } else if (name === 'PolicySetIdReference') {
-      children.push({ kind: 'PolicySetIdReference', ref: textOf(child).trim(),
-                      version: attribute(child, 'Version') });
+    switch (name) {
+      case 'Policy':
+        children.push(readPolicy(child));
+        break;
+      case 'PolicySet':
+        children.push(readPolicySet(child));
+        break;
+      case 'PolicyIdReference':
+        children.push({ kind: 'PolicyIdReference', ref: textOf(child).trim(),
+                        version: attribute(child, 'Version') });
+        break;
+      case 'PolicySetIdReference':
+        children.push({ kind: 'PolicySetIdReference', ref: textOf(child).trim(),
+                        version: attribute(child, 'Version') });
+        break;
     }
   });
   log.debug('Leaving readPolicySet(). ' + children.length + ' child(ren).');
@@ -1321,15 +1326,19 @@ function writePolicySetBody(policySet, depth, withNamespace) {
     policySet.policySetCombinerParameters, depth + 1,
     'PolicySetCombinerParameters', 'PolicySetIdRef');
   (policySet.children || []).forEach(function (child) {
-    if (child.kind === 'Policy') {
-      body += '\n' + writePolicyBody(child, depth + 1, false);
-    } else if (child.kind === 'PolicySet') {
-      body += '\n' + writePolicySetBody(child, depth + 1, false);
-    } else if (child.kind === 'PolicyIdReference' ||
-               child.kind === 'PolicySetIdReference') {
-      body += '\n' + indent(depth + 1) + '<' + child.kind +
-        attr('Version', child.version) + '>' + xmlEscape(child.ref) +
-        '</' + child.kind + '>';
+    switch (child.kind) {
+      case 'Policy':
+        body += '\n' + writePolicyBody(child, depth + 1, false);
+        break;
+      case 'PolicySet':
+        body += '\n' + writePolicySetBody(child, depth + 1, false);
+        break;
+      case 'PolicyIdReference':
+      case 'PolicySetIdReference':
+        body += '\n' + indent(depth + 1) + '<' + child.kind +
+          attr('Version', child.version) + '>' + xmlEscape(child.ref) +
+          '</' + child.kind + '>';
+        break;
     }
   });
   body += writeHolders(policySet.obligations, depth + 1,

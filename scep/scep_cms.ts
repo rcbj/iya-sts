@@ -224,11 +224,12 @@ const FAIL_INFO = EnrollmentModel.map('scep', 'fail-info');
 /**
  * The length of a sender nonce: sixteen octets.
  */
-const NONCE_BYTES = 16;
+import ScepProperties = require('./properties');
+const NONCE_BYTES = ScepProperties.NONCE_BYTES;
 
 // A transactionID is PrintableString and a client's own choice; a bound keeps
 // it from being a way to grow a store.
-const MAX_TRANSACTION_ID = 128;
+const MAX_TRANSACTION_ID = ScepProperties.MAX_TRANSACTION_ID;
 
 // What `ScepCms` needs from the rest of the service: the modules this file
 // used to reach for itself, passed in so that the composition root can build

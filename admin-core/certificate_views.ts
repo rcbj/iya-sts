@@ -114,12 +114,14 @@ import pqcSupport = require('../common/pqc_support');
 import cacheRegistry = require('../common/cache_registry');
 import InstanceSlot = require('../common/instance_slot');
 import certificateBinding = require('../common/certificate_binding');
+import AdminCoreProperties = require('./properties');
 
 // WHAT `inspectView()` TAKES AT MOST (#2080): a pasted bundle is an
 // administrator's own, but a megabyte of text would hold a request worker
 // parsing it. A federal bridge bundle is a few dozen certificates.
-const INSPECT_MAX_CHARS = 262144;
-const INSPECT_MAX_CERTIFICATES = 64;
+const INSPECT_MAX_CHARS = AdminCoreProperties.INSPECT_MAX_CHARS;
+const INSPECT_MAX_CERTIFICATES =
+  AdminCoreProperties.INSPECT_MAX_CERTIFICATES;
 const PEM_BLOCK = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g;
 
 // The pages a details view is drawn on. The route that draws one passes its
@@ -186,7 +188,7 @@ interface CertificateViewsDeps {
 // oldest and go. Bounded (4,096, the oldest dropped) and described to
 // `/admin/caches` (rule 3ap).
 // ---------------------------------------------------------------------------
-const FACTS_LIMIT = 4096;
+const FACTS_LIMIT = AdminCoreProperties.CERTIFICATE_FACTS_LIMIT;
 const facts = new Map<string, any>();
 
 const factsCount = cacheRegistry.register({

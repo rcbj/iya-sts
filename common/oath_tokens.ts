@@ -76,8 +76,9 @@ type Json = any;
 
 const STATUSES = ['unassigned', 'assigned', 'retired'];
 const KINDS = ['hotp', 'totp'];
-const MAX_PAGE = 500;
-const NEWEST_CAP = 1000;
+import CommonProperties = require('./properties');
+const MAX_PAGE = CommonProperties.MAX_PAGE;
+const NEWEST_CAP = CommonProperties.NEWEST_CAP;
 const MAX_TEXT = 128;
 
 // ---------------------------------------------------------------------------
@@ -150,7 +151,7 @@ cacheRegistry.register({
 // held for a day — long past any assignment, and the row's own status says
 // `assigned` from then on.
 const ASSIGN_SCOPE = 'oath_tokens.assign';
-const ASSIGN_TTL_MS = 24 * 60 * 60 * 1000;
+const ASSIGN_TTL_MS = CommonProperties.ASSIGN_TTL_MS;
 
 interface OathTokensDeps {
   log: typeof helpers.log;

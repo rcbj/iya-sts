@@ -182,13 +182,14 @@ const HARDWARE_CLAIMS = ['inference', 'evidence'];
 const FORM_FACTORS = ['', 'usb-a', 'usb-c', 'nfc', 'lightning', 'smart-card',
                       'other'];
 
-const MAX_CREDENTIALS = 64;
-const MAX_EVIDENCE = 16;
+import CommonProperties = require('./properties');
+const MAX_CREDENTIALS = CommonProperties.MAX_CREDENTIALS;
+const MAX_EVIDENCE = CommonProperties.MAX_EVIDENCE;
 const MAX_TEXT = 128;
 // The most rows one console page asks for; the newest-rows question the
 // on-demand store answers is capped at a thousand (`minted.newest`).
-const MAX_PAGE = 500;
-const NEWEST_CAP = 1000;
+const MAX_PAGE = CommonProperties.MAX_PAGE;
+const NEWEST_CAP = CommonProperties.NEWEST_CAP;
 
 // ---------------------------------------------------------------------------
 // THE REGISTER, per realm at its declaration. On demand (#820): a process

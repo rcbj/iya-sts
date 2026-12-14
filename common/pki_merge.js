@@ -312,7 +312,8 @@ function displacedRecord(slot, record) {
 // in the row for up to `pki.leafLifetimeDays`. The newest keep their PEMs; an
 // older one keeps its serial (OCSP still answers for it) and its `x5u`
 // answers 404 again, as every displaced certificate's did before #318.
-const PUBLISHED_PER_SLOT = 8;
+const CommonProperties = require('./properties');
+const PUBLISHED_PER_SLOT = CommonProperties.PUBLISHED_PER_SLOT;
 
 /**
  * Bounds the displaced JOSE certificates an issued register keeps PEMs for:

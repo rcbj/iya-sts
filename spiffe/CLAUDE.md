@@ -1719,3 +1719,14 @@ live conversation recorded no gap. `tests/model_spiffe.js` holds the build's
 refusals, that no modelled sentence, bound, character class, leaf rule, key
 use or unimplemented reason is written in `spiffe/` but the model, that
 every recorded answer and status is its model's, and the holding.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`SpiffeProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

@@ -121,7 +121,8 @@ const REDEEM_SCOPE = 'oauth.ciba';
 const ADDRESS_ATTRIBUTE = 'oauthBackchannelClientNotificationEndpoint';
 // How long a finished request or delivery is kept, for the console and for
 // a late poll to be told what happened rather than "unknown".
-const RETENTION_MS = 60 * 60 * 1000;
+import OauthOidcProperties = require('./properties');
+const RETENTION_MS = OauthOidcProperties.RETENTION_MS;
 
 interface CibaDeps {
   log: typeof helpers.log;

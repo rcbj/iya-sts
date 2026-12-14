@@ -102,21 +102,22 @@ const SETTING = 'oauth2.idaEvidenceRetentionDays';
 /** The earliest day any row is filed under (header). */
 const FLOOR_DAY = '2026-01-01';
 /** The most people one run takes evidence from; the rest at the next. */
-const PEOPLE_PER_RUN = 2000;
+import CommonProperties = require('./properties');
+const PEOPLE_PER_RUN = CommonProperties.PEOPLE_PER_RUN;
 /** The most holders one run's backfill reads. */
 const BACKFILL_PER_RUN = 2000;
 /** The rows a process holds of the store. */
-const HELD = 5000;
+const HELD = CommonProperties.HELD;
 /** The store row holding the backfill's cursor and done mark. */
 const BACKFILL_KEY = '$backfill$';
 /** The store row holding the job's cursor (header). */
 const CURSOR_KEY = '$cursor$';
 /** How many shards a day's rows are split into (header). */
-const SHARDS = 32;
+const SHARDS = CommonProperties.SHARDS;
 /** The most index lookups one run asks (header). */
-const LOOKUPS_PER_RUN = 4000;
+const LOOKUPS_PER_RUN = CommonProperties.LOOKUPS_PER_RUN;
 /** The most hint keys a process remembers having written. */
-const HINTS_HELD = 20000;
+const HINTS_HELD = CommonProperties.HINTS_HELD;
 /** The attributes the watcher reads. */
 const ATTRIBUTES = ['stsIdaVerification', 'uid'];
 

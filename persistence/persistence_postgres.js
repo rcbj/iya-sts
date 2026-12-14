@@ -199,15 +199,16 @@ const capabilities = require('../cluster/cluster_capabilities');
 // to buy concurrency the flush does not use. A write that still cannot get a
 // connection within the pool's wait now answers its request 503 rather than
 // being acknowledged and lost (`cluster/cluster_barrier.js`, rule 2).
-const POOL_FLOOR = 4;
+const PersistenceProperties = require('./properties');
+const POOL_FLOOR = PersistenceProperties.POOL_FLOOR;
 // THE POOL'S WAITS, WHERE THE CALLER NAMES NONE (#2220): the connect
 // timeout and the wait for a free connection were both 5 s and an idle
 // connection was closed after 30 s, fixed. `persistence.connectTimeoutMs`,
 // `persistence.poolWaitMs` and `persistence.idleTimeoutMs` set them now,
 // passed in by `persistence.js` (this driver reads no setting), and these
 // are their defaults — the numbers it always had.
-const CONNECT_TIMEOUT_MS = 5000;
-const IDLE_TIMEOUT_MS = 30000;
+const CONNECT_TIMEOUT_MS = PersistenceProperties.CONNECT_TIMEOUT_MS;
+const IDLE_TIMEOUT_MS = PersistenceProperties.IDLE_TIMEOUT_MS;
 
 // A PURE FUNCTION of the node's request-worker count, so the scheduler's cap
 // (cluster/scheduler.ts, maxConcurrentRuns()) and the pool agree. No log
@@ -248,7 +249,8 @@ const NOTIFY_COALESCE_MS = 25;
 // How many change-log rows go in one INSERT. Four bind parameters a row, and
 // the protocol's limit is 65,535, so 5,000 leaves room and still makes a large
 // flush a handful of statements. See recordChanges().
-const CHANGE_ROWS_PER_STATEMENT = 5000;
+const CHANGE_ROWS_PER_STATEMENT =
+  PersistenceProperties.CHANGE_ROWS_PER_STATEMENT;
 // 2 SINCE 2026-09-06, when `sts_keys` joined the three tables this driver has
 // always had. Nothing reads this yet — it is here so that a future change has
 // something to look at other than the shape of the tables — but leaving it at 1
@@ -367,12 +369,13 @@ const CHANGE_ROWS_PER_STATEMENT = 5000;
 // 31, looking for the newest name; `postgres/upgrade-1.1.0.sql` takes it on
 // a 1.1.x store and records 34 (#2662), since the application role never
 // does.
-const SCHEMA_VERSION = 34;
+const SCHEMA_VERSION = PersistenceProperties.SCHEMA_VERSION;
 // How many times a directory flush re-reads the data-key rows and tries
 // again when a locked row is sealed under a key this process does not hold
 // yet, and the pause between tries (2026-10-27; saveDirectory()).
-const SEALED_FLUSH_RETRIES = 5;
-const SEALED_FLUSH_RETRY_PAUSE_MS = 200;
+const SEALED_FLUSH_RETRIES = PersistenceProperties.SEALED_FLUSH_RETRIES;
+const SEALED_FLUSH_RETRY_PAUSE_MS =
+  PersistenceProperties.SEALED_FLUSH_RETRY_PAUSE_MS;
 
 // THE DATABASE'S CLOCK, in the milliseconds every cluster table stores. See the
 // cluster block in SCHEMA_OBJECTS for why no process's own clock is used.
@@ -446,7 +449,7 @@ const PARTIAL_CLAIM = 'sts_cluster_claims: a partial claim';
 // The advisory lock two joining nodes serialise on, so that "is every live
 // node configured the same as me" and "write my row" are one decision. An
 // advisory lock needs no privilege, which is why it is usable by `sts_app`.
-const JOIN_LOCK = 460046;
+const JOIN_LOCK = PersistenceProperties.JOIN_LOCK;
 
 // ---------------------------------------------------------------------------
 // WHAT AN ENDED MINTED ROW LEAVES BEHIND (2026-09-14, #46 section 3).
@@ -618,7 +621,7 @@ function deleteSessionIndexRow(client, realm, key) {
 
 // How long a node row is kept after it expired, for `/admin/cluster` to show a
 // node that went away. A join purges older ones.
-const DEAD_NODE_RETENTION_MS = 24 * 60 * 60 * 1000;
+const DEAD_NODE_RETENTION_MS = PersistenceProperties.DEAD_NODE_RETENTION_MS;
 
 // ---------------------------------------------------------------------------
 // THE DIRECTORY'S GENERATED LOOKUP COLUMNS (#349, schema version 13), each a
@@ -1060,7 +1063,7 @@ const COUNT_NOTE_FUNCTION =
 // process id. See `sts_ldap_counts` in SCHEMA_OBJECTS. Sixteen, the
 // replay's figure: a busy node opens a few tens of connections, and two
 // committing at one instant meet on a row one time in sixteen.
-const COUNT_SHARDS = 16;
+const COUNT_SHARDS = PersistenceProperties.COUNT_SHARDS;
 const SHARD_OF_THIS_CONNECTION =
   '(pg_backend_pid() % ' + COUNT_SHARDS + ')::smallint';
 
@@ -2283,7 +2286,7 @@ function mintedFlushAnswer(result) {
 // expiry, one row per node name and slot, and only then swept. A process
 // whose claim has been lapsed for a day has been gone for a day.
 // ---------------------------------------------------------------------------
-const ORIGIN_RETAIN_MS = 24 * 60 * 60 * 1000;
+const ORIGIN_RETAIN_MS = PersistenceProperties.ORIGIN_RETAIN_MS;
 
 // ---------------------------------------------------------------------------
 // HOW A CONNECTION STRING BECOMES WHAT `pg` IS GIVEN — the one place, shared
@@ -9830,64 +9833,69 @@ function create(options) {
       };
       let statement;
       let params;
-      if (kind === 'geo') {
-        statement =
-          'INSERT INTO sts_risk_geo_ranges (dataset, version, range_start, ' +
-          'range_end, location_id, continent, country, subdivision, city, ' +
-          'registered_country, latitude, longitude, accuracy_km, ' +
-          'anonymous_proxy, satellite) SELECT $1, $2, u.* FROM unnest(' +
-          '$3::inet[], $4::inet[], $5::bigint[], $6::text[], $7::text[], ' +
-          '$8::text[], $9::text[], $10::text[], $11::float8[], ' +
-          '$12::float8[], $13::int[], $14::bool[], $15::bool[]) AS u ' +
-          'ON CONFLICT DO NOTHING';
-        params = [dataset, version, col('start'), col('end'),
-                  col('locationId', 0), col('continent', ''),
-                  col('country', ''), col('subdivision', ''),
-                  col('city', ''), col('registeredCountry', ''),
-                  col('latitude'), col('longitude'), col('accuracyKm', 0),
-                  col('anonymousProxy', false), col('satellite', false)];
-      } else if (kind === 'asn') {
-        statement =
-          'INSERT INTO sts_risk_asn_ranges (dataset, version, range_start, ' +
-          'range_end, asn, as_org, as_domain) SELECT $1, $2, u.* FROM ' +
-          'unnest($3::inet[], $4::inet[], $5::bigint[], $6::text[], ' +
-          '$7::text[]) AS u ON CONFLICT DO NOTHING';
-        params = [dataset, version, col('start'), col('end'),
-                  col('asn', 0), col('asOrg', ''), col('asDomain', '')];
-      } else if (kind === 'iplist') {
-        statement =
-          'INSERT INTO sts_risk_ip_lists (realm, dataset, version, ' +
-          'range_start, range_end, category, note) SELECT $1, $2, $3, u.* ' +
-          'FROM unnest($4::inet[], $5::inet[], $6::text[], $7::text[]) AS u ' +
-          'ON CONFLICT DO NOTHING';
-        params = [realm || '', dataset, version, col('start'), col('end'),
-                  col('category', ''), col('note', '')];
-      } else if (kind === 'fido') {
-        // One FIDO MDS3 entry per row (#62 P5): an authenticator model by
-        // its AAGUID, AAID or attestation key identifier, with its status
-        // reports and a copy of its metadata statement for the page.
-        statement =
-          'INSERT INTO sts_risk_fido_authenticators (dataset, version, ' +
-          'key_kind, authenticator_key, description, protocol_family, ' +
-          'certification_level, latest_status, latest_status_at, ' +
-          'compromised, status_reports, metadata_statement) SELECT $1, $2, ' +
-          'u.* FROM unnest($3::text[], $4::text[], $5::text[], $6::text[], ' +
-          '$7::text[], $8::text[], $9::bigint[], $10::bool[], ' +
-          '$11::jsonb[], $12::jsonb[]) AS u ON CONFLICT DO NOTHING';
-        params = [dataset, version, col('keyKind', ''), col('key', ''),
-                  col('description', ''), col('protocolFamily', ''),
-                  col('certificationLevel', ''), col('latestStatus', ''),
-                  col('latestStatusAt', 0), col('compromised', false),
-                  rows.map(function (row) {
-                    return JSON.stringify(row.statusReports || []);
-                  }),
-                  rows.map(function (row) {
-                    return JSON.stringify(row.metadataStatement || {});
-                  })];
-      } else {
-        log.debug("Leaving riskInsertRows(). Unknown kind.");
-        return Promise.reject(new Error(errorCodes.tag('STS-RISK-0006') +
-          'no risk dataset table holds rows of kind "' + kind + '".'));
+      switch (kind) {
+        case 'geo':
+          statement =
+            'INSERT INTO sts_risk_geo_ranges (dataset, version, range_start, ' +
+            'range_end, location_id, continent, country, subdivision, city, ' +
+            'registered_country, latitude, longitude, accuracy_km, ' +
+            'anonymous_proxy, satellite) SELECT $1, $2, u.* FROM unnest(' +
+            '$3::inet[], $4::inet[], $5::bigint[], $6::text[], $7::text[], ' +
+            '$8::text[], $9::text[], $10::text[], $11::float8[], ' +
+            '$12::float8[], $13::int[], $14::bool[], $15::bool[]) AS u ' +
+            'ON CONFLICT DO NOTHING';
+          params = [dataset, version, col('start'), col('end'),
+                    col('locationId', 0), col('continent', ''),
+                    col('country', ''), col('subdivision', ''),
+                    col('city', ''), col('registeredCountry', ''),
+                    col('latitude'), col('longitude'), col('accuracyKm', 0),
+                    col('anonymousProxy', false), col('satellite', false)];
+          break;
+        case 'asn':
+          statement =
+            'INSERT INTO sts_risk_asn_ranges (dataset, version, range_start, ' +
+            'range_end, asn, as_org, as_domain) SELECT $1, $2, u.* FROM ' +
+            'unnest($3::inet[], $4::inet[], $5::bigint[], $6::text[], ' +
+            '$7::text[]) AS u ON CONFLICT DO NOTHING';
+          params = [dataset, version, col('start'), col('end'),
+                    col('asn', 0), col('asOrg', ''), col('asDomain', '')];
+          break;
+        case 'iplist':
+          statement =
+            'INSERT INTO sts_risk_ip_lists (realm, dataset, version, ' +
+            'range_start, range_end, category, note) SELECT $1, $2, $3, u.* ' +
+            'FROM unnest($4::inet[], $5::inet[], $6::text[], $7::text[]) AS u ' +
+            'ON CONFLICT DO NOTHING';
+          params = [realm || '', dataset, version, col('start'), col('end'),
+                    col('category', ''), col('note', '')];
+          break;
+        case 'fido':
+          // One FIDO MDS3 entry per row (#62 P5): an authenticator model by
+          // its AAGUID, AAID or attestation key identifier, with its status
+          // reports and a copy of its metadata statement for the page.
+          statement =
+            'INSERT INTO sts_risk_fido_authenticators (dataset, version, ' +
+            'key_kind, authenticator_key, description, protocol_family, ' +
+            'certification_level, latest_status, latest_status_at, ' +
+            'compromised, status_reports, metadata_statement) SELECT $1, $2, ' +
+            'u.* FROM unnest($3::text[], $4::text[], $5::text[], $6::text[], ' +
+            '$7::text[], $8::text[], $9::bigint[], $10::bool[], ' +
+            '$11::jsonb[], $12::jsonb[]) AS u ON CONFLICT DO NOTHING';
+          params = [dataset, version, col('keyKind', ''), col('key', ''),
+                    col('description', ''), col('protocolFamily', ''),
+                    col('certificationLevel', ''), col('latestStatus', ''),
+                    col('latestStatusAt', 0), col('compromised', false),
+                    rows.map(function (row) {
+                      return JSON.stringify(row.statusReports || []);
+                    }),
+                    rows.map(function (row) {
+                      return JSON.stringify(row.metadataStatement || {});
+                    })];
+          break;
+        default:
+          log.debug("Leaving riskInsertRows(). Unknown kind.");
+          return Promise.reject(new Error(errorCodes.tag('STS-RISK-0006') +
+            'no risk dataset table holds rows of kind "' + kind + '".'));
       }
       log.debug("Leaving riskInsertRows().");
       return pool.query(statement, params).then(function (r) {

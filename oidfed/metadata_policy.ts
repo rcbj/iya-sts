@@ -248,21 +248,28 @@ class MetadataPolicy {
   static operatorValueProblem(op: string, v: Json): string {
     log.debug("Entering MetadataPolicy.operatorValueProblem(). " + op);
     let problem = '';
-    if (op === 'value') {
-      problem = v === undefined ? 'has no value' : '';
-    } else if (op === 'default') {
-      problem = (v === undefined || v === null)
-        ? 'may not be null (6.1.3.1.3)' : '';
-    } else if (op === 'essential') {
-      problem = typeof v === 'boolean' ? '' : 'must be a boolean';
-    } else if (op === 'add' || op === 'one_of' || op === 'subset_of' ||
-               op === 'superset_of') {
-      problem = Array.isArray(v) ? '' : 'must be an array';
-      if (!problem && v.some(function (one: Json): boolean {
-        return one === null || Array.isArray(one);
-      })) {
-        problem = 'may hold strings, numbers and objects only';
-      }
+    switch (op) {
+      case 'value':
+        problem = v === undefined ? 'has no value' : '';
+        break;
+      case 'default':
+        problem = (v === undefined || v === null)
+          ? 'may not be null (6.1.3.1.3)' : '';
+        break;
+      case 'essential':
+        problem = typeof v === 'boolean' ? '' : 'must be a boolean';
+        break;
+      case 'add':
+      case 'one_of':
+      case 'subset_of':
+      case 'superset_of':
+        problem = Array.isArray(v) ? '' : 'must be an array';
+        if (!problem && v.some(function (one: Json): boolean {
+          return one === null || Array.isArray(one);
+        })) {
+          problem = 'may hold strings, numbers and objects only';
+        }
+        break;
     }
     log.debug("Leaving MetadataPolicy.operatorValueProblem(). " +
               (problem || 'fine'));
@@ -519,21 +526,30 @@ class MetadataPolicy {
       value?: Json; why?: string } {
     log.debug("Entering MetadataPolicy.mergeOperator(). " + op);
     let out: { ok: boolean; value?: Json; why?: string };
-    if (op === 'value' || op === 'default') {
-      out = MetadataPolicy.same(a, b) ? { ok: true, value: a }
-        : { ok: false, why: 'two superiors set different values, and ' + op +
-            ' merges only when they are equal' };
-    } else if (op === 'add' || op === 'superset_of') {
-      out = { ok: true, value: MetadataPolicy.union(a, b) };
-    } else if (op === 'subset_of') {
-      out = { ok: true, value: MetadataPolicy.intersection(a, b) };
-    } else if (op === 'one_of') {
-      const both = MetadataPolicy.intersection(a, b);
-      out = both.length ? { ok: true, value: both }
-        : { ok: false, why: 'the one_of values of two superiors do not ' +
-            'intersect' };
-    } else {
-      out = { ok: true, value: a === true || b === true };
+    switch (op) {
+      case 'value':
+      case 'default':
+        out = MetadataPolicy.same(a, b) ? { ok: true, value: a }
+          : { ok: false, why: 'two superiors set different values, and ' + op +
+              ' merges only when they are equal' };
+        break;
+      case 'add':
+      case 'superset_of':
+        out = { ok: true, value: MetadataPolicy.union(a, b) };
+        break;
+      case 'subset_of':
+        out = { ok: true, value: MetadataPolicy.intersection(a, b) };
+        break;
+      case 'one_of': {
+        const both = MetadataPolicy.intersection(a, b);
+        out = both.length ? { ok: true, value: both }
+          : { ok: false, why: 'the one_of values of two superiors do not ' +
+              'intersect' };
+        break;
+      }
+      default:
+        out = { ok: true, value: a === true || b === true };
+        break;
     }
     log.debug("Leaving MetadataPolicy.mergeOperator(). " + out.ok);
     return out;
@@ -645,71 +661,79 @@ class MetadataPolicy {
           continue;
         }
         const v = ops[op];
-        if (op === 'value') {
-          if (v === null) {
-            delete out[name];
-          } else {
-            write(JSON.parse(JSON.stringify(v)));
-          }
-        } else if (op === 'add') {
-          if (!present()) {
-            write(JSON.parse(JSON.stringify(v)));
-          } else {
-            const held = read();
-            if (!Array.isArray(held)) {
-              log.debug("Leaving MetadataPolicy.applyToType(). add on a " +
-                        "non-array.");
-              return fail('STS-OIDFED-0005',
-                          'add acts on an array, and the parameter is not ' +
-                          'one');
+        switch (op) {
+          case 'value':
+            if (v === null) {
+              delete out[name];
+            } else {
+              write(JSON.parse(JSON.stringify(v)));
             }
-            write(MetadataPolicy.union(held, v));
-          }
-        } else if (op === 'default') {
-          if (!present()) {
-            write(JSON.parse(JSON.stringify(v)));
-          }
-        } else if (op === 'one_of') {
-          if (present()) {
-            const held = read();
-            if (Array.isArray(held) ||
-                !v.some(function (one: Json): boolean {
-                  return MetadataPolicy.same(one, held);
-                })) {
-              log.debug("Leaving MetadataPolicy.applyToType(). one_of.");
-              return fail('STS-OIDFED-0005',
-                          'the value is not one of ' + JSON.stringify(v));
+            break;
+          case 'add':
+            if (!present()) {
+              write(JSON.parse(JSON.stringify(v)));
+            } else {
+              const held = read();
+              if (!Array.isArray(held)) {
+                log.debug("Leaving MetadataPolicy.applyToType(). add on a " +
+                          "non-array.");
+                return fail('STS-OIDFED-0005',
+                            'add acts on an array, and the parameter is not ' +
+                            'one');
+              }
+              write(MetadataPolicy.union(held, v));
             }
-          }
-        } else if (op === 'subset_of') {
-          if (present()) {
-            const held = read();
-            if (!Array.isArray(held)) {
-              log.debug("Leaving MetadataPolicy.applyToType(). subset_of " +
-                        "on a non-array.");
-              return fail('STS-OIDFED-0005',
-                          'subset_of acts on an array, and the parameter ' +
-                          'is not one');
+            break;
+          case 'default':
+            if (!present()) {
+              write(JSON.parse(JSON.stringify(v)));
             }
-            write(MetadataPolicy.intersection(held, v));
-          }
-        } else if (op === 'superset_of') {
-          if (present()) {
-            const held = read();
-            if (!Array.isArray(held) || !MetadataPolicy.subsetOf(v, held)) {
-              log.debug("Leaving MetadataPolicy.applyToType(). " +
-                        "superset_of.");
-              return fail('STS-OIDFED-0005',
-                          'the values must include ' + JSON.stringify(v));
+            break;
+          case 'one_of':
+            if (present()) {
+              const held = read();
+              if (Array.isArray(held) ||
+                  !v.some(function (one: Json): boolean {
+                    return MetadataPolicy.same(one, held);
+                  })) {
+                log.debug("Leaving MetadataPolicy.applyToType(). one_of.");
+                return fail('STS-OIDFED-0005',
+                            'the value is not one of ' + JSON.stringify(v));
+              }
             }
-          }
-        } else if (op === 'essential') {
-          if (v === true && !present()) {
-            log.debug("Leaving MetadataPolicy.applyToType(). Essential and " +
-                      "absent.");
-            return MetadataPolicy.refuse(CODE_ESSENTIAL, type + '.' + name +
-              ' is essential and absent (6.1.3.1.7).');
-          }
+            break;
+          case 'subset_of':
+            if (present()) {
+              const held = read();
+              if (!Array.isArray(held)) {
+                log.debug("Leaving MetadataPolicy.applyToType(). subset_of " +
+                          "on a non-array.");
+                return fail('STS-OIDFED-0005',
+                            'subset_of acts on an array, and the parameter ' +
+                            'is not one');
+              }
+              write(MetadataPolicy.intersection(held, v));
+            }
+            break;
+          case 'superset_of':
+            if (present()) {
+              const held = read();
+              if (!Array.isArray(held) || !MetadataPolicy.subsetOf(v, held)) {
+                log.debug("Leaving MetadataPolicy.applyToType(). " +
+                          "superset_of.");
+                return fail('STS-OIDFED-0005',
+                            'the values must include ' + JSON.stringify(v));
+              }
+            }
+            break;
+          case 'essential':
+            if (v === true && !present()) {
+              log.debug("Leaving MetadataPolicy.applyToType(). Essential and " +
+                        "absent.");
+              return MetadataPolicy.refuse(CODE_ESSENTIAL, type + '.' + name +
+                ' is essential and absent (6.1.3.1.7).');
+            }
+            break;
         }
       }
       if (present() && out[name] === null) {

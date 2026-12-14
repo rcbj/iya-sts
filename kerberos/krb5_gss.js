@@ -97,7 +97,8 @@ var GSS_FLAG = {
   INTEG: 32
 };
 
-var CHECKSUM_TYPE_GSS = 0x8003;
+const KerberosProperties = require("./properties");
+var CHECKSUM_TYPE_GSS = KerberosProperties.CHECKSUM_TYPE_GSS;
 
 function le16(n) {
   log.debug("Entering le16().");

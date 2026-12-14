@@ -1453,16 +1453,21 @@ class CertSignInEditors {
       state.problem = '';
       state.note = '';
       state.detail = '';
-      if (kind === 'profiles') {
-        const out = CertSignInEditors.applyProfile(state.profiles, act);
-        state.profiles = out.profiles;
-        state.problem = out.problem;
-      } else if (kind === 'listeners') {
-        state.listeners = CertSignInEditors.applyListener(state.listeners,
-                                                          act);
-      } else if (kind === 'applications') {
-        state.entries = CertSignInEditors.applyApplication(state.entries,
-                                                           act);
+      switch (kind) {
+        case 'profiles': {
+          const out = CertSignInEditors.applyProfile(state.profiles, act);
+          state.profiles = out.profiles;
+          state.problem = out.problem;
+          break;
+        }
+        case 'listeners':
+          state.listeners = CertSignInEditors.applyListener(state.listeners,
+                                                            act);
+          break;
+        case 'applications':
+          state.entries = CertSignInEditors.applyApplication(state.entries,
+                                                             act);
+          break;
       }
       write();
     };
@@ -1536,75 +1541,87 @@ class CertSignInEditors {
       const act = String(el.getAttribute('data-cs-act'));
       const index = indexOf(el);
       const scope = el.closest('.cs-card') || place;
-      if (act === 'add' || act === 'remove' || act === 'tls-add' ||
-          act === 'tls-remove') {
-        if (kind === 'pems' && act === 'remove') {
-          state.blocks.splice(index, 1);
-          if (Array.isArray(state.facts)) {
-            state.facts.splice(index, 1);
-          }
-          write();
-        } else {
-          apply({ op: act, index: index,
-                  row: el.getAttribute('data-cs-row') });
-        }
-      } else if (act === 'move') {
-        apply({ op: 'move', index: index,
-                delta: Number(el.getAttribute('data-cs-delta')) });
-      } else if (act === 'remove-value') {
-        apply({ op: 'toggle', index: index,
-                field: el.getAttribute('data-cs-list'),
-                value: el.getAttribute('data-cs-value'), on: false });
-      } else if (act === 'add-value') {
-        const list = String(el.getAttribute('data-cs-list'));
-        const input = scope.querySelector('[data-cs-new="' + list + '"]');
-        apply({ op: 'value', index: index, field: list,
-                value: input ? input.value : '' });
-      } else if (act === 'add-pick') {
-        const pick = scope.querySelector('[data-cs-pick]');
-        apply({ op: 'value', index: index, field: 'issuers',
-                value: pick ? pick.value : '' });
-      } else if (act === 'read-pem' || act === 'add-pems') {
-        const area = scope.querySelector('[data-cs-pem]');
-        const text = area ? String(area.value || '') : '';
-        if (act === 'add-pems') {
-          const out = CertSignInEditors.addPems(state.blocks, text);
-          state.problem = out.added ? '' : 'notPem';
-          state.blocks = out.blocks;
-          if (out.added) {
+      switch (act) {
+        case 'add':
+        case 'remove':
+        case 'tls-add':
+        case 'tls-remove':
+          if (kind === 'pems' && act === 'remove') {
+            state.blocks.splice(index, 1);
+            if (Array.isArray(state.facts)) {
+              state.facts.splice(index, 1);
+            }
             write();
-            inspect();
+          } else {
+            apply({ op: act, index: index,
+                    row: el.getAttribute('data-cs-row') });
           }
-          draw();
+          break;
+        case 'move':
+          apply({ op: 'move', index: index,
+                  delta: Number(el.getAttribute('data-cs-delta')) });
+          break;
+        case 'remove-value':
+          apply({ op: 'toggle', index: index,
+                  field: el.getAttribute('data-cs-list'),
+                  value: el.getAttribute('data-cs-value'), on: false });
+          break;
+        case 'add-value': {
+          const list = String(el.getAttribute('data-cs-list'));
+          const input = scope.querySelector('[data-cs-new="' + list + '"]');
+          apply({ op: 'value', index: index, field: list,
+                  value: input ? input.value : '' });
+          break;
+        }
+        case 'add-pick': {
+          const pick = scope.querySelector('[data-cs-pick]');
+          apply({ op: 'value', index: index, field: 'issuers',
+                  value: pick ? pick.value : '' });
+          break;
+        }
+        case 'read-pem':
+        case 'add-pems': {
+          const area = scope.querySelector('[data-cs-pem]');
+          const text = area ? String(area.value || '') : '';
+          if (act === 'add-pems') {
+            const out = CertSignInEditors.addPems(state.blocks, text);
+            state.problem = out.added ? '' : 'notPem';
+            state.blocks = out.blocks;
+            if (out.added) {
+              write();
+              inspect();
+            }
+            draw();
+            return;
+          }
+          // A CA'S CERTIFICATE, READ BY THE SERVER: its SubjectPublicKeyInfo's
+          // SHA-256 is what the profile names it by.
+          Promise.resolve(api('POST', INSPECT, { pem: text }))
+            .then(function (answer: Json) {
+              const json = answer && answer.json;
+              if (!json || json.ok !== true) {
+                state.problem = 'inspect';
+                state.detail = ((json && json.errors) || []).join(' ');
+                draw();
+                return;
+              }
+              const certs: Json[] = json.certificates || [];
+              const cas = certs.filter(function (c) { return c.ca; });
+              (cas.length ? cas : certs).forEach(function (c) {
+                apply({ op: 'value', index: index, field: 'issuers',
+                        value: c.spkiSha256 });
+              });
+              state.note = t.text(K + 'issuers.readNote', {
+                n: String((cas.length ? cas : certs).length) });
+              draw();
+            }, function () {
+              state.problem = 'inspect';
+              draw();
+            });
           return;
         }
-        // A CA'S CERTIFICATE, READ BY THE SERVER: its SubjectPublicKeyInfo's
-        // SHA-256 is what the profile names it by.
-        Promise.resolve(api('POST', INSPECT, { pem: text }))
-          .then(function (answer: Json) {
-            const json = answer && answer.json;
-            if (!json || json.ok !== true) {
-              state.problem = 'inspect';
-              state.detail = ((json && json.errors) || []).join(' ');
-              draw();
-              return;
-            }
-            const certs: Json[] = json.certificates || [];
-            const cas = certs.filter(function (c) { return c.ca; });
-            (cas.length ? cas : certs).forEach(function (c) {
-              apply({ op: 'value', index: index, field: 'issuers',
-                      value: c.spkiSha256 });
-            });
-            state.note = t.text(K + 'issuers.readNote', {
-              n: String((cas.length ? cas : certs).length) });
-            draw();
-          }, function () {
-            state.problem = 'inspect';
-            draw();
-          });
-        return;
-      } else {
-        return;
+        default:
+          return;
       }
       draw();
     });

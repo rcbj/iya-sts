@@ -251,24 +251,31 @@ function handleScim(req, res, raw) {
       return scimError(res, 401, undefined, 'no certificate');
     }
   }
-  if (sp.auth === 'basic') {
-    const want = 'Basic ' + Buffer.from('pusher:' + BASIC_PASSWORD)
-      .toString('base64');
-    if (req.headers.authorization !== want) {
-      return scimError(res, 401, undefined, 'bad credentials');
+  switch (sp.auth) {
+    case 'basic': {
+      const want = 'Basic ' + Buffer.from('pusher:' + BASIC_PASSWORD)
+        .toString('base64');
+      if (req.headers.authorization !== want) {
+        return scimError(res, 401, undefined, 'bad credentials');
+      }
+      break;
     }
-  } else if (sp.auth === 'bearer') {
-    const token = String(req.headers.authorization || '')
-      .replace(/^Bearer /, '');
-    if (!sp.tokens[token] || sp.invalidateTokens) {
-      sp.invalidateTokens = false;
-      return scimError(res, 401, undefined, 'bad token');
+    case 'bearer': {
+      const token = String(req.headers.authorization || '')
+        .replace(/^Bearer /, '');
+      if (!sp.tokens[token] || sp.invalidateTokens) {
+        sp.invalidateTokens = false;
+        return scimError(res, 401, undefined, 'bad token');
+      }
+      break;
     }
-  } else if (sp.auth === 'certificate') {
-    const peer = req.socket.getPeerCertificate();
-    sp.clientCertificate = peer && peer.subject ? peer : null;
-    if (!req.client.authorized) {
-      return scimError(res, 401, undefined, 'no certificate');
+    case 'certificate': {
+      const peer = req.socket.getPeerCertificate();
+      sp.clientCertificate = peer && peer.subject ? peer : null;
+      if (!req.client.authorized) {
+        return scimError(res, 401, undefined, 'no certificate');
+      }
+      break;
     }
   }
   for (let i = 0; i < sp.fail.length; i++) {

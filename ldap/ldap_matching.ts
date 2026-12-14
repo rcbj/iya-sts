@@ -135,7 +135,8 @@ function valuesOf(entry: Matchable, attribute: string): string[] {
 // is linear in the value whatever the count, so the cap bounds the work per
 // value to (components x value length) rather than being what stops it
 // growing without bound.
-const MAX_SUBSTRING_COMPONENTS = 32;
+import LdapProperties = require('./properties');
+const MAX_SUBSTRING_COMPONENTS = LdapProperties.MAX_SUBSTRING_COMPONENTS;
 
 // THE SUBSTRING ASSERTION `initial*any*...*final`, MATCHED LEFT TO RIGHT IN
 // ONE PASS (#2137). Both this module and `@ldapjs/filter` built it as a

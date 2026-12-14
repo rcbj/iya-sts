@@ -148,55 +148,69 @@ class SurfaceRefusals {
     const oauthError = tooMany ? 'too_many_requests' : 'invalid_request';
     let type = 'application/json';
     let body = '';
-    if (surface === 'management' || surface === 'account') {
-      body = JSON.stringify({ ok: false, errors: [s] });
-    } else if (surface === 'authn') {
-      body = JSON.stringify({ ok: false, errors: [s], error: oauthError,
-                              error_description: s });
-    } else if (surface === 'report') {
-      body = JSON.stringify({ error: oauthError, error_description: s });
-    } else if (surface === 'pep') {
-      const pep: Json = { error: oauthError, error_description: s };
-      if (tooMany) {
-        // The control plane's `TooManyRequests`: the wait in the body as
-        // well as in `Retry-After`, as every validation door answers it.
-        pep.retryAfterS = Math.max(1,
-          Number(refused && refused.retryAfterS) || 1);
+    switch (surface) {
+      case 'management':
+      case 'account':
+        body = JSON.stringify({ ok: false, errors: [s] });
+        break;
+      case 'authn':
+        body = JSON.stringify({ ok: false, errors: [s], error: oauthError,
+                                error_description: s });
+        break;
+      case 'report':
+        body = JSON.stringify({ error: oauthError, error_description: s });
+        break;
+      case 'pep': {
+        const pep: Json = { error: oauthError, error_description: s };
+        if (tooMany) {
+          // The control plane's `TooManyRequests`: the wait in the body as
+          // well as in `Retry-After`, as every validation door answers it.
+          pep.retryAfterS = Math.max(1,
+            Number(refused && refused.retryAfterS) || 1);
+        }
+        body = JSON.stringify(pep, null, 2);
+        break;
       }
-      body = JSON.stringify(pep, null, 2);
-    } else if (surface === 'pip') {
-      type = 'application/xml';
-      body = '<?xml version="1.0" encoding="UTF-8"?>\n' +
-             '<PIPError xmlns="' + PIP_NS + '" error="' + oauthError +
-             '">\n  <Description>' + this.xmlText(s) +
-             '</Description>\n</PIPError>\n';
-    } else if (surface === 'authzen') {
-      body = JSON.stringify({ error: { status: status, message: s } },
-                            null, 2);
-    } else if (surface === 'scim') {
-      // RFC 7644 section 3.12: `status` is the HTTP status AS A STRING, and
-      // `scimType` only where the section defines one for it — a body that
-      // is not what was sent is `invalidSyntax`, a query value this service
-      // will not read is `invalidValue`, and 413, 415 and 429 have none.
-      type = 'application/scim+json';
-      const scim: Json = { schemas: [SCIM_ERROR], status: String(status) };
-      if (status === 400) {
-        scim.scimType = refused && refused.part === 'query' ?
-          'invalidValue' : 'invalidSyntax';
+      case 'pip':
+        type = 'application/xml';
+        body = '<?xml version="1.0" encoding="UTF-8"?>\n' +
+               '<PIPError xmlns="' + PIP_NS + '" error="' + oauthError +
+               '">\n  <Description>' + this.xmlText(s) +
+               '</Description>\n</PIPError>\n';
+        break;
+      case 'authzen':
+        body = JSON.stringify({ error: { status: status, message: s } },
+                              null, 2);
+        break;
+      case 'scim': {
+        // RFC 7644 section 3.12: `status` is the HTTP status AS A STRING, and
+        // `scimType` only where the section defines one for it — a body that
+        // is not what was sent is `invalidSyntax`, a query value this service
+        // will not read is `invalidValue`, and 413, 415 and 429 have none.
+        type = 'application/scim+json';
+        const scim: Json = { schemas: [SCIM_ERROR], status: String(status) };
+        if (status === 400) {
+          scim.scimType = refused && refused.part === 'query' ?
+            'invalidValue' : 'invalidSyntax';
+        }
+        scim.detail = s;
+        body = JSON.stringify(scim, null, 2);
+        break;
       }
-      scim.detail = s;
-      body = JSON.stringify(scim, null, 2);
-    } else if (surface === 'oauth') {
-      // RFC 6749 section 5.2 has no code for a rate limit or an oversized
-      // body; `invalid_request` is the one that fits every refusal here.
-      body = JSON.stringify({ error: 'invalid_request',
-                              error_description: s });
-    } else if (surface === 'gnap') {
-      body = JSON.stringify({ error: { code: 'invalid_request',
-                                       description: s } });
-    } else {
-      type = 'text/plain';
-      body = s + '\n';
+      case 'oauth':
+        // RFC 6749 section 5.2 has no code for a rate limit or an oversized
+        // body; `invalid_request` is the one that fits every refusal here.
+        body = JSON.stringify({ error: 'invalid_request',
+                                error_description: s });
+        break;
+      case 'gnap':
+        body = JSON.stringify({ error: { code: 'invalid_request',
+                                         description: s } });
+        break;
+      default:
+        type = 'text/plain';
+        body = s + '\n';
+        break;
     }
     log.debug("Leaving SurfaceRefusals.shape().");
     return { type: type, body: body };

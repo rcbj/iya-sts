@@ -105,8 +105,9 @@ const { log } = helpers;
 // read, bounded at the insert (the oldest dropped: a lost ticket costs the
 // PEP one more Basic validation) and ejected by `caches.eject-expired`.
 // ---------------------------------------------------------------------------
-const TICKET_LIFETIME_S = 120;
-const MAX_TICKETS = 10000;
+import XacmlProperties = require('./properties');
+const TICKET_LIFETIME_S = XacmlProperties.TICKET_LIFETIME_S;
+const MAX_TICKETS = XacmlProperties.MAX_TICKETS;
 const tickets: any = realms.map({
   persist: 'xacml.pepTickets',
   expiresAt: realms.expiryField('exp', 1000)
@@ -2128,20 +2129,28 @@ class PepProxy {
     const self = this;
     wanted.forEach(function (claim) {
       let value: unknown;
-      if (claim === 'sub') {
-        value = subject.sub || person.sub;
-      } else if (claim === 'username') {
-        value = person.username || subject.username;
-      } else if (claim === 'groups') {
-        value = self.deps.groupsOf(subject.username);
-      } else if (claim === 'mechanism') {
-        value = subject.mechanism;
-      } else if (claim === 'acr') {
-        value = subject.acr;
-      } else if (claim === 'amr') {
-        value = subject.amr && subject.amr.length ? subject.amr : undefined;
-      } else {
-        value = person[claim];
+      switch (claim) {
+        case 'sub':
+          value = subject.sub || person.sub;
+          break;
+        case 'username':
+          value = person.username || subject.username;
+          break;
+        case 'groups':
+          value = self.deps.groupsOf(subject.username);
+          break;
+        case 'mechanism':
+          value = subject.mechanism;
+          break;
+        case 'acr':
+          value = subject.acr;
+          break;
+        case 'amr':
+          value = subject.amr && subject.amr.length ? subject.amr : undefined;
+          break;
+        default:
+          value = person[claim];
+          break;
       }
       if (Array.isArray(value)) {
         out[claim] = value.map(String);

@@ -236,9 +236,10 @@ const VALUE_RE = /^[A-Za-z0-9_-]+$/;
 // byte, a uvarint length and the bytes; EOS is the type byte 0 alone.
 const FIELD_EOS = 0;
 const FIELD_LOCATION = 1;
-const FIELD_IDENTIFIER = 2;
-const FIELD_VID = 4;
-const FIELD_SIGNATURE = 6;
+import GnapProperties = require('./properties');
+const FIELD_IDENTIFIER = GnapProperties.FIELD_IDENTIFIER;
+const FIELD_VID = GnapProperties.FIELD_VID;
+const FIELD_SIGNATURE = GnapProperties.FIELD_SIGNATURE;
 
 /**
  * The `macaroon` GNAP token format (RFC 9767 section 5.3.2), on libmacaroons'
@@ -377,60 +378,72 @@ class TokenMacaroon {
       }
       const kind = CAVEATS[i].kind;
       let value: any = m[1];
-      if (kind === 'iat' || kind === 'exp' || kind === 'nbf') {
-        value = Number(value);
-        if (!Number.isSafeInteger(value)) {
-          log.debug("Leaving TokenMacaroon.parseCaveat(). Integer out of " +
-                    "range.");
-          return null;
+      switch (kind) {
+        case 'iat':
+        case 'exp':
+        case 'nbf':
+          value = Number(value);
+          if (!Number.isSafeInteger(value)) {
+            log.debug("Leaving TokenMacaroon.parseCaveat(). Integer out of " +
+                      "range.");
+            return null;
+          }
+          break;
+        case 'bearer':
+          value = true;
+          break;
+        case 'cnf':
+          value = access.cnfFromString(value);
+          if (!value) {
+            log.debug("Leaving TokenMacaroon.parseCaveat(). Malformed " +
+                      "confirmation.");
+            return null;
+          }
+          break;
+        case 'flags':
+        case 'aud':
+          value = value.split(kind === 'flags' ? ',' : ' ');
+          break;
+        case 'act': {
+          const bytes = this.b64uBytes(value);
+          let parsed;
+          try {
+            parsed = bytes ? JSON.parse(bytes.toString('utf8')) : null;
+          } catch (e) {
+            log.debug("Caught in TokenMacaroon.parseCaveat(): " +
+                      ((e && e.message) || e));
+            // Not JSON; null is the refusal, and the caller names the caveat.
+            parsed = null;
+          }
+          const chain = parsed === null ? null : access.actorChain(parsed);
+          if (!chain || !chain.length) {
+            log.debug("Leaving TokenMacaroon.parseCaveat(). The actor chain " +
+                      "is not a chain.");
+            return null;
+          }
+          value = access.nestActors(chain);
+          break;
         }
-      } else if (kind === 'bearer') {
-        value = true;
-      } else if (kind === 'cnf') {
-        value = access.cnfFromString(value);
-        if (!value) {
-          log.debug("Leaving TokenMacaroon.parseCaveat(). Malformed " +
-                    "confirmation.");
-          return null;
+        case 'access': {
+          const bytes = this.b64uBytes(value);
+          let parsed;
+          try {
+            parsed = bytes ? JSON.parse(bytes.toString('utf8')) : null;
+          } catch (e) {
+            log.debug("Caught in TokenMacaroon.parseCaveat(): " +
+                      ((e && e.message) || e));
+            // Not JSON; null is the refusal, and the caller names the caveat.
+            parsed = null;
+          }
+          const normal = access.normalise(parsed);
+          if (!normal.ok) {
+            log.debug("Leaving TokenMacaroon.parseCaveat(). Access is not a " +
+                      "valid access array.");
+            return null;
+          }
+          value = normal.access;
+          break;
         }
-      } else if (kind === 'flags' || kind === 'aud') {
-        value = value.split(kind === 'flags' ? ',' : ' ');
-      } else if (kind === 'act') {
-        const bytes = this.b64uBytes(value);
-        let parsed;
-        try {
-          parsed = bytes ? JSON.parse(bytes.toString('utf8')) : null;
-        } catch (e) {
-          log.debug("Caught in TokenMacaroon.parseCaveat(): " +
-                    ((e && e.message) || e));
-          // Not JSON; null is the refusal, and the caller names the caveat.
-          parsed = null;
-        }
-        const chain = parsed === null ? null : access.actorChain(parsed);
-        if (!chain || !chain.length) {
-          log.debug("Leaving TokenMacaroon.parseCaveat(). The actor chain " +
-                    "is not a chain.");
-          return null;
-        }
-        value = access.nestActors(chain);
-      } else if (kind === 'access') {
-        const bytes = this.b64uBytes(value);
-        let parsed;
-        try {
-          parsed = bytes ? JSON.parse(bytes.toString('utf8')) : null;
-        } catch (e) {
-          log.debug("Caught in TokenMacaroon.parseCaveat(): " +
-                    ((e && e.message) || e));
-          // Not JSON; null is the refusal, and the caller names the caveat.
-          parsed = null;
-        }
-        const normal = access.normalise(parsed);
-        if (!normal.ok) {
-          log.debug("Leaving TokenMacaroon.parseCaveat(). Access is not a " +
-                    "valid access array.");
-          return null;
-        }
-        value = normal.access;
       }
       log.debug("Leaving TokenMacaroon.parseCaveat(). kind=" + kind);
       return { kind: kind, value: value };
@@ -662,14 +675,19 @@ class TokenMacaroon {
           boundary = i;
         }
       }
-      if (parsed.kind === 'aud') {
-        lists.audience.push(parsed.value);
-      } else if (parsed.kind === 'access') {
-        lists.access.push(parsed.value);
-      } else if (parsed.kind === 'exp') {
-        lists.exps.push(parsed.value);
-      } else if (parsed.kind === 'nbf') {
-        lists.nbfs.push(parsed.value);
+      switch (parsed.kind) {
+        case 'aud':
+          lists.audience.push(parsed.value);
+          break;
+        case 'access':
+          lists.access.push(parsed.value);
+          break;
+        case 'exp':
+          lists.exps.push(parsed.value);
+          break;
+        case 'nbf':
+          lists.nbfs.push(parsed.value);
+          break;
       }
     }
     const missing = REQUIRED_ONCE.concat(['cnf', 'access']).filter(

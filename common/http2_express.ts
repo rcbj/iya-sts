@@ -82,7 +82,8 @@ const DEFAULT_PORT = { https: ':443', http: ':80' };
 
 // The most of a body an HTTP/2 response hands its stream at once: the size
 // of the chunks `request_pool.proxy()`'s pipe writes (#1725).
-const SLICE_BYTES = 64 * 1024;
+import CommonProperties = require('./properties');
+const SLICE_BYTES = CommonProperties.SLICE_BYTES;
 
 // Where a response keeps the slices still to be written, on the response.
 const PACING = Symbol('sts.http2.pacing');

@@ -1126,6 +1126,13 @@ as the parent's copies until #1280, and are bound like the rest since.
   unreachable until 2026-09-12, and two readers of `pki.crlLifetimeMinutes`
   floored a `min: 1` row at sixty. Let the row's `min`/`max` bound it and read the
   value directly.
+* **A fixed source constant lives on its subsystem's properties class.**
+  Each directory that has one owns a leaf `properties.ts` or `properties.js`
+  of static fields, requiring nothing. It is not a setting
+  (`common/config.js`) and not an error code (`common/error_codes.js`).
+  `0`, `1`, `-1`, a numeric radix, and a literal a source scan requires in
+  a particular file stay at the use. `admin-core/CLAUDE.md` argues that
+  directory's class.
 * **A behaviour that differs between development and product is a `common/mode.js`
   predicate at the call site, never a literal and never `mode.isProduct()`.** An
   audit on 2026-09-12 found roughly thirty development behaviours written as

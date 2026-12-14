@@ -52,8 +52,9 @@ const log = helpers.log;
 // A decoded structure: plain objects of the codec's shapes.
 type Json = any;
 
-const OID_TAG = 0x06;
-const BIT_STRING_TAG = 0x03;
+import KerberosProperties = require('./properties');
+const OID_TAG = KerberosProperties.OID_TAG;
+const BIT_STRING_TAG = KerberosProperties.BIT_STRING_TAG;
 
 /**
  * The wire format of PKINIT (RFC 4556 with RFC 8070's freshness token, RFC

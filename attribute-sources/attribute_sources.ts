@@ -81,12 +81,13 @@ const SOURCE_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 // A directory attribute name.
 const ATTRIBUTE = /^[A-Za-z][A-Za-z0-9-]{0,63}$/;
 // The most PEM a source's own CA chain may hold.
-const MAX_CA_TEXT = 65536;
+import AttributeSourcesProperties = require('./properties');
+const MAX_CA_TEXT = AttributeSourcesProperties.MAX_CA_TEXT;
 
 // THE BURST CACHE: what one lookup found for one person's key, for
 // CACHE_MS, per process. Several sign-ins in a moment are one query.
-const CACHE_MS = 30000;
-const CACHE_MAX = 2000;
+const CACHE_MS = AttributeSourcesProperties.CACHE_MS;
+const CACHE_MAX = AttributeSourcesProperties.CACHE_MAX;
 const lookups: Map<string, { at: number; row: Record<string, string[]> | null }>
   = new Map();
 

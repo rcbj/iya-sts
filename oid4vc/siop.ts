@@ -119,10 +119,11 @@ const ID_TOKEN_ALGS = stsCrypto.JWS_ASYMMETRIC_ALGS.slice();
 /**
  * How many self-issued subjects one person may enrol.
  */
-const MAX_SUBJECTS = 10;
+import Oid4vcProperties = require('./properties');
+const MAX_SUBJECTS = Oid4vcProperties.MAX_SUBJECTS;
 
 // Clock skew allowed on `exp` and on an `iat` in the future.
-const SKEW_S = 60;
+const SKEW_S = Oid4vcProperties.SKEW_S;
 
 // HOW A SUBJECT WAS ENROLLED (#693): proved by the person's wallet, or given
 // by an administrator's value.
@@ -172,7 +173,7 @@ const LOCATION_KINDS = ['web', 'app', 'dc_api', 'admin'];
 // 10.1.5's product tokens (`name` or `name/version`), never its comments,
 // printable ASCII only, at most this many characters. It is the wallet's
 // own say-so and is SHOWN, never trusted for anything.
-const REPORTED_NAME_MAX = 80;
+const REPORTED_NAME_MAX = Oid4vcProperties.REPORTED_NAME_MAX;
 const PRODUCT_TOKEN =
   /^[A-Za-z0-9!#$%&'*+.^_`|~-]+(\/[A-Za-z0-9!#$%&'*+.^_`|~-]+)?$/;
 
@@ -317,13 +318,17 @@ class Siop {
     const raw = String(given.value === undefined || given.value === null
       ? '' : given.value);
     let out = '';
-    if (kind === 'web') {
-      out = /^https?:\/\/[\x21-\x7e]+$/.test(raw) ? raw.slice(0, 2048) : '';
-    } else if (kind === 'app') {
-      out = Siop.reportedName(raw);
-    } else if (kind === 'dc_api') {
-      out = /^https?:\/\/[A-Za-z0-9.:\[\]-]+$/.test(raw) ? raw.slice(0, 256)
-                                                         : '';
+    switch (kind) {
+      case 'web':
+        out = /^https?:\/\/[\x21-\x7e]+$/.test(raw) ? raw.slice(0, 2048) : '';
+        break;
+      case 'app':
+        out = Siop.reportedName(raw);
+        break;
+      case 'dc_api':
+        out = /^https?:\/\/[A-Za-z0-9.:\[\]-]+$/.test(raw) ? raw.slice(0, 256)
+                                                           : '';
+        break;
     }
     helpers.log.debug("Leaving Siop.locationOf(). " + kind);
     return { kind: kind, value: out };

@@ -250,7 +250,8 @@ const NUDGE_TYP = 'pep-nudge+jwt';
  * refused within `xacml.pepNotifyTimeoutMs`; a minute is that and a clock
  * a little apart.
  */
-const NUDGE_LIFETIME_S = 60;
+import XacmlProperties = require('./properties');
+const NUDGE_LIFETIME_S = XacmlProperties.NUDGE_LIFETIME_S;
 
 /**
  * The algorithms the remote PEP verifies a nudge with (`jwt.rs`): RSA,
@@ -271,7 +272,7 @@ const UNSIGNED_CODE = 'STS-XACML-0353';
 /**
  * The most of a PEP's reply to a nudge that is read: 16 KiB.
  */
-const MAX_BODY_BYTES = 16 * 1024;
+const MAX_BODY_BYTES = XacmlProperties.MAX_BODY_BYTES;
 
 // THE OUTBOUND TRANSPORT SETTINGS, as `common/outbound_tls.ts` names a
 // family's (#171). KEPT, and still exported, for what reads its names — the

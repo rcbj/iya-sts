@@ -79,14 +79,15 @@ const CALLBACK = PATH + '/callback';
 // THE PROVIDERS ARE PAGED (#313's sweep): `ou=claimproviders` is a register
 // an operator adds to without a bound, so the page draws a page of it on
 // `?page=`, twenty at a time — the portal's other lists' size.
-const PER_PAGE = 20;
+import PortalProperties = require('./properties');
+const PER_PAGE = PortalProperties.PER_PAGE;
 
 /**
  * The cookie that binds a link to the browser that started it, and how long
  * it lives: the flow's own lifetime (`claims_providers.ts`'s FLOW_TTL_MS).
  */
 const BINDING_COOKIE = 'sts_claim_link';
-const BINDING_MAX_AGE_S = 600;
+const BINDING_MAX_AGE_S = PortalProperties.BINDING_MAX_AGE_S;
 
 interface PortalClaimSourcesDeps {
   log: { debug(message: string): void; info(message: string): void };

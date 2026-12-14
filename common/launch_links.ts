@@ -255,28 +255,35 @@ class LaunchLinks {
     // be on the listener the door answered on: the URL is built where that
     // application is advertised.
     let url = '';
-    if (protocol === 'saml2') {
-      const sp = first(Classes.SamlServiceProvider.fromEntry(fields)
-        .entityIds) || identifier;
-      url = helpers.rebaseTo(base, 'saml2') + '/saml2/unsolicited/' +
-        encodeURIComponent(sp) +
-        (there ? '?target=' + encodeURIComponent(there) : '') +
-        (fresh ? (there ? '&' : '?') + 'forceAuthn=true' : '');
-    } else if (protocol === 'saml11') {
-      const rp = first(Classes.SamlServiceProvider.fromEntry(fields)
-        .entityIds) || identifier;
-      url = helpers.rebaseTo(base, 'saml11') + '/saml11/sso/' +
-        encodeURIComponent(rp) +
-        '?providerId=' + encodeURIComponent(rp) +
-        (there ? '&TARGET=' + encodeURIComponent(there) : '') +
-        (fresh ? '&forceAuthn=true' : '');
-    } else if (protocol === 'wsfed') {
-      const realm = first(Classes.WsFederationRelyingParty.fromEntry(fields)
-        .realms) || identifier;
-      url = helpers.rebaseTo(base, 'ws-federation') + '/wsfed/initiate/' +
-        encodeURIComponent(realm) +
-        (there ? '?wctx=' + encodeURIComponent(there) : '') +
-        (fresh ? (there ? '&' : '?') + 'wfresh=0' : '');
+    switch (protocol) {
+      case 'saml2': {
+        const sp = first(Classes.SamlServiceProvider.fromEntry(fields)
+          .entityIds) || identifier;
+        url = helpers.rebaseTo(base, 'saml2') + '/saml2/unsolicited/' +
+          encodeURIComponent(sp) +
+          (there ? '?target=' + encodeURIComponent(there) : '') +
+          (fresh ? (there ? '&' : '?') + 'forceAuthn=true' : '');
+        break;
+      }
+      case 'saml11': {
+        const rp = first(Classes.SamlServiceProvider.fromEntry(fields)
+          .entityIds) || identifier;
+        url = helpers.rebaseTo(base, 'saml11') + '/saml11/sso/' +
+          encodeURIComponent(rp) +
+          '?providerId=' + encodeURIComponent(rp) +
+          (there ? '&TARGET=' + encodeURIComponent(there) : '') +
+          (fresh ? '&forceAuthn=true' : '');
+        break;
+      }
+      case 'wsfed': {
+        const realm = first(Classes.WsFederationRelyingParty.fromEntry(fields)
+          .realms) || identifier;
+        url = helpers.rebaseTo(base, 'ws-federation') + '/wsfed/initiate/' +
+          encodeURIComponent(realm) +
+          (there ? '?wctx=' + encodeURIComponent(there) : '') +
+          (fresh ? (there ? '&' : '?') + 'wfresh=0' : '');
+        break;
+      }
     }
     helpers.log.debug("Leaving LaunchLinks.endpointUrl().");
     return url;

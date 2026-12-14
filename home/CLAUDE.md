@@ -226,3 +226,14 @@ stays coherent:
 `tests/branding_surfaces.js` holds it: the default realm's shell without a
 theme and its view with the image, a realm's shell with the theme after the
 card and its view and card without the image.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`HomeProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

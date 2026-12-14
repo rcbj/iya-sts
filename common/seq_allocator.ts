@@ -94,7 +94,8 @@ const FALLBACK_BASE = Math.pow(2, 52);
 const ORIGIN_SPAN = Math.pow(2, 31);
 const ORIGIN_SLOTS = Math.pow(2, 20);
 // A window that never ends: a thousand years, in milliseconds.
-const FOREVER_MS = 1000 * 365 * 24 * 60 * 60 * 1000;
+import CommonProperties = require('./properties');
+const FOREVER_MS = CommonProperties.FOREVER_MS;
 // The scopes of the two counters, in `sts_cluster_windows`.
 const BLOCK_SCOPE = 'seq.block';
 const ORIGIN_SCOPE = 'seq.origin';

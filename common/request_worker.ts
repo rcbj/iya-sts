@@ -272,7 +272,8 @@ const START_TIMEOUT_MS = Math.max(5000,
 // is one that will not come up, and is reported as failed — ended and
 // replaced, as before.
 // ---------------------------------------------------------------------------
-const START_GIVE_UP_FACTOR = 4;
+import CommonProperties = require('./properties');
+const START_GIVE_UP_FACTOR = CommonProperties.START_GIVE_UP_FACTOR;
 
 // ---------------------------------------------------------------------------
 // THE RESPONSE THIS WORKER IS CURRENTLY WRITING (2026-09-09), AND THE ONE
@@ -310,7 +311,7 @@ const LDAP_DROP_HEADER = 'x-sts-ldap-drop';
 // anyway (#617): well inside the front process's 8 s drain
 // (`request_pool.js`, `stop()`), and a claim left behind only costs the
 // successor the wait it always had.
-const RELEASE_WAIT_MS = 2000;
+const RELEASE_WAIT_MS = CommonProperties.RELEASE_WAIT_MS;
 
 // The header the front process TELLS a hosted-surface worker on, at module
 // scope rather than beside the three in start() so that it can be exported and

@@ -121,7 +121,8 @@ interface Signer {
  * always the caller's decision. A library of static methods.
  */
 // ECMA-262's limit on a time value.
-const MAX_DATE_MS = 8.64e15;
+import OidfedProperties = require('./properties');
+const MAX_DATE_MS = OidfedProperties.MAX_DATE_MS;
 
 class EntityStatement {
   /**

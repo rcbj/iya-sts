@@ -145,7 +145,8 @@ interface KeyFacts {
 /**
  * How many certificates a path walk may pass before it is stopped as a loop.
  */
-const MAX_PATH = 8;
+import CommonProperties = require('./properties');
+const MAX_PATH = CommonProperties.MAX_PATH;
 
 // ---------------------------------------------------------------------------
 // The readable name of an extension, from the inspector's own NAME for

@@ -101,6 +101,7 @@
 import helpers = require('../common/helpers');
 import configDump = require('./config_dump');
 import CreateForms = require('./create_forms');
+import AdminCoreProperties = require('./properties');
 // The policy references a group may make (#1235, rule 3cx): a leaf.
 import PolicySelection = require('../common/policy_selection');
 import DomainClasses = require('../common/domain_classes');
@@ -358,17 +359,17 @@ const CHOOSER_HITS = WebKit.CHOOSER_HITS;
 /**
  * Rows per page when the query names none.
  */
-const DEFAULT_PER_PAGE = 50;
+const DEFAULT_PER_PAGE = AdminCoreProperties.DEFAULT_PER_PAGE;
 // A person's two lists of authentications on Directory → Users — How they
 // authenticated on the Overview tab and the Authentication attempts tab —
 // default to ten rows a page (rcbj, #1844, 2026-11-16).
-const USER_EVENTS_PER_PAGE = 10;
+const USER_EVENTS_PER_PAGE = AdminCoreProperties.USER_EVENTS_PER_PAGE;
 // HOW MANY OPEN VERIFICATIONS THE VERIFIER REQUEST TAB AND `GET
 // /admin-api/verifications` LIST (#587). A transaction lives for
 // oid4vp.presentationRequestTtlS and the store is bounded by
 // oid4vp.maxTransactions, so this is a page of the newest, not the store;
 // `total` says how many there are, and any one is `?state=` away.
-const VERIFICATIONS_SHOWN = 25;
+const VERIFICATIONS_SHOWN = AdminCoreProperties.VERIFICATIONS_SHOWN;
 
 // Rows per page for EVERY list on /admin/delegation, which is the one page here
 // that carries seven of them at once.
@@ -390,7 +391,7 @@ const VERIFICATIONS_SHOWN = 25;
 /**
  * Rows per page for every list on `/admin/delegation`.
  */
-const DELEGATION_PER_PAGE = 10;
+const DELEGATION_PER_PAGE = AdminCoreProperties.DELEGATION_PER_PAGE;
 
 // How many rows of a list a page will draw. A cap is needed — 5,000 token rows
 // is a page no browser enjoys — and what it hid is always stated underneath,
@@ -405,7 +406,7 @@ const DELEGATION_PER_PAGE = 10;
 /**
  * The most rows of a list a page draws.
  */
-const MAX_ROWS = 300;
+const MAX_ROWS = AdminCoreProperties.MAX_ROWS;
 
 // The credential choice, as four radios. A RADIO GROUP rather than a select for
 // once, because each option needs a paragraph beside it: what an operator is
@@ -532,7 +533,8 @@ const NOT_A_VIEW = ['format', 'notice', 'error'];
 /**
  * Rows per page for a list whose row is itself a table.
  */
-const DEFAULT_BLOCKS_PER_PAGE = 5;
+const DEFAULT_BLOCKS_PER_PAGE =
+  AdminCoreProperties.DEFAULT_BLOCKS_PER_PAGE;
 
 // Rows per page for every TABLE on a person's Sessions & tokens tab (rcbj,
 // 2026-11-16): a session's tokens, the tokens on ended sessions, the tokens
@@ -543,7 +545,8 @@ const DEFAULT_BLOCKS_PER_PAGE = 5;
 /**
  * Rows per page for each table on a person's Sessions & tokens tab.
  */
-const DEFAULT_ACTIVITY_PER_PAGE = 10;
+const DEFAULT_ACTIVITY_PER_PAGE =
+  AdminCoreProperties.DEFAULT_ACTIVITY_PER_PAGE;
 
 // ---------------------------------------------------------------------------
 // THE TWO PICTURES' KEYS, AS PROSE (#543 phase 2b). `delegationMapKey()` and
@@ -1007,7 +1010,7 @@ const populationHeld = new Map<string, any>();
 
 // How many of the newest sign-on sessions Monitoring → Metrics draws while
 // the session window is on (#820); the counts are the session index's.
-const METRICS_SESSION_ROWS = 100;
+const METRICS_SESSION_ROWS = AdminCoreProperties.METRICS_SESSION_ROWS;
 
 class AdminViews {
   /**
@@ -2867,18 +2870,23 @@ class AdminViews {
     };
     kinds.forEach((kind) => {
       const member: Record<string, any> = this.policyKindMember(kind);
-      if (kind.id === 'password') {
-        Object.assign(member, this.passwordPolicyExtras());
-      } else if (kind.id === 'authn') {
-        Object.assign(member, this.authnPolicyExtras(member));
-      } else if (kind.id === 'attributes') {
-        Object.assign(member, this.attributePolicyExtras(q));
-      } else if (kind.id === 'passkey') {
-        // THE LEARNED CLIENTS (#1112): a page of the realm's register,
-        // `clientsPage` and `clientsPer` its own paging, and the switch and
-        // thresholds it is read under. Lazily: the register is a library
-        // the composition root builds after this module.
-        member.clients = require('../common/passkey_clients').view(q);
+      switch (kind.id) {
+        case 'password':
+          Object.assign(member, this.passwordPolicyExtras());
+          break;
+        case 'authn':
+          Object.assign(member, this.authnPolicyExtras(member));
+          break;
+        case 'attributes':
+          Object.assign(member, this.attributePolicyExtras(q));
+          break;
+        case 'passkey':
+          // THE LEARNED CLIENTS (#1112): a page of the realm's register,
+          // `clientsPage` and `clientsPer` its own paging, and the switch and
+          // thresholds it is read under. Lazily: the register is a library
+          // the composition root builds after this module.
+          member.clients = require('../common/passkey_clients').view(q);
+          break;
       }
       out[kind.id] = member;
       const profiles = kind.module.list();
@@ -9066,15 +9074,19 @@ class AdminViews {
     }
     const described = config.describe(setting);
     const typed = Object.assign({}, row, { described: described });
-    if (described.type === 'bool') {
-      typed.type = 'boolean';
-    } else if (described.type === 'enum') {
-      typed.type = 'enum';
-      typed.choices = (described.enumValues || []).filter(function (one) {
-        return one !== '';
-      });
-    } else if (described.type === 'int') {
-      typed.type = 'int';
+    switch (described.type) {
+      case 'bool':
+        typed.type = 'boolean';
+        break;
+      case 'enum':
+        typed.type = 'enum';
+        typed.choices = (described.enumValues || []).filter(function (one) {
+          return one !== '';
+        });
+        break;
+      case 'int':
+        typed.type = 'int';
+        break;
     }
     log.debug("Leaving AdminViews.typedField().");
     return typed;

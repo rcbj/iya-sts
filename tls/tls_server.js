@@ -233,7 +233,8 @@ const TLS_IPS = config.value('tls.ips');
 // A truststore is a list of anchors, not a certificate store dump. The cap is
 // generous for any private PKI and stops a caller handing over a body that
 // costs more to parse than the handshakes it will be used for.
-const MAX_ANCHORS = 32;
+const TlsProperties = require('./properties');
+const MAX_ANCHORS = TlsProperties.MAX_ANCHORS;
 // The anchors of each listener's own trustAnchorsFile (#429), by path.
 const listenerFileCache = new Map();
 
@@ -3151,7 +3152,7 @@ async function reconcileWithHierarchy(options) {
 // `tls.serverCertificateRenewLeadDays` renews earlier than the third.
 // ===========================================================================
 const LISTENER_RENEW_JOB = 'tls.server-certificate-renew';
-const LISTENER_RENEW_EVERY_MS = 3600 * 1000;
+const LISTENER_RENEW_EVERY_MS = TlsProperties.LISTENER_RENEW_EVERY_MS;
 let lastListenerRenewal = null;
 
 // The lead `tls.serverCertificateRenewLeadDays` asks for, in milliseconds; 0
@@ -4275,13 +4276,13 @@ const SESSION_NAME = Symbol('sts.sessionServerName');
 const SESSION_SEEN = Symbol('sts.sessionNameSeen');
 // The same bounds `tls/client_hello.ts` uses: past either, the bytes are
 // handed to the TLS engine unread and the session is not resumed by ID.
-const SESSION_HELLO_LIMIT = 64 * 1024;
-const SESSION_HELLO_WAIT_MS = 10 * 1000;
+const SESSION_HELLO_LIMIT = TlsProperties.SESSION_HELLO_LIMIT;
+const SESSION_HELLO_WAIT_MS = TlsProperties.SESSION_HELLO_WAIT_MS;
 // The TLS 1.2 ticket names a listener remembers (#507): one per full TLS
 // 1.2 handshake, the oldest forgotten past this. Its own bound rather than
 // sessionCacheSize, because a size of 0 means "resume by ticket only" and
 // must not become "close every resumed TLS 1.2 connection".
-const TICKET_NAME_ENTRIES = 4096;
+const TICKET_NAME_ENTRIES = TlsProperties.TICKET_NAME_ENTRIES;
 // The replicated half (#507): a row per full TLS 1.2 handshake, aged out
 // at the listener's session lifetime, so a node that did not make a ticket
 // still knows the name it was made under. `tls.presentedChains`'s shape.
@@ -4291,11 +4292,11 @@ const ticketNamesShared = realms.sharedMap({
   scope: 'shared',
   expiresAt: realms.expiryField('until', 1)
 });
-const TICKET_NAME_SHARED_ENTRIES = 4096;
+const TICKET_NAME_SHARED_ENTRIES = TlsProperties.TICKET_NAME_SHARED_ENTRIES;
 // How many read barriers a resumed session with no record here is given
 // before it is judged, and the pause between them (2026-10-27).
-const TICKET_NAME_BARRIERS = 4;
-const TICKET_NAME_BARRIER_PAUSE_MS = 250;
+const TICKET_NAME_BARRIERS = TlsProperties.TICKET_NAME_BARRIERS;
+const TICKET_NAME_BARRIER_PAUSE_MS = TlsProperties.TICKET_NAME_BARRIER_PAUSE_MS;
 // Rule 3ap: the replicated half describes itself to /admin/caches; each
 // listener's own record is reported beside its session cache.
 cacheRegistry.register({

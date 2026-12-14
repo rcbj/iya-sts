@@ -225,7 +225,8 @@ interface Freshness {
  * SPSSODescriptor onto the application entry.
  */
 // A thousand years.
-const MAX_CACHE_DURATION_MS = 1000 * 365 * 24 * 3600 * 1000;
+import SamlProperties = require('./properties');
+const MAX_CACHE_DURATION_MS = SamlProperties.MAX_CACHE_DURATION_MS;
 
 class SpMetadata {
   // True only while a background consumption runs — `consume()` is
@@ -2458,7 +2459,7 @@ const mdqLookups = new Map<string, any>();
 // place, so the journal sees each change. Which realms have been logged as
 // refusing, and the hourly summary's count, stay per process: they decide
 // log lines, and each process logs its own.
-const MDQ_REFUSALS_MAX = 500;
+const MDQ_REFUSALS_MAX = SamlProperties.MDQ_REFUSALS_MAX;
 const mdqRefusals = realms.map({ persist: 'saml2.mdqRefusals' });
 const refusingRealms = new Set<string>();
 const refusalSummary: { at: number, since: number } = { at: 0, since: 0 };

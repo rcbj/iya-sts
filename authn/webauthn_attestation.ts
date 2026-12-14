@@ -148,12 +148,13 @@ const OID = {
 
 // Android Keymaster's constants (section 8.4).
 const KM_ORIGIN_GENERATED = 0;
-const KM_PURPOSE_SIGN = 2;
+import AuthnProperties = require('./properties');
+const KM_PURPOSE_SIGN = AuthnProperties.KM_PURPOSE_SIGN;
 
 // A SafetyNet response older than this, or this far in the future, is
 // refused: the specification defers to Google's documentation, which checks
 // `timestampMs` against the time of the request.
-const SAFETYNET_WINDOW_MS = 60 * 1000;
+const SAFETYNET_WINDOW_MS = AuthnProperties.SAFETYNET_WINDOW_MS;
 
 // The FIDO certification levels in order (MDS3 section 3.1.4.1); the retired
 // FIDO_CERTIFIED counts as L1.

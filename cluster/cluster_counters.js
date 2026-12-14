@@ -247,7 +247,8 @@ function advance(opts) {
 // takers one sequence is expected to meet. The repository revision meets at
 // most one per process (a realm's reconciles are a queue, and a claim admits
 // one process per change).
-const NEXT_ATTEMPTS = 256;
+const ClusterProperties = require('./properties');
+const NEXT_ATTEMPTS = ClusterProperties.NEXT_ATTEMPTS;
 
 /**
  * Takes the next number of a shared monotonic sequence: one above the highest
@@ -349,7 +350,7 @@ function highest(opts) {
 // buckets and says so; see there). A row is swept once its window has passed,
 // once a minute, by the scheduler job cluster.rate-window-purge (#49 P5).
 // ===========================================================================
-const WINDOW_PURGE_INTERVAL_MS = 60 * 1000;
+const WINDOW_PURGE_INTERVAL_MS = ClusterProperties.WINDOW_PURGE_INTERVAL_MS;
 // The sweep's scheduler job (#49 P5): see ensureWindowPurgeJob().
 const WINDOW_PURGE_JOB = 'cluster.rate-window-purge';
 let windowJobRegistered = false;

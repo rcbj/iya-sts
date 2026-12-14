@@ -30,14 +30,15 @@ const log = bunyan.createLogger({ name: 'sts-session-window' });
 const HANDLE = 'authn.sessions';
 const NAME_LABEL = 'minted-key';
 const TOMBSTONE = '$tombstone$1';
-const NEGATIVE_CAP = 1024;
-const NEGATIVE_MS = 60000;
-const PAGE = 200;
+import AuthnProperties = require('./properties');
+const NEGATIVE_CAP = AuthnProperties.NEGATIVE_CAP;
+const NEGATIVE_MS = AuthnProperties.NEGATIVE_MS;
+const PAGE = AuthnProperties.PAGE;
 // How long a realm's count may answer an admission that is far from the cap
 // (#754), and how far "far" is: the larger of these two.
-const COUNT_FRESH_MS = 10000;
-const COUNT_MARGIN_MIN = 1000;
-const COUNT_MARGIN_SHARE = 0.01;
+const COUNT_FRESH_MS = AuthnProperties.COUNT_FRESH_MS;
+const COUNT_MARGIN_MIN = AuthnProperties.COUNT_MARGIN_MIN;
+const COUNT_MARGIN_SHARE = AuthnProperties.COUNT_MARGIN_SHARE;
 
 const NOT_ENABLED = 'authn.sessionWindow cannot be on: minted persistence ' +
   'is not enabled.';

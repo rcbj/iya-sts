@@ -202,31 +202,38 @@ class ProtoWire {
       at = key.next;
       const no = Number(key.value >> BigInt(3));
       const wire = Number(key.value & BigInt(7));
-      if (wire === 0) {
-        const v = ProtoWire.varint(buf, at);
-        at = v.next;
-        out.push({ no: no, wire: wire, int: v.value });
-      } else if (wire === 2) {
-        const len = ProtoWire.varint(buf, at);
-        const end = len.next + Number(len.value);
-        if (end > buf.length) {
-          helpers.log.debug("Leaving ProtoWire.fields(). Truncated.");
-          // error-code: none — a parse failure, refused by the caller
-          throw new Error('a truncated length-delimited field');
+      switch (wire) {
+        case 0: {
+          const v = ProtoWire.varint(buf, at);
+          at = v.next;
+          out.push({ no: no, wire: wire, int: v.value });
+          break;
         }
-        out.push({ no: no, wire: wire, bytes: buf.subarray(len.next, end) });
-        at = end;
-      } else if (wire === 1 || wire === 5) {
-        at += wire === 1 ? 8 : 4;
-        if (at > buf.length) {
-          helpers.log.debug("Leaving ProtoWire.fields(). Truncated.");
-          // error-code: none — a parse failure, refused by the caller
-          throw new Error('a truncated fixed-width field');
+        case 2: {
+          const len = ProtoWire.varint(buf, at);
+          const end = len.next + Number(len.value);
+          if (end > buf.length) {
+            helpers.log.debug("Leaving ProtoWire.fields(). Truncated.");
+            // error-code: none — a parse failure, refused by the caller
+            throw new Error('a truncated length-delimited field');
+          }
+          out.push({ no: no, wire: wire, bytes: buf.subarray(len.next, end) });
+          at = end;
+          break;
         }
-      } else {
-        helpers.log.debug("Leaving ProtoWire.fields(). Wire type.");
-        // error-code: none — a parse failure, refused by the caller
-        throw new Error('an unsupported wire type ' + wire);
+        case 1:
+        case 5:
+          at += wire === 1 ? 8 : 4;
+          if (at > buf.length) {
+            helpers.log.debug("Leaving ProtoWire.fields(). Truncated.");
+            // error-code: none — a parse failure, refused by the caller
+            throw new Error('a truncated fixed-width field');
+          }
+          break;
+        default:
+          helpers.log.debug("Leaving ProtoWire.fields(). Wire type.");
+          // error-code: none — a parse failure, refused by the caller
+          throw new Error('an unsupported wire type ' + wire);
       }
     }
     helpers.log.debug("Leaving ProtoWire.fields(). " + out.length);

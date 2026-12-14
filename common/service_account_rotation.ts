@@ -123,12 +123,13 @@ const CLEANUP_JOB = 'service-accounts.previous-cleanup';
  */
 const CLAIM_SCOPE = 'service-accounts.rotate';
 
-const HOUR_MS = 60 * 60 * 1000;
+import CommonProperties = require('./properties');
+const HOUR_MS = CommonProperties.HOUR_MS;
 
 // How long one rotation's claim is held: long enough for a push to a slow
 // secrets manager, short enough that a node that died mid-rotation does not
 // hold an account for long.
-const CLAIM_TTL_MS = 5 * 60 * 1000;
+const CLAIM_TTL_MS = CommonProperties.CLAIM_TTL_MS;
 
 interface RotationDeps {
   log: typeof helpers.log;

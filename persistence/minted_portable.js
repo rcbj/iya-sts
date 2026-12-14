@@ -100,7 +100,9 @@ const log = require('bunyan').createLogger({
 });
 
 // The change rows one INSERT carries: the driver's CHANGE_ROWS_PER_STATEMENT.
-const CHANGE_ROWS_PER_STATEMENT = 5000;
+const PersistenceProperties = require('./properties');
+const CHANGE_ROWS_PER_STATEMENT =
+  PersistenceProperties.CHANGE_ROWS_PER_STATEMENT;
 
 // THE ROWS ONE STATEMENT OF A FLUSH CARRIES (#677, 2026-11-05). A journal has
 // no size: one Global logout of a person holding 3789 tokens made a flush of
@@ -110,11 +112,11 @@ const CHANGE_ROWS_PER_STATEMENT = 5000;
 // then on, every one a 503, on a `cluster-portable` run. A key list nests in
 // the parser and an INSERT's parameters stop at 65535, so every list is cut
 // here, inside the one transaction: what commits is still all of it or none.
-const KEYS_PER_STATEMENT = 500;
+const KEYS_PER_STATEMENT = PersistenceProperties.KEYS_PER_STATEMENT;
 
 // How many times an "insert or nothing" that met another flush's row is
 // asked again when that row has gone by the time it is locked.
-const RACE_RETRIES = 3;
+const RACE_RETRIES = PersistenceProperties.RACE_RETRIES;
 
 // The bounded columns a flush writes, by table, as `mariadb/schema.sql`
 // sizes them (characters). PostgreSQL's are `text`.

@@ -70,7 +70,8 @@ interface PortalMailDeps {
 // WHAT WAS SENT, A PAGE AT A TIME (#313's sweep): the outbox keeps every
 // message to this person until its retention, and the page drew the newest
 // twenty and silently stopped there. It pages on `sentPage`, twenty a page.
-const SENT_PER_PAGE = 20;
+import PortalProperties = require('./properties');
+const SENT_PER_PAGE = PortalProperties.SENT_PER_PAGE;
 
 const EMAIL_QUERY = ModelZod.query('account', 'getEmail');
 
@@ -206,26 +207,32 @@ class PortalMail {
     const t = ctx.translatorFor(username);
     const minutes = Number(ctx.config.value('mail.verificationTtlMinutes'));
     let out = '';
-    if (body.action === 'verify') {
-      const person = mail.recipient(username) || { address: '' };
-      out = result.verified
-        ? t.text('portalMail.done.alreadyVerified',
-                 { address: person.address })
-        : t.text('portalMail.done.verifySent',
-                 { address: person.address, minutes: minutes });
-    } else if (body.action === 'change') {
-      const person = mail.recipient(username) || { address: '' };
-      const wanted = String(body.address || '').trim();
-      out = person.address
-        ? t.text('portalMail.done.changeSent',
-                 { address: wanted, minutes: minutes,
-                   current: person.address })
-        : t.text('portalMail.done.changeSentUnset',
-                 { address: wanted, minutes: minutes });
-    } else if (body.action === 'preferences') {
-      out = saysYes(body.notification)
-        ? t.text('portalMail.done.notificationsOn')
-        : t.text('portalMail.done.notificationsOff');
+    switch (body.action) {
+      case 'verify': {
+        const person = mail.recipient(username) || { address: '' };
+        out = result.verified
+          ? t.text('portalMail.done.alreadyVerified',
+                   { address: person.address })
+          : t.text('portalMail.done.verifySent',
+                   { address: person.address, minutes: minutes });
+        break;
+      }
+      case 'change': {
+        const person = mail.recipient(username) || { address: '' };
+        const wanted = String(body.address || '').trim();
+        out = person.address
+          ? t.text('portalMail.done.changeSent',
+                   { address: wanted, minutes: minutes,
+                     current: person.address })
+          : t.text('portalMail.done.changeSentUnset',
+                   { address: wanted, minutes: minutes });
+        break;
+      }
+      case 'preferences':
+        out = saysYes(body.notification)
+          ? t.text('portalMail.done.notificationsOn')
+          : t.text('portalMail.done.notificationsOff');
+        break;
     }
     log.debug("Leaving PortalMail.doneText().");
     return out || result.message || t.text('portalMail.done.done');

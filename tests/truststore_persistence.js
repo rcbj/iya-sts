@@ -195,19 +195,25 @@ async function child(phase, pemA, pemB) {
       return a.fingerprint256 === fp;
     })[0] || null;
   };
-  if (phase === 'add') {
-    const result = tls.truststore.add(pemA, { actor: 'tester' });
-    report.added = result.added;
-    report.persisted = (held(pemA) || {}).persisted === true;
-  } else if (phase === 'restart') {
-    const back = held(pemA);
-    report.restored = !!back;
-    report.source = back ? back.source : '';
-    report.persisted = back ? back.persisted : false;
-    const fp = back ? back.fingerprint256 : '';
-    report.removed = fp ? tls.truststore.remove(fp).removed : 0;
-  } else if (phase === 'after-remove') {
-    report.stillAbsent = !held(pemA);
+  switch (phase) {
+    case 'add': {
+      const result = tls.truststore.add(pemA, { actor: 'tester' });
+      report.added = result.added;
+      report.persisted = (held(pemA) || {}).persisted === true;
+      break;
+    }
+    case 'restart': {
+      const back = held(pemA);
+      report.restored = !!back;
+      report.source = back ? back.source : '';
+      report.persisted = back ? back.persisted : false;
+      const fp = back ? back.fingerprint256 : '';
+      report.removed = fp ? tls.truststore.remove(fp).removed : 0;
+      break;
+    }
+    case 'after-remove':
+      report.stillAbsent = !held(pemA);
+      break;
   }
   await persistence.flush();
   persistence.stop();

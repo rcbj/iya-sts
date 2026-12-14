@@ -141,7 +141,8 @@ const ENTITIES = ['admin', 'user', 'policy', 'system'];
 // How many grants one process remembers having announced, per realm. A grant
 // forgotten to the cap and revoked again is announced again, which a
 // receiver is told to be idempotent about (CAEP section 3.1).
-const ANNOUNCED_CAP = 5000;
+import OauthOidcProperties = require('./properties');
+const ANNOUNCED_CAP = OauthOidcProperties.ANNOUNCED_CAP;
 
 /**
  * Announces an OAuth grant's revocation as a CAEP `session-revoked` about the

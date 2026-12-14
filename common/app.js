@@ -1499,13 +1499,18 @@ const BODY_REFUSALS = {
 app.use(function (err, req, res, next) {
   const type = String((err && err.type) || '');
   let code = 'STS-HTTP-0014';
-  if (type === 'entity.too.large') {
-    code = 'STS-HTTP-0004';
-  } else if (type === 'charset.unsupported' ||
-             type === 'encoding.unsupported') {
-    code = 'STS-HTTP-0012';
-  } else if (type === 'request.aborted' || type === 'request.size.invalid') {
-    code = 'STS-HTTP-0013';
+  switch (type) {
+    case 'entity.too.large':
+      code = 'STS-HTTP-0004';
+      break;
+    case 'charset.unsupported':
+    case 'encoding.unsupported':
+      code = 'STS-HTTP-0012';
+      break;
+    case 'request.aborted':
+    case 'request.size.invalid':
+      code = 'STS-HTTP-0013';
+      break;
   }
   audit.failure(code, {
     protocol: 'HTTP', channel: 'http',

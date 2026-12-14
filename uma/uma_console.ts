@@ -92,7 +92,8 @@ const OWNER_ACTIONS = ['owner-share', 'owner-unshare', 'owner-approve',
   'owner-refuse'];
 
 // How long a value from a query may be before it is not read at all.
-const QUERY_MAX = 512;
+import UmaProperties = require('./properties');
+const QUERY_MAX = UmaProperties.QUERY_MAX;
 
 /**
  * The view model and the actions of Protocols -> UMA and its operations.

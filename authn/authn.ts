@@ -448,7 +448,8 @@ const SESSION_COOKIE = 'sts_session';
 // by `sessionEnded()` — the ONE place the question *is this session over* is
 // answered — every time a session is looked up and on every sweep.
 // ---------------------------------------------------------------------------
-const SESSION_TTL_MS = 60 * 60 * 1000;
+import AuthnProperties = require('./properties');
+const SESSION_TTL_MS = AuthnProperties.SESSION_TTL_MS;
 
 // ---------------------------------------------------------------------------
 // THE ONE NAME AN UNAUTHENTICATED SESSION EVER CARRIES (2026-09-05).
@@ -477,7 +478,7 @@ const ANONYMOUS_USERNAME = 'anonymous';
 // started again. `authn.pendingTtlS` since 2026-09-12 — this is its default,
 // and `common/oidc_rp.ts`'s flow reads the same setting, because the two were
 // "deliberately the same" as two literals.
-const AUTHN_TTL_MS = 10 * 60 * 1000;
+const AUTHN_TTL_MS = AuthnProperties.AUTHN_TTL_MS;
 
 // PER TRUST REALM. `realms.map()` is a Map that holds a separate one for each
 // realm and hands out the ambient realm's — so every reader below is
@@ -794,7 +795,7 @@ const pendingPasswordChange = realms.map({
   expiresAt: realms.expiryField('expires', 1) });
 // How long a second-factor step waits. `authn.mfaStepTtlS` since 2026-09-12;
 // this is its default.
-const MFA_TTL_MS = 5 * 60 * 1000;
+const MFA_TTL_MS = AuthnProperties.MFA_TTL_MS;
 
 // ---------------------------------------------------------------------------
 // WHERE AN ARRIVAL SESSION IS ACTUALLY STARTED: a middleware over the protocol
@@ -1025,7 +1026,7 @@ const SESSION_EXPIRY_JOB = 'authn.session-expiry';
 const SESSION_SWEEP_SETTING = 'authn.sessionSweepS';
 // Sessions walked, read through the window, or ended between two turns of
 // the event loop in the sliced sweep (#704; sweepExpiredSessionsInSlices()).
-const SESSION_SWEEP_SLICE = 500;
+const SESSION_SWEEP_SLICE = AuthnProperties.SESSION_SWEEP_SLICE;
 // The account sets' clean-up job (#561).
 const ACCOUNT_SET_EXPIRY_JOB = 'authn.account-set-expiry';
 
@@ -1062,13 +1063,13 @@ const ACCOUNT_SET_EXPIRY_JOB = 'authn.account-set-expiry';
 // be LOST. A duplicate `session-revoked` costs a receiver an idempotent
 // repeat; a missing one leaves a receiver trusting a session that ended.
 // ---------------------------------------------------------------------------
-const SESSION_END_CLAIM_TTL_MS = 60 * 60 * 1000;
+const SESSION_END_CLAIM_TTL_MS = AuthnProperties.SESSION_END_CLAIM_TTL_MS;
 
 // A claim that REJECTS (rather than answering) is asked again this many times
 // in all, the pause growing by this much each time (#242). See
 // sessionEndOnce().
-const SESSION_END_CLAIM_ATTEMPTS = 3;
-const SESSION_END_CLAIM_RETRY_MS = 250;
+const SESSION_END_CLAIM_ATTEMPTS = AuthnProperties.SESSION_END_CLAIM_ATTEMPTS;
+const SESSION_END_CLAIM_RETRY_MS = AuthnProperties.SESSION_END_CLAIM_RETRY_MS;
 
 // Session ends waiting on that claim in this process (#232).
 let endReportsPending = 0;
@@ -1085,7 +1086,7 @@ const INITIATING_ENTITIES = ['admin', 'user', 'policy', 'system'];
  * How many authentication events a session keeps: the first, and the most
  * recent after it.
  */
-const MAX_SESSION_EVENTS = 20;
+const MAX_SESSION_EVENTS = AuthnProperties.MAX_SESSION_EVENTS;
 // HOW MANY OF A BATCH'S SESSION READS ARE OUT AT ONCE (#1951, #780's
 // follow-up). `accountSessionsKeptAsync()` read every session a batch of
 // account sets lists with one Promise.all, so a batch of sets listing a few
@@ -1093,7 +1094,8 @@ const MAX_SESSION_EVENTS = 20;
 // once — and that pool also serves every request beside the job. Four, as
 // the directory window asks a long list's pages (`PAGES_AT_ONCE`): enough
 // to overlap round trips, and a bound that leaves the pool to the requests.
-const ACCOUNT_SESSION_READS_AT_ONCE = 4;
+const ACCOUNT_SESSION_READS_AT_ONCE =
+  AuthnProperties.ACCOUNT_SESSION_READS_AT_ONCE;
 
 // The screen itself. Unchanged from the one that used to be rendered inside the
 // authorization endpoint, in everything a person or a test can see: the same
@@ -14424,32 +14426,41 @@ class Authn {
     // An emailed factor's first message is sent first, as it always was,
     // and a message that could not be sent is said on its page.
     const self = this;
-    if (factor === 'email-code' || factor === 'email-link') {
-      const path = factor === 'email-code' ? EMAIL_CODE_PATH : EMAIL_LINK_PATH;
-      Promise.resolve(this.emailDoor().armSecondFactor(req, res, mfaId))
-        .catch(function (e) {
-          log.debug("Caught in Authn.beginSecondFactorAfterWallet(): " +
-                    ((e && e.message) || e));
-          // The page says nothing was sent, and offers the other factors.
-          return null;
-        })
-        .then(function () {
-          self.stepAnswer(res, 'mfa', factor, mfaId, path, 'mfa');
-        });
-    } else if (factor === 'totp') {
-      this.stepAnswer(res, 'mfa', 'totp', mfaId, TOTP_PATH, 'mfa');
-    } else if (factor === 'webauthn') {
-      // THE CEREMONY THIS STEP WAS MINTED FOR (#574): drawn by the passkey
-      // page, as the sign-in screen's is (#571).
-      const minted = pendingMfa.get(mfaId);
-      if (minted) {
-        minted.atSignIn = true;
-        pendingMfa.set(mfaId, minted);
+    switch (factor) {
+      case 'email-code':
+      case 'email-link': {
+        const path = factor === 'email-code' ? EMAIL_CODE_PATH :
+          EMAIL_LINK_PATH;
+        Promise.resolve(this.emailDoor().armSecondFactor(req, res, mfaId))
+          .catch(function (e) {
+            log.debug("Caught in Authn.beginSecondFactorAfterWallet(): " +
+                      ((e && e.message) || e));
+            // The page says nothing was sent, and offers the other factors.
+            return null;
+          })
+          .then(function () {
+            self.stepAnswer(res, 'mfa', factor, mfaId, path, 'mfa');
+          });
+        break;
       }
-      this.stepAnswer(res, 'mfa', 'webauthn', mfaId, WEBAUTHN_PATH, 'mfa');
-    } else {
-      this.stepAnswer(res, 'mfa', 'password', mfaId, PASSWORD_FACTOR_PATH,
-                      'mfa');
+      case 'totp':
+        this.stepAnswer(res, 'mfa', 'totp', mfaId, TOTP_PATH, 'mfa');
+        break;
+      case 'webauthn': {
+        // THE CEREMONY THIS STEP WAS MINTED FOR (#574): drawn by the passkey
+        // page, as the sign-in screen's is (#571).
+        const minted = pendingMfa.get(mfaId);
+        if (minted) {
+          minted.atSignIn = true;
+          pendingMfa.set(mfaId, minted);
+        }
+        this.stepAnswer(res, 'mfa', 'webauthn', mfaId, WEBAUTHN_PATH, 'mfa');
+        break;
+      }
+      default:
+        this.stepAnswer(res, 'mfa', 'password', mfaId, PASSWORD_FACTOR_PATH,
+                        'mfa');
+        break;
     }
     void base;
     log.debug("Leaving Authn.beginSecondFactorAfterWallet(). " + factor + ".");
@@ -14582,62 +14593,69 @@ class Authn {
       return { problem: { code: 'STS-AUTHN-0638',
         why: Sentence.say('refusals.authn.codeNotAfterPasskey') } };
     }
-    if (page === 'totp') {
-      const demanded = this.keyDemandProblem(step, 'a one-time code');
-      if (demanded) {
-        log.debug("Leaving Authn.stepProblem(). A key was demanded.");
-        return { problem: demanded };
+    switch (page) {
+      case 'totp': {
+        const demanded = this.keyDemandProblem(step, 'a one-time code');
+        if (demanded) {
+          log.debug("Leaving Authn.stepProblem(). A key was demanded.");
+          return { problem: demanded };
+        }
+        // Either kind of one-time code answers this step (#1955 P4).
+        if (!credentials.mechanismsFor(step.username).oneTimeCode) {
+          log.info('authn: a one-time code screen was asked for "' +
+                   step.username + '", who has no authenticator enrolled. ' +
+                   'Refused.');
+          log.debug("Leaving Authn.stepProblem(). Nothing is enrolled.");
+          return { problem: { code: 'STS-AUTHN-0076',
+            why: Sentence.say('refusals.authn.noAuthenticatorApp') } };
+        }
+        break;
       }
-      // Either kind of one-time code answers this step (#1955 P4).
-      if (!credentials.mechanismsFor(step.username).oneTimeCode) {
-        log.info('authn: a one-time code screen was asked for "' +
-                 step.username + '", who has no authenticator enrolled. ' +
-                 'Refused.');
-        log.debug("Leaving Authn.stepProblem(). Nothing is enrolled.");
-        return { problem: { code: 'STS-AUTHN-0076',
-          why: Sentence.say('refusals.authn.noAuthenticatorApp') } };
+      case 'backup-code': {
+        const held = credentials.mechanismsFor(step.username).backupCodes;
+        if (!held || !held.remaining) {
+          log.info('authn: a recovery code screen was asked for "' +
+                   step.username + '", who has ' + ((held && held.total)
+                     ? 'spent every code in their set' : 'no recovery codes') +
+                   '. Refused.');
+          log.debug("Leaving Authn.stepProblem(). Nothing left to present.");
+          return { problem: (held && held.total)
+            ? { code: 'STS-AUTHN-0088',
+                why: Sentence.say('refusals.authn.recoveryCodesSpent') }
+            : { code: 'STS-AUTHN-0087',
+                why: Sentence.say('refusals.authn.noRecoveryCodes') } };
+        }
+        break;
       }
-    } else if (page === 'backup-code') {
-      const held = credentials.mechanismsFor(step.username).backupCodes;
-      if (!held || !held.remaining) {
-        log.info('authn: a recovery code screen was asked for "' +
-                 step.username + '", who has ' + ((held && held.total)
-                   ? 'spent every code in their set' : 'no recovery codes') +
-                 '. Refused.');
-        log.debug("Leaving Authn.stepProblem(). Nothing left to present.");
-        return { problem: (held && held.total)
-          ? { code: 'STS-AUTHN-0088',
-              why: Sentence.say('refusals.authn.recoveryCodesSpent') }
-          : { code: 'STS-AUTHN-0087',
-              why: Sentence.say('refusals.authn.noRecoveryCodes') } };
-      }
-    } else if (page === 'webauthn') {
-      // THE KEYS OF THE STEP'S ROLE (#534): a passwordless step is drawn for
-      // somebody holding a PRIMARY key, a second-factor step for somebody
-      // holding an mfa key — EXCEPT THE ENROLMENT CEREMONY THE SCREEN (or
-      // the set-up step) MINTED THIS STEP FOR (#571, `step.atSignIn`). A
-      // hand-made address must not draw an enrolment for somebody whose
-      // account is configured for another factor: register a fresh key,
-      // skip the configured factor — the bypass `/authn/mfa-setup` refuses.
-      const held = step.passwordless
-        ? credentials.mechanismsFor(step.username).primaryKeys
-        : credentials.mechanismsFor(step.username).mfaKeys;
-      // A POST-LOGIN UPGRADE (#1100) WHOSE PENDING UPGRADE IS GONE — it
-      // expired, or another tab began one — has no ceremony to draw.
-      const upgrade = step.upgradeId
-        ? credentials.pendingKeyUpgradeFor(step.username) : null;
-      if (step.upgradeId && !(upgrade && upgrade.id === step.upgradeId)) {
-        log.debug("Leaving Authn.stepProblem(). The upgrade is gone.");
-        return { problem: { code: 'STS-AUTHN-0454',
-          why: Sentence.say('refusals.authn.upgradeExpired') } };
-      }
-      if (held < 1 && !(step.atSignIn && step.factor === 'webauthn')) {
-        log.info('authn: a security-key screen was asked for "' +
-                 step.username + '", who holds no key marked as a second ' +
-                 'factor. Refused.');
-        log.debug("Leaving Authn.stepProblem(). No key is enrolled.");
-        return { problem: { code: 'STS-AUTHN-0025',
-          why: Sentence.say('refusals.authn.noSecondFactorPasskey') } };
+      case 'webauthn': {
+        // THE KEYS OF THE STEP'S ROLE (#534): a passwordless step is drawn for
+        // somebody holding a PRIMARY key, a second-factor step for somebody
+        // holding an mfa key — EXCEPT THE ENROLMENT CEREMONY THE SCREEN (or
+        // the set-up step) MINTED THIS STEP FOR (#571, `step.atSignIn`). A
+        // hand-made address must not draw an enrolment for somebody whose
+        // account is configured for another factor: register a fresh key,
+        // skip the configured factor — the bypass `/authn/mfa-setup` refuses.
+        const held = step.passwordless
+          ? credentials.mechanismsFor(step.username).primaryKeys
+          : credentials.mechanismsFor(step.username).mfaKeys;
+        // A POST-LOGIN UPGRADE (#1100) WHOSE PENDING UPGRADE IS GONE — it
+        // expired, or another tab began one — has no ceremony to draw.
+        const upgrade = step.upgradeId
+          ? credentials.pendingKeyUpgradeFor(step.username) : null;
+        if (step.upgradeId && !(upgrade && upgrade.id === step.upgradeId)) {
+          log.debug("Leaving Authn.stepProblem(). The upgrade is gone.");
+          return { problem: { code: 'STS-AUTHN-0454',
+            why: Sentence.say('refusals.authn.upgradeExpired') } };
+        }
+        if (held < 1 && !(step.atSignIn && step.factor === 'webauthn')) {
+          log.info('authn: a security-key screen was asked for "' +
+                   step.username + '", who holds no key marked as a second ' +
+                   'factor. Refused.');
+          log.debug("Leaving Authn.stepProblem(). No key is enrolled.");
+          return { problem: { code: 'STS-AUTHN-0025',
+            why: Sentence.say('refusals.authn.noSecondFactorPasskey') } };
+        }
+        break;
       }
     }
     log.debug("Leaving Authn.stepProblem(). Drawn for " + step.username +
@@ -14706,119 +14724,132 @@ class Authn {
                         // WHO IS ASKING (#1300), as on the screen.
                         clientDisplay: this.clientDisplay(step.authn &&
                                                    step.authn.application) };
-    if (page === 'totp') {
-      // What the AUTHENTICATOR was told, off the person's own enrolment, so
-      // the field asks for the right number of digits.
-      const held = credentials.mechanismsFor(step.username);
-      const detail = held.totpDetail;
-      // An HOTP token's digits where it is the only kind held; where both
-      // are, the field takes the longer of the two (#1955 P4).
-      const token = held.hotpDetail;
-      const digits = Math.max((detail && detail.digits) || 0,
-                              (token && token.digits) || 0) || 6;
-      view.totp = { digits: digits,
-                    period: (detail && detail.period) || 30,
-                    // An HOTP token is held, so the page offers its
-                    // two-code resynchronisation (the #1955 review).
-                    hotp: !!token };
-    } else if (page === 'password') {
-      view.amr = this.firstAmrOf(step).concat(['pwd']);
-    } else if (page === 'backup-code') {
-      // The COUNT and never the codes, off the store rather than the step:
-      // a code may have been spent since the step was minted. WHICH
-      // MECHANISM it stands in for, as a kind (#539: a phrase dropped into a
-      // sentence does not decline in most of the page's languages).
-      // NO COUNTS ON A PASSWORDLESS STEP (ASVS 5.0.0 6.3.8): they would
-      // tell whoever typed a name whether its person holds codes.
-      const status = (!step.passwordless &&
-                      credentials.mechanismsFor(step.username).backupCodes) ||
-                     { remaining: 0, total: 0 };
-      const factor = String(step.factor || '');
-      view.backup = {
-        factor: factor === 'webauthn' ? 'passkey'
-          : (factor.indexOf('email-') === 0
-            ? (factor === 'email-code' ? 'code' : 'link') : 'app'),
-        back: ['webauthn', 'email-code', 'email-link'].indexOf(factor) >= 0
-          ? factor : 'totp',
-        remaining: Number(status.remaining) || 0,
-        total: Number(status.total) || 0,
-        low: status.remaining > 0 && status.remaining <= 3 };
-    } else if (page === 'webauthn') {
-      const facts = this.webauthnFacts(base, String(mfaId), step, key);
-      delete facts.ceremony;
-      view.webauthn = facts;
-    } else if (page === 'setup') {
-      view.setup = this.mfaSetupFacts(base, step);
-    } else if (page === 'roles') {
-      // WHAT MAY BE CHOSEN (#1072): the step's own offer — each role's
-      // name, the label people read, its description and how it is chosen;
-      // never its policy, and never a role that was not offered.
-      const r = step.roles || {};
-      view.roles = {
-        required: r.required === true,
-        offered: (r.offered || []).map(function (one: any) {
-          return { name: String(one.name),
-                   label: String(one.displayName || one.localName ||
-                                 one.name),
-                   description: String(one.description || ''),
-                   required: one.selection === 'required',
-                   exclusiveGroup: String(one.exclusiveGroup || '') };
-        }) };
-    } else if (page === 'post-login') {
-      // WHAT IS ASKED (#1096), as facts: the activity, why, and
-      // whether Skip is offered and for how long.
-      const due = step.postLogin || {};
-      view.postLogin = {
-        activity: String(due.activity || ''),
-        reason: String(due.reason || ''), required: due.required === true,
-        canSkip: due.required !== true,
-        // HOW (#1100): `upgrade`, `alongside` or `register`; `separate`
-        // where an alongside passkey has to be made on another
-        // authenticator (one lane: the one holding the classical passkey is
-        // excluded, so it cannot make a second under the same handle).
-        method: String(due.method || ''),
-        // THE LAST CEREMONY THAT DID NOT COMPLETE (#1105): its error name.
-        failed: due.failed ? String(due.failed.error || 'Error') : '',
-        separate: due.method === 'alongside' &&
-                  this.deps.postLogin.lane('alongside') === 'primary',
-        snoozeDays: Number(due.snoozeDays) || 0,
-        deadline: Number(due.deadline) > 0
-          ? new Date(Number(due.deadline)).toISOString() : '' };
-      // THE MAIL-ENCRYPTION ACTIVITY (#2009 P2): what the step offers,
-      // what the person's mail is encrypted to now, the OpenPGP challenge
-      // the step issued (none until asked), and how long a replaced
-      // classical key is kept.
-      if (String(due.activity || '') === 'pqc-mail-encryption') {
-        view.postLogin.mail = {
-          offers: Array.isArray(due.offers) ? due.offers.map(String) : [],
-          current: { kind: String((due.current && due.current.kind) || ''),
-                     algorithm: String((due.current &&
-                                        due.current.algorithm) || '') },
-          challenge: due.challenge
-            ? { text: String(due.challenge.text || ''),
-                expiresAt: String(due.challenge.expiresAt || '') }
-            : null,
-          keepClassicalDays: Number(due.keepClassicalDays) || 0 };
+    switch (page) {
+      case 'totp': {
+        // What the AUTHENTICATOR was told, off the person's own enrolment, so
+        // the field asks for the right number of digits.
+        const held = credentials.mechanismsFor(step.username);
+        const detail = held.totpDetail;
+        // An HOTP token's digits where it is the only kind held; where both
+        // are, the field takes the longer of the two (#1955 P4).
+        const token = held.hotpDetail;
+        const digits = Math.max((detail && detail.digits) || 0,
+                                (token && token.digits) || 0) || 6;
+        view.totp = { digits: digits,
+                      period: (detail && detail.period) || 30,
+                      // An HOTP token is held, so the page offers its
+                      // two-code resynchronisation (the #1955 review).
+                      hotp: !!token };
+        break;
       }
-      // THE PIV RE-ISSUE (#2009 P3): each due slot, and what the step has
-      // issued so far with the command that writes it to the card.
-      if (String(due.activity || '') === 'piv-reissue') {
-        view.postLogin.piv = {
-          slots: [].concat(due.slots || []).map(function (one: any) {
-            return { slot: String(one.slot || ''),
-                     profile: String(one.profile || ''),
-                     serialHex: String(one.serialHex || ''),
-                     notAfter: String(one.notAfter || ''),
-                     reason: String(one.reason || '') };
-          }),
-          issued: [].concat(due.issued || []).map(function (one: any) {
-            return { slot: String(one.slot || ''),
-                     profile: String(one.profile || ''),
-                     serialHex: String(one.serialHex || ''),
-                     certificatePem: String(one.certificatePem || ''),
-                     chainPem: [].concat(one.chainPem || []).map(String),
-                     command: String(one.command || '') };
+      case 'password':
+        view.amr = this.firstAmrOf(step).concat(['pwd']);
+        break;
+      case 'backup-code': {
+        // The COUNT and never the codes, off the store rather than the step:
+        // a code may have been spent since the step was minted. WHICH
+        // MECHANISM it stands in for, as a kind (#539: a phrase dropped into a
+        // sentence does not decline in most of the page's languages).
+        // NO COUNTS ON A PASSWORDLESS STEP (ASVS 5.0.0 6.3.8): they would
+        // tell whoever typed a name whether its person holds codes.
+        const status = (!step.passwordless &&
+                        credentials.mechanismsFor(step.username).backupCodes) ||
+                       { remaining: 0, total: 0 };
+        const factor = String(step.factor || '');
+        view.backup = {
+          factor: factor === 'webauthn' ? 'passkey'
+            : (factor.indexOf('email-') === 0
+              ? (factor === 'email-code' ? 'code' : 'link') : 'app'),
+          back: ['webauthn', 'email-code', 'email-link'].indexOf(factor) >= 0
+            ? factor : 'totp',
+          remaining: Number(status.remaining) || 0,
+          total: Number(status.total) || 0,
+          low: status.remaining > 0 && status.remaining <= 3 };
+        break;
+      }
+      case 'webauthn': {
+        const facts = this.webauthnFacts(base, String(mfaId), step, key);
+        delete facts.ceremony;
+        view.webauthn = facts;
+        break;
+      }
+      case 'setup':
+        view.setup = this.mfaSetupFacts(base, step);
+        break;
+      case 'roles': {
+        // WHAT MAY BE CHOSEN (#1072): the step's own offer — each role's
+        // name, the label people read, its description and how it is chosen;
+        // never its policy, and never a role that was not offered.
+        const r = step.roles || {};
+        view.roles = {
+          required: r.required === true,
+          offered: (r.offered || []).map(function (one: any) {
+            return { name: String(one.name),
+                     label: String(one.displayName || one.localName ||
+                                   one.name),
+                     description: String(one.description || ''),
+                     required: one.selection === 'required',
+                     exclusiveGroup: String(one.exclusiveGroup || '') };
           }) };
+        break;
+      }
+      case 'post-login': {
+        // WHAT IS ASKED (#1096), as facts: the activity, why, and
+        // whether Skip is offered and for how long.
+        const due = step.postLogin || {};
+        view.postLogin = {
+          activity: String(due.activity || ''),
+          reason: String(due.reason || ''), required: due.required === true,
+          canSkip: due.required !== true,
+          // HOW (#1100): `upgrade`, `alongside` or `register`; `separate`
+          // where an alongside passkey has to be made on another
+          // authenticator (one lane: the one holding the classical passkey is
+          // excluded, so it cannot make a second under the same handle).
+          method: String(due.method || ''),
+          // THE LAST CEREMONY THAT DID NOT COMPLETE (#1105): its error name.
+          failed: due.failed ? String(due.failed.error || 'Error') : '',
+          separate: due.method === 'alongside' &&
+                    this.deps.postLogin.lane('alongside') === 'primary',
+          snoozeDays: Number(due.snoozeDays) || 0,
+          deadline: Number(due.deadline) > 0
+            ? new Date(Number(due.deadline)).toISOString() : '' };
+        // THE MAIL-ENCRYPTION ACTIVITY (#2009 P2): what the step offers,
+        // what the person's mail is encrypted to now, the OpenPGP challenge
+        // the step issued (none until asked), and how long a replaced
+        // classical key is kept.
+        if (String(due.activity || '') === 'pqc-mail-encryption') {
+          view.postLogin.mail = {
+            offers: Array.isArray(due.offers) ? due.offers.map(String) : [],
+            current: { kind: String((due.current && due.current.kind) || ''),
+                       algorithm: String((due.current &&
+                                          due.current.algorithm) || '') },
+            challenge: due.challenge
+              ? { text: String(due.challenge.text || ''),
+                  expiresAt: String(due.challenge.expiresAt || '') }
+              : null,
+            keepClassicalDays: Number(due.keepClassicalDays) || 0 };
+        }
+        // THE PIV RE-ISSUE (#2009 P3): each due slot, and what the step has
+        // issued so far with the command that writes it to the card.
+        if (String(due.activity || '') === 'piv-reissue') {
+          view.postLogin.piv = {
+            slots: [].concat(due.slots || []).map(function (one: any) {
+              return { slot: String(one.slot || ''),
+                       profile: String(one.profile || ''),
+                       serialHex: String(one.serialHex || ''),
+                       notAfter: String(one.notAfter || ''),
+                       reason: String(one.reason || '') };
+            }),
+            issued: [].concat(due.issued || []).map(function (one: any) {
+              return { slot: String(one.slot || ''),
+                       profile: String(one.profile || ''),
+                       serialHex: String(one.serialHex || ''),
+                       certificatePem: String(one.certificatePem || ''),
+                       chainPem: [].concat(one.chainPem || []).map(String),
+                       command: String(one.command || '') };
+            }) };
+        }
+        break;
       }
     }
     const own = this.preferredLanguageOf(String(step.username));

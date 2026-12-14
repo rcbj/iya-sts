@@ -169,7 +169,8 @@ const tokens = new Map<string, Json>();
 const polling = new Map<string, Promise<void>>();
 const POLLER = stsCrypto.randomBytes(8).toString('hex');
 // How often a poll-now looks again at another process's mark.
-const POLL_MARK_RECHECK_MS = 250;
+import SsfProperties = require('./properties');
+const POLL_MARK_RECHECK_MS = SsfProperties.POLL_MARK_RECHECK_MS;
 
 interface TransmittersDeps {
   log: typeof helpers.log;
@@ -803,131 +804,146 @@ class SsfTransmitters {
     const b = body || {};
     let answer: Json = null;
     let what = '';
-    if (action === 'read-stream') {
-      answer = await this.call(record, 'GET', this.streamUrl(state));
-      if (answer.ok && answer.json) {
-        this.adoptStream(state, answer.json);
-      }
-      what = 'stream read';
-    } else if (action === 'update-stream') {
-      const events = [].concat(record.fedSignalsEvents || []).map(String);
-      answer = await this.call(record, 'PATCH',
-        state.config.configuration_endpoint,
-        this.heldTo('stream-configuration',
-          { stream_id: state.streamId, events_requested: events },
-          { partial: true, supplier: 'receiver' }, 'sent'));
-      if (answer.ok && answer.json) {
-        this.adoptStream(state, answer.json);
-      }
-      what = 'events_requested set to fedSignalsEvents';
-    } else if (action === 'replace-stream') {
-      // SSF 1.0 section 8.1.1.4: a PUT of the stream_id and EVERY
-      // receiver-supplied property, the delivery as the stream already has
-      // it. A push stream's header is new, and the digest held changes only
-      // once the partner has accepted it — a refused replacement leaves the
-      // stream pushing with the header it had.
-      const delivery = state.delivery === 'push' ? 'push' : 'poll';
-      const supplied = this.receiverSupplied(record, delivery, ctx);
-      if (!supplied.ok) {
-        log.debug("Leaving SsfTransmitters.streamAct(). No base.");
-        return supplied;
-      }
-      answer = await this.call(record, 'PUT',
-        state.config.configuration_endpoint,
-        this.heldTo('stream-configuration',
-          Object.assign({ stream_id: state.streamId }, supplied.asked),
-          { partial: true, supplier: 'receiver' }, 'sent'));
-      if (answer.ok && answer.json) {
-        this.adoptStream(state, answer.json);
-      }
-      if (answer.ok && supplied.secret) {
-        state.pushSecretDigest = SsfTransmitters.digest('Bearer ' +
-                                                        supplied.secret);
-      }
-      what = 'stream replaced (' + delivery + ', events_requested ' +
-             'fedSignalsEvents)';
-    } else if (action === 'read-status') {
-      // SSF 1.0 section 8.1.2.1.
-      let statusUrl = '';
-      if (state.config.status_endpoint) {
-        const u = new URL(state.config.status_endpoint);
-        u.searchParams.set('stream_id', state.streamId);
-        statusUrl = u.toString();
-      }
-      answer = await this.call(record, 'GET', statusUrl);
-      if (answer.ok && answer.json && answer.json.status) {
-        state.streamStatus = String(answer.json.status);
-      }
-      what = 'status read';
-    } else if (action === 'delete-stream') {
-      answer = await this.call(record, 'DELETE', this.streamUrl(state));
-      if (answer.ok || answer.status === 404) {
-        answer.ok = true;
-        state.streamId = '';
-        state.stream = null;
-        state.streamAud = [];
-        state.pollEndpoint = '';
-        state.pushSecretDigest = '';
-        state.delivery = '';
-        state.streamStatus = '';
-        state.state = 'discovered';
-      }
-      what = 'stream deleted';
-    } else if (action === 'set-status') {
-      const status = String(b.status || '');
-      // SSF 1.0 section 8.1.2's three, the model's list (#1579).
-      const statuses = SsfModel.list('stream-statuses');
-      if (statuses.indexOf(status) < 0) {
-        log.debug("Leaving SsfTransmitters.streamAct(). Status.");
-        return this.refusal('STS-SSF-0113', 'status must be ' +
-          statuses.slice(0, -1).join(', ') + ' or ' +
-          statuses[statuses.length - 1] + '.');
-      }
-      answer = await this.call(record, 'POST',
-        state.config.status_endpoint,
-        this.heldTo('stream-status', { stream_id: state.streamId,
-          status: status,
-          reason: String(b.reason || 'set by an administrator') }, {},
-          'sent'));
-      if (answer.ok) {
-        state.streamStatus = String((answer.json && answer.json.status) ||
-                                    status);
-      }
-      what = 'status set to ' + status;
-    } else if (action === 'add-subject' || action === 'remove-subject') {
-      let subject: Json = b.subject;
-      if (typeof subject === 'string') {
-        try {
-          subject = JSON.parse(subject);
-        } catch (e) {
-          log.debug("Caught in SsfTransmitters.streamAct(): " +
-                    ((e && e.message) || e));
-          subject = null;
+    switch (action) {
+      case 'read-stream':
+        answer = await this.call(record, 'GET', this.streamUrl(state));
+        if (answer.ok && answer.json) {
+          this.adoptStream(state, answer.json);
         }
+        what = 'stream read';
+        break;
+      case 'update-stream': {
+        const events = [].concat(record.fedSignalsEvents || []).map(String);
+        answer = await this.call(record, 'PATCH',
+          state.config.configuration_endpoint,
+          this.heldTo('stream-configuration',
+            { stream_id: state.streamId, events_requested: events },
+            { partial: true, supplier: 'receiver' }, 'sent'));
+        if (answer.ok && answer.json) {
+          this.adoptStream(state, answer.json);
+        }
+        what = 'events_requested set to fedSignalsEvents';
+        break;
       }
-      if (!subject || typeof subject !== 'object' || !subject.format) {
-        log.debug("Leaving SsfTransmitters.streamAct(). Subject.");
-        return this.refusal('STS-SSF-0113', 'subject must be an SSF ' +
-                                            'subject identifier with a ' +
-                                            'format.');
+      case 'replace-stream': {
+        // SSF 1.0 section 8.1.1.4: a PUT of the stream_id and EVERY
+        // receiver-supplied property, the delivery as the stream already has
+        // it. A push stream's header is new, and the digest held changes only
+        // once the partner has accepted it — a refused replacement leaves the
+        // stream pushing with the header it had.
+        const delivery = state.delivery === 'push' ? 'push' : 'poll';
+        const supplied = this.receiverSupplied(record, delivery, ctx);
+        if (!supplied.ok) {
+          log.debug("Leaving SsfTransmitters.streamAct(). No base.");
+          return supplied;
+        }
+        answer = await this.call(record, 'PUT',
+          state.config.configuration_endpoint,
+          this.heldTo('stream-configuration',
+            Object.assign({ stream_id: state.streamId }, supplied.asked),
+            { partial: true, supplier: 'receiver' }, 'sent'));
+        if (answer.ok && answer.json) {
+          this.adoptStream(state, answer.json);
+        }
+        if (answer.ok && supplied.secret) {
+          state.pushSecretDigest = SsfTransmitters.digest('Bearer ' +
+                                                          supplied.secret);
+        }
+        what = 'stream replaced (' + delivery + ', events_requested ' +
+               'fedSignalsEvents)';
+        break;
       }
-      answer = await this.call(record, 'POST', action === 'add-subject'
-        ? state.config.add_subject_endpoint
-        : state.config.remove_subject_endpoint,
-        this.heldTo('subject-request',
-          Object.assign({ stream_id: state.streamId, subject: subject },
-                        action === 'add-subject' ? { verified: true } : {}),
-          {}, 'sent'));
-      what = (action === 'add-subject' ? 'subject added'
-                                       : 'subject removed');
-    } else if (action === 'verify') {
-      state.verifyState = stsCrypto.randomBytes(16).toString('base64url');
-      answer = await this.call(record, 'POST',
-        state.config.verification_endpoint,
-        this.heldTo('verification-request',
-          { stream_id: state.streamId, state: state.verifyState }, {},
-          'sent'));
-      what = 'verification asked';
+      case 'read-status': {
+        // SSF 1.0 section 8.1.2.1.
+        let statusUrl = '';
+        if (state.config.status_endpoint) {
+          const u = new URL(state.config.status_endpoint);
+          u.searchParams.set('stream_id', state.streamId);
+          statusUrl = u.toString();
+        }
+        answer = await this.call(record, 'GET', statusUrl);
+        if (answer.ok && answer.json && answer.json.status) {
+          state.streamStatus = String(answer.json.status);
+        }
+        what = 'status read';
+        break;
+      }
+      case 'delete-stream':
+        answer = await this.call(record, 'DELETE', this.streamUrl(state));
+        if (answer.ok || answer.status === 404) {
+          answer.ok = true;
+          state.streamId = '';
+          state.stream = null;
+          state.streamAud = [];
+          state.pollEndpoint = '';
+          state.pushSecretDigest = '';
+          state.delivery = '';
+          state.streamStatus = '';
+          state.state = 'discovered';
+        }
+        what = 'stream deleted';
+        break;
+      case 'set-status': {
+        const status = String(b.status || '');
+        // SSF 1.0 section 8.1.2's three, the model's list (#1579).
+        const statuses = SsfModel.list('stream-statuses');
+        if (statuses.indexOf(status) < 0) {
+          log.debug("Leaving SsfTransmitters.streamAct(). Status.");
+          return this.refusal('STS-SSF-0113', 'status must be ' +
+            statuses.slice(0, -1).join(', ') + ' or ' +
+            statuses[statuses.length - 1] + '.');
+        }
+        answer = await this.call(record, 'POST',
+          state.config.status_endpoint,
+          this.heldTo('stream-status', { stream_id: state.streamId,
+            status: status,
+            reason: String(b.reason || 'set by an administrator') }, {},
+            'sent'));
+        if (answer.ok) {
+          state.streamStatus = String((answer.json && answer.json.status) ||
+                                      status);
+        }
+        what = 'status set to ' + status;
+        break;
+      }
+      case 'add-subject':
+      case 'remove-subject': {
+        let subject: Json = b.subject;
+        if (typeof subject === 'string') {
+          try {
+            subject = JSON.parse(subject);
+          } catch (e) {
+            log.debug("Caught in SsfTransmitters.streamAct(): " +
+                      ((e && e.message) || e));
+            subject = null;
+          }
+        }
+        if (!subject || typeof subject !== 'object' || !subject.format) {
+          log.debug("Leaving SsfTransmitters.streamAct(). Subject.");
+          return this.refusal('STS-SSF-0113', 'subject must be an SSF ' +
+                                              'subject identifier with a ' +
+                                              'format.');
+        }
+        answer = await this.call(record, 'POST', action === 'add-subject'
+          ? state.config.add_subject_endpoint
+          : state.config.remove_subject_endpoint,
+          this.heldTo('subject-request',
+            Object.assign({ stream_id: state.streamId, subject: subject },
+                          action === 'add-subject' ? { verified: true } : {}),
+            {}, 'sent'));
+        what = (action === 'add-subject' ? 'subject added'
+                                         : 'subject removed');
+        break;
+      }
+      case 'verify':
+        state.verifyState = stsCrypto.randomBytes(16).toString('base64url');
+        answer = await this.call(record, 'POST',
+          state.config.verification_endpoint,
+          this.heldTo('verification-request',
+            { stream_id: state.streamId, state: state.verifyState }, {},
+            'sent'));
+        what = 'verification asked';
+        break;
     }
     if (!answer) {
       log.debug("Leaving SsfTransmitters.streamAct(). Unknown.");
@@ -2148,21 +2164,27 @@ class SsfTransmitters {
         '\'s Shared Signals are off: turn fedSignalsEnabled on first.');
     }
     let result: Json;
-    if (action === 'signals-discover') {
-      result = await this.discover(record, ctx);
-    } else if (action === 'signals-create-stream') {
-      result = await this.createStream(record, ctx);
-    } else if (action === 'signals-poll-now') {
-      const polled = await this.pollOnce(record);
-      result = polled.why && !polled.received
-        ? this.refusal('STS-SSF-0116', 'The poll failed: ' + polled.why + '.')
-        : { ok: true, polled: polled, signals: this.view(record),
-            message: 'Polled ' + record.fedId + ': ' + polled.received +
-              ' received, ' + polled.refused + ' refused, ' + polled.acted +
-              ' reaction(s).' };
-    } else {
-      result = await this.streamAct(record,
-        action.replace(/^signals-/, ''), b, ctx);
+    switch (action) {
+      case 'signals-discover':
+        result = await this.discover(record, ctx);
+        break;
+      case 'signals-create-stream':
+        result = await this.createStream(record, ctx);
+        break;
+      case 'signals-poll-now': {
+        const polled = await this.pollOnce(record);
+        result = polled.why && !polled.received
+          ? this.refusal('STS-SSF-0116', 'The poll failed: ' + polled.why + '.')
+          : { ok: true, polled: polled, signals: this.view(record),
+              message: 'Polled ' + record.fedId + ': ' + polled.received +
+                ' received, ' + polled.refused + ' refused, ' + polled.acted +
+                ' reaction(s).' };
+        break;
+      }
+      default:
+        result = await this.streamAct(record,
+          action.replace(/^signals-/, ''), b, ctx);
+        break;
     }
     log.debug("Leaving SsfTransmitters.act(). " + action + " " + result.ok);
     return result;

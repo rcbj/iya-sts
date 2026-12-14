@@ -228,20 +228,26 @@ function handle(req, res, raw) {
     scimError(res, 404);
     return;
   }
-  if (req.method === "GET") {
-    reply(res, 200, withMeta(r, type));
-  } else if (req.method === "PUT") {
-    r.body = body;
-    reply(res, 200, withMeta(r, type));
-  } else if (req.method === "PATCH") {
-    patchResource(r, body.Operations);
-    reply(res, 200, withMeta(r, type));
-  } else if (req.method === "DELETE") {
-    delete store[id];
-    res.writeHead(204);
-    res.end();
-  } else {
-    scimError(res, 405);
+  switch (req.method) {
+    case "GET":
+      reply(res, 200, withMeta(r, type));
+      break;
+    case "PUT":
+      r.body = body;
+      reply(res, 200, withMeta(r, type));
+      break;
+    case "PATCH":
+      patchResource(r, body.Operations);
+      reply(res, 200, withMeta(r, type));
+      break;
+    case "DELETE":
+      delete store[id];
+      res.writeHead(204);
+      res.end();
+      break;
+    default:
+      scimError(res, 405);
+      break;
   }
   log.debug("Leaving handle().");
 }

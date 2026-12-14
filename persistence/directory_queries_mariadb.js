@@ -72,14 +72,15 @@ const directoryQueries = require('./directory_queries');
 const log = bunyan.createLogger({ name: 'sts-directory-queries-mariadb' });
 
 // The longest `sts_ldap_entry_keys.k` (`mariadb/CLAUDE.md`).
-const KEY_LIMIT = 344;
+const PersistenceProperties = require('./properties');
+const KEY_LIMIT = PersistenceProperties.KEY_LIMIT;
 
 // The columns every lookup selects, on the entry's alias `e`.
 const COLUMNS = 'e.realm, e.dn_key, e.dn, e.attrs, e.origin, e.created_at, ' +
                 'e.modified_at';
 
 // How many parents' pages one UNION ALL carries.
-const PARENTS_PER_STATEMENT = 200;
+const PARENTS_PER_STATEMENT = PersistenceProperties.PARENTS_PER_STATEMENT;
 
 // The kinds of `sts_ldap_entry_keys`.
 const KINDS = Object.freeze(['name', 'mail', 'uuid', 'class', 'value',

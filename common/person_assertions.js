@@ -1170,9 +1170,10 @@ function relistPending(name, purpose, scope) {
 // ---------------------------------------------------------------------------
 const listingIndex = realms.map({ persist: 'person_assertions.listPending' });
 const LISTING_JOB = 'pki.replaced-key-listing';
-const LISTING_INTERVAL_MS = 5 * 60 * 1000;
-const LISTING_SLICE = 50;
-const LISTING_SLICES_PER_RUN = 20;
+const CommonProperties = require('./properties');
+const LISTING_INTERVAL_MS = CommonProperties.LISTING_INTERVAL_MS;
+const LISTING_SLICE = CommonProperties.LISTING_SLICE;
+const LISTING_SLICES_PER_RUN = CommonProperties.LISTING_SLICES_PER_RUN;
 let listingJobRegistered = false;
 
 function listingKey(name, purpose) {

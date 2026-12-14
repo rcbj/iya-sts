@@ -1288,7 +1288,8 @@ const principals = realms.map({ persist: 'krb5.principals',
 // go with it.
 // ---------------------------------------------------------------------------
 // The bound on principals holding keys at once; see noteKeyed() below.
-const MAX_KEYED_PRINCIPALS = 4096;
+const KerberosProperties = require('./properties');
+const MAX_KEYED_PRINCIPALS = KerberosProperties.MAX_KEYED_PRINCIPALS;
 /** @type {Map<object, true>} */
 const keyedPrincipals = new Map();
 
@@ -1401,11 +1402,11 @@ const derivedKeyCount = cacheRegistry.register({
 /**
  * The first RID an account made at runtime may be given.
  */
-const AUTO_RID_BASE = 5000;
+const AUTO_RID_BASE = KerberosProperties.AUTO_RID_BASE;
 /**
  * The end of the RID range runtime-made accounts are drawn from.
  */
-const AUTO_RID_LIMIT = 0x40000000;
+const AUTO_RID_LIMIT = KerberosProperties.AUTO_RID_LIMIT;
 
 /**
  * Returns the RID an account made at runtime under a name would be given: a

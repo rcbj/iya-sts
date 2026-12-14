@@ -56,7 +56,8 @@ type Json = any;
  */
 const PAGE = '/admin/cells';
 // The most people one `directory-people` page answers.
-const PEOPLE_PAGE = 50;
+import AdminUiProperties = require('./properties');
+const PEOPLE_PAGE = AdminUiProperties.PEOPLE_PAGE;
 
 interface CellsAdminDeps {
   log: typeof helpers.log;

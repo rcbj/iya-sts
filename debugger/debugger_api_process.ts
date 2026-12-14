@@ -92,11 +92,12 @@ const PACKAGE_ROOT = path.join(__dirname, '..');
 // ceiling on the delay between starts. Neither is a deployment decision: they
 // shape a restart loop, and the settings that are — the start timeout and the
 // restart limit — are rows.
-const STABLE_AFTER_MS = 60 * 1000;
-const MAX_BACKOFF_MS = 60 * 1000;
-const FIRST_BACKOFF_MS = 1000;
+import DebuggerProperties = require('./properties');
+const STABLE_AFTER_MS = DebuggerProperties.STABLE_AFTER_MS;
+const MAX_BACKOFF_MS = DebuggerProperties.MAX_BACKOFF_MS;
+const FIRST_BACKOFF_MS = DebuggerProperties.FIRST_BACKOFF_MS;
 // How long a SIGTERM is given before a SIGKILL.
-const STOP_GRACE_MS = 5000;
+const STOP_GRACE_MS = DebuggerProperties.STOP_GRACE_MS;
 
 let child = null;
 let wanted = false;

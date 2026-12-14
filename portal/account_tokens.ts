@@ -63,7 +63,8 @@ const TOKENS_FORM = ModelZod.body('account', 'actOnTokens');
 
 // Twenty a page, the portal's page (#313). The register returns every
 // token a person holds, lost ones included, and nothing caps that.
-const PER_PAGE = 20;
+import PortalProperties = require('./properties');
+const PER_PAGE = PortalProperties.PER_PAGE;
 
 interface AccountTokensDeps {
   log: typeof helpers.log;

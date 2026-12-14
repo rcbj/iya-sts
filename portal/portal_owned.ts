@@ -68,7 +68,8 @@ const OWNERSHIP_KIND: Record<string, string> = {
 const KINDS = ['roles', 'groups', 'service-accounts', 'applications'];
 
 // A page of rows at a time, the portal's lists' size.
-const PER_PAGE = 20;
+import PortalProperties = require('./properties');
+const PER_PAGE = PortalProperties.PER_PAGE;
 
 // A DN as it is compared: case and the spaces around a comma do not matter.
 function dnKey(dn: unknown): string {
@@ -196,40 +197,46 @@ class PortalOwned {
     const self = this;
     let rows: Json[] = [];
     try {
-      if (kind === 'roles') {
-        rows = self.deps.roles().all().map(function (role: Json): Json {
-          const via = self.viaOf(role.owners, who);
-          return via ? { name: role.name, id: role.name, dn: role.dn || '',
-                         detail: role.displayName || role.description || '',
-                         via: via } : null;
-        });
-      } else if (kind === 'groups') {
-        const dns = [who.dn].concat(who.groups.map(function (one: Json) {
-          return one.dn;
-        })).filter(Boolean);
-        rows = self.deps.ldap().groupsOwnedBy(dns).map(function (g: Json) {
-          return { name: g.cn || g.dn, id: g.dn, dn: g.dn,
-                   detail: g.description, via: self.viaOf(g.ownedAs, who) };
-        });
-      } else if (kind === 'service-accounts') {
-        rows = self.deps.serviceAccounts().list().map(function (one: Json) {
-          const via = self.viaOf((one.owners || []).map(function (o: Json) {
-            return o.dn;
-          }), who);
-          return via ? { name: one.username, id: one.username, dn: one.dn,
-                         detail: one.destination ? one.secretName || '' : '',
-                         via: via } : null;
-        });
-      } else if (kind === 'applications') {
-        rows = self.deps.applications().list().map(function (app: Json) {
-          const values = [].concat((app.fields || {}).appOwner || [])
-            .map(String);
-          const via = self.viaOf(values, who);
-          return via ? { name: app.name || app.identifier,
-                         id: app.identifier,
-                         dn: app.dn || '', detail: app.identifier,
-                         via: via } : null;
-        });
+      switch (kind) {
+        case 'roles':
+          rows = self.deps.roles().all().map(function (role: Json): Json {
+            const via = self.viaOf(role.owners, who);
+            return via ? { name: role.name, id: role.name, dn: role.dn || '',
+                           detail: role.displayName || role.description || '',
+                           via: via } : null;
+          });
+          break;
+        case 'groups': {
+          const dns = [who.dn].concat(who.groups.map(function (one: Json) {
+            return one.dn;
+          })).filter(Boolean);
+          rows = self.deps.ldap().groupsOwnedBy(dns).map(function (g: Json) {
+            return { name: g.cn || g.dn, id: g.dn, dn: g.dn,
+                     detail: g.description, via: self.viaOf(g.ownedAs, who) };
+          });
+          break;
+        }
+        case 'service-accounts':
+          rows = self.deps.serviceAccounts().list().map(function (one: Json) {
+            const via = self.viaOf((one.owners || []).map(function (o: Json) {
+              return o.dn;
+            }), who);
+            return via ? { name: one.username, id: one.username, dn: one.dn,
+                           detail: one.destination ? one.secretName || '' : '',
+                           via: via } : null;
+          });
+          break;
+        case 'applications':
+          rows = self.deps.applications().list().map(function (app: Json) {
+            const values = [].concat((app.fields || {}).appOwner || [])
+              .map(String);
+            const via = self.viaOf(values, who);
+            return via ? { name: app.name || app.identifier,
+                           id: app.identifier,
+                           dn: app.dn || '', detail: app.identifier,
+                           via: via } : null;
+          });
+          break;
       }
     } catch (e) {
       log.debug("Caught in PortalOwned.owned(): " + ((e && e.message) || e));

@@ -163,7 +163,8 @@ const SCHEMA_PATH = REQUESTS_PATH + '/schema';
 // signs in there and the page is the portal's static surface.
 const FORM_PATH = '/portal/access-request';
 // The most of a person's own requests the page lists.
-const MAX_MINE = 50;
+import AuthzenProperties = require('./properties');
+const MAX_MINE = AuthzenProperties.MAX_MINE;
 // THE CATALOG COMPANION (#1204): a denial's Catalogs Document, and the one
 // catalog under it, the entitlements the policy's advice lists.
 const CATALOGS_PATH = REQUESTS_PATH + '/catalogs';
@@ -174,11 +175,11 @@ const BUNDLE_KEY = 'bundle:';
 // THE ACTOR COMPANION (#1204): the deepest actor chain read, and the
 // longest of its identifiers.
 const MAX_ACT_DEPTH = 8;
-const MAX_URL = 2048;
+const MAX_URL = AuthzenProperties.MAX_URL;
 // A Catalog Endpoint page's default and largest size (the draft's section
 // 7: the endpoint MAY clamp `limit`).
-const CATALOG_PAGE = 20;
-const CATALOG_PAGE_MAX = 50;
+const CATALOG_PAGE = AuthzenProperties.CATALOG_PAGE;
+const CATALOG_PAGE_MAX = AuthzenProperties.CATALOG_PAGE_MAX;
 
 // The access-control question (`common/access_gate.ts`).
 const GATE_RESOURCE = 'authzen-access-request';
@@ -208,30 +209,30 @@ const MACHINERY = Object.freeze(['access_request', 'evaluation_id',
 
 // How long a finished task is kept for the PEP to read it (the profile's
 // SHOULD: at least 24 hours after it reached a terminal status).
-const RETENTION_S = 86400;
+const RETENTION_S = AuthzenProperties.RETENTION_S;
 
 // The clock skew a submission's freshness tolerates (the profile's typical
 // 30 seconds).
-const SKEW_S = 30;
+const SKEW_S = AuthzenProperties.SKEW_S;
 
 // The most of anything one row carries, and the most approvers one task
 // mails.
-const MAX_ID = 128;
-const MAX_TEXT = 1024;
-const MAX_LIST = 32;
-const MAX_MAILED = 50;
-const MAX_CALLBACKS = 8;
+const MAX_ID = AuthzenProperties.MAX_ID;
+const MAX_TEXT = AuthzenProperties.MAX_TEXT;
+const MAX_LIST = AuthzenProperties.MAX_LIST;
+const MAX_MAILED = AuthzenProperties.MAX_MAILED;
+const MAX_CALLBACKS = AuthzenProperties.MAX_CALLBACKS;
 
 // The scheduler job.
 const JOB = 'authzen.access-requests';
-const JOB_EVERY_MS = 60000;
+const JOB_EVERY_MS = AuthzenProperties.JOB_EVERY_MS;
 
 // The longest wait between two callback attempts: the backoff doubles
 // from the configured one up to this (#1202).
-const BACKOFF_CAP_S = 86400;
+const BACKOFF_CAP_S = AuthzenProperties.BACKOFF_CAP_S;
 
 // The longest an attempt is held in flight, and the least.
-const INFLIGHT_MIN_S = 120;
+const INFLIGHT_MIN_S = AuthzenProperties.INFLIGHT_MIN_S;
 
 // The index row of every pending task (`awaiting()`), and the prefix of a
 // row per approver (`grantedBy()`): each a list of task ids, so a portal
@@ -790,47 +791,61 @@ class AccessRequests {
             list.push(text.slice(0, 256));
           }
         };
-        if (name === 'approver-role') {
-          add(out.roles);
-        } else if (name === 'approver-group') {
-          add(out.groups);
-        } else if (name === 'approver-owners') {
-          out.owners = out.owners || text === 'true';
-        } else if (name === 'max-approval-seconds') {
-          const n = Math.floor(Number(text));
-          if (n > 0 && (!out.maxSeconds || n < out.maxSeconds)) {
-            out.maxSeconds = n;
+        switch (name) {
+          case 'approver-role':
+            add(out.roles);
+            break;
+          case 'approver-group':
+            add(out.groups);
+            break;
+          case 'approver-owners':
+            out.owners = out.owners || text === 'true';
+            break;
+          case 'max-approval-seconds': {
+            const n = Math.floor(Number(text));
+            if (n > 0 && (!out.maxSeconds || n < out.maxSeconds)) {
+              out.maxSeconds = n;
+            }
+            break;
           }
-        } else if (name === 'emergency') {
-          out.emergency = out.emergency || text === 'true';
-        } else if (name === 'context-member') {
-          add(out.contextMembers);
-        } else if (name === 'template') {
-          out.template = out.template || text.slice(0, 128);
-        } else if (name === 'reason') {
-          out.reason = out.reason || text.slice(0, 128);
-        } else if (name === 'display-title') {
-          // The policy author's words (#1204): kept as written, cut,
-          // never translated.
-          out.displayTitle = out.displayTitle || text.slice(0, 256);
-        } else if (name === 'display-description') {
-          out.displayDescription = out.displayDescription ||
-            text.slice(0, MAX_TEXT);
-        } else if (name === 'entitlement') {
-          // `value` or `value|label` (#1204): one catalog item.
-          const cut = text.indexOf('|');
-          const value = (cut < 0 ? text : text.slice(0, cut)).trim()
-            .slice(0, MAX_ID);
-          const label = (cut < 0 ? '' : text.slice(cut + 1)).trim()
-            .slice(0, 256) || value;
-          const list = out.entitlements || [];
-          if (value && list.length < MAX_LIST &&
-              !list.some(function (one) {
-                return one.value === value;
-              })) {
-            list.push({ value: value, label: label });
+          case 'emergency':
+            out.emergency = out.emergency || text === 'true';
+            break;
+          case 'context-member':
+            add(out.contextMembers);
+            break;
+          case 'template':
+            out.template = out.template || text.slice(0, 128);
+            break;
+          case 'reason':
+            out.reason = out.reason || text.slice(0, 128);
+            break;
+          case 'display-title':
+            // The policy author's words (#1204): kept as written, cut,
+            // never translated.
+            out.displayTitle = out.displayTitle || text.slice(0, 256);
+            break;
+          case 'display-description':
+            out.displayDescription = out.displayDescription ||
+              text.slice(0, MAX_TEXT);
+            break;
+          case 'entitlement': {
+            // `value` or `value|label` (#1204): one catalog item.
+            const cut = text.indexOf('|');
+            const value = (cut < 0 ? text : text.slice(0, cut)).trim()
+              .slice(0, MAX_ID);
+            const label = (cut < 0 ? '' : text.slice(cut + 1)).trim()
+              .slice(0, 256) || value;
+            const list = out.entitlements || [];
+            if (value && list.length < MAX_LIST &&
+                !list.some(function (one) {
+                  return one.value === value;
+                })) {
+              list.push({ value: value, label: label });
+            }
+            out.entitlements = list;
+            break;
           }
-          out.entitlements = list;
         }
       });
     });

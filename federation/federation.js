@@ -596,8 +596,9 @@ function subjectPolicyOf(record) {
 // substring one, which is XACML's regexp-match lesson (xacml_functions.js)
 // read again: an unanchored pattern admits far more than it names.
 // ---------------------------------------------------------------------------
-const PATTERN_MAX = 256;
-const PATTERN_INPUT_MAX = 1024;
+const FederationProperties = require('./properties');
+const PATTERN_MAX = FederationProperties.PATTERN_MAX;
+const PATTERN_INPUT_MAX = FederationProperties.PATTERN_INPUT_MAX;
 
 // The scan for the exponential shape lives in `common/pattern_safety.js`
 // since #2220, which XACML, SPIFFE and RFC 9396 access types use too; this
@@ -3701,8 +3702,8 @@ function attributeMapProblem(value) {
 // per sign-in. In `sts_minted` on postgres, so it ages out with
 // `persistence.mintedRetention` like any observation.
 // ---------------------------------------------------------------------------
-const UNMAPPED_CAP = 50;
-const UNMAPPED_REFRESH_MS = 60 * 60 * 1000;
+const UNMAPPED_CAP = FederationProperties.UNMAPPED_CAP;
+const UNMAPPED_REFRESH_MS = FederationProperties.UNMAPPED_REFRESH_MS;
 const unmappedSeen = realms.map({ persist: 'federation.unmapped',
                                  retain: 'age' });
 

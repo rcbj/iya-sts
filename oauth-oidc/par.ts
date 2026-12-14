@@ -142,7 +142,8 @@ const REQUEST_URI_PREFIX = 'urn:ietf:params:oauth:request_uri:';
 
 // 32 bytes, base64url: 256 bits of reference, which is what makes guessing one
 // (section 7.1) a question about the CSPRNG rather than about a rate limit.
-const REFERENCE_BYTES = 32;
+import OauthOidcProperties = require('./properties');
+const REFERENCE_BYTES = OauthOidcProperties.REFERENCE_BYTES;
 
 // The authorization server a request was pushed at when a caller names none.
 const DEFAULT_AUTHORIZATION_SERVER = 'default';

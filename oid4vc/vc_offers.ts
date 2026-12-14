@@ -447,7 +447,8 @@ const signingAlgTokenStore =
 // `oid4vci.offerTtlS` since 2026-09-12. The constant is the default and keeps
 // its name because `vc_issuer.ts` imports it; `offerTtlMs()` is the live value
 // and what every reader here uses.
-const OFFER_TTL_MS = 10 * 60 * 1000;
+import Oid4vcProperties = require('./properties');
+const OFFER_TTL_MS = Oid4vcProperties.OFFER_TTL_MS;
 
 // ---------------------------------------------------------------------------
 // ONE WRONG TRANSACTION CODE, COUNTED ATOMICALLY ACROSS THE CLUSTER (#46).
@@ -478,7 +479,7 @@ const OFFER_TTL_MS = 10 * 60 * 1000;
 // `{ failures }`, or `{ store: true }` when the store cannot be asked — the
 // caller refuses the attempt rather than letting it go uncounted.
 // ---------------------------------------------------------------------------
-const CLAIM_SKEW_MS = 60 * 1000;
+const CLAIM_SKEW_MS = Oid4vcProperties.CLAIM_SKEW_MS;
 
 /**
  * Credential Offer (OID4VCI section 4), the issuer-initiated half of issuance:

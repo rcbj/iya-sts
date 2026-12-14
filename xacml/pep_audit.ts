@@ -77,7 +77,8 @@ import helpers = require('../common/helpers');
  * The most records one push may carry. The PEP sends 200 by default and at
  * most 500; a larger body is a client this service did not write.
  */
-const MAX_EVENTS = 500;
+import XacmlProperties = require('./properties');
+const MAX_EVENTS = XacmlProperties.MAX_EVENTS;
 
 /**
  * The two kinds of record, and the audit action each becomes.

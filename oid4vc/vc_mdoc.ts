@@ -96,11 +96,12 @@ const DIGEST_ALGS: Record<string, string> = {
   'SHA-256': 'sha256', 'SHA-384': 'sha384', 'SHA-512': 'sha512'
 };
 // The COSE header carrying the certificate chain (RFC 9360).
-const X5CHAIN = 33;
+import Oid4vcProperties = require('./properties');
+const X5CHAIN = Oid4vcProperties.X5CHAIN;
 // CBOR tags: a tdate (RFC 8949 section 3.4.1) and encoded CBOR (3.4.5.1).
 const TAG_TDATE = 0;
-const TAG_ENCODED_CBOR = 24;
-const TAG_COSE_SIGN1 = 18;
+const TAG_ENCODED_CBOR = Oid4vcProperties.TAG_ENCODED_CBOR;
+const TAG_COSE_SIGN1 = Oid4vcProperties.TAG_COSE_SIGN1;
 
 interface VcMdocDeps {
   log: typeof helpers.log;

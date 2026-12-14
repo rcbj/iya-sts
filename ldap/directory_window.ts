@@ -136,9 +136,10 @@ interface WindowDeps {
 }
 
 // Rows per page of a scan.
-const PAGE = 500;
+import LdapProperties = require('./properties');
+const PAGE = LdapProperties.PAGE;
 // How many of a long list's pages are asked at once (2026-10-21).
-const PAGES_AT_ONCE = 4;
+const PAGES_AT_ONCE = LdapProperties.PAGES_AT_ONCE;
 
 // The composite key the window holds a realm's entry under.
 function slotKey(realmId: string, key: string): string {

@@ -269,7 +269,8 @@ const ADMIN_FIELDS = [
 // operator's settings, only `env/defaults.js`, so the setting would only ever
 // be its default here. base64url's `-` and `_` are unreserved, so the value
 // needs no escaping in a Basic header or a form.
-const GENERATED_SECRET_BYTES = 48;
+const OpenbaoProperties = require('./properties');
+const GENERATED_SECRET_BYTES = OpenbaoProperties.GENERATED_SECRET_BYTES;
 
 /**
  * Mints the management API secret this seeder stores when nobody pins one.

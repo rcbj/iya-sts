@@ -98,11 +98,12 @@ const log = helpers.log;
 // a margin for a RISC event sent on the other side of the same act. Two
 // minutes; an event about the person sent later than that to an application
 // they have left is the leak this file exists to stop.
-const ENDED_GRACE_MS = 120 * 1000;
+import SsfProperties = require('./properties');
+const ENDED_GRACE_MS = SsfProperties.ENDED_GRACE_MS;
 
 // The most ended sessions a realm keeps at once. A bound at the insert, not
 // a timer (root CLAUDE.md, *Anything periodic*): past it the oldest goes.
-const MAX_ENDED = 5000;
+const MAX_ENDED = SsfProperties.MAX_ENDED;
 
 // session id -> { username, subjectId, parties, endedAt }, per realm.
 // Persisted with the sessions it describes (`persistence/tiers.js`, cell

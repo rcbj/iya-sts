@@ -57,7 +57,8 @@ config.registerLogger(log);
 
 const BODY = 'The method is not allowed for this resource.\n';
 const CODE = 'STS-HTTP-0037';
-const LOG_EVERY_MS = 60 * 1000;
+import CommonProperties = require('./properties');
+const LOG_EVERY_MS = CommonProperties.LOG_EVERY_MS;
 const INSTALLED = Symbol.for('sts.methodRefusal');
 const ORDER = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
 const FALLBACK_POLICY =

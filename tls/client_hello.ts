@@ -89,26 +89,27 @@ config.registerLogger(log);
 // from the TLS engine; the engine's own handshake timeout still applies after
 // it, so this adds at most this much to it and never removes anything.
 // ---------------------------------------------------------------------------
-const MAX_HELLO_BYTES = 64 * 1024;
-const HELLO_WAIT_MS = 10 * 1000;
+import TlsProperties = require('./properties');
+const MAX_HELLO_BYTES = TlsProperties.MAX_HELLO_BYTES;
+const HELLO_WAIT_MS = TlsProperties.HELLO_WAIT_MS;
 // Connections waiting for their TLS socket; a bound, not a tunable.
-const MAX_PENDING = 20000;
+const MAX_PENDING = TlsProperties.MAX_PENDING;
 
 // The header `common/request_pool.js` forwards the fingerprint in.
 const FORWARD_HEADER = 'x-sts-tls-client-hello';
 
 // TLS constants the parse reads (RFC 8446 sections 4 and 5.1).
-const RECORD_HANDSHAKE = 0x16;
+const RECORD_HANDSHAKE = TlsProperties.RECORD_HANDSHAKE;
 const HANDSHAKE_CLIENT_HELLO = 0x01;
-const RECORD_HEADER_BYTES = 5;
+const RECORD_HEADER_BYTES = TlsProperties.RECORD_HEADER_BYTES;
 const EXT_SERVER_NAME = 0x0000;
-const EXT_ALPN = 0x0010;
+const EXT_ALPN = TlsProperties.EXT_ALPN;
 // The two extensions a client adds only when it RESUMES a session (RFC 8446
 // sections 4.2.11 and 4.2.10). They are left out of `stack` — see `stack()`.
-const EXT_PRE_SHARED_KEY = 0x0029;
-const EXT_EARLY_DATA = 0x002a;
-const EXT_SIGNATURE_ALGORITHMS = 0x000d;
-const EXT_SUPPORTED_VERSIONS = 0x002b;
+const EXT_PRE_SHARED_KEY = TlsProperties.EXT_PRE_SHARED_KEY;
+const EXT_EARLY_DATA = TlsProperties.EXT_EARLY_DATA;
+const EXT_SIGNATURE_ALGORITHMS = TlsProperties.EXT_SIGNATURE_ALGORITHMS;
+const EXT_SUPPORTED_VERSIONS = TlsProperties.EXT_SUPPORTED_VERSIONS;
 
 // JA4's version labels (the specification's table). Anything else is "00".
 const VERSION_LABELS = {

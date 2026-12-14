@@ -108,7 +108,8 @@ const FAMILIES = ['acme', 'est', 'scep'];
 // The number of recent rows each family keeps per realm. Enough for a person
 // watching a client try something; a history is the audit log's job.
 /** The number of recent rows each family keeps per realm. */
-const RECENT = 50;
+import CommonProperties = require('./properties');
+const RECENT = CommonProperties.RECENT;
 
 // The largest number of distinct principals, profiles or codes one table
 // keeps before it folds the rest into "(other)". A table keyed by a value a
@@ -248,16 +249,22 @@ class EnrollmentMonitor {
       const row = store.has(key) ? store.get(key) : this.emptyRow();
       const outcome = String(said.outcome || 'answered');
       row.requests += 1;
-      if (outcome === 'issued') {
-        row.issued += 1;
-      } else if (outcome === 'refused') {
-        row.refused += 1;
-      } else if (outcome === 'revoked') {
-        row.revoked += 1;
-      } else if (outcome === 'credential') {
-        row.credentialsCreated += 1;
-      } else if (outcome === 'redeemed') {
-        row.credentialsRedeemed += 1;
+      switch (outcome) {
+        case 'issued':
+          row.issued += 1;
+          break;
+        case 'refused':
+          row.refused += 1;
+          break;
+        case 'revoked':
+          row.revoked += 1;
+          break;
+        case 'credential':
+          row.credentialsCreated += 1;
+          break;
+        case 'redeemed':
+          row.credentialsRedeemed += 1;
+          break;
       }
       this.bump(row.operations, said.operation);
       if (said.profile) {

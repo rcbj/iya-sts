@@ -96,15 +96,16 @@ const log = require('bunyan').createLogger({
 const JOB = 'persistence.granting-key-backfill';
 // How often it runs until the mark is written: one run's budget in every
 // two minutes of a busy store.
-const EVERY_MS = 2 * 60 * 1000;
+const PersistenceProperties = require('./properties');
+const EVERY_MS = PersistenceProperties.EVERY_MS;
 // How long one run may walk. A run that has not finished stops at the next
 // page boundary past it; the next run resumes from the cursor.
-const BUDGET_MS = 45 * 1000;
+const BUDGET_MS = PersistenceProperties.BUDGET_MS;
 // How many rows one page reads. The bound on one statement, one transaction
 // and one turn of the event loop.
 const PAGE = 500;
 // How many skipped entries are named one line each.
-const SKIP_LINES = 10;
+const SKIP_LINES = PersistenceProperties.SKIP_LINES;
 
 // The rows of `sts_minted_index` this walk keeps: a handle no minted store
 // declares (`realms.handles()` never names it, so no lookup, purge or

@@ -3407,31 +3407,38 @@ class UsersPage {
     const key = 'consoleUsers.mfaSection.siopLocation';
     let shown = '';
     let tip = '';
-    if (kind === 'web') {
-      let host = '';
-      try {
-        host = new URL(value).host;
-      } catch (e) {
-        // Not an address: the short label stands in, the tooltip still has
-        // what was stored.
-        host = '';
+    switch (kind) {
+      case 'web': {
+        let host = '';
+        try {
+          host = new URL(value).host;
+        } catch (e) {
+          // Not an address: the short label stands in, the tooltip still has
+          // what was stored.
+          host = '';
+        }
+        shown = host || t.text(key + 'Web');
+        tip = t.text(key + 'WebTip', { url: value });
+        break;
       }
-      shown = host || t.text(key + 'Web');
-      tip = t.text(key + 'WebTip', { url: value });
-    } else if (kind === 'app') {
-      shown = value || t.text(key + 'AppUnnamed');
-      tip = value ? t.text(key + 'AppTip', { name: value })
-                  : t.text(key + 'AppUnnamedTip');
-    } else if (kind === 'dc_api') {
-      shown = t.text(key + 'DcApi');
-      tip = value ? t.text(key + 'DcApiOriginTip', { origin: value })
-                  : t.text(key + 'DcApiTip');
-    } else if (kind === 'admin') {
-      shown = t.text(key + 'Admin');
-      tip = t.text(key + 'AdminTip');
-    } else {
-      shown = t.text(key + 'None');
-      tip = t.text(key + 'NoneTip');
+      case 'app':
+        shown = value || t.text(key + 'AppUnnamed');
+        tip = value ? t.text(key + 'AppTip', { name: value })
+                    : t.text(key + 'AppUnnamedTip');
+        break;
+      case 'dc_api':
+        shown = t.text(key + 'DcApi');
+        tip = value ? t.text(key + 'DcApiOriginTip', { origin: value })
+                    : t.text(key + 'DcApiTip');
+        break;
+      case 'admin':
+        shown = t.text(key + 'Admin');
+        tip = t.text(key + 'AdminTip');
+        break;
+      default:
+        shown = t.text(key + 'None');
+        tip = t.text(key + 'NoneTip');
+        break;
     }
     return '<span class="oneline" title="' + kit.esc(tip) + '">' +
       kit.esc(shown) + '</span>';

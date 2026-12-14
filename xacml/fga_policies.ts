@@ -64,10 +64,11 @@ const TEMPLATE = 'fga-default';
 // taken (by an orphan of an earlier application of the same identifier, or
 // by somebody's own policy). A bound, so a container full of collisions is a
 // refusal rather than a loop.
-const MAX_NAME_ATTEMPTS = 50;
+import XacmlProperties = require('./properties');
+const MAX_NAME_ATTEMPTS = XacmlProperties.MAX_NAME_ATTEMPTS;
 
 // The longest slug kept in an entry name, which the store bounds at 128.
-const MAX_SLUG = 80;
+const MAX_SLUG = XacmlProperties.MAX_SLUG;
 
 // One policy row, as `xacml_store.ts` answers it.
 interface PolicyRow {

@@ -158,7 +158,8 @@ const COOKIE_MAGIC = 'STS1';
 
 // How long a cookie, and so a PA-OTP-CHALLENGE's nonce, may be answered.
 // MIT's KDC allows ten minutes; so does this one.
-const COOKIE_LIFETIME_MS = 10 * 60 * 1000;
+import KerberosProperties = require('./properties');
+const COOKIE_LIFETIME_MS = KerberosProperties.COOKIE_LIFETIME_MS;
 
 // The indicator an OTP pre-authentication puts in a ticket. RFC 8129 section
 // 3 allows a site-defined string without a colon; `otp` is what MIT's KDC

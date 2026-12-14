@@ -514,37 +514,43 @@ class HardwareTokensApi {
         log.debug("Leaving HardwareTokensApi.yubiAction(). Refused.");
         return;
       }
-      if (action === 'import-yubiotp') {
-        self.sendJson(res, 200, { ok: true,
-          message: result.imported.length + ' YubiKey OTP row(s) ' +
-                   'imported, ' + result.skipped.length + ' skipped.',
-          imported: result.imported,
-          skipped: (result.skipped || []).map(function (r: Json): Json {
-            return { serial: String(r.serial || ''),
-                     why: String(r.why || '') };
-          }) });
-      } else if (action === 'assign-yubiotp') {
-        self.tokenAssigned(String(body.username || ''),
-          'YUBIOTP_CREDENTIAL_TYPE',
-          String((result.token && result.token.serial) || ''), actor);
-        self.sendJson(res, 200, { ok: true,
-          message: 'YubiKey OTP ' + result.token.serial +
-                   ' is assigned to ' + result.token.holder + '.',
-          token: result.token });
-      } else if (action === 'remove-yubiotp') {
-        self.sendJson(res, 200, { ok: true,
-          message: 'YubiKey OTP ' + result.serial +
-                   ' is removed from the inventory.',
-          serial: String(result.serial) });
-      } else if (action === 'ykval-client-add') {
-        self.sendJson(res, 200, { ok: true,
-          message: 'YK-VAL client ' + result.id +
-                   ' is created. Its key is shown once.',
-          id: String(result.id), key: String(result.key) });
-      } else {
-        self.sendJson(res, 200, { ok: true,
-          message: 'YK-VAL client ' + result.id + ' is removed.',
-          id: String(result.id) });
+      switch (action) {
+        case 'import-yubiotp':
+          self.sendJson(res, 200, { ok: true,
+            message: result.imported.length + ' YubiKey OTP row(s) ' +
+                     'imported, ' + result.skipped.length + ' skipped.',
+            imported: result.imported,
+            skipped: (result.skipped || []).map(function (r: Json): Json {
+              return { serial: String(r.serial || ''),
+                       why: String(r.why || '') };
+            }) });
+          break;
+        case 'assign-yubiotp':
+          self.tokenAssigned(String(body.username || ''),
+            'YUBIOTP_CREDENTIAL_TYPE',
+            String((result.token && result.token.serial) || ''), actor);
+          self.sendJson(res, 200, { ok: true,
+            message: 'YubiKey OTP ' + result.token.serial +
+                     ' is assigned to ' + result.token.holder + '.',
+            token: result.token });
+          break;
+        case 'remove-yubiotp':
+          self.sendJson(res, 200, { ok: true,
+            message: 'YubiKey OTP ' + result.serial +
+                     ' is removed from the inventory.',
+            serial: String(result.serial) });
+          break;
+        case 'ykval-client-add':
+          self.sendJson(res, 200, { ok: true,
+            message: 'YK-VAL client ' + result.id +
+                     ' is created. Its key is shown once.',
+            id: String(result.id), key: String(result.key) });
+          break;
+        default:
+          self.sendJson(res, 200, { ok: true,
+            message: 'YK-VAL client ' + result.id + ' is removed.',
+            id: String(result.id) });
+          break;
       }
       log.debug("Leaving HardwareTokensApi.yubiAction(). Done.");
     }, function (e: any): void {

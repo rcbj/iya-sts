@@ -655,148 +655,158 @@ async function test() {
                 "a bound token's key is returned");
       assert.deepStrictEqual(r.json.access, [references[format]]);
     });
-    if (format === "jwt-signed") {
-      check("jwt-signed: the JWS verifies against /oauth2/jwks here, and " +
-            "cnf.jkt is the client's RFC 7638 thumbprint computed " +
-            "here", function () {
-              const v = verifyJws(token.value, jwks);
-              // #157: the header is the type (RFC 8725 section 3.11); the
-              // payload's typ is this service's private marker.
-              assert.strictEqual(v.header.typ, "gnap-at+jwt");
-              assert.strictEqual(v.claims.typ, "GNAP");
-              assert.strictEqual(v.claims.aud, RS_ID);
-              assert.deepStrictEqual(v.claims.cnf, { jkt: clientJkt });
-              assert.ok(v.claims.exp > v.claims.iat);
-            });
-      // #2694: /gnap/keys said `alg: RS256` whatever signed the token. It
-      // must name the alg and kid of the JWS a resource server is handed,
-      // which is what it reads to pick its verification key.
-      check("jwt-signed: /gnap/keys names the alg and kid the token's JWS " +
-            "header carries", function () {
-              const v = verifyJws(token.value, jwks);
-              assert.ok(material.jwt, JSON.stringify(material));
-              assert.strictEqual(material.jwt.alg, v.header.alg);
-              assert.strictEqual(material.jwt.kid, v.header.kid);
-            });
-    } else if (format === "jwt-encrypted") {
-      check("jwt-encrypted: this file's RSA private key opens the JWE, and " +
-            "the JWS inside verifies", function () {
-        const opened = openJwe(token.value, rsJwe.privateKey);
-        assert.strictEqual(opened.header.cty, "JWT");
-        const v = verifyJws(opened.plaintext, jwks);
-        assert.strictEqual(v.header.typ, "gnap-at+jwt");
-        assert.strictEqual(v.claims.aud, RS_ID);
-        assert.deepStrictEqual(v.claims.cnf, { jkt: clientJkt });
-      });
-      check("jwt-encrypted: a different RSA key cannot open it", function () {
-        const other = nodeCrypto.generateKeyPairSync("rsa",
-                                                     { modulusLength: 2048 });
-        assert.throws(function () { openJwe(token.value, other.privateKey); });
-      });
-    } else if (format === "macaroon") {
-      check("macaroon: the V2 binary decodes here and the HMAC chain " +
-            "recomputed from the root key on the entry equals the " +
-            "signature", function () {
-              const decoded = decodeMacaroonV2(Buffer.from(token.value,
-                                                           "base64url"));
-              assert.ok(decoded.caveats.length >= 5, "caveats carry the model");
-              const caveats = decoded.caveats.map(
-                  function (c) { return c.identifier.toString("utf8"); });
-              assert.ok(caveats.indexOf("gnap:aud=" + RS_ID) >= 0,
-                        caveats.join(" " +
-                  "| "));
-              assert.ok(caveats.indexOf("gnap:cnf=jkt:" + clientJkt) >= 0,
-                        caveats.join(" " +
-                  "| "));
-              assert.ok(macaroonSignature(macaroonRoot, decoded).equals(
-                  decoded.signature),
-                        "the recomputed MAC matches");
-              assert.ok(!macaroonSignature(nodeCrypto.randomBytes(32),
-                                           decoded).equals(decoded.signature),
-                        "and a different root key does not");
-            });
-      check("macaroon: appending a caveat without re-keying breaks the chain " +
-            "(the attenuation rule)", function () {
-        const decoded = decodeMacaroonV2(Buffer.from(token.value, "base64url"));
-        decoded.caveats.push({ identifier: Buffer.from("gnap:label=forged"),
-                               vid: null });
-        assert.ok(!macaroonSignature(macaroonRoot, decoded).equals(
-            decoded.signature));
-      });
-    } else if (format === "biscuit") {
-      check("biscuit: the authority block's Ed25519 signature verifies here " +
-            "against the published root key, and the proof's next secret is " +
-            "the next key's private half", function () {
-              const v = verifyBiscuit(token.value, rootRaw);
-              assert.ok(v.signatureVerifies, "the authority signature");
-              assert.ok(v.proofMatches, "the sealed-or-open proof");
-              assert.ok(v.block.toString("latin1").indexOf(clientJkt) >= 0,
-                        "the " +
-                  "block carries the binding");
-              const wrong = verifyBiscuit(token.value,
-                                          nodeCrypto.randomBytes(32));
-              assert.ok(!wrong.signatureVerifies, "a different root key does " +
-                                                  "not verify");
-            });
-    } else if (format === "zcap") {
-      check("zcap: an eddsa-jcs-2022 Data Integrity proof whose verification " +
-            "method resolves through the published controller document to " +
-            "the published Ed25519 key, and whose signature verifies HERE " +
-            "over RFC 8785", function () {
-              const cap = JSON.parse(Buffer.from(token.value, "base64url")
-                                           .toString("utf8"));
-              assert.ok(cap.proof && !Array.isArray(cap.proof),
-                        "exactly one proof");
-              const proof = cap.proof;
-              assert.strictEqual(material.zcap.cryptosuite, "eddsa-jcs-2022",
-                                 "/gnap/keys names the realm's suite");
-              assert.strictEqual(proof.type, "DataIntegrityProof");
-              assert.strictEqual(proof.cryptosuite, "eddsa-jcs-2022");
-              assert.strictEqual(proof.proofPurpose, "capabilityDelegation");
-              assert.deepStrictEqual(proof.capabilityChain,
-                                     [cap.parentCapability],
-                                     "a one-link chain from the root");
-              assert.deepStrictEqual(cap["@context"].slice(0, 2),
-                                     ["https://w3id.org/zcap/v1",
-                                      "https://w3id.org/security/" +
-                                      "data-integrity/v2"],
-                                     "ZCAP-LD v0.4's context order");
-              assert.deepStrictEqual(controllerDoc.json["@context"],
-                                     ["https://www.w3.org/ns/cid/v1"],
-                                     "a Controlled Identifiers v1.0 document");
-              const methods = [].concat(controllerDoc.json.verificationMethod ||
-                                        [],
-                                        controllerDoc.json.assertionMethod ||
-                                        [],
-                                        controllerDoc.json.capabilityInvocation || [],
-                                        controllerDoc.json.capabilityDelegation || []);
-              const method = methods.filter(function (m) {
-                return m && typeof m === "object" &&
-                       m.id === proof.verificationMethod;
-              })[0];
-              assert.ok(method,
-                        "the controller document names " +
-                        proof.verificationMethod);
-              assert.strictEqual(method.type, "Multikey");
-              assert.ok((controllerDoc.json.capabilityDelegation || [])
-                          .indexOf(proof.verificationMethod) >= 0,
-                        "the key is authorized for capabilityDelegation");
-              const multikey =
-                  base58btc(String(method.publicKeyMultibase).slice(1));
-              assert.strictEqual(multikey.slice(0, 2).toString("hex"), "ed01",
-                                 "an " +
-                  "Ed25519 multikey");
-              assert.strictEqual(gnap.b64u(multikey.slice(2)),
-                                 material.biscuit.jwk.x,
-                                 "the same key /gnap/keys publishes");
-              assert.ok(verifyEddsaJcs(cap, multikey.slice(2)),
-                        "the Ed25519 signature over the JCS hash data " +
-                        "verifies");
-              const touched = JSON.parse(JSON.stringify(cap));
-              touched.gnapLabel = String(touched.gnapLabel || "") + "!";
-              assert.ok(!verifyEddsaJcs(touched, multikey.slice(2)),
-                        "and a changed member does not");
-            });
+    switch (format) {
+      case "jwt-signed":
+        check("jwt-signed: the JWS verifies against /oauth2/jwks here, and " +
+              "cnf.jkt is the client's RFC 7638 thumbprint computed " +
+              "here", function () {
+                const v = verifyJws(token.value, jwks);
+                // #157: the header is the type (RFC 8725 section 3.11); the
+                // payload's typ is this service's private marker.
+                assert.strictEqual(v.header.typ, "gnap-at+jwt");
+                assert.strictEqual(v.claims.typ, "GNAP");
+                assert.strictEqual(v.claims.aud, RS_ID);
+                assert.deepStrictEqual(v.claims.cnf, { jkt: clientJkt });
+                assert.ok(v.claims.exp > v.claims.iat);
+              });
+        // #2694: /gnap/keys said `alg: RS256` whatever signed the token. It
+        // must name the alg and kid of the JWS a resource server is handed,
+        // which is what it reads to pick its verification key.
+        check("jwt-signed: /gnap/keys names the alg and kid the token's JWS " +
+              "header carries", function () {
+                const v = verifyJws(token.value, jwks);
+                assert.ok(material.jwt, JSON.stringify(material));
+                assert.strictEqual(material.jwt.alg, v.header.alg);
+                assert.strictEqual(material.jwt.kid, v.header.kid);
+              });
+        break;
+      case "jwt-encrypted":
+        check("jwt-encrypted: this file's RSA private key opens the JWE, and " +
+              "the JWS inside verifies", function () {
+          const opened = openJwe(token.value, rsJwe.privateKey);
+          assert.strictEqual(opened.header.cty, "JWT");
+          const v = verifyJws(opened.plaintext, jwks);
+          assert.strictEqual(v.header.typ, "gnap-at+jwt");
+          assert.strictEqual(v.claims.aud, RS_ID);
+          assert.deepStrictEqual(v.claims.cnf, { jkt: clientJkt });
+        });
+        check("jwt-encrypted: a different RSA key cannot open it", function () {
+          const other = nodeCrypto.generateKeyPairSync("rsa",
+                                                       { modulusLength: 2048 });
+          assert.throws(function () { openJwe(token.value,
+            other.privateKey); });
+        });
+        break;
+      case "macaroon":
+        check("macaroon: the V2 binary decodes here and the HMAC chain " +
+              "recomputed from the root key on the entry equals the " +
+              "signature", function () {
+                const decoded = decodeMacaroonV2(Buffer.from(token.value,
+                                                             "base64url"));
+                assert.ok(decoded.caveats.length >= 5,
+                  "caveats carry the model");
+                const caveats = decoded.caveats.map(
+                    function (c) { return c.identifier.toString("utf8"); });
+                assert.ok(caveats.indexOf("gnap:aud=" + RS_ID) >= 0,
+                          caveats.join(" " +
+                    "| "));
+                assert.ok(caveats.indexOf("gnap:cnf=jkt:" + clientJkt) >= 0,
+                          caveats.join(" " +
+                    "| "));
+                assert.ok(macaroonSignature(macaroonRoot, decoded).equals(
+                    decoded.signature),
+                          "the recomputed MAC matches");
+                assert.ok(!macaroonSignature(nodeCrypto.randomBytes(32),
+                                             decoded).equals(decoded.signature),
+                          "and a different root key does not");
+              });
+        check("macaroon: appending a caveat without re-keying breaks the chain " +
+              "(the attenuation rule)", function () {
+          const decoded = decodeMacaroonV2(Buffer.from(token.value,
+            "base64url"));
+          decoded.caveats.push({ identifier: Buffer.from("gnap:label=forged"),
+                                 vid: null });
+          assert.ok(!macaroonSignature(macaroonRoot, decoded).equals(
+              decoded.signature));
+        });
+        break;
+      case "biscuit":
+        check("biscuit: the authority block's Ed25519 signature verifies here " +
+              "against the published root key, and the proof's next secret is " +
+              "the next key's private half", function () {
+                const v = verifyBiscuit(token.value, rootRaw);
+                assert.ok(v.signatureVerifies, "the authority signature");
+                assert.ok(v.proofMatches, "the sealed-or-open proof");
+                assert.ok(v.block.toString("latin1").indexOf(clientJkt) >= 0,
+                          "the " +
+                    "block carries the binding");
+                const wrong = verifyBiscuit(token.value,
+                                            nodeCrypto.randomBytes(32));
+                assert.ok(!wrong.signatureVerifies,
+                  "a different root key does " +
+                                                    "not verify");
+              });
+        break;
+      case "zcap":
+        check("zcap: an eddsa-jcs-2022 Data Integrity proof whose verification " +
+              "method resolves through the published controller document to " +
+              "the published Ed25519 key, and whose signature verifies HERE " +
+              "over RFC 8785", function () {
+                const cap = JSON.parse(Buffer.from(token.value, "base64url")
+                                             .toString("utf8"));
+                assert.ok(cap.proof && !Array.isArray(cap.proof),
+                          "exactly one proof");
+                const proof = cap.proof;
+                assert.strictEqual(material.zcap.cryptosuite, "eddsa-jcs-2022",
+                                   "/gnap/keys names the realm's suite");
+                assert.strictEqual(proof.type, "DataIntegrityProof");
+                assert.strictEqual(proof.cryptosuite, "eddsa-jcs-2022");
+                assert.strictEqual(proof.proofPurpose, "capabilityDelegation");
+                assert.deepStrictEqual(proof.capabilityChain,
+                                       [cap.parentCapability],
+                                       "a one-link chain from the root");
+                assert.deepStrictEqual(cap["@context"].slice(0, 2),
+                                       ["https://w3id.org/zcap/v1",
+                                        "https://w3id.org/security/" +
+                                        "data-integrity/v2"],
+                                       "ZCAP-LD v0.4's context order");
+                assert.deepStrictEqual(controllerDoc.json["@context"],
+                                       ["https://www.w3.org/ns/cid/v1"],
+                                       "a Controlled Identifiers v1.0 document");
+                const methods = [].concat(controllerDoc.json.verificationMethod ||
+                                          [],
+                                          controllerDoc.json.assertionMethod ||
+                                          [],
+                                          controllerDoc.json.capabilityInvocation || [],
+                                          controllerDoc.json.capabilityDelegation || []);
+                const method = methods.filter(function (m) {
+                  return m && typeof m === "object" &&
+                         m.id === proof.verificationMethod;
+                })[0];
+                assert.ok(method,
+                          "the controller document names " +
+                          proof.verificationMethod);
+                assert.strictEqual(method.type, "Multikey");
+                assert.ok((controllerDoc.json.capabilityDelegation || [])
+                            .indexOf(proof.verificationMethod) >= 0,
+                          "the key is authorized for capabilityDelegation");
+                const multikey =
+                    base58btc(String(method.publicKeyMultibase).slice(1));
+                assert.strictEqual(multikey.slice(0, 2).toString("hex"), "ed01",
+                                   "an " +
+                    "Ed25519 multikey");
+                assert.strictEqual(gnap.b64u(multikey.slice(2)),
+                                   material.biscuit.jwk.x,
+                                   "the same key /gnap/keys publishes");
+                assert.ok(verifyEddsaJcs(cap, multikey.slice(2)),
+                          "the Ed25519 signature over the JCS hash data " +
+                          "verifies");
+                const touched = JSON.parse(JSON.stringify(cap));
+                touched.gnapLabel = String(touched.gnapLabel || "") + "!";
+                assert.ok(!verifyEddsaJcs(touched, multikey.slice(2)),
+                          "and a changed member does not");
+              });
+        break;
     }
     r = await client.send("GET", h.RS, { token: token.value });
     check(format + ": a token issued for one resource server is refused at " +
@@ -1158,65 +1168,71 @@ async function test() {
       assert.strictEqual(r.status, 200, r.text);
       assert.ok(value, r.text);
     });
-    if (format === "jwt-signed" || format === "jwt-encrypted") {
-      check(format + ": the JWS verifies here and its act names the " +
-            "deriving resource server (RFC 8693 section 4.1)", function () {
-        const jws = format === "jwt-signed" ? value
-          : openJwe(value, rs2Jwe.privateKey).plaintext;
-        const v = verifyJws(jws, jwks);
-        assert.deepStrictEqual(v.claims.act, expectedAct);
-        assert.strictEqual(v.claims.aud, RS2_ID);
-        assert.deepStrictEqual(v.claims.cnf, { jkt: rsJkt });
-      });
-    } else if (format === "macaroon") {
-      check("macaroon: a gnap:act= caveat in the AUTHORITY section names " +
-            "the deriving resource server, under an HMAC chain recomputed " +
-            "here from the downstream entry's root key", function () {
-        const decoded = decodeMacaroonV2(Buffer.from(value, "base64url"));
-        const caveats = decoded.caveats.map(function (c) {
-          return c.identifier.toString("utf8");
+    switch (format) {
+      case "jwt-signed":
+      case "jwt-encrypted":
+        check(format + ": the JWS verifies here and its act names the " +
+              "deriving resource server (RFC 8693 section 4.1)", function () {
+          const jws = format === "jwt-signed" ? value
+            : openJwe(value, rs2Jwe.privateKey).plaintext;
+          const v = verifyJws(jws, jwks);
+          assert.deepStrictEqual(v.claims.act, expectedAct);
+          assert.strictEqual(v.claims.aud, RS2_ID);
+          assert.deepStrictEqual(v.claims.cnf, { jkt: rsJkt });
         });
-        const at = caveats.findIndex(function (c) {
-          return c.indexOf("gnap:act=") === 0;
+        break;
+      case "macaroon":
+        check("macaroon: a gnap:act= caveat in the AUTHORITY section names " +
+              "the deriving resource server, under an HMAC chain recomputed " +
+              "here from the downstream entry's root key", function () {
+          const decoded = decodeMacaroonV2(Buffer.from(value, "base64url"));
+          const caveats = decoded.caveats.map(function (c) {
+            return c.identifier.toString("utf8");
+          });
+          const at = caveats.findIndex(function (c) {
+            return c.indexOf("gnap:act=") === 0;
+          });
+          const boundary = caveats.findIndex(function (c) {
+            return c.indexOf("gnap:access=") === 0;
+          });
+          assert.ok(at >= 0 && at < boundary, caveats.join(" | "));
+          assert.deepStrictEqual(JSON.parse(Buffer.from(
+            caveats[at].slice("gnap:act=".length), "base64url")
+                                                  .toString("utf8")),
+                                 expectedAct);
+          assert.ok(macaroonSignature(rs2MacaroonRoot, decoded).equals(
+            decoded.signature), "the recomputed MAC matches");
         });
-        const boundary = caveats.findIndex(function (c) {
-          return c.indexOf("gnap:access=") === 0;
+        break;
+      case "biscuit":
+        check("biscuit: the authority block, whose signature verifies here, " +
+              "carries the actor fact naming the deriving resource server",
+              function () {
+          const v = verifyBiscuit(value, rootRaw);
+          assert.ok(v.signatureVerifies, "the authority signature");
+          const text = v.block.toString("latin1");
+          assert.ok(text.indexOf("actor") >= 0, "an actor fact");
+          assert.ok(text.indexOf("urn:sts:client:" + RS_ID) >= 0,
+                    "naming urn:sts:client:" + RS_ID);
+          assert.ok(text.indexOf("actor_iss") >= 0 &&
+                    text.indexOf(h.GRANT) >= 0,
+                    "and its issuer, in an actor_iss fact (#526)");
         });
-        assert.ok(at >= 0 && at < boundary, caveats.join(" | "));
-        assert.deepStrictEqual(JSON.parse(Buffer.from(
-          caveats[at].slice("gnap:act=".length), "base64url")
-                                                .toString("utf8")),
-                               expectedAct);
-        assert.ok(macaroonSignature(rs2MacaroonRoot, decoded).equals(
-          decoded.signature), "the recomputed MAC matches");
-      });
-    } else if (format === "biscuit") {
-      check("biscuit: the authority block, whose signature verifies here, " +
-            "carries the actor fact naming the deriving resource server",
-            function () {
-        const v = verifyBiscuit(value, rootRaw);
-        assert.ok(v.signatureVerifies, "the authority signature");
-        const text = v.block.toString("latin1");
-        assert.ok(text.indexOf("actor") >= 0, "an actor fact");
-        assert.ok(text.indexOf("urn:sts:client:" + RS_ID) >= 0,
-                  "naming urn:sts:client:" + RS_ID);
-        assert.ok(text.indexOf("actor_iss") >= 0 &&
-                  text.indexOf(h.GRANT) >= 0,
-                  "and its issuer, in an actor_iss fact (#526)");
-      });
-    } else if (format === "zcap") {
-      check("zcap: gnapActor names the deriving resource server, under the " +
-            "eddsa-jcs-2022 proof verified here — and a changed actor does " +
-            "not verify", function () {
-        const cap = JSON.parse(Buffer.from(value, "base64url")
-                                     .toString("utf8"));
-        assert.deepStrictEqual(cap.gnapActor, expectedAct);
-        const raw = Buffer.from(material.biscuit.jwk.x, "base64url");
-        assert.ok(verifyEddsaJcs(cap, raw), "the proof verifies");
-        const touched = JSON.parse(JSON.stringify(cap));
-        touched.gnapActor = { sub: "somebody-else" };
-        assert.ok(!verifyEddsaJcs(touched, raw), "a forged chain does not");
-      });
+        break;
+      case "zcap":
+        check("zcap: gnapActor names the deriving resource server, under the " +
+              "eddsa-jcs-2022 proof verified here — and a changed actor does " +
+              "not verify", function () {
+          const cap = JSON.parse(Buffer.from(value, "base64url")
+                                       .toString("utf8"));
+          assert.deepStrictEqual(cap.gnapActor, expectedAct);
+          const raw = Buffer.from(material.biscuit.jwk.x, "base64url");
+          assert.ok(verifyEddsaJcs(cap, raw), "the proof verifies");
+          const touched = JSON.parse(JSON.stringify(cap));
+          touched.gnapActor = { sub: "somebody-else" };
+          assert.ok(!verifyEddsaJcs(touched, raw), "a forged chain does not");
+        });
+        break;
     }
     r = await introspect(rs2Key, value);
     check(format + ": introspection by the downstream resource server " +

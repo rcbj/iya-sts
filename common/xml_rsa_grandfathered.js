@@ -138,9 +138,10 @@ function markRow(target, mark) {
 }
 // How long a step's claim is held, and how long the people scan reads
 // before it stops for this run.
-const CLAIM_MS = 10 * 60 * 1000;
-const SCAN_BUDGET_MS = 2 * 60 * 1000;
-const SCAN_PAGE = 500;
+const CommonProperties = require('./properties');
+const CLAIM_MS = CommonProperties.CLAIM_MS;
+const SCAN_BUDGET_MS = CommonProperties.SCAN_BUDGET_MS;
+const SCAN_PAGE = CommonProperties.SCAN_PAGE;
 // The stored-certificate attribute, as the directory holds it.
 const PERSON_CERTIFICATE_NAMES = ['usercertificate', 'usercertificate;binary'];
 

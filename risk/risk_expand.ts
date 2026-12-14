@@ -82,7 +82,8 @@ config.registerLogger(log);
 type Json = any;
 
 // Below this many expanded bytes the ratio is not asked (rule 4).
-const RATIO_FLOOR_BYTES = 16 * 1024 * 1024;
+import RiskProperties = require('./properties');
+const RATIO_FLOOR_BYTES = RiskProperties.RATIO_FLOOR_BYTES;
 
 // What is expanded, and how much it may become.
 interface ExpandLimits {

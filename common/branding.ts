@@ -163,7 +163,8 @@ const DARK_DEFAULT_PROPERTIES: Record<string, string> = {
 };
 
 /** WCAG 2.2 AA's contrast for normal text (success criterion 1.4.3). */
-const AA_CONTRAST = 4.5;
+import CommonProperties = require('./properties');
+const AA_CONTRAST = CommonProperties.AA_CONTRAST;
 
 /** One palette's defaults, light or dark: the four set and the ten derived. */
 interface FrozenPalette {
@@ -184,8 +185,8 @@ interface FrozenPalette {
 }
 
 /** The logo's bounds in pixels, each side (STS-AUTHN-0547). */
-const LOGO_MIN_SIDE = 16;
-const LOGO_MAX_SIDE = 2048;
+const LOGO_MIN_SIDE = CommonProperties.LOGO_MIN_SIDE;
+const LOGO_MAX_SIDE = CommonProperties.LOGO_MAX_SIDE;
 
 /** The paths this module answers. */
 const PATHS = Object.freeze({

@@ -68,14 +68,19 @@ class PoliciesPage {
     // its own. The profile list is reference, so it is the last tab.
     const panels = view.kinds.map(function (kind) {
       let html;
-      if (kind.id === 'password') {
-        html = PoliciesPage.passwordPolicySection(view, t, view.state);
-      } else if (kind.id === 'authn') {
-        html = PoliciesPage.authnPolicySection(view, t, view.state);
-      } else if (kind.id === 'attributes') {
-        html = PoliciesPage.attributePolicySection(view, t, view.state);
-      } else {
-        html = PoliciesPage.genericPolicySection(view, kind, t, view.state);
+      switch (kind.id) {
+        case 'password':
+          html = PoliciesPage.passwordPolicySection(view, t, view.state);
+          break;
+        case 'authn':
+          html = PoliciesPage.authnPolicySection(view, t, view.state);
+          break;
+        case 'attributes':
+          html = PoliciesPage.attributePolicySection(view, t, view.state);
+          break;
+        default:
+          html = PoliciesPage.genericPolicySection(view, kind, t, view.state);
+          break;
       }
       // EVERY SECTION OF EVERY TAB IS A FRAME (`secframe`, rcbj
       // 2026-11-16), as Key pairs' are: the kind's `<h2>` section here, and

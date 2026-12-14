@@ -61,7 +61,8 @@ const errorCodes = require('../common/error_codes');
 
 // The rows a failing store may hold for its next try, per process: past it
 // the oldest are let go, counted, and said (STS-AUDIT-0018).
-const MAX_PENDING = 20000;
+const PersistenceProperties = require('./properties');
+const MAX_PENDING = PersistenceProperties.MAX_PENDING;
 
 // The label the rows are sealed under: the segments', so the DEK class is
 // the one they always used.

@@ -66,12 +66,13 @@ const PHASES_HEADER = 'x-sts-pool-phases';
 
 // How long one window is, and how many samples a route keeps in it (beyond
 // that, a sample replaces the oldest: the latest ones are kept).
-const WINDOW_MS = 60 * 1000;
-const SAMPLES_PER_ROUTE = 4000;
+const CommonProperties = require('./properties');
+const WINDOW_MS = CommonProperties.WINDOW_MS;
+const SAMPLES_PER_ROUTE = CommonProperties.SAMPLES_PER_ROUTE;
 // How many routes a window holds, and how many it reports. A path past the
 // first is kept under 'other', so a client inventing paths cannot grow it.
-const MAX_ROUTES = 64;
-const REPORTED_ROUTES = 12;
+const MAX_ROUTES = CommonProperties.MAX_ROUTES;
+const REPORTED_ROUTES = CommonProperties.REPORTED_ROUTES;
 // `prepare`, `db` and `rows` are a flush's (2026-10-22, #820): the minted
 // flush is recorded under its own route, `FLUSH minted`, in the process
 // that flushes — a request worker's own window and lines.

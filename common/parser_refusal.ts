@@ -51,7 +51,8 @@ config.registerLogger(log);
 
 // A malformed request is what a scanner sends: the first and then a count, at
 // most once a minute, and no timer (`connect_refusal.ts`'s arrangement).
-const LOG_EVERY_MS = 60000;
+import CommonProperties = require('./properties');
+const LOG_EVERY_MS = CommonProperties.LOG_EVERY_MS;
 let lastLoggedAt = 0;
 let unlogged = 0;
 

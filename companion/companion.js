@@ -62,8 +62,9 @@ const { Payroll } = require("./payroll.js");
 
 const log = util.logger("iya-sts-companion");
 
-const MAX_SESSIONS = 2000;
-const SESSION_TTL_MS = 60 * 60 * 1000;
+const CompanionProperties = require("./properties");
+const MAX_SESSIONS = CompanionProperties.MAX_SESSIONS;
+const SESSION_TTL_MS = CompanionProperties.SESSION_TTL_MS;
 const COOKIE = "companion_sid";
 
 /**

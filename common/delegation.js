@@ -1166,7 +1166,8 @@ function presentParties(row) {
 // because the picture quotes one or two beside a line and the list beneath it
 // quotes them all — and a jti is 22 characters, so an edge carrying forty of
 // them would be a label wider than the diagram.
-const MAX_IDENTIFIERS_PER_KIND = 6;
+const CommonProperties = require('./properties');
+const MAX_IDENTIFIERS_PER_KIND = CommonProperties.MAX_IDENTIFIERS_PER_KIND;
 
 function foldCredentials(into, list) {
   log.debug("Entering foldCredentials().");
@@ -1214,7 +1215,7 @@ function credentialList(folded) {
 // what a reader loses when it bites is the individual identifiers of the oldest
 // credentials. What was left off is COUNTED, for the reason the store counts
 // what it dropped: a truncated list must say it was truncated.
-const MAX_TOKEN_ROWS = 250;
+const MAX_TOKEN_ROWS = CommonProperties.MAX_TOKEN_ROWS;
 
 /**
  * Builds the picture of these acts as a model: nodes (one per identity, and

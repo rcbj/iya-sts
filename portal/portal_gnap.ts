@@ -72,7 +72,8 @@ interface PortalGnapDeps {
 }
 
 // Grants per page.
-const PER_PAGE = 20;
+import PortalProperties = require('./properties');
+const PER_PAGE = PortalProperties.PER_PAGE;
 
 // `grant` is a grant identifier this service minted (base64url, a cell's
 // stamp included where there is one), checked against the person's own

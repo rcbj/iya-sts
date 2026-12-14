@@ -44,9 +44,10 @@ import codec = require('./vc_status_codec');
 const { Tagged } = codec;
 
 const TAG_TDATE = 0;
-const TAG_FULL_DATE = 1004;
-const TAG_ENCODED_CBOR = 24;
-const X5CHAIN = 33;
+import Oid4vcProperties = require('./properties');
+const TAG_FULL_DATE = Oid4vcProperties.TAG_FULL_DATE;
+const TAG_ENCODED_CBOR = Oid4vcProperties.TAG_ENCODED_CBOR;
+const X5CHAIN = Oid4vcProperties.X5CHAIN;
 const SIGNING_ALGS = ['-7', '-9'];
 
 const ELEMENT_LABELS: Record<string, string> = {

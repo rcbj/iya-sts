@@ -68,17 +68,22 @@ function contentDigest(body, alg) {
 function newKey(alg, kid) {
   log.debug("Entering newKey().");
   let pair;
-  if (alg === "ES256") {
-    pair = nodeCrypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
-  } else if (alg === "ES384") {
-    pair = nodeCrypto.generateKeyPairSync("ec", { namedCurve: "P-384" });
-  } else if (alg === "EdDSA") {
-    pair = nodeCrypto.generateKeyPairSync("ed25519");
-  } else {
-    // 3072 bits: product holds a new peer RSA key to keys.peerRsaMinBits
-    // (#2479), and a 2048-bit PS512 client key is refused there with
-    // STS-KEYS-0131 before the grant request is read.
-    pair = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 3072 });
+  switch (alg) {
+    case "ES256":
+      pair = nodeCrypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+      break;
+    case "ES384":
+      pair = nodeCrypto.generateKeyPairSync("ec", { namedCurve: "P-384" });
+      break;
+    case "EdDSA":
+      pair = nodeCrypto.generateKeyPairSync("ed25519");
+      break;
+    default:
+      // 3072 bits: product holds a new peer RSA key to keys.peerRsaMinBits
+      // (#2479), and a 2048-bit PS512 client key is refused there with
+      // STS-KEYS-0131 before the grant request is read.
+      pair = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 3072 });
+      break;
   }
   const publicJwk = pair.publicKey.export({ format: "jwk" });
   publicJwk.alg = alg;
@@ -455,54 +460,58 @@ Client.prototype.send = async function (method, url, opts) {
   }
   const proof = options.proof || this.proof;
   if (options.sign !== false) {
-    if (proof === "httpsig") {
-      if (body.length) {
-        headers["Content-Type"] = "application/json";
-        headers["Content-Digest"] = contentDigest(body, options.digestAlg);
-      }
-      httpsign(message, this.key, options.httpsig || {});
-      if (options.rotateTo) {
-        // Section 7.3.1.1: the new key signs over the old signature.
-        httpsign(message, options.rotateTo.key,
-                 { label: "new-key", tag: "gnap-rotate",
-          extraComponents: ["\"signature\";key=\"sig1\"",
-                            "\"signature-input\";key=\"sig1\""] });
-      }
-    } else if (proof === "jwsd") {
-      if (body.length) {
-        headers["Content-Type"] = "application/json";
-      }
-      if (options.rotateTo) {
-        const inner = jwsd(message, this.key, options.token,
-                           "gnap-binding-rotation-jwsd");
-        headers["Detached-JWS"] = jwsCompact(jwsHeader(message,
-          options.rotateTo.key,
-          "gnap-binding-jwsd", options.token), Buffer.from(inner,
-                                                           "ascii"),
-                                             options.rotateTo.key);
-      } else {
-        headers["Detached-JWS"] = jwsd(message, this.key, options.token,
-                                       options.jwsTyp);
-      }
-    } else if (proof === "jws") {
-      if (body.length) {
-        const typ = options.rotateTo ? "gnap-binding-rotation-jws" :
-                    (options.jwsTyp || "gnap-binding-jws");
-        let compact = jwsCompact(jwsHeader(message, this.key, typ,
-                                           options.token), body, this.key);
-        if (options.rotateTo) {
-          compact = jwsCompact(jwsHeader(message, options.rotateTo.key,
-                                         "gnap-binding-jws",
-                                         options.token), Buffer.from(compact,
-                                                                     "ascii"),
-                               options.rotateTo.key);
+    switch (proof) {
+      case "httpsig":
+        if (body.length) {
+          headers["Content-Type"] = "application/json";
+          headers["Content-Digest"] = contentDigest(body, options.digestAlg);
         }
-        body = Buffer.from(compact, "ascii");
-        headers["Content-Type"] = "application/jose";
-      } else {
-        headers["Detached-JWS"] = jwsd(message, this.key, options.token,
-                                       "gnap-binding-jws");
-      }
+        httpsign(message, this.key, options.httpsig || {});
+        if (options.rotateTo) {
+          // Section 7.3.1.1: the new key signs over the old signature.
+          httpsign(message, options.rotateTo.key,
+                   { label: "new-key", tag: "gnap-rotate",
+            extraComponents: ["\"signature\";key=\"sig1\"",
+                              "\"signature-input\";key=\"sig1\""] });
+        }
+        break;
+      case "jwsd":
+        if (body.length) {
+          headers["Content-Type"] = "application/json";
+        }
+        if (options.rotateTo) {
+          const inner = jwsd(message, this.key, options.token,
+                             "gnap-binding-rotation-jwsd");
+          headers["Detached-JWS"] = jwsCompact(jwsHeader(message,
+            options.rotateTo.key,
+            "gnap-binding-jwsd", options.token), Buffer.from(inner,
+                                                             "ascii"),
+                                               options.rotateTo.key);
+        } else {
+          headers["Detached-JWS"] = jwsd(message, this.key, options.token,
+                                         options.jwsTyp);
+        }
+        break;
+      case "jws":
+        if (body.length) {
+          const typ = options.rotateTo ? "gnap-binding-rotation-jws" :
+                      (options.jwsTyp || "gnap-binding-jws");
+          let compact = jwsCompact(jwsHeader(message, this.key, typ,
+                                             options.token), body, this.key);
+          if (options.rotateTo) {
+            compact = jwsCompact(jwsHeader(message, options.rotateTo.key,
+                                           "gnap-binding-jws",
+                                           options.token), Buffer.from(compact,
+                                                                       "ascii"),
+                                 options.rotateTo.key);
+          }
+          body = Buffer.from(compact, "ascii");
+          headers["Content-Type"] = "application/jose";
+        } else {
+          headers["Detached-JWS"] = jwsd(message, this.key, options.token,
+                                         "gnap-binding-jws");
+        }
+        break;
     }
   } else if (body.length) {
     headers["Content-Type"] = "application/json";

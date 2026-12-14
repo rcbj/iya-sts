@@ -385,7 +385,8 @@ function rdnPage(realm, parentKey, afterRdn, limit, options) {
 // few children read every child to find that out — until #1310, below,
 // which keeps the cap and asks such a needle of the trigram index.
 // ---------------------------------------------------------------------------
-const RDN_COUNT_CAP = 100000;
+const PersistenceProperties = require('./properties');
+const RDN_COUNT_CAP = PersistenceProperties.RDN_COUNT_CAP;
 
 /**
  * The cap a count is asked with: a whole number from 1 to `RDN_COUNT_CAP`,
@@ -715,7 +716,7 @@ function subtreePage(columns, baseKey, self) {
 }
 
 // A bound on a page, so no caller can ask for the table in one statement.
-const MAX_PAGE = 1000;
+const MAX_PAGE = PersistenceProperties.MAX_PAGE;
 
 function pageSize(limit) {
   log.debug("Entering pageSize().");

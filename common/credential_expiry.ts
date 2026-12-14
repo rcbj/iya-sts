@@ -126,13 +126,14 @@ const JOB = 'mail.credential-expiry';
 /** How often it runs, in every realm. */
 const EVERY_MS = 60 * 60 * 1000;
 /** How many days back a reminder's due day is still looked for. */
-const LOOKBACK_DAYS = 30;
+import CommonProperties = require('./properties');
+const LOOKBACK_DAYS = CommonProperties.LOOKBACK_DAYS;
 /** The most people one run mails; the rest are at the next run. */
-const MAILS_PER_RUN = 1000;
+const MAILS_PER_RUN = CommonProperties.MAILS_PER_RUN;
 /** The most people one run's backfill reads. */
 const BACKFILL_PER_RUN = 5000;
 /** The rows a process holds of the store. */
-const HELD = 5000;
+const HELD = CommonProperties.HELD;
 /** The store row holding the backfill's cursor and done mark. */
 const BACKFILL_KEY = '$backfill$';
 

@@ -33,7 +33,8 @@ const LIST_QUERY = ModelZod.query('account', 'listSshCertificates');
 
 // Twenty a page, the portal's page (#313). A certificate stays until it
 // expires, revoked or not, and the lifetime settings have no count cap.
-const PER_PAGE = 20;
+import AccountApiProperties = require('./properties');
+const PER_PAGE = AccountApiProperties.PER_PAGE;
 
 // The narrower scope these operations take beside `account:manage`.
 const SSH_SCOPES = ['ssh:certificate'];

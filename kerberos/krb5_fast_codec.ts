@@ -50,7 +50,8 @@ type Json = any;
 
 // UTF8String, universal tag 12. RFC 6560's otp-service, otp-vendor and
 // otp-pin, and every element of an AD-AUTHENTICATION-INDICATOR.
-const UTF8_STRING = 0x0c;
+import KerberosProperties = require('./properties');
+const UTF8_STRING = KerberosProperties.UTF8_STRING;
 
 /**
  * The wire format of Kerberos FAST (RFC 6113), OTP pre-authentication (RFC

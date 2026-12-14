@@ -136,7 +136,8 @@ const SIGN_IN_PROFILES = ['tls-client', 'tls-server-client',
 // key).
 const CARD_AUTH_SLOT = '9e';
 const CARD_UUID = /^urn:uuid:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
-const MAX_CERTS = 8;
+import CommonProperties = require('./properties');
+const MAX_CERTS = CommonProperties.MAX_CERTS;
 
 interface PivAttestationDeps {
   log: typeof helpers.log;

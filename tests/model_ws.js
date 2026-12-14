@@ -264,17 +264,23 @@ function answered(t) {
     const ns = root.namespaceURI;
     const name = root.localName;
     let out = '';
-    if (name === 'Envelope') {
-      out = ns === WsModel.term('soap.namespace', 'soap11')
-        ? 'soap11.Envelope' : 'soap12.Envelope';
-    } else if (name === 'RequestSecurityTokenResponseCollection') {
-      out = 'wsfed.RequestSecurityTokenResponseCollection';
-    } else if (name === 'RequestSecurityTokenResponse') {
-      out = 'wsfed.RequestSecurityTokenResponse';
-    } else if (name === 'EntityDescriptor') {
-      const roles = root.getElementsByTagNameNS(
-        WsModel.message('wsfed.RoleDescriptor').xmlns, 'RoleDescriptor');
-      out = roles.length ? 'wsfed.RoleDescriptor' : '';
+    switch (name) {
+      case 'Envelope':
+        out = ns === WsModel.term('soap.namespace', 'soap11')
+          ? 'soap11.Envelope' : 'soap12.Envelope';
+        break;
+      case 'RequestSecurityTokenResponseCollection':
+        out = 'wsfed.RequestSecurityTokenResponseCollection';
+        break;
+      case 'RequestSecurityTokenResponse':
+        out = 'wsfed.RequestSecurityTokenResponse';
+        break;
+      case 'EntityDescriptor': {
+        const roles = root.getElementsByTagNameNS(
+          WsModel.message('wsfed.RoleDescriptor').xmlns, 'RoleDescriptor');
+        out = roles.length ? 'wsfed.RoleDescriptor' : '';
+        break;
+      }
     }
     log.debug("Leaving idOf().");
     return out;

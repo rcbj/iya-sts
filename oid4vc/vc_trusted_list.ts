@@ -66,7 +66,8 @@ const PATH = '/oid4vci/trusted-list';
 
 // How close to `NextUpdate` a list is signed again: an hour, or a tenth of
 // its lifetime when that is shorter.
-const REFRESH_MARGIN_MS = 60 * 60 * 1000;
+import Oid4vcProperties = require('./properties');
+const REFRESH_MARGIN_MS = Oid4vcProperties.REFRESH_MARGIN_MS;
 
 // The algorithms the list is signed with, in preference order: the first
 // whose key carries a certificate chain.

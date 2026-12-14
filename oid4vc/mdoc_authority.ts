@@ -48,10 +48,11 @@ const DS_SLOT = 'mdoc-ds';
 const IACA_KID = 'sts-mdoc-iaca';
 const DS_KID = 'sts-mdoc-ds';
 const MINT_SCOPE = 'keys.mdoc-authority-mint';
-const MINT_WAIT_MS = 15000;
-const MINT_POLL_MS = 100;
-const HOUR_MS = 3600000;
-const YEAR_MS = 365 * 86400000;
+import Oid4vcProperties = require('./properties');
+const MINT_WAIT_MS = Oid4vcProperties.MINT_WAIT_MS;
+const MINT_POLL_MS = Oid4vcProperties.MINT_POLL_MS;
+const HOUR_MS = Oid4vcProperties.HOUR_MS;
+const YEAR_MS = Oid4vcProperties.YEAR_MS;
 const DS_EKU = '1.0.18013.5.1.2';
 
 interface MdocAuthorityDeps {

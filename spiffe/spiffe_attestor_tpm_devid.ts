@@ -58,7 +58,8 @@ type NodeAttestationContext =
 type NodeAttestationResult =
   import('../types/spiffe-attestation').NodeAttestationResult;
 
-const DEVID_NONCE_LENGTH = 32;
+import SpiffeProperties = require('./properties');
+const DEVID_NONCE_LENGTH = SpiffeProperties.DEVID_NONCE_LENGTH;
 
 interface TpmDevidDeps {
   log: typeof log;

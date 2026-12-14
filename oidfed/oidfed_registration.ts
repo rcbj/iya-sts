@@ -88,7 +88,8 @@ const FEDERATION_ONLY = Object.freeze(['client_registration_types',
  */
 const EXPIRE_JOB = 'oidfed.registrations-expire';
 // Ended registrations removed between two turns of the loop (#704).
-const REMOVE_SLICE = 25;
+import OidfedProperties = require('./properties');
+const REMOVE_SLICE = OidfedProperties.REMOVE_SLICE;
 
 interface RegistrationDeps {
   log: typeof helpers.log;

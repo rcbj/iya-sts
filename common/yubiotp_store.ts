@@ -57,14 +57,15 @@ import cacheRegistry = require('./cache_registry');
 
 type Json = any;
 
-const NONCE_MS = 5 * 60 * 1000;
+import CommonProperties = require('./properties');
+const NONCE_MS = CommonProperties.NONCE_MS;
 // THE LIST (#2071): at most this many rows a page, and the newest this many
 // rows of an on-demand store when nothing narrows it (`oath_tokens.ts`'s
 // bounds, for the same reason).
-const MAX_PAGE = 500;
-const NEWEST_CAP = 1000;
+const MAX_PAGE = CommonProperties.MAX_PAGE;
+const NEWEST_CAP = CommonProperties.NEWEST_CAP;
 const STATUSES = ['unassigned', 'assigned', 'retired'];
-const NONCE_CAP = 10000;
+const NONCE_CAP = CommonProperties.NONCE_CAP;
 const NONCE_JOB = 'yubiotp.nonce-sweep';
 // The cluster claim a YK-VAL nonce is spent under (header).
 const NONCE_SCOPE = 'yubiotp.ykval-nonce';

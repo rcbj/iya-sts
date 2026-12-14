@@ -1448,3 +1448,14 @@ in two halves, and its header argues both:
   resource type marks the extension `required` where a custom attribute is.
 
 **A credential with no scope needs a console role in product (#1473, ASVS 5.0.0 8.2.1).** `settleDecision` passes `requiredRoles` through the access gate, so it stays a policy decision; `mode.restrictsUnscopedPeople()` is the switch.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`ScimProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

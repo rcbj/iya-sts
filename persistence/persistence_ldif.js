@@ -101,7 +101,8 @@ if (logLevelProblem) {
 // RFC 2849 says lines SHOULD be wrapped, and does not say where. 76 is what
 // OpenLDAP's tools emit and is therefore what a diff of our file against one
 // they wrote will line up with.
-const WRAP_AT = 76;
+const PersistenceProperties = require('./properties');
+const WRAP_AT = PersistenceProperties.WRAP_AT;
 
 // The marker that carries `origin` through a format that has no field for it.
 // A comment, deliberately — see the header.

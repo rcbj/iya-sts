@@ -60,7 +60,8 @@ const SAML2_TRANSIENT = 'urn:oasis:names:tc:SAML:2.0:nameid-format:transient';
 // The longest value written: a URL issuer and a long NameID fit comfortably,
 // and a value this service would refuse to MATCH is refused before it is
 // stored.
-const LINK_MAX = 2048;
+import FederationProperties = require('./properties');
+const LINK_MAX = FederationProperties.LINK_MAX;
 
 // What a namespaced entry's name is built with: `<relationship>~<name>`. A
 // character no ordinary username carries, legal in an RDN and in a URL path,

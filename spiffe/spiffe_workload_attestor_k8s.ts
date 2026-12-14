@@ -61,7 +61,8 @@ import OutboundTls = require('../common/outbound_tls');
 const IN_CLUSTER = '/var/run/secrets/kubernetes.io/serviceaccount';
 
 // SPIRE's defaultSecurePort: where a kubelet serves its authenticated API.
-const DEFAULT_SECURE_PORT = 10250;
+import SpiffeProperties = require('./properties');
+const DEFAULT_SECURE_PORT = SpiffeProperties.DEFAULT_SECURE_PORT;
 
 interface K8sDeps {
   log: typeof log;

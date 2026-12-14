@@ -313,7 +313,8 @@ const ADDRESS_SIGNALS = ['tor-exit', 'reputation', 'operator-deny',
 // and is not set aside for a special-purpose address: an operator vouching
 // for their own private network is saying exactly what they mean.
 const RAISING_LISTS = ['tor-exit', 'reputation', 'operator-deny'];
-const HOUR_MS = 3600 * 1000;
+import RiskProperties = require('./properties');
+const HOUR_MS = RiskProperties.HOUR_MS;
 
 // The population's subject in `sts_risk_feature_counts`.
 const POPULATION = '*';
@@ -342,7 +343,7 @@ const POPULATION = '*';
 // (`tests/risk_engine.js` C2, H1). The count is asked every time until it
 // reaches the bound, and kept once it has.
 // ---------------------------------------------------------------------------
-const POPULATION_KEPT_FROM = 1000;
+const POPULATION_KEPT_FROM = RiskProperties.POPULATION_KEPT_FROM;
 interface HeldUsers {
   n: number;
   at: number;
@@ -517,7 +518,7 @@ const standingsCount = cacheRegistry.register({
 // since the process started, and the page says so. The durations are the
 // last DURATIONS_KEPT, which is what a percentile is taken over.
 // ---------------------------------------------------------------------------
-const DURATIONS_KEPT = 1000;
+const DURATIONS_KEPT = RiskProperties.DURATIONS_KEPT;
 const tally = {
   since: Date.now(),
   assessed: 0,
@@ -544,8 +545,9 @@ const parsedFactors = new Map<string, Json>();
 // How many calibration answers a signal needs before a factor is suggested
 // for it, and how many assessments a window needs before thresholds are:
 // below these a suggestion is noise, and the report says "not enough".
-const MIN_ANSWERS_PER_SIGNAL = 20;
-const MIN_ASSESSMENTS_FOR_THRESHOLDS = 100;
+const MIN_ANSWERS_PER_SIGNAL = RiskProperties.MIN_ANSWERS_PER_SIGNAL;
+const MIN_ASSESSMENTS_FOR_THRESHOLDS =
+  RiskProperties.MIN_ASSESSMENTS_FOR_THRESHOLDS;
 
 // One more of `key` in a count table. A hot path's helper, no pair.
 function bump(table: Record<string, number>, key: string): void {
@@ -2545,58 +2547,67 @@ class RiskEngine {
     const { log, lazy } = this.deps;
     log.debug("Entering RiskEngine.take(). " + reaction);
     const reason = (change.signals || []).join(', ');
-    if (reaction === 'risk-announce') {
-      await lazy('../ssf/ssf').riskAutoEmit({ username: change.username,
-        sub: change.subject, previous: change.previousLevel,
-        current: change.level, reason: reason });
-    } else if (reaction === 'risk-end-sessions') {
-      // A sign-in's reaction ends only what was held BEFORE it (#226; see
-      // noteChange()), and nothing when nothing was — an empty selection
-      // is a GLOBAL logout to `terminate()`, which would end exactly the
-      // session this is sparing.
-      const before = Array.isArray(change.heldBefore)
-        ? change.heldBefore : null;
-      if (before && !before.length) {
-        log.debug("Leaving RiskEngine.take(). Nothing was held before.");
-        return;
+    switch (reaction) {
+      case 'risk-announce':
+        await lazy('../ssf/ssf').riskAutoEmit({ username: change.username,
+          sub: change.subject, previous: change.previousLevel,
+          current: change.level, reason: reason });
+        break;
+      case 'risk-end-sessions': {
+        // A sign-in's reaction ends only what was held BEFORE it (#226; see
+        // noteChange()), and nothing when nothing was — an empty selection
+        // is a GLOBAL logout to `terminate()`, which would end exactly the
+        // session this is sparing.
+        const before = Array.isArray(change.heldBefore)
+          ? change.heldBefore : null;
+        if (before && !before.length) {
+          log.debug("Leaving RiskEngine.take(). Nothing was held before.");
+          return;
+        }
+        const ended = lazy('../common/account_state').endEverything(
+          change.username, { actor: 'risk scoring', channel: 'internal',
+            selection: before || undefined,
+            // A policy decided it (#242): the risk-response rule.
+            initiatingEntity: 'policy',
+            by: 'the person\'s risk going to ' + change.level +
+                (reason ? ' (' + reason + ')' : '') });
+        if (ended && ended.ended === false) {
+          throw new Error(String(ended.message || 'nothing was ended'));
+        }
+        break;
       }
-      const ended = lazy('../common/account_state').endEverything(
-        change.username, { actor: 'risk scoring', channel: 'internal',
-          selection: before || undefined,
-          // A policy decided it (#242): the risk-response rule.
-          initiatingEntity: 'policy',
-          by: 'the person\'s risk going to ' + change.level +
-              (reason ? ' (' + reason + ')' : '') });
-      if (ended && ended.ended === false) {
-        throw new Error(String(ended.message || 'nothing was ended'));
+      case 'risk-credential-compromise': {
+        const signals = lazy('../ssf/account_signals');
+        // WHICH CREDENTIAL: the security key where the evidence is its model
+        // (#62 P5), the password otherwise.
+        const aKey = (change.signals || []).indexOf(
+          'authenticator-compromised') >= 0;
+        await signals.credentialCompromised({
+          username: change.username,
+          credentialType: aKey ? signals.KEY_CREDENTIAL_TYPE : 'password',
+          initiatingEntity: 'system',
+          reasonAdmin: change.username + '\'s risk went to ' + change.level +
+                       ' on evidence about their ' +
+                       (aKey ? 'security key' : 'password') + ' (' + reason +
+                       ').',
+          reasonUser: aKey
+            ? 'The model of security key you signed in with is reported ' +
+              'compromised. Replace it.'
+            : 'Your password may be known to somebody else. Change it.' });
+        break;
       }
-    } else if (reaction === 'risk-credential-compromise') {
-      const signals = lazy('../ssf/account_signals');
-      // WHICH CREDENTIAL: the security key where the evidence is its model
-      // (#62 P5), the password otherwise.
-      const aKey = (change.signals || []).indexOf(
-        'authenticator-compromised') >= 0;
-      await signals.credentialCompromised({
-        username: change.username,
-        credentialType: aKey ? signals.KEY_CREDENTIAL_TYPE : 'password',
-        initiatingEntity: 'system',
-        reasonAdmin: change.username + '\'s risk went to ' + change.level +
-                     ' on evidence about their ' +
-                     (aKey ? 'security key' : 'password') + ' (' + reason +
-                     ').',
-        reasonUser: aKey
-          ? 'The model of security key you signed in with is reported ' +
-            'compromised. Replace it.'
-          : 'Your password may be known to somebody else. Change it.' });
-    } else if (reaction === 'risk-disable') {
-      const done = lazy('../common/account_state').setDisabled(
-        change.username, true, { actor: 'risk scoring', via: 'internal',
-          door: 'risk scoring', riscReason: 'hijacking',
-          by: 'risk scoring disabling the account (its risk went to ' +
-              change.level + ' at a score of ' + change.score + ')',
-          reason: 'risk ' + change.level + ' (' + reason + ')' });
-      if (!done || !done.ok) {
-        throw new Error(((done && done.errors) || ['not disabled']).join(' '));
+      case 'risk-disable': {
+        const done = lazy('../common/account_state').setDisabled(
+          change.username, true, { actor: 'risk scoring', via: 'internal',
+            door: 'risk scoring', riscReason: 'hijacking',
+            by: 'risk scoring disabling the account (its risk went to ' +
+                change.level + ' at a score of ' + change.score + ')',
+            reason: 'risk ' + change.level + ' (' + reason + ')' });
+        if (!done || !done.ok) {
+          throw new Error(((done && done.errors) ||
+            ['not disabled']).join(' '));
+        }
+        break;
       }
     }
     log.debug("Leaving RiskEngine.take().");

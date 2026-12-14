@@ -110,6 +110,7 @@ import CertificateTrust = require('../common/certificate_trust');
 import signerTruststore = require('../common/signer_truststore');
 import InstanceSlot = require('../common/instance_slot');
 import PolicyKinds = require('./policy_kinds');
+import AdminCoreProperties = require('./properties');
 import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 
 type Json = any;
@@ -152,10 +153,10 @@ const ALGORITHMS: Readonly<Record<string, { keyAlg: string;
       return out;
     }, {})));
 // A document is a few policies; anything larger is not one.
-const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
-const MAX_CHAIN = 6;
+const MAX_DOCUMENT_BYTES = AdminCoreProperties.POLICY_EXPORT_MAX_BYTES;
+const MAX_CHAIN = AdminCoreProperties.POLICY_EXPORT_MAX_CHAIN;
 // The most policies one selection may name: the closed model's `maxItems`.
-const MAX_SELECTION = 256;
+const MAX_SELECTION = AdminCoreProperties.POLICY_EXPORT_MAX_SELECTION;
 
 interface PolicyTransferDeps {
   log: typeof helpers.log;

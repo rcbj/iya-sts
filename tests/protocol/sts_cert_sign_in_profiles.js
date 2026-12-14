@@ -432,21 +432,29 @@ function valueFor(method, leafPem, issuingPem) {
   log.debug("Entering valueFor(). " + method);
   const issuer = opensslSpki(issuingPem);
   let value = "";
-  if (method === "certificate-sha256") {
-    value = method + ":" + sha256Hex(openssl(["x509", "-outform", "der"],
-                                             leafPem, true));
-  } else if (method === "spki-sha256") {
-    value = method + ":" + opensslSpki(leafPem);
-  } else if (method === "issuer-ski") {
-    // "X509v3 Subject Key Identifier: \n    AB:CD:..."
-    const printed = openssl(["x509", "-noout", "-ext",
-                             "subjectKeyIdentifier"], leafPem);
-    value = method + ":" + issuer + ":" + printed.split("\n").pop().trim();
-  } else if (method === "issuer-subject" || method === "subject") {
-    const dn = openssl(["x509", "-noout", "-subject", "-nameopt", "RFC2253"],
-                       leafPem).replace(/^subject=\s*/, "");
-    value = method === "subject" ? "subject:" + dn
-      : method + ":" + issuer + ":" + dn;
+  switch (method) {
+    case "certificate-sha256":
+      value = method + ":" + sha256Hex(openssl(["x509", "-outform", "der"],
+                                               leafPem, true));
+      break;
+    case "spki-sha256":
+      value = method + ":" + opensslSpki(leafPem);
+      break;
+    case "issuer-ski": {
+      // "X509v3 Subject Key Identifier: \n    AB:CD:..."
+      const printed = openssl(["x509", "-noout", "-ext",
+                               "subjectKeyIdentifier"], leafPem);
+      value = method + ":" + issuer + ":" + printed.split("\n").pop().trim();
+      break;
+    }
+    case "issuer-subject":
+    case "subject": {
+      const dn = openssl(["x509", "-noout", "-subject", "-nameopt", "RFC2253"],
+                         leafPem).replace(/^subject=\s*/, "");
+      value = method === "subject" ? "subject:" + dn
+        : method + ":" + issuer + ":" + dn;
+      break;
+    }
   }
   log.debug("Leaving valueFor().");
   return value;

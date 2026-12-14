@@ -45,7 +45,8 @@ const PREFIXES = WebWsProtection.PREFIXES;
 // Timestamp it writes, and what a receiver's clock-skew allowance is set
 // against. A WS-Trust answer is read the moment it arrives; the token inside
 // carries its own Lifetime.
-const TIMESTAMP_SECONDS = 300;
+import WsTrustProperties = require('./properties');
+const TIMESTAMP_SECONDS = WsTrustProperties.TIMESTAMP_SECONDS;
 
 const X509V3 = 'http://docs.oasis-open.org/wss/2004/01/' +
   'oasis-200401-wss-x509-token-profile-1.0#X509v3';
@@ -69,7 +70,7 @@ const PART_ID = 'iya-signed-';
 // THE MOST ELEMENTS ONE MAP MAY SELECT in one message (#2007's review): a
 // broad expression (`soap:Body//*`) on a large request is a walk per node,
 // and no signed part a client sends is near this many.
-const MOST_SELECTED = 256;
+const MOST_SELECTED = WsTrustProperties.MOST_SELECTED;
 
 /**
  * WS-Security message integrity for WS-Trust: a request held to what its

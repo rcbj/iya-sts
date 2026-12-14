@@ -133,7 +133,8 @@ type RouteApp = typeof app;
 // even with no block wasted. 2^24 is 16,384 blocks and room for ~13M. The
 // list a relying party fetches carries only the INVALID bits set, so it
 // stays small compressed; uncompressed it is 2 MiB per realm.
-const LIST_SIZE = 16777216;
+import OauthOidcProperties = require('./properties');
+const LIST_SIZE = OauthOidcProperties.LIST_SIZE;
 // One bit: VALID or INVALID (section 4.1 permits 1, 2, 4 or 8).
 const BITS = 1;
 /**
@@ -169,8 +170,8 @@ const CWT_TYPE = 'application/statuslist+cwt';
 const KINDS = ['oauth', 'gnap'];
 
 // A claim outlives the token by the skew the other single-use values allow.
-const CLAIM_SKEW_MS = 60 * 1000;
-const ALLOCATION_ATTEMPTS = 32;
+const CLAIM_SKEW_MS = OauthOidcProperties.CLAIM_SKEW_MS;
+const ALLOCATION_ATTEMPTS = OauthOidcProperties.ALLOCATION_ATTEMPTS;
 
 // ---------------------------------------------------------------------------
 // INDEXES ARE HANDED OUT FROM A LEASED BLOCK (2026-10-21, #820). Every access
@@ -255,9 +256,9 @@ const ALLOCATION_ATTEMPTS = 32;
 //
 // `allocateInProcess()`, a process with no shared claims table, is unchanged.
 // ---------------------------------------------------------------------------
-const BLOCK_SIZE = 1024;
-const BLOCK_USE_MS = 5 * 60 * 1000;
-const BLOCK_ATTEMPTS = 32;
+const BLOCK_SIZE = OauthOidcProperties.BLOCK_SIZE;
+const BLOCK_USE_MS = OauthOidcProperties.BLOCK_USE_MS;
+const BLOCK_ATTEMPTS = OauthOidcProperties.BLOCK_ATTEMPTS;
 const BLOCK_SCOPE = 'oauth2.access-token-status-block';
 const REAP_JOB = 'oauth2.access-token-block-reap';
 // Not set until register() has succeeded. A half-built scheduler must not
@@ -396,7 +397,7 @@ const invalid = realms.map({
 // it is half-way to its ttl. PER PROCESS; a few rows per realm. The bytes
 // are the packed list's own buffer (#885), so a rebuild is a new signature.
 const signedLists = new Map<string, any>();
-const MAX_SIGNED = 1024;
+const MAX_SIGNED = OauthOidcProperties.MAX_SIGNED;
 
 const entriesCount = cacheRegistry.register({
   name: 'oauth2.access-token-status',

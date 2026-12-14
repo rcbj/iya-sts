@@ -73,9 +73,10 @@ import outbound = require('../federation/federation_http');
  */
 const JOB = 'spiffe.sigstore-tuf-refresh';
 // The TUF reference client's bound on root rotations in one refresh.
-const MAX_ROOT_ROTATIONS = 32;
+import SpiffeProperties = require('./properties');
+const MAX_ROOT_ROTATIONS = SpiffeProperties.MAX_ROOT_ROTATIONS;
 // The largest metadata or target document read, in bytes.
-const MAX_DOCUMENT_BYTES = 4 * 1024 * 1024;
+const MAX_DOCUMENT_BYTES = SpiffeProperties.MAX_DOCUMENT_BYTES;
 // The target this client wants.
 const TARGET = 'trusted_root.json';
 

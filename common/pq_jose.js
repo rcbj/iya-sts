@@ -187,7 +187,8 @@ const PQ_ALGS = Object.keys(ML)
 // ECDSA composite has two: -03's `x || y` and -07's `0x04 || x || y`, both
 // of which `verify()` reads. SLH-DSA-128s's public key is 32 bytes (FIPS 205
 // table 2: 2n, n = 16).
-const SLH_PUB_BYTES = 32;
+const CommonProperties = require('./properties');
+const SLH_PUB_BYTES = CommonProperties.SLH_PUB_BYTES;
 
 /**
  * Returns the lengths, in bytes, an AKP `pub` for an algorithm may have.

@@ -129,7 +129,8 @@ const EVERY_MS = DAY_MS;
 /** The backfill job (header), until it is done in a realm. */
 const BACKFILL_JOB = 'account.review-backfill';
 /** How often the backfill runs. */
-const BACKFILL_EVERY_MS = 60 * 60 * 1000;
+import CommonProperties = require('./properties');
+const BACKFILL_EVERY_MS = CommonProperties.BACKFILL_EVERY_MS;
 /** The settings. */
 const DORMANT = 'account.dormantAfterDays';
 const DISABLED = 'account.disabledReviewAfterDays';
@@ -138,20 +139,20 @@ const DELETE_INCLUDES = 'account.deleteIncludes';
 /** The earliest day any row is filed under (header). */
 const FLOOR_DAY = '2026-01-01';
 /** How many shards a day's rows are split into (header). */
-const SHARDS = 32;
+const SHARDS = CommonProperties.SHARDS;
 /** How many days an unstated backfill time is spread over (header). */
-const SPREAD_DAYS = 28;
+const SPREAD_DAYS = CommonProperties.SPREAD_DAYS;
 /** The most index lookups one page asks. */
-const LOOKUPS_PER_PAGE = 400;
+const LOOKUPS_PER_PAGE = CommonProperties.LOOKUPS_PER_PAGE;
 /** A page's size, by default and at most. */
 const PER_DEFAULT = 50;
 const PER_MAX = 500;
 /** The most accounts one run deletes; the rest at the next. */
-const DELETES_PER_RUN = 200;
+const DELETES_PER_RUN = CommonProperties.DELETES_PER_RUN;
 /** The most people one run's backfill reads. */
 const BACKFILL_PER_RUN = 5000;
 /** The rows a process holds of the store. */
-const HELD = 5000;
+const HELD = CommonProperties.HELD;
 /** The store row holding the backfill's cursor, start and done mark. */
 const BACKFILL_KEY = '$backfill$';
 /** The two lists. */
@@ -163,9 +164,9 @@ const ATTRIBUTES = ['uid', 'pwdAccountLockedTime', 'stsServiceAccount'];
 /** What a row's `last` is. */
 const BASES = ['sign-in', 'mfa', 'created', 'backfill'];
 /** The most failed index writes kept for repair, per process. */
-const REPAIR_MAX = 1000;
+const REPAIR_MAX = CommonProperties.REPAIR_MAX;
 /** The most people the activity memo holds, per process. */
-const MEMO_MAX = 20000;
+const MEMO_MAX = CommonProperties.MEMO_MAX;
 
 /** One row of the index. */
 interface ActivityRow {

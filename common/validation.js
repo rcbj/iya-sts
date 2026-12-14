@@ -635,8 +635,9 @@ function scalars(req, where) {
 // It returns the value UNCHANGED on success. It is a check and never a
 // transform — the whole point is that the caller stores what the client sent.
 // ---------------------------------------------------------------------------
-const JSON_MAX_DEPTH = 12;
-const JSON_MAX_KEYS = 4096;
+const CommonProperties = require('./properties');
+const JSON_MAX_DEPTH = CommonProperties.JSON_MAX_DEPTH;
+const JSON_MAX_KEYS = CommonProperties.JSON_MAX_KEYS;
 
 /**
  * Checks an arbitrary JSON document without a schema: no polluting key at

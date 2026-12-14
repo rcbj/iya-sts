@@ -950,7 +950,8 @@ function makeRequestEncryptionKey(made) {
 // `oauth2.refreshTokenEncryptionCurve`, read in the realm the keys are made
 // for; a change reaches key sets made after it and never keys that exist.
 // ---------------------------------------------------------------------------
-const REFRESH_TOKEN_SECRET_BYTES = 64;
+const CommonProperties = require('./properties');
+const REFRESH_TOKEN_SECRET_BYTES = CommonProperties.REFRESH_TOKEN_SECRET_BYTES;
 
 const REFRESH_TOKEN_CURVES = { 'P-256': 'prime256v1', 'P-384': 'secp384r1',
                                'P-521': 'secp521r1' };
@@ -8171,7 +8172,7 @@ function parseBody(req) {
 // read under the body parser's own size limit. A body with no boundary, or a
 // part with no name, yields nothing for that part rather than a guess.
 // ---------------------------------------------------------------------------
-const MULTIPART_MAX_PARTS = 200;
+const MULTIPART_MAX_PARTS = CommonProperties.MULTIPART_MAX_PARTS;
 
 /**
  * Splits a multipart/form-data body (RFC 7578) into its parts, read off the raw
@@ -8957,8 +8958,8 @@ function certifySignerGroupsLater(realmId, members) {
 // without them, makes them here, as before.
 // ---------------------------------------------------------------------------
 const SIGNER_GROUPS_MINT_SCOPE = 'keys.signer-groups-mint';
-const SIGNER_GROUPS_WAIT_MS = 15000;
-const SIGNER_GROUPS_POLL_MS = 100;
+const SIGNER_GROUPS_WAIT_MS = CommonProperties.SIGNER_GROUPS_WAIT_MS;
+const SIGNER_GROUPS_POLL_MS = CommonProperties.SIGNER_GROUPS_POLL_MS;
 
 /**
  * Makes a key set's signer groups, or waits for another process's.
@@ -9444,7 +9445,7 @@ function certificateSignerFor(alg, kid) {
 // section 3.5 finds an issuer's key by `x5c`, and a wallet that verifies a
 // stored credential offline has no other way (`sts_eudi_wallet_portal`).
 // ---------------------------------------------------------------------------
-const CERTIFICATE_WAIT_MS = 5000;
+const CERTIFICATE_WAIT_MS = CommonProperties.CERTIFICATE_WAIT_MS;
 const warnedUncertified = new Set();
 
 function withinCertificateWait(promise) {

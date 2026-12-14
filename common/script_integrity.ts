@@ -86,7 +86,8 @@ const bufferHashes = new WeakMap<Buffer, string>();
 // The paths whose missing bytes were reported, so each is said once.
 const reported = new Set<string>();
 
-const NONCE_BITS = 128;
+import CommonProperties = require('./properties');
+const NONCE_BITS = CommonProperties.NONCE_BITS;
 // The only shape an integrity value this module computed can have; anything
 // else handed to `ScriptSet.tag()` is neither drawn nor admitted.
 const INTEGRITY = /^sha384-[A-Za-z0-9+/]+={0,2}$/;

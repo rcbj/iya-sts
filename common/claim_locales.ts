@@ -77,7 +77,8 @@ const ATTRIBUTE = 'stsLocalizedClaims';
 
 const MAX_VALUE = 4000;
 
-const MAX_LOCALES = 32;
+import CommonProperties = require('./properties');
+const MAX_LOCALES = CommonProperties.MAX_LOCALES;
 
 const MAX_DOCUMENT = 64 * 1024;
 

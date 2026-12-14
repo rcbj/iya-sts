@@ -4882,3 +4882,14 @@ named function so the Web Key Directory's `l` parameter asks the same index.
 In a whole-directory process that lookup walks the people, as the
 forgot-password one always has; it is reached only when the publication
 register misses and `l` hashes to the asked name.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`LdapProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

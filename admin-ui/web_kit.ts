@@ -2681,60 +2681,69 @@ class WebKit {
           ? ' placeholder="' + WebKit.esc(row.placeholder) + '"' : '') +
         (active ? ' required aria-required="true"' : '');
       let control;
-      if (row.type === 'checkbox') {
-        // A YES AND A NO (#1132). One checkbox whose unticked state meant
-        // "no" reads as nothing chosen. No is checked unless the field
-        // holds the yes value, so the pair always posts an answer and is
-        // not marked required.
-        const yesValue = String(row.checkedValue || 'true');
-        const noValue = row.uncheckedValue === undefined ? 'false'
-          : String(row.uncheckedValue);
-        const yesLabel = row.boxLabel || t.text('consoleKit.create.yes');
-        const noLabel = row.uncheckedLabel ||
-          t.text('consoleKit.create.no');
-        const yes = ticked.indexOf(yesValue) >= 0;
-        const radio = function (value, label, checked) {
-          return '<label class="fg-radio"><input type="radio" name="' +
-            WebKit.esc(row.name) + '" value="' + WebKit.esc(value) + '"' +
-            (checked ? ' checked' : '') + '> ' + WebKit.esc(label) +
-            '</label>';
-        };
-        control = '<div class="fg-checks" role="radiogroup" ' +
-          'aria-labelledby="' + WebKit.esc(id) + '-name">' +
-          radio(yesValue, yesLabel, yes) +
-          radio(noValue, noLabel, !yes) + '</div>';
-      } else if (row.type === 'checks') {
-        // A BOX PER CHOICE: a ticked box posts its value and an unticked
-        // one posts nothing, so the group is never marked required.
-        const boxes = row.choices || [];
-        control = '<div class="fg-checks" role="group" aria-labelledby="' +
-          WebKit.esc(id) + '-name">' + boxes.map(function (one) {
-            return '<label class="fg-radio"><input type="checkbox" name="' +
-              WebKit.esc(row.name) + '" value="' + WebKit.esc(one.value) +
-              '"' + (ticked.indexOf(String(one.value)) >= 0 ? ' checked'
-                                                            : '') + '>' +
-              WebKit.esc(one.label) + '</label>';
-          }).join('') + '</div>';
-      } else if (row.type === 'select') {
-        control = '<select id="' + WebKit.esc(id) + '" name="' +
-          WebKit.esc(row.name) + '"' + attrs + '>' +
-          (row.choices || []).map(function (one) {
-            return '<option value="' + WebKit.esc(one.value) + '"' +
-              (String(one.value) === shown ? ' selected' : '') + '>' +
-              WebKit.esc(one.label) + '</option>';
-          }).join('') + '</select>';
-      } else if (row.type === 'long') {
-        control = '<textarea id="' + WebKit.esc(id) + '" name="' +
-          WebKit.esc(row.name) + '" rows="3"' + attrs + '>' +
-          WebKit.esc(value) + '</textarea>';
-      } else {
-        const type = ['email', 'number', 'password'].indexOf(row.type) >= 0
-          ? row.type : 'text';
-        // A password is never drawn back into its box.
-        control = '<input type="' + type + '" id="' + WebKit.esc(id) +
-          '" name="' + WebKit.esc(row.name) + '"' +
-          (type === 'password' ? '' : ' value="' + WebKit.esc(value) + '"') +
-          attrs + '>';
+      switch (row.type) {
+        case 'checkbox': {
+          // A YES AND A NO (#1132). One checkbox whose unticked state meant
+          // "no" reads as nothing chosen. No is checked unless the field
+          // holds the yes value, so the pair always posts an answer and is
+          // not marked required.
+          const yesValue = String(row.checkedValue || 'true');
+          const noValue = row.uncheckedValue === undefined ? 'false'
+            : String(row.uncheckedValue);
+          const yesLabel = row.boxLabel || t.text('consoleKit.create.yes');
+          const noLabel = row.uncheckedLabel ||
+            t.text('consoleKit.create.no');
+          const yes = ticked.indexOf(yesValue) >= 0;
+          const radio = function (value, label, checked) {
+            return '<label class="fg-radio"><input type="radio" name="' +
+              WebKit.esc(row.name) + '" value="' + WebKit.esc(value) + '"' +
+              (checked ? ' checked' : '') + '> ' + WebKit.esc(label) +
+              '</label>';
+          };
+          control = '<div class="fg-checks" role="radiogroup" ' +
+            'aria-labelledby="' + WebKit.esc(id) + '-name">' +
+            radio(yesValue, yesLabel, yes) +
+            radio(noValue, noLabel, !yes) + '</div>';
+          break;
+        }
+        case 'checks': {
+          // A BOX PER CHOICE: a ticked box posts its value and an unticked
+          // one posts nothing, so the group is never marked required.
+          const boxes = row.choices || [];
+          control = '<div class="fg-checks" role="group" aria-labelledby="' +
+            WebKit.esc(id) + '-name">' + boxes.map(function (one) {
+              return '<label class="fg-radio"><input type="checkbox" name="' +
+                WebKit.esc(row.name) + '" value="' + WebKit.esc(one.value) +
+                '"' + (ticked.indexOf(String(one.value)) >= 0 ? ' checked'
+                                                              : '') + '>' +
+                WebKit.esc(one.label) + '</label>';
+            }).join('') + '</div>';
+          break;
+        }
+        case 'select':
+          control = '<select id="' + WebKit.esc(id) + '" name="' +
+            WebKit.esc(row.name) + '"' + attrs + '>' +
+            (row.choices || []).map(function (one) {
+              return '<option value="' + WebKit.esc(one.value) + '"' +
+                (String(one.value) === shown ? ' selected' : '') + '>' +
+                WebKit.esc(one.label) + '</option>';
+            }).join('') + '</select>';
+          break;
+        case 'long':
+          control = '<textarea id="' + WebKit.esc(id) + '" name="' +
+            WebKit.esc(row.name) + '" rows="3"' + attrs + '>' +
+            WebKit.esc(value) + '</textarea>';
+          break;
+        default: {
+          const type = ['email', 'number', 'password'].indexOf(row.type) >= 0
+            ? row.type : 'text';
+          // A password is never drawn back into its box.
+          control = '<input type="' + type + '" id="' + WebKit.esc(id) +
+            '" name="' + WebKit.esc(row.name) + '"' +
+            (type === 'password' ? '' : ' value="' + WebKit.esc(value) + '"') +
+            attrs + '>';
+          break;
+        }
       }
       // A box list's name heads the cell; a label names one control.
       const grouped = row.type === 'checkbox' || row.type === 'checks';

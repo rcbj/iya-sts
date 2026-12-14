@@ -1296,12 +1296,20 @@ function curveName(named) {
   log.debug("Entering curveName().");
   const name = String(named || "");
   let curve = name;
-  if (name === "prime256v1" || name === "P-256" || name === "secp256r1") {
-    curve = "P-256";
-  } else if (name === "secp384r1" || name === "P-384") {
-    curve = "P-384";
-  } else if (name === "secp521r1" || name === "P-521") {
-    curve = "P-521";
+  switch (name) {
+    case "prime256v1":
+    case "P-256":
+    case "secp256r1":
+      curve = "P-256";
+      break;
+    case "secp384r1":
+    case "P-384":
+      curve = "P-384";
+      break;
+    case "secp521r1":
+    case "P-521":
+      curve = "P-521";
+      break;
   }
   log.debug("Leaving curveName(). " + curve);
   return curve;

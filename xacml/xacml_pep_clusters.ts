@@ -135,8 +135,9 @@ const MEMBER_MEMBERS = ['pep', 'publicBaseUrl', 'notifyUrl', 'listeners'];
 const OVERRIDE_MEMBERS = ['address', 'port', 'names'];
 // At most this many members: the register's own bound is `xacml.maxPeps`,
 // and no cluster can have more members than a realm has PEPs.
-const MAX_MEMBERS = 256;
-const MAX_NAMES = 16;
+import XacmlProperties = require('./properties');
+const MAX_MEMBERS = XacmlProperties.MAX_MEMBERS;
+const MAX_NAMES = XacmlProperties.MAX_NAMES;
 
 let directory: ClusterDirectory | null = null;
 

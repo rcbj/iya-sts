@@ -1390,35 +1390,44 @@ async function childMain() {
   };
   let threw = '';
   try {
-    if (process.env.DW_PART === 'mode-memory' ||
-        process.env.DW_PART === 'mode-lru') {
-      const answers = twoModes();
-      fs.writeFileSync(process.env.PROBE_OUT,
-                       JSON.stringify({ answers: answers, seen: [],
-                                        threw: '' }));
-      process.exit(0);
-    } else if (process.env.DW_PART === 'first-whole' ||
-               process.env.DW_PART === 'first-lru') {
-      const answers = await firstStart();
-      fs.writeFileSync(process.env.PROBE_OUT,
-                       JSON.stringify({ answers: answers, seen: [],
-                                        threw: '' }));
-      process.exit(0);
-    } else if (process.env.DW_PART === 'ldap') {
-      throughTheDirectory(t);
-    } else if (process.env.DW_PART === 'refusal') {
-      process.env.STS_PERSISTENCE_MODE = 'memory';
-      process.env.LDAP_WORKER_DIRECTORY = 'postgres-lru';
-      const persistence = require('../persistence/persistence');
-      let message = '';
-      await persistence.start().catch(function (e) {
-        message = e.message;
-      });
-      t.check(/STS-LDAP-0133/.test(message) && /persistence\.mode/.test(
-        message), 'G1. postgres-lru with a memory store does not start ' +
-        '(STS-LDAP-0133), and the message says which setting', message);
-    } else {
-      await throughPersistence(t);
+    switch (process.env.DW_PART) {
+      case 'mode-memory':
+      case 'mode-lru': {
+        const answers = twoModes();
+        fs.writeFileSync(process.env.PROBE_OUT,
+                         JSON.stringify({ answers: answers, seen: [],
+                                          threw: '' }));
+        process.exit(0);
+        break;
+      }
+      case 'first-whole':
+      case 'first-lru': {
+        const answers = await firstStart();
+        fs.writeFileSync(process.env.PROBE_OUT,
+                         JSON.stringify({ answers: answers, seen: [],
+                                          threw: '' }));
+        process.exit(0);
+        break;
+      }
+      case 'ldap':
+        throughTheDirectory(t);
+        break;
+      case 'refusal': {
+        process.env.STS_PERSISTENCE_MODE = 'memory';
+        process.env.LDAP_WORKER_DIRECTORY = 'postgres-lru';
+        const persistence = require('../persistence/persistence');
+        let message = '';
+        await persistence.start().catch(function (e) {
+          message = e.message;
+        });
+        t.check(/STS-LDAP-0133/.test(message) && /persistence\.mode/.test(
+          message), 'G1. postgres-lru with a memory store does not start ' +
+          '(STS-LDAP-0133), and the message says which setting', message);
+        break;
+      }
+      default:
+        await throughPersistence(t);
+        break;
     }
   } catch (e) {
     log.debug("Caught in childMain(): " + ((e && e.message) || e));

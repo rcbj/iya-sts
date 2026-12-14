@@ -138,15 +138,16 @@ const MIB = 1024 * 1024;
 const UNLIMITED = Math.pow(2, 60);
 // See the header: 15 % of the limit and at least 256 MiB stays outside every
 // isolate's heap, and no isolate is given less than MIN_MB of old space.
-const HEADROOM_SHARE = 0.15;
+import CommonProperties = require('./properties');
+const HEADROOM_SHARE = CommonProperties.HEADROOM_SHARE;
 const HEADROOM_MIN = 256 * MIB;
 // 192 since #366, where it was 256: the floor on OLD space, and with the
 // young generation now inside the share a 512 MiB container with one
 // isolate derives 208 MiB, which a floor of 256 would have pushed past the
 // container. A fresh isolate's live heap is about 100 MiB since #365.
-const MIN_MB = 192;
+const MIN_MB = CommonProperties.MIN_MB;
 // How long the ECS task metadata endpoint is given.
-const ECS_TIMEOUT_MS = 3000;
+const ECS_TIMEOUT_MS = CommonProperties.ECS_TIMEOUT_MS;
 const REEXEC_MARKER = 'STS_HEAP_REEXEC';
 const BUDGET_ENV = 'STS_HEAP_BUDGET';
 const FLAG = '--max-old-space-size';
@@ -165,11 +166,11 @@ const FLAG = '--max-old-space-size';
 // share less 48 MiB. A young generation of 48 MiB scavenges more often than
 // one of 192 MiB, and each scavenge is shorter.
 // ---------------------------------------------------------------------------
-const YOUNG_MB = 48;
+const YOUNG_MB = CommonProperties.YOUNG_MB;
 const SEMI_FLAG = '--max-semi-space-size';
 const SEMI_MB = YOUNG_MB / 3;
 const REPORT_JOB = 'process.memory-report';
-const REPORT_EVERY_MS = 5 * 60 * 1000;
+const REPORT_EVERY_MS = CommonProperties.REPORT_EVERY_MS;
 
 /**
  * Where a container memory limit was read, and what it was.

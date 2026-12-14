@@ -83,9 +83,10 @@ const CLAIMS_PATH = '/uma/claims';
 const ID_TOKEN_FORMAT =
   'http://openid.net/specs/openid-connect-core-1_0.html#IDToken';
 // How often a client should poll after request_submitted, in seconds.
-const POLL_INTERVAL_S = 5;
+import UmaProperties = require('./properties');
+const POLL_INTERVAL_S = UmaProperties.POLL_INTERVAL_S;
 // How long an approval the owner gives holds, in seconds.
-const APPROVAL_S = 86400;
+const APPROVAL_S = UmaProperties.APPROVAL_S;
 // The JWT claims that are the token's machinery, never a fact about the
 // requesting party a share may test.
 const MACHINERY = Object.freeze(['iss', 'sub', 'aud', 'exp', 'iat', 'nbf',

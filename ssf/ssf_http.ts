@@ -160,7 +160,8 @@ const PUSH_TRANSPORT = {
 // object; 64 KiB is three orders of magnitude of headroom and still a bound.
 // `ssf.pushMaxResponseBytes` since 2026-09-12, read per push; this constant is
 // its default and is kept as an export for what printed it.
-const MAX_BODY_BYTES = 64 * 1024;
+import SsfProperties = require('./properties');
+const MAX_BODY_BYTES = SsfProperties.MAX_BODY_BYTES;
 
 // The media type of a SET on the wire (RFC 8417 section 2.3). It is not
 // `application/jwt` and a receiver that dispatches on the type — several do —

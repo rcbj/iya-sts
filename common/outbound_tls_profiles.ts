@@ -131,8 +131,9 @@ const ID_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
 // Bounds, so a stored value cannot make the compiled table, or one
 // connection's lookup, arbitrarily large.
 const MAX_PROFILES = 64;
-const MAX_RULES = 1024;
-const MAX_ALPN = 8;
+import CommonProperties = require('./properties');
+const MAX_RULES = CommonProperties.MAX_RULES;
+const MAX_ALPN = CommonProperties.MAX_ALPN;
 
 // The members a profile may carry. Those with a `base` are the listeners'
 // names, held to the listener row they mirror.
@@ -226,7 +227,7 @@ let failed: { signature: string; table: Json } | null = null;
 
 // How long a truststore's certificates and a client certificate's files
 // are kept for a profile before they are read again.
-const MATERIAL_TTL_MS = 60000;
+const MATERIAL_TTL_MS = CommonProperties.MATERIAL_TTL_MS;
 // The bound on each of the module's caches.
 const CACHE_LIMIT = 256;
 // What node builds a secure context from: every one is part of a cached
@@ -977,18 +978,24 @@ class OutboundTlsProfiles {
     const cidrs: { [key: string]: string } = {};
     const lengths: { 4: number[]; 6: number[] } = { 4: [], 6: [] };
     rules.rules.forEach(function (rule: Json) {
-      if (rule.kind === 'url') {
-        (urls[rule.origin] = urls[rule.origin] || []).push(
-          { path: rule.path, profile: rule.profile, target: rule.target });
-      } else if (rule.kind === 'host') {
-        hosts[rule.key] = rule.profile;
-      } else if (rule.kind === 'domain') {
-        domains[rule.key] = rule.profile;
-      } else {
-        cidrs[rule.key] = rule.profile;
-        const list = lengths[rule.family as 4 | 6];
-        if (list.indexOf(rule.length) < 0) {
-          list.push(rule.length);
+      switch (rule.kind) {
+        case 'url':
+          (urls[rule.origin] = urls[rule.origin] || []).push(
+            { path: rule.path, profile: rule.profile, target: rule.target });
+          break;
+        case 'host':
+          hosts[rule.key] = rule.profile;
+          break;
+        case 'domain':
+          domains[rule.key] = rule.profile;
+          break;
+        default: {
+          cidrs[rule.key] = rule.profile;
+          const list = lengths[rule.family as 4 | 6];
+          if (list.indexOf(rule.length) < 0) {
+            list.push(rule.length);
+          }
+          break;
         }
       }
     });

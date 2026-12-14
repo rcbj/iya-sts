@@ -123,7 +123,8 @@ const CREDENTIAL_SHAPES: Record<string, { members: string[]; what: string }>
 // The secret names a canary is written to are anybody's; the service
 // accounts' own are not (testPush()). The most PEM a destination's CA may
 // hold.
-const MAX_CA_TEXT = 65536;
+import CommonProperties = require('./properties');
+const MAX_CA_TEXT = CommonProperties.MAX_CA_TEXT;
 
 /**
  * A push's answer: `ok`, and the store's `version`, or why not and its code.

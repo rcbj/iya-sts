@@ -131,7 +131,8 @@ const CLAIM_SCOPE = 'authn.dbsc-challenge';
 // browser caches the challenge on the answer that set the cookie and signs it
 // when the cookie runs out, so a challenge that died with the cookie would
 // send every refresh round the 403 first.
-const CHALLENGE_GRACE_S = 120;
+import AuthnProperties = require('./properties');
+const CHALLENGE_GRACE_S = AuthnProperties.CHALLENGE_GRACE_S;
 
 // The members of a JWK that are private key material, refused in a proof's
 // header for `oauth-oidc/dpop.ts`'s reason.

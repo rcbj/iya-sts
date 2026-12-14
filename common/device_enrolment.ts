@@ -113,11 +113,12 @@ const PURPOSES = ['key', 'webauthn', 'csr-attestation'];
 // freshness allows (8..64), never below crypto.js's RANDOM_TOKEN_MIN_BITS,
 // and 32 — a SHA-256 digest's size, which every TPM 2.0 takes as
 // TPM2_Certify's qualifyingData — when the client names none.
-const NONCE_MIN_BYTES = 8;
-const NONCE_MAX_BYTES = 64;
-const NONCE_DEFAULT_BYTES = 32;
+import CommonProperties = require('./properties');
+const NONCE_MIN_BYTES = CommonProperties.NONCE_MIN_BYTES;
+const NONCE_MAX_BYTES = CommonProperties.NONCE_MAX_BYTES;
+const NONCE_DEFAULT_BYTES = CommonProperties.NONCE_DEFAULT_BYTES;
 const CLAIM_SCOPE = 'devices.challenge';
-const MAX_LABEL = 128;
+const MAX_LABEL = CommonProperties.MAX_LABEL;
 
 const challenges = realms.map({ persist: 'devices.challenges',
                                 tombstone: true,

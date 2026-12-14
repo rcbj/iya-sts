@@ -107,7 +107,8 @@ type Json = any;
  * The number of people whose events a hierarchy fan-out sends before it yields
  * the event loop.
  */
-const BATCH = 50;
+import SsfProperties = require('./properties');
+const BATCH = SsfProperties.BATCH;
 // The two RFC 5280 reasons that say the authority's key is not safe, and so
 // that everything it vouched for may have been forged.
 /**

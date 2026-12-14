@@ -66,7 +66,8 @@ const log = util.logger("demo_oid4vc");
 const esc = util.esc;
 
 // The verifications a session keeps, newest last.
-const KEPT = 5;
+const CompanionProperties = require("./properties");
+const KEPT = CompanionProperties.KEPT;
 
 /**
  * An SVG QR code of a URI, drawn here.

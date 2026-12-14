@@ -84,12 +84,13 @@ const ROTATE_NOW_JOB = 'signing.rotate-now';
  */
 const RETIRE_JOB = 'signing.retire';
 const SECRET_EXPIRY_JOB = 'oauth2.client-secret-expiry';
-const CHECK_EVERY_MS = 3600000;
+import CommonProperties = require('./properties');
+const CHECK_EVERY_MS = CommonProperties.CHECK_EVERY_MS;
 const DAY_MS = 86400000;
 // The clock skew every verifier here allows, added to the grace so that a
 // token minted in the last second of a key's life still verifies at its `exp`
 // on a clock running slightly behind.
-const SKEW_MS = 300000;
+const SKEW_MS = CommonProperties.SKEW_MS;
 
 // Every lifetime a signed thing can have, and the unit of the setting.
 const TOKEN_LIFETIMES: [string, number][] = [

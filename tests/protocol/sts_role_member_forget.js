@@ -183,17 +183,22 @@ function ldapOp(kind, args) {
         done(bindError);
         return;
       }
-      if (kind === "del") {
-        client.del(args.dn, done);
-      } else if (kind === "add") {
-        client.add(args.dn, args.entry, done);
-      } else if (kind === "modify") {
-        client.modify(args.dn, new ldapjs.Change({ operation: "add",
-          modification: new ldapjs.Attribute({ type: args.type,
-                                               values: [args.value] }) }),
-        done);
-      } else {
-        client.modifyDN(args.dn, args.newDn, done);
+      switch (kind) {
+        case "del":
+          client.del(args.dn, done);
+          break;
+        case "add":
+          client.add(args.dn, args.entry, done);
+          break;
+        case "modify":
+          client.modify(args.dn, new ldapjs.Change({ operation: "add",
+            modification: new ldapjs.Attribute({ type: args.type,
+                                                 values: [args.value] }) }),
+          done);
+          break;
+        default:
+          client.modifyDN(args.dn, args.newDn, done);
+          break;
       }
     });
   });

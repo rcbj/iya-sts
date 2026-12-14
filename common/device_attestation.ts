@@ -134,9 +134,10 @@ const APP_ATTEST_DEVELOPMENT = Buffer.from('appattestdevelop');
 
 // TPMA_OBJECT (TPM 2.0 Library Part 2, table 31): the three bits that say a
 // key was generated inside the TPM and can never be duplicated out of it.
-const TPMA_FIXED_TPM = 0x00000002;
-const TPMA_FIXED_PARENT = 0x00000010;
-const TPMA_SENSITIVE_DATA_ORIGIN = 0x00000020;
+import CommonProperties = require('./properties');
+const TPMA_FIXED_TPM = CommonProperties.TPMA_FIXED_TPM;
+const TPMA_FIXED_PARENT = CommonProperties.TPMA_FIXED_PARENT;
+const TPMA_SENSITIVE_DATA_ORIGIN = CommonProperties.TPMA_SENSITIVE_DATA_ORIGIN;
 
 // The typ a device key proof carries, so a DPoP proof or any other JWS
 // signed by the same key cannot be replayed as one (RFC 8725 section 3.11).

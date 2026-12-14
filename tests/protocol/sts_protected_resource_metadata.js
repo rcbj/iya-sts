@@ -595,20 +595,25 @@ async function fetchSection(server) {
                                  scopes_supported: ["read"] });
   server.handler = function (req, res) {
     log.debug("Entering G handler(). " + req.url);
-    if (req.url === "/.well-known/oauth-protected-resource/api") {
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(local);
-    } else if (req.url === "/moved") {
-      res.writeHead(302, { location: "/.well-known/" +
-                                     "oauth-protected-resource/api" });
-      res.end();
-    } else if (req.url === "/big") {
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ resource: origin + "/api",
-                               resource_name: "x".repeat(5000) }));
-    } else {
-      res.writeHead(404);
-      res.end();
+    switch (req.url) {
+      case "/.well-known/oauth-protected-resource/api":
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(local);
+        break;
+      case "/moved":
+        res.writeHead(302, { location: "/.well-known/" +
+                                       "oauth-protected-resource/api" });
+        res.end();
+        break;
+      case "/big":
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ resource: origin + "/api",
+                                 resource_name: "x".repeat(5000) }));
+        break;
+      default:
+        res.writeHead(404);
+        res.end();
+        break;
     }
     log.debug("Leaving G handler().");
   };

@@ -118,9 +118,10 @@ type Json = any;
 // How long a download or a terms page may send nothing before it is
 // abandoned (#2403). Between chunks, not for the whole file: a full dataset
 // over a slow link takes as long as it takes.
-const DOWNLOAD_IDLE_MS = 60000;
-const MAX_DOWNLOAD_BYTES = 4 * 1024 * 1024 * 1024;
-const MAX_REDIRECTS = 3;
+import RiskProperties = require('./properties');
+const DOWNLOAD_IDLE_MS = RiskProperties.DOWNLOAD_IDLE_MS;
+const MAX_DOWNLOAD_BYTES = RiskProperties.MAX_DOWNLOAD_BYTES;
+const MAX_REDIRECTS = RiskProperties.MAX_REDIRECTS;
 
 interface Options {
   manifest: string;
@@ -136,7 +137,7 @@ interface Options {
 // source tree's (an image's is read-only, and a log is not source).
 const DEFAULT_TERMS_LOG = 'risk-terms-acceptance.log';
 // The most of a terms page read for its digest.
-const MAX_TERMS_PAGE_BYTES = 2 * 1024 * 1024;
+const MAX_TERMS_PAGE_BYTES = RiskProperties.MAX_TERMS_PAGE_BYTES;
 
 /**
  * The operator's tool that pulls the risk datasets into the database at
@@ -160,24 +161,31 @@ class RiskInstall {
                            checkTerms: false };
     for (let i = 0; i < argv.length; i++) {
       const arg = argv[i];
-      if (arg === '--manifest') {
-        out.manifest = String(argv[++i] || '');
-      } else if (arg === '--accept-terms') {
-        out.accepted = String(argv[++i] || '').split(',').map(function (id) {
-          return id.trim();
-        }).filter(Boolean);
-      } else if (arg === '--dry-run') {
-        out.dryRun = true;
-      } else if (arg === '--operator') {
-        out.operator = String(argv[++i] || '');
-      } else if (arg === '--terms-log') {
-        out.termsLog = String(argv[++i] || '');
-      } else if (arg === '--check-terms') {
-        out.checkTerms = true;
-      } else {
-        process.stderr.write('risk_install: unknown argument ' + arg + '\n');
-        log.debug("Leaving RiskInstall.optionsOf(). Unknown argument.");
-        return null;
+      switch (arg) {
+        case '--manifest':
+          out.manifest = String(argv[++i] || '');
+          break;
+        case '--accept-terms':
+          out.accepted = String(argv[++i] || '').split(',').map(function (id) {
+            return id.trim();
+          }).filter(Boolean);
+          break;
+        case '--dry-run':
+          out.dryRun = true;
+          break;
+        case '--operator':
+          out.operator = String(argv[++i] || '');
+          break;
+        case '--terms-log':
+          out.termsLog = String(argv[++i] || '');
+          break;
+        case '--check-terms':
+          out.checkTerms = true;
+          break;
+        default:
+          process.stderr.write('risk_install: unknown argument ' + arg + '\n');
+          log.debug("Leaving RiskInstall.optionsOf(). Unknown argument.");
+          return null;
       }
     }
     if (!out.manifest) {

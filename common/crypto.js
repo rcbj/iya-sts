@@ -956,7 +956,8 @@ function xmlEcdsaCurveProblem(key) {
 // one forgotten, rather than every key after the 256th going unsaid. No
 // timer: a key is moved to the end each time it is refused again.
 const xmlRsaFloorLogged = new Map();
-const XML_RSA_FLOOR_LOG_LIMIT = 256;
+const CommonProperties = require('./properties');
+const XML_RSA_FLOOR_LOG_LIMIT = CommonProperties.XML_RSA_FLOOR_LOG_LIMIT;
 
 // An entry of saml.xmlSignatureRsaExemptKeys, as it is compared: lower case,
 // colons removed.
@@ -1304,26 +1305,34 @@ function verifyXmlSignatureValue(signatureMethod, key, octets, signature, pss) {
   }
   let ok = false;
   try {
-    if (row.family === 'rsa') {
-      ok = nodeCrypto.verify(row.hash, octets, {
-        key: key, padding: nodeCrypto.constants.RSA_PKCS1_PADDING }, signature);
-    } else if (row.family === 'rsa-pss') {
-      const params = pss || { hash: row.hash,
-        saltLength: nodeCrypto.createHash(row.hash).digest().length };
-      ok = nodeCrypto.verify(params.hash, octets, {
-        key: key, padding: nodeCrypto.constants.RSA_PKCS1_PSS_PADDING,
-        saltLength: params.saltLength }, signature);
-    } else if (row.family === 'ecdsa' || row.family === 'dsa') {
-      ok = nodeCrypto.verify(row.hash, octets,
-        { key: key, dsaEncoding: 'ieee-p1363' }, signature);
-      if (!ok && signature.length && signature[0] === 0x30) {
-        // A DER Ecdsa-Sig-Value where XMLDSig 1.1 asks for r||s.
-        ok = nodeCrypto.verify(row.hash, octets,
-          { key: key, dsaEncoding: 'der' }, signature);
+    switch (row.family) {
+      case 'rsa':
+        ok = nodeCrypto.verify(row.hash, octets, {
+          key: key, padding: nodeCrypto.constants.RSA_PKCS1_PADDING },
+            signature);
+        break;
+      case 'rsa-pss': {
+        const params = pss || { hash: row.hash,
+          saltLength: nodeCrypto.createHash(row.hash).digest().length };
+        ok = nodeCrypto.verify(params.hash, octets, {
+          key: key, padding: nodeCrypto.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: params.saltLength }, signature);
+        break;
       }
-    } else {
-      // EdDSA and the post-quantum schemes hash internally.
-      ok = nodeCrypto.verify(null, octets, key, signature);
+      case 'ecdsa':
+      case 'dsa':
+        ok = nodeCrypto.verify(row.hash, octets,
+          { key: key, dsaEncoding: 'ieee-p1363' }, signature);
+        if (!ok && signature.length && signature[0] === 0x30) {
+          // A DER Ecdsa-Sig-Value where XMLDSig 1.1 asks for r||s.
+          ok = nodeCrypto.verify(row.hash, octets,
+            { key: key, dsaEncoding: 'der' }, signature);
+        }
+        break;
+      default:
+        // EdDSA and the post-quantum schemes hash internally.
+        ok = nodeCrypto.verify(null, octets, key, signature);
+        break;
     }
   } catch (e) {
     // A malformed value (wrong length, not DER) is a signature that does not
@@ -2592,18 +2601,23 @@ function prepareWsSecurityMessageSignature(xml, opts) {
 function wsSecuritySignatureValue(method, key, octets) {
   log.debug("Entering wsSecuritySignatureValue(). " + method.family);
   let out;
-  if (method.family === 'rsa') {
-    out = nodeCrypto.sign(method.hash, octets, {
-      key: key, padding: nodeCrypto.constants.RSA_PKCS1_PADDING });
-  } else if (method.family === 'rsa-pss') {
-    out = nodeCrypto.sign(method.hash, octets, {
-      key: key, padding: nodeCrypto.constants.RSA_PKCS1_PSS_PADDING,
-      saltLength: nodeCrypto.createHash(method.hash).digest().length });
-  } else if (method.family === 'ecdsa') {
-    out = nodeCrypto.sign(method.hash, octets,
-                          { key: key, dsaEncoding: 'ieee-p1363' });
-  } else {
-    out = nodeCrypto.sign(null, octets, key);
+  switch (method.family) {
+    case 'rsa':
+      out = nodeCrypto.sign(method.hash, octets, {
+        key: key, padding: nodeCrypto.constants.RSA_PKCS1_PADDING });
+      break;
+    case 'rsa-pss':
+      out = nodeCrypto.sign(method.hash, octets, {
+        key: key, padding: nodeCrypto.constants.RSA_PKCS1_PSS_PADDING,
+        saltLength: nodeCrypto.createHash(method.hash).digest().length });
+      break;
+    case 'ecdsa':
+      out = nodeCrypto.sign(method.hash, octets,
+                            { key: key, dsaEncoding: 'ieee-p1363' });
+      break;
+    default:
+      out = nodeCrypto.sign(null, octets, key);
+      break;
   }
   log.debug("Leaving wsSecuritySignatureValue().");
   return out;
@@ -5041,7 +5055,7 @@ const ROCA_SUBGROUPS = ROCA_PRIMES.map(function (p) {
 // whose key cannot be grandfathered (one fetched from a jwks_uri, an outside
 // CA's certificate), and a call-site mode test is what the repository's
 // rule refuses (`mode.js`'s predicates, or a `strongerInProduct` row).
-const PEER_RSA_RFC_BITS = 2048;
+const PEER_RSA_RFC_BITS = CommonProperties.PEER_RSA_RFC_BITS;
 
 // peerRsaFloorBits() is a hot path: every RSA verification that asks the
 // peer floor; no Entering/Leaving pair. One settings read in the ambient
@@ -6027,15 +6041,20 @@ function jwsAlgorithmsForKey(key) {
   log.debug('Entering jwsAlgorithmsForKey().');
   let out = [];
   if (key && typeof key === 'object' && typeof key.kty === 'string') {
-    if (key.kty === 'EC') {
-      out = EC_CURVE_ALG[key.crv] ? [EC_CURVE_ALG[key.crv]] : [];
-    } else if (key.kty === 'RSA') {
-      out = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'];
-    } else if (key.kty === 'OKP') {
-      out = key.crv === 'Ed25519' ? ['EdDSA', 'Ed25519'] :
-            key.crv === 'Ed448' ? ['EdDSA', 'Ed448'] : [];
-    } else if (key.kty === 'AKP') {
-      out = typeof key.alg === 'string' && key.alg ? [key.alg] : [];
+    switch (key.kty) {
+      case 'EC':
+        out = EC_CURVE_ALG[key.crv] ? [EC_CURVE_ALG[key.crv]] : [];
+        break;
+      case 'RSA':
+        out = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'];
+        break;
+      case 'OKP':
+        out = key.crv === 'Ed25519' ? ['EdDSA', 'Ed25519'] :
+              key.crv === 'Ed448' ? ['EdDSA', 'Ed448'] : [];
+        break;
+      case 'AKP':
+        out = typeof key.alg === 'string' && key.alg ? [key.alg] : [];
+        break;
     }
     log.debug('Leaving jwsAlgorithmsForKey(). A JWK.');
     return out;
@@ -8110,7 +8129,7 @@ const PBES2_HASH = { 'PBES2-HS256+A128KW': 'sha256',
                      'PBES2-HS384+A192KW': 'sha384',
                      'PBES2-HS512+A256KW': 'sha512' };
 // OWASP's current figure for PBKDF2-HMAC-SHA256 (ASVS 5.0.0 11.4.4).
-const PBES2_DEFAULT_ITERATIONS = 600000;
+const PBES2_DEFAULT_ITERATIONS = CommonProperties.PBES2_DEFAULT_ITERATIONS;
 // RFC 7518 section 4.8.1.2 gives no ceiling and says a recipient SHOULD pick
 // one. A `p2c` a caller chose is a caller choosing how long this process
 // spends: 2^31 iterations on the token endpoint is a denial of service with a
@@ -8121,7 +8140,7 @@ const PBES2_DEFAULT_ITERATIONS = 600000;
 // sender anything the default does not.
 const PBES2_MAX_ITERATIONS = PBES2_DEFAULT_ITERATIONS;
 // RFC 7518 section 4.8.1.2: "A minimum iteration count of 1000 is RECOMMENDED."
-const PBES2_MIN_ITERATIONS = 1000;
+const PBES2_MIN_ITERATIONS = CommonProperties.PBES2_MIN_ITERATIONS;
 // JWK curve name -> the name node's OpenSSL knows it by.
 const EC_CURVES = { 'P-256': 'prime256v1', 'P-384': 'secp384r1',
                     'P-521': 'secp521r1' };
@@ -9112,7 +9131,7 @@ function pbes2KeyAsync(alg, password, saltInput, iterations) {
 // PBKDF2 at 4096 iterations is synchronous: it runs once a rotation, in a
 // scheduler job, for a few milliseconds — not on a request's path.
 // ---------------------------------------------------------------------------
-const SCRAM_ITERATIONS = 4096;
+const SCRAM_ITERATIONS = CommonProperties.SCRAM_ITERATIONS;
 
 // The password a verifier may be made of: printable ASCII, which SASLprep
 // leaves as it is.
@@ -10363,7 +10382,8 @@ function wssThumbprintSha1(certificate) {
 const DECRYPTION_KEY_CURVES = { 'prime256v1': 'P-256',
                                 'secp384r1': 'P-384',
                                 'secp521r1': 'P-521' };
-const DECRYPTION_KEY_RSA_MIN_BITS = 2048;
+const DECRYPTION_KEY_RSA_MIN_BITS =
+  CommonProperties.DECRYPTION_KEY_RSA_MIN_BITS;
 
 /**
  * Normalises an X.509 issuer name for an issuer-and-serial comparison: its
@@ -11343,7 +11363,7 @@ const PSKC_PRFS = {
 // A sender's iteration count is bounded before anything is derived, for
 // PBES2's reason above: the file chooses it, and above this bound it is the
 // file choosing how much of libuv's pool an import spends.
-const PSKC_MAX_ITERATIONS = 2000000;
+const PSKC_MAX_ITERATIONS = CommonProperties.PSKC_MAX_ITERATIONS;
 
 /**
  * Says what a PSKC algorithm URI is, or that it is not one this service
@@ -11534,11 +11554,11 @@ function pskcDeriveKeyAsync(password, salt, iterations, keyLength, prfUri) {
 // 2^15 keeps a single verification around 100ms on the machines this runs on,
 // which is the usual trade: slow enough to be expensive in bulk, fast enough
 // that a sign-in does not feel broken.
-const SCRYPT_N = 32768;
-const SCRYPT_R = 8;
+const SCRYPT_N = CommonProperties.SCRYPT_N;
+const SCRYPT_R = CommonProperties.SCRYPT_R;
 const SCRYPT_P = 1;
-const SCRYPT_KEYLEN = 32;
-const SCRYPT_SALT_BYTES = 16;
+const SCRYPT_KEYLEN = CommonProperties.SCRYPT_KEYLEN;
+const SCRYPT_SALT_BYTES = CommonProperties.SCRYPT_SALT_BYTES;
 // scrypt needs memory proportional to 128 * N * r, and node's default limit is
 // below what N=2^15 wants — so `maxmem` is raised explicitly rather than left
 // to fail at the first hash with an error about memory that says nothing about
@@ -11567,8 +11587,8 @@ const SCRYPT_SALT_BYTES = 16;
 // **A LEAF STILL.** `config` is the one module here this file already reads and
 // it requires nothing back, so reading three more rows moves no require.
 // ---------------------------------------------------------------------------
-const SCRYPT_MIN_LOG_N = 14;
-const SCRYPT_MAX_LOG_N = 20;
+const SCRYPT_MIN_LOG_N = CommonProperties.SCRYPT_MIN_LOG_N;
+const SCRYPT_MAX_LOG_N = CommonProperties.SCRYPT_MAX_LOG_N;
 
 function clampInt(value, low, high, fallback) {
   log.debug("Entering clampInt().");
@@ -11680,8 +11700,8 @@ const DEK_BINDING_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const DEK_WRAP_INFO = 'sts dek wrapping v1';
 const DEK_DERIVE_INFO = 'sts derived dek v1|';
 const DEK_ID_INFO = 'sts derived dek id v1';
-const KEK_IV_BYTES = 12;      // NIST SP 800-38D's recommended GCM nonce length.
-const KEK_KEY_BYTES = 32;     // AES-256.
+const KEK_IV_BYTES = CommonProperties.KEK_IV_BYTES;      // NIST SP 800-38D's recommended GCM nonce length.
+const KEK_KEY_BYTES = CommonProperties.KEK_KEY_BYTES;     // AES-256.
 const DEK_ID_PATTERN = /^[A-Za-z0-9_.-]{8,200}$/;
 
 // The KEK as bytes, however it arrived. A provider may hand back raw bytes, hex
@@ -12269,8 +12289,8 @@ function dekBytes(key) {
 // repeated nonce leaks only that two values are equal, where a repeated GCM
 // nonce leaks their XOR and the authentication key.
 // ---------------------------------------------------------------------------
-const SIV_KEY_BYTES = 64;
-const SIV_NONCE_BYTES = 16;
+const SIV_KEY_BYTES = CommonProperties.SIV_KEY_BYTES;
+const SIV_NONCE_BYTES = CommonProperties.SIV_NONCE_BYTES;
 const BLOCK = 16;
 
 // AES-256 on one block (the CMAC subkeys).
@@ -13035,9 +13055,9 @@ function decodeStoredSecret(stored) {
 // compute: a hand-written `m=4194304` on an entry must not be a way to make
 // every sign-in allocate four gibibytes.
 // ---------------------------------------------------------------------------
-const ARGON2_SALT_BYTES = 16;
-const ARGON2_TAG_BYTES = 32;
-const ARGON2_VERSION = 19;
+const ARGON2_SALT_BYTES = CommonProperties.ARGON2_SALT_BYTES;
+const ARGON2_TAG_BYTES = CommonProperties.ARGON2_TAG_BYTES;
+const ARGON2_VERSION = CommonProperties.ARGON2_VERSION;
 const ARGON2_LIMITS = Object.freeze({
   memory: Object.freeze({ min: 19456, max: 1048576, dflt: 19456 }),
   passes: Object.freeze({ min: 2, max: 16, dflt: 2 }),
@@ -13614,7 +13634,7 @@ function verifySecretAsync(plaintext, stored) {
 // make as many of those as they like: past the bound the memo starts again,
 // which costs one more hash and nothing else.
 // ---------------------------------------------------------------------------
-const DECOY_HASH_LIMIT = 32;
+const DECOY_HASH_LIMIT = CommonProperties.DECOY_HASH_LIMIT;
 const decoyHashes = new Map();
 
 /**
@@ -15007,9 +15027,9 @@ const TPM_CURVES = { 0x0003: { crv: 'P-256', bytes: 32 },
                      0x0005: { crv: 'P-521', bytes: 66 } };
 // TPM_GENERATED_VALUE and TPM_ST_ATTEST_CERTIFY (Part 2, tables 7 and 19).
 /** TPM_GENERATED_VALUE, the magic of a TPMS_ATTEST. */
-const TPM_GENERATED_VALUE = 0xff544347;
+const TPM_GENERATED_VALUE = CommonProperties.TPM_GENERATED_VALUE;
 /** TPM_ST_ATTEST_CERTIFY, the type of a certify attestation. */
-const TPM_ST_ATTEST_CERTIFY = 0x8017;
+const TPM_ST_ATTEST_CERTIFY = CommonProperties.TPM_ST_ATTEST_CERTIFY;
 
 // A reader over a TPM structure. Every read throws on a short buffer, and the
 // parser's caller turns that into its refusal.
@@ -15984,15 +16004,21 @@ async function verifyWithPublicKey(spkiDer, data, signature, ecdsaEncoding) {
   log.debug("Entering verifyWithPublicKey().");
   const described = publicKeyFromSpki(spkiDer);
   let scheme = null;
-  if (described.kind === 'ec') {
-    scheme = { family: 'ecdsa', hash: 'sha256',
-               encoding: ecdsaEncoding || 'der' };
-  } else if (described.kind === 'rsa') {
-    scheme = { family: 'rsa-pkcs1', hash: 'sha256' };
-  } else if (described.kind === 'ed25519' || described.kind === 'ed448') {
-    scheme = { family: 'eddsa' };
-  } else if (described.kind === 'pq') {
-    scheme = { family: 'pq' };
+  switch (described.kind) {
+    case 'ec':
+      scheme = { family: 'ecdsa', hash: 'sha256',
+                 encoding: ecdsaEncoding || 'der' };
+      break;
+    case 'rsa':
+      scheme = { family: 'rsa-pkcs1', hash: 'sha256' };
+      break;
+    case 'ed25519':
+    case 'ed448':
+      scheme = { family: 'eddsa' };
+      break;
+    case 'pq':
+      scheme = { family: 'pq' };
+      break;
   }
   if (!scheme) {
     log.debug("Leaving verifyWithPublicKey(). An unusable key.");
@@ -16611,7 +16637,7 @@ function dkimVerify(raw, publicKeyPem) {
 // look-up secret and RFC 6749 section 10.10 128 of a token an attacker could
 // guess at; this section takes the larger for everything it makes.
 /** The fewest bits `randomToken()` will make: 128. */
-const RANDOM_TOKEN_MIN_BITS = 128;
+const RANDOM_TOKEN_MIN_BITS = CommonProperties.RANDOM_TOKEN_MIN_BITS;
 
 // forge's `random` context, answering from node's generator in forge's
 // binary-string shape (the header of this file, where it is called, and
@@ -16904,21 +16930,27 @@ Object.keys(JWS_ALGS).forEach(function (alg) {
   const spec = JWS_ALGS[alg];
   const cite = 'RFC 9421 section 3.3.7, ' + alg;
   let row;
-  if (spec.family === 'hmac') {
-    row = { kind: 'hmac', hash: spec.hash,
-            minKeyBytes: nodeCrypto.createHash(spec.hash).digest().length };
-  } else if (spec.family === 'rsa') {
-    row = spec.padding !== undefined
-      ? { kind: 'rsa-pss', hash: spec.hash, saltLength: spec.saltLength }
-      : { kind: 'rsa-v1_5', hash: spec.hash };
-  } else if (spec.family === 'ec') {
-    row = { kind: 'ecdsa', hash: spec.hash, curve: spec.namedCurve,
-            coordinateBytes: spec.sigBytes / 2 };
-  } else if (spec.family === 'okp') {
-    // RFC 8037 section 3.1: EdDSA names both curves.
-    row = { kind: 'eddsa', curves: ['ed25519', 'ed448'] };
-  } else {
-    row = { kind: 'jws-pq' };
+  switch (spec.family) {
+    case 'hmac':
+      row = { kind: 'hmac', hash: spec.hash,
+              minKeyBytes: nodeCrypto.createHash(spec.hash).digest().length };
+      break;
+    case 'rsa':
+      row = spec.padding !== undefined
+        ? { kind: 'rsa-pss', hash: spec.hash, saltLength: spec.saltLength }
+        : { kind: 'rsa-v1_5', hash: spec.hash };
+      break;
+    case 'ec':
+      row = { kind: 'ecdsa', hash: spec.hash, curve: spec.namedCurve,
+              coordinateBytes: spec.sigBytes / 2 };
+      break;
+    case 'okp':
+      // RFC 8037 section 3.1: EdDSA names both curves.
+      row = { kind: 'eddsa', curves: ['ed25519', 'ed448'] };
+      break;
+    default:
+      row = { kind: 'jws-pq' };
+      break;
   }
   HTTP_SIGNATURE_ALGORITHMS[alg] = Object.assign(row,
     { registry: 'jws', jws: alg, spec: cite });
@@ -17995,34 +18027,39 @@ function httpsigCheckKey(name, entry, key, purpose) {
   const type = key.asymmetricKeyType;
   const details = key.asymmetricKeyDetails || {};
   let problem = null;
-  if (entry.kind === 'rsa-v1_5' || entry.kind === 'rsa-pss') {
-    if (type !== 'rsa' && !(type === 'rsa-pss' && entry.kind === 'rsa-pss')) {
-      problem = 'is a ' + type + ' key, not an RSA key' +
-                (type === 'rsa-pss' ? ' usable for PKCS#1 v1.5' : '');
-    } else if (!(details.modulusLength >= 2048)) {
-      problem = 'is an RSA key of ' + details.modulusLength +
-                ' bits, under the 2048 RFC 7518 section 3.3 requires';
-    } else if (type === 'rsa-pss' && details.hashAlgorithm &&
-               details.hashAlgorithm !== entry.hash) {
-      problem = 'is an RSASSA-PSS key restricted to ' + details.hashAlgorithm;
-    } else if (purpose === 'verify') {
-      // The checks every RSA verification here makes (#202): an exponent
-      // or a modulus that makes a forgery.
-      const weak = rsaKeyProblem(key, peerRsaFloorBits());
-      if (weak) {
-        problem = 'is ' + weak;
+  switch (entry.kind) {
+    case 'rsa-v1_5':
+    case 'rsa-pss':
+      if (type !== 'rsa' && !(type === 'rsa-pss' && entry.kind === 'rsa-pss')) {
+        problem = 'is a ' + type + ' key, not an RSA key' +
+                  (type === 'rsa-pss' ? ' usable for PKCS#1 v1.5' : '');
+      } else if (!(details.modulusLength >= 2048)) {
+        problem = 'is an RSA key of ' + details.modulusLength +
+                  ' bits, under the 2048 RFC 7518 section 3.3 requires';
+      } else if (type === 'rsa-pss' && details.hashAlgorithm &&
+                 details.hashAlgorithm !== entry.hash) {
+        problem = 'is an RSASSA-PSS key restricted to ' + details.hashAlgorithm;
+      } else if (purpose === 'verify') {
+        // The checks every RSA verification here makes (#202): an exponent
+        // or a modulus that makes a forgery.
+        const weak = rsaKeyProblem(key, peerRsaFloorBits());
+        if (weak) {
+          problem = 'is ' + weak;
+        }
       }
-    }
-  } else if (entry.kind === 'ecdsa') {
-    if (type !== 'ec' || details.namedCurve !== entry.curve) {
-      problem = 'is a ' + type +
-                (details.namedCurve ? ' ' + details.namedCurve : '') +
-                ' key, not an EC key on ' + entry.curve;
-    }
-  } else if (entry.kind === 'eddsa') {
-    if (entry.curves.indexOf(type) < 0) {
-      problem = 'is a ' + type + ' key, not ' + entry.curves.join(' or ');
-    }
+      break;
+    case 'ecdsa':
+      if (type !== 'ec' || details.namedCurve !== entry.curve) {
+        problem = 'is a ' + type +
+                  (details.namedCurve ? ' ' + details.namedCurve : '') +
+                  ' key, not an EC key on ' + entry.curve;
+      }
+      break;
+    case 'eddsa':
+      if (entry.curves.indexOf(type) < 0) {
+        problem = 'is a ' + type + ' key, not ' + entry.curves.join(' or ');
+      }
+      break;
   }
   if (problem) {
     log.debug("Leaving httpsigCheckKey(). " + problem);
@@ -19508,7 +19545,8 @@ const TLS_NO_RENEGOTIATION = nodeCrypto.constants.SSL_OP_NO_RENEGOTIATION;
 // ---------------------------------------------------------------------------
 
 /** The shortest macaroon root key accepted, in bytes. */
-const MACAROON_MIN_ROOT_KEY_BYTES = 32;
+const MACAROON_MIN_ROOT_KEY_BYTES =
+  CommonProperties.MACAROON_MIN_ROOT_KEY_BYTES;
 
 // libmacaroons' key-derivation constant: the HMAC KEY that turns a root key
 // of any length into the chain's first key.
@@ -19517,14 +19555,14 @@ const MACAROON_KEY_GENERATOR = Buffer.from('macaroons-key-generator', 'utf8');
 // The V2 binary field types (libmacaroons' `macaroons.h`).
 const MACAROON_FIELD_EOS = 0;
 const MACAROON_FIELD_LOCATION = 1;
-const MACAROON_FIELD_IDENTIFIER = 2;
-const MACAROON_FIELD_VID = 4;
-const MACAROON_FIELD_SIGNATURE = 6;
+const MACAROON_FIELD_IDENTIFIER = CommonProperties.MACAROON_FIELD_IDENTIFIER;
+const MACAROON_FIELD_VID = CommonProperties.MACAROON_FIELD_VID;
+const MACAROON_FIELD_SIGNATURE = CommonProperties.MACAROON_FIELD_SIGNATURE;
 
 // The largest length a V2 field may declare, and the bytes its varint may
 // take (the package's `maxInt` and `maxVarintLen32`).
-const MACAROON_MAX_FIELD = 0xffffffff;
-const MACAROON_MAX_VARINT_BYTES = 5;
+const MACAROON_MAX_FIELD = CommonProperties.MACAROON_MAX_FIELD;
+const MACAROON_MAX_VARINT_BYTES = CommonProperties.MACAROON_MAX_VARINT_BYTES;
 
 /**
  * Answers whether a value is a usable macaroon root key: bytes, at least
@@ -20596,7 +20634,7 @@ async function biscuitAuthorize(value, publicKey, run) {
 }
 
 // The most an addon string argument may hold (bsc_napi.c's MAX_ARG_TEXT).
-const BISCUIT_MAX_ARGUMENT = 1024 * 1024;
+const BISCUIT_MAX_ARGUMENT = CommonProperties.BISCUIT_MAX_ARGUMENT;
 
 // One engine call, in a slot, as `{ ok, ... }` whatever happens to it
 // (#2413's integration review, S3). The addon THROWS a TypeError while it
@@ -23091,7 +23129,7 @@ const CERT_SHA1_SIGNATURES = ['1.2.840.113549.1.1.5', '1.3.14.3.2.29',
                               '1.2.840.10045.4.1', '1.2.840.10040.4.3'];
 const CERT_RSASSA_PSS = '1.2.840.113549.1.1.10';
 const CERT_SHA1 = '1.3.14.3.2.26';
-const CERT_MINIMUM_RSA_BITS = 2048;
+const CERT_MINIMUM_RSA_BITS = CommonProperties.CERT_MINIMUM_RSA_BITS;
 const CERT_EDWARDS_KEYS = ['ed25519', 'ed448'];
 
 // The ONE value of an extension's OCTET STRING, or an Error for bytes that
@@ -23251,55 +23289,71 @@ function certificateFacts(cert) {
     if (ext.critical) {
       facts.critical.push(ext.extnID);
     }
-    if (ext.extnID === '2.5.29.19') {
-      const node = certificateExtensionNode(ext);
-      facts.hasBasicConstraints = true;
-      (node.valueBlock.value || []).forEach(function (field) {
-        if (field instanceof asn1js.Boolean) {
-          facts.ca = !!field.getValue();
-        } else if (field instanceof asn1js.Integer) {
-          facts.pathLen = field.valueBlock.valueDec;
-        }
-      });
-    } else if (ext.extnID === '2.5.29.15') {
-      const raw = Buffer.from(
-        certificateExtensionNode(ext).valueBlock.valueHexView || []);
-      facts.keyUsage = KEY_USAGE_BITS.filter(function (name, bit) {
-        return raw.length > (bit >> 3) &&
-               ((raw[bit >> 3] >> (7 - (bit & 7))) & 1) === 1;
-      });
-    } else if (ext.extnID === '2.5.29.37') {
-      facts.eku = (certificateExtensionNode(ext).valueBlock.value || [])
-        .map(function (purpose) {
-          return purpose.getValue();
-        });
-    } else if (ext.extnID === '2.5.29.17') {
-      (certificateExtensionNode(ext).valueBlock.value || [])
-        .forEach(function (name) {
-          const tag = name.idBlock.tagNumber;
-          const raw = Buffer.from(name.valueBlock.valueHexView || []);
-          if (tag === 1) {
-            facts.san.email.push(raw.toString('latin1'));
-          } else if (tag === 2) {
-            facts.san.dns.push(raw.toString('latin1'));
-          } else if (tag === 6) {
-            facts.san.uri.push(raw.toString('latin1'));
-          } else if (tag === 7) {
-            facts.san.ip.push(certificateIpText(raw));
-          } else if (tag === 0) {
-            // AN otherName (#2012): the Microsoft UPN (1.3.6.1.4.1.311.20.2.3)
-            // is the one read, a UTF8String inside its [0] EXPLICIT value —
-            // what a smart-card logon certificate names its holder by.
-            const upn = certificateUpnOf(name);
-            if (upn) {
-              facts.san.upn.push(upn);
-            }
+    switch (ext.extnID) {
+      case '2.5.29.19': {
+        const node = certificateExtensionNode(ext);
+        facts.hasBasicConstraints = true;
+        (node.valueBlock.value || []).forEach(function (field) {
+          if (field instanceof asn1js.Boolean) {
+            facts.ca = !!field.getValue();
+          } else if (field instanceof asn1js.Integer) {
+            facts.pathLen = field.valueBlock.valueDec;
           }
         });
-    } else if (ext.extnID === '2.5.29.14') {
-      facts.ski = Buffer.from(
-        certificateExtensionNode(ext).valueBlock.valueHexView || [])
-        .toString('hex');
+        break;
+      }
+      case '2.5.29.15': {
+        const raw = Buffer.from(
+          certificateExtensionNode(ext).valueBlock.valueHexView || []);
+        facts.keyUsage = KEY_USAGE_BITS.filter(function (name, bit) {
+          return raw.length > (bit >> 3) &&
+                 ((raw[bit >> 3] >> (7 - (bit & 7))) & 1) === 1;
+        });
+        break;
+      }
+      case '2.5.29.37':
+        facts.eku = (certificateExtensionNode(ext).valueBlock.value || [])
+          .map(function (purpose) {
+            return purpose.getValue();
+          });
+        break;
+      case '2.5.29.17':
+        (certificateExtensionNode(ext).valueBlock.value || [])
+          .forEach(function (name) {
+            const tag = name.idBlock.tagNumber;
+            const raw = Buffer.from(name.valueBlock.valueHexView || []);
+            switch (tag) {
+              case 1:
+                facts.san.email.push(raw.toString('latin1'));
+                break;
+              case 2:
+                facts.san.dns.push(raw.toString('latin1'));
+                break;
+              case 6:
+                facts.san.uri.push(raw.toString('latin1'));
+                break;
+              case 7:
+                facts.san.ip.push(certificateIpText(raw));
+                break;
+              case 0: {
+                // AN otherName (#2012): the Microsoft UPN
+                // (1.3.6.1.4.1.311.20.2.3)
+                // is the one read, a UTF8String inside its [0] EXPLICIT value —
+                // what a smart-card logon certificate names its holder by.
+                const upn = certificateUpnOf(name);
+                if (upn) {
+                  facts.san.upn.push(upn);
+                }
+                break;
+              }
+            }
+          });
+        break;
+      case '2.5.29.14':
+        facts.ski = Buffer.from(
+          certificateExtensionNode(ext).valueBlock.valueHexView || [])
+          .toString('hex');
+        break;
     }
   });
   try {
@@ -24090,13 +24144,13 @@ const OPENPGP_PQ_NAMES = Object.freeze([
   'ML-KEM-768+X25519', 'ML-KEM-1024+X448']);
 
 /** The smallest RSA key the allow list ever accepts, whatever is asked. */
-const OPENPGP_MIN_RSA_BITS = 3072;
+const OPENPGP_MIN_RSA_BITS = CommonProperties.OPENPGP_MIN_RSA_BITS;
 
 // The largest armored key and signed message this section reads: a key with
 // every third-party certification a keyserver ever attached can be large,
 // and a challenge is a few lines.
-const OPENPGP_MAX_KEY_BYTES = 65536;
-const OPENPGP_MAX_SIGNED_BYTES = 16384;
+const OPENPGP_MAX_KEY_BYTES = CommonProperties.OPENPGP_MAX_KEY_BYTES;
+const OPENPGP_MAX_SIGNED_BYTES = CommonProperties.OPENPGP_MAX_SIGNED_BYTES;
 
 /**
  * The name the allow list is written in: `algorithm` or `algorithm/curve`.
@@ -24650,7 +24704,7 @@ function wkdHash(localPart) {
 // ---------------------------------------------------------------------------
 const SMIME_EMAIL_PROTECTION = '1.3.6.1.5.5.7.3.4';
 const SMIME_ANY_EKU = '2.5.29.37.0';
-const SMIME_MIN_RSA_BITS = 2048;
+const SMIME_MIN_RSA_BITS = CommonProperties.SMIME_MIN_RSA_BITS;
 const SMIME_CURVES = { '1.2.840.10045.3.1.7': 'P-256',
                        '1.3.132.0.34': 'P-384', '1.3.132.0.35': 'P-521' };
 // RFC 9935: an ML-KEM key in a certificate, parameters absent, and
@@ -24686,8 +24740,8 @@ const SMIME_ID_AUTH_ENVELOPED = '1.2.840.113549.1.9.16.1.23';
 const SMIME_AES256_GCM = '2.16.840.1.101.3.4.1.46';
 // RFC 5084 section 3.2 recommends a 12-octet nonce; the ICV is the full 16
 // octets, which GCMParameters must then name (its DEFAULT is 12).
-const SMIME_GCM_NONCE_BYTES = 12;
-const SMIME_GCM_ICV_BYTES = 16;
+const SMIME_GCM_NONCE_BYTES = CommonProperties.SMIME_GCM_NONCE_BYTES;
+const SMIME_GCM_ICV_BYTES = CommonProperties.SMIME_GCM_ICV_BYTES;
 /**
  * The content encryptions `mail.smimeContentEncryption` may name, the
  * default first (#2124).

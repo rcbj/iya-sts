@@ -160,11 +160,12 @@ const LIST_RESPONSE = 'urn:ietf:params:scim:api:messages:2.0:ListResponse';
 const MEDIA_TYPE = 'application/scim+json';
 const UUID_SHAPED = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // A response larger than this is not a SCIM answer this client reads.
-const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+import ScimProperties = require('./properties');
+const MAX_RESPONSE_BYTES = ScimProperties.MAX_RESPONSE_BYTES;
 // How long a discovered service provider configuration is believed.
-const DISCOVERY_TTL_MS = 10 * 60 * 1000;
+const DISCOVERY_TTL_MS = ScimProperties.DISCOVERY_TTL_MS;
 // The most pages one reconciliation reads per resource type.
-const MAX_PAGES = 10000;
+const MAX_PAGES = ScimProperties.MAX_PAGES;
 
 // THE STORES, per realm at their declarations (root CLAUDE.md's rule).
 // The deliveries — every client's rows, told apart by `clientId`.
@@ -251,7 +252,7 @@ const JURISDICTION_SHAPED = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const CELL_SHAPED = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 // How long a probe elected in another cell is waited for before a cell
 // takes the probe over (#553 section 5): that cell may have gone.
-const FOREIGN_PROBE_MS = 120000;
+const FOREIGN_PROBE_MS = ScimProperties.FOREIGN_PROBE_MS;
 
 interface ScimClientsDeps {
   log: typeof helpers.log;

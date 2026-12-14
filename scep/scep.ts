@@ -156,11 +156,12 @@ const QUERY = EnrollmentModel.body('scep', 'query');
  * How long a completed transaction's result is kept for CertPoll and a retried
  * request: one day.
  */
-const TRANSACTION_TTL_MS = 24 * 3600 * 1000;
+import ScepProperties = require('./properties');
+const TRANSACTION_TTL_MS = ScepProperties.TRANSACTION_TTL_MS;
 /**
  * How many completed transactions a realm keeps.
  */
-const MAX_TRANSACTIONS = 1000;
+const MAX_TRANSACTIONS = ScepProperties.MAX_TRANSACTIONS;
 
 const transactions = realms.map({ persist: 'scep.transactions',
                                   retain: 'age',
@@ -200,9 +201,9 @@ const inflight = new Map();
 // node that died holding it blocks that one transactionID for two minutes and
 // nothing else.
 // ---------------------------------------------------------------------------
-const TRANSACTION_CLAIM_TTL_MS = 2 * 60 * 1000;
-const TRANSACTION_WAIT_MS = 20 * 1000;
-const TRANSACTION_POLL_MS = 250;
+const TRANSACTION_CLAIM_TTL_MS = ScepProperties.TRANSACTION_CLAIM_TTL_MS;
+const TRANSACTION_WAIT_MS = ScepProperties.TRANSACTION_WAIT_MS;
+const TRANSACTION_POLL_MS = ScepProperties.TRANSACTION_POLL_MS;
 
 // What `Scep` needs from the rest of the service: the modules this file
 // used to reach for itself, passed in so that the composition root can build
@@ -1620,19 +1621,24 @@ class Scep {
       log.debug("Leaving Scep.handle(). POST of a GET operation.");
       return;
     }
-    if (operation === 'GetCACaps') {
-      this.getCaCaps(req, res, operation);
-    } else if (operation === 'GetCACert') {
-      await this.getCaCert(req, res, operation);
-    } else if (operation === 'GetNextCACert') {
-      this.record({ operation: operation, outcome: 'refused', status: 501,
-                    errorCode: 'STS-SCEP-0004' });
-      this.scepError(res, 501, 'STS-SCEP-0004',
-                     'GetNextCACert is not implemented: ' +
-                     'this service does not pre-announce a CA rollover, and ' +
-                     'GetCACaps does not advertise it.');
-    } else {
-      await this.pkiOperation(req, res, operation, urlProfile);
+    switch (operation) {
+      case 'GetCACaps':
+        this.getCaCaps(req, res, operation);
+        break;
+      case 'GetCACert':
+        await this.getCaCert(req, res, operation);
+        break;
+      case 'GetNextCACert':
+        this.record({ operation: operation, outcome: 'refused', status: 501,
+                      errorCode: 'STS-SCEP-0004' });
+        this.scepError(res, 501, 'STS-SCEP-0004',
+                       'GetNextCACert is not implemented: ' +
+                       'this service does not pre-announce a CA rollover, and ' +
+                       'GetCACaps does not advertise it.');
+        break;
+      default:
+        await this.pkiOperation(req, res, operation, urlProfile);
+        break;
     }
     log.debug("Leaving Scep.handle().");
   }

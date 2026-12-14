@@ -506,18 +506,24 @@ async function judge(tenant, request) {
     } else {
       method = typeof key.proof === "string" ? key.proof
         : ((key.proof && key.proof.method) || "httpsig");
-      if (method === "httpsig") {
-        problem = httpsigProblem(tenant, request, key.jwk || {});
-      } else if (method === "jwsd") {
-        problem = jwsProblem(request, key.jwk || {}, token, false, carried);
-      } else if (method === "jws") {
-        problem = jwsProblem(request, key.jwk || {}, token,
-                             request.body.length > 0, carried);
-      } else if (method === "mtls") {
-        problem = mtlsProblem(request, key);
-      } else {
-        problem = "the proofing method " + method + " is not one this " +
-                  "resource server checks";
+      switch (method) {
+        case "httpsig":
+          problem = httpsigProblem(tenant, request, key.jwk || {});
+          break;
+        case "jwsd":
+          problem = jwsProblem(request, key.jwk || {}, token, false, carried);
+          break;
+        case "jws":
+          problem = jwsProblem(request, key.jwk || {}, token,
+                               request.body.length > 0, carried);
+          break;
+        case "mtls":
+          problem = mtlsProblem(request, key);
+          break;
+        default:
+          problem = "the proofing method " + method + " is not one this " +
+                    "resource server checks";
+          break;
       }
     }
   }

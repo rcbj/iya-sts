@@ -85,7 +85,8 @@ const SUITES: Record<string, string> = {
 /** The largest seed file one import reads, in characters. */
 const MAX_TEXT = 4 * 1024 * 1024;
 /** The most key packages one import takes. */
-const MAX_PACKAGES = 2000;
+import CommonProperties = require('./properties');
+const MAX_PACKAGES = CommonProperties.MAX_PACKAGES;
 
 interface EncryptedValue {
   algorithm: string;

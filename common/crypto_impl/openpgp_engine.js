@@ -84,7 +84,8 @@ let library = null;
 
 /** The smallest RSA key the engine lets openpgp.js use: `crypto.js`'s
  * `OPENPGP_MIN_RSA_BITS` (tests/openpgp_keys.js holds the two equal). */
-const MIN_RSA_BITS = 3072;
+const CryptoImplProperties = require('./properties');
+const MIN_RSA_BITS = CryptoImplProperties.MIN_RSA_BITS;
 
 // The two configs (the header), built once at the first call: the
 // library's enums are needed to write them.

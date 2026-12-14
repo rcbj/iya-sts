@@ -57,6 +57,7 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import realms = require('../common/realms');
 import stsCrypto = require('../common/crypto');
+import AdminCoreProperties = require('./properties');
 
 const { log } = helpers;
 
@@ -64,17 +65,17 @@ type Json = any;
 
 // The scheduler job, and how often it runs.
 const JOB = 'admin.dual-control';
-const JOB_EVERY_MS = 60000;
+const JOB_EVERY_MS = AdminCoreProperties.DUAL_CONTROL_JOB_EVERY_MS;
 
 // How long a finished request is kept for the console to show, seconds.
-const RETENTION_S = 7 * 86400;
+const RETENTION_S = AdminCoreProperties.DUAL_CONTROL_RETENTION_S;
 
 // The index row of every pending request's id.
 const PENDING_KEY = 'pending:requests';
 
 // The most pending requests one realm holds; past it a new hold is refused
 // (STS-ADMIN-0975), so the index row stays one small row.
-const MAX_PENDING = 200;
+const MAX_PENDING = AdminCoreProperties.DUAL_CONTROL_MAX_PENDING;
 
 // The id prefix, so an id is recognisably one of these in a log line.
 const ID_PREFIX = 'dc_';

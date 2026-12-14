@@ -230,10 +230,11 @@ interface ConsentDirectory {
  * where the directory is in the store (#820): the values are sealed inside
  * each entry, so no index can find one.
  */
-const CONSENT_SEARCH_SCAN = 5000;
+import CommonProperties = require('./properties');
+const CONSENT_SEARCH_SCAN = CommonProperties.CONSENT_SEARCH_SCAN;
 
 /** How many holders one page of that scan asks the store for. */
-const CONSENT_SCAN_PAGE = 1000;
+const CONSENT_SCAN_PAGE = CommonProperties.CONSENT_SCAN_PAGE;
 
 // What revoking a grant's tokens needs from `oauth-oidc/oauth2_bcp.js` — the
 // #102 bookkeeping of what one grant issued. Reached LAZILY (see

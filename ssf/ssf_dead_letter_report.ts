@@ -166,7 +166,8 @@ CAUSES.forEach(function (cause) {
 // ---------------------------------------------------------------------------
 const BUCKET_STEPS_S = [60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600,
                         43200, 86400];
-const MAX_BUCKETS = 60;
+import SsfProperties = require('./properties');
+const MAX_BUCKETS = SsfProperties.MAX_BUCKETS;
 
 // ---------------------------------------------------------------------------
 // THE SWEEPS THIS PROCESS HAS RUN, per realm. `ssf.ts` hands over what
@@ -181,7 +182,7 @@ const MAX_BUCKETS = 60;
 // TOP-LEVEL field is assigned, and a sweep edits nested ones, so noteSweep()
 // assigns `recent` back when it is done.
 // ---------------------------------------------------------------------------
-const SWEEPS_KEPT = 20;
+const SWEEPS_KEPT = SsfProperties.SWEEPS_KEPT;
 
 const sweepNotes = realms.obj(function () {
   return { recent: [], since: { sweeps: 0, letters: 0, expired: 0,

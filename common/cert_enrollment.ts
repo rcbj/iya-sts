@@ -141,7 +141,8 @@ const FAMILY_LABELS = { acme: 'ACME', est: 'EST', scep: 'SCEP' };
  * The smallest RSA modulus a certificate request may carry, in bits, in every
  * mode (#35): the floor `acme_jws.ts` holds an account key to.
  */
-const MIN_RSA_BITS = 2048;
+import CommonProperties = require('./properties');
+const MIN_RSA_BITS = CommonProperties.MIN_RSA_BITS;
 
 /**
  * The profiles whose certificate signs an XML message this realm verifies,
@@ -326,7 +327,7 @@ const DEVICE_CERTIFICATE_PROFILE = 'tls-client';
 /**
  * The most live EAB keys or SCEP challenges one entry may hold.
  */
-const MAX_CREDENTIALS_PER_ENTRY = 10;
+const MAX_CREDENTIALS_PER_ENTRY = CommonProperties.MAX_CREDENTIALS_PER_ENTRY;
 // AND EVERY EAB KEY AN ENTRY KEEPS, BOUND ONES INCLUDED (ASVS 5.0.0 5.2.4,
 // #2373). A key that bound an ACME account is kept for as long as the entry,
 // because the account's binding is described by it, and only UNUSED keys
@@ -336,7 +337,8 @@ const MAX_CREDENTIALS_PER_ENTRY = 10;
 /**
  * The most EAB keys, bound or unused, one entry may keep.
  */
-const MAX_EAB_KEYS_KEPT_PER_ENTRY = 50;
+const MAX_EAB_KEYS_KEPT_PER_ENTRY =
+  CommonProperties.MAX_EAB_KEYS_KEPT_PER_ENTRY;
 
 // The OID of Microsoft's UPN otherName, which is what the smartcard-logon
 // profile's subjectAltName carries.
@@ -344,7 +346,7 @@ const UPN_OID = '1.3.6.1.4.1.311.20.2.3';
 
 
 // How long an EAB key's claim is held — see `bindEabOnce()`.
-const EAB_CLAIM_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const EAB_CLAIM_TTL_MS = CommonProperties.EAB_CLAIM_TTL_MS;
 
 // What `CertEnrollment` needs from the rest of the service: the modules this
 // file used to reach for itself, passed in so that the composition root can
@@ -2205,36 +2207,45 @@ class CertEnrollment {
       log.debug("Leaving CertEnrollment.readGeneralName().");
       return;
     }
-    if (name.type === 1) {
-      requested.emails.push(String(name.value));
-    } else if (name.type === 2) {
-      requested.dns.push(String(name.value));
-    } else if (name.type === 6) {
-      requested.uris.push(String(name.value));
-    } else if (name.type === 7) {
-      const raw = Buffer.from(name.value.valueBlock.valueHexView);
-      requested.ips.push(self.ipText(raw));
-    } else if (name.type === 0) {
-      const other = name.value || {};
-      const id = other.type || (other.valueBlock && other.valueBlock.value &&
-        other.valueBlock.value[0] && other.valueBlock.value[0].valueBlock &&
-        other.valueBlock.value[0].valueBlock.toString());
-      const inner = other.value ||
-        (other.valueBlock && other.valueBlock.value &&
-         other.valueBlock.value[1]);
-      if (String(id) === UPN_OID) {
-        const text = inner && inner.valueBlock && inner.valueBlock.value &&
-          inner.valueBlock.value[0]
-          ? self.stringOfAsn1(inner.valueBlock.value[0])
-          : self.stringOfAsn1(inner);
-        requested.upns.push(text);
-      } else {
-        // An otherName this authority does not issue. Recorded as a URI the
-        // entry can never own, so it refuses the request by name.
-        requested.uris.push('otherName:' + String(id || 'unknown'));
+    switch (name.type) {
+      case 1:
+        requested.emails.push(String(name.value));
+        break;
+      case 2:
+        requested.dns.push(String(name.value));
+        break;
+      case 6:
+        requested.uris.push(String(name.value));
+        break;
+      case 7: {
+        const raw = Buffer.from(name.value.valueBlock.valueHexView);
+        requested.ips.push(self.ipText(raw));
+        break;
       }
-    } else {
-      requested.uris.push('generalName:' + String(name.type));
+      case 0: {
+        const other = name.value || {};
+        const id = other.type || (other.valueBlock && other.valueBlock.value &&
+          other.valueBlock.value[0] && other.valueBlock.value[0].valueBlock &&
+          other.valueBlock.value[0].valueBlock.toString());
+        const inner = other.value ||
+          (other.valueBlock && other.valueBlock.value &&
+           other.valueBlock.value[1]);
+        if (String(id) === UPN_OID) {
+          const text = inner && inner.valueBlock && inner.valueBlock.value &&
+            inner.valueBlock.value[0]
+            ? self.stringOfAsn1(inner.valueBlock.value[0])
+            : self.stringOfAsn1(inner);
+          requested.upns.push(text);
+        } else {
+          // An otherName this authority does not issue. Recorded as a URI the
+          // entry can never own, so it refuses the request by name.
+          requested.uris.push('otherName:' + String(id || 'unknown'));
+        }
+        break;
+      }
+      default:
+        requested.uris.push('generalName:' + String(name.type));
+        break;
     }
     log.debug("Leaving CertEnrollment.readGeneralName().");
   }

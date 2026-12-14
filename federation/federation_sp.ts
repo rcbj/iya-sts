@@ -315,10 +315,11 @@ const ACS_PATH = federation.PATHS.acs;
 const OPENID2_NS = 'http://specs.openid.net/auth/2.0';
 const STEAM_CLAIMED_ID =
   /^https?:\/\/steamcommunity\.com\/openid\/id\/([0-9]{17})$/;
-const STEAM_NONCE_KEEP_MS = 24 * 60 * 60 * 1000;
+import FederationProperties = require('./properties');
+const STEAM_NONCE_KEEP_MS = FederationProperties.STEAM_NONCE_KEEP_MS;
 
 // The most a compressed profile may open to (`queryTokenProfile()`, #746).
-const PROFILE_OPENED_MAX = 1024 * 1024;
+const PROFILE_OPENED_MAX = FederationProperties.PROFILE_OPENED_MAX;
 const METADATA_PATH = federation.PATHS.metadata;
 const LINK_PATH = federation.PATHS.link;
 // The inter-cell operation that asks whether a resident carries a partner's
@@ -344,8 +345,8 @@ const STEPUP_VIA = 'Federation step-up';
 // is at most 256 characters, as `person_editor.ts` holds a create's values to
 // the attribute's own rules besides.
 const PROFILE_PATH = federation.PATHS.profile;
-const PROFILE_MAX_ATTEMPTS = 5;
-const PROFILE_VALUE_MAX = 256;
+const PROFILE_MAX_ATTEMPTS = FederationProperties.PROFILE_MAX_ATTEMPTS;
+const PROFILE_VALUE_MAX = FederationProperties.PROFILE_VALUE_MAX;
 // The shape of an address a person types (`ldap/person_editor.ts`'s).
 const PROFILE_EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // A control character, never in a value a person types.
@@ -353,7 +354,7 @@ const PROFILE_CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 // HOW OLD A PROVIDER NOTIFICATION WITH NO `exp` MAY BE (#565): its `iat`
 // bounds it instead, and the once-ever history keeps it that long. A day,
 // which covers a provider's own retries.
-const NOTIFICATION_MAX_AGE_S = 86400;
+const NOTIFICATION_MAX_AGE_S = FederationProperties.NOTIFICATION_MAX_AGE_S;
 // THE INTER-CELL OPERATION A PROVIDER'S NOTIFICATION IS FANNED OUT WITH
 // (#727): each peer removes the links it holds for the subject. See
 // applyNotification().
@@ -390,11 +391,11 @@ const LINK_COOKIE = 'sts_fed_link';
 // from another browser (STS-FED-0237) and the person starts again. Eight
 // cookies are about 600 bytes of header.
 const FLOW_COOKIE_PREFIX = 'sts_fed_flow_';
-const MAX_LIVE_FLOW_COOKIES = 8;
+const MAX_LIVE_FLOW_COOKIES = FederationProperties.MAX_LIVE_FLOW_COOKIES;
 // The width of the start time, base 36, at the front of a flow cookie's
 // name after the prefix: what orders the cookies by age. Nine digits hold
 // every millisecond until the year 5188.
-const FLOW_COOKIE_TIME_WIDTH = 9;
+const FLOW_COOKIE_TIME_WIDTH = FederationProperties.FLOW_COOKIE_TIME_WIDTH;
 
 const NS_SAMLP = 'urn:oasis:names:tc:SAML:2.0:protocol';
 const NS_SAML = 'urn:oasis:names:tc:SAML:2.0:assertion';
@@ -455,7 +456,7 @@ const PARTNER_REFRESH_JOB = 'federation.partner-refresh';
 // longer than a refresh can take — a token request, the partner's keys and
 // UserInfo, each under its own timeout — and short enough that a token a
 // dead run left unrefreshed is tried again within a few minutes.
-const REFRESH_CLAIM_MS = 5 * 60 * 1000;
+const REFRESH_CLAIM_MS = FederationProperties.REFRESH_CLAIM_MS;
 
 // ---------------------------------------------------------------------------
 // PAGES. This module draws two: a refusal and an index. Both are plain HTML
@@ -560,7 +561,7 @@ const PARTNER_KIND = 'federation-identity-provider';
  * configured with, in every mode.
  */
 // How much older than the request a partner's authentication may be.
-const FRESH_SIGN_IN_SKEW_S = 60;
+const FRESH_SIGN_IN_SKEW_S = FederationProperties.FRESH_SIGN_IN_SKEW_S;
 
 class FederationSp {
   /**

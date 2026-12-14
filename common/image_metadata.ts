@@ -74,8 +74,9 @@ const WEBP_KEPT = Object.freeze(['VP8X', 'ICCP', 'ANIM', 'ANMF', 'ALPH',
 const WEBP_FRAME_KEPT = Object.freeze(['ALPH', 'VP8 ', 'VP8L']);
 
 // The extended header's flags for EXIF and XMP (RFC 9649 section 2.7).
-const VP8X_EXIF = 0x08;
-const VP8X_XMP = 0x04;
+import CommonProperties = require('./properties');
+const VP8X_EXIF = CommonProperties.VP8X_EXIF;
+const VP8X_XMP = CommonProperties.VP8X_XMP;
 
 // The signature an APP2 segment holding an ICC profile starts with.
 const ICC_APP2 = Buffer.from('ICC_PROFILE\0', 'latin1');
@@ -315,12 +316,16 @@ class ImageMetadata {
   static stripped(bytes: Buffer, type: string): Kept {
     log.debug("Entering ImageMetadata.stripped(). " + type);
     let out: Kept = null;
-    if (type === 'image/png') {
-      out = ImageMetadata.strippedPng(bytes);
-    } else if (type === 'image/jpeg') {
-      out = ImageMetadata.strippedJpeg(bytes);
-    } else if (type === 'image/webp') {
-      out = ImageMetadata.strippedWebp(bytes);
+    switch (type) {
+      case 'image/png':
+        out = ImageMetadata.strippedPng(bytes);
+        break;
+      case 'image/jpeg':
+        out = ImageMetadata.strippedJpeg(bytes);
+        break;
+      case 'image/webp':
+        out = ImageMetadata.strippedWebp(bytes);
+        break;
     }
     log.debug("Leaving ImageMetadata.stripped(). " + (out ? out.length
                                                           : 'refused'));

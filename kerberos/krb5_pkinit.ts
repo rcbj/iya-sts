@@ -217,13 +217,14 @@ const ANONYMOUS_NAME = ['WELLKNOWN', 'ANONYMOUS'];
 // The magic in front of a freshness token this KDC sealed, and the private
 // key usage it is sealed under (MIT's FAST cookie is 513; 514 is unused).
 const FRESHNESS_MAGIC = 'STSP';
-const KEY_USAGE_FRESHNESS = 514;
+import KerberosProperties = require('./properties');
+const KEY_USAGE_FRESHNESS = KerberosProperties.KEY_USAGE_FRESHNESS;
 
 // The claim scope a signed AuthPack is spent under.
 const REPLAY_SCOPE = 'krb5.pkinit-authpack';
 
 // How long before its certificate expires a KDC key is replaced.
-const KDC_RENEW_MARGIN_MS = 24 * 60 * 60 * 1000;
+const KDC_RENEW_MARGIN_MS = KerberosProperties.KDC_RENEW_MARGIN_MS;
 
 /**
  * PKINIT for the KDC's AS exchange: the request checked, the client's

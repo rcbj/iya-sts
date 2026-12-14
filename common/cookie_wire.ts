@@ -95,7 +95,8 @@ const TLS_HEADER = 'x-sts-wire-tls';
 const PREFIX_HEADER = 'x-sts-wire-prefix';
 // The one max-age this service sends, and the least the HSTS preload list
 // accepts (https://hstspreload.org/, "Submission Requirements"): a year.
-const HSTS_MAX_AGE = 31536000;
+import CommonProperties = require('./properties');
+const HSTS_MAX_AGE = CommonProperties.HSTS_MAX_AGE;
 // Whether the last header built withheld `preload` (#2165), so the warning is
 // logged when that changes rather than on every response.
 let preloadWithheld = false;

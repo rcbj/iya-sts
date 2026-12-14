@@ -44,7 +44,8 @@ const log = bunyan.createLogger({ name: 'sts-loop-slices' });
 config.registerLogger(log);
 
 /** Entries visited between two turns of the event loop, by default. */
-const SLICE = 500;
+const CommonProperties = require('./properties');
+const SLICE = CommonProperties.SLICE;
 
 /**
  * A promise that resolves at the next turn of the event loop, after the I/O

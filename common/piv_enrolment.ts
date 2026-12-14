@@ -74,7 +74,8 @@ import accessGate = require('./access_gate');
 
 type Json = any;
 
-const MAX_PEM = 32768;
+import CommonProperties = require('./properties');
+const MAX_PEM = CommonProperties.MAX_PEM;
 
 interface PivEnrolmentDeps {
   log: typeof helpers.log;

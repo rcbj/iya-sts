@@ -194,7 +194,8 @@ const DOORS: ReadonlyArray<string> = Object.freeze([
  * ceremony lives minutes; anything longer is a clock that moved, and is
  * left out rather than recorded as a measurement.
  */
-const MAX_DURATION_MS = 24 * 60 * 60 * 1000;
+import AuthnProperties = require('./properties');
+const MAX_DURATION_MS = AuthnProperties.MAX_DURATION_MS;
 
 interface CeremonyEvent {
   ceremony: 'registration' | 'assertion';

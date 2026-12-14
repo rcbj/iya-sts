@@ -241,17 +241,18 @@ const STATES = {
 
 // The default of `oauth2.assertionReplayCacheSize`, used only when the setting
 // reads as nonsense.
-const DEFAULT_CAP = 1000;
+const CommonProperties = require('./properties');
+const DEFAULT_CAP = CommonProperties.DEFAULT_CAP;
 
 // How long to leave between two sweeps of a DATABASE store. A memory or file
 // store is swept on every claim, because it is in this process and small.
-const PURGE_INTERVAL_MS = 60 * 1000;
+const PURGE_INTERVAL_MS = CommonProperties.PURGE_INTERVAL_MS;
 
 // Display ceilings. The identifier and issuer are copied into a row for the
 // console to draw, and a hostile assertion may carry megabytes in either; the
 // KEY is a digest of the WHOLE value, so clipping what is drawn never makes two
 // assertions one.
-const MAX_SHOWN = 512;
+const MAX_SHOWN = CommonProperties.MAX_SHOWN;
 
 // ---------------------------------------------------------------------------
 // THE STORE. `null` means this process's memory, which is what `memory` mode
@@ -772,7 +773,7 @@ function claimInMemory(row, cap, now) {
 const SEALED_FIELDS = ['issuer', 'identifier', 'clientId', 'subject'];
 const SEALED_LABEL = 'used-assertion';
 // How many of the newest rows a text search reads and opens.
-const SEARCH_WINDOW = 5000;
+const SEARCH_WINDOW = CommonProperties.SEARCH_WINDOW;
 
 function sealedRowOf(row) {
   log.debug("Entering sealedRowOf().");

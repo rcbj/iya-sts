@@ -76,9 +76,10 @@ import UseCases = require('./truststore_use_cases');
 type Json = any;
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
-const MAX_STORES = 64;
-const MAX_ANCHORS = 32;
-const MAX_INTERMEDIATES = 64;
+import CommonProperties = require('./properties');
+const MAX_STORES = CommonProperties.MAX_STORES;
+const MAX_ANCHORS = CommonProperties.MAX_ANCHORS;
+const MAX_INTERMEDIATES = CommonProperties.MAX_INTERMEDIATES;
 const IN_CLUSTER_CA = '/var/run/secrets/kubernetes.io/serviceaccount/ca.crt';
 const CERTIFICATE =
   /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g;
@@ -130,12 +131,12 @@ const SECRET_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
 // SSH CERTIFICATE AUTHORITIES (#2151): authorized_keys lines. An SSH CA
 // vouches for many hosts and its certificate names the principals, so these
 // pool like X.509 anchors; no party binding.
-const MAX_SSH_KEYS = 32;
+const MAX_SSH_KEYS = CommonProperties.MAX_SSH_KEYS;
 // DOCUMENTS (#2152): the Sigstore trust material, each held as text. cosign
 // public keys pool; trusted roots are unioned; a TUF root is ONE document.
 const DOCUMENT_KINDS = ['cosign', 'sigstore-root', 'tuf-root'];
 const MAX_DOCUMENT = 256 * 1024;
-const MAX_COSIGN_KEYS = 32;
+const MAX_COSIGN_KEYS = CommonProperties.MAX_COSIGN_KEYS;
 // Every kind that is not certificates, for the kind check.
 const NOT_X509 = ['jwks', 'ssh'].concat(DOCUMENT_KINDS);
 const PUBLIC_KEY =
@@ -395,37 +396,48 @@ class Truststores {
     };
     let pems: string[] = [];
     let intermediates: string[] = [];
-    if (name === 'system') {
-      pems = Truststores.systemPems();
-    } else if (name === 'service-root') {
-      pems = pki.trustAnchorsFor(realmId);
-      if (!pems.length) {
-        const root = pki.serviceRoot();
-        pems = root && root.certificatePem ? [root.certificatePem] : [];
+    switch (name) {
+      case 'system':
+        pems = Truststores.systemPems();
+        break;
+      case 'service-root':
+        pems = pki.trustAnchorsFor(realmId);
+        if (!pems.length) {
+          const root = pki.serviceRoot();
+          pems = root && root.certificatePem ? [root.certificatePem] : [];
+        }
+        break;
+      case 'fido-mds':
+        pems = (context && context.fidoMdsRoots) || [];
+        break;
+      case 'fido-mds-signer':
+        pems = ders(pki.fidoMdsRoots(''));
+        break;
+      case 'yubico-piv': {
+        const piv = pki.pivAttestationAnchors('');
+        pems = ders(piv.anchors);
+        intermediates = ders(piv.intermediates);
+        break;
       }
-    } else if (name === 'fido-mds') {
-      pems = (context && context.fidoMdsRoots) || [];
-    } else if (name === 'fido-mds-signer') {
-      pems = ders(pki.fidoMdsRoots(''));
-    } else if (name === 'yubico-piv') {
-      const piv = pki.pivAttestationAnchors('');
-      pems = ders(piv.anchors);
-      intermediates = ders(piv.intermediates);
-    } else if (name === 'device-vendors') {
-      pems = ders(pki.deviceAttestationAnchors('androidKeyAttestation', '')
-        .anchors).concat(ders(pki.deviceAttestationAnchors('appleAppAttest',
-          '').anchors));
-    } else if (name === 'cloud-attestation') {
-      pems = ders(pki.azureImdsRoots());
-    } else if (name === 'k8s-in-cluster') {
-      try {
-        pems = this.blocksOf(this.deps.readFile(IN_CLUSTER_CA));
-      } catch (e) {
-        log.debug("Caught in Truststores.builtInPems(): " +
-                  ((e && e.message) || e));
-      }
-    } else if (name === 'mdoc-own-iaca') {
-      pems = (context && context.ownIaca) || [];
+      case 'device-vendors':
+        pems = ders(pki.deviceAttestationAnchors('androidKeyAttestation', '')
+          .anchors).concat(ders(pki.deviceAttestationAnchors('appleAppAttest',
+            '').anchors));
+        break;
+      case 'cloud-attestation':
+        pems = ders(pki.azureImdsRoots());
+        break;
+      case 'k8s-in-cluster':
+        try {
+          pems = this.blocksOf(this.deps.readFile(IN_CLUSTER_CA));
+        } catch (e) {
+          log.debug("Caught in Truststores.builtInPems(): " +
+                    ((e && e.message) || e));
+        }
+        break;
+      case 'mdoc-own-iaca':
+        pems = (context && context.ownIaca) || [];
+        break;
     }
     log.debug("Leaving Truststores.builtInPems(). " + pems.length + ".");
     return { pems: pems, intermediates: intermediates };
@@ -632,31 +644,39 @@ class Truststores {
       log.debug("Leaving Truststores.holdings(). A key set.");
       return out;
     }
-    if (where.kind === 'built-in') {
-      const built = this.builtInPems(where.realmId, name, context);
-      pems = built.pems;
-      out.intermediates = built.intermediates;
-    } else if (where.kind === 'view') {
-      pems = this.viewPems(where.realmId, name, context).pems;
-    } else if (where.kind === 'setting') {
-      const read = this.settingPems(askingRealm || where.realmId,
-                                    name.slice(8));
-      pems = read.pems;
-      out.problem = read.problem;
-    } else if (where.kind === 'spiffe') {
-      const domain = name.slice(7) === '*' ?
-        String((context && context.trustDomain) || '') : name.slice(7);
-      const bundle = domain ? this.spiffeBundle(where.realmId, domain) :
-        { pems: [], jwtKeys: [] };
-      pems = bundle.pems;
-      out.jwtKeys = bundle.jwtKeys;
-    } else {
-      this.namedRows(where.realmId, name).forEach(function (row: Json) {
-        (row.kind === 'intermediate' ? out.intermediates : out.anchors)
-          .push(row.pem);
-      });
-      log.debug("Leaving Truststores.holdings(). Named.");
-      return out;
+    switch (where.kind) {
+      case 'built-in': {
+        const built = this.builtInPems(where.realmId, name, context);
+        pems = built.pems;
+        out.intermediates = built.intermediates;
+        break;
+      }
+      case 'view':
+        pems = this.viewPems(where.realmId, name, context).pems;
+        break;
+      case 'setting': {
+        const read = this.settingPems(askingRealm || where.realmId,
+                                      name.slice(8));
+        pems = read.pems;
+        out.problem = read.problem;
+        break;
+      }
+      case 'spiffe': {
+        const domain = name.slice(7) === '*' ?
+          String((context && context.trustDomain) || '') : name.slice(7);
+        const bundle = domain ? this.spiffeBundle(where.realmId, domain) :
+          { pems: [], jwtKeys: [] };
+        pems = bundle.pems;
+        out.jwtKeys = bundle.jwtKeys;
+        break;
+      }
+      default:
+        this.namedRows(where.realmId, name).forEach(function (row: Json) {
+          (row.kind === 'intermediate' ? out.intermediates : out.anchors)
+            .push(row.pem);
+        });
+        log.debug("Leaving Truststores.holdings(). Named.");
+        return out;
     }
     // A built-in, a view, a setting and a bundle hold certificates without
     // saying which are anchors: a self-issued one is, anything else is a step

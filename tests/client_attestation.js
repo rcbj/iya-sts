@@ -82,18 +82,23 @@ function sign(header, claims, key) {
   log.debug("Entering sign(). alg=" + header.alg);
   const input = b64u(header) + '.' + b64u(claims);
   let signature;
-  if (header.alg === 'ES256') {
-    signature = crypto.sign('sha256', Buffer.from(input),
-                            { key: key, dsaEncoding: 'ieee-p1363' });
-  } else if (header.alg === 'RS256') {
-    signature = crypto.sign('sha256', Buffer.from(input), key);
-  } else if (header.alg === 'HS256') {
-    // The MAC a refusal is asked about: keyed by anything, since nothing
-    // here will verify it.
-    signature = crypto.createHmac('sha256', 'a shared secret nobody holds')
-      .update(input).digest();
-  } else {
-    signature = Buffer.from(pqJose.sign(header.alg, key, Buffer.from(input)));
+  switch (header.alg) {
+    case 'ES256':
+      signature = crypto.sign('sha256', Buffer.from(input),
+                              { key: key, dsaEncoding: 'ieee-p1363' });
+      break;
+    case 'RS256':
+      signature = crypto.sign('sha256', Buffer.from(input), key);
+      break;
+    case 'HS256':
+      // The MAC a refusal is asked about: keyed by anything, since nothing
+      // here will verify it.
+      signature = crypto.createHmac('sha256', 'a shared secret nobody holds')
+        .update(input).digest();
+      break;
+    default:
+      signature = Buffer.from(pqJose.sign(header.alg, key, Buffer.from(input)));
+      break;
   }
   log.debug("Leaving sign().");
   return input + '.' + signature.toString('base64url');

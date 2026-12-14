@@ -86,19 +86,20 @@ const PATH_PREFIX = '/web/photo/';
 const ORIGINS = Object.freeze({ PERSON: 'person', FEDERATION: 'federation' });
 
 // The id's size, as a person's published DID's is (#1291).
-const RID_BITS = 128;
+import CommonProperties = require('./properties');
+const RID_BITS = CommonProperties.RID_BITS;
 
 // How long a partner's same address is believed before it is asked again: a
 // person who changes their photo there gets a new address at most providers,
 // and the ones that keep the address are caught up with this slowly enough
 // that no sign-in storm dials anybody.
-const REFETCH_MS = 7 * 24 * 60 * 60 * 1000;
-const FETCH_TIMEOUT_MS = 10000;
+const REFETCH_MS = CommonProperties.REFETCH_MS;
+const FETCH_TIMEOUT_MS = CommonProperties.FETCH_TIMEOUT_MS;
 
 // A partner's own default is often small (one sends 96 by 96 unless asked),
 // so the person's minimum cannot apply to a copy. This only refuses a
 // tracking pixel presented as a photo.
-const SMALLEST_COPY = 16;
+const SMALLEST_COPY = CommonProperties.SMALLEST_COPY;
 
 // `<rid>` -> `{ type, data (base64), sha256, width, height, bytes, sub,
 // updatedAt }`. Per realm at the declaration (root CLAUDE.md, trust realms 2),

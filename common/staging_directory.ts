@@ -46,7 +46,8 @@ const DEFAULT_DIRECTORY = './data/risk-uploads';
 
 // Free space the directory must keep beyond the file itself: a disk left
 // with nothing is a disk the next log line cannot be written to.
-const RESERVE_BYTES = 16 * 1024 * 1024;
+import CommonProperties = require('./properties');
+const RESERVE_BYTES = CommonProperties.RESERVE_BYTES;
 
 /**
  * Where a file is staged on its way to the store, and whether it fits.

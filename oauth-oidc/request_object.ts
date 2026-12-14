@@ -254,7 +254,8 @@ const PAR_URN_PREFIX = 'urn:ietf:params:oauth:request_uri:';
 // after a restart would be the one thing the cache must not hand out.
 const requestUriCache = realms.map();
 
-const MAX_CACHED_REQUEST_URIS = 256;
+import OauthOidcProperties = require('./properties');
+const MAX_CACHED_REQUEST_URIS = OauthOidcProperties.MAX_CACHED_REQUEST_URIS;
 
 // Described to `/admin/caches` (#74, rule 3ap). Only lookups made while the
 // cache is on are counted: with `oauth2.requestUriCacheS` at 0 a fetch is not

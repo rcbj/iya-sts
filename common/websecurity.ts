@@ -137,9 +137,10 @@ const CSRF_FIELD = 'csrf_token';
 
 // The growing wait on a password door (#1448): doubling from a quarter of a
 // second to four, and forgotten after a quarter of an hour's quiet.
-const FAILURE_DELAY_BASE_MS = 250;
-const FAILURE_DELAY_CAP_MS = 4000;
-const FAILURE_QUIET_MS = 900000;
+import CommonProperties = require('./properties');
+const FAILURE_DELAY_BASE_MS = CommonProperties.FAILURE_DELAY_BASE_MS;
+const FAILURE_DELAY_CAP_MS = CommonProperties.FAILURE_DELAY_CAP_MS;
+const FAILURE_QUIET_MS = CommonProperties.FAILURE_QUIET_MS;
 // A door with no request behind it counts by identity alone: a Kerberos
 // datagram's address can be forged, and a shared bucket would refuse everybody.
 const NO_ADDRESS = { headers: {}, socket: {} };
@@ -250,7 +251,7 @@ const buckets = realms.sharedMap({ persist: 'security.rateLimitBuckets',
                                    // #333: the window's `until`, ms.
                                    expiresAt: realms.expiryField('until',
                                                                  1) });
-const MAX_BUCKETS = 20000;
+const MAX_BUCKETS = CommonProperties.MAX_BUCKETS;
 
 // The scope the shared windows are counted under — see the block above
 // `WebSecurity.bucketChecks()`.

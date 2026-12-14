@@ -502,7 +502,8 @@ const PIP_NS = 'urn:sts:xacml:pip:1.0';
 // one query, so they are the two halves of what one enforcement point may cost.
 // This constant is the default, read per query so a change reaches the next
 // one.
-const PIP_MAX_DESIGNATORS = 50;
+import XacmlProperties = require('./properties');
+const PIP_MAX_DESIGNATORS = XacmlProperties.PIP_MAX_DESIGNATORS;
 
 /**
  * The XACML protocol surface: the decision endpoint, the policy

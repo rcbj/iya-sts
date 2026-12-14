@@ -982,30 +982,37 @@ class GnapProof {
                           '6.1.1).', 'invalid_rotation');
     }
     let outcome;
-    if (method === 'mtls') {
-      if (rotation) {
-        log.debug("Leaving GnapProof.verifyRequest(). MTLS cannot rotate.");
-        return this.refusal('STS-GNAP-0282',
-                            'key rotation is not defined for mutual TLS (RFC ' +
-                            '9635 section ' +
-                            '7.3.2.1).', 'key_rotation_not_supported');
-      }
-      outcome = this.verifyMtls(req, descriptor, opts.mtlsTrust || null);
-    } else if (method === 'httpsig') {
-      outcome = rotation
-        ? this.verifyHttpsigRotation(req, descriptor, rotation, ctx)
-        : this.verifyHttpsig(req, descriptor, ctx);
-    } else if (method === 'jwsd') {
-      outcome = rotation
-        ? this.verifyJwsdRotation(req, descriptor, rotation, ctx)
-        : this.verifyJwsd(req, descriptor, ctx);
-    } else if (method === 'jws') {
-      outcome = rotation
-        ? this.verifyJwsRotation(req, body, descriptor, rotation, ctx)
-        : this.verifyJws(req, body, descriptor, ctx);
-    } else {
-      outcome = this.refusal('STS-GNAP-0283', 'the proofing method "' + method +
-                             '" is not implemented.');
+    switch (method) {
+      case 'mtls':
+        if (rotation) {
+          log.debug("Leaving GnapProof.verifyRequest(). MTLS cannot rotate.");
+          return this.refusal('STS-GNAP-0282',
+                              'key rotation is not defined for mutual TLS (RFC ' +
+                              '9635 section ' +
+                              '7.3.2.1).', 'key_rotation_not_supported');
+        }
+        outcome = this.verifyMtls(req, descriptor, opts.mtlsTrust || null);
+        break;
+      case 'httpsig':
+        outcome = rotation
+          ? this.verifyHttpsigRotation(req, descriptor, rotation, ctx)
+          : this.verifyHttpsig(req, descriptor, ctx);
+        break;
+      case 'jwsd':
+        outcome = rotation
+          ? this.verifyJwsdRotation(req, descriptor, rotation, ctx)
+          : this.verifyJwsd(req, descriptor, ctx);
+        break;
+      case 'jws':
+        outcome = rotation
+          ? this.verifyJwsRotation(req, body, descriptor, rotation, ctx)
+          : this.verifyJws(req, body, descriptor, ctx);
+        break;
+      default:
+        outcome = this.refusal('STS-GNAP-0283', 'the proofing method "' +
+          method +
+                               '" is not implemented.');
+        break;
     }
     if (!outcome.ok && rotation) {
       outcome.gnapError = outcome.gnapError === 'key_rotation_not_supported'

@@ -118,8 +118,9 @@ const KNEX_LOG = {
 // How long a connection may take to be made, and a pool slot to be waited
 // for, where a caller says nothing: `pg-pool`'s `connectionTimeoutMillis`
 // as this service set it.
-const CONNECT_TIMEOUT_MS = 5000;
-const IDLE_TIMEOUT_MS = 30000;
+const PersistenceProperties = require('./properties');
+const CONNECT_TIMEOUT_MS = PersistenceProperties.CONNECT_TIMEOUT_MS;
+const IDLE_TIMEOUT_MS = PersistenceProperties.IDLE_TIMEOUT_MS;
 
 // The text of Knex's own "no pool slot came free in time" error
 // (`KnexTimeoutError`), which `timedOutWaiting()` recognises.

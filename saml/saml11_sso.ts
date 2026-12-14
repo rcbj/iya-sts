@@ -512,7 +512,8 @@ const artifactsCount = cacheRegistry.register({
 // How much longer than an artifact's own remaining lifetime its cluster claim
 // lives: two nodes' clocks may disagree about when it expired (#46). See
 // respond().
-const ARTIFACT_CLAIM_SKEW_MS = 60 * 1000;
+import SamlProperties = require('./properties');
+const ARTIFACT_CLAIM_SKEW_MS = SamlProperties.ARTIFACT_CLAIM_SKEW_MS;
 
 // PER TRUST REALM. `realms.map()` is a Map that holds a separate one for each
 // realm and hands out the ambient realm's — so every reader below is

@@ -143,7 +143,8 @@ const MODES = ['cross-device', 'deferred'];
 // THE HISTORY IS PAGED (#662, 2026-10-16), as `/portal/sign-ins` and
 // `/portal/claim-sources` are: `page` moves it, `paging` says where it is,
 // and `web_portal_kit.ts`'s `pageNav()` draws the control.
-const PER_PAGE = 20;
+import PortalProperties = require('./properties');
+const PER_PAGE = PortalProperties.PER_PAGE;
 
 const PAGE_QUERY = ModelZod.query('account', 'getOfferableCredentials');
 

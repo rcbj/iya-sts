@@ -737,8 +737,9 @@ let dirFailedAt = 0;
 // that runs when nothing has failed. It is recorded as a retry delay in
 // tests/no_periodic_timers.js.
 // ---------------------------------------------------------------------------
-const RETRY_FIRST_MS = 1000;
-const RETRY_MAX_MS = 30000;
+const PersistenceProperties = require('./properties');
+const RETRY_FIRST_MS = PersistenceProperties.RETRY_FIRST_MS;
+const RETRY_MAX_MS = PersistenceProperties.RETRY_MAX_MS;
 let retryTimer = null;
 let retryFailures = 0;
 // { gen, resolve } for each caller of directoryThrough() still waiting.
@@ -1044,7 +1045,7 @@ function releaseClaimsAlone(list) {
 // `held: false`, STS-STORE-0190 — only a store that has stopped committing
 // lets them pile up, and every write is answered 503 then anyway.
 // ---------------------------------------------------------------------------
-const GUARDS_MAX = 10000;
+const GUARDS_MAX = PersistenceProperties.GUARDS_MAX;
 // normalised DN key -> [{ compared, written, through, resolve, broken }]
 let pendingGuards = new Map();
 let pendingGuardCount = 0;
@@ -3876,7 +3877,7 @@ function resolveDatabaseUrl() {
 // (`persistence.globalDatabasePassword*`) is still read at start.
 // ---------------------------------------------------------------------------
 const PASSWORD_JOB = 'persistence.database-password-refresh';
-const PASSWORD_REREAD_MIN_MS = 30 * 1000;
+const PASSWORD_REREAD_MIN_MS = PersistenceProperties.PASSWORD_REREAD_MIN_MS;
 let passwordDriver = null;
 let lastDatabaseUrl = '';
 let passwordRefreshing = null;
@@ -4176,7 +4177,7 @@ function refreshDatabasePassword(reason, opts) {
 // by PASSWORD_RECOVERY_MIN_MS, and joins one in flight, so a database that
 // refuses every login is not answered with a secret-store read per dial.
 // ---------------------------------------------------------------------------
-const PASSWORD_RECOVERY_MIN_MS = 5 * 1000;
+const PASSWORD_RECOVERY_MIN_MS = PersistenceProperties.PASSWORD_RECOVERY_MIN_MS;
 let lastRecoveryRead = 0;
 
 // A refused login: the password read again (at most every
@@ -5268,8 +5269,8 @@ function readChangeFloor(one) {
 // running stops: every transaction checks the claim, so one that stayed up
 // would refuse every write from then on.
 // ---------------------------------------------------------------------------
-const ORIGIN_TTL_MS = 30 * 1000;
-const ORIGIN_RENEW_MS = 10 * 1000;
+const ORIGIN_TTL_MS = PersistenceProperties.ORIGIN_TTL_MS;
+const ORIGIN_RENEW_MS = PersistenceProperties.ORIGIN_RENEW_MS;
 const ORIGIN_WAIT_MS = ORIGIN_TTL_MS + 5 * 1000;
 let originTimer = null;
 let originAdoption = null;
@@ -5324,8 +5325,8 @@ let originConfirmedAt = 0;
 // register's longest, so they line up with the histogram's window.
 // ---------------------------------------------------------------------------
 const LAG_JOB = 'persistence.event-loop-lag';
-const LAG_REPORT_MS = 10 * 1000;
-const LAG_WARN_MS = 5 * 1000;
+const LAG_REPORT_MS = PersistenceProperties.LAG_REPORT_MS;
+const LAG_WARN_MS = PersistenceProperties.LAG_WARN_MS;
 let lagHistogram = null;
 let lagReport = null;
 
@@ -6886,8 +6887,8 @@ const OWN_FLUSH_RAN_OUT = { ranOut: true };
 // cannot exit until it does would hold its slot for ever. Both are factors
 // of the bound rather than settings of their own, so a stack that shortens
 // the bound (the tests, at its minimum of 1000 ms) shortens them with it.
-const OWN_FLUSH_STUCK_FACTOR = 4;
-const OWN_FLUSH_HARD_FACTOR = 10;
+const OWN_FLUSH_STUCK_FACTOR = PersistenceProperties.OWN_FLUSH_STUCK_FACTOR;
+const OWN_FLUSH_HARD_FACTOR = PersistenceProperties.OWN_FLUSH_HARD_FACTOR;
 
 /**
  * How long this process's own flush may be out before it counts as stuck,
@@ -7534,7 +7535,7 @@ function applyStaleKeys(keys, reader) {
 // realms whose shadow is what it was before the read (STS-STORE-0182), so an
 // overtaken read can still never remove a realm.
 // ---------------------------------------------------------------------------
-const REALMS_REREADS = 4;
+const REALMS_REREADS = PersistenceProperties.REALMS_REREADS;
 
 /**
  * Applies a realm change another process wrote: reads the realm list and

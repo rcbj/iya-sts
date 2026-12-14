@@ -31,7 +31,8 @@ const DIGEST_OIDS: { [key: string]: string } = {
   sha256: SHA256, sha384: '2.16.840.1.101.3.4.2.2',
   sha512: '2.16.840.1.101.3.4.2.3'
 };
-const MAX_RESPONSE = 1024 * 1024;
+import CommonProperties = require('./properties');
+const MAX_RESPONSE = CommonProperties.MAX_RESPONSE;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function bytes(value: Buffer): ArrayBuffer {

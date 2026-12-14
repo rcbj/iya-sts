@@ -162,13 +162,14 @@ const FINAL = ['succeeded', 'failed', 'abandoned'];
 // How many (job, realm) pairs `tickOnce()` asks about before it lets the
 // event loop run (2026-09-29): each costs the job's own `off()`, a hash and a
 // store read, so fifty is a few milliseconds.
-const TICK_YIELD_EVERY = 50;
+import ClusterProperties = require('./properties');
+const TICK_YIELD_EVERY = ClusterProperties.TICK_YIELD_EVERY;
 
 // A job's patience with a busy worker when its registration names none
 // (#408): the middle of 0 to 19, the scale `nice(1)` uses. See
 // `holdForLoad()`.
-const DEFAULT_NICE = 10;
-const MAX_NICE = 19;
+const DEFAULT_NICE = ClusterProperties.DEFAULT_NICE;
+const MAX_NICE = ClusterProperties.MAX_NICE;
 
 // A job id: lower-case words joined by dots and hyphens, as the ones in the
 // plan are (`authn.session-expiry`, `signing.rotate`).
@@ -176,7 +177,7 @@ const JOB_ID = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)+$/;
 
 // How long past its slot a due job may wait before the page calls it overdue:
 // never less than this, and never less than three ticks.
-const OVERDUE_FLOOR_MS = 60 * 1000;
+const OVERDUE_FLOOR_MS = ClusterProperties.OVERDUE_FLOOR_MS;
 
 // A BODY'S GRANT (#1305): how often the leader looks at a run in flight —
 // a switch-off, and for a body on a request worker whether it still owns
@@ -184,8 +185,8 @@ const OVERDUE_FLOOR_MS = 60 * 1000;
 // Four renewals missed is a front thread that has not run a timer for
 // twenty seconds, where the leader cannot stand behind anything it handed
 // out; the body stops at its next step instead. `watchRun()` argues it.
-const RUN_CHECK_MS = 5 * 1000;
-const DELEGATED_GRANT_MS = 20 * 1000;
+const RUN_CHECK_MS = ClusterProperties.RUN_CHECK_MS;
+const DELEGATED_GRANT_MS = ClusterProperties.DELEGATED_GRANT_MS;
 
 // ---------------------------------------------------------------------------
 // THE SENTENCES THE REPORT MAKES (#543 phase 2c), as templates, so that
@@ -551,7 +552,7 @@ const runStore = realms.map({
 });
 
 // A quiet job's run is recorded at most this often while its outcome holds.
-const QUIET_RECORD_MS = 60000;
+const QUIET_RECORD_MS = ClusterProperties.QUIET_RECORD_MS;
 
 // ---------------------------------------------------------------------------
 // EVERY RUN'S START AND END, LOGGED WITH WHERE IT RAN (#2614, 2026-12-10).
@@ -576,7 +577,7 @@ const QUIET_RECORD_MS = 60000;
 // named by the block report (STS-STORE-0192). A constant, as LAG_WARN_MS
 // is: a diagnostic threshold on a log line that decides nothing.
 // ---------------------------------------------------------------------------
-const RUN_LOG_INFO_MS = 1000;
+const RUN_LOG_INFO_MS = ClusterProperties.RUN_LOG_INFO_MS;
 
 // ---------------------------------------------------------------------------
 // THE RUN HISTORY'S BOUND (#338). Measured on testidp on 2026-09-29: 126,160
@@ -589,28 +590,28 @@ const RUN_LOG_INFO_MS = 1000;
 // constants below are its bounds and the margins of the restore's expiry.
 // ---------------------------------------------------------------------------
 // The history job's interval.
-const HISTORY_PURGE_MS = 10 * 60 * 1000;
+const HISTORY_PURGE_MS = ClusterProperties.HISTORY_PURGE_MS;
 // Deletes per batch, and batches per run: a backlog larger than a run is the
 // next run's, and a start skips most of it meanwhile (the expiry below).
-const HISTORY_BATCH = 2000;
-const HISTORY_MAX_BATCHES = 25;
+const HISTORY_BATCH = ClusterProperties.HISTORY_BATCH;
+const HISTORY_MAX_BATCHES = ClusterProperties.HISTORY_MAX_BATCHES;
 // The expiry a row is written with is this far past the instant the purge
 // would first be free to delete it, so a job that runs on every slot never
 // has a kept row near its expiry — see `expiryOf()`.
-const EXPIRY_SLACK_MS = 2 * 60 * 60 * 1000;
+const EXPIRY_SLACK_MS = ClusterProperties.EXPIRY_SLACK_MS;
 // A KEPT row whose expiry is closer than this is PINNED: rewritten with
 // `keepUntil` PIN_FOR_MS ahead, so a start does not skip a row the purge
 // would keep — the latest run of a job that stopped running, a setting
 // raised after the row was written.
-const PIN_AHEAD_MS = 60 * 60 * 1000;
-const PIN_FOR_MS = 24 * 60 * 60 * 1000;
+const PIN_AHEAD_MS = ClusterProperties.PIN_AHEAD_MS;
+const PIN_FOR_MS = ClusterProperties.PIN_FOR_MS;
 // The page's newest window (#883): a few rows per realm, and the list the
 // page actually draws. Filters apply to that window, and a job filter adds
 // the job's own last JOB_SLOTS_PER_REALM slots, read by id (2026-11-14,
 // `jobSlotRuns()`).
-const NEWEST_PER_REALM = 20;
-const NEWEST_WINDOW = 200;
-const JOB_SLOTS_PER_REALM = 20;
+const NEWEST_PER_REALM = ClusterProperties.NEWEST_PER_REALM;
+const NEWEST_WINDOW = ClusterProperties.NEWEST_WINDOW;
+const JOB_SLOTS_PER_REALM = ClusterProperties.JOB_SLOTS_PER_REALM;
 
 /**
  * The one scheduler for every periodic job (#49): a cluster job runs once for
@@ -619,10 +620,10 @@ const JOB_SLOTS_PER_REALM = 20;
  * the store, so any process reports the same figures.
  */
 // How far a node's clock may drift from the database's before it is said.
-const MAX_CLOCK_SKEW_MS = 5000;
+const MAX_CLOCK_SKEW_MS = ClusterProperties.MAX_CLOCK_SKEW_MS;
 
 // The fewest runs the default cap allows at once (maxConcurrentRuns()).
-const MIN_DEFAULT_RUNS = 2;
+const MIN_DEFAULT_RUNS = ClusterProperties.MIN_DEFAULT_RUNS;
 
 class Scheduler {
   /**

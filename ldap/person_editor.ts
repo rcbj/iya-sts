@@ -269,7 +269,8 @@ interface PersonEditorDeps {
 /**
  * The longest value an attribute edit may write: 1024 characters.
  */
-const MAX_VALUE_LENGTH = 1024;
+import LdapProperties = require('./properties');
+const MAX_VALUE_LENGTH = LdapProperties.MAX_VALUE_LENGTH;
 
 // SINGLE-VALUE in the schema that defines each (see the header), and this
 // service's own attributes that stand for one fact. Lower-cased.

@@ -2165,7 +2165,8 @@ const gcpKmsProvider = {
 // <ct>` for A256GCM), because Key Vault decrypts under the version named;
 // a data key wrapped under an older version is stale and re-wrapped at start.
 // ---------------------------------------------------------------------------
-const AZURE_RSA_MIN_BITS = 3072;
+const CommonProperties = require('./properties');
+const AZURE_RSA_MIN_BITS = CommonProperties.AZURE_RSA_MIN_BITS;
 // A key version as the stored form carries it and unwrap() reads it back
 // (Key Vault's are 32 hex digits).
 const AZURE_VERSION = /^[A-Za-z0-9]+$/;
@@ -2574,24 +2575,31 @@ function parsePkcs11Uri(text, tokenOnly) {
     if (PKCS11_PATH_ATTRS.indexOf(name) < 0) {
       return;
     }
-    if (name === 'id') {
-      // The id is bytes: every octet percent-encoded (`%01%02`), which is
-      // how RFC 7512 writes it, so the percent-encoding is decoded as bytes.
-      const bytes = [];
-      for (let i = 0; i < value.length; i++) {
-        if (value[i] === '%' && /^[0-9a-fA-F]{2}$/.test(value.substr(i + 1,
-                                                                    2))) {
-          bytes.push(parseInt(value.substr(i + 1, 2), 16));
-          i += 2;
-        } else {
-          bytes.push(value.charCodeAt(i) & 0xff);
+    switch (name) {
+      case 'id': {
+        // The id is bytes: every octet percent-encoded (`%01%02`), which is
+        // how RFC 7512 writes it, so the percent-encoding is decoded as bytes.
+        const bytes = [];
+        for (let i = 0; i < value.length; i++) {
+          if (value[i] === '%' && /^[0-9a-fA-F]{2}$/.test(value.substr(i + 1,
+                                                                      2))) {
+            bytes.push(parseInt(value.substr(i + 1, 2), 16));
+            i += 2;
+          } else {
+            bytes.push(value.charCodeAt(i) & 0xff);
+          }
         }
+        out.id = Buffer.from(bytes);
+        break;
       }
-      out.id = Buffer.from(bytes);
-    } else if (name === 'slot-id') {
-      out.slotId = decode(value);
-    } else if (name === 'token' || name === 'object' || name === 'serial') {
-      out[name] = decode(value);
+      case 'slot-id':
+        out.slotId = decode(value);
+        break;
+      case 'token':
+      case 'object':
+      case 'serial':
+        out[name] = decode(value);
+        break;
     }
   });
   queryPart.split('&').filter(Boolean).forEach(function (pair) {
@@ -6048,16 +6056,22 @@ async function pushSecret(target) {
       'region.', 'STS-SECDEST-0002');
   }
   let version = '';
-  if (t.provider === 'aws') {
-    version = await pushAws(t);
-  } else if (t.provider === 'gcp') {
-    version = await pushGcp(t);
-  } else if (t.provider === 'azure') {
-    version = await pushAzure(t);
-  } else if (t.provider === 'vault') {
-    version = await pushVault(t);
-  } else {
-    version = pushFile(t);
+  switch (t.provider) {
+    case 'aws':
+      version = await pushAws(t);
+      break;
+    case 'gcp':
+      version = await pushGcp(t);
+      break;
+    case 'azure':
+      version = await pushAzure(t);
+      break;
+    case 'vault':
+      version = await pushVault(t);
+      break;
+    default:
+      version = pushFile(t);
+      break;
   }
   log.info('secrets: a new version of "' + t.secretName + '" was pushed to ' +
            'secret destination "' + t.label + '" (' + t.provider + ')' +

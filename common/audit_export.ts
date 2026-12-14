@@ -148,7 +148,8 @@ const JOB_ID = 'audit.export';
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const TYPES = ['syslog', 'file', 'webhook', 'splunk', 'logrhythm'];
 const SECRET_LABEL = 'audit-export-secret';
-const BODY_CAP = 65536;
+import CommonProperties = require('./properties');
+const BODY_CAP = CommonProperties.BODY_CAP;
 const NIL = '-';
 
 // The family's three outbound settings. `STS-AUDIT-0012` is what product
@@ -808,15 +809,22 @@ class AuditExport {
     logger.debug("Entering AuditExport.offerEvent(). " + dest.id);
     let result: SendResult;
     try {
-      if (dest.type === 'file') {
-        result = await this.sendFile(dest, event);
-      } else if (dest.type === 'syslog' || dest.type === 'logrhythm') {
-        result = await this.sendSyslog(dest, event, pipe);
-      } else if (dest.type === 'webhook' || dest.type === 'splunk') {
-        result = await this.sendHttp(dest, event);
-      } else {
-        result = this.failed('pause', 'STS-AUDIT-0001',
-          'The destination type is not usable.');
+      switch (dest.type) {
+        case 'file':
+          result = await this.sendFile(dest, event);
+          break;
+        case 'syslog':
+        case 'logrhythm':
+          result = await this.sendSyslog(dest, event, pipe);
+          break;
+        case 'webhook':
+        case 'splunk':
+          result = await this.sendHttp(dest, event);
+          break;
+        default:
+          result = this.failed('pause', 'STS-AUDIT-0001',
+            'The destination type is not usable.');
+          break;
       }
     } catch (e) {
       logger.debug("Caught in AuditExport.offerEvent(): " +
@@ -2217,25 +2225,33 @@ class AuditExport {
     const action = String(asked.action || '');
     logger.debug("Entering AuditExport.act(). " + action);
     let result: Json;
-    if (action === 'add') {
-      result = await this.addDest(asked);
-    } else if (action === 'update') {
-      result = await this.updateDest(asked);
-    } else if (action === 'remove') {
-      result = this.removeDest(asked);
-    } else if (action === 'enable' || action === 'disable') {
-      result = this.setEnabled(asked, action === 'enable');
-    } else if (action === 'test') {
-      result = await this.testDestination(asked);
-    } else {
-      // THE SENTENCE NAMES THE ACTIONS, in the "Unknown action" shape every
-      // other resource writes: `sts_admin_api_operations` compares it with
-      // the OpenAPI document, and `tests/admin_api.js`'s parity check reads
-      // it. "The action is not known." turned both checks off for this
-      // resource (2026-11-02).
-      result = this.refusal('STS-AUDIT-0001',
-        'Unknown action "' + action + '". The six are: add, update, ' +
-        'remove, enable, disable, test.');
+    switch (action) {
+      case 'add':
+        result = await this.addDest(asked);
+        break;
+      case 'update':
+        result = await this.updateDest(asked);
+        break;
+      case 'remove':
+        result = this.removeDest(asked);
+        break;
+      case 'enable':
+      case 'disable':
+        result = this.setEnabled(asked, action === 'enable');
+        break;
+      case 'test':
+        result = await this.testDestination(asked);
+        break;
+      default:
+        // THE SENTENCE NAMES THE ACTIONS, in the "Unknown action" shape every
+        // other resource writes: `sts_admin_api_operations` compares it with
+        // the OpenAPI document, and `tests/admin_api.js`'s parity check reads
+        // it. "The action is not known." turned both checks off for this
+        // resource (2026-11-02).
+        result = this.refusal('STS-AUDIT-0001',
+          'Unknown action "' + action + '". The six are: add, update, ' +
+          'remove, enable, disable, test.');
+        break;
     }
     logger.debug("Leaving AuditExport.act(). ok=" + result.ok);
     return result;
@@ -2507,146 +2523,156 @@ class AuditExport {
                   existing: Json | null): Promise<Json> {
     const { log: logger } = this.deps;
     logger.debug("Entering AuditExport.fillTyped(). " + dest.type);
-    if (dest.type === 'syslog' || dest.type === 'logrhythm') {
-      dest.host = AuditExport.picked(body, existing, 'host', '');
-      dest.port = AuditExport.picked(body, existing, 'port', 0);
-      dest.transport = AuditExport.picked(body, existing, 'transport',
-                                           'tcp');
-      dest.facility = AuditExport.picked(body, existing, 'facility', 16);
-      dest.appName = AuditExport.picked(body, existing, 'appName',
-                                         'iya-sts');
-      if (!dest.host || String(dest.host).length > 255) {
-        logger.debug("Leaving AuditExport.fillTyped(). No host.");
-        return this.refusal('STS-AUDIT-0001',
-          'A syslog destination needs a host.');
+    switch (dest.type) {
+      case 'syslog':
+      case 'logrhythm': {
+        dest.host = AuditExport.picked(body, existing, 'host', '');
+        dest.port = AuditExport.picked(body, existing, 'port', 0);
+        dest.transport = AuditExport.picked(body, existing, 'transport',
+                                             'tcp');
+        dest.facility = AuditExport.picked(body, existing, 'facility', 16);
+        dest.appName = AuditExport.picked(body, existing, 'appName',
+                                           'iya-sts');
+        if (!dest.host || String(dest.host).length > 255) {
+          logger.debug("Leaving AuditExport.fillTyped(). No host.");
+          return this.refusal('STS-AUDIT-0001',
+            'A syslog destination needs a host.');
+        }
+        if (String(dest.appName).length > 48) {
+          logger.debug("Leaving AuditExport.fillTyped(). Long app name.");
+          return this.refusal('STS-AUDIT-0001',
+            'The application name is too long.');
+        }
+        if (['udp', 'tcp', 'tls'].indexOf(dest.transport) < 0) {
+          logger.debug("Leaving AuditExport.fillTyped(). Bad transport.");
+          return this.refusal('STS-AUDIT-0001',
+            'The transport must be udp, tcp or tls.');
+        }
+        // ASVS 5.0.0 12.3.1: the audit log leaves encrypted in product (#1527).
+        if (dest.transport !== 'tls' &&
+            require('./mode').refusesPlainSyslog()) {
+          logger.debug("Leaving AuditExport.fillTyped(). Plain syslog.");
+          return this.refusal('STS-AUDIT-0016', 'Product mode sends syslog ' +
+            'over tls only, unless audit.allowPlainSyslog is on.');
+        }
+        const facility = Number(dest.facility);
+        if (!isFinite(facility) || facility < 0 || facility > 23) {
+          logger.debug("Leaving AuditExport.fillTyped(). Bad facility.");
+          return this.refusal('STS-AUDIT-0001',
+            'The facility must be from 0 to 23.');
+        }
+        dest.facility = facility;
+        const port = Number(dest.port) || 0;
+        if (port !== 0 && (port < 1 || port > 65535)) {
+          logger.debug("Leaving AuditExport.fillTyped(). Bad port.");
+          return this.refusal('STS-AUDIT-0001',
+            'The port must be from 1 to 65535.');
+        }
+        dest.port = port;
+        const screened = await this.screenHost(String(dest.host), false);
+        if (!screened.ok) {
+          logger.debug("Leaving AuditExport.fillTyped(). Host refused.");
+          return this.refusal(screened.code || 'STS-AUDIT-0005',
+            screened.why);
+        }
+        break;
       }
-      if (String(dest.appName).length > 48) {
-        logger.debug("Leaving AuditExport.fillTyped(). Long app name.");
-        return this.refusal('STS-AUDIT-0001',
-          'The application name is too long.');
+      case 'file': {
+        dest.path = AuditExport.picked(body, existing, 'path', '');
+        if (String(dest.path).length > 1024) {
+          logger.debug("Leaving AuditExport.fillTyped(). Long path.");
+          return this.refusal('STS-AUDIT-0001',
+            'The path is too long.');
+        }
+        dest.mode = AuditExport.picked(body, existing, 'mode', '');
+        dest.rotateBytes = Number(AuditExport.picked(body, existing,
+          'rotateBytes', 0)) || 0;
+        if (AuditExport.parseMode(dest.mode) < 0) {
+          logger.debug("Leaving AuditExport.fillTyped(). Bad mode.");
+          return this.refusal('STS-AUDIT-0001',
+            'The mode must be three octal digits, such as 640.');
+        }
+        if (dest.rotateBytes < 0) {
+          logger.debug("Leaving AuditExport.fillTyped(). Bad rotation.");
+          return this.refusal('STS-AUDIT-0001',
+            'The rotation size cannot be negative.');
+        }
+        const checked = this.checkPath(dest.path);
+        if (!checked.ok) {
+          logger.debug("Leaving AuditExport.fillTyped(). Path refused.");
+          return this.refusal('STS-AUDIT-0004', checked.why);
+        }
+        dest.path = checked.path;
+        break;
       }
-      if (['udp', 'tcp', 'tls'].indexOf(dest.transport) < 0) {
-        logger.debug("Leaving AuditExport.fillTyped(). Bad transport.");
-        return this.refusal('STS-AUDIT-0001',
-          'The transport must be udp, tcp or tls.');
+      case 'webhook': {
+        dest.url = AuditExport.picked(body, existing, 'url', '');
+        dest.template = AuditExport.picked(body, existing, 'template', '');
+        dest.contentType = AuditExport.picked(body, existing, 'contentType',
+                                              '');
+        if (String(dest.url).length > 2048 ||
+            String(dest.template).length > 4000 ||
+            String(dest.contentType).length > 200) {
+          logger.debug("Leaving AuditExport.fillTyped(). Too long.");
+          return this.refusal('STS-AUDIT-0001',
+            'A webhook field is too long.');
+        }
+        const headers = await this.takeHeaders(body, existing, false);
+        if (!headers.ok) {
+          logger.debug("Leaving AuditExport.fillTyped(). Headers.");
+          return headers;
+        }
+        dest.headers = headers.headers;
+        const secrets = await this.takeHeaders(body, existing, true);
+        if (!secrets.ok) {
+          logger.debug("Leaving AuditExport.fillTyped(). Secret headers.");
+          return secrets;
+        }
+        dest.secretHeaders = secrets.headers;
+        const moved = await this.sealSensitive(dest);
+        if (!moved.ok) {
+          logger.debug("Leaving AuditExport.fillTyped(). Sensitive.");
+          return moved;
+        }
+        const screened = await this.screenUrl(String(dest.url), false);
+        if (!screened.ok) {
+          logger.debug("Leaving AuditExport.fillTyped(). URL refused.");
+          return this.refusal(screened.code || 'STS-AUDIT-0005',
+            screened.why);
+        }
+        break;
       }
-      // ASVS 5.0.0 12.3.1: the audit log leaves encrypted in product (#1527).
-      if (dest.transport !== 'tls' &&
-          require('./mode').refusesPlainSyslog()) {
-        logger.debug("Leaving AuditExport.fillTyped(). Plain syslog.");
-        return this.refusal('STS-AUDIT-0016', 'Product mode sends syslog ' +
-          'over tls only, unless audit.allowPlainSyslog is on.');
-      }
-      const facility = Number(dest.facility);
-      if (!isFinite(facility) || facility < 0 || facility > 23) {
-        logger.debug("Leaving AuditExport.fillTyped(). Bad facility.");
-        return this.refusal('STS-AUDIT-0001',
-          'The facility must be from 0 to 23.');
-      }
-      dest.facility = facility;
-      const port = Number(dest.port) || 0;
-      if (port !== 0 && (port < 1 || port > 65535)) {
-        logger.debug("Leaving AuditExport.fillTyped(). Bad port.");
-        return this.refusal('STS-AUDIT-0001',
-          'The port must be from 1 to 65535.');
-      }
-      dest.port = port;
-      const screened = await this.screenHost(String(dest.host), false);
-      if (!screened.ok) {
-        logger.debug("Leaving AuditExport.fillTyped(). Host refused.");
-        return this.refusal(screened.code || 'STS-AUDIT-0005',
-          screened.why);
-      }
-    } else if (dest.type === 'file') {
-      dest.path = AuditExport.picked(body, existing, 'path', '');
-      if (String(dest.path).length > 1024) {
-        logger.debug("Leaving AuditExport.fillTyped(). Long path.");
-        return this.refusal('STS-AUDIT-0001',
-          'The path is too long.');
-      }
-      dest.mode = AuditExport.picked(body, existing, 'mode', '');
-      dest.rotateBytes = Number(AuditExport.picked(body, existing,
-        'rotateBytes', 0)) || 0;
-      if (AuditExport.parseMode(dest.mode) < 0) {
-        logger.debug("Leaving AuditExport.fillTyped(). Bad mode.");
-        return this.refusal('STS-AUDIT-0001',
-          'The mode must be three octal digits, such as 640.');
-      }
-      if (dest.rotateBytes < 0) {
-        logger.debug("Leaving AuditExport.fillTyped(). Bad rotation.");
-        return this.refusal('STS-AUDIT-0001',
-          'The rotation size cannot be negative.');
-      }
-      const checked = this.checkPath(dest.path);
-      if (!checked.ok) {
-        logger.debug("Leaving AuditExport.fillTyped(). Path refused.");
-        return this.refusal('STS-AUDIT-0004', checked.why);
-      }
-      dest.path = checked.path;
-    } else if (dest.type === 'webhook') {
-      dest.url = AuditExport.picked(body, existing, 'url', '');
-      dest.template = AuditExport.picked(body, existing, 'template', '');
-      dest.contentType = AuditExport.picked(body, existing, 'contentType',
-                                            '');
-      if (String(dest.url).length > 2048 ||
-          String(dest.template).length > 4000 ||
-          String(dest.contentType).length > 200) {
-        logger.debug("Leaving AuditExport.fillTyped(). Too long.");
-        return this.refusal('STS-AUDIT-0001',
-          'A webhook field is too long.');
-      }
-      const headers = await this.takeHeaders(body, existing, false);
-      if (!headers.ok) {
-        logger.debug("Leaving AuditExport.fillTyped(). Headers.");
-        return headers;
-      }
-      dest.headers = headers.headers;
-      const secrets = await this.takeHeaders(body, existing, true);
-      if (!secrets.ok) {
-        logger.debug("Leaving AuditExport.fillTyped(). Secret headers.");
-        return secrets;
-      }
-      dest.secretHeaders = secrets.headers;
-      const moved = await this.sealSensitive(dest);
-      if (!moved.ok) {
-        logger.debug("Leaving AuditExport.fillTyped(). Sensitive.");
-        return moved;
-      }
-      const screened = await this.screenUrl(String(dest.url), false);
-      if (!screened.ok) {
-        logger.debug("Leaving AuditExport.fillTyped(). URL refused.");
-        return this.refusal(screened.code || 'STS-AUDIT-0005',
-          screened.why);
-      }
-    } else if (dest.type === 'splunk') {
-      dest.url = AuditExport.picked(body, existing, 'url', '');
-      if (String(dest.url).length > 2048) {
-        logger.debug("Leaving AuditExport.fillTyped(). Long URL.");
-        return this.refusal('STS-AUDIT-0001',
-          'The collector URL is too long.');
-      }
-      dest.index = AuditExport.picked(body, existing, 'index', '');
-      dest.sourcetype = AuditExport.picked(body, existing, 'sourcetype',
-                                           'iya:audit');
-      dest.source = AuditExport.picked(body, existing, 'source', 'iya-sts');
-      dest.ack = body && body.ack !== undefined ? !!body.ack
-        : !!(existing && existing.ack);
-      const token = await this.takeSecret(body, existing, 'token');
-      if (!token.ok) {
-        logger.debug("Leaving AuditExport.fillTyped(). Token.");
-        return token;
-      }
-      dest.token = token.box;
-      if (!dest.token) {
-        logger.debug("Leaving AuditExport.fillTyped(). No token.");
-        return this.refusal('STS-AUDIT-0001',
-          'A Splunk destination needs a token.');
-      }
-      const screened = await this.screenUrl(String(dest.url), false);
-      if (!screened.ok) {
-        logger.debug("Leaving AuditExport.fillTyped(). URL refused.");
-        return this.refusal(screened.code || 'STS-AUDIT-0005',
-          screened.why);
+      case 'splunk': {
+        dest.url = AuditExport.picked(body, existing, 'url', '');
+        if (String(dest.url).length > 2048) {
+          logger.debug("Leaving AuditExport.fillTyped(). Long URL.");
+          return this.refusal('STS-AUDIT-0001',
+            'The collector URL is too long.');
+        }
+        dest.index = AuditExport.picked(body, existing, 'index', '');
+        dest.sourcetype = AuditExport.picked(body, existing, 'sourcetype',
+                                             'iya:audit');
+        dest.source = AuditExport.picked(body, existing, 'source', 'iya-sts');
+        dest.ack = body && body.ack !== undefined ? !!body.ack
+          : !!(existing && existing.ack);
+        const token = await this.takeSecret(body, existing, 'token');
+        if (!token.ok) {
+          logger.debug("Leaving AuditExport.fillTyped(). Token.");
+          return token;
+        }
+        dest.token = token.box;
+        if (!dest.token) {
+          logger.debug("Leaving AuditExport.fillTyped(). No token.");
+          return this.refusal('STS-AUDIT-0001',
+            'A Splunk destination needs a token.');
+        }
+        const screened = await this.screenUrl(String(dest.url), false);
+        if (!screened.ok) {
+          logger.debug("Leaving AuditExport.fillTyped(). URL refused.");
+          return this.refusal(screened.code || 'STS-AUDIT-0005',
+            screened.why);
+        }
+        break;
       }
     }
     logger.debug("Leaving AuditExport.fillTyped().");

@@ -819,20 +819,26 @@ class AuthzenExternalPdp {
   static fits(type: string, value: Json): boolean {
     log.debug("Entering AuthzenExternalPdp.fits().");
     let ok = false;
-    if (type === 'string') {
-      ok = typeof value === 'string' && value.length <= 2048;
-    } else if (type === 'strings') {
-      ok = Array.isArray(value) && value.length <= 64 &&
-        value.every(function (one: Json) {
-          return typeof one === 'string' && one.length <= 256;
-        });
-    } else if (type === 'string-or-strings') {
-      ok = AuthzenExternalPdp.fits('string', value) ||
-        AuthzenExternalPdp.fits('strings', value);
-    } else if (type === 'integer') {
-      ok = typeof value === 'number' && Number.isSafeInteger(value);
-    } else {
-      ok = !!value && typeof value === 'object' && !Array.isArray(value);
+    switch (type) {
+      case 'string':
+        ok = typeof value === 'string' && value.length <= 2048;
+        break;
+      case 'strings':
+        ok = Array.isArray(value) && value.length <= 64 &&
+          value.every(function (one: Json) {
+            return typeof one === 'string' && one.length <= 256;
+          });
+        break;
+      case 'string-or-strings':
+        ok = AuthzenExternalPdp.fits('string', value) ||
+          AuthzenExternalPdp.fits('strings', value);
+        break;
+      case 'integer':
+        ok = typeof value === 'number' && Number.isSafeInteger(value);
+        break;
+      default:
+        ok = !!value && typeof value === 'object' && !Array.isArray(value);
+        break;
     }
     log.debug("Leaving AuthzenExternalPdp.fits().");
     return ok;

@@ -102,18 +102,19 @@ const log = require('bunyan').createLogger({
 });
 
 // The widths `mariadb/CLAUDE.md` gives the keyed columns.
-const DN_KEY_LIMIT = 352;
-const REALM_LIMIT = 64;
+const PersistenceProperties = require('./properties');
+const DN_KEY_LIMIT = PersistenceProperties.DN_KEY_LIMIT;
+const REALM_LIMIT = PersistenceProperties.REALM_LIMIT;
 // How many entries one locking read, one write or one key-row DELETE carries.
-const ENTRIES_PER_STATEMENT = 500;
+const ENTRIES_PER_STATEMENT = PersistenceProperties.ENTRIES_PER_STATEMENT;
 // How many key rows one INSERT carries.
-const KEY_ROWS_PER_STATEMENT = 1000;
+const KEY_ROWS_PER_STATEMENT = PersistenceProperties.KEY_ROWS_PER_STATEMENT;
 // How many count rows one fold statement carries.
-const COUNT_ROWS_PER_STATEMENT = 200;
+const COUNT_ROWS_PER_STATEMENT = PersistenceProperties.COUNT_ROWS_PER_STATEMENT;
 // A page of the restore, of a removed realm's walk, of a sealed walk.
 const PAGE = 1000;
 // PostgreSQL's COUNT_SHARDS.
-const COUNT_SHARDS = 16;
+const COUNT_SHARDS = PersistenceProperties.COUNT_SHARDS;
 
 // The fourteen columns an entry is written with, in `entryWrite()`'s order.
 const WRITE_COLUMNS = ['realm', 'dn_key', 'dn', 'attrs', 'origin',

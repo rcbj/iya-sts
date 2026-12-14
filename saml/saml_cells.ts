@@ -54,7 +54,8 @@ const log = helpers.log;
 // The inter-cell operation a query's handler asks every peer.
 const HOLDER_OP = 'saml-session-holder';
 // The length of an artifact's handle, in both profiles.
-const HANDLE_BYTES = 20;
+import SamlProperties = require('./properties');
+const HANDLE_BYTES = SamlProperties.HANDLE_BYTES;
 
 /**
  * A question put to a cell: does it hold a live session that gave `party`

@@ -68,7 +68,8 @@ interface PortalConsentsDeps {
 }
 
 // Applications per page.
-const PER_PAGE = 20;
+import PortalProperties = require('./properties');
+const PER_PAGE = PortalProperties.PER_PAGE;
 
 // `client` has no rule of its own — a client_id may contain anything but a
 // line break and a NUL (`applications.js`) — so it is bounded by length and

@@ -139,7 +139,8 @@ var ECDH_KW_BYTES = { 'ECDH-ES+A128KW': 16, 'ECDH-ES+A192KW': 24,
 
 // The curve used when THIS side chooses: P-256. Decryption follows the epk.
 var ECDH_CURVE = 'P-256';
-var ECDH_CURVE_BITS = 256;
+const CryptoImplProperties = require("./properties");
+var ECDH_CURVE_BITS = CryptoImplProperties.ECDH_CURVE_BITS;
 var CURVE_BITS = { 'P-256': 256, 'P-384': 384, 'P-521': 521 };
 
 function isEcdh(alg) {
@@ -1070,7 +1071,7 @@ async function decryptCompact(options) {
 // because this file is a leaf `crypto.js` rests on, and its minimum of 1000
 // (RFC 7518 section 4.8.1.2) is what a JWE made here must also clear to be
 // opened there.
-var PBKDF2_EXPORT_ITERATIONS = 600000;
+var PBKDF2_EXPORT_ITERATIONS = CryptoImplProperties.PBKDF2_EXPORT_ITERATIONS;
 
 async function pbes2JweEncrypt(plaintext, password) {
   log.debug("Entering pbes2JweEncrypt().");

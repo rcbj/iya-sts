@@ -47,7 +47,8 @@ config.registerLogger(log);
 const BODY = 'CONNECT is not implemented here: this is an origin server, ' +
              'not a proxy (RFC 9110 sections 9.1 and 9.3.6).\n';
 const POLICY = "default-src 'none'; base-uri 'none'; frame-ancestors 'none'";
-const LOG_EVERY_MS = 60 * 1000;
+import CommonProperties = require('./properties');
+const LOG_EVERY_MS = CommonProperties.LOG_EVERY_MS;
 
 let lastLoggedAt = 0;
 let unlogged = 0;

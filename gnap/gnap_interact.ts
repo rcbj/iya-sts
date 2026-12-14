@@ -222,8 +222,9 @@ const BUNDLE_FILE = 'gnap-interaction-spa.js';
 
 // A limit control's name, and the bound on what one may carry.
 const LIMIT_FIELD = /^lim_t\d{1,3}r\d{1,3}_[A-Za-z]{1,32}$/;
-const LIMIT_VALUE_MAX = 256;
-const LIMIT_VALUES_MAX = 64;
+import GnapProperties = require('./properties');
+const LIMIT_VALUE_MAX = GnapProperties.LIMIT_VALUE_MAX;
+const LIMIT_VALUES_MAX = GnapProperties.LIMIT_VALUES_MAX;
 
 // ---------------------------------------------------------------------------
 // THE OPERATIONS, for the index the surface's runtime reads (`mirrors`:

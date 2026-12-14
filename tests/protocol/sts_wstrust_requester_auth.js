@@ -151,21 +151,25 @@ function keyInfoFor(form, certPem) {
   log.debug("Entering keyInfoFor(). " + form);
   const c = new nodeCrypto.X509Certificate(certPem);
   let inner = '<wsse:Reference URI="#x509" ValueType="' + X509V3 + '"/>';
-  if (form === "thumbprint") {
-    inner = '<wsse:KeyIdentifier ValueType="' + THUMBPRINT +
-      '" EncodingType="' + BASE64 + '">' +
-      nodeCrypto.createHash("sha1").update(c.raw).digest("base64") +
-      "</wsse:KeyIdentifier>";
-  } else if (form === "ski") {
-    inner = '<wsse:KeyIdentifier ValueType="' + SKI + '" EncodingType="' +
-      BASE64 + '">' + skiOf(certPem).toString("base64") +
-      "</wsse:KeyIdentifier>";
-  } else if (form === "issuer-serial") {
-    inner = '<ds:X509Data xmlns:ds="http://www.w3.org/2000/09/xmldsig#">' +
-      "<ds:X509IssuerSerial><ds:X509IssuerName>" +
-      c.issuer.split("\n").join(",") + "</ds:X509IssuerName>" +
-      "<ds:X509SerialNumber>" + BigInt("0x" + c.serialNumber).toString() +
-      "</ds:X509SerialNumber></ds:X509IssuerSerial></ds:X509Data>";
+  switch (form) {
+    case "thumbprint":
+      inner = '<wsse:KeyIdentifier ValueType="' + THUMBPRINT +
+        '" EncodingType="' + BASE64 + '">' +
+        nodeCrypto.createHash("sha1").update(c.raw).digest("base64") +
+        "</wsse:KeyIdentifier>";
+      break;
+    case "ski":
+      inner = '<wsse:KeyIdentifier ValueType="' + SKI + '" EncodingType="' +
+        BASE64 + '">' + skiOf(certPem).toString("base64") +
+        "</wsse:KeyIdentifier>";
+      break;
+    case "issuer-serial":
+      inner = '<ds:X509Data xmlns:ds="http://www.w3.org/2000/09/xmldsig#">' +
+        "<ds:X509IssuerSerial><ds:X509IssuerName>" +
+        c.issuer.split("\n").join(",") + "</ds:X509IssuerName>" +
+        "<ds:X509SerialNumber>" + BigInt("0x" + c.serialNumber).toString() +
+        "</ds:X509SerialNumber></ds:X509IssuerSerial></ds:X509Data>";
+      break;
   }
   log.debug("Leaving keyInfoFor().");
   return "<ds:KeyInfo><wsse:SecurityTokenReference>" + inner +

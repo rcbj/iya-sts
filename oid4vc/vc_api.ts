@@ -356,9 +356,10 @@ const DATA_INTEGRITY_V2 = 'https://w3id.org/security/data-integrity/v2';
 // How long a status index an adapter credential takes is held, when the
 // credential names no `validUntil` (a year, `vc_status.allocate()`'s own
 // default).
-const DEFAULT_STATUS_MS = 365 * 86400000;
+import Oid4vcProperties = require('./properties');
+const DEFAULT_STATUS_MS = Oid4vcProperties.DEFAULT_STATUS_MS;
 // How many issued credentials a realm remembers for a status change.
-const MAX_ISSUED = 4096;
+const MAX_ISSUED = Oid4vcProperties.MAX_ISSUED;
 
 // credential id -> { idx, expiresAt }. PER REALM, persisted, so a status
 // change reaches the index whichever process issued the credential.

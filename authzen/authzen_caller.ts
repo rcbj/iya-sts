@@ -184,8 +184,9 @@ interface Admission {
 // edge caller list reads (#1189). Bounds, because the list is built per
 // pull; past either the list is CUT and says so, which leaves an edge
 // narrower than the service and never wider.
-const EDGE_MAX_MEMBERS = 500;
-const EDGE_MAX_CERTIFICATES = 64;
+import AuthzenProperties = require('./properties');
+const EDGE_MAX_MEMBERS = AuthzenProperties.EDGE_MAX_MEMBERS;
+const EDGE_MAX_CERTIFICATES = AuthzenProperties.EDGE_MAX_CERTIFICATES;
 
 // The two endpoints an edge PDP serves, whose paths the access-control
 // policy is asked about for each caller — the path a request to the

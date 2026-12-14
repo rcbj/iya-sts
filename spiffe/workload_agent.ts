@@ -109,7 +109,8 @@ const SECURITY_HEADER = 'workload.spiffe.io';
 
 const DEADLINE_MS = 20000;
 
-const ATTEST_PAUSE_MS = 500;
+import SpiffeProperties = require('./properties');
+const ATTEST_PAUSE_MS = SpiffeProperties.ATTEST_PAUSE_MS;
 
 const WIT_MESSAGE =
   'This service does not issue WIT-SVIDs. The Workload Identity Token\'s ' +

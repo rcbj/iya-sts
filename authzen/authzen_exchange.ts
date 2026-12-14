@@ -669,24 +669,31 @@ class AuthzenTokenExchange {
     const typed = function (type: string, value: unknown): boolean {
       log.debug("Entering typed(). " + type);
       let ok: boolean;
-      if (type === 'string') {
-        ok = typeof value === 'string' && value.length <= 2048;
-      } else if (type === 'strings') {
-        ok = Array.isArray(value) && value.length <= 64 &&
-          value.every(function (one: unknown) {
-            return typeof one === 'string' && one.length <= 256;
-          });
-      } else if (type === 'string-or-strings') {
-        ok = typed('string', value) || typed('strings', value);
-      } else if (type === 'integer') {
-        ok = typeof value === 'number' && Number.isSafeInteger(value);
-      } else if (type === 'objects') {
-        ok = Array.isArray(value) && value.length <= 64 &&
-          value.every(function (one: unknown) {
-            return isObject(one);
-          });
-      } else {
-        ok = isObject(value);
+      switch (type) {
+        case 'string':
+          ok = typeof value === 'string' && value.length <= 2048;
+          break;
+        case 'strings':
+          ok = Array.isArray(value) && value.length <= 64 &&
+            value.every(function (one: unknown) {
+              return typeof one === 'string' && one.length <= 256;
+            });
+          break;
+        case 'string-or-strings':
+          ok = typed('string', value) || typed('strings', value);
+          break;
+        case 'integer':
+          ok = typeof value === 'number' && Number.isSafeInteger(value);
+          break;
+        case 'objects':
+          ok = Array.isArray(value) && value.length <= 64 &&
+            value.every(function (one: unknown) {
+              return isObject(one);
+            });
+          break;
+        default:
+          ok = isObject(value);
+          break;
       }
       log.debug("Leaving typed().");
       return ok;

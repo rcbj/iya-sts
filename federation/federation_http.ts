@@ -1001,20 +1001,28 @@ class FederationHttp {
     const list: HostList = { any: false, names: [], suffixes: [], ips: [],
                              groups: [], cidrs: new net.BlockList() };
     entries.map(FederationHttp.parseEntry).forEach(function (one) {
-      if (one.kind === 'any') {
-        list.any = true;
-      } else if (one.kind === 'group') {
-        list.groups.push(one.value);
-      } else if (one.kind === 'cidr') {
-        const slash = one.value.lastIndexOf('/');
-        list.cidrs.addSubnet(one.value.slice(0, slash), one.length || 0,
-                             one.family === 6 ? 'ipv6' : 'ipv4');
-      } else if (one.kind === 'ip') {
-        list.ips.push(one.value);
-      } else if (one.kind === 'suffix') {
-        list.suffixes.push(one.value);
-      } else if (one.kind === 'name') {
-        list.names.push(one.value);
+      switch (one.kind) {
+        case 'any':
+          list.any = true;
+          break;
+        case 'group':
+          list.groups.push(one.value);
+          break;
+        case 'cidr': {
+          const slash = one.value.lastIndexOf('/');
+          list.cidrs.addSubnet(one.value.slice(0, slash), one.length || 0,
+                               one.family === 6 ? 'ipv6' : 'ipv4');
+          break;
+        }
+        case 'ip':
+          list.ips.push(one.value);
+          break;
+        case 'suffix':
+          list.suffixes.push(one.value);
+          break;
+        case 'name':
+          list.names.push(one.value);
+          break;
       }
     });
     this.listsByValue.set(cacheKey, list);

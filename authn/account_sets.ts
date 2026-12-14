@@ -81,11 +81,12 @@ const TICKET_PARAM = 'sts_account';
 
 // How long a ticket lives: the redirect it rides on is followed at once, so
 // this only has to outlast a slow browser.
-const TICKET_TTL_MS = 2 * 60 * 1000;
+import AuthnProperties = require('./properties');
+const TICKET_TTL_MS = AuthnProperties.TICKET_TTL_MS;
 
 // How many ended sids and forgotten keys a row keeps for the merge. A copy
 // older than that many changes is older than any write still in flight.
-const MERGE_MEMORY = 40;
+const MERGE_MEMORY = AuthnProperties.MERGE_MEMORY;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -136,24 +137,24 @@ const tickets = realms.map({ persist: 'authn.accountTickets',
 
 // How long one slice of `sweepInSlices()` may hold the event loop: a few
 // requests' worth, so a request arriving mid-run waits at most that long.
-const SWEEP_SLICE_MS = 25;
+const SWEEP_SLICE_MS = AuthnProperties.SWEEP_SLICE_MS;
 
 // How much sweeping one run of the job may do (#784): about a second of
 // work, a minute apart, so a pass over every set takes about an hour as it
 // did and a worker gives the sweep a percent or two rather than a minute.
-const SWEEP_RUN_BUDGET_MS = 1000;
+const SWEEP_RUN_BUDGET_MS = AuthnProperties.SWEEP_RUN_BUDGET_MS;
 
 // HOW MANY SETS ONE ASYNCHRONOUS READ-AHEAD COVERS (#780, reopened
 // 2026-11-13): their sessions are read off the event loop together, then
 // decided on in memory. Small enough that one batch's decisions are a few
 // milliseconds of work; large enough that a pass is not a read per set.
-const SWEEP_BATCH_SETS = 64;
+const SWEEP_BATCH_SETS = AuthnProperties.SWEEP_BATCH_SETS;
 
 // THE LONGEST A RUN MAY LAST BY THE CLOCK (#780): with the reads off the
 // event loop the budget counts only the time the run HOLDS it, so a slow
 // store could stretch one run past the next; this stops it well inside the
 // minute between runs, and the next run resumes where it stopped.
-const SWEEP_RUN_WALL_MS = 20 * 1000;
+const SWEEP_RUN_WALL_MS = AuthnProperties.SWEEP_RUN_WALL_MS;
 
 // WHERE THE PASS HAS GOT TO, per realm (#784): the ids the pass is visiting,
 // taken when it began, and how far through them it is. This process's own:

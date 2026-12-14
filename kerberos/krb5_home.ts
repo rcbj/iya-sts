@@ -108,8 +108,9 @@ const log = bunyan.createLogger({ name: 'sts-krb5-home' });
 // The inter-cell operation a port-88 message travels home as.
 const KDC_MESSAGE_OP = 'kdc-message';
 // KDC_ERR_SVC_UNAVAILABLE and KDC_ERR_POLICY (RFC 4120 section 7.5.9).
-const SVC_UNAVAILABLE = 29;
-const POLICY = 12;
+import KerberosProperties = require('./properties');
+const SVC_UNAVAILABLE = KerberosProperties.SVC_UNAVAILABLE;
+const POLICY = KerberosProperties.POLICY;
 
 /**
  * Who a Kerberos request is about, as the routing index keys them.

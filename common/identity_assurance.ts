@@ -207,13 +207,14 @@ const LEAF_KEYS = Object.freeze(['essential', 'purpose', 'value', 'values',
 /**
  * How many verifications one entry keeps; the oldest go first.
  */
-const MAX_RECORDS = 16;
-const MAX_RECORD_BYTES = 8192;
+import CommonProperties = require('./properties');
+const MAX_RECORDS = CommonProperties.MAX_RECORDS;
+const MAX_RECORD_BYTES = CommonProperties.MAX_RECORD_BYTES;
 
 // How deep and how wide a `verified_claims` request may be. It rides inside
 // the access token with the rest of the claims request.
-const MAX_REQUEST_DEPTH = 8;
-const MAX_REQUEST_NODES = 256;
+const MAX_REQUEST_DEPTH = CommonProperties.MAX_REQUEST_DEPTH;
+const MAX_REQUEST_NODES = CommonProperties.MAX_REQUEST_NODES;
 
 // THE IDENTITY ASSURANCE LEVEL AS CAEP assurance-level-change SAYS IT (#243).
 // This service's own namespace, carrying the verification's own
@@ -237,8 +238,8 @@ const NIST_IAL_FRAMEWORKS = Object.freeze(['nist_800_63a']);
 const NIST_IAL_LEVEL = /^ial([123])$/i;
 
 // Section 6's bounds on `purpose`.
-const PURPOSE_MIN = 3;
-const PURPOSE_MAX = 300;
+const PURPOSE_MIN = CommonProperties.PURPOSE_MIN;
+const PURPOSE_MAX = CommonProperties.PURPOSE_MAX;
 
 
 interface IdentityAssuranceDeps {
@@ -1081,30 +1082,36 @@ class IdentityAssurance {
       return null;
     };
     let problem: Json = null;
-    if (raw.type === 'document') {
-      problem = details('document_details', DOCUMENT_TYPES, true);
-    } else if (raw.type === 'electronic_record') {
-      problem = details('record', ELECTRONIC_RECORD_TYPES, true);
-    } else if (raw.type === 'vouch') {
-      problem = details('attestation', ATTESTATION_TYPES, true);
-    } else {
-      // electronic_signature: three REQUIRED strings and a date-time.
-      const names = ['signature_type', 'issuer', 'serial_number'];
-      for (let i = 0; i < names.length; i++) {
-        const value = raw[names[i]];
-        if (typeof value !== 'string' || !value || value.length > 512) {
-          problem = names[i] + ' is required, as a string of at most 512 ' +
-                    'characters.';
-          break;
+    switch (raw.type) {
+      case 'document':
+        problem = details('document_details', DOCUMENT_TYPES, true);
+        break;
+      case 'electronic_record':
+        problem = details('record', ELECTRONIC_RECORD_TYPES, true);
+        break;
+      case 'vouch':
+        problem = details('attestation', ATTESTATION_TYPES, true);
+        break;
+      default: {
+        // electronic_signature: three REQUIRED strings and a date-time.
+        const names = ['signature_type', 'issuer', 'serial_number'];
+        for (let i = 0; i < names.length; i++) {
+          const value = raw[names[i]];
+          if (typeof value !== 'string' || !value || value.length > 512) {
+            problem = names[i] + ' is required, as a string of at most 512 ' +
+                      'characters.';
+            break;
+          }
+          out[names[i]] = value;
         }
-        out[names[i]] = value;
-      }
-      if (!problem && raw.created_at !== undefined) {
-        if (!IdentityAssurance.isDateTime(raw.created_at)) {
-          problem = 'created_at must be an ISO 8601 date-time.';
-        } else {
-          out.created_at = raw.created_at;
+        if (!problem && raw.created_at !== undefined) {
+          if (!IdentityAssurance.isDateTime(raw.created_at)) {
+            problem = 'created_at must be an ISO 8601 date-time.';
+          } else {
+            out.created_at = raw.created_at;
+          }
         }
+        break;
       }
     }
     if (problem) {
@@ -1264,33 +1271,39 @@ class IdentityAssurance {
             target[name] = text(field);
           }
         };
-        if (type === 'document') {
-          const details: Json = { type: text('document_type') };
-          put(details, 'document_number', 'document_number');
-          put(details, 'date_of_issuance', 'date_of_issuance');
-          put(details, 'date_of_expiry', 'date_of_expiry');
-          if (text('issuer_name') || text('issuer_country')) {
-            details.issuer = {};
-            put(details.issuer, 'name', 'issuer_name');
-            put(details.issuer, 'country_code', 'issuer_country');
+        switch (type) {
+          case 'document': {
+            const details: Json = { type: text('document_type') };
+            put(details, 'document_number', 'document_number');
+            put(details, 'date_of_issuance', 'date_of_issuance');
+            put(details, 'date_of_expiry', 'date_of_expiry');
+            if (text('issuer_name') || text('issuer_country')) {
+              details.issuer = {};
+              put(details.issuer, 'name', 'issuer_name');
+              put(details.issuer, 'country_code', 'issuer_country');
+            }
+            evidence.document_details = details;
+            break;
           }
-          evidence.document_details = details;
-        } else if (type === 'electronic_record') {
-          evidence.record = { type: text('record_type') };
-          if (text('source_name')) {
-            evidence.record.source = { name: text('source_name') };
-          }
-        } else if (type === 'vouch') {
-          evidence.attestation = { type: text('attestation_type') };
-          put(evidence.attestation, 'reference_number', 'reference_number');
-          if (text('voucher_name')) {
-            evidence.attestation.voucher = { name: text('voucher_name') };
-          }
-        } else if (type === 'electronic_signature') {
-          put(evidence, 'signature_type', 'signature_type');
-          put(evidence, 'issuer', 'signature_issuer');
-          put(evidence, 'serial_number', 'serial_number');
-          put(evidence, 'created_at', 'created_at');
+          case 'electronic_record':
+            evidence.record = { type: text('record_type') };
+            if (text('source_name')) {
+              evidence.record.source = { name: text('source_name') };
+            }
+            break;
+          case 'vouch':
+            evidence.attestation = { type: text('attestation_type') };
+            put(evidence.attestation, 'reference_number', 'reference_number');
+            if (text('voucher_name')) {
+              evidence.attestation.voucher = { name: text('voucher_name') };
+            }
+            break;
+          case 'electronic_signature':
+            put(evidence, 'signature_type', 'signature_type');
+            put(evidence, 'issuer', 'signature_issuer');
+            put(evidence, 'serial_number', 'serial_number');
+            put(evidence, 'created_at', 'created_at');
+            break;
         }
         verification.evidence = [evidence];
       }

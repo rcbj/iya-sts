@@ -550,7 +550,8 @@ function isTgtRequest(sname) {
 // the size of a buffer a client of this KDC has to carry in every ticket and
 // fit through UDP or a header, and nothing about a realm makes a larger one
 // sensible. [MS-ADTS]'s own range is 10 MiB.
-const PAC_CLAIMS_MAX_BYTES = 65536;
+const KerberosProperties = require('./properties');
+const PAC_CLAIMS_MAX_BYTES = KerberosProperties.PAC_CLAIMS_MAX_BYTES;
 
 function pacClaimsOn() {
   log.debug('Entering pacClaimsOn().');
@@ -2586,7 +2587,7 @@ const REFUSAL = Symbol('krb5.kdc.refusal');
 
 // RFC 6560's PA-OTP-REQUEST, which the codec's PA_TYPE table does not
 // name (it has RFC 6113's FAST types). #173.
-const PA_OTP_REQUEST = 142;
+const PA_OTP_REQUEST = KerberosProperties.PA_OTP_REQUEST;
 // RFC 4556's PA-PK-AS-REQ, which the codec's table does not name
 // either (#179), and RFC 4120's AD-IF-RELEVANT, which AD-INITIAL-VERIFIED-CAS
 // rides in.
@@ -2725,8 +2726,8 @@ function recordRawRefusal(reply, transport) {
 // without the checksum and without the flag, which is RFC 4120's behaviour.
 // ---------------------------------------------------------------------------
 const REQUEST_BYTES = Symbol('krb5.requestBytes');
-const PA_REQ_ENC_PA_REP = 149;
-const KEY_USAGE_AS_REQ = 56;
+const PA_REQ_ENC_PA_REP = KerberosProperties.PA_REQ_ENC_PA_REP;
+const KEY_USAGE_AS_REQ = KerberosProperties.KEY_USAGE_AS_REQ;
 
 function sentEncPaRep(request) {
   log.debug('Entering sentEncPaRep().');
@@ -4242,8 +4243,8 @@ async function userToUserKey(body, answeringRealm) {
 
 // RFC 6113's two authorization-data types a TGS-REQ is checked for
 // (answerTgsReq()).
-const AD_FX_FAST_ARMOR = 71;
-const AD_FX_FAST_USED = 72;
+const AD_FX_FAST_ARMOR = KerberosProperties.AD_FX_FAST_ARMOR;
+const AD_FX_FAST_USED = KerberosProperties.AD_FX_FAST_USED;
 
 // Every ad-type in an AuthorizationData, looking inside AD-IF-RELEVANT (1),
 // the container RFC 4120 section 5.2.6.1 has elements a KDC may not

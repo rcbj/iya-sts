@@ -350,15 +350,20 @@ function verifyWithJwks(jwt, jwks) {
   const data = Buffer.from(parts[0] + "." + parts[1]);
   const sig = Buffer.from(parts[2], "base64url");
   let ok = false;
-  if (header.alg === "PS256") {
-    ok = nodeCrypto.verify("sha256", data, { key: key,
-      padding: nodeCrypto.constants.RSA_PKCS1_PSS_PADDING,
-      saltLength: 32 }, sig);
-  } else if (header.alg === "ES256") {
-    ok = nodeCrypto.verify("sha256", data, { key: key,
-                                             dsaEncoding: "ieee-p1363" }, sig);
-  } else if (header.alg === "RS256") {
-    ok = nodeCrypto.verify("sha256", data, key, sig);
+  switch (header.alg) {
+    case "PS256":
+      ok = nodeCrypto.verify("sha256", data, { key: key,
+        padding: nodeCrypto.constants.RSA_PKCS1_PSS_PADDING,
+        saltLength: 32 }, sig);
+      break;
+    case "ES256":
+      ok = nodeCrypto.verify("sha256", data, { key: key,
+                                               dsaEncoding: "ieee-p1363" },
+                                                 sig);
+      break;
+    case "RS256":
+      ok = nodeCrypto.verify("sha256", data, key, sig);
+      break;
   }
   assert.ok(ok, "the " + header.alg + " signature does not verify");
   log.debug("Leaving verifyWithJwks().");

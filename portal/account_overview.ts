@@ -93,11 +93,12 @@ const SIGN_IN_FAMILIES = [
 // costs one policy evaluation per distinct issuance kind, on the thread that
 // answers every socket. `portal.applicationScanLimit` (2026-09-12), read per
 // request, is the setting; the page says when it bites.
-const SCAN_LIMIT = 1000;
+import PortalProperties = require('./properties');
+const SCAN_LIMIT = PortalProperties.SCAN_LIMIT;
 
 // Rows per page: a list that draws every row stops working at some size and
 // gives no sign of approaching it.
-const PER_PAGE = 20;
+const PER_PAGE = PortalProperties.PER_PAGE;
 
 // `done` is accepted and ignored: an old bookmark carrying one still draws.
 const PORTAL_QUERY = ModelZod.query('account', 'getOverview');
