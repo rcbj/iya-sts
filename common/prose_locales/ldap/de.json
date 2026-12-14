@@ -1516,8 +1516,8 @@
     "text": "EIN ÖFFENTLICHER SCHLÜSSEL, DEN DAS DID-DOKUMENT DER ANWENDUNG VERÖFFENTLICHT, ein JWK je Wert, jeder eine Verifikationsmethode JsonWebKey2020, benannt durch ihr kid (ihr Thumbprint nach RFC 7638, wo sie keines trägt) und aufgeführt unter authentication und assertionMethod. Nur öffentliche Mitglieder: ein Wert, der d, p, q, dp, dq, qi, oth, k oder priv trägt, wird abgelehnt. Erzeugen Sie auf der Seite der Anwendung ein Schlüsselpaar, dann wird die private Hälfte einmal ausgegeben und hier nicht behalten."
   },
   "applications.schema.attributes.didPrivateKeys.what": {
-    "en": "a302dcc5f0442754",
-    "text": "DIE PRIVATEN HÄLFTEN DER VON DIESEM DIENST ERZEUGTEN DID-SCHLÜSSEL, als JSON-Array privater JWKs, im Ruhezustand VERSIEGELT unter dem Schlüsselverschlüsselungsschlüssel wie das Schlüsselpaar einer Anwendung nach RFC 7523. Behalten, damit dieser Dienst auf Anfrage die Domain Linkage Credentials der Anwendung (die DIF Well-Known DID Configuration) signieren kann; ein von Hand in didPublicKeyJwk eingesetzter Schlüssel hat hier keine private Hälfte und kann keines signieren. Geschrieben nur durch Schlüsselpaar erzeugen."
+    "en": "22ba739887e79f53",
+    "text": "DIE PRIVATEN HÄLFTEN DER VON DIESEM DIENST ERZEUGTEN DID-SCHLÜSSEL, als JSON-Array privater JWKs (EC oder OKP, oder AKP mit dem ML-DSA-Seed in priv für einen Post-Quantum-Schlüssel, #2714), im Ruhezustand VERSIEGELT unter dem Schlüsselverschlüsselungsschlüssel wie das Schlüsselpaar einer Anwendung nach RFC 7523. Behalten, damit dieser Dienst auf Anfrage die Domain Linkage Credentials der Anwendung (die DIF Well-Known DID Configuration) signieren kann; ein von Hand in didPublicKeyJwk eingesetzter Schlüssel hat hier keine private Hälfte und kann keines signieren. Geschrieben nur durch Schlüsselpaar erzeugen."
   },
   "applications.schema.attributes.didService.what": {
     "en": "e5ce72a596909938",

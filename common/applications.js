@@ -1251,14 +1251,24 @@ function didValueProblem(attribute, value) {
       log.debug("Caught in didValueProblem(): " + ((e && e.message) || e));
       keys = null;
     }
+    // An EC or OKP key's private member is `d`; a post-quantum one's
+    // (#2714) is an AKP JWK whose `priv` is the seed (RFC 9964 section 3),
+    // for one of the algorithms Generate a key pair makes.
     const ok = Array.isArray(keys) && keys.every(function (one) {
-      return one && typeof one === 'object' && typeof one.d === 'string' &&
+      if (!one || typeof one !== 'object') {
+        return false;
+      }
+      if (String(one.kty) === 'AKP') {
+        return typeof one.priv === 'string' &&
+          stsCrypto.PQ_SIGNING_JWK_PAIR_ALGS.indexOf(String(one.alg)) >= 0;
+      }
+      return typeof one.d === 'string' &&
         ['EC', 'OKP'].indexOf(String(one.kty)) >= 0;
     });
     log.debug("Leaving didValueProblem(). Private keys " +
               (ok ? 'ok' : 'refused') + ".");
-    return ok ? '' : 'didPrivateKeys holds a JSON array of private EC or ' +
-      'OKP JWKs, written by Generate a key pair.';
+    return ok ? '' : 'didPrivateKeys holds a JSON array of private EC, ' +
+      'OKP or AKP JWKs, written by Generate a key pair.';
   }
   if (attribute === 'didPublicKeyJwk') {
     let jwk = null;
@@ -12105,6 +12115,44 @@ function strictOverrideProblem(attribute, value) {
   return '';
 }
 
+// ---------------------------------------------------------------------------
+// A GUARDED WRITE OF AN APPLICATION'S ATTRIBUTES (#2714): the store's
+// compare-and-swap, `ldap_server.js`'s `guardDirectoryWrite()` through the
+// directory slot. Call it in the SAME synchronous turn as the
+// `updateApplication()` calls it guards, after them: it answers a promise of
+// `{ held, conflicts }` once the flush carrying those writes has been
+// decided against the stored row, `held: false` meaning another request
+// worker or node changed a compared attribute first, whose values are then
+// already back in this process's memory (persistence/CLAUDE.md, *A guarded
+// directory write*). A slot without the guard (a test's stub) and a store no
+// other process writes answer `held: true` at once, as one process always
+// did; an application that is not there answers `held: false`.
+// ---------------------------------------------------------------------------
+/**
+ * Asks the store whether an application's attributes, just written, were
+ * still what this process read when the write met the stored row.
+ *
+ * @param identifier - the application
+ * @param compared - the attributes the write read and replaced
+ * @returns a promise of `{ held, conflicts }`
+ */
+function guardApplicationWrite(identifier, compared) {
+  log.debug("Entering guardApplicationWrite(). identifier=" + identifier);
+  const backing = store();
+  if (!backing || typeof backing.guardWrite !== 'function') {
+    log.debug("Leaving guardApplicationWrite(). No guard; one process.");
+    return Promise.resolve({ held: true, conflicts: [] });
+  }
+  const entry = backing.readApplication(String(identifier));
+  if (!entry || !entry.dn) {
+    log.debug("Leaving guardApplicationWrite(). No entry.");
+    return Promise.resolve({ held: false, conflicts: [],
+                             error: 'no entry' });
+  }
+  log.debug("Leaving guardApplicationWrite(). " + entry.dn);
+  return backing.guardWrite(entry.dn, compared || [], []);
+}
+
 /**
  * Changes one attribute of an application, in the mode its schema row allows:
  * the door every console and API edit, and the delegated-permission actions, go
@@ -20869,6 +20917,7 @@ module.exports = {
   retireDebuggerApiApplication: retireDebuggerApiApplication,
   roleGatingFor: roleGatingFor,
   updateApplication: updateApplication,
+  guardApplicationWrite: guardApplicationWrite,
   noteGlobalConsentWithdrawn: noteGlobalConsentWithdrawn,
   regenerateClientSecret: regenerateClientSecret,
   rotateClientSecret: rotateClientSecret,

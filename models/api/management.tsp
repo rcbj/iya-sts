@@ -28129,7 +28129,7 @@ op `revealApplicationSecret`(@js(#{`examples`:#[#{`application`:"my-web-app",`se
   #{
     `operationId`:"generateApplicationDidKey",
     `summary`:"Generate a key pair for an application's DID, publishing the public half",
-    `description`:"For an application declared for the `did` family: generates an ES256 (default), ES384 or EdDSA key pair, adds the public JWK to `didPublicKeyJwk` — with `replace`, after taking the keys already there off — and answers the private key, as a JWK and as PKCS#8 PEM. **THIS REPLY IS THE ONLY PLACE THE PRIVATE KEY IS SHOWN**: this service publishes the public half in the DID document it advertises at `<base>/applications/<identifier>/did.json`, and keeps the private half SEALED in `didPrivateKeys` to sign the application's Domain Linkage Credentials (`sign-domain-linkage`). The application's DID is `did:web:<host>[:realm:<id>]:applications:<identifier>`. Refused (`STS-ADMIN-0837`) for an unknown application, one not declared for `did`, or another algorithm.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `description`:"For an application declared for the `did` family: generates an ES256 (default), ES384 or EdDSA key pair — or, while `keys.postQuantumSigning` is on, an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key or one of the seven JOSE composites (#2714), an AKP key (RFC 9964) whose private JWK's `priv` is the seed and whose PEM is the seed form — adds the public JWK to `didPublicKeyJwk` — with `replace`, after taking the keys already there off — and answers the private key, as a JWK and as PKCS#8 PEM. **THIS REPLY IS THE ONLY PLACE THE PRIVATE KEY IS SHOWN**: this service publishes the public half in the DID document it advertises at `<base>/applications/<identifier>/did.json`, and keeps the private half SEALED in `didPrivateKeys` to sign the application's Domain Linkage Credentials (`sign-domain-linkage`). The application's DID is `did:web:<host>[:realm:<id>]:applications:<identifier>`. Refused (`STS-ADMIN-0837`) for an unknown application, one not declared for `did`, another algorithm, a post-quantum one while `keys.postQuantumSigning` is off, or when another request changed the application's DID keys on every attempt to keep this one (the write is the store's compare-and-swap, retried; nothing of a refused pair is kept).\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
     `tags`:#["Applications"],
     `responses`:#{
       `200`:#{
@@ -28150,7 +28150,7 @@ op `revealApplicationSecret`(@js(#{`examples`:#[#{`application`:"my-web-app",`se
   })
 op `generateApplicationDidKey`(@js(#{`examples`:#[#{`application`:"my-web-app",`algorithm`:"ES256"}]}) `requestBody/content/application~1json/schema`: {
     `application`: string;
-    `algorithm`?: "ES256" | "ES384" | "EdDSA";
+    `algorithm`?: "ES256" | "ES384" | "EdDSA" | "ML-DSA-44" | "ML-DSA-65" | "ML-DSA-87" | "ML-DSA-44-ES256" | "ML-DSA-65-ES256" | "ML-DSA-65-ES384" | "ML-DSA-87-ES384" | "ML-DSA-44-Ed25519" | "ML-DSA-65-Ed25519" | "ML-DSA-87-Ed448";
     `replace`?: boolean
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors90`,
@@ -28163,7 +28163,7 @@ op `generateApplicationDidKey`(@js(#{`examples`:#[#{`application`:"my-web-app",`
   #{
     `operationId`:"signApplicationDomainLinkage",
     `summary`:"Sign the DID Configuration resource for one of an application's LinkedDomains origins",
-    `description`:"The DIF Well-Known DID Configuration: one Domain Linkage Credential (JWT form), self-issued by the application's DID with credentialSubject `{ id, origin }`, signed with a key its DID document publishes whose private half this service kept (one `generate-did-key` made). Host `didConfiguration` at `https://<origin>/.well-known/did-configuration.json`. `origin` must be a `LinkedDomains` service in `didService`. Writes nothing. Refused (`STS-VC-0115`) for an application with no DID document, an origin it does not list, or no kept key.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `description`:"The DIF Well-Known DID Configuration: one Domain Linkage Credential (JWT form), self-issued by the application's DID with credentialSubject `{ id, origin }`, signed with a key its DID document publishes whose private half this service kept (one `generate-did-key` made). Host `didConfiguration` at `https://<origin>/.well-known/did-configuration.json`. `origin` must be a `LinkedDomains` service in `didService`. Writes nothing. A kept post-quantum key (#2714) signs with its own `alg`, an ML-DSA set or a JOSE composite. Refused (`STS-VC-0115`) for an application with no DID document, an origin it does not list, or no kept key — or only post-quantum kept keys while `keys.postQuantumSigning` is off.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
     `tags`:#["Applications"],
     `responses`:#{
       `200`:#{

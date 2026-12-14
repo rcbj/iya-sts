@@ -1516,8 +1516,8 @@
     "text": "UNE CLÉ PUBLIQUE QUE PUBLIE LE DOCUMENT DID DE L’APPLICATION, une JWK par valeur, chacune étant une méthode de vérification JsonWebKey2020 nommée par son kid (son empreinte RFC 7638 lorsqu’elle n’en porte pas) et listée sous authentication et assertionMethod. Membres publics uniquement : une valeur portant d, p, q, dp, dq, qi, oth, k ou priv est refusée. Générez une paire de clés sur la page de l’application : la moitié privée est remise une seule fois et n’est pas conservée ici."
   },
   "applications.schema.attributes.didPrivateKeys.what": {
-    "en": "a302dcc5f0442754",
-    "text": "LES MOITIÉS PRIVÉES DES CLÉS DID QUE CE SERVICE A GÉNÉRÉES, sous forme de tableau JSON de JWK privées, SCELLÉES au repos sous la clé de chiffrement de clés comme la paire de clés RFC 7523 d’une application. Conservées afin que ce service puisse signer à la demande les Domain Linkage Credentials de l’application (la DIF Well-Known DID Configuration) ; une clé collée à la main dans didPublicKeyJwk n’a pas de moitié privée ici et ne peut pas en signer. Écrit uniquement par Générer une paire de clés."
+    "en": "22ba739887e79f53",
+    "text": "LES MOITIÉS PRIVÉES DES CLÉS DID QUE CE SERVICE A GÉNÉRÉES, sous forme de tableau JSON de JWK privées (EC ou OKP, ou AKP avec la graine ML-DSA dans priv pour une clé post-quantique, #2714), SCELLÉES au repos sous la clé de chiffrement de clés comme la paire de clés RFC 7523 d’une application. Conservées afin que ce service puisse signer à la demande les Domain Linkage Credentials de l’application (la DIF Well-Known DID Configuration) ; une clé collée à la main dans didPublicKeyJwk n’a pas de moitié privée ici et ne peut pas en signer. Écrit uniquement par Générer une paire de clés."
   },
   "applications.schema.attributes.didService.what": {
     "en": "e5ce72a596909938",

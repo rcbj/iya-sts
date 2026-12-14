@@ -21191,8 +21191,9 @@ const CODES = [
   { code: 'STS-VC-0115',
     summary: 'An application Domain Linkage Credential could not be signed: ' +
       'the application has no DID document, the origin is not one of its ' +
-      'LinkedDomains services, or none of its published keys has a private ' +
-      'half this service kept.',
+      'LinkedDomains services, none of its published keys has a private ' +
+      'half this service kept, or every kept key is post-quantum while ' +
+      'keys.postQuantumSigning is off (#2714).',
     spec: 'none (a console or management API refusal, HTTP 400)' },
   { code: 'STS-VC-0116',
     summary: 'An act on the OpenID4VC demonstration\'s API (POST ' +
@@ -30802,8 +30803,12 @@ const CODES = [
     spec: 'HTTP 400 (console and API)' },
   { code: 'STS-ADMIN-0837',
     summary: 'generate-did-key was refused: no such application, one not ' +
-      'declared for the did family, an algorithm other than ES256, ES384 ' +
-      'or EdDSA, or the public key could not be written.',
+      'declared for the did family, an algorithm other than ES256, ES384, ' +
+      'EdDSA, ML-DSA-44/65/87 or a JOSE composite, a post-quantum ' +
+      'algorithm while keys.postQuantumSigning is off, a key pair this ' +
+      'runtime could not generate (#2714), the public key could not be ' +
+      'written, or another request changed the application\'s DID keys on ' +
+      'every attempt to keep the new one (#2714), which is then not kept.',
     spec: 'none (a console or management API refusal, HTTP 400)' },
   { code: 'STS-ADMIN-0838',
     summary: 'A person\'s update-fields named no attribute to change: ' +

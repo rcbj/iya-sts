@@ -1516,8 +1516,8 @@
     "text": "应用的 DID 文档所发布的公钥，每个值一个 JWK，每个都是一个以其 kid（未携带 kid 时为其 RFC 7638 指纹）命名的 JsonWebKey2020 验证方法，并列在 authentication 和 assertionMethod 之下。仅限公开成员：携带 d、p、q、dp、dq、qi、oth、k 或 priv 的值会被拒绝。在应用页面上生成密钥对时，私钥部分只交出一次，不会保存在这里。"
   },
   "applications.schema.attributes.didPrivateKeys.what": {
-    "en": "a302dcc5f0442754",
-    "text": "本服务生成的 DID 密钥的私钥部分，以私有 JWK 组成的 JSON 数组形式保存，静态存储时像应用的 RFC 7523 密钥对一样以密钥加密密钥密封。保留它们是为了让本服务能够按请求为应用签署 Domain Linkage Credential（DIF Well-Known DID Configuration）；手工粘贴到 didPublicKeyJwk 中的密钥在这里没有私钥部分，无法签署。仅由“生成密钥对”写入。"
+    "en": "22ba739887e79f53",
+    "text": "本服务生成的 DID 密钥的私钥部分，以私有 JWK（EC 或 OKP，或后量子密钥的 AKP，其 priv 为 ML-DSA 种子，#2714）组成的 JSON 数组形式保存，静态存储时像应用的 RFC 7523 密钥对一样以密钥加密密钥密封。保留它们是为了让本服务能够按请求为应用签署 Domain Linkage Credential（DIF Well-Known DID Configuration）；手工粘贴到 didPublicKeyJwk 中的密钥在这里没有私钥部分，无法签署。仅由“生成密钥对”写入。"
   },
   "applications.schema.attributes.didService.what": {
     "en": "e5ce72a596909938",

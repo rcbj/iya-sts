@@ -555,8 +555,9 @@ An application declared for the DID family gets
    **Protocol families it is declared for**, or add the family to an existing
    one.
 2. On its **Credentials** tab, under **DID key pair**, choose an algorithm
-   after **Generate a key pair:** (ES256, ES384 or EdDSA) and click
-   **Generate**. The private key is shown once, and a sealed copy is kept so
+   after **Generate a key pair:** (ES256, ES384 or EdDSA, or, on the
+   **Post-quantum (AKP)** row while `keys.postQuantumSigning` is on,
+   ML-DSA-44/65/87 or a JOSE composite) and click **Generate**. The private key is shown once, and a sealed copy is kept so
    the service can sign the domain linkage. Tick **replace the keys there** to
    make the new key the only one.
 3. Add a `LinkedDomains` service to `didService`, for example
