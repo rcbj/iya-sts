@@ -575,6 +575,8 @@ const CELL_MINTED = [
   // sent for them, and the service provider's id for them, stay in that cell
   // (#553 section 1). The PAUSE is `scimClient.pause`, global, above.
   'scimClient.deliveries', 'scimClient.links', 'scimClient.state',
+  // What a client keeps out of its provider (#2733): beside the links.
+  'scimClient.keptOut',
   'security.rateLimitBuckets', 'spiffe.joinTokens',
   'spiffe.recordedConnections', 'spnego.pending',
   'ssf_dead_letter_report.sweeps', 'ssf.relationshipInbox', 'ssf.relationshipLocks',

@@ -2063,6 +2063,10 @@
     "en": "91401140d4bddd06",
     "text": "Une lettre morte d’un client SCIM sortant a été retentée ou purgée"
   },
+  "audit.actions.scim-client.kept-out.label": {
+    "en": "83411133640b37bb",
+    "text": "Un client SCIM sortant a tenu à l'écart un administrateur ou un groupe de rôle, ou a cessé de le tenir à l'écart"
+  },
   "audit.actions.secret-destination.push.label": {
     "en": "184a296748506865",
     "text": "Le mot de passe d’un compte de service a été poussé vers une destination de secrets"

@@ -2063,6 +2063,10 @@
     "en": "91401140d4bddd06",
     "text": "May dead letter ng isang outbound SCIM client na inulit o pinurga"
   },
+  "audit.actions.scim-client.kept-out.label": {
+    "en": "83411133640b37bb",
+    "text": "Hindi isinama ng isang palabas na SCIM client ang isang administrator o isang grupo ng tungkulin, o tumigil na itong hindi isama"
+  },
   "audit.actions.secret-destination.push.label": {
     "en": "184a296748506865",
     "text": "Ipinush ang password ng isang service account sa isang secret destination"

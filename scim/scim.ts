@@ -944,6 +944,90 @@ class Scim {
     return !!wanted && String(name || '').trim().toLowerCase() === wanted;
   }
 
+  // ---------------------------------------------------------------------------
+  // ADMINISTRATORS ARE NOT WRITTEN OVER SCIM, BY DEFAULT (#2733, rcbj
+  // 2026-12-14). A SCIM client of this realm — another realm's outbound
+  // client, a provisioning product — must not be able to make somebody an
+  // administrator here, change one or remove one: a PATCH adding a member to
+  // `admin.writeGroup` was a console grant (`admin-ui/CLAUDE.md` 8a's fourth
+  // door), and a PUT of an administrator's User could disable them or take
+  // their name. So, while `scim.protectAdministrators` is on (the default,
+  // per realm), every write of a console role GROUP — create, PUT, PATCH,
+  // delete, and a create or rename whose displayName is a role group's cn —
+  // and every update or delete of the USER of a person who holds a console
+  // role here or is the realm's bootstrap administrator is refused 403,
+  // `STS-SCIM-0091`, from EVERY caller, a Security Administrator included:
+  // the console, `/admin-api` and LDAP are where administrators are made.
+  // Inside a Bulk each operation reaches the same handlers. Reads are
+  // unchanged. Not knowing whether an entry holds a role treats it as
+  // holding it (#645's rule). Off, the writes are #645's again.
+  // ---------------------------------------------------------------------------
+  private protectsAdministrators(): boolean {
+    const { log, config } = this.deps;
+    log.debug("Entering Scim.protectsAdministrators().");
+    log.debug("Leaving Scim.protectsAdministrators().");
+    return config.value('scim.protectAdministrators') !== false;
+  }
+
+  // The 403 for a write of an administrator or a role group (#2733).
+  private administratorRefusal(req: ScimRequest, what: string): any {
+    const { log, errorCodes, SCIMMY } = this.deps;
+    const { coded } = this;
+    log.debug("Entering Scim.administratorRefusal().");
+    const decision: any = (req && (req as any).scimAuth) || null;
+    log.info(errorCodes.tag('STS-SCIM-0091') + 'scim: refusing ' +
+             String((decision && decision.principal) || 'a caller') + ': ' +
+             what + ' (scim.protectAdministrators).');
+    log.debug("Leaving Scim.administratorRefusal().");
+    return coded('STS-SCIM-0091', new SCIMMY.Types.Error(403, null,
+      'This realm does not let SCIM ' + what + ': administrators and the ' +
+      'groups that confer this service\'s roles are managed on the ' +
+      'console, /admin-api or LDAP, never over SCIM ' +
+      '(scim.protectAdministrators).'));
+  }
+
+  // Whether a person's entry administers the realm being served: a console
+  // role by membership, or its bootstrap administrator (#2733).
+  private entryAdministers(entry: any): boolean {
+    const { log, directory } = this.deps;
+    log.debug("Entering Scim.entryAdministers().");
+    let holds = false;
+    try {
+      holds = !!entry && adminRbac.administers(
+        String(directory.usernameOfEntry(entry) || entry.dn || ''),
+        realms.currentId()).length > 0;
+    } catch (e) {
+      // Not knowing treats them as holding (#645's rule): the refusal is
+      // the safe answer about somebody's account.
+      log.debug("Caught in Scim.entryAdministers(): " +
+                ((e && e.message) || e));
+      holds = !!entry;
+    }
+    log.debug("Leaving Scim.entryAdministers(). " + holds);
+    return holds;
+  }
+
+  // Whether any of the names given is a group that confers one of this
+  // service's own roles in the realm — the console's three, and every
+  // other built-in or native role's (`roles.roleGroupOf()`, #2733); a name
+  // that cannot be asked about is treated as one.
+  private isRoleGroup(names: unknown[]): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Scim.isRoleGroup().");
+    let answer = false;
+    try {
+      answer = names.some(function (name) {
+        return !!String(name == null ? '' : name).trim() &&
+          !!roles.roleGroupOf(String(name));
+      });
+    } catch (e) {
+      log.debug("Caught in Scim.isRoleGroup(): " + ((e && e.message) || e));
+      answer = true;
+    }
+    log.debug("Leaving Scim.isRoleGroup(). " + answer);
+    return answer;
+  }
+
   // The cn of a group entry, or the first RDN's value.
   private groupCnOf(entry: any, dn: string): string {
     const { log } = this.deps;
@@ -2383,6 +2467,14 @@ class Scim {
             'There is no entry at ' + resource.id + ' under ' +
             directory.usersDn() + '.'));
         }
+        // AN ADMINISTRATOR'S ACCOUNT (#2733): see administratorRefusal().
+        // A PUT, a PATCH and a 409-adoption PUT by userName all arrive here
+        // with the id of the entry they would change.
+        if (existing && this.protectsAdministrators() &&
+            this.entryAdministers(existing)) {
+          throw this.administratorRefusal(req, 'change the User of an ' +
+            'administrator of this realm');
+        }
         // A HOLDER'S ACCOUNT (#645): see securityRefusal().
         if (existing && this.entryHoldsSecurity(existing)) {
           const refusedHere = this.securityRefusal(req,
@@ -2693,6 +2785,12 @@ class Scim {
       }))
       .degress(async (resource, ctx) => {
         log.debug("Entering the SCIM User degress handler. id=" + resource.id);
+        // AN ADMINISTRATOR'S ACCOUNT (#2733): see administratorRefusal().
+        if (this.protectsAdministrators() &&
+            this.entryAdministers(directory.readPerson(resource.id))) {
+          throw this.administratorRefusal((ctx || {}).req, 'delete the User ' +
+            'of an administrator of this realm');
+        }
         // A HOLDER'S ACCOUNT (#645): see securityRefusal().
         if (this.entryHoldsSecurity(directory.readPerson(resource.id))) {
           const refusedHere = this.securityRefusal((ctx || {}).req,
@@ -2785,6 +2883,18 @@ class Scim {
             new SCIMMY.Types.Error(404, null,
                                    'There is no group at ' + resource.id +
                                    '.'));
+        }
+        // A CONSOLE ROLE GROUP (#2733): see administratorRefusal(). Its
+        // name now, by cn and by DN, and the name the write would give it,
+        // so neither a create under a role group's cn nor a rename onto one
+        // passes.
+        if (this.protectsAdministrators() && this.isRoleGroup(existing
+              ? [this.groupCnOf(existing, resource.id), existing.dn,
+                 data.displayName === undefined ? '' : displayName]
+              : [displayName])) {
+          throw this.administratorRefusal(req, existing
+            ? 'change a group that confers one of this service\'s roles'
+            : 'create a group that confers one of this service\'s roles');
         }
         // THE ROLE'S GROUP (#645): see securityRefusal().
         if (this.isSecurityGroup(existing
@@ -2879,8 +2989,15 @@ class Scim {
       }))
       .degress((resource, ctx) => {
         log.debug("Entering the SCIM Group degress handler. id=" + resource.id);
-        // THE ROLE'S GROUP (#645): see securityRefusal().
         const doomed = directory.readGroupEntry(resource.id);
+        // A CONSOLE ROLE GROUP (#2733): see administratorRefusal().
+        if (doomed && this.protectsAdministrators() &&
+            this.isRoleGroup([this.groupCnOf(doomed, resource.id),
+                              doomed.dn])) {
+          throw this.administratorRefusal((ctx || {}).req,
+            'delete a group that confers one of this service\'s roles');
+        }
+        // THE ROLE'S GROUP (#645): see securityRefusal().
         if (doomed && this.isSecurityGroup(this.groupCnOf(doomed,
                                                           resource.id))) {
           const refusedHere = this.securityRefusal((ctx || {}).req,

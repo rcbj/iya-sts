@@ -33,7 +33,14 @@
 //   3. a change (`title`) propagates;
 //   4. a disable propagates as `active: false` (#552: a disabled account is
 //      always active false there, whatever deprovisioning says);
-//   5. the client's queue drains: nothing queued or retrying, no dead letter.
+//   5. the client's queue drains: nothing queued or retrying, no dead letter;
+//   6. ADMINISTRATORS ARE KEPT OUT (#2733): a person granted Admin Write in
+//      the source realm, in the client's scope with the Admin Write group
+//      among the groups it would push, is never pushed, nor is that group;
+//      both are listed on the client's page; and a SCIM PATCH of the
+//      target's own Admin Write group, with the very token the client
+//      pushes with (scim:write), is refused 403 by the target
+//      (scim.protectAdministrators, on by default).
 //
 // THE CLIENT REQUIRES TLS WITH THE SERVER IDENTITY CHECKED (RFC 7644 section
 // 7.2) in both modes, and it does not take this service's own certificate on
@@ -107,6 +114,7 @@ const targetApi = targetBase + "/admin-api";
 const TARGET_SCIM = targetBase + "/scim/v2";
 const PERSON = names.usernameFor("scimc-pat");
 const GROUP = "scimc-group-" + TAG;
+const ADMIN = names.usernameFor("scimc-adm");
 const CLIENT = "scimc-push-" + TAG;
 // How long one propagation may take: the act sends at once (deliver-now),
 // and the scim-client.deliver sweep (scimClient.sweepS, 15 s) is the net.
@@ -445,6 +453,87 @@ async function test() {
               JSON.stringify(drained.queues.counts));
     assert.ok(!drained.pausedUntil, "paused until " + drained.pausedUntil);
   });
+  log.info("=== 6. administrators are kept out, at both ends ===");
+  const writeGroup = String(await cellsKit.settingAt(sourceBase,
+                                                     "admin.writeGroup") ||
+                            "admin-write");
+  await ok(sourceApi + "/users/create", { username: ADMIN, invent: false,
+    attributes: { cn: "Ada " + ADMIN, givenName: "Ada", sn: ADMIN,
+                  mail: ADMIN + "@scim-client.test" } },
+    "created " + ADMIN + " in the source realm");
+  await ok(sourceApi + "/rbac/grant", { username: ADMIN, role: "write" },
+           "granted " + ADMIN + " Admin Write in the source realm");
+  const adminWho = await call("GET", sourceApi + "/users?user=" +
+                              encodeURIComponent(ADMIN));
+  const adminUuid = String((adminWho.json && adminWho.json.subject) || "")
+    .slice("urn:uuid:".length);
+  await ok(sourceApi + "/scim/clients/update-client", { id: CLIENT,
+    scopeMode: "filter", scopeFilter: "(|(uid=" + PERSON + ")(uid=" + ADMIN +
+                                      "))",
+    groupMode: "member-groups" },
+    "widened the client's scope to " + ADMIN + " and every group of theirs");
+  await ok(sourceApi + "/scim/clients/reconcile", { id: CLIENT },
+           "reconciled " + CLIENT + " again");
+  const kept = await waitFor("the administrator and the Admin Write group " +
+                             "listed as kept out", async function () {
+    const view = await clientView();
+    const rows = (view && view.keptOut) || [];
+    const user = rows.some(function (r) {
+      return r.type === "User" && r.uuid === adminUuid &&
+             r.reason === "console-role";
+    });
+    const roleGroup = rows.some(function (r) {
+      return r.type === "Group" && r.name === writeGroup &&
+             r.reason === "role-group";
+    });
+    // In cells the page lists this cell's records only, and the person
+    // may be homed in the other cell: the role group is kept out in both.
+    return (user || cells) && roleGroup ? view : null;
+  });
+  check("the client's page lists both as kept out, with why", function () {
+    assert.ok(kept.keptOut.length >= (cells ? 1 : 2),
+              JSON.stringify(kept.keptOut));
+  });
+  await waitFor("the client's queue to drain again", async function () {
+    const view = await clientView();
+    const counts = view && view.queues && view.queues.counts;
+    return counts && counts.queued === 0 && counts.retrying === 0;
+  });
+  const pushedAdmin = await theUser(token, adminUuid);
+  check("the administrator was never pushed to the target", function () {
+    assert.strictEqual(pushedAdmin, null, JSON.stringify(pushedAdmin));
+  });
+  const targetGroups = await targetList(token, "Groups", "displayName eq " +
+                                        JSON.stringify(writeGroup));
+  check("the target's own Admin Write group names nobody the client " +
+        "pushed", function () {
+    (targetGroups[0] ? targetGroups[0].members || [] : [])
+      .forEach(function (m) {
+        assert.notStrictEqual(m.value, user.id, JSON.stringify(m));
+      });
+  });
+  if (targetGroups[0]) {
+    const r = await fetch(TARGET_SCIM + "/Groups/" +
+                          encodeURIComponent(targetGroups[0].id), {
+      method: "PATCH",
+      headers: { Authorization: "Bearer " + token,
+                 "Content-Type": "application/scim+json",
+                 Accept: "application/scim+json" },
+      body: JSON.stringify({
+        schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+        Operations: [{ op: "add", path: "members",
+                       value: [{ value: user.id }] }] }) });
+    const text = await r.text();
+    check("a SCIM PATCH of the target's Admin Write group with the " +
+          "client's scim:write token is refused 403", function () {
+      assert.strictEqual(r.status, 403, text.slice(0, 600));
+      assert.ok(/scim\.protectAdministrators/.test(text), text.slice(0, 600));
+    });
+  } else {
+    log.info("  the target realm has no " + writeGroup + " group to patch; " +
+             "the refusal is held by tests/scim_protect_administrators.js");
+  }
+
   await ok(sourceApi + "/scim/clients/remove-client", { id: CLIENT },
            "removed " + CLIENT);
 

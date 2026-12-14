@@ -1354,6 +1354,107 @@ class AdminRbac {
     return answer;
   }
 
+  // ---------------------------------------------------------------------------
+  // WHAT SCIM KEEPS OUT, BOTH WAYS ROUND (#2733, rcbj 2026-12-14).
+  //
+  // The outbound SCIM client never pushes an administrator or a console role
+  // group, and `/scim/v2` refuses a write of either, by default. Both ask the
+  // same two questions of the bound realm, and they are here for
+  // `holdsSecurity()`'s reason: this module already holds the directory's
+  // view of each realm and the role groups' names.
+  //
+  // `administers()` counts MEMBERSHIP and the seeded bootstrap account,
+  // never the open window: a window that hands every signed-in person every
+  // role would make everybody an administrator, and nobody would be pushed.
+  // It reads the group index once per call (`groupsOfUser()`), with no
+  // roster read, so the client may ask it of every member of a group.
+  // ---------------------------------------------------------------------------
+  /**
+   * Answers which console roles a person holds by membership in the bound
+   * realm, and whether they are its seeded bootstrap administrator.
+   *
+   * Throws when the directory cannot be read, so that a caller treats not
+   * knowing as holding (#645's rule).
+   * @param username - a local name, a certificate subject DN or an entry DN
+   * @returns the role ids held (`read`, `write`, `security`), and
+   *   `bootstrap` last when the person is the realm's seeded bootstrap
+   *   administrator; empty when neither
+   */
+  administers(username) {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering AdminRbac.administers().");
+    const name = String(username == null ? '' : username).trim();
+    const out: string[] = [];
+    if (!name) {
+      log.debug("Leaving AdminRbac.administers(). No name.");
+      return out;
+    }
+    if (!directory) {
+      log.debug("Leaving AdminRbac.administers(). No directory.");
+      throw new Error('the directory is not available');
+    }
+    const membership = directory.groupsOfUser(name);
+    (membership.groups || []).forEach(function (group) {
+      const role = self.roleOfGroup(String(group.dn || '')) ||
+                   self.roleOfGroup(String(group.cn || ''));
+      if (role && out.indexOf(role) < 0) {
+        out.push(role);
+      }
+    });
+    const boot = String(self.bootstrapName() || '').trim().toLowerCase();
+    const plain = name.toLowerCase();
+    const located = String(membership.dn || '');
+    // The flags are read only for the bootstrap name or a DN, so a group's
+    // every member costs no second read.
+    if (boot && (plain === boot || name.indexOf('=') >= 0)) {
+      const state = self.bootstrapState();
+      if (state.seeded && (plain === boot ||
+          (located && state.dn && directory.normalizeDn(located) ===
+                                  directory.normalizeDn(state.dn)))) {
+        out.push('bootstrap');
+      }
+    }
+    log.debug("Leaving AdminRbac.administers(). " +
+              (out.join(', ') || 'nothing'));
+    return out;
+  }
+
+  /**
+   * Answers which console role a group is the group of, in the bound realm:
+   * its cn is `admin.readGroup`, `admin.writeGroup` or
+   * `admin.securityGroup`, or its DN is that group's.
+   *
+   * @param name - the group's cn or DN
+   * @returns `read`, `write` or `security`; '' when it is none of them
+   */
+  roleOfGroup(name) {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering AdminRbac.roleOfGroup().");
+    const text = String(name == null ? '' : name).trim();
+    let answer = '';
+    if (text) {
+      const asDn = text.indexOf('=') >= 0 && !!directory;
+      ROLES.forEach(function (role) {
+        const cn = self.groupCnFor(role);
+        if (answer || !cn) {
+          return;
+        }
+        if (asDn) {
+          if (directory.normalizeDn(text) ===
+              directory.normalizeDn(self.dnForRole(role))) {
+            answer = role.id;
+          }
+        } else if (text.toLowerCase() === cn.toLowerCase()) {
+          answer = role.id;
+        }
+      });
+    }
+    log.debug("Leaving AdminRbac.roleOfGroup(). " + (answer || 'none'));
+    return answer;
+  }
+
   // One attribute's values off a stored entry, its name in any case.
   private valuesOn(entry, attribute) {
     const { log } = this.deps;
@@ -2132,6 +2233,8 @@ class AdminRbac {
       reportClosedConsole: this.bound(this.reportClosedConsole, 0),
       rolesOf: this.bound(this.rolesOf, 1),
       holdsSecurity: this.bound(this.holdsSecurity, 1),
+      // #2733: what SCIM keeps out, each taking the realm.
+      administers: this.bound(this.administers, 1),
       personValues: this.bound(this.personValues, 2),
       groupValues: this.bound(this.groupValues, 2),
       grant: this.inContextRealm(this.grant),
@@ -2226,6 +2329,8 @@ export = {
   rolesOf: wrapped('rolesOf'),
   // #645: what `common/security_operations.ts` asks, each taking the realm.
   holdsSecurity: wrapped('holdsSecurity'),
+  // #2733: an administrator, kept out of SCIM.
+  administers: wrapped('administers'),
   personValues: wrapped('personValues'),
   groupValues: wrapped('groupValues'),
   grant: wrapped('grant'),

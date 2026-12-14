@@ -292,6 +292,14 @@ Scope: `admin:read`.
 | `scimClients.client.id` | string |  |  |
 | `scimClients.client.identifier` | string |  |  |
 | `scimClients.client.jurisdiction` | string |  |  |
+| `scimClients.client.keptOut` | list |  | What this client keeps out of its service provider (#2733): each administrator of the realm (a console role, or its bootstrap administrator) and each group conferring one of this service's roles that its scope would otherwise push, with `reason` (`console-role`, `bootstrap-administrator`, `role-group` or `not-known`), the roles, and since when. |
+| `scimClients.client.keptOut[].name` | string |  |  |
+| `scimClients.client.keptOut[].reason` | string |  |  |
+| `scimClients.client.keptOut[].roles` | list |  |  |
+| `scimClients.client.keptOut[].roles[]` | string |  |  |
+| `scimClients.client.keptOut[].since` | string |  |  |
+| `scimClients.client.keptOut[].type` | string |  |  |
+| `scimClients.client.keptOut[].uuid` | string |  |  |
 | `scimClients.client.lastReconcile` | object |  |  |
 | `scimClients.client.lastReconcile.deprovisioned` | number |  |  |
 | `scimClients.client.lastReconcile.groups` | number |  |  |
@@ -769,6 +777,14 @@ Scope: `admin:read`.
 | `client.id` | string |  |  |
 | `client.identifier` | string |  |  |
 | `client.jurisdiction` | string |  |  |
+| `client.keptOut` | list |  | What this client keeps out of its service provider (#2733): each administrator of the realm (a console role, or its bootstrap administrator) and each group conferring one of this service's roles that its scope would otherwise push, with `reason` (`console-role`, `bootstrap-administrator`, `role-group` or `not-known`), the roles, and since when. |
+| `client.keptOut[].name` | string |  |  |
+| `client.keptOut[].reason` | string |  |  |
+| `client.keptOut[].roles` | list |  |  |
+| `client.keptOut[].roles[]` | string |  |  |
+| `client.keptOut[].since` | string |  |  |
+| `client.keptOut[].type` | string |  |  |
+| `client.keptOut[].uuid` | string |  |  |
 | `client.lastReconcile` | object |  |  |
 | `client.lastReconcile.deprovisioned` | number |  |  |
 | `client.lastReconcile.groups` | number |  |  |

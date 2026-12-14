@@ -387,6 +387,10 @@ into the LDAP directory, entry for entry, with **no store of its own**.
 
 ## THE SECURITY ADMINISTRATOR'S GROUP AND HOLDERS (#645, 2026-11-02)
 
+(Since #2733 every caller is refused these writes first while
+`scim.protectAdministrators` is on — the next section; this is the rule
+when it is off.)
+
 A SCIM write of the role's group (create, PATCH, PUT, delete of
 `admin.securityGroup`'s cn) or of the User of a person who holds the role
 (update or delete) needs a caller holding SECURITY_ADMIN — a person on the
@@ -395,6 +399,57 @@ realm's roster, an application that is a member of the role — or is refused
 (development's permissive SCIM) is asked nothing, as everywhere here. Not
 knowing whether an entry holds the role treats it as holding it.
 `admin-ui/CLAUDE.md` 8a-ii.
+
+## ADMINISTRATORS ARE NOT REPLICATED, EITHER WAY (#2733, rcbj 2026-12-14)
+
+The demo that found it: realm `acme`'s client, `groupMode: all`, pushed its
+realm administrator and its `admin-write` group to realm `partner`'s
+`/scim/v2`, and `partner` made them a console administrator; `all` also
+pushed every seeded role group (`remote-peps`, `xacml-users`,
+`authzen-peps`, `ssf-*`, `report-*`), each a grant. Two halves now, one
+definition:
+
+* **WHO IS AN ADMINISTRATOR** is `admin_rbac.ts`'s `administers()`: a console
+  role BY MEMBERSHIP (never the open window, which would make everybody
+  one) or the realm's SEEDED bootstrap administrator. **WHICH GROUP IS A
+  ROLE GROUP** is `common/roles.js`'s `roleGroupOf()`: the console's three
+  from their settings, the group each group-held built-in names (`groupOf`
+  on its row — REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS, PIV_KEY_RECOVERY), and
+  the groups each other NATIVE role lists, stored or seeded. One source: a
+  row added to those tables is covered with nothing else to edit. An
+  operator's `role@app` groups are NOT covered — provisioning those is what
+  SCIM is for. A person in a non-console role group is still pushed; the
+  group is not.
+* **THE SERVICE PROVIDER** (`scim.ts`, `administratorRefusal()`): while
+  `scim.protectAdministrators` is on (default, per realm), every write of a
+  role group — by its cn or DN now, and by the displayName a create or
+  rename would give it — and every PUT, PATCH or DELETE of an
+  administrator's User is 403 `STS-SCIM-0091` from EVERY caller, before
+  #645's check. A POST of a new User under an administrator's userName is
+  left to the 409 uniqueness it already got; the client's adoption PUT that
+  follows is refused. Inside a Bulk each operation reaches the same
+  handlers. Not knowing treats as holding. Off, #645's rule alone.
+* **THE CLIENT** (`scim_client.ts`, *ADMINISTRATORS AND ROLE GROUPS ARE KEPT
+  OUT*): ALWAYS, no setting — the provider may have no such protection.
+  `pushable()` and `groupInScope()` / `groupDefined()` leave them out, so a
+  pushed group leaves its administrator members out too. A resource the
+  scope WOULD push is KEPT OUT: `sendInRealm()` decides it before discovery
+  (`keptOutOf()`), records it in the cell-tier `scimClient.keptOut` store
+  and audits `scim-client.kept-out` / `STS-SCIMC-0037` only when the
+  decision CHANGES (`noteKeptOut()`), and sends nothing unless it was
+  pushed before, in which case `syncUser()` / `syncGroup()` deprovision it
+  as `deprovision` says. The record is written only by the delivery of that
+  resource's own row, which the queue claims one attempt at a time, so one
+  key never has two writers across nodes. A membership change already
+  queues the person's row (the account observer), so becoming or ceasing
+  to be an administrator re-decides; a change of `admin.writeGroup` itself
+  is seen at the next reconciliation, which queues every kept-out resource
+  too so the page lists them. The page and `GET /admin-api/scim/clients?
+  client=` carry `keptOut` (this cell's records only, in cells).
+
+**What has no test yet**: the bootstrap administrator over HTTP (held only
+by `administers()` reading the seeded flag); a role group renamed through
+the console while a client has it linked; two cells.
 
 ## What it deliberately does not do
 

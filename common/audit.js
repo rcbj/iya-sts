@@ -1887,6 +1887,11 @@ const ACTIONS = [
     label: 'An outbound SCIM client reconciled its service provider' },
   { action: 'scim-client.queue', category: 'admin',
     label: 'A dead letter of an outbound SCIM client was retried or purged' },
+  // #2733: an administrator or a role group kept out of a client, and
+  // released again; one row per change of the decision.
+  { action: 'scim-client.kept-out', category: 'admin',
+    label: 'An outbound SCIM client kept an administrator or a role group ' +
+           'out, or stopped keeping one out' },
   { action: 'secret-destination.push', category: 'admin',
     label: 'A service account\'s password was pushed to a secret ' +
            'destination' },

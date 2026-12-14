@@ -18919,6 +18919,19 @@ const CODES = [
       'security.outboundAllowedHosts, or, in product mode, it is a cloud ' +
       'metadata address or could not be resolved (#2481).',
     spec: 'none — nothing is sent' },
+  // #2733 (2026-12-14): administrators are never pushed.
+  { code: 'STS-SCIMC-0037',
+    summary: 'An outbound SCIM client kept a resource out of its service ' +
+      'provider because it is an administrator of the realm: a person who ' +
+      'holds a console role (Admin Read, Admin Write, Security ' +
+      'Administrator) or is the realm\'s bootstrap administrator, or a ' +
+      'group that confers one of this service\'s own roles (the console\'s ' +
+      'three, remote-peps, xacml-users, authzen-peps, the SSF and report ' +
+      'groups, as configured). It is not a dead letter: it is never ' +
+      'sent, and one pushed before is deprovisioned as the client\'s ' +
+      'deprovision setting says. Recorded once per change of the decision, ' +
+      'and listed on the client\'s page.',
+    spec: 'none — nothing is sent; audit row scim-client.kept-out' },
   { code: 'STS-SCIM-0001',
     summary: 'A SCIM endpoint (or HOBA key registration) was called while ' +
       'SCIM is turned off (scim.enabled).',
@@ -19273,6 +19286,18 @@ const CODES = [
     summary: 'A SCIM create that was refused after its entry was written ' +
       'could not delete that entry again (ASVS 5.0.0 2.3.3).',
     spec: '' },
+  // #2733 (2026-12-14): administrators are not written over SCIM.
+  { code: 'STS-SCIM-0091',
+    summary: 'A SCIM write of an administrator was refused, whoever asked: ' +
+      'a create, PUT, PATCH or delete of a group that confers one of this ' +
+      'service\'s own roles in the realm (the console\'s three, the ' +
+      'groups of REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS and ' +
+      'PIV_KEY_RECOVERY, and the groups the SSF and report roles list; by ' +
+      'cn or DN, or a displayName naming one), or a PUT, PATCH or delete ' +
+      'of the User of a person who holds a console role in the realm or ' +
+      'is its bootstrap administrator, while scim.protectAdministrators is ' +
+      'on (the default). Inside a Bulk the operation is refused alone.',
+    spec: 'HTTP 403 (SCIM Error)' },
   { code: 'STS-SPIFFE-0001',
     summary: 'A SPIFFE gRPC handler failed with something that was not a ' +
       'gRPC status, which is a defect in this service (or the request ' +

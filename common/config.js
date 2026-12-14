@@ -18296,6 +18296,34 @@ const SETTINGS = [
                  'the SCIM conformance harnesses (#206) — expects. Product ' +
                  'mode invents nothing whatever this says.' },
 
+  // #2733 (rcbj, 2026-12-14): a SCIM write is not a way to make, unmake or
+  // change an administrator. The outbound client keeps administrators out
+  // ALWAYS, with no setting; this is the service provider's half, on by
+  // default and per realm, and off restores 8a's SCIM door
+  // (`admin-ui/CLAUDE.md`), #645's rule still standing.
+  { key: 'scim.protectAdministrators', group: 'SCIM',
+    label: 'Refuse SCIM writes of administrators',
+    env: 'SCIM_PROTECT_ADMINISTRATORS', type: 'bool', dflt: true,
+    runtime: true,
+    description: 'ON by default: /scim/v2 refuses, from every caller — a ' +
+                 'Security Administrator included — any write of a group ' +
+                 'that confers one of this service\'s own roles in this ' +
+                 'realm (the console\'s admin.readGroup, admin.writeGroup ' +
+                 'and admin.securityGroup, the groups named by ' +
+                 'roles.remotePepGroup, roles.xacmlUserGroup, ' +
+                 'roles.authzenPepGroup and roles.pivKeyRecoveryGroup, and ' +
+                 'the groups the SSF and report roles list: a create, a ' +
+                 'create or rename naming one of them, a PUT, a PATCH, a ' +
+                 'delete, inside a Bulk too) and any change or delete of ' +
+                 'the User of a person who holds a console role here or is ' +
+                 'the realm\'s bootstrap administrator, 403 with a SCIM ' +
+                 'Error. Reads are unchanged. So a SCIM client, however it ' +
+                 'is scoped, cannot make anybody an administrator of this ' +
+                 'realm or change one. OFF, those writes are allowed as ' +
+                 'they were before 1.2.0, and the Security Administrator\'s ' +
+                 'group and its holders still need a caller holding ' +
+                 'SECURITY_ADMIN.' },
+
   { key: 'scim.authRealm', group: 'SCIM', label: 'Authentication realm',
     env: 'SCIM_AUTH_REALM', type: 'string', dflt: 'SCIM', runtime: true,
     description: 'The protection space named in every WWW-Authenticate ' +

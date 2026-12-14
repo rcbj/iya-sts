@@ -6395,22 +6395,6 @@
     "en": "1b2eed0780a5fd9c",
     "text": "قيمة SignatureMethod لكل توقيع XML مغلّف تصنعه هذه الخدمة على تأكيد أو رد SAML 2.0 أو SAML 1.1، أو مستند بيانات تعريف SAML، وبيانات تعريف WS-Federation، وAuthnRequest متحد موقّع — وقيمة SigAlg لتوقيع سلسلة الاستعلام في ربط HTTP Redirect. يتبع الملخص الخوارزمية. توقّع قيم RSA بمفتاح XML من نوع RSA لنطاق الثقة هذا. يحتاج الباقي إلى keys.signerModel = hybrid-groups، ويوقّع بمفتاح مجموعة موقّع XML الخاص: ecdsa-sha256 وecdsa-sha384 بمفتاحيه P-256 وP-384، وml-dsa-44/65/87 وslh-dsa-sha2-128s بمفاتيحه ما بعد الكم، تحت معرّفات مسودة W3C xmldsig-more — تحذير: مسودة، وقليل من مزودي الخدمة يتحققون منها بعد. في نطاق ثقة بلا ذلك المفتاح (أو قبل اعتماده) يوقّع النطاق بـ rsa-sha256 بدل ذلك ويقول ذلك مرة واحدة (#68). إن `rsa-sha1` مكسور ويُعرض للسبب نفسه الذي يُعرض له rsa-1_5: مزودو الخدمة المنشورة ما زالوا يطلبونه، ويحق لمكتبة عميل أن تُختبر مقابلهم. تحذير: rsa-sha1 لوضع التطوير فقط — في وضع المنتج يُتجاهل حيث يُقرأ (يُستخدم rsa-sha256، ويُسجَّل مرة واحدة، STS-CORE-0106) ويُرفض تعيينه (STS-CORE-0103)."
   },
-  "wstrust.signatureAlgorithm|label": {
-    "en": "1bb83e5aeff49310",
-    "text": "خوارزمية توقيع XML"
-  },
-  "wstrust.signatureAlgorithm|description": {
-    "en": "746f8f38c353da24",
-    "text": "قيمة SignatureMethod لكل توقيع XML ينشئه WS-Trust. **القيمة الفارغة، وهي الافتراضية، تعني saml.signatureAlgorithm**، التي توقّع كل واجهة XML ليست لها خوارزمية خاصة. أي قيمة يقبلها saml.signatureAlgorithm، بالمتطلبات نفسها، واثنتان لا يقبلهما: ml-dsa-65-es384 وml-dsa-87-es384، وهما التركيبتان ML-DSA + ECDSA P-384 من RFC 10073 (#2696). تحذير: معرّفات XML الخاصة بهما (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384، http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) مؤقتة — خاصة بهذه الخدمة إلى أن يسمّي معيارٌ أحدها، وستتغير — لذا لا يتحقق منها حاليًا إلا هذه الخدمة وأداة التصحيح. لا توقّع الخوارزمية المركّبة إلا إذا أدرجها wstrust.xmlComposites أيضًا، بمفتاح يشتقه النطاق من مفتاح توقيع XML الخاص به ويصدّقه تحت هيئة إصدار XML الخاصة به عند أول طلب؛ وإلى أن توجد تلك الشهادة، أو إذا لم تكن الخوارزمية المركّبة مدرجة، توقّع الواجهة باستخدام saml.signatureAlgorithm وتذكر ذلك مرة واحدة (STS-CORE-0190)."
-  },
-  "wstrust.xmlComposites|label": {
-    "en": "fe763b06abb8efb0",
-    "text": "خوارزميات XML المركّبة (مؤقتة)"
-  },
-  "wstrust.xmlComposites|description": {
-    "en": "95b9bb70a70fb442",
-    "text": "الخوارزميات المركّبة التي يستخدمها WS-Trust (#2696)، ولا شيء افتراضيًا: ML-DSA-65-ES384 وML-DSA-87-ES384 (RFC 10073) للتوقيع والقبول، وml-kem-768-x25519 وml-kem-768-p256 وml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) للتشفير إلى شهادة مستلم تحمل ذلك المفتاح وفك التشفير بمفتاح كهذا. تُفعَّل هنا لـ WS-Trust وليس في أي مكان آخر؛ والواجهة التي لا تدرج إحداها ترفضها (STS-KEYS-0296). تحذير: كل معرّف XML تُكتب به مؤقت — خاص بهذه الخدمة، في فضاء أسماء draft-eastlake-rfc9231bis-xmlsec-uris، إلى أن يسمّي معيارٌ أحدها — وسيتغير. لا تتأثر الخوارزميات التقليدية وخوارزميات ما بعد الكم البحتة بهذه القائمة."
-  },
   "saml2.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
     "text": "خوارزمية توقيع XML"
@@ -6442,22 +6426,6 @@
   "saml11.xmlComposites|description": {
     "en": "adc978ce2f0afa49",
     "text": "الخوارزميات المركّبة التي يستخدمها SAML 1.1 (#2696)، ولا شيء افتراضيًا: ML-DSA-65-ES384 وML-DSA-87-ES384 (RFC 10073) للتوقيع والقبول، وml-kem-768-x25519 وml-kem-768-p256 وml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) للتشفير إلى شهادة مستلم تحمل ذلك المفتاح وفك التشفير بمفتاح كهذا. تُفعَّل هنا لـ SAML 1.1 وليس في أي مكان آخر؛ والواجهة التي لا تدرج إحداها ترفضها (STS-KEYS-0296). تحذير: كل معرّف XML تُكتب به مؤقت — خاص بهذه الخدمة، في فضاء أسماء draft-eastlake-rfc9231bis-xmlsec-uris، إلى أن يسمّي معيارٌ أحدها — وسيتغير. لا تتأثر الخوارزميات التقليدية وخوارزميات ما بعد الكم البحتة بهذه القائمة."
-  },
-  "wsfed.signatureAlgorithm|label": {
-    "en": "1bb83e5aeff49310",
-    "text": "خوارزمية توقيع XML"
-  },
-  "wsfed.signatureAlgorithm|description": {
-    "en": "59cc3e0f1f6b83a0",
-    "text": "قيمة SignatureMethod لكل توقيع XML ينشئه WS-Federation. **القيمة الفارغة، وهي الافتراضية، تعني saml.signatureAlgorithm**، التي توقّع كل واجهة XML ليست لها خوارزمية خاصة. أي قيمة يقبلها saml.signatureAlgorithm، بالمتطلبات نفسها، واثنتان لا يقبلهما: ml-dsa-65-es384 وml-dsa-87-es384، وهما التركيبتان ML-DSA + ECDSA P-384 من RFC 10073 (#2696). تحذير: معرّفات XML الخاصة بهما (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384، http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) مؤقتة — خاصة بهذه الخدمة إلى أن يسمّي معيارٌ أحدها، وستتغير — لذا لا يتحقق منها حاليًا إلا هذه الخدمة وأداة التصحيح. لا توقّع الخوارزمية المركّبة إلا إذا أدرجها wsfed.xmlComposites أيضًا، بمفتاح يشتقه النطاق من مفتاح توقيع XML الخاص به ويصدّقه تحت هيئة إصدار XML الخاصة به عند أول طلب؛ وإلى أن توجد تلك الشهادة، أو إذا لم تكن الخوارزمية المركّبة مدرجة، توقّع الواجهة باستخدام saml.signatureAlgorithm وتذكر ذلك مرة واحدة (STS-CORE-0190)."
-  },
-  "wsfed.xmlComposites|label": {
-    "en": "fe763b06abb8efb0",
-    "text": "خوارزميات XML المركّبة (مؤقتة)"
-  },
-  "wsfed.xmlComposites|description": {
-    "en": "e46faf31f2723a6f",
-    "text": "الخوارزميات المركّبة التي يستخدمها WS-Federation (#2696)، ولا شيء افتراضيًا: ML-DSA-65-ES384 وML-DSA-87-ES384 (RFC 10073) للتوقيع والقبول، وml-kem-768-x25519 وml-kem-768-p256 وml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) للتشفير إلى شهادة مستلم تحمل ذلك المفتاح وفك التشفير بمفتاح كهذا. تُفعَّل هنا لـ WS-Federation وليس في أي مكان آخر؛ والواجهة التي لا تدرج إحداها ترفضها (STS-KEYS-0296). تحذير: كل معرّف XML تُكتب به مؤقت — خاص بهذه الخدمة، في فضاء أسماء draft-eastlake-rfc9231bis-xmlsec-uris، إلى أن يسمّي معيارٌ أحدها — وسيتغير. لا تتأثر الخوارزميات التقليدية وخوارزميات ما بعد الكم البحتة بهذه القائمة."
   },
   "saml.canonicalizationAlgorithm|label": {
     "en": "49b168487cb54ffd",
@@ -6843,6 +6811,22 @@
     "en": "79f98702ed5854f4",
     "text": "عدد أدوات SAML 1.1 التي يجوز أن تنتظر الحل، لكل نطاق ثقة. تُزال الأدوات المنتهية أولًا؛ والمخزن الذي يظل ممتلئًا يرفض تسجيل الدخول التالي عبر Browser/Artifact بصفحة (HTTP 503) بدل نسيان أداة لم يحلها طرف معتمد بعد."
   },
+  "wstrust.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "خوارزمية توقيع XML"
+  },
+  "wstrust.signatureAlgorithm|description": {
+    "en": "746f8f38c353da24",
+    "text": "قيمة SignatureMethod لكل توقيع XML ينشئه WS-Trust. **القيمة الفارغة، وهي الافتراضية، تعني saml.signatureAlgorithm**، التي توقّع كل واجهة XML ليست لها خوارزمية خاصة. أي قيمة يقبلها saml.signatureAlgorithm، بالمتطلبات نفسها، واثنتان لا يقبلهما: ml-dsa-65-es384 وml-dsa-87-es384، وهما التركيبتان ML-DSA + ECDSA P-384 من RFC 10073 (#2696). تحذير: معرّفات XML الخاصة بهما (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384، http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) مؤقتة — خاصة بهذه الخدمة إلى أن يسمّي معيارٌ أحدها، وستتغير — لذا لا يتحقق منها حاليًا إلا هذه الخدمة وأداة التصحيح. لا توقّع الخوارزمية المركّبة إلا إذا أدرجها wstrust.xmlComposites أيضًا، بمفتاح يشتقه النطاق من مفتاح توقيع XML الخاص به ويصدّقه تحت هيئة إصدار XML الخاصة به عند أول طلب؛ وإلى أن توجد تلك الشهادة، أو إذا لم تكن الخوارزمية المركّبة مدرجة، توقّع الواجهة باستخدام saml.signatureAlgorithm وتذكر ذلك مرة واحدة (STS-CORE-0190)."
+  },
+  "wstrust.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "خوارزميات XML المركّبة (مؤقتة)"
+  },
+  "wstrust.xmlComposites|description": {
+    "en": "95b9bb70a70fb442",
+    "text": "الخوارزميات المركّبة التي يستخدمها WS-Trust (#2696)، ولا شيء افتراضيًا: ML-DSA-65-ES384 وML-DSA-87-ES384 (RFC 10073) للتوقيع والقبول، وml-kem-768-x25519 وml-kem-768-p256 وml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) للتشفير إلى شهادة مستلم تحمل ذلك المفتاح وفك التشفير بمفتاح كهذا. تُفعَّل هنا لـ WS-Trust وليس في أي مكان آخر؛ والواجهة التي لا تدرج إحداها ترفضها (STS-KEYS-0296). تحذير: كل معرّف XML تُكتب به مؤقت — خاص بهذه الخدمة، في فضاء أسماء draft-eastlake-rfc9231bis-xmlsec-uris، إلى أن يسمّي معيارٌ أحدها — وسيتغير. لا تتأثر الخوارزميات التقليدية وخوارزميات ما بعد الكم البحتة بهذه القائمة."
+  },
   "wstrust.tokenLifetimeMin|label": {
     "en": "4175ce1d6bae5af4",
     "text": "عمر الرمز (دقائق)"
@@ -6986,6 +6970,22 @@
   "wstrust.recipientIgnoresKeyUsage|description": {
     "en": "58e43975d6e28519",
     "text": "ما إذا كان يجوز تشفير استجابة WS-Trust لشهادة لا يسمح keyUsage الخاص بها بـ keyEncipherment ولا keyAgreement — وهي في الغالب شهادة توقيع الطلب: فشهادات توقيع الرسائل في هذا النطاق تسمح بـ digitalSignature فقط. يُتجاوز هذا الفحص وحده؛ وتبقى صلاحية الشهادة ومسارها وحالة إلغائها مفحوصة حيث يفحصها وضع PKI المتشدد. معطّل افتراضيًا. يتجاوزه wstrustRecipientIgnoresKeyUsage الخاص بالتطبيق."
+  },
+  "wsfed.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "خوارزمية توقيع XML"
+  },
+  "wsfed.signatureAlgorithm|description": {
+    "en": "59cc3e0f1f6b83a0",
+    "text": "قيمة SignatureMethod لكل توقيع XML ينشئه WS-Federation. **القيمة الفارغة، وهي الافتراضية، تعني saml.signatureAlgorithm**، التي توقّع كل واجهة XML ليست لها خوارزمية خاصة. أي قيمة يقبلها saml.signatureAlgorithm، بالمتطلبات نفسها، واثنتان لا يقبلهما: ml-dsa-65-es384 وml-dsa-87-es384، وهما التركيبتان ML-DSA + ECDSA P-384 من RFC 10073 (#2696). تحذير: معرّفات XML الخاصة بهما (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384، http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) مؤقتة — خاصة بهذه الخدمة إلى أن يسمّي معيارٌ أحدها، وستتغير — لذا لا يتحقق منها حاليًا إلا هذه الخدمة وأداة التصحيح. لا توقّع الخوارزمية المركّبة إلا إذا أدرجها wsfed.xmlComposites أيضًا، بمفتاح يشتقه النطاق من مفتاح توقيع XML الخاص به ويصدّقه تحت هيئة إصدار XML الخاصة به عند أول طلب؛ وإلى أن توجد تلك الشهادة، أو إذا لم تكن الخوارزمية المركّبة مدرجة، توقّع الواجهة باستخدام saml.signatureAlgorithm وتذكر ذلك مرة واحدة (STS-CORE-0190)."
+  },
+  "wsfed.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "خوارزميات XML المركّبة (مؤقتة)"
+  },
+  "wsfed.xmlComposites|description": {
+    "en": "e46faf31f2723a6f",
+    "text": "الخوارزميات المركّبة التي يستخدمها WS-Federation (#2696)، ولا شيء افتراضيًا: ML-DSA-65-ES384 وML-DSA-87-ES384 (RFC 10073) للتوقيع والقبول، وml-kem-768-x25519 وml-kem-768-p256 وml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) للتشفير إلى شهادة مستلم تحمل ذلك المفتاح وفك التشفير بمفتاح كهذا. تُفعَّل هنا لـ WS-Federation وليس في أي مكان آخر؛ والواجهة التي لا تدرج إحداها ترفضها (STS-KEYS-0296). تحذير: كل معرّف XML تُكتب به مؤقت — خاص بهذه الخدمة، في فضاء أسماء draft-eastlake-rfc9231bis-xmlsec-uris، إلى أن يسمّي معيارٌ أحدها — وسيتغير. لا تتأثر الخوارزميات التقليدية وخوارزميات ما بعد الكم البحتة بهذه القائمة."
   },
   "wsfed.idpInitiatedSso|label": {
     "en": "c2e1dbfea3f7b82f",
@@ -9214,6 +9214,14 @@
   "scim.inventOnCreate|description": {
     "en": "1ddb11b4d91d1c74",
     "text": "وضع التطوير فقط، ومُشغَّل هناك افتراضيًا: يُعطى الشخص الذي ينشئه عميل SCIM قيم الشخصية المخترعة (cn وsn وgivenName وdisplayName وmail) وسمات مطالبة بيانات الاعتماد التي يختارها /admin/vc، حيثما لم يُرسل العميل شيئًا — فيمكن إصدار بيانات اعتماد للشخص المُزوَّد كمن سجّل الدخول. عند الإيقاف، تكتب عملية إنشاء SCIM ما أرسله العميل تمامًا، وإعادة قراءة المورد تُرجع ذلك فقط، وهو ما يتوقعه عميل تزود يفحص رحلته ذهابًا وإيابًا — وحزم مطابقة SCIM ‏(#206). لا يخترع وضع المنتج شيئًا مهما قال هذا."
+  },
+  "scim.protectAdministrators|label": {
+    "en": "eb8201c35b8c5e5f",
+    "text": "رفض عمليات الكتابة عبر SCIM على المسؤولين"
+  },
+  "scim.protectAdministrators|description": {
+    "en": "4eb32f124b42b255",
+    "text": "مُفعّل افتراضيًا: يرفض /scim/v2، من كل مستدعٍ — بما في ذلك Security Administrator — أي كتابة لمجموعة تمنح أحد أدوار هذه الخدمة الخاصة في هذا النطاق (مجموعات وحدة التحكم admin.readGroup وadmin.writeGroup وadmin.securityGroup، والمجموعات التي تسميها roles.remotePepGroup وroles.xacmlUserGroup وroles.authzenPepGroup وroles.pivKeyRecoveryGroup، والمجموعات التي تدرجها أدوار SSF والتقارير: إنشاء، أو إنشاء أو إعادة تسمية تسمّي إحداها، أو PUT، أو PATCH، أو حذف، وكذلك داخل Bulk) وأي تغيير أو حذف لـ User لشخص يحمل دورًا في وحدة التحكم هنا أو هو مسؤول التمهيد للنطاق، مع 403 وError من SCIM. القراءات دون تغيير. وهكذا لا يستطيع عميل SCIM، أيًّا كان نطاقه، أن يجعل أحدًا مسؤولًا لهذا النطاق أو أن يغيّر مسؤولًا. عند الإيقاف، تُسمح هذه الكتابات كما كانت قبل 1.2.0، وتظل مجموعة Security Administrator وحاملوها يتطلبون مستدعيًا يحمل SECURITY_ADMIN."
   },
   "scim.authRealm|label": {
     "en": "0661730984d82204",

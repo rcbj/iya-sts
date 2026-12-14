@@ -390,6 +390,33 @@ class ScimClientsPage {
       }).join('') + '</tbody></table>';
   }
 
+  // What a client keeps out (#2733): each administrator and role group its
+  // scope would otherwise push, with why, drawn in the reader's language.
+  static keptOut(t: Json, rows: Json[]): string {
+    if (!rows || !rows.length) {
+      return '<p class="sub">' + t.html('consoleScimClients.detail.empty') +
+             '</p>';
+    }
+    return '<table><thead><tr><th>' +
+      t.html('consoleScimClients.detail.thResource') + '</th><th>' +
+      t.html('consoleScimClients.detail.thReason') + '</th><th>' +
+      t.html('consoleScimClients.detail.thSince') + '</th></tr></thead>' +
+      '<tbody>' + rows.map((r: Json) => {
+        const roles = { roles: (r.roles || []).join(', ') };
+        const why = r.reason === 'bootstrap-administrator'
+          ? t.html('consoleScimClients.keptOut.bootstrap')
+          : r.reason === 'console-role'
+          ? t.html('consoleScimClients.keptOut.consoleRole', roles)
+          : r.reason === 'role-group'
+          ? t.html('consoleScimClients.keptOut.roleGroup', roles)
+          : t.html('consoleScimClients.keptOut.notKnown');
+        return '<tr><td><code>' + esc(r.type) + '</code> ' +
+          esc(r.name || r.uuid) + '<br><span class="sub">' + esc(r.uuid) +
+          '</span></td><td>' + why + '</td><td>' + esc(r.since || '') +
+          '</td></tr>';
+      }).join('') + '</tbody></table>';
+  }
+
   /**
    * Draws one client's page from `scimClients` of the SCIM view with
    * `?client=`.
@@ -475,6 +502,10 @@ class ScimClientsPage {
           this.act('purge-dead', c.identifier,
                    t.text('consoleScimClients.acts.purgeDead'), true) + '</p>'
         : '') +
+      '<h3 id="scim-client-kept-out">' +
+      t.html('consoleScimClients.detail.keptOut') + '</h3>' +
+      kit.note(t.html('consoleScimClients.detail.keptOutNote')) +
+      this.keptOut(t, c.keptOut || []) +
       (ctx.write
         ? '<h3 id="scim-client-edit">' +
           t.html('consoleScimClients.detail.edit') + '</h3>' +

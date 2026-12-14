@@ -2063,6 +2063,10 @@
     "en": "91401140d4bddd06",
     "text": "Se reintentó o purgó un mensaje no entregable de un cliente SCIM saliente"
   },
+  "audit.actions.scim-client.kept-out.label": {
+    "en": "83411133640b37bb",
+    "text": "Un cliente SCIM saliente dejó fuera a un administrador o un grupo de rol, o dejó de excluirlo"
+  },
   "audit.actions.secret-destination.push.label": {
     "en": "184a296748506865",
     "text": "Se envió la contraseña de una cuenta de servicio a un destino de secretos"

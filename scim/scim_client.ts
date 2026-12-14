@@ -197,6 +197,13 @@ const states = realms.map({ persist: 'scimClient.state' });
 // holds no person's data — a client id, two times, a count and the probe's
 // row id. Unused, and empty, in a service that is one cell.
 const pauses = realms.map({ persist: 'scimClient.pause' });
+// WHAT A CLIENT KEEPS OUT (#2733): `<client>|<type>|<uuid>` ->
+// { type, uuid, name, reason, roles, since }, one row per administrator or
+// role group the client's scope would otherwise push. Written only by the
+// delivery of that resource's own row, which the queue claims one attempt
+// at a time, so two nodes never write one key at once. Cell-tier, beside
+// the links (`persistence/tiers.js`).
+const keptOut = realms.map({ persist: 'scimClient.keptOut' });
 
 // The members of a client's definition, as the act takes them, against the
 // attribute each is written to. The three credentials are not here: they are
@@ -272,6 +279,11 @@ interface ScimClientsDeps {
   tlsClientCertificates(): Json;
   scheduler(): Json;
   ldapjs(): Json;
+  // WHO IS KEPT OUT (#2733), each lazily: the console roster
+  // (`admin-ui/admin_rbac.ts`'s `administers()`) and the role register
+  // (`common/roles.js`'s `roleGroupOf()`).
+  consoleRoster(): Json;
+  roleRegister(): Json;
   // The HTTP request, replaceable by a test.
   transport?: (options: Json, body: string | null) => Promise<Json>;
   // A wait INSIDE one operation (the rate limit's), replaceable by a test.
@@ -287,7 +299,8 @@ interface ScimClientsDeps {
   projected(realmId: string, uuid: string): boolean;
   // The four stores, for a test that runs two cells in one process; the
   // module's own otherwise.
-  stores?: { deliveries: Json; links: Json; states: Json; pauses: Json };
+  stores?: { deliveries: Json; links: Json; states: Json; pauses: Json;
+             keptOut?: Json };
   // Members laid over the delivery queue's own dependencies (a test's
   // claims).
   deliveryDeps?: Json;
@@ -326,6 +339,7 @@ class ScimClients {
   private readonly links: Json;
   private readonly states: Json;
   private readonly pauses: Json;
+  private readonly keptOut: Json;
   // The concurrency budget per client, briefly remembered (#553 section 5).
   private readonly budgets = new Map<string, Json>();
   // Per client, in this process: when the next request may leave (the
@@ -357,6 +371,7 @@ class ScimClients {
     this.links = stores.links;
     this.states = stores.states;
     this.pauses = stores.pauses;
+    this.keptOut = stores.keptOut || keptOut;
     this.observing = typeof deps.realms.keyed === 'function'
       ? deps.realms.keyed(function (): Json {
         return { version: null, clients: null };
@@ -476,6 +491,12 @@ class ScimClients {
       },
       ldapjs: function (): Json {
         return require('ldapjs');
+      },
+      consoleRoster: function (): Json {
+        return require('../admin-ui/admin_rbac');
+      },
+      roleRegister: function (): Json {
+        return require('../common/roles');
       },
       cells: function (): Json {
         return require('../common/cells');
@@ -1067,9 +1088,10 @@ class ScimClients {
   }
 
   /**
-   * Whether a person is PUSHED by a client from this cell: in its scope, and
-   * — in a service deployed as cells — homed here and released to its
-   * service provider's jurisdiction by the issuance policy.
+   * Whether a person is PUSHED by a client from this cell: in its scope, no
+   * administrator of the realm (#2733), and — in a service deployed as
+   * cells — homed here and released to its service provider's jurisdiction
+   * by the issuance policy.
    *
    * @param c - the client row
    * @param entry - the person's entry object
@@ -1079,7 +1101,7 @@ class ScimClients {
     const { log } = this.deps;
     log.debug("Entering ScimClients.pushable().");
     const uuid = this.uuidOf(entry);
-    let answer = this.inScope(c, entry);
+    let answer = this.inScope(c, entry) && !this.administratorOf(entry);
     if (answer && this.multi()) {
       answer = !!uuid && !this.projectedHere(uuid) &&
                !this.transferRefusal(c, uuid);
@@ -1204,7 +1226,9 @@ class ScimClients {
     const { log } = this.deps;
     log.debug("Entering ScimClients.groupInScope(). " + c.groupMode);
     let answer = false;
-    if (!group || c.groupMode === 'none') {
+    if (!group || c.groupMode === 'none' || this.roleGroupOf(group)) {
+      // A group conferring one of this service's roles is never pushed,
+      // whatever the mode (#2733).
       answer = false;
     } else if (c.groupMode === 'all') {
       answer = true;
@@ -1216,6 +1240,238 @@ class ScimClients {
     }
     log.debug("Leaving ScimClients.groupInScope(). " + answer);
     return answer;
+  }
+
+  // =========================================================================
+  // ADMINISTRATORS AND ROLE GROUPS ARE KEPT OUT (#2733, rcbj 2026-12-14).
+  //
+  // No client pushes a person who holds a console role in this realm (Admin
+  // Read, Admin Write, Security Administrator, by membership) or is its
+  // bootstrap administrator, nor a group whose membership confers one of
+  // this service's own roles (`roles.roleGroupOf()`: the console's three,
+  // REMOTE_PEPS', XACML_USER's, AUTHZEN_PEPS', PIV_KEY_RECOVERY's and the
+  // SSF and report roles' groups), whatever the scope or `groupMode` says;
+  // and a pushed group leaves its administrator members out (`pushable()`
+  // in `membersInScope()`). ALWAYS, with no setting: an administrator of
+  // one realm made an administrator of another by a provisioning client is
+  // the thing this exists to stop, and the service provider may be one
+  // that has no `scim.protectAdministrators` of its own.
+  //
+  // KEPT OUT IS OUT OF SCOPE, NOT A DEAD LETTER: nothing is sent, and a
+  // resource pushed before — a person who BECOMES an administrator — is
+  // deprovisioned as `deprovision` says, through its link, like a person
+  // who left the scope. The decision is recorded (`keptOut`, one row per
+  // resource the scope would otherwise push), shown on the client's page
+  // and its `/admin-api` answer, and audited ONCE PER CHANGE of it
+  // (`scim-client.kept-out`, `STS-SCIMC-0037`): a membership change queues
+  // the person's row (the account observer), and the row's delivery is
+  // where the decision is made again.
+  // =========================================================================
+
+  /**
+   * Whether a person administers the ambient realm (#2733): `{ reason,
+   * roles }` when they do — `bootstrap-administrator`, `console-role`, or
+   * `not-known` when the roster could not be read, which is treated as
+   * holding (#645's rule) — and null when they do not.
+   *
+   * @param entry - the person's entry object
+   * @returns the decision, or null
+   */
+  administratorOf(entry: Json): Json | null {
+    const { log, directory, realms, consoleRoster } = this.deps;
+    log.debug("Entering ScimClients.administratorOf().");
+    if (!entry) {
+      log.debug("Leaving ScimClients.administratorOf(). No entry.");
+      return null;
+    }
+    let held: string[] = [];
+    try {
+      held = consoleRoster().administers(
+        String(directory().usernameOfEntry(entry) || entry.dn || ''),
+        realms.currentId()) || [];
+    } catch (e) {
+      log.debug("Caught in ScimClients.administratorOf(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving ScimClients.administratorOf(). Not known.");
+      return { reason: 'not-known', roles: [] };
+    }
+    if (!held.length) {
+      log.debug("Leaving ScimClients.administratorOf(). No.");
+      return null;
+    }
+    const answer = {
+      reason: held.indexOf('bootstrap') >= 0 ? 'bootstrap-administrator'
+                                             : 'console-role',
+      roles: held.filter(function (one: string) {
+        return one !== 'bootstrap';
+      })
+    };
+    log.debug("Leaving ScimClients.administratorOf(). " + answer.reason);
+    return answer;
+  }
+
+  // The built-in or native role a group confers in the ambient realm
+  // (#2733), by its cn or DN; '' when none. A register that cannot be read
+  // treats the group as conferring one.
+  private roleGroupOf(group: Json): string {
+    const { log, roleRegister } = this.deps;
+    log.debug("Entering ScimClients.roleGroupOf().");
+    let answer = '';
+    try {
+      const register = roleRegister();
+      answer = register.roleGroupOf(this.groupNameOf(group)) ||
+               register.roleGroupOf(String(group.dn || ''));
+    } catch (e) {
+      log.debug("Caught in ScimClients.roleGroupOf(): " +
+                ((e && e.message) || e));
+      answer = 'not-known';
+    }
+    log.debug("Leaving ScimClients.roleGroupOf(). " + (answer || 'none'));
+    return answer;
+  }
+
+  // Whether a client's scope and group mode would push a group, were it
+  // not a role group: the question that makes a role group KEPT OUT rather
+  // than merely out of scope (#2733).
+  private groupWouldGo(c: Json, group: Json): boolean {
+    const { log, directory } = this.deps;
+    log.debug("Entering ScimClients.groupWouldGo(). " + c.groupMode);
+    const dir = directory();
+    let answer = false;
+    if (c.groupMode === 'all') {
+      answer = true;
+    } else if (c.groupMode === 'selected') {
+      answer = this.namesGroup(c.groups, { dn: group.dn,
+        cn: this.groupNameOf(group) });
+    } else if (c.groupMode === 'member-groups') {
+      answer = (group.members || []).some((member: Json) => {
+        const person = dir.readPerson(member.dn);
+        return !!person && this.inScope(c, person);
+      });
+    }
+    log.debug("Leaving ScimClients.groupWouldGo(). " + answer);
+    return answer;
+  }
+
+  /**
+   * Whether a delivery row's resource is KEPT OUT of a client (#2733), in
+   * the ambient realm: the decision (`{ reason, roles }`), or null. Only a
+   * resource the client's scope would otherwise push is kept out; one
+   * outside it is merely out of scope.
+   *
+   * @param c - the client row
+   * @param type - `User` or `Group`
+   * @param uuid - the entry's entryUUID
+   * @returns the decision, or null
+   */
+  keptOutOf(c: Json, type: string, uuid: string): Json | null {
+    const { log, directory } = this.deps;
+    log.debug("Entering ScimClients.keptOutOf(). " + type);
+    const dir = directory();
+    const stored = dir.entryByUuid(uuid);
+    let answer: Json | null = null;
+    if (stored && type === 'User' && dir.isPersonEntry(stored) &&
+        !this.projectedHere(uuid)) {
+      const entry = dir.readPerson(stored.dn);
+      answer = entry && this.inScope(c, entry)
+        ? this.administratorOf(entry) : null;
+    } else if (stored && type === 'Group' && c.groupMode !== 'none') {
+      const group = dir.readGroupEntry(stored.dn);
+      const role = group ? this.roleGroupOf(group) : '';
+      answer = role && this.groupWouldGo(c, group)
+        ? { reason: 'role-group', roles: [role] } : null;
+    }
+    log.debug("Leaving ScimClients.keptOutOf(). " +
+              (answer ? answer.reason : 'no'));
+    return answer;
+  }
+
+  // The kept-out record of a resource brought in step with a decision, and
+  // its one audit row when the decision CHANGED (#2733). Called only from
+  // the delivery of the resource's own row, so one key has one writer.
+  private noteKeptOut(c: Json, row: Json, decision: Json | null): void {
+    const { log, realms, now, audit } = this.deps;
+    log.debug("Entering ScimClients.noteKeptOut().");
+    const store = this.keptOut.realmMap(realms.currentId());
+    const key = this.rowId(c.identifier, row.type, row.uuid);
+    const held = store.get(key) || null;
+    const name = String(row.name || (held && held.name) || row.uuid);
+    if (!decision) {
+      if (held) {
+        store.delete(key);
+        audit.audit({ action: 'scim-client.kept-out', category: 'admin',
+                      protocol: 'SCIM 2.0', channel: 'internal',
+                      outcome: 'success', target: c.identifier,
+                      summary: row.type + ' ' + name + ' is no longer kept ' +
+                               'out of SCIM client ' + c.identifier + '.',
+                      detail: { client: c.identifier, type: row.type,
+                                uuid: row.uuid, keptOut: false } });
+      }
+      log.debug("Leaving ScimClients.noteKeptOut(). " +
+                (held ? "Released." : "Nothing held."));
+      return;
+    }
+    const roles = (decision.roles || []).slice().sort();
+    if (held && held.reason === decision.reason &&
+        (held.roles || []).join(',') === roles.join(',')) {
+      log.debug("Leaving ScimClients.noteKeptOut(). Unchanged.");
+      return;
+    }
+    store.set(key, { type: row.type, uuid: row.uuid, name: name,
+                     reason: decision.reason, roles: roles,
+                     since: held ? held.since
+                                 : new Date(now()).toISOString() });
+    log.info(errorCodes.tag('STS-SCIMC-0037') + 'scim client "' +
+             c.identifier + '": ' + row.type + ' ' + row.uuid + ' is kept ' +
+             'out (' + decision.reason + ').');
+    audit.audit({ action: 'scim-client.kept-out', category: 'admin',
+                  protocol: 'SCIM 2.0', channel: 'internal',
+                  outcome: 'refused', errorCode: 'STS-SCIMC-0037',
+                  target: c.identifier,
+                  summary: row.type + ' ' + name + ' is kept out of SCIM ' +
+                           'client ' + c.identifier + ': ' +
+                           ScimClients.keptOutWhy(decision.reason, roles) +
+                           '.',
+                  detail: { client: c.identifier, type: row.type,
+                            uuid: row.uuid, keptOut: true,
+                            reason: decision.reason, roles: roles } });
+    log.debug("Leaving ScimClients.noteKeptOut(). Recorded.");
+  }
+
+  // A kept-out decision in English, for the audit row (the page draws its
+  // own, in the reader's language).
+  private static keptOutWhy(reason: string, roles: string[]): string {
+    helpers.log.debug("Entering ScimClients.keptOutWhy().");
+    const list = roles.join(', ');
+    helpers.log.debug("Leaving ScimClients.keptOutWhy().");
+    return reason === 'bootstrap-administrator'
+      ? 'the realm\'s bootstrap administrator'
+      : reason === 'console-role' ? 'holds the console role(s) ' + list
+      : reason === 'role-group' ? 'its members hold the role ' + list
+      : 'whether they administer the realm could not be read';
+  }
+
+  // The kept-out records of a client in the ambient realm, newest first.
+  private keptOutRows(clientId: string, limit: number): Json[] {
+    const { log, realms } = this.deps;
+    log.debug("Entering ScimClients.keptOutRows().");
+    const prefix = clientId + '|';
+    const out: Json[] = [];
+    this.keptOut.realmMap(realms.currentId()).forEach(function (one: Json,
+                                                             key: string) {
+      if (key.indexOf(prefix) === 0 && one) {
+        out.push({ type: String(one.type || ''), uuid: String(one.uuid || ''),
+                   name: String(one.name || ''),
+                   reason: String(one.reason || ''),
+                   roles: (one.roles || []).map(String),
+                   since: String(one.since || '') });
+      }
+    });
+    out.sort(function (a: Json, b: Json) {
+      return b.since.localeCompare(a.since);
+    });
+    log.debug("Leaving ScimClients.keptOutRows(). " + out.length);
+    return out.slice(0, limit);
   }
 
   // A group's name, as the domain model says it is (#1390); '' when the entry
@@ -2669,6 +2925,17 @@ class ScimClients {
       return { ok: true, status: HttpStatus.OK, kind: '', judgement: { ok:
         true } };
     }
+    // KEPT OUT (#2733), decided — and recorded — before the service
+    // provider is asked anything: never pushed, so nothing to do; pushed
+    // before, so on to syncUser() or syncGroup(), which deprovision it.
+    const kept = this.keptOutOf(c, row.type, row.uuid);
+    this.noteKeptOut(c, row, kept);
+    const held = kept ? this.linkOf(c, row.type, row.uuid) : null;
+    if (kept && (!held || !held.remoteId)) {
+      log.debug("Leaving ScimClients.sendInRealm(). Kept out.");
+      return { ok: true, status: HttpStatus.OK, kind: '', judgement: { ok:
+        true } };
+    }
     const disc = await this.discovery(c);
     if (!disc.ok && disc.answer &&
         (['timeout', 'network'].indexOf(disc.answer.kind) >= 0 ||
@@ -3086,7 +3353,10 @@ class ScimClients {
     // THE TRANSFER DECISION (#553 section 2): a refusal is OUT OF SCOPE —
     // not pushed, and deprovisioned through its link if it was.
     const keptOut = entry ? this.transferRefusal(c, row.uuid) : '';
-    const wanted = !!entry && !keptOut && this.inScope(c, entry);
+    // AN ADMINISTRATOR IS KEPT OUT TOO (#2733): out of scope, and so
+    // deprovisioned below if they were pushed before they became one.
+    const wanted = !!entry && !keptOut && this.inScope(c, entry) &&
+                   !this.administratorOf(entry);
     if (!wanted) {
       if (keptOut) {
         const held = this.linkOf(c, 'User', row.uuid);
@@ -3352,7 +3622,8 @@ class ScimClients {
     const { log } = this.deps;
     log.debug("Entering ScimClients.groupDefined(). " + c.groupMode);
     let answer = false;
-    if (!group || c.groupMode === 'none') {
+    if (!group || c.groupMode === 'none' || this.roleGroupOf(group)) {
+      // Never a role group (#2733): see groupInScope().
       answer = false;
     } else if (c.groupMode === 'selected') {
       answer = this.namesGroup(c.groups, { dn: group.dn,
@@ -4032,6 +4303,11 @@ class ScimClients {
           desired['User|' + uuid] = true;
           this.enqueue(c, 'User', uuid, dir.usernameOfEntry(person));
           result.users++;
+        } else if (uuid && (!multi || !this.projectedHere(uuid)) &&
+                   this.inScope(c, person) && this.administratorOf(person)) {
+          // KEPT OUT (#2733): queued so its delivery records the decision
+          // and deprovisions what was pushed — never desired.
+          this.enqueue(c, 'User', uuid, dir.usernameOfEntry(person));
         }
       });
       if (c.groupMode !== 'none') {
@@ -4042,6 +4318,10 @@ class ScimClients {
             this.enqueue(c, 'Group', uuid,
                          this.groupNameOf(group));
             result.groups++;
+          } else if (uuid && this.roleGroupOf(group) &&
+                     this.groupWouldGo(c, group)) {
+            // KEPT OUT (#2733), for the person's reason above.
+            this.enqueue(c, 'Group', uuid, this.groupNameOf(group));
           }
         });
       }
@@ -4284,6 +4564,8 @@ class ScimClients {
         out.client = Object.assign({}, c, {
           queues: this.queuesOf(c.identifier, 200),
           linked: linked,
+          // What the client keeps out, and why (#2733).
+          keptOut: this.keptOutRows(c.identifier, 200),
           discovery: disc ? { ok: disc.ok, patch: disc.patch,
                               filter: disc.filter, maxResults: disc.maxResults,
                               etag: disc.etag, bulk: disc.bulk,
@@ -5100,7 +5382,8 @@ class ScimClients {
     log.debug("Entering ScimClients.purgeClient(). " + clientId);
     const realmId = realms.currentId();
     const prefix = clientId + '|';
-    [this.deliveries, this.links].forEach(function (store: Json) {
+    [this.deliveries, this.links, this.keptOut].forEach(function (store:
+                                                                 Json) {
       const map = store.realmMap(realmId);
       const keys: string[] = [];
       map.forEach(function (value: Json, key: string) {

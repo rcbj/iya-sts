@@ -2063,6 +2063,10 @@
     "en": "91401140d4bddd06",
     "text": "Ein Dead Letter eines ausgehenden SCIM-Clients wurde erneut versucht oder bereinigt"
   },
+  "audit.actions.scim-client.kept-out.label": {
+    "en": "83411133640b37bb",
+    "text": "Ein ausgehender SCIM-Client hat einen Administrator oder eine Rollengruppe ausgeschlossen oder schließt sie nicht mehr aus"
+  },
   "audit.actions.secret-destination.push.label": {
     "en": "184a296748506865",
     "text": "Das Passwort eines Dienstkontos wurde per Push an ein Geheimnisziel übertragen"

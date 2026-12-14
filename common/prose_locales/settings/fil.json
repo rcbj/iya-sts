@@ -6395,22 +6395,6 @@
     "en": "1b2eed0780a5fd9c",
     "text": "Ang SignatureMethod ng bawat enveloped XML signature na ginagawa ng serbisyong ito sa isang SAML 2.0 o SAML 1.1 assertion o response, isang SAML metadata document, ang WS-Federation metadata at isang pinirmahang federated AuthnRequest — at ang SigAlg ng query-string signature ng HTTP Redirect binding. Sumusunod ang digest sa algorithm. Ang mga RSA value ay pumipirma gamit ang RSA XML key ng realm na ito. Ang iba ay nangangailangan ng keys.signerModel = hybrid-groups, at pumipirma gamit ang sariling key ng XML signer group: ang ecdsa-sha256 at ecdsa-sha384 ay ang mga P-256 at P-384 key nito, at ang ml-dsa-44/65/87 at slh-dsa-sha2-128s ay ang mga post-quantum key nito, sa ilalim ng mga DRAFT identifier ng W3C xmldsig-more — BABALA: isang draft, na kakaunting service provider pa ang nagve-verify. Sa realm na walang ganoong key (o bago ito ma-certify), rsa-sha256 ang ipinipirma ng realm sa halip at sinasabi ito nang isang beses (#68). SIRA ang `rsa-sha1` at iniaalok sa parehong dahilan ng rsa-1_5: hinihingi pa rin ito ng mga naka-deploy na service provider at may karapatan ang isang client library na ma-test laban sa kanila. BABALA: DEVELOPMENT MODE LANG ang rsa-sha1 — sa product mode, hindi ito pinapansin kung saan binabasa (rsa-sha256 ang ginagamit, nilo-log nang isang beses, STS-CORE-0106) at tinatanggihan ang pagtatakda nito (STS-CORE-0103)."
   },
-  "wstrust.signatureAlgorithm|label": {
-    "en": "1bb83e5aeff49310",
-    "text": "Algorithm ng XML signature"
-  },
-  "wstrust.signatureAlgorithm|description": {
-    "en": "746f8f38c353da24",
-    "text": "Ang SignatureMethod ng bawat XML signature na ginagawa ng WS-Trust. **Kapag walang laman, ang default, ito ay saml.signatureAlgorithm**, na pumipirma sa bawat XML surface na walang sariling algorithm. Anumang value na tinatanggap ng saml.signatureAlgorithm, na may parehong kailangan, at dalawang hindi nito tinatanggap: ml-dsa-65-es384 at ml-dsa-87-es384, ang mga composite na ML-DSA + ECDSA P-384 ng RFC 10073 (#2696). BABALA: PANSAMANTALA ang kanilang mga XML identifier (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) — sariling identifier ng serbisyong ito hanggang may pamantayang magpangalan ng isa, at magbabago ang mga ito — kaya sa ngayon ang serbisyong ito at ang debugger lamang ang nagve-verify sa mga ito. Pumipirma lamang ang isang composite kung nakalista rin ito sa wstrust.xmlComposites, gamit ang key na hinango ng realm mula sa XML signing key nito at sine-certify sa ilalim ng XML Issuing CA nito sa unang hiling; hangga't wala pa ang certificate na iyon, o kung hindi nakalista ang composite, pumipirma ang surface gamit ang saml.signatureAlgorithm at sinasabi ito nang isang beses (STS-CORE-0190)."
-  },
-  "wstrust.xmlComposites|label": {
-    "en": "fe763b06abb8efb0",
-    "text": "Mga composite na XML algorithm (pansamantala)"
-  },
-  "wstrust.xmlComposites|description": {
-    "en": "95b9bb70a70fb442",
-    "text": "Ang mga composite na algorithm na ginagamit ng WS-Trust (#2696), wala bilang default: ML-DSA-65-ES384 at ML-DSA-87-ES384 (RFC 10073) para pumirma at tumanggap, at ml-kem-768-x25519, ml-kem-768-p256 at ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para mag-encrypt sa isang recipient certificate na may ganoong key at mag-decrypt gamit ang isa. Pinapagana rito para sa WS-Trust at wala nang iba; tinatanggihan ng surface na hindi naglilista nito (STS-KEYS-0296). BABALA: PANSAMANTALA ang bawat XML identifier na ginagamit para sa kanila — sarili ng serbisyong ito, sa namespace ng draft-eastlake-rfc9231bis-xmlsec-uris, hanggang may pamantayang magpangalan ng isa — at magbabago ito. Hindi apektado ng listahang ito ang mga classical at purong post-quantum na algorithm."
-  },
   "saml2.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
     "text": "Algorithm ng XML signature"
@@ -6442,22 +6426,6 @@
   "saml11.xmlComposites|description": {
     "en": "adc978ce2f0afa49",
     "text": "Ang mga composite na algorithm na ginagamit ng SAML 1.1 (#2696), wala bilang default: ML-DSA-65-ES384 at ML-DSA-87-ES384 (RFC 10073) para pumirma at tumanggap, at ml-kem-768-x25519, ml-kem-768-p256 at ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para mag-encrypt sa isang recipient certificate na may ganoong key at mag-decrypt gamit ang isa. Pinapagana rito para sa SAML 1.1 at wala nang iba; tinatanggihan ng surface na hindi naglilista nito (STS-KEYS-0296). BABALA: PANSAMANTALA ang bawat XML identifier na ginagamit para sa kanila — sarili ng serbisyong ito, sa namespace ng draft-eastlake-rfc9231bis-xmlsec-uris, hanggang may pamantayang magpangalan ng isa — at magbabago ito. Hindi apektado ng listahang ito ang mga classical at purong post-quantum na algorithm."
-  },
-  "wsfed.signatureAlgorithm|label": {
-    "en": "1bb83e5aeff49310",
-    "text": "Algorithm ng XML signature"
-  },
-  "wsfed.signatureAlgorithm|description": {
-    "en": "59cc3e0f1f6b83a0",
-    "text": "Ang SignatureMethod ng bawat XML signature na ginagawa ng WS-Federation. **Kapag walang laman, ang default, ito ay saml.signatureAlgorithm**, na pumipirma sa bawat XML surface na walang sariling algorithm. Anumang value na tinatanggap ng saml.signatureAlgorithm, na may parehong kailangan, at dalawang hindi nito tinatanggap: ml-dsa-65-es384 at ml-dsa-87-es384, ang mga composite na ML-DSA + ECDSA P-384 ng RFC 10073 (#2696). BABALA: PANSAMANTALA ang kanilang mga XML identifier (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) — sariling identifier ng serbisyong ito hanggang may pamantayang magpangalan ng isa, at magbabago ang mga ito — kaya sa ngayon ang serbisyong ito at ang debugger lamang ang nagve-verify sa mga ito. Pumipirma lamang ang isang composite kung nakalista rin ito sa wsfed.xmlComposites, gamit ang key na hinango ng realm mula sa XML signing key nito at sine-certify sa ilalim ng XML Issuing CA nito sa unang hiling; hangga't wala pa ang certificate na iyon, o kung hindi nakalista ang composite, pumipirma ang surface gamit ang saml.signatureAlgorithm at sinasabi ito nang isang beses (STS-CORE-0190)."
-  },
-  "wsfed.xmlComposites|label": {
-    "en": "fe763b06abb8efb0",
-    "text": "Mga composite na XML algorithm (pansamantala)"
-  },
-  "wsfed.xmlComposites|description": {
-    "en": "e46faf31f2723a6f",
-    "text": "Ang mga composite na algorithm na ginagamit ng WS-Federation (#2696), wala bilang default: ML-DSA-65-ES384 at ML-DSA-87-ES384 (RFC 10073) para pumirma at tumanggap, at ml-kem-768-x25519, ml-kem-768-p256 at ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para mag-encrypt sa isang recipient certificate na may ganoong key at mag-decrypt gamit ang isa. Pinapagana rito para sa WS-Federation at wala nang iba; tinatanggihan ng surface na hindi naglilista nito (STS-KEYS-0296). BABALA: PANSAMANTALA ang bawat XML identifier na ginagamit para sa kanila — sarili ng serbisyong ito, sa namespace ng draft-eastlake-rfc9231bis-xmlsec-uris, hanggang may pamantayang magpangalan ng isa — at magbabago ito. Hindi apektado ng listahang ito ang mga classical at purong post-quantum na algorithm."
   },
   "saml.canonicalizationAlgorithm|label": {
     "en": "49b168487cb54ffd",
@@ -6843,6 +6811,22 @@
     "en": "79f98702ed5854f4",
     "text": "Ilang SAML 1.1 artifact ang maaaring maghintay na ma-resolve, bawat trust realm. Inaalis muna ang mga expired; ang store na puno pa rin ay TINATANGGIHAN ang susunod na Browser/Artifact sign-in gamit ang isang page (HTTP 503) sa halip na kalimutan ang artifact na hindi pa nare-resolve ng relying party."
   },
+  "wstrust.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "Algorithm ng XML signature"
+  },
+  "wstrust.signatureAlgorithm|description": {
+    "en": "746f8f38c353da24",
+    "text": "Ang SignatureMethod ng bawat XML signature na ginagawa ng WS-Trust. **Kapag walang laman, ang default, ito ay saml.signatureAlgorithm**, na pumipirma sa bawat XML surface na walang sariling algorithm. Anumang value na tinatanggap ng saml.signatureAlgorithm, na may parehong kailangan, at dalawang hindi nito tinatanggap: ml-dsa-65-es384 at ml-dsa-87-es384, ang mga composite na ML-DSA + ECDSA P-384 ng RFC 10073 (#2696). BABALA: PANSAMANTALA ang kanilang mga XML identifier (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) — sariling identifier ng serbisyong ito hanggang may pamantayang magpangalan ng isa, at magbabago ang mga ito — kaya sa ngayon ang serbisyong ito at ang debugger lamang ang nagve-verify sa mga ito. Pumipirma lamang ang isang composite kung nakalista rin ito sa wstrust.xmlComposites, gamit ang key na hinango ng realm mula sa XML signing key nito at sine-certify sa ilalim ng XML Issuing CA nito sa unang hiling; hangga't wala pa ang certificate na iyon, o kung hindi nakalista ang composite, pumipirma ang surface gamit ang saml.signatureAlgorithm at sinasabi ito nang isang beses (STS-CORE-0190)."
+  },
+  "wstrust.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Mga composite na XML algorithm (pansamantala)"
+  },
+  "wstrust.xmlComposites|description": {
+    "en": "95b9bb70a70fb442",
+    "text": "Ang mga composite na algorithm na ginagamit ng WS-Trust (#2696), wala bilang default: ML-DSA-65-ES384 at ML-DSA-87-ES384 (RFC 10073) para pumirma at tumanggap, at ml-kem-768-x25519, ml-kem-768-p256 at ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para mag-encrypt sa isang recipient certificate na may ganoong key at mag-decrypt gamit ang isa. Pinapagana rito para sa WS-Trust at wala nang iba; tinatanggihan ng surface na hindi naglilista nito (STS-KEYS-0296). BABALA: PANSAMANTALA ang bawat XML identifier na ginagamit para sa kanila — sarili ng serbisyong ito, sa namespace ng draft-eastlake-rfc9231bis-xmlsec-uris, hanggang may pamantayang magpangalan ng isa — at magbabago ito. Hindi apektado ng listahang ito ang mga classical at purong post-quantum na algorithm."
+  },
   "wstrust.tokenLifetimeMin|label": {
     "en": "4175ce1d6bae5af4",
     "text": "Tagal ng token (minuto)"
@@ -6986,6 +6970,22 @@
   "wstrust.recipientIgnoresKeyUsage|description": {
     "en": "58e43975d6e28519",
     "text": "Kung maaaring i-encrypt ang isang WS-Trust na tugon sa isang certificate na ang keyUsage ay hindi nagpapahintulot ng keyEncipherment o keyAgreement — kadalasan, ang signing certificate ng kahilingan: digitalSignature lang ang pinapahintulutan ng mga message-signing certificate ng realm na ito. Ang pagsusuring iyon lang ang nilalaktawan; sinusuri pa rin ang bisa, path at revocation ng certificate kung saan sinusuri ito ng paranoid PKI mode. Naka-off bilang default. Ino-override ito ng wstrustRecipientIgnoresKeyUsage ng isang application."
+  },
+  "wsfed.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "Algorithm ng XML signature"
+  },
+  "wsfed.signatureAlgorithm|description": {
+    "en": "59cc3e0f1f6b83a0",
+    "text": "Ang SignatureMethod ng bawat XML signature na ginagawa ng WS-Federation. **Kapag walang laman, ang default, ito ay saml.signatureAlgorithm**, na pumipirma sa bawat XML surface na walang sariling algorithm. Anumang value na tinatanggap ng saml.signatureAlgorithm, na may parehong kailangan, at dalawang hindi nito tinatanggap: ml-dsa-65-es384 at ml-dsa-87-es384, ang mga composite na ML-DSA + ECDSA P-384 ng RFC 10073 (#2696). BABALA: PANSAMANTALA ang kanilang mga XML identifier (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) — sariling identifier ng serbisyong ito hanggang may pamantayang magpangalan ng isa, at magbabago ang mga ito — kaya sa ngayon ang serbisyong ito at ang debugger lamang ang nagve-verify sa mga ito. Pumipirma lamang ang isang composite kung nakalista rin ito sa wsfed.xmlComposites, gamit ang key na hinango ng realm mula sa XML signing key nito at sine-certify sa ilalim ng XML Issuing CA nito sa unang hiling; hangga't wala pa ang certificate na iyon, o kung hindi nakalista ang composite, pumipirma ang surface gamit ang saml.signatureAlgorithm at sinasabi ito nang isang beses (STS-CORE-0190)."
+  },
+  "wsfed.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Mga composite na XML algorithm (pansamantala)"
+  },
+  "wsfed.xmlComposites|description": {
+    "en": "e46faf31f2723a6f",
+    "text": "Ang mga composite na algorithm na ginagamit ng WS-Federation (#2696), wala bilang default: ML-DSA-65-ES384 at ML-DSA-87-ES384 (RFC 10073) para pumirma at tumanggap, at ml-kem-768-x25519, ml-kem-768-p256 at ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para mag-encrypt sa isang recipient certificate na may ganoong key at mag-decrypt gamit ang isa. Pinapagana rito para sa WS-Federation at wala nang iba; tinatanggihan ng surface na hindi naglilista nito (STS-KEYS-0296). BABALA: PANSAMANTALA ang bawat XML identifier na ginagamit para sa kanila — sarili ng serbisyong ito, sa namespace ng draft-eastlake-rfc9231bis-xmlsec-uris, hanggang may pamantayang magpangalan ng isa — at magbabago ito. Hindi apektado ng listahang ito ang mga classical at purong post-quantum na algorithm."
   },
   "wsfed.idpInitiatedSso|label": {
     "en": "c2e1dbfea3f7b82f",
@@ -9214,6 +9214,14 @@
   "scim.inventOnCreate|description": {
     "en": "1ddb11b4d91d1c74",
     "text": "PARA SA DEVELOPMENT MODE LANG, at NAKA-ON doon bilang default: ang taong ginawa ng SCIM client ay binibigyan ng mga inimbentong persona value (cn, sn, givenName, displayName at mail) at ng mga credential-claim attribute na pinipili ng /admin/vc, saanman walang ipinadala ang client — para ma-issue-han ng credential ang na-provision na tao gaya ng isang nag-sign in. Kapag NAKA-OFF, isinusulat ng SCIM create ang eksaktong ipinadala ng client, at ang pagbasa pabalik sa resource ay iyon lang ang ibinabalik, na siyang inaasahan ng provisioning client na nagche-check ng sarili nitong round trip — at ng mga SCIM conformance harness (#206). Walang iniimbento ang product mode anuman ang sinasabi nito."
+  },
+  "scim.protectAdministrators|label": {
+    "en": "eb8201c35b8c5e5f",
+    "text": "Tanggihan ang mga pagsulat ng SCIM sa mga administrator"
+  },
+  "scim.protectAdministrators|description": {
+    "en": "4eb32f124b42b255",
+    "text": "NAKABUKAS bilang default: tinatanggihan ng /scim/v2, mula sa bawat tumatawag — kasama ang isang Security Administrator — ang anumang pagsulat ng isang grupong nagbibigay ng isa sa sariling mga tungkulin ng serbisyong ito sa realm na ito (ang mga grupo ng console na admin.readGroup, admin.writeGroup at admin.securityGroup, ang mga grupong pinangalanan ng roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup at roles.pivKeyRecoveryGroup, at ang mga grupong nakalista sa mga tungkulin ng SSF at ng ulat: isang paglikha, isang paglikha o pagpapalit ng pangalan na tumutukoy sa isa sa mga ito, isang PUT, isang PATCH, isang pagbura, pati sa loob ng isang Bulk) at anumang pagbabago o pagbura ng User ng isang taong may hawak na tungkulin sa console dito o siyang bootstrap administrator ng realm, na may 403 at isang SCIM Error. Hindi nagbabago ang mga pagbasa. Kaya ang isang SCIM client, paano man ito saklawin, ay hindi makagagawa ng sinuman na administrator ng realm na ito o makapagbabago ng isa. NAKASARA, pinapayagan ang mga pagsulat na iyon gaya ng bago ang 1.2.0, at ang grupo ng Security Administrator at ang mga may hawak nito ay nangangailangan pa rin ng tumatawag na may SECURITY_ADMIN."
   },
   "scim.authRealm|label": {
     "en": "0661730984d82204",

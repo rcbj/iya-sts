@@ -6395,22 +6395,6 @@
     "en": "1b2eed0780a5fd9c",
     "text": "本服务对 SAML 2.0 或 SAML 1.1 断言或响应、SAML 元数据文档、WS-Federation 元数据以及签名的联合 AuthnRequest 所做的每个封装型 XML 签名的 SignatureMethod——也是 HTTP Redirect 绑定查询字符串签名的 SigAlg。摘要算法随签名算法而定。RSA 值使用此领域的 RSA XML 密钥签名。其余值需要 keys.signerModel = hybrid-groups，并使用 XML 签名者组自己的密钥签名：ecdsa-sha256 和 ecdsa-sha384 使用其 P-256 和 P-384 密钥，ml-dsa-44/65/87 和 slh-dsa-sha2-128s 使用其后量子密钥，采用 W3C xmldsig-more 草案标识符——警告：这是草案，目前很少有服务提供方能验证。在没有该密钥的领域中（或在其获得认证之前），领域会改用 rsa-sha256 签名，并说明一次（#68）。`rsa-sha1` 已被攻破，提供它的理由与 rsa-1_5 相同：已部署的服务提供方仍要求使用它，而客户端库有权针对它们进行测试。警告：rsa-sha1 仅限开发模式——在产品模式下，读取它的地方会忽略它（改用 rsa-sha256，记录一次日志，STS-CORE-0106），设置它会被拒绝（STS-CORE-0103）。"
   },
-  "wstrust.signatureAlgorithm|label": {
-    "en": "1bb83e5aeff49310",
-    "text": "XML 签名算法"
-  },
-  "wstrust.signatureAlgorithm|description": {
-    "en": "746f8f38c353da24",
-    "text": "WS-Trust 生成的每个 XML 签名的 SignatureMethod。**为空（默认）表示使用 saml.signatureAlgorithm**，它为每个没有自己算法的 XML 接口签名。可取 saml.signatureAlgorithm 接受的任意值（要求相同），另外还有它不接受的两个值：ml-dsa-65-es384 和 ml-dsa-87-es384，即 RFC 10073 的 ML-DSA + ECDSA P-384 组合算法（#2696）。警告：它们的 XML 标识符（http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384、http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384）是临时的——在某项标准命名之前属于本服务自有，并且将会更改——因此目前只有本服务和调试器能验证它们。组合算法只有在 wstrust.xmlComposites 也列出它时才会签名，所用密钥由领域从其 XML 签名密钥派生，并在首次请求时由其 XML 签发 CA 签发证书；在该证书存在之前，或组合算法未列出时，该接口使用 saml.signatureAlgorithm 签名并提示一次（STS-CORE-0190）。"
-  },
-  "wstrust.xmlComposites|label": {
-    "en": "fe763b06abb8efb0",
-    "text": "组合 XML 算法（临时）"
-  },
-  "wstrust.xmlComposites|description": {
-    "en": "95b9bb70a70fb442",
-    "text": "WS-Trust 使用的组合算法（#2696），默认不启用：ML-DSA-65-ES384 和 ML-DSA-87-ES384（RFC 10073）用于签名和接受签名；ml-kem-768-x25519、ml-kem-768-p256 和 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用于向持有该密钥的接收方证书加密，以及用该密钥解密。此处仅为 WS-Trust 启用，其他地方不启用；未列出某算法的接口会拒绝它（STS-KEYS-0296）。警告：它们所使用的每个 XML 标识符都是临时的——在某项标准命名之前属于本服务自有，位于 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空间中——并且将会更改。经典算法和纯后量子算法不受此列表影响。"
-  },
   "saml2.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
     "text": "XML 签名算法"
@@ -6442,22 +6426,6 @@
   "saml11.xmlComposites|description": {
     "en": "adc978ce2f0afa49",
     "text": "SAML 1.1 使用的组合算法（#2696），默认不启用：ML-DSA-65-ES384 和 ML-DSA-87-ES384（RFC 10073）用于签名和接受签名；ml-kem-768-x25519、ml-kem-768-p256 和 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用于向持有该密钥的接收方证书加密，以及用该密钥解密。此处仅为 SAML 1.1 启用，其他地方不启用；未列出某算法的接口会拒绝它（STS-KEYS-0296）。警告：它们所使用的每个 XML 标识符都是临时的——在某项标准命名之前属于本服务自有，位于 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空间中——并且将会更改。经典算法和纯后量子算法不受此列表影响。"
-  },
-  "wsfed.signatureAlgorithm|label": {
-    "en": "1bb83e5aeff49310",
-    "text": "XML 签名算法"
-  },
-  "wsfed.signatureAlgorithm|description": {
-    "en": "59cc3e0f1f6b83a0",
-    "text": "WS-Federation 生成的每个 XML 签名的 SignatureMethod。**为空（默认）表示使用 saml.signatureAlgorithm**，它为每个没有自己算法的 XML 接口签名。可取 saml.signatureAlgorithm 接受的任意值（要求相同），另外还有它不接受的两个值：ml-dsa-65-es384 和 ml-dsa-87-es384，即 RFC 10073 的 ML-DSA + ECDSA P-384 组合算法（#2696）。警告：它们的 XML 标识符（http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384、http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384）是临时的——在某项标准命名之前属于本服务自有，并且将会更改——因此目前只有本服务和调试器能验证它们。组合算法只有在 wsfed.xmlComposites 也列出它时才会签名，所用密钥由领域从其 XML 签名密钥派生，并在首次请求时由其 XML 签发 CA 签发证书；在该证书存在之前，或组合算法未列出时，该接口使用 saml.signatureAlgorithm 签名并提示一次（STS-CORE-0190）。"
-  },
-  "wsfed.xmlComposites|label": {
-    "en": "fe763b06abb8efb0",
-    "text": "组合 XML 算法（临时）"
-  },
-  "wsfed.xmlComposites|description": {
-    "en": "e46faf31f2723a6f",
-    "text": "WS-Federation 使用的组合算法（#2696），默认不启用：ML-DSA-65-ES384 和 ML-DSA-87-ES384（RFC 10073）用于签名和接受签名；ml-kem-768-x25519、ml-kem-768-p256 和 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用于向持有该密钥的接收方证书加密，以及用该密钥解密。此处仅为 WS-Federation 启用，其他地方不启用；未列出某算法的接口会拒绝它（STS-KEYS-0296）。警告：它们所使用的每个 XML 标识符都是临时的——在某项标准命名之前属于本服务自有，位于 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空间中——并且将会更改。经典算法和纯后量子算法不受此列表影响。"
   },
   "saml.canonicalizationAlgorithm|label": {
     "en": "49b168487cb54ffd",
@@ -6843,6 +6811,22 @@
     "en": "79f98702ed5854f4",
     "text": "每个信任领域中可以等待解析的 SAML 1.1 工件数量。先清除已过期的工件；仍然满的存储会以一个页面（HTTP 503）拒绝下一次 Browser/Artifact 登录，而不会遗忘依赖方尚未解析的工件。"
   },
+  "wstrust.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML 签名算法"
+  },
+  "wstrust.signatureAlgorithm|description": {
+    "en": "746f8f38c353da24",
+    "text": "WS-Trust 生成的每个 XML 签名的 SignatureMethod。**为空（默认）表示使用 saml.signatureAlgorithm**，它为每个没有自己算法的 XML 接口签名。可取 saml.signatureAlgorithm 接受的任意值（要求相同），另外还有它不接受的两个值：ml-dsa-65-es384 和 ml-dsa-87-es384，即 RFC 10073 的 ML-DSA + ECDSA P-384 组合算法（#2696）。警告：它们的 XML 标识符（http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384、http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384）是临时的——在某项标准命名之前属于本服务自有，并且将会更改——因此目前只有本服务和调试器能验证它们。组合算法只有在 wstrust.xmlComposites 也列出它时才会签名，所用密钥由领域从其 XML 签名密钥派生，并在首次请求时由其 XML 签发 CA 签发证书；在该证书存在之前，或组合算法未列出时，该接口使用 saml.signatureAlgorithm 签名并提示一次（STS-CORE-0190）。"
+  },
+  "wstrust.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "组合 XML 算法（临时）"
+  },
+  "wstrust.xmlComposites|description": {
+    "en": "95b9bb70a70fb442",
+    "text": "WS-Trust 使用的组合算法（#2696），默认不启用：ML-DSA-65-ES384 和 ML-DSA-87-ES384（RFC 10073）用于签名和接受签名；ml-kem-768-x25519、ml-kem-768-p256 和 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用于向持有该密钥的接收方证书加密，以及用该密钥解密。此处仅为 WS-Trust 启用，其他地方不启用；未列出某算法的接口会拒绝它（STS-KEYS-0296）。警告：它们所使用的每个 XML 标识符都是临时的——在某项标准命名之前属于本服务自有，位于 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空间中——并且将会更改。经典算法和纯后量子算法不受此列表影响。"
+  },
   "wstrust.tokenLifetimeMin|label": {
     "en": "4175ce1d6bae5af4",
     "text": "令牌有效期（分钟）"
@@ -6986,6 +6970,22 @@
   "wstrust.recipientIgnoresKeyUsage|description": {
     "en": "58e43975d6e28519",
     "text": "是否可以将 WS-Trust 响应加密给 keyUsage 既不允许 keyEncipherment 也不允许 keyAgreement 的证书——通常是请求的签名证书：本领域的消息签名证书只允许 digitalSignature。只跳过这一项检查；在偏执 PKI 模式检查的地方，仍会检查证书的有效期、路径和吊销状态。默认关闭。应用程序的 wstrustRecipientIgnoresKeyUsage 会覆盖此设置。"
+  },
+  "wsfed.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML 签名算法"
+  },
+  "wsfed.signatureAlgorithm|description": {
+    "en": "59cc3e0f1f6b83a0",
+    "text": "WS-Federation 生成的每个 XML 签名的 SignatureMethod。**为空（默认）表示使用 saml.signatureAlgorithm**，它为每个没有自己算法的 XML 接口签名。可取 saml.signatureAlgorithm 接受的任意值（要求相同），另外还有它不接受的两个值：ml-dsa-65-es384 和 ml-dsa-87-es384，即 RFC 10073 的 ML-DSA + ECDSA P-384 组合算法（#2696）。警告：它们的 XML 标识符（http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384、http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384）是临时的——在某项标准命名之前属于本服务自有，并且将会更改——因此目前只有本服务和调试器能验证它们。组合算法只有在 wsfed.xmlComposites 也列出它时才会签名，所用密钥由领域从其 XML 签名密钥派生，并在首次请求时由其 XML 签发 CA 签发证书；在该证书存在之前，或组合算法未列出时，该接口使用 saml.signatureAlgorithm 签名并提示一次（STS-CORE-0190）。"
+  },
+  "wsfed.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "组合 XML 算法（临时）"
+  },
+  "wsfed.xmlComposites|description": {
+    "en": "e46faf31f2723a6f",
+    "text": "WS-Federation 使用的组合算法（#2696），默认不启用：ML-DSA-65-ES384 和 ML-DSA-87-ES384（RFC 10073）用于签名和接受签名；ml-kem-768-x25519、ml-kem-768-p256 和 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用于向持有该密钥的接收方证书加密，以及用该密钥解密。此处仅为 WS-Federation 启用，其他地方不启用；未列出某算法的接口会拒绝它（STS-KEYS-0296）。警告：它们所使用的每个 XML 标识符都是临时的——在某项标准命名之前属于本服务自有，位于 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空间中——并且将会更改。经典算法和纯后量子算法不受此列表影响。"
   },
   "wsfed.idpInitiatedSso|label": {
     "en": "c2e1dbfea3f7b82f",
@@ -9214,6 +9214,14 @@
   "scim.inventOnCreate|description": {
     "en": "1ddb11b4d91d1c74",
     "text": "仅限开发模式，且在开发模式下默认开启：SCIM 客户端创建的人员，在客户端未发送相应值的地方，会被赋予虚构的角色值（cn、sn、givenName、displayName 和 mail）以及 /admin/vc 所选的凭证声明属性——使被预配的人员能像已登录的人员一样被签发凭证。关闭时，SCIM 创建只写入客户端发送的内容，读回资源也只返回这些内容，这正是检查自身往返的预配客户端——以及 SCIM 一致性测试工具（#206）——所期望的。无论此项如何，产品模式都不虚构任何内容。"
+  },
+  "scim.protectAdministrators|label": {
+    "en": "eb8201c35b8c5e5f",
+    "text": "拒绝针对管理员的 SCIM 写入"
+  },
+  "scim.protectAdministrators|description": {
+    "en": "4eb32f124b42b255",
+    "text": "默认开启：/scim/v2 拒绝任何调用方——包括 Security Administrator——对在本领域中授予本服务自有角色之一的组的任何写入（控制台的 admin.readGroup、admin.writeGroup 和 admin.securityGroup，由 roles.remotePepGroup、roles.xacmlUserGroup、roles.authzenPepGroup 和 roles.pivKeyRecoveryGroup 指定的组，以及 SSF 和报表角色所列的组：创建、指向其中之一的创建或重命名、PUT、PATCH、删除，Bulk 中亦然），以及对在此持有控制台角色或身为该领域引导管理员之人的 User 的任何更改或删除，返回 403 和 SCIM Error。读取不变。因此，无论 SCIM 客户端的范围如何，都无法让任何人成为本领域的管理员或更改管理员。关闭时，这些写入按 1.2.0 之前的方式允许，而 Security Administrator 的组及其持有者仍需要持有 SECURITY_ADMIN 的调用方。"
   },
   "scim.authRealm|label": {
     "en": "0661730984d82204",

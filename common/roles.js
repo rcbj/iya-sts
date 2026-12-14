@@ -259,6 +259,8 @@ const BUILT_IN = [
   // per pair: a reader asking "which built-in role authorizes this
   // permission" reads the same rows it did.
   { name: 'REMOTE_PEPS', permissions: ['xacml:pep-audit', 'xacml:pep'],
+    // The group it is held through (#2733: kept out of SCIM).
+    groupOf: remotePepGroupName,
     what: 'A remote XACML Policy Enforcement Point: whoever is a member of ' +
           'the group named by `roles.remotePepGroup` (default ' +
           '"remote-peps"). It is what `/xacml/pep/register`, ' +
@@ -319,6 +321,8 @@ const BUILT_IN = [
   // the two-register split in this file exists to prevent.
   // -------------------------------------------------------------------------
   { name: 'XACML_USER',
+    // The group it is held through (#2733: kept out of SCIM).
+    groupOf: xacmlUserGroupName,
     what: 'A caller of the XACML surface proper: whoever is a member of the ' +
           'group named by `roles.xacmlUserGroup` (default "xacml-users"). ' +
           'It is what `GET /xacml`, `POST /xacml/pdp` and ' +
@@ -360,6 +364,8 @@ const BUILT_IN = [
   // groups whose `member` names the application's own entry.
   // -------------------------------------------------------------------------
   { name: 'AUTHZEN_PEPS',
+    // The group it is held through (#2733: kept out of SCIM).
+    groupOf: authzenPepGroupName,
     what: 'An AuthZEN Policy Enforcement Point: whoever is a member of the ' +
           'group named by `roles.authzenPepGroup` (default ' +
           '"authzen-peps") — a person, a service account, or an ' +
@@ -395,6 +401,8 @@ const BUILT_IN = [
   // and this is the second question the policy asks of it.
   // -------------------------------------------------------------------------
   { name: 'PIV_KEY_RECOVERY',
+    // The group it is held through (#2733: kept out of SCIM).
+    groupOf: pivKeyRecoveryGroupName,
     what: 'A recoverer of escrowed PIV key-management keys: whoever is a ' +
           'member of the group named by `roles.pivKeyRecoveryGroup` ' +
           '(default "piv-key-recovery"). It is what recovering another ' +
@@ -2666,6 +2674,79 @@ function renameOwner(from, to) {
   return changed;
 }
 
+// ---------------------------------------------------------------------------
+// THE GROUPS THAT CONFER A BUILT-IN OR NATIVE ROLE (#2733, 2026-12-14).
+//
+// SCIM replicates neither way any group whose membership IS a grant of one
+// of this service's own roles: the console's three (from the console
+// roster's settings), the group each group-held built-in is held through
+// (`groupOf` on its row: REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS,
+// PIV_KEY_RECOVERY, from their settings), and the groups each other native
+// role lists (SSF_READ, SSF_MANAGE, REPORT_USE, REPORT_ADMIN — as stored
+// on the role's entry, and its seeded names while the entry cannot be read).
+// ONE SOURCE, these tables: a role added to them is kept out with no second
+// list to remember. An operator's own roles (an application's `role@app`)
+// are not here: provisioning those groups is what SCIM is for.
+// ---------------------------------------------------------------------------
+/**
+ * Answers which built-in or native role a group confers, in the ambient
+ * realm, by its cn (a DN is read as its first RDN's value).
+ *
+ * @param name - the group's cn or DN
+ * @returns the role's name, or '' when the group confers none of them
+ */
+function roleGroupOf(name) {
+  log.debug('Entering roleGroupOf().');
+  let text = String(name == null ? '' : name).trim();
+  if (text.indexOf('=') >= 0) {
+    const rdn = text.split(',')[0] || '';
+    text = rdn.slice(rdn.indexOf('=') + 1).trim();
+  }
+  const wanted = text.toLowerCase();
+  if (!wanted) {
+    log.debug('Leaving roleGroupOf(). No name.');
+    return '';
+  }
+  const named = function (group) {
+    return String(group || '').trim().toLowerCase() === wanted;
+  };
+  let answer = '';
+  BUILT_IN.forEach(function (row) {
+    if (!answer && typeof row.groupOf === 'function' && named(row.groupOf())) {
+      answer = row.name;
+    }
+  });
+  // ADMIN_READ is conferred by the write and security groups too (they
+  // imply it), so the group's own role is the matching row with the
+  // FEWEST groups: admin-write is ADMIN_WRITE, not ADMIN_READ.
+  let narrowest = answer ? -1 : Infinity;
+  CONSOLE_ROLES.forEach(function (row) {
+    const groups = consoleRoleGroups(row);
+    if (groups.some(named) && groups.length < narrowest) {
+      narrowest = groups.length;
+      answer = row.name;
+    }
+  });
+  if (!answer) {
+    // The stored groups of the native roles, read once for the lot.
+    const stored = {};
+    all().forEach(function (role) {
+      if (isNativeRole(role.name)) {
+        stored[role.name] = role.groups || [];
+      }
+    });
+    NATIVE_ROLES.forEach(function (row) {
+      if (!answer && !consoleRoleFor(row.name) &&
+          (stored[row.name] || []).concat(row.seedGroups || [])
+            .some(named)) {
+        answer = row.name;
+      }
+    });
+  }
+  log.debug('Leaving roleGroupOf(). ' + (answer || 'none'));
+  return answer;
+}
+
 // The three member lists a role row carries.
 const MEMBER_FIELDS = ['users', 'groups', 'applications'];
 
@@ -2725,6 +2806,8 @@ module.exports = {
   forgetOwner: forgetOwner,
   renameOwner: renameOwner,
   rolesOf: rolesOf,
+  // #2733: a group that confers a built-in or native role.
+  roleGroupOf: roleGroupOf,
   claimFor: claimFor,
   rolesInClaims: rolesInClaims,
   // #543: the roles namespace's routes and English.
