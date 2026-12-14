@@ -6156,7 +6156,7 @@
     "text": "Préinstaller la console et cette API comme applications"
   },
   "applications.seedInternal|description": {
-    "en": "0dcb321977df8ef6",
+    "en": "a6c2ec36f4359f6b",
     "text": "Crée des entrées d’application pour les surfaces propres à ce service au démarrage, sous ou=applications avec tout le reste : la CONSOLE D’ADMINISTRATION sur /admin, le PORTAIL UTILISATEUR sur /portal, l’application de RAPPORTS sur /report, l’API DE RAPPORTS sur /report-api, l’API DE GESTION sur /admin-api et — tant qu’il est embarqué — les deux clients du débogueur de protocoles. Elles sont semées comme des enregistrements RFC 7591 COMPLETS plutôt que comme des libellés : la console et le portail comme parties de confiance OpenID Connect confidentielles sur le flux de code d’autorisation, cette API comme client OAuth confidentiel sur client_credentials, chacun avec un secret — ce sont donc des clients que l’on peut exercer plutôt que des lignes sur une page. La console et le portail OUVRENT LA SESSION par leurs entrées (/admin/callback et /portal/callback) : désactiver ceci, ou en supprimer une, laisse cette surface incapable de connecter qui que ce soit tant qu’une entrée n’existe pas de nouveau. Ce conteneur est le registre — un ldapmodify dessus est un changement de configuration. ACTIVÉ par défaut. Semées seulement là où l’identifiant est libre : un opérateur qui en a supprimé une la voit rester supprimée jusqu’au prochain redémarrage."
   },
   "applications.seedInternal|restartReason": {

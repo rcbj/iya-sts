@@ -6156,7 +6156,7 @@
     "text": "将控制台和此 API 预置为应用"
   },
   "applications.seedInternal|description": {
-    "en": "0dcb321977df8ef6",
+    "en": "a6c2ec36f4359f6b",
     "text": "在启动时为本服务自己的界面创建应用程序条目，与其他条目一起位于 ou=applications 之下：位于 /admin 的管理控制台、位于 /portal 的用户门户、位于 /report 的报表应用程序、位于 /report-api 的报表 API、位于 /admin-api 的管理 API，以及——在内嵌时——协议调试器的两个客户端。它们以完整的 RFC 7591 注册而不是标签的形式写入种子：控制台和门户是使用授权码授权的机密 OpenID Connect 依赖方，此 API 是使用 client_credentials 的机密 OAuth 客户端，每个都带有密钥——因此它们是可以实际操作的客户端，而不是页面上的行。控制台和门户通过各自的条目登录（/admin/callback 和 /portal/callback），因此关闭此项或删除其中一个，会使该界面无法让任何人登录，直到条目重新存在。此容器就是注册表——对它执行 ldapmodify 就是一次配置变更。默认开启。仅当标识符空闲时才写入种子，因此运维人员删除的条目会一直保持删除，直到下次重启。"
   },
   "applications.seedInternal|restartReason": {

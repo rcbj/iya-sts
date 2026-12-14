@@ -5508,9 +5508,10 @@ with `Cannot find module` naming a file the operator never mentioned.
    `ldap_server.js` IMMEDIATELY AFTER `setDirectory()` — the earliest moment
    there is a container, and the reason it cannot live in that file's `seed()`,
    which builds the tree and does not know this schema. It is seeded ONLY WHERE
-   THE IDENTIFIER IS FREE (`spiffe_registry.js`'s rule: an operator who deleted
-   one meant it). And `applications.seedInternal` turns it off, restart-only
-   because this runs once at require time.
+   THE IDENTIFIER IS FREE, so an entry that is already there — an operator's
+   edit of its redirect URIs, secret or scopes — is left as it is. And
+   `applications.seedInternal` turns seeding off. It does not make the names
+   deletable. It is restart-only because this runs once at require time.
 
    **THERE ARE THREE OF THEM SINCE 2026-09-06, AND TWO OF THEM ARE NOW
    LOAD-BEARING RATHER THAN DESCRIPTIVE.** `sts-user-portal` joined the pair,
@@ -5526,10 +5527,15 @@ with `Cannot find module` naming a file the operator never mentioned.
 
    Four consequences worth knowing before editing one of these rows:
 
-   * **DELETING ONE TAKES ITS SURFACE OFFLINE UNTIL A RESTART**, with a refusal
-     that names the entry rather than a redirect into a flow that cannot
-     complete. That is the seeding rule (*an operator who deleted one meant
-     it*) finally having an observable consequence.
+   * **DELETING ONE IS REFUSED (STS-REG-0380, #1393).** Forgetting it through
+     the console or the management API, deleting or renaming its directory
+     entry, or taking `appIdentifier` off the entry, would take the surface
+     it names offline. Redirect URIs, the secret, scopes and the other
+     attributes can still be changed, and withdrawing its dynamic
+     registration leaves the entry. An entry that is not there — seeding
+     was off, or a directory restored from before it was seeded — is still
+     the absence the flow refuses. `sts-debugger-api` is not one of these;
+     a start still removes a seeded copy of that retired name.
    * **`realmScope` decides where each is seeded**, and each answer is argued
      on its own row. All three are in EVERY realm by now: the portal's because
      `/portal` reads the ambient realm's session; the console's since

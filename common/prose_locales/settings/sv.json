@@ -6156,7 +6156,7 @@
     "text": "Förinstallera konsolen och detta API som applikationer"
   },
   "applications.seedInternal|description": {
-    "en": "0dcb321977df8ef6",
+    "en": "a6c2ec36f4359f6b",
     "text": "Skapa applikationsposter för den här tjänstens egna ytor när den startar, under ou=applications tillsammans med allt annat: ADMINKONSOLEN på /admin, ANVÄNDARPORTALEN på /portal, RAPPORTAPPLIKATIONEN på /report, RAPPORT-API:T på /report-api, HANTERINGS-API:T på /admin-api och — medan den är inbäddad — felsökarens två klienter. De seedas som FULLSTÄNDIGA RFC 7591-registreringar och inte som etiketter: konsolen och portalen som konfidentiella OpenID Connect-förlitande parter med authorization code-flödet, det här API:t som en konfidentiell OAuth-klient med client_credentials, var och en med en hemlighet — så de är klienter som kan prövas och inte rader på en sida. Konsolen och portalen LOGGAR IN GENOM sina poster (/admin/callback och /portal/callback), så att stänga av detta, eller ta bort en, lämnar ytan oförmögen att logga in någon tills en post finns igen. Den här containern är registret — en ldapmodify av den är en konfigurationsändring. PÅ som standard. Seedas bara där identifieraren är ledig, så en operatör som tog bort en får den att förbli borttagen till nästa omstart."
   },
   "applications.seedInternal|restartReason": {

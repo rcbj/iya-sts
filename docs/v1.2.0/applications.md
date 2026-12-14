@@ -482,15 +482,22 @@ The `sts-admin-console` entry is the client the console signs in *as*; it does
 not make anybody an administrator. The [console roles](admin-console.md#who-may-use-the-console)
 decide that.
 
-**They are seeded only where the identifier is free.** An operator who
-deleted one meant it, and re-creating it would make the delete appear not to
-work. Deleting one of these entries **takes the surface it names offline**. In
-the default `memory` persistence mode nothing is written down, so the next start
-seeds them again, with new secrets; with a store on, the directory that was
-written down replaces the seeded one, so a deletion survives the restart.
-`applications.seedInternal` turns seeding off, and takes effect at the next
-start. The management API's default-realm secret is pinned by
-`adminApi.clientSecret` where that is set.
+**They are seeded only where the identifier is free,** so an entry that is
+already there is left as it is and an edit of it survives a restart.
+**The entry cannot be deleted.** Forgetting one through the console or
+`POST /admin-api/applications/forget`, deleting or renaming its directory
+entry, or removing its `appIdentifier`, is refused (STS-REG-0380). Redirect
+URIs, the secret, scopes and the other attributes can still be changed, and
+withdrawing its dynamic registration leaves the entry. In the default
+`memory` persistence mode nothing is written down, so the next start seeds
+an identifier that is free again; with a store on, the directory that was
+written down replaces the seeded one, so an edit of an existing entry
+survives the restart. `applications.seedInternal` turns seeding off, and
+takes effect at the next start. It does not make the names deletable. A
+name that was never seeded is still "no such application". The management
+API's default-realm secret is pinned by `adminApi.clientSecret` where that
+is set. `sts-debugger-api` is not one of these: a start still removes a
+seeded copy of that retired name.
 
 ### The schema, and what "schema" means here
 
@@ -656,7 +663,8 @@ two routes, each visible to the other immediately.
 * **`revoke-registration`** keeps the entry and its history, and takes away
   only the registration, the secret and the registration access token.
 * **`forget` is the one operation that loses a fact**, which is why it is
-  separate from `revoke-registration`.
+  separate from `revoke-registration`, and it refuses a seeded application
+  of this service (STS-REG-0380).
 * **WS-Trust decryption key pair** (`issue-wstrust-decryption-key`,
   `upload-wstrust-decryption-key`, `remove-wstrust-decryption-key`, #1668)
   is on the **Credentials** tab of a WS-Trust relying party, and of any
@@ -1558,7 +1566,7 @@ The live source for every setting is its console page and
 | Setting | Environment variable | Default | Runtime? | What it does |
 |---|---|---|---|---|
 | `applications.max` | `STS_APPLICATIONS_MAX` | `500` | yes | How many entries may live under `ou=applications`. Past it a new application is refused and warned about rather than an old one evicted; separate from `ldap.maxEntries`. |
-| `applications.seedInternal` | `STS_APPLICATIONS_SEED_INTERNAL` | `true` | no | Seed this service's own surfaces (console, portal, reports, its APIs as resources, and the debugger's client) as applications at startup. |
+| `applications.seedInternal` | `STS_APPLICATIONS_SEED_INTERNAL` | `true` | no | Seed this service's own surfaces (console, portal, reports, its APIs as resources, and the debugger's client) as applications at startup. Deleting one is refused. |
 | `portal.applicationScanLimit` | `STS_PORTAL_APPLICATION_SCAN_LIMIT` | `1000` | yes | How many registry entries `/portal/applications` asks the issuance policy about for one person before it stops. |
 | `global.corsOrigins` | `STS_CORS_ORIGINS` | empty | yes | Origins CORS treats as this deployment's own, beside its listen addresses, `global.publicBaseUrl` and the embedded debugger. A value that is not an origin is ignored and logged. |
 | `oauth2.softwareStatementRequireTrustedIssuer` | `STS_OAUTH2_SOFTWARE_STATEMENT_REQUIRE_TRUSTED_ISSUER` | `true` | yes | Refuse a software statement whose issuer nothing in the realm trusts (`unapproved_software_statement`). Off, it is accepted unverified and its claims lose to the JSON. |

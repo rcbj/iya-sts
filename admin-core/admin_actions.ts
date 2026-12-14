@@ -9695,6 +9695,9 @@ class AdminActions {
     }
 
     if (action === 'forget') {
+      // A seeded application is refused by deleteApplication as
+      // STS-REG-0380 (#1393). refusedBy keeps that code; STS-ADMIN-0535
+      // is only the fallback when the owner marked nothing.
       const result = applications.deleteApplication(identifier);
       log.debug("Leaving AdminActions.applicationsAction(). forget " +
                 (result.ok ? 'ok' : 'refused') + ".");
