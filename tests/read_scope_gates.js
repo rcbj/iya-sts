@@ -42,6 +42,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'read_scope_gates',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -104,7 +105,7 @@ function childMain() {
       String(r.text || '').slice(0, 240);
   }
   function names(r, scope) {
-    return r.status === 403 &&
+    return r.status === HttpStatus.FORBIDDEN &&
       /error="insufficient_scope"/.test(r.challenge) &&
       r.challenge.indexOf('scope="' + scope + '"') >= 0;
   }
@@ -157,10 +158,11 @@ function childMain() {
     const readerBroad = await mint(CONSOLE, '/admin-api',
       'openid admin:read admin:write admin:console', READER);
     let r = await call(port, 'GET', '/admin-api/users', read);
-    note(r.status === 200, '1a. a console read token reads', brief(r));
+    note(r.status === HttpStatus.OK, '1a. a console read token reads',
+         brief(r));
     r = await call(port, 'GET', '/admin-api/me', read);
     const me = r.json || {};
-    note(r.status === 200 && me.write === false &&
+    note(r.status === HttpStatus.OK && me.write === false &&
          Array.isArray(me.holds) && me.holds.indexOf('ADMIN_WRITE') >= 0,
          '1b. /me: the read token does not write, and holds names ' +
          'ADMIN_WRITE, which a second authorization could add', brief(r));
@@ -171,11 +173,13 @@ function childMain() {
          '1c. the read token\'s write: 403, the body unchanged, and a DPoP ' +
          'insufficient_scope challenge naming admin:write', brief(r));
     r = await call(port, 'POST', WRITE, broad, { user: READER });
-    note(r.status !== 403 && r.status !== 401,
+    note(r.status !== HttpStatus.FORBIDDEN && r
+      .status !== HttpStatus.UNAUTHORIZED,
          '1d. an admin:write token of before writes as it always did',
          brief(r));
     r = await call(port, 'POST', WRITE, readerBroad, { user: WRITER });
-    note(r.status === 403 && !/insufficient_scope/.test(r.challenge),
+    note(r.status === HttpStatus.FORBIDDEN && !/insufficient_scope/.test(r
+      .challenge),
          '1e. a subject without the role is told no scope: a second ' +
          'authorization could not mend it', brief(r));
     r = await call(port, 'POST', '/admin-api/rbac/grant', broad,
@@ -185,18 +189,18 @@ function childMain() {
          'admin:security', brief(r));
     // 1g. The views a write control is drawn from (#2200).
     r = await call(port, 'GET', '/admin-api/logout?user=' + READER, read);
-    note(r.status === 200 && r.json && r.json.canWrite === true,
+    note(r.status === HttpStatus.OK && r.json && r.json.canWrite === true,
          '1g. on a read token, an Admin Write holder\'s /admin-api/logout ' +
          'answers canWrite: the end-session controls are drawn', brief(r));
     r = await call(port, 'GET', '/admin-api/rbac', read);
-    note(r.status === 200 && r.json && r.json.you &&
+    note(r.status === HttpStatus.OK && r.json && r.json.you &&
          r.json.you.write === true,
          '1g. and /admin-api/rbac says the holder may write', brief(r));
     const readerRead = await mint(CONSOLE, '/admin-api',
                                   'openid admin:read admin:console', READER);
     r = await call(port, 'GET', '/admin-api/logout?user=' + WRITER,
                    readerRead);
-    note(r.status === 200 && r.json && r.json.canWrite === false,
+    note(r.status === HttpStatus.OK && r.json && r.json.canWrite === false,
          '1g. a reader, who holds no Admin Write, is drawn none', brief(r));
     r = await call(port, 'POST', '/admin-api/logout/end', read,
                    { user: READER });
@@ -211,7 +215,7 @@ function childMain() {
     const accountManage = await mint(PORTAL, '/account-api',
                                      'openid account:manage', WRITER);
     r = await call(port, 'GET', '/account-api/me', accountRead);
-    note(r.status === 200, '2a. account:read reads', brief(r));
+    note(r.status === HttpStatus.OK, '2a. account:read reads', brief(r));
     r = await call(port, 'POST', '/account-api/language', accountRead,
                    { lang: '' });
     note(names(r, 'account:manage'),
@@ -221,7 +225,8 @@ function childMain() {
     const manageRead = r.status;
     r = await call(port, 'POST', '/account-api/language', accountManage,
                    { lang: '' });
-    note(manageRead === 200 && r.status !== 403 && r.status !== 401,
+    note(manageRead === 200 && r.status !== HttpStatus.FORBIDDEN && r
+      .status !== HttpStatus.UNAUTHORIZED,
          '2c. an account:manage token of before reads and writes',
          manageRead + ' ' + brief(r));
 
@@ -230,7 +235,8 @@ function childMain() {
     const reportRead = await mint(REPORT, '/report-api',
                                   'openid report:read', WRITER);
     r = await call(port, 'GET', '/report-api/definitions', reportRead);
-    note(r.status === 200, '3a. report:read reads, with the report role ' +
+    note(r.status === HttpStatus.OK,
+         '3a. report:read reads, with the report role ' +
          'its subject holds', brief(r));
     r = await call(port, 'POST', '/report-api/definitions', reportRead, {});
     note(names(r, 'report:use report:admin'),
@@ -239,12 +245,14 @@ function childMain() {
     const nobodyRead = await mint(REPORT, '/report-api',
                                   'openid report:read', NOBODY);
     r = await call(port, 'GET', '/report-api/definitions', nobodyRead);
-    note(r.status === 403, '3c. report:read for a subject with no report ' +
+    note(r.status === HttpStatus.FORBIDDEN,
+         '3c. report:read for a subject with no report ' +
          'role is refused', brief(r));
     const useToken = await mint(REPORT, '/report-api',
                                 'openid report:use', WRITER);
     r = await call(port, 'POST', '/report-api/definitions', useToken, {});
-    note(r.status !== 401 && !/insufficient_scope/.test(r.challenge),
+    note(r.status !== HttpStatus.UNAUTHORIZED && !/insufficient_scope/.test(r
+      .challenge),
          '3d. a report:use token of before passes the gate to write',
          brief(r));
 

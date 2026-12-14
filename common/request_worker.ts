@@ -206,6 +206,9 @@ import faultBoundary = require('./fault_boundary');
 // Requires only node's `v8` and `vm`: Monitoring → Node Health's Collect
 // buttons run a full garbage collection of this thread's isolate (#611).
 import HeapCollector = require('./heap_collector');
+import HttpStatus = require('./http_status');
+// Header contributors and error handlers. bunyan and config are loaded above.
+import ResponseHandler = require('./response_handler');
 
 let logLevelProblem = null;
 const log = bunyan.createLogger({
@@ -497,38 +500,46 @@ class RequestWorker {
   static directoryUnavailable(err: any, req: http.IncomingMessage,
                               res: any, next: (e?: any) => void): void {
     log.debug("Entering RequestWorker.directoryUnavailable().");
-    const code = errorCodes.codeOf(err);
-    if (code !== 'STS-LDAP-0130' && code !== 'STS-LDAP-0131' &&
-        code !== 'STS-LDAP-0175') {
-      log.debug("Leaving RequestWorker.directoryUnavailable(). Not ours.");
-      next(err);
-      return;
-    }
-    // ONE LINE A MINUTE, with how many were refused since the last one: a
-    // database outage refuses every request that misses, and a line per
-    // request is the flood the no-per-event-failure-logs rule forbids.
-    RequestWorker.refusedSinceLine += 1;
-    const now = Date.now();
-    if (now - RequestWorker.lastRefusalLine >= 60000) {
-      log.warn(errorCodes.tag(code) + 'request_worker: ' +
-               RequestWorker.refusedSinceLine + ' request(s) refused because ' +
-               'the directory could not be read, the latest ' + req.method +
-               ' ' + String(req.url || '').split('?')[0] + ': ' +
-               ((err && err.message) || err));
-      RequestWorker.lastRefusalLine = now;
-      RequestWorker.refusedSinceLine = 0;
-    }
     if (res.headersSent) {
       log.debug("Leaving RequestWorker.directoryUnavailable(). Too late.");
       next(err);
       return;
     }
-    errorCodes.mark(res, code);
-    res.statusCode = 503;
-    res.setHeader('Retry-After', '5');
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.end('The directory could not be read. Try again shortly.\n');
-    log.debug("Leaving RequestWorker.directoryUnavailable().");
+    // Plug-ins registered for `route` run first. The function below is the
+    // built-in 503, and only for the three directory codes.
+    if (ResponseHandler.offer('route', err, req, res, function () {
+      const code = errorCodes.codeOf(err);
+      if (code !== 'STS-LDAP-0130' && code !== 'STS-LDAP-0131' &&
+          code !== 'STS-LDAP-0175') {
+        return false;
+      }
+      // ONE LINE A MINUTE, with how many were refused since the last one: a
+      // database outage refuses every request that misses, and a line per
+      // request is the flood the no-per-event-failure-logs rule forbids.
+      RequestWorker.refusedSinceLine += 1;
+      const now = Date.now();
+      if (now - RequestWorker.lastRefusalLine >= 60000) {
+        log.warn(errorCodes.tag(code) + 'request_worker: ' +
+                 RequestWorker.refusedSinceLine +
+                 ' request(s) refused because the directory could not be ' +
+                 'read, the latest ' + req.method + ' ' +
+                 String(req.url || '').split('?')[0] + ': ' +
+                 ((err && err.message) || err));
+        RequestWorker.lastRefusalLine = now;
+        RequestWorker.refusedSinceLine = 0;
+      }
+      errorCodes.mark(res, code);
+      res.statusCode = HttpStatus.SERVICE_UNAVAILABLE;
+      res.setHeader('Retry-After', '5');
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.end('The directory could not be read. Try again shortly.\n');
+      return true;
+    })) {
+      log.debug("Leaving RequestWorker.directoryUnavailable().");
+      return;
+    }
+    log.debug("Leaving RequestWorker.directoryUnavailable(). Not ours.");
+    next(err);
   }
 
   // What the bottom of this file passes, from the real modules.

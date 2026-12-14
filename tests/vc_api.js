@@ -38,11 +38,12 @@ const crypto = require('crypto');
 
 const log = require('bunyan').createLogger({ name: 'vc_api_test',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // A response that records what a handler did.
 function fakeRes() {
   log.debug("Entering fakeRes().");
-  const res = { statusCode: 200, headers: {}, body: '', codes: [],
+  const res = { statusCode: HttpStatus.OK, headers: {}, body: '', codes: [],
                 headersSent: false };
   res.status = function (code) {
     res.statusCode = code;
@@ -149,7 +150,7 @@ async function run(t) {
     return res;
   });
   t.check(!asked && offAnswers.every(function (res) {
-    return res.statusCode === 501 &&
+    return res.statusCode === HttpStatus.NOT_IMPLEMENTED &&
       errorCodes.codeOf(res) === 'STS-VC-0120';
   }), 'A2. off, every route answers 501 STS-VC-0120 and no token is read',
           offAnswers.map(function (res) {
@@ -190,7 +191,7 @@ async function run(t) {
     realmId: function () { return 'r1'; } }));
   const tooMany = fakeRes();
   const tooManyOk = await limited.admitted({}, tooMany, 'vc-api:issue');
-  t.check(!tooManyOk && tooMany.statusCode === 429 &&
+  t.check(!tooManyOk && tooMany.statusCode === HttpStatus.TOO_MANY_REQUESTS &&
           errorCodes.codeOf(tooMany) === 'STS-VC-0121' &&
           tooMany.headers['retry-after'] === '42' &&
           limitedOn === 'vc-api:r1 c1 3',
@@ -208,13 +209,13 @@ async function run(t) {
   const unknownIssuer = fakeRes();
   await open.issue({ params: { issuer: 'no-such-issuer' }, body: '{}' },
                    unknownIssuer);
-  t.check(unknownIssuer.statusCode === 404 &&
+  t.check(unknownIssuer.statusCode === HttpStatus.NOT_FOUND &&
           errorCodes.codeOf(unknownIssuer) === 'STS-VC-0104',
           'B1. an unknown issuer is 404 STS-VC-0104');
   const notJson = fakeRes();
   await open.issue({ params: { issuer: 'eddsa-rdfc-2022' },
                      body: 'not json' }, notJson);
-  t.check(notJson.statusCode === 400 &&
+  t.check(notJson.statusCode === HttpStatus.BAD_REQUEST &&
           errorCodes.codeOf(notJson) === 'STS-VC-0108',
           'B2. a body that is not JSON is 400 STS-VC-0108');
   const another = fakeRes();
@@ -223,7 +224,7 @@ async function run(t) {
       '@context': ['https://www.w3.org/ns/credentials/v2'],
       type: ['VerifiableCredential'], issuer: 'did:example:someone-else',
       credentialSubject: { id: 'did:example:subject' } } }) }, another);
-  t.check(another.statusCode === 400 &&
+  t.check(another.statusCode === HttpStatus.BAD_REQUEST &&
           errorCodes.codeOf(another) === 'STS-VC-0102' &&
           /signs as did:key:/.test(another.body),
           'B3. a credential naming another issuer is 400 STS-VC-0102',
@@ -257,7 +258,7 @@ async function run(t) {
   const bypass = await call('POST /vc-api/credentials/verify', {
     verifiableCredential: unsigned,
     options: { securedByEnvelope: true } });
-  t.check(bypass.statusCode === 400 &&
+  t.check(bypass.statusCode === HttpStatus.BAD_REQUEST &&
           errorCodes.codeOf(bypass) === 'STS-VC-0122' &&
           /securedByEnvelope/.test(bypass.body),
           'B4. the internal securedByEnvelope is not an option: 400 ' +
@@ -270,7 +271,7 @@ async function run(t) {
   const secret = await call('POST /vc-api/credentials/verify', {
     verifiableCredential: unsigned, options: { verificationMethod: {
       publicKeyJwk: { kty: 'OKP', crv: 'Ed25519', x: 'AA', d: 'AA' } } } });
-  t.check(secret.statusCode === 400 &&
+  t.check(secret.statusCode === HttpStatus.BAD_REQUEST &&
           errorCodes.codeOf(secret) === 'STS-VC-0122',
           'B6. a private member under verificationMethod is refused, not ' +
           'ignored', secret.statusCode + ' ' + secret.body.slice(0, 200));
@@ -278,7 +279,7 @@ async function run(t) {
     'POST /vc-api/issuers/:issuer/credentials/issue',
     { credential: unsigned, options: { frobnicate: true } },
     { issuer: 'eddsa-rdfc-2022' });
-  t.check(unknownOption.statusCode === 400 &&
+  t.check(unknownOption.statusCode === HttpStatus.BAD_REQUEST &&
           errorCodes.codeOf(unknownOption) === 'STS-VC-0122',
           'B7. an option the issuer does not understand is 400 STS-VC-0122',
           unknownOption.statusCode + ' ' + unknownOption.body.slice(0, 200));

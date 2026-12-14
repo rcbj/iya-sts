@@ -49,6 +49,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'remote_pep_token_door',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -270,7 +271,8 @@ function childMain() {
     // ---------------------------------------------------------------------
     const noProof = await tokenFor(PEP, 'xacml:pep', BASE + '/xacml/pep',
                                    false);
-    note(noProof.status === 400 && /DPoP proof/.test(noProof.text) &&
+    note(noProof.status === HttpStatus.BAD_REQUEST && /DPoP proof/.test(noProof
+      .text) &&
          !/client certificate/.test(noProof.text),
          'I1. a token request through sts-remote-pep with no DPoP proof is ' +
          'refused for the proof (STS-OAUTH-1012), not for a certificate',
@@ -279,7 +281,7 @@ function childMain() {
     const token = got.json && got.json.access_token;
     const claims = token ? JSON.parse(Buffer.from(token.split('.')[1],
                                                   'base64url')) : {};
-    note(got.status === 200 && !!token &&
+    note(got.status === HttpStatus.OK && !!token &&
          String(got.json.token_type) === 'DPoP' &&
          / ?xacml:pep ?/.test(' ' + got.json.scope + ' ') &&
          claims.cnf && claims.cnf.jkt === thumbprintOf(keyOf[PEP]),
@@ -287,12 +289,12 @@ function childMain() {
          brief(got));
     const zGot = await tokenFor(PEP, 'authzen:evaluate', BASE + '/access/v1');
     const zToken = zGot.json && zGot.json.access_token;
-    note(zGot.status === 200 && !!zToken &&
+    note(zGot.status === HttpStatus.OK && !!zToken &&
          / ?authzen:evaluate ?/.test(' ' + zGot.json.scope + ' '),
          'I3. and authzen:evaluate for /access/v1', brief(zGot));
     const aGot = await tokenFor(PEP, 'xacml:pep-audit', BASE + '/admin-api');
     const aToken = aGot.json && aGot.json.access_token;
-    note(aGot.status === 200 && !!aToken,
+    note(aGot.status === HttpStatus.OK && !!aToken,
          'I4. and xacml:pep-audit for /admin-api over a connection with no ' +
          'certificate, DPoP-bound (the client declares no certificate)',
          brief(aGot));
@@ -310,7 +312,8 @@ function childMain() {
       { contentType: 'application/json',
         body: JSON.stringify({ name: 'somebody-else', version: 't' }) });
     const row = peps.read(PEP) || {};
-    note((registered.status === 201 || registered.status === 200) &&
+    note((registered.status === HttpStatus.CREATED || registered
+      .status === HttpStatus.OK) &&
          registered.json && registered.json.authenticated === true &&
          String(registered.json.name).toLowerCase() === PEP.toLowerCase(),
          'X1. the PEP registers on its token alone, named by its username ' +
@@ -321,32 +324,35 @@ function childMain() {
          JSON.stringify({ thumbprint: row.thumbprint,
                           authenticated: row.authenticated }));
     const pulled = await atDoor(PEP, 'GET', '/xacml/pep/policies', token);
-    note(pulled.status === 200 && pulled.json && !!pulled.json.syncToken,
+    note(pulled.status === HttpStatus.OK && pulled.json && !!pulled.json
+      .syncToken,
          'X3. it pulls the policies', brief(pulled));
     const beat = await atDoor(PEP, 'POST', '/xacml/pep/heartbeat', token,
       { contentType: 'application/json',
         body: JSON.stringify({ syncToken: pulled.json &&
                                           pulled.json.syncToken,
                                decisions: 3 }) });
-    note(beat.status === 200, 'X4. it reports a heartbeat', brief(beat));
+    note(beat.status === HttpStatus.OK, 'X4. it reports a heartbeat',
+         brief(beat));
     const settings = await atDoor(PEP, 'GET', '/xacml/pep/settings', token);
-    note(settings.status === 200, 'X5. it reads its managed settings',
+    note(settings.status === HttpStatus.OK, 'X5. it reads its managed settings',
          brief(settings));
     const pip = await atDoor(PEP, 'POST', '/xacml/pip', token,
       { contentType: 'application/xml', body: '<nonsense/>' });
-    note(pip.status !== 401 && pip.status !== 403,
+    note(pip.status !== HttpStatus.UNAUTHORIZED && pip
+      .status !== HttpStatus.FORBIDDEN,
          'X6. the PIP admits it (the body is then refused on its own terms)',
          brief(pip));
     const bearer = await atDoor(PEP, 'GET', '/xacml/pep/policies', token,
                                 { scheme: 'Bearer' });
-    note(bearer.status === 401 &&
+    note(bearer.status === HttpStatus.UNAUTHORIZED &&
          /^DPoP/.test(String(bearer.headers['www-authenticate'] || '')),
          'X7. the token sent as Bearer is refused 401 with a DPoP challenge',
          brief(bearer));
     const pipBearer = await atDoor(PEP, 'POST', '/xacml/pip', token,
       { scheme: 'Bearer', contentType: 'application/xml',
         body: '<nonsense/>' });
-    note(pipBearer.status === 401 &&
+    note(pipBearer.status === HttpStatus.UNAUTHORIZED &&
          /^DPoP/.test(String(pipBearer.headers['www-authenticate'] || '')) &&
          /^application\/xml/.test(String(pipBearer.headers['content-type'] ||
                                          '')) &&
@@ -359,22 +365,26 @@ function childMain() {
                                { proof: once });
     const replay = await atDoor(PEP, 'GET', '/xacml/pep/policies', token,
                                 { proof: once });
-    note(first.status === 200 && replay.status === 401,
+    note(first.status === HttpStatus.OK && replay
+      .status === HttpStatus.UNAUTHORIZED,
          'X8. a replayed proof is refused', first.status + ' / ' +
          brief(replay));
     const elsewhere = await atDoor(PEP, 'GET', '/xacml/pep/policies',
                                    zToken || 'none');
-    note(elsewhere.status === 401 && /audience/.test(elsewhere.text),
+    note(elsewhere.status === HttpStatus.UNAUTHORIZED &&
+         /audience/.test(elsewhere.text),
          'X9. a token for /access/v1 is refused at /xacml/pep (audience)',
          brief(elsewhere));
     const noDpop = await call(port, 'GET', '/xacml/pep/policies',
                               { Authorization: 'DPoP ' + token }, '');
-    note(noDpop.status === 401, 'X10. a token with no proof is refused',
+    note(noDpop.status === HttpStatus.UNAUTHORIZED,
+         'X10. a token with no proof is refused',
          brief(noDpop));
     if (sToken) {
       const stranger = await atDoor(STRANGER, 'GET', '/xacml/pep/policies',
                                     sToken);
-      note(stranger.status === 401 || stranger.status === 403,
+      note(stranger.status === HttpStatus.UNAUTHORIZED || stranger
+        .status === HttpStatus.FORBIDDEN,
            'X11. the stranger\'s token, whatever it carries, is refused',
            brief(stranger));
     }
@@ -384,9 +394,9 @@ function childMain() {
     const withNonce = await atDoor(PEP, 'GET', '/xacml/pep/policies', token,
                                    { nonce: nonce });
     config.setOverride('oauth2.dpopNonceRequired', 'false');
-    note(wantNonce.status === 401 && !!nonce &&
+    note(wantNonce.status === HttpStatus.UNAUTHORIZED && !!nonce &&
          /use_dpop_nonce/.test(String(wantNonce.headers['www-authenticate'])) &&
-         withNonce.status === 200,
+         withNonce.status === HttpStatus.OK,
          'X12. a server nonce is asked for (401 use_dpop_nonce, DPoP-Nonce) ' +
          'and the retry with it is admitted',
          brief(wantNonce) + ' / ' + withNonce.status);
@@ -399,17 +409,20 @@ function childMain() {
     config.setOverride('xacml.pepAuthentication', 'either');
     const eitherOk = await atDoor(PEP, 'GET', '/xacml/pep/policies', token);
     config.clearOverride('xacml.pepAuthentication');
-    note(certOnly.status === 401 && /certificate/.test(certOnly.text),
+    note(certOnly.status === HttpStatus.UNAUTHORIZED &&
+         /certificate/.test(certOnly.text),
          'X13. xacml.pepAuthentication certificate refuses the token',
          brief(certOnly));
-    note(byDefault === 'token' && tokenOnly.status === 401 &&
+    note(byDefault === 'token' && tokenOnly
+      .status === HttpStatus.UNAUTHORIZED &&
          /pepAuthentication is token, the default/.test(tokenOnly.text) &&
-         !/under either/.test(tokenOnly.text) && tokenOk.status === 200,
+         !/under either/.test(tokenOnly.text) && tokenOk
+           .status === HttpStatus.OK,
          'X14. xacml.pepAuthentication is token by default (phase 4): a ' +
          'request with nothing is refused, with no certificate to mention, ' +
          'and the token admitted',
          byDefault + ' ' + brief(tokenOnly) + ' / ' + tokenOk.status);
-    note(eitherOk.status === 200,
+    note(eitherOk.status === HttpStatus.OK,
          'X15. under either, the operator\'s opt-in, the token is admitted ' +
          'too', brief(eitherOk));
 
@@ -423,7 +436,7 @@ function childMain() {
                                events: [{ seq: 1, kind: 'enforcement',
                                           decision: 'Permit',
                                           allowed: true }] }) });
-    note(pushed.status === 200 && pushed.json &&
+    note(pushed.status === HttpStatus.OK && pushed.json &&
          pushed.json.acknowledged === 1,
          'A1. the decision-record push is taken on a DPoP-bound token with ' +
          'no certificate (the client declares none, so STS-API-0137 asks ' +
@@ -440,14 +453,15 @@ function childMain() {
       resource: { type: 'document', id: 'd1' } });
     const evaluated = await atDoor(PEP, 'POST', '/access/v1/evaluation',
       zToken || 'none', { contentType: 'application/json', body: question });
-    note(evaluated.status !== 401 && /evaluation|decision|policy/i.test(
+    note(evaluated.status !== HttpStatus.UNAUTHORIZED &&
+         /evaluation|decision|policy/i.test(
            evaluated.text),
          'Z1. under mtls the PEP\'s token is authenticated as the PEP\'s ' +
          'entry (the access policy then decides on AUTHZEN_PEPS)',
          brief(evaluated));
     const zNone = await call(port, 'POST', '/access/v1/evaluation',
       { 'Content-Type': 'application/json' }, question);
-    note(zNone.status === 401,
+    note(zNone.status === HttpStatus.UNAUTHORIZED,
          'Z2. and with nothing presented the certificate door still refuses',
          brief(zNone));
     const strangerZ = await tokenFor(STRANGER, 'authzen:evaluate',
@@ -457,7 +471,8 @@ function childMain() {
       const refused = await atDoor(STRANGER, 'POST', '/access/v1/evaluation',
         strangerZToken, { contentType: 'application/json',
                           body: question });
-      note(refused.status === 403 && /not a remote PEP/.test(refused.text),
+      note(refused.status === HttpStatus.FORBIDDEN &&
+           /not a remote PEP/.test(refused.text),
            'Z3. a token of sts-remote-pep for somebody outside ' + GROUP +
            ' is refused (STS-AUTHZEN-0120)', brief(refused));
     } else {
@@ -468,7 +483,8 @@ function childMain() {
     const zCert = await atDoor(PEP, 'POST', '/access/v1/evaluation',
       zToken || 'none', { contentType: 'application/json', body: question });
     config.clearOverride('xacml.pepAuthentication');
-    note(zCert.status === 401 && /certificate/.test(zCert.text),
+    note(zCert.status === HttpStatus.UNAUTHORIZED && /certificate/.test(zCert
+      .text),
          'Z4. xacml.pepAuthentication certificate refuses it here too ' +
          '(STS-AUTHZEN-0121)', brief(zCert));
 
@@ -499,7 +515,7 @@ function childMain() {
     // ---------------------------------------------------------------------
     ldap.dropMemberships(ldap.locateEntry(PEP).dn);
     const removed = await atDoor(PEP, 'GET', '/xacml/pep/policies', token);
-    note(removed.status === 403,
+    note(removed.status === HttpStatus.FORBIDDEN,
          'G1. taken out of ' + GROUP + ', the PEP\'s token is refused by ' +
          'the access policy', brief(removed));
 

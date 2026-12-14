@@ -80,6 +80,7 @@ import config = require('../common/config');
 import errorCodes = require('../common/error_codes');
 import realms = require('../common/realms');
 import counters = require('../cluster/cluster_counters');
+import HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'sts-risk-upload-quota' });
 config.registerLogger(log);
@@ -233,7 +234,8 @@ class RiskUploadQuota {
       : 'risk.uploadsInProgressPerRealm and ' +
         'risk.uploadBytesInProgressPerRealm';
     log.debug("Leaving RiskUploadQuota.over().");
-    return { ok: false, status: 429, code: 'STS-RISK-0059',
+    return { ok: false, status: HttpStatus.TOO_MANY_REQUESTS, code:
+      'STS-RISK-0059',
              why: who + ' as many dataset uploads in progress as may be: ' +
                   'at most ' + count + ' at once and ' + most + ' bytes ' +
                   'between them (' + keys + '), and this one would count ' +
@@ -248,7 +250,8 @@ class RiskUploadQuota {
               'refused because the store every node shares could not ' +
               'count it against the upload quota: ' + why);
     log.debug("Leaving RiskUploadQuota.unproven().");
-    return { ok: false, status: 503, code: 'STS-RISK-0060',
+    return { ok: false, status: HttpStatus.SERVICE_UNAVAILABLE, code:
+      'STS-RISK-0060',
              why: 'The uploads in progress could not be counted, so this ' +
                   'one cannot be admitted: the shared store did not ' +
                   'answer. Try again shortly. Nothing was stored.' };

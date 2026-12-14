@@ -68,6 +68,7 @@ const urls = require("./url_match.js");
 const assert = require("assert");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -149,7 +150,7 @@ async function call(method, url, body, headers, form) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -288,7 +289,7 @@ async function refusedTest(code, what) {
   const r = await call("POST", refusalsApi("/mail/test"), { user: "mr-one" });
   const codes = await codesSince(since, code);
   check("7. " + what + " (400, " + code + " on the audit row)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.ok(codes.indexOf(code) >= 0, "recorded: " + codes.join(","));
     assert.ok(r.text.indexOf("STS-") < 0, "a code was sent");
   });
@@ -408,7 +409,7 @@ async function sections() {
                      { key: "mail.transport", value: "capture" });
   check("product: the capture transport is refused on write " +
         "(STS-MAIL-0003)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.ok(/capture/.test(r.text), r.text.slice(0, 300));
   });
   // WHETHER THE STACK PINS THE BASE (2026-09-23). The single-node and cluster
@@ -443,7 +444,7 @@ async function sections() {
   check("product: the transport is the one configured (" + expected +
         "; off when nothing is), and a link is mailed only under a " +
         "pinned base", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.transport, expected);
     assert.strictEqual(r.json.linkBase, pinned
       ? pinned + "/realm/" + REALM : "",
@@ -511,7 +512,7 @@ async function sections() {
   check("2. the address an administrator created the account with is " +
         "already VERIFIED — an administrator is a trusted source (#64) — " +
         "so asking to verify it sends nothing", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.verified, true, r.text.slice(0, 300));
   });
 
@@ -521,7 +522,7 @@ async function sections() {
   r = await call("GET", realmBase() + "/account-api/forgot-password");
   check("3. the forgot-password page is offered (product, a transport)",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   const unknown = await call("POST", realmBase() +
                              "/account-api/forgot-password",
@@ -531,8 +532,8 @@ async function sections() {
                            { account: ADDRESS });
   check("3. an unknown account and a known one get the same page",
         function () {
-    assert.strictEqual(unknown.status, 200);
-    assert.strictEqual(known.status, 200);
+    assert.strictEqual(unknown.status, HttpStatus.OK);
+    assert.strictEqual(known.status, HttpStatus.OK);
     const sentence = function (answer) {
       log.debug("Entering sentence().");
       log.debug("Leaving sentence().");
@@ -559,13 +560,13 @@ async function sections() {
                  new URLSearchParams({ user: linkUser }).toString(),
                  undefined, { "X-Link-Token": linkToken });
   check("3. the link opens the form", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   r = await call("POST", realmBase() + "/account-api/reset-password",
                  { user: linkUser, token: linkToken,
                    password: NEW_PASSWORD, confirm: NEW_PASSWORD });
   check("3. and sets a new password", function () {
-    assert.ok(r.status === 200 && r.json && r.json.ok &&
+    assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok &&
               r.json.view && r.json.view.done,
               r.status + " " + r.text.slice(0, 300));
   });
@@ -582,7 +583,7 @@ async function sections() {
   r = await call("POST", realmBase() + "/admin-api/users/issue-password-reset",
                  { user: PERSON, deliver: "mail" });
   check("4. with deliver: mail the reset link is NOT returned", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.mailedTo, ADDRESS);
     assert.ok(!r.json.resetUrl, "resetUrl was returned");
   });
@@ -631,7 +632,7 @@ async function sections() {
                  encodeURIComponent(PERSON));
   check("6. the outbox lists what was sent to the person, and no body",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     const rows = r.json.rows || [];
     assert.ok(rows.filter(function (row) {
       return row.state === "sent";

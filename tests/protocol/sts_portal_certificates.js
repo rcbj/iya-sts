@@ -51,6 +51,7 @@ const { usernameFor } = require("./random_username.js");
 const est = require("./est_client.js");
 const portal = require("./portal_signin.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -166,7 +167,7 @@ async function drawn(c, view) {
 async function page(c) {
   log.debug("Entering page().");
   const r = await c.page("/portal/certificates");
-  const html = await drawn(c, r.status === 200 ? r.json : null);
+  const html = await drawn(c, r.status === HttpStatus.OK ? r.json : null);
   log.debug("Leaving page().");
   return { status: r.status, json: r.json, headers: r.headers, text: html };
 }
@@ -232,7 +233,7 @@ async function test() {
                     givenName: "Portal", sn: who,
                     mail: who + "@portal-certificates.test" } });
     check(who + " is created with a password", function () {
-      assert.strictEqual(made.status, 200,
+      assert.strictEqual(made.status, HttpStatus.OK,
                          JSON.stringify(made.body).slice(0, 300));
     });
     // THE PASSWORD IS THE PERSON'S OWN (#2160): a typed one is temporary
@@ -248,7 +249,7 @@ async function test() {
   const owner = await signIn(OWNER);
   const first = await page(owner);
   check("the page is drawn for the signed-in person, not cached", function () {
-    assert.strictEqual(first.status, 200, "answered " + first.status);
+    assert.strictEqual(first.status, HttpStatus.OK, "answered " + first.status);
     assert.ok(/no-store/.test(first.headers.get("cache-control") || ""),
               "no Cache-Control: no-store");
     assert.ok(/Your enrolled certificates/.test(first.text) &&
@@ -267,7 +268,8 @@ async function test() {
   // operation ignores, and is named for the OWNER.
   const named = await post(owner, { action: "create-eab", username: OTHER });
   check("a body naming somebody else is refused, not honoured", function () {
-    assert.strictEqual(named.status, 400, "answered " + named.status);
+    assert.strictEqual(named.status, HttpStatus.BAD_REQUEST, "answered " + named
+      .status);
     assert.ok(!(named.json && named.json.view && named.json.view.fresh),
               "a key was made for a body naming somebody else");
   });
@@ -278,7 +280,7 @@ async function test() {
   const hmac = String(fresh.hmacKey || "");
   check("it is made, named for the OWNER whatever `kid` the body named, " +
         "and its HMAC key is on the page", function () {
-    assert.strictEqual(made.status, 200, "answered " + made.status);
+    assert.strictEqual(made.status, HttpStatus.OK, "answered " + made.status);
     assert.ok(kid.indexOf(expectedPrefix + "-") === 0,
               "the key id " + kid + " does not name " + OWNER);
     assert.ok(made.text.indexOf(hmac) >= 0 && made.text.indexOf(kid) >= 0,
@@ -309,7 +311,8 @@ async function test() {
                          challenge.json.view.fresh &&
                          challenge.json.view.fresh.challenge) || "");
   check("it is made for the chosen profile and shown once", function () {
-    assert.strictEqual(challenge.status, 200, "answered " + challenge.status);
+    assert.strictEqual(challenge.status, HttpStatus.OK, "answered " + challenge
+      .status);
     // In the `cells` mode the id carries the minting cell's twelve-character
     // locator after its sixteen hex digits (common/cell_locator.ts, stamp()).
     assert.ok(/^scep-p-[A-Za-z0-9_-]+-[0-9a-f]{16}(?:[A-Za-z0-9_-]{12})?\./
@@ -325,13 +328,14 @@ async function test() {
   const refusedProfile = await post(owner, { action: "create-challenge",
                                              profile: "kdc" });
   check("a refused profile is refused at the form's shape", function () {
-    assert.strictEqual(refusedProfile.status, 400,
+    assert.strictEqual(refusedProfile.status, HttpStatus.BAD_REQUEST,
                        "answered " + refusedProfile.status);
   });
   const scepView = await apiGet("/scep");
   check("the SCEP console's view lists the challenge as the owner's, " +
         "without its secret", function () {
-    assert.strictEqual(scepView.status, 200, "answered " + scepView.status);
+    assert.strictEqual(scepView.status, HttpStatus.OK, "answered " + scepView
+      .status);
     const id = secret.split(".")[0];
     assert.ok(scepView.raw.indexOf(id) >= 0, "the challenge id is not listed");
     assert.ok(scepView.raw.indexOf(secret.split(".")[1]) < 0,
@@ -348,7 +352,8 @@ async function test() {
     body: JSON.stringify({ action: "create-eab" }) });
   const after = kidsOn((await page(owner)).text);
   check("a post with no token is refused and makes nothing", function () {
-    assert.strictEqual(noToken.status, 401, "answered " + noToken.status);
+    assert.strictEqual(noToken.status, HttpStatus.UNAUTHORIZED, "answered " +
+                       noToken.status);
     assert.strictEqual(after.length, before.length,
                        "a key was made anyway");
   });
@@ -367,13 +372,15 @@ async function test() {
   const stillThere = await page(other);
   check("the owner cannot delete it — answered as not found — and it is " +
         "still on the other person's own page", function () {
-    assert.strictEqual(stolen.status, 404, "answered " + stolen.status);
+    assert.strictEqual(stolen.status, HttpStatus.NOT_FOUND, "answered " + stolen
+      .status);
     assert.ok(stillThere.text.indexOf(theirKid) >= 0,
               "the other person's key is gone");
   });
   const mineGone = await post(owner, { action: "delete-eab", kid: kid });
   check("and deletes their own", function () {
-    assert.strictEqual(mineGone.status, 200, "answered " + mineGone.status);
+    assert.strictEqual(mineGone.status, HttpStatus.OK, "answered " + mineGone
+      .status);
     assert.ok(mineGone.json && mineGone.json.ok && mineGone.json.message,
               "the answer says what was done");
   });
@@ -383,9 +390,10 @@ async function test() {
   const theirEst = await enrollOverEst(OTHER);
   check("each person enrolls a certificate over EST with their password",
         function () {
-          assert.strictEqual(ownEst.status, 200, "owner: " + ownEst.status +
+          assert.strictEqual(ownEst.status, HttpStatus.OK, "owner: " + ownEst
+            .status +
                              " " + ownEst.body.toString().slice(0, 200));
-          assert.strictEqual(theirEst.status, 200, "other: " +
+          assert.strictEqual(theirEst.status, HttpStatus.OK, "other: " +
                              theirEst.status);
         });
   const otherPage = await page(other);
@@ -404,7 +412,7 @@ async function test() {
   const otherAfter = await page(other);
   check("the owner cannot revoke the other's — not found — and it is still " +
         "valid and revocable on the other's page", function () {
-    assert.strictEqual(wrongRevoke.status, 404,
+    assert.strictEqual(wrongRevoke.status, HttpStatus.NOT_FOUND,
                        "answered " + wrongRevoke.status);
     assert.ok(serialsOn(otherAfter.text).indexOf(theirSerial) >= 0,
               "the other person's certificate lost its Revoke control");
@@ -414,7 +422,7 @@ async function test() {
                                           reason: "cessationOfOperation" });
   const ownerAfter = await page(owner);
   check("the owner revokes their own", function () {
-    assert.strictEqual(rightRevoke.status, 200,
+    assert.strictEqual(rightRevoke.status, HttpStatus.OK,
                        "answered " + rightRevoke.status);
     assert.ok(serialsOn(ownerAfter.text).indexOf(ownSerial) < 0 &&
               /revoked/.test(ownerAfter.text),
@@ -426,14 +434,15 @@ async function test() {
                                              value: "false" });
   try {
     check("ACME is turned off", function () {
-      assert.strictEqual(off.status, 200, JSON.stringify(off.body));
+      assert.strictEqual(off.status, HttpStatus.OK, JSON.stringify(off.body));
     });
     const hidden = await page(owner);
     const door = await post(owner, { action: "create-eab" });
     check("the ACME card is gone and the door refuses", function () {
       assert.ok(!/<h2>ACME<\/h2>/.test(hidden.text), "the card is still drawn");
       assert.ok(!hidden.json.acme, "the view still carries the ACME card");
-      assert.strictEqual(door.status, 403, "answered " + door.status);
+      assert.strictEqual(door.status, HttpStatus.FORBIDDEN, "answered " + door
+        .status);
     });
   } finally {
     await apiPost("/config/reset", { key: "acme.enabled" });

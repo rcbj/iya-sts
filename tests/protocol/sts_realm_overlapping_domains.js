@@ -57,6 +57,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -138,7 +139,7 @@ async function ok(url, payload, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -148,7 +149,7 @@ async function ok(url, payload, what) {
 async function get(url, what) {
   log.debug("Entering get().");
   const r = await send(url, { headers: { Accept: "application/json" } });
-  assert.ok(r.status === 200 && r.body,
+  assert.ok(r.status === HttpStatus.OK && r.body,
     "GET " + url + " (" + what + ") answered " + r.status + " " +
     String(r.raw).slice(0, 300));
   log.debug("Leaving get().");
@@ -305,7 +306,8 @@ async function signIn(realm, username, password) {
     body: new URLSearchParams({ grant_type: "authorization_code",
       code: got.code, redirect_uri: REDIRECT,
       code_verifier: got.verifier }).toString() });
-  assert.strictEqual(r.status, 200, "the token request at " + realm.domain +
+  assert.strictEqual(r.status, HttpStatus.OK, "the token request at " + realm
+    .domain +
                      ": " + r.raw.slice(0, 400));
   log.debug("Leaving signIn().");
   return r.body;
@@ -461,10 +463,11 @@ async function test() {
       REALMS.forEach(function (other) {
         const r = realm.userinfoAt[other.id];
         if (other === realm) {
-          assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+          assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
           assert.strictEqual(r.body.sub, realm.person.subject);
         } else {
-          assert.strictEqual(r.status, 401, realm.domain + "'s token at " +
+          assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, realm.domain +
+                             "'s token at " +
                              other.domain + ": " + r.status + " " +
                              r.raw.slice(0, 200));
         }

@@ -63,6 +63,7 @@ const nodeCrypto = require('crypto');
 
 const log = require('bunyan').createLogger({ name: 'browser_support',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const LOCALES = path.join(ROOT, 'common', 'locales');
@@ -415,12 +416,13 @@ function i18nEnv(languages) {
       const m = /\/web\/locales\/(.+?)(\?.*)?$/.exec(String(url));
       const file = m ? path.join(LOCALES, decodeURIComponent(m[1])) : '';
       if (!file || !fs.existsSync(file)) {
-        return Promise.resolve({ status: 404, json: function () {
+        return Promise.resolve({ status: HttpStatus.NOT_FOUND, json:
+                               function () {
           return Promise.resolve(null);
         } });
       }
       const body = JSON.parse(fs.readFileSync(file, 'utf8'));
-      return Promise.resolve({ status: 200, json: function () {
+      return Promise.resolve({ status: HttpStatus.OK, json: function () {
         return Promise.resolve(body);
       } });
     }
@@ -863,7 +865,7 @@ function childMain() {
       const ns = /<noscript([^>]*)>([\s\S]*?)<\/noscript>/.exec(text);
       const words = one[1] === null ? de['noscript.home'].split('<code>')[0]
                                     : one[1].split('<code>')[0];
-      note(r.status === 200 && ns && / lang="de"/.test(ns[1]) &&
+      note(r.status === HttpStatus.OK && ns && / lang="de"/.test(ns[1]) &&
            ns[2].indexOf(words) >= 0 &&
            ns[2].indexOf('#for-people-using-this-service') > 0,
            'J1. ' + one[0] + ' for Accept-Language: de answers its ' +
@@ -886,7 +888,7 @@ function childMain() {
          'J4. with no Accept-Language the portal\'s notice is the English ' +
          'it always was, with no lang', String(en.text).slice(0, 200));
     const script = await get('/web/browser-check.js');
-    note(script.status === 200 &&
+    note(script.status === HttpStatus.OK &&
          /javascript/.test(String(script.headers['content-type'])) &&
          /no-cache/.test(String(script.headers['cache-control'])),
          'J5. /web/browser-check.js is served as a script, no-cache',

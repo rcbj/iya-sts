@@ -95,6 +95,7 @@ import siop = require('./siop');
 import Sentence = require('../common/sentence');
 import cellLocator = require('../common/cell_locator');
 import cells = require('../common/cells');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -879,7 +880,8 @@ class PersonDid {
     const found = this.lookup(rid);
     if (!found) {
       log.debug("Leaving PersonDid.served(). Unknown.");
-      return { status: 404, code: 'STS-VC-0161', type: 'application/json',
+      return { status: HttpStatus.NOT_FOUND, code: 'STS-VC-0161', type:
+        'application/json',
                body: { error: 'not_found', error_description: 'This ' +
                        'realm publishes no DID at this address.' } };
     }
@@ -887,7 +889,8 @@ class PersonDid {
                                : 'gone';
     if (state !== 'active') {
       log.debug("Leaving PersonDid.served(). Gone: " + state);
-      return { status: 410, code: 'STS-VC-0162', type: 'application/json',
+      return { status: HttpStatus.GONE, code: 'STS-VC-0162', type:
+        'application/json',
                body: { id: found.did, deactivated: true } };
     }
     const q = query || {};
@@ -897,7 +900,8 @@ class PersonDid {
                                                      : undefined });
     if (chosen.error) {
       log.debug("Leaving PersonDid.served(). " + chosen.error);
-      return { status: chosen.error === 'notFound' ? 404 : 400,
+      return { status: chosen.error === 'notFound' ? HttpStatus.NOT_FOUND :
+        HttpStatus.BAD_REQUEST,
                code: 'STS-VC-0163', type: 'application/json',
                body: { error: chosen.error === 'notFound' ? 'not_found'
                                                           : 'invalid_request',
@@ -911,7 +915,7 @@ class PersonDid {
     delete body['@context'];
     log.debug("Leaving PersonDid.served(). Version " +
               chosen.version.versionId + ".");
-    return { status: 200, type: 'application/did+json', body: body };
+    return { status: HttpStatus.OK, type: 'application/did+json', body: body };
   }
 
   // -------------------------------------------------------------------------
@@ -967,7 +971,7 @@ class PersonDid {
       .then(function (home: string) {
         if (!home || home === cellId()) {
           // Nobody has them: the person is gone, and the DID with them.
-          return { status: 410, code: 'STS-VC-0162',
+          return { status: HttpStatus.GONE, code: 'STS-VC-0162',
                    type: 'application/json',
                    body: { id: found.did, deactivated: true } };
         }
@@ -984,7 +988,7 @@ class PersonDid {
         log.warn(self.deps.errorCodes.tag('STS-VC-0177') + 'person-did: ' +
                  'the DID document of a person homed in another cell could ' +
                  'not be fetched from it: ' + ((err && err.message) || err));
-        return { status: 503, code: 'STS-VC-0177',
+        return { status: HttpStatus.SERVICE_UNAVAILABLE, code: 'STS-VC-0177',
                  type: 'application/json',
                  body: { error: 'temporarily_unavailable',
                          error_description: 'The DID document could not ' +

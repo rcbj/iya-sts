@@ -47,6 +47,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'oidc_registration',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -292,22 +293,23 @@ function childMain() {
     const keyHost = http.createServer(function (req, res) {
       hits[req.url] = (hits[req.url] || 0) + 1;
       if (req.url === '/jwks') {
-        res.writeHead(200, { 'content-type': 'application/jwk-set+json' });
+        res.writeHead(HttpStatus.OK, { 'content-type':
+                      'application/jwk-set+json' });
         return res.end(JSON.stringify(served));
       }
       if (req.url === '/enc-jwks') {
-        res.writeHead(200, { 'content-type': 'application/json' });
+        res.writeHead(HttpStatus.OK, { 'content-type': 'application/json' });
         return res.end(JSON.stringify({ keys: [jwkOf(enc, 'e1', 'enc')] }));
       }
       if (req.url === '/not-a-set') {
-        res.writeHead(200, { 'content-type': 'application/json' });
+        res.writeHead(HttpStatus.OK, { 'content-type': 'application/json' });
         return res.end('{"hello":"world"}');
       }
       if (req.url === '/redirect') {
-        res.writeHead(302, { location: '/jwks' });
+        res.writeHead(HttpStatus.FOUND, { location: '/jwks' });
         return res.end();
       }
-      res.writeHead(404);
+      res.writeHead(HttpStatus.NOT_FOUND);
       return res.end();
     });
     await new Promise(function (r) { keyHost.listen(0, '127.0.0.1', r); });
@@ -324,7 +326,7 @@ function childMain() {
       { json: { redirect_uris: ['https://rp.or.example/cb'],
                 client_name: 'OR minimal' } });
     const minimal = r.json || {};
-    note(r.status === 201 &&
+    note(r.status === HttpStatus.CREATED &&
            minimal.token_endpoint_auth_method === 'client_secret_basic' &&
            JSON.stringify(minimal.grant_types) === '["authorization_code"]' &&
            JSON.stringify(minimal.response_types) === '["code"]' &&
@@ -359,7 +361,8 @@ function childMain() {
     ];
     for (const one of refusals) {
       r = await request(port, 'POST', '/oauth2/register', { json: one[0] });
-      note(r.status === 400 && r.json && r.json.error === one[1],
+      note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+        .error === one[1],
            '2a. refused ' + one[1] + ': ' + one[2],
            r.status + ' ' + r.text.slice(0, 200));
     }
@@ -371,7 +374,7 @@ function childMain() {
     r = await request(port, 'POST', '/oauth2/register',
       { json: { redirect_uris: ['https://rp.or.example/cb'],
                 id_token_signed_response_alg: 'none' } });
-    note(r.status === 400 && r.json &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json &&
            r.json.error === 'invalid_client_metadata' &&
            /id_token_signed_response_alg/.test(
              String(r.json.error_description)),
@@ -401,7 +404,8 @@ function childMain() {
     r = await request(port, 'POST', '/oauth2/register',
       { json: { application_type: 'native',
                 redirect_uris: ['http://127.0.0.1:9/cb'] } });
-    note(r.status === 201 && r.json.application_type === 'native',
+    note(r.status === HttpStatus.CREATED && r.json
+      .application_type === 'native',
          '2a. a native client on the loopback is registered',
          r.status + ' ' + r.text.slice(0, 200));
 
@@ -413,26 +417,28 @@ function childMain() {
                        client.registration_access_token } }, opts || {}));
     };
     r = await manage('GET', minimal);
-    note(r.status === 200 && r.json.client_id === minimal.client_id &&
+    note(r.status === HttpStatus.OK && r.json.client_id === minimal.client_id &&
            r.json.grant_types && r.json.response_types,
          '2b. the read returns the registration, defaults included',
          r.status + ' ' + r.text.slice(0, 200));
     r = await manage('PUT', minimal, { json: {
       client_id: 'somebody-else',
       redirect_uris: ['https://rp.or.example/cb'] } });
-    note(r.status === 400 && r.json.error === 'invalid_request',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_request',
          '2b. an update naming another client_id is refused (section 2.2)',
          r.status + ' ' + r.text.slice(0, 200));
     r = await manage('PUT', minimal, { json: {
       client_id: minimal.client_id, client_secret: 'not-the-one',
       redirect_uris: ['https://rp.or.example/cb'] } });
-    note(r.status === 400 && r.json.error === 'invalid_request',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_request',
          '2b. an update naming a client_secret it was not issued is refused',
          r.status + ' ' + r.text.slice(0, 200));
     r = await manage('PUT', minimal, { json: {
       client_id: minimal.client_id,
       redirect_uris: ['https://rp.or.example/cb2'] } });
-    note(r.status === 200 && r.json.token_endpoint_auth_method ===
+    note(r.status === HttpStatus.OK && r.json.token_endpoint_auth_method ===
            'client_secret_basic' &&
            JSON.stringify(r.json.redirect_uris) ===
              '["https://rp.or.example/cb2"]',
@@ -441,7 +447,7 @@ function childMain() {
     r = await request(port, 'GET', '/or1/oauth2/register/' +
                       encodeURIComponent(minimal.client_id),
                       { headers: { authorization: 'Bearer nope' } });
-    note(r.status !== 404,
+    note(r.status !== HttpStatus.NOT_FOUND,
          '2b. the management routes exist under a named authorization server',
          r.status + ' ' + r.text.slice(0, 120));
     // A client removed by hand: its token is revoked and the answer is 401.
@@ -450,7 +456,8 @@ function childMain() {
     const doomed = r.json || {};
     applications.deleteApplication(doomed.client_id);
     r = await manage('GET', doomed);
-    note(r.status === 401 && r.json.error === 'invalid_token' &&
+    note(r.status === HttpStatus.UNAUTHORIZED && r.json
+      .error === 'invalid_token' &&
            /invalid_token/.test(String(r.headers['www-authenticate'] || '')),
          '2b. a registration access token for a client that no longer exists ' +
          'is 401 invalid_token (section 3)',
@@ -465,7 +472,8 @@ function childMain() {
       code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'
     }).toString());
     const location = String(r.headers.location || '');
-    note(r.status === 302 && /error=unauthorized_client/.test(location),
+    note(r.status === HttpStatus.FOUND &&
+         /error=unauthorized_client/.test(location),
          '2c. a response_type the client did not register is ' +
          'unauthorized_client, redirected',
          r.status + ' ' + location.slice(0, 200) + ' ' + r.text.slice(0, 200));
@@ -474,7 +482,8 @@ function childMain() {
       headers: { authorization: 'Basic ' + Buffer.from(
         encodeURIComponent(minimal.client_id) + ':' +
         encodeURIComponent(minimal.client_secret)).toString('base64') } });
-    note(r.status === 400 && r.json.error === 'unauthorized_client',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'unauthorized_client',
          '2c. a grant the client did not register is unauthorized_client',
          r.status + ' ' + r.text.slice(0, 200));
 
@@ -503,29 +512,31 @@ function childMain() {
         assertion: assertionFor(id, pair, kid) } });
     };
     r = await tokenWith('or-keyed', k1, 'k1');
-    note(r.status === 200 && r.json.access_token && hits['/jwks'] === 1,
+    note(r.status === HttpStatus.OK && r.json.access_token &&
+         hits['/jwks'] === 1,
          '2d. an RFC 7523 assertion verifies against the fetched jwks_uri',
          r.status + ' hits=' + hits['/jwks'] + ' ' + r.text.slice(0, 200));
     r = await tokenWith('or-keyed', k1, 'k1');
-    note(r.status === 200 && hits['/jwks'] === 1,
+    note(r.status === HttpStatus.OK && hits['/jwks'] === 1,
          '2d. and the set is cached: a second request fetches nothing',
          r.status + ' hits=' + hits['/jwks']);
     served = { keys: [jwkOf(k1, 'k1'), jwkOf(k2, 'k2')] };
     r = await tokenWith('or-keyed', k2, 'k2');
-    note(r.status === 400 && hits['/jwks'] === 1,
+    note(r.status === HttpStatus.BAD_REQUEST && hits['/jwks'] === 1,
          '2d. a new kid within oauth2.clientJwksRefetchS is not fetched for',
          r.status + ' hits=' + hits['/jwks']);
     config.setOverride('oauth2.clientJwksRefetchS', 0);
     r = await tokenWith('or-keyed', k2, 'k2');
-    note(r.status === 200 && hits['/jwks'] === 2,
+    note(r.status === HttpStatus.OK && hits['/jwks'] === 2,
          '2d. past it, a kid the cached set lacks fetches the set again',
          r.status + ' hits=' + hits['/jwks'] + ' ' + r.text.slice(0, 200));
     r = await tokenWith('or-empty', k1, 'k1');
-    note(r.status === 400 && r.json.error === 'invalid_grant',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_grant',
          '2d. a jwks_uri answering no key set is invalid_grant',
          r.status + ' ' + r.text.slice(0, 200));
     r = await tokenWith('or-moved', k1, 'k1');
-    note(r.status === 400 && hits['/redirect'] === 1 &&
+    note(r.status === HttpStatus.BAD_REQUEST && hits['/redirect'] === 1 &&
            (hits['/jwks'] || 0) === 2,
          '2d. a redirect is not followed (the outbound policy)',
          r.status + ' ' + JSON.stringify(hits));
@@ -550,7 +561,7 @@ function childMain() {
     const fieldOf = function (entry, name) {
       return String([].concat(entry.fields[name] || [])[0] || '');
     };
-    note(r.status === 201 && shown.logo_uri === LOGO &&
+    note(r.status === HttpStatus.CREATED && shown.logo_uri === LOGO &&
            shown.policy_uri === 'https://rp.or.example/privacy' &&
            shown.tos_uri === 'https://rp.or.example/terms' &&
            fieldOf(shownEntry, 'oauthLogoUri') === LOGO &&
@@ -572,7 +583,7 @@ function childMain() {
                        { tos_uri: 'https://rp.or.example/a b' }]) {
       r = await request(port, 'POST', '/oauth2/register', { json:
         Object.assign({ redirect_uris: ['https://rp.or.example/cb'] }, bad) });
-      note(r.status === 400 && r.json &&
+      note(r.status === HttpStatus.BAD_REQUEST && r.json &&
              r.json.error === 'invalid_client_metadata' &&
              new RegExp(Object.keys(bad)[0]).test(
                String(r.json.error_description)),
@@ -584,7 +595,7 @@ function childMain() {
       client_name: 'OR shown', logo_uri: LOGO } });
     const updated = applications.forClientId(shown.client_id) ||
                     { fields: {} };
-    note(r.status === 200 && r.json.logo_uri === LOGO &&
+    note(r.status === HttpStatus.OK && r.json.logo_uri === LOGO &&
            r.json.tos_uri === undefined &&
            fieldOf(updated, 'oauthLogoUri') === LOGO &&
            fieldOf(updated, 'oauthPolicyUri') === '' &&
@@ -595,7 +606,8 @@ function childMain() {
     r = await manage('PUT', shown, { json: {
       client_id: shown.client_id, redirect_uris: ['https://rp.or.example/cb'],
       logo_uri: 'ftp://cdn.or.example/logo.png' } });
-    note(r.status === 400 && r.json.error === 'invalid_client_metadata',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_client_metadata',
          '2f. an RFC 7592 update with a non-https logo_uri is refused',
          r.status + ' ' + r.text.slice(0, 200));
 
@@ -604,7 +616,8 @@ function childMain() {
       redirect_uris: ['https://rp.or.example/cb'],
       jwks_uri: 'https://127.0.0.1:1/jwks',
       id_token_encrypted_response_alg: 'RSA-OAEP-256' } });
-    note(r.status === 400 && r.json.error === 'invalid_client_metadata' &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_client_metadata' &&
            /could not be fetched/.test(String(r.json.error_description)),
          '2e. an encrypted ID Token whose jwks_uri gives no key is refused, ' +
          'naming the fetch', r.status + ' ' + r.text.slice(0, 300));

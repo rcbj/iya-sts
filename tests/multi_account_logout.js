@@ -49,6 +49,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'multi_account_logout',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -150,7 +151,8 @@ function childMain() {
       let r = await get(jar, start);
       for (let hop = 0; hop < 12; hop += 1) {
         const to = String((r.headers && r.headers.location) || '');
-        if (r.status >= 300 && r.status < 400 && /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/
+        if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST && /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/
             .test(to) && username) {
           const answer = await screen.submit({ port: port, jar: jar, at: to,
             fields: { action: 'login', username: username, password: 'x' } });
@@ -158,7 +160,8 @@ function childMain() {
                 text: answer.text };
           continue;
         }
-        if (r.status >= 300 && r.status < 400 && to &&
+        if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST && to &&
             (to.indexOf('http') !== 0 || urls.isUnder(to, ORIGIN)) &&
             !/\/authn\/(accounts|login)\?/.test(to)) {
           r = await get(jar, to);
@@ -203,17 +206,18 @@ function childMain() {
     const off = {};
     await oidcSignIn(off, name('off'));
     let r = await json(off, 'GET', '/authn-api/logout/accounts');
-    note(r.status === 400, '1a. off: the account step does not exist (400, ' +
+    note(r.status === HttpStatus.BAD_REQUEST,
+         '1a. off: the account step does not exist (400, ' +
          'STS-LOGOUT-0013)', r.status + ' ' + r.text.slice(0, 200));
     r = await step(off, '');
-    note(r.status === 200 && r.json && r.json.view &&
+    note(r.status === HttpStatus.OK && r.json && r.json.view &&
          r.json.view.state === 'inventory' &&
          r.json.view.account === undefined,
          '1b. off: /logout\'s view is the inventory, with no account in it',
          JSON.stringify(r.json && r.json.view && { state: r.json.view.state,
            account: r.json.view.account }));
     r = await get(off, '/oauth2/logout');
-    note(r.status === 200 && /name="confirm_for"/.test(r.text) &&
+    note(r.status === HttpStatus.OK && /name="confirm_for"/.test(r.text) &&
          !/sts_signout_account/.test(r.text),
          '1c. off: RP-Initiated Logout with no hint asks to confirm, as ' +
          'always, and offers no account choice', r.status);
@@ -240,7 +244,7 @@ function childMain() {
          JSON.stringify({ alice: liveFor(name('alice')),
                           bob: liveFor(name('bob')), dflt: defaultOf(jar) }));
     r = await get(jar, '/logout');
-    note(r.status === 200 && /signout\.js/.test(r.text),
+    note(r.status === HttpStatus.OK && /signout\.js/.test(r.text),
          '2b. /logout draws the page (the shell), not a sign-in',
          r.status + ' ' + (r.headers.location || ''));
     r = await json(jar, 'GET', '/authn-api/logout');
@@ -263,7 +267,7 @@ function childMain() {
          'tab account)', JSON.stringify(r.json && r.json.view &&
                                         r.json.view.preselected));
     r = await get(jar, '/logout', 'application/json');
-    note(r.status === 409 && r.json &&
+    note(r.status === HttpStatus.CONFLICT && r.json &&
          r.json.error === 'account_choice_required' &&
          (r.json.accounts || []).length === 2,
          '2e. the JSON door answers 409 account_choice_required, naming ' +
@@ -271,7 +275,7 @@ function childMain() {
     const csrf = (await json(jar, 'GET', '/authn-api/logout')).json.csrf;
     r = await json(jar, 'POST', '/authn-api/logout/accounts',
                    { account: keyOf('alice') }, csrf);
-    note(r.status === 200 && r.json && r.json.next === 'inventory' &&
+    note(r.status === HttpStatus.OK && r.json && r.json.next === 'inventory' &&
          r.json.location === '/logout?account=' +
            encodeURIComponent(keyOf('alice')),
          '3a. choosing alice answers her sign-out page',
@@ -294,7 +298,7 @@ function childMain() {
         return value ? AccountSets.byId(value.split('.')[0]) : null;
       });
     };
-    note(r.status === 200 && liveFor(name('alice')).length === 0 &&
+    note(r.status === HttpStatus.OK && liveFor(name('alice')).length === 0 &&
          liveFor(name('bob')).length === 1 && defaultOf(jar) === bobDefault &&
          !!set() && !!set().remembered[keyOf('alice')],
          '3c. alice\'s global sign-out ended her session and left bob\'s; ' +
@@ -323,13 +327,13 @@ function childMain() {
     v = await json(jar, 'GET', '/authn-api/logout');
     r = await json(jar, 'POST', '/authn-api/logout/accounts',
                    { account: keyOf('alice') }, v.json.csrf);
-    note(r.status === 409 && r.json && r.json.view &&
+    note(r.status === HttpStatus.CONFLICT && r.json && r.json.view &&
          r.json.view.state === 'accounts',
          '5a. alice, no longer signed in here, is refused (409, ' +
          'STS-LOGOUT-0012) and the step drawn again', r.status);
     r = await json(jar, 'POST', '/authn-api/logout/accounts',
                    { account: 'all' }, v.json.csrf);
-    note(r.status === 200 && r.json && r.json.next === 'signed-out' &&
+    note(r.status === HttpStatus.OK && r.json && r.json.next === 'signed-out' &&
          liveFor(name('bob')).length === 0 &&
          liveFor(name('carol')).length === 0 && !jar[authn.SESSION_COOKIE],
          '5b. every account in this browser: bob and carol both signed out, ' +
@@ -372,7 +376,7 @@ function childMain() {
     const forms = r.text.split('<form').filter(function (one) {
       return /sts_signout_account/.test(one);
     });
-    note(r.status === 200 && forms.length === 2,
+    note(r.status === HttpStatus.OK && forms.length === 2,
          '6c. with no hint and two accounts, the page asks which (a form ' +
          'per account)', r.status + ' ' + forms.length);
     const bobForm = forms.filter(function (one) {
@@ -457,7 +461,7 @@ function childMain() {
                   encodeURIComponent(REALM));
     const links = (r.text.match(/href="[^"]*sts_signout_account=[^"]*"/g) ||
                    []);
-    note(r.status === 200 && links.length === 2 &&
+    note(r.status === HttpStatus.OK && links.length === 2 &&
          liveFor(name('ws-alice')).length === 1 &&
          liveFor(name('ws-bob')).length === 1,
          '8b. wsignout1.0 asks which account (two links) and ends nothing ' +
@@ -480,7 +484,7 @@ function childMain() {
     await drive(ws, wsfedIn + '&wfresh=0', name('ws-bob'));
     r = await get(ws, '/wsfed?wa=wsignoutcleanup1.0&wtrealm=' +
                   encodeURIComponent(REALM));
-    note(r.status === 200 && liveFor(name('ws-bob')).length === 0 &&
+    note(r.status === HttpStatus.OK && liveFor(name('ws-bob')).length === 0 &&
          liveFor(name('ws-alice')).length === 0 &&
          !/sts_signout_account/.test(r.text),
          '8d. wsignoutcleanup1.0 asks nobody and ends every session of the ' +

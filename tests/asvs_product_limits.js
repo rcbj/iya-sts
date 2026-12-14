@@ -30,6 +30,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'asvs_product_limits',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -103,7 +104,8 @@ function childMain() {
       return ask('GET', '/enroll/scep?operation=GetCACaps');
     };
     const refusedGrant = function (r) {
-      return r.status === 400 && /declares no grant_types/.test(r.text);
+      return r.status === HttpStatus.BAD_REQUEST &&
+        /declares no grant_types/.test(r.text);
     };
     const keys = crypto.selfSignedRsaCertificate(
       { commonName: 'sts-test', serialNumber: '02' });
@@ -119,7 +121,8 @@ function childMain() {
     note(!refusedGrant(r), 'development: no list, any grant',
          r.status + ' ' + r.text.slice(0, 120));
     r = await scep();
-    note(r.status !== 503, 'development: SCEP answers', r.status);
+    note(r.status !== HttpStatus.SERVICE_UNAVAILABLE,
+         'development: SCEP answers', r.status);
     note(crypto.decryptElement(seal('aes256-cbc'), keys.privateKeyPem).ok,
          'development: AES-CBC is read');
     note(mode.valueInForce('krb5.enctypes').indexOf('18') >= 0,
@@ -191,11 +194,13 @@ function childMain() {
 
     // --- 2. SCEP ------------------------------------------------------------
     r = await scep();
-    note(r.status === 503, 'product: SCEP answers 503', r.status);
+    note(r.status === HttpStatus.SERVICE_UNAVAILABLE,
+         'product: SCEP answers 503', r.status);
     note(!/STS-[A-Z]+-\d{4}/.test(r.text), 'and sends no error code', r.text);
     config.setOverride('scep.allowInProduct', 'true');
     r = await scep();
-    note(r.status !== 503, 'until an operator opts in', r.status);
+    note(r.status !== HttpStatus.SERVICE_UNAVAILABLE,
+         'until an operator opts in', r.status);
     config.clearOverride('scep.allowInProduct');
 
     // --- 3. XML encryption --------------------------------------------------
@@ -326,10 +331,11 @@ function childMain() {
     rbac.grant('pl-reader', 'read', { via: 'test' });
     rbac.grant('pl-writer', 'write', { via: 'test' });
     r = await scimAs('pl-plain', PASS);
-    note(r.status === 403, 'product: a password with no role is refused at SCIM',
+    note(r.status === HttpStatus.FORBIDDEN,
+         'product: a password with no role is refused at SCIM',
          r.status + ' ' + r.text.slice(0, 160));
     r = await scimAs('pl-reader', PASS);
-    note(r.status === 200, 'Admin Read may read', r.status + ' ' +
+    note(r.status === HttpStatus.OK, 'Admin Read may read', r.status + ' ' +
          r.text.slice(0, 160));
     const writeAs = function (who) {
       return ask('POST', '/scim/v2/Users', { authorization: 'Basic ' +
@@ -339,29 +345,33 @@ function childMain() {
                        userName: 'pl-made-' + who }));
     };
     r = await writeAs('pl-reader');
-    note(r.status === 403, 'but not write', r.status);
+    note(r.status === HttpStatus.FORBIDDEN, 'but not write', r.status);
     const ssfAs = function (who) {
       return ask('GET', '/ssf/stream', { authorization: 'Basic ' +
         Buffer.from(who + ':' + PASS).toString('base64') });
     };
     r = await ssfAs('pl-plain');
-    note(r.status === 403, 'product: a password with no role is refused at SSF',
+    note(r.status === HttpStatus.FORBIDDEN,
+         'product: a password with no role is refused at SSF',
          r.status + ' ' + r.text.slice(0, 160));
     r = await ssfAs('pl-reader');
-    note(r.status === 403, 'and Admin Read is not enough, Basic grants write',
+    note(r.status === HttpStatus.FORBIDDEN,
+         'and Admin Read is not enough, Basic grants write',
          r.status + ' ' + r.text.slice(0, 160));
     r = await ssfAs('pl-writer');
-    note(r.status !== 403 && r.status !== 401, 'Admin Write may',
+    note(r.status !== HttpStatus.FORBIDDEN && r
+      .status !== HttpStatus.UNAUTHORIZED, 'Admin Write may',
          r.status + ' ' + r.text.slice(0, 160));
     r = await writeAs('pl-writer');
-    note(r.status !== 403 && r.status !== 401, 'Admin Write may',
+    note(r.status !== HttpStatus.FORBIDDEN && r
+      .status !== HttpStatus.UNAUTHORIZED, 'Admin Write may',
          r.status + ' ' + r.text.slice(0, 160));
     const realAllow = config.value;
     config.value = function (key) {
       return key === 'security.allowUnscopedPeople' ? true : realAllow(key);
     };
     r = await scimAs('pl-plain', PASS);
-    note(r.status === 200, 'the opt-out lifts it', r.status);
+    note(r.status === HttpStatus.OK, 'the opt-out lifts it', r.status);
     config.value = realAllow;
     // --- 10b. IN A TRUST REALM, ITS OWN ROSTER (2026-11-14, #444's D12) -----
     // The realm's Admin Read / Admin Write were read off the DEFAULT realm's
@@ -388,13 +398,16 @@ function childMain() {
     };
     r = await inRealm('GET', '/scim/v2/Users', 'pl-r-reader', undefined,
                       'application/scim+json');
-    note(r.status === 200, 'in a trust realm its own Admin Read may read ' +
+    note(r.status === HttpStatus.OK,
+         'in a trust realm its own Admin Read may read ' +
          'SCIM', r.status + ' ' + r.text.slice(0, 160));
     r = await inRealm('GET', '/ssf/stream', 'pl-r-writer');
-    note(r.status !== 403 && r.status !== 401, 'and its own Admin Write ' +
+    note(r.status !== HttpStatus.FORBIDDEN && r
+      .status !== HttpStatus.UNAUTHORIZED, 'and its own Admin Write ' +
          'may use SSF', r.status + ' ' + r.text.slice(0, 160));
     r = await inRealm('GET', '/ssf/stream', 'pl-r-reader');
-    note(r.status === 403, 'while its Admin Read is still not enough there',
+    note(r.status === HttpStatus.FORBIDDEN,
+         'while its Admin Read is still not enough there',
          r.status);
     realms.remove(TR);
 
@@ -594,18 +607,22 @@ function childMain() {
             'sec-fetch-mode': fetched });
     };
     r = await signIn('cross-site', 'document', 'navigate');
-    note(r.status === 403, 'product: a link from another site starts nothing',
+    note(r.status === HttpStatus.FORBIDDEN,
+         'product: a link from another site starts nothing',
          r.status);
     r = await signIn('same-origin', 'image', 'no-cors');
-    note(r.status === 403, 'nor does an image on this origin', r.status);
+    note(r.status === HttpStatus.FORBIDDEN, 'nor does an image on this origin',
+         r.status);
     r = await signIn('same-origin', 'iframe', 'navigate');
-    note(r.status === 403, 'nor a frame', r.status);
+    note(r.status === HttpStatus.FORBIDDEN, 'nor a frame', r.status);
     r = await signIn('none', 'document', 'navigate');
-    note(r.status === 200, 'an address the person typed is answered', r.status);
+    note(r.status === HttpStatus.OK, 'an address the person typed is answered',
+         r.status);
     r = await signIn('same-origin', 'document', 'navigate');
-    note(r.status === 200, 'and a link on this origin', r.status);
+    note(r.status === HttpStatus.OK, 'and a link on this origin', r.status);
     r = await signIn(undefined);
-    note(r.status === 200, 'and a program, which sends none of them', r.status);
+    note(r.status === HttpStatus.OK, 'and a program, which sends none of them',
+         r.status);
 
     // --- 11. the GNAP grace --------------------------------------------------
     note(mode.expiredAssertionGraceS() === 0,

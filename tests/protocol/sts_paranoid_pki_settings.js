@@ -31,6 +31,7 @@ const https = require("https");
 const { Command, Option } = require("commander");
 const credentials = require("../tools/pep-credential.js");
 const kit = require("../tools/trust_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -115,7 +116,7 @@ function inRealm(id) {
 async function viewOf(id) {
   log.debug("Entering viewOf().");
   const view = await send("GET", inRealm(id) + "/pki/trust");
-  assert.strictEqual(view.status, 200, view.raw.slice(0, 400));
+  assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0, 400));
   log.debug("Leaving viewOf().");
   return view.json;
 }
@@ -143,7 +144,7 @@ async function theRowsAnswerTheirSwitch() {
   });
   const on = await send("POST", inRealm(REALM) + "/config/set",
                         { key: "pki.paranoid", value: "on" });
-  assert.strictEqual(on.status, 200, on.raw.slice(0, 400));
+  assert.strictEqual(on.status, HttpStatus.OK, on.raw.slice(0, 400));
   const forced = await viewOf(REALM);
   const beside = await viewOf(OTHER);
   check("the master written through the settings door is in force", function () {
@@ -159,7 +160,7 @@ async function theRowsAnswerTheirSwitch() {
   for (const row of forced.rows) {
     const off = await send("POST", inRealm(REALM) + "/pki/trust/set-row",
                            { setting: row.setting, value: false });
-    assert.strictEqual(off.status, 200, off.raw.slice(0, 400));
+    assert.strictEqual(off.status, HttpStatus.OK, off.raw.slice(0, 400));
     const read = (await viewOf(REALM)).rows.filter(function (one) {
       return one.purpose === row.purpose;
     })[0];
@@ -170,7 +171,7 @@ async function theRowsAnswerTheirSwitch() {
     });
     const back = await send("POST", inRealm(REALM) + "/config/set",
                             { key: row.setting, value: true });
-    assert.strictEqual(back.status, 200, back.raw.slice(0, 400));
+    assert.strictEqual(back.status, HttpStatus.OK, back.raw.slice(0, 400));
     const again = (await viewOf(REALM)).rows.filter(function (one) {
       return one.purpose === row.purpose;
     })[0];
@@ -182,7 +183,8 @@ async function theRowsAnswerTheirSwitch() {
   }
   const offMaster = await send("POST", inRealm(REALM) + "/pki/trust/set-row",
                                { setting: "pki.paranoid", value: "off" });
-  assert.strictEqual(offMaster.status, 200, offMaster.raw.slice(0, 400));
+  assert.strictEqual(offMaster.status, HttpStatus.OK, offMaster.raw.slice(0,
+    400));
   const allOff = await viewOf(REALM);
   check("the master off wins whatever the rows say", function () {
     assert.strictEqual(allOff.master.inForce, false);
@@ -197,8 +199,10 @@ async function theRowsAnswerTheirSwitch() {
                          { setting: "pki.paranoid", value: "sometimes" });
   check("set-row writes only these settings, and only their values",
         function () {
-    assert.strictEqual(stray.status, 400, stray.raw.slice(0, 300));
-    assert.strictEqual(bad.status, 400, bad.raw.slice(0, 300));
+    assert.strictEqual(stray.status, HttpStatus.BAD_REQUEST, stray.raw.slice(0,
+      300));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, bad.raw.slice(0,
+      300));
   });
   log.debug("Leaving theRowsAnswerTheirSwitch().");
 }
@@ -230,27 +234,29 @@ async function theAdmissionRowDecides() {
   try {
     const on = await send("POST", "/admin-api/config/set",
                           { key: "pki.paranoid", value: "on" });
-    assert.strictEqual(on.status, 200, on.raw.slice(0, 300));
+    assert.strictEqual(on.status, HttpStatus.OK, on.raw.slice(0, 300));
     const leaf = await add(minted.certPem);
     check("a leaf offered to the client truststore is refused, by name",
           function () {
-      assert.strictEqual(leaf.status, 400, leaf.raw.slice(0, 300));
+      assert.strictEqual(leaf.status, HttpStatus.BAD_REQUEST, leaf.raw.slice(0,
+        300));
       assert.ok(/is a leaf/.test(leaf.json.errors.join(" ")),
                 leaf.raw.slice(0, 300));
     });
     const root = await add(minted.anchorPem);
     check("and a self-signed CA is admitted", function () {
-      assert.strictEqual(root.status, 200, root.raw.slice(0, 300));
+      assert.strictEqual(root.status, HttpStatus.OK, root.raw.slice(0, 300));
     });
     await remove(minted.anchorPem);
     const off = await send("POST", "/admin-api/pki/trust/set-row",
                            { setting: "pki.paranoidAnchorAdmission",
                              value: false });
-    assert.strictEqual(off.status, 200, off.raw.slice(0, 300));
+    assert.strictEqual(off.status, HttpStatus.OK, off.raw.slice(0, 300));
     const allowed = await add(minted.certPem);
     check("with the row off, the store takes what OpenSSL can read, as it " +
           "did", function () {
-      assert.strictEqual(allowed.status, 200, allowed.raw.slice(0, 300));
+      assert.strictEqual(allowed.status, HttpStatus.OK, allowed.raw.slice(0,
+        300));
     });
     await remove(minted.certPem);
     const counted = (await viewOf("default")).rows.filter(function (row) {
@@ -277,13 +283,15 @@ async function refusedThenWritten(id, setting, path, body, what) {
   const url = inRealm(id) + path;
   const refused = await send("POST", url, body);
   check(what + " is refused at the door with " + setting + " on", function () {
-    assert.strictEqual(refused.status, 400, refused.raw.slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.raw
+      .slice(0, 300));
   });
   await send("POST", inRealm(id) + "/pki/trust/set-row",
              { setting: setting, value: false });
   const written = await send("POST", url, body);
   check("and written with it off", function () {
-    assert.strictEqual(written.status, 200, written.raw.slice(0, 300));
+    assert.strictEqual(written.status, HttpStatus.OK, written.raw.slice(0,
+      300));
   });
   log.debug("Leaving refusedThenWritten().");
 }
@@ -299,7 +307,7 @@ async function theRowsAtTheirDoors() {
   const id = "paranoid-doors-" + STAMP;
   const made = await send("POST", "/admin-api/realms/create",
     { id: id, domain: id + ".example.net", name: id });
-  assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   await send("POST", inRealm(id) + "/pki/trust/set-row",
              { setting: "pki.paranoid", value: "on" });
   await refusedThenWritten(id, "pki.paranoidEncryptionRecipient",
@@ -314,7 +322,7 @@ async function theRowsAtTheirDoors() {
   const relationship = await send("POST", inRealm(id) + "/federation/create",
     { id: fed, role: "service-provider", protocol: "saml2",
       peer: "https://idp.doors.example/" + STAMP });
-  assert.strictEqual(relationship.status, 200,
+  assert.strictEqual(relationship.status, HttpStatus.OK,
                      relationship.raw.slice(0, 300));
   await refusedThenWritten(id, "pki.paranoidFederationPartner",
     "/federation/set",
@@ -333,14 +341,14 @@ async function test() {
   for (const id of [REALM, OTHER]) {
     const made = await send("POST", "/admin-api/realms/create", {
       id: id, domain: id + ".example.net", name: id });
-    assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+    assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
     // `auto` IN THE JOB'S OWN REALMS (2026-11-10): every appconfig file this
     // repository packages forces `pki.paranoid` off (env/local.js), so a new
     // realm inherits `off` from the stack's layer. What this job proves is
     // how `auto` answers per mode, so it says `auto` itself, in each realm.
     const auto = await send("POST", inRealm(id) + "/config/set",
                             { key: "pki.paranoid", value: "auto" });
-    assert.strictEqual(auto.status, 200, auto.raw.slice(0, 300));
+    assert.strictEqual(auto.status, HttpStatus.OK, auto.raw.slice(0, 300));
   }
   await theRowsAnswerTheirSwitch();
   await theAdmissionRowDecides();

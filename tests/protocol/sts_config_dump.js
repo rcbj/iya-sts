@@ -17,6 +17,7 @@
 const assert = require("assert");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -58,7 +59,7 @@ async function call(method, url, body) {
 async function must(url, body) {
   log.debug("Entering must().");
   const r = await call("POST", url, body);
-  assert.strictEqual(r.status, 200, url + ": " + r.text);
+  assert.strictEqual(r.status, HttpStatus.OK, url + ": " + r.text);
   log.debug("Leaving must().");
 }
 
@@ -87,7 +88,7 @@ async function realmMasking(inRealm) {
                { key: key, value: writes[key] });
   }
   const answer = await call("GET", inRealm + "/admin-api/config-dump");
-  assert.strictEqual(answer.status, 200, answer.text);
+  assert.strictEqual(answer.status, HttpStatus.OK, answer.text);
   assert.ok(answer.text.indexOf(REALM_CANARY) < 0,
             "no realm canary in the realm's dump: " +
             answer.text.slice(0, 200));
@@ -118,7 +119,7 @@ async function realmMasking(inRealm) {
   log.info("  [ok] a number and a list are shown");
 
   const table = await call("GET", inRealm + "/admin-api/config");
-  assert.strictEqual(table.status, 200, table.text);
+  assert.strictEqual(table.status, HttpStatus.OK, table.text);
   assert.ok(table.text.indexOf(REALM_CANARY) < 0, "the table masks them");
   const rows = JSON.parse(table.text).groups.reduce(function (all, group) {
     return all.concat(group.settings);
@@ -135,7 +136,7 @@ async function realmMasking(inRealm) {
   const echoed = await call("POST", inRealm + "/admin-api/config/set",
     { key: "branding.displayName",
       value: "postgres://sts:" + mask + "@db:5432/sts" });
-  assert.strictEqual(echoed.status, 200, echoed.text);
+  assert.strictEqual(echoed.status, HttpStatus.OK, echoed.text);
   assert.ok(/unchanged: the value posted was its mask/
     .test(JSON.parse(echoed.text).message), echoed.text.slice(0, 300));
   const again = JSON.parse((await call("GET", inRealm +
@@ -179,7 +180,7 @@ async function test() {
                { key: KEY, value: REALM_CANARY });
 
     const table = await call("GET", base + "/admin-api/config");
-    assert.strictEqual(table.status, 200, table.text);
+    assert.strictEqual(table.status, HttpStatus.OK, table.text);
     assert.ok(table.text.indexOf(GLOBAL_CANARY) < 0,
               "GET /admin-api/config masks a secret");
     const page = await call("GET", base + "/admin-api/scim");
@@ -196,11 +197,11 @@ async function test() {
               "and so does an answer naming the value just set");
 
     const listed = await call("GET", base + "/admin-api/realms");
-    assert.strictEqual(listed.status, 200, listed.text);
+    assert.strictEqual(listed.status, HttpStatus.OK, listed.text);
     assert.ok(listed.text.indexOf(REALM_CANARY) < 0,
               "GET /admin-api/realms masks a realm's secret");
     const mode = await call("GET", base + "/admin-api/mode");
-    assert.strictEqual(mode.status, 200, mode.text);
+    assert.strictEqual(mode.status, HttpStatus.OK, mode.text);
     const krbtgt = JSON.parse(mode.text).developmentOnlySettings
       .filter(function (row) {
         return row.key === "krb5.krbtgtPassword";
@@ -211,7 +212,7 @@ async function test() {
     assert.strictEqual(krbtgt.inForce, "********", "and what is in force");
 
     const answer = await call("GET", base + "/admin-api/config-dump");
-    assert.strictEqual(answer.status, 200, answer.text);
+    assert.strictEqual(answer.status, HttpStatus.OK, answer.text);
     assert.ok(answer.text.indexOf(GLOBAL_CANARY) < 0, "the global secret");
     assert.ok(answer.text.indexOf(REALM_CANARY) < 0, "the realm's secret");
     const dump = JSON.parse(answer.text);
@@ -232,7 +233,7 @@ async function test() {
     assert.strictEqual(rowOf(realm.settings, KEY).value, dump.masking.mask);
 
     const own = await call("GET", inRealm + "/admin-api/config-dump");
-    assert.strictEqual(own.status, 200, own.text);
+    assert.strictEqual(own.status, HttpStatus.OK, own.text);
     assert.ok(own.text.indexOf(REALM_CANARY) < 0, "the realm's own read");
     const confined = JSON.parse(own.text);
     assert.strictEqual(confined.scope, "realm");

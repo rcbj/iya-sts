@@ -47,6 +47,7 @@ const names = require("./random_username.js");
 const portal = require("./portal_signin.js");
 const authnSignin = require("./authn_signin.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -128,7 +129,8 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const response = await postJson(url, payload);
-  assert.ok(response.status >= 200 && response.status < 300 &&
+  assert.ok(response.status >= HttpStatus.OK && response
+    .status < HttpStatus.MULTIPLE_CHOICES &&
             response.body && response.body.ok !== false,
             "POST " + url + " should have " + what + "; it answered " +
             response.status + " " + String(response.raw).slice(0, 300));
@@ -344,7 +346,8 @@ async function setUp() {
   // The hotp row is off by default; an imported HOTP token is claimed
   // only where it is on.
   const policies = await send(rb + "/admin-api/policies");
-  assert.strictEqual(policies.status, 200, policies.raw.slice(0, 300));
+  assert.strictEqual(policies.status, HttpStatus.OK, policies.raw.slice(0,
+    300));
   await ok(rb + "/admin-api/policies/save-authn-policy",
            Object.assign({ profile: "default" }, policies.body.authn.defaults,
                          { hotpSecondFactor: true }),
@@ -409,11 +412,11 @@ async function test() {
   check("a wrong code is refused; with oathtool's code each person claims " +
         "the token by its serial, and it is on their entry in " +
         "stsOathToken, with no seed", function () {
-    assert.notStrictEqual(wrong.status, 200, String(wrong.text)
+    assert.notStrictEqual(wrong.status, HttpStatus.OK, String(wrong.text)
       .slice(0, 300));
-    assert.strictEqual(claimH.status, 200, String(claimH.text)
+    assert.strictEqual(claimH.status, HttpStatus.OK, String(claimH.text)
       .slice(0, 300));
-    assert.strictEqual(claimT.status, 200, String(claimT.text)
+    assert.strictEqual(claimT.status, HttpStatus.OK, String(claimT.text)
       .slice(0, 300));
     for (const pair of [[onH, hotp], [onT, totp]]) {
       assert.strictEqual(pair[0].length, 1, JSON.stringify(pair[0]));
@@ -489,8 +492,9 @@ async function test() {
   check("reported lost on the portal and through /admin-api, the next " +
         "code each token would show signs nobody in, and the HOTP " +
         "holder's entry records the token retired", function () {
-    assert.strictEqual(lostH.status, 200, String(lostH.text).slice(0, 300));
-    assert.strictEqual(lostT.status, 200, lostT.raw.slice(0, 300));
+    assert.strictEqual(lostH.status, HttpStatus.OK, String(lostH.text).slice(0,
+      300));
+    assert.strictEqual(lostT.status, HttpStatus.OK, lostT.raw.slice(0, 300));
     for (const after of [afterH, afterT]) {
       assert.ok(!signedIn(after) && after.next !== "redirect",
                 JSON.stringify(after).slice(0, 400));

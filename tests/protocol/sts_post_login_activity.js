@@ -33,6 +33,7 @@ const ownPassword = require("./own_password");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -111,7 +112,7 @@ async function ok(url, payload, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -234,7 +235,7 @@ async function test() {
   const read = await send(realmApi + "/policies");
   check("the post-login activity policy is a kind, off by default",
     function () {
-      assert.strictEqual(read.status, 200, read.raw.slice(0, 300));
+      assert.strictEqual(read.status, HttpStatus.OK, read.raw.slice(0, 300));
       const kind = read.body.postLogin;
       assert.ok(kind, Object.keys(read.body).join(","));
       const json = JSON.stringify(kind);
@@ -267,7 +268,8 @@ async function test() {
         "role (#1135)",
     function () {
       const v = (opened.view || {}).postLogin || {};
-      assert.strictEqual(opened.status, 200, opened.text.slice(0, 300));
+      assert.strictEqual(opened.status, HttpStatus.OK, opened.text.slice(0,
+        300));
       assert.ok(v.role === undefined && v.reason === "none" &&
                 v.canSkip === true && v.snoozeDays === 2,
                 JSON.stringify(opened.view));
@@ -339,7 +341,7 @@ async function test() {
     body: JSON.stringify({ profile: "pilot" }) });
   check("a profile a group names is not deleted (STS-AUTHN-0543)",
     function () {
-      assert.ok(refused.status === 400 ||
+      assert.ok(refused.status === HttpStatus.BAD_REQUEST ||
                 (refused.body && refused.body.ok === false),
                 refused.status + " " + String(refused.raw).slice(0, 400));
     });

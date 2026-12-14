@@ -46,10 +46,13 @@
 //     `portal/web_portal_shell.ts`), and so does the reports application
 //     (`report/web_report_pages.ts`).
 //
-// A `web_` MODULE, on `admin-ui/web_kit.ts`'s terms: it requires nothing,
-// logs nothing (code that runs in a browser is exempt from the Entering /
-// Leaving rule), and reaches the browser only through the `env` it is handed.
+// A `web_` MODULE, on `admin-ui/web_kit.ts`'s terms: it requires only
+// `http_status` (a leaf), logs nothing (code that runs in a browser is
+// exempt from the Entering / Leaving rule), and reaches the browser only
+// through the `env` it is handed.
 // ---------------------------------------------------------------------------
+
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -112,7 +115,7 @@ class WebAccounts {
         String(prefix || '') + WebAccounts.PATH, {
         method: 'GET', credentials: 'same-origin',
         headers: { 'Accept': 'application/json' } });
-      if (!res || res.status !== 200) {
+      if (!res || res.status !== HttpStatus.OK) {
         return WebAccounts.off();
       }
       const json = await res.json();

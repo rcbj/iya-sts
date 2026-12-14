@@ -28,6 +28,7 @@
 
 const log = require('bunyan').createLogger({
   name: 'windowed_page_failures', level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 delete process.env.CONFIG_FILE;
 
@@ -40,7 +41,7 @@ function fakeResponse() {
     done = resolve;
   });
   const res = {
-    statusCode: 200,
+    statusCode: HttpStatus.OK,
     locals: {},
     headers: headers,
     sent: sent,
@@ -111,19 +112,22 @@ async function run(t) {
   };
   const cases = [
     { why: 'the bridge timed out', error: coded('slow', 'STS-LDAP-0130'),
-      status: 503, code: 'STS-LDAP-0130' },
+      status: HttpStatus.SERVICE_UNAVAILABLE, code: 'STS-LDAP-0130' },
     { why: 'the bridge was refused', error: coded('no', 'STS-LDAP-0131'),
-      status: 503, code: 'STS-LDAP-0131' },
+      status: HttpStatus.SERVICE_UNAVAILABLE, code: 'STS-LDAP-0131' },
     { why: 'an asynchronous question went unanswered',
-      error: coded('gone', 'STS-LDAP-0139'), status: 503,
+      error: coded('gone', 'STS-LDAP-0139'), status:
+        HttpStatus.SERVICE_UNAVAILABLE,
       code: 'STS-LDAP-0139' },
     { why: 'the request\'s budget was spent',
-      error: coded('spent', 'STS-LDAP-0175'), status: 503,
+      error: coded('spent', 'STS-LDAP-0175'), status:
+        HttpStatus.SERVICE_UNAVAILABLE,
       code: 'STS-LDAP-0175' },
     { why: 'a bug with no code', error: new TypeError('x is undefined'),
-      status: 500, code: 'STS-LDAP-0176' },
+      status: HttpStatus.INTERNAL_SERVER_ERROR, code: 'STS-LDAP-0176' },
     { why: 'a failure with a code of its own',
-      error: coded('policy', 'STS-API-0014'), status: 500,
+      error: coded('policy', 'STS-API-0014'), status:
+        HttpStatus.INTERNAL_SERVER_ERROR,
       code: 'STS-API-0014' }
   ];
   for (const page of pages) {
@@ -147,7 +151,7 @@ async function run(t) {
         const retry = res.getHeader('retry-after');
         t.check(res.statusCode === one.status &&
                 errorCodes.codeOf(res) === one.code &&
-                (one.status === 503
+                (one.status === HttpStatus.SERVICE_UNAVAILABLE
                   ? body.error === 'temporarily_unavailable' && retry === '5'
                   : body.error === 'server_error' && !retry),
                 page.path + ': ' + one.why + ' is ' + one.status +

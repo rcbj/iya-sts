@@ -37,6 +37,7 @@
 // One signer and one verifier for the whole service since 2026-08-27.
 import stsCrypto = require('../common/crypto');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 // THE BBS SUITE, THIS SERVICE'S OWN SINCE #663, REQUIRED AT FIRST USE
 // (#348): it requires `jsonld` at its top, and together they are resident
 // memory in every request worker that never issues or verifies a BBS
@@ -788,7 +789,7 @@ class VcDid {
     const doc = await this.stsDidDocument(req);
     logArtifact('DID Document', 'as served', doc);
     res.set('Cache-Control', 'no-store');
-    res.status(200)
+    res.status(HttpStatus.OK)
        .type('application/did+json')
        .send(JSON.stringify(doc, null, 2));
     log.debug("Leaving VcDid.sendDidDocument(), the did:web document " +
@@ -969,7 +970,8 @@ class VcDid {
                   "has no path.");
         res.set('Cache-Control', 'no-store');
         errorCodes.mark(res, 'STS-VC-0045');
-        return res.status(404).type('application/json').send(JSON.stringify({
+        return res.status(HttpStatus.NOT_FOUND).type('application/json')
+          .send(JSON.stringify({
           error: 'not_found',
           error_description: 'This DID (' + self.stsDid(req) + ') has no ' +
                              'path, so did:web resolves it at ' +
@@ -993,7 +995,7 @@ class VcDid {
       // this is regenerated on every start in development mode, so a cached
       // copy verifies against nothing.
       res.set('Cache-Control', 'no-store');
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .send(JSON.stringify(doc, null, 2));
       log.debug("Leaving the DID Configuration endpoint.");
     });
@@ -1014,14 +1016,15 @@ class VcDid {
       if (!answer.ok) {
         errorCodes.mark(res, answer.code);
         // error-code: none — marked on the line above: the answer's own code
-        res.status(404).type('application/json').send(JSON.stringify({
+        res.status(HttpStatus.NOT_FOUND).type('application/json').send(JSON
+          .stringify({
           error: 'not_found', error_description: answer.why }, null, 2));
         log.debug("Leaving the application DID document endpoint. " +
                   answer.code);
         return;
       }
       logArtifact('application DID Document', 'as served', answer.document);
-      res.status(200).type('application/did+json')
+      res.status(HttpStatus.OK).type('application/did+json')
          .send(JSON.stringify(answer.document, null, 2));
       log.debug("Leaving the application DID document endpoint.");
     });

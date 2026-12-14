@@ -35,6 +35,7 @@ import Html = require('../common/html');
 // registers no route and requires only libraries, so this require moves
 // nothing and closes no cycle — the console's and the portal's arrangement.
 import signals = require('../ssf/ssf_receivers');
+import HttpStatus = require('../common/http_status');
 
 // One response's script set (`ShellDocument.scripts()`).
 type ShellScripts = ReturnType<typeof ShellDocument.scripts>;
@@ -387,7 +388,7 @@ class ReportApp {
                                                      res: any): void {
       log.debug("Entering POST " + BASE + "/signals/receive.");
       const taken = signals.accept(signals.REPORT, req);
-      if (taken.status >= 400) {
+      if (taken.status >= HttpStatus.BAD_REQUEST) {
         errorCodes.mark(res, errorCodes.codeOf(taken) ||
                              String(taken.errorCode || '') ||
                              'STS-REPORT-0047');
@@ -426,7 +427,7 @@ class ReportApp {
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         errorCodes.mark(res, 'STS-REPORT-0033');
-        res.status(404).type('text/plain')
+        res.status(HttpStatus.NOT_FOUND).type('text/plain')
           .set('Cache-Control', 'no-store')
           .send('The report application is a static page. Nothing is ' +
             'posted here.');
@@ -439,13 +440,13 @@ class ReportApp {
         realmChooser.decide(req, 'report');
       realmChooser.writeCookie(res, choice);
       if (choice && choice.kind === 'redirect') {
-        res.set('Cache-Control', 'no-store').redirect(303,
+        res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
           choice.location);
         log.debug("Leaving shell(). To the chosen realm.");
         return;
       }
       if (choice && choice.kind === 'page') {
-        res.status(200).set('Cache-Control', 'no-store')
+        res.status(HttpStatus.OK).set('Cache-Control', 'no-store')
           .type('text/html')
           .send(realmChooser.page(req, 'report', choice.error));
         log.debug("Leaving shell(). The realm chooser.");

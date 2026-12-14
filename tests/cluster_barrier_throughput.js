@@ -54,6 +54,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'cluster_barrier_throughput',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const CHILD_FLAG = 'STS_CLUSTER_BARRIER_THROUGHPUT_CHILD';
 
@@ -713,7 +714,7 @@ async function theApp(t) {
     const mintedBefore = position.minted;
     const read = await bounded(request(port, 'GET', '/test/throughput/read'),
                                3000);
-    t.equal(read.status, 200, 'a read answers');
+    t.equal(read.status, HttpStatus.OK, 'a read answers');
     t.check(position.minted > mintedBefore,
             'its call log wrote — a tally and an audit row — so "not held" ' +
             'below is a decision and not an absence',
@@ -739,7 +740,7 @@ async function theApp(t) {
     const refused = await bounded(refusing, 3000);
     const allow = String((refused && refused.headers &&
                           refused.headers.allow) || '');
-    t.check(refused && refused.status === 405 &&
+    t.check(refused && refused.status === HttpStatus.METHOD_NOT_ALLOWED &&
             /The method is not allowed/.test(refused.text) &&
             allow.indexOf('GET') >= 0 && allow.indexOf('HEAD') >= 0,
             'then it is answered 405, with Allow naming GET and HEAD',
@@ -754,7 +755,7 @@ async function theApp(t) {
     t.equal(commits.length, 2, 'A REQUEST THAT WROTE IS HELD, as ever');
     commits[1].resolve([]);
     const wrote = await bounded(writing, 3000);
-    t.equal(wrote.status, 200, 'and answered once its commit lands');
+    t.equal(wrote.status, HttpStatus.OK, 'and answered once its commit lands');
 
     // A REALM NOT YET HERE.
     autoCommit.value = true;
@@ -762,7 +763,7 @@ async function theApp(t) {
     let synced = sync.count;
     const control = await bounded(request(port, 'GET',
       '/realm/never-throughput/healthcheck'), 10000);
-    t.check(control.status === 404 &&
+    t.check(control.status === HttpStatus.NOT_FOUND &&
             /Cannot GET \/realm\/never-throughput\/healthcheck/
               .test(control.text),
             'a realm that does not exist anywhere is still Express\'s own ' +
@@ -778,7 +779,7 @@ async function theApp(t) {
     synced = sync.count;
     const inactive = await bounded(request(port, 'GET',
       '/realm/' + realmId + '/healthcheck'), 10000);
-    t.equal(inactive.status, 404,
+    t.equal(inactive.status, HttpStatus.NOT_FOUND,
             'THE CONTROL: with the node not active-active the realm ' +
             'middleware does not catch up, so a realm the catch-up would ' +
             'have brought is ' +
@@ -788,7 +789,7 @@ async function theApp(t) {
     synced = sync.count;
     const late = await bounded(request(port, 'GET',
       '/realm/' + realmId + '/healthcheck'), 20000);
-    t.equal(late.status, 200,
+    t.equal(late.status, HttpStatus.OK,
             'A REALM ANOTHER NODE HAS JUST CREATED ANSWERS THIS NODE\'S ' +
             'FIRST ' +
             'REQUEST: the realm middleware caught up before falling through',
@@ -798,7 +799,7 @@ async function theApp(t) {
     sync.onSync = null;
     synced = sync.count;
     const plain = await bounded(request(port, 'GET', '/healthcheck'), 3000);
-    t.equal(plain.status, 200, 'a path outside every realm answers');
+    t.equal(plain.status, HttpStatus.OK, 'a path outside every realm answers');
     t.equal(sync.count - synced, 1,
             'and catches up once, in the barrier, as before');
   } finally {

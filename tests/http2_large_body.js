@@ -53,6 +53,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'http2_large_body',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -196,7 +197,7 @@ function childMain() {
     one.on('error', function () {});
     const doc = await fetchOn(one, '/admin-api/openapi.json', 0);
     one.close();
-    note(doc.status === 200 && doc.body && parses(doc.body) &&
+    note(doc.status === HttpStatus.OK && doc.body && parses(doc.body) &&
          doc.bytes > 4e6,
          'A. GET /admin-api/openapi.json over HTTP/2 is a 200 whose body ' +
          'parses, and is over 4 MB',
@@ -206,13 +207,14 @@ function childMain() {
     const loaded = await underLoad(url, '/admin-api/openapi.json',
                                    '/healthcheck', tls);
     note(loaded.big.every(function (r) {
-      return r.status === 200 && !r.error && r.body && parses(r.body) &&
+      return r.status === HttpStatus.OK && !r.error && r.body && parses(r
+        .body) &&
              r.bytes === doc.bytes;
     }), 'B. four fetches of it at once on one session, slow readers, ' +
         'each end whole and parse within ' + BOUND_MS + ' ms',
          describe(loaded.big));
     const refused = loaded.small.filter(function (r) {
-      return r.status !== 200 || r.error;
+      return r.status !== HttpStatus.OK || r.error;
     });
     note(refused.length === 0,
          'B. and none of the 300 small requests on that session meanwhile ' +
@@ -235,7 +237,8 @@ function childMain() {
     } catch (e) {
       brPlain = null;
     }
-    note(br.status === 200 && br.headers['content-encoding'] === 'br' &&
+    note(br.status === HttpStatus.OK && br
+      .headers['content-encoding'] === 'br' &&
          br.bytes < 1e6 && brPlain && brPlain.equals(doc.body) &&
          /accept-encoding/i.test(String(br.headers.vary || '')),
          'E. asked with the codings a browser names, the document is sent ' +
@@ -251,7 +254,8 @@ function childMain() {
     } catch (e) {
       gzPlain = null;
     }
-    note(gz.status === 200 && gz.headers['content-encoding'] === 'gzip' &&
+    note(gz.status === HttpStatus.OK && gz
+      .headers['content-encoding'] === 'gzip' &&
          Number(gz.headers['content-length']) === gz.bytes &&
          gzPlain && gzPlain.equals(doc.body),
          'E. a caller refusing brotli is sent gzip, its length the bytes ' +
@@ -259,7 +263,7 @@ function childMain() {
          gz.status + ' ' + gz.headers['content-encoding'] + ' ' + gz.bytes);
     const plain = await fetchOn(ce, '/admin-api/openapi.json', 0,
                                 { 'accept-encoding': 'identity' });
-    note(plain.status === 200 && !plain.headers['content-encoding'] &&
+    note(plain.status === HttpStatus.OK && !plain.headers['content-encoding'] &&
          plain.body && plain.body.equals(doc.body),
          'E. a caller accepting only identity is sent the JSON itself',
          plain.status + ' ' + plain.headers['content-encoding']);
@@ -271,14 +275,14 @@ function childMain() {
     } catch (e) {
       ownPlain = null;
     }
-    note(ownDoc.status === 200 &&
+    note(ownDoc.status === HttpStatus.OK &&
          ownDoc.headers['content-encoding'] === 'gzip' &&
          ownPlain && parses(ownPlain),
          'E. the console\'s own document is compressed the same way',
          ownDoc.status + ' ' + ownDoc.headers['content-encoding']);
     const listed = await fetchOn(ce, '/admin-api/pki/trust', 0,
                                  { 'accept-encoding': 'gzip, br' });
-    note(listed.status === 200 && !listed.headers['content-encoding'],
+    note(listed.status === HttpStatus.OK && !listed.headers['content-encoding'],
          'E. and an answer that is not an OpenAPI document is not ' +
          'compressed (BREACH)',
          listed.status + ' ' + listed.headers['content-encoding']);
@@ -314,10 +318,10 @@ function childMain() {
     const frontUrl = 'https://127.0.0.1:' + front.address().port;
     const proxied = await underLoad(frontUrl, '/big', '/small', tls);
     note(proxied.big.every(function (r) {
-      return r.status === 200 && !r.error && r.body &&
+      return r.status === HttpStatus.OK && !r.error && r.body &&
              r.body.equals(large);
     }) && proxied.small.every(function (r) {
-      return r.status === 200 && !r.error;
+      return r.status === HttpStatus.OK && !r.error;
     }) && !proxied.sessionError,
          'C. through request_pool.proxy() the same load ends every body ' +
          'whole and refuses nothing',
@@ -363,7 +367,7 @@ function childMain() {
     const ps = http2.connect(probeUrl, tls);
     ps.on('error', function () {});
     const wte = await fetchOn(ps, '/write-then-end', 0);
-    note(wte.status === 200 && wte.body &&
+    note(wte.status === HttpStatus.OK && wte.body &&
          wte.body.equals(Buffer.concat([part, Buffer.from('tail')])),
          'D. a large write() then a small end() arrive whole and in order',
          wte.status + ' ' + wte.bytes);
@@ -372,17 +376,17 @@ function childMain() {
          'reads true from the end() call',
          seen.firstWrite + ' ' + seen.endedAtCall);
     const ewc = await fetchOn(ps, '/end-with-callback', 1000);
-    note(ewc.status === 200 && ewc.body && ewc.body.equals(part) &&
+    note(ewc.status === HttpStatus.OK && ewc.body && ewc.body.equals(part) &&
          seen.endCallback === true && seen.endedBig === true,
          'D. a large end() with a callback arrives whole, calls it, and ' +
          'reads as ended (writableEnded, finished) at once',
          ewc.bytes + ' ' + seen.endCallback + ' ' + seen.endedBig);
     const piped = await fetchOn(ps, '/piped', 1000);
-    note(piped.status === 200 && piped.bytes === part.length * 4,
+    note(piped.status === HttpStatus.OK && piped.bytes === part.length * 4,
          'D. a pipe of large chunks into the response arrives whole',
          piped.status + ' ' + piped.bytes + ' ' + (piped.error || ''));
     const small = await fetchOn(ps, '/small', 0);
-    note(small.status === 200 && small.body &&
+    note(small.status === HttpStatus.OK && small.body &&
          small.body.toString() === 'xy' && seen.smallWrite === true,
          'D. a small body is node\'s own write, which does not ask to wait',
          small.body + ' ' + seen.smallWrite);

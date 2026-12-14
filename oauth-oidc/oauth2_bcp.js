@@ -180,6 +180,7 @@ const errorCodes = require('../common/error_codes');
 // Where a family's revocation is SAID, so the next refresh of any of its
 // members waits for it (the review of #879). A leaf over `helpers.js`.
 const RevokingWrites = require('../common/revoking_writes');
+const HttpStatus = require('../common/http_status');
 
 // ---------------------------------------------------------------------------
 // THE TABLE.
@@ -3106,7 +3107,7 @@ async function checkClientAuthentication(opts) {
              // `invalid_client` unless the verifier named another error
              // (#229's `use_attestation_challenge`, with its own status).
              error: checked.error || 'invalid_client',
-             status: checked.status || 401,
+             status: checked.status || HttpStatus.UNAUTHORIZED,
              requirement: 'client-authentication',
              description: 'RFC 9700 section 2.5: this client\'s entry in the ' +
                           'application registry declares ' +
@@ -3997,7 +3998,8 @@ function storeRefusal() {
   log.debug("Entering storeRefusal().");
   log.debug("Leaving storeRefusal().");
   return { ok: false, errorCode: 'STS-OAUTH-0518', error: 'server_error',
-           status: 500, requirement: 'refresh-once', revoke: [],
+           status: HttpStatus.INTERNAL_SERVER_ERROR, requirement:
+             'refresh-once', revoke: [],
            description: 'This authorization server could not record that ' +
                         'the refresh token is being redeemed, so it has not ' +
                         'redeemed it. The token has not been spent; retry.' };

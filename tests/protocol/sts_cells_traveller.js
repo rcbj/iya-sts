@@ -51,6 +51,7 @@ const { Command, Option } = require("commander");
 const expectation = require("./expectation.js");
 const kit = require("./cells_kit.js");
 const authnSignin = require("./authn_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -100,7 +101,7 @@ function authorizeUrl(realmBase, pair, state) {
 async function relayedAt(realmBase) {
   log.debug("Entering relayedAt().");
   const view = await kit.api(realmBase, "GET", "/cells");
-  assert.strictEqual(view.status, 200, view.raw.slice(0, 300));
+  assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0, 300));
   log.debug("Leaving relayedAt().");
   return Number((view.body.placement && view.body.placement.relayed) || 0);
 }
@@ -138,13 +139,15 @@ async function setUp(cells) {
                     const got = await kit.api(realm.b, "GET",
                       "/applications?application=" +
                       encodeURIComponent(CLIENT));
-                    return got.status === 200 && got.body && got.body.found;
+                    return got.status === HttpStatus.OK && got.body && got.body
+                      .found;
                   });
   const made = await kit.createPerson(realm.a, PERSON, PASSWORD,
                                       cells.ids.b);
   check("the traveller is created at cell A, homed in " + cells.ids.b,
         function () {
-          assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+          assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0,
+            300));
         });
   // NO WAIT FOR THE INDEX HERE, deliberately. A relayed creation claims its
   // login name at the home cell before it answers, so the sign-in below may
@@ -165,14 +168,15 @@ async function theRestart(cells, realm) {
   const first = await kit.browse(jar, start);
   check("the authorization request at cell A sends the browser to cell A's " +
         "sign-in screen", function () {
-          assert.ok(first.status >= 300 && first.status < 400,
+          assert.ok(first.status >= HttpStatus.MULTIPLE_CHOICES && first
+            .status < HttpStatus.BAD_REQUEST,
             first.status + " " + kit.said(first.text));
           assert.ok(/\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(first.location),
             first.location);
         });
   const screen = await kit.browse(jar, first.location);
   check("which is a sign-in screen (its shell, #571)", function () {
-    assert.ok(screen.status === 200 &&
+    assert.ok(screen.status === HttpStatus.OK &&
               /\/authn\/signin\.js/.test(screen.text),
               screen.status + " " + kit.said(screen.text));
   });
@@ -182,7 +186,7 @@ async function theRestart(cells, realm) {
                                       PASSWORD);
   check("the sign-in names a person homed in " + cells.ids.b + ": back " +
         "to the original authorization request", function () {
-          assert.strictEqual(posted.status, 303,
+          assert.strictEqual(posted.status, HttpStatus.SEE_OTHER,
             posted.status + " " + kit.said(posted.text));
           assert.strictEqual(posted.location, start, posted.location);
         });
@@ -216,7 +220,8 @@ async function theRestart(cells, realm) {
   const again = await kit.browse(jar, start);
   check("the same authorization request with the pin sends the browser to " +
         "a sign-in screen again", function () {
-          assert.ok(again.status >= 300 && again.status < 400,
+          assert.ok(again.status >= HttpStatus.MULTIPLE_CHOICES && again
+            .status < HttpStatus.BAD_REQUEST,
             again.status + " " + kit.said(again.text));
           assert.ok(/\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(again.location),
             again.location);
@@ -238,7 +243,7 @@ async function theRestart(cells, realm) {
   const relayedAfter = await relayedAt(realm.a);
   check("the shell's view of the sign-in, asked at cell A with the pin, is " +
         "answered", function () {
-          assert.ok(pinnedView.status === 200 && pinnedView.view,
+          assert.ok(pinnedView.status === HttpStatus.OK && pinnedView.view,
             "the pinned view answered " + pinnedView.status + " " +
             JSON.stringify(pinnedView.json).slice(0, 300));
         });
@@ -251,7 +256,8 @@ async function theRestart(cells, realm) {
     { cookie: jar.without("sts_cell").header() });
   check("and it is cell B's: the same view at cell A without the pin is " +
         "refused, cell A holding no such sign-in", function () {
-          assert.ok(unpinnedView.status >= 400 && unpinnedView.status < 500,
+          assert.ok(unpinnedView.status >= HttpStatus.BAD_REQUEST &&
+                    unpinnedView.status < HttpStatus.INTERNAL_SERVER_ERROR,
             "cell A answered the pinned sign-in's view itself: " +
             unpinnedView.status + " " +
             JSON.stringify(unpinnedView.json).slice(0, 300));
@@ -262,7 +268,8 @@ async function theRestart(cells, realm) {
                                         PASSWORD);
   check("the password act at cell A is relayed home and signs the person " +
         "in: a redirect and a session cookie", function () {
-          assert.ok(signedIn.status >= 300 && signedIn.status < 400,
+          assert.ok(signedIn.status >= HttpStatus.MULTIPLE_CHOICES && signedIn
+            .status < HttpStatus.BAD_REQUEST,
             signedIn.status + " " + kit.said(signedIn.text));
           assert.ok(signedIn.set.filter(function (n) {
             return n.replace(/^__(Host|Secure)-/, "") !== "sts_cell";
@@ -286,7 +293,7 @@ async function theRestart(cells, realm) {
   const tokens = await redeem(realm.a, flow.code, pair.verifier);
   const after = await relayedAt(realm.a);
   check("the code redeemed at cell A answers tokens", function () {
-    assert.strictEqual(tokens.status, 200, tokens.raw.slice(0, 300));
+    assert.strictEqual(tokens.status, HttpStatus.OK, tokens.raw.slice(0, 300));
     assert.ok(tokens.body.id_token && tokens.body.access_token,
       tokens.raw.slice(0, 300));
   });
@@ -347,7 +354,7 @@ async function thePushedRequest(cells, realm) {
     body = {};
   }
   check("the PAR at cell B answers 201 with a request_uri", function () {
-    assert.strictEqual(pushed.status, 201, raw.slice(0, 300));
+    assert.strictEqual(pushed.status, HttpStatus.CREATED, raw.slice(0, 300));
     assert.ok(/^urn:ietf:params:oauth:request_uri:/.test(body.request_uri),
       raw.slice(0, 300));
   });
@@ -358,7 +365,8 @@ async function thePushedRequest(cells, realm) {
   check("the authorization request naming it at cell A, with no pin, is " +
         "answered with a sign-in — cell A holds no such request and could " +
         "only have refused it", function () {
-          assert.ok(started.status >= 300 && started.status < 400,
+          assert.ok(started.status >= HttpStatus.MULTIPLE_CHOICES && started
+            .status < HttpStatus.BAD_REQUEST,
             started.status + " " + kit.said(started.text));
           assert.ok(/\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(started.location),
             started.location);
@@ -381,7 +389,8 @@ async function thePushedRequest(cells, realm) {
   const flow = await kit.drive(jar, signedIn.location || "", REDIRECT);
   check("and the person signs in there and the flow ends at the client " +
         "with a code and the pushed state", function () {
-          assert.ok(signedIn.status >= 300 && signedIn.status < 400,
+          assert.ok(signedIn.status >= HttpStatus.MULTIPLE_CHOICES && signedIn
+            .status < HttpStatus.BAD_REQUEST,
             signedIn.status + " " + kit.said(signedIn.text));
           assert.ok(flow.code, "no code; the flow stopped at " +
             JSON.stringify(flow.hops.slice(-2)) + " " +
@@ -391,7 +400,7 @@ async function thePushedRequest(cells, realm) {
         });
   const tokens = await redeem(realm.a, flow.code, pair.verifier);
   check("and the code redeemed at cell A answers tokens", function () {
-    assert.strictEqual(tokens.status, 200, tokens.raw.slice(0, 300));
+    assert.strictEqual(tokens.status, HttpStatus.OK, tokens.raw.slice(0, 300));
   });
   log.debug("Leaving thePushedRequest().");
 }

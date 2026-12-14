@@ -62,6 +62,7 @@ const paths = require("./module_paths.js");
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'krb5_drive',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../../common/http_status');
 paths.addTestsModulesToResolutionPath();
 
 const msgs = require(paths.mockStsModule("krb5_messages.js"));
@@ -110,7 +111,7 @@ async function proxy(baseUrl, realm, request) {
     body: body
   });
   const raw = Buffer.from(await r.arrayBuffer());
-  if (r.status !== 200) {
+  if (r.status !== HttpStatus.OK) {
     throw new Error("the KDC proxy answered " + r.status + ": " +
                     raw.toString("utf8").slice(0, 300));
   }

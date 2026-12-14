@@ -38,6 +38,7 @@
 const assert = require("assert");
 const names = require("./random_username.js");
 const reportSignin = require("./report_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -111,7 +112,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -144,7 +145,7 @@ async function api(session, method, path, body) {
       json = null;
     }
     r = { status: raw.status, text: text, json: json };
-    if (!(raw.status === 401 && /use_dpop_nonce/.test(
+    if (!(raw.status === HttpStatus.UNAUTHORIZED && /use_dpop_nonce/.test(
       String(raw.headers.get("www-authenticate") || "") + text))) {
       break;
     }
@@ -219,15 +220,15 @@ async function test() {
   check("A1. a 65-character parameter name is refused 400 invalid_query, " +
         "\"Parameters are names and values.\"", function () {
     assert.strictEqual(a1.text, NAMES, brief(a1));
-    assert.strictEqual(a1.status, 400);
+    assert.strictEqual(a1.status, HttpStatus.BAD_REQUEST);
   });
   check("A2. an empty parameter name is refused the same way", function () {
-    assert.strictEqual(a2.status, 400, brief(a2));
+    assert.strictEqual(a2.status, HttpStatus.BAD_REQUEST, brief(a2));
     assert.strictEqual(a2.text, NAMES);
   });
   const kept = a3.json && a3.json.definition;
   check("A3. a 64-character parameter name is kept", function () {
-    assert.strictEqual(a3.status, 200, brief(a3));
+    assert.strictEqual(a3.status, HttpStatus.OK, brief(a3));
     assert.strictEqual(kept.parameters[N64], 1);
     assert.strictEqual(kept.parameters.b, "x");
   });
@@ -236,12 +237,12 @@ async function test() {
     { name: "sixty-four", document: document, parameters: { [N65]: 1 } });
   check("A4. changing a definition to a 65-character name is refused the " +
         "same way", function () {
-    assert.strictEqual(a4.status, 400, brief(a4));
+    assert.strictEqual(a4.status, HttpStatus.BAD_REQUEST, brief(a4));
     assert.strictEqual(a4.text, NAMES);
   });
   const a5 = await api(session, "GET", "/definitions/" + id);
   check("A5. and the stored definition keeps what it had", function () {
-    assert.strictEqual(a5.status, 200, brief(a5));
+    assert.strictEqual(a5.status, HttpStatus.OK, brief(a5));
     assert.strictEqual(a5.json.definition.parameters[N64], 1);
     assert.ok(!(N65 in a5.json.definition.parameters), brief(a5));
   });
@@ -250,7 +251,7 @@ async function test() {
   const b1 = await api(session, "POST", "/definitions/nope",
     { name: "x", document: document, parameters: { [N65]: 1 } });
   check("B1. a definition that does not exist is 404 first", function () {
-    assert.strictEqual(b1.status, 404, brief(b1));
+    assert.strictEqual(b1.status, HttpStatus.NOT_FOUND, brief(b1));
     assert.strictEqual(b1.text, JSON.stringify({ error: "not_found",
       error_description: "No such definition." }));
   });
@@ -258,7 +259,7 @@ async function test() {
                             schedule: "not cron", parameters: { [N65]: 1 } });
   check("B2. a schedule that is not cron is answered for the schedule",
         function () {
-    assert.strictEqual(b2.status, 400, brief(b2));
+    assert.strictEqual(b2.status, HttpStatus.BAD_REQUEST, brief(b2));
     assert.strictEqual(b2.text, JSON.stringify({ error: "invalid_query",
       error_description: "The schedule is not a UTC cron expression." }));
   });
@@ -266,7 +267,7 @@ async function test() {
                             parameters: { [N65]: 1 } });
   check("B3. a document naming no source is answered for the document",
         function () {
-    assert.strictEqual(b3.status, 400, brief(b3));
+    assert.strictEqual(b3.status, HttpStatus.BAD_REQUEST, brief(b3));
     assert.strictEqual(b3.text, JSON.stringify({ error: "unknown_source",
       error_description: "No such source." }));
   });
@@ -274,7 +275,7 @@ async function test() {
                             parameters: { [N65]: { nested: true } } });
   check("B4. a value the bag cannot hold beside the name is refused for " +
         "the parameters", function () {
-    assert.strictEqual(b4.status, 400, brief(b4));
+    assert.strictEqual(b4.status, HttpStatus.BAD_REQUEST, brief(b4));
     assert.strictEqual(b4.text, NAMES);
   });
 
@@ -284,35 +285,35 @@ async function test() {
   const c2a = await run(id, { [N64]: 2 });
   check("C1. a run naming a 65-character parameter is refused 400 " +
         "invalid_query, \"Parameters are names and values.\"", function () {
-    assert.strictEqual(c1.status, 400, brief(c1));
+    assert.strictEqual(c1.status, HttpStatus.BAD_REQUEST, brief(c1));
     assert.strictEqual(c1.text, NAMES);
   });
   check("C2. and so is one naming an empty one", function () {
-    assert.strictEqual(c2.status, 400, brief(c2));
+    assert.strictEqual(c2.status, HttpStatus.BAD_REQUEST, brief(c2));
     assert.strictEqual(c2.text, NAMES);
   });
   check("C2a. a run naming a 64-character parameter is accepted 202",
         function () {
-    assert.strictEqual(c2a.status, 202, brief(c2a));
+    assert.strictEqual(c2a.status, HttpStatus.ACCEPTED, brief(c2a));
   });
   const c3 = await define({ name: "filtered", document: Object.assign({},
     document, { where: { op: "eq", field: "username", param: N65 } }) });
   check("C3. a filter naming a 65-character parameter is refused when " +
         "saved, \"A parameter name is a string of 1 to 64 characters.\"",
         function () {
-    assert.strictEqual(c3.status, 400, brief(c3));
+    assert.strictEqual(c3.status, HttpStatus.BAD_REQUEST, brief(c3));
     assert.strictEqual(c3.text, PARAM);
   });
   const c3a = await define({ name: "filtered64", document: Object.assign({},
     document, { where: { op: "eq", field: "username", param: N64 } }) });
   check("C3a. a filter naming a 64-character parameter is saved",
         function () {
-    assert.strictEqual(c3a.status, 200, brief(c3a));
+    assert.strictEqual(c3a.status, HttpStatus.OK, brief(c3a));
     assert.ok(c3a.json.definition && c3a.json.definition.id, brief(c3a));
   });
   const c4 = await run(c3a.json.definition.id, { [N64]: OWNER });
   check("C4. and the definition runs with it", function () {
-    assert.strictEqual(c4.status, 202, brief(c4));
+    assert.strictEqual(c4.status, HttpStatus.ACCEPTED, brief(c4));
   });
   const many = {};
   for (let i = 0; i < 33; i += 1) {
@@ -320,7 +321,7 @@ async function test() {
   }
   const c5 = await run(id, many);
   check("C5. a run naming 33 parameters is still refused", function () {
-    assert.strictEqual(c5.status, 400, brief(c5));
+    assert.strictEqual(c5.status, HttpStatus.BAD_REQUEST, brief(c5));
     assert.strictEqual(c5.text, NAMES);
   });
 

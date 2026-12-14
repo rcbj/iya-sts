@@ -71,6 +71,7 @@ const fixtures = require("./oauth_fixtures.js");
 const portalSignin = require("./portal_signin.js");
 const consoleSignin = require("./console_signin.js");
 const pqc = require("./pqc.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -362,7 +363,7 @@ async function enrol(client, authenticator, lane) {
   log.debug("Entering enrol(). lane=" + lane);
   const begun = await client.api("POST", "/account-api/keys",
     { action: "begin", role: "primary", kind: "passkey", lane: lane });
-  if (!(begun.status === 200 && begun.json && begun.json.ok)) {
+  if (!(begun.status === HttpStatus.OK && begun.json && begun.json.ok)) {
     log.debug("Leaving enrol(). Not begun.");
     return { begun: begun, pending: null, done: null };
   }
@@ -412,15 +413,18 @@ async function switchedOff() {
   check("OFF (THE DEFAULT): THE PAGE OFFERS THE CLASSICAL LANE ALONE, A " +
         "REGISTRATION OFFERS THE CONFIGURED LIST ML-DSA FIRST, AND A " +
         "POST-QUANTUM ENROLMENT IS REFUSED (STS-AUTHN-0351)", function () {
-    assert.strictEqual(page.status, 200, String(page.text).slice(0, 300));
+    assert.strictEqual(page.status, HttpStatus.OK, String(page.text).slice(0,
+      300));
     assert.deepStrictEqual(page.json.enrol.lanes, ["primary"]);
-    assert.strictEqual(begun.status, 200, String(begun.text).slice(0, 300));
+    assert.strictEqual(begun.status, HttpStatus.OK, String(begun.text).slice(0,
+      300));
     assert.deepStrictEqual(pending.options.algorithms.slice(0, 3),
                            [-50, -49, -48],
                            JSON.stringify(pending.options.algorithms));
     assert.ok(pending.options.algorithms.indexOf(-7) > 2,
               JSON.stringify(pending.options.algorithms));
-    assert.strictEqual(refused.status, 400, String(refused.text)
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, String(refused
+      .text)
       .slice(0, 300));
     assert.ok(lanesAfter > lanesBefore, "no STS-AUTHN-0351 row");
   });
@@ -432,9 +436,9 @@ async function switchedOff() {
   await call("POST", "/config/reset", { key: SWITCH });
   check("THE OTHER WAY ROUND: WITH webauthn.pqcOnly ON THE SWITCH IS " +
         "REFUSED AT THE WRITE (STS-AUTHN-0353)", function () {
-    assert.ok(pqcOnly.status === 200 && pqcOnly.body.ok !== false,
+    assert.ok(pqcOnly.status === HttpStatus.OK && pqcOnly.body.ok !== false,
               String(pqcOnly.raw).slice(0, 300));
-    assert.ok(turned.status !== 200 ||
+    assert.ok(turned.status !== HttpStatus.OK ||
               (turned.body && turned.body.ok === false),
               String(turned.raw).slice(0, 300));
     assert.ok(after > before, "no STS-AUTHN-0353 row");
@@ -455,10 +459,10 @@ async function wrongLanes(client) {
   const after = await codesAfter("STS-AUTHN-0228", mid);
   check("A CREDENTIAL IN THE WRONG LANE IS REFUSED AS AN ALGORITHM THAT WAS " +
         "NOT OFFERED (STS-AUTHN-0228), EITHER WAY ROUND", function () {
-    assert.strictEqual(intoClassical.done.status, 400,
+    assert.strictEqual(intoClassical.done.status, HttpStatus.BAD_REQUEST,
                        String(intoClassical.done.text).slice(0, 300));
     assert.ok(mid > before, "no STS-AUTHN-0228 row (classical lane)");
-    assert.strictEqual(intoPqc.done.status, 400,
+    assert.strictEqual(intoPqc.done.status, HttpStatus.BAD_REQUEST,
                        String(intoPqc.done.text).slice(0, 300));
     assert.ok(after > mid, "no STS-AUTHN-0228 row (post-quantum lane)");
   });
@@ -491,9 +495,9 @@ async function bothLanesCounted(client) {
         "lane enrols another (STS-AUTHN-0067)", function () {
     assert.ok(lanes.indexOf("primary") >= 0 && lanes.indexOf("pqc") >= 0,
               JSON.stringify(lanes));
-    assert.strictEqual(classical.status, 400,
+    assert.strictEqual(classical.status, HttpStatus.BAD_REQUEST,
                        String(classical.text).slice(0, 300));
-    assert.strictEqual(postQuantum.status, 400,
+    assert.strictEqual(postQuantum.status, HttpStatus.BAD_REQUEST,
                        String(postQuantum.text).slice(0, 300));
     assert.ok(after > before, "no STS-AUTHN-0067 row");
   });
@@ -518,7 +522,7 @@ async function test() {
   log.debug("Entering test().");
   const made = await call("POST", "/realms/create",
     { id: REALM, domain: DOMAIN, name: "passkey lanes (#643)" }, serviceApi);
-  assert.strictEqual(made.status, 200, "creating the realm " + REALM +
+  assert.strictEqual(made.status, HttpStatus.OK, "creating the realm " + REALM +
     " answered " + made.status + " " + String(made.raw).slice(0, 300));
   await fixtures.publicClient(api, CLIENT, [REDIRECT]);
   const created = await call("POST", "/users/create", {
@@ -526,7 +530,7 @@ async function test() {
     password: ownPassword.temporaryFor(PASSWORD),
     attributes: { cn: "Dual Lane " + PERSON, givenName: "Dual", sn: PERSON,
                   mail: PERSON + "@passkey-dual.test" } });
-  assert.ok(created.status === 200 && created.body && created.body.ok,
+  assert.ok(created.status === HttpStatus.OK && created.body && created.body.ok,
     "creating " + PERSON + " answered " + created.status + " " +
     String(created.raw).slice(0, 300));
   // THE PASSWORD IS THE PERSON'S OWN (#2160): a typed one is temporary in
@@ -548,10 +552,11 @@ async function test() {
   const pqcOnlyAfter = await codesAfter("STS-AUTHN-0353", pqcOnlyCodes);
   check("THE SWITCH IS ON IN THE REALM, AND webauthn.pqcOnly BESIDE IT IS " +
         "REFUSED AT THE WRITE", function () {
-    assert.ok(on.status === 200 && on.body && on.body.ok !== false,
+    assert.ok(on.status === HttpStatus.OK && on.body && on.body.ok !== false,
       "turning the switch on answered " + on.status + " " +
       String(on.raw).slice(0, 300));
-    assert.ok(both.status !== 200 || (both.body && both.body.ok === false),
+    assert.ok(both.status !== HttpStatus.OK || (both.body && both.body
+      .ok === false),
       "pqcOnly beside the switch was accepted: " + both.status + " " +
       String(both.raw).slice(0, 300));
     assert.ok(pqcOnlyAfter > pqcOnlyCodes, "no STS-AUTHN-0353 row");
@@ -561,7 +566,8 @@ async function test() {
                                                       { password: PASSWORD });
   let page = await client.api("GET", "/account-api/keys");
   check("THE PASSKEY PAGE OFFERS BOTH LANES", function () {
-    assert.strictEqual(page.status, 200, String(page.text).slice(0, 300));
+    assert.strictEqual(page.status, HttpStatus.OK, String(page.text).slice(0,
+      300));
     assert.deepStrictEqual(page.json.enrol.lanes, ["primary", "pqc"]);
   });
 
@@ -601,7 +607,8 @@ async function test() {
   check("BOTH ARE REGISTERED, EACH ROW SAYING ITS LANE, AND THE SIGNAL API'S " +
         "DATA IS ONE ENTRY PER LANE — the post-quantum one named " +
         "<username>+ml-dsa-65", function () {
-    assert.ok(c.done.status === 200 && p.done.status === 200,
+    assert.ok(c.done.status === HttpStatus.OK && p.done
+      .status === HttpStatus.OK,
       "a registration answered " + c.done.status + " / " + p.done.status +
       " " + JSON.stringify([c.done.json, p.done.json]).slice(0, 400));
     assert.deepStrictEqual(keys.map(function (one) {
@@ -649,14 +656,14 @@ async function test() {
     afterAdminUpgrade.json.factors && afterAdminUpgrade.json.factors.keys || [];
   check("AN ADMINISTRATOR PROVES THE CLASSICAL KEY, THEN REGISTERS ML-DSA " +
         "THROUGH THEIR PERSON-BOUND CONSOLE TOKEN", function () {
-    assert.strictEqual(upgradeBegin.status, 200,
+    assert.strictEqual(upgradeBegin.status, HttpStatus.OK,
       JSON.stringify(upgradeBegin.json).slice(0, 300));
     assert.deepStrictEqual(registrationCeremony.options.algorithms,
                            [-50, -49, -48]);
-    assert.ok(upgradeProof.status === 200 &&
+    assert.ok(upgradeProof.status === HttpStatus.OK &&
               registrationCeremony.user.id !== c.pending.userHandle,
       JSON.stringify(upgradeProof.json).slice(0, 300));
-    assert.strictEqual(upgradeFinish.status, 200,
+    assert.strictEqual(upgradeFinish.status, HttpStatus.OK,
       JSON.stringify(upgradeFinish.json).slice(0, 300));
     assert.strictEqual(upgradeFinish.json.mode, "alongside");
     assert.ok(adminKeys.some(function (one) {
@@ -704,21 +711,21 @@ async function test() {
   check("ADMIN PASSKEY ENROLMENT IS OFF BY DEFAULT, THEN AVAILABLE IN THE " +
         "CONSOLE ONLY TO A PERSON TOKEN, AND RECORDS WHO ENROLLED IT",
         function () {
-    assert.ok(firstAdminAttempt.status === 400 &&
+    assert.ok(firstAdminAttempt.status === HttpStatus.BAD_REQUEST &&
               JSON.stringify(firstAdminAttempt.body).indexOf("adminEnrolment")
                 >= 0,
       JSON.stringify(firstAdminAttempt.body).slice(0, 300));
-    assert.ok(enabledAdminEnrolment.status === 200 &&
+    assert.ok(enabledAdminEnrolment.status === HttpStatus.OK &&
               enabledAdminEnrolment.body.ok !== false,
       JSON.stringify(enabledAdminEnrolment.body).slice(0, 300));
-    assert.strictEqual(appCallerAfterEnable.status, 400,
+    assert.strictEqual(appCallerAfterEnable.status, HttpStatus.BAD_REQUEST,
       JSON.stringify(appCallerAfterEnable.body).slice(0, 300));
     assert.ok(/data-admin-passkey-enrolment/.test(adminPage.html || ""),
       "the person's admin detail page did not draw the enrollment control");
-    assert.strictEqual(adminBegin.status, 200,
+    assert.strictEqual(adminBegin.status, HttpStatus.OK,
       JSON.stringify(adminBegin.json).slice(0, 300));
     assert.deepStrictEqual(adminCeremony.options.algorithms, [-50, -49, -48]);
-    assert.strictEqual(adminFinish.status, 200,
+    assert.strictEqual(adminFinish.status, HttpStatus.OK,
       JSON.stringify(adminFinish.json).slice(0, 300));
      assert.strictEqual(adminFinish.json.enrolledBy.username, ADMIN);
     assert.ok(adminFinish.json.enrolledBy.at > 0);
@@ -782,8 +789,9 @@ async function test() {
   });
   check("SWITCHED OFF, A NEW POST-QUANTUM ENROLMENT IS REFUSED AND THE " +
         "POST-QUANTUM KEY STILL SIGNS IN", function () {
-    assert.ok(off.status === 200, String(off.raw).slice(0, 300));
-    assert.strictEqual(refused.status, 400, String(refused.text)
+    assert.ok(off.status === HttpStatus.OK, String(off.raw).slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, String(refused
+      .text)
       .slice(0, 300));
     assert.strictEqual(r.next, "redirect", JSON.stringify(r.json)
       .slice(0, 300));

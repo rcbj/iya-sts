@@ -74,6 +74,8 @@ import http = require('http');
 import stsCrypto = require('../common/crypto');
 import app = require('../common/app');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
+import ResponseHandler = require('../common/response_handler');
 const { log, parseBody } = helpers;
 
 // The SCEP paths the plain-HTTP listener also answers (#210): `/enroll/scep`
@@ -199,7 +201,7 @@ class PkiService {
   sendDer(res, mediaType, der, cacheable) {
     const { log } = this.deps;
     log.debug("Entering PkiService.sendDer().");
-    res.status(200)
+    res.status(HttpStatus.OK)
        .set('Content-Type', mediaType)
        .set('Content-Length', String(der.length))
        .set('Cache-Control', cacheable
@@ -243,7 +245,8 @@ class PkiService {
     const wanted = String(algorithm || '');
     if (wanted && wanted !== 'ssh-mldsa-65') {
       errorCodes.mark(res, 'STS-PKI-0298');
-      this.refuse(res, 400, 'The algorithm parameter names no SSH user CA ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST,
+                  'The algorithm parameter names no SSH user CA ' +
                   'this service publishes; it is ssh-mldsa-65 or absent.');
       log.debug("Leaving PkiService.sshUserCaFor(). Unknown algorithm.");
       return;
@@ -252,7 +255,8 @@ class PkiService {
     if (scope === pki.SERVICE_SCOPE || scope === pki.PROCESS_SCOPE ||
         !realms.get(scope)) {
       errorCodes.mark(res, 'STS-PKI-0292');
-      this.refuse(res, 404, 'There is no realm SSH user CA in the "' +
+      this.refuse(res, HttpStatus.NOT_FOUND,
+                  'There is no realm SSH user CA in the "' +
                   scopeSegment + '" scope.');
       log.debug("Leaving PkiService.sshUserCaFor(). Not a realm.");
       return;
@@ -261,7 +265,7 @@ class PkiService {
       const answer = await pki.sshUserCaPublicKeyAsync(scope);
       if (!answer || !answer.ok) {
         errorCodes.mark(res, 'STS-PKI-0290');
-        this.refuse(res, 503,
+        this.refuse(res, HttpStatus.SERVICE_UNAVAILABLE,
                     'The SSH user CA public key could not be answered.');
         log.debug("Leaving PkiService.sshUserCaFor(). Unavailable.");
         return;
@@ -276,12 +280,13 @@ class PkiService {
       // than one it reads whole.
       if (wanted && !answer.pqcPublicLine) {
         errorCodes.mark(res, 'STS-PKI-0298');
-        this.refuse(res, 404, 'This realm has no ML-DSA SSH user CA.');
+        this.refuse(res, HttpStatus.NOT_FOUND,
+                    'This realm has no ML-DSA SSH user CA.');
         log.debug("Leaving PkiService.sshUserCaFor(). No ML-DSA CA.");
         return;
       }
       const body = (wanted ? answer.pqcPublicLine : answer.publicLine) + '\n';
-      res.status(200).type('text/plain')
+      res.status(HttpStatus.OK).type('text/plain')
          .set('Cache-Control', 'no-store')
          .set('Content-Length', String(Buffer.byteLength(body)))
          .send(body);
@@ -291,7 +296,7 @@ class PkiService {
                 'user CA public key could not be answered: ' +
                 ((e && e.message) || e));
       errorCodes.mark(res, 'STS-PKI-0290');
-      this.refuse(res, 503,
+      this.refuse(res, HttpStatus.SERVICE_UNAVAILABLE,
                   'The SSH user CA public key could not be answered.');
       log.debug("Leaving PkiService.sshUserCaFor(). Failed.");
     }
@@ -310,7 +315,8 @@ class PkiService {
     if (scope === pki.SERVICE_SCOPE || scope === pki.PROCESS_SCOPE ||
         !realms.get(scope)) {
       errorCodes.mark(res, 'STS-PKI-0292');
-      this.refuse(res, 404, 'There is no realm SSH user KRL in the "' +
+      this.refuse(res, HttpStatus.NOT_FOUND,
+                  'There is no realm SSH user KRL in the "' +
                   scopeSegment + '" scope.');
       log.debug("Leaving PkiService.sshUserKrlFor(). Not a realm.");
       return;
@@ -321,11 +327,12 @@ class PkiService {
         ? await pki.buildSshUserKrlAsync(scope) : authority;
       if (!answer || !answer.ok || !answer.bytes) {
         errorCodes.mark(res, 'STS-PKI-0290');
-        this.refuse(res, 503, 'The SSH user KRL could not be answered.');
+        this.refuse(res, HttpStatus.SERVICE_UNAVAILABLE,
+                    'The SSH user KRL could not be answered.');
         log.debug("Leaving PkiService.sshUserKrlFor(). Unavailable.");
         return;
       }
-      res.status(200).type('application/octet-stream')
+      res.status(HttpStatus.OK).type('application/octet-stream')
          .set('Cache-Control', 'no-store')
          .set('Content-Length', String(answer.bytes.length))
          .send(answer.bytes);
@@ -335,7 +342,8 @@ class PkiService {
                 'user KRL could not be answered: ' +
                 ((e && e.message) || e));
       errorCodes.mark(res, 'STS-PKI-0290');
-      this.refuse(res, 503, 'The SSH user KRL could not be answered.');
+      this.refuse(res, HttpStatus.SERVICE_UNAVAILABLE,
+                  'The SSH user KRL could not be answered.');
       log.debug("Leaving PkiService.sshUserKrlFor(). Failed.");
     }
   }
@@ -358,7 +366,7 @@ class PkiService {
     const authority = revocation.authorityFor(scope, caId);
     if (!authority) {
       errorCodes.mark(res, 'STS-PKI-0068');
-      this.refuse(res, 404,
+      this.refuse(res, HttpStatus.NOT_FOUND,
                   'There is no "' + caId + '" certificate authority in the "' +
                   scopeSegment + '" scope of this service, so there is no ' +
                   'revocation list for it. GET /pki/revocation lists every ' +
@@ -411,7 +419,7 @@ class PkiService {
       : revocation.authorityFor(scope, caId);
     if (!authority) {
       errorCodes.mark(res, 'STS-PKI-0070');
-      this.refuse(res, 404,
+      this.refuse(res, HttpStatus.NOT_FOUND,
                   'There is no "' + caId + '" certificate authority in the "' +
                   scopeSegment + '" scope of this service.');
       log.debug("Leaving PkiService.caCertificateFor().");
@@ -432,7 +440,7 @@ class PkiService {
     // client compares it and never computes it (RFC 9110 section 8.8.3), so
     // any collision-resistant digest serves and SHA-1 is in no list a caller
     // here may choose from.
-    res.status(200)
+    res.status(HttpStatus.OK)
        .set('Content-Type', 'application/pkix-cert')
        .set('Content-Length', String(der.length))
        .set('Cache-Control', 'no-cache')
@@ -484,7 +492,7 @@ class PkiService {
     }
     const nextMs = new Date(made.nextUpdate).getTime();
     const maxAge = Math.max(0, Math.floor((nextMs - Date.now()) / 1000));
-    res.status(200)
+    res.status(HttpStatus.OK)
        .set('Content-Type', 'application/ocsp-response')
        .set('Content-Length', String(made.der.length))
        .set('Cache-Control', made.nonce
@@ -552,6 +560,9 @@ class PkiService {
   revocationOnly(req, res) {
     const { log, app, errorCodes } = this.deps;
     log.debug("Entering PkiService.revocationOnly().");
+    // A 404 written here never reaches the app, so the bind is here too.
+    // A path handed to the app is bound again there, which does nothing.
+    ResponseHandler.bind(req, res);
     const path = String(req.url || '').split('?')[0];
     // THE SSH USER CA'S KEY AND ITS KRL ARE NEVER SERVED HERE (the #1955
     // review). Unlike a CRL or an OCSP response, neither is signed by
@@ -561,7 +572,7 @@ class PkiService {
     // nothing. Both are on the main port, over TLS, only.
     if (/^\/pki\/ssh-/.test(path)) {
       errorCodes.mark(res, 'STS-SSHCA-0001');
-      res.statusCode = 404;
+      res.statusCode = HttpStatus.NOT_FOUND;
       res.setHeader('Content-Type', 'text/plain; charset=utf-8');
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -597,7 +608,7 @@ class PkiService {
       return;
     }
     errorCodes.mark(res, 'STS-PKI-0134');
-    res.statusCode = 404;
+    res.statusCode = HttpStatus.NOT_FOUND;
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -757,7 +768,7 @@ class PkiService {
         log.debug("Leaving the certificate chain endpoint. Not found.");
         return;
       }
-      res.status(200)
+      res.status(HttpStatus.OK)
          .set('Content-Type', 'application/pem-certificate-chain')
          .set('Cache-Control', 'no-store')
          .send(pem);
@@ -957,7 +968,8 @@ class PkiService {
           };
         })
       };
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .send(JSON.stringify(out, null, 2));
       log.debug('Leaving the revocation index. ' + out.authorities.length +
                 ' authority(ies).');

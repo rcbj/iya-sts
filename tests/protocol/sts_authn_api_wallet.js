@@ -51,6 +51,7 @@ const assert = require("assert");
 const crypto = require("crypto");
 const names = require("./random_username.js");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -121,7 +122,8 @@ function postJson(url, payload, headers) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status >= 200 && r.status < 300 && r.body &&
+  assert.ok(r.status >= HttpStatus.OK && r
+    .status < HttpStatus.MULTIPLE_CHOICES && r.body &&
             r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
@@ -393,7 +395,7 @@ async function test() {
   const csp = String(shell.headers.get("content-security-policy") || "");
   check("2a. /authn/wallet answers the sign-in surface's shell, mints the " +
         "arrival cookie and starts nothing", function () {
-    assert.strictEqual(shell.status, 200, shell.text.slice(0, 200));
+    assert.strictEqual(shell.status, HttpStatus.OK, shell.text.slice(0, 200));
     assert.ok(/<script src="(\/realm\/[^/"]+)?\/authn\/signin\.js"/.test(
       shell.text), shell.text.slice(0, 400));
     assert.ok(/<noscript>/.test(shell.text) && !/<form/.test(shell.text));
@@ -405,7 +407,7 @@ async function test() {
   const waitShell = await wallet.call(browser(), "GET", rb +
                                       "/authn/wallet/wait?authn=x&state=y");
   check("2b. /authn/wallet/wait answers the same shell", function () {
-    assert.strictEqual(waitShell.status, 200);
+    assert.strictEqual(waitShell.status, HttpStatus.OK);
     assert.ok(/<script src="(\/realm\/[^/"]+)?\/authn\/signin\.js"/.test(
       waitShell.text));
   });
@@ -415,8 +417,8 @@ async function test() {
     body: "authn=x&state=y" });
   check("2c. /authn/wallet.js and the form POST /authn/wallet/dc-api are " +
         "gone", function () {
-    assert.strictEqual(oldScript.status, 404);
-    assert.strictEqual(oldForm.status, 404);
+    assert.strictEqual(oldScript.status, HttpStatus.NOT_FOUND);
+    assert.strictEqual(oldForm.status, HttpStatus.NOT_FOUND);
   });
 
   log.info("=== 3. the start view creates nothing ===");
@@ -427,7 +429,7 @@ async function test() {
   const opened = first.opened;
   check("3a. the start view answers what is being started and the CSRF " +
         "token, and sets no binding cookie", function () {
-    assert.strictEqual(opened.status, 200, opened.text.slice(0, 200));
+    assert.strictEqual(opened.status, HttpStatus.OK, opened.text.slice(0, 200));
     assert.strictEqual(opened.json.view.wallet, "start");
     assert.strictEqual(opened.json.view.kind, "wallet");
     assert.ok(opened.json.csrf);
@@ -442,7 +444,7 @@ async function test() {
   let after = await codesSettle(rb, "STS-VC-0053", before + 1);
   check("3b. a start naming nothing pending is refused with a view, " +
         "STS-VC-0053, and no code in the answer", function () {
-    assert.strictEqual(nothing.status, 400, nothing.text);
+    assert.strictEqual(nothing.status, HttpStatus.BAD_REQUEST, nothing.text);
     assert.strictEqual(nothing.json.next, "refused");
     assert.strictEqual(nothing.json.view.wallet, "refused");
     assert.ok(codeFree(nothing.text));
@@ -477,25 +479,26 @@ async function test() {
     now[code] = await codesSettle(rb, code, was[code] + 1);
   }
   check("4a. a form body is refused 415, STS-AUTHN-0325", function () {
-    assert.strictEqual(asForm.status, 415, asForm.raw.slice(0, 200));
+    assert.strictEqual(asForm.status, HttpStatus.UNSUPPORTED_MEDIA_TYPE, asForm
+      .raw.slice(0, 200));
     assert.ok(now["STS-AUTHN-0325"] > was["STS-AUTHN-0325"]);
   });
   check("4b. no Origin, or another site's, is refused 403, STS-AUTHN-0326",
         function () {
-    assert.strictEqual(noOrigin.status, 403);
-    assert.strictEqual(foreign.status, 403);
+    assert.strictEqual(noOrigin.status, HttpStatus.FORBIDDEN);
+    assert.strictEqual(foreign.status, HttpStatus.FORBIDDEN);
     assert.ok(now["STS-AUTHN-0326"] >= was["STS-AUTHN-0326"] + 1);
   });
   check("4c. no CSRF token, or another browser's, is refused 403, " +
         "STS-AUTHN-0327, and nothing is started", function () {
-    assert.strictEqual(noToken.status, 403);
-    assert.strictEqual(wrongToken.status, 403);
+    assert.strictEqual(noToken.status, HttpStatus.FORBIDDEN);
+    assert.strictEqual(wrongToken.status, HttpStatus.FORBIDDEN);
     assert.ok(!viewWho.cookies.sts_wallet_binding);
     assert.ok(now["STS-AUTHN-0327"] >= was["STS-AUTHN-0327"] + 1);
   });
   check("4d. a field the operation does not take — a returnTo — is " +
         "refused 400, STS-VC-0069", function () {
-    assert.strictEqual(extra.status, 400, extra.text);
+    assert.strictEqual(extra.status, HttpStatus.BAD_REQUEST, extra.text);
     assert.ok(now["STS-VC-0069"] > was["STS-VC-0069"]);
   });
   check("4e. no refusal carries an error code", function () {
@@ -513,7 +516,7 @@ async function test() {
   const arrival = who.cookies.sts_session;
   check("5a. the start sets the binding cookie, names the wait page, and " +
         "sets no session cookie", function () {
-    assert.strictEqual(s.door.status, 303, s.door.text);
+    assert.strictEqual(s.door.status, HttpStatus.SEE_OTHER, s.door.text);
     assert.ok(who.cookies.sts_wallet_binding,
               JSON.stringify(Object.keys(who.cookies)));
     assert.ok(/\/authn\/wallet\/wait(\?[^#]*)?[?#&]authn=[^&]+&state=/.test(
@@ -525,7 +528,7 @@ async function test() {
   ids.push(s.state);
   check("5b. the wait view carries the request, the same-device link and " +
         "the poll's interval", function () {
-    assert.strictEqual(s.waiting.status, 200, s.waiting.text);
+    assert.strictEqual(s.waiting.status, HttpStatus.OK, s.waiting.text);
     assert.strictEqual(s.view.wallet, "wait");
     assert.strictEqual(s.view.state, s.state);
     assert.ok(s.walletUrl, JSON.stringify(s.view));
@@ -535,7 +538,7 @@ async function test() {
   const early = await wallet.collect(rb, who, s);
   check("5c. the poll answers wait while the wallet has not answered, and " +
         "changes no session", function () {
-    assert.strictEqual(early.status, 200, early.text);
+    assert.strictEqual(early.status, HttpStatus.OK, early.text);
     assert.strictEqual(early.json.next, "wait");
     assert.ok(early.json.expiresIn > 0);
     assert.strictEqual(who.cookies.sts_session, arrival);
@@ -561,7 +564,7 @@ async function test() {
   after = await codesSettle(rb, "STS-VC-0093", before + 1);
   check("7a. an enrolment from a browser holding no sign-on session is " +
         "refused 403 back to the portal, STS-VC-0093", function () {
-    assert.strictEqual(enrol.status, 403, enrol.text);
+    assert.strictEqual(enrol.status, HttpStatus.FORBIDDEN, enrol.text);
     assert.strictEqual(enrol.json.view.backKind, "portal");
     assert.ok(after > before, before + " -> " + after);
   });
@@ -575,7 +578,7 @@ async function test() {
   check("7b. a start carrying login_hint is not refused for the field; " +
         "naming nobody signed in it meets the enrolment's refusal",
         function () {
-    assert.strictEqual(hinted.status, 403, hinted.text);
+    assert.strictEqual(hinted.status, HttpStatus.FORBIDDEN, hinted.text);
     assert.ok(after > before, before + " -> " + after);
   });
   before = await codeCount(rb, "STS-VC-0053");
@@ -583,7 +586,8 @@ async function test() {
   after = await codesSettle(rb, "STS-VC-0053", before + 1);
   check("7c. a start naming a second-factor step nobody holds is refused " +
         "400, STS-VC-0053", function () {
-    assert.strictEqual(step.door.status, 400, step.door.text);
+    assert.strictEqual(step.door.status, HttpStatus.BAD_REQUEST, step.door
+      .text);
     assert.ok(after > before, before + " -> " + after);
   });
   log.debug("Leaving test().");

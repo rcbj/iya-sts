@@ -59,6 +59,7 @@ const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
 const tokens = require("../tools/admin-api-token.js");
 const serviceTrust = require("../tools/service_trust.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -159,7 +160,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -179,7 +180,7 @@ async function codeCount(api, code) {
   log.debug("Entering codeCount(). " + code);
   const r = await send(api + "/audit?per=500&code=" +
                        encodeURIComponent(code));
-  assert.strictEqual(r.status, 200, "GET audit answered " + r.status);
+  assert.strictEqual(r.status, HttpStatus.OK, "GET audit answered " + r.status);
   log.debug("Leaving codeCount().");
   return ((r.body && r.body.events) || []).length;
 }
@@ -188,7 +189,7 @@ async function rowsOf(api, action) {
   log.debug("Entering rowsOf(). " + action);
   const r = await send(api + "/audit?per=500&action=" +
                        encodeURIComponent(action));
-  assert.strictEqual(r.status, 200, "GET audit answered " + r.status);
+  assert.strictEqual(r.status, HttpStatus.OK, "GET audit answered " + r.status);
   log.debug("Leaving rowsOf().");
   return (r.body && r.body.events) || [];
 }
@@ -209,7 +210,7 @@ async function refusedCoded(api, url, payload, code, what) {
     }
   }
   check(what + " — 400, recorded " + code, function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 400));
     assert.ok(r.body && r.body.ok === false, r.raw.slice(0, 400));
     assert.ok(after > before, "no new " + code + " row");
   });
@@ -312,7 +313,7 @@ async function test() {
                                 client_secret: SECRET }).toString() });
   check("its client secret gets a token in the realm it was imported into",
         function () {
-    assert.strictEqual(token.status, 200, token.raw.slice(0, 400));
+    assert.strictEqual(token.status, HttpStatus.OK, token.raw.slice(0, 400));
     assert.ok(token.body && token.body.access_token, token.raw.slice(0, 400));
   });
 
@@ -321,7 +322,8 @@ async function test() {
                                { ldif: full.ldif });
   check("the same identifier again is refused, never overwritten",
         function () {
-    assert.strictEqual(again.status, 400, again.raw.slice(0, 400));
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST, again.raw.slice(0,
+      400));
     assert.ok(again.body && again.body.ok === false, again.raw.slice(0, 400));
   });
   const other = full.ldif.split(APP).join(APP + "-b")
@@ -329,7 +331,8 @@ async function test() {
   const derived = await postJson(toApi + "/applications/import-ldif",
                                  { ldif: other });
   check("a file carrying a derived attribute is refused", function () {
-    assert.strictEqual(derived.status, 400, derived.raw.slice(0, 400));
+    assert.strictEqual(derived.status, HttpStatus.BAD_REQUEST, derived.raw
+      .slice(0, 400));
   });
 
   log.info("=== e. a person, out and back in ===");
@@ -373,7 +376,8 @@ async function test() {
   const personAgain = await postJson(toApi + "/users/import-ldif",
                                      { ldif: personFull.ldif });
   check("the same person again is refused, never overwritten", function () {
-    assert.strictEqual(personAgain.status, 400, personAgain.raw.slice(0, 400));
+    assert.strictEqual(personAgain.status, HttpStatus.BAD_REQUEST, personAgain
+      .raw.slice(0, 400));
   });
 
   log.info("=== f. the application door's refusals, by code (D12) ===");
@@ -458,7 +462,7 @@ async function test() {
   const stored = await postJson(fromApi + "/users/add-certificate",
                                 { user: WHO, certificate: pem });
   check("a certificate is stored on the entry", function () {
-    assert.ok(stored.status === 200 && stored.body && stored.body.ok,
+    assert.ok(stored.status === HttpStatus.OK && stored.body && stored.body.ok,
               stored.raw.slice(0, 400));
   });
   const whoFull = await ok(fromApi + "/users/export-ldif",
@@ -490,7 +494,8 @@ async function test() {
   const passwords = await send(prodApi + "/users/app-passwords?user=" +
                                encodeURIComponent(WHO));
   check("the app password came with them", function () {
-    assert.strictEqual(passwords.status, 200, passwords.raw.slice(0, 300));
+    assert.strictEqual(passwords.status, HttpStatus.OK, passwords.raw.slice(0,
+      300));
     assert.ok(passwords.raw.indexOf("ldif mail " + STAMP) >= 0,
               passwords.raw.slice(0, 400));
   });
@@ -546,7 +551,7 @@ async function test() {
   const nobodyMade = await send(toApi + "/users?user=" +
                                 encodeURIComponent(PERSON + "c"));
   check("and none of those refusals created the person", function () {
-    assert.ok(nobodyMade.status === 200 && nobodyMade.body &&
+    assert.ok(nobodyMade.status === HttpStatus.OK && nobodyMade.body &&
               nobodyMade.body.known === false,
               nobodyMade.status + " " + nobodyMade.raw.slice(0, 300));
   });
@@ -577,7 +582,7 @@ async function test() {
                                                          : { ldif: "x" }) });
     check("a token holding only admin:read is refused at " + door,
           function () {
-      assert.strictEqual(r.status, 403, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.raw.slice(0, 300));
       assert.ok(/admin:write/.test(r.raw), r.raw.slice(0, 600));
     });
   }

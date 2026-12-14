@@ -145,6 +145,7 @@ const { Command, Option } = require("commander");
 
 var appconfig = require(process.env.CONFIG_FILE);
 var bunyan = require("bunyan");
+const HttpStatus = require('../../common/http_status');
 var log = bunyan.createLogger({ name: "sts_metadata_anonymous",
                                 level: appconfig.LOG_LEVEL || "info" });
 log.info("Log initialized. logLevel=" + log.level());
@@ -1378,7 +1379,7 @@ async function everyDocumentAnswersAStranger() {
     const where = doc.path + " (" + doc.spec + ")";
 
     check(where + " answers 200", function () {
-      assert.strictEqual(r.status, 200,
+      assert.strictEqual(r.status, HttpStatus.OK,
         where + " answered " + r.status +
         (r.location ? " -> " + r.location : "") + " to a caller with no " +
         "cookie, no Authorization header and no client certificate. This is " +
@@ -1448,7 +1449,7 @@ async function aBadCredentialIsNotTheAbsenceOfOne() {
 
     if (doc.badCredential === "refused") {
       check(where + " refuses a presented credential that failed", function () {
-        assert.strictEqual(r.status, 401,
+        assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED,
           where + " answered " + r.status + " to a caller presenting a token " +
           "that does not verify, and this row expects 401. That is SCIM's " +
           "documented order (scim/scim_auth.ts's authenticate()): a " +
@@ -1459,7 +1460,7 @@ async function aBadCredentialIsNotTheAbsenceOfOne() {
       });
     } else {
       check(where + " ignores a credential it does not need", function () {
-        assert.strictEqual(r.status, 200,
+        assert.strictEqual(r.status, HttpStatus.OK,
           where + " answered " + r.status + " to a caller presenting a token " +
           "that does not verify, having answered 200 to a caller presenting " +
           "nothing. A public document does not become private because the " +
@@ -1541,7 +1542,7 @@ async function theSuitesTokenShimIsNarrow() {
 
   if (launcherRun) {
     check("the preload reaches /admin-api", function () {
-      assert.strictEqual(plain.status, 200,
+      assert.strictEqual(plain.status, HttpStatus.OK,
         "STS_ADMIN_API_TOKEN is in this job's environment, so " +
         "tests/tools/attach-admin-token.js should have attached it to a " +
         "request that carried no Authorization header — and " +
@@ -1554,7 +1555,7 @@ async function theSuitesTokenShimIsNarrow() {
     });
   } else {
     check("nothing is attached on a hand run", function () {
-      assert.strictEqual(plain.status, 401,
+      assert.strictEqual(plain.status, HttpStatus.UNAUTHORIZED,
         "no STS_ADMIN_API_TOKEN in this job's environment, so nothing should " +
         "be adding one — and /admin-api/status answered " + plain.status +
         " to a request carrying nothing.");
@@ -1562,7 +1563,7 @@ async function theSuitesTokenShimIsNarrow() {
   }
 
   check("`Authorization: none` reaches the API unauthenticated", function () {
-    assert.strictEqual(refused.status, 401,
+    assert.strictEqual(refused.status, HttpStatus.UNAUTHORIZED,
       "/admin-api/status answered " + refused.status + " to a caller " +
       "presenting `Authorization: none`, which this service cannot parse as " +
       "a credential. That is the shim's own documented way for a job to " +
@@ -1600,7 +1601,7 @@ async function theIssuerPathFormsAnswerToo() {
   for (const form of forms) {
     const r = await fetchDocument(form.path);
     check(form.path + " answers a stranger", function () {
-      assert.strictEqual(r.status, 200,
+      assert.strictEqual(r.status, HttpStatus.OK,
         form.what + " answered " + r.status + ". A named authorization " +
         "server is reached by clients that have been given nothing but its " +
         "issuer, exactly as the default one is.");
@@ -1624,7 +1625,7 @@ async function theIssuerPathFormsAnswerToo() {
   // (`/:as/oauth2/jwks`) and therefore a separate thing to leave gated.
   const jwks = await fetchDocument("/" + PROBE_PROFILE + "/oauth2/jwks");
   check("a named authorization server's JWKS answers a stranger", function () {
-    assert.strictEqual(jwks.status, 200,
+    assert.strictEqual(jwks.status, HttpStatus.OK,
       "/" + PROBE_PROFILE + "/oauth2/jwks answered " + jwks.status +
       ". The document above points every client at it.");
   });
@@ -1667,7 +1668,7 @@ async function thePerPartnerDocuments() {
     // below is: the reader was let in and there is nothing there. This job
     // sends no credential, so it tells the modes apart by the answer — a
     // handler-sent text/plain 404 saying why — rather than by asking.
-    if (r.status === 404) {
+    if (r.status === HttpStatus.NOT_FOUND) {
       check(one.path + " is, in product mode, an honest 404 for a name " +
             "nobody registered", function () {
         assert.ok(/text\/plain/.test(r.type), r.type);
@@ -1678,7 +1679,7 @@ async function thePerPartnerDocuments() {
       continue;
     }
     check(one.path + " answers a stranger", function () {
-      assert.strictEqual(r.status, 200,
+      assert.strictEqual(r.status, HttpStatus.OK,
         one.family + "'s per-partner metadata answered " + r.status +
         ". A service provider fetches this before it has any relationship " +
         "with this service at all.");
@@ -1699,7 +1700,7 @@ async function thePerPartnerDocuments() {
 
   const fed = await fetchDocument("/federation/metadata/no-such-relationship");
   check("federation metadata for an unknown relationship is 404", function () {
-    assert.strictEqual(fed.status, 404,
+    assert.strictEqual(fed.status, HttpStatus.NOT_FOUND,
       "/federation/metadata/<unknown> answered " + fed.status +
       (fed.location ? " -> " + fed.location : "") + ", and it must answer " +
       "404. The difference matters: 404 means the reader was admitted and " +
@@ -1718,7 +1719,8 @@ async function thePerPartnerDocuments() {
   const wsfed = await fetchDocument("/wsfed/metadata/anon-probe-rp");
   check("WS-Federation metadata for an unregistered relying party is an " +
         "honest 404", function () {
-    assert.strictEqual(wsfed.status, 404, "/wsfed/metadata/<unregistered> " +
+    assert.strictEqual(wsfed.status, HttpStatus.NOT_FOUND,
+                       "/wsfed/metadata/<unregistered> " +
       "answered " + wsfed.status +
       (wsfed.location ? " -> " + wsfed.location : ""));
     assert.ok(/text\/plain/.test(wsfed.type), wsfed.type);
@@ -1946,7 +1948,7 @@ async function whatTheyPointAtIsReadableToo() {
       return null;
     });
     check(uri + " answers a stranger", function () {
-      assert.strictEqual(key.status, 200,
+      assert.strictEqual(key.status, HttpStatus.OK,
         source + " points every client at " + uri + ", which answered " +
         key.status + " to the same caller that read the document naming it.");
     });

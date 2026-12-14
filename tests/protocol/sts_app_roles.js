@@ -55,6 +55,7 @@
 
 const assert = require("assert");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -141,7 +142,7 @@ function appAct(action, payload) {
 async function ok(promise, what) {
   log.debug("Entering ok().");
   const r = await promise;
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     what + ": answered " + r.status + " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
   return r.body;
@@ -191,7 +192,7 @@ async function recording(codes, fn) {
 async function roleRow(name) {
   log.debug("Entering roleRow(). " + name);
   const r = await send(API + "/roles?role=" + encodeURIComponent(name));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving roleRow().");
   return r.body.role;
 }
@@ -200,7 +201,7 @@ async function application(identifier) {
   log.debug("Entering application(). " + identifier);
   const r = await send(API + "/applications?application=" +
                        encodeURIComponent(identifier));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving application().");
   return r.body;
 }
@@ -232,7 +233,7 @@ function passwordGrant(client, user) {
 async function rolesFor(client, user) {
   log.debug("Entering rolesFor(). " + client + " " + user);
   const r = await passwordGrant(client, user);
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   const id = claimsOf(r.body.id_token);
   const access = claimsOf(r.body.access_token);
   log.debug("Leaving rolesFor().");
@@ -269,7 +270,8 @@ async function naming() {
   const c = await roleAct("create-role", { role: STAFF });
   check("A1. payroll and hr each have a reader, beside a realm-wide role",
         function () {
-    assert.ok(a.status === 200 && b.status === 200 && c.status === 200,
+    assert.ok(a.status === HttpStatus.OK && b.status === HttpStatus.OK && c
+      .status === HttpStatus.OK,
               a.raw.slice(0, 200) + b.raw.slice(0, 200) + c.raw.slice(0, 200));
   });
   const row = await roleRow("reader@" + PAYROLL);
@@ -281,7 +283,8 @@ async function naming() {
   const sep = await roleAct("create-role", { role: "x@" + PAYROLL });
   check("A3. a realm-wide role's name may not contain the separator",
         function () {
-    assert.strictEqual(sep.status, 400, sep.raw.slice(0, 300));
+    assert.strictEqual(sep.status, HttpStatus.BAD_REQUEST, sep.raw.slice(0,
+      300));
     assert.ok(/may not contain "@"/.test(errorsOf(sep)),
               sep.raw.slice(0, 300));
   });
@@ -289,7 +292,8 @@ async function naming() {
                                                 application: "nobody-" + RUN });
   check("A4. nor may a role be made for an application nobody registered",
         function () {
-    assert.strictEqual(nobody.status, 400, nobody.raw.slice(0, 300));
+    assert.strictEqual(nobody.status, HttpStatus.BAD_REQUEST, nobody.raw
+      .slice(0, 300));
     assert.ok(/no application/.test(errorsOf(nobody)),
               nobody.raw.slice(0, 300));
   });
@@ -340,8 +344,9 @@ async function requirement() {
   check("D1. payroll's requirement issues to its own reader and refuses " +
         "hr's: access_denied, recorded STS-OAUTH-0191 and STS-XACML-0040",
         function () {
-    assert.strictEqual(alice.status, 200, alice.raw.slice(0, 300));
-    assert.strictEqual(bob.out.status, 400, bob.out.raw.slice(0, 300));
+    assert.strictEqual(alice.status, HttpStatus.OK, alice.raw.slice(0, 300));
+    assert.strictEqual(bob.out.status, HttpStatus.BAD_REQUEST, bob.out.raw
+      .slice(0, 300));
     assert.strictEqual(bob.out.body.error, "access_denied");
     assert.ok(/requires reader/.test(bob.out.body.error_description),
               bob.out.raw.slice(0, 300));
@@ -360,8 +365,9 @@ async function permissions() {
     permission: "https://" + HR + ".example/read" });
   check("F1. an application's role takes its own application's permission " +
         "and not another's", function () {
-    assert.strictEqual(own.status, 200, own.raw.slice(0, 300));
-    assert.strictEqual(other.status, 400, other.raw.slice(0, 300));
+    assert.strictEqual(own.status, HttpStatus.OK, own.raw.slice(0, 300));
+    assert.strictEqual(other.status, HttpStatus.BAD_REQUEST, other.raw.slice(0,
+      300));
   });
   await ok(roleAct("describe-role", { role: "reader@" + PAYROLL,
     description: "reads payroll" }), "described the role");
@@ -412,9 +418,11 @@ async function memberTypes() {
   });
   check("G2/G3. a person, and a group, are refused on an applications-only " +
         "role, STS-XACML-0082", function () {
-    assert.ok(person.out.status === 400 && person.seen["STS-XACML-0082"],
+    assert.ok(person.out.status === HttpStatus.BAD_REQUEST && person
+      .seen["STS-XACML-0082"],
               person.out.raw.slice(0, 300));
-    assert.ok(group.out.status === 400 && group.seen["STS-XACML-0082"],
+    assert.ok(group.out.status === HttpStatus.BAD_REQUEST && group
+      .seen["STS-XACML-0082"],
               group.out.raw.slice(0, 300));
   });
   await ok(roleAct("add-member", { role: MACHINES, kind: "application",
@@ -437,7 +445,7 @@ async function memberTypes() {
   const afterNarrow = await roleRow(MACHINES);
   check("G6. restricting it to people while an application holds it is " +
         "refused STS-XACML-0082, and nothing changes", function () {
-    assert.ok(narrowing.out.status === 400 &&
+    assert.ok(narrowing.out.status === HttpStatus.BAD_REQUEST &&
               narrowing.seen["STS-XACML-0082"],
               narrowing.out.raw.slice(0, 300));
     assert.deepStrictEqual(afterNarrow.memberTypes, ["application"]);
@@ -460,7 +468,8 @@ async function memberTypes() {
   const odd = await roleRow("ar-odd-" + RUN);
   check("G8. an unknown member type is refused, by the schema's closed " +
         "list, and no role is made", function () {
-    assert.strictEqual(unknown.status, 400, unknown.raw.slice(0, 300));
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown.raw
+      .slice(0, 300));
     assert.ok(/"robot", which is not one of the 2 values/
       .test(errorsOf(unknown)), unknown.raw.slice(0, 300));
     assert.ok(!odd || odd.found === false, JSON.stringify(odd));
@@ -471,7 +480,7 @@ async function memberTypes() {
   });
   check("G9. a console role cannot be restricted, STS-XACML-0083",
         function () {
-    assert.ok(consoleRole.out.status === 400 &&
+    assert.ok(consoleRole.out.status === HttpStatus.BAD_REQUEST &&
               consoleRole.seen["STS-XACML-0083"],
               consoleRole.out.raw.slice(0, 300));
   });
@@ -571,7 +580,8 @@ async function requirementSection() {
   check("H8. removing the last leaves it requiring nothing, which is " +
         "everybody: anybody is issued a token for it", function () {
     assert.strictEqual(none.required.length, 0, JSON.stringify(none));
-    assert.strictEqual(anybody.status, 200, anybody.raw.slice(0, 300));
+    assert.strictEqual(anybody.status, HttpStatus.OK, anybody.raw.slice(0,
+      300));
   });
   log.debug("Leaving requirementSection().");
 }
@@ -617,7 +627,8 @@ async function permissionRules() {
     attribute: "oauthPermission", value: "read write" });
   check("P4. a name with a space, which is no scope token, is refused",
         function () {
-    assert.strictEqual(spaced.status, 400, spaced.raw.slice(0, 300));
+    assert.strictEqual(spaced.status, HttpStatus.BAD_REQUEST, spaced.raw
+      .slice(0, 300));
     assert.ok(/not a legal OAuth scope token/.test(errorsOf(spaced)));
   });
   for (const value of ["audit|refused at sign-in (STS-AUTHN-0294)",
@@ -627,7 +638,8 @@ async function permissionRules() {
     check("P5. a permission naming an operator code is refused (" +
           value.slice(0, 20) + "), and the refusal does not repeat it",
           function () {
-      assert.strictEqual(coded.status, 400, coded.raw.slice(0, 300));
+      assert.strictEqual(coded.status, HttpStatus.BAD_REQUEST, coded.raw
+        .slice(0, 300));
       assert.ok(/operator error code/.test(errorsOf(coded)));
       assert.ok(!/STS-[A-Z]+-[0-9]{4}/.test(errorsOf(coded)), coded.raw);
     });
@@ -635,7 +647,8 @@ async function permissionRules() {
   const relative = await appAct("set", { application: API_APP,
     attribute: "oauthPermissionBaseUri", value: "example.com" });
   check("P6. a base that is not absolute is refused", function () {
-    assert.strictEqual(relative.status, 400, relative.raw.slice(0, 300));
+    assert.strictEqual(relative.status, HttpStatus.BAD_REQUEST, relative.raw
+      .slice(0, 300));
     assert.ok(/not an absolute URI/.test(errorsOf(relative)));
   });
   log.debug("Leaving permissionRules().");

@@ -50,6 +50,7 @@ const lab = require("./client_lab.js");
 const names = require("./random_username.js");
 const portal = require("./portal_signin.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -125,7 +126,8 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const response = await postJson(url, payload);
-  assert.ok(response.status >= 200 && response.status < 300 &&
+  assert.ok(response.status >= HttpStatus.OK && response
+    .status < HttpStatus.MULTIPLE_CHOICES &&
             response.body && response.body.ok !== false,
             "POST " + url + " should have " + what + "; it answered " +
             response.status + " " + String(response.raw).slice(0, 300));
@@ -214,7 +216,7 @@ async function verifyRows(rb) {
   log.debug("Entering verifyRows().");
   const r = await send(rb + "/admin-api/audit?" + new URLSearchParams({
     action: "ykval.verify", per: "300" }).toString());
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving verifyRows().");
   return (r.body.events || []).map(function (one) {
     return String(one.summary || "");
@@ -304,7 +306,8 @@ async function setUp() {
   // The yubico-otp row of the authentication policy is off by default; a
   // token is assigned only where it is on.
   const policies = await send(rb + "/admin-api/policies");
-  assert.strictEqual(policies.status, 200, policies.raw.slice(0, 300));
+  assert.strictEqual(policies.status, HttpStatus.OK, policies.raw.slice(0,
+    300));
   await ok(rb + "/admin-api/policies/save-authn-policy",
            Object.assign({ profile: "default" }, policies.body.authn.defaults,
                          { yubicoOtpSecondFactor: true }),
@@ -463,7 +466,8 @@ async function test() {
   check("the portal's lost report retires it: the next OTP the key makes " +
         "is refused, and the entry, the master, records it retired",
         function () {
-    assert.strictEqual(lost.status, 200, String(lost.text).slice(0, 300));
+    assert.strictEqual(lost.status, HttpStatus.OK, String(lost.text).slice(0,
+      300));
     assert.ok(refused(afterLost), JSON.stringify(afterLost).slice(0, 900));
     // Its public identity is dropped, so the service knows no key that
     // made it: BAD_OTP.

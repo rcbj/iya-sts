@@ -43,6 +43,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'email_factor',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -223,7 +224,8 @@ function childMain() {
       let r = null;
       r = await screenAct(authnId,
         { username: 'ef-bo', action: 'email-code' });
-      note(r.status === 400 && /does not offer an emailed code/.test(r.text) &&
+      note(r.status === HttpStatus.BAD_REQUEST &&
+           /does not offer an emailed code/.test(r.text) &&
            !cookieOf(r),
            '1b. a hand-made POST asking for one is refused at the door',
            r.status + ' ' + r.text.slice(0, 200));
@@ -258,7 +260,8 @@ function childMain() {
         { username: 'ef-amy',
           password: 'Email-Factor-1!', action: 'login' });
       let mfaId = mfaIdOf(r);
-      note(r.status === 200 && r.view && r.view.state === 'code' && mfaId &&
+      note(r.status === HttpStatus.OK && r.view && r.view.state === 'code' &&
+           mfaId &&
            !cookieOf(r),
            '3a. the password step mails a code and asks for it, and starts ' +
            'no session', r.status + ' ' + r.text.slice(0, 160));
@@ -285,7 +288,8 @@ function childMain() {
       const amySession = authn.sessionsOf('ef-amy')[0];
       const lastEvent = amySession && amySession.events &&
         amySession.events[amySession.events.length - 1];
-      note((r.status === 302 || r.status === 303) && !!cookieOf(r) &&
+      note((r.status === HttpStatus.FOUND || r
+        .status === HttpStatus.SEE_OTHER) && !!cookieOf(r) &&
            amySession && JSON.stringify(amySession.amr) === '["pwd","otp"]' &&
            amySession.acr === 'mfa' && lastEvent && lastEvent.context &&
            lastEvent.context.credential &&
@@ -340,7 +344,8 @@ function childMain() {
       code = codeIn(message);
       r = await stepAct(boPage, 'email/code', { code: code });
       const boSession = authn.sessionsOf('ef-bo')[0];
-      note((r.status === 302 || r.status === 303) && boSession &&
+      note((r.status === HttpStatus.FOUND || r
+        .status === HttpStatus.SEE_OTHER) && boSession &&
            JSON.stringify(boSession.amr) === '["otp"]' &&
            boSession.acr === '1',
            '5b. an emailed code alone signs in with amr ["otp"], acr "1"',
@@ -374,7 +379,7 @@ function childMain() {
       mfaId = mfaIdOf(r);
       const binding = cookieOf(r, 'sts_email_binding');
       const cyPage = r;
-      note(r.status === 200 && r.view && r.view.state === 'wait' &&
+      note(r.status === HttpStatus.OK && r.view && r.view.state === 'wait' &&
            r.view.seconds > 0 && binding,
            '6b. the waiting page, which asks again every few seconds (its ' +
            'meta refresh, a poll in the browser since #573), and a binding ' +
@@ -388,7 +393,7 @@ function childMain() {
            '6c. the link is mailed on the pinned origin', link);
       const otherJar = {};
       const elsewhere = await openAt(linkPath, otherJar);
-      note(elsewhere.status === 400 && elsewhere.view &&
+      note(elsewhere.status === HttpStatus.BAD_REQUEST && elsewhere.view &&
            elsewhere.view.state === 'end' &&
            /where you started/.test(elsewhere.view.title) &&
            !authn.sessionsOf('ef-cy').length && authn.mfaStepFor(mfaId),
@@ -396,7 +401,8 @@ function childMain() {
            'nothing', elsewhere.status);
       const landed = await openAt(linkPath, cyPage.jar);
       const t = landed.t;
-      note(landed.shell.status === 200 && landed.status === 200 &&
+      note(landed.shell.status === HttpStatus.OK && landed
+        .status === HttpStatus.OK &&
            landed.view && landed.view.state === 'open' && t &&
            authn.mfaStepFor(mfaId) && !authn.sessionsOf('ef-cy').length,
            '6e. in the right one the link\'s page draws Continue and spends ' +
@@ -408,11 +414,12 @@ function childMain() {
            r.apiStatus);
       r = await stepAct(landed, 'email-link/open', { t: t });
       const cySession = authn.sessionsOf('ef-cy')[0];
-      note((r.status === 302 || r.status === 303) && cySession &&
+      note((r.status === HttpStatus.FOUND || r
+        .status === HttpStatus.SEE_OTHER) && cySession &&
            JSON.stringify(cySession.amr) === '["pwd","otp"]',
            '6g. with it, Continue signs in', r.status);
       r = await openAt('/authn/email-link?mfa=' + mfaId, cyPage.jar);
-      note(r.status === 200 && r.view && r.view.state === 'elsewhere',
+      note(r.status === HttpStatus.OK && r.view && r.view.state === 'elsewhere',
            '6h. and the waiting page says the sign-in went on in the tab ' +
            'the link opened');
 

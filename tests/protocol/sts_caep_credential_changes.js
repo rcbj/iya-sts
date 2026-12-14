@@ -39,6 +39,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -136,7 +137,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -217,7 +218,7 @@ function pkce() {
 function atClient(r, redirect) {
   log.debug("Entering atClient().");
   const target = redirect || REDIRECT;
-  if (!(r.status === 302 || r.status === 303) ||
+  if (!(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) ||
       !urls.isAt(r.location, target)) {
     log.debug("Leaving atClient(). Not at the client.");
     return null;
@@ -247,7 +248,7 @@ async function signIn(b, location, who) {
 async function authorize(b, params, who) {
   log.debug("Entering authorize().");
   let r = await b.go("GET", R + "/oauth2/authorize?" + form(params));
-  if ((r.status === 302 || r.status === 303) &&
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
       /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location) && who) {
     const signed = await signIn(b, r.location, who);
     r = await b.go("GET", signed.location);
@@ -284,7 +285,7 @@ async function drain(token, streamId) {
   const r = await send(realmBase + "/ssf/poll", { method: "POST",
     headers: auth, body: JSON.stringify({ stream_id: streamId,
       returnImmediately: true, maxEvents: 100 }) });
-  assert.strictEqual(r.status, 200, "poll: " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "poll: " + r.raw.slice(0, 300));
   const sets = r.body.sets || {};
   const jtis = Object.keys(sets);
   if (jtis.length) {
@@ -389,7 +390,8 @@ async function test() {
                          CAEP + "session-established"] }) });
   check("a poll stream takes credential-change, token-claims-change and " +
         "session-established", function () {
-    assert.strictEqual(created.status, 201, created.raw.slice(0, 400));
+    assert.strictEqual(created.status, HttpStatus.CREATED, created.raw.slice(0,
+      400));
     const delivered = created.body.events_delivered || [];
     assert.ok(urls.holds(delivered, CAEP + "token-claims-change") &&
               urls.holds(delivered, CAEP + "credential-change"),
@@ -454,7 +456,8 @@ async function test() {
                  redirect_uri: REDIRECT, client_id: RECEIVER,
                  client_secret: SECRET, code_verifier: "v".repeat(43) }) });
   check("and the code is redeemed: alice holds live tokens", function () {
-    assert.strictEqual(redeemed.status, 200, redeemed.raw.slice(0, 300));
+    assert.strictEqual(redeemed.status, HttpStatus.OK, redeemed.raw.slice(0,
+      300));
   });
   const fingerprint = nodeCrypto.createHash("sha256").update(AGENT, "utf8")
     .digest("base64url");
@@ -482,7 +485,8 @@ async function test() {
       Operations: [{ op: "replace", path: "name.familyName",
                      value: "After" }] }) });
   check("the PATCH is applied", function () {
-    assert.ok(patched.status === 200 || patched.status === 204,
+    assert.ok(patched.status === HttpStatus.OK || patched
+      .status === HttpStatus.NO_CONTENT,
               patched.status + " " + patched.raw.slice(0, 300));
   });
   found = await waitFor(token, streamId, "family_name change",
@@ -531,7 +535,7 @@ async function test() {
     (issued.body.record && issued.body.record.serialHex))) || "")
     .toLowerCase();
   check("a key pair is issued to alice", function () {
-    assert.strictEqual(issued.status, 200, issued.raw.slice(0, 400));
+    assert.strictEqual(issued.status, HttpStatus.OK, issued.raw.slice(0, 400));
   });
   found = await waitFor(token, streamId, "x509 create", function (set) {
     const ev = eventOf(set, "credential-change");

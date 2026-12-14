@@ -55,6 +55,7 @@ const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -136,7 +137,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -245,7 +246,8 @@ async function idTokenFlow(realm) {
     response_type: "code", client_id: CLIENT, redirect_uri: REDIRECT,
     scope: "openid", state: "st-" + STAMP, nonce: nonce,
     code_challenge: challenge, code_challenge_method: "S256" }));
-  assert.ok((r.status === 302 || r.status === 303) &&
+  assert.ok((r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
             /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location),
             "the authorization endpoint should send the browser to sign in; " +
             "it answered " + r.status + " " + r.location + " " +
@@ -257,7 +259,7 @@ async function idTokenFlow(realm) {
   assert.ok(r.answer.view, "the sign-in screen: " + r.answer.status + " " +
             JSON.stringify(r.answer.json));
   for (let hops = 0; hops < 6 &&
-       (r.status === 302 || r.status === 303) &&
+       (r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
        !urls.isAt(r.location, REDIRECT); hops++) {
     r = await b.go("GET", r.location);
   }
@@ -273,7 +275,7 @@ async function idTokenFlow(realm) {
       Authorization: "Basic " + Buffer.from(
         encodeURIComponent(CLIENT) + ":" + encodeURIComponent(SECRET))
         .toString("base64") });
-  assert.ok(token.status === 200 && token.json && token.json.id_token,
+  assert.ok(token.status === HttpStatus.OK && token.json && token.json.id_token,
             "the token endpoint should issue an ID Token: " + token.status +
             " " + token.text.slice(0, 400));
   log.debug("Leaving idTokenFlow().");
@@ -334,12 +336,12 @@ async function verificationSet(realm) {
   let r = await call("POST", realmBase(realm) + "/ssf/stream",
                      { delivery: { method: POLL },
                        events_requested: [VERIFICATION] }, auth);
-  assert.ok(r.status === 200 || r.status === 201,
+  assert.ok(r.status === HttpStatus.OK || r.status === HttpStatus.CREATED,
             "a poll stream: " + r.status + " " + r.text.slice(0, 300));
   const id = r.json.stream_id;
   r = await call("POST", realmBase(realm) + "/ssf/verify",
                  { stream_id: id, state: "devonly-" + Date.now() }, auth);
-  assert.ok(r.status === 204 || r.status === 200,
+  assert.ok(r.status === HttpStatus.NO_CONTENT || r.status === HttpStatus.OK,
             "verify: " + r.status + " " + r.text.slice(0, 300));
   // POLLED UNTIL IT ARRIVES (CI run 36394938951): the 204 does not say the
   // event is queued — SSF 1.0 section 8.1.4.2 has a receiver that "MUST NOT
@@ -352,7 +354,8 @@ async function verificationSet(realm) {
     r = await call("POST", realmBase(realm) + "/ssf/poll",
                    { stream_id: id, returnImmediately: true, maxEvents: 10 },
                    auth);
-    assert.strictEqual(r.status, 200, "poll: " + r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, "poll: " + r.text.slice(0,
+      300));
     sets = Object.values(r.json.sets || {});
     if (sets.length || Date.now() > until) {
       break;
@@ -369,9 +372,10 @@ async function jwksOf(realm) {
   log.debug("Entering jwksOf().");
   const discovery = await call("GET", realmBase(realm) +
                                "/.well-known/ssf-configuration");
-  assert.strictEqual(discovery.status, 200, discovery.text.slice(0, 200));
+  assert.strictEqual(discovery.status, HttpStatus.OK, discovery.text.slice(0,
+    200));
   const keys = await call("GET", discovery.json.jwks_uri);
-  assert.strictEqual(keys.status, 200, keys.text.slice(0, 200));
+  assert.strictEqual(keys.status, HttpStatus.OK, keys.text.slice(0, 200));
   log.debug("Leaving jwksOf().");
   return keys.json;
 }
@@ -385,7 +389,7 @@ async function setUp() {
                    "oauth2.breakIdTokenNonce": "true" } });
   check("a realm create naming product mode and a deliberate defect in one " +
         "body is refused (STS-CORE-0103)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.ok(/product mode/.test(r.text), r.text.slice(0, 300));
   });
   const list = await call("GET", base + "/admin-api/realms");
@@ -411,7 +415,8 @@ async function writeDoors() {
                        { key: key, value: value });
     check("product: config/set " + key + "=" + value + " is refused, naming " +
           "it", function () {
-      assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+        300));
       assert.ok(/product mode/.test(r.text) && r.text.indexOf(key) >= 0,
                 r.text.slice(0, 300));
     });
@@ -419,7 +424,8 @@ async function writeDoors() {
                    { id: PROD, key: key, value: String(value) });
     check("product: realms/set of it from the default realm is refused too",
           function () {
-      assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+        300));
     });
     await setting(PROD, key, !value);
     await setting(DEV, key, value);
@@ -435,12 +441,12 @@ async function writeDoors() {
                          "ssf.breakSetSignature": "true" });
   check("product: a set-many carrying a deliberate defect is refused WHOLE",
         function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
   });
   const after = await call("GET", realmBase(PROD) + "/admin-api/config");
   check("and wrote nothing — the lifetime beside it was not set",
         function () {
-    assert.strictEqual(after.status, 200, after.text.slice(0, 200));
+    assert.strictEqual(after.status, HttpStatus.OK, after.text.slice(0, 200));
     const row = settingRow(after.json, "oauth2.idTokenTtlS");
     assert.ok(row && String(row.value) !== "1230",
               "the lifetime was written by a refused request: " +
@@ -496,7 +502,8 @@ async function readSites() {
   });
   let rfc9700 = await call("GET", realmBase(DEV) + "/oauth2/rfc9700");
   check("development: GET /oauth2/rfc9700 reports it on", function () {
-    assert.strictEqual(rfc9700.status, 200, rfc9700.text.slice(0, 200));
+    assert.strictEqual(rfc9700.status, HttpStatus.OK, rfc9700.text.slice(0,
+      200));
     assert.strictEqual(
       rfc9700.json.settings["oauth2.breakIdTokenNonce"], true,
       JSON.stringify(rfc9700.json.settings));
@@ -509,7 +516,7 @@ async function readSites() {
   let spiffe = await call("GET", realmBase(DEV) + "/spiffe?format=json");
   check("development: GET /spiffe reports asserted selectors believed and " +
         "workloads not matched", function () {
-    assert.strictEqual(spiffe.status, 200, spiffe.text.slice(0, 200));
+    assert.strictEqual(spiffe.status, HttpStatus.OK, spiffe.text.slice(0, 200));
     const a = spiffe.json.authentication || {};
     assert.ok(a.acceptAssertedSelectors === true &&
               a.attestWorkloads === false, JSON.stringify(a));
@@ -540,7 +547,8 @@ async function readSites() {
   });
   rfc9700 = await call("GET", realmBase(DEV) + "/oauth2/rfc9700");
   check("product: GET /oauth2/rfc9700 reports it NOT in force", function () {
-    assert.strictEqual(rfc9700.status, 200, rfc9700.text.slice(0, 200));
+    assert.strictEqual(rfc9700.status, HttpStatus.OK, rfc9700.text.slice(0,
+      200));
     assert.strictEqual(
       rfc9700.json.settings["oauth2.breakIdTokenNonce"], false,
       JSON.stringify(rfc9700.json.settings));
@@ -553,7 +561,7 @@ async function readSites() {
   spiffe = await call("GET", realmBase(DEV) + "/spiffe?format=json");
   check("product: GET /spiffe reports asserted selectors NOT believed and " +
         "workloads matched, whatever is stored", function () {
-    assert.strictEqual(spiffe.status, 200, spiffe.text.slice(0, 200));
+    assert.strictEqual(spiffe.status, HttpStatus.OK, spiffe.text.slice(0, 200));
     const a = spiffe.json.authentication || {};
     assert.ok(a.acceptAssertedSelectors === false &&
               a.attestWorkloads === true, JSON.stringify(a));
@@ -562,7 +570,8 @@ async function readSites() {
                              "/admin-api/config/set",
                              { key: "ssf.legacySubClaim", value: true });
   check("product: and the switched realm refuses a new one", function () {
-    assert.strictEqual(refused.status, 400, refused.text.slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.text
+      .slice(0, 300));
   });
   for (const [key, value] of MARKED) {
     await setting(DEV, key, !value);

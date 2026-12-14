@@ -52,6 +52,7 @@ const i18n = require('../common/i18n');
 const log = require('bunyan').createLogger({
   name: 'multi_account_concurrency_tabs',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ORIGIN = 'https://sts.example.com';
 
@@ -554,7 +555,7 @@ async function partRevoked(t) {
   log.debug("Entering partRevoked().");
   // --- 6. Revoked while a request is in flight ---------------------------
   const server = { list: listOf([ALICE, BOB]), tokenSub: 'urn:uuid:alice',
-                   api: { status: 401,
+                   api: { status: HttpStatus.UNAUTHORIZED,
                           challenge: 'DPoP error="invalid_token"' },
                    tokenStatus: 400 };
   const a = await consoleTab(server, 'urn:uuid:alice');

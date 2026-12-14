@@ -71,6 +71,7 @@ const { By } = require("selenium-webdriver");
 // exceptions the code style asks for.
 const log = require("bunyan").createLogger({ name: "console_steps",
   level: process.env.LOG_LEVEL || "info" });
+const HttpStatus = require('../../common/http_status');
 
 // How long a press may take to settle when a step is under way: a fresh
 // sign-in in a popup is a screen, a second factor offer and two redirects.
@@ -106,8 +107,9 @@ function pause(ms) {
 function isStepChallenge(status, headers) {
   log.debug("Entering isStepChallenge().");
   const challenge = String((headers || {})["www-authenticate"] || "");
-  const answer = (status === 403 && /insufficient_scope/.test(challenge)) ||
-    (status === 401 &&
+  const answer = (status === HttpStatus.FORBIDDEN &&
+                  /insufficient_scope/.test(challenge)) ||
+    (status === HttpStatus.UNAUTHORIZED &&
      /insufficient_user_authentication|use_dpop_nonce/.test(challenge));
   log.debug("Leaving isStepChallenge(). " + answer);
   return answer;

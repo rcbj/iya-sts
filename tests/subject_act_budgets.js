@@ -34,13 +34,15 @@
 
 const log = require('bunyan').createLogger({ name: 'subject_act_budgets',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const KEY = 'refusals.limits.tooManyActs';
 
 // A response that records what was answered on it.
 function fakeRes() {
   const res = {
-    headers: {}, locals: {}, headersSent: false, statusCode: 200, body: '',
+    headers: {}, locals: {}, headersSent: false, statusCode: HttpStatus.OK,
+      body: '',
     status: function (n) {
       res.statusCode = n;
       return res;
@@ -123,7 +125,8 @@ async function accountSections(t, config, websecurity, errorCodes) {
   const over = await one(write, alice);
   const body = parsed(over);
   const retry = Number(over.headers['retry-after']);
-  t.check(over.statusCode === 429, '1b. the fourth write is 429',
+  t.check(over.statusCode === HttpStatus.TOO_MANY_REQUESTS,
+          '1b. the fourth write is 429',
           over.statusCode + ' ' + over.body);
   t.check(retry > 60 && retry <= 600,
           '1c. with Retry-After counted in account.writeWindowS (600), not ' +
@@ -142,9 +145,9 @@ async function accountSections(t, config, websecurity, errorCodes) {
           over.body);
   t.check(ran === ranBefore, '1f. the refused write\'s handler never ran',
           ran + ' vs ' + ranBefore);
-  t.check((await one(write, bob)).statusCode === 200,
+  t.check((await one(write, bob)).statusCode === HttpStatus.OK,
           '1g. another person\'s write is unaffected');
-  t.check((await one(write, aliceElsewhere)).statusCode === 200,
+  t.check((await one(write, aliceElsewhere)).statusCode === HttpStatus.OK,
           '1h. the same sub in another realm is another budget');
   const reads = [];
   for (let i = 0; i < 5; i++) {
@@ -156,7 +159,7 @@ async function accountSections(t, config, websecurity, errorCodes) {
           reads.join(','));
   config.setOverride('account.writesPerSubject', 0);
   try {
-    t.check((await one(write, alice)).statusCode === 200,
+    t.check((await one(write, alice)).statusCode === HttpStatus.OK,
             '1j. account.writesPerSubject 0 counts nothing');
   } finally {
     config.setOverride('account.writesPerSubject', 3);
@@ -195,7 +198,8 @@ async function reportSections(t, errorCodes) {
   const refused = await reportApi.overActBudget(req, res, carol);
   const body = parsed(res);
   const retry = Number(res.headers['retry-after']);
-  t.check(refused === true && res.statusCode === 429 && retry > 60 &&
+  t.check(refused === true && res.statusCode === HttpStatus.TOO_MANY_REQUESTS &&
+          retry > 60 &&
           retry <= 300,
           '2c. the third is 429 with Retry-After in report.actWindowS (300)',
           res.statusCode + ' ' + retry);
@@ -328,7 +332,8 @@ async function burstSections(t, config, websecurity, errorCodes) {
   }
   const accountRetry = Number(refusedRes.headers['retry-after']);
   t.check(verdicts.join(',') === 'false,false,true' &&
-          refusedRes.statusCode === 429 && accountRetry >= 1 &&
+          refusedRes.statusCode === HttpStatus.TOO_MANY_REQUESTS &&
+            accountRetry >= 1 &&
           accountRetry <= 10 &&
           errorCodes.codeOf(refusedRes) === 'STS-ACCOUNT-0024',
           '3f. /account-api: the third write in account.burstWindowS past ' +
@@ -351,7 +356,8 @@ async function burstSections(t, config, websecurity, errorCodes) {
   }
   const reportRetry = Number(reportRes.headers['retry-after']);
   t.check(reportVerdicts.join(',') === 'false,false,true' &&
-          reportRes.statusCode === 429 && reportRetry >= 1 &&
+          reportRes.statusCode === HttpStatus.TOO_MANY_REQUESTS &&
+            reportRetry >= 1 &&
           reportRetry <= 10 &&
           errorCodes.codeOf(reportRes) === 'STS-REPORT-0062',
           '3g. /report-api: the third expensive act in report.burstWindowS ' +

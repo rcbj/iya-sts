@@ -52,6 +52,7 @@ import credentials = require('../common/credentials');
 import pivEnrolment = require('../common/piv_enrolment');
 import config = require('../common/config');
 import ModelZod = require('../common/model_zod');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -295,7 +296,8 @@ class AccountTokens {
     helpers.log.debug("Entering AccountTokens.statusOf().");
     const status = Number((answer && answer.status) || 400);
     helpers.log.debug("Leaving AccountTokens.statusOf().");
-    return [400, 404, 409, 503].indexOf(status) >= 0 ? status : 400;
+    return [HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND, HttpStatus.CONFLICT,
+      HttpStatus.SERVICE_UNAVAILABLE].indexOf(status) >= 0 ? status : 400;
   }
 
   /**

@@ -42,6 +42,7 @@ const path = require("path");
 const { Command, Option } = require("commander");
 const common = require("./jwt_vc_json_common.js");
 const registry = require("./sts_applications.js");
+const HttpStatus = require('../../common/http_status');
 // THE HOLDER SIGNS IN (2026-09-18). The token set this job refreshes came from
 // the password grant, which RFC 9700 section 2.4 removes and a product-mode
 // service refuses. It comes from the authorization code flow now, for a holder
@@ -219,7 +220,7 @@ async function test() {
       client_id: CLIENT_ID
     }).toString()
   });
-  assert.strictEqual(initial.status, 200,
+  assert.strictEqual(initial.status, HttpStatus.OK,
                      "the mock should issue a token set: " + initial.raw);
   const firstRefreshToken = (initial.body || {}).refresh_token;
   assert.ok(firstRefreshToken,
@@ -314,7 +315,7 @@ async function test() {
   // --- 14.5, call 1: the token refresh --------------------------------------
   log.info("=== Section 14.5, call 1: grant_type=refresh_token ===");
   const refreshed = await refreshTokens(firstRefreshToken);
-  assert.strictEqual(refreshed.status, 200,
+  assert.strictEqual(refreshed.status, HttpStatus.OK,
     "the refresh_token grant should succeed: " + String(refreshed.raw).slice(0,
         200));
   const newAccessToken = (refreshed.body || {}).access_token;
@@ -335,7 +336,7 @@ async function test() {
   // The control. Without it "the grant works" could mean the endpoint returns
   // 200 for anything at all, which would make every assertion above vacuous.
   const bogus = await refreshTokens("not-a-refresh-token");
-  assert.strictEqual(bogus.status, 400,
+  assert.strictEqual(bogus.status, HttpStatus.BAD_REQUEST,
     "an invalid refresh token must be refused — otherwise the success above " +
         "says nothing. Got HTTP " +
     bogus.status);

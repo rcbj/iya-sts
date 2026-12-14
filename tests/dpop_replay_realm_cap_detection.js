@@ -34,6 +34,7 @@
 const assert = require("assert");
 const http = require("http");
 const job = require("./protocol/sts_dpop_replay_realm_cap.js");
+const HttpStatus = require('../common/http_status');
 
 // A stub token endpoint. `responder(count)` returns { status, body } for the
 // count-th request (1-based); the stub ignores the DPoP proof and the form —
@@ -66,18 +67,20 @@ function stubServer(responder) {
   });
 }
 
-const ACCEPT = { status: 200,
+const ACCEPT = { status: HttpStatus.OK,
   body: { access_token: "stub", token_type: "DPoP", expires_in: 300 } };
 // The STS-OAUTH-0554 sentence, as oauth-oidc/dpop.ts writes it into the
 // invalid_dpop_proof description.
-const FULL = { status: 400, body: { error: "invalid_dpop_proof",
+const FULL = { status: HttpStatus.BAD_REQUEST, body: { error:
+  "invalid_dpop_proof",
   error_description: "This server cannot remember another DPoP proof right " +
     "now: its replay history for this realm is full of live proofs, and " +
     "forgetting one would let it be replayed. Retry shortly with a fresh " +
     "proof." } };
 // A DPoP refusal that is NOT fullness — a proof the server rejected on its
 // merits. The job must treat this as a harness fault, never as a cap.
-const BAD_PROOF = { status: 400, body: { error: "invalid_dpop_proof",
+const BAD_PROOF = { status: HttpStatus.BAD_REQUEST, body: { error:
+  "invalid_dpop_proof",
   error_description: "The DPoP proof signature did not verify." } };
 
 const CLIENT = { clientId: "stub-client", secret: "stub-secret" };
@@ -89,13 +92,13 @@ async function run(t) {
   t.check(job.isReplayFull({ status: FULL.status, json: FULL.body,
     text: JSON.stringify(FULL.body) }) === true,
     "a 400 invalid_dpop_proof naming a full replay history is recognised");
-  t.check(job.isReplayFull({ status: 200, json: ACCEPT.body,
+  t.check(job.isReplayFull({ status: HttpStatus.OK, json: ACCEPT.body,
     text: JSON.stringify(ACCEPT.body) }) === false,
     "an accepted (200) answer is not a full-history refusal");
   t.check(job.isReplayFull({ status: BAD_PROOF.status, json: BAD_PROOF.body,
     text: JSON.stringify(BAD_PROOF.body) }) === false,
     "a DPoP refusal that is not about a full history is not recognised as one");
-  t.check(job.isReplayFull({ status: 400,
+  t.check(job.isReplayFull({ status: HttpStatus.BAD_REQUEST,
     json: { error: "invalid_request" },
     text: "{\"error\":\"invalid_request\"}" }) === false,
     "an unrelated 400 is not a full-history refusal");

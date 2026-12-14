@@ -40,6 +40,7 @@ const http = require("http");
 const net = require("net");
 const log = require("bunyan").createLogger({ name: "cell_link",
   level: process.env.LOG_LEVEL || "info" });
+const HttpStatus = require('../../common/http_status');
 
 const LISTEN_PORT = Number(process.env.CELL_LINK_LISTEN_PORT || 8446);
 const CONTROL_PORT = Number(process.env.CELL_LINK_CONTROL_PORT || 8447);
@@ -160,7 +161,7 @@ function control(req, res) {
     act = Promise.resolve();
   }
   if (!act) {
-    res.writeHead(404, { "Content-Type": "text/plain" });
+    res.writeHead(HttpStatus.NOT_FOUND, { "Content-Type": "text/plain" });
     res.end("GET /state, POST /down or POST /up\n");
     log.debug("Leaving control(). Not a control.");
     return;

@@ -41,6 +41,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'authn_mfa_api',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -124,7 +125,7 @@ function childMain() {
     const drawn = [{ path: '/authn/totp', view: s.opened.view }];
     const shell = s.opened.shell;
     const csp = String(shell.headers['content-security-policy'] || '');
-    note(shell.status === 200 &&
+    note(shell.status === HttpStatus.OK &&
          shell.text.indexOf('<script src="/authn/signin.js" defer ' +
                             'integrity="') > 0 &&
          !/<form/.test(shell.text) && !/name="mfa_id"/.test(shell.text) &&
@@ -134,13 +135,15 @@ function childMain() {
          'frame-ancestors kept', shell.status + ' ' + csp);
     let r = await screen.call({ port: port, jar: {}, method: 'GET',
       path: '/authn/totp?mfa=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' });
-    note(r.status === 400 && r.json && r.json.error === 'invalid_request' &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+      .error === 'invalid_request' &&
          /expired/.test(r.json.error_description),
          '1c. a step that cannot be drawn is refused at the shell, as the ' +
          'page always was', r.status + ' ' + r.text.slice(0, 200));
     r = await screen.call({ port: port, jar: s.jar, method: 'GET',
       path: '/authn/webauthn?mfa=' + s.opened.id });
-    note(r.status === 400 && /No passkey is registered/.test(r.text),
+    note(r.status === HttpStatus.BAD_REQUEST &&
+         /No passkey is registered/.test(r.text),
          '1d. the passkey page is refused to a step whose person holds no ' +
          'key and was not minted for an enrolment', r.status + ' ' +
          r.text.slice(0, 200));
@@ -154,12 +157,13 @@ function childMain() {
       // 405 since #2320 (ASVS 5.0.0 4.1.4): the page is still routed for
       // GET, so a POST is a method the route does not serve. Either answer
       // means no POST handler ran.
-      note(r.status === 405 || r.status === 404,
+      note(r.status === HttpStatus.METHOD_NOT_ALLOWED || r
+        .status === HttpStatus.NOT_FOUND,
            '1e. POST ' + p + ' is gone', r.status);
     }
     r = await screen.call({ port: port, jar: {}, method: 'GET',
                             path: '/authn/webauthn.js' });
-    note(r.status === 404 || !/javascript/.test(String(
+    note(r.status === HttpStatus.NOT_FOUND || !/javascript/.test(String(
            r.headers['content-type'] || '')),
          '1f. /authn/webauthn.js is no longer served', r.status);
 
@@ -195,7 +199,7 @@ function childMain() {
 
     // --- 3. the view -----------------------------------------------------
     const v = s.opened.view || {};
-    note(s.opened.status === 200 && v.page === 'totp' &&
+    note(s.opened.status === HttpStatus.OK && v.page === 'totp' &&
          v.username === 'am-tom' && v.totp && v.totp.digits === 6 &&
          v.links && v.links.backup === false &&
          !/<[a-z]/.test(JSON.stringify(v)),
@@ -206,19 +210,20 @@ function childMain() {
     r = await screen.call({ port: port, jar: s.jar, method: 'GET',
       path: '/authn-api/mfa/' + s.opened.id + '?page=password',
       headers: { accept: 'application/json' } });
-    note(r.status === 400 && r.json && r.json.ok === false &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json.ok === false &&
          /password as its second factor/.test(r.text) && codeFree(r.text),
          '3c. a page its step cannot be drawn on is refused, code-free',
          r.status + ' ' + r.text.slice(0, 200));
     r = await screen.call({ port: port, jar: s.jar, method: 'GET',
       path: '/authn-api/mfa/' + s.opened.id + '?page=nonsense',
       headers: { accept: 'application/json' } });
-    note(r.status === 400, '3d. a page that is not one is refused',
+    note(r.status === HttpStatus.BAD_REQUEST,
+         '3d. a page that is not one is refused',
          r.status);
     r = await screen.call({ port: port, jar: s.jar, method: 'GET',
       path: '/authn-api/mfa/' + s.opened.id + '?page=email-code',
       headers: { accept: 'application/json' } });
-    note(r.status === 400 && r.json && r.json.view &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json.view &&
          r.json.view.state === 'end' &&
          r.json.view.title === 'This sign-in has expired',
          '3e. an emailed factor\'s page for a step that offers none is its ' +
@@ -227,26 +232,32 @@ function childMain() {
     // --- 4. the binding --------------------------------------------------
     r = await act(s, 'totp', 'code=000000',
                   { contentType: 'application/x-www-form-urlencoded' });
-    note(r.status === 415 && codeFree(r.text), '4a. not JSON (415)',
+    note(r.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE && codeFree(r.text),
+      '4a. not JSON (415)',
          r.status);
     r = await act(s, 'totp', { code: '000000' }, { origin: null });
-    note(r.status === 403, '4b. no Origin (403)', r.status);
+    note(r.status === HttpStatus.FORBIDDEN, '4b. no Origin (403)', r.status);
     r = await act(s, 'totp', { code: '000000' },
                   { origin: 'https://evil.example' });
-    note(r.status === 403, '4c. another origin (403)', r.status);
+    note(r.status === HttpStatus.FORBIDDEN, '4c. another origin (403)', r
+      .status);
     r = await act(s, 'totp', { code: '000000' },
                   { csrf: websecurity.tokenFor('another-session') });
-    note(r.status === 403, '4d. another session\'s token (403)', r.status);
+    note(r.status === HttpStatus.FORBIDDEN,
+         '4d. another session\'s token (403)', r.status);
     r = await screen.act({ port: port, jar: s.jar, opened: s.opened,
       path: '/authn-api/mfa/not*an*id/totp', body: { code: '000000' } });
-    note(r.status === 400, '4e. a malformed id (400)', r.status);
+    note(r.status === HttpStatus.BAD_REQUEST, '4e. a malformed id (400)', r
+      .status);
     r = await screen.act({ port: port, jar: s.jar, opened: s.opened,
       path: '/authn-api/mfa/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/totp',
       body: { code: '000000' } });
-    note(r.status === 400 && /expired/.test(r.errors.join(' ')) &&
+    note(r.status === HttpStatus.BAD_REQUEST && /expired/.test(r.errors
+      .join(' ')) &&
          codeFree(r.text), '4f. an unknown id (400)', r.text);
     r = await act(s, 'totp', { code: '000000', admin: '1' });
-    note(r.status === 400, '4g. a field the operation does not take (400)',
+    note(r.status === HttpStatus.BAD_REQUEST,
+         '4g. a field the operation does not take (400)',
          r.status);
 
     // --- 5. the one-time code --------------------------------------------
@@ -288,7 +299,7 @@ function childMain() {
          s.opened.text);
     const rc = await screen.openStep({ port: port, jar: s.jar,
       at: '/authn/backup-code?mfa=' + s.opened.id });
-    note(rc.status === 200 && rc.view.page === 'backup-code' &&
+    note(rc.status === HttpStatus.OK && rc.view.page === 'backup-code' &&
          rc.view.backup.factor === 'app' &&
          rc.view.backup.remaining === set.codes.length,
          '6b. its page says what it stands in for and how many are left',
@@ -381,7 +392,7 @@ function childMain() {
          'screen\'s address', r.text);
     const back = await screen.open({ port: port, jar: s.jar,
       at: String(r.json && r.json.location) });
-    note(back.status === 200 && back.view &&
+    note(back.status === HttpStatus.OK && back.view &&
          /Authentication failed/.test(String(back.view.error)),
          '9b. and the screen\'s view says why', JSON.stringify(back.view &&
                                                     back.view.error));
@@ -411,7 +422,7 @@ function childMain() {
          '11c. the step is gone and the pending sign-in is back under its id');
     const soScreen = await screen.open({ port: port, jar: soJar,
                                          at: r.location });
-    note(soScreen.status === 200 && soScreen.view &&
+    note(soScreen.status === HttpStatus.OK && soScreen.view &&
          !soScreen.view.error,
          '11d. the sign-in screen draws for it, with no sentence on it',
          soScreen.status + ' ' + JSON.stringify(soScreen.view &&

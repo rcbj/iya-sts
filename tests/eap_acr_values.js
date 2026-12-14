@@ -66,6 +66,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'eap_acr_values',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -545,7 +546,8 @@ function childMain() {
     };
     const atRedirect = function (r) {
       const loc = String((r && r.headers && r.headers.location) || '');
-      return (r.status === 302 || r.status === 303) &&
+      return (r.status === HttpStatus.FOUND || r
+        .status === HttpStatus.SEE_OTHER) &&
         urls.isAt(loc, REDIRECT) ? new URL(loc).searchParams : null;
     };
     const redeem = async function (b, client, params) {
@@ -638,7 +640,7 @@ function childMain() {
     const e5bWhy = String(((r.final && r.final.errors) ||
                            (r.final && r.final.json &&
                             r.final.json.errors) || [])[0] || '');
-    note(r.final.status === 400 && r.final.json &&
+    note(r.final.status === HttpStatus.BAD_REQUEST && r.final.json &&
          r.final.json.ok === false && /hardware-protected/.test(e5bWhy) &&
          !(r.params && r.params.get('code')),
          'E5b. under phrh a synced passkey is refused before the ' +
@@ -783,19 +785,20 @@ function hardwareAllow(t) {
   try {
     const open = answer(step(''));
     const openAllow = (open.body && open.body.allow) || [];
-    t.check(open.status === 200 && openAllow.indexOf(hw) >= 0 &&
+    t.check(open.status === HttpStatus.OK && openAllow.indexOf(hw) >= 0 &&
             openAllow.indexOf(synced) >= 0,
             'C8. with nothing asking for phrh, both keys are offered',
             JSON.stringify(open));
     const narrow = answer(step('phrh'));
     const narrowAllow = (narrow.body && narrow.body.allow) || [];
-    t.check(narrow.status === 200 && narrowAllow.indexOf(hw) >= 0 &&
+    t.check(narrow.status === HttpStatus.OK && narrowAllow.indexOf(hw) >= 0 &&
             narrowAllow.indexOf(synced) < 0,
             'C8. acr phrh offers only the key whose record can earn it',
             JSON.stringify(narrow.body));
     credentials.removeKey(name, hw);
     const none = answer(step('phrh'));
-    t.check(none.status === 400 && none.body && none.body.ok === false &&
+    t.check(none.status === HttpStatus.BAD_REQUEST && none.body && none.body
+      .ok === false &&
             /hardware-protected/.test(String((none.body.errors || [])[0])),
             'C8. when none of the held keys can earn phrh, the ceremony is ' +
             'not armed', JSON.stringify(none.body));

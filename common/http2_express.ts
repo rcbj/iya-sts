@@ -75,6 +75,7 @@
 import http2 = require('http2');
 import express = require('express');
 import errorCodes = require('./error_codes');
+import HttpStatus = require('./http_status');
 
 // The default port of each scheme, which an authority may or may not spell
 // out and still name the same origin (RFC 9110 section 4.2).
@@ -185,7 +186,7 @@ export = class Http2Express {
                'hosts was refused 400 (RFC 9113 section 8.3.1).',
       outcome: 'refused'
     });
-    res.statusCode = 400;
+    res.statusCode = HttpStatus.BAD_REQUEST;
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
     res.end('The request\'s :authority and Host name different hosts ' +

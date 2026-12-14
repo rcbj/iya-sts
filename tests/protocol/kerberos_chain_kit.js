@@ -151,6 +151,7 @@ var log = bunyan.createLogger({
     }
   })()
 });
+const HttpStatus = require('../../common/http_status');
 
 // The service's own PAC codec, from the tree this file sits in — the reason
 // `krb5_wire.js` gives for loading the codec that way.
@@ -286,7 +287,7 @@ async function adminCall(K, method, where, body) {
 async function adminOk(K, where, body, what) {
   log.debug("Entering adminOk(). " + where);
   const r = await adminCall(K, "POST", where, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving adminOk().");
   return r.json;
@@ -319,14 +320,14 @@ async function servicePrincipal(K, tier) {
   let r = await adminCall(K, "POST", "/kerberos/principals/create-service",
                           { spn: tier.spn });
   let how = "created";
-  if (!(r.status === 200 && r.json && r.json.keytab)) {
+  if (!(r.status === HttpStatus.OK && r.json && r.json.keytab)) {
     log.info("[registry] " + tier.spn + " was not created (" + r.status +
              ": " + r.text.slice(0, 160) + "); rotating its key instead.");
     r = await adminCall(K, "POST", "/kerberos/principals/rotate-service",
                         { spn: tier.spn });
     how = "rotated";
   }
-  assert.ok(r.status === 200 && r.json && r.json.keytab, "neither " +
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.keytab, "neither " +
             "create-service nor rotate-service answered a keytab for " +
             tier.spn + ": " + r.status + " " + r.text.slice(0, 300));
   // #2668: the answer names the entry that holds the key — the tier's own
@@ -488,7 +489,8 @@ async function personKeys(K, cast) {
   const r = await adminCall(K, "POST",
     "/kerberos/principals/reset-person-keytab",
     { username: cast.user, password: cast.password });
-  assert.ok(r.status === 200 && r.json && r.json.keytab, "a Kerberos key " +
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.keytab,
+            "a Kerberos key " +
             "for " + cast.user + ": " + r.status + " " + r.text.slice(0, 300));
   cast.userKeys = K.product ? null : keysOf(r.json.keytab);
   log.info("[registry] " + cast.user + "'s password reset; bob proves " +
@@ -948,7 +950,8 @@ async function registerSince(K, cast, baselineAt) {
   log.debug("Entering registerSince().");
   const after = await adminCall(K, "GET", "/delegation?q=" +
                                 encodeURIComponent(cast.user) + "&per=200");
-  assert.strictEqual(after.status, 200, "GET /admin-api/delegation: " +
+  assert.strictEqual(after.status, HttpStatus.OK,
+                     "GET /admin-api/delegation: " +
                      after.text.slice(0, 300));
   const mine = (after.json.acts || []).filter(function (row) {
     return Number(row.at || 0) > baselineAt;

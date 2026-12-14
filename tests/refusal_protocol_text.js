@@ -37,6 +37,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'refusal_protocol_text',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -195,7 +196,8 @@ function childMain() {
         .toString(), { cookies: true });
     for (let hop = 0; hop < 12; hop++) {
       const where = String(r.headers.location || '');
-      if ((r.status !== 302 && r.status !== 303) ||
+      if ((r.status !== HttpStatus.FOUND && r
+        .status !== HttpStatus.SEE_OTHER) ||
           urls.isAt(where, REDIRECT)) {
         break;
       }
@@ -231,7 +233,7 @@ function childMain() {
       form: { grant_type: 'client_credentials' },
       headers: { authorization: BASIC } });
     const ccDescription = cc.json && cc.json.error_description;
-    note(cc.status >= 400 && inCharset(ccDescription) &&
+    note(cc.status >= HttpStatus.BAD_REQUEST && inCharset(ccDescription) &&
          ccDescription.indexOf('staff') >= 0,
          'D. a role refusal at the token endpoint answers an ' +
          'error_description inside RFC 6749 section 5.2',
@@ -253,7 +255,8 @@ function childMain() {
       headers: { authorization: BASIC } });
     const retiringDescription = retiring.json &&
       retiring.json.error_description;
-    note(retiring.status >= 400 && inCharset(retiringDescription) &&
+    note(retiring.status >= HttpStatus.BAD_REQUEST &&
+         inCharset(retiringDescription) &&
          retiringDescription.indexOf(REALM) >= 0,
          'E. a retiring realm\'s refusal at the token endpoint answers an ' +
          'error_description inside RFC 6749 section 5.2',

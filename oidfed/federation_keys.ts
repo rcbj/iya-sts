@@ -73,6 +73,7 @@ import errorCodes = require('../common/error_codes');
 import InstanceSlot = require('../common/instance_slot');
 import stsCrypto = require('../common/crypto');
 import OidfedStore = require('./oidfed_store');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -586,13 +587,13 @@ class FederationKeys {
     })[0];
     if (!row) {
       log.debug("Leaving FederationKeys.revoke(). No such key.");
-      return { ok: false, code: 'STS-OIDFED-0041', status: 404,
+      return { ok: false, code: 'STS-OIDFED-0041', status: HttpStatus.NOT_FOUND,
                why: 'this realm holds no Federation Entity Key "' + kid +
                     '".' };
     }
     if (row.state !== 'retired') {
       log.debug("Leaving FederationKeys.revoke(). Not retired.");
-      return { ok: false, code: 'STS-OIDFED-0042', status: 409,
+      return { ok: false, code: 'STS-OIDFED-0042', status: HttpStatus.CONFLICT,
                why: 'the ' + row.state + ' key is revoked by an EMERGENCY ' +
                     'rotation, which replaces it at once; a retired key is ' +
                     'revoked here.' };

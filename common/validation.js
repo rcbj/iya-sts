@@ -144,6 +144,7 @@ const zlib = require('zlib');
 // no cycle. The guard below marks its refusals with one, on the RESPONSE OBJECT
 // and never in the body — see common/error_codes.js.
 const errorCodes = require('./error_codes');
+const HttpStatus = require('./http_status');
 
 const log = bunyan.createLogger({
   name: 'sts-validation',
@@ -848,7 +849,7 @@ function guard() {
           return undefined;
         }
         // error-code: none — marked just above (STS-HTTP-0010 or -0011).
-        res.status(400).type('text/plain').send(
+        res.status(HttpStatus.BAD_REQUEST).type('text/plain').send(
           'Bad Request: ' + why.detail + '\n\n' +
           'This is refused before any endpoint sees it, in development mode ' +
           'and product mode alike, because no caller of any protocol this ' +

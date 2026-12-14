@@ -46,6 +46,7 @@ const path = require('path');
 const log = require('bunyan').createLogger({
   name: 'transaction_enforce_refusals',
   level: process.env.STS_LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -173,7 +174,7 @@ function childMain() {
     const at = authn.beginAuthentication({ returnTo: '/ter/after',
       protocol: 'ter-probe', application: '' });
     const opened = await screen.open({ port: port, jar: jar, at: at });
-    note(opened.status === 200 && !!opened.csrf,
+    note(opened.status === HttpStatus.OK && !!opened.csrf,
          '0. a browser opens a pending sign-in', opened.status);
     // An operation's documented example, so a body check that runs before
     // the registry is satisfied (`api_request_names.js` E holds that every
@@ -217,7 +218,7 @@ function childMain() {
             String(op.method || '').toUpperCase() !== 'GET';
         });
       const modelled = Object.keys(map[api.document] || {}).length;
-      note(index.status === 200 && rows.length === modelled,
+      note(index.status === HttpStatus.OK && rows.length === modelled,
            '3. GET ' + api.prefix + ' marks every operation the model ' +
            'marks', index.status + ' ' + rows.length + ' of ' + modelled);
       const doc = await call(port, 'GET', api.prefix + '/openapi.json',
@@ -242,12 +243,13 @@ function childMain() {
               return { status: a.apiStatus, text: a.text, json: a.json,
                        type: String(a.headers['content-type'] || '') };
             });
-        if (r.status >= 500) {
+        if (r.status >= HttpStatus.INTERNAL_SERVER_ERROR) {
           fiveHundreds.push(op.operationId + ' ' + brief(r));
         }
         // `ok: false` where the API's refusals carry it; /report-api's
         // shape is `{ error, error_description }` and has no `ok`.
-        if (!(r.status === 400 && /json/.test(r.type) && r.json &&
+        if (!(r.status === HttpStatus.BAD_REQUEST && /json/.test(r.type) && r
+          .json &&
               r.json.ok !== true &&
               r.json.error === 'transaction_required')) {
           wrong.push(op.operationId + ' ' + brief(r));

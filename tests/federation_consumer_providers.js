@@ -66,6 +66,7 @@ const path = require('path');
 const log = require('bunyan').createLogger({
   name: 'federation_consumer_providers',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -182,14 +183,14 @@ function childMain() {
           Object.keys(fields).forEach(function (name) {
             target.searchParams.set(name, fields[name]);
           });
-          res.writeHead(302, { location: target.toString() });
+          res.writeHead(HttpStatus.FOUND, { location: target.toString() });
           res.end();
           return;
         }
         if (who === 'steam' && what === 'login') {
           steam.asked.push(Object.fromEntries(
             new URLSearchParams(body).entries()));
-          res.writeHead(200, { 'content-type': 'text/plain' });
+          res.writeHead(HttpStatus.OK, { 'content-type': 'text/plain' });
           res.end('ns:http://specs.openid.net/auth/2.0\nis_valid:' +
                   (steam.confirms ? 'true' : 'false') + '\n');
           return;
@@ -223,7 +224,7 @@ function childMain() {
           back.searchParams.set('sig', crypto.createHmac('sha256',
             discourse.forge ? 'not-the-secret' : DISCOURSE_SECRET)
             .update(payload).digest('hex'));
-          res.writeHead(302, { location: back.toString() });
+          res.writeHead(HttpStatus.FOUND, { location: back.toString() });
           res.end();
           return;
         }
@@ -257,7 +258,8 @@ function childMain() {
             return;
           }
           if (claims.nonce !== atp.dpopNonce) {
-            res.writeHead(400, { 'content-type': 'application/json',
+            res.writeHead(HttpStatus.BAD_REQUEST, { 'content-type':
+                          'application/json',
                                  'dpop-nonce': atp.dpopNonce });
             res.end(JSON.stringify({ error: 'use_dpop_nonce' }));
             return;
@@ -283,7 +285,7 @@ function childMain() {
           back.searchParams.set('code', 'atp-code');
           back.searchParams.set('state', held.state);
           back.searchParams.set('iss', atp.answerIss || atpOwn);
-          res.writeHead(302, { location: back.toString() });
+          res.writeHead(HttpStatus.FOUND, { location: back.toString() });
           res.end();
           return;
         }
@@ -310,7 +312,7 @@ function childMain() {
           const granted = codes['at:' + url.searchParams.get('access_token')];
           const answer = JSON.stringify(granted ? granted.person.profile
                                                 : { error: 'no token' });
-          res.writeHead(granted ? 200 : 401,
+          res.writeHead(granted ? HttpStatus.OK : HttpStatus.UNAUTHORIZED,
                         { 'content-type': 'application/json' });
           res.end(who === 'stackoverflow'
             ? require('zlib').gzipSync(answer) : answer);
@@ -348,7 +350,7 @@ function childMain() {
           const back = new URL(url.searchParams.get('redirect_uri'));
           back.searchParams.set('code', code);
           back.searchParams.set('state', url.searchParams.get('state'));
-          res.writeHead(302, { location: back.toString() });
+          res.writeHead(HttpStatus.FOUND, { location: back.toString() });
           res.end();
           return;
         }
@@ -507,7 +509,8 @@ function childMain() {
                                    rel);
       for (let hop = 0; hop < 12; hop += 1) {
         const at = String(r.headers.location || '');
-        if (r.status >= 300 && r.status < 400 && at) {
+        if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST && at) {
           r = await request('GET', new URL(at, base).toString());
           continue;
         }
@@ -714,7 +717,7 @@ function childMain() {
       return links.provisionedName('cp-discord', '80351110224678912');
     });
     const dEntry = entryOf(dName);
-    note(dr.status === 200 && !!dEntry,
+    note(dr.status === HttpStatus.OK && !!dEntry,
          'D1. a Discord sign-in creates the namespaced entry ' + dName,
          dr.status + ' ' + dr.text.slice(0, 300));
     note(attr(dEntry, 'mail')[0] === 'nelly@example.com' &&
@@ -751,7 +754,8 @@ function childMain() {
       return links.provisionedName('cp-github', '583231');
     });
     const gEntry = entryOf(gName);
-    note(gr.status === 200 && attr(gEntry, 'mail')[0] === 'octo@example.com',
+    note(gr.status === HttpStatus.OK && attr(gEntry,
+                                             'mail')[0] === 'octo@example.com',
          'E1. GitHub: the primary verified address, not /user\'s public one',
          gr.status + ' ' + JSON.stringify(gEntry && gEntry.attributes.mail));
     const gForm = (seen.github[0] || { form: {} }).form;
@@ -774,7 +778,7 @@ function childMain() {
     // Development mode invents a persona's address for a person who
     // arrives with none (`mode.inventsClaimValues()`), so what is held is
     // that the PUBLIC address /user carried is never the one written.
-    note(gr2.status === 200 && !!g2 &&
+    note(gr2.status === HttpStatus.OK && !!g2 &&
          attr(g2, 'mail').indexOf('public-nomail@example.com') < 0,
          'E4. /user/emails failing costs the address, never the sign-in, ' +
          'and /user\'s public address is not used instead',
@@ -797,19 +801,20 @@ function childMain() {
     const fEntry = entryOf(inSp(function () {
       return links.provisionedName('cp-google', '110169484474386276334');
     }));
-    note(fr.status === 200 && attr(fEntry, 'mail')[0] === 'gina@example.com',
+    note(fr.status === HttpStatus.OK && attr(fEntry,
+                                             'mail')[0] === 'gina@example.com',
          'F1. a Google sign-in on a verified ID Token',
          fr.status + ' ' + fr.text.slice(0, 300));
     people.google = { iss: 'accounts.google.com',
       claims: { sub: '2', email: 'b@example.com', email_verified: true } };
     const aliasRefused = await signIn('cp-google');
-    note(aliasRefused.status !== 200,
+    note(aliasRefused.status !== HttpStatus.OK,
          'F2. the bare-host alias is Google\'s, so it is NOT accepted for a ' +
          'peer that is not accounts.google.com', aliasRefused.status);
     people.google = { iss: 'https://evil.example',
       claims: { sub: '3', email: 'c@example.com' } };
     const evil = await signIn('cp-google');
-    note(evil.status === 401,
+    note(evil.status === HttpStatus.UNAUTHORIZED,
          'F3. an ID Token naming another issuer is refused', evil.status);
     note(JSON.stringify(consumer.issuersFor({ fedProvider: 'google',
       fedPeer: 'https://accounts.google.com' })) ===
@@ -847,7 +852,7 @@ function childMain() {
     const xEntry = entryOf(inSp(function () {
       return links.provisionedName('cp-x', '2244994945');
     }));
-    note(xr.status === 200 && attr(xEntry, 'cn')[0] === 'X Dev',
+    note(xr.status === HttpStatus.OK && attr(xEntry, 'cn')[0] === 'X Dev',
          'J2. X: the subject and the name come out of data.*',
          xr.status + ' ' + JSON.stringify(xEntry && xEntry.attributes.cn));
     people.tiktok = { openId: '-000OQ1lmxtaeNpsWw8MQXpDdSkM',
@@ -859,7 +864,7 @@ function childMain() {
       return links.provisionedName('cp-tiktok',
                                    '-000OQ1lmxtaeNpsWw8MQXpDdSkM');
     }));
-    note(tr.status === 200 && !!tEntry,
+    note(tr.status === HttpStatus.OK && !!tEntry,
          'J3. TikTok: the person is the token response\'s open_id',
          tr.status + ' ' + tr.text.slice(0, 200));
     const tAuth = authorizeSeen.tiktok[0] || {};
@@ -948,7 +953,8 @@ function childMain() {
     const hEntry = entryOf(inSp(function () {
       return links.provisionedName('cp-google', '4');
     }));
-    note(hr.status === 200 && !!hEntry, 'H1. a Google sign-in claiming MFA',
+    note(hr.status === HttpStatus.OK && !!hEntry,
+         'H1. a Google sign-in claiming MFA',
          hr.status);
     note(assessed.some(function (one) {
       return one.credential && one.credential.kind === 'federation' &&
@@ -989,7 +995,8 @@ function childMain() {
             body: { code: totp.codeAt(secret) } });
           continue;
         }
-        if (at && ((r.status >= 300 && r.status < 400) ||
+        if (at && ((r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST) ||
                    r.next === 'redirect')) {
           r = await request('GET', new URL(at, base).toString());
           continue;
@@ -1059,7 +1066,8 @@ function childMain() {
       emails: [{ email: 'pat@example.com', primary: true, verified: true }] };
     assessments.length = 0;
     const patGithub = await signIn('cp-github');
-    note(patFirst.status === 200 && patGithub.status === 200 &&
+    note(patFirst.status === HttpStatus.OK && patGithub
+      .status === HttpStatus.OK &&
          assessments.some(function (one) {
            return /new-federated-provider/.test(signalsOf(one));
          }),
@@ -1086,7 +1094,7 @@ function childMain() {
     function acrIsMfa(one) {
       return one.acr === 'mfa';
     }
-    note(stepped.trail.steps === 1 && stepped.r.status === 200,
+    note(stepped.trail.steps === 1 && stepped.r.status === HttpStatus.OK,
          'I4. a MEDIUM federated sign-in is stepped up with a one-time code ' +
          'held here, and finishes', stepped.trail.steps + ' ' +
          stepped.r.status + ' ' + String(stepped.r.text || '').slice(0, 200));
@@ -1097,7 +1105,7 @@ function childMain() {
     people.discord = { profile: { id: '7003', username: 'quinn',
       email: 'quinn@example.com', verified: true } };
     const refused = await signInStepping('cp-discord', '');
-    note(refused.r.status === 403 && refused.trail.steps === 0,
+    note(refused.r.status === HttpStatus.FORBIDDEN && refused.trail.steps === 0,
          'I6. a person holding no second factor here is refused, never ' +
          'offered enrolment or a password', refused.r.status + ' ' +
          refused.trail.steps);
@@ -1114,7 +1122,7 @@ function childMain() {
     const botName = inSp(function () {
       return links.provisionedName('cp-discord', '8008');
     });
-    note(botTry.status === 403 && !entryOf(botName),
+    note(botTry.status === HttpStatus.FORBIDDEN && !entryOf(botName),
          'I7. a newcomer on evidence (network-signups), risk enforced: ' +
          'refused, and nobody created', botTry.status + ' ' +
          JSON.stringify(entryOf(botName) && entryOf(botName).dn));
@@ -1167,7 +1175,8 @@ function childMain() {
         if (/\/portal\/connected-accounts/.test(at)) {
           return { asked: asked, back: at };
         }
-        if (!(r.status >= 300 && r.status < 400 && at)) {
+        if (!(r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST && at)) {
           break;
         }
         r = await request('GET', new URL(at, base).toString());
@@ -1198,7 +1207,7 @@ function childMain() {
     }), 'K4. a sign-in through the connected provider is the person',
          JSON.stringify(started));
     const viewed = await rae.api('GET', '/account-api/connected-accounts');
-    note(viewed.status === 200 && (viewed.json.providers || []).some(
+    note(viewed.status === HttpStatus.OK && (viewed.json.providers || []).some(
       function (p) { return p.id === 'cp-discord' && p.connected; }),
          'K5. the page lists the provider as connected',
          JSON.stringify(viewed.json));
@@ -1219,7 +1228,8 @@ function childMain() {
          'refused', taken.back);
     const dropped = await rae.api('POST', '/account-api/connected-accounts',
                                   { action: 'disconnect', id: 'cp-discord' });
-    note(dropped.status === 200 && !attr(entryOf(RAE), 'federationLink')
+    note(dropped.status === HttpStatus.OK && !attr(entryOf(RAE),
+                                                           'federationLink')
       .some(function (v) { return /^cp-discord /.test(v); }),
          'K8. Disconnect removes the connection', dropped.status + ' ' +
          JSON.stringify(attr(entryOf(RAE), 'federationLink')));
@@ -1234,7 +1244,7 @@ function childMain() {
     });
     const kept = await rae.api('POST', '/account-api/connected-accounts',
                                { action: 'disconnect', id: 'ent-oidc' });
-    note(enterprise.made.ok && kept.status === 400 &&
+    note(enterprise.made.ok && kept.status === HttpStatus.BAD_REQUEST &&
          attr(entryOf(RAE), 'federationLink').some(function (v) {
            return /^ent-oidc /.test(v);
          }),
@@ -1289,7 +1299,8 @@ function childMain() {
       r = await request('POST', posted.action, { form: posted.fields });
       for (let hop = 0; hop < 6; hop += 1) {
         const next = String(r.headers.location || '');
-        if (r.status >= 300 && r.status < 400 && next) {
+        if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST && next) {
           r = await request('GET', new URL(next, base).toString());
           continue;
         }
@@ -1309,7 +1320,7 @@ function childMain() {
     });
     const aEntry = entryOf(aName);
     note(ar.posted && ar.posted.mode === 'form_post' &&
-         ar.r.status === 200 && !!aEntry,
+         ar.r.status === HttpStatus.OK && !!aEntry,
          'L2. Apple: the code by form_post, redeemed with a client secret ' +
          'this service signed', ar.r.status + ' ' +
          JSON.stringify(ar.posted && ar.posted.mode) + ' ' +
@@ -1340,7 +1351,7 @@ function childMain() {
     const revoked = await request('POST', '/realm/' + SP +
       '/federation/notifications/cp-apple',
       { form: { payload: notice('n-1', 'consent-revoked') } });
-    note(revoked.status === 200 && !attr(entryOf(aName),
+    note(revoked.status === HttpStatus.OK && !attr(entryOf(aName),
                                          'federationLink').length,
          'L5. consent-revoked removes the subject\'s link, and the entry ' +
          'stays', revoked.status + ' ' + JSON.stringify(entryOf(aName) &&
@@ -1354,7 +1365,8 @@ function childMain() {
         aud: 'com.example.web', jti: 'n-2',
         events: JSON.stringify({ type: 'account-delete', sub: 'x' }) },
       'not-the-key', { algorithm: 'HS256' }) } });
-    note(replayed.status === 400 && forged.status === 400,
+    note(replayed.status === HttpStatus.BAD_REQUEST && forged
+      .status === HttpStatus.BAD_REQUEST,
          'L6. a replayed notification and one not signed by the provider ' +
          'are refused', replayed.status + ' ' + forged.status);
     // Apple's notification carries iat and no exp: iat bounds it, so a
@@ -1375,7 +1387,8 @@ function childMain() {
     const staleNoExp = await request('POST', '/realm/' + SP +
       '/federation/notifications/cp-apple',
       { form: { payload: undated('n-4', nowS - 3 * 86400) } });
-    note(freshNoExp.status === 200 && staleNoExp.status === 400,
+    note(freshNoExp.status === HttpStatus.OK && staleNoExp
+      .status === HttpStatus.BAD_REQUEST,
          'L7. a notification with no exp is accepted while its iat is ' +
          'recent, and refused once it is days old',
          freshNoExp.status + ' ' + staleNoExp.status);
@@ -1428,7 +1441,7 @@ function childMain() {
       const fanned = await request('POST', notifyAt,
         { form: { payload: notice('n-10', 'consent-revoked') } });
       const asked = calls[0] || {};
-      note(fanned.status === 200 &&
+      note(fanned.status === HttpStatus.OK &&
            asked.name === 'federation-provider-notification' &&
            asked.cellId === 'usw2' && asked.body &&
            asked.body.realm === SP && asked.body.relationship === 'cp-apple' &&
@@ -1445,7 +1458,7 @@ function childMain() {
       };
       const partial = await request('POST', notifyAt,
         { form: { payload: notice('n-11', 'consent-revoked') } });
-      note(partial.status === 503,
+      note(partial.status === HttpStatus.SERVICE_UNAVAILABLE,
            'M2. a peer that cannot be reached makes the answer 503',
            partial.status);
       relink();
@@ -1454,13 +1467,13 @@ function childMain() {
       };
       const retried = await request('POST', notifyAt,
         { form: { payload: notice('n-11', 'consent-revoked') } });
-      note(retried.status === 200 &&
+      note(retried.status === HttpStatus.OK &&
            !attr(entryOf(aName), 'federationLink').length,
            'M3. and its claim was released: the provider\'s retry is ' +
            'accepted and applied', retried.status);
       const again = await request('POST', notifyAt,
         { form: { payload: notice('n-11', 'consent-revoked') } });
-      note(again.status === 400,
+      note(again.status === HttpStatus.BAD_REQUEST,
            'M4. once accepted, the same notification is refused', again.status);
     } finally {
       restoreChannel();
@@ -1520,7 +1533,8 @@ function childMain() {
       async function follow(r) {
         for (let hop = 0; hop < 12; hop += 1) {
           const at = String(r.headers.location || '');
-          if (r.status >= 300 && r.status < 400 && at) {
+          if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+            .status < HttpStatus.BAD_REQUEST && at) {
             r = await request('GET', new URL(at, base).toString());
             continue;
           }
@@ -1539,7 +1553,7 @@ function childMain() {
       const names = form ? form.fields.map(function (f) {
         return f.name;
       }).sort().join(',') : '';
-      note(asked.status === 200 &&
+      note(asked.status === HttpStatus.OK &&
            /\/federation\/profile\/fed-/.test(asked.path) && form &&
            form.kind === 'profile' && names === 'givenName,sn' &&
            !entryOf(newcomer),
@@ -1558,7 +1572,8 @@ function childMain() {
         { form: { csrf: 'not-the-token', givenName: 'Nora', sn: 'Surname' } });
       const replay = await request('POST', prefix + form.action,
         { form: { csrf: form.csrf, givenName: 'Nora', sn: 'Surname' } });
-      note(forged.status === 403 && replay.status === 400 &&
+      note(forged.status === HttpStatus.FORBIDDEN && replay
+        .status === HttpStatus.BAD_REQUEST &&
            !entryOf(newcomer),
            'N3. a submission without the step\'s token is refused, the ' +
            'handle is spent, and nobody is created (STS-FED-0189)',
@@ -1569,7 +1584,7 @@ function childMain() {
       jar = {};
       const otherBrowser = await request('POST', prefix + form2.action,
         { form: { csrf: form2.csrf, givenName: 'Nora', sn: 'Surname' } });
-      note(otherBrowser.status === 403 && !entryOf(newcomer),
+      note(otherBrowser.status === HttpStatus.FORBIDDEN && !entryOf(newcomer),
            'N4. a submission from a browser without the step\'s cookie is ' +
            'refused (STS-FED-0111)', otherBrowser.status);
       jar = savedJar;
@@ -1577,7 +1592,8 @@ function childMain() {
       const empty = await request('POST', prefix + form3.action,
         { form: { csrf: form3.csrf, givenName: 'Nora', sn: '  ' } });
       const redrawn = stateOf(empty);
-      note(empty.status === 400 && redrawn && redrawn.kind === 'profile' &&
+      note(empty.status === HttpStatus.BAD_REQUEST && redrawn && redrawn
+        .kind === 'profile' &&
            /required/.test(redrawn.problem) &&
            redrawn.action !== form3.action && !entryOf(newcomer),
            'N5. an empty value draws the form again under a new handle and ' +
@@ -1587,7 +1603,7 @@ function childMain() {
         { form: { csrf: redrawn.csrf, givenName: 'Nora', sn: 'Surname',
                   mail: 'smuggled@example.com', title: 'Admin' } }));
       const created = entryOf(newcomer);
-      note(done.status === 200 && !!created &&
+      note(done.status === HttpStatus.OK && !!created &&
            attr(created, 'givenName')[0] === 'Nora' &&
            attr(created, 'sn')[0] === 'Surname' &&
            attr(created, 'mail')[0] === 'ns@example.com' &&
@@ -1612,8 +1628,9 @@ function childMain() {
         { form: { csrf: form5.csrf, givenName: 'Ada', sn: 'Mailless',
                   mail: 'ada@typed.example' } }));
       const typed = entryOf(noMail);
-      note(names4 === 'givenName,mail,sn' && bad.status === 400 &&
-           done5.status === 200 && !!typed &&
+      note(names4 === 'givenName,mail,sn' && bad
+        .status === HttpStatus.BAD_REQUEST &&
+           done5.status === HttpStatus.OK && !!typed &&
            attr(typed, 'mail')[0] === 'ada@typed.example' &&
            !attr(typed, 'stsMailVerified').length,
            'N7. an address the provider did not send is asked for, held to ' +
@@ -1631,7 +1648,8 @@ function childMain() {
           break;
         }
       }
-      note(last && last.status === 400 && tries && tries.kind === 'refused' &&
+      note(last && last.status === HttpStatus.BAD_REQUEST && tries && tries
+        .kind === 'refused' &&
            !entryOf(inSp(function () {
              return links.provisionedName('cp-discord', '9502');
            })),
@@ -1683,7 +1701,8 @@ function childMain() {
                                               value: 'FALSE' });
           });
         }
-        if (at && ((sr.status >= 300 && sr.status < 400) ||
+        if (at && ((sr.status >= HttpStatus.MULTIPLE_CHOICES && sr
+          .status < HttpStatus.BAD_REQUEST) ||
                    sr.next === 'redirect')) {
           sr = await request('GET', new URL(at, base).toString());
           continue;
@@ -1699,7 +1718,8 @@ function childMain() {
            'browser returned', (stepCookie ? 'live=' + stepLive
                                              : 'no cookie') + ' ' +
            trail.join(' > '));
-      note(sr.status === 403 && stepAfter === null && !jar.sts_session,
+      note(sr.status === HttpStatus.FORBIDDEN && stepAfter === null && !jar
+        .sts_session,
            'N10. the federated finish refused (the relationship disabled), ' +
            'the session the step started is ended and its cookie cleared ' +
            '(STS-FED-0192)', sr.status + ' ' + JSON.stringify(stepAfter &&
@@ -1732,7 +1752,8 @@ function childMain() {
         return page.act(stubCtx, {}, {}, { username: newcomer },
                         { action: 'disconnect', id: 'cp-discord' });
       });
-      note(onlyWay.status === 409 && onlyWay.code === 'STS-PORTAL-0614' &&
+      note(onlyWay.status === HttpStatus.CONFLICT && onlyWay
+        .code === 'STS-PORTAL-0614' &&
            onlyWay.message === 'portalConnectedAccounts.onlyWayIn' &&
            attr(entryOf(newcomer), 'federationLink').some(function (v) {
              return /^cp-discord /.test(v);
@@ -1756,7 +1777,7 @@ function childMain() {
         return page.act(stubCtx, {}, {}, { username: newcomer },
                         { action: 'disconnect', id: 'cp-discord' });
       });
-      note(nowAllowed.status === 200 &&
+      note(nowAllowed.status === HttpStatus.OK &&
            !attr(entryOf(newcomer), 'federationLink').some(function (v) {
              return /^cp-discord /.test(v);
            }),
@@ -1830,7 +1851,7 @@ function childMain() {
                  picture: 'https://gitlab.example/a.png' } };
     const glr = await signIn('cp-gitlab');
     const gle = entryFor('cp-gitlab', '4242');
-    note(glr.status === 200 && attr(gle, 'cn')[0] === 'Gil Lab' &&
+    note(glr.status === HttpStatus.OK && attr(gle, 'cn')[0] === 'Gil Lab' &&
          attr(gle, 'mail')[0] === 'gil@example.com' &&
          attr(gle, 'stsMailVerified')[0] === 'gil@example.com' &&
          attr(gle, 'pictureUrl')[0] === 'https://gitlab.example/a.png' &&
@@ -1865,7 +1886,8 @@ function childMain() {
         { email: 'bb@example.com', is_primary: true, is_confirmed: true }] } };
     const bbr = await signIn('cp-bitbucket');
     const bbe = entryFor('cp-bitbucket', '{b-uuid}');
-    note(bbr.status === 200 && attr(bbe, 'mail')[0] === 'bb@example.com' &&
+    note(bbr.status === HttpStatus.OK && attr(bbe,
+                                              'mail')[0] === 'bb@example.com' &&
          attr(bbe, 'stsMailVerified')[0] === 'bb@example.com' &&
          attr(bbe, 'pictureUrl')[0] === 'https://bb.example/a.png',
          'O5. Bitbucket: the uuid names the person, and the is_primary address ' +
@@ -1878,7 +1900,7 @@ function childMain() {
       image_url: 'https://p.example/a.png' } } } };
     const par = await signIn('cp-patreon');
     const pae = entryFor('cp-patreon', '998');
-    note(par.status === 200 && attr(pae, 'cn')[0] === 'Pat Reon' &&
+    note(par.status === HttpStatus.OK && attr(pae, 'cn')[0] === 'Pat Reon' &&
          attr(pae, 'stsMailVerified')[0] === 'pat@example.com',
          'O6. Patreon: a nested answer, and its own verification statement',
          par.status + ' ' + JSON.stringify(pae && pae.attributes.cn));
@@ -1893,7 +1915,7 @@ function childMain() {
                                 picture: 'https://r.example/a.png' } };
     const ror = await signIn('cp-roblox');
     const roe = entryFor('cp-roblox', '7777');
-    note(ror.status === 200 && attr(roe, 'cn')[0] === 'Rob Lox' &&
+    note(ror.status === HttpStatus.OK && attr(roe, 'cn')[0] === 'Rob Lox' &&
          attr(roe, 'federationAttribute').indexOf('mail') < 0,
          'O8. Roblox: an ES256 ID Token, an issuer ending in a slash, no address',
          ror.status + ' ' + ror.text.slice(0, 240));
@@ -1901,14 +1923,14 @@ function childMain() {
     people.battlenet = { claims: { sub: '1234' },
       profile: { sub: '1234', id: 1234, battletag: 'Tag#1234' } };
     const bnr = await signIn('cp-battlenet');
-    note(bnr.status === 200 && !!entryFor('cp-battlenet', '1234'),
+    note(bnr.status === HttpStatus.OK && !!entryFor('cp-battlenet', '1234'),
          'O9. Battle.net: the ID Token\'s sub, not the changeable BattleTag',
          bnr.status + ' ' + bnr.text.slice(0, 200));
 
     people.epic = { claims: { sub: 'epic-acct' },
       profile: { sub: 'epic-acct', preferred_username: 'epicname' } };
     const epr = await signIn('cp-epic');
-    note(epr.status === 200 && !!entryFor('cp-epic', 'epic-acct'),
+    note(epr.status === HttpStatus.OK && !!entryFor('cp-epic', 'epic-acct'),
          'O10. Epic Games: the ID Token\'s sub', epr.status);
 
     people.paypal = { profile: { sub: 'pp-sub', name: 'Pay Pal',
@@ -1920,7 +1942,7 @@ function childMain() {
     const ppAsked = inSp(function () {
       return String(federation.get('cp-paypal').fedScope);
     });
-    note(ppr.status === 200 && attr(ppe, 'cn')[0] === 'Pay Pal' &&
+    note(ppr.status === HttpStatus.OK && attr(ppe, 'cn')[0] === 'Pay Pal' &&
          /^Basic /.test(authHeader('paypal')) &&
          !/payment|sendmoney|checkout/i.test(ppAsked),
          'O11. PayPal: its identity API names the person, and no payment ' +
@@ -1931,7 +1953,8 @@ function childMain() {
                                  email_verified: true } };
     const dbr = await signIn('cp-dropbox');
     const dbe = entryFor('cp-dropbox', 'dbid:abc');
-    note(dbr.status === 200 && attr(dbe, 'mail')[0] === 'd@example.com' &&
+    note(dbr.status === HttpStatus.OK && attr(dbe,
+                                              'mail')[0] === 'd@example.com' &&
          attr(dbe, 'stsMailVerified')[0] === 'd@example.com',
          'O12. Dropbox: everything from the ID Token, with no UserInfo call',
          dbr.status + ' ' + dbr.text.slice(0, 200));
@@ -1942,7 +1965,8 @@ function childMain() {
     const bxr = await signIn('cp-box');
     const bxe = entryFor('cp-box', '11446498');
     const bxForm = (seen.box[seen.box.length - 1] || { form: {} }).form;
-    note(bxr.status === 200 && attr(bxe, 'mail')[0] === 'box@example.com' &&
+    note(bxr.status === HttpStatus.OK && attr(bxe,
+                                              'mail')[0] === 'box@example.com' &&
          !attr(bxe, 'stsMailVerified').length &&
          bxForm.client_secret === 'secret-box',
          'O13. Box: its login is the address, unverified, and the secret ' +
@@ -1968,7 +1992,7 @@ function childMain() {
     const noKey = await signIn('cp-steam');
     const stNoKey = entryFor('cp-steam', STEAM_ID);
     const firstCheck = steam.asked[steam.asked.length - 1] || {};
-    note(noKey.status === 200 && !!stNoKey &&
+    note(noKey.status === HttpStatus.OK && !!stNoKey &&
          attr(stNoKey, 'federationAttribute').indexOf('mail') < 0 &&
          !steam.summaryKey,
          'O15. Steam signs a person in as their SteamID, with no key and no ' +
@@ -1988,7 +2012,8 @@ function childMain() {
     });
     const withKey = await signIn('cp-steam');
     const stKey = entryFor('cp-steam', STEAM_ID);
-    note(withKey.status === 200 && steam.summaryKey === 'steam-web-api-key' &&
+    note(withKey.status === HttpStatus.OK && steam
+      .summaryKey === 'steam-web-api-key' &&
          attr(stKey, 'cn')[0] === 'Gabe',
          'O18. with a Web API key the summary gives a name',
          withKey.status + ' ' + JSON.stringify(stKey && stKey.attributes.cn));
@@ -2017,25 +2042,26 @@ function childMain() {
     ];
     for (let i = 0; i < cases.length; i += 1) {
       const got = await refusedWith(cases[i][1]);
-      note(got.status === 401 && !got.dialled,
+      note(got.status === HttpStatus.UNAUTHORIZED && !got.dialled,
            'O19. ' + cases[i][0] + ' is refused before the endpoint is asked',
            got.status + ' dialled=' + got.dialled);
     }
     const cancelled = await refusedWith({ 'openid.mode': 'cancel' });
-    note(cancelled.status === 400 && !cancelled.dialled,
+    note(cancelled.status === HttpStatus.BAD_REQUEST && !cancelled.dialled,
          'O20. a person cancelling at Steam is not an assertion',
          String(cancelled.status));
     steam.confirms = false;
     const unconfirmed = await refusedWith(null);
     steam.confirms = true;
-    note(unconfirmed.status === 401 && unconfirmed.dialled,
+    note(unconfirmed.status === HttpStatus.UNAUTHORIZED && unconfirmed.dialled,
          'O21. an assertion the endpoint will not confirm is refused',
          String(unconfirmed.status));
     steam.replay = 'replayed-nonce-' + process.pid + '-' + Date.now();
     const once = await refusedWith(null);
     const twice = await refusedWith(null);
     delete steam.replay;
-    note(once.status === 200 && twice.status === 401,
+    note(once.status === HttpStatus.OK && twice
+      .status === HttpStatus.UNAUTHORIZED,
          'O22. a nonce is accepted once',
          once.status + ' then ' + twice.status);
 
@@ -2085,7 +2111,8 @@ function childMain() {
       people[who] = person;
       const got = await signIn('cp-' + who);
       const entry = entryFor('cp-' + who, subject);
-      return { ok: got.status === 200 && attr(entry, field)[0] === want,
+      return { ok: got.status === HttpStatus.OK && attr(entry,
+                                                        field)[0] === want,
                detail: got.status + ' ' + JSON.stringify(
                  entry && entry.attributes[field.toLowerCase()]),
                entry: entry };
@@ -2141,7 +2168,7 @@ function childMain() {
     note(osc.ok, 'P12. OSChina: the token on the query', osc.detail);
     people.stackoverflow = { profile: { items: [] } };
     const named = await signIn('cp-stackoverflow');
-    note(named.status === 502,
+    note(named.status === HttpStatus.BAD_GATEWAY,
          'P13. an answer with no person in it names nobody', String(named.status));
 
     // ----- DISCOURSE --------------------------------------------------------
@@ -2165,7 +2192,7 @@ function childMain() {
          })));
     const dc = await signIn('cp-discourse');
     const dce = entryFor('cp-discourse', '321');
-    note(dc.status === 200 && attr(dce, 'cn')[0] === 'Dee Course' &&
+    note(dc.status === HttpStatus.OK && attr(dce, 'cn')[0] === 'Dee Course' &&
          attr(dce, 'mail')[0] === 'dee@example.com' &&
          !attr(dce, 'stsMailVerified').length,
          'P15. Discourse signs a person in over a signed payload, and its ' +
@@ -2174,12 +2201,14 @@ function childMain() {
     discourse.forge = true;
     const forged = await signIn('cp-discourse');
     discourse.forge = false;
-    note(forged.status === 401, 'P16. an answer signed with another secret is ' +
+    note(forged.status === HttpStatus.UNAUTHORIZED,
+         'P16. an answer signed with another secret is ' +
          'refused', String(forged.status));
     discourse.fields = { nonce: 'another-sign-ins-nonce' };
     const stale = await signIn('cp-discourse');
     discourse.fields = null;
-    note(stale.status === 401, 'P17. an answer for another nonce is refused',
+    note(stale.status === HttpStatus.UNAUTHORIZED,
+         'P17. an answer for another nonce is refused',
          String(stale.status));
 
     // ----- BLUESKY ----------------------------------------------------------
@@ -2202,7 +2231,7 @@ function childMain() {
     const metadata = await request('GET',
       '/realm/' + SP + '/federation/atproto/client/cp-bluesky');
     const clientDoc = JSON.parse(metadata.text);
-    note(metadata.status === 200 &&
+    note(metadata.status === HttpStatus.OK &&
          clientDoc.client_id === base + '/realm/' + SP +
                                  '/federation/atproto/client/cp-bluesky' &&
          clientDoc.dpop_bound_access_tokens === true &&
@@ -2211,11 +2240,12 @@ function childMain() {
          metadata.text.slice(0, 240));
     const notBlue = await request('GET',
       '/realm/' + SP + '/federation/atproto/client/cp-discourse');
-    note(notBlue.status === 404, 'P20. and another relationship has no such ' +
+    note(notBlue.status === HttpStatus.NOT_FOUND,
+         'P20. and another relationship has no such ' +
          'document', String(notBlue.status));
     const bl = await signIn('cp-bluesky');
     const ble = entryFor('cp-bluesky', atp.did);
-    note(bl.status === 200 && attr(ble, 'cn')[0] === 'Blue Sky' &&
+    note(bl.status === HttpStatus.OK && attr(ble, 'cn')[0] === 'Blue Sky' &&
          attr(ble, 'federationAttribute').indexOf('mail') < 0,
          'P21. Bluesky signs a person in as their DID, with a public profile',
          bl.status + ' ' + bl.text.replace(/<style[\s\S]*?<\/style>/g, '')
@@ -2242,24 +2272,26 @@ function childMain() {
     atp.serverTrusted = false;
     const untrusted = await signIn('cp-bluesky');
     atp.serverTrusted = true;
-    note(untrusted.status === 401,
+    note(untrusted.status === HttpStatus.UNAUTHORIZED,
          'P25. a DID whose data server does not name this issuer is refused: ' +
          'an authorization server cannot name just anybody',
          String(untrusted.status));
     atp.sub = 'did:web:evil.example';
     const webDid = await signIn('cp-bluesky');
     atp.sub = '';
-    note(webDid.status === 401, 'P26. a did:web is refused',
+    note(webDid.status === HttpStatus.UNAUTHORIZED, 'P26. a did:web is refused',
          String(webDid.status));
     atp.answerIss = 'https://elsewhere.example';
     const mixUp = await signIn('cp-bluesky');
     delete atp.answerIss;
-    note(mixUp.status === 401, 'P27. an answer naming another issuer is refused',
+    note(mixUp.status === HttpStatus.UNAUTHORIZED,
+         'P27. an answer naming another issuer is refused',
          String(mixUp.status));
     atp.issuer = 'https://elsewhere.example';
     const wrongDoc = await signIn('cp-bluesky');
     atp.issuer = '';
-    note(wrongDoc.status === 502, 'P28. metadata naming another issuer starts ' +
+    note(wrongDoc.status === HttpStatus.BAD_GATEWAY,
+         'P28. metadata naming another issuer starts ' +
          'nothing', String(wrongDoc.status));
     }
 
@@ -2300,13 +2332,15 @@ function childMain() {
       const secretGone = await submit(secretForm);
       setSecret(DISCOURSE_SECRET);
       note(!!secretForm && secretForm.kind === 'profile' &&
-           secretGone.status === 401 && /replaced/.test(secretGone.text) &&
+           secretGone.status === HttpStatus.UNAUTHORIZED &&
+             /replaced/.test(secretGone.text) &&
            !entryFor('cp-discourse', '654'),
            'HA1. a Discourse answer held across a replaced secret is ' +
            'refused, and nobody is created', secretGone.status + ' ' +
            JSON.stringify(secretForm && secretForm.kind));
       const secretKept = await submit(formOf(await signIn('cp-discourse')));
-      note(secretKept.status < 400 && !!entryFor('cp-discourse', '654'),
+      note(secretKept.status < HttpStatus.BAD_REQUEST &&
+           !!entryFor('cp-discourse', '654'),
            'HA2. and with the secret unchanged the same steps finish',
            String(secretKept.status));
       discourse.fields = null;
@@ -2316,14 +2350,16 @@ function childMain() {
       atp.serverTrusted = false;
       const didGone = await submit(didForm);
       atp.serverTrusted = true;
-      note(!!didForm && didForm.kind === 'profile' && didGone.status === 401 &&
+      note(!!didForm && didForm.kind === 'profile' && didGone
+        .status === HttpStatus.UNAUTHORIZED &&
            /no longer believed/.test(didGone.text) &&
            !entryFor('cp-bluesky', atp.sub),
            'HA3. a Bluesky answer held while its data server stops naming ' +
            'this issuer is refused, and nobody is created', didGone.status + ' ' +
            JSON.stringify(didForm && didForm.kind));
       const didKept = await submit(formOf(await signIn('cp-bluesky')));
-      note(didKept.status < 400 && !!entryFor('cp-bluesky', atp.sub),
+      note(didKept.status < HttpStatus.BAD_REQUEST && !!entryFor('cp-bluesky',
+        atp.sub),
            'HA4. and with the data server unchanged the same steps finish',
            String(didKept.status));
       atp.sub = '';
@@ -2349,7 +2385,8 @@ function childMain() {
         .update(forgedSso).digest('hex'));
       const noSecret = await request('GET', forgedAt.toString());
       federation.clientSecretOf = realSecretOf;
-      note(noSecret.status === 401 && !entryFor('cp-discourse', '777'),
+      note(noSecret.status === HttpStatus.UNAUTHORIZED &&
+           !entryFor('cp-discourse', '777'),
            'HA5. with no usable secret an answer under an empty key is refused',
            String(noSecret.status));
     }
@@ -2365,7 +2402,7 @@ function childMain() {
          JSON.stringify(offCreate.errors));
     const offLogin = await request('GET', '/realm/' + SP +
                                           '/federation/login/cp-discord');
-    note(offLogin.status === 403,
+    note(offLogin.status === HttpStatus.FORBIDDEN,
          'B2. off: an existing provider relationship refuses at the login ' +
          'endpoint', offLogin.status);
     const offReady = inSp(function () {

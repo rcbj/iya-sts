@@ -40,6 +40,7 @@ const http = require('http');
 
 const log = require('bunyan').createLogger({ name: 'cors',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // ---------------------------------------------------------------------------
 // A. The grammar.
@@ -198,7 +199,7 @@ function probeApp() {
   app.use(corsPolicy.response());
   const answer = function (req, res) {
     res.setHeader('DPoP-Nonce', 'n');
-    res.status(200).json({ path: req.path });
+    res.status(HttpStatus.OK).json({ path: req.path });
   };
   app.get('/.well-known/openid-configuration', answer);
   app.post('/oauth2/token', answer);
@@ -208,10 +209,11 @@ function probeApp() {
   app.post('/saml2/sso', answer);
   // A stand-in for `/:as/gnap` matching a published API's page (#1503).
   app.options('/account-api/gnap', function (req, res) {
-    res.status(200).json({ grant_request_endpoint: 'not a GNAP endpoint' });
+    res.status(HttpStatus.OK).json({ grant_request_endpoint:
+                                   'not a GNAP endpoint' });
   });
   app.options('/gnap', function (req, res) {
-    res.status(200).json({ grant_request_endpoint: '/gnap' });
+    res.status(HttpStatus.OK).json({ grant_request_endpoint: '/gnap' });
   });
   // The preflight's Allow-Methods is the route's own methods (#1214).
   // OPTIONS alone would drop POST from that list.
@@ -332,7 +334,7 @@ async function decision(t, suffix) {
     r = await request(port, { method: 'OPTIONS', path: '/oauth2/token',
       headers: { Origin: ORIGIN_A, 'Access-Control-Request-Method': 'POST',
                  'Access-Control-Request-Headers': 'authorization,dpop' } });
-    t.check(r.status === 204 && acao(r) === ORIGIN_A &&
+    t.check(r.status === HttpStatus.NO_CONTENT && acao(r) === ORIGIN_A &&
             /POST/.test(r.headers['access-control-allow-methods'] || '') &&
             /dpop/i.test(r.headers['access-control-allow-headers'] || ''),
             'a PREFLIGHT from an origin the realm lists is answered with the ' +
@@ -341,7 +343,7 @@ async function decision(t, suffix) {
             'and credentials are never allowed', r.headers);
     r = await request(port, { method: 'OPTIONS', path: '/oauth2/token',
       headers: { Origin: STRANGER, 'Access-Control-Request-Method': 'POST' } });
-    t.check(r.status === 204 && acao(r) === '',
+    t.check(r.status === HttpStatus.NO_CONTENT && acao(r) === '',
             'and one from an origin nobody lists is a 204 with no CORS ' +
             'headers, not a 404', r);
 
@@ -369,7 +371,7 @@ async function decision(t, suffix) {
       headers: Object.assign({ Origin: ORIGIN_A,
                                'Sec-Fetch-Mode': 'navigate' }, form),
       body: 'SAMLRequest=x' });
-    t.check(r.status === 200 && acao(r) === '',
+    t.check(r.status === HttpStatus.OK && acao(r) === '',
             'a cross-origin NAVIGATION is answered and not decided at all', r);
 
     // `oauth2.rfc9700` is restart-only for the process and settable only on a
@@ -426,13 +428,15 @@ async function decision(t, suffix) {
 
     r = await request(port, { method: 'OPTIONS', path: '/gnap',
       headers: { Origin: STRANGER } });
-    t.check(r.status === 200 && /grant_request_endpoint/.test(r.body) &&
+    t.check(r.status === HttpStatus.OK && /grant_request_endpoint/.test(r
+      .body) &&
             acao(r) === '',
             'GNAP\'s OPTIONS discovery reaches its route from a refused ' +
             'origin', r);
     r = await request(port, { method: 'OPTIONS', path: '/gnap',
       headers: { Origin: ORIGIN_A, 'Access-Control-Request-Method': 'POST' } });
-    t.check(r.status === 200 && /grant_request_endpoint/.test(r.body) &&
+    t.check(r.status === HttpStatus.OK && /grant_request_endpoint/.test(r
+      .body) &&
             acao(r) === ORIGIN_A,
             'and from an allowed one, with the CORS headers on it', r);
     r = await request(port, { method: 'OPTIONS', path: '/account-api/gnap',

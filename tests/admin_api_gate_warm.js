@@ -35,6 +35,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'admin_api_gate_warm',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -377,7 +378,7 @@ function childMain() {
     const asyncPerson = first.asyncN.filter(function (name) {
       return name === 'withUuids' || name === 'byKeys';
     });
-    note(r.status === 200 && r.json && r.json.caller &&
+    note(r.status === HttpStatus.OK && r.json && r.json.caller &&
          r.json.caller.name === WRITER && r.json.caller.kind === 'person',
          '1a. the first request is accepted for the person',
          r.status + ' ' + String(r.text || '').slice(0, 240));
@@ -401,7 +402,7 @@ function childMain() {
     const mid = snap();
     r = await call(port, 'GET', ME, token);
     const second = since(mid);
-    note(r.status === 200 && second.sync.length === 0 &&
+    note(r.status === HttpStatus.OK && second.sync.length === 0 &&
          second.tokenSync === 0 && second.tokenAsync === 0,
          '2. the next request adds no synchronous directory query and no ' +
          'further token read',
@@ -421,7 +422,7 @@ function childMain() {
     const was = coded('STS-API-0126');
     r = await call(port, 'GET', ME, token);
     await settle();
-    note(!!ended && r.status === 401 && r.json &&
+    note(!!ended && r.status === HttpStatus.UNAUTHORIZED && r.json &&
          r.json.error === 'invalid_token' &&
          coded('STS-API-0126') === was + 1,
          '3a. an ended session still refuses the token, under STS-API-0126',

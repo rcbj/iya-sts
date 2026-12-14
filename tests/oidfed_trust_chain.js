@@ -33,6 +33,7 @@ const TrustChain = require('../oidfed/trust_chain');
 
 const log = require('bunyan').createLogger({ name: 'oidfed_trust_chain',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ES = EntityStatement.TYP.ENTITY_STATEMENT;
 const NOW = Math.floor(Date.now() / 1000);
@@ -176,10 +177,11 @@ function chainFor(fed, options) {
         /\/\.well-known\/openid-federation$/, '');
       const body = fed.statements.configurations[entity];
       if (body) {
-        return Promise.resolve({ ok: true, status: 200, body: body,
+        return Promise.resolve({ ok: true, status: HttpStatus.OK, body: body,
           contentType: o.wrongType ? 'application/jwt' : accept, why: '' });
       }
-      return Promise.resolve({ ok: false, status: 404, body: '',
+      return Promise.resolve({ ok: false, status: HttpStatus.NOT_FOUND, body:
+                             '',
                                contentType: '', why: 'not found' });
     }
   });

@@ -49,6 +49,7 @@ const browserFlags = require("./browser_flags.js");
 const consoleSteps = require("./console_steps.js");
 // A password the person holds as their own (#2160).
 const ownPassword = require("./own_password.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -115,7 +116,7 @@ async function api(method, p, payload) {
 async function apiOk(method, p, payload) {
   log.debug("Entering apiOk(). " + method + " " + p);
   const r = await api(method, p, payload);
-  assert.ok(r.status === 200 && !(r.json && r.json.ok === false),
+  assert.ok(r.status === HttpStatus.OK && !(r.json && r.json.ok === false),
             method + " " + p + " answered " + r.status + " " +
             r.raw.slice(0, 400));
   log.debug("Leaving apiOk().");

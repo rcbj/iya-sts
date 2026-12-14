@@ -71,6 +71,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'kms_kek',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -190,7 +191,7 @@ function childMain() {
               res.on('data', function (c) { text += c; });
               res.on('end', function () {
                 const json = text ? JSON.parse(text) : {};
-                if (res.statusCode >= 400) {
+                if (res.statusCode >= HttpStatus.BAD_REQUEST) {
                   const e = new Error((json.errors || []).join('; '));
                   e.response = { statusCode: res.statusCode };
                   return reject(e);

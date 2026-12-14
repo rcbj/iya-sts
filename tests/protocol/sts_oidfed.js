@@ -59,6 +59,7 @@ const assert = require("assert");
 const crypto = require("crypto");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -172,7 +173,7 @@ async function hop(method, url, opts) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await hop("POST", url, { json: payload || {} });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -183,7 +184,8 @@ async function configurationOf(at) {
   log.debug("Entering configurationOf(). " + at);
   const r = await hop("GET", at + "/.well-known/openid-federation");
   log.debug("Leaving configurationOf(). " + r.status);
-  return { r: r, jwt: r.text, parts: r.status === 200 ? partsOf(r.text)
+  return { r: r, jwt: r.text, parts: r.status === HttpStatus.OK ? partsOf(r
+    .text)
                                                       : null };
 }
 
@@ -234,7 +236,7 @@ async function federatedRp(tag, anchor, fetchAt) {
              entityTypes: "openid_relying_party" },
            "registered " + id + " under the anchor");
   const ss = await hop("GET", fetchAt + "?sub=" + encodeURIComponent(id));
-  assert.strictEqual(ss.status, 200, ss.text.slice(0, 300));
+  assert.strictEqual(ss.status, HttpStatus.OK, ss.text.slice(0, 300));
   const now = Math.floor(Date.now() / 1000);
   const rp = { id: id, fed: fed, proto: proto };
   rp.configuration = function (extra, claims) {
@@ -308,7 +310,8 @@ async function browse(cookies, url, form) {
   }
   const r = await fetch(url, o);
   cookies.take(r);
-  const body = r.status >= 300 && r.status < 400 ? "" : await r.text();
+  const body = r.status >= HttpStatus.MULTIPLE_CHOICES && r
+    .status < HttpStatus.BAD_REQUEST ? "" : await r.text();
   log.debug("Leaving browse(). " + r.status);
   return { status: r.status, body: body, url: url,
            location: r.headers.get("location") || "" };
@@ -350,7 +353,8 @@ async function toTheAcs(cookies, startUrl, username, password) {
   const hops = [];
   for (let step = 0; step < 24; step += 1) {
     hops.push(r.status + " " + r.url);
-    if (r.status >= 300 && r.status < 400 && r.location) {
+    if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+      .status < HttpStatus.BAD_REQUEST && r.location) {
       const next = new URL(r.location, r.url).toString();
       if (/\/federation\/acs\//.test(next)) {
         log.debug("Leaving toTheAcs(). At the ACS.");
@@ -365,7 +369,8 @@ async function toTheAcs(cookies, startUrl, username, password) {
           { action: "login", username: username, password: password },
           { cookie: cookies.header() });
         cookies.take({ headers: answer.headers });
-        r = { status: answer.next === "redirect" ? 303 : answer.status,
+        r = { status: answer.next === "redirect" ? HttpStatus.SEE_OTHER : answer
+          .status,
               body: answer.next === "redirect" ? ""
                 : JSON.stringify(answer.json),
               url: next, location: answer.location };
@@ -384,7 +389,7 @@ async function toTheAcs(cookies, startUrl, username, password) {
       r = await browse(cookies, next);
       continue;
     }
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       break;
     }
     const forms = hiddenForms(r.body);
@@ -420,7 +425,8 @@ async function test() {
   const leafId = leaf.parts.claims.iss;
   check("served as application/entity-statement+jwt, with no parameter, " +
         "no-store", function () {
-    assert.strictEqual(anchor.r.status, 200, anchor.r.text.slice(0, 300));
+    assert.strictEqual(anchor.r.status, HttpStatus.OK, anchor.r.text.slice(0,
+      300));
     assert.strictEqual(anchor.r.type, "application/entity-statement+jwt");
     assert.ok(/no-store/.test(anchor.r.cache));
     assert.strictEqual(anchor.parts.header.typ, "entity-statement+jwt");
@@ -458,7 +464,8 @@ async function test() {
   for (let attempt = 0; attempt < 40; attempt++) {
     let agree = false;
     try {
-      agree = r.status === 200 && JSON.stringify(partsOf(r.text).claims.jwks)
+      agree = r.status === HttpStatus.OK && JSON.stringify(partsOf(r.text)
+        .claims.jwks)
         === JSON.stringify(leafNow.parts.claims.jwks);
     } catch (e) {
       log.debug("Caught comparing the keys: " + ((e && e.message) || e));
@@ -473,7 +480,7 @@ async function test() {
   }
   check("the statement about the realm, signed by the anchor, pinning the " +
         "realm's keys", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     const ss = partsOf(r.text);
     assert.strictEqual(ss.claims.iss, anchorId);
     assert.strictEqual(ss.claims.sub, leafId);
@@ -485,9 +492,9 @@ async function test() {
                              encodeURIComponent("https://nobody.example"));
   check("no sub is invalid_request and a stranger not_found (8.9)",
         function () {
-    assert.strictEqual(noSub.status, 400);
+    assert.strictEqual(noSub.status, HttpStatus.BAD_REQUEST);
     assert.strictEqual(noSub.json.error, "invalid_request");
-    assert.strictEqual(stranger.status, 404);
+    assert.strictEqual(stranger.status, HttpStatus.NOT_FOUND);
     assert.strictEqual(stranger.json.error, "not_found");
   });
 
@@ -502,7 +509,7 @@ async function test() {
                 "&trust_anchor=" + encodeURIComponent(anchorId));
   check("a resolve response with the three-statement chain and the " +
         "realm's metadata", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.type, "application/resolve-response+jwt");
     const rr = partsOf(r.text);
     assert.strictEqual(rr.header.typ, "resolve-response+jwt");
@@ -521,9 +528,9 @@ async function test() {
   check("no trust_anchor, an anchor not configured, and an entity nobody " +
         "resolved are refused", function () {
     assert.strictEqual(noAnchor.json.error, "invalid_request");
-    assert.strictEqual(badAnchor.status, 404);
+    assert.strictEqual(badAnchor.status, HttpStatus.NOT_FOUND);
     assert.strictEqual(badAnchor.json.error, "invalid_trust_anchor");
-    assert.strictEqual(unresolved.status, 404);
+    assert.strictEqual(unresolved.status, HttpStatus.NOT_FOUND);
     assert.strictEqual(unresolved.json.error, "not_found");
   });
 
@@ -558,7 +565,7 @@ async function test() {
   let status = await hop("POST", statusAt,
                          { form: { trust_mark: issued.trustMark } });
   check("handed out, listed, and active at the status endpoint", function () {
-    assert.strictEqual(handed.status, 200);
+    assert.strictEqual(handed.status, HttpStatus.OK);
     assert.strictEqual(handed.type, "application/trust-mark+jwt");
     assert.strictEqual(handed.text, issued.trustMark);
     assert.deepStrictEqual(listed.json, [leafId]);
@@ -581,11 +588,11 @@ async function test() {
         function () {
     assert.strictEqual(partsOf(status.text).claims.status, "revoked");
     assert.deepStrictEqual(unlisted.json, []);
-    assert.strictEqual(gone.status, 404);
+    assert.strictEqual(gone.status, HttpStatus.NOT_FOUND);
     assert.ok(!(partsOf(r.text).claims.trust_marks || []).some(function (m) {
       return m.trust_mark_type === TYPE;
     }));
-    assert.strictEqual(foreign.status, 404);
+    assert.strictEqual(foreign.status, HttpStatus.NOT_FOUND);
   });
   await ok(root + "/admin-api/oidfed/remove-mark-type", { type: TYPE },
            "removed the mark type");
@@ -612,7 +619,7 @@ async function test() {
   check("the realm becomes an Intermediate, its statement carries the " +
         "policy, and the listing filters by type", function () {
     assert.ok(realmFetch, "no fetch endpoint");
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.deepStrictEqual(partsOf(r.text).claims.metadata_policy, policy);
     assert.deepStrictEqual(byType.json, [RP]);
     assert.deepStrictEqual(byOther.json, []);
@@ -656,7 +663,7 @@ async function test() {
       return k.kid === before;
     })[0];
     assert.strictEqual(row.revoked.reason, "compromised");
-    assert.strictEqual(emergency.status, 400);
+    assert.strictEqual(emergency.status, HttpStatus.BAD_REQUEST);
   });
 
   log.info("=== 7. client registration through the federation (#134) ===");
@@ -683,9 +690,11 @@ async function test() {
   check("automatic: a signed request object with its Trust Chain registers " +
         "the RP and the request goes on to sign-in; no proof is a 400, " +
         "never a redirect (12.1.3)", function () {
-    assert.strictEqual(r.status, 302, r.status + " " + r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.FOUND, r.status + " " + r.text
+      .slice(0, 400));
     assert.ok(!/\/cb/.test(r.location), r.location);
-    assert.strictEqual(unproven.status, 400, unproven.text.slice(0, 300));
+    assert.strictEqual(unproven.status, HttpStatus.BAD_REQUEST, unproven.text
+      .slice(0, 300));
     assert.ok(!unproven.location);
   });
   const parRp = await federatedRp("par", anchor, fetchAt);
@@ -696,7 +705,8 @@ async function test() {
     client_assertion: parRp.assertion(opId) } });
   check("automatic at the PAR endpoint: registered, and a request_uri " +
         "issued", function () {
-    assert.strictEqual(r.status, 201, r.status + " " + r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.status + " " + r.text
+      .slice(0, 400));
     assert.ok(/^urn:ietf:params:oauth:request_uri:/.test(r.json.request_uri));
   });
   const explicitRp = await federatedRp("explicit", anchor, fetchAt);
@@ -709,7 +719,8 @@ async function test() {
   check("explicit: a signed explicit-registration-response+jwt naming the " +
         "anchor and the registered metadata; a wrong media type refused",
         function () {
-    assert.strictEqual(r.status, 200, r.status + " " + r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.status + " " + r.text.slice(0,
+      400));
     assert.strictEqual(r.type, "application/explicit-registration-" +
                                "response+jwt");
     const answer = partsOf(r.text);
@@ -721,7 +732,7 @@ async function test() {
     assert.strictEqual(answer.claims.trust_anchor, anchorId);
     assert.strictEqual(answer.claims.metadata.openid_relying_party.client_id,
                        explicitRp.id);
-    assert.strictEqual(wrongType.status, 400);
+    assert.strictEqual(wrongType.status, HttpStatus.BAD_REQUEST);
     assert.strictEqual(wrongType.json.error, "invalid_request");
   });
 
@@ -772,7 +783,7 @@ async function test() {
   check("its sign-in sends a request object signed by that key, under its " +
         "own Entity Identifier, audienced to the OP alone, with no sub",
         function () {
-    assert.strictEqual(door.first.status, 302);
+    assert.strictEqual(door.first.status, HttpStatus.FOUND);
     assert.strictEqual(asked.origin + asked.pathname,
                        anchor.parts.claims.metadata.openid_provider
                          .authorization_endpoint);
@@ -793,7 +804,7 @@ async function test() {
     assert.strictEqual(answer.searchParams.get("iss"), anchorId);
   });
   const finished = await browse(cookies, door.url);
-  if (finished.status === 200) {
+  if (finished.status === HttpStatus.OK) {
     check("the code is redeemed with a private_key_jwt and the person is " +
           "signed in", function () {
       assert.ok(/Signed in through/.test(finished.body),
@@ -807,7 +818,7 @@ async function test() {
              "); asserting the refusal is the token request's.");
     check("the code could not be redeemed from here, and says so",
           function () {
-      assert.strictEqual(finished.status, 502);
+      assert.strictEqual(finished.status, HttpStatus.BAD_GATEWAY);
       assert.ok(/could not be redeemed/i.test(finished.body),
                 finished.body.replace(/<[^>]+>/g, " ").slice(0, 400));
     });

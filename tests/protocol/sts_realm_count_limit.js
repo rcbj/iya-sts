@@ -36,6 +36,7 @@ const assert = require("assert");
 const { Command, Option } = require("commander");
 const { runStamp } = require("./random_username.js");
 const consoleSignIn = require("./console_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -144,7 +145,8 @@ async function sawCode(code, before) {
 async function liveCount() {
   log.debug("Entering liveCount().");
   const listed = await api("GET", "/admin-api/realms");
-  assert.strictEqual(listed.status, 200, "GET /admin-api/realms answered " +
+  assert.strictEqual(listed.status, HttpStatus.OK,
+                     "GET /admin-api/realms answered " +
                      listed.status + " " + listed.text.slice(0, 300));
   const held = listed.body && listed.body.count;
   assert.ok(typeof held === "number" && held >= 1,
@@ -161,7 +163,8 @@ async function capAt(value, expectedCount) {
   log.debug("Entering capAt(). " + value);
   const set = await api("POST", "/admin-api/config/set",
                         { key: "realms.maxCount", value: value });
-  assert.strictEqual(set.status, 200, "setting realms.maxCount to " + value +
+  assert.strictEqual(set.status, HttpStatus.OK, "setting realms.maxCount to " +
+                     value +
                      " answered " + set.status + " " +
                      set.text.slice(0, 300));
   const now = await liveCount();
@@ -184,7 +187,7 @@ async function test() {
   const held = await liveCount();
 
   const configBefore = await api("GET", "/admin-api/config");
-  assert.strictEqual(configBefore.status, 200,
+  assert.strictEqual(configBefore.status, HttpStatus.OK,
                      "GET /admin-api/config answered " + configBefore.status);
   const before = findSetting(configBefore.body, "realms.maxCount");
   assert.ok(before, "GET /admin-api/config lists realms.maxCount");
@@ -204,7 +207,7 @@ async function test() {
     const made = await api("POST", "/admin-api/realms/create",
                            { id: REALM, name: "Under the cap",
                              domain: REALM + ".example.net" });
-    assert.strictEqual(made.status, 200,
+    assert.strictEqual(made.status, HttpStatus.OK,
                        "a create under the cap answered " + made.status +
                        " " + made.text.slice(0, 400));
     const atCap = await liveCount();
@@ -216,7 +219,7 @@ async function test() {
     const refused = await api("POST", "/admin-api/realms/create",
                               { id: REALM + "-x", name: "Over the cap",
                                 domain: REALM + "-x.example.net" });
-    assert.strictEqual(refused.status, 400,
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST,
                        "a create at the cap should be refused. Got " +
                        refused.status + " " + refused.text.slice(0, 400));
     const sentence = refusalSentence(refused.body);
@@ -237,7 +240,7 @@ async function test() {
     const fromConsole = await consoleClient.act("/admin/realms",
       { action: "create", id: REALM + "-c", name: "Over the cap",
         domain: REALM + "-c.example.net" });
-    assert.strictEqual(fromConsole.status, 400,
+    assert.strictEqual(fromConsole.status, HttpStatus.BAD_REQUEST,
                        "the console's create at the cap should be refused. " +
                        "Got " + fromConsole.status + " " +
                        String(fromConsole.text).slice(0, 400));
@@ -255,7 +258,7 @@ async function test() {
     const stillRefused = await api("POST", "/admin-api/realms/create",
                                    { id: REALM + "-y", name: "Still over",
                                      domain: REALM + "-y.example.net" });
-    assert.strictEqual(stillRefused.status, 400,
+    assert.strictEqual(stillRefused.status, HttpStatus.BAD_REQUEST,
                        "a create under the lowered cap is still refused");
     assert.strictEqual(await liveCount(), atCap,
                        "lowering the cap removes nothing");
@@ -263,7 +266,7 @@ async function test() {
     // THE CAP IS SET IN THE DEFAULT REALM ONLY.
     await capAt(atCap, atCap);
     const inside = await api("GET", "/realm/" + REALM + "/admin-api/config");
-    assert.strictEqual(inside.status, 200,
+    assert.strictEqual(inside.status, HttpStatus.OK,
                        "GET the cap from inside the realm answered " +
                        inside.status + " " + inside.text.slice(0, 300));
     const locked = findSetting(inside.body, "realms.maxCount");
@@ -280,7 +283,7 @@ async function test() {
     const fromRealm = await api("POST", "/realm/" + REALM +
                                 "/admin-api/config/set",
                                 { key: "realms.maxCount", value: atCap + 5 });
-    assert.strictEqual(fromRealm.status, 400,
+    assert.strictEqual(fromRealm.status, HttpStatus.BAD_REQUEST,
                        "setting the cap from inside the realm answered " +
                        fromRealm.status + " " + fromRealm.text.slice(0, 400));
     assert.ok(refusalSentence(fromRealm.body).indexOf("default realm") >= 0,
@@ -306,7 +309,7 @@ async function test() {
       restored = await api("POST", "/admin-api/config/reset",
                            { key: "realms.maxCount" });
     }
-    if (restored.status !== 200) {
+    if (restored.status !== HttpStatus.OK) {
       log.error("realms.maxCount was not put back: " + restored.status +
                 " " + restored.text.slice(0, 300));
       process.exitCode = 1;

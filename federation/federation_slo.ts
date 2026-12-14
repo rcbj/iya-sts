@@ -148,6 +148,7 @@ import PageLocale = require('../common/page_locale');
 // The one error page (#1327). A library: it requires `audit`, `realms`, the
 // page's language and `helpers`, none of which requires this module.
 import ErrorPage = require('../common/error_page');
+import HttpStatus = require('../common/http_status');
 
 type Helpers = typeof helpers;
 
@@ -489,7 +490,9 @@ class FederationSlo {
     }
     res.status(status).type('application/json')
        .set('Cache-Control', 'no-store')
-       .send(JSON.stringify({ error: status >= 500 ? 'temporarily_unavailable'
+       .send(JSON.stringify({ error:
+                            status >= HttpStatus.INTERNAL_SERVER_ERROR ?
+                              'temporarily_unavailable'
                                                    : 'invalid_request',
                               error_description: why }));
     log.debug("Leaving FederationSlo.refuseJson().");
@@ -513,11 +516,13 @@ class FederationSlo {
     if (!this.enabled()) {
       if (json) {
         errorCodes.mark(res, 'STS-FED-0001');
-        this.refuseJson(res, null, 400, 'federation.enabled is off');
+        this.refuseJson(res, null, HttpStatus.BAD_REQUEST,
+                        'federation.enabled is off');
       } else {
         errorCodes.mark(res, 'STS-FED-0001');
         // The shared error page since #1327, in the person's language.
-        this.errorPage(res, null, 404, 'off', 'Federation is off',
+        this.errorPage(res, null, HttpStatus.NOT_FOUND, 'off',
+                       'Federation is off',
                        'federation.enabled is off.');
       }
       log.debug("Leaving FederationSlo.relationshipFor(). Off.");
@@ -530,12 +535,14 @@ class FederationSlo {
         !federation.signsIn(record)) {
       if (json) {
         errorCodes.mark(res, 'STS-FED-0002');
-        this.refuseJson(res, null, 400, 'there is no service-provider-side ' +
+        this.refuseJson(res, null, HttpStatus.BAD_REQUEST,
+                        'there is no service-provider-side ' +
                                          'federation relationship "' + id +
                                          '"');
       } else {
         errorCodes.mark(res, 'STS-FED-0002');
-        this.errorPage(res, null, 404, 'none', 'No such single logout service',
+        this.errorPage(res, null, HttpStatus.NOT_FOUND, 'none',
+                       'No such single logout service',
                        'There is no service-provider-side relationship ' +
                        'called "' + id + '".');
       }
@@ -551,10 +558,11 @@ class FederationSlo {
           'disabled relationship is refused without being looked at';
       if (json) {
         errorCodes.mark(res, enabled ? 'STS-FED-0006' : 'STS-FED-0005');
-        this.refuseJson(res, record, 400, why);
+        this.refuseJson(res, record, HttpStatus.BAD_REQUEST, why);
       } else {
         errorCodes.mark(res, enabled ? 'STS-FED-0006' : 'STS-FED-0005');
-        this.refuse(res, record, 403, 'That relationship is not usable', why);
+        this.refuse(res, record, HttpStatus.FORBIDDEN,
+                    'That relationship is not usable', why);
       }
       log.debug("Leaving FederationSlo.relationshipFor(). Not usable.");
       return null;
@@ -958,11 +966,12 @@ class FederationSlo {
         return { ok: true };
       }
       if (claimed.reason === 'replay') {
-        return { ok: false, code: 'STS-FED-0120', status: 403,
+        return { ok: false, code: 'STS-FED-0120', status: HttpStatus.FORBIDDEN,
                  why: 'this sign-out (' + identifier + ') has already been ' +
                       'accepted once, and a sign-out is accepted once ever' };
       }
-      return { ok: false, code: 'STS-FED-0121', status: 503,
+      return { ok: false, code: 'STS-FED-0121', status:
+        HttpStatus.SERVICE_UNAVAILABLE,
                why: 'the replay history could not prove this sign-out ' +
                     'unused (' + claimed.reason + '), so it is refused ' +
                     'rather than risked; the partner may send it again' };
@@ -1000,7 +1009,8 @@ class FederationSlo {
         answer = this.endSessionReturned(req, res, record, params);
       } else {
         errorCodes.mark(res, 'STS-FED-0135');
-        answer = this.refuse(res, record, 400, 'This endpoint cannot read ' +
+        answer = this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                             'This endpoint cannot read ' +
                                                'that',
           this.nothingHereWhy(record, params));
       }
@@ -1009,7 +1019,8 @@ class FederationSlo {
                 ' threw while reading a partner\'s sign-out: ' + e.stack);
       if (!res.headersSent) {
         errorCodes.mark(res, 'STS-FED-0136');
-        this.refuse(res, record, 500, 'This service failed while reading ' +
+        this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+                    'This service failed while reading ' +
                                       'the sign-out', e.message);
       }
       answer = undefined;
@@ -1088,7 +1099,8 @@ class FederationSlo {
     if (!root || root.localName !== rootName || root.namespaceURI !==
         NS_SAMLP) {
       errorCodes.mark(res, 'STS-FED-0114');
-      this.refuse(res, record, 400, 'That is not a ' + rootName,
+      this.refuse(res, record, HttpStatus.BAD_REQUEST, 'That is not a ' +
+                  rootName,
         parsed.ok ? 'The ' + field + ' decoded to <' +
                     ((root && root.localName) || 'nothing') + '> where a ' +
                     'samlp:' + rootName + ' was expected ' +
@@ -1108,7 +1120,8 @@ class FederationSlo {
     });
     if (assessment.outcome === 'failed') {
       errorCodes.mark(res, 'STS-FED-0116');
-      this.refuse(res, record, 403, 'The signature did not verify',
+      this.refuse(res, record, HttpStatus.FORBIDDEN,
+                  'The signature did not verify',
         'The ' + rootName + '\'s signature was checked against ' +
         'fedSigningCertificate on this relationship, and against nothing ' +
         'else: ' + assessment.why + '.');
@@ -1118,7 +1131,8 @@ class FederationSlo {
     const signed = assessment.outcome === 'verified';
     if (!signed && this.requiresSignature(record)) {
       errorCodes.mark(res, 'STS-FED-0115');
-      this.refuse(res, record, 403, 'The ' + rootName + ' is not signed',
+      this.refuse(res, record, HttpStatus.FORBIDDEN, 'The ' + rootName +
+                  ' is not signed',
         'saml-profiles-2.0-os section 4.4.4.1 says a logout message on the ' +
         'Redirect or POST binding MUST be signed, and this one ' +
         (assessment.outcome === 'no-certificate'
@@ -1136,7 +1150,8 @@ class FederationSlo {
     const issuer = textByLocal(root, 'Issuer') || '';
     if (issuer !== String(record.fedPeer || '').trim()) {
       errorCodes.mark(res, 'STS-FED-0117');
-      this.refuse(res, record, 403, 'It was issued by somebody else',
+      this.refuse(res, record, HttpStatus.FORBIDDEN,
+                  'It was issued by somebody else',
         'The ' + rootName + ' names ' + (issuer || '(no issuer)') + ' and ' +
         'this relationship\'s partner is ' + record.fedPeer + '.');
       log.debug("Leaving FederationSlo.readSamlMessage(). Wrong issuer.");
@@ -1148,7 +1163,8 @@ class FederationSlo {
     const here = fedSp.sloUrl(baseUrlOf(req), record);
     if ((signed && !destination) || (destination && destination !== here)) {
       errorCodes.mark(res, 'STS-FED-0118');
-      this.refuse(res, record, 403, 'It was sent somewhere else',
+      this.refuse(res, record, HttpStatus.FORBIDDEN,
+                  'It was sent somewhere else',
         destination
           ? 'The ' + rootName + ' is addressed to ' + destination + ' and ' +
             'it arrived at ' + here + '. A signed message is honoured only ' +
@@ -1205,7 +1221,8 @@ class FederationSlo {
       errorCodes.mark(res, 'STS-FED-0119');
       log.debug("Leaving FederationSlo.samlLogoutRequest(). Outside its " +
                 "window.");
-      return this.refuse(res, record, 403, 'The LogoutRequest is not valid ' +
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+                         'The LogoutRequest is not valid ' +
                                            'now',
         requestId ? 'The LogoutRequest ' + requestId + ' is refused: ' +
                     late + '.'
@@ -1227,7 +1244,8 @@ class FederationSlo {
         errorCodes.mark(res, code);
         log.debug("Leaving FederationSlo.samlLogoutRequest(). The " +
                   "EncryptedID.");
-        return this.refuse(res, record, 400, 'The LogoutRequest\'s ' +
+        return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                           'The LogoutRequest\'s ' +
                                              'EncryptedID could not be read',
           opened.ok ? 'It decrypted to something that is not a <NameID>.'
                     : opened.why);
@@ -1236,7 +1254,8 @@ class FederationSlo {
     if (!nameEl) {
       errorCodes.mark(res, 'STS-FED-0114');
       log.debug("Leaving FederationSlo.samlLogoutRequest(). No NameID.");
-      return this.refuse(res, record, 400, 'The LogoutRequest names nobody',
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                         'The LogoutRequest names nobody',
         'It carries no <NameID> and no <EncryptedID>, one of which ' +
         'saml-core-2.0-os section 3.7.1 requires.');
     }
@@ -1370,7 +1389,7 @@ class FederationSlo {
     if (!destination) {
       log.debug("Leaving FederationSlo.answerLogoutRequest(). Nowhere to " +
                 "send the LogoutResponse.");
-      res.status(200).type('html').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('html').set('Cache-Control', 'no-store')
          .set('Content-Security-Policy', app.contentSecurityPolicy(fan.policy))
          .send(this.page(t.text('handoff.federation.slo.title'),
            summary + fan.html +
@@ -1408,18 +1427,20 @@ class FederationSlo {
     const cancel = String(realms.currentPrefix() || '') +
       federation.PATHS.base;
     if (target.kind === 'link' && !fan.html) {
-      if (RedirectNotice.redirect(res, 303, target.url, cancel)) {
+      if (RedirectNotice.redirect(res, HttpStatus.SEE_OTHER, target.url,
+                                  cancel)) {
         log.debug("Leaving FederationSlo.sendLogoutResponse(). Held.");
         return;
       }
-      res.set('Cache-Control', 'no-store').redirect(303, target.url);
+      res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER, target
+        .url);
       log.debug("Leaving FederationSlo.sendLogoutResponse(). Redirected.");
       return;
     }
     const away = target.kind === 'link' ? String(target.url || '')
                                         : String(target.action || '');
     const hold = RedirectNotice.holds(res.req, away);
-    res.status(200).type('html').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('html').set('Cache-Control', 'no-store')
        .set('Content-Security-Policy', app.contentSecurityPolicy(fan.policy))
        .send(this.page(t.text('handoff.federation.slo.title'),
          summary + fan.html +
@@ -1605,7 +1626,8 @@ class FederationSlo {
         context.requestId !== inResponseTo) {
       errorCodes.mark(res, 'STS-FED-0124');
       log.debug("Leaving FederationSlo.samlLogoutResponse(). Unsolicited.");
-      return this.refuse(res, record, 400, 'This service did not ask for ' +
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                         'This service did not ask for ' +
                                            'that answer',
         'The LogoutResponse answers ' + (inResponseTo || 'nothing') +
         (handle ? ' under RelayState ' + handle : ' and carries no ' +
@@ -1641,7 +1663,7 @@ class FederationSlo {
                       status: status || t.text(
                         'federationSloErrors.outcome.partnerRefused.noStatus'),
                       message: message };
-      res.status(200).type('html').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('html').set('Cache-Control', 'no-store')
          .send(this.page(
            t.text('federationSloErrors.outcome.partnerRefused.title'),
            PageLocale.chooser(t, prefix, prefix + '/') +
@@ -1665,7 +1687,7 @@ class FederationSlo {
     // In the person's language (#539), and the username the request was
     // sent for. No language chooser: the partner's answer is spent.
     const t = PageLocale.forPage({ username: context.username || '' });
-    res.status(200).type('html').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('html').set('Cache-Control', 'no-store')
        .send(this.page(t.text('handoff.federation.slo.title'),
          '<h1>' + t.html('handoff.common.signedOut') + '</h1><p class="ok">' +
          t.html('handoff.federation.slo.partnerConfirmed',
@@ -1717,7 +1739,8 @@ class FederationSlo {
       this.recordRefusedByRelationship(record, 'WS-Federation cleanup');
       errorCodes.mark(res, 'STS-FED-0123');
       log.debug("Leaving FederationSlo.wsfedConfirmation(). Not accepted.");
-      return this.refuse(res, record, 403, 'This relationship does not ' +
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+                         'This relationship does not ' +
                                            'accept a sign-out',
         'fedAcceptSignout is off on "' + record.fedId + '".');
     }
@@ -1732,7 +1755,7 @@ class FederationSlo {
       // nothing), the partner's name as data.
       const t = PageLocale.translatorFor(req, {
         application: record.fedId, username: this.signedInAs(req) });
-      res.status(200).type('html').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('html').set('Cache-Control', 'no-store')
          .send(this.page(t.text('federationSloErrors.outcome.nothing.title'),
            ErrorPage.chooser(t, req) +
            '<h1>' + t.html('federationSloErrors.outcome.nothing.title') +
@@ -1751,7 +1774,7 @@ class FederationSlo {
     // confirmation's.
     const t = PageLocale.forPage({
       username: (session.user && session.user.username) || '' });
-    res.status(200).type('html').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('html').set('Cache-Control', 'no-store')
        .send(this.page(t.text('handoff.federation.slo.confirm.title'),
          PageLocale.chooser(t, realms.currentPrefix(),
            PageLocale.herePath(realms.currentPrefix() +
@@ -1785,7 +1808,8 @@ class FederationSlo {
         session.id !== context.sessionId) {
       errorCodes.mark(res, 'STS-FED-0126');
       log.debug("Leaving FederationSlo.wsfedConfirmed(). Not confirmed.");
-      return this.refuse(res, record, 403, 'The sign-out was not confirmed',
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+                         'The sign-out was not confirmed',
         'A WS-Federation sign-out ends a session only when the person ' +
         'presses the button this service drew for it, in the browser it ' +
         'was drawn for. This request carries ' +
@@ -1797,7 +1821,8 @@ class FederationSlo {
       this.recordRefusedByRelationship(record, 'WS-Federation cleanup');
       errorCodes.mark(res, 'STS-FED-0123');
       log.debug("Leaving FederationSlo.wsfedConfirmed(). Not accepted.");
-      return this.refuse(res, record, 403, 'This relationship does not ' +
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+                         'This relationship does not ' +
                                            'accept a sign-out',
         'fedAcceptSignout is off on "' + record.fedId + '".');
     }
@@ -1817,7 +1842,7 @@ class FederationSlo {
     // drew it ended the session and spent its confirmation.
     const t = PageLocale.forPage({
       username: (session.user && session.user.username) || '' });
-    res.status(200).type('html').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('html').set('Cache-Control', 'no-store')
        .set('Content-Security-Policy',
             app.contentSecurityPolicy(ended.fanOut.policy))
        .send(this.page(t.text('handoff.federation.slo.title'),
@@ -1841,7 +1866,8 @@ class FederationSlo {
         context.id !== record.fedId) {
       errorCodes.mark(res, 'STS-FED-0134');
       log.debug("Leaving FederationSlo.endSessionReturned(). Unknown state.");
-      return this.refuse(res, record, 400, 'This service did not send you ' +
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                         'This service did not send you ' +
                                            'there',
         'The state "' + handle + '" is not one this service sent to the ' +
         'partner\'s end_session_endpoint, or it was already used or ' +
@@ -1851,7 +1877,7 @@ class FederationSlo {
     // In the person's language (#539). No language chooser: its `state` is
     // spent, so a GET drawing it again is refused.
     const t = PageLocale.forPage({ username: context.username || '' });
-    res.status(200).type('html').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('html').set('Cache-Control', 'no-store')
        .send(this.page(t.text('handoff.federation.slo.title'),
          '<h1>' + t.html('handoff.common.signedOut') + '</h1><p class="ok">' +
          t.html('handoff.federation.slo.sentBack',
@@ -1906,7 +1932,8 @@ class FederationSlo {
     if (record.fedProtocol !== 'oidc') {
       errorCodes.mark(res, 'STS-FED-0135');
       log.debug("Leaving FederationSlo.backchannelEndpoint(). Not OIDC.");
-      return this.refuseJson(res, record, 400, 'the relationship "' +
+      return this.refuseJson(res, record, HttpStatus.BAD_REQUEST,
+                             'the relationship "' +
         record.fedId + '" is ' + PROTOCOL_WORDS[record.fedProtocol] +
         ', and a Logout Token belongs to an OpenID Connect relationship');
     }
@@ -1923,7 +1950,8 @@ class FederationSlo {
         errorCodes.mark(res, opened.code);
         log.debug("Leaving FederationSlo.backchannelEndpoint(). " +
                   opened.code);
-        return this.refuseJson(res, record, 400, 'the encrypted ' +
+        return this.refuseJson(res, record, HttpStatus.BAD_REQUEST,
+                               'the encrypted ' +
                                'logout_token could not be read: ' +
                                opened.why);
       }
@@ -1932,7 +1960,8 @@ class FederationSlo {
         errorCodes.mark(res, 'STS-FED-0141');
         log.debug("Leaving FederationSlo.backchannelEndpoint(). Nothing " +
                   "signed inside.");
-        return this.refuseJson(res, record, 400, 'the encrypted ' +
+        return this.refuseJson(res, record, HttpStatus.BAD_REQUEST,
+                               'the encrypted ' +
                                'logout_token holds no signed JWT; a Logout ' +
                                'Token is signed, and then encrypted');
       }
@@ -1941,7 +1970,7 @@ class FederationSlo {
     if (!token || parts.length !== 3) {
       errorCodes.mark(res, 'STS-FED-0127');
       log.debug("Leaving FederationSlo.backchannelEndpoint(). No token.");
-      return this.refuseJson(res, record, 400, !token
+      return this.refuseJson(res, record, HttpStatus.BAD_REQUEST, !token
         ? 'the request carries no logout_token (section 2.5)'
         : 'the logout_token is not a signed JWT');
     }
@@ -1964,7 +1993,7 @@ class FederationSlo {
     if (!header || accepted.indexOf(typ) < 0) {
       errorCodes.mark(res, 'STS-FED-0129');
       log.debug("Leaving FederationSlo.backchannelEndpoint(). Wrong typ.");
-      return this.refuseJson(res, record, 400, header
+      return this.refuseJson(res, record, HttpStatus.BAD_REQUEST, header
         ? 'the token is typed "' + header.typ + '", which is not a Logout ' +
           'Token (section 2.4 types one logout+jwt)'
         : 'the token\'s header is not base64url JSON');
@@ -2026,7 +2055,8 @@ class FederationSlo {
     if (problem) {
       errorCodes.mark(res, 'STS-FED-0129');
       log.debug("Leaving FederationSlo.acceptLogoutToken(). " + problem);
-      return this.refuseJson(res, record, 400, 'the Logout Token is refused: ' +
+      return this.refuseJson(res, record, HttpStatus.BAD_REQUEST,
+                             'the Logout Token is refused: ' +
                                                problem);
     }
     const now = Date.now();
@@ -2036,7 +2066,8 @@ class FederationSlo {
         iat + this.freshnessMs() + skew < now) {
       errorCodes.mark(res, 'STS-FED-0119');
       log.debug("Leaving FederationSlo.acceptLogoutToken(). Stale.");
-      return this.refuseJson(res, record, 400, 'the Logout Token\'s iat is ' +
+      return this.refuseJson(res, record, HttpStatus.BAD_REQUEST,
+                             'the Logout Token\'s iat is ' +
         'missing, in the future, or older than a federation message lives ' +
         '(federation.requestTtlMin)');
     }
@@ -2044,7 +2075,8 @@ class FederationSlo {
       this.recordRefusedByRelationship(record, 'Back-Channel Logout');
       errorCodes.mark(res, 'STS-FED-0123');
       log.debug("Leaving FederationSlo.acceptLogoutToken(). Not accepted.");
-      return this.refuseJson(res, record, 400, 'this relying party does not ' +
+      return this.refuseJson(res, record, HttpStatus.BAD_REQUEST,
+                             'this relying party does not ' +
                                                'accept its partner\'s ' +
                                                'sign-out (fedAcceptSignout)');
     }
@@ -2056,7 +2088,8 @@ class FederationSlo {
                           expires).then(function (spent) {
       if (!spent.ok) {
         errorCodes.mark(res, spent.code);
-        return self.refuseJson(res, record, spent.status === 503 ? 503 : 400,
+        return self.refuseJson(res, record, spent
+          .status === HttpStatus.SERVICE_UNAVAILABLE ? 503 : 400,
                                spent.why);
       }
       const sid = claims.sid ? String(claims.sid) : '';
@@ -2098,7 +2131,7 @@ class FederationSlo {
             errorCodes.mark(res, 'STS-FED-0122');
           }
           // Section 2.8: 200, and no-store.
-          res.status(200).set('Cache-Control', 'no-store').end();
+          res.status(HttpStatus.OK).set('Cache-Control', 'no-store').end();
           return undefined;
         });
     });
@@ -2130,7 +2163,8 @@ class FederationSlo {
     if (record.fedProtocol !== 'oidc') {
       errorCodes.mark(res, 'STS-FED-0135');
       log.debug("Leaving FederationSlo.frontchannelEndpoint(). Not OIDC.");
-      return this.refuse(res, record, 400, 'That relationship is not OpenID ' +
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                         'That relationship is not OpenID ' +
                                            'Connect',
         'Front-Channel Logout belongs to an OpenID Connect relationship, and ' +
         '"' + record.fedId + '" is ' + PROTOCOL_WORDS[record.fedProtocol] +
@@ -2142,7 +2176,8 @@ class FederationSlo {
       errorCodes.mark(res, 'STS-FED-0130');
       log.debug("Leaving FederationSlo.frontchannelEndpoint(). No iss/sid.");
       framed('', {});
-      return this.refuse(res, record, 400, 'The request does not name the ' +
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                         'The request does not name the ' +
                                            'partner\'s session',
         !iss || !sid
           ? 'A front-channel logout here needs iss and sid (register this ' +
@@ -2157,7 +2192,8 @@ class FederationSlo {
       errorCodes.mark(res, 'STS-FED-0123');
       framed('', {});
       log.debug("Leaving FederationSlo.frontchannelEndpoint(). Not accepted.");
-      return this.refuse(res, record, 403, 'This relationship does not ' +
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+                         'This relationship does not ' +
                                            'accept a sign-out',
         'fedAcceptSignout is off on "' + record.fedId + '".');
     }
@@ -2174,7 +2210,8 @@ class FederationSlo {
       errorCodes.mark(res, 'STS-AUTHN-0338');
       log.debug("Leaving FederationSlo.frontchannelEndpoint(). Unread.");
       framed('', {});
-      return this.refuse(res, record, 503, 'The sessions could not be read',
+      return this.refuse(res, record, HttpStatus.SERVICE_UNAVAILABLE,
+                         'The sessions could not be read',
         'A failed read of the session index is not a sign-out that matched ' +
         'nothing.');
     }
@@ -2211,7 +2248,7 @@ class FederationSlo {
                '</p>';
       }
       const partner = record.fedName || record.fedId;
-      res.status(200).type('html')
+      res.status(HttpStatus.OK).type('html')
          .send(framed(self.page(t.text('handoff.federation.slo.title'),
            body + '<p class="note">' +
            t.html('handoff.federation.slo.frontchannelNote',

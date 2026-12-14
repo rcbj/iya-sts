@@ -46,6 +46,7 @@ const path = require("path");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const K = require("./enroll_clients_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -196,7 +197,7 @@ async function test() {
   const portalUrl = fresh.plainScepUrl;
   C.check("/portal/certificates makes a challenge and names the " +
           "plain-HTTP URL", function () {
-    assert.strictEqual(made.status, 200,
+    assert.strictEqual(made.status, HttpStatus.OK,
                        String(made.text || "").slice(0, 400));
     assert.ok(challenge, "no challenge on the page");
     assert.strictEqual(portalUrl, url);

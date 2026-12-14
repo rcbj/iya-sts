@@ -41,6 +41,7 @@ const childProcess = require('child_process');
 // exceptions the code style asks for.
 const log = require('bunyan').createLogger({ name: 'spiffe_attestors_cloud',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -268,20 +269,22 @@ async function childMain(packageRoot) {
       calls.push('GET ' + url + (options && options.signedArtifact
                                    ? ' (signed)' : ''));
       if (/pkiops/.test(url)) {
-        return { ok: true, status: 200, body: Buffer.from(azInt.der),
+        return { ok: true, status: HttpStatus.OK, body: Buffer.from(azInt.der),
                  headers: {} };
       }
       if (/openid-configuration/.test(url)) {
-        return { ok: true, status: 200, headers: {}, body: Buffer.from(
+        return { ok: true, status: HttpStatus.OK, headers: {}, body: Buffer
+          .from(
           JSON.stringify({ issuer: 'https://sts.windows.net/' + tenantId +
                                    '/' })) };
       }
       if (/googleapis|gcp-certs/.test(url)) {
-        return { ok: true, status: 200, headers: { expires: new Date(
+        return { ok: true, status: HttpStatus.OK, headers: { expires: new Date(
           Date.now() + 3600 * 1000).toUTCString() }, body: Buffer.from(
           JSON.stringify({ 'kid-1': googleCert.pem })) };
       }
-      return { ok: false, status: 404, why: 'not found', body: Buffer.alloc(0),
+      return { ok: false, status: HttpStatus.NOT_FOUND, why: 'not found', body:
+        Buffer.alloc(0),
                headers: {} };
     }
   };
@@ -410,7 +413,7 @@ async function childMain(packageRoot) {
         res.end(JSON.stringify({ metadata: { uid: 'node-uid-a',
           labels: { zone: 'z1', other: 'o' } } }));
       } else {
-        res.statusCode = 404;
+        res.statusCode = HttpStatus.NOT_FOUND;
         res.end('{}');
       }
     });

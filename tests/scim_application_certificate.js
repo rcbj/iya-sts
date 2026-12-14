@@ -54,6 +54,7 @@ const path = require('path');
 const log = require('bunyan').createLogger({
   name: 'scim_application_certificate',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -221,20 +222,24 @@ function childMain() {
 
     // --- 1. both declared ---------------------------------------------------
     let r = await read(rw);
-    note(r.status === 200, '1a. an application declaring scim:read reads ' +
+    note(r.status === HttpStatus.OK,
+         '1a. an application declaring scim:read reads ' +
          'with its certificate', short(r));
     r = await write(rw);
-    note(r.status === 201, '1b. and declaring scim:write, writes',
+    note(r.status === HttpStatus.CREATED,
+         '1b. and declaring scim:write, writes',
          short(r));
 
     // --- 2. read only -------------------------------------------------------
     r = await read(ro);
-    note(r.status === 200, '2a. an application declaring only scim:read ' +
+    note(r.status === HttpStatus.OK,
+         '2a. an application declaring only scim:read ' +
          'reads', short(r));
     r = await raises('STS-SCIM-0083', function () {
       return write(ro);
     });
-    note(r.status === 403 && r.coded, '2b. and a write is 403, ' +
+    note(r.status === HttpStatus.FORBIDDEN && r.coded,
+         '2b. and a write is 403, ' +
          'STS-SCIM-0083', short(r));
     note(r.json && Array.isArray(r.json.schemas) &&
          r.json.schemas.indexOf(
@@ -247,7 +252,8 @@ function childMain() {
     r = await raises('STS-SCIM-0083', function () {
       return read(none);
     });
-    note(r.status === 403 && r.coded, '3. an application declaring neither ' +
+    note(r.status === HttpStatus.FORBIDDEN && r.coded,
+         '3. an application declaring neither ' +
          'is refused a read, STS-SCIM-0083', short(r));
 
     // --- 4. withdrawn -------------------------------------------------------
@@ -258,18 +264,22 @@ function childMain() {
     r = await raises('STS-SCIM-0083', function () {
       return write(rw);
     });
-    note(r.status === 403 && r.coded, '4a. withdrawing the declaration cuts ' +
+    note(r.status === HttpStatus.FORBIDDEN && r.coded,
+         '4a. withdrawing the declaration cuts ' +
          'the same certificate off at once, STS-SCIM-0083', short(r));
     r = await read(rw);
-    note(r.status === 200, '4b. while what it still declares still works',
+    note(r.status === HttpStatus.OK,
+         '4b. while what it still declares still works',
          short(r));
 
     // --- 5. a person --------------------------------------------------------
     r = await read(person);
-    note(r.status === 200, '5a. a person\'s certificate reads, as it did',
+    note(r.status === HttpStatus.OK,
+         '5a. a person\'s certificate reads, as it did',
          short(r));
     r = await write(person);
-    note(r.status === 201, '5b. and writes, with no declaration anywhere',
+    note(r.status === HttpStatus.CREATED,
+         '5b. and writes, with no declaration anywhere',
          short(r));
 
     // --- 6. another realm ---------------------------------------------------
@@ -287,25 +297,29 @@ function childMain() {
          'an identifier this realm knows',
          JSON.stringify(foreignMade.errors || []));
     r = await read(tlsOf(foreignMade));
-    note(r.status === 401, '6. an application certificate another realm ' +
+    note(r.status === HttpStatus.UNAUTHORIZED,
+         '6. an application certificate another realm ' +
          'issued is not a credential here, whatever its identifier declares ' +
          'here', short(r));
 
     // --- 7. revoked ---------------------------------------------------------
     r = await read(rev);
-    note(r.status === 200, 'setup: the certificate to be revoked reads ' +
+    note(r.status === HttpStatus.OK,
+         'setup: the certificate to be revoked reads ' +
          'first', short(r));
     const revoked = tlsClient.revoke('', 'scimcertrev', rev.serialHex,
                                      'keyCompromise', 'application');
     note(!!(revoked && revoked.ok), 'setup: revoked',
          JSON.stringify(revoked));
     r = await read(rev);
-    note(r.status === 401, '7. a revoked application certificate is not a ' +
+    note(r.status === HttpStatus.UNAUTHORIZED,
+         '7. a revoked application certificate is not a ' +
          'credential', short(r));
 
     // --- 8. nothing ---------------------------------------------------------
     r = await read(null);
-    note(r.status === 401, '8. with no certificate, 401', short(r));
+    note(r.status === HttpStatus.UNAUTHORIZED, '8. with no certificate, 401',
+         short(r));
 
     // --- 9. the description -------------------------------------------------
     const described = await api('/scim');

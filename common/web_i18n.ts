@@ -49,6 +49,7 @@
 
 import WebLocale = require('./web_locale');
 import webMessages = require('./web_messages');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -175,7 +176,7 @@ class WebI18n {
     try {
       const res = await this.env.fetch(this.page.url(path),
         { headers: { 'Accept': 'application/json' } });
-      if (!res || res.status !== 200) {
+      if (!res || res.status !== HttpStatus.OK) {
         return null;
       }
       return await res.json();
@@ -311,7 +312,8 @@ class WebI18n {
         body: new URLSearchParams({ lang: lang,
           'return': WebLocale.safeReturn(returnTo) }).toString() });
       ok = !!res && (res.type === 'opaqueredirect' ||
-                     (res.status >= 200 && res.status < 400));
+                     (res.status >= HttpStatus.OK && res
+                       .status < HttpStatus.BAD_REQUEST));
     } catch (e) {
       // Not sent: the page stays in the language it is in.
       ok = false;

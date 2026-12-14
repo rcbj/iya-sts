@@ -53,6 +53,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({
   name: 'federation_provisioning', level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -180,7 +181,8 @@ function childMain() {
         // default), where the name is fixed and development checks no
         // password. A static surface over `/authn-api` since #571: signed
         // in as its page does, and its answer followed with a GET.
-        if (r.status >= 300 && r.status < 400 &&
+        if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST &&
             /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(at)) {
           const sent = await authnScreen.submit({ port: port, jar: jar,
             at: new URL(at, base).pathname + new URL(at, base).search,
@@ -201,7 +203,8 @@ function childMain() {
           r = await request('GET', onward.location);
           continue;
         }
-        if (r.status >= 300 && r.status < 400 && at) {
+        if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST && at) {
           r = await request('GET', at);
           continue;
         }
@@ -287,7 +290,7 @@ function childMain() {
     const dynOld = await inSp(function () {
       return entryOf(REL + '~fp-dyn');
     });
-    note(r.status === 200 && dyn && !dynOld,
+    note(r.status === HttpStatus.OK && dyn && !dynOld,
          '1a. DYNAMIC: a person nobody provisioned signs in through the ' +
          'partner, and the service provider CREATES their entry — ' +
          dynName + ' since #358',
@@ -322,7 +325,8 @@ function childMain() {
       return event.errorCode === 'STS-AUTHN-0180' ||
              event.errorCode === 'STS-FED-0090';
     }).map(function (event) { return event.errorCode; });
-    note(r.status === 403 && /not been provisioned/.test(r.text) && !absent,
+    note(r.status === HttpStatus.FORBIDDEN && /not been provisioned/.test(r
+      .text) && !absent,
          '2a. PRE-PROVISIONED ONLY: a sign-in for somebody with no entry is ' +
          'REFUSED 403 "has not been provisioned", and nothing is created',
          r.status + ' ' + r.text.replace(/\s+/g, ' ').slice(0, 240));
@@ -344,13 +348,13 @@ function childMain() {
         schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
         userName: 'fp-pre', emails: [{ value: 'pre@scim.example',
                                        primary: true }] } });
-    note(provisioned.status === 201 && provisioned.json.id,
+    note(provisioned.status === HttpStatus.CREATED && provisioned.json.id,
          '3a. a person is PRE-PROVISIONED through SCIM in the service ' +
          'provider\'s realm', provisioned.status + ' ' +
          provisioned.text.slice(0, 200));
     r = await federatedSignIn('fp-pre');
     const pre = await inSp(function () { return entryOf('fp-pre'); });
-    note(r.status === 200 && pre &&
+    note(r.status === HttpStatus.OK && pre &&
          attr(pre, 'entryUUID')[0] === provisioned.json.id,
          '3b. with provisioning OFF, their federated sign-in SUCCEEDS onto ' +
          'the SCIM-created entry — the same entryUUID SCIM returned as its id',
@@ -379,7 +383,8 @@ function childMain() {
                                         primary: true }] } });
     r = await federatedSignIn('fp-keep');
     const keep = await inSp(function () { return entryOf('fp-keep'); });
-    note(kept.status === 201 && r.status === 200 && keep &&
+    note(kept.status === HttpStatus.CREATED && r.status === HttpStatus.OK &&
+         keep &&
          JSON.stringify(attr(keep, 'mail')) === '["keep@scim.example"]',
          '5a. REFRESH OFF: a pre-provisioned person signs in and their ' +
          'directory mail is LEFT as SCIM wrote it',
@@ -393,7 +398,8 @@ function childMain() {
     const fresh = await inSp(function () {
       return entryOf(NEW_NOUPDATE);
     });
-    note(r.status === 200 && fresh && /@/.test(attr(fresh, 'mail')[0] || ''),
+    note(r.status === HttpStatus.OK && fresh && /@/.test(attr(fresh,
+      'mail')[0] || ''),
          '5c. REFRESH OFF with provisioning ON: an entry the sign-in CREATES ' +
          'still takes the partner\'s attributes — "off" is about returning ' +
          'people', fresh && JSON.stringify(attr(fresh, 'mail')));
@@ -406,7 +412,7 @@ function childMain() {
     const again = await inSp(function () {
       return entryOf(NEW_NOUPDATE);
     });
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          JSON.stringify(attr(again, 'mail')) === '["edited@directory.example"]',
          '5d. and on that person\'s NEXT sign-in an edit made in the ' +
          'directory survives', again && JSON.stringify(attr(again, 'mail')));
@@ -420,7 +426,7 @@ function childMain() {
     const refreshed = await inSp(function () {
       return entryOf(NEW_NOUPDATE);
     });
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          (attr(refreshed, 'mail')[0] || '') !== 'edited@directory.example',
          '6a. and with REFRESH back ON the next sign-in overwrites it again',
          refreshed && JSON.stringify(attr(refreshed, 'mail')));
@@ -454,7 +460,8 @@ function childMain() {
     const recorded = await inSp(function () {
       return entryOf('fp-nocreate');
     });
-    note(off.status === 201 && r.status === 200 && recorded &&
+    note(off.status === HttpStatus.CREATED && r.status === HttpStatus.OK &&
+         recorded &&
          attr(recorded, 'federationRelationship').indexOf(REL) >= 0,
          '7a. CREATION OFF: a provisioned person signs in and the entry ' +
          'records the relationship it came through',
@@ -481,7 +488,7 @@ function childMain() {
     // THE RELATIONSHIP'S SWITCH WINS (rcbj, 2026-09-30): fedAutocreateUsers
     // is on here, so the newcomer is created although the realm's
     // ldap.autocreateUsers is off. Section 2 holds the switch off refusing.
-    note(r.status === 200 && !!nobody && !nobodyOld,
+    note(r.status === HttpStatus.OK && !!nobody && !nobodyOld,
          '7c. and somebody nobody provisioned is CREATED, because the ' +
          'relationship\'s fedAutocreateUsers overrides the realm setting',
          r.status + ' ' + nobodyName + ' old=' + !!nobodyOld);
@@ -551,8 +558,10 @@ function childMain() {
       return one.status + ' next=' + (one.next || '') + ' loc=' + loc +
         ' ' + String(one.text || '').replace(/\s+/g, ' ').slice(0, 140);
     }
-    note(firstGroups.status === 200 && planted.engineers && planted.write &&
-         spWrite.ok && r.status === 200 && cns.indexOf('engineers') >= 0 &&
+    note(firstGroups.status === HttpStatus.OK && planted.engineers && planted
+      .write &&
+         spWrite.ok && r.status === HttpStatus.OK && cns
+           .indexOf('engineers') >= 0 &&
          cns.indexOf('admin-write') < 0 && mark.indexOf(REL) >= 0 &&
          ignored.length >= 1,
          '8. fedProvisionGroups joins a new group from the token and ' +
@@ -600,7 +609,7 @@ function childMain() {
       });
       await new Promise(function (r) { setTimeout(r, 100); });
     }
-    note(photoSignIn.status === 200 &&
+    note(photoSignIn.status === HttpStatus.OK &&
          copiedTo.indexOf('/realm/' + SP + '/web/photo/') > 0,
          '9. a partner\'s picture is copied after a real federated sign-in, ' +
          'and the entry names this realm\'s copy',

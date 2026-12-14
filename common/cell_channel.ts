@@ -75,6 +75,8 @@ import stsCrypto = require('./crypto');
 // The names a leaf gives its holder, defined once (#1827).
 import SubjectUrn = require('./subject_urn');
 import CloudMetadata = require('./cloud_metadata');
+import HttpStatus = require('./http_status');
+import ResponseHandler = require('./response_handler');
 
 const log = bunyan.createLogger({ name: 'sts-cell-channel' });
 
@@ -654,10 +656,13 @@ class CellChannel {
   // -------------------------------------------------------------------------
   private handle(app: any, req: any, res: any): void {
     log.debug("Entering CellChannel.handle().");
+    // A refusal written here never reaches the app. A relayed request is
+    // bound again there, which does nothing.
+    ResponseHandler.bind(req, res);
     const peer = this.peerCellOf(req.socket, '');
     if (!peer) {
       errorCodes.mark(res, 'STS-CELL-0032');
-      res.writeHead(403, { 'content-type': 'text/plain' });
+      res.writeHead(HttpStatus.FORBIDDEN, { 'content-type': 'text/plain' });
       res.end('not a cell of this service\n');
       log.debug("Leaving CellChannel.handle(). Refused.");
       return;
@@ -672,7 +677,7 @@ class CellChannel {
     if (String(req.headers[H_FROM] || '') !== peer ||
         Number(req.headers[H_HOPS] || 0) !== 1) {
       errorCodes.mark(res, 'STS-CELL-0034');
-      res.writeHead(400, { 'content-type': 'text/plain' });
+      res.writeHead(HttpStatus.BAD_REQUEST, { 'content-type': 'text/plain' });
       res.end('a relayed request must carry its sending cell and one hop\n');
       log.debug("Leaving CellChannel.handle(). Malformed relay.");
       return;
@@ -1044,7 +1049,7 @@ class CellChannel {
                       ((e && e.message) || e));
             parsed = { error: 'an answer that is not JSON' };
           }
-          if (response.statusCode !== 200) {
+          if (response.statusCode !== HttpStatus.OK) {
             self.counters.failures += 1;
             reject(new Error(errorCodes.tag('STS-CELL-0036') + 'cells: "' +
                              name + '" at cell "' + cellId + '" answered ' +
@@ -1086,7 +1091,7 @@ class CellChannel {
       // ONE HOP — see the header. The caller should never reach here with a
       // relayed request; this is the backstop.
       errorCodes.mark(res, 'STS-CELL-0034');
-      res.status(508).type('text/plain')
+      res.status(HttpStatus.LOOP_DETECTED).type('text/plain')
         .send('this request was already relayed once\n');
       log.debug("Leaving CellChannel.relay(). Already relayed.");
       return Promise.resolve();
@@ -1194,7 +1199,8 @@ class CellChannel {
                 'fail-closed (cells.homeUnreachable).');
       if (!res.headersSent) {
         errorCodes.mark(res, 'STS-CELL-0030');
-        res.status(503).set('retry-after', '30').type('text/plain')
+        res.status(HttpStatus.SERVICE_UNAVAILABLE).set('retry-after', '30')
+          .type('text/plain')
           .send('This service cannot reach the region that holds this ' +
                 'request just now. Please try again shortly.\n');
       }

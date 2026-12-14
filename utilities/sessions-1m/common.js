@@ -11,6 +11,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { execFileSync } = require("child_process");
+const HttpStatus = require('../../common/http_status');
 
 const HERE = __dirname;
 const PARENT = path.join(HERE, "..");
@@ -152,7 +153,7 @@ async function api(method, p, body, timeoutMs) {
 // Every setting the service reports, flattened to key -> row.
 async function readSettings() {
   const r = await api("GET", "/config");
-  if (r.status !== 200 || !r.json) {
+  if (r.status !== HttpStatus.OK || !r.json) {
     throw new Error("GET /admin-api/config answered " + r.status);
   }
   const rows = {};
@@ -168,7 +169,7 @@ async function readSettings() {
 
 async function setSetting(key, value) {
   const r = await api("POST", "/config/set", { key, value: String(value) });
-  if (r.status !== 200) {
+  if (r.status !== HttpStatus.OK) {
     throw new Error("setting " + key + " answered " + r.status + " " +
                     r.text.slice(0, 300));
   }
@@ -176,7 +177,7 @@ async function setSetting(key, value) {
 
 async function resetSetting(key) {
   const r = await api("POST", "/config/reset", { key });
-  if (r.status !== 200) {
+  if (r.status !== HttpStatus.OK) {
     throw new Error("resetting " + key + " answered " + r.status + " " +
                     r.text.slice(0, 300));
   }

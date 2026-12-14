@@ -51,6 +51,7 @@
 
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_xacml_pap");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -77,7 +78,7 @@ async function editor(name) {
   log.debug("Entering editor(). " + name);
   const r = await K.send(api("/xacml/editor?policy=" +
                              encodeURIComponent(name)));
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   log.debug("Leaving editor().");
   return r.json;
 }
@@ -93,7 +94,7 @@ function rulesOf(view) {
 function refused(r) {
   log.debug("Entering refused().");
   log.debug("Leaving refused().");
-  return r.status >= 400 || (r.json && r.json.ok === false);
+  return r.status >= HttpStatus.BAD_REQUEST || (r.json && r.json.ok === false);
 }
 
 function whyOf(r) {
@@ -135,7 +136,7 @@ async function templates() {
   for (const id of catalogue) {
     const name = "pap-t-" + id;
     const r = await act("create-from-template", { template: id, name: name });
-    if (r.status !== 200 || !r.json || r.json.ok === false) {
+    if (r.status !== HttpStatus.OK || !r.json || r.json.ok === false) {
       failed.push(id + ": " + K.shown(r));
       continue;
     }
@@ -263,7 +264,7 @@ async function edits() {
     path: "", functionId: F1 + "string-equal" });
   check("E5. an expression edit at the document root is refused, not a " +
         "crash (#1356)", function () {
-    assert.ok(refused(root) && root.status < 500 &&
+    assert.ok(refused(root) && root.status < HttpStatus.INTERNAL_SERVER_ERROR &&
               /is the policy itself/.test(whyOf(root)), K.shown(root));
   });
   const match = "rules.0.target.anyOf.0.allOf.0.matches.0";
@@ -378,7 +379,7 @@ async function ownPaths() {
     for (const a of actions) {
       const r = await act(a[0], Object.assign({ policy: "pap-t-rbac",
                                                 path: one }, a[1]));
-      if (!refused(r) || r.status >= 500) {
+      if (!refused(r) || r.status >= HttpStatus.INTERNAL_SERVER_ERROR) {
         accepted.push(a[0] + " at " + one + ": " + K.shown(r));
       }
     }
@@ -393,7 +394,7 @@ async function ownPaths() {
   check("O2. and the API still answers, nothing inheriting a member: the " +
         "repository lists, the root path still takes a rule, and neither " +
         "STS-API-0140 nor STS-API-0139 was recorded", function () {
-    assert.strictEqual(listed.status, 200, K.shown(listed));
+    assert.strictEqual(listed.status, HttpStatus.OK, K.shown(listed));
     assert.ok(!refused(own), K.shown(own));
   });
   const a0140 = await K.codeCount(realm, "STS-API-0140");

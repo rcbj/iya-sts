@@ -38,6 +38,7 @@ const nodeCrypto = require('crypto');
 
 const log = require('bunyan').createLogger({ name: 'saml_signing_kit',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../../common/http_status');
 
 const DS = 'http://www.w3.org/2000/09/xmldsig#';
 const MORE = 'http://www.w3.org/2001/04/xmldsig-more#';
@@ -261,7 +262,7 @@ function fakeReq(method, path, query, rawQuery, body, extra) {
 
 function fakeRes() {
   log.debug("Entering fakeRes().");
-  const res = { statusCode: 200, headers: {}, body: '', location: '',
+  const res = { statusCode: HttpStatus.OK, headers: {}, body: '', location: '',
                 headersSent: false };
   let settle = null;
   res.done = new Promise(function (resolve) {

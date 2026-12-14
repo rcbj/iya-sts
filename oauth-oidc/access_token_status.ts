@@ -117,6 +117,7 @@ import cacheRegistry = require('../common/cache_registry');
 import InstanceSlot = require('../common/instance_slot');
 import clusterClaims = require('../cluster/cluster_claims');
 import codec = require('../oid4vc/vc_status_codec');
+import HttpStatus = require('../common/http_status');
 
 type RouteApp = typeof app;
 
@@ -1913,7 +1914,8 @@ class AccessTokenStatus {
               ((e && (e.stack || e.message)) || e));
     if (!res.headersSent) {
       errorCodes.mark(res, 'STS-OAUTH-0818');
-      res.status(500).type('text/plain').send('The access-token status ' +
+      res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('text/plain')
+        .send('The access-token status ' +
                                               'list could not be built.\n');
     }
     log.debug("Leaving AccessTokenStatus.failed().");
@@ -1926,7 +1928,8 @@ class AccessTokenStatus {
     log.debug("Entering AccessTokenStatus.historical().");
     if (req.query && req.query.time !== undefined) {
       errorCodes.mark(res, 'STS-OAUTH-0819');
-      res.status(501).type('text/plain').send('This authorization server ' +
+      res.status(HttpStatus.NOT_IMPLEMENTED).type('text/plain')
+        .send('This authorization server ' +
         'keeps no historical access-token status lists ' +
         '(draft-ietf-oauth-status-list section 8.4).\n');
       log.debug("Leaving AccessTokenStatus.historical(). Refused.");
@@ -1961,7 +1964,7 @@ class AccessTokenStatus {
          accept.indexOf(CWT_TYPE) < accept.indexOf(JWT_TYPE));
       const work: Promise<any> = cwt ? self.listCwt(req) : self.listJwt(req);
       work.then(function (token: any) {
-        res.status(200).set('Content-Type', cwt ? CWT_TYPE : JWT_TYPE)
+        res.status(HttpStatus.OK).set('Content-Type', cwt ? CWT_TYPE : JWT_TYPE)
           .set('Cache-Control', 'max-age=' + self.ttlSeconds())
           .set('Vary', 'Accept')
           .send(token);
@@ -1974,7 +1977,7 @@ class AccessTokenStatus {
     });
     app.get(AGGREGATION_PATH, function (req, res) {
       log.debug('Entering GET ' + AGGREGATION_PATH + '.');
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
         .set('Cache-Control', 'max-age=' + self.ttlSeconds())
         .send(JSON.stringify({
           status_lists: [self.listUri(baseUrlOf(req))] }));

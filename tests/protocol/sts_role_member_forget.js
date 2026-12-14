@@ -49,6 +49,7 @@
 const assert = require("assert");
 const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -116,7 +117,7 @@ async function ok(path, payload, what) {
   const r = await send(api + path, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + path + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -142,7 +143,7 @@ function app(identifier) {
 async function members(role) {
   log.debug("Entering members().");
   const r = await send(api + "/roles?role=" + encodeURIComponent(role));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   const row = r.body.role || {};
   log.debug("Leaving members().");
   return { users: row.users || [], groups: row.groups || [],
@@ -154,7 +155,7 @@ async function listedBy(group) {
   log.debug("Entering listedBy().");
   const r = await send(api + "/groups?group=" +
                        encodeURIComponent("cn=" + group + "," + GROUPS));
-  assert.ok(r.status === 200 && r.body.found, r.raw.slice(0, 300));
+  assert.ok(r.status === HttpStatus.OK && r.body.found, r.raw.slice(0, 300));
   log.debug("Leaving listedBy().");
   return ((r.body.group.attributes || {}).member || []).map(function (dn) {
     return String(dn).toLowerCase();
@@ -384,7 +385,7 @@ async function test() {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id: REALM, domain: DOMAIN,
                            name: "Role member forget " + STAMP }) });
-  assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   await ok("/users/create", person("rmf-binder"), "a binder");
   await applications();
   await peopleAndGroups();

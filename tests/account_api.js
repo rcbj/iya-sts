@@ -42,6 +42,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'account_api',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -96,7 +97,7 @@ function childMain() {
     // --- 1. the table ------------------------------------------------------
     const index = await signin.nobody(base, 'GET', '/account-api');
     const ops = (index.json && index.json.operations) || [];
-    note(index.status === 200 && ops.length > 40,
+    note(index.status === HttpStatus.OK && ops.length > 40,
          '1a. GET /account-api, with no token, lists the operations',
          brief(index));
     const ids = ops.map(function (op) { return op.operationId; });
@@ -107,7 +108,7 @@ function childMain() {
     Object.keys((doc.json && doc.json.paths) || {}).forEach(function (p) {
       documented += Object.keys(doc.json.paths[p]).length;
     });
-    note(doc.status === 200 && documented === ops.length,
+    note(doc.status === HttpStatus.OK && documented === ops.length,
          '1c. the OpenAPI document, public, documents exactly the table\'s ' +
          'operations', doc.status + ' ' + documented + ' vs ' + ops.length);
     const mirrored = {};
@@ -130,7 +131,7 @@ function childMain() {
 
     // --- 2. every page draws -----------------------------------------------
     const me = await mallory.api('GET', '/account-api/me');
-    note(me.status === 200 && me.json && me.json.user &&
+    note(me.status === HttpStatus.OK && me.json && me.json.user &&
          me.json.user.username === MALLORY,
          '2a. GET /account-api/me names the token\'s person', brief(me));
     const t = table.messages.WebTranslator.fromData(me.json.locale);
@@ -150,7 +151,7 @@ function childMain() {
         html = '';
         unresolved.push(page.path + ' threw ' + e.message);
       }
-      if (r.status !== 200 || !html) {
+      if (r.status !== HttpStatus.OK || !html) {
         unresolved.push(page.path + ' ' + r.status);
       }
       const keys = html.match(/\bportal[A-Za-z]*\.[a-z][A-Za-z]*\.[A-Za-z.]+/g);
@@ -240,21 +241,21 @@ function childMain() {
 
     // --- 3. the gate ---------------------------------------------------------
     const bare = await fetch(base + '/account-api/me');
-    note(bare.status === 401 &&
+    note(bare.status === HttpStatus.UNAUTHORIZED &&
          /^DPoP /.test(String(bare.headers.get('www-authenticate') || '')),
          '3a. no token: 401 with a DPoP challenge', bare.status);
     const asBearer = await fetch(base + '/account-api/me', { headers: {
       authorization: 'Bearer ' + mallory.token } });
-    note(asBearer.status === 401,
+    note(asBearer.status === HttpStatus.UNAUTHORIZED,
          '3b. the DPoP-bound token presented as Bearer is refused',
          asBearer.status);
     const noProof = await fetch(base + '/account-api/me', { headers: {
       authorization: 'DPoP ' + mallory.token } });
-    note(noProof.status === 401,
+    note(noProof.status === HttpStatus.UNAUTHORIZED,
          '3c. the token with no proof is refused', noProof.status);
     const forged = await fetch(base + '/account-api/me', { headers: {
       authorization: 'DPoP eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.' } });
-    note(forged.status === 401,
+    note(forged.status === HttpStatus.UNAUTHORIZED,
          '3d. a token this realm did not sign is refused', forged.status);
     note(['STS-ACCOUNT-0001', 'STS-ACCOUNT-0002', 'STS-ACCOUNT-0010']
            .every(function (code) { return errorCodes.isKnown(code); }),
@@ -263,7 +264,7 @@ function childMain() {
     // --- 4. the person is the token's ---------------------------------------
     const stolen = await mallory.act('/portal/remove-key',
       { credentialId: 'aa-alice-key-' + stamp });
-    note(stolen.status >= 400 &&
+    note(stolen.status >= HttpStatus.BAD_REQUEST &&
          credentials.keysOf(ALICE).length === 1,
          '4. MALLORY CANNOT REMOVE ALICE\'S PASSKEY by naming its id: the ' +
          'account is the token\'s, and the id is looked up among his own',
@@ -285,7 +286,7 @@ function childMain() {
     const extra = await mallory.api('POST', '/account-api/language',
                                     { lang: 'fr', bogus: 'x' });
     await readLocale();
-    note(extra.status === 400 &&
+    note(extra.status === HttpStatus.BAD_REQUEST &&
          /bogus\W+is not a field/.test(JSON.stringify(extra.json)) &&
          JSON.stringify(langOf() || null) === before,
          '6a. a body field the operation does not take is refused 400, and ' +
@@ -293,7 +294,7 @@ function childMain() {
     const plain = await mallory.api('POST', '/account-api/language',
                                     { lang: 'fr' });
     await readLocale();
-    note(plain.status === 200 &&
+    note(plain.status === HttpStatus.OK &&
          JSON.stringify(langOf() || null) !== before,
          '6b. the same body without it is accepted, and changes the language',
          brief(plain));
@@ -302,20 +303,20 @@ function childMain() {
     const notJson = await fetch(base + '/account-api/forgot-password', {
       method: 'POST', headers: { 'content-type': 'text/plain; x=json' },
       body: JSON.stringify({ account: MALLORY }) });
-    note(notJson.status === 415,
+    note(notJson.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE,
          '6c. text/plain; x=json is refused 415 at an operation that takes ' +
          'no token', notJson.status);
     const asForm = await fetch(base + '/account-api/forgot-password', {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: 'account=' + encodeURIComponent(MALLORY) });
-    note(asForm.status === 415,
+    note(asForm.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE,
          '6d. a form-encoded body is refused 415', asForm.status);
     const exact = await fetch(base + '/account-api/forgot-password', {
       method: 'POST',
       headers: { 'content-type': 'application/json; charset=utf-8' },
       body: JSON.stringify({ account: MALLORY }) });
-    note(exact.status !== 415,
+    note(exact.status !== HttpStatus.UNSUPPORTED_MEDIA_TYPE,
          '6e. application/json with a parameter is accepted as JSON',
          exact.status);
 

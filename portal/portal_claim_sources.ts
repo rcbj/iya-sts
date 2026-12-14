@@ -60,6 +60,7 @@ import ModelZod = require('../common/model_zod');
 // `helpers`, `config` and `leaving_notice` at load, none of which requires
 // this module.
 import RedirectNotice = require('../common/redirect_notice');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -327,7 +328,7 @@ class PortalClaimSources {
   back(req: Json, res: Json, name: string, text: string): void {
     const { log, baseUrlOf } = this.deps;
     log.debug("Entering PortalClaimSources.back(). " + name);
-    res.status(303).set('Cache-Control', 'no-store')
+    res.status(HttpStatus.SEE_OTHER).set('Cache-Control', 'no-store')
        .set('Location', baseUrlOf(req) + PATH + '?' + name + '=' +
             encodeURIComponent(String(text).slice(0, name === 'done'
                                                   ? 200 : 400))).end();

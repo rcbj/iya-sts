@@ -63,6 +63,7 @@ const errorCodes = require('../common/error_codes');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'error_codes',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -556,7 +557,8 @@ function checkOffTheWire(t) {
         });
       }
       get('/probe').then(function (probe) {
-        t.equal(probe.status, 400, 'the refusal keeps its own status');
+        t.equal(probe.status, HttpStatus.BAD_REQUEST,
+                'the refusal keeps its own status');
         t.check(probe.body === JSON.stringify({ error: 'invalid_request',
                                                 error_description: 'a probe ' +
                                                     'refusal' }),

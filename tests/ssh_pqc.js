@@ -18,6 +18,7 @@
 
 const log = require('bunyan').createLogger({ name: 'ssh_pqc',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function run(t) {
   log.debug("Entering run().");
@@ -166,20 +167,21 @@ async function publication(t) {
           '20. without the parameter the line is the classical one alone');
   const pq = fakeResponse();
   await service.sshUserCaFor(pq, 'acme', 'ssh-mldsa-65');
-  t.check(pq.statusCode === 200 && pq.body === 'ssh-mldsa-65 AAAApq\n' &&
+  t.check(pq.statusCode === HttpStatus.OK && pq
+    .body === 'ssh-mldsa-65 AAAApq\n' &&
           pq.headers['cache-control'] === 'no-store',
           '21. algorithm=ssh-mldsa-65 answers the ML-DSA line, no-store',
           pq.statusCode + ' ' + pq.body);
   const other = fakeResponse();
   await service.sshUserCaFor(other, 'acme', 'ssh-rsa');
-  t.check(other.statusCode === 400 &&
+  t.check(other.statusCode === HttpStatus.BAD_REQUEST &&
           codes.codeOf(other) === 'STS-PKI-0298',
           '22. another algorithm is refused 400 (STS-PKI-0298)',
           other.statusCode + ' ' + codes.codeOf(other));
   pqcLine = '';
   const none = fakeResponse();
   await service.sshUserCaFor(none, 'acme', 'ssh-mldsa-65');
-  t.check(none.statusCode === 404 &&
+  t.check(none.statusCode === HttpStatus.NOT_FOUND &&
           codes.codeOf(none) === 'STS-PKI-0298',
           '23. a realm with no ML-DSA authority answers 404 (STS-PKI-0298)',
           none.statusCode + ' ' + codes.codeOf(none));

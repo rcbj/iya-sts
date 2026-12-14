@@ -49,6 +49,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'sender_constraints',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -429,7 +430,7 @@ function childMain() {
 
     // --- 3a: the settings are off, and nothing changed ---------------------
     let r = await issue({});
-    note(r.status === 200 && r.json && r.json.refresh_token,
+    note(r.status === HttpStatus.OK && r.json && r.json.refresh_token,
          '3a. with the settings off a plain token request still gets a ' +
          'refresh token', r.status);
     const unboundRefresh = (r.json && r.json.refresh_token) || '';
@@ -438,7 +439,7 @@ function childMain() {
     // --- 3b: DPoP required at issuance ------------------------------------
     config2.setOverride('oauth2.refreshTokenRequireDpop', 'true');
     r = await issue({});
-    note(r.status === 400 && r.json &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json &&
          r.json.error === 'invalid_dpop_proof' &&
          !(r.json.access_token),
          '3b. with oauth2.refreshTokenRequireDpop on, a token request ' +
@@ -450,7 +451,8 @@ function childMain() {
 
     r = await issue({ dpop: proofFor('POST', base + '/oauth2/token') });
     const bound = r.json || {};
-    note(r.status === 200 && bound.refresh_token && bound.access_token,
+    note(r.status === HttpStatus.OK && bound.refresh_token && bound
+      .access_token,
          '3d. the same request with a proof is issued', r.status);
     note(String(bound.token_type || '').toLowerCase() === 'dpop',
          '3e. and comes back as a DPoP token set', bound.token_type);
@@ -463,7 +465,8 @@ function childMain() {
     // binding, so RFC 9449 section 5's refusal (STS-OAUTH-0215) answers first
     // and this setting never has to. That ordering is the point — the setting
     // adds the case the existing checks cannot see, and takes none of theirs.
-    note(r.status === 400 && r.json && r.json.error === 'invalid_grant',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+      .error === 'invalid_grant',
          '3f. redeeming a bound refresh token without a proof is refused by ' +
          'the binding check that was already there',
          r.status + ' ' + (r.json && r.json.error));
@@ -471,14 +474,15 @@ function childMain() {
     r = await request(port, 'POST', '/oauth2/token', Object.assign({
       grant_type: 'refresh_token', refresh_token: unboundRefresh },
       client), { dpop: proofFor('POST', base + '/oauth2/token') });
-    note(r.status === 400 && r.json && r.json.error === 'invalid_grant',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+      .error === 'invalid_grant',
          '3g. AND AN UNBOUND REFRESH TOKEN IS REFUSED RATHER THAN BOUND to ' +
          'the key presenting it', r.status + ' ' + (r.json && r.json.error));
 
     r = await request(port, 'POST', '/oauth2/token', Object.assign({
       grant_type: 'refresh_token', refresh_token: bound.refresh_token },
       client), { dpop: proofFor('POST', base + '/oauth2/token') });
-    note(r.status === 200 && r.json && r.json.access_token,
+    note(r.status === HttpStatus.OK && r.json && r.json.access_token,
          '3h. and the bound one with its own proof is redeemed', r.status);
     config2.setOverride('oauth2.refreshTokenRequireDpop', 'false');
 
@@ -494,7 +498,7 @@ function childMain() {
     r = await request(port, 'POST', '/oauth2/token', Object.assign({
       grant_type: 'refresh_token', refresh_token: confidential.refresh_token },
       client), { dpop: proofFor('POST', base + '/oauth2/token', rotatedKey) });
-    note(r.status === 200 && r.json && r.json.access_token &&
+    note(r.status === HttpStatus.OK && r.json && r.json.access_token &&
          String(r.json.token_type).toLowerCase() === 'dpop',
          '3h-ii. an authenticated client refreshing with a NEW key is issued ' +
          'a DPoP token set (RFC 9449 section 5)',
@@ -504,7 +508,7 @@ function childMain() {
     config2.setOverride('oauth2.accessTokenRequireDpop', 'true');
     r = await request(port, 'GET', '/oauth2/userinfo', null,
                       { authorization: 'Bearer ' + bearerAccess });
-    note(r.status === 401,
+    note(r.status === HttpStatus.UNAUTHORIZED,
          '3i. with oauth2.accessTokenRequireDpop on, UserInfo refuses a ' +
          'bearer token', r.status + ' ' + r.text.slice(0, 120));
     note(String(r.headers['www-authenticate'] || '').indexOf('DPoP') === 0,
@@ -513,7 +517,7 @@ function childMain() {
     config2.setOverride('oauth2.accessTokenRequireDpop', 'false');
     r = await request(port, 'GET', '/oauth2/userinfo', null,
                       { authorization: 'Bearer ' + bearerAccess });
-    note(r.status === 200,
+    note(r.status === HttpStatus.OK,
          '3k. and with the setting off the same token is accepted — the ' +
          'refusal is the setting and nothing else', r.status);
 
@@ -524,7 +528,7 @@ function childMain() {
     const adminToken = bound.access_token;
     r = await request(port, 'GET', '/admin-api/health', null,
                       { authorization: 'Bearer ' + adminToken });
-    note(r.status !== 200 || !config2.value('adminApi.authRequired'),
+    note(r.status !== HttpStatus.OK || !config2.value('adminApi.authRequired'),
          '3l. a DPoP-bound token presented to /admin-api as Bearer is not ' +
          'simply accepted', r.status);
     server.close();

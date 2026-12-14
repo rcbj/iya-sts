@@ -81,6 +81,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'account_disable',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -205,7 +206,7 @@ function childMain() {
       req.on('data', function (c) { text += c; });
       req.on('end', function () {
         posted.push({ path: req.url, body: text });
-        res.writeHead(200).end();
+        res.writeHead(HttpStatus.OK).end();
       });
     });
     await new Promise(function (r) { rp.listen(0, '127.0.0.1', r); });
@@ -298,7 +299,7 @@ function childMain() {
         scope: 'openid', state: 's', code_challenge: challenge,
         code_challenge_method: 'S256',
         nonce: 'n' + crypto.randomBytes(3).toString('hex') }).toString());
-      if (r.status === 302 &&
+      if (r.status === HttpStatus.FOUND &&
           /\/authn\/login/.test(String(r.headers.location || ''))) {
         // THE SCREEN OVER `/authn-api` (#571), in this browser's jar.
         const sent = await authnScreen.submit({ port: port, jar: b.jar,
@@ -311,7 +312,7 @@ function childMain() {
         r = await b.go('GET', String(sent.location || ''));
       }
       const loc = String(r.headers.location || '');
-      const code = r.status === 302 && urls.isAt(loc, REDIRECT)
+      const code = r.status === HttpStatus.FOUND && urls.isAt(loc, REDIRECT)
         ? new URL(loc).searchParams.get('code') : null;
       if (!code) {
         return { screen: r, token: null };
@@ -426,7 +427,7 @@ function childMain() {
     let r = await signIn(alice, ALICE);
     const idToken = partOf((r.token && r.token.json.id_token) || '', 1);
     const refreshToken = String((r.token && r.token.json.refresh_token) || '');
-    note(r.token && r.token.status === 200 && !!idToken.sid,
+    note(r.token && r.token.status === HttpStatus.OK && !!idToken.sid,
          'A1. (a control: ' + ALICE + ' signs in and holds a session, an ID ' +
          'Token and a refresh token)',
          (r.token ? r.token.status + ' ' + r.token.text.slice(0, 200)
@@ -440,13 +441,13 @@ function childMain() {
          JSON.stringify(beforeKdc));
     const beforeGrant = await passwordGrant(ALICE);
     if (PRODUCT) {
-      note(beforeGrant.status === 400 &&
+      note(beforeGrant.status === HttpStatus.BAD_REQUEST &&
            beforeGrant.json.error === 'unsupported_grant_type',
            'A3. (product has no password grant: RFC 9700 section 2.4 refuses ' +
            'it for everybody, before any account is looked at)',
            beforeGrant.status + ' ' + beforeGrant.text.slice(0, 160));
     } else {
-      note(beforeGrant.status === 200,
+      note(beforeGrant.status === HttpStatus.OK,
            'A3. (a control: the password grant issues tokens for them)',
            beforeGrant.status);
     }
@@ -454,7 +455,8 @@ function childMain() {
          'A4. (a control: the issuance gate allows an assertion for them)',
          JSON.stringify(gateAnswer(ALICE)));
     const passwordlessBefore = await passwordlessAttempt();
-    note(passwordlessBefore.status === 200 && passwordlessBefore.view &&
+    note(passwordlessBefore.status === HttpStatus.OK && passwordlessBefore
+      .view &&
          passwordlessBefore.view.page === 'webauthn',
          'A5. (a control: a passwordless sign-in draws the security-key ' +
          'ceremony for them)', passwordlessBefore.status + ' ' +
@@ -518,7 +520,8 @@ function childMain() {
          r.screen.status + ' ' + String(r.screen.text).slice(0, 120));
     const loginPage = await stranger.go('GET', '/authn/login?authn=' +
       encodeURIComponent('x'));
-    note(loginPage.status === 200 || loginPage.status === 400,
+    note(loginPage.status === HttpStatus.OK || loginPage
+      .status === HttpStatus.BAD_REQUEST,
          'C1b. (the screen is still drawn for everybody else)',
          loginPage.status);
     const verified = credentials.verify(ALICE, PASSWORD,
@@ -557,7 +560,8 @@ function childMain() {
 
     // --- E. the token endpoint -----------------------------------------------
     const afterGrant = await passwordGrant(ALICE);
-    note(afterGrant.status === 400 && afterGrant.json.error ===
+    note(afterGrant.status === HttpStatus.BAD_REQUEST && afterGrant.json
+      .error ===
          (PRODUCT ? 'unsupported_grant_type' : 'invalid_grant'),
          PRODUCT ? 'E1. the password grant is still refused, as for ' +
                    'everybody (product has none: see A3)'
@@ -567,7 +571,8 @@ function childMain() {
       headers: { authorization: 'Basic ' +
         Buffer.from(CLIENT + ':' + SECRET).toString('base64') },
       form: { grant_type: 'refresh_token', refresh_token: refreshToken } });
-    note(refreshed.status === 400 && refreshed.json.error === 'invalid_grant',
+    note(refreshed.status === HttpStatus.BAD_REQUEST && refreshed.json
+      .error === 'invalid_grant',
          'E2. and a REFRESH TOKEN issued before the disable is invalid_grant ' +
          '— the credential a sign-out is supposed to be about',
          refreshed.status + ' ' + refreshed.text.slice(0, 160));
@@ -598,7 +603,8 @@ function childMain() {
       credentials.setAccountDisabled(apiUser, true);
       const apiAfter = await apiCall(String(apiToken.json.access_token || ''));
       credentials.setAccountDisabled(apiUser, false);
-      note(apiBefore.status === 200 && apiAfter.status === 401 &&
+      note(apiBefore.status === HttpStatus.OK && apiAfter
+        .status === HttpStatus.UNAUTHORIZED &&
            apiAfter.json.error === 'invalid_token',
            'G1. the management API refuses a token issued to a person whose ' +
            'account is disabled — it used to work until the token expired',
@@ -616,7 +622,7 @@ function childMain() {
          'H1. enable clears the lock', JSON.stringify(enabled).slice(0, 200));
     const back = browser(port);
     r = await signIn(back, ALICE);
-    note(r.token && r.token.status === 200,
+    note(r.token && r.token.status === HttpStatus.OK,
          'H2. and they sign in again', r.token && r.token.status);
     const twice = adminActions.usersAction({ action: 'enable', user: ALICE },
                                            { via: 'api', actor: 'x' });
@@ -640,7 +646,8 @@ function childMain() {
         headers: scimHeaders,
         json: { schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
                 userName: 'ad-scim-user' } });
-      note(created.status === 201 && created.json.active === true,
+      note(created.status === HttpStatus.CREATED && created.json
+        .active === true,
            'I1. a SCIM User is created ACTIVE — `active` is always said, and ' +
            'an unlocked entry is true', created.status + ' ' +
            JSON.stringify(created.json.active));
@@ -652,7 +659,8 @@ function childMain() {
           json: { schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
                   userName: 'ad-scim-user', active: false } });
       await sleep(300);
-      note(deactivated.status === 200 && deactivated.json.active === false &&
+      note(deactivated.status === HttpStatus.OK && deactivated.json
+        .active === false &&
            credentials.accountDisabled('ad-scim-user'),
            'I2. `active: false` DISABLES the account — the non-goal this ' +
            'reversed', deactivated.status + ' ' +
@@ -666,7 +674,8 @@ function childMain() {
           headers: scimHeaders,
           json: { schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
                   userName: 'ad-scim-user', active: true } });
-      note(reactivated.status === 200 && reactivated.json.active === true &&
+      note(reactivated.status === HttpStatus.OK && reactivated.json
+        .active === true &&
            !credentials.accountDisabled('ad-scim-user'),
            'I4. and `active: true` enables them', reactivated.status);
       // PATCH is how most provisioning clients deactivate (Entra ID, Okta):
@@ -684,7 +693,8 @@ function childMain() {
       await signIn(scimSession, 'ad-scim-user');
       const patchedOff = await scimPatch(false);
       await sleep(300);
-      note(patchedOff.status === 200 && patchedOff.json.active === false &&
+      note(patchedOff.status === HttpStatus.OK && patchedOff.json
+        .active === false &&
            credentials.accountDisabled('ad-scim-user'),
            'I6. a PATCH replacing `active` with false DISABLES the account, ' +
            'as the PUT does', patchedOff.status + ' ' +
@@ -693,7 +703,8 @@ function childMain() {
            'I7. and ends their sessions, as the PUT does',
            authn.sessionsOf('ad-scim-user').length);
       const patchedOn = await scimPatch(true);
-      note(patchedOn.status === 200 && patchedOn.json.active === true &&
+      note(patchedOn.status === HttpStatus.OK && patchedOn.json
+        .active === true &&
            !credentials.accountDisabled('ad-scim-user'),
            'I8. and a PATCH replacing it with true enables them',
            patchedOn.status + ' ' +
@@ -704,7 +715,7 @@ function childMain() {
       const patchedString = await scimPatch('False');
       await sleep(300);
       const stringDisabled = credentials.accountDisabled('ad-scim-user');
-      note(patchedString.status >= 400 || stringDisabled,
+      note(patchedString.status >= HttpStatus.BAD_REQUEST || stringDisabled,
            'I9. a PATCH with the string "False" either disables the account ' +
            'or is refused — never answered 2xx with the account left enabled',
            patchedString.status + ' disabled=' + stringDisabled);

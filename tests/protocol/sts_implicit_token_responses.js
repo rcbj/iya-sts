@@ -66,6 +66,7 @@
 
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_implicit_token_responses");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const KEY = "oauth2.allowImplicitTokenResponses";
@@ -206,21 +207,23 @@ async function defectFixed() {
                               ["code id_token"]);
     check("A1. " + name + ": implicit beside id_token, and beside code " +
           "id_token, registers", function () {
-      assert.strictEqual(a1.status, 201, K.shown(a1));
-      assert.strictEqual(a2.status, 201, K.shown(a2));
+      assert.strictEqual(a1.status, HttpStatus.CREATED, K.shown(a1));
+      assert.strictEqual(a2.status, HttpStatus.CREATED, K.shown(a2));
     });
     const a4 = await registerCoded(R[name], "STS-REG-0183",
       ["authorization_code", "implicit"], ["code"]);
     check("A2. " + name + ": implicit beside code alone is refused — by " +
           "RFC 7591's consistency check, first (STS-REG-0183)", function () {
-      assert.strictEqual(a4.answer.status, 400, K.shown(a4.answer));
+      assert.strictEqual(a4.answer.status, HttpStatus.BAD_REQUEST, K.shown(a4
+        .answer));
       assert.strictEqual(a4.rose, 1, "STS-REG-0183 rows: " + a4.rose);
     });
     const a5 = await registerCoded(R[name], "STS-REG-0183", ["implicit"],
                                    null);
     check("A3. " + name + ": and implicit with no response type (code) the " +
           "same way (STS-REG-0183)", function () {
-      assert.strictEqual(a5.answer.status, 400, K.shown(a5.answer));
+      assert.strictEqual(a5.answer.status, HttpStatus.BAD_REQUEST, K.shown(a5
+        .answer));
       assert.strictEqual(a5.rose, 1, "STS-REG-0183 rows: " + a5.rose);
     });
   }
@@ -236,7 +239,7 @@ async function waiverOff() {
     // (H), so these clients list none.
     for (const type of TOKEN_TYPES) {
       const made = await publicApp(realm, "itr-off-" + slug(type), null);
-      assert.ok(made.status === 200 && made.json.ok !== false,
+      assert.ok(made.status === HttpStatus.OK && made.json.ok !== false,
                 K.shown(made));
     }
     const rows = [];
@@ -262,7 +265,8 @@ async function waiverOff() {
     check("B2. " + name + ": registering a token response type with the " +
           "implicit grant is refused (STS-OAUTH-0133)", function () {
       reg.forEach(function (one, i) {
-        assert.strictEqual(one.answer.status, 400, TOKEN_TYPES[i]);
+        assert.strictEqual(one.answer.status, HttpStatus.BAD_REQUEST,
+                           TOKEN_TYPES[i]);
         assert.strictEqual(one.rose, 1, TOKEN_TYPES[i] + " rows " +
                            one.rose);
       });
@@ -310,7 +314,7 @@ async function waiverOn() {
     });
     for (const type of TOKEN_TYPES) {
       const made = await publicApp(realm, "itr-on-" + slug(type), [type]);
-      assert.ok(made.status === 200 && made.json.ok !== false,
+      assert.ok(made.status === HttpStatus.OK && made.json.ok !== false,
                 K.shown(made));
       await publicApp(realm, "itr-other-" + slug(type),
                       TOKEN_TYPES.filter(function (one) {
@@ -352,7 +356,8 @@ async function waiverOn() {
     check("B8. " + name + ": a registration of a token type is past 0133 " +
           "and refused STS-OAUTH-0999 while the dynamic list is empty",
           function () {
-      assert.strictEqual(reg.answer.status, 400, K.shown(reg.answer));
+      assert.strictEqual(reg.answer.status, HttpStatus.BAD_REQUEST, K.shown(reg
+        .answer));
       assert.strictEqual(reg.rose, 1, "rows " + reg.rose);
     });
   }
@@ -380,7 +385,8 @@ async function stillRefused() {
     // A create listing a token type is refused here too (STS-REG-0364), so
     // the client lists none.
     const made = await publicApp(realm, "itr-c-token", null);
-    assert.ok(made.status === 200 && made.json.ok !== false, K.shown(made));
+    assert.ok(made.status === HttpStatus.OK && made.json.ok !== false, K
+      .shown(made));
     const a = await authorizeCoded(realm, "STS-OAUTH-0163", "token",
                                    "itr-c-token");
     const reg = await register(realm, ["implicit"], ["id_token token"]);
@@ -391,7 +397,7 @@ async function stillRefused() {
           function () {
       assert.ok(a.error, K.shown(a.r));
       assert.strictEqual(a.rose, 1, "rows " + a.rose + " " + a.error);
-      assert.strictEqual(reg.status, 400, K.shown(reg));
+      assert.strictEqual(reg.status, HttpStatus.BAD_REQUEST, K.shown(reg));
     });
     check("C2. " + name + ": and its discovery advertises no token type",
           function () {
@@ -412,10 +418,11 @@ async function dynamic() {
   const no = await registerCoded(realm, "STS-OAUTH-0999", ["implicit"],
                                  ["token"]);
   check("G1. a listed type registers", function () {
-    assert.strictEqual(ok.status, 201, K.shown(ok));
+    assert.strictEqual(ok.status, HttpStatus.CREATED, K.shown(ok));
   });
   check("G2. an unlisted one is STS-OAUTH-0999", function () {
-    assert.strictEqual(no.answer.status, 400, K.shown(no.answer));
+    assert.strictEqual(no.answer.status, HttpStatus.BAD_REQUEST, K.shown(no
+      .answer));
     assert.strictEqual(no.rose, 1, "rows " + no.rose);
   });
   const app = await K.send(K.rb(realm) + "/admin-api/applications?" +
@@ -443,14 +450,15 @@ async function administrator() {
         "them is refused (STS-REG-0364), naming the attribute and the " +
         "setting", function () {
     const r = refused.answer;
-    assert.ok(r.status >= 400 || r.json.ok === false, K.shown(r));
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST || r.json.ok === false, K
+      .shown(r));
     assert.ok(r.text.indexOf("oauthAllowedTokenResponseTypes") >= 0, r.text);
     assert.ok(r.text.indexOf(KEY) >= 0, r.text);
     assert.strictEqual(refused.rose, 1, "rows " + refused.rose);
   });
   const allowed = await publicApp(R.SWITCH, "itr-h-allowed", ["token"]);
   check("H2. and allowed where the waiver is on", function () {
-    assert.ok(allowed.status === 200 && allowed.json.ok !== false,
+    assert.ok(allowed.status === HttpStatus.OK && allowed.json.ok !== false,
               K.shown(allowed));
   });
   const wrong = await K.coded(R.SWITCH, "STS-REG-0203", function () {
@@ -458,7 +466,8 @@ async function administrator() {
   });
   check("H3. a value outside the four is refused (STS-REG-0203)",
         function () {
-    assert.ok(wrong.answer.status >= 400 || wrong.answer.json.ok === false,
+    assert.ok(wrong.answer.status >= HttpStatus.BAD_REQUEST || wrong.answer.json
+      .ok === false,
               K.shown(wrong.answer));
     assert.strictEqual(wrong.rose, 1, "rows " + wrong.rose);
   });

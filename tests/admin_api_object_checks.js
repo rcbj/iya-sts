@@ -20,6 +20,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'admin_api_object_checks',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -141,22 +142,24 @@ function childMain() {
       const one = operations[i];
       const at = '/realm/' + A + one.path;
       const anonymous = await call(one.method, at, null, one.body);
-      if (anonymous.status !== 401) {
+      if (anonymous.status !== HttpStatus.UNAUTHORIZED) {
         open.push(one.method + ' ' + one.path + ' ' + anonymous.status);
         continue;
       }
       gated += 1;
       const lacking = await call(one.method, at, noScope, one.body);
-      if (lacking.status !== 403) {
+      if (lacking.status !== HttpStatus.FORBIDDEN) {
         noScopePassed.push(one.method + ' ' + one.path + ' ' + lacking.status);
       }
       const foreign = await call(one.method, '/realm/' + B + one.path, adminA,
                                  one.body);
-      if (foreign.status !== 401 && foreign.status !== 403) {
+      if (foreign.status !== HttpStatus.UNAUTHORIZED && foreign
+        .status !== HttpStatus.FORBIDDEN) {
         crossedRealm.push(one.method + ' ' + one.path + ' ' + foreign.status);
       }
       const dflt = await call(one.method, one.path, adminA, one.body);
-      if (dflt.status !== 401 && dflt.status !== 403) {
+      if (dflt.status !== HttpStatus.UNAUTHORIZED && dflt
+        .status !== HttpStatus.FORBIDDEN) {
         crossedDefault.push(one.method + ' ' + one.path + ' ' + dflt.status);
       }
     }
@@ -178,11 +181,11 @@ function childMain() {
       ldap.createUser(PERSON, { invent: false });
     });
     const inA = await call('GET', '/realm/' + A + '/admin-api/users', adminA);
-    note(inA.status === 200 && inA.text.indexOf(PERSON) >= 0,
+    note(inA.status === HttpStatus.OK && inA.text.indexOf(PERSON) >= 0,
          'a realm\'s administrator sees that realm\'s person',
          inA.status + ' ' + inA.text.slice(0, 160));
     const inB = await call('GET', '/realm/' + B + '/admin-api/users', adminB);
-    note(inB.status === 200 && inB.text.indexOf(PERSON) < 0,
+    note(inB.status === HttpStatus.OK && inB.text.indexOf(PERSON) < 0,
          'another realm\'s administrator does not', inB.status);
 
     fs.writeFileSync(OUT, JSON.stringify(findings));

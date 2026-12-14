@@ -49,6 +49,7 @@ const assert = require("assert");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -120,7 +121,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -171,7 +172,7 @@ async function drain(token, streamId) {
   const r = await call("POST", realmBase + "/ssf/poll",
                        { stream_id: streamId, returnImmediately: true,
                          maxEvents: 100 }, auth);
-  assert.strictEqual(r.status, 200, "poll: " + r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "poll: " + r.text.slice(0, 300));
   const sets = (r.json && r.json.sets) || {};
   const jtis = Object.keys(sets);
   if (jtis.length) {
@@ -314,7 +315,8 @@ async function test() {
                                 realmBase + "/.well-known/ssf-configuration");
   const ISSUER = String((discovered.json && discovered.json.issuer) || "");
   check("the realm's SSF configuration publishes an issuer", function () {
-    assert.strictEqual(discovered.status, 200, discovered.text.slice(0, 300));
+    assert.strictEqual(discovered.status, HttpStatus.OK, discovered.text
+      .slice(0, 300));
     assert.ok(/^https?:\/\//.test(ISSUER), discovered.text.slice(0, 300));
   });
   // The service's OWN address (`issuerFor(null)`) is not visible from here;
@@ -331,7 +333,7 @@ async function test() {
   check("both poll streams are created, agreed all three types, under the " +
         "discovered issuer", function () {
     [a, b].forEach(function (r) {
-      assert.strictEqual(r.status, 201, r.text.slice(0, 400));
+      assert.strictEqual(r.status, HttpStatus.CREATED, r.text.slice(0, 400));
       assert.deepStrictEqual(r.json.events_delivered.slice().sort(),
                              WANTED.slice().sort(), r.text.slice(0, 400));
       assert.strictEqual(r.json.iss, ISSUER, r.text.slice(0, 400));
@@ -345,7 +347,8 @@ async function test() {
       verified: true }, { Authorization: "Bearer " + tokenB });
   check("stream B adds the person as iss_sub under the discovered issuer",
         function () {
-    assert.ok(added.status === 200 || added.status === 204,
+    assert.ok(added.status === HttpStatus.OK || added
+      .status === HttpStatus.NO_CONTENT,
               added.status + " " + added.text.slice(0, 300));
   });
   // Whatever creating the person sent is not what this job is about.

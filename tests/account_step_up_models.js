@@ -29,6 +29,7 @@ delete process.env.CONFIG_FILE;
 
 const log = require('bunyan').createLogger({ name: 'account_step_up_models',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 async function run(t) {
   log.debug("Entering run().");
@@ -64,7 +65,7 @@ async function run(t) {
       .replace(/:[A-Za-z]+/g, 'x');
     const problem = models.problemOf(installed,
       { method: op.method, baseUrl: '', path: concrete },
-      { statusCode: 200, get: function () {
+      { statusCode: HttpStatus.OK, get: function () {
         return 'application/json';
       } }, JSON.stringify(answer));
     if (problem) {

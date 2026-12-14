@@ -65,6 +65,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'device_bound_sessions',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -189,7 +190,8 @@ function childMain() {
     let r = await post(s.jar, '/authn/dbsc/register', {});
     const r2 = await post(s.jar, '/authn/dbsc/refresh',
                           { 'sec-secure-session-id': '"x"' });
-    note(r.status === 404 && r2.status === 404,
+    note(r.status === HttpStatus.NOT_FOUND && r2
+      .status === HttpStatus.NOT_FOUND,
          '1b. and both endpoints answer 404', r.status + ' ' + r2.status);
 
     config.setOverride('authn.deviceBoundSessions', true);
@@ -211,7 +213,7 @@ function childMain() {
     const instr = r.json || {};
     const cred = (instr.credentials || [])[0] || {};
     let next = challengeOf(r);
-    note(r.status === 200 && instr.session_identifier &&
+    note(r.status === HttpStatus.OK && instr.session_identifier &&
          instr.refresh_url === '/authn/dbsc/refresh' &&
          instr.scope && instr.scope.include_site === false &&
          cred.type === 'cookie' && cred.name === 'sts_session_bound' &&
@@ -238,14 +240,16 @@ function childMain() {
     r = await post(s.jar, offer.path, {
       'secure-session-response': quoted(proof(keyPair(), offer.challenge,
                                               true)) });
-    note(r.status === 409, '3e. a second registration is refused', r.status);
+    note(r.status === HttpStatus.CONFLICT,
+         '3e. a second registration is refused', r.status);
 
     // --- 4. the cookie lapses; refresh --------------------------------------
     delete s.jar.sts_session_bound;
     r = await post(s.jar, '/authn/dbsc/refresh',
                    { 'sec-secure-session-id': quoted(dbscId) });
     next = challengeOf(r);
-    note(r.status === 403 && next && next.id === dbscId && next.challenge,
+    note(r.status === HttpStatus.FORBIDDEN && next && next.id === dbscId && next
+      .challenge,
          '4a. a refresh without a proof is a 403 carrying ' +
          'Secure-Session-Challenge for this session', r.status + ' ' +
          JSON.stringify(r.headers['secure-session-challenge']));
@@ -253,7 +257,7 @@ function childMain() {
     r = await post(s.jar, '/authn/dbsc/refresh', {
       'sec-secure-session-id': quoted(dbscId),
       'secure-session-response': quoted(signed) });
-    note(r.status === 200 && !!s.jar.sts_session_bound &&
+    note(r.status === HttpStatus.OK && !!s.jar.sts_session_bound &&
          /sts_session_bound=/.test(String(r.headers['set-cookie'] || '')) &&
          r.json && r.json.session_identifier === dbscId && challengeOf(r),
          '4b. the challenge signed with the bound key renews the bound ' +
@@ -266,14 +270,15 @@ function childMain() {
     r = await post(s.jar, '/authn/dbsc/refresh', {
       'sec-secure-session-id': quoted(dbscId),
       'secure-session-response': quoted(signed) });
-    note(r.status === 401 && !authn.sessionById(s.sid) &&
+    note(r.status === HttpStatus.UNAUTHORIZED && !authn.sessionById(s.sid) &&
          !/STS-[A-Z]+-\d{4}/.test(r.text),
          '5. the same proof again is refused (401) and the session ended',
          r.status + ' ' + r.text);
 
     // --- 6. another key ------------------------------------------------------
     const bob = await register('db-bob', keyPair());
-    note(bob.r.status === 200, '6a. a second person registers', bob.r.status);
+    note(bob.r.status === HttpStatus.OK, '6a. a second person registers', bob.r
+      .status);
     const bobId = bob.r.json.session_identifier;
     r = await post(bob.s.jar, '/authn/dbsc/refresh',
                    { 'sec-secure-session-id': quoted(bobId) });
@@ -282,7 +287,8 @@ function childMain() {
       'sec-secure-session-id': quoted(bobId),
       'secure-session-response': quoted(proof(keyPair(), next.challenge,
                                               false)) });
-    note(r.status === 401 && !authn.sessionById(bob.s.sid) &&
+    note(r.status === HttpStatus.UNAUTHORIZED && !authn.sessionById(bob.s
+      .sid) &&
          !bob.s.jar.sts_session && !bob.s.jar.sts_session_bound,
          '6b. a refresh signed by another key is refused (401), the session ' +
          'ended and both cookies cleared', r.status + ' ' + r.text);
@@ -293,7 +299,7 @@ function childMain() {
     const cy = await register('db-cy', keyPair());
     r = await post(cy.s.jar, '/authn/dbsc/refresh',
                    { 'sec-secure-session-id': quoted('not-this-one') });
-    note(r.status === 401 && !!authn.sessionById(cy.s.sid),
+    note(r.status === HttpStatus.UNAUTHORIZED && !!authn.sessionById(cy.s.sid),
          '7. a refresh naming another DBSC session is refused (401) and the ' +
          'sign-on session is left as it was', r.status);
 
@@ -330,7 +336,8 @@ function childMain() {
                                               true)) });
     const bobInstr = r.json || {};
     const bobCookie = ((bobInstr.credentials || [])[0] || {}).name;
-    note(r.status === 200 && (authn.sessionById(bobby.sid).dbsc || {}).id ===
+    note(r.status === HttpStatus.OK && (authn.sessionById(bobby.sid).dbsc || {})
+      .id ===
          bobInstr.session_identifier &&
          !deviceBound.isBound(authn.sessionById(alice.sid)) &&
          bobCookie === 'sts_session_bound_' + bobInstr.session_identifier &&
@@ -343,7 +350,8 @@ function childMain() {
                                               true)) });
     const aliceInstr = r.json || {};
     const aliceCookie = ((aliceInstr.credentials || [])[0] || {}).name;
-    note(r.status === 200 && (authn.sessionById(alice.sid).dbsc || {}).id ===
+    note(r.status === HttpStatus.OK && (authn.sessionById(alice.sid).dbsc || {})
+      .id ===
          aliceInstr.session_identifier && aliceCookie !== bobCookie &&
          !!jar[aliceCookie] && !!jar[bobCookie],
          '9c. and the other account\'s challenge binds the other account, ' +
@@ -379,14 +387,15 @@ function childMain() {
       'sec-secure-session-id': quoted(aliceInstr.session_identifier),
       'secure-session-response': quoted(proof(aliceKey, next.challenge,
                                               false)) });
-    note(r.status === 200 && !!jar[aliceCookie] &&
+    note(r.status === HttpStatus.OK && !!jar[aliceCookie] &&
          (authn.sessionById(alice.sid).dbsc || {}).refreshes === 1 &&
          ((authn.sessionById(bobby.sid).dbsc || {}).refreshes || 0) === 0,
          '10a. a refresh naming one account\'s binding renews that ' +
          'account\'s cookie only', r.status + ' ' + r.text.slice(0, 300));
     r = await post(jar, '/authn/dbsc/refresh',
                    { 'sec-secure-session-id': quoted('none-of-these') });
-    note(r.status === 401 && !!authn.sessionById(alice.sid) &&
+    note(r.status === HttpStatus.UNAUTHORIZED && !!authn.sessionById(alice
+      .sid) &&
          !!authn.sessionById(bobby.sid) &&
          !/STS-[A-Z]+-\d{4}/.test(r.text),
          '10b. a refresh naming no account\'s binding is refused (401) and ' +
@@ -408,7 +417,8 @@ function childMain() {
       function (k) {
         return setAfter.remembered[k].username;
       });
-    note(r.status === 401 && !authn.sessionById(alice.sid) &&
+    note(r.status === HttpStatus.UNAUTHORIZED && !authn.sessionById(alice
+      .sid) &&
          !!authn.sessionById(bobby.sid) &&
          !(setAfter.sessions || {})[alice.sid] &&
          remembered.indexOf('db-alice') >= 0 &&
@@ -501,7 +511,7 @@ function childMain() {
     const siteHosts = siteSpec.map(function (one) {
       return one && one.domain;
     });
-    note(siteReg.status === 200 && siteInstr.scope &&
+    note(siteReg.status === HttpStatus.OK && siteInstr.scope &&
          siteInstr.scope.include_site === true &&
          /Domain=example\.com/.test(String(siteCred.attributes)) &&
          siteHosts.indexOf('login.example.com') < 0,
@@ -515,7 +525,7 @@ function childMain() {
                                               true)) });
     const loopCred = ((loopReg.json || {}).credentials || [])[0] || {};
     const loopScope = (loopReg.json || {}).scope || {};
-    note(loopReg.status === 200 && loopScope.include_site === true &&
+    note(loopReg.status === HttpStatus.OK && loopScope.include_site === true &&
          !/Domain=/.test(String(loopCred.attributes)),
          '14c. an address host keeps include_site and adds no Domain',
          loopReg.status + ' ' + String(loopCred.attributes));

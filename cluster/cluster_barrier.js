@@ -77,6 +77,7 @@ const capabilities = require('./cluster_capabilities');
 const requestPhases = require('../common/request_phases');
 const workerThreads = require('worker_threads');
 const asyncHooks = require('async_hooks');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'sts-cluster-barrier' });
 config.registerLogger(log);
@@ -288,7 +289,8 @@ function refuseForCommit(res, end, code) {
       res.removeHeader(name);
     }
   });
-  res.statusCode = permanent ? 500 : 503;
+  res.statusCode = permanent ? HttpStatus.INTERNAL_SERVER_ERROR :
+    HttpStatus.SERVICE_UNAVAILABLE;
   // HTTP/2 has no reason phrase (RFC 9113 section 8.3.2), and node warns on
   // every response that sets one (#407); HTTP/1.1 gets it as before.
   if (!(res instanceof http2.Http2ServerResponse)) {

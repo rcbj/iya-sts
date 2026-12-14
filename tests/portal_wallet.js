@@ -43,6 +43,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'portal_wallet',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -106,7 +107,7 @@ function childMain() {
     const identity = configs.filter(function (one) {
       return one.id === 'IdentityCredential';
     })[0];
-    note(offerable.status === 200 && identity &&
+    note(offerable.status === HttpStatus.OK && identity &&
          identity.name === 'Identity Credential' &&
          identity.format === 'dc+sd-jwt' &&
          JSON.stringify(offerable.json.modes) ===
@@ -124,7 +125,7 @@ function childMain() {
       'urn:ietf:params:oauth:grant-type:pre-authorized_code'] || {};
     const code = grant['pre-authorized_code'] || '';
     const record = code ? offers.preAuthorizedCodes.get(code) : null;
-    note(made.status === 200 && made.json.ok && code && record &&
+    note(made.status === HttpStatus.OK && made.json.ok && code && record &&
          record.user && record.user.username === ALICE,
          '2a. POST /account-api/credentials/offers makes a pre-authorized ' +
          'offer whose code names the caller', brief(made));
@@ -157,7 +158,7 @@ function childMain() {
     const fetchedJson = await fetched.json().catch(function () {
       return null;
     });
-    note(fetched.status === 200 && fetchedJson &&
+    note(fetched.status === HttpStatus.OK && fetchedJson &&
          JSON.stringify(fetchedJson) ===
            JSON.stringify(offer.credentialOffer),
          '2d. the reference serves the same offer', fetched.status);
@@ -213,7 +214,7 @@ function childMain() {
       // No token to read: the note below says so with the status.
       claims = { unreadable: (e && e.message) || String(e) };
     }
-    note(tokenAnswer.status === 200 && claims.username === ALICE,
+    note(tokenAnswer.status === HttpStatus.OK && claims.username === ALICE,
          '3. the code and the Transaction Code redeem for a token about ' +
          'the caller', tokenAnswer.status + ' ' +
          JSON.stringify(claims).slice(0, 300));
@@ -259,7 +260,7 @@ function childMain() {
     const redeemAgainText = await redeemAgain.text();
     note(heldHigh && heldHigh.level === 'HIGH' && offerSession &&
          offerSession.risk && offerSession.risk.level !== 'HIGH' &&
-         redeemAgain.status === 200,
+         redeemAgain.status === HttpStatus.OK,
          '3b. with a HIGH standing held for the person, an offer made on ' +
          'a session that is not HIGH still redeems: the token request is ' +
          'judged on the offer\'s session (#666)',
@@ -283,7 +284,8 @@ function childMain() {
     const orphanJson = await orphanRedeem.json().catch(function () {
       return {};
     });
-    note(orphanRedeem.status === 400 && orphanJson.error === 'access_denied',
+    note(orphanRedeem.status === HttpStatus.BAD_REQUEST && orphanJson
+      .error === 'access_denied',
          '3c. an offer made on no session is still judged on the ' +
          'person\'s standing, and HIGH refuses it',
          orphanRedeem.status + ' ' + JSON.stringify(orphanJson));
@@ -301,27 +303,29 @@ function childMain() {
       'pre-authorized_code'];
     const namedRecord = namedCode ? offers.preAuthorizedCodes.get(namedCode)
                                   : null;
-    note(named.status >= 400 ||
+    note(named.status >= HttpStatus.BAD_REQUEST ||
          (namedRecord && namedRecord.user &&
           namedRecord.user.username === MALLORY && namedRecord.deferred),
          '4a. A BODY NAMING ALICE STILL OFFERS FOR MALLORY: the person is ' +
          'the token\'s', brief(named));
     const unknown = await alice.act('/portal/wallet',
       { configuration: 'NoSuchCredential', mode: 'cross-device' });
-    note(unknown.status === 400 && unknown.json && unknown.json.ok === false &&
+    note(unknown.status === HttpStatus.BAD_REQUEST && unknown.json && unknown
+      .json.ok === false &&
          unknown.json.view && unknown.json.view.configurations,
          '4b. an unknown configuration is refused, with the page\'s view',
          brief(unknown));
     const badMode = await alice.act('/portal/wallet',
       { configuration: 'IdentityCredential', mode: 'same-device' });
-    note(badMode.status === 400,
+    note(badMode.status === HttpStatus.BAD_REQUEST,
          '4c. a same-device offer is not this page\'s to make',
          brief(badMode));
     const bare = await fetch(base + '/account-api/credentials/offers', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ configuration: 'IdentityCredential',
                              mode: 'cross-device' }) });
-    note(bare.status === 401, '4d. no token: 401', bare.status);
+    note(bare.status === HttpStatus.UNAUTHORIZED, '4d. no token: 401', bare
+      .status);
     let narrow = null;
     let narrowRefused = '';
     try {
@@ -332,7 +336,7 @@ function childMain() {
     } catch (e) {
       narrowRefused = (e && e.message) || String(e);
     }
-    note(narrowRefused || (narrow && narrow.status === 403),
+    note(narrowRefused || (narrow && narrow.status === HttpStatus.FORBIDDEN),
          '4e. a token without account:manage makes no offer',
          narrowRefused ? 'refused at sign-in: ' + narrowRefused.slice(0, 200)
                        : brief(narrow));
@@ -373,7 +377,7 @@ function childMain() {
          webHtml.slice(webHtml.indexOf('open_in_wallet'),
                        webHtml.indexOf('open_in_wallet') + 400));
     const page = await alice.draw('/portal/wallet');
-    note(page.status === 200 && /id="wallet-make"/.test(page.html) &&
+    note(page.status === HttpStatus.OK && /id="wallet-make"/.test(page.html) &&
          !/id="offer_qr"/.test(page.html),
          '5b. the page drawn from its GET offers the form and no offer',
          page.status + ' ' + page.html.slice(0, 200));

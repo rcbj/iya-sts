@@ -29,6 +29,7 @@ import ApiRows = require('../common/api_rows');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
+import HttpStatus = require('../common/http_status');
 
 type Req = any;
 type Res = any;
@@ -122,7 +123,8 @@ class PasskeyReportApi {
     log.debug("Entering PasskeyReportApi.refused().");
     // error-code: none — the report's own code, read off its answer
     errorCodes.mark(res, errorCodes.codeOf(answer) || 'STS-AUTHN-0416');
-    this.sendJson(res, 400, { ok: false, errors: answer.errors || [] });
+    this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false, errors: answer
+      .errors || [] });
     log.debug("Leaving PasskeyReportApi.refused().");
   }
 
@@ -135,7 +137,8 @@ class PasskeyReportApi {
               ' could not be read' + (store ? ' (the store refused)' : '') +
               ': ' + ((e && e.message) || e));
     errorCodes.mark(res, 'STS-AUTHN-0415');
-    this.sendJson(res, store ? 503 : 500, { ok: false, errors: [
+    this.sendJson(res, store ? HttpStatus.SERVICE_UNAVAILABLE :
+                  HttpStatus.INTERNAL_SERVER_ERROR, { ok: false, errors: [
       store ? 'The directory could not be asked just now; try again.'
             : 'The passkey report could not be read.'] });
     log.debug("Leaving PasskeyReportApi.failed().");
@@ -301,7 +304,7 @@ class PasskeyReportApi {
                         "endpoint. Refused.");
               return;
             }
-            res.status(200)
+            res.status(HttpStatus.OK)
                .set('Content-Type', file.contentType)
                .set('Cache-Control', 'no-store')
                .set('X-Passkey-Report-Truncated',
@@ -362,7 +365,7 @@ class PasskeyReportApi {
             }
             const filename = ('passkey-evidence-' + credentialId)
               .replace(/[^A-Za-z0-9._-]/g, '_') + '.json';
-            res.status(200).set('Content-Type', 'application/json')
+            res.status(HttpStatus.OK).set('Content-Type', 'application/json')
               .set('Cache-Control', 'no-store')
               .set('Content-Disposition', 'attachment; filename="' +
                    filename + '"')

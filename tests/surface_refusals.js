@@ -48,6 +48,7 @@ const log = require('bunyan').createLogger({
   name: 'surface_refusals',
   level: process.env.LOG_LEVEL || 'info'
 });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -181,7 +182,8 @@ function memberProblem(surface, status, body) {
   const said = function (s) {
     return typeof s === 'string' && s.length > 10;
   };
-  const oauthCode = status === 429 ? 'too_many_requests' : 'invalid_request';
+  const oauthCode = status === HttpStatus.TOO_MANY_REQUESTS ?
+    'too_many_requests' : 'invalid_request';
   let ok = false;
   if (surface === 'management' || surface === 'account') {
     ok = keys === 'errors,ok' && body.ok === false &&
@@ -195,7 +197,7 @@ function memberProblem(surface, status, body) {
     ok = keys === 'error,error_description' && body.error === oauthCode &&
       said(body.error_description);
   } else if (surface === 'pep') {
-    ok = (status === 429 ?
+    ok = (status === HttpStatus.TOO_MANY_REQUESTS ?
       keys === 'error,error_description,retryAfterS' && body.retryAfterS >= 1 :
       keys === 'error,error_description') &&
       body.error === oauthCode && said(body.error_description);
@@ -206,7 +208,7 @@ function memberProblem(surface, status, body) {
   } else if (surface === 'scim') {
     ok = Array.isArray(body.schemas) && body.schemas[0] === SCIM_ERROR &&
       body.status === String(status) && said(body.detail) &&
-      (status === 400 ? ['invalidSyntax', 'invalidValue']
+      (status === HttpStatus.BAD_REQUEST ? ['invalidSyntax', 'invalidValue']
         .indexOf(body.scimType) >= 0 : body.scimType === undefined);
   } else if (surface === 'oauth') {
     ok = keys === 'error,error_description' &&
@@ -233,7 +235,8 @@ async function bodyRefusals(t, port) {
                              { 'Content-Type': type,
                                'Content-Length': Buffer.byteLength(big) },
                              big);
-    const problem = shapeProblem(one.surface, 413, answer);
+    const problem = shapeProblem(one.surface, HttpStatus.CONTENT_TOO_LARGE,
+                                 answer);
     t.check(!problem, 'POST ' + one.path + ' with a body over 5 MB is 413 ' +
             'as ' + one.surface + ' answers a refusal', problem);
   }
@@ -242,13 +245,15 @@ async function bodyRefusals(t, port) {
     const charset = await ask(port, 'POST', one.path,
       { 'Content-Type': 'application/json; charset=x-no-such-charset' },
       '{}');
-    const p1 = shapeProblem(one.surface, 415, charset);
+    const p1 = shapeProblem(one.surface, HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                            charset);
     t.check(!p1, 'POST ' + one.path + ' in an unknown charset is 415, ' +
             one.surface + '\'s shape', p1);
     const encoding = await ask(port, 'POST', one.path,
       { 'Content-Type': 'application/json', 'Content-Encoding': 'compress' },
       '{}');
-    const p2 = shapeProblem(one.surface, 415, encoding);
+    const p2 = shapeProblem(one.surface, HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                            encoding);
     t.check(!p2, 'POST ' + one.path + ' in an unknown content encoding is ' +
             '415, ' + one.surface + '\'s shape', p2);
   }
@@ -263,12 +268,12 @@ async function guardRefusals(t, port) {
   t.log.info('=== C. the guard\'s 400 is in each API\'s shape ===');
   for (const one of GETS) {
     const control = await ask(port, 'GET', one.path + '?since=%01', {}, null);
-    const p1 = shapeProblem(one.surface, 400, control);
+    const p1 = shapeProblem(one.surface, HttpStatus.BAD_REQUEST, control);
     t.check(!p1, 'GET ' + one.path + '?since=%01 is 400, ' + one.surface +
             '\'s shape', p1);
     const polluting = await ask(port, 'GET', one.path + '?constructor=1', {},
                                 null);
-    const p2 = shapeProblem(one.surface, 400, polluting);
+    const p2 = shapeProblem(one.surface, HttpStatus.BAD_REQUEST, polluting);
     t.check(!p2, 'GET ' + one.path + '?constructor=1 is 400, ' +
             one.surface + '\'s shape', p2);
   }
@@ -276,7 +281,7 @@ async function guardRefusals(t, port) {
   for (const one of POSTS) {
     const answer = await ask(port, 'POST', one.path + '?x=%0d%0a',
                              { 'Content-Type': 'application/json' }, '{}');
-    const problem = shapeProblem(one.surface, 400, answer);
+    const problem = shapeProblem(one.surface, HttpStatus.BAD_REQUEST, answer);
     t.check(!problem, 'POST ' + one.path + '?x=%0d%0a is 400, ' +
             one.surface + '\'s shape', problem);
   }
@@ -299,20 +304,24 @@ async function ceilingRefusals(t, port) {
       return p.surface === 'pip';
     }))) {
       let answer = null;
-      for (let i = 0; i < 3 && !(answer && answer.status === 429); i++) {
+      for (let i = 0; i < 3 && !(answer && answer
+        .status === HttpStatus.TOO_MANY_REQUESTS); i++) {
         answer = await ask(port, one.surface === 'pip' ? 'POST' : 'GET',
                            one.path, {}, null);
       }
-      const problem = shapeProblem(one.surface, 429, answer);
+      const problem = shapeProblem(one.surface, HttpStatus.TOO_MANY_REQUESTS,
+                                   answer);
       t.check(!problem && answer.retryAfter === '60',
               one.path + ' over the ceiling is 429 with Retry-After, ' +
               one.surface + '\'s shape', problem || answer.retryAfter);
     }
     let html = null;
-    for (let i = 0; i < 3 && !(html && html.status === 429); i++) {
+    for (let i = 0; i < 3 && !(html && html
+      .status === HttpStatus.TOO_MANY_REQUESTS); i++) {
       html = await ask(port, 'GET', '/admin/users', {}, null);
     }
-    t.check(html.status === 429 && /^text\/plain/.test(html.type),
+    t.check(html.status === HttpStatus.TOO_MANY_REQUESTS &&
+            /^text\/plain/.test(html.type),
             'a console page over the ceiling is the plain-text 429 it was',
             html.status + ' ' + html.type);
   } finally {
@@ -331,25 +340,27 @@ async function othersUnchanged(t, port) {
   const big = 'x'.repeat(5 * 1024 * 1024 + 1);
   const form = { 'Content-Type': 'application/x-www-form-urlencoded' };
   const page = await ask(port, 'POST', '/admin/users', form, big);
-  t.check(page.status === 413 && /^text\/html/.test(page.type) &&
+  t.check(page.status === HttpStatus.CONTENT_TOO_LARGE &&
+          /^text\/html/.test(page.type) &&
           !CODE.test(page.text),
           'a console page\'s body over 5 MB is still Express\'s 413 page',
           page.status + ' ' + page.type);
   const authorize = await ask(port, 'GET', '/oauth2/authorize?state=%00', {},
                               null);
-  t.check(authorize.status === 400 && /^text\/plain/.test(authorize.type) &&
+  t.check(authorize.status === HttpStatus.BAD_REQUEST &&
+          /^text\/plain/.test(authorize.type) &&
           !CODE.test(authorize.text),
           'the authorization endpoint, a browser\'s, keeps the plain 400',
           authorize.status + ' ' + authorize.type);
   const unrouted = await ask(port, 'GET', '/no-such-path-surface-refusals',
                              {}, null);
-  t.check(unrouted.status === 404 &&
+  t.check(unrouted.status === HttpStatus.NOT_FOUND &&
           unrouted.text.indexOf('Cannot GET /no-such-path-surface-refusals') >=
             0, 'an unrouted path is still Express\'s own 404',
           unrouted.status + ' ' + unrouted.text.slice(0, 80));
   const unroutedApi = await ask(port, 'GET', '/admin-api-not-an-api', {},
                                 null);
-  t.check(unroutedApi.status === 404 &&
+  t.check(unroutedApi.status === HttpStatus.NOT_FOUND &&
           unroutedApi.text.indexOf('Cannot GET') >= 0,
           'a path that only starts like an API is not one of them',
           unroutedApi.status);

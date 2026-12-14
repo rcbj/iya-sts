@@ -23,6 +23,7 @@ const path = require('path');
 const log = require('bunyan').createLogger({
   name: 'authorization_details_par',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const CHILD = 'STS_AUTHORIZATION_DETAILS_PAR_CHILD';
 const SETTING = 'oauth2.authorizationDetailsRequirePar';
@@ -138,12 +139,12 @@ module.exports = {
     const got = JSON.parse(line.slice(7));
     t.check(!got.off.named, 'off, authorization_details in the query is ' +
             'not refused for it', JSON.stringify(got.off));
-    t.check(got.on.status === 400 && got.on.named,
+    t.check(got.on.status === HttpStatus.BAD_REQUEST && got.on.named,
             'on, it is refused as a 400 on this server naming the setting',
             JSON.stringify(got.on));
     t.check(!got.plain.named, 'on, a request with no authorization_details ' +
             'is not refused for it', JSON.stringify(got.plain));
-    t.check(got.byValue.status === 400 && got.byValue.named,
+    t.check(got.byValue.status === HttpStatus.BAD_REQUEST && got.byValue.named,
             'on, authorization_details inside a request object passed by ' +
             'value is refused too: it travels in the browser as well',
             JSON.stringify(got.byValue));

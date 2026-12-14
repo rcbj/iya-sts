@@ -61,6 +61,7 @@
 const assert = require("assert");
 const { Command, Option } = require("commander");
 const kit = require("./gnap_chain_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -118,7 +119,8 @@ async function test() {
   log.info("=== webapp1 presents bob's ID Token (impersonation) ===");
   const r = await kit.presentAssertion(G, cast.webapp, idToken.value,
                                        cast.gateway, cast);
-  assert.strictEqual(r.status, 200, "webapp1's grant by assertion was " +
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "webapp1's grant by assertion was " +
                      "refused: " + String(r.text).slice(0, 400));
   assert.ok(r.json.access_token && !r.json.interact, "webapp1 trusted to " +
             "skip interaction should be issued the token at once: " +

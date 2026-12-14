@@ -78,6 +78,7 @@ const navigation = require("./navigation.js");
 // An address named in a page or an answer, parsed rather than searched
 // for as text (`url_match.js`).
 const urls = require("./url_match.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -220,7 +221,7 @@ async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, { headers: {
     "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -245,7 +246,8 @@ async function signIn() {
     nonce: "n-" + nodeCrypto.randomBytes(4).toString("hex") }), {}, S.jar);
   r = await authnSignin.signInWithJar(RB, r.location,
     { action: "login", username: PERSON, password: PASSWORD }, S.jar);
-  for (let hops = 0; hops < 6 && (r.status === 302 || r.status === 303) &&
+  for (let hops = 0; hops < 6 && (r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
        !urls.isAt(r.location, REDIRECT); hops += 1) {
     r = await call("GET", /^https?:/.test(r.location) ? r.location
       : ORIGIN + r.location, {}, S.jar);
@@ -351,7 +353,7 @@ async function validateSection() {
   let still = await alive();
   check("a1. a malformed sign-out is a 400 PAGE, and the session survives it",
         function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 200));
     assert.ok(/text\/html/.test(r.type));
     assert.ok(still);
   });
@@ -361,7 +363,7 @@ async function validateSection() {
   still = await alive();
   check("a2. a POST that is not a form is refused, the session untouched",
         function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 200));
     assert.ok(still);
   });
   log.debug("Leaving validateSection().");
@@ -375,7 +377,7 @@ async function confirmSection() {
   let live = await alive();
   check("b1. no hint: a confirmation page with a real button and no script, " +
         "and the session alive", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
     assert.ok(/name="confirm_for"/.test(r.text));
     assert.ok(/<button type="submit" name="confirm" value="yes"/.test(
       r.text));
@@ -394,7 +396,7 @@ async function confirmSection() {
   check("b1c. no hint and no client: the box first — not valid as sent, no " +
         "id_token_hint, the address not followed — then the question, and " +
         "no grey line repeating it", function () {
-    assert.strictEqual(w.status, 200);
+    assert.strictEqual(w.status, HttpStatus.OK);
     assert.ok(!w.location);
     assert.strictEqual(boxOf(w.text), boxFor(BOX_NO_CLIENT,
                                              "https://rp.rl.example/any"));
@@ -408,7 +410,8 @@ async function confirmSection() {
   live = await alive();
   check("b1c-ii. and once confirmed: signed out, the page partly refused, " +
         "the same box, the diagnostics and the way back", function () {
-    assert.strictEqual(confirmed.status, 200, confirmed.text.slice(0, 200));
+    assert.strictEqual(confirmed.status, HttpStatus.OK, confirmed.text.slice(0,
+      200));
     assert.ok(!confirmed.location);
     assert.strictEqual(boxOf(confirmed.text),
                        boxFor(BOX_NO_CLIENT, "https://rp.rl.example/any"));
@@ -437,7 +440,7 @@ async function confirmSection() {
   live = await alive();
   check("b1e. no parameters at all: the page says the request carried no " +
         "id_token_hint, and names no address", function () {
-    assert.strictEqual(w.status, 200);
+    assert.strictEqual(w.status, HttpStatus.OK);
     assert.strictEqual(why, NO_HINT + SECTION);
     assert.ok(!emptyQuoted(why));
     assert.ok(live);
@@ -449,7 +452,7 @@ async function confirmSection() {
   let d = await postLogout(Object.assign({}, asked, { confirm: "no" }));
   live = await alive();
   check("b2. \"Stay signed in\" keeps the session", function () {
-    assert.strictEqual(d.status, 200);
+    assert.strictEqual(d.status, HttpStatus.OK);
     assert.ok(/still signed in/i.test(d.text));
     assert.ok(live);
   });
@@ -457,7 +460,7 @@ async function confirmSection() {
                                                   confirm_for: "forged" }));
   live = await alive();
   check("b3. a forged confirm_for is asked again", function () {
-    assert.strictEqual(d.status, 200);
+    assert.strictEqual(d.status, HttpStatus.OK);
     assert.ok(/name="confirm_for"/.test(d.text));
     assert.ok(live);
   });
@@ -466,7 +469,7 @@ async function confirmSection() {
   S.jar = withCookie;
   check("b4. a cross-site POST (no cookie) is asked, and no cookie is " +
         "cleared", function () {
-    assert.strictEqual(d.status, 200);
+    assert.strictEqual(d.status, HttpStatus.OK);
     assert.ok(/name="confirm_for"/.test(d.text));
     assert.ok(d.setCookie.indexOf("sts_session=;") < 0, d.setCookie);
   });
@@ -481,7 +484,7 @@ async function confirmSection() {
   live = await alive();
   check("b5. the page's own form signs out and returns to the registered " +
         "address WITH state", function () {
-    assert.strictEqual(d.status, 302, d.text.slice(0, 200));
+    assert.strictEqual(d.status, HttpStatus.FOUND, d.text.slice(0, 200));
     assert.ok(urls.isAt(d.location, BACK), d.location);
     assert.ok(/[?&]state=st-b(&|$)/.test(d.location));
     assert.ok(!live);
@@ -498,7 +501,7 @@ async function hintSection() {
   let live = await alive();
   check("c1. a verified hint for this session signs out at once, with state",
         function () {
-    assert.strictEqual(r.status, 302, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.FOUND, r.text.slice(0, 200));
     assert.ok(urls.isAt(r.location, BACK));
     assert.ok(/state=st-c/.test(r.location));
     assert.ok(!live);
@@ -510,7 +513,7 @@ async function hintSection() {
   live = await alive();
   check("c2. a hint that does not verify is refused, the session survives",
         function () {
-    assert.strictEqual(r.status, 400);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST);
     assert.ok(live);
   });
   // c2d (#1330): the diagnostics must not present that refused hint's
@@ -529,7 +532,7 @@ async function hintSection() {
   };
   check("c2d. a refused hint's audience is not labelled as the application",
         function () {
-    assert.strictEqual(r.status, 400);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST);
     assert.ok(hintedClient);
     assert.ok(r.text.indexOf("<dt>Application (client_id)</dt>") < 0);
     assert.ok(r.text.indexOf(diagRow(unverifiedLabel, hintedClient)) > 0,
@@ -540,7 +543,7 @@ async function hintSection() {
   live = await alive();
   check("c2e. a client_id parameter is the application; the refused " +
         "hint's audience is not", function () {
-    assert.strictEqual(r.status, 400);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST);
     assert.ok(live);
     assert.notStrictEqual(hintedClient, "rl-bare");
     assert.ok(r.text.indexOf(diagRow("Application (client_id)",
@@ -558,7 +561,7 @@ async function hintSection() {
   live = await alive();
   check("c2b. an alg-none hint is refused as unsigned, naming no empty key",
         function () {
-    assert.strictEqual(r.status, 400);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST);
     assert.ok(live);
     assert.ok(/is unsigned \(alg none\)/.test(r.text), r.text.slice(0, 400));
     assert.ok(!/key ""/.test(r.text));
@@ -569,7 +572,7 @@ async function hintSection() {
   live = await alive();
   check("c2c. a signed hint with no kid is refused, quoting no empty key",
         function () {
-    assert.strictEqual(r.status, 400);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST);
     assert.ok(live);
     assert.ok(!/key ""/.test(r.text));
     assert.ok(!/\.\.(\s|<|$)/.test(r.text));
@@ -577,7 +580,7 @@ async function hintSection() {
   r = await logout({ id_token_hint: idToken, client_id: "rl-bare" });
   live = await alive();
   check("c3. a client_id the hint was not issued to is refused", function () {
-    assert.strictEqual(r.status, 400);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST);
     assert.ok(live);
   });
   // The signature verified, so the audience is a claim the sentence may
@@ -593,7 +596,7 @@ async function hintSection() {
   live = await alive();
   check("c4. a logout_hint naming somebody else asks, even with the hint, " +
         "and says so", function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     assert.ok(/name="confirm_for"/.test(r.text));
     assert.ok(live);
     assert.strictEqual(whyOf(r.text), "The logout_hint in this sign-out " +
@@ -606,7 +609,7 @@ async function hintSection() {
   live = await alive();
   check("c4c. a hint for another session asks, and the page says so",
         function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     assert.ok(/name="confirm_for"/.test(r.text));
     assert.strictEqual(whyOf(r.text), "The id_token_hint in this sign-out " +
       "request was issued to another session, not the one signed in to " +
@@ -619,7 +622,7 @@ async function hintSection() {
   live = await alive();
   check("c5. POST, section 2's other method, with the hint: signed out",
         function () {
-    assert.strictEqual(r.status, 302, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.FOUND, r.text.slice(0, 200));
     assert.ok(!live);
   });
   log.debug("Leaving hintSection().");
@@ -634,7 +637,7 @@ async function returnSection() {
   let live = await alive();
   check("d1. a registered client is held to its own list: an address it did " +
         "not register is not followed, and the page says why", function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     assert.ok(!r.location);
     assert.ok(/so it is not followed/.test(r.text));
     assert.ok(!live);
@@ -659,7 +662,7 @@ async function returnSection() {
   live = await alive();
   check("d1c. a query added to the registered address: not followed, the " +
         "same box, the session ended", function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     assert.ok(!r.location);
     assert.ok(!live);
     assert.strictEqual(boxOf(r.text), boxFor(BOX_NOT_REGISTERED,
@@ -671,7 +674,7 @@ async function returnSection() {
   live = await alive();
   check("d1d. ui_locales=fr: the box and the heading in French, the " +
         "addresses as they are", function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     assert.ok(!live);
     assert.ok(boxOf(r.text).indexOf(BOX_FR) > 0, boxOf(r.text));
     assert.ok(boxOf(r.text).indexOf("<code>https://evil.example/x</code>") >
@@ -686,13 +689,13 @@ async function returnSection() {
                      state: "s" });
   check("d2. no session, a client that registered none: development follows " +
         "it straight back, with state", function () {
-    assert.strictEqual(r.status, 302, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.FOUND, r.text.slice(0, 200));
     assert.strictEqual(r.location, "https://rp.rl.example/any?state=s");
   });
   r = await logout({ post_logout_redirect_uri: "com.example.rl:/out" });
   check("d3. a private-use address nobody registered is not followed",
         function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     assert.ok(!r.location);
   });
   r = await logout({ post_logout_redirect_uri: "https://rp.rl.example/any",
@@ -700,14 +703,14 @@ async function returnSection() {
   check("d3b. an https address with no client named is not followed in " +
         "development either (STS-OAUTH-0785), and the page says why",
         function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     assert.ok(!r.location);
     assert.ok(/neither an id_token_hint nor/.test(r.text));
   });
   r = await logout({});
   check("d4. with nowhere to return, a page — not text/plain \"mock\"",
         function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     assert.ok(/text\/html/.test(r.type));
     assert.ok(!/mock/i.test(r.text));
   });
@@ -770,7 +773,7 @@ async function authorizeSection() {
   check("e1. an unregistered redirect_uri is a 400, never redirected, and " +
         "says it is not a redirect URI registered for this client, with no " +
         "directory detail", function () {
-    assert.strictEqual(plain.status, 400);
+    assert.strictEqual(plain.status, HttpStatus.BAD_REQUEST);
     assert.ok(!plain.location);
     assert.strictEqual(plain.json.error, "invalid_request");
     assert.ok(described.indexOf(SENTENCE) >= 0, described);
@@ -779,7 +782,7 @@ async function authorizeSection() {
   });
   check("e2. and a browser is shown that refusal on the error page, with " +
         "the same status, error and description", function () {
-    assert.strictEqual(page.status, 400);
+    assert.strictEqual(page.status, HttpStatus.BAD_REQUEST);
     assert.ok(!page.location);
     assert.ok(/text\/html/.test(page.type));
     assert.ok(/<h1>This request could not be completed<\/h1>/.test(
@@ -796,11 +799,11 @@ async function authorizeSection() {
   check("e3. no redirect_uri: the error page for a browser, the JSON " +
         "otherwise, both 400 invalid_request, saying the request has none",
         function () {
-    assert.strictEqual(none.status, 400);
+    assert.strictEqual(none.status, HttpStatus.BAD_REQUEST);
     assert.ok(!none.location);
     assert.ok(/text\/html/.test(none.type));
     assert.ok(none.text.indexOf(NONE) >= 0);
-    assert.strictEqual(noneJson.status, 400);
+    assert.strictEqual(noneJson.status, HttpStatus.BAD_REQUEST);
     assert.strictEqual(noneJson.json.error, "invalid_request");
     assert.strictEqual(noneJson.json.error_description, NONE);
   });
@@ -809,10 +812,10 @@ async function authorizeSection() {
   check("e3b. one that is present and empty keeps \"A valid absolute " +
         "redirect_uri is required.\", and a malformed one keeps its own " +
         "sentence; neither says the request has none", function () {
-    assert.strictEqual(empty.status, 400);
+    assert.strictEqual(empty.status, HttpStatus.BAD_REQUEST);
     assert.strictEqual(empty.json.error_description,
                        "A valid absolute redirect_uri is required.");
-    assert.strictEqual(bad.status, 400);
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST);
     assert.strictEqual(bad.json.error, "invalid_request");
     assert.ok(String(bad.json.error_description).indexOf(NONE) < 0);
     assert.ok(String(bad.json.error_description).length > 0);
@@ -837,7 +840,7 @@ async function authorizeSection() {
         "portal, the diagnostics with the state, nonce and client, and an " +
         "incident ID that is the seq of the request's own audit row",
         function () {
-    assert.strictEqual(e5.status, 400);
+    assert.strictEqual(e5.status, HttpStatus.BAD_REQUEST);
     assert.ok(shaped(e5.text), e5.text.slice(-800));
     assert.ok(e5Id > 0);
     assert.ok(e5Row, "no audit row " + e5Id);
@@ -860,7 +863,7 @@ async function authorizeSection() {
   const e6 = await authorize({ redirect_uri: WRONG, ui_locales: "fr" }, HTML);
   check("e6. ui_locales=fr: the refusal page in French, frame and message",
         function () {
-    assert.strictEqual(e6.status, 400);
+    assert.strictEqual(e6.status, HttpStatus.BAD_REQUEST);
     assert.ok(/<html lang="fr"/.test(e6.text));
     assert.ok(e6.text.indexOf("Cette demande n’a pas pu aboutir") > 0);
     assert.ok(e6.text.indexOf("Diagnostics") > 0);
@@ -873,12 +876,12 @@ async function authorizeSection() {
   check("e9. both request and request_uri: the page for a browser, saying " +
         "so in its own sentence (STS-OAUTH-0341); the JSON otherwise",
         function () {
-    assert.strictEqual(e9.status, 400);
+    assert.strictEqual(e9.status, HttpStatus.BAD_REQUEST);
     assert.ok(shaped(e9.text));
     assert.ok(e9.text.indexOf("This request carries both request and " +
       "request_uri. A request object is sent by value or by reference, not " +
       "both (RFC 9101 section 5).") > 0, e9.text.slice(0, 400));
-    assert.strictEqual(e9Json.status, 400);
+    assert.strictEqual(e9Json.status, HttpStatus.BAD_REQUEST);
     assert.strictEqual(e9Json.json.error, "invalid_request");
   });
   const idToken = await signIn();
@@ -890,7 +893,7 @@ async function authorizeSection() {
   check("e8. a refused sign-out: the same page, in French, the state and " +
         "the person signed in among the diagnostics, the session alive",
         function () {
-    assert.strictEqual(e8.status, 400);
+    assert.strictEqual(e8.status, HttpStatus.BAD_REQUEST);
     assert.ok(live);
     assert.ok(shaped(e8.text), e8.text.slice(-800));
     assert.ok(incidentOf(e8.text) > 0);

@@ -281,6 +281,7 @@ const realms = require('./realms');
 // presented-chain key, the OCSP CertID hashes and the request nonce. A leaf
 // that requires nothing here, and already loaded through `helpers.js`.
 const stsCrypto = require('./crypto');
+const HttpStatus = require('./http_status');
 // The one helper for a verified outbound connection (#201), required LAZILY
 // where a list is fetched, which kept `outbound_tls.js` out of the parent
 // project's Kerberos COPY closure that reached this module (an obligation
@@ -2054,7 +2055,8 @@ function dialBytes(plan) {
         OutboundLimits.useAgent(requestOptions, secure),
         function (response) {
         const status = response.statusCode || 0;
-        if (status >= 300 && status < 400) {
+        if (status >= HttpStatus.MULTIPLE_CHOICES &&
+            status < HttpStatus.BAD_REQUEST) {
           response.destroy();
           return done({ ok: false,
                         why: 'it answered ' + status + ' redirecting to "' +
@@ -2063,7 +2065,7 @@ function dialBytes(plan) {
                              'address a certificate names is the only one ' +
                              'its issuer signed' });
         }
-        if (status < 200 || status >= 300) {
+        if (status < HttpStatus.OK || status >= HttpStatus.MULTIPLE_CHOICES) {
           response.destroy();
           return done({ ok: false, why: 'it answered HTTP ' + status });
         }

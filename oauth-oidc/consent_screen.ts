@@ -141,6 +141,7 @@ import listenerMap = require('../common/listener_map');
 import AccessLimits = require('../common/access_limits');
 // A refusal as a catalog sentence (#2006): a leaf library.
 import Sentence = require('../common/sentence');
+import HttpStatus = require('../common/http_status');
 
 // A loose JSON-shaped object: a pending record, a row, an answer.
 type Json = any;
@@ -828,7 +829,7 @@ class ConsentScreen {
     const asked = this.askedOf(req, id, true);
     if (!asked.ok) {
       errorCodes.mark(res, asked.code);
-      this.refused(res, 400, asked.why);
+      this.refused(res, HttpStatus.BAD_REQUEST, asked.why);
       log.debug("Leaving ConsentScreen.consentAct(). " + asked.code);
       return;
     }
@@ -842,7 +843,7 @@ class ConsentScreen {
         errorCodes.mark(res, read.code === 'STS-OAUTH-0919'
           ? 'STS-OAUTH-0919' : 'STS-OAUTH-0918');
         // error-code: none — marked on the line above
-        this.refused(res, 400, read.why);
+        this.refused(res, HttpStatus.BAD_REQUEST, read.why);
         log.debug("Leaving ConsentScreen.consentAct(). The limits.");
         return;
       }

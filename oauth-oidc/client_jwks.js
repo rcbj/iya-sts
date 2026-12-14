@@ -51,6 +51,7 @@ const config = require('../common/config');
 const realms = require('../common/realms');
 const cacheRegistry = require('../common/cache_registry');
 const errorCodes = require('../common/error_codes');
+const HttpStatus = require('../common/http_status');
 
 /**
  * The most key sets the per-realm cache holds.
@@ -154,7 +155,7 @@ function ensure(uri, kid) {
     log.debug("Entering the jwks_uri fetch's answer.");
     let jwks = null;
     let why = '';
-    if (!answer.ok || answer.status !== 200) {
+    if (!answer.ok || answer.status !== HttpStatus.OK) {
       why = answer.why || ('the jwks_uri answered ' + answer.status);
     } else {
       try {

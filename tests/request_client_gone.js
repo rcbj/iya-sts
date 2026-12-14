@@ -60,6 +60,7 @@ const CommitAnnouncer = require('../common/commit_announcer');
 
 const log = require('bunyan').createLogger({ name: 'request_client_gone',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // How long a probe may take here: well inside the compose healthcheck's 5 s,
 // and far short of the 2,000 ms ticket wait the probe used to pay first.
@@ -440,7 +441,7 @@ async function checkTheProbeIsAnsweredHere(t) {
       const app = express();
       app.use(pool.middleware());
       app.get('/healthcheck', function (req, res) {
-        res.status(200).json({ message: 'Success' });
+        res.status(HttpStatus.OK).json({ message: 'Success' });
       });
       front = http.createServer(app);
       await new Promise(function (resolve) {
@@ -449,7 +450,7 @@ async function checkTheProbeIsAnsweredHere(t) {
       const port = front.address().port;
 
       const probe = await getWithin(port, '/healthcheck', PROBE_BOUND_MS);
-      t.equal(probe.status, 200,
+      t.equal(probe.status, HttpStatus.OK,
               'GET /healthcheck is answered 200 within ' + PROBE_BOUND_MS +
               'ms', 'before #624 it waited for the ticket and the blocked ' +
               'worker: ' + JSON.stringify(probe));

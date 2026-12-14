@@ -43,6 +43,7 @@ const assert = require("assert");
 const wire = require("./passkey_wire_kit.js");
 const authnSignin = require("./authn_signin");
 const fixtures = require("./oauth_fixtures.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -158,7 +159,7 @@ async function tokensAfter(realm, answer, verifier) {
       code: code, redirect_uri: k.REDIRECT, client_id: k.CLIENT,
       code_verifier: verifier }).toString() });
   const json = await r.json();
-  assert.ok(r.status === 200 && json.id_token,
+  assert.ok(r.status === HttpStatus.OK && json.id_token,
             "the token endpoint answered " + r.status + " " +
             JSON.stringify(json).slice(0, 300));
   log.debug("Leaving tokensAfter().");
@@ -183,15 +184,17 @@ async function definition(realm, op, clerk) {
     { role: ROLE, alfa: POLICY });
   check("A1. a dynamic role is made, and its policy set from ALFA",
     function () {
-      assert.ok(made.status === 200 && made.body.ok !== false,
+      assert.ok(made.status === HttpStatus.OK && made.body.ok !== false,
                 made.raw.slice(0, 300));
-      assert.ok(policy.status === 200 && policy.body.ok && policy.body.policy,
+      assert.ok(policy.status === HttpStatus.OK && policy.body.ok && policy.body
+        .policy,
                 policy.raw.slice(0, 300));
     });
   const member = await k.call(realm, "POST", "/roles/add-member",
     { role: ROLE, kind: "user", member: op });
   check("A2. nobody can be made a member of a dynamic role", function () {
-    assert.strictEqual(member.status, 400, member.raw.slice(0, 300));
+    assert.strictEqual(member.status, HttpStatus.BAD_REQUEST, member.raw
+      .slice(0, 300));
   });
   const yes = await k.call(realm, "GET", "/roles/eligibility?role=" +
     encodeURIComponent(ROLE) + "&user=" + encodeURIComponent(op));
@@ -204,7 +207,7 @@ async function definition(realm, op, clerk) {
               yes.body.decision === "Permit", yes.raw.slice(0, 300));
     assert.ok(no.body.eligible === false && no.body.decision === "Deny",
               no.raw.slice(0, 300));
-    assert.ok(none.status === 200 && none.body.answered === false,
+    assert.ok(none.status === HttpStatus.OK && none.body.answered === false,
               none.raw.slice(0, 300));
   });
   log.debug("Leaving definition().");
@@ -264,7 +267,8 @@ async function signIns(realm, op, clerk) {
   const fake = await authnSignin.stepAct(opened, "roles",
     { roles: ["ADMIN_WRITE"] });
   check("D3. a role the step did not offer is refused", function () {
-    assert.ok(fake.status === 400 || fake.next === "refused" ||
+    assert.ok(fake.status === HttpStatus.BAD_REQUEST || fake
+      .next === "refused" ||
               (fake.json && fake.json.ok === false), k.said(fake));
   });
   const chosen = await authnSignin.stepAct(opened, "roles",
@@ -306,7 +310,7 @@ async function turnedOff(realm) {
   const set = await k.call(realm, "POST", "/applications/set", {
     application: k.CLIENT, attribute: "appDynamicRoleSelection",
     value: "FALSE" });
-  assert.ok(set.status === 200 && set.body.ok !== false,
+  assert.ok(set.status === HttpStatus.OK && set.body.ok !== false,
             set.raw.slice(0, 300));
   const s = await start(realm);
   check("F1. turned off for the client, the screen offers no box",
@@ -322,7 +326,7 @@ async function required(realm, op, clerk) {
   log.debug("Entering required().");
   const set = await k.call(realm, "POST", "/roles/set-selection",
     { role: ROLE, selection: "required" });
-  assert.ok(set.status === 200 && set.body.ok !== false,
+  assert.ok(set.status === HttpStatus.OK && set.body.ok !== false,
             set.raw.slice(0, 300));
   const held = await signInRaw(realm, op, false);
   check("G1. a required role draws the step though the box is not ticked",
@@ -350,10 +354,11 @@ async function required(realm, op, clerk) {
   const clerkGrant = await grant(clerk);
   check("G2. the password grant is refused access_denied for the eligible " +
         "person, and answered for the clerk", function () {
-    assert.ok(refusedGrant.status === 400 &&
+    assert.ok(refusedGrant.status === HttpStatus.BAD_REQUEST &&
               refusedGrant.json.error === "access_denied",
               JSON.stringify(refusedGrant).slice(0, 300));
-    assert.ok(clerkGrant.status === 200 && clerkGrant.json.access_token,
+    assert.ok(clerkGrant.status === HttpStatus.OK && clerkGrant.json
+      .access_token,
               JSON.stringify(clerkGrant).slice(0, 300));
   });
   const second = "dyn-client-2-" + k.STAMP;

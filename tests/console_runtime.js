@@ -47,6 +47,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'console_runtime',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -186,7 +187,7 @@ function childMain() {
         scope: 'openid admin:read admin:write admin:console',
         client_id: CONSOLE,
         resource: runtime.resource() });
-      if (answer.status === 200) {
+      if (answer.status === HttpStatus.OK) {
         runtime.keepTokens(answer.json);
       }
       return answer;
@@ -233,9 +234,10 @@ function childMain() {
     const issued = await signedIn(runtime);
     const claims = claimsOf((issued.json || {}).access_token);
     const me = await runtime.apiJson('GET', '/admin-api/me');
-    note(issued.status === 200 &&
+    note(issued.status === HttpStatus.OK &&
          String(issued.json.token_type || '').toLowerCase() === 'dpop' &&
-         !!(claims.cnf && claims.cnf.jkt) && me && me.status === 200 &&
+         !!(claims.cnf && claims.cnf.jkt) && me && me
+           .status === HttpStatus.OK &&
          me.json.caller && me.json.caller.name === WRITER &&
          me.json.write === true,
          '2. a token the runtime asks for is DPoP-bound to its key, and ' +
@@ -252,7 +254,7 @@ function childMain() {
         proofs.push(init.headers.DPoP);
         if (!refused) {
           refused = true;
-          return new Response('', { status: 401, headers: {
+          return new Response('', { status: HttpStatus.UNAUTHORIZED, headers: {
             'WWW-Authenticate': 'DPoP error="use_dpop_nonce"',
             'DPoP-Nonce': 'nonce-from-the-server' } });
         }
@@ -263,7 +265,7 @@ function childMain() {
     runtime = new ConsoleRuntime(three.env);
     await signedIn(runtime);
     const again = await runtime.apiJson('GET', '/admin-api/me');
-    note(again && again.status === 200 && proofs.length === 2 &&
+    note(again && again.status === HttpStatus.OK && proofs.length === 2 &&
          !claimsOf(proofs[0]).nonce &&
          claimsOf(proofs[1]).nonce === 'nonce-from-the-server',
          '3. a use_dpop_nonce refusal is retried once, with the nonce the ' +

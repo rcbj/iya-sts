@@ -44,6 +44,7 @@ const kit = require('./tools/saml_signing_kit');
 const log = require('bunyan').createLogger({
   name: 'saml11_metadata_written',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const NS_SAMLP11 = 'urn:oasis:names:tc:SAML:1.1:protocol';
 const P11 = 'urn:oasis:names:tc:SAML:1.0:profiles:';
@@ -151,7 +152,7 @@ async function run(t) {
     const sAMLart = decodeURIComponent(
       (/[?&]SAMLart=([^&]+)/.exec(art.location || '') || [])[1] || '');
     const raw = Buffer.from(sAMLart, 'base64');
-    t.check(art.statusCode === 303 &&
+    t.check(art.statusCode === HttpStatus.SEE_OTHER &&
             urls.isAt(art.location, artifact) &&
             /[?&]TARGET=/.test(art.location) && raw.length === 42 &&
             raw.readUInt16BE(0) === 1,
@@ -161,7 +162,7 @@ async function run(t) {
             art.statusCode + ' ' + String(art.location).slice(0, 140) +
             ' ' + raw.length + ' bytes');
     const posted = await signIn(rp, post, target);
-    t.check(posted.statusCode === 200 &&
+    t.check(posted.statusCode === HttpStatus.OK &&
             !!hiddenField(posted.body, 'SAMLResponse') &&
             hiddenField(posted.body, 'TARGET') === target &&
             posted.body.indexOf('action="' + post + '"') >= 0,
@@ -170,7 +171,7 @@ async function run(t) {
             posted.statusCode + ' ' + String(posted.body).slice(0, 160));
     if (unbound) {
       const plain = await signIn(rp, unbound, target);
-      t.check(plain.statusCode === 200 &&
+      t.check(plain.statusCode === HttpStatus.OK &&
               !!hiddenField(plain.body, 'SAMLResponse'),
               label + ': a consumer registered with no binding gets ' +
               'saml11.defaultProfile (post)',

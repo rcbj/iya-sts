@@ -46,6 +46,7 @@ const http2 = require('http2');
 
 const log = require('bunyan').createLogger({ name: 'outbound_gate',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const CHILD = 'STS_OUTBOUND_GATE_CHILD';
 
@@ -58,7 +59,7 @@ const CLIENTS = {
         method: 'POST', ca: ca, agent: false }, function (res) {
         res.resume();
         res.on('end', function () {
-          resolve({ reached: res.statusCode === 200 });
+          resolve({ reached: res.statusCode === HttpStatus.OK });
         });
       });
       req.on('error', function (e) {
@@ -75,7 +76,7 @@ const CLIENTS = {
       dispatcher: new undici.Agent({ connect: { ca: ca } })
     }).then(function (res) {
       return res.body.text().then(function () {
-        return { reached: res.statusCode === 200 };
+        return { reached: res.statusCode === HttpStatus.OK };
       });
     }, function (e) {
       return { reached: false, error: e.code || e.message };
@@ -213,7 +214,7 @@ function serverOf(cert, root) {
       state.bytes += chunk.length;
     });
     req.on('end', function () {
-      res.writeHead(200);
+      res.writeHead(HttpStatus.OK);
       res.end('ok');
     });
   });
@@ -350,7 +351,7 @@ async function child() {
       port: servers.revoked.port, path: '/x', ca: ca, agent: false,
       stsOutboundGate: false }, function (res) {
       res.resume();
-      resolve(res.statusCode === 200);
+      resolve(res.statusCode === HttpStatus.OK);
     });
     req.on('error', function () {
       resolve(false);
@@ -375,7 +376,7 @@ async function child() {
       port: servers.noList.port, path: '/x', ca: ca, agent: false,
       stsOutboundVariant: 'store' }, function (res) {
       res.resume();
-      resolve(res.statusCode === 200);
+      resolve(res.statusCode === HttpStatus.OK);
     });
     req.on('error', function () {
       resolve(false);
@@ -387,7 +388,7 @@ async function child() {
       port: servers.revoked.port, path: '/x', ca: ca, agent: false,
       stsOutboundVariant: 'store' }, function (res) {
       res.resume();
-      resolve(res.statusCode === 200);
+      resolve(res.statusCode === HttpStatus.OK);
     });
     req.on('error', function () {
       resolve(false);
@@ -490,7 +491,7 @@ async function child() {
         { host: 'localhost', port: port, path: '/', ca: ca, agent: false },
         extra || {}), function (res) {
         res.resume();
-        resolve({ reached: res.statusCode === 200, why: '' });
+        resolve({ reached: res.statusCode === HttpStatus.OK, why: '' });
       });
       req.on('error', function (e) {
         resolve({ reached: false, why: String(e.message) });

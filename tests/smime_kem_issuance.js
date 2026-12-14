@@ -40,6 +40,7 @@ const errorCodes = require('../common/error_codes');
 
 const log = require('bunyan').createLogger({ name: 'smime_kem_issuance',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const RUN = Date.now().toString(36);
 const KEMMY = 'kem-kemmy-' + RUN;
@@ -204,7 +205,7 @@ async function checkPortalAct(t, pair, publicPem) {
   const first = answers.pop() || {};
   const challenge = first.body && first.body.view &&
     first.body.view.smimeKemChallenge;
-  t.check(first.status === 200 && !!challenge,
+  t.check(first.status === HttpStatus.OK && !!challenge,
           'E1. the portal\'s act answers the challenge in its view',
           JSON.stringify(first.errors || first.status));
   if (!challenge) {
@@ -217,7 +218,7 @@ async function checkPortalAct(t, pair, publicPem) {
   const second = answers.pop() || {};
   const issued = second.body && second.body.view &&
     second.body.view.smimeKemIssued;
-  t.check(second.status === 200 && issued &&
+  t.check(second.status === HttpStatus.OK && issued &&
           /BEGIN CERTIFICATE/.test(issued.certificate) &&
           issued.algorithm === 'ML-KEM-768',
           'E2. a base64 secret issues it, answered once in ' +

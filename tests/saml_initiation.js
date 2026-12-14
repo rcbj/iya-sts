@@ -64,6 +64,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'saml_initiation',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -242,7 +243,8 @@ function childMain() {
       let r = await request('GET', unsolicited(sp), risky.cookie);
       let pending = pendingOf(r.location);
       const returnTo = pending ? String(pending.returnTo || '') : '';
-      note(r.status === 303 && r.code === 'STS-RISK-0017' && !!pending &&
+      note(r.status === HttpStatus.SEE_OTHER && r.code === 'STS-RISK-0017' &&
+           !!pending &&
            !!pending.forceMfa && /[?&]reprompted=1$/.test(returnTo) &&
            returnTo.indexOf('target=rs-' + stamp) >= 0,
            'D1' + tag + '. SAML 2.0: a session at MEDIUM is STEPPED UP — to ' +
@@ -254,7 +256,7 @@ function childMain() {
                                                        { reprompted: '1' }),
                         risky.cookie);
       let xml = samlResponseOf(r);
-      note(r.status === 200 && r.code === 'STS-SAML-0112' &&
+      note(r.status === HttpStatus.OK && r.code === 'STS-SAML-0112' &&
            /status:RequestDenied"/.test(xml) && !/InResponseTo=/.test(xml),
            'D2' + tag + '. back from that trip still unmet: RequestDenied, ' +
            'STS-SAML-0112, and not sent round again',
@@ -265,7 +267,8 @@ function childMain() {
                                                        { reprompted: '1' }),
                         risky.cookie);
       xml = samlResponseOf(r);
-      note(r.status === 200 && /StatusCode Value="[^"]*:Success"/.test(xml),
+      note(r.status === HttpStatus.OK &&
+           /StatusCode Value="[^"]*:Success"/.test(xml),
            'D3' + tag + '. back from it WITH the second factor: the launch ' +
            'is answered', r.status + ' ' + r.code + ' ' + xml.slice(0, 200));
 
@@ -273,13 +276,14 @@ function childMain() {
       r = await request('GET', sso11(rp), risky.cookie);
       pending = pendingOf(r.location);
       const return11 = pending ? String(pending.returnTo || '') : '';
-      note(r.status === 303 && r.code === 'STS-RISK-0017' && !!pending &&
+      note(r.status === HttpStatus.SEE_OTHER && r.code === 'STS-RISK-0017' &&
+           !!pending &&
            !!pending.forceMfa && /[?&]fid=/.test(return11),
            'D4' + tag + '. SAML 1.1: a session at MEDIUM is stepped up too, ' +
            'back to the held flow', r.status + ' ' + r.code + ' ' + return11);
       atMedium();
       r = await request('GET', return11 || sso11(rp), risky.cookie);
-      note(r.status === 403 && r.code === 'STS-SAML-0115' &&
+      note(r.status === HttpStatus.FORBIDDEN && r.code === 'STS-SAML-0115' &&
            !/name="SAMLResponse"/.test(r.text),
            'D5' + tag + '. back from that trip still unmet: refused on a ' +
            'page, STS-SAML-0115, not sent round again', r.status + ' ' +
@@ -289,7 +293,7 @@ function childMain() {
       const again11 = pending ? String(pending.returnTo || '') : '';
       steppedUp();
       r = await request('GET', again11 || sso11(rp), risky.cookie);
-      note(!!again11 && r.status === 200 &&
+      note(!!again11 && r.status === HttpStatus.OK &&
            /name="SAMLResponse"/.test(r.text),
            'D6' + tag + '. a fresh link stepped up, back with the second ' +
            'factor: answered', r.status + ' ' + r.code + ' ' + again11);
@@ -321,13 +325,14 @@ function childMain() {
         return k + '=' + jar[k];
       }).join('; ');
       const sid = String(jar.sts_session || '').split('.')[0];
-      note(started.status === 303 && answer.next === 'redirect' && !!sid,
+      note(started.status === HttpStatus.SEE_OTHER && answer
+        .next === 'redirect' && !!sid,
            'D0 (product). and signs in at the sign-in screen with that ' +
            'password', started.status + ' ' + answer.status + ' ' +
            answer.next + ' ' + JSON.stringify(answer.errors || ''));
       const back = await request('GET', answer.location || unsolicited(sp),
                                  cookie);
-      note(back.status === 200 &&
+      note(back.status === HttpStatus.OK &&
            /StatusCode Value="[^"]*:Success"/.test(samlResponseOf(back)),
            'D0 (product). back from the screen, the link it started from is ' +
            'answered', back.status + ' ' + back.code);
@@ -344,12 +349,13 @@ function childMain() {
                          { saml2IdpInitiatedSso: 'TRUE' });
       const alice = sessionFor('si-alice-' + stamp);
       let r = await request('GET', unsolicited(spOff));
-      note(r.status === 403 && r.code === 'STS-SAML-0091' && !r.location,
+      note(r.status === HttpStatus.FORBIDDEN && r.code === 'STS-SAML-0091' && !r
+        .location,
            'A1. /saml2/unsolicited for a service provider that did not opt ' +
            'in is REFUSED by default — 403, STS-SAML-0091, and no sign-in ' +
            'screen first', r.status + ' ' + r.code + ' ' + r.location);
       r = await request('GET', unsolicited(spOff), alice.cookie);
-      note(r.status === 403 && r.code === 'STS-SAML-0091',
+      note(r.status === HttpStatus.FORBIDDEN && r.code === 'STS-SAML-0091',
            'A2. and with a session too', r.status + ' ' + r.code);
       // THE PAGE IS THE SHARED ERROR PAGE (#1327): the code's sentence in
       // the box, the background collapsed, the way back to the portal, and
@@ -371,12 +377,12 @@ function childMain() {
            'background, the portal, the diagnostics and the language ' +
            'chooser, and no error code', r.text.slice(0, 400));
       r = await request('GET', unsolicited(spOn));
-      note(r.status === 303 && /\/authn\//.test(r.location),
+      note(r.status === HttpStatus.SEE_OTHER && /\/authn\//.test(r.location),
            'A3. for one whose entry sets saml2IdpInitiatedSso TRUE, with no ' +
            'session: to the sign-in screen', r.status + ' ' + r.location);
       r = await request('GET', unsolicited(spOn), alice.cookie);
       let xml = samlResponseOf(r);
-      note(r.status === 200 && /<samlp:Response\b/.test(xml) &&
+      note(r.status === HttpStatus.OK && /<samlp:Response\b/.test(xml) &&
            /StatusCode Value="[^"]*:Success"/.test(xml) &&
            !/InResponseTo=/.test(xml) &&
            xml.indexOf('Destination="' + acsOf(spOn) + '"') >= 0,
@@ -395,7 +401,8 @@ function childMain() {
         { 'saml2.idpInitiatedSso': true }, function () {
           return request('GET', unsolicited(spOff), alice.cookie);
         });
-      note(realmOn.status === 200 && /SAMLResponse/.test(realmOn.text),
+      note(realmOn.status === HttpStatus.OK && /SAMLResponse/.test(realmOn
+        .text),
            'A6. the realm setting on answers a service provider whose entry ' +
            'says nothing', realmOn.status + ' ' + realmOn.code);
 
@@ -405,7 +412,7 @@ function childMain() {
       const closed = authnRequest(spClosed, acsOf(spClosed));
       r = await request('GET', closed.path);
       xml = samlResponseOf(r);
-      note(r.status === 200 && r.code === 'STS-SAML-0111' &&
+      note(r.status === HttpStatus.OK && r.code === 'STS-SAML-0111' &&
            /status:RequestDenied"/.test(xml) &&
            xml.indexOf('InResponseTo="' + closed.id + '"') >= 0 &&
            !/\/authn\//.test(r.location),
@@ -416,7 +423,8 @@ function childMain() {
       const open = authnRequest(spOn, acsOf(spOn));
       r = await request('GET', open.path, alice.cookie);
       xml = samlResponseOf(r);
-      note(r.status === 200 && /StatusCode Value="[^"]*:Success"/.test(xml) &&
+      note(r.status === HttpStatus.OK &&
+           /StatusCode Value="[^"]*:Success"/.test(xml) &&
            xml.indexOf('InResponseTo="' + open.id + '"') >= 0,
            'B2. another service provider\'s request is answered — ' +
            'service-provider-initiated is on by default',
@@ -429,7 +437,8 @@ function childMain() {
       const rpClosed = party('rp11-sp-off', 'saml11-relying-party',
                              { saml11SpInitiatedSso: 'FALSE' });
       r = await request('GET', sso11(rpOff));
-      note(r.status === 403 && r.code === 'STS-SAML-0113' && !r.location,
+      note(r.status === HttpStatus.FORBIDDEN && r.code === 'STS-SAML-0113' && !r
+        .location,
            'C1. a SAML 1.1 link with only a TARGET, for a relying party that ' +
            'did not opt in, is REFUSED by default — 403, STS-SAML-0113, no ' +
            'sign-in screen', r.status + ' ' + r.code + ' ' + r.location);
@@ -443,7 +452,7 @@ function childMain() {
            '(#1327): the sentence, the background, the relying party in ' +
            'the diagnostics, no error code', r.text.slice(0, 400));
       r = await request('GET', sso11(rpOn), alice.cookie);
-      note(r.status === 200 && /name="SAMLResponse"/.test(r.text) &&
+      note(r.status === HttpStatus.OK && /name="SAMLResponse"/.test(r.text) &&
            /name="TARGET"/.test(r.text),
            'C2. answered for one whose entry sets saml11IdpInitiatedSso TRUE',
            r.status + ' ' + r.code);
@@ -455,13 +464,13 @@ function childMain() {
              (heldC && heldC.saml11RelyingParties) || {})));
       r = await request('GET', sso11(rpOff, { shire: acsOf(rpOff) }),
                         alice.cookie);
-      note(r.status === 200 && /name="SAMLResponse"/.test(r.text),
+      note(r.status === HttpStatus.OK && /name="SAMLResponse"/.test(r.text),
            'C4. a request carrying shire — the relying party\'s own start — ' +
            'is answered by default, whatever the other switch says',
            r.status + ' ' + r.code);
       r = await request('GET', sso11(rpClosed, { shire: acsOf(rpClosed) }),
                         alice.cookie);
-      note(r.status === 403 && r.code === 'STS-SAML-0114' &&
+      note(r.status === HttpStatus.FORBIDDEN && r.code === 'STS-SAML-0114' &&
            !/name="SAMLResponse"/.test(r.text),
            'C5. and REFUSED for one whose entry sets saml11SpInitiatedSso ' +
            'FALSE — 403, STS-SAML-0114', r.status + ' ' + r.code);
@@ -508,7 +517,7 @@ function childMain() {
         try {
           const asked = await request('GET', unsolicited(spProduct),
                                       carol.cookie);
-          note(asked.status === 303 &&
+          note(asked.status === HttpStatus.SEE_OTHER &&
                String(asked.location || '').indexOf('/oauth2/consent') >= 0,
                'D-consent (product). single sign-on to a service provider ' +
                'the person has not agreed to goes to the consent screen',
@@ -527,7 +536,7 @@ function childMain() {
                                           [consentMod.SSO_SIGN_IN_SCOPE]);
           const allowed = await request('GET', unsolicited(spProduct),
                                         carol.cookie);
-          note(filed.stored && allowed.status === 200 &&
+          note(filed.stored && allowed.status === HttpStatus.OK &&
                /status:Success"/.test(samlResponseOf(allowed)),
                'D-consent (product). and after an Allow the same link ' +
                'signs in, without asking again',
@@ -544,7 +553,8 @@ function childMain() {
         const wrong = await screen.submit({ port: port, jar: wrongJar,
           userAgent: userAgent, at: startedWrong.location,
           fields: { username: carolName, password: PASSWORD + '-wrong' } });
-        note(startedWrong.status === 303 && wrong.next !== 'redirect' &&
+        note(startedWrong.status === HttpStatus.SEE_OTHER && wrong
+          .next !== 'redirect' &&
              !(wrong.json && wrong.json.ok),
              'D7 (product). the same person with a WRONG password is ' +
              'refused at the screen — product checks it',
@@ -566,14 +576,14 @@ function childMain() {
                            { saml2IdpInitiatedSso: 'TRUE',
                              appAuthnPolicy: 'si-wallet-only' });
       r = await request('GET', unsolicited(spMech), alice.cookie);
-      note(r.status === 303 && r.code === 'STS-SAML-0099',
+      note(r.status === HttpStatus.SEE_OTHER && r.code === 'STS-SAML-0099',
            'E1. a session on a mechanism the service provider does not ' +
            'allow is sent to sign in again (STS-SAML-0099)',
            r.status + ' ' + r.code + ' ' + r.location);
       r = await request('GET', unsolicited(spMech, { reprompted: '1' }),
                         alice.cookie);
       xml = samlResponseOf(r);
-      note(r.status === 200 && r.code === 'STS-SAML-0100' &&
+      note(r.status === HttpStatus.OK && r.code === 'STS-SAML-0100' &&
            /status:RequestDenied"/.test(xml),
            'E2. back from that one trip still on it: RequestDenied, ' +
            'STS-SAML-0100, not another trip', r.status + ' ' + r.code + ' ' +

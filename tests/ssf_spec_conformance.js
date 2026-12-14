@@ -49,6 +49,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'ssf_spec_conformance',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // Runs in the child. Stringified, so it may use nothing from this file's scope.
 function child() {
@@ -248,7 +249,7 @@ function child() {
       req.on('data', function (c) { body += c; });
       req.on('end', function () {
         pushed.push(claimsOf(body.trim()));
-        res.writeHead(202);
+        res.writeHead(HttpStatus.ACCEPTED);
         res.end();
       });
     });

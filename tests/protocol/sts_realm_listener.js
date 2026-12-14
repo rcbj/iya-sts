@@ -56,6 +56,7 @@
 const urls = require("./url_match.js");
 const assert = require("assert");
 const https = require("https");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -153,7 +154,7 @@ function request(method, url, body, opts) {
 async function ok(method, url, body, what) {
   log.debug("Entering ok(). " + what);
   const r = await request(method, url, body);
-  assert.strictEqual(r.status, 200, what + ": " + method + " " + url +
+  assert.strictEqual(r.status, HttpStatus.OK, what + ": " + method + " " + url +
                      " answered " + (r.status || r.error) + " " +
                      r.text.slice(0, 300));
   log.debug("Leaving ok().");
@@ -192,7 +193,8 @@ async function refusedInCells(realmApi) {
     { value: [{ id: LISTENER, port: PORT, publicBaseUrl: OWN_BASE }] });
   check("in the cells mode a custom listener is refused 400, with the " +
         "documented sentence and no error code in the answer", function () {
-    assert.strictEqual(r.status, 400, r.status + " " + r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.status + " " + r.text
+      .slice(0, 300));
     const errors = (r.json && r.json.errors) || [];
     assert.ok(errors.some(function (one) {
       return /Custom listeners are not supported while this service runs as several cells/
@@ -253,7 +255,8 @@ async function main() {
     { value: [{ id: LISTENER, port: Number(new URL(base).port || 443),
                 publicBaseUrl: OWN_BASE }] });
   check("the main port is refused as the realm's listener's", function () {
-    assert.notStrictEqual(refused.status, 200, refused.text.slice(0, 200));
+    assert.notStrictEqual(refused.status, HttpStatus.OK, refused.text.slice(0,
+      200));
   });
   if (cellsMode()) {
     await refusedInCells(realmApi);
@@ -277,7 +280,7 @@ async function main() {
   let got = null;
   for (let i = 0; i < 60; i += 1) {
     got = await request("GET", discovery);
-    if (got.status === 200) {
+    if (got.status === HttpStatus.OK) {
       break;
     }
     await new Promise(function (r) { setTimeout(r, 1000); });
@@ -285,7 +288,7 @@ async function main() {
   check("the realm's discovery document on its own port, over a " +
         "certificate that verifies for " + HOST + ", names its own base " +
         "and prefix", function () {
-    assert.strictEqual(got.status, 200, discovery + " answered " +
+    assert.strictEqual(got.status, HttpStatus.OK, discovery + " answered " +
                        (got.status || got.error) + " " +
                        got.text.slice(0, 200));
     assert.strictEqual(got.json.issuer, OWN_BASE + "/realm/" + REALM);
@@ -295,7 +298,7 @@ async function main() {
   const dflt = await request("GET", OWN_BASE +
                              "/.well-known/openid-configuration");
   check("the default realm's path is 404 on the realm's port", function () {
-    assert.strictEqual(dflt.status, 404, dflt.status + " " +
+    assert.strictEqual(dflt.status, HttpStatus.NOT_FOUND, dflt.status + " " +
                        dflt.text.slice(0, 200));
     assert.ok(/serves realm/.test(dflt.text), dflt.text.slice(0, 200));
   });
@@ -305,7 +308,7 @@ async function main() {
                               "/.well-known/openid-configuration");
   check("read through the main port, the realm names the same issuer, on " +
         "its own base", function () {
-    assert.strictEqual(main1.status, 200, main1.text.slice(0, 200));
+    assert.strictEqual(main1.status, HttpStatus.OK, main1.text.slice(0, 200));
     assert.strictEqual(main1.json.issuer, OWN_BASE + "/realm/" + REALM);
   });
 
@@ -344,7 +347,8 @@ async function main() {
   const onMain = await request("GET", base + scimPath);
   check("SCIM is refused on the main port, and the answer says where it " +
         "is (STS-TLS-0047)", function () {
-    assert.strictEqual(onMain.status, 404, onMain.status + " " +
+    assert.strictEqual(onMain.status, HttpStatus.NOT_FOUND, onMain.status +
+                       " " +
                        onMain.text.slice(0, 200));
     assert.ok(/not served on this listener/.test(onMain.text) &&
               urls.namesOrigin(onMain.text, OWN_BASE),

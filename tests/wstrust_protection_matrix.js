@@ -88,6 +88,7 @@ delete process.env.CONFIG_FILE;
 const childProcess = require('child_process');
 const nodeCrypto = require('crypto');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_WSTRUST_PROTECTION_MATRIX_CHILD';
@@ -573,7 +574,7 @@ async function childBody() {
       answers.push(await ask(soap, String(built.xml)));
     }
     const opened = batch(answers.map(function (r) {
-      return verifyItem(r.status === 200 ? r.body : '<x/>');
+      return verifyItem(r.status === HttpStatus.OK ? r.body : '<x/>');
     }));
     let passed = 0;
     combos.forEach(function (c, i) {
@@ -605,7 +606,7 @@ async function childBody() {
                            counts(sentNames).EncryptedHeader !== 3)) {
         problems.push('the client left a header block readable');
       }
-      if (r.status !== 200) {
+      if (r.status !== HttpStatus.OK) {
         problems.push('not answered: ' + brief(r));
       } else if (!got.ok) {
         problems.push('WSS4J refused the answer: ' + got.message);
@@ -766,7 +767,8 @@ async function childBody() {
         ? /FailedCheck|FailedAuthentication/
         : (one.code === 'STS-WSTRUST-0040' ? /AuthenticationBadElements/
                                            : /FailedCheck|InvalidRequest/);
-      t.check(r.status === 500 && (r.errorCode === one.code ||
+      t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && (r
+        .errorCode === one.code ||
                 (one.code === 'STS-WSTRUST-0084' &&
                  /FailedAuthentication/.test(String(r.body)))) &&
               (one.code === 'STS-WSTRUST-0045'
@@ -1287,7 +1289,8 @@ async function childBody() {
   set('wstrustEncryptSignature', '');
   set('wstrustRecipientIgnoresKeyUsage', '');
   const caseOpened = batch(cases.map(function (c, i) {
-    return verifyItem(caseAnswers[i].status === 200 ? caseAnswers[i].body
+    return verifyItem(caseAnswers[i].status === HttpStatus.OK ?
+                      caseAnswers[i].body
                                                     : '<x/>', c.to);
   }));
   cases.forEach(function (c, i) {
@@ -1295,10 +1298,11 @@ async function childBody() {
     const got = caseOpened[i] || {};
     const problems = [];
     if (c.refused) {
-      if (!(r.status === 500 && r.errorCode === c.refused)) {
+      if (!(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r.errorCode === c
+        .refused)) {
         problems.push('wanted ' + c.refused + ': ' + brief(r));
       }
-    } else if (r.status !== 200) {
+    } else if (r.status !== HttpStatus.OK) {
       problems.push('not answered: ' + brief(r));
     } else if (!got.ok) {
       problems.push('WSS4J refused the answer: ' + got.message);
@@ -1347,7 +1351,7 @@ async function childBody() {
   const altered = String(answered.body).replace(/(<saml:Issuer[^>]*>)/,
                                                 '$1x');
   const tamper = batch([verifyItem(answered.body), verifyItem(altered)]);
-  t.check(answered.status === 200 && tamper[0].ok && altered !==
+  t.check(answered.status === HttpStatus.OK && tamper[0].ok && altered !==
             String(answered.body) && tamper[1].ok === false,
           'E. WSS4J verifies the signed answer and refuses it once the Body ' +
           'is altered', JSON.stringify(tamper.map(function (one) {

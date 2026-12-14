@@ -37,6 +37,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'group_claims_cap',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -197,7 +198,7 @@ function childMain() {
          large.access_token && large.access_token.length);
     const ui = await request(port, 'GET', '/oauth2/userinfo',
       { headers: { authorization: 'Bearer ' + large.access_token } });
-    note(ui.status === 200 && Array.isArray(ui.json.groups) &&
+    note(ui.status === HttpStatus.OK && Array.isArray(ui.json.groups) &&
          ui.json.groups.length === 400,
          'B3. UserInfo, a response body, still carries the whole list',
          ui.status + ' ' + ui.text.slice(0, 200));
@@ -212,8 +213,9 @@ function childMain() {
     // --- C. The source ------------------------------------------------------
     const source = await request(port, 'GET', '/oauth2/groups',
       { headers: { authorization: 'Bearer ' + large.access_token } });
-    const answered = source.status === 200 ? claimsOf(source.text) : {};
-    note(source.status === 200 &&
+    const answered = source.status === HttpStatus.OK ? claimsOf(source.text) :
+      {};
+    note(source.status === HttpStatus.OK &&
          /application\/jwt/.test(String(source.headers['content-type'])) &&
          /no-store/.test(String(source.headers['cache-control'])) &&
          Array.isArray(answered.groups) && answered.groups.length === 400 &&
@@ -223,19 +225,20 @@ function childMain() {
          'subject as a signed JWT: iss, sub, aud, iat, exp',
          source.status + ' ' + source.text.slice(0, 200));
     const bare = await request(port, 'GET', '/oauth2/groups');
-    note(bare.status === 401 &&
+    note(bare.status === HttpStatus.UNAUTHORIZED &&
          /Bearer|DPoP/.test(String(bare.headers['www-authenticate'] || '')),
          'C2. with no token it is 401 with a challenge', bare.status);
     const forged = await request(port, 'GET', '/oauth2/groups',
       { headers: { authorization: 'Bearer ' + small.access_token
         .split('.').slice(0, 2).join('.') + '.AAAA' } });
-    note(forged.status === 401, 'C3. a token whose signature does not ' +
+    note(forged.status === HttpStatus.UNAUTHORIZED,
+         'C3. a token whose signature does not ' +
          'verify is 401', forged.status);
     note(!/STS-[A-Z]+-\d{4}/.test(bare.text + forged.text),
          'C4. and no error code is sent');
     const unreferenced = await request(port, 'GET', '/oauth2/groups',
       { headers: { authorization: 'Bearer ' + small.access_token } });
-    note(unreferenced.status === 401 &&
+    note(unreferenced.status === HttpStatus.UNAUTHORIZED &&
          /invalid_token/.test(unreferenced.text) &&
          /no reference/.test(unreferenced.text),
          'C5. a valid token that carries no overage reference is refused ' +
@@ -245,7 +248,7 @@ function childMain() {
       ? claimsOf(filtered.access_token) : {};
     const filteredAnswer = await request(port, 'GET', '/oauth2/groups',
       { headers: { authorization: 'Bearer ' + filtered.access_token } });
-    const filteredGroups = filteredAnswer.status === 200
+    const filteredGroups = filteredAnswer.status === HttpStatus.OK
       ? (claimsOf(filteredAnswer.text).groups || []) : [];
     note(/\/oauth2\/groups$/.test(reference(filteredAt)) &&
          filteredGroups.length === 200 &&
@@ -261,7 +264,8 @@ function childMain() {
     const offAnswer = await request(port, 'GET', '/oauth2/groups',
       { headers: { authorization: 'Bearer ' + off.access_token } });
     note(off.access_token && offAt.groups === undefined &&
-         offAt._claim_names === undefined && offAnswer.status === 401,
+         offAt._claim_names === undefined && offAnswer
+           .status === HttpStatus.UNAUTHORIZED,
          'C7. a client with the groups claim off carries no reference and ' +
          'cannot use the endpoint', offAnswer.status + ' ' + offAnswer.text);
 

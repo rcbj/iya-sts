@@ -53,6 +53,7 @@ const K = require("./oauth_wire_kit.js").kit("sts_saml_signature_families");
 const S = require("./saml_wire_kit.js").samlKit(K);
 const kit = require("../tools/saml_signing_kit.js");
 const xmldom = require("@xmldom/xmldom");
+const HttpStatus = require('../../common/http_status');
 if (!global.DOMParser) {
   global.DOMParser = xmldom.DOMParser;
 }
@@ -129,7 +130,8 @@ async function postSso(realm, xml) {
   log.debug("Entering postSso().");
   const r = await K.send(K.rb(realm) + "/saml2/sso", { form: {
     SAMLRequest: Buffer.from(xml, "utf8").toString("base64") } });
-  if ((r.status === 302 || r.status === 303) && /\?rid=/.test(r.location)) {
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
+       /\?rid=/.test(r.location)) {
     log.debug("Leaving postSso(). Through the held request.");
     return K.send(/^https?:/.test(r.location) ? r.location
                                               : K.base + r.location);
@@ -211,7 +213,7 @@ async function families() {
         .replace('Version="2.0"', 'Version="2.0" IsPassive="false"'));
     });
     refused(row[0] + ": a tampered POST request is REFUSED, 403, " +
-            "STS-SAML-0061", c, 403);
+            "STS-SAML-0061", c, HttpStatus.FORBIDDEN);
     const q = query(authn(P, spF), key, "SAMLRequest", "rs-" + i);
     const redirect = await K.send(K.rb(P) + "/saml2/sso?" + q);
     if (q.length > 16000) {
@@ -243,7 +245,7 @@ async function families() {
           "RelayState=rs-" + i, "RelayState=rX-" + i));
       });
       refused(row[0] + ": a tampered Redirect request is REFUSED, 403", c,
-              403);
+              HttpStatus.FORBIDDEN);
     }
     const anchored = await sp(P, "md-" + slug(row[0]));
     await K.ok(K.rb(P) + "/admin-api/saml2/set-metadata-signing-certificate",
@@ -256,14 +258,14 @@ async function families() {
                                                     "index=\"1\"") } });
     K.check(row[0] + ": a tampered signed metadata document is REFUSED",
             function () {
-              assert.ok(bad.status >= 400, K.shown(bad));
+              assert.ok(bad.status >= HttpStatus.BAD_REQUEST, K.shown(bad));
             });
     const good = await K.send(K.rb(P) + "/admin-api/saml2/upload-metadata",
                               { json: { sp: anchored, document: doc } });
     f = await fieldsOf(P, anchored);
     K.check(row[0] + ": a metadata document signed with it is VERIFIED, " +
             "and its KeyDescriptor certificate CONSUMED", function () {
-      assert.strictEqual(good.status, 200, K.shown(good));
+      assert.strictEqual(good.status, HttpStatus.OK, K.shown(good));
       assert.strictEqual([].concat(f.samlSpMetadataSignature).join(),
                          "verified",
                          JSON.stringify(f.samlSpMetadataSignature));
@@ -309,26 +311,29 @@ async function singleLogout(keys) {
     const q = query(lr(spL), key, "SAMLRequest", "lo");
     const ok = await K.send(at + q);
     K.check(name + ": a signed LogoutRequest is ACCEPTED", function () {
-      assert.ok(ok.status !== 403 && ok.status < 500, K.shown(ok));
+      assert.ok(ok.status !== HttpStatus.FORBIDDEN && ok
+        .status < HttpStatus.INTERNAL_SERVER_ERROR, K.shown(ok));
     });
     const bad = await K.send(at + q.replace("RelayState=lo",
                                             "RelayState=LO"));
     K.check(name + ": a tampered LogoutRequest is REFUSED and ends nothing",
             function () {
-              assert.strictEqual(bad.status, 403, K.shown(bad));
+              assert.strictEqual(bad.status, HttpStatus.FORBIDDEN, K
+                .shown(bad));
               assert.ok(/NOT ended/.test(bad.text), K.shown(bad));
             });
     const answered = await K.send(at + query(resp(spL), key,
                                              "SAMLResponse"));
     K.check(name + ": a signed LogoutResponse is VERIFIED", function () {
-      assert.strictEqual(answered.status, 200, K.shown(answered));
+      assert.strictEqual(answered.status, HttpStatus.OK, K.shown(answered));
       assert.ok(/verified/.test(answered.text), K.shown(answered));
     });
     const wrong = await K.send(at + query(resp(spL), keys["rsa-sha256"],
                                           "SAMLResponse"));
     K.check(name + ": a LogoutResponse signed by another key is REFUSED",
             function () {
-              assert.strictEqual(wrong.status, 403, K.shown(wrong));
+              assert.strictEqual(wrong.status, HttpStatus.FORBIDDEN, K
+                .shown(wrong));
             });
   }
   log.debug("Leaving singleLogout().");
@@ -348,7 +353,7 @@ async function weak(keys) {
                                         { digestUri: U.DS + "sha1" }));
   });
   refused("3a. SHA-1 as the DigestMethod under RSA-SHA256 is REFUSED, 403, " +
-          "STS-SAML-0073", c, 403);
+          "STS-SAML-0073", c, HttpStatus.FORBIDDEN);
   for (const [label, realm, allowed] of [["product", P, false],
                                          ["development, allowed", D, true]]) {
     const anchored = await sp(realm, "md-sha1-" + slug(label));
@@ -364,7 +369,8 @@ async function weak(keys) {
     if (!allowed) {
       K.check("3b. metadata signed with SHA-1 is REFUSED, STS-SAML-0065",
               function () {
-                assert.ok(c.answer.status >= 400, K.shown(c.answer));
+                assert.ok(c.answer.status >= HttpStatus.BAD_REQUEST, K.shown(c
+                  .answer));
                 assert.ok(c.rose >= 1);
               });
       continue;
@@ -372,7 +378,7 @@ async function weak(keys) {
     const f = await fieldsOf(realm, anchored);
     K.check("3c. with saml.allowSha1Signatures on (development), the same " +
             "document verifies", function () {
-      assert.strictEqual(c.answer.status, 200, K.shown(c.answer));
+      assert.strictEqual(c.answer.status, HttpStatus.OK, K.shown(c.answer));
       assert.strictEqual([].concat(f.samlSpMetadataSignature).join(),
                          "verified",
                          JSON.stringify(f.samlSpMetadataSignature));
@@ -384,7 +390,7 @@ async function weak(keys) {
     return K.send(K.rb(P) + "/saml2/sso?" + query(authn(P, spM), md5));
   });
   refused("3d. RSA-MD5 cannot be checked and is REFUSED, 403, STS-SAML-0062",
-          c, 403);
+          c, HttpStatus.FORBIDDEN);
   log.debug("Leaving weak().");
 }
 

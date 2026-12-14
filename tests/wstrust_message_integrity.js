@@ -45,6 +45,7 @@ delete process.env.CONFIG_FILE;
 const childProcess = require('child_process');
 const nodeCrypto = require('crypto');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_WSTRUST_MESSAGE_INTEGRITY_CHILD';
@@ -263,42 +264,46 @@ async function childBody() {
   // K. THE REQUEST
   // -------------------------------------------------------------------------
   let r = await ask('development', envelope({}));
-  t.check(r.status === 200,
+  t.check(r.status === HttpStatus.OK,
           'K1. off by default: an unsigned development request is answered',
           brief(r));
   t.check(set('wstrustSignRequest', 'true'),
           'precondition: wmiback requires a signed request');
   r = await ask('development', envelope({}));
-  t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0084' &&
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-WSTRUST-0084' &&
           /FailedCheck/.test(String(r.body)),
           'K2. on, an unsigned request is STS-WSTRUST-0084, wsse:FailedCheck',
           brief(r));
   r = await ask('development', sign());
-  t.check(r.status === 200,
+  t.check(r.status === HttpStatus.OK,
           'K3. a signed request passes with no map: the Body', brief(r));
   set('wstrustSignRequestElements', WebWsProtection.expressions(
     'wstrustSignRequestElements', 'header'));
   r = await ask('development', sign({ wsa: true }));
-  t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0085' &&
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-WSTRUST-0085' &&
           /FailedCheck/.test(String(r.body)),
           'K4. the Header preset: an unsigned wsa:Action is STS-WSTRUST-0085',
           brief(r));
   r = await ask('development', sign({ wsa: true, signIds: ['wsa'] }));
-  t.check(r.status === 200,
+  t.check(r.status === HttpStatus.OK,
           'K4. and passes once the sender signs it', brief(r));
   set('wstrustSignRequestElements', ["//*[local-name()='Nothing']"]);
   r = await ask('development', sign());
-  t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0085',
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-WSTRUST-0085',
           'K5. an expression that matches nothing is STS-WSTRUST-0085',
           brief(r));
   set('wstrustSignRequestElements', WebWsProtection.expressions(
     'wstrustSignRequestElements', 'body'));
   r = await ask('product', sign());
-  t.check(r.status === 200 && />wmialice</.test(String(r.body)),
+  t.check(r.status === HttpStatus.OK && />wmialice</.test(String(r.body)),
           'K6. product: a verified signature over the Body passes the Body ' +
           'preset', brief(r));
   r = await ask('product', envelope({}));
-  t.check(r.status === 500 && /FailedCheck|FailedAuthentication/.test(
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR &&
+          /FailedCheck|FailedAuthentication/.test(
             String(r.body)),
           'K6. product: an unsigned request is refused', brief(r));
   set('wstrustSignRequest', '');
@@ -308,7 +313,7 @@ async function childBody() {
   // L. THE RESPONSE
   // -------------------------------------------------------------------------
   r = await ask('development', sign());
-  t.check(r.status === 200 && !/ds:Signature[^>]*Id="iya-sig"/.test(
+  t.check(r.status === HttpStatus.OK && !/ds:Signature[^>]*Id="iya-sig"/.test(
             String(r.body)),
           'L1. off by default: the answer carries no message signature',
           brief(r));
@@ -317,7 +322,7 @@ async function childBody() {
   for (const m of ['development', 'product']) {
     r = await ask(m, sign());
     const v = verified(r.body);
-    t.check(r.status === 200 && v.ok &&
+    t.check(r.status === HttpStatus.OK && v.ok &&
             /<wsu:Timestamp[^>]*wsu:Id="iya-ts"/.test(String(r.body)) &&
             tokenPemOf(r.body).indexOf(String(helpers.STS.xmlSigner.certPem)
               .replace(/-----[^-]+-----/g, '').replace(/\s+/g, '')
@@ -330,18 +335,20 @@ async function childBody() {
     'Validate', inner: '<wst:TokenType>' + WST + '/RSTR/Status' +
       '</wst:TokenType><wst:ValidateTarget/>' }));
   r = await ask('development', validate);
-  t.check(r.status === 200 && verified(r.body).ok,
+  t.check(r.status === HttpStatus.OK && verified(r.body).ok,
           'L3. a Validate answer is signed too', brief(r));
   set('wstrustSignResponseElements', ["//*[local-name()='Nothing']"]);
   r = await ask('development', sign());
-  t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0086' &&
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-WSTRUST-0086' &&
           /RequestFailed/.test(String(r.body)) &&
           !/Assertion/.test(String(r.body)),
           'L4. a map that matches nothing is STS-WSTRUST-0086, and the ' +
           'token is not sent', brief(r));
   set('wstrustSignResponseElements', ['//wsse:Security']);
   r = await ask('development', sign());
-  t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0086',
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-WSTRUST-0086',
           'L5. a map that selects the security header itself is ' +
           'STS-WSTRUST-0086', brief(r));
   set('wstrustSignResponseElements', []);
@@ -435,7 +442,7 @@ async function childBody() {
   };
   r = await ask('development', sign());
   let body = String(r.body);
-  t.check(r.status === 200 && /<xenc:EncryptedData/.test(body) &&
+  t.check(r.status === HttpStatus.OK && /<xenc:EncryptedData/.test(body) &&
           body.indexOf('xenc:EncryptedKey') < body.indexOf('wsu:Timestamp') &&
           body.indexOf('wsu:Timestamp') < body.indexOf('ds:Signature') &&
           !verified(body).ok && verified(opened(body)).ok,
@@ -446,7 +453,7 @@ async function childBody() {
   set('wstrustResponseProtectionOrder', 'encrypt-then-sign');
   r = await ask('development', sign());
   body = String(r.body);
-  t.check(r.status === 200 && /<xenc:EncryptedData/.test(body) &&
+  t.check(r.status === HttpStatus.OK && /<xenc:EncryptedData/.test(body) &&
           body.indexOf('ds:Signature') < body.indexOf('xenc:EncryptedKey') &&
           verified(body).ok,
           'M2. encrypt-then-sign: the signature comes first and verifies ' +
@@ -457,7 +464,7 @@ async function childBody() {
   body = String(r.body);
   const security = (/<wsse:Security[\s\S]*?<\/wsse:Security>/.exec(body) ||
                     [''])[0];
-  t.check(r.status === 200 && !/<ds:Signature/.test(security) &&
+  t.check(r.status === HttpStatus.OK && !/<ds:Signature/.test(security) &&
           /<xenc:EncryptedData/.test(security) &&
           verified(opened(body)).ok,
           'M3. sp:EncryptSignature: the signature is encrypted in the ' +
@@ -529,7 +536,7 @@ async function childBody() {
       parts: [{ local: 'Action', ns: WSA }], inclusivePrefixes: inclusive });
     r = made.ok ? await ask('product', String(made.xml))
                 : { status: 0, body: JSON.stringify(made) };
-    t.check(r.status === 200 && />wmialice</.test(String(r.body)),
+    t.check(r.status === HttpStatus.OK && />wmialice</.test(String(r.body)),
             'W1. product: a request WSS4J signed over the Body, the ' +
             'Timestamp and wsa:Action' + (inclusive
               ? ', with its InclusiveNamespaces PrefixList,' : ',') +
@@ -543,7 +550,7 @@ async function childBody() {
     r = await ask(m, sign());
     const got = wss4j('verify', { xml: String(r.body),
                                   trustPems: [signerPem] });
-    t.check(r.status === 200 && got.ok && signedBy(got, 'Body') &&
+    t.check(r.status === HttpStatus.OK && got.ok && signedBy(got, 'Body') &&
             signedBy(got, 'Timestamp') && (got.actions || []).some(
               function (one) {
                 return one.action === 'timestamp';
@@ -578,7 +585,7 @@ async function childBody() {
   };
   r = await ask('development', sign());
   let got = wss4j('verify', withKey(String(r.body)));
-  t.check(r.status === 200 && got.ok && signedBy(got, 'Body') &&
+  t.check(r.status === HttpStatus.OK && got.ok && signedBy(got, 'Body') &&
           /^encryption,signature$/.test(orderOf(got)) &&
           />wmialice</.test(String(got.xml)),
           'W3. sign-then-encrypt: WSS4J decrypts the Body and then ' +
@@ -587,7 +594,7 @@ async function childBody() {
   set('wstrustEncryptSignature', 'true');
   r = await ask('development', sign());
   got = wss4j('verify', withKey(String(r.body)));
-  t.check(r.status === 200 && got.ok && signedBy(got, 'Body') &&
+  t.check(r.status === HttpStatus.OK && got.ok && signedBy(got, 'Body') &&
           /encryption/.test(orderOf(got)) && /signature/.test(orderOf(got)),
           'W4. sp:EncryptSignature: WSS4J decrypts the signature and the ' +
           'Body and verifies', JSON.stringify(got).slice(0, 900));
@@ -595,7 +602,7 @@ async function childBody() {
   set('wstrustResponseProtectionOrder', 'encrypt-then-sign');
   r = await ask('development', sign());
   got = wss4j('verify', withKey(String(r.body)));
-  t.check(r.status === 200 && got.ok && signedBy(got, 'Body') &&
+  t.check(r.status === HttpStatus.OK && got.ok && signedBy(got, 'Body') &&
           /^signature,encryption$/.test(orderOf(got)) &&
           />wmialice</.test(String(got.xml)),
           'W5. encrypt-then-sign: WSS4J verifies the signature over the ' +
@@ -687,7 +694,7 @@ async function childBody() {
   set('wstrustSignRequestElements', WebWsProtection.expressions(
     'wstrustSignRequestElements', 'header'));
   r = await ask('product', encryptThenSign());
-  t.check(r.status === 200 && />wmialice</.test(String(r.body)),
+  t.check(r.status === HttpStatus.OK && />wmialice</.test(String(r.body)),
           'P1. product: an EncryptedHeader encrypted and then signed is a ' +
           'signed header once open, so the Header preset passes', brief(r));
   const injected = (function () {
@@ -702,13 +709,15 @@ async function childBody() {
     return serial(doc);
   })();
   r = await ask('product', injected);
-  t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0085' &&
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-WSTRUST-0085' &&
           /ReplyTo/.test(String(r.body)),
           'P2. product: a header injected inside unreferenced ciphertext, ' +
           'carrying the signed EncryptedHeader\'s id, is not signed once ' +
           'open: STS-WSTRUST-0085', brief(r));
   r = await ask('development', injected);
-  t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0085',
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-WSTRUST-0085',
           'P2. development holds it the same way', brief(r));
   const broad = [];
   for (let i = 0; i < 300; i++) {
@@ -716,13 +725,15 @@ async function childBody() {
   }
   set('wstrustSignRequestElements', ['//*']);
   r = await ask('development', sign({ inner: broad.join('') }));
-  t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0087',
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-WSTRUST-0087',
           'P3. a map selecting more than 256 elements is STS-WSTRUST-0087',
           brief(r));
   set('wstrustSignRequestElements', []);
   set('wstrustSignRequest', 'yes please');
   r = await ask('development', envelope({}));
-  t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0084',
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-WSTRUST-0084',
           'P4. a wstrustSignRequest that is not TRUE or FALSE fails closed: ' +
           'an unsigned request is STS-WSTRUST-0084', brief(r));
   set('wstrustSignRequest', '');

@@ -48,6 +48,7 @@ const facts = require("./service_facts.js");
 const ownPassword = require("./own_password");
 const wire = require("./krb5_wire.js");
 const { declineToRun } = require("./expectation.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -152,7 +153,7 @@ async function ensurePerson() {
     password: ownPassword.temporaryFor(PASSWORD),
     attributes: { cn: "Sign-out " + P, givenName: "Sign-out", sn: P,
                   displayName: "Sign-out " + P, mail: P + "@signout.test" } });
-  assert.ok(r.status === 200 && r.body && r.body.ok,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok,
             "POST /admin-api/users/create " + P + ": " + r.status + " " +
             String(r.raw).slice(0, 300));
   // Temporary, then the person's own (#2160, `own_password.js`): the KDC
@@ -244,7 +245,7 @@ async function test() {
   log.info("=== 2. sign out ===");
   const out = await apiCall("POST", "/logout/global", { user: P });
   check("POST /admin-api/logout/global signs " + P + " out", function () {
-    assert.ok(out.status === 200 && out.body && out.body.ok,
+    assert.ok(out.status === HttpStatus.OK && out.body && out.body.ok,
               out.status + " " + String(out.raw).slice(0, 300));
   });
   const refused = await wire.tgsExchange(tcp, old, service());
@@ -314,7 +315,7 @@ async function test() {
   if (K.product) {
     check("PRODUCT: restore-kerberos is refused (HTTP 400) — a development " +
           "test control", function () {
-            assert.strictEqual(restore.status, 400,
+            assert.strictEqual(restore.status, HttpStatus.BAD_REQUEST,
                                String(restore.raw).slice(0, 300));
             assert.ok(restore.body && restore.body.ok === false &&
                       /development-only/.test(JSON.stringify(restore.body)),
@@ -328,7 +329,8 @@ async function test() {
     });
   } else {
     check("DEVELOPMENT: restore-kerberos clears the instant", function () {
-      assert.ok(restore.status === 200 && restore.body && restore.body.ok,
+      assert.ok(restore.status === HttpStatus.OK && restore.body && restore.body
+        .ok,
                 restore.status + " " + String(restore.raw).slice(0, 300));
     });
     const restored = await wire.tgsExchange(tcp, old, service());

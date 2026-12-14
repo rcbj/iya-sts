@@ -45,6 +45,7 @@ const { usernameFor } = require("./random_username.js");
 const fixtures = require("./oauth_fixtures.js");
 const portalSignin = require("./portal_signin.js");
 const pqc = require("./pqc.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -365,7 +366,7 @@ async function enrol(client, authenticator, lane) {
   const begun = await client.api("POST", "/account-api/keys",
     lane ? { action: "begin", role: "primary", kind: "passkey", lane: lane }
          : { action: "begin", role: "primary", kind: "passkey" });
-  if (!(begun.status === 200 && begun.json && begun.json.ok)) {
+  if (!(begun.status === HttpStatus.OK && begun.json && begun.json.ok)) {
     log.debug("Leaving enrol(). Not begun.");
     return { begun: begun, pending: null, done: null };
   }
@@ -385,7 +386,7 @@ async function enrol(client, authenticator, lane) {
 async function defaultRows() {
   log.debug("Entering defaultRows().");
   const policies = await call("GET", "/policies");
-  assert.ok(policies.status === 200 && policies.body.passkey &&
+  assert.ok(policies.status === HttpStatus.OK && policies.body.passkey &&
             Array.isArray(policies.body.passkey.fields),
             "GET /policies answered " + policies.status + " " +
             String(policies.raw).slice(0, 300));
@@ -421,7 +422,7 @@ async function test() {
   const made = await call("POST", "/realms/create",
     { id: REALM, domain: DOMAIN, name: "post-quantum passkeys (#718)" },
     serviceApi);
-  assert.strictEqual(made.status, 200, "creating the realm " + REALM +
+  assert.strictEqual(made.status, HttpStatus.OK, "creating the realm " + REALM +
     " answered " + made.status + " " + String(made.raw).slice(0, 300));
   await fixtures.publicClient(api, CLIENT, [REDIRECT]);
   const created = await call("POST", "/users/create", {
@@ -429,7 +430,7 @@ async function test() {
     password: ownPassword.temporaryFor(PASSWORD),
     attributes: { cn: "Post Quantum " + PERSON, givenName: "Post",
                   sn: PERSON, mail: PERSON + "@passkey-pq.test" } });
-  assert.ok(created.status === 200 && created.body && created.body.ok,
+  assert.ok(created.status === HttpStatus.OK && created.body && created.body.ok,
     "creating " + PERSON + " answered " + created.status + " " +
     String(created.raw).slice(0, 300));
   // THE PASSWORD IS THE PERSON'S OWN (#2160): a typed one is temporary in
@@ -451,8 +452,8 @@ async function test() {
   let page = await client.api("GET", "/account-api/keys");
   check("(AN ES256 KEY AND AN ML-DSA-65 KEY ARE REGISTERED WITH THE LANES " +
         "OFF: one lane, every row in the primary lane)", function () {
-    assert.ok(c.done && p.done && c.done.status === 200 &&
-              p.done.status === 200,
+    assert.ok(c.done && p.done && c.done.status === HttpStatus.OK &&
+              p.done.status === HttpStatus.OK,
       "a registration answered " + JSON.stringify([c.begun.json,
         c.done && c.done.json, p.begun.json, p.done && p.done.json])
         .slice(0, 500));
@@ -477,16 +478,18 @@ async function test() {
         "ML-DSA IS REFUSED AT THE SAVE (STS-AUTHN-0357), AND ACCEPTED ONCE " +
         "IT DOES",
         function () {
-    assert.ok(narrowed.status === 200 && widened.status === 200,
+    assert.ok(narrowed.status === HttpStatus.OK && widened
+      .status === HttpStatus.OK,
       "a setting write answered " + narrowed.status + " / " + widened.status);
-    assert.strictEqual(refused.status, 400, String(refused.raw)
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, String(refused
+      .raw)
       .slice(0, 300));
     assert.ok(/offers no ML-DSA/.test(String(refused.raw)),
       String(refused.raw).slice(0, 300));
     // D12 (#444): the code the refusal records, off the audit log.
     assert.ok(noPqAfter > noPqBefore, "no new STS-AUTHN-0357 row (" +
               noPqBefore + " then " + noPqAfter + ").");
-    assert.ok(accepted.status === 200 && accepted.body &&
+    assert.ok(accepted.status === HttpStatus.OK && accepted.body &&
               accepted.body.ok !== false, String(accepted.raw)
       .slice(0, 300));
   });
@@ -568,16 +571,18 @@ async function test() {
   const classicalBefore = await codeCount("STS-AUTHN-0228");
   const d = await enrol(fresh, late, "");
   const classicalAfter = await settled("STS-AUTHN-0228", classicalBefore);
-  if (d.pending && d.pending.id && !(d.done && d.done.status === 200)) {
+  if (d.pending && d.pending.id && !(d.done && d.done
+    .status === HttpStatus.OK)) {
     await fresh.api("POST", "/account-api/keys", { action: "cancel" });
   }
   check("D. registration-and-sign-in: AN ENROLMENT OFFERS ONLY ML-DSA, AND " +
         "AN ES256 REGISTRATION IS REFUSED (STS-AUTHN-0228)", function () {
-    assert.ok(both.status === 200, String(both.raw).slice(0, 300));
+    assert.ok(both.status === HttpStatus.OK, String(both.raw).slice(0, 300));
     assert.ok(d.pending, "no enrolment was begun: " +
               JSON.stringify(d.begun.json).slice(0, 300));
     assert.deepStrictEqual(d.pending.options.algorithms, [-49]);
-    assert.ok(d.done && d.done.status === 400, "the ES256 registration " +
+    assert.ok(d.done && d.done.status === HttpStatus.BAD_REQUEST,
+              "the ES256 registration " +
       "answered " + (d.done && d.done.status) + " " +
       JSON.stringify(d.done && d.done.json).slice(0, 300));
     // D12 (#444): the refusal recorded as the algorithm not offered.
@@ -591,7 +596,7 @@ async function test() {
     return classical.assert(challenge);
   });
   check("E. off AGAIN: THE ES256 KEY SIGNS IN", function () {
-    assert.ok(off.status === 200, String(off.raw).slice(0, 300));
+    assert.ok(off.status === HttpStatus.OK, String(off.raw).slice(0, 300));
     assert.strictEqual(r.next, "redirect", JSON.stringify(r.json)
       .slice(0, 300));
   });

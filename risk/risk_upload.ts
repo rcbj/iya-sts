@@ -91,6 +91,7 @@ import RiskUploadQuota = require('./risk_upload_quota');
 // busboy (MIT) parses multipart/form-data as a stream. It ships no
 // declarations, so it is `any` here.
 const busboy: any = require('busboy');
+import HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'sts-risk-upload' });
 config.registerLogger(log);
@@ -313,7 +314,8 @@ class RiskUpload {
                 'exempts the upload paths from its body parsers, and this ' +
                 'request was not exempted: ' + String(req.originalUrl));
       log.debug("Leaving RiskUpload.before(). Body already read.");
-      return RiskUpload.refusal(500, 'STS-RISK-0031', 'This upload\'s body ' +
+      return RiskUpload.refusal(HttpStatus.INTERNAL_SERVER_ERROR,
+                                'STS-RISK-0031', 'This upload\'s body ' +
         'was read before it reached the upload, so there is nothing left ' +
         'to store. The service\'s body-parser exemption does not match ' +
         'this path; this is a defect to report, not a request to retry.');
@@ -322,7 +324,8 @@ class RiskUpload {
     const declared = RiskUpload.declaredLength(req);
     if (declared > max) {
       log.debug("Leaving RiskUpload.before(). Declared too large.");
-      return RiskUpload.refusal(413, 'STS-RISK-0028', 'The upload declares ' +
+      return RiskUpload.refusal(HttpStatus.CONTENT_TOO_LARGE, 'STS-RISK-0028',
+                                'The upload declares ' +
         declared + ' bytes, and the most an upload may be is ' + max +
         ' (risk.uploadMaxBytes). Nothing was read.', true);
     }
@@ -334,7 +337,8 @@ class RiskUpload {
                 'directory ' + dir + ' cannot be written: ' +
                 ((e && e.message) || e));
       log.debug("Leaving RiskUpload.before(). Directory.");
-      return RiskUpload.refusal(500, 'STS-RISK-0030', 'The upload ' +
+      return RiskUpload.refusal(HttpStatus.INTERNAL_SERVER_ERROR,
+                                'STS-RISK-0030', 'The upload ' +
         'directory (risk.uploadDirectory) cannot be written: ' +
         ((e && e.code) || (e && e.message) || e) + '. Nothing was read.',
         true);
@@ -355,7 +359,8 @@ class RiskUpload {
                (declared >= 0 ? declared + ' bytes' : 'undeclared length') +
                ' was refused: ' + dir + ' has ' + free + ' bytes free.');
       log.debug("Leaving RiskUpload.before(). No room.");
-      return RiskUpload.refusal(507, 'STS-RISK-0029', 'The upload directory ' +
+      return RiskUpload.refusal(HttpStatus.INSUFFICIENT_STORAGE,
+                                'STS-RISK-0029', 'The upload directory ' +
         'has ' + free + ' bytes free and this upload needs ' + need +
         (declared >= 0 ? '' : ' — it declared no length, so the most an ' +
          'upload may be (risk.uploadMaxBytes) is what is kept free for it; ' +
@@ -393,7 +398,8 @@ class RiskUpload {
       return null;
     }
     log.debug("Leaving RiskUpload.nameRefusal(). It does not fit.");
-    return RiskUpload.refusal(400, 'STS-RISK-0055', 'A file of the format ' +
+    return RiskUpload.refusal(HttpStatus.BAD_REQUEST, 'STS-RISK-0055',
+                              'A file of the format ' +
       String(format) + ' is named ' + allowed.filter(Boolean).map(
         function (one: string): string {
           return '.' + one;
@@ -445,7 +451,8 @@ class RiskUpload {
                  'CSRF (' + String(token.reason || '') + '), for ' +
                  door.actor + '.');
         log.debug("Leaving RiskUpload.fieldsRefusal(). CSRF.");
-        return RiskUpload.refusal(403, 'STS-ADMIN-0005', 'That form did not ' +
+        return RiskUpload.refusal(HttpStatus.FORBIDDEN, 'STS-ADMIN-0005',
+                                  'That form did not ' +
           'come from this console: ' + String(token.detail || token.reason) +
           ' Nothing was stored.', true);
       }
@@ -453,7 +460,8 @@ class RiskUpload {
     const f = RiskUpload.importFields(fields);
     if (!f.dataset || !f.format) {
       log.debug("Leaving RiskUpload.fieldsRefusal(). Unnamed.");
-      return RiskUpload.refusal(400, 'STS-RISK-0031', 'An upload names its ' +
+      return RiskUpload.refusal(HttpStatus.BAD_REQUEST, 'STS-RISK-0031',
+                                'An upload names its ' +
         'dataset and its format' + (door.csrf ? ', in fields that come ' +
         'before the file' : '') + '. Nothing was stored.', true);
     }
@@ -461,14 +469,15 @@ class RiskUpload {
     if (scoped) {
       log.debug("Leaving RiskUpload.fieldsRefusal(). Scope.");
       // error-code: none — the code is scoped.code, admin_scope.ts's own
-      return RiskUpload.refusal(403, scoped.code, scoped.why +
+      return RiskUpload.refusal(HttpStatus.FORBIDDEN, scoped.code, scoped.why +
                                 ' Nothing was stored.', true);
     }
     const refused = await datasets.precheck(Object.assign({}, f, {
       path: target, source: door.source, actor: door.actor }));
     if (refused) {
       log.debug("Leaving RiskUpload.fieldsRefusal(). Not admitted.");
-      return { status: 400, code: errorCodes.codeOf(refused) || 'STS-RISK-0001',
+      return { status: HttpStatus.BAD_REQUEST, code: errorCodes
+        .codeOf(refused) || 'STS-RISK-0001',
                body: refused, close: true };
     }
     log.debug("Leaving RiskUpload.fieldsRefusal().");
@@ -537,23 +546,27 @@ class RiskUpload {
           // The clean-up job removes what is left; the refusal stands.
         });
         if (over) {
-          resolve(RiskUpload.refusal(413, 'STS-RISK-0028', 'The upload is ' +
+          resolve(RiskUpload.refusal(HttpStatus.CONTENT_TOO_LARGE,
+                                     'STS-RISK-0028', 'The upload is ' +
             'larger than ' + max + ' bytes (risk.uploadMaxBytes); it was ' +
             'stopped there and nothing of it is kept.', true));
         } else if (e && (e.code === 'ENOSPC' || e.code === 'EDQUOT')) {
           log.warn(errorCodes.tag('STS-RISK-0029') + 'risk: the upload ' +
                    'directory filled while an upload was written.');
-          resolve(RiskUpload.refusal(507, 'STS-RISK-0029', 'The upload ' +
+          resolve(RiskUpload.refusal(HttpStatus.INSUFFICIENT_STORAGE,
+                                     'STS-RISK-0029', 'The upload ' +
             'directory filled while the file was written (' + e.code +
             '); nothing of it is kept.', true));
         } else if (e && e.premature) {
-          resolve(RiskUpload.refusal(400, 'STS-RISK-0031', 'The upload ' +
+          resolve(RiskUpload.refusal(HttpStatus.BAD_REQUEST, 'STS-RISK-0031',
+                                     'The upload ' +
             'ended before its body did; nothing of it is kept.', true));
         } else {
           log.error(errorCodes.tag('STS-RISK-0030') + 'risk: an upload ' +
                     'could not be written to ' + target + ': ' +
                     ((e && e.message) || e));
-          resolve(RiskUpload.refusal(500, 'STS-RISK-0030', 'The upload ' +
+          resolve(RiskUpload.refusal(HttpStatus.INTERNAL_SERVER_ERROR,
+                                     'STS-RISK-0030', 'The upload ' +
             'could not be written: ' + ((e && e.code) || (e && e.message) ||
             e) + '; nothing of it is kept.', true));
         }
@@ -605,7 +618,8 @@ class RiskUpload {
     } catch (e) {
       log.error(errorCodes.tag('STS-RISK-0060') + 'risk: an upload\'s ' +
                 'quota could not be counted: ' + ((e && e.stack) || e));
-      taken = { ok: false, status: 503, code: 'STS-RISK-0060',
+      taken = { ok: false, status: HttpStatus.SERVICE_UNAVAILABLE, code:
+        'STS-RISK-0060',
                 why: 'The uploads in progress could not be counted, so ' +
                      'this one cannot be admitted. Nothing was stored.' };
     }
@@ -700,7 +714,7 @@ class RiskUpload {
         reloadDeleted: true,
         onBegun: function (what: Json): void {
           log.debug("Entering onBegun(). " + what.version);
-          answer({ status: 202, code: '', body: {
+          answer({ status: HttpStatus.ACCEPTED, code: '', body: {
             ok: true, state: 'loading', dataset: what.dataset,
             realm: what.realm, version: what.version, sha256: what.sha256,
             bytes: stored.bytes, kind: kind,
@@ -728,18 +742,19 @@ class RiskUpload {
       })).then(function (result: Json): void {
         log.debug("Entering the upload's import outcome.");
         if (!result || !result.ok) {
-          answer({ status: 400,
+          answer({ status: HttpStatus.BAD_REQUEST,
                    code: errorCodes.codeOf(result) || 'STS-RISK-0001',
                    body: result || { ok: false, errors: ['refused'] } });
         } else {
-          answer({ status: 200, code: '', body: result });
+          answer({ status: HttpStatus.OK, code: '', body: result });
         }
         log.debug("Leaving the upload's import outcome.");
       }, function (e: Json): void {
         log.error(errorCodes.tag('STS-RISK-0037') + 'risk: an uploaded ' +
                   f.dataset + ' failed to import: ' +
                   ((e && e.stack) || e));
-        answer(RiskUpload.refusal(500, 'STS-RISK-0037', 'The import failed: ' +
+        answer(RiskUpload.refusal(HttpStatus.INTERNAL_SERVER_ERROR,
+                                  'STS-RISK-0037', 'The import failed: ' +
           String((e && e.message) || e).replace(/\.+$/, '') + '.'));
       }).then(function (): Promise<void> {
         return self.release(target);
@@ -783,7 +798,8 @@ class RiskUpload {
       .trim().toLowerCase();
     if (API_TYPES.indexOf(type) < 0) {
       log.debug("Leaving RiskUpload.receiveRaw(). Content type.");
-      return RiskUpload.refusal(415, 'STS-RISK-0031', 'An upload\'s body is ' +
+      return RiskUpload.refusal(HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                                'STS-RISK-0031', 'An upload\'s body is ' +
         'the file, sent as one of ' + API_TYPES.join(', ') + ' — not "' +
         (type || 'nothing') + '". Whether it is gzip, zip or plain text is ' +
         'read from its first bytes. Nothing was stored.', true);
@@ -797,7 +813,8 @@ class RiskUpload {
     });
     if (unknown.length || repeated.length) {
       log.debug("Leaving RiskUpload.receiveRaw(). Parameters.");
-      return RiskUpload.refusal(400, 'STS-RISK-0031', (unknown.length
+      return RiskUpload.refusal(HttpStatus.BAD_REQUEST, 'STS-RISK-0031',
+                                (unknown.length
         ? 'Unknown parameter(s): ' + unknown.join(', ') + '.'
         : 'Each parameter is given once: ' + repeated.join(', ') + '.') +
         ' An upload takes ' + FIELDS.join(', ') + '. Nothing was stored.',
@@ -830,7 +847,8 @@ class RiskUpload {
     if (!stored.bytes) {
       await this.release(target);
       log.debug("Leaving RiskUpload.receiveRaw(). Empty.");
-      return RiskUpload.refusal(400, 'STS-RISK-0031', 'The upload is empty. ' +
+      return RiskUpload.refusal(HttpStatus.BAD_REQUEST, 'STS-RISK-0031',
+                                'The upload is empty. ' +
                                 'Nothing was stored.');
     }
     const answer = await this.scannedImport(target, stored, q, door);
@@ -863,7 +881,8 @@ class RiskUpload {
     if (!/^multipart\/form-data/i.test(String(req.headers['content-type'] ||
                                               ''))) {
       log.debug("Leaving RiskUpload.receiveForm(). Content type.");
-      return RiskUpload.refusal(415, 'STS-RISK-0031', 'The upload form is ' +
+      return RiskUpload.refusal(HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                                'STS-RISK-0031', 'The upload form is ' +
         'sent as multipart/form-data. Nothing was stored.', true);
     }
     const early = await this.before(req);
@@ -883,7 +902,8 @@ class RiskUpload {
                 ((e && e.message) || e));
       // busboy refuses a content type with no boundary at construction.
       log.debug("Leaving RiskUpload.receiveForm(). Not multipart.");
-      return RiskUpload.refusal(400, 'STS-RISK-0031', 'The upload is not ' +
+      return RiskUpload.refusal(HttpStatus.BAD_REQUEST, 'STS-RISK-0031',
+                                'The upload is not ' +
         'a multipart body this service can read: ' + ((e && e.message) || e) +
         '. Nothing was stored.', true);
     }
@@ -898,7 +918,7 @@ class RiskUpload {
         log.debug("Entering finish(). " + a.status);
         if (!done) {
           done = true;
-          if (a.status >= 400) {
+          if (a.status >= HttpStatus.BAD_REQUEST) {
             // Left to drain rather than destroyed: the refusal is still to
             // be written to this socket, and the route closes it after.
             req.unpipe(parser);
@@ -942,7 +962,8 @@ class RiskUpload {
           }
           if (!s.bytes) {
             return self.release(target).then(function (): UploadAnswer {
-              return RiskUpload.refusal(400, 'STS-RISK-0031', 'The file is ' +
+              return RiskUpload.refusal(HttpStatus.BAD_REQUEST, 'STS-RISK-0031',
+                                        'The file is ' +
                                         'empty. Nothing was stored.');
             });
           }
@@ -1032,7 +1053,8 @@ class RiskUpload {
           log.error(errorCodes.tag('STS-RISK-0037') + 'risk: an upload\'s ' +
                     'fields could not be checked: ' + ((e && e.stack) || e));
           file.resume();
-          finish(RiskUpload.refusal(500, 'STS-RISK-0037', 'The upload ' +
+          finish(RiskUpload.refusal(HttpStatus.INTERNAL_SERVER_ERROR,
+                                    'STS-RISK-0037', 'The upload ' +
             'could not be checked: ' +
             String((e && e.message) || e).replace(/\.+$/, '') + '.', true));
         });
@@ -1062,13 +1084,15 @@ class RiskUpload {
           // form is refused as one rather than as an empty upload.
           self.fieldsRefusal(fields, door, 'unwritten').then(
             function (wrong: Json): void {
-              finish(wrong || RiskUpload.refusal(400, 'STS-RISK-0031',
+              finish(wrong || RiskUpload.refusal(HttpStatus.BAD_REQUEST,
+                                                 'STS-RISK-0031',
                 'The upload carried no file. Choose one, then press ' +
                 'Upload. Nothing was stored.'));
             }, function (e: Json): void {
               log.debug("Caught checking a form with no file: " +
                         ((e && e.message) || e));
-              finish(RiskUpload.refusal(400, 'STS-RISK-0031', 'The ' +
+              finish(RiskUpload.refusal(HttpStatus.BAD_REQUEST, 'STS-RISK-0031',
+                                        'The ' +
                 'upload carried no file. Nothing was stored.'));
             });
           log.debug("Leaving the upload form's close. No file.");

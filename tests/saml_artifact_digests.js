@@ -46,6 +46,7 @@ const kit = require('./tools/saml_signing_kit');
 const log = require('bunyan').createLogger({
   name: 'saml_artifact_digests',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const NS_SAMLP = 'urn:oasis:names:tc:SAML:2.0:protocol';
 const NS_SAML = 'urn:oasis:names:tc:SAML:2.0:assertion';
@@ -225,7 +226,7 @@ async function run(t) {
     clear(artifacts2);
     const sent = deliver2('_digest-one');
     const art = artOf(sent);
-    t.check(sent.statusCode === 303 && art.length === 60,
+    t.check(sent.statusCode === HttpStatus.SEE_OTHER && art.length === 60,
             'a delivery on HTTP-Artifact redirects with a 44-byte artifact',
             sent.statusCode + ' ' + art);
     const map2 = mapOf(artifacts2);
@@ -283,9 +284,11 @@ async function run(t) {
       const one = deliver2('_cap-1');
       const two = deliver2('_cap-2');
       const three = deliver2('_cap-3');
-      t.check(one.statusCode === 303 && two.statusCode === 303,
+      t.check(one.statusCode === HttpStatus.SEE_OTHER && two
+        .statusCode === HttpStatus.SEE_OTHER,
               'two artifacts fit a bound of two');
-      t.check(three.statusCode === 503 && !three.location &&
+      t.check(three.statusCode === HttpStatus.SERVICE_UNAVAILABLE && !three
+        .location &&
               codeOf(three) === 'STS-SAML-0110',
               'the third is REFUSED — a 503 page, STS-SAML-0110, and no ' +
               'redirect to the service provider',
@@ -299,7 +302,8 @@ async function run(t) {
         held.expires = Date.now() - 1;
       });
       const four = deliver2('_cap-4');
-      t.check(four.statusCode === 303 && sizeOf(artifacts2) === 1,
+      t.check(four.statusCode === HttpStatus.SEE_OTHER &&
+              sizeOf(artifacts2) === 1,
               'a store full of EXPIRED artifacts clears them and takes the ' +
               'next one', four.statusCode + ' ' + sizeOf(artifacts2));
     });
@@ -325,7 +329,7 @@ async function run(t) {
     clear(artifacts11);
     const sent11 = deliver11('_a11-one');
     const art11 = artOf(sent11);
-    t.check(sent11.statusCode === 303 && art11.length === 56,
+    t.check(sent11.statusCode === HttpStatus.SEE_OTHER && art11.length === 56,
             'a Browser/Artifact delivery redirects with a 42-byte artifact',
             sent11.statusCode + ' ' + art11);
     const map11 = mapOf(artifacts11);
@@ -348,7 +352,8 @@ async function run(t) {
     await kit.withSettings(config, { 'saml11.maxArtifacts': 1 }, function () {
       const first = deliver11('_c11-1');
       const second = deliver11('_c11-2');
-      t.check(first.statusCode === 303 && second.statusCode === 503 &&
+      t.check(first.statusCode === HttpStatus.SEE_OTHER && second
+        .statusCode === HttpStatus.SERVICE_UNAVAILABLE &&
               codeOf(second) === 'STS-SAML-0110' && !second.location &&
               sizeOf(artifacts11) === 1,
               'saml11.maxArtifacts: a full store refuses the next artifact ' +

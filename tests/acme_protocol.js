@@ -38,6 +38,7 @@ const fs = require('fs');
 const childProcess = require('child_process');
 const log = require('bunyan').createLogger({ name: 'acme_protocol',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -119,7 +120,8 @@ function childMain() {
     const dirUrl = base + '/realm/' + A + '/enroll/acme/directory';
     const client = new C.AcmeClient(dirUrl);
     const dir = await client.directory();
-    note(dir.status === 200 && dir.body.meta.externalAccountRequired === true &&
+    note(dir.status === HttpStatus.OK && dir.body.meta
+      .externalAccountRequired === true &&
          dir.body.newAccount === base + '/realm/' + A +
                                  '/enroll/acme/new-account',
          'the directory names absolute URLs in the realm and requires EAB',
@@ -133,50 +135,56 @@ function childMain() {
          Object.keys(dir.body.meta.profiles).join(','));
     const head = await fetch(dir.body.newNonce, { method: 'HEAD' });
     const get = await fetch(dir.body.newNonce);
-    note(head.status === 200 && get.status === 204 &&
+    note(head.status === HttpStatus.OK && get
+      .status === HttpStatus.NO_CONTENT &&
          head.headers.get('replay-nonce') !== get.headers.get('replay-nonce'),
          'newNonce answers 200 to HEAD and 204 to GET, a new nonce each');
     const got = await fetch(dir.body.newOrder);
     const gotBody = await got.json();
-    note(got.status === 405 && got.headers.get('allow') === 'POST' &&
+    note(got.status === HttpStatus.METHOD_NOT_ALLOWED && got.headers
+      .get('allow') === 'POST' &&
          gotBody.type === P + 'malformed',
          'a GET on a POST-as-GET resource is 405 with Allow: POST');
 
     // --- 2. accounts and the External Account Binding -----------------------
     const aliceKey = C.generateAccountKey('ES256');
     const noEab = await client.newAccount(aliceKey, null);
-    note(noEab.status === 403 &&
+    note(noEab.status === HttpStatus.FORBIDDEN &&
          noEab.body.type === P + 'externalAccountRequired',
          'a newAccount with no binding is externalAccountRequired',
          noEab.text.slice(0, 200));
     const eab = await api(A, '/acme/create-eab', { kind: 'person',
                                                    identifier: ALICE });
-    note(eab.status === 200 && /^eab-p-/.test(eab.body.kid) &&
+    note(eab.status === HttpStatus.OK && /^eab-p-/.test(eab.body.kid) &&
          eab.body.hmacKey && /certbot register --server/.test(eab.body.certbot),
          'create-eab answers the kid, the HMAC key and a certbot line',
          eab.text.slice(0, 200));
     const view = await api(A, '/acme');
-    note(view.status === 200 && view.text.indexOf(eab.body.hmacKey) < 0 &&
+    note(view.status === HttpStatus.OK && view.text.indexOf(eab.body
+      .hmacKey) < 0 &&
          view.body.eabKeys.rows.some(function (row) {
            return row.kid === eab.body.kid;
          }), 'the console view lists the key and never its HMAC key');
     const wrongMac = await client.newAccount(aliceKey, { kid: eab.body.kid,
       hmacKey: nodeCrypto.randomBytes(32).toString('base64url') });
-    note(wrongMac.status === 403 && wrongMac.body.type === P + 'unauthorized',
+    note(wrongMac.status === HttpStatus.FORBIDDEN && wrongMac.body.type === P +
+         'unauthorized',
          'a binding MACed with the wrong key is unauthorized');
     const created = await client.newAccount(aliceKey,
       { kid: eab.body.kid, hmacKey: eab.body.hmacKey });
     const kid = created.location;
-    note(created.status === 201 && /\/enroll\/acme\/account\//.test(kid),
+    note(created.status === HttpStatus.CREATED &&
+         /\/enroll\/acme\/account\//.test(kid),
          'a newAccount with the binding creates the account (201, Location)',
          created.text.slice(0, 200));
     const again = await client.newAccount(aliceKey, null);
-    note(again.status === 200 && again.location === kid,
+    note(again.status === HttpStatus.OK && again.location === kid,
          'the same key again answers 200 with the same account');
     const thief = C.generateAccountKey('RS256');
     const reuse = await client.newAccount(thief,
       { kid: eab.body.kid, hmacKey: eab.body.hmacKey });
-    note(reuse.status === 403 && reuse.body.type === P + 'unauthorized',
+    note(reuse.status === HttpStatus.FORBIDDEN && reuse.body.type === P +
+         'unauthorized',
          'the binding presented by a second key is refused', reuse.text);
     const onlyExisting = await client.newAccount(thief, null,
                                                  { onlyReturnExisting: true });
@@ -188,7 +196,8 @@ function childMain() {
     await clientB.directory();
     const crossEab = await clientB.newAccount(thief,
       { kid: eab.body.kid, hmacKey: eab.body.hmacKey });
-    note(crossEab.status === 403 && crossEab.body.type === P + 'unauthorized',
+    note(crossEab.status === HttpStatus.FORBIDDEN && crossEab.body.type === P +
+         'unauthorized',
          'realm A\'s EAB key presented at realm B is unauthorized');
     const crossKid = await clientB.newOrder(aliceKey, kid,
       [{ type: 'permanent-identifier', value: ALICE }]);
@@ -201,7 +210,8 @@ function childMain() {
     await client.postAsGet(kid, aliceKey, kid, { nonce: spent });
     const replay = await client.postAsGet(kid, aliceKey, kid,
                                           { nonce: spent });
-    note(replay.status === 400 && replay.body.type === P + 'badNonce' &&
+    note(replay.status === HttpStatus.BAD_REQUEST && replay.body.type === P +
+         'badNonce' &&
          replay.headers.get('replay-nonce'),
          'a nonce presented twice is badNonce, with a fresh one attached');
     const forged = await client.postAsGet(kid, aliceKey, kid,
@@ -210,15 +220,18 @@ function childMain() {
          'issue is badNonce');
     const retried = await client.postAsGet(kid, aliceKey, kid,
       { mutate: function (flat) { return flat; } });
-    note(retried.status === 200, 'a conforming POST-as-GET of the account ' +
+    note(retried.status === HttpStatus.OK,
+         'a conforming POST-as-GET of the account ' +
          'answers 200');
     const lying = await client.postAsGet(kid, aliceKey, kid,
       { url: base + '/realm/' + A + '/enroll/acme/new-order' });
-    note(lying.status === 403 && lying.body.type === P + 'unauthorized',
+    note(lying.status === HttpStatus.FORBIDDEN && lying.body.type === P +
+         'unauthorized',
          'a url header naming another resource is unauthorized (section 6.4)');
     const both = await client.post(dir.body.newOrder, { identifiers: [] },
       { key: aliceKey, kid: kid, jwk: true });
-    note(both.status === 400 && both.body.type === P + 'malformed',
+    note(both.status === HttpStatus.BAD_REQUEST && both.body.type === P +
+         'malformed',
          'jwk and kid together are malformed');
     const unknownKid = await client.newOrder(aliceKey, base + '/realm/' + A +
       '/enroll/acme/account/AAAAAAAAAAAAAAAA',
@@ -227,16 +240,19 @@ function childMain() {
          'an unknown account URL is accountDoesNotExist');
     const json = await client.post(dir.body.newOrder, { identifiers: [] },
       { key: aliceKey, kid: kid, contentType: 'application/json' });
-    note(json.status === 415, 'application/json is 415');
+    note(json.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+         'application/json is 415');
     const big = await client.post(dir.body.newOrder, null,
       { key: aliceKey, kid: kid, body: 'x'.repeat(70000) });
-    note(big.status === 413, 'a body over acme.maxRequestBytes is 413');
+    note(big.status === HttpStatus.CONTENT_TOO_LARGE,
+         'a body over acme.maxRequestBytes is 413');
     const badSig = await client.postAsGet(kid, aliceKey, kid,
       { mutate: function (flat) {
         return Object.assign({}, flat, { signature: flat.signature
           .replace(/^./, flat.signature[0] === 'A' ? 'B' : 'A') });
       } });
-    note(badSig.status === 400 && badSig.body.type === P + 'malformed',
+    note(badSig.status === HttpStatus.BAD_REQUEST && badSig.body.type === P +
+         'malformed',
          'a signature that does not verify is malformed');
     note(await codeOf(A, '/enroll/acme/account/') !== '',
          'every refusal was recorded with an STS code on the audit log');
@@ -278,31 +294,34 @@ function childMain() {
       [{ type: 'permanent-identifier', value: ALICE },
        { type: 'dns', value: 'www.' + ALICE + '.test' }],
       { profile: 'tls-server-client' });
-    note(order.status === 201 && order.body.status === 'ready' &&
+    note(order.status === HttpStatus.CREATED && order.body.status === 'ready' &&
          order.body.authorizations.length === 2,
          'an order for identifiers the entry owns is ready at once',
          order.text.slice(0, 300));
     // #252: an order naming no profile, from its identifiers.
     const hostOnly = await client.newOrder(aliceKey, kid,
       [{ type: 'dns', value: 'www.' + ALICE + '.test' }]);
-    note(hostOnly.status === 201 && hostOnly.body.profile === 'tls-server',
+    note(hostOnly.status === HttpStatus.CREATED && hostOnly.body
+      .profile === 'tls-server',
          'a dns-only order naming no profile is tls-server',
          hostOnly.text.slice(0, 300));
     const mixed = await client.newOrder(aliceKey, kid,
       [{ type: 'permanent-identifier', value: ALICE },
        { type: 'dns', value: 'www.' + ALICE + '.test' }]);
-    note(mixed.status === 201 && mixed.body.profile === 'tls-client',
+    note(mixed.status === HttpStatus.CREATED && mixed.body
+      .profile === 'tls-client',
          'a mixed order naming no profile keeps acme.defaultProfile',
          mixed.text.slice(0, 300));
     const entryOnly = await client.newOrder(aliceKey, kid,
       [{ type: 'permanent-identifier', value: ALICE }]);
-    note(entryOnly.status === 201 && entryOnly.body.profile === 'tls-client',
+    note(entryOnly.status === HttpStatus.CREATED && entryOnly.body
+      .profile === 'tls-client',
          'an entry-only order naming no profile keeps acme.defaultProfile',
          entryOnly.text.slice(0, 300));
     const namedClient = await client.newOrder(aliceKey, kid,
       [{ type: 'dns', value: 'www.' + ALICE + '.test' }],
       { profile: 'tls-client' });
-    note(namedClient.status === 201 &&
+    note(namedClient.status === HttpStatus.CREATED &&
          namedClient.body.profile === 'tls-client',
          'a named profile wins over the host-only default',
          namedClient.text.slice(0, 300));
@@ -314,7 +333,8 @@ function childMain() {
          'its authorization is valid with one sts-entry-binding-01 challenge');
     const challenge = await client.post(authz.body.challenges[0].url, {},
                                         { key: aliceKey, kid: kid });
-    note(challenge.status === 200 && challenge.body.status === 'valid' &&
+    note(challenge.status === HttpStatus.OK && challenge.body
+      .status === 'valid' &&
          /rel="up"/.test(challenge.headers.get('link')),
          'posting {} to the challenge answers it valid, linking up');
 
@@ -324,11 +344,13 @@ function childMain() {
     const bobAccount = await client.newAccount(bobKey,
       { kid: bobEab.body.kid, hmacKey: bobEab.body.hmacKey });
     const bobKid = bobAccount.location;
-    note(bobAccount.status === 201, 'a second person registers with an ' +
+    note(bobAccount.status === HttpStatus.CREATED,
+         'a second person registers with an ' +
          'EdDSA key');
     const peek = await client.postAsGet(order.body.authorizations[0], bobKey,
                                         bobKid);
-    note(peek.status === 403 && peek.body.type === P + 'unauthorized',
+    note(peek.status === HttpStatus.FORBIDDEN && peek.body.type === P +
+         'unauthorized',
          'another account reading the authorization is unauthorized');
 
     // --- 5. finalize --------------------------------------------------------
@@ -357,12 +379,13 @@ function childMain() {
          kemRefused.text.slice(0, 200));
     const done = await client.finalize(aliceKey, kid, order.body.finalize,
                                        good.der);
-    note(done.status === 200 && done.body.status === 'valid' &&
+    note(done.status === HttpStatus.OK && done.body.status === 'valid' &&
          done.body.certificate, 'the order finalizes valid with a ' +
          'certificate URL', done.text.slice(0, 300));
     const twice = await client.finalize(aliceKey, kid, order.body.finalize,
                                         good.der);
-    note(twice.status === 403 && twice.body.type === P + 'orderNotReady',
+    note(twice.status === HttpStatus.FORBIDDEN && twice.body.type === P +
+         'orderNotReady',
          'finalizing it again is orderNotReady');
     const cert = await client.postAsGet(done.body.certificate, aliceKey, kid);
     const chain = C.splitPemChain(cert.text);
@@ -383,11 +406,12 @@ function childMain() {
          x[0].subjectAltName);
     const stolen = await client.postAsGet(done.body.certificate, bobKey,
                                           bobKid);
-    note(stolen.status === 403, 'another account cannot download it');
+    note(stolen.status === HttpStatus.FORBIDDEN,
+         'another account cannot download it');
 
     const ari = await fetch(dir.body.renewalInfo + '/' + C.certIdOf(chain[0]));
     const ariBody = await ari.json();
-    note(ari.status === 200 && ariBody.suggestedWindow &&
+    note(ari.status === HttpStatus.OK && ariBody.suggestedWindow &&
          new Date(ariBody.suggestedWindow.start) <
          new Date(ariBody.suggestedWindow.end) &&
          ari.headers.get('retry-after'),
@@ -395,24 +419,28 @@ function childMain() {
     const ariUnknown = await fetch(dir.body.renewalInfo +
                                    '/aYhba4dGQEHhs3uEe6CuLN4ByNQ.AIdlQyE');
     const ariBad = await fetch(dir.body.renewalInfo + '/nodot');
-    note(ariUnknown.status === 404 && ariBad.status === 400,
+    note(ariUnknown.status === HttpStatus.NOT_FOUND && ariBad
+      .status === HttpStatus.BAD_REQUEST,
          'an unknown certificate is 404 and a malformed identifier 400');
 
     // --- 6. revocation ------------------------------------------------------
     const der = C.pemToDer(chain[0]);
     const byBob = await client.revoke(bobKey, bobKid, der, 1);
-    note(byBob.status === 403 && byBob.body.type === P + 'unauthorized',
+    note(byBob.status === HttpStatus.FORBIDDEN && byBob.body.type === P +
+         'unauthorized',
          'an unrelated account revoking it is unauthorized');
     const atB = await clientB.revoke(C.accountKeyFromPem('ES256',
       good.privatePem), null, der, 1);
-    note(atB.status === 404, 'the certificate presented at realm B is not ' +
+    note(atB.status === HttpStatus.NOT_FOUND,
+         'the certificate presented at realm B is not ' +
          'one issued there', atB.text.slice(0, 200));
     const badReason = await client.revoke(aliceKey, kid, der, 7);
     note(badReason.body.type === P + 'badRevocationReason',
          'reason 7 is badRevocationReason');
     const byKey = await client.revoke(C.accountKeyFromPem('ES256',
       good.privatePem), null, der, 1);
-    note(byKey.status === 200, 'the certificate\'s own key revokes it (jwk)',
+    note(byKey.status === HttpStatus.OK,
+         'the certificate\'s own key revokes it (jwk)',
          byKey.text.slice(0, 200));
     const already = await client.revoke(aliceKey, kid, der, 1);
     note(already.body.type === P + 'alreadyRevoked',
@@ -424,7 +452,7 @@ function childMain() {
 
     // --- 7. key change and deactivation -------------------------------------
     const clash = await client.keyChange(aliceKey, kid, bobKey);
-    note(clash.status === 409 && clash.location === bobKid,
+    note(clash.status === HttpStatus.CONFLICT && clash.location === bobKid,
          'a key change to another account\'s key is 409 naming that account');
     const newKey = C.generateAccountKey('RS256');
     const wrongOld = await client.keyChange(aliceKey, kid, newKey,
@@ -432,15 +460,18 @@ function childMain() {
     note(wrongOld.body.type === P + 'malformed', 'an oldKey that is not the ' +
          'account key is malformed');
     const rolled = await client.keyChange(aliceKey, kid, newKey);
-    note(rolled.status === 200, 'a key change to a fresh key succeeds');
+    note(rolled.status === HttpStatus.OK,
+         'a key change to a fresh key succeeds');
     const oldKeyUse = await client.postAsGet(kid, aliceKey, kid);
     const newKeyUse = await client.postAsGet(kid, newKey, kid);
-    note(oldKeyUse.status === 400 && newKeyUse.status === 200,
+    note(oldKeyUse.status === HttpStatus.BAD_REQUEST && newKeyUse
+      .status === HttpStatus.OK,
          'the old key no longer signs for the account and the new one does');
     const deact = await client.post(kid, { status: 'deactivated' },
                                     { key: newKey, kid: kid });
     const afterDeact = await client.postAsGet(kid, newKey, kid);
-    note(deact.body.status === 'deactivated' && afterDeact.status === 403 &&
+    note(deact.body.status === 'deactivated' && afterDeact
+      .status === HttpStatus.FORBIDDEN &&
          afterDeact.body.type === P + 'unauthorized',
          'a deactivated account authorizes nothing more');
 
@@ -454,12 +485,14 @@ function childMain() {
     await api(B, '/config/set', { key: 'acme.enabled', value: 'false' });
     const off = await fetch(base + '/realm/' + B + '/enroll/acme/directory');
     const onA = await fetch(dirUrl);
-    note(off.status === 503 && onA.status === 200,
+    note(off.status === HttpStatus.SERVICE_UNAVAILABLE && onA
+      .status === HttpStatus.OK,
          'acme.enabled off in realm B answers 503 there and not in realm A');
     const product = await fetch(base + '/realm/' + PROD +
                                 '/enroll/acme/directory');
     const productBody = await product.json();
-    note(product.status === 403 && productBody.type === P + 'unauthorized',
+    note(product.status === HttpStatus.FORBIDDEN && productBody.type === P +
+         'unauthorized',
          'a product-mode realm refuses ACME over plain HTTP',
          JSON.stringify(productBody).slice(0, 200));
 
@@ -477,7 +510,7 @@ function childMain() {
       return drawer.draw('/admin/cert-issuance', {});
     });
     const acmeView = (page.json && page.json.acme) || {};
-    note(page.status === 200 &&
+    note(page.status === HttpStatus.OK &&
          /\/enroll\/acme\/directory/.test(page.html) &&
          /Create EAB key/.test(page.html) &&
          page.html.indexOf('www.' + ALICE + '.test') >= 0 &&
@@ -499,7 +532,7 @@ function childMain() {
     const monitorPage = await inA(function () {
       return drawer.draw('/admin/acme/monitor', {});
     });
-    note(monitorPage.status === 200 &&
+    note(monitorPage.status === HttpStatus.OK &&
          /STS-ACME-0018/.test(monitorPage.html),
          'the monitor page draws the refusals by code');
     // THE KEY, ONCE: the console's Create EAB key is the operation, whose
@@ -513,7 +546,7 @@ function childMain() {
     const shown = WebAnswers.once('/admin/acme', 'create-eab',
       { kind: 'person', identifier: BOB }, onConsole.json,
       { back: '/admin/acme' });
-    note(onConsole.status === 200 &&
+    note(onConsole.status === HttpStatus.OK &&
          /no-store/.test(onConsole.headers['cache-control']) &&
          !!shown && /--eab-hmac-key [A-Za-z0-9_-]{43}/.test(shown.html),
          'create-eab answers 200 no-store with the key once, and the ' +
@@ -523,7 +556,8 @@ function childMain() {
       return drawer.act('/admin-api/acme/delete-eab',
                         { kid: 'eab-p-bm9uZQ-0000000000000000' });
     });
-    note(deleted.status === 400 && deleted.json && deleted.json.ok === false,
+    note(deleted.status === HttpStatus.BAD_REQUEST && deleted.json && deleted
+      .json.ok === false,
          'a refused action answers 400 with its reasons',
          deleted.status + ' ' + JSON.stringify(deleted.json).slice(0, 200));
 
@@ -553,7 +587,8 @@ function childMain() {
     await makeCarl();
     const carlAfter = await client.newOrder(carlKey, carlAccount.location,
       [{ type: 'permanent-identifier', value: CARL }]);
-    note(carlAccount.status === 201 && carlFirst.status === 201 &&
+    note(carlAccount.status === HttpStatus.CREATED && carlFirst
+      .status === HttpStatus.CREATED &&
          carlGone && carlGone.ok &&
          carlAfter.body && carlAfter.body.type === P + 'unauthorized',
          'a deleted holder\'s account orders nothing for a person made ' +

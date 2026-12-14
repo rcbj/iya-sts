@@ -64,6 +64,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const serviceTrust = require("../tools/service_trust.js");
+const HttpStatus = require('../../common/http_status');
 const log = bunyan.createLogger({ name: "schemathesis_pep",
   level: process.env.LOG_LEVEL || "info" });
 
@@ -122,14 +123,18 @@ const ANONYMOUS_CHECK = "refused_unauthenticated";
 // question, not this one's. Each is the answer of something that runs ahead
 // of every endpoint's credential check, by design.
 const REFUSED_BEFORE_THE_GATE = Object.freeze([
-  Object.freeze({ status: 400, reason: "the service refuses a control " +
+  Object.freeze({ status: HttpStatus.BAD_REQUEST, reason:
+                "the service refuses a control " +
     "character in a query value before any endpoint sees it (app.js), and " +
     "a body that does not parse in the parser" }),
-  Object.freeze({ status: 413, reason: "a body over the parser's limit, " +
+  Object.freeze({ status: HttpStatus.CONTENT_TOO_LARGE, reason:
+                "a body over the parser's limit, " +
     "refused before any endpoint sees it (STS-HTTP-0004)" }),
-  Object.freeze({ status: 415, reason: "a body in a charset or encoding " +
+  Object.freeze({ status: HttpStatus.UNSUPPORTED_MEDIA_TYPE, reason:
+                "a body in a charset or encoding " +
     "the parser does not read (STS-HTTP-0012)" }),
-  Object.freeze({ status: 429, reason: "the validation doors' and the PIP's " +
+  Object.freeze({ status: HttpStatus.TOO_MANY_REQUESTS, reason:
+                "the validation doors' and the PIP's " +
     "limiters count by address BEFORE the gate (xacml.pipMaxPerWindow, " +
     "STS-XACML-0215, documented on each), and the service's per-address " +
     "ceiling (STS-CORE-0172) where it is on" })
@@ -514,7 +519,7 @@ async function mustAct(deps, prefix, apiPath, body, what, accept) {
   const r = await deps.adminCall(deps.serviceBase, prefix, "POST", apiPath,
                                  body);
   const fine = (accept || [200]).indexOf(r.status) >= 0 &&
-    !(r.json && r.json.ok === false && r.status === 200);
+    !(r.json && r.json.ok === false && r.status === HttpStatus.OK);
   if (!fine) {
     log.debug("Leaving mustAct(). Refused.");
     throw new Error("POST " + prefix + apiPath + " (" + what + ") answered " +
@@ -620,10 +625,11 @@ async function provisionFuzzPep(deps, prefix, workDir) {
         version: "fuzz", description: "the control plane's fuzz PEP" }) });
   };
   let answer = await register("");
-  if (answer.status === 401 && answer.headers.get("dpop-nonce")) {
+  if (answer.status === HttpStatus.UNAUTHORIZED && answer.headers
+    .get("dpop-nonce")) {
     answer = await register(answer.headers.get("dpop-nonce"));
   }
-  if (answer.status !== 200 && answer.status !== 201) {
+  if (answer.status !== HttpStatus.OK && answer.status !== HttpStatus.CREATED) {
     const text = await answer.text();
     log.debug("Leaving provisionFuzzPep(). Not registered.");
     throw new Error("the fuzz PEP's first registration in " + prefix +
@@ -718,7 +724,8 @@ async function provisionPepLane(deps, workDir) {
       name: "Remote PEP fuzz realm",
       description: "Created by tests/protocol/schemathesis_pep.js for the " +
         "fuzz mode's PEP lane; the stack is thrown away after the run." });
-  if ([200, 201, 409].indexOf(made.status) < 0) {
+  if ([HttpStatus.OK, HttpStatus.CREATED, HttpStatus.CONFLICT].indexOf(made
+    .status) < 0) {
     throw new Error("could not create the PEP's realm " + env.realm + ": " +
       made.status + " " + JSON.stringify(made.json).slice(0, 300));
   }
@@ -849,7 +856,7 @@ async function provisionPepLane(deps, workDir) {
 async function pepStillServing(env) {
   log.debug("Entering pepStillServing().");
   const health = await pepGetJson(env.url + "/healthcheck");
-  if (health.status !== 200) {
+  if (health.status !== HttpStatus.OK) {
     log.debug("Leaving pepStillServing(). Unhealthy.");
     return "GET /healthcheck answered " + health.status + " " +
       String(health.text).slice(0, 200);

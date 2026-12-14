@@ -39,6 +39,7 @@ const assert = require("assert");
 const crypto = require("crypto");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -145,7 +146,7 @@ async function hop(method, url, opts) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await hop("POST", url, { json: payload || {} });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -213,7 +214,7 @@ async function test() {
   const all = [];
   let page = await hop("GET", list + "?limit=2");
   const first = page;
-  for (let n = 0; n < 500 && page.status === 200; n += 1) {
+  for (let n = 0; n < 500 && page.status === HttpStatus.OK; n += 1) {
     idsOf(page).forEach(function (id) {
       all.push(id);
     });
@@ -225,7 +226,7 @@ async function test() {
   }
   check("JSON, no-store, paged two at a time by an opaque next, in " +
         "identifier order, each entry its id alone", function () {
-    assert.strictEqual(first.status, 200, first.text.slice(0, 300));
+    assert.strictEqual(first.status, HttpStatus.OK, first.text.slice(0, 300));
     assert.ok(/^application\/json/.test(first.type), first.type);
     assert.ok(/no-store/.test(first.cache));
     assert.ok(first.json.immediate_subordinate_entities.length <= 2);
@@ -246,7 +247,7 @@ async function test() {
     })[0] || {};
   check("claims: the signed statement and its metadata_policy; the audit " +
         "timestamps", function () {
-    assert.strictEqual(rich.status, 200, rich.text.slice(0, 300));
+    assert.strictEqual(rich.status, HttpStatus.OK, rich.text.slice(0, 300));
     assert.ok(a.subordinate_statement, JSON.stringify(a));
     assert.ok(verified(a.subordinate_statement, anchor.claims.jwks));
     assert.strictEqual(partsOf(a.subordinate_statement).claims.sub,
@@ -259,9 +260,9 @@ async function test() {
   const zero = await hop("GET", list + "?limit=0");
   check("a pointer this service did not make is 404 page_not_found; a limit " +
         "of 0 is 400 invalid_request", function () {
-    assert.strictEqual(lost.status, 404);
+    assert.strictEqual(lost.status, HttpStatus.NOT_FOUND);
     assert.strictEqual(lost.json.error, "page_not_found");
-    assert.strictEqual(zero.status, 400);
+    assert.strictEqual(zero.status, HttpStatus.BAD_REQUEST);
     assert.strictEqual(zero.json.error, "invalid_request");
   });
 
@@ -273,7 +274,8 @@ async function test() {
                                 encodeURIComponent(subs[1]));
   const plainList = await hop("GET", fe.federation_list_endpoint);
   check("suspended: no statement (not_found), and not listed", function () {
-    assert.strictEqual(gone.status, 404, gone.text.slice(0, 300));
+    assert.strictEqual(gone.status, HttpStatus.NOT_FOUND, gone.text.slice(0,
+      300));
     assert.strictEqual(gone.json.error, "not_found");
     assert.ok(plainList.json.indexOf(subs[1]) < 0);
     assert.ok(plainList.json.indexOf(subs[0]) >= 0);
@@ -283,17 +285,18 @@ async function test() {
   const back = await hop("GET", fetchAt + "?sub=" +
                                 encodeURIComponent(subs[1]));
   check("reinstated, its statement is issued again", function () {
-    assert.strictEqual(back.status, 200, back.text.slice(0, 300));
+    assert.strictEqual(back.status, HttpStatus.OK, back.text.slice(0, 300));
   });
   await ok(root + "/admin-api/oidfed/remove-subordinate",
            { entityId: subs[1], reason: "no longer operated",
              informationUri: "https://example.test/revoked" }, "revoked");
   const history = await hop("GET", events + "?sub=" +
                                    encodeURIComponent(subs[1]));
-  const told = history.status === 200 ? partsOf(history.text) : null;
+  const told = history.status === HttpStatus.OK ? partsOf(history.text) : null;
   check("revoked, its whole history is still served: typed, signed, the " +
         "reason and page on the revocation", function () {
-    assert.strictEqual(history.status, 200, history.text.slice(0, 300));
+    assert.strictEqual(history.status, HttpStatus.OK, history.text.slice(0,
+      300));
     assert.strictEqual(history.type, "application/entity-events-statement+jwt");
     assert.ok(/no-store/.test(history.cache));
     assert.strictEqual(told.header.typ, "entity-events-statement+jwt");
@@ -315,13 +318,13 @@ async function test() {
   const noSub = await hop("GET", events);
   check("the throwaway realm's history begins with its registration; a " +
         "stranger is not_found and no sub invalid_request", function () {
-    assert.strictEqual(realmHistory.status, 200,
+    assert.strictEqual(realmHistory.status, HttpStatus.OK,
                        realmHistory.text.slice(0, 300));
     assert.strictEqual(partsOf(realmHistory.text).claims
       .federation_registration_events[0].event, "registration");
-    assert.strictEqual(stranger.status, 404);
+    assert.strictEqual(stranger.status, HttpStatus.NOT_FOUND);
     assert.strictEqual(stranger.json.error, "not_found");
-    assert.strictEqual(noSub.status, 400);
+    assert.strictEqual(noSub.status, HttpStatus.BAD_REQUEST);
     assert.strictEqual(noSub.json.error, "invalid_request");
   });
 
@@ -332,7 +335,7 @@ async function test() {
   // this realm's entry may be on a later one. `next` is the pointer.
   let mine = null;
   let listed = got;
-  for (let n = 0; n < 50 && listed.status === 200 && !mine; n++) {
+  for (let n = 0; n < 50 && listed.status === HttpStatus.OK && !mine; n++) {
     mine = listed.json.entities.filter(function (e) {
       return e.entity_id === leafId;
     })[0] || null;
@@ -344,7 +347,7 @@ async function test() {
   }
   check("the throwaway realm is collected with its entity types, and " +
         "last_updated is given", function () {
-    assert.strictEqual(got.status, 200, got.text.slice(0, 300));
+    assert.strictEqual(got.status, HttpStatus.OK, got.text.slice(0, 300));
     assert.ok(/^application\/json/.test(got.type));
     assert.ok(mine, "the realm is not collected: " + got.text.slice(0, 400));
     assert.ok(mine.entity_types.indexOf("openid_provider") >= 0);
@@ -361,7 +364,7 @@ async function test() {
   const posted = await hop("POST", collection, { formText: form });
   const postedEntities = [];
   let postPage = posted;
-  for (let n = 0; n < 50 && postPage.status === 200; n++) {
+  for (let n = 0; n < 50 && postPage.status === HttpStatus.OK; n++) {
     postPage.json.entities.forEach(function (e) {
       postedEntities.push(e);
     });
@@ -376,11 +379,11 @@ async function test() {
   check("another trust_anchor is 404 invalid_trust_anchor, an unknown " +
         "claim 400 unsupported_claim; a POST with a repeated entity_type " +
         "is answered", function () {
-    assert.strictEqual(other.status, 404);
+    assert.strictEqual(other.status, HttpStatus.NOT_FOUND);
     assert.strictEqual(other.json.error, "invalid_trust_anchor");
-    assert.strictEqual(bogus.status, 400);
+    assert.strictEqual(bogus.status, HttpStatus.BAD_REQUEST);
     assert.strictEqual(bogus.json.error, "unsupported_claim");
-    assert.strictEqual(posted.status, 200, posted.text.slice(0, 300));
+    assert.strictEqual(posted.status, HttpStatus.OK, posted.text.slice(0, 300));
     assert.ok(postedEntities.some(function (e) {
       return e.entity_id === leafId;
     }), "the realm is not in the POST's pages: " +
@@ -401,7 +404,7 @@ async function test() {
   // `https://sts:8081…`) was enough. Both assertions read every page.
   const afterEntities = [];
   let afterPage = after;
-  for (let n = 0; n < 50 && afterPage.status === 200; n++) {
+  for (let n = 0; n < 50 && afterPage.status === HttpStatus.OK; n++) {
     afterPage.json.entities.forEach(function (e) {
       afterEntities.push(e);
     });
@@ -418,7 +421,7 @@ async function test() {
               JSON.stringify(crawled));
     const problems = view.json.collection.crawl.problems.join(" ");
     assert.ok(problems.indexOf(subs[0]) >= 0, problems);
-    assert.strictEqual(after.status, 200);
+    assert.strictEqual(after.status, HttpStatus.OK);
     assert.ok(afterEntities.some(function (e) {
       return e.entity_id === leafId;
     }), "the realm is on no page: " + after.text.slice(0, 400));

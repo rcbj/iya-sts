@@ -37,6 +37,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'xacml_pep_embedded',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -259,12 +260,13 @@ function childMain() {
     // ---------------------------------------------------------------------
     const asContainer = await register(PEP, { name: PEP, version: 'x' });
     const containerRow = peps.read(PEP) || {};
-    note((asContainer.status === 201 || asContainer.status === 200) &&
+    note((asContainer.status === HttpStatus.CREATED || asContainer
+      .status === HttpStatus.OK) &&
          containerRow.kind === 'container' && containerRow.mode === '',
          'R1. a registration with no kind is a container, as an older ' +
          'PEP\'s is', brief(asContainer) + ' ' + containerRow.kind);
     const unbound = await register(PEP, embedded());
-    note(unbound.status === 403 && unbound.json &&
+    note(unbound.status === HttpStatus.FORBIDDEN && unbound.json &&
          unbound.json.error === 'access_denied' &&
          /bound to no application/.test(unbound.text) &&
          (peps.read(PEP) || {}).kind === 'container',
@@ -273,24 +275,26 @@ function childMain() {
     const bound = binding.set({ name: PEP, application: APP2 });
     note(bound.ok, 'the PEP is bound to ' + APP2, JSON.stringify(bound));
     const elsewhere = await register(PEP, embedded());
-    note(elsewhere.status === 403 && /is bound to/.test(elsewhere.text),
+    note(elsewhere.status === HttpStatus.FORBIDDEN &&
+         /is bound to/.test(elsewhere.text),
          'R3. embedded naming an application other than its binding is ' +
          'refused 403 (STS-XACML-0341)', brief(elsewhere));
     binding.set({ name: PEP, application: APP });
     const version2 = await register(PEP, embedded({ protocolVersion: 2 }));
-    note(version2.status === 400 && version2.json &&
+    note(version2.status === HttpStatus.BAD_REQUEST && version2.json &&
          version2.json.error === 'invalid_request' &&
          /protocol version 1/.test(version2.text),
          'R4. an unsupported protocolVersion is refused 400 (STS-XACML-0342)',
          brief(version2));
     const containerMode = await register(PEP, { name: PEP, mode: 'local' });
-    note(containerMode.status === 400 && /an embedded PEP/.test(
+    note(containerMode.status === HttpStatus.BAD_REQUEST &&
+         /an embedded PEP/.test(
            containerMode.text),
          'R5. mode with a container is refused 400 (STS-XACML-0343)',
          brief(containerMode));
     const good = await register(PEP, embedded());
     const row = peps.read(PEP) || {};
-    note(good.status === 200 && row.kind === 'embedded' &&
+    note(good.status === HttpStatus.OK && row.kind === 'embedded' &&
          row.registeredApplication === APP && row.mode === 'central' &&
          row.protocolVersion === 1 && row.version === VERSION,
          'R6. the package\'s registration is accepted and the row says ' +
@@ -310,35 +314,37 @@ function childMain() {
     // ---------------------------------------------------------------------
     const beat = await heartbeat(embedded({ decisions: 4, allowed: 3,
       refused: 1, undischargeable: 0, policyEvents: 'excluded' }));
-    note(beat.status === 200 && (peps.read(PEP) || {}).policyEvents ===
+    note(beat.status === HttpStatus.OK && (peps.read(PEP) || {})
+      .policyEvents ===
          'excluded',
          'H1. a heartbeat\'s policyEvents is stored', brief(beat));
     const bad = await heartbeat({ name: PEP, policyEvents: 'often' });
-    note(bad.status === 400 && (peps.read(PEP) || {}).policyEvents ===
+    note(bad.status === HttpStatus.BAD_REQUEST && (peps.read(PEP) || {})
+      .policyEvents ===
          'excluded',
          'H2. a policyEvents outside the four is refused 400 ' +
          '(STS-XACML-0344) and nothing changes', brief(bad));
     const bare = await heartbeat({ name: PEP, decisions: 5 });
     const bareRow = peps.read(PEP) || {};
-    note(bare.status === 200 && bareRow.kind === 'embedded' &&
+    note(bare.status === HttpStatus.OK && bareRow.kind === 'embedded' &&
          bareRow.mode === 'central' && bareRow.policyEvents === 'excluded',
          'H3. a heartbeat that leaves the identity out keeps it', brief(bare));
     const toLocal = await heartbeat(embedded({ mode: 'local',
       policyEvents: 'requested' }));
     const localRow = peps.read(PEP) || {};
-    note(toLocal.status === 200 && localRow.mode === 'local' &&
+    note(toLocal.status === HttpStatus.OK && localRow.mode === 'local' &&
          localRow.policyEvents === 'requested',
          'H4. a heartbeat in another mode is written', brief(toLocal));
     binding.set({ name: PEP, application: APP2 });
     const moved = await heartbeat(embedded({ mode: 'local' }));
-    note(moved.status === 403 && (peps.read(PEP) || {})
+    note(moved.status === HttpStatus.FORBIDDEN && (peps.read(PEP) || {})
          .registeredApplication === APP,
          'H5. once the binding moves, the next heartbeat is refused 403 ' +
          '(STS-XACML-0341) and the row is untouched', brief(moved));
     binding.set({ name: PEP, application: APP });
     const lone = await atDoor(LONE, 'POST', '/xacml/pep/heartbeat',
                               pepToken[LONE], { name: LONE });
-    note(lone.status === 404,
+    note(lone.status === HttpStatus.NOT_FOUND,
          'H6. a heartbeat from a PEP never registered is still 404',
          brief(lone));
 
@@ -356,25 +362,25 @@ function childMain() {
     };
     const own = await atDoor(PEP, 'POST', '/access/v1/evaluation',
                              zToken[PEP], question(APP));
-    note(own.status === 200 && own.json &&
+    note(own.status === HttpStatus.OK && own.json &&
          typeof own.json.decision === 'boolean',
          'Z1. the bound PEP, in no AuthZEN group, is admitted for its own ' +
          'application', brief(own));
     const implied = await atDoor(PEP, 'POST', '/access/v1/evaluation',
                                  zToken[PEP], question());
-    note(implied.status === 200,
+    note(implied.status === HttpStatus.OK,
          'Z2. and with no context.application its one application is ' +
          'implied', brief(implied));
     const other = await atDoor(PEP, 'POST', '/access/v1/evaluation',
                                zToken[PEP], question(APP2));
-    note(other.status === 403,
+    note(other.status === HttpStatus.FORBIDDEN,
          'Z3. another application is refused 403 (STS-AUTHZEN-0025)',
          brief(other));
     const batch = await atDoor(PEP, 'POST', '/access/v1/evaluations',
       zToken[PEP], Object.assign(question(APP), {
         evaluations: [{ action: { name: 'read' } },
                       { action: { name: 'write' } }] }));
-    note(batch.status === 200 && batch.json &&
+    note(batch.status === HttpStatus.OK && batch.json &&
          Array.isArray(batch.json.evaluations),
          'Z4. the batch is admitted for its own application', brief(batch));
     const batchOther = await atDoor(PEP, 'POST', '/access/v1/evaluations',
@@ -383,19 +389,20 @@ function childMain() {
     // A BATCH ANSWERS 200 WITH EACH ITEM'S OWN REFUSAL (AuthZEN 1.0's
     // evaluations): the scope refusal is the item's error, status 403.
     const itemOther = ((batchOther.json || {}).evaluations || [])[0] || {};
-    note(batchOther.status === 200 && itemOther.decision === false &&
-         ((itemOther.context || {}).error || {}).status === 403,
+    note(batchOther.status === HttpStatus.OK && itemOther.decision === false &&
+         ((itemOther.context || {}).error || {})
+           .status === HttpStatus.FORBIDDEN,
          'Z5. and refused for another, item by item (403)',
          brief(batchOther));
     const loneZ = await atDoor(LONE, 'POST', '/access/v1/evaluation',
                                zToken[LONE], question(APP));
-    note(loneZ.status === 403,
+    note(loneZ.status === HttpStatus.FORBIDDEN,
          'Z6. a PEP bound to nothing holds no AUTHZEN_PEPS and is refused ' +
          'by the policy (STS-AUTHZEN-0024)', brief(loneZ));
     binding.clear({ name: PEP });
     const cleared = await atDoor(PEP, 'POST', '/access/v1/evaluation',
                                  zToken[PEP], question(APP));
-    note(cleared.status === 403,
+    note(cleared.status === HttpStatus.FORBIDDEN,
          'Z7. its binding cleared, the same PEP is refused', brief(cleared));
 
     server.close();

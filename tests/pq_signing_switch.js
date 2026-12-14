@@ -44,6 +44,7 @@ const childProcess = require('child_process');
 // exceptions the code style asks for.
 const log = require('bunyan').createLogger({ name: 'pq_signing_switch_test',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const SETTING = 'keys.postQuantumSigning';
@@ -139,10 +140,10 @@ function childMain() {
     // ---- the JWKS --------------------------------------------------------
     let on = await get(port, '/oauth2/jwks');
     let off = await get(port, prefix + '/oauth2/jwks');
-    note(on.status === 200 && akpSigning(on.json.keys).length > 0,
+    note(on.status === HttpStatus.OK && akpSigning(on.json.keys).length > 0,
          'B1. the default realm\'s JWKS carries post-quantum signing keys ' +
          '(kty AKP)', on.status + ' ' + akpSigning(on.json.keys).length);
-    note(off.status === 200 && (off.json.keys || []).length > 0 &&
+    note(off.status === HttpStatus.OK && (off.json.keys || []).length > 0 &&
          akpSigning(off.json.keys).length === 0,
          'B2. a realm with keys.postQuantumSigning off publishes none, and ' +
          'still publishes its classical keys',
@@ -163,11 +164,11 @@ function childMain() {
     for (let i = 0; i < documents.length; i++) {
       on = await get(port, documents[i][1]);
       off = await get(port, prefix + documents[i][1]);
-      note(on.status === 200 && pqListed(on.json).length > 0,
+      note(on.status === HttpStatus.OK && pqListed(on.json).length > 0,
            'B4.' + (i + 1) + '. the default realm\'s ' + documents[i][0] +
            ' lists post-quantum algorithms', on.status + ' ' +
            pqListed(on.json).slice(0, 4).join(', '));
-      note(off.status === 200 && pqListed(off.json).length === 0,
+      note(off.status === HttpStatus.OK && pqListed(off.json).length === 0,
            'B5.' + (i + 1) + '. the realm\'s ' + documents[i][0] + ' lists ' +
            'none in any algorithm list', off.status + ' ' +
            pqListed(off.json).slice(0, 4).join(', '));

@@ -67,6 +67,7 @@ const http = require("http");
 const https = require("https");
 const fs = require("fs");
 const util = require("./companion_util.js");
+const HttpStatus = require('../common/http_status');
 
 const log = util.logger("iya-sts-companion-pep-app-identity");
 
@@ -234,7 +235,7 @@ class PepAppIdentity {
           chunks.push(chunk);
         });
         res.on("end", function () {
-          if (res.statusCode !== 200) {
+          if (res.statusCode !== HttpStatus.OK) {
             reject(new Error(url + " answered " + res.statusCode));
             return;
           }
@@ -567,7 +568,7 @@ class PepAppIdentity {
     if (!checked.ok) {
       log.info("pep-app: the ACS refused a SAMLResponse: " + checked.why);
       log.debug("Leaving PepAppIdentity.acs(). Refused.");
-      return { status: 403, why: checked.why };
+      return { status: HttpStatus.FORBIDDEN, why: checked.why };
     }
     while (this.sessions.size >= MAX_SESSIONS) {
       this.sessions.delete(this.sessions.keys().next().value);
@@ -584,7 +585,7 @@ class PepAppIdentity {
     log.info("pep-app: the ACS accepted an assertion about " +
              checked.nameId + " from " + checked.issuer);
     log.debug("Leaving PepAppIdentity.acs(). Accepted.");
-    return { status: 200, saml: saml,
+    return { status: HttpStatus.OK, saml: saml,
              cookie: COOKIE + "=" + id + "; Path=/pep-app; HttpOnly; " +
                      "SameSite=Lax" };
   }

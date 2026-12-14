@@ -51,6 +51,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'register_remote_pep',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -249,7 +250,8 @@ function childMain() {
     // The realm's Admin Write group, which a deployment has.
     const made = await call(port, 'POST', '/admin-api/groups/create', token,
                             { group: 'admin-write' });
-    note(made.status === 200, 'precondition: the admin-write group exists',
+    note(made.status === HttpStatus.OK,
+         'precondition: the admin-write group exists',
          made.status + ' ' + made.text.slice(0, 200));
 
     // ---------------------------------------------------------------------
@@ -423,7 +425,7 @@ function childMain() {
     const pepToken = await credentials.pepAccessToken(BASE, NAME, keyPem,
                                                       'xacml:pep',
                                                       '/xacml/pep');
-    note(pepToken.status === 200 && !!pepToken.token,
+    note(pepToken.status === HttpStatus.OK && !!pepToken.token,
          'K1. the key in --out signs the PEP\'s grant for xacml:pep',
          pepToken.status + ' ' + String(pepToken.text).slice(0, 300));
     const registerUrl = BASE + '/xacml/pep/register';
@@ -432,7 +434,8 @@ function childMain() {
         credentials.dpopHeaders(keyPem, 'POST', registerUrl,
                                 pepToken.token)),
       body: JSON.stringify({ name: NAME, version: 'test' }) });
-    note(registered.status === 200 || registered.status === 201,
+    note(registered.status === HttpStatus.OK || registered
+      .status === HttpStatus.CREATED,
          'K2. the PEP registers on that token', String(registered.status));
     const third = await tool(full.concat(['--https-dns=pep.example.test']),
                              ENV);

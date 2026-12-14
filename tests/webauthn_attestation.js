@@ -64,6 +64,7 @@ const kit = require('./webauthn_attestation_kit');
 
 const log = require('bunyan').createLogger({ name: 'webauthn_attestation',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const DAY = 86400000;
 
@@ -806,7 +807,7 @@ async function run(t) {
   const scheduler = require('../cluster/scheduler');
   t.check(!!scheduler.job(riskDatasets.MDS_JOB),
     'I1. risk.mds-refresh is registered with the scheduler');
-  let served = { ok: true, status: 200,
+  let served = { ok: true, status: HttpStatus.OK,
                  body: Buffer.from(blobOf(mds, {
                    legalHeader: 'A synthetic BLOB for a test.', no: 12,
                    nextUpdate: new Date(Date.now() + 30 * DAY)

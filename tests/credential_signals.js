@@ -62,6 +62,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'credential_signals',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -292,7 +293,8 @@ function childMain() {
         const reg1 = register();
         const reg2 = register();
         got = caepAfter(mark, 'cs-hob');
-        note(reg1.status === 201 && reg2.status === 201 &&
+        note(reg1.status === HttpStatus.CREATED && reg2
+          .status === HttpStatus.CREATED &&
              got.length === 2 && got[0].credentialType === HOBA &&
              got[0].changeType === 'create' &&
              got[1].changeType === 'update',
@@ -629,7 +631,7 @@ function childMain() {
           if (String(url).slice(-5) === bad.slice(0, 5)) {
             lines.push(bad.slice(5) + ':42');
           }
-          return Promise.resolve({ ok: true, status: 200,
+          return Promise.resolve({ ok: true, status: HttpStatus.OK,
                                    body: Buffer.from(lines.join('\r\n')) });
         };
         breached.forget();

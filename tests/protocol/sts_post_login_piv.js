@@ -44,6 +44,7 @@ const os = require("os");
 const path = require("path");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -123,7 +124,7 @@ async function ok(url, payload, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -305,7 +306,8 @@ async function test() {
     const r = await authnSignin.stepAct(opened, op, payload,
       { headers: { "User-Agent": AGENT } });
     check(what + " (400), with no code in the answer", function () {
-      assert.strictEqual(r.status, 400, JSON.stringify(r.json));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, JSON.stringify(r
+        .json));
       assert.ok(!/STS-[A-Z]+-\d{4}/.test(JSON.stringify(r.json)),
                 JSON.stringify(r.json));
     });

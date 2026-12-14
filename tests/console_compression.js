@@ -33,6 +33,7 @@ const fs = require('fs');
 const childProcess = require('child_process');
 const log = require('bunyan').createLogger({ name: 'console_compression',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -118,7 +119,7 @@ function childMain() {
       const plain = await get(port, file, null);
       const br = await get(port, file, 'gzip, deflate, br');
       const gz = await get(port, file, 'gzip');
-      note(plain.status === 200 && plain.coding === '' &&
+      note(plain.status === HttpStatus.OK && plain.coding === '' &&
            br.coding === 'br' && gz.coding === 'gzip' &&
            sameDocument(br.plain, plain.plain) &&
            sameDocument(gz.plain, plain.plain) &&
@@ -154,7 +155,7 @@ function childMain() {
 
     // --- E. the console's catalogs are static (#1333) ---------------------
     const all = await get(port, '/web/locales/console-all/en.json', 'gzip, br');
-    note(all.status === 200 && all.coding === 'br' &&
+    note(all.status === HttpStatus.OK && all.coding === 'br' &&
          Object.keys(JSON.parse(all.plain)).length > 1000,
          'E. every console namespace is one compressed static catalog',
          all.status + ' ' + all.coding);

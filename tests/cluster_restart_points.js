@@ -38,6 +38,7 @@ const http = require('http');
 
 const log = require('bunyan').createLogger({ name: 'cluster_restart_points',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const runReport = require('./tools/run-report');
 const clusterRestart = require('./tools/cluster-restart');
@@ -60,7 +61,7 @@ function fakeService() {
         nodes: [{ nodeId: 'node-a', expiresAt: 2000 }] } }));
       return;
     }
-    res.statusCode = 404;
+    res.statusCode = HttpStatus.NOT_FOUND;
     res.end('{}');
   });
   log.debug("Leaving fakeService().");

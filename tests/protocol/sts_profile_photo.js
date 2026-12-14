@@ -31,6 +31,7 @@ const assert = require("assert");
 const { usernameFor } = require("./random_username.js");
 const portalSignin = require("./portal_signin.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -121,7 +122,7 @@ async function signedIn(tag) {
     attributes: { cn: who, sn: "Photo", givenName: "Pat",
                   mail: who + "@example.com" }
   });
-  assert.ok(made.status === 200 && made.body && made.body.ok,
+  assert.ok(made.status === HttpStatus.OK && made.body && made.body.ok,
             "POST /admin-api/users/create: " + made.status + " " +
             String(made.raw).slice(0, 300));
   // THE PASSWORD IS THE PERSON'S OWN (#2160): a typed one is temporary in
@@ -152,16 +153,18 @@ async function test() {
   log.info("=== 1. what is refused ===");
   const svg = await setPhoto(alice, Buffer.from("<svg></svg>"));
   check("an SVG is refused", function () {
-    assert.strictEqual(svg.status, 400, String(svg.text).slice(0, 300));
+    assert.strictEqual(svg.status, HttpStatus.BAD_REQUEST, String(svg.text)
+      .slice(0, 300));
   });
   const small = await setPhoto(alice, png(100));
   check("a photo smaller than the realm's minimum is refused", function () {
-    assert.strictEqual(small.status, 400, String(small.text).slice(0, 300));
+    assert.strictEqual(small.status, HttpStatus.BAD_REQUEST, String(small.text)
+      .slice(0, 300));
   });
 
   log.info("=== 2. the address ===");
   const set = await setPhoto(alice, png(300));
-  if (set.status === 409) {
+  if (set.status === HttpStatus.CONFLICT) {
     // Product mode with nothing pinned: the refusal is the claim, and pinning
     // the default realm's base for one job would be seen by every other.
     check("product mode refuses an address built on a Host header",
@@ -175,7 +178,8 @@ async function test() {
     return;
   }
   check("a photo is saved", function () {
-    assert.strictEqual(set.status, 200, String(set.text).slice(0, 300));
+    assert.strictEqual(set.status, HttpStatus.OK, String(set.text).slice(0,
+      300));
   });
   const me = await alice.api("GET", "/account-api/me");
   const path = String(((me.json || {}).user || {}).photo || "");
@@ -188,7 +192,7 @@ async function test() {
   const bytes = Buffer.from(await shown.arrayBuffer());
   check("it answers with no credential, as an image and nothing else",
         function () {
-    assert.strictEqual(shown.status, 200);
+    assert.strictEqual(shown.status, HttpStatus.OK);
     assert.strictEqual(shown.headers.get("content-type").split(";")[0],
                        "image/png");
     assert.strictEqual(shown.headers.get("x-content-type-options"), "nosniff");
@@ -204,7 +208,7 @@ async function test() {
   const revalidated = await fetch(url, { headers: {
     "If-None-Match": shown.headers.get("etag") } });
   check("its ETag revalidates to a 304", function () {
-    assert.strictEqual(revalidated.status, 304);
+    assert.strictEqual(revalidated.status, HttpStatus.NOT_MODIFIED);
   });
 
   log.info("=== 3. where it is drawn ===");
@@ -221,8 +225,9 @@ async function test() {
   const removed = await mallory.act("/portal/photo/remove", {});
   const still = await fetch(url);
   check("another person's removal removes nothing of the first person's", function () {
-    assert.strictEqual(removed.status, 200, String(removed.text).slice(0, 300));
-    assert.strictEqual(still.status, 200);
+    assert.strictEqual(removed.status, HttpStatus.OK, String(removed.text)
+      .slice(0, 300));
+    assert.strictEqual(still.status, HttpStatus.OK);
   });
 
   log.info("=== 5. removing it ===");
@@ -230,8 +235,9 @@ async function test() {
   const after = await fetch(url);
   const nothing = await alice.draw("/portal");
   check("removing it stops the address, and the card says none", function () {
-    assert.strictEqual(gone.status, 200, String(gone.text).slice(0, 300));
-    assert.strictEqual(after.status, 404);
+    assert.strictEqual(gone.status, HttpStatus.OK, String(gone.text).slice(0,
+      300));
+    assert.strictEqual(after.status, HttpStatus.NOT_FOUND);
     assert.ok(nothing.html.indexOf('id="portal-photo-current"') < 0);
   });
   log.info(checks + " assertion(s).");

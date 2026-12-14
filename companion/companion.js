@@ -59,6 +59,7 @@ const { KerberosDemo } = require("./demo_kerberos.js");
 const { SocialIdps } = require("./social_idps.js");
 const pepApp = require("./pep_app.js");
 const { Payroll } = require("./payroll.js");
+const HttpStatus = require('../common/http_status');
 
 const log = util.logger("iya-sts-companion");
 
@@ -304,7 +305,8 @@ class Companion {
       if (req.method === "GET" && url.pathname === "/") {
         this.index(res);
       } else if (req.method === "GET" && url.pathname === "/companion.css") {
-        res.writeHead(200, { "Content-Type": "text/css; charset=utf-8",
+        res.writeHead(HttpStatus.OK, { "Content-Type":
+                      "text/css; charset=utf-8",
                              "Cache-Control": "max-age=300" });
         res.end(util.CSS);
       } else if (req.method === "GET" && url.pathname === "/healthz") {

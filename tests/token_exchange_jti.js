@@ -41,6 +41,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'token_exchange_jti',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // Runs in the child. Stringified, so it may use nothing from this file's scope.
 function child() {
@@ -106,7 +107,7 @@ function child() {
     const subject = await post(port, Object.assign({
       grant_type: 'password', username: 'txj-alice', password: 'anything',
       scope: 'openid profile' }, client));
-    note(subject.status === 200 && subject.json.access_token,
+    note(subject.status === HttpStatus.OK && subject.json.access_token,
          'precondition: a subject token was issued',
          subject.status + ' ' + subject.text.slice(0, 200));
 
@@ -117,7 +118,7 @@ function child() {
       subject_token: subject.json.access_token,
       subject_token_type: 'urn:ietf:params:oauth:token-type:access_token',
       audience: 'https://txj-api.example', scope: 'profile' }, client));
-    note(plain.status === 200 && plain.json.access_token &&
+    note(plain.status === HttpStatus.OK && plain.json.access_token &&
          !plain.json.id_token,
          '1a. an exchange with no openid answers an access token and no ID ' +
          'Token', plain.status + ' ' + plain.text.slice(0, 200));
@@ -137,7 +138,7 @@ function child() {
       subject_token_type: 'urn:ietf:params:oauth:token-type:access_token',
       scope: 'openid profile' },
     client));
-    note(withId.status === 200 && withId.json.id_token,
+    note(withId.status === HttpStatus.OK && withId.json.id_token,
          '2a. an exchange with openid answers an ID Token',
          withId.status + ' ' + withId.text.slice(0, 200));
     note(flagged.length === 0, '2b. and logs no STS-OAUTH-0182 either',

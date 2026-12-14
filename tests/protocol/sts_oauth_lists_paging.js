@@ -37,6 +37,7 @@
 
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_oauth_lists_paging");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const SECRET = "olp-secret-" + K.rand(10);
@@ -61,7 +62,7 @@ async function oneGrant(id, b, client, user) {
     grant_type: "authorization_code", code: answer.get("code"),
     redirect_uri: REDIRECT, code_verifier: p.verifier,
     client_id: client, client_secret: SECRET } });
-  assert.strictEqual(t.status, 200, K.shown(t));
+  assert.strictEqual(t.status, HttpStatus.OK, K.shown(t));
   assert.ok(t.json.grant_id, K.shown(t));
   log.debug("Leaving oneGrant().");
   return t.json.grant_id;
@@ -70,7 +71,7 @@ async function oneGrant(id, b, client, user) {
 async function view(id, path) {
   log.debug("Entering view(). " + path);
   const r = await K.send(K.rb(id) + path);
-  assert.strictEqual(r.status, 200, path + ": " + K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, path + ": " + K.shown(r));
   log.debug("Leaving view().");
   return r.json;
 }

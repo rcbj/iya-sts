@@ -43,6 +43,7 @@ delete process.env.CONFIG_FILE;
 const fs = require('fs');
 const path = require('path');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'web_realm_links',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -324,7 +325,7 @@ async function run(t) {
     }
   }, { setTimeout: function () {}, clearTimeout: function () {} },
   function () {
-    return Promise.resolve({ status: 200, json: { people: [
+    return Promise.resolve({ status: HttpStatus.OK, json: { people: [
       { uid: 'jane', cn: 'Jane', dn: 'uid=jane,ou=users,dc=acme' }] } });
   }, keyTranslator());
   await search.submitted('jan');

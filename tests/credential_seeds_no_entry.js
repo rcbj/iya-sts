@@ -52,6 +52,7 @@ const kit = require('./wallet_kit');
 
 const log = require('bunyan').createLogger({ name: 'credential_seeds_no_entry',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const STAMP = nodeCrypto.randomBytes(4).toString('hex');
 
@@ -145,12 +146,13 @@ function childMain() {
     const crlBytes = fs.readFileSync(M.crl);
     const crlServer = http.createServer(function (req, res) {
       if (req.url === '/ca.crl') {
-        res.writeHead(200, { 'Content-Type': 'application/pkix-crl' });
+        res.writeHead(HttpStatus.OK, { 'Content-Type':
+                      'application/pkix-crl' });
         res.end(crlBytes);
         return;
       }
       // error-code: none — a test fixture, not the service
-      res.writeHead(404);
+      res.writeHead(HttpStatus.NOT_FOUND);
       res.end();
     });
     await new Promise(function (r) {
@@ -195,7 +197,8 @@ function childMain() {
       const answered = await w.respond(one, presentation,
                                        { format: 'dc+sd-jwt' });
       const page = await w.collect(who, one);
-      return { ok: page.status === 303, code: page.code, page: page,
+      return { ok: page.status === HttpStatus.SEE_OTHER, code: page.code, page:
+        page,
                answered: answered, session: w.sessionOf(who) };
     };
 
@@ -294,7 +297,8 @@ function childMain() {
         // an entry — until then; now it signs nobody in, refused for being
         // stored on no entry before a session is asked for, and no entry
         // appears in either mode.
-        note(signed.status === 200 && signed.body.signedIn === false &&
+        note(signed.status === HttpStatus.OK && signed.body
+          .signedIn === false &&
              session.started !== true &&
              session.refusedAsStored === 'NOT_STORED',
              'A1. ' + label + ': GET /tls/sign-in signs nobody in — the ' +

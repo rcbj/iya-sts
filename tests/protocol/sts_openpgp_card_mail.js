@@ -56,6 +56,7 @@ const names = require("./random_username.js");
 const portal = require("./portal_signin.js");
 const authnSignin = require("./authn_signin.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -151,7 +152,8 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const response = await postJson(url, payload);
-  assert.ok(response.status >= 200 && response.status < 300 &&
+  assert.ok(response.status >= HttpStatus.OK && response
+    .status < HttpStatus.MULTIPLE_CHOICES &&
             response.body && response.body.ok !== false,
             "POST " + url + " should have " + what + "; it answered " +
             response.status + " " + String(response.raw).slice(0, 300));
@@ -311,7 +313,7 @@ let restore = null;
 async function wkdListener() {
   log.debug("Entering wkdListener().");
   const got = await send(base + "/admin-api/listeners");
-  assert.strictEqual(got.status, 200, got.raw.slice(0, 300));
+  assert.strictEqual(got.status, HttpStatus.OK, got.raw.slice(0, 300));
   const defs = got.body.definitions || {};
   const before = { listeners: String(defs.listeners || ""),
                    applications: String(defs.applications || "") };
@@ -327,7 +329,7 @@ async function wkdListener() {
                        advertised: pki.advertised || "main" };
   const set = await postJson(base + "/admin-api/listeners/set-listeners",
                              { value: listeners });
-  if (set.status !== 200) {
+  if (set.status !== HttpStatus.OK) {
     log.debug("Leaving wkdListener(). Refused.");
     return { ok: false, why: set.raw.slice(0, 400) };
   }
@@ -485,11 +487,11 @@ async function test() {
     assert.ok(asked.indexOf(ADDRESS) >= 0, asked);
     assert.strictEqual(signed.code, 0, signed.stdout.slice(-1200));
     assert.match(signedText, /BEGIN PGP SIGNED MESSAGE/);
-    assert.strictEqual(registered.status, 200,
+    assert.strictEqual(registered.status, HttpStatus.OK,
                        String(registered.text).slice(0, 400));
-    assert.strictEqual(published.status, 200,
+    assert.strictEqual(published.status, HttpStatus.OK,
                        String(published.text).slice(0, 300));
-    assert.strictEqual(encrypted.status, 200,
+    assert.strictEqual(encrypted.status, HttpStatus.OK,
                        String(encrypted.text).slice(0, 300));
     assert.strictEqual(view.key.fingerprint, card.fingerprint.toLowerCase());
     assert.strictEqual(view.wkd.published, true, JSON.stringify(view.wkd));
@@ -556,7 +558,8 @@ async function test() {
     "mail.ratePerCategory": "30", "mail.ratePerRecipient": "30" },
     "pointed the realm's SMTP transport at the lab's postfix");
   const policies = await send(rb + "/admin-api/policies");
-  assert.strictEqual(policies.status, 200, policies.raw.slice(0, 300));
+  assert.strictEqual(policies.status, HttpStatus.OK, policies.raw.slice(0,
+    300));
   await ok(rb + "/admin-api/policies/save-authn-policy",
            Object.assign({ profile: "default" }, policies.body.authn.defaults,
                          { emailCodePrimary: true }),
@@ -622,7 +625,7 @@ async function test() {
   const late = await locate(LATE_HOME);
   check("once withdrawn the directory answers 404 for the address, and a " +
         "sender who never saw the key cannot find it", function () {
-    assert.strictEqual(withdrawn.status, 200,
+    assert.strictEqual(withdrawn.status, HttpStatus.OK,
                        String(withdrawn.text).slice(0, 300));
     assert.strictEqual(String(direct.stdout).trim(), "404", direct.stderr);
     assert.ok(!/^pub:/m.test(late.stdout) &&

@@ -30,6 +30,7 @@ const nodeCrypto = require('crypto');
 
 const log = require('bunyan').createLogger({ name: 'portal_pem_file',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // A fake element: an attribute table, a value and a text.
 function element(attributes) {
@@ -278,17 +279,18 @@ async function run(t) {
   };
   const tokens = new AccountTokens(deps);
   await tokens.certificateDetails(ctx, {}, { username: 'alice' }, '0A:BC');
-  t.check(sent[0] && sent[0].status === 200 &&
+  t.check(sent[0] && sent[0].status === HttpStatus.OK &&
           described[0] === 'PEM-OF-0ABC' && asked[0] === 'alice',
           'G: a PIV certificate on the caller\'s own entry is described, ' +
           'its serial read with colons and any case', JSON.stringify(sent[0]));
   await tokens.certificateDetails(ctx, {}, { username: 'alice' }, '0def');
-  t.check(sent[1] && sent[1].status === 404 &&
+  t.check(sent[1] && sent[1].status === HttpStatus.NOT_FOUND &&
           sent[1].code === 'STS-ACCOUNT-0026' && described.length === 1,
           'G: a certificate that is not a PIV one is not described',
           JSON.stringify(sent[1]));
   await tokens.certificateDetails(ctx, {}, { username: 'alice' }, 'ffff');
-  t.check(sent[2] && sent[2].status === 404 && described.length === 1,
+  t.check(sent[2] && sent[2].status === HttpStatus.NOT_FOUND && described
+    .length === 1,
           'G: a serial the caller does not hold is a 404');
 
   // H. The how-to folds away (#2302).
@@ -310,12 +312,13 @@ async function run(t) {
   const PivCertificateDialog = require('../portal/web_piv_certificate');
   const describedView = { ok: true, realm: 'default',
                           certificate: { summary: { subject: 'CN=alice' } } };
-  t.check(PivCertificateDialog.viewOf({ status: 200, json: describedView,
+  t.check(PivCertificateDialog.viewOf({ status: HttpStatus.OK, json:
+                                      describedView,
                                         res: {} }) === describedView,
           'I: the account API envelope is unwrapped to the details view');
   t.check(PivCertificateDialog.viewOf(describedView) === describedView,
           'I: a bare details view is left as it is');
-  const refused = PivCertificateDialog.viewOf({ status: 404,
+  const refused = PivCertificateDialog.viewOf({ status: HttpStatus.NOT_FOUND,
     json: { ok: false, errors: ['No PIV certificate on your entry.'] } });
   t.check(refused.ok === false &&
           refused.errors[0] === 'No PIV certificate on your entry.',
@@ -481,7 +484,8 @@ async function run(t) {
   };
   const accountPgp = new AccountOpenPgp(pgpDeps);
   await accountPgp.certificateDetails(pgpCtx, {}, { username: 'erin' });
-  t.check(pgpSent[0] && pgpSent[0].status === 200 && pgpSent[0].body.ok &&
+  t.check(pgpSent[0] && pgpSent[0].status === HttpStatus.OK && pgpSent[0].body
+    .ok &&
           /BEGIN CERTIFICATE/.test(pgpSent[0].body.pem),
           'J: the caller\'s S/MIME certificate is described',
           JSON.stringify(pgpSent[0]));
@@ -489,7 +493,7 @@ async function run(t) {
     return '';
   };
   await accountPgp.certificateDetails(pgpCtx, {}, { username: 'erin' });
-  t.check(pgpSent[1] && pgpSent[1].status === 404 &&
+  t.check(pgpSent[1] && pgpSent[1].status === HttpStatus.NOT_FOUND &&
           pgpSent[1].code === 'STS-ACCOUNT-0027',
           'J: no S/MIME certificate is a 404', JSON.stringify(pgpSent[1]));
   pgpDeps.openpgpKeys.smimePemOf = function () {
@@ -499,7 +503,8 @@ async function run(t) {
     return Promise.resolve({ ok: false });
   };
   await accountPgp.certificateDetails(pgpCtx, {}, { username: 'erin' });
-  t.check(pgpSent[2] && pgpSent[2].status === 500 &&
+  t.check(pgpSent[2] &&
+          pgpSent[2].status === HttpStatus.INTERNAL_SERVER_ERROR &&
           pgpSent[2].code === 'STS-ACCOUNT-0025',
           'J: a certificate that cannot be described is a 500',
           JSON.stringify(pgpSent[2]));
@@ -507,7 +512,8 @@ async function run(t) {
     throw new Error('directory down');
   };
   await accountPgp.certificateDetails(pgpCtx, {}, { username: 'erin' });
-  t.check(pgpSent[3] && pgpSent[3].status === 500 &&
+  t.check(pgpSent[3] &&
+          pgpSent[3].status === HttpStatus.INTERNAL_SERVER_ERROR &&
           pgpSent[3].code === 'STS-ACCOUNT-0025',
           'J: a directory read that throws is a 500',
           JSON.stringify(pgpSent[3]));

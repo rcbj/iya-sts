@@ -45,6 +45,7 @@ const urls = require("./url_match.js");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const kitFactory = require("./saml_peer_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 const kit = kitFactory.create("sts_saml_interop_simplesamlphp");
 const log = kit.log;
@@ -90,7 +91,7 @@ async function makeWorld(realmMode) {
     const md = await fetch(PEER + "/simplesaml/module.php/saml/sp/metadata/" +
                            source);
     const xml = await md.text();
-    kit.must(md.status === 200 && /EntityDescriptor/.test(xml),
+    kit.must(md.status === HttpStatus.OK && /EntityDescriptor/.test(xml),
              "the " + source + " SP's metadata answered " + md.status);
     const entityId = (/entityID="([^"]+)"/.exec(xml) || [])[1];
     // saml2IdpInitiatedSso: idpInitiated() sends this SP an unsolicited
@@ -102,7 +103,8 @@ async function makeWorld(realmMode) {
     const m2 = await fetch(rb + "/saml2/metadata/" +
                            encodeURIComponent(entityId));
     const idpXml = await m2.text();
-    kit.must(m2.status === 200, "the identity provider metadata for " +
+    kit.must(m2.status === HttpStatus.OK,
+             "the identity provider metadata for " +
              entityId + " answered " + m2.status);
     w.sp[source] = { entityId: entityId,
                      idp: (/entityID="([^"]+)"/.exec(idpXml) || [])[1] };
@@ -118,7 +120,7 @@ async function makeWorld(realmMode) {
                     "accepts the identity provider metadata published for " +
                     (body && body.entities ? body.entities.join(", ") : "?"),
                     async function () {
-      kit.assert(r.status === 200 && body && body.ok,
+      kit.assert(r.status === HttpStatus.OK && body && body.ok,
                  "configure answered " + r.status + " " +
                  JSON.stringify(body));
     });
@@ -133,7 +135,7 @@ async function sessionAt(b, source) {
   log.debug("Entering sessionAt(). " + source);
   const r = await b.hop(PEER + "/peer/env.php?as=" + source);
   log.debug("Leaving sessionAt(). " + r.status);
-  return r.status === 200 ? kit.jsonOf(r.body) : null;
+  return r.status === HttpStatus.OK ? kit.jsonOf(r.body) : null;
 }
 
 function loginUrl(w, source, extra) {
@@ -245,7 +247,7 @@ async function spInitiated(w) {
       body: JSON.stringify({ idpMetadata: w.idpXml }) });
     await kit.check(w.mode + ": the AuthnRequest went on HTTP-POST, signed, " +
                     "and the SP holds a session", async function () {
-      kit.assert(onlyPost.status === 200, "configure answered " +
+      kit.assert(onlyPost.status === HttpStatus.OK, "configure answered " +
                  onlyPost.status);
       const req = walked.captured.find(function (m) {
         return m.field === "SAMLRequest";

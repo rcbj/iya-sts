@@ -41,6 +41,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'conformance_browser_close',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -89,7 +90,7 @@ function childMain() {
   const cb = require(process.env.CBC_MODULE);
   const person = cb.person({
     suite: function () {
-      return Promise.resolve({ status: 200, body: {} });
+      return Promise.resolve({ status: HttpStatus.OK, body: {} });
     },
     suiteBase: 'http://127.0.0.1:9/',
     serviceBase: 'http://127.0.0.1:9',

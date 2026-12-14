@@ -51,6 +51,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_federation_subject_codes");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const ISSUER = "https://fsc-partner-" + K.STAMP + ".invalid";
@@ -169,7 +170,8 @@ async function signIn(w, sub, claims, o) {
   let r = await poster.go(w.acs, { form: { id_token: token,
     state: asked.searchParams.get("state") } });
   let path = "";
-  for (let i = 0; i < 8 && r.status >= 300 && r.status < 400 && r.location;
+  for (let i = 0; i < 8 && r.status >= HttpStatus.MULTIPLE_CHOICES && r
+    .status < HttpStatus.BAD_REQUEST && r.location;
        i += 1) {
     const next = new URL(r.location, K.base);
     path = next.pathname;
@@ -205,7 +207,8 @@ async function profileForm(w) {
           "sends its newcomer to /federation/profile, asked for exactly " +
           "those three (STS-FED-0188), and nobody is created yet",
   function () {
-    assert.strictEqual(got.answer.r.status, 200, K.shown(got.answer.r));
+    assert.strictEqual(got.answer.r.status, HttpStatus.OK, K.shown(got.answer
+      .r));
     assert.ok(/\/federation\/profile\/fed-/.test(got.answer.path),
               got.answer.path);
     assert.ok(form && form.kind === "profile", JSON.stringify(form));
@@ -216,7 +219,8 @@ async function profileForm(w) {
   let done = await got.answer.b.go(K.rb(w.SP) + form.action, { form: {
     csrf: form.csrf, givenName: "Bare", sn: "Newcomer",
     mail: "bare@typed.example", title: "Smuggled" } });
-  for (let i = 0; i < 8 && done.status >= 300 && done.status < 400 &&
+  for (let i = 0; i < 8 && done.status >= HttpStatus.MULTIPLE_CHOICES && done
+    .status < HttpStatus.BAD_REQUEST &&
        done.location; i += 1) {
     done = await got.answer.b.go(new URL(done.location, K.base).toString());
   }
@@ -224,7 +228,7 @@ async function profileForm(w) {
   K.check("P2. the values given finish the sign-in: the entry is created " +
           "and linked with them, a cn made of the names, the typed address " +
           "unverified, and nothing the form did not ask", function () {
-    assert.strictEqual(done.status, 200, K.shown(done));
+    assert.strictEqual(done.status, HttpStatus.OK, K.shown(done));
     assert.ok(made.found, "no entry " + name);
     assert.strictEqual(attr(made, "givenName")[0], "Bare");
     assert.strictEqual(attr(made, "sn")[0], "Newcomer");
@@ -239,7 +243,8 @@ async function profileForm(w) {
     return signIn(w, sub, {});
   });
   K.check("P3. the same person signing in again is not asked", function () {
-    assert.strictEqual(again.answer.r.status, 200, K.shown(again.answer.r));
+    assert.strictEqual(again.answer.r.status, HttpStatus.OK, K.shown(again
+      .answer.r));
     assert.ok(!/\/federation\/profile\//.test(again.answer.path));
     assert.strictEqual(again.rose, 0);
   });
@@ -277,9 +282,10 @@ async function formRefusals(w) {
   K.check("Q1. a submission without the step's token is refused (403, " +
           "STS-FED-0189), the handle is spent, and nobody is created",
   function () {
-    assert.strictEqual(forged.answer.status, 403, K.shown(forged.answer));
+    assert.strictEqual(forged.answer.status, HttpStatus.FORBIDDEN, K
+      .shown(forged.answer));
     assert.ok(forged.rose >= 1);
-    assert.strictEqual(replay.status, 400, K.shown(replay));
+    assert.strictEqual(replay.status, HttpStatus.BAD_REQUEST, K.shown(replay));
     assert.ok(!e.found);
   });
   step = await open(sub);
@@ -290,7 +296,7 @@ async function formRefusals(w) {
   e = await entry(w, name);
   K.check("Q2. a submission from a browser without the step's cookie is " +
           "refused (403, STS-FED-0111)", function () {
-    assert.strictEqual(elsewhere.answer.status, 403,
+    assert.strictEqual(elsewhere.answer.status, HttpStatus.FORBIDDEN,
                        K.shown(elsewhere.answer));
     assert.ok(elsewhere.rose >= 1);
     assert.ok(!e.found);
@@ -303,7 +309,8 @@ async function formRefusals(w) {
   const redrawn = viewOf(empty.answer) || {};
   K.check("Q3. an empty value draws the form again under a new handle and " +
           "creates nobody (400, STS-FED-0190)", function () {
-    assert.strictEqual(empty.answer.status, 400, K.shown(empty.answer));
+    assert.strictEqual(empty.answer.status, HttpStatus.BAD_REQUEST, K
+      .shown(empty.answer));
     assert.ok(empty.rose >= 1);
     assert.strictEqual(redrawn.kind, "profile");
     assert.ok(/required/.test(String(redrawn.problem)), redrawn.problem);
@@ -317,9 +324,9 @@ async function formRefusals(w) {
   e = await entry(w, name);
   K.check("Q4. an address is held to an address's shape (400, the form " +
           "again), and the next good answer creates the person", function () {
-    assert.strictEqual(bad.status, 400, K.shown(bad));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, K.shown(bad));
     assert.strictEqual(again.kind, "profile");
-    assert.ok(done.status < 400, K.shown(done));
+    assert.ok(done.status < HttpStatus.BAD_REQUEST, K.shown(done));
     assert.ok(e.found);
     assert.strictEqual(attr(e, "mail")[0], "nora@typed.example");
   });
@@ -338,7 +345,8 @@ async function formRefusals(w) {
   const none = await entry(w, namespaced(stubborn));
   K.check("Q5. five submissions without the values end the step and create " +
           "nobody (400, STS-FED-0191)", function () {
-    assert.ok(last && last.status === 400, K.shown(last || {}));
+    assert.ok(last && last.status === HttpStatus.BAD_REQUEST, K.shown(last ||
+      {}));
     assert.ok(tries && tries.kind === "refused", JSON.stringify(tries));
     assert.ok(five.rose >= 1);
     assert.ok(!none.found);
@@ -360,7 +368,8 @@ async function otherBrowser(w) {
   K.check("B1. a federated answer that arrives in another browser than " +
           "began the sign-in is refused (401, STS-FED-0237), creating nobody",
   function () {
-    assert.strictEqual(got.answer.r.status, 401, K.shown(got.answer.r));
+    assert.strictEqual(got.answer.r.status, HttpStatus.UNAUTHORIZED, K.shown(got
+      .answer.r));
     assert.ok(got.rose >= 1);
     assert.ok(!made.found);
   });
@@ -384,8 +393,9 @@ async function secondLink(w, mode) {
   });
   K.check("[" + mode + "] L1. the same link on a SECOND person is refused " +
           "(400, STS-FED-0107), naming the first", function () {
-    assert.strictEqual(first.status, 200, first.text.slice(0, 200));
-    assert.strictEqual(got.answer.status, 400, got.answer.text.slice(0,
+    assert.strictEqual(first.status, HttpStatus.OK, first.text.slice(0, 200));
+    assert.strictEqual(got.answer.status, HttpStatus.BAD_REQUEST, got.answer
+      .text.slice(0,
                                                                      200));
     assert.ok(/already carried by/.test(got.answer.text));
     assert.ok(got.rose >= 1);
@@ -406,7 +416,7 @@ async function anyExisting(dev, prod) {
   const e = await entry(dev, hank);
   K.check("[development] A1. any-existing signs the name's person in " +
           "directly and records the link", function () {
-    assert.strictEqual(signed.r.status, 200, K.shown(signed.r));
+    assert.strictEqual(signed.r.status, HttpStatus.OK, K.shown(signed.r));
     assert.strictEqual(((e.json || {}).federationLinks || []).length, 1,
                        JSON.stringify(e.json.federationLinks));
   });
@@ -415,7 +425,8 @@ async function anyExisting(dev, prod) {
   });
   K.check("[product] A2. product refuses setting any-existing " +
           "(400, STS-FED-0095)", function () {
-    assert.strictEqual(refused.answer.status, 400, refused.answer.text);
+    assert.strictEqual(refused.answer.status, HttpStatus.BAD_REQUEST, refused
+      .answer.text);
     assert.ok(refused.rose >= 1);
   });
   // A relationship that carries it anyway: written while the realm was in
@@ -435,7 +446,8 @@ async function anyExisting(dev, prod) {
   K.check("[product] A3. a relationship that carries any-existing anyway is " +
           "refused at the sign-in (403, STS-FED-0094), writing nothing",
   function () {
-    assert.strictEqual(got.answer.r.status, 403, K.shown(got.answer.r));
+    assert.strictEqual(got.answer.r.status, HttpStatus.FORBIDDEN, K.shown(got
+      .answer.r));
     assert.ok(got.rose >= 1);
     assert.deepStrictEqual(attr(after, "mail"),
                            ["local-" + ann + "@sp.example"]);
@@ -468,7 +480,7 @@ async function mailVerified(w) {
   const ea = await entry(w, namespaced(yes));
   const eb = await entry(w, namespaced(no));
   K.check("M1. email_verified true writes the address verified", function () {
-    assert.strictEqual(a.r.status, 200, K.shown(a.r));
+    assert.strictEqual(a.r.status, HttpStatus.OK, K.shown(a.r));
     assert.strictEqual(attr(ea, "mail")[0], "verified@partner.example");
     assert.ok(/verified@partner\.example/.test(
       JSON.stringify(attr(ea, "stsMailVerified"))),
@@ -476,7 +488,7 @@ async function mailVerified(w) {
   });
   K.check("M2. email_verified false writes the address and does not " +
           "verify it", function () {
-    assert.strictEqual(b.r.status, 200, K.shown(b.r));
+    assert.strictEqual(b.r.status, HttpStatus.OK, K.shown(b.r));
     assert.strictEqual(attr(eb, "mail")[0], "unverified@partner.example");
     assert.strictEqual(attr(eb, "stsMailVerified").length, 0,
                        JSON.stringify(eb.attrs).slice(0, 300));

@@ -38,6 +38,7 @@ const assert = require("assert");
 const crypto = require("crypto");
 const names = require("./random_username.js");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -108,7 +109,8 @@ function postJson(url, payload, headers) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status >= 200 && r.status < 300 && r.body &&
+  assert.ok(r.status >= HttpStatus.OK && r
+    .status < HttpStatus.MULTIPLE_CHOICES && r.body &&
             r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
@@ -321,7 +323,8 @@ async function enrol(rb, who) {
     headers: { "Content-Type": "application/pkcs10",
                "Content-Transfer-Encoding": "base64" },
     body: est.requestBody(csr.der), basic: [who, PW] });
-  assert.strictEqual(r.status, 200, "EST enrolment for " + who + ": " +
+  assert.strictEqual(r.status, HttpStatus.OK, "EST enrolment for " + who +
+                     ": " +
                      r.status + " " + String(r.body).slice(0, 200));
   const der = Buffer.from(String(r.body).replace(/\s+/g, ""), "base64");
   const pem = est.parseCertsOnly(der).certificates[0];
@@ -468,20 +471,20 @@ async function test() {
   const at = await authz(rb, app);
   const bare = await viewWith(rb, at, null);
   check("A1. no offer on a connection that presents nothing", function () {
-    assert.strictEqual(bare.status, 200);
+    assert.strictEqual(bare.status, HttpStatus.OK);
     assert.ok(!bare.view.certificate, JSON.stringify(bare.view.certificate));
   });
   const offered = await viewWith(rb, at, mine);
   check("A2. the offer names the holder on a connection presenting their " +
         "certificate", function () {
-    assert.strictEqual(offered.status, 200);
+    assert.strictEqual(offered.status, HttpStatus.OK);
     assert.ok(offered.view.certificate, JSON.stringify(offered.view));
     assert.strictEqual(offered.view.certificate.name, alice);
   });
   const done = await certificateAct(rb, at, offered, mine);
   check("A3. the act starts their session: next: redirect, the session " +
         "cookie on that answer", function () {
-    assert.strictEqual(done.status, 200, done.text);
+    assert.strictEqual(done.status, HttpStatus.OK, done.text);
     assert.strictEqual(done.json.next, "redirect", done.text);
     assert.ok(sessionCookieIn(done.setCookies), JSON.stringify(
       done.setCookies));
@@ -503,7 +506,7 @@ async function test() {
   check("A4. and the authorization endpoint answers the client a code " +
         "whose ID Token says amr [\"swk\"] and acr \"1\"", function () {
     assert.ok(code, String(back.headers.get("location")));
-    assert.strictEqual(t.status, 200, t.raw.slice(0, 200));
+    assert.strictEqual(t.status, HttpStatus.OK, t.raw.slice(0, 200));
     assert.deepStrictEqual(claims.amr, ["swk"]);
     assert.strictEqual(String(claims.acr), "1");
   });
@@ -516,7 +519,7 @@ async function test() {
   });
   check("B1. no certificate on the act's connection is refused, no " +
         "session, STS-AUTHN-0463", function () {
-    assert.strictEqual(noCert.r.status, 400, noCert.r.text);
+    assert.strictEqual(noCert.r.status, HttpStatus.BAD_REQUEST, noCert.r.text);
     assert.strictEqual(noCert.r.json.next, "refused");
     assert.ok(!sessionCookieIn(noCert.r.setCookies));
     assert.ok(codeFree(noCert.r.text));
@@ -530,14 +533,14 @@ async function test() {
   check("B2. a person's certificate from ANOTHER realm's authority is not " +
         "offered and is refused, STS-AUTHN-0465", function () {
     assert.ok(!opened2.view.certificate, JSON.stringify(opened2.view));
-    assert.strictEqual(other.r.status, 400, other.r.text);
+    assert.strictEqual(other.r.status, HttpStatus.BAD_REQUEST, other.r.text);
     assert.ok(!sessionCookieIn(other.r.setCookies));
     assert.ok(other.rose, other.counts);
   });
   const saved = await postJson(rb +
     "/admin-api/policies/save-named-authn-policy",
     { name: "acrt-password-only", mechanisms: ["password"] });
-  assert.strictEqual(saved.status, 200, saved.raw.slice(0, 200));
+  assert.strictEqual(saved.status, HttpStatus.OK, saved.raw.slice(0, 200));
   const narrow = "acrt-narrow-" + STAMP;
   await client(rb, narrow, "acrt-password-only");
   const at3 = await authz(rb, narrow);
@@ -547,7 +550,8 @@ async function test() {
   });
   check("B3. an application whose authentication policy does not take a " +
         "certificate refuses it, STS-AUTHN-0467", function () {
-    assert.strictEqual(notTaken.r.status, 400, notTaken.r.text);
+    assert.strictEqual(notTaken.r.status, HttpStatus.BAD_REQUEST, notTaken.r
+      .text);
     assert.ok(!sessionCookieIn(notTaken.r.setCookies));
     assert.ok(notTaken.rose, notTaken.counts);
   });
@@ -565,14 +569,14 @@ async function test() {
   check("B4. an application's certificate is not offered and is refused, " +
         "STS-AUTHN-0466", function () {
     assert.ok(!opened5.view.certificate, JSON.stringify(opened5.view));
-    assert.strictEqual(asApp.r.status, 400, asApp.r.text);
+    assert.strictEqual(asApp.r.status, HttpStatus.BAD_REQUEST, asApp.r.text);
     assert.ok(!sessionCookieIn(asApp.r.setCookies));
     assert.ok(asApp.rose, asApp.counts);
   });
   const p = await portal.signInToThePortal(rb, alice, log, { password: PW });
   const revoked = await p.act("/portal/certificates", { action: "revoke",
     serial: mine.serial, reason: "keyCompromise" });
-  assert.strictEqual(revoked.status, 200, "revoked at the portal: " +
+  assert.strictEqual(revoked.status, HttpStatus.OK, "revoked at the portal: " +
                      revoked.status + " " + JSON.stringify(revoked.json)
                        .slice(0, 300));
   const at4 = await authz(rb, app);
@@ -582,7 +586,7 @@ async function test() {
   });
   check("B5. the certificate once its holder revoked it is refused, " +
         "STS-AUTHN-0464", function () {
-    assert.strictEqual(gone.r.status, 400, gone.r.text);
+    assert.strictEqual(gone.r.status, HttpStatus.BAD_REQUEST, gone.r.text);
     assert.ok(!sessionCookieIn(gone.r.setCookies));
     assert.ok(gone.rose, gone.counts);
   });

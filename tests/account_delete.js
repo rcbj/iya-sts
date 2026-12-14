@@ -45,6 +45,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'account_delete',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -131,7 +132,7 @@ function childMain() {
       req.on('data', function (c) { text += c; });
       req.on('end', function () {
         posted.push({ path: req.url, body: text });
-        res.writeHead(200).end();
+        res.writeHead(HttpStatus.OK).end();
       });
     });
     await new Promise(function (r) { rp.listen(0, '127.0.0.1', r); });
@@ -178,7 +179,7 @@ function childMain() {
     const authnScreen = require(ROOT + '/tests/tools/authn_screen');
     const signIn = async function (b, username) {
       let r = await authorize(b);
-      if (r.status === 302 &&
+      if (r.status === HttpStatus.FOUND &&
           /\/authn\/login/.test(String(r.headers.location || ''))) {
         // THE SCREEN OVER `/authn-api` (#571), in this browser's jar.
         const sent = await authnScreen.submit({ port: port, jar: b.jar,
@@ -191,7 +192,7 @@ function childMain() {
         r = await b.go('GET', String(sent.location || ''));
       }
       const loc = String(r.headers.location || '');
-      const code = r.status === 302 && urls.isAt(loc, REDIRECT)
+      const code = r.status === HttpStatus.FOUND && urls.isAt(loc, REDIRECT)
         ? new URL(loc).searchParams.get('code') : null;
       if (code) {
         // Redeemed, so the session has a relying party with a back-channel
@@ -207,7 +208,7 @@ function childMain() {
     };
     const honoured = async function (b) {
       const r = await authorize(b);
-      return r.status === 302 &&
+      return r.status === HttpStatus.FOUND &&
         urls.isAt(String(r.headers.location || ''), REDIRECT);
     };
 
@@ -240,7 +241,8 @@ function childMain() {
     const postedBefore = posted.length;
     const deleted = await scimDelete(aliceId);
     await sleep(400);
-    note(deleted.status === 204, 'A2. the SCIM DELETE is answered 204',
+    note(deleted.status === HttpStatus.NO_CONTENT,
+         'A2. the SCIM DELETE is answered 204',
          deleted.status);
     note(authn.sessionsOf('adel-alice').length === 0,
          'A3. and her sign-on session is ENDED — it used to live until it ' +

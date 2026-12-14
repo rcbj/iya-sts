@@ -37,6 +37,7 @@ const log = require('bunyan').createLogger({
   name: 'openapi_response_models',
   level: process.env.LOG_LEVEL || 'info'
 });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.resolve(__dirname, '..');
 const { rowsOf } = require('./tools/openapi_inventory');
@@ -60,7 +61,7 @@ function fakeResponse(media) {
   log.debug("Entering fakeResponse().");
   const headers = { 'content-type': media };
   const res = {
-    statusCode: 200,
+    statusCode: HttpStatus.OK,
     sent: null,
     get: function (name) {
       return headers[String(name).toLowerCase()];
@@ -199,7 +200,8 @@ function validatorCases(t) {
   };
   const good = answer('GET', '/thing', 'application/json', 200,
                       { name: 'a', count: 1 });
-  t.equal(good.statusCode, 200, 'a matching answer is sent as it was');
+  t.equal(good.statusCode, HttpStatus.OK,
+          'a matching answer is sent as it was');
   t.equal(good.sent, JSON.stringify({ name: 'a', count: 1 }),
           'and its bytes are untouched');
   t.equal(answer('HEAD', '/thing', 'application/json', 200, '{}').statusCode,
@@ -223,7 +225,8 @@ function validatorCases(t) {
   const SECRET = 'do-not-repeat-me';
   const extra = answer('GET', '/thing', 'application/json', 200,
                        { name: 'a', stray: SECRET });
-  t.equal(extra.statusCode, 500, 'an undeclared member is not sent');
+  t.equal(extra.statusCode, HttpStatus.INTERNAL_SERVER_ERROR,
+          'an undeclared member is not sent');
   t.check(extra.sent.indexOf(SECRET) < 0 && extra.sent.indexOf('stray') < 0,
           'and the caller learns neither the value nor the member');
   t.equal(JSON.parse(extra.sent).error, 'server_error',
@@ -259,7 +262,8 @@ function validatorCases(t) {
   t.equal(answer('GET', '/thing', 'application/json', 200,
                  '{broken').statusCode, 500, 'unparsable JSON is not sent');
   const uncompilable = answer('GET', '/broken', 'application/json', 200, '"a"');
-  t.equal(uncompilable.statusCode, 500, 'a model that will not compile is not ' +
+  t.equal(uncompilable.statusCode, HttpStatus.INTERNAL_SERVER_ERROR,
+          'a model that will not compile is not ' +
           'answered through');
   t.check(uncompilable.sent.indexOf('enum') < 0 &&
           JSON.parse(uncompilable.sent).error === 'server_error',
@@ -347,7 +351,7 @@ function freeFormCredentialCases(t) {
     const res = fakeResponse('application/json');
     app.middleware({ method: 'GET', baseUrl: '/api', path: url }, res,
                    function () {});
-    res.status(200);
+    res.status(HttpStatus.OK);
     res.send(body);
     return res;
   };
@@ -359,7 +363,7 @@ function freeFormCredentialCases(t) {
   // Public keys, and the names used where they hold no credential, pass.
   const pub = answer('/jwks', { jwks: { keys: [ec, rsa, ed,
     { kty: 'AKP', alg: 'ML-DSA-65', pub: 'cHVi' }] } });
-  t.equal(pub.statusCode, 200, 'a public JWK Set passes');
+  t.equal(pub.statusCode, HttpStatus.OK, 'a public JWK Set passes');
   t.equal(answer('/statement', { claims: {
     metadata: { openid_relying_party: {
       token_endpoint_auth_method: 'client_secret_basic',
@@ -401,7 +405,8 @@ function freeFormCredentialCases(t) {
   ];
   cases.forEach(function (c) {
     const res = answer(c[0], c[1]);
-    t.equal(res.statusCode, 500, c[2] + ': a private member in a free-form ' +
+    t.equal(res.statusCode, HttpStatus.INTERNAL_SERVER_ERROR, c[2] +
+            ': a private member in a free-form ' +
             'value is not sent, by default');
     t.check(res.sent.indexOf(PRIVATE) < 0 &&
             JSON.parse(res.sent).error === 'server_error',
@@ -441,7 +446,8 @@ function freeFormCredentialCases(t) {
   logged.length = 0;
   cases.forEach(function (c) {
     const res = answer(c[0], c[1]);
-    t.equal(res.statusCode, 200, c[2] + ': under log the answer is sent');
+    t.equal(res.statusCode, HttpStatus.OK, c[2] +
+            ': under log the answer is sent');
     t.equal(res.sent, JSON.stringify(c[1]), c[2] + ': as it was');
   });
   t.check(logged.length === 3 && logged.every(function (line) {
@@ -465,7 +471,8 @@ function freeFormCredentialCases(t) {
     deep = { down: deep };
   }
   const deepRes = answer('/statement', { claims: deep });
-  t.equal(deepRes.statusCode, 200, 'a value deeper than the bound is sent');
+  t.equal(deepRes.statusCode, HttpStatus.OK,
+          'a value deeper than the bound is sent');
   t.check(logged.length === 1 && logged[0].indexOf('[' + BOUNDS + ']') === 0 &&
           logged[0].indexOf('depth') >= 0 &&
           logged[0].indexOf('getStatement') >= 0,
@@ -552,7 +559,7 @@ function specificationCases(t) {
     const res = fakeResponse('application/json');
     app.middleware({ method: 'GET', baseUrl: '/api', path: url }, res,
                    function () {});
-    res.status(200);
+    res.status(HttpStatus.OK);
     res.send(body);
     return res;
   };
@@ -590,7 +597,7 @@ function specificationCases(t) {
   ];
   bad.forEach(function (c) {
     const res = answer(c[0], c[1]);
-    t.equal(res.statusCode, 200, c[2] + ': ' + c[4] + ' is sent');
+    t.equal(res.statusCode, HttpStatus.OK, c[2] + ': ' + c[4] + ' is sent');
     t.equal(res.sent, JSON.stringify(c[1]), c[2] + ': as it was');
     t.check(logged.some(function (line) {
       return line.indexOf('[' + SPECIFICATION + ']') === 0 &&
@@ -716,7 +723,7 @@ function compileFailureContained(t) {
     const res = fakeResponse('application/json');
     app.middleware({ method: method, baseUrl: '/api', path: url }, res,
                    function () {});
-    res.status(200);
+    res.status(HttpStatus.OK);
     res.send(body);
     return res.statusCode;
   };
@@ -785,7 +792,7 @@ function pollutionNamed(t) {
     const res = fakeResponse('application/json');
     app.middleware({ method: 'GET', baseUrl: '/api', path: '/x' }, res,
                    function () {});
-    res.status(200);
+    res.status(HttpStatus.OK);
     res.send(body);
     return res.statusCode;
   };
@@ -853,7 +860,7 @@ function unionsAndExceptions(t) {
   });
   const problem = models.problemOf(installed,
     { method: 'GET', baseUrl: '/api', path: '/u' },
-    { statusCode: 200, get: function () {
+    { statusCode: HttpStatus.OK, get: function () {
       return 'application/json';
     } }, JSON.stringify({ who: { dn: 'x', rogue: 1 } }));
   t.check(problem && problem.where.indexOf('/who additionalProperties ' +
@@ -870,24 +877,26 @@ function unionsAndExceptions(t) {
   t.equal(uses[0][1].length, 4, 'and express reads four arguments as an ' +
           'error handler');
   const response = fakeResponse('text/html');
-  response.statusCode = 200;
+  response.statusCode = HttpStatus.OK;
   uses[0][1](new RangeError('Invalid time value'),
              { method: 'GET', baseUrl: '/api', path: '/u' }, response,
              function () {
                t.check(false, 'a thrown exception does not pass on');
              });
-  t.equal(response.statusCode, 500, 'a throw is a 500');
+  t.equal(response.statusCode, HttpStatus.INTERNAL_SERVER_ERROR,
+          'a throw is a 500');
   t.equal(JSON.parse(response.sent).error, 'server_error', 'in JSON');
   t.check(marked.indexOf('STS-API-0140') >= 0 && logged.some(function (line) {
     return line.indexOf('Invalid time value') >= 0;
   }), 'with its code, and the operator told what it was');
   let passed = null;
   models.answerExceptions({ use: function (prefix, fn) {
-    fn({ status: 400 }, {}, fakeResponse('text/html'), function (err) {
+    fn({ status: HttpStatus.BAD_REQUEST }, {}, fakeResponse('text/html'),
+      function (err) {
       passed = err;
     });
   } });
-  t.check(passed && passed.status === 400,
+  t.check(passed && passed.status === HttpStatus.BAD_REQUEST,
           'a status below 500 is somebody else\'s');
   // The answer is to what was asked, whatever the request says by the send.
   const app = fakeApp();
@@ -900,7 +909,8 @@ function unionsAndExceptions(t) {
   forged.baseUrl = '';
   forged.path = '/.well-known/openid-federation';
   asked.send(JSON.stringify({ a: 'x' }));
-  t.equal(asked.statusCode, 200, 'an answer is judged by the path it was ' +
+  t.equal(asked.statusCode, HttpStatus.OK,
+          'an answer is judged by the path it was ' +
           'asked on, not by one the request was changed to: ' + asked.sent);
   log.debug("Leaving unionsAndExceptions().");
 }
@@ -1022,7 +1032,8 @@ async function codeFlow(port, client, who) {
       state: 's', nonce: 'n-' + Date.now() }).toString());
   for (let hop = 0; hop < 12; hop += 1) {
     const to = String((r.headers && r.headers.location) || '');
-    if (r.status >= 300 && r.status < 400 && /\/authn\/login/.test(to)) {
+    if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+      .status < HttpStatus.BAD_REQUEST && /\/authn\/login/.test(to)) {
       const posted = await screen.submit({ port: port, jar: jar,
         userAgent: BROWSER, at: to,
         fields: { action: 'login', username: who, password: 'x' } });
@@ -1031,7 +1042,8 @@ async function codeFlow(port, client, who) {
       r = { status: next.status, headers: next.headers || {} };
       continue;
     }
-    if (r.status >= 300 && r.status < 400 && to &&
+    if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+      .status < HttpStatus.BAD_REQUEST && to &&
         !urls.isAt(to, client.redirect)) {
       r = await loopback(port, jar, 'GET', to);
       continue;
@@ -1051,7 +1063,7 @@ async function codeFlow(port, client, who) {
     form: { grant_type: 'authorization_code', code: code,
             redirect_uri: client.redirect } });
   log.debug("Leaving codeFlow(). " + token.status);
-  return token.status === 200 && token.json ? token.json
+  return token.status === HttpStatus.OK && token.json ? token.json
     : { error: token.status + ' ' + String(token.text).slice(0, 200) };
 }
 
@@ -1061,7 +1073,7 @@ function doorResponse(req, answered) {
   log.debug("Entering doorResponse().");
   const headers = { 'content-type': 'application/json' };
   const res = {
-    statusCode: 200, req: req, locals: {},
+    statusCode: HttpStatus.OK, req: req, locals: {},
     get: function (name) {
       return headers[String(name).toLowerCase()];
     },
@@ -1920,7 +1932,7 @@ function everyUsersAnswerMeetsItsModel(t, docs) {
     'serviceAccount', 'unknown'];
   asked.forEach(function (name) {
     const one = answers[name] || {};
-    t.check(one.status === 200 && (one.codes || []).length === 0,
+    t.check(one.status === HttpStatus.OK && (one.codes || []).length === 0,
             'GET /admin-api/users (' + name + '): the API\'s own check ' +
             'lets the answer through',
             JSON.stringify({ status: one.status, codes: one.codes,
@@ -2032,7 +2044,7 @@ function everySeededDrillDownMeetsItsModel(t, docs) {
           asked.length + ')', '');
   asked.forEach(function (one) {
     const what = 'GET ' + one.operationId + ' ' + JSON.stringify(one.query);
-    t.check(one.status === 200 && (one.codes || []).length === 0,
+    t.check(one.status === HttpStatus.OK && (one.codes || []).length === 0,
             what + ': answered 200 through the API\'s own check',
             JSON.stringify({ status: one.status, codes: one.codes,
                              sent: one.sent,
@@ -2422,7 +2434,8 @@ function refusalsAheadOfTheRoutesMeetEveryModel(t, docs) {
         statuses.forEach(function (status) {
           const shaped = refusals.shape(SURFACE[api], status,
             'A refusal ahead of every route.',
-            { part: status === 400 ? 'query' : 'body', retryAfterS: 60 });
+            { part: status === HttpStatus.BAD_REQUEST ? 'query' : 'body',
+              retryAfterS: 60 });
           const problem = models.problemOf(installed,
             { method: method.toUpperCase(), baseUrl: '', path: concrete },
             { statusCode: status, get: function () {

@@ -35,6 +35,7 @@ delete process.env.CONFIG_FILE;
 
 const childProcess = require('child_process');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_UMA_ADMIN_CHILD';
@@ -401,7 +402,7 @@ async function childBody() {
     post.handler({ method: 'POST', params: { action: 'revoke-rpt' },
                    body: JSON.stringify({ rpt: 'nothing' }), query: {},
                    headers: { 'content-type': 'application/json' } }, res);
-    t.check(res.statusCode === 400 &&
+    t.check(res.statusCode === HttpStatus.BAD_REQUEST &&
             errorCodes.codeOf(res) === 'STS-UMA-0505' &&
             res.body.indexOf('STS-UMA') < 0,
             'A2. a refused act is 400, its code recorded and not sent',

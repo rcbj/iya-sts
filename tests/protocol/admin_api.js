@@ -56,6 +56,7 @@ const registry = require("./sts_applications.js");
 var appconfig = require(process.env.CONFIG_FILE);
 
 var bunyan = require("bunyan");
+const HttpStatus = require('../../common/http_status');
 var log = bunyan.createLogger({ name: "admin_api",
                                 level: appconfig.LOG_LEVEL || "info" });
 log.info("Log initialized. logLevel=" + log.level());
@@ -137,7 +138,7 @@ async function consoleJson(path, consoleClient) {
   log.debug("Entering consoleJson(). path=" + path);
   const r = await consoleClient.get(path);
   log.debug("Leaving consoleJson(). status=" + r.status);
-  return { ok: r.status === 200, status: r.status, body: r.body,
+  return { ok: r.status === HttpStatus.OK, status: r.status, body: r.body,
            raw: JSON.stringify(r.json) };
 }
 
@@ -544,7 +545,7 @@ async function everyConsoleActionIsMirrored(index) {
   for (const resource of resources) {
     const refused = await post(resource.path + "/no-such-action-exists",
                                resource.probe);
-    assert.strictEqual(refused.status, 400,
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST,
       "POST " + resource.path + "/no-such-action-exists should be refused " +
       "with 400, not accepted and not routed away; got " + refused.status);
     const message = (refused.body.errors || []).join(" ");
@@ -743,7 +744,7 @@ async function theReadsAgreeWithTheConsole(consoleClient) {
   const unknownFamily = await common.httpJson(api + "/tokens?family=kerberos");
   const unknownSaid = ((unknownFamily.body && unknownFamily.body.errors) ||
                        []).join(" ");
-  assert.ok(unknownFamily.status === 400 &&
+  assert.ok(unknownFamily.status === HttpStatus.BAD_REQUEST &&
             /"family" is "kerberos", which is not one of/.test(unknownSaid),
     "a family that is not one of the four is refused by name (#86); got " +
     unknownFamily.status + " " + String(unknownFamily.raw).slice(0, 200));
@@ -844,7 +845,7 @@ async function revokingHereReachesIntrospection(consoleClient) {
   // a token actually has, and because it is the path that reads the jti out of
   // an unverified JWT.
   const revoked = await post("/tokens/revoke", { target: token });
-  assert.strictEqual(revoked.status, 200,
+  assert.strictEqual(revoked.status, HttpStatus.OK,
     "the revocation should be applied; got " + revoked.status + " " +
     JSON.stringify(revoked.body));
   assert.strictEqual(revoked.body.ok, true, "and report ok.");
@@ -863,7 +864,7 @@ async function revokingHereReachesIntrospection(consoleClient) {
   const userinfo = await common.httpJson(base + "/oauth2/userinfo", {
     headers: { Authorization: "Bearer " + token },
   });
-  assert.strictEqual(userinfo.status, 401,
+  assert.strictEqual(userinfo.status, HttpStatus.UNAUTHORIZED,
     "and UserInfo must refuse it; got " + userinfo.status);
   log.info("[revocation] OK — revoked through the API, dead at " +
            "/oauth2/introspect and /oauth2/userinfo.");
@@ -887,7 +888,7 @@ async function customClaimsCanBeChangedAndPutBack() {
   const added = await post("/claims/add", {
     set: "id_token", name: "admin_api_test", value: "${username}",
   });
-  assert.strictEqual(added.status, 200,
+  assert.strictEqual(added.status, HttpStatus.OK,
     "adding a claim should be applied; got " + JSON.stringify(added.body));
   const withIt = await get("/claims");
   const names = withIt.sets.filter(function (s) {
@@ -900,7 +901,7 @@ async function customClaimsCanBeChangedAndPutBack() {
   const reserved = await post("/claims/add", {
     set: "id_token", name: "exp", value: "9",
   });
-  assert.strictEqual(reserved.status, 400,
+  assert.strictEqual(reserved.status, HttpStatus.BAD_REQUEST,
     "a claim this service sets itself must be REFUSED with 400, not " +
     "accepted and not silently ignored. A settable exp would produce tokens " +
     "that fail to verify with nothing pointing back at the call.");
@@ -910,7 +911,7 @@ async function customClaimsCanBeChangedAndPutBack() {
   const unknownSet = await post("/claims/add", {
     set: "not-a-set", name: "x", value: "y",
   });
-  assert.strictEqual(unknownSet.status, 400,
+  assert.strictEqual(unknownSet.status, HttpStatus.BAD_REQUEST,
     "an unknown claim set should be refused; got " + unknownSet.status);
 
   // Put it back exactly, through `replace` rather than `remove`, so that a set
@@ -918,7 +919,8 @@ async function customClaimsCanBeChangedAndPutBack() {
   const restored = await post("/claims/replace", {
     set: "id_token", claims: original,
   });
-  assert.strictEqual(restored.status, 200, "the set should be restorable.");
+  assert.strictEqual(restored.status, HttpStatus.OK,
+                     "the set should be restorable.");
   const after = await get("/claims");
   assert.deepStrictEqual(
     after.sets.filter(function (s) { return s.id === "id_token"; })[0].claims,
@@ -943,7 +945,7 @@ async function credentialClaimsCanBeChangedAndPutBack() {
   const narrowed = await post("/credential-claims/select", {
     attributes: ["givenName", "sn"],
   });
-  assert.strictEqual(narrowed.status, 200,
+  assert.strictEqual(narrowed.status, HttpStatus.OK,
     "narrowing the selection should be applied; got " +
     JSON.stringify(narrowed.body));
   assert.ok(narrowed.body.sweep,
@@ -961,14 +963,15 @@ async function credentialClaimsCanBeChangedAndPutBack() {
   const bogus = await post("/credential-claims/add", {
     attribute: "givenName",
   });
-  assert.strictEqual(bogus.status, 400,
+  assert.strictEqual(bogus.status, HttpStatus.BAD_REQUEST,
     "adding an attribute already selected should be refused rather than " +
     "treated as done; got " + bogus.status);
 
   const restored = await post("/credential-claims/select", {
     attributes: original,
   });
-  assert.strictEqual(restored.status, 200, "the selection should restore.");
+  assert.strictEqual(restored.status, HttpStatus.OK,
+                     "the selection should restore.");
   const after = await get("/credential-claims");
   assert.deepStrictEqual(after.selected, original,
     "and this test must leave the credential claim set as it found it — it " +
@@ -989,7 +992,7 @@ async function theVerifierRequestCanBeChangedAndPutBack() {
   const asked = await post("/verifier-request/add", {
     claim: "no_credential_here_carries_this",
   });
-  assert.strictEqual(asked.status, 200,
+  assert.strictEqual(asked.status, HttpStatus.OK,
     "asking for a claim NOT in the catalogue must be ACCEPTED — it is the " +
     "only way to exercise what a wallet does with a request it cannot " +
     "satisfy, and refusing it would remove the negative this setting exists " +
@@ -1004,11 +1007,11 @@ async function theVerifierRequestCanBeChangedAndPutBack() {
     "worst possible outcome here.");
 
   const noFormat = await post("/verifier-request/format", { format: "nope" });
-  assert.strictEqual(noFormat.status, 400,
+  assert.strictEqual(noFormat.status, HttpStatus.BAD_REQUEST,
     "an unknown credential format should be refused; got " + noFormat.status);
 
   const empty = await post("/verifier-request/select", { claims: [] });
-  assert.strictEqual(empty.status, 200,
+  assert.strictEqual(empty.status, HttpStatus.OK,
     "requesting NOTHING is a legitimate setting rather than an empty form: " +
     "DCQL reads an absent claims member as the whole credential.");
   const emptied = await get("/verifier-request");
@@ -1017,10 +1020,12 @@ async function theVerifierRequestCanBeChangedAndPutBack() {
 
   const restored = await post("/verifier-request/select",
                               { claims: originalClaims });
-  assert.strictEqual(restored.status, 200, "the request should restore.");
+  assert.strictEqual(restored.status, HttpStatus.OK,
+                     "the request should restore.");
   const formatBack = await post("/verifier-request/format",
                                 { format: originalFormat });
-  assert.strictEqual(formatBack.status, 200, "and so should the format.");
+  assert.strictEqual(formatBack.status, HttpStatus.OK,
+                     "and so should the format.");
   const after = await get("/verifier-request");
   assert.deepStrictEqual(after.requested, originalClaims,
     "this test must leave the verifier request as it found it — it decides " +
@@ -1076,13 +1081,14 @@ async function theBulkRevocationsWorkAndAreUndone() {
     "would be asserting against nothing.");
 
   const badKind = await post("/tokens/revoke-kind", { kind: "saml2" });
-  assert.strictEqual(badKind.status, 400,
+  assert.strictEqual(badKind.status, HttpStatus.BAD_REQUEST,
     "a kind that cannot be revoked must be refused rather than silently " +
     "revoking nothing: nothing consults this service about a SAML " +
     "assertion, so a success would be a lie about what happened.");
 
   const all = await post("/tokens/revoke-all", {});
-  assert.strictEqual(all.status, 200, "revoke-all should be applied.");
+  assert.strictEqual(all.status, HttpStatus.OK,
+                     "revoke-all should be applied.");
   assert.ok(typeof all.body.revoked === "number",
     "and report how many it revoked; got " + JSON.stringify(all.body));
   // THIS JOB'S OWN MANAGEMENT-API TOKEN WAS JUST REVOKED WITH EVERYTHING
@@ -1105,7 +1111,7 @@ async function theBulkRevocationsWorkAndAreUndone() {
       continue;
     }
     const put = await post("/tokens/restore", { jti: record.jti });
-    assert.strictEqual(put.status, 200,
+    assert.strictEqual(put.status, HttpStatus.OK,
       "restoring " + record.jti + " should be applied; got " + put.status);
     restored += 1;
   }
@@ -1160,7 +1166,7 @@ async function theExplorerIsServedUnderAScopedPolicy(consoleClient) {
     "and frame-ancestors is never dropped (RFC 9700 section 4.14).");
   const drawn = await consoleClient.get("/admin/api-explorer");
   const html = drawn.text;
-  assert.ok(drawn.status === 200 &&
+  assert.ok(drawn.status === HttpStatus.OK &&
             html.indexOf('data-script="/admin/api-explorer/explorer.js"') >= 0,
     "the page should name its script, from its own URL, for the console to " +
     "load rather than carrying it inline; it answered " + drawn.status);
@@ -1277,7 +1283,7 @@ async function configurationCanBeChangedAndPutBack(doc) {
   });
   const refused = await post("/config/set",
                              { key: fixed[0].key, value: "1234" });
-  assert.strictEqual(refused.status, 400,
+  assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST,
     "setting " + fixed[0].key + " should be REFUSED rather than accepted " +
     "and ignored: an accepted change that does nothing reads as having " +
     "worked. Got " + refused.status);
@@ -1315,7 +1321,7 @@ async function configurationCanBeChangedAndPutBack(doc) {
   const partly = await post("/config/set-many",
     { "oid4vci.offerUsername": "someone.else",
       "oid4vp.kbMaxAgeS": "not-a-number" });
-  assert.strictEqual(partly.status, 400,
+  assert.strictEqual(partly.status, HttpStatus.BAD_REQUEST,
     "a set-many with one unusable value should be refused; got " +
     partly.status);
   const midway = await get("/config");
@@ -1385,14 +1391,14 @@ async function successfulHealthchecksAreNotInTheAuditLog() {
   const postsBefore = healthcheckCalls(before, "POST");
   for (let i = 0; i < PROBES; i++) {
     const probe = await common.httpJson(base + "/healthcheck");
-    assert.strictEqual(probe.status, 200,
+    assert.strictEqual(probe.status, HttpStatus.OK,
         "GET /healthcheck answered " + probe.status + ". This test is about " +
         "what that call does NOT write; if the call itself is broken, " +
         "everything below would pass for the wrong reason.");
   }
   const refused = await common.httpJson(base + "/healthcheck",
       { method: "POST" });
-  assert.ok(refused.status >= 400,
+  assert.ok(refused.status >= HttpStatus.BAD_REQUEST,
       "POST /healthcheck answered " + refused.status + ", so the control " +
       "this section leans on is not a refusal any more and the absence " +
       "below would have nothing standing beside it.");

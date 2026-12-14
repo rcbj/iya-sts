@@ -55,6 +55,7 @@ const authnSignin = require("./authn_signin");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -153,7 +154,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -164,7 +165,8 @@ async function ok(url, payload, what) {
 async function refused(url, payload, what) {
   log.debug("Entering refused().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 400 && r.body && r.body.ok === false,
+  assert.ok(r.status === HttpStatus.BAD_REQUEST && r.body && r.body
+    .ok === false,
     "POST " + url + " should have refused " + what + "; it answered " +
     r.status + " " + String(r.raw).slice(0, 400));
   assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), "no code is sent: " + r.raw);
@@ -281,7 +283,7 @@ async function tokensFor(client, scope, who, extra) {
       .digest("base64url"), code_challenge_method: "S256" }, extra || {});
   delete params.realmPath;
   let r = await b.go("GET", rp + "/oauth2/authorize?" + form(params));
-  if ((r.status === 302 || r.status === 303) &&
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
       /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location)) {
     const signed = await signIn(b, r.location, who);
     r = await b.go("GET", signed.location);
@@ -299,7 +301,7 @@ async function tokensFor(client, scope, who, extra) {
   const t = await send(base + rp + "/oauth2/token", { method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: form(body) });
-  assert.strictEqual(t.status, 200, "the code redeemed: " +
+  assert.strictEqual(t.status, HttpStatus.OK, "the code redeemed: " +
                      t.raw.slice(0, 400));
   log.debug("Leaving tokensFor().");
   return t.body;
@@ -376,7 +378,8 @@ async function answer(userinfo, who, realmPath) {
     realmPath: realmPath || R });
   const r = await send(base + (realmPath || R) + "/oauth2/userinfo", {
     headers: { Authorization: "Bearer " + t.access_token } });
-  assert.strictEqual(r.status, 200, "UserInfo: " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "UserInfo: " + r.raw.slice(0,
+    300));
   log.debug("Leaving answer().");
   return r.body;
 }
@@ -470,7 +473,7 @@ async function recording() {
     const r = await postJson(API + "/users/record-verification", {
       user: ALICE, verification: c[0], claims: c[1] });
     check("2b. " + c[2] + " is refused 400", function () {
-      assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
       assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), r.raw);
     });
   }
@@ -610,8 +613,9 @@ async function removal(ids) {
                              encodeURIComponent(ALICE))).body || {};
   check("2d. a record is removed by id, and an unknown id is refused",
         function () {
-    assert.strictEqual(gone.status, 200, gone.raw.slice(0, 300));
-    assert.strictEqual(unknown.status, 400, unknown.raw.slice(0, 300));
+    assert.strictEqual(gone.status, HttpStatus.OK, gone.raw.slice(0, 300));
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown.raw
+      .slice(0, 300));
     assert.deepStrictEqual((listed.verifications || []).map(function (o) {
       return o.id;
     }), [ids.passport]);

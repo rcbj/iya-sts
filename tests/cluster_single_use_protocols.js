@@ -58,6 +58,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'cluster_single_use_protocols',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -321,25 +322,28 @@ function childMain() {
     let copy = JSON.parse(JSON.stringify(
         offers.preAuthorizedCodes.get(built.preAuthorizedCode)));
     r = await redeem(built.preAuthorizedCode, built.txCode);
-    note(r.status === 200 && r.json && r.json.access_token,
+    note(r.status === HttpStatus.OK && r.json && r.json.access_token,
          '2a. a pre-authorized code redeems', r.status + ' ' +
          r.text.slice(0, 200));
     offers.preAuthorizedCodes.set(built.preAuthorizedCode, copy);
     r = await redeem(built.preAuthorizedCode, built.txCode);
-    note(r.status === 400 && r.json && r.json.error === 'invalid_grant',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+      .error === 'invalid_grant',
          '2b. A NODE STILL HOLDING THE CODE IS REFUSED invalid_grant, ' +
          'because another node redeemed it (the claim)', r.status + ' ' +
          r.text.slice(0, 200));
     store = sharedStore();
     offers.preAuthorizedCodes.set(built.preAuthorizedCode, copy);
     r = await redeem(built.preAuthorizedCode, built.txCode);
-    note(r.status === 200, '2c. the control: against an empty claim store ' +
+    note(r.status === HttpStatus.OK,
+         '2c. the control: against an empty claim store ' +
          'the same restore redeems', r.status + ' ' + r.text.slice(0, 200));
     store = brokenStore();
     built = offers.buildCredentialOffer(fakeReq, ['IdentityCredential'],
                                         'cross-device');
     r = await redeem(built.preAuthorizedCode, built.txCode);
-    note(r.status === 400 && r.json && r.json.error === 'invalid_grant',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+      .error === 'invalid_grant',
          '2d. a claim store that cannot be asked refuses the redemption',
          r.status + ' ' + r.text.slice(0, 200));
     store = sharedStore();
@@ -369,7 +373,8 @@ function childMain() {
          JSON.stringify(third));
     offers.preAuthorizedCodes.set(code, stale);
     r = await redeem(code, built.txCode);
-    note(r.status === 400 && r.json && r.json.error === 'invalid_grant',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+      .error === 'invalid_grant',
          '2g. the RIGHT code on a node still holding the record is refused, ' +
          'because the budget spent the code everywhere', r.status + ' ' +
          r.text.slice(0, 200));
@@ -452,7 +457,7 @@ function childMain() {
       interact: { start: ['app'] } };
     r = await gnapClient.send('POST', GRANT, { json: grantBody });
     const pending = r.json || {};
-    note(r.status === 200 && pending.continue && pending.interact &&
+    note(r.status === HttpStatus.OK && pending.continue && pending.interact &&
          pending.interact.app, '3a. a GNAP grant request with the app start ' +
          'mode is pending', r.status + ' ' + r.text.slice(0, 300));
     if (pending.continue && pending.interact && pending.interact.app) {
@@ -466,11 +471,12 @@ function childMain() {
                                { token: token, json: json });
       };
       r = await poll(T, { unexpected: true });
-      note(r.status === 400, '3b. a continuation refused WITHOUT rotating ' +
+      note(r.status === HttpStatus.BAD_REQUEST,
+           '3b. a continuation refused WITHOUT rotating ' +
            'its token (a malformed body)', r.status + ' ' + r.text.slice(0,
                                                                      200));
       r = await poll(T);
-      note(r.status === 200 && r.json && r.json.continue &&
+      note(r.status === HttpStatus.OK && r.json && r.json.continue &&
            r.json.continue.access_token.value !== T,
            '3c. …GAVE ITS CLAIM BACK: the same token still continues, and ' +
            'the poll rotates it', r.status + ' ' + r.text.slice(0, 200));
@@ -478,7 +484,7 @@ function childMain() {
                  r.json.continue.access_token.value;
       continuationRow.restore(DEFAULT, tHash, tRow);
       r = await poll(T);
-      note(r.status === 401 && r.json && r.json.error &&
+      note(r.status === HttpStatus.UNAUTHORIZED && r.json && r.json.error &&
            (r.json.error.code || r.json.error) === 'invalid_continuation',
            '3d. A NODE STILL HOLDING THE ROTATED TOKEN REFUSES IT ' +
            'invalid_continuation (the claim)', r.status + ' ' +
@@ -486,13 +492,15 @@ function childMain() {
       store = sharedStore();
       continuationRow.restore(DEFAULT, tHash, tRow);
       r = await poll(T);
-      note(r.status === 200, '3e. the control: against an empty claim store ' +
+      note(r.status === HttpStatus.OK,
+           '3e. the control: against an empty claim store ' +
            'the same restore continues', r.status + ' ' + r.text.slice(0, 200));
       const T3 = r.json && r.json.continue &&
                  r.json.continue.access_token.value;
       store = brokenStore();
       r = await poll(T3);
-      note(r.status === 401, '3f. a claim store that cannot be asked refuses ' +
+      note(r.status === HttpStatus.UNAUTHORIZED,
+           '3f. a claim store that cannot be asked refuses ' +
            'the continuation', r.status + ' ' + r.text.slice(0, 200));
       store = sharedStore();
       note(!!T2, '3g. (the rotated tokens were issued)');
@@ -511,18 +519,21 @@ function childMain() {
       const interactionBefore = JSON.parse(JSON.stringify(
           interactionsRow.read(DEFAULT, appKey).value));
       r = await request(port, 'GET', appPath);
-      note(r.status === 303, '3h. the app start link is followed once',
+      note(r.status === HttpStatus.SEE_OTHER,
+           '3h. the app start link is followed once',
            r.status + ' ' + r.text.slice(0, 200));
       grants.restore(DEFAULT, grantId, JSON.parse(JSON.stringify(grantBefore)));
       interactionsRow.restore(DEFAULT, appKey, interactionBefore);
       r = await request(port, 'GET', appPath);
-      note(r.status === 400, '3i. A NODE STILL HOLDING THE UNUSED LINK ' +
+      note(r.status === HttpStatus.BAD_REQUEST,
+           '3i. A NODE STILL HOLDING THE UNUSED LINK ' +
            'REFUSES IT (the claim)', r.status + ' ' + r.text.slice(0, 200));
       store = sharedStore();
       grants.restore(DEFAULT, grantId, JSON.parse(JSON.stringify(grantBefore)));
       interactionsRow.restore(DEFAULT, appKey, interactionBefore);
       r = await request(port, 'GET', appPath);
-      note(r.status === 303, '3j. the control: against an empty claim store ' +
+      note(r.status === HttpStatus.SEE_OTHER,
+           '3j. the control: against an empty claim store ' +
            'the same restore is followed', r.status);
       store = sharedStore();
     }

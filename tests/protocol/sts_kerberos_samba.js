@@ -78,6 +78,7 @@ const names = require("./random_username.js");
 const facts = require("./service_facts.js");
 const wire = require("./krb5_wire.js");
 const { declineToRun } = require("./expectation.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -278,7 +279,8 @@ async function principalRows(prefix) {
   for (let page = 1; ; page++) {
     const r = await call("GET", prefix + "/admin-api/kerberos/principals" +
                          "?per=100&databasePage=" + page);
-    assert.strictEqual(r.status, 200, "GET /admin-api/kerberos/principals: " +
+    assert.strictEqual(r.status, HttpStatus.OK,
+                       "GET /admin-api/kerberos/principals: " +
                        r.status + " " + r.text.slice(0, 200));
     rows = rows.concat(r.json.database || []);
     const paging = r.json.databasePaging || {};
@@ -330,7 +332,8 @@ async function setUp(k) {
                    "krb5.userPassword": USER_PASSWORD,
                    "krb5.autoServicePassword": AUTO_SERVICE_PASSWORD,
                    "krb5.pkinitRequireFreshness": false } });
-  assert.strictEqual(made.status, 200, "realm: " + made.text.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, "realm: " + made.text.slice(0,
+    300));
   k.password = USER_PASSWORD;
   k.kvno = Number(await facts.setting(realmApi, "krb5.kvno"));
   k.krbtgtPassword = KRBTGT_PASSWORD;
@@ -565,7 +568,7 @@ async function trustedRealmOf(apiBase) {
   log.debug("Entering trustedRealmOf().");
   const r = await fetch(apiBase + "/kerberos/trusts?per=100",
                         { headers: { Accept: "application/json" } });
-  if (r.status !== 200) {
+  if (r.status !== HttpStatus.OK) {
     log.debug("Leaving trustedRealmOf(). Status " + r.status + ".");
     return "";
   }

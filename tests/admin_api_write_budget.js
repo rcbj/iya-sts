@@ -51,6 +51,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'admin_api_write_budget',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -232,7 +233,8 @@ function childMain() {
     const over = await call(port, 'POST', '/admin-api/groups/create', token,
                             { group: group(4) });
     const retry = Number(over.headers['retry-after']);
-    note(over.status === 429 && retry >= 1 && retry <= 600 &&
+    note(over.status === HttpStatus.TOO_MANY_REQUESTS && retry >= 1 &&
+         retry <= 600 &&
          !!over.json && over.json.ok === false &&
          Array.isArray(over.json.errors) &&
          /Too many changes/.test(String(over.json.errors[0])) &&
@@ -244,19 +246,19 @@ function childMain() {
     const listed = await call(port, 'GET', '/admin-api/groups?q=' +
                               encodeURIComponent(group(4)), token);
     // `matched`, not the text: the answer echoes the `q` it was asked.
-    note(listed.status === 200 && !!listed.json &&
+    note(listed.status === HttpStatus.OK && !!listed.json &&
          Number(listed.json.matched) === 0,
          '2c. a read still answers, and the refused group was not made',
          listed.status + ' ' + listed.text.slice(0, 200));
     const other = await call(port, 'POST', '/admin-api/groups/create',
                              otherToken, { group: group(5) });
-    note(other.status === 200,
+    note(other.status === HttpStatus.OK,
          '2d. another person is counted in a bucket of their own',
          other.status + ' ' + other.text.slice(0, 200));
     config.setOverride('adminApi.writesPerSubject', 0);
     const unlimited = await call(port, 'POST', '/admin-api/groups/create',
                                  token, { group: group(6) });
-    note(unlimited.status === 200,
+    note(unlimited.status === HttpStatus.OK,
          '2e. adminApi.writesPerSubject 0 counts nothing',
          unlimited.status + ' ' + unlimited.text.slice(0, 200));
 
@@ -316,7 +318,7 @@ function childMain() {
                      await budget(CLIENT)];
     note(program[0].refused === false && program[1].refused === false &&
          program[2].refused === true &&
-         program[2].res.statusCode === 429 &&
+         program[2].res.statusCode === HttpStatus.TOO_MANY_REQUESTS &&
          Number(program[2].res.headers['retry-after']) >= 1 &&
          errorCodes.codeOf(program[2].res) === 'STS-API-0148',
          '3b. with adminApi.programWritesPerSubject at 2 the third program ' +
@@ -343,7 +345,8 @@ function childMain() {
                     await budget(BURSTY)];
     const burstRetry = Number(bursty[2].res.headers['retry-after']);
     note(bursty[0].refused === false && bursty[1].refused === false &&
-         bursty[2].refused === true && bursty[2].res.statusCode === 429 &&
+         bursty[2].refused === true && bursty[2].res
+           .statusCode === HttpStatus.TOO_MANY_REQUESTS &&
          burstRetry >= 1 && burstRetry <= 10 &&
          errorCodes.codeOf(bursty[2].res) === 'STS-API-0148',
          '3d. a person\'s third write in adminApi.burstWindowS (10 s) past ' +
@@ -411,7 +414,8 @@ function childMain() {
                    await readBudget(READER, READING, 'reveal-value')];
     const afterShows = await readBudget(READER, ENTRY, 'create');
     note(shows[0].counted === true && shows[0].refused === false &&
-         shows[1].refused === true && shows[1].res.statusCode === 429 &&
+         shows[1].refused === true && shows[1].res
+           .statusCode === HttpStatus.TOO_MANY_REQUESTS &&
          errorCodes.codeOf(shows[1].res) === 'STS-API-0148' &&
          /Too many values shown/.test(String(((shows[1].res.body || {})
            .errors || [])[0])) &&
@@ -444,7 +448,8 @@ function childMain() {
     const shown = await call(port, 'POST',
       '/admin-api/console/directory/reveal-value', consoleToken,
       { entry: OTHER, attribute: 'telephoneNumber' });
-    note(shown.status === 200 && !!shown.json && shown.json.ok === true &&
+    note(shown.status === HttpStatus.OK && !!shown.json && shown.json
+      .ok === true &&
          shown.json.audited === true,
          '5c. over HTTP, with the console\'s read token (admin:read and ' +
          'admin:console, no admin:write), the Show of another person\'s ' +

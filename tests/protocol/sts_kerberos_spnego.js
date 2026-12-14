@@ -116,6 +116,7 @@ const facts = require("./service_facts.js");
 const registry = require("./sts_applications.js");
 const wire = require("./krb5_wire.js");
 const { declineToRun } = require("./expectation.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -574,7 +575,7 @@ async function spnegoSignIn(tgt, ticket) {
   const first = await negotiateWith(token);
   check("the NegTokenInit (Kerberos first, with a mechListMIC) is " +
         "accepted: 200 and a session cookie", function () {
-          assert.strictEqual(first.status, 200,
+          assert.strictEqual(first.status, HttpStatus.OK,
                              "GET " + SPNEGO_PATH + " with a valid ticket " +
                              "answered " + first.status + ": " +
                              text(first.body));
@@ -634,7 +635,7 @@ async function spnegoSignIn(tgt, ticket) {
                                             built);
   check("the same Authenticator a second time is KRB_AP_ERR_REPEAT, 401, " +
         "and mints no session", function () {
-          assert.strictEqual(replay.status, 401,
+          assert.strictEqual(replay.status, HttpStatus.UNAUTHORIZED,
                              "a replayed AP-REQ answered " + replay.status +
                              ": " + text(replay.body));
           assert.ok(!replay.cookie, "a replay set a session cookie");
@@ -647,7 +648,7 @@ async function spnegoSignIn(tgt, ticket) {
   const again = await negotiateWith(await wire.negTokenInit(fresh, {}));
   check("a FRESH Authenticator on the same ticket is accepted — the " +
         "refusal was the replay, not the ticket", function () {
-          assert.strictEqual(again.status, 200,
+          assert.strictEqual(again.status, HttpStatus.OK,
                              "a fresh AP-REQ answered " + again.status + ": " +
                              text(again.body));
           assert.ok(again.cookie, "and sets a session cookie");
@@ -659,7 +660,8 @@ async function spnegoSignIn(tgt, ticket) {
                                               asTgt);
   check("a TGT presented as a service ticket is KRB_AP_ERR_NOT_US, 401, no " +
         "session", function () {
-          assert.strictEqual(notUs.status, 401, text(notUs.body));
+          assert.strictEqual(notUs.status, HttpStatus.UNAUTHORIZED, text(notUs
+            .body));
           assert.ok(!notUs.cookie, "a TGT set a session cookie");
           refusedWith(notUsReply && notUsReply.error, [35],
                       "the TGT at the acceptor");
@@ -671,7 +673,8 @@ async function spnegoSignIn(tgt, ticket) {
                                             corrupt);
   check("an Authenticator with one flipped byte is " +
         "KRB_AP_ERR_BAD_INTEGRITY, 401, no session", function () {
-          assert.strictEqual(bad.status, 401, text(bad.body));
+          assert.strictEqual(bad.status, HttpStatus.UNAUTHORIZED, text(bad
+            .body));
           assert.ok(!bad.cookie, "a corrupt Authenticator set a cookie");
           refusedWith(badReply && badReply.error, [31],
                       "the corrupt Authenticator");
@@ -683,7 +686,8 @@ async function spnegoSignIn(tgt, ticket) {
                                              skewed);
   check("an Authenticator an hour off the clock is KRB_AP_ERR_SKEW, 401, no " +
         "session", function () {
-          assert.strictEqual(late.status, 401, text(late.body));
+          assert.strictEqual(late.status, HttpStatus.UNAUTHORIZED, text(late
+            .body));
           assert.ok(!late.cookie, "a skewed Authenticator set a cookie");
           refusedWith(lateReply && lateReply.error, [37],
                       "the skewed Authenticator");
@@ -702,7 +706,7 @@ async function spnegoSignIn(tgt, ticket) {
   if (K.product) {
     check("?mutual=off in product is 403 and the ticket is not accepted",
           function () {
-            assert.strictEqual(withheld.status, 403,
+            assert.strictEqual(withheld.status, HttpStatus.FORBIDDEN,
                                "product answered " + withheld.status + ": " +
                                text(withheld.body));
             assert.ok(!withheld.cookie, "product set a session cookie");
@@ -717,7 +721,7 @@ async function spnegoSignIn(tgt, ticket) {
   } else {
     check("?mutual=off accepts the ticket, withholds the AP-REP and starts " +
           "no session", function () {
-            assert.strictEqual(withheld.status, 200,
+            assert.strictEqual(withheld.status, HttpStatus.OK,
                                "development answered " + withheld.status +
                                ": " + text(withheld.body));
             assert.ok(!withheld.cookie,
@@ -743,7 +747,8 @@ async function spnegoRefusals() {
     Buffer.from("this is not a SPNEGO token").toString("base64"));
   check("a Negotiate token that is not SPNEGO is 401 and mints no session",
         function () {
-          assert.strictEqual(garbage.status, 401, text(garbage.body));
+          assert.strictEqual(garbage.status, HttpStatus.UNAUTHORIZED,
+                             text(garbage.body));
           assert.ok(!garbage.cookie, "a garbage token set a session cookie");
           assert.ok(/^Negotiate\b/i.test(garbage.wwwAuthenticate),
                     "and it is still a Negotiate challenge: " +
@@ -753,7 +758,8 @@ async function spnegoRefusals() {
     Buffer.from(USER + ":" + K.password).toString("base64"));
   check("a scheme that is not Negotiate (Basic, with the right password) is " +
         "401 and mints no session", function () {
-          assert.strictEqual(basic.status, 401, text(basic.body));
+          assert.strictEqual(basic.status, HttpStatus.UNAUTHORIZED, text(basic
+            .body));
           assert.ok(!basic.cookie, "Basic set a session cookie at the " +
                     "Kerberos door");
         });
@@ -770,7 +776,7 @@ async function spnegoSwitchedOff(ticket) {
   const r = await negotiateWith(await wire.negTokenInit(built, {}));
   check("with krb5.spnegoAuthentication off, a valid ticket is 403 naming " +
         "the setting, and mints no session", function () {
-          assert.strictEqual(r.status, 403, text(r.body));
+          assert.strictEqual(r.status, HttpStatus.FORBIDDEN, text(r.body));
           const view = spnegoState(r.body);
           assert.ok(view && view.kind === "off" &&
                     view.setting === "krb5.spnegoAuthentication",
@@ -859,7 +865,8 @@ async function test() {
     check("the first GET of " + SPNEGO_PATH + " is 401 with the bare word " +
           "Negotiate and no token (RFC 4559 section 4), and no session",
           function () {
-            assert.strictEqual(bare.status, 401, text(bare.body));
+            assert.strictEqual(bare.status, HttpStatus.UNAUTHORIZED, text(bare
+              .body));
             assert.strictEqual(bare.wwwAuthenticate.trim(), "Negotiate",
                                "the first challenge carries no token");
             assert.ok(!bare.cookie, "a bare GET set a session cookie");

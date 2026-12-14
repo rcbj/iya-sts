@@ -52,6 +52,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'stable_subject',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -478,7 +479,7 @@ function childMain() {
         refresh_token: first.json && first.json.refresh_token }, client) });
       const renewed = r.json && r.json.access_token
         ? payloadOf(r.json.access_token) : {};
-      note(r.status === 200 && renewed.sub === frankSub,
+      note(r.status === HttpStatus.OK && renewed.sub === frankSub,
            'D3. a refresh after a RENAME is issued with the SAME sub',
            r.status + ' ' + r.text.slice(0, 160));
 
@@ -487,7 +488,8 @@ function childMain() {
       r = await request(port, 'POST', '/oauth2/token', { form: Object.assign({
         grant_type: 'refresh_token',
         refresh_token: second.json && second.json.refresh_token }, client) });
-      note(r.status === 400 && r.json && r.json.error === 'invalid_grant',
+      note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+        .error === 'invalid_grant',
            'D4. once the person is DELETED — and somebody RE-CREATED under ' +
            'the old name — the refresh is refused invalid_grant: the new ' +
            'entry is a different subject',
@@ -497,7 +499,8 @@ function childMain() {
       r = await request(port, 'POST', '/oauth2/token', { form: Object.assign({
         grant_type: 'password', username: 'ss-george', password: 'x' },
         client) });
-      note(r.status === 400 && r.json && r.json.error === 'invalid_grant' &&
+      note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+        .error === 'invalid_grant' &&
            !ldap.existingUserEntry('ss-george'),
            'D5. a password grant for somebody with no entry (autocreate off) ' +
            'is refused invalid_grant rather than minting an empty sub',
@@ -518,7 +521,7 @@ function childMain() {
       };
       const nobodyRst = wstrust.handleRst(jwtRst('ss-nemo'),
                                           'application/soap+xml');
-      note(nobodyRst.status === 400 &&
+      note(nobodyRst.status === HttpStatus.BAD_REQUEST &&
            nobodyRst.errorCode === 'STS-WSTRUST-0017' &&
            !/BinarySecurityToken/.test(nobodyRst.body),
            'D5b. a WS-Trust JWT for somebody with no entry is refused rather ' +
@@ -545,7 +548,8 @@ function childMain() {
         refresh_token: ivyGrant.json && ivyGrant.json.refresh_token }, client) });
       const ivyRenewed = r.json && r.json.id_token
         ? payloadOf(r.json.id_token) : {};
-      note(helpers.subjectForName('ss-ivy') !== ivySub && r.status === 200 &&
+      note(helpers.subjectForName('ss-ivy') !== ivySub && r
+        .status === HttpStatus.OK &&
            ivyRenewed.sub === ivySub,
            'D6. a refresh token issued under a subject that became an ALIAS ' +
            'still refreshes, and keeps the sub its relying party holds',
@@ -599,7 +603,7 @@ function childMain() {
       const louRows = stats.userRows().filter(function (row) {
         return row.key === 'ss-lou' || row.key === 'ss-louis';
       });
-      note(louGrant.status === 200 && louRows.length === 1 &&
+      note(louGrant.status === HttpStatus.OK && louRows.length === 1 &&
            louRows[0].key === 'ss-louis' && louRows[0].authentications >= 1 &&
            louRows[0].tokens.issued >= 1,
            'D11. after a rename /admin/users has ONE row for the person, ' +
@@ -673,17 +677,18 @@ function childMain() {
         function (one) {
           return one.userName === 'ss-bare';
         })[0];
-      note(r.status === 200 && !!bareListed,
+      note(r.status === HttpStatus.OK && !!bareListed,
            'E1b. a SCIM list holding that row answers, and lists it',
            r.status + ' ' + r.text.slice(0, 200));
       r = await request(port, 'GET', '/scim/v2/Users/' + hankUuid,
                         { headers: scimAuth });
-      note(r.status === 200 && r.json && r.json.userName === 'ss-hank',
+      note(r.status === HttpStatus.OK && r.json && r.json
+        .userName === 'ss-hank',
            'E2. and GET /Users/<that id> finds them', r.status);
       r = await request(port, 'GET', '/scim/v2/Users/' +
         encodeURIComponent(ldap.objectFor('ss-hank').entry.dn),
         { headers: scimAuth });
-      note(r.status === 200 && r.json && r.json.id === hankUuid,
+      note(r.status === HttpStatus.OK && r.json && r.json.id === hankUuid,
            'E3. a DN stored by a client before the change still resolves, ' +
            'and answers with the new id', r.status);
       r = await request(port, 'POST', '/scim/v2/Groups', {
@@ -694,7 +699,7 @@ function childMain() {
       const stored = group.id ? ldap.readGroupEntry(group.id) : null;
       const storedMembers = stored
         ? JSON.stringify(stored.attributes.member || []) : '';
-      note(r.status === 201 && (group.members || [])[0] &&
+      note(r.status === HttpStatus.CREATED && (group.members || [])[0] &&
            group.members[0].value === hankUuid &&
            storedMembers.indexOf(ldap.objectFor('ss-hank').entry.dn) >= 0,
            'E4. a member sent as an id is STORED as its DN and returned as ' +

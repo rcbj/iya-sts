@@ -47,6 +47,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'pep_assertion_credential',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -334,7 +335,7 @@ function childMain() {
           DPoP: proofFor(key, 'POST', TOKEN) }, form);
     };
     const granted = await tokenWith(keyOf.named);
-    note(granted.status === 200 && granted.json &&
+    note(granted.status === HttpStatus.OK && granted.json &&
          granted.json.token_type === 'DPoP' &&
          / ?xacml:pep ?/.test(' ' + granted.json.scope + ' '),
          'G1. the certified key signs the self-assertion for a DPoP-bound ' +
@@ -355,10 +356,11 @@ function childMain() {
               sign(keyOf.named, head + '.' + body);
           })() })
       : { status: 0, text: 'no token' };
-    note(pulled.status === 200,
+    note(pulled.status === HttpStatus.OK,
          'G2. and the PEP pulls its policies on that token', brief(pulled));
     const stranger = await tokenWith(keyOf.first);
-    note(stranger.status === 400 || stranger.status === 401,
+    note(stranger.status === HttpStatus.BAD_REQUEST || stranger
+      .status === HttpStatus.UNAUTHORIZED,
          'G3. a key that was never registered is refused at the grant',
          brief(stranger));
 
@@ -383,10 +385,11 @@ function childMain() {
          'P2. the first reads revoked and the second valid',
          JSON.stringify(states));
     const oldRefused = await tokenWith(keyOf.named);
-    note(oldRefused.status === 400 || oldRefused.status === 401,
+    note(oldRefused.status === HttpStatus.BAD_REQUEST || oldRefused
+      .status === HttpStatus.UNAUTHORIZED,
          'P3. the revoked key is refused at the grant', brief(oldRefused));
     const newGranted = await tokenWith(keyOf.second);
-    note(newGranted.status === 200,
+    note(newGranted.status === HttpStatus.OK,
          'P4. the new key is granted', brief(newGranted));
 
     // ---------------------------------------------------------------------
@@ -398,7 +401,8 @@ function childMain() {
          'V1. revoking it puts its certificate on its authority\'s list',
          JSON.stringify({ ok: revoked.ok, onList: revoked.onList }));
     const afterRevoke = await tokenWith(keyOf.second);
-    note(afterRevoke.status === 400 || afterRevoke.status === 401,
+    note(afterRevoke.status === HttpStatus.BAD_REQUEST || afterRevoke
+      .status === HttpStatus.UNAUTHORIZED,
          'V2. and the grant refuses it', brief(afterRevoke));
 
     // ---------------------------------------------------------------------

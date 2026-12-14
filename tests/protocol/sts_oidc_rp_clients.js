@@ -51,6 +51,7 @@ const assert = require("assert");
 const https = require("https");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -116,7 +117,7 @@ async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, JSON.stringify(payload),
                        { "Content-Type": "application/json" });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -194,7 +195,8 @@ async function hostSection(realm, mode) {
   check("A. (" + mode + ") the shells and callbacks answer a request with " +
         "an invented Host without sending the browser to it", function () {
     answers.forEach(function (a, i) {
-      assert.ok(a.status > 0 && a.status < 500, paths[i] + ": " +
+      assert.ok(a.status > 0 && a.status < HttpStatus.INTERNAL_SERVER_ERROR,
+                paths[i] + ": " +
                 JSON.stringify(a));
       assert.ok(a.location.indexOf("evil.example") < 0, paths[i] + ": " +
                 a.location);
@@ -298,7 +300,7 @@ async function dpopSection() {
   check("B. a proof made for this token endpoint verifies where every " +
         "client's proof is checked, and binds the token to its key",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.token_type, "DPoP");
     const claims = JSON.parse(Buffer.from(r.json.access_token.split(".")[1],
                                           "base64url").toString("utf8"));
@@ -307,19 +309,19 @@ async function dpopSection() {
   r = await tokenWith(first);
   check("B. presenting the SAME proof twice is a replay, refused",
         function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(r.json.error, "invalid_dpop_proof");
   });
   r = await tokenWith(proof(key, "POST", htu));
   check("B. while a new proof from the same key is accepted — what a " +
         "renewal makes, months after the sign-in", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   r = await tokenWith(proof(key, "POST", rb(DEV) + "/oauth2/elsewhere"));
   const htuCode = await lastCode();
   check("B. a proof made for another URL is refused, naming htu " +
         "(STS-OAUTH-0106)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(r.json.error, "invalid_dpop_proof");
     assert.strictEqual(htuCode, "STS-OAUTH-0106");
   });
@@ -327,7 +329,7 @@ async function dpopSection() {
   const htmCode = await lastCode();
   check("B. and one made for another method, naming htm (STS-OAUTH-0105)",
         function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(r.json.error, "invalid_dpop_proof");
     assert.strictEqual(htmCode, "STS-OAUTH-0105");
   });
@@ -335,7 +337,7 @@ async function dpopSection() {
   r = await tokenWith(proof(key, "POST", htu, { jwk: { d: priv.d } }));
   check("B. a proof whose jwk carries a private member is refused — the " +
         "PUBLIC members only go in the header", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(r.json.error, "invalid_dpop_proof");
   });
   check("B. and no refusal names a code", function () {

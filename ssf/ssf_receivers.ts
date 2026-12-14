@@ -156,6 +156,7 @@ import transport = require('./ssf_http');
 import errorCodes = require('../common/error_codes');
 // A session as the model says it means (#1579).
 import DomainClasses = require('../common/domain_classes');
+import HttpStatus = require('../common/http_status');
 
 // ---------------------------------------------------------------------------
 // THE SURFACES. This table is the whole register — there is no second list
@@ -950,7 +951,7 @@ class SsfReceivers {
       log.debug("Leaving SsfReceivers.accept(). No such surface.");
       errorCodes.mark(req && req.res, 'STS-SSF-0064');
       log.debug("Leaving SsfReceivers.accept().");
-      return { status: 500, entry: null,
+      return { status: HttpStatus.INTERNAL_SERVER_ERROR, entry: null,
         body: { err: 'invalid_request',
           description: 'There is no internal receiver called "' +
                        String(surfaceId) + '".' } };
@@ -959,7 +960,7 @@ class SsfReceivers {
       log.debug("Leaving SsfReceivers.accept(). Off.");
       errorCodes.mark(req && req.res, 'STS-SSF-0065');
       log.debug("Leaving SsfReceivers.accept().");
-      return { status: 501, entry: null,
+      return { status: HttpStatus.NOT_IMPLEMENTED, entry: null,
         body: { err: 'invalid_request',
           description: 'This service is not running its own receivers (' +
             (config.value('ssf.enabled') ? 'ssf.internalReceivers'
@@ -973,7 +974,7 @@ class SsfReceivers {
       log.debug("Leaving SsfReceivers.accept(). No stream.");
       errorCodes.mark(req && req.res, 'STS-SSF-0066');
       log.debug("Leaving SsfReceivers.accept().");
-      return { status: 404, entry: null,
+      return { status: HttpStatus.NOT_FOUND, entry: null,
         body: { err: 'invalid_request',
           description: 'The ' + surface.label + ' has no stream in the "' +
             realms.currentId() + '" realm, so nothing is agreed to be ' +
@@ -985,7 +986,7 @@ class SsfReceivers {
     if ((record.delivery || {}).method !== this.deps.streams.DELIVERY_PUSH) {
       log.debug("Leaving SsfReceivers.accept(). A poll stream.");
       errorCodes.mark(req && req.res, 'STS-SSF-0146');
-      return { status: 400, entry: null,
+      return { status: HttpStatus.BAD_REQUEST, entry: null,
         body: { err: 'invalid_request',
           description: 'The ' + surface.label + '\'s stream in the "' +
             realms.currentId() + '" realm is delivered by RFC 8936 poll: ' +
@@ -1024,7 +1025,7 @@ class SsfReceivers {
       log.debug("Leaving SsfReceivers.accept(). Refused on the credential.");
       errorCodes.mark(req.res, 'STS-SSF-0067');
       log.debug("Leaving SsfReceivers.accept().");
-      return { status: 401, entry: null,
+      return { status: HttpStatus.UNAUTHORIZED, entry: null,
         body: { err: 'access_denied',
           // WHICH OF THE TWO IT WAS, and it is deliberately said out loud.
           // "No header" and "the wrong header" send somebody to two different
@@ -1054,7 +1055,7 @@ class SsfReceivers {
       log.debug("Leaving SsfReceivers.accept(). Empty body.");
       errorCodes.mark(req.res, 'STS-SSF-0068');
       log.debug("Leaving SsfReceivers.accept().");
-      return { status: 400, entry: null,
+      return { status: HttpStatus.BAD_REQUEST, entry: null,
         body: { err: 'invalid_request',
           description: 'The body is empty. RFC 8935 section 2.1 puts the ' +
             'Security Event Token in the body as application/secevent+jwt, ' +
@@ -1167,7 +1168,7 @@ class SsfReceivers {
       log.debug("Leaving SsfReceivers.take(). Malformed.");
       errorCodes.mark(res, 'STS-SSF-0069');
       log.debug("Leaving SsfReceivers.take().");
-      return { status: 400, entry: entry,
+      return { status: HttpStatus.BAD_REQUEST, entry: entry,
         body: { err: 'invalid_request',
           description: read.problem +
             ' It has been recorded anyway and is on ' + surface.inboxPath +
@@ -1177,7 +1178,7 @@ class SsfReceivers {
     if (!entry.typOk) {
       log.debug("Leaving SsfReceivers.take(). Not explicitly typed.");
       errorCodes.mark(res, 'STS-SSF-0104');
-      return { status: 400, entry: entry,
+      return { status: HttpStatus.BAD_REQUEST, entry: entry,
         body: { err: 'invalid_request',
           description: 'This Security Event Token\'s header has typ ' +
             JSON.stringify((read.header || {}).typ || null) + '. SSF 1.0 ' +
@@ -1187,7 +1188,7 @@ class SsfReceivers {
     if (!entry.issuerOk) {
       log.debug("Leaving SsfReceivers.take(). Wrong issuer.");
       errorCodes.mark(res, 'STS-SSF-0105');
-      return { status: 400, entry: entry,
+      return { status: HttpStatus.BAD_REQUEST, entry: entry,
         body: { err: 'invalid_issuer',
           description: 'This Security Event Token\'s iss is ' +
             JSON.stringify(claims.iss || null) + ' and the stream it arrived ' +
@@ -1203,7 +1204,7 @@ class SsfReceivers {
       log.debug("Leaving SsfReceivers.take(). Wrong audience.");
       errorCodes.mark(res, 'STS-SSF-0070');
       log.debug("Leaving SsfReceivers.take().");
-      return { status: 400, entry: entry,
+      return { status: HttpStatus.BAD_REQUEST, entry: entry,
         body: { err: 'invalid_audience',
           description: 'This receiver is "' + surface.audience + '" and that ' +
             'name is not in the `aud` of this Security Event Token. It has ' +
@@ -1214,14 +1215,14 @@ class SsfReceivers {
       log.debug("Leaving SsfReceivers.take(). Signature required.");
       errorCodes.mark(res, 'STS-SSF-0071');
       log.debug("Leaving SsfReceivers.take().");
-      return { status: 400, entry: entry,
+      return { status: HttpStatus.BAD_REQUEST, entry: entry,
         body: { err: 'invalid_key', description: entry.verificationNote } };
     }
     // 202 with an EMPTY body, which is what RFC 8935 section 2.3 says. A
     // document here would be something a transmitter could come to depend on
     // that no receiver has to send.
     log.debug("Leaving SsfReceivers.take(). Accepted.");
-    return { status: 202, entry: entry, body: null };
+    return { status: HttpStatus.ACCEPTED, entry: entry, body: null };
   }
 
   // ---------------------------------------------------------------------------
@@ -1269,7 +1270,7 @@ class SsfReceivers {
                      this.deps.streams.DELIVERY_POLL || !text) {
       log.debug("Leaving SsfReceivers.acceptPolled(). Nothing to take.");
       // error-code: none — the poll loop's own; it goes back in setErrs
-      return { status: 400, entry: null,
+      return { status: HttpStatus.BAD_REQUEST, entry: null,
         body: { err: 'invalid_request',
           description: !text ? 'The poll answer carried an empty SET.'
             : 'This receiver has no poll stream in this realm.' } };
@@ -1327,7 +1328,7 @@ class SsfReceivers {
       Object.keys(sets).forEach((jti) => {
         const taken = this.acceptPolled(surface.id, sets[jti]);
         out.received++;
-        if (taken.status === 202) {
+        if (taken.status === HttpStatus.ACCEPTED) {
           ack.push(jti);
         } else {
           out.refused++;

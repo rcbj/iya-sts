@@ -58,6 +58,7 @@ import config = require('../common/config');
 import stsCrypto = require('../common/crypto');
 import pki = require('../common/pki');
 import errorCodes = require('../common/error_codes');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -329,7 +330,7 @@ class VcTrustedList {
       self.listFor(req).then(function (row: Json) {
         if (!row) {
           self.deps.errorCodes.mark(res, 'STS-VC-0124');
-          res.status(503).type('text/plain')
+          res.status(HttpStatus.SERVICE_UNAVAILABLE).type('text/plain')
             .send('This service has no Root certificate authority, or no ' +
                   'key certified under it, to sign its trusted list with.');
           return;
@@ -337,13 +338,13 @@ class VcTrustedList {
         const etag = '"' + self.deps.digest('sha256', row.token,
                                             'base64url') + '"';
         if (String(req.headers['if-none-match'] || '') === etag) {
-          res.status(304).set('ETag', etag).end();
+          res.status(HttpStatus.NOT_MODIFIED).set('ETag', etag).end();
           return;
         }
         // Revalidated, as `/pki/ca/` is: the list changes when the Root or
         // the signing chain does, and a conditional request costs a
         // client nothing when it has not.
-        res.status(200).type('application/jwt')
+        res.status(HttpStatus.OK).type('application/jwt')
           .set('Cache-Control', 'no-cache').set('ETag', etag)
           .send(row.token);
       }, function (e: any) {
@@ -351,7 +352,7 @@ class VcTrustedList {
                   'vc_trusted_list: the trusted list could not be signed: ' +
                   ((e && e.message) || e));
         self.deps.errorCodes.mark(res, 'STS-VC-0125');
-        res.status(500).type('text/plain')
+        res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('text/plain')
           .send('The trusted list could not be signed.');
       });
     });

@@ -27,6 +27,7 @@ const nodeCrypto = require("crypto");
 const zlib = require("zlib");
 const { Command, Option } = require("commander");
 const kit = require("../tools/trust_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -112,7 +113,7 @@ async function setRow(setting, value) {
   log.debug("Entering setRow(). " + setting);
   const out = await send("POST", api() + "/pki/trust/set-row",
                          { setting: setting, value: value });
-  assert.strictEqual(out.status, 200, out.raw.slice(0, 300));
+  assert.strictEqual(out.status, HttpStatus.OK, out.raw.slice(0, 300));
   log.debug("Leaving setRow().");
 }
 
@@ -172,25 +173,29 @@ async function aSamlSigner() {
     identifier: SP, name: "paranoid sp", protocols: ["saml2"], fields: fields });
   check("an expired certificate is refused at the registration door",
         function () {
-    assert.strictEqual(refusedWrite.status, 400, refusedWrite.raw.slice(0, 300));
+    assert.strictEqual(refusedWrite.status, HttpStatus.BAD_REQUEST, refusedWrite
+      .raw.slice(0, 300));
     assert.ok(/expired/.test(refusedWrite.raw), refusedWrite.raw.slice(0, 300));
   });
   await setRow("pki.paranoidSamlSigner", false);
   const planted = await send("POST", api() + "/applications/create", {
     identifier: SP, name: "paranoid sp", protocols: ["saml2"], fields: fields });
   check("with the row off it is written, as it was", function () {
-    assert.strictEqual(planted.status, 200, planted.raw.slice(0, 300));
+    assert.strictEqual(planted.status, HttpStatus.OK, planted.raw.slice(0,
+      300));
   });
   const accepted = await plainGet(signedRequest(expired));
   check("and its request is taken, as it was", function () {
-    assert.ok(accepted.status === 302 || accepted.status === 303 ||
-              accepted.status === 200, String(accepted.status));
+    assert.ok(accepted.status === HttpStatus.FOUND || accepted
+      .status === HttpStatus.SEE_OTHER ||
+              accepted.status === HttpStatus.OK, String(accepted.status));
   });
   await setRow("pki.paranoidSamlSigner", true);
   const refused = await plainGet(signedRequest(expired));
   check("with the row on, the same signature is refused at /saml2/sso",
         function () {
-    assert.ok(refused.status >= 400 && refused.status < 500,
+    assert.ok(refused.status >= HttpStatus.BAD_REQUEST && refused
+      .status < HttpStatus.INTERNAL_SERVER_ERROR,
               String(refused.status));
   });
   const recipient = await kit.mint({ cn: "paranoid sp recipient",
@@ -200,7 +205,7 @@ async function aSamlSigner() {
     identifier: SP + "/enc", name: "paranoid enc", protocols: ["saml2"],
     fields: { samlEncryptionCertificate: b64(recipient) } });
   check("an expired encryption certificate is refused at the door", function () {
-    assert.strictEqual(refusedRecipient.status, 400,
+    assert.strictEqual(refusedRecipient.status, HttpStatus.BAD_REQUEST,
                        refusedRecipient.raw.slice(0, 300));
   });
   const metadata = '<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:' +
@@ -237,7 +242,8 @@ async function aSamlSigner() {
   const anchored = await send("POST", api() + "/applications/create", {
     identifier: ANCHORED_SP, name: ANCHORED_SP, protocols: ["saml2"],
     fields: { samlEntityId: ANCHORED_SP } });
-  assert.strictEqual(anchored.status, 200, anchored.raw.slice(0, 300));
+  assert.strictEqual(anchored.status, HttpStatus.OK, anchored.raw.slice(0,
+    300));
   const held = await signerOf("paranoid anchored sp");
   const other = await signerOf("paranoid other key");
   const asAnchored = function (key) {
@@ -248,18 +254,20 @@ async function aSamlSigner() {
   const first = await upload(asAnchored(held));
   check("an administrator's first unsigned document is consumed, and creates " +
         "the anchor", function () {
-    assert.strictEqual(first.status, 200, first.raw.slice(0, 300));
+    assert.strictEqual(first.status, HttpStatus.OK, first.raw.slice(0, 300));
     assert.ok(/trust anchor/.test(first.raw), first.raw.slice(0, 300));
   });
   const reimport = await upload(asAnchored(held));
   check("the same document imported again keeps the anchor and is consumed",
         function () {
-    assert.strictEqual(reimport.status, 200, reimport.raw.slice(0, 300));
+    assert.strictEqual(reimport.status, HttpStatus.OK, reimport.raw.slice(0,
+      300));
   });
   const swapped = await upload(asAnchored(other));
   check("a document naming a different key is refused, naming the act that " +
         "replaces the anchor", function () {
-    assert.strictEqual(swapped.status, 400, swapped.raw.slice(0, 300));
+    assert.strictEqual(swapped.status, HttpStatus.BAD_REQUEST, swapped.raw
+      .slice(0, 300));
     assert.ok(/samlSpMetadataSigningCertificate/.test(swapped.raw),
               swapped.raw.slice(0, 300));
   });
@@ -267,7 +275,8 @@ async function aSamlSigner() {
   const consumed = await send("POST", api() + "/saml2/upload-metadata",
                               { sp: SP, document: metadata });
   check("with the row off a document is consumed, as it was", function () {
-    assert.strictEqual(consumed.status, 200, consumed.raw.slice(0, 300));
+    assert.strictEqual(consumed.status, HttpStatus.OK, consumed.raw.slice(0,
+      300));
   });
   await setRow("pki.paranoidSamlSigner", true);
   log.debug("Leaving aSamlSigner().");
@@ -280,7 +289,7 @@ async function aJoseSigner() {
   // there is no signature to hold a certificate to until it is on.
   const strict = await send("POST", api() + "/config/set",
                             { key: "oauth2.rfc9700", value: true });
-  assert.strictEqual(strict.status, 200, strict.raw.slice(0, 300));
+  assert.strictEqual(strict.status, HttpStatus.OK, strict.raw.slice(0, 300));
   const self = await kit.mint({ cn: "paranoid jwt" });
   const x509 = new nodeCrypto.X509Certificate(self.pem);
   const jwk = Object.assign(x509.publicKey.export({ format: "jwk" }),
@@ -290,7 +299,7 @@ async function aJoseSigner() {
     fields: { oauthClientId: CLIENT,
               oauthTokenEndpointAuthMethod: "private_key_jwt",
               oauthJwks: JSON.stringify({ keys: [jwk] }) } });
-  assert.strictEqual(made.status, 200, made.raw.slice(0, 400));
+  assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 400));
   const url = base + "/realm/" + REALM + "/oauth2/token";
   const ask = async function () {
     log.debug("Entering ask().");
@@ -318,14 +327,16 @@ async function aJoseSigner() {
   };
   const refused = await ask();
   check("private_key_jwt under a self-signed x5c is refused", function () {
-    assert.ok(refused.status === 400 || refused.status === 401,
+    assert.ok(refused.status === HttpStatus.BAD_REQUEST || refused
+      .status === HttpStatus.UNAUTHORIZED,
               refused.status + " " + refused.raw.slice(0, 300));
     assert.ok(!/STS-[A-Z]+-[0-9]{4}/.test(refused.raw), refused.raw);
   });
   await setRow("pki.paranoidJoseSigner", false);
   const accepted = await ask();
   check("with the row off it is the pin it was", function () {
-    assert.strictEqual(accepted.status, 200, accepted.raw.slice(0, 300));
+    assert.strictEqual(accepted.status, HttpStatus.OK, accepted.raw.slice(0,
+      300));
   });
   log.debug("Leaving aJoseSigner().");
 }
@@ -335,7 +346,7 @@ async function test() {
   log.info("Paranoid PKI at a signer, " + base);
   const made = await send("POST", "/admin-api/realms/create", {
     id: REALM, domain: REALM + ".example.net", name: REALM });
-  assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   await aSamlSigner();
   await aJoseSigner();
   assert.ok(checks >= 9, "only " + checks + " checks ran; a section has " +

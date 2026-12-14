@@ -148,6 +148,7 @@ var appconfig = require(process.env.CONFIG_FILE);
 const bunyan = require('bunyan');
 const { DOMParser } = require('@xmldom/xmldom');
 const { SignedXml } = require('xml-crypto');
+const HttpStatus = require('../../common/http_status');
 
 const log = bunyan.createLogger({ name: 'saml11_sso',
                                   level: appconfig.LOG_LEVEL || 'info' });
@@ -276,7 +277,8 @@ async function screenSignIn(location, username) {
     { cookie: cookie });
   cookie = signed.cookie;
   return signed.next === 'redirect'
-    ? { status: 303, headers: { location: signed.location }, body: '' }
+    ? { status: HttpStatus.SEE_OTHER, headers: { location: signed.location },
+      body: '' }
     : { status: signed.status, headers: {},
         body: typeof signed.text === 'string' ? signed.text
                                               : JSON.stringify(signed.json) };
@@ -396,11 +398,13 @@ async function signIn(query, username) {
 // single sign-on is tested: a second flow that never sees the screen.
 async function resume(path, username) {
   let res = await request('GET', path);
-  if (res.status === 303 && /\/authn\/login/.test(res.headers.location || '')) {
+  if (res.status === HttpStatus.SEE_OTHER && /\/authn\/login/.test(res.headers
+    .location || '')) {
     res = await screenSignIn(res.headers.location, username);
   }
   let hops = 0;
-  while ((res.status === 302 || res.status === 303) && hops++ < 8) {
+  while ((res.status === HttpStatus.FOUND || res
+    .status === HttpStatus.SEE_OTHER) && hops++ < 8) {
     const where = (res.headers.location || '').replace(BASE, '');
     if (!/^(\/authn\/|\/saml11\/sso)/.test(where)) {
       break;
@@ -667,7 +671,7 @@ async function theTestPeerRelyingParty(target) {
                          USER_POST);
   const fields = hiddenFieldsOf(res.body);
   check('the Browser/POST page posts to the peer\'s assertion consumer',
-        res.status === 200 && formActionOf(res.body) === acs &&
+        res.status === HttpStatus.OK && formActionOf(res.body) === acs &&
         !!fields.SAMLResponse, 'status ' + res.status + ' ' +
         formActionOf(res.body));
   res = await request('POST', acs, form({ SAMLResponse: fields.SAMLResponse,
@@ -677,7 +681,7 @@ async function theTestPeerRelyingParty(target) {
   check('THE PEER ACCEPTED THE Browser/POST RESPONSE: both signatures ' +
         'verified through ResponseID and AssertionID, bearer, no ' +
         'InResponseTo, addressed to it, for the person who signed in',
-        res.status === 200 && !!seen && seen.ok === true &&
+        res.status === HttpStatus.OK && !!seen && seen.ok === true &&
         seen.profile === 'post' && seen.responseSignatureValid === true &&
         seen.assertionSignatureValid === true &&
         seen.nameIdentifier === USER_POST &&
@@ -691,7 +695,7 @@ async function theTestPeerRelyingParty(target) {
   const location = res.headers.location || '';
   check('the shire registered on artifact-01 redirects to the peer\'s ' +
         'artifact consumer',
-        res.status === 303 && !!artifactAcs &&
+        res.status === HttpStatus.SEE_OTHER && !!artifactAcs &&
         urls.isAt(location, artifactAcs) &&
         /[?&]SAMLart=/.test(location), 'status ' + res.status + ' ' + location);
   res = await request('GET', location);
@@ -699,7 +703,7 @@ async function theTestPeerRelyingParty(target) {
   check('THE PEER RESOLVED THE ARTIFACT ITSELF, at the responder, with a ' +
         'request its own registered key signed, and got the cm:artifact ' +
         'assertion for the person who signed in',
-        res.status === 200 && !!seen && seen.ok === true &&
+        res.status === HttpStatus.OK && !!seen && seen.ok === true &&
         seen.profile === 'artifact' &&
         seen.confirmationMethods.indexOf(CM_ARTIFACT) >= 0 &&
         seen.nameIdentifier === USER_ARTIFACT,
@@ -726,12 +730,13 @@ async function theSaml2SessionIsShared(who) {
   let res = await request('GET', peer2.urls.saml2Login + '?binding=post');
   const start = res.headers.location || '';
   check('the peer starts SP-initiated SAML 2.0 with a redirect to this ' +
-        'identity provider', res.status === 302 &&
+        'identity provider', res.status === HttpStatus.FOUND &&
         urls.isAt(start, BASE + '/saml2/sso') &&
         new URL(start).search !== '', 'status ' + res.status +
         ' ' + start.slice(0, 160));
   res = await request('GET', start);
-  for (let hops = 0; (res.status === 302 || res.status === 303) && hops < 8;
+  for (let hops = 0; (res.status === HttpStatus.FOUND || res
+    .status === HttpStatus.SEE_OTHER) && hops < 8;
        hops++) {
     const where = res.headers.location || '';
     if (!/^(\/authn\/|\/saml2\/sso)/.test(where.replace(BASE, ''))) {
@@ -742,7 +747,7 @@ async function theSaml2SessionIsShared(who) {
   const fields = hiddenFieldsOf(res.body);
   check('THE SAME SESSION ANSWERS IT: a SAML 2.0 Response with no sign-in ' +
         'screen, posted to the peer',
-        res.status === 200 && !!fields.SAMLResponse &&
+        res.status === HttpStatus.OK && !!fields.SAMLResponse &&
         !/\/authn\/signin\.js/.test(res.body) &&
         formActionOf(res.body) === peer2.urls.saml2Acs,
         'status ' + res.status + ' ' + formActionOf(res.body));
@@ -750,7 +755,7 @@ async function theSaml2SessionIsShared(who) {
   const seen = await peerSaw(peer2, 'saml2', since);
   check('and the peer accepted it: signed, in response to its own request, ' +
         'addressed to it, naming the person the session belongs to',
-        res.status === 200 && !!seen && seen.ok === true &&
+        res.status === HttpStatus.OK && !!seen && seen.ok === true &&
         seen.solicited === true && seen.nameId !== '' &&
         (seen.nameId === who || PRODUCT),
         'status ' + res.status + ' ' + JSON.stringify(seen).slice(0, 600));
@@ -773,13 +778,15 @@ async function theWsfedRelyingPartyReceives(wreply, who) {
   let res = await request('GET', '/wsfed?' + form({ wa: 'wsignin1.0',
     wtrealm: WSFED_REALM, wreply: wreply, wctx: 'ctx-' + runStamp() }));
   for (let hops = 0; hops < 10; hops++) {
-    if ((res.status === 302 || res.status === 303) &&
+    if ((res.status === HttpStatus.FOUND || res
+      .status === HttpStatus.SEE_OTHER) &&
         /\/authn\/login/.test(res.headers.location || '')) {
       res = await screenSignIn(res.headers.location, who);
       continue;
     }
     const where = (res.headers.location || '').replace(BASE, '');
-    if ((res.status === 302 || res.status === 303) &&
+    if ((res.status === HttpStatus.FOUND || res
+      .status === HttpStatus.SEE_OTHER) &&
         /^(\/authn\/|\/wsfed)/.test(where)) {
       res = await request('GET', where);
       continue;
@@ -788,14 +795,14 @@ async function theWsfedRelyingPartyReceives(wreply, who) {
   }
   const fields = hiddenFieldsOf(res.body);
   check('the sign-in response is a form posting a wresult to the peer',
-        res.status === 200 && !!fields.wresult &&
+        res.status === HttpStatus.OK && !!fields.wresult &&
         formActionOf(res.body) === wreply,
         'status ' + res.status + ' ' + formActionOf(res.body));
   res = await request('POST', wreply, form(fields), FORM);
   const seen = await peerSaw(peerWsfed, 'wsfed', since);
   check('THE PEER ACCEPTED THE TOKEN: its signature verified against the ' +
         'federation metadata, for this realm, naming the person who signed ' +
-        'in, with wctx returned', res.status === 200 && !!seen &&
+        'in, with wctx returned', res.status === HttpStatus.OK && !!seen &&
         seen.ok === true && seen.signatureValid === true &&
         seen.audiences.indexOf(WSFED_REALM) >= 0 &&
         seen.subject !== '' && /^ctx-/.test(seen.wctx || ''),
@@ -825,7 +832,7 @@ async function main() {
     log.debug('Leaving main().');
     return;
   }
-  assert.strictEqual(reachable.status, 200,
+  assert.strictEqual(reachable.status, HttpStatus.OK,
     'GET /saml11 answered ' + reachable.status + ' at ' + BASE + '. This is a ' +
     'mock STS without the SAML 1.1 browser profiles on it — they landed in ' +
     'that repository on 2026-08-24, so the sts/ submodule is pinned before ' +
@@ -877,17 +884,19 @@ async function main() {
         /no request message/i.test(words.body), 'catalog ' + words.status);
   let res = await request('GET', '/saml11/sso');
   check('GET /saml11/sso with no parameters describes itself rather than 400ing',
-        res.status === 200 && /TARGET/.test(res.body), 'status ' + res.status);
+        res.status === HttpStatus.OK && /TARGET/.test(res.body), 'status ' + res
+          .status);
   res = await request('GET', '/saml11/responder');
   check('GET on the responder describes it rather than 405ing',
-        res.status === 200 && /AssertionArtifact/.test(res.body), 'status ' + res.status);
+        res.status === HttpStatus.OK && /AssertionArtifact/.test(res.body),
+          'status ' + res.status);
   check('the responder page says nothing authenticates a caller',
         /Nothing authenticates a caller/i.test(res.body));
 
   // -------------------------------------------------------------------------
   heading('the metadata');
   res = await request('GET', '/saml11/metadata');
-  check('it answers 200', res.status === 200, 'status ' + res.status);
+  check('it answers 200', res.status === HttpStatus.OK, 'status ' + res.status);
   check('its content type is application/samlmetadata+xml',
         /samlmetadata/.test(res.headers['content-type'] || ''),
         res.headers['content-type']);
@@ -900,7 +909,7 @@ async function main() {
   // ONE ISSUER PER REALM (iya-sts #523): the providerID is the realm's OAuth
   // issuer, the `issuer` its authorization server metadata publishes.
   const asMeta = await request('GET', '/.well-known/oauth-authorization-server');
-  const oauthIssuer = asMeta.status === 200
+  const oauthIssuer = asMeta.status === HttpStatus.OK
     ? String(JSON.parse(asMeta.body).issuer || '') : '';
   check('the providerID is the realm\'s OAuth issuer (#523)',
         !!oauthIssuer && unscopedEntityId === oauthIssuer,
@@ -955,9 +964,9 @@ async function main() {
     return m ? decodeURIComponent(m[1]) : null;
   };
   res = await request('GET', '/saml11/metadata/' + encodeURIComponent(RP));
-  if (productHere && res.status === 404) {
+  if (productHere && res.status === HttpStatus.NOT_FOUND) {
     check('product: an unregistered relying party gets no metadata document (404)',
-          res.status === 404, 'status ' + res.status);
+          res.status === HttpStatus.NOT_FOUND, 'status ' + res.status);
   } else {
     doc = parse(res.body);
     scopedEntityId = doc.documentElement.getAttribute('entityID');
@@ -973,9 +982,11 @@ async function main() {
   res = await request('GET', '/saml11/metadata/' + encodeURIComponent('urn:test:never:seen'));
   if (productHere) {
     check('product: no document for an identifier nobody registered (404; 200 before #112)',
-          res.status === 404 || res.status === 200, 'status ' + res.status);
+          res.status === HttpStatus.NOT_FOUND || res.status === HttpStatus.OK,
+            'status ' + res.status);
   } else {
-    check('a document is minted for an identifier nobody registered', res.status === 200,
+    check('a document is minted for an identifier nobody registered', res
+      .status === HttpStatus.OK,
           'status ' + res.status);
   }
 
@@ -1088,7 +1099,7 @@ async function main() {
                   { sp: metadataRp, document: metadataDocument });
   const metadataUpload = JSON.parse(res.body);
   check('SAML 1.1-only metadata upload is consumed',
-        res.status === 200 && metadataUpload.ok,
+        res.status === HttpStatus.OK && metadataUpload.ok,
         'status ' + res.status + ' ' +
         JSON.stringify(metadataUpload.errors || metadataUpload.message));
   check('its ACS and signing certificate are registered',
@@ -1104,7 +1115,7 @@ async function main() {
   const metadataArtifact = decodeURIComponent(
     (/[?&]SAMLart=([^&]+)/.exec(metadataLocation) || [])[1] || '');
   check('the registered artifact binding selects Browser/Artifact',
-        metadataFlow.status === 303 && !!metadataArtifact,
+        metadataFlow.status === HttpStatus.SEE_OTHER && !!metadataArtifact,
         'status ' + metadataFlow.status + ' ' + metadataLocation);
   if (metadataArtifact) {
     const metadataRequestId = '_metadata' + Date.now();
@@ -1113,7 +1124,7 @@ async function main() {
                   '</samlp:AssertionArtifact>', metadataRequestId), XML);
     const metadataAssertion = byLocal(parse(metadataResolve.body), 'Assertion');
     check('the metadata-registered signing key resolves the artifact',
-          metadataResolve.status === 200 &&
+          metadataResolve.status === HttpStatus.OK &&
           statusOf(parse(metadataResolve.body)) === 'samlp:Success' &&
           !!metadataAssertion,
           'status ' + metadataResolve.status + ' ' +
@@ -1149,7 +1160,7 @@ async function main() {
       .replace(metadataAcs, postAcs) });
   const postUpload = JSON.parse(res.body);
   check('SAML 1.1 metadata naming a browser-post endpoint is consumed',
-        res.status === 200 && postUpload.ok &&
+        res.status === HttpStatus.OK && postUpload.ok &&
         urls.holds(postUpload.assertionConsumerServices, postAcs),
         'status ' + res.status + ' ' + JSON.stringify(postUpload));
   const postTarget = 'https://rp-' + runStamp() +
@@ -1164,7 +1175,8 @@ async function main() {
     check('the Shibboleth 1.3 form with ' + when + ' ends ' +
           'on the Browser/POST page the consumed binding selects, posting ' +
           'to the shire with the lower-case target as TARGET',
-          postFlow.status === 200 && formActionOf(postFlow.body) === postAcs &&
+          postFlow.status === HttpStatus.OK && formActionOf(postFlow
+            .body) === postAcs &&
           !!posted.SAMLResponse && posted.TARGET === postTarget,
           'status ' + postFlow.status + ' ' + formActionOf(postFlow.body) +
           ' ' + JSON.stringify(Object.keys(posted)));
@@ -1182,9 +1194,9 @@ async function main() {
   if (!scopedEntityId) {
     // Product (#112): the scoped document exists now that `RP` is registered.
     res = await request('GET', '/saml11/metadata/' + encodeURIComponent(RP));
-    scopedEntityId = res.status === 200
+    scopedEntityId = res.status === HttpStatus.OK
       ? parse(res.body).documentElement.getAttribute('entityID') : null;
-    slug = res.status === 200 ? slugIn(res.body) : null;
+    slug = res.status === HttpStatus.OK ? slugIn(res.body) : null;
     check('product: the registered relying party gets its scoped document, ' +
           'under the realm\'s one providerID (#523)',
           !!scopedEntityId && scopedEntityId === unscopedEntityId && !!slug,
@@ -1192,7 +1204,8 @@ async function main() {
   }
   res = await signIn({ providerId: RP, shire: acs, TARGET: target }, USER_POST);
   check('the flow ends on the auto-post page',
-        res.status === 200 && /saml11-form/.test(res.body), 'status ' + res.status);
+        res.status === HttpStatus.OK && /saml11-form/.test(res.body),
+          'status ' + res.status);
   const csp = res.headers['content-security-policy'] || '';
   const scriptSrc = (/script-src ([^;]*)/.exec(csp) || [])[1] || '';
   // The exception is exactly as wide as the scripts the page drew and no
@@ -1337,7 +1350,7 @@ async function main() {
   res = await signIn({ providerId: RP, shire: artifactAcs, TARGET: target },
                      USER_ARTIFACT);
   check('the artifact profile answers with a redirect, not a form',
-        res.status === 303, 'status ' + res.status);
+        res.status === HttpStatus.SEE_OTHER, 'status ' + res.status);
   const location = res.headers.location || '';
   check('the redirect carries SAMLart', /[?&]SAMLart=/.test(location));
   check('the redirect carries TARGET', /[?&]TARGET=/.test(location));
@@ -1362,7 +1375,8 @@ async function main() {
   // it — as the unscoped one would; one entity, one SourceID.
   const scopedResponder = '/saml11/responder/' + encodeURIComponent(slug);
   res = await request('POST', scopedResponder, resolveBody, XML);
-  check('the responder answers 200', res.status === 200, 'status ' + res.status);
+  check('the responder answers 200', res.status === HttpStatus.OK, 'status ' +
+        res.status);
   check('the answer is a SOAP envelope', /soap:Envelope/i.test(res.body));
   doc = parse(res.body);
   check('the resolved status is samlp:Success', statusOf(doc) === 'samlp:Success', statusOf(doc));
@@ -1495,7 +1509,8 @@ async function main() {
   // collapsing the two makes a client throw a transport error where it should be
   // reading a status code.
   check('a body that is not XML is a SAML status and still HTTP 200',
-        res.status === 200 && statusOf(doc) === 'samlp:Requester', 'status ' + res.status);
+        res.status === HttpStatus.OK && statusOf(doc) === 'samlp:Requester',
+          'status ' + res.status);
   res = await request('POST', '/saml11/responder',
                       soap('<samlp:ArtifactResolve xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"/>'),
                       XML);
@@ -1578,7 +1593,7 @@ async function main() {
     ? byLocal(parse(ignored), 'NameIdentifier').getAttribute('Format') : '';
   check('`profile` and `format` parameters are ignored: Browser/POST, as ' +
         'the shire is registered, in the entry\'s format',
-        res.status === 200 && !!ignored &&
+        res.status === HttpStatus.OK && !!ignored &&
         ignoredFormat === 'urn:oasis:names:tc:SAML:1.1:nameid-format:' +
                           'X509SubjectName',
         'status ' + res.status + ' ' + ignoredFormat);
@@ -1592,7 +1607,7 @@ async function main() {
   let added = false;
   res = await api('/admin-api/saml-attributes/add',
                   { set: 'saml11', name: 'dept', value: 'engineering' });
-  added = res.status === 200;
+  added = res.status === HttpStatus.OK;
   check('a custom SAML 1.1 attribute can be configured', added, res.body.slice(0, 120));
   if (added) {
     cookie = '';
@@ -1632,7 +1647,7 @@ async function main() {
                                                      TARGET: target }));
   const second = samlResponseIn(res.body);
   check('a second flow in the same session never sees the sign-in screen',
-        res.status === 200 && !!second, 'status ' + res.status);
+        res.status === HttpStatus.OK && !!second, 'status ' + res.status);
   check('and it is the same person',
         !!second && (byLocal(parse(second), 'NameIdentifier').textContent || '').trim() === 'heidi');
   check('the session cookie was not replaced', cookie === before);
@@ -1649,12 +1664,13 @@ async function main() {
   // Product mode refuses it as an address nobody registered, before it asks
   // whether it is absolute; either sentence is a refusal of the same request.
   check('a relative assertion consumer URL is refused',
-        res.status === 400 && (/absolute/i.test(res.body) ||
+        res.status === HttpStatus.BAD_REQUEST && (/absolute/i.test(res.body) ||
                                (PRODUCT && /regist/i.test(res.body))),
         'status ' + res.status + ' ' + res.body.slice(0, 160));
   res = await request('GET', '/saml11/sso?' + form({ fid: 'no-such-flow-id' }));
   check('a held flow that has expired says so rather than starting a new one',
-        res.status === 400 && /expired/i.test(res.body), 'status ' + res.status);
+        res.status === HttpStatus.BAD_REQUEST && /expired/i.test(res.body),
+          'status ' + res.status);
 
   // -------------------------------------------------------------------------
   heading('the guess this service makes out loud');
@@ -1672,7 +1688,8 @@ async function main() {
     // 403 since #496: a relying party nobody registered — and none named
     // is none registered — is refused before its address is read.
     check('a flow naming no relying party is REFUSED in product mode',
-          res.status === 403 && /not registered/.test(res.body) &&
+          res.status === HttpStatus.FORBIDDEN && /not registered/.test(res
+            .body) &&
           !samlResponseIn(res.body),
           'status ' + res.status + ' ' + res.body.slice(0, 160));
   } else {
@@ -1739,7 +1756,7 @@ async function main() {
   // Against a product-mode sts from before #181 the write still takes, so
   // both outcomes are accepted there; development asserts the old behaviour.
   let wrote = await setSetting('saml11.signAssertion', false);
-  let refused = wrote.status !== 200 ||
+  let refused = wrote.status !== HttpStatus.OK ||
                 /refus|development only|STS-CORE-0103/i.test(wrote.body || '');
   cookie = '';
   res = await resume('/saml11/sso?' +
@@ -1758,7 +1775,7 @@ async function main() {
   await setSetting('saml11.signAssertion', true);
 
   wrote = await setSetting('saml11.signResponse', false);
-  refused = wrote.status !== 200 ||
+  refused = wrote.status !== HttpStatus.OK ||
             /refus|development only|STS-CORE-0103/i.test(wrote.body || '');
   cookie = '';
   res = await resume('/saml11/sso?' +
@@ -1787,7 +1804,7 @@ async function main() {
   // that has to be run first.
   res = await resume('/saml11/sso?' + form({ providerId: RP, shire: unboundAcs,
                                              TARGET: target }), 'lana');
-  const wentByArtifact = res.status === 303 && /[?&]SAMLart=/.test(res.headers.location || '');
+  const wentByArtifact = res.status === HttpStatus.SEE_OTHER && /[?&]SAMLart=/.test(res.headers.location || '');
   check('saml11.defaultProfile decides the profile for a shire with no ' +
         'registered binding',
         wentByArtifact, 'status ' + res.status);
@@ -1805,7 +1822,7 @@ async function main() {
                                                      TARGET: target }));
   check('the shire\'s registered binding (browser-post) wins over ' +
         'saml11.defaultProfile=artifact',
-        res.status === 200 && !!samlResponseIn(res.body),
+        res.status === HttpStatus.OK && !!samlResponseIn(res.body),
         'status ' + res.status);
   await setSetting('saml11.defaultProfile', 'post');
 
@@ -1819,7 +1836,8 @@ async function main() {
   // before its return address is read), so it is refused there.
   check(PRODUCT ? 'autocreateApplications=false: an unregistered relying party is REFUSED'
                 : 'autocreateApplications=false still ANSWERS the flow',
-        PRODUCT ? (res.status === 403 && !samlResponseIn(res.body))
+        PRODUCT ? (res.status === HttpStatus.FORBIDDEN && !samlResponseIn(res
+          .body))
                 : !!samlResponseIn(res.body),
         'status ' + res.status);
   res = await request('GET', '/admin-api/saml11?rp=' + encodeURIComponent(unregistered));
@@ -1850,18 +1868,20 @@ async function main() {
   res = await request('GET', '/wsfed?' + form({ wa: 'wsignin1.0',
                                                 wtrealm: WSFED_REALM,
                                                 wreply: wreply }));
-  check('WS-Federation still answers', res.status === 200 || res.status === 303,
+  check('WS-Federation still answers', res.status === HttpStatus.OK || res
+    .status === HttpStatus.SEE_OTHER,
         'status ' + res.status);
   await theWsfedRelyingPartyReceives(wreply, 'judy');
   res = await request('GET', '/saml2/metadata');
-  check('the SAML 2.0 profile still publishes its metadata', res.status === 200,
+  check('the SAML 2.0 profile still publishes its metadata', res
+    .status === HttpStatus.OK,
         'status ' + res.status);
   // The drift checks the mock's own sts-metadata test enforces — it drove that
   // page from this suite until 2026-08-28 and drives it from the submodule's
   // now. Even with no such test here, a 200 with the group on it says the
   // endpoints were described rather than silently added.
   res = await request('GET', '/admin-api/sts-metadata');
-  if (res.status === 200) {
+  if (res.status === HttpStatus.OK) {
     check('every /saml11 route is described on /admin/sts-metadata',
           res.body.indexOf('/saml11/sso') >= 0 && res.body.indexOf('/saml11/responder') >= 0);
   }

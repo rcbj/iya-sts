@@ -48,6 +48,7 @@
 const assert = require("assert");
 const wire = require("./passkey_wire_kit.js");
 const portalSignin = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -109,7 +110,7 @@ async function register(held) {
   log.debug("Entering register().");
   const before = await K.codeCount(held.realm, "STS-AUTHN-0312");
   const e = await K.enrol(held.portal, K.authenticator({ synced: true }));
-  if (e.pending && !(e.done && e.done.status === 200)) {
+  if (e.pending && !(e.done && e.done.status === HttpStatus.OK)) {
     await held.portal.api("POST", "/account-api/keys", { action: "cancel" });
   }
   const recorded = await K.newCodes(held.realm, "STS-AUTHN-0312", before);
@@ -127,7 +128,7 @@ async function removeRule(realm, suffix) {
   assert.ok(row, "no rule " + suffix + " in " + view.raw.slice(0, 300));
   const r = await K.call(realm, "POST", "/xacml/remove",
                          { policy: POLICY, path: row.path });
-  assert.strictEqual(r.status, 200, "remove " + suffix + ": " +
+  assert.strictEqual(r.status, HttpStatus.OK, "remove " + suffix + ": " +
                      r.raw.slice(0, 300));
   log.debug("Leaving removeRule().");
 }
@@ -154,7 +155,7 @@ async function test() {
   const fromTemplate = await signIn(mine);
   check("2. an operator's role-issuance document from the built-in " +
         "template decides the same", function () {
-    assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+    assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
     assert.notStrictEqual(fromTemplate.r.next, "redirect",
                           K.said(fromTemplate.r).slice(0, 300));
     assert.ok(fromTemplate.recorded > 0, "no STS-AUTHN-0313 row");
@@ -170,7 +171,8 @@ async function test() {
   const stillRegistering = await register(mine);
   check("3. its registration rule is untouched: a synced passkey is still " +
         "refused at registration (STS-AUTHN-0312)", function () {
-    assert.ok(stillRegistering.done && stillRegistering.done.status >= 400,
+    assert.ok(stillRegistering.done && stillRegistering.done
+      .status >= HttpStatus.BAD_REQUEST,
               JSON.stringify(stillRegistering.done &&
                              stillRegistering.done.json).slice(0, 300));
     assert.ok(stillRegistering.recorded > 0, "no STS-AUTHN-0312 row");
@@ -193,13 +195,14 @@ async function test() {
   check("5. a document that decides no passkey leaves the built-in rule " +
         "deciding: refused at sign-in (STS-AUTHN-0313) and at registration " +
         "(STS-AUTHN-0312)", function () {
-    assert.strictEqual(deleted.status, 200, deleted.raw.slice(0, 300));
-    assert.strictEqual(quiet.status, 200, quiet.raw.slice(0, 300));
+    assert.strictEqual(deleted.status, HttpStatus.OK, deleted.raw.slice(0,
+      300));
+    assert.strictEqual(quiet.status, HttpStatus.OK, quiet.raw.slice(0, 300));
     assert.notStrictEqual(fallsBack.r.next, "redirect",
                           K.said(fallsBack.r).slice(0, 300));
     assert.ok(fallsBack.recorded > 0, "no STS-AUTHN-0313 row");
     assert.ok(fallsBackRegistering.done &&
-              fallsBackRegistering.done.status >= 400,
+              fallsBackRegistering.done.status >= HttpStatus.BAD_REQUEST,
               JSON.stringify(fallsBackRegistering.done &&
                              fallsBackRegistering.done.json).slice(0, 300));
     assert.ok(fallsBackRegistering.recorded > 0, "no STS-AUTHN-0312 row");

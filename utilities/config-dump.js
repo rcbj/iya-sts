@@ -21,6 +21,7 @@
 const fs = require('fs');
 const http = require('http');
 const https = require('https');
+const HttpStatus = require('../common/http_status');
 
 const log = {
   debug: function (message) {
@@ -149,7 +150,7 @@ async function getToken(base, opts, secret, tls) {
                authorization: 'Basic ' + basic,
                'content-length': Buffer.byteLength(body) }
   }, tls));
-  if (answer.status !== 200) {
+  if (answer.status !== HttpStatus.OK) {
     log.debug("Leaving getToken(). Refused.");
     throw new Error('the token endpoint answered ' + answer.status + ': ' +
                     answer.body.slice(0, 300));
@@ -198,7 +199,7 @@ async function main(argv) {
   const answer = await request(base + '/admin-api/config-dump', Object.assign({
     method: 'GET', headers: { authorization: 'Bearer ' + token }
   }, tls));
-  if (answer.status !== 200) {
+  if (answer.status !== HttpStatus.OK) {
     console.error('The service answered ' + answer.status + ': ' +
                   answer.body.slice(0, 300));
     log.debug("Leaving main(). Refused.");

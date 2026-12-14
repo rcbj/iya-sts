@@ -41,6 +41,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'reserved_password_refusal',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -139,10 +140,10 @@ function childMain() {
         'application/soap+xml');
     };
     const issued = function (r) {
-      return r.status === 200 && !/Fault/.test(String(r.body));
+      return r.status === HttpStatus.OK && !/Fault/.test(String(r.body));
     };
     const faulted = function (r) {
-      return r.status >= 400 && /Fault/.test(String(r.body));
+      return r.status >= HttpStatus.BAD_REQUEST && /Fault/.test(String(r.body));
     };
     const brief = function (r) {
       return r.status + ' ' + (r.errorCode || '') + ' ' +

@@ -441,6 +441,7 @@ import ErrorPage = require('../common/error_page');
 import RegisteredTargets = require('../common/registered_targets');
 // Identity-provider-initiated sign-in's launch record (#426, #713).
 import LaunchLinks = require('../common/launch_links');
+import HttpStatus = require('../common/http_status');
 
 // A loose JSON-shaped object: the tokens, records, requests and results this
 // file builds and passes on. Their shapes are the libraries' own, and those
@@ -2412,7 +2413,8 @@ class OAuth2Server {
                                  access_token_signing_alg:
                                    this.accessTokenAlg(req) },
                                fapi.state());
-    res.status(200).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+                                                           'no-store')
        .send(JSON.stringify(view, null, 2));
     log.debug("Leaving OAuth2Server.fapiReport(). " +
               (view.profile || 'no profile'));
@@ -2886,7 +2888,7 @@ class OAuth2Server {
     if (typeof resource !== 'string' || !resource) {
       errorCodes.mark(res, 'STS-OAUTH-0592');
       log.debug("Leaving the WebFinger endpoint. No single resource.");
-      res.status(400).type('text/plain')
+      res.status(HttpStatus.BAD_REQUEST).type('text/plain')
         .send('RFC 7033 section 4.2: the query must carry the resource ' +
               'parameter exactly once.');
       return;
@@ -2895,7 +2897,7 @@ class OAuth2Server {
     if (target.malformed) {
       errorCodes.mark(res, 'STS-OAUTH-0592');
       log.debug("Leaving the WebFinger endpoint. Malformed.");
-      res.status(400).type('text/plain')
+      res.status(HttpStatus.BAD_REQUEST).type('text/plain')
         .send('The resource is not an acct: URI, an e-mail address, an ' +
               'https URL or a host (OpenID Connect Discovery section 2.1).');
       return;
@@ -2903,7 +2905,7 @@ class OAuth2Server {
     if (!target.realm) {
       errorCodes.mark(res, 'STS-OAUTH-0593');
       log.debug("Leaving the WebFinger endpoint. Unknown.");
-      res.status(404).type('text/plain')
+      res.status(HttpStatus.NOT_FOUND).type('text/plain')
         .send('This service holds no information about that resource ' +
               '(RFC 7033 section 4.2).');
       return;
@@ -2916,7 +2918,7 @@ class OAuth2Server {
     });
     const links = (!rels.length || rels.indexOf(WEBFINGER_ISSUER_REL) >= 0)
       ? [{ rel: WEBFINGER_ISSUER_REL, href: issuer }] : [];
-    res.status(200).type('application/jrd+json')
+    res.status(HttpStatus.OK).type('application/jrd+json')
       .send(JSON.stringify({ subject: resource, links: links }, null, 2));
     log.debug("Leaving the WebFinger endpoint. " + issuer);
   }
@@ -3245,14 +3247,14 @@ class OAuth2Server {
     const loc = helpers.pinnedPublicUrl(String(req.path || '/'));
     if (!loc) {
       errorCodes.mark(res, 'STS-TLS-0091');
-      res.status(500).type('text/plain')
+      res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('text/plain')
          .set('Cache-Control', 'no-store')
          .set('Referrer-Policy', 'no-referrer')
          .send('This name does not publish discovery.');
       log.debug("Leaving OAuth2Server.redirectDirectDiscovery(). No pin.");
       return true;
     }
-    res.status(303)
+    res.status(HttpStatus.SEE_OTHER)
        .set('Location', loc)
        .set('Cache-Control', 'no-store')
        .set('Referrer-Policy', 'no-referrer')
@@ -3275,7 +3277,7 @@ class OAuth2Server {
     const signed = await self.signedMetadataAsync(meta);
     if (signed) meta.signed_metadata = signed;
     self.holdToModel('authorization-server-metadata', meta);
-    res.status(200)
+    res.status(HttpStatus.OK)
        .type('application/json')
        .set('Cache-Control', 'no-store')
        .send(JSON.stringify(meta, null, 2));
@@ -3654,7 +3656,8 @@ class OAuth2Server {
     const signed = await self.signedMetadataAsync(meta);
     if (signed) meta.signed_metadata = signed;
     self.holdToModel('openid-provider-metadata', meta);
-    res.status(200).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+                                                           'no-store')
        .send(JSON.stringify(meta, null, 2));
     log.debug("Leaving OAuth2Server.sendOidcMetadata().");
   }
@@ -3680,7 +3683,7 @@ class OAuth2Server {
       log.error(errorCodes.tag('STS-OAUTH-0184') +
                 'could not publish the JWKS: ' + e.message);
       errorCodes.mark(res, 'STS-OAUTH-0184');
-      res.status(500).type('application/json')
+      res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('application/json')
         .send(JSON.stringify({ error:
           require('../common/mode').hidesFailureDetail()
             ? 'server_error' : e.message }));
@@ -3697,7 +3700,7 @@ class OAuth2Server {
     try {
       const pub = stsCrypto.rsaPublicJwkOf(STS.certPem);
 
-      res.status(200)
+      res.status(HttpStatus.OK)
          .type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify({
@@ -3847,7 +3850,7 @@ class OAuth2Server {
       log.error(errorCodes.tag('STS-OAUTH-0184') +
                 'could not publish the JWKS: ' + e.message);
       errorCodes.mark(res, 'STS-OAUTH-0184');
-      res.status(500)
+      res.status(HttpStatus.INTERNAL_SERVER_ERROR)
          .type('application/json')
          .send(JSON.stringify({ error:
            require('../common/mode').hidesFailureDetail()
@@ -6290,7 +6293,8 @@ class OAuth2Server {
                 " a detail of " + fgaRefused.type + ".");
       throw new AccessTokenRefused(log, errorCodes.mark({
         error: denied ? 'invalid_authorization_details' : 'server_error',
-        status: denied ? 400 : 500,
+        status: denied ? HttpStatus.BAD_REQUEST :
+          HttpStatus.INTERNAL_SERVER_ERROR,
         description: fgaRefused.description },
         String(errorCodes.codeOf(fgaRefused) || 'STS-FGA-0015')));
     }
@@ -10165,7 +10169,8 @@ class OAuth2Server {
                '" used none of them; sent to sign in again.');
       log.debug("Leaving OAuth2Server.issueAuthorizationResponse(). A " +
                 "re-prompt for an allowed sign-in mechanism.");
-      return res.redirect(302, this.deps.authn.beginAuthentication({
+      return res.redirect(HttpStatus.FOUND, this.deps.authn
+        .beginAuthentication({
         returnTo: self.asPathOf(req) + '/oauth2/authorize?' +
                   self.authorizationReturnQuery(req, query),
         hint: String(user.username || ''),
@@ -10193,7 +10198,8 @@ class OAuth2Server {
                String(user.username || '') + '"; sent to re-authenticate.');
       log.debug("Leaving OAuth2Server.issueAuthorizationResponse(). A " +
                 "step-up on risk.");
-      return res.redirect(302, this.deps.authn.beginAuthentication({
+      return res.redirect(HttpStatus.FOUND, this.deps.authn
+        .beginAuthentication({
         returnTo: self.asPathOf(req) + '/oauth2/authorize?' +
                   self.authorizationReturnQuery(req, query),
         hint: String(user.username || ''),
@@ -10736,7 +10742,7 @@ class OAuth2Server {
     }
     // The response is IN this page, so it must not be stored anywhere — which
     // is the whole reason the caller asked for form_post.
-    res.status(200).type('text/html').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('text/html').set('Cache-Control', 'no-store')
        .send(html);
     log.debug("Leaving OAuth2Server.formPostResponse().");
   }
@@ -11035,7 +11041,7 @@ class OAuth2Server {
     ErrorPage.send(res, {
       t: t,
       chooser: ErrorPage.chooser(t, req),
-      status: 400,
+      status: HttpStatus.BAD_REQUEST,
       title: t.text('oauthPages.authorizeError.title'),
       error: info.error,
       message: this.refusalMessage(t, errorCodes.codeOf(res), info.error, q,
@@ -11114,7 +11120,8 @@ class OAuth2Server {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.sessionManagementOff().");
     // error-code: none — both callers mark STS-OAUTH-0601 first
-    res.status(404).type('text/plain').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.NOT_FOUND).type('text/plain').set('Cache-Control',
+      'no-store')
        .send('OpenID Connect Session Management is off in this realm ' +
              '(oauth2.sessionManagement), so there is no OP iframe.');
     log.debug("Leaving OAuth2Server.sessionManagementOff().");
@@ -11247,11 +11254,11 @@ class OAuth2Server {
     // own wait (oauth2.errorPageAutoRedirectS) is dropped where this would
     // hold (`sendRedirectInterstitial()`).
     const target = redirectUri + sep + usp.toString();
-    if (RedirectNotice.redirect(res, 302, target)) {
+    if (RedirectNotice.redirect(res, HttpStatus.FOUND, target)) {
       log.debug("Leaving OAuth2Server.redirectBack(). Held.");
       return;
     }
-    res.redirect(302, target);
+    res.redirect(HttpStatus.FOUND, target);
     log.debug("Leaving OAuth2Server.redirectBack().");
   }
 
@@ -11320,10 +11327,10 @@ class OAuth2Server {
                                 { response: target.response });
           return;
         }
-        if (RedirectNotice.redirect(res, 302, target.url)) {
+        if (RedirectNotice.redirect(res, HttpStatus.FOUND, target.url)) {
           return;
         }
-        res.redirect(302, target.url);
+        res.redirect(HttpStatus.FOUND, target.url);
       }).catch(function (e: Json): void {
         log.error(errorCodes.tag(errorCodes.codeOf(e) || 'STS-OAUTH-0588') +
                   'oauth2: a JARM response could not be made: ' +
@@ -11725,7 +11732,8 @@ class OAuth2Server {
     const refuse = function (code, error, description, pageText?) {
       log.debug("Entering refuse(). " + code);
       log.debug("Leaving refuse().");
-      return { ok: false, redirect: false, status: 400, error: error,
+      return { ok: false, redirect: false, status: HttpStatus.BAD_REQUEST,
+        error: error,
                description: description, code: code, pageText: pageText };
     };
     // A REFUSAL ABOUT THE redirect_uri ITSELF is one a person's browser
@@ -13453,7 +13461,7 @@ class OAuth2Server {
                   decision.outstanding.length +
                   " scope(s) need consent first" +
                   (detailsOutstanding ? ", and authorization_details." : "."));
-        return res.redirect(302, consentScreen.beginConsent({
+        return res.redirect(HttpStatus.FOUND, consentScreen.beginConsent({
           returnTo: consentReturnTo,
           // THE TYPED NAME AND NOT THE CLAIMS OBJECT. `session.user` is what
           // `helpers.userFor()` built — `sub`, `email`, `name` and the rest —
@@ -13617,7 +13625,7 @@ class OAuth2Server {
                      note: issuerStates.has(String(q.issuer_state))
                        ? 'from a Credential Offer this issuer made' : '' });
     }
-    res.redirect(302, authn.beginAuthentication({
+    res.redirect(HttpStatus.FOUND, authn.beginAuthentication({
       returnTo: returnTo, details: details,
       // The login_hint, or the person a verified id_token_hint names where
       // that subject is one this directory can name (#118).
@@ -13925,7 +13933,7 @@ class OAuth2Server {
       if (type !== 'application/x-www-form-urlencoded') {
         errorCodes.mark(res, 'STS-OAUTH-0604');
         log.debug("Leaving the logout endpoint. A POST that is not a form.");
-        return self.logoutRefusal(req, res, { status: 400,
+        return self.logoutRefusal(req, res, { status: HttpStatus.BAD_REQUEST,
           title: 'unreadableTitle', message: 'notForm',
           params: { type: type || '(none)' } });
       }
@@ -13945,7 +13953,7 @@ class OAuth2Server {
       log.debug("Leaving the logout endpoint. The request is malformed: " +
                 asked.code + " on \"" + asked.field + "\".");
       errorCodes.mark(res, 'STS-OAUTH-0171');
-      return self.logoutRefusal(req, res, { status: 400,
+      return self.logoutRefusal(req, res, { status: HttpStatus.BAD_REQUEST,
         title: 'unreadableTitle', message: 'malformed',
         detail: asked.detail });
     }
@@ -13954,7 +13962,8 @@ class OAuth2Server {
                 'failed: ' + ((e && e.stack) || e));
       if (!res.headersSent) {
         errorCodes.mark(res, 'STS-OAUTH-0605');
-        self.logoutRefusal(req, res, { status: 500, title: 'failedTitle',
+        self.logoutRefusal(req, res, { status: HttpStatus.INTERNAL_SERVER_ERROR,
+                           title: 'failedTitle',
           message: 'failed', after: 'mayNotHaveFinished',
           q: req.query, detail: require('../common/mode').hidesFailureDetail()
             ? '' : String((e && e.message) || e) });
@@ -14003,7 +14012,7 @@ class OAuth2Server {
             ', and the client_id it names was not verified, so this ' +
             'service did not treat it as an application.';
         }
-        return self.logoutRefusal(req, res, { status: 400,
+        return self.logoutRefusal(req, res, { status: HttpStatus.BAD_REQUEST,
           title: 'refusedTitle', message: 'hint.' + reason,
           params: params, background: 'hintBackground',
           clientId: requestedClient,
@@ -14297,7 +14306,7 @@ class OAuth2Server {
                  { who: String(one.username) }) + '</button></form>';
       }).join('');
       log.debug("Leaving OAuth2Server.logoutConfirmPage(). Which account.");
-      return this.logoutAnswer(res, 200,
+      return this.logoutAnswer(res, HttpStatus.OK,
         t.text('oauthPages.logout.confirmTitle'),
         (refused || '') + '<p>' + (app
           ? t.html('oauthPages.logout.askWhichApp',
@@ -14316,7 +14325,8 @@ class OAuth2Server {
       : (who ? t.html('oauthPages.logout.askWho', params)
              : t.html('oauthPages.logout.ask'));
     log.debug("Leaving OAuth2Server.logoutConfirmPage().");
-    return this.logoutAnswer(res, 200, t.text('oauthPages.logout.confirmTitle'),
+    return this.logoutAnswer(res, HttpStatus.OK, t
+      .text('oauthPages.logout.confirmTitle'),
       (refused || '') + '<p>' + ask + '</p>' +
       '<form method="post" action="logout">' + carried +
       '<input type="hidden" name="confirm_for" value="' +
@@ -14426,7 +14436,7 @@ class OAuth2Server {
         : '';
       res.set('Content-Security-Policy',
               frontchannel.contentSecurityPolicyFor(notifications));
-      res.status(200)
+      res.status(HttpStatus.OK)
          .type('text/html')
          .set('Cache-Control', 'no-store')
          .send(self.logoutPage(inner, refresh, t, t.text(titleKey)));
@@ -14442,12 +14452,12 @@ class OAuth2Server {
     // is the return RP-Initiated Logout requires. The front-channel
     // page above already waits for its own control.
     if (returnTo) {
-      if (RedirectNotice.redirect(res, 302, returnTo)) {
+      if (RedirectNotice.redirect(res, HttpStatus.FOUND, returnTo)) {
         log.debug("Leaving OAuth2Server.logoutFinish(). Held.");
         return;
       }
       log.debug("Leaving OAuth2Server.logoutFinish(). Returning.");
-      return res.redirect(302, returnTo);
+      return res.redirect(HttpStatus.FOUND, returnTo);
     }
     log.debug("Leaving OAuth2Server.logoutFinish().");
     return self.logoutAnswer(res, 200, t.text(titleKey),
@@ -14925,7 +14935,7 @@ class OAuth2Server {
       return signJwtAsAsync(payload, alg, registered.client_secret,
                             { certificateHeader: 'userinfo' });
     }).then(function (signed: Json) {
-      res.status(200).type('application/jwt')
+      res.status(HttpStatus.OK).type('application/jwt')
          .set('Cache-Control', 'no-store').send(signed);
       log.debug("Leaving OAuth2Server.groupsResponse(). " +
                 (values ? values.length : 0) + " group(s).");
@@ -15223,7 +15233,7 @@ class OAuth2Server {
       return self.protectUserinfo(body, registered, base, claims);
     });
     protection.then(function (protectedOut) {
-      res.status(200).type(protectedOut.contentType)
+      res.status(HttpStatus.OK).type(protectedOut.contentType)
          .set('Cache-Control', 'no-store').send(protectedOut.body);
       log.debug("Leaving OAuth2Server.userinfoResponse(). " +
                 Object.keys(body).length +
@@ -17195,7 +17205,8 @@ class OAuth2Server {
         res.set('WWW-Authenticate', self.basicChallenge());
       }
       errorCodes.mark(res, clientObservation.errorCode || 'STS-OAUTH-0192');
-      res.status(401).type('application/json').send(JSON.stringify({
+      res.status(HttpStatus.UNAUTHORIZED).type('application/json').send(JSON
+        .stringify({
         error: 'invalid_client',
         error_description: oauth21.sanitizeDescription('This service is in ' +
           'product mode, where an application that registered a ' +
@@ -17247,7 +17258,8 @@ class OAuth2Server {
                'to public client "' +
                String(client.client_id || '(unnamed)') + '".');
       errorCodes.mark(res, 'STS-OAUTH-0552');
-      res.status(400).type('application/json').send(JSON.stringify({
+      res.status(HttpStatus.BAD_REQUEST).type('application/json').send(JSON
+        .stringify({
         error: 'unauthorized_client',
         error_description: oauth21.sanitizeDescription('This client is ' +
           'PUBLIC (token_endpoint_auth_method="none"), and in product mode a ' +
@@ -17267,7 +17279,8 @@ class OAuth2Server {
     const respond = function (payload) {
       log.debug("Entering respond().");
       self.holdToModel('token-response', payload);
-      res.status(200).type('application/json').send(JSON.stringify(payload));
+      res.status(HttpStatus.OK).type('application/json').send(JSON
+        .stringify(payload));
       log.debug("Leaving the token endpoint. Issued: " +
                 Object.keys(payload).join(', '));
     };
@@ -20807,7 +20820,8 @@ class OAuth2Server {
     if (!clientAttestation.configured()) {
       log.debug("Leaving OAuth2Server.challengeEndpoint(). No attester.");
       errorCodes.mark(res, 'STS-OAUTH-0747');
-      return this.oauthError(res, 400, 'invalid_request', 'This ' +
+      return this.oauthError(res, HttpStatus.BAD_REQUEST, 'invalid_request',
+                             'This ' +
         'authorization server trusts no client attester ' +
         '(oauth2.clientAttestationTrustAnchors and ' +
         'oauth2.clientAttestationTrustedKeys are empty), so it has no ' +
@@ -20818,7 +20832,7 @@ class OAuth2Server {
     }
     const challenge = clientAttestation.issueChallenge();
     log.debug("Leaving OAuth2Server.challengeEndpoint().");
-    return res.status(200).type('application/json')
+    return res.status(HttpStatus.OK).type('application/json')
       .send(JSON.stringify({ attestation_challenge: challenge }));
   }
 
@@ -21526,7 +21540,8 @@ class OAuth2Server {
       fields: { oauthClientId: clientId,
                 appAuthorizationServer: self.profileOf(req) }
     });
-    res.status(201).type('application/json').send(JSON.stringify({
+    res.status(HttpStatus.CREATED).type('application/json').send(JSON
+      .stringify({
       request_uri: kept.requestUri,
       expires_in: kept.expiresIn
     }));
@@ -21991,7 +22006,7 @@ class OAuth2Server {
       } });
     if (umaAnswer !== undefined) {
       if (umaAnswer) {
-        res.status(200).type('application/json')
+        res.status(HttpStatus.OK).type('application/json')
            .send(JSON.stringify(umaAnswer));
       }
       log.debug("Leaving OAuth2Server.introspectRequest(). A UMA PAT.");
@@ -22015,12 +22030,14 @@ class OAuth2Server {
             // RFC 7662 section 2.3 answers as RFC 6749 section 5.2 does, and
             // a client_secret_basic caller needs the challenge to know what
             // to retry.
-            return { code: 'STS-OAUTH-0292', status: 401, challenge: true,
+            return { code: 'STS-OAUTH-0292', status: HttpStatus.UNAUTHORIZED,
+              challenge: true,
                      description: 'This realm is in product mode, where ' +
                        'introspection requires the caller to authenticate ' +
                        'as a client (RFC 7662 section 2.1) — and ' + why };
           }
-          return { code: 'STS-OAUTH-0291', status: 400, challenge: false,
+          return { code: 'STS-OAUTH-0291', status: HttpStatus.BAD_REQUEST,
+            challenge: false,
                    description: 'RFC 9701 section 5: a JWT introspection ' +
                      'response is addressed to the resource server that ' +
                      'asks for it, so the caller must authenticate as a ' +
@@ -22108,7 +22125,8 @@ class OAuth2Server {
       }
     }
     if (!wantsJwt) {
-      res.status(200).type('application/json').send(JSON.stringify(answer));
+      res.status(HttpStatus.OK).type('application/json').send(JSON
+        .stringify(answer));
       log.debug("Leaving OAuth2Server.introspectRequest(). JSON, active=" +
                 answer.active +
                 ".");
@@ -22161,7 +22179,7 @@ class OAuth2Server {
     }
     // A BUFFER, so express sends the media type exactly as section 5 names it
     // rather than appending a charset parameter to a type that has none.
-    res.status(200).set('Content-Type', out.contentType)
+    res.status(HttpStatus.OK).set('Content-Type', out.contentType)
        .send(Buffer.from(out.body, 'utf8'));
     log.debug("Leaving OAuth2Server.introspectRequest(). JWT for " +
               clientId + ", alg=" +
@@ -22289,7 +22307,8 @@ class OAuth2Server {
       allowPublic: true,
       lenient: false,
       refusal: function (observed: Json, why: string): Json {
-        return { code: 'STS-OAUTH-0691', status: 401, challenge: true,
+        return { code: 'STS-OAUTH-0691', status: HttpStatus.UNAUTHORIZED,
+          challenge: true,
                  description: 'RFC 8628 section 3.1: a confidential client ' +
                    'authenticates here as at the token endpoint — and ' +
                    why };
@@ -22356,7 +22375,7 @@ class OAuth2Server {
       parsedResources.resources);
     const verification = helpers.rebaseTo(base, 'portal') + '/portal/device';
     log.debug("Leaving OAuth2Server.deviceAuthorizationRequest().");
-    res.status(200).type('application/json').send(JSON.stringify({
+    res.status(HttpStatus.OK).type('application/json').send(JSON.stringify({
       device_code: made.deviceCode,
       user_code: made.userCode.slice(0, 4) + '-' + made.userCode.slice(4),
       verification_uri: verification,
@@ -22438,7 +22457,8 @@ class OAuth2Server {
       allowPublic: false,
       lenient: false,
       refusal: function (observed: Json, why: string): Json {
-        return { code: 'STS-OAUTH-0641', status: 401, challenge: true,
+        return { code: 'STS-OAUTH-0641', status: HttpStatus.UNAUTHORIZED,
+          challenge: true,
                  description: 'CIBA Core section 7.1: the client ' +
                    'authenticates to this endpoint as it does to the token ' +
                    'endpoint, in every mode — and ' + why };
@@ -22678,7 +22698,7 @@ class OAuth2Server {
     if (registered.mode !== 'push') {
       acknowledgement.interval = made.record.interval;
     }
-    res.status(200).type('application/json')
+    res.status(HttpStatus.OK).type('application/json')
        .send(JSON.stringify(acknowledgement));
     log.debug("Leaving OAuth2Server.backchannelAuthentication(). " +
               "Acknowledged.");
@@ -22975,7 +22995,7 @@ class OAuth2Server {
         refusal: function (observed: Json, why: string): Json {
           const unknown = observed.errorCode === 'STS-OAUTH-0193';
           return { code: unknown ? 'STS-OAUTH-0610' : 'STS-OAUTH-0609',
-                   status: 401, challenge: true,
+                   status: HttpStatus.UNAUTHORIZED, challenge: true,
                    description: 'RFC 7009 section 2.1: the revocation ' +
                      'endpoint validates the client before the token' +
                      (mode.opensRevocation() ? ', and a credential was ' +
@@ -23010,7 +23030,7 @@ class OAuth2Server {
       audit.record({ action: 'uma.pct.revoke', protocol: 'UMA 2.0',
                      actor: String(caller.clientId || ''),
                      summary: 'A UMA persisted claims token was revoked.' });
-      res.status(200).end();
+      res.status(HttpStatus.OK).end();
       log.debug("Leaving OAuth2Server.revokeRequest(). A PCT.");
       return undefined;
     }
@@ -23038,7 +23058,7 @@ class OAuth2Server {
         detail: 'the Native SSO device secret of device ' + device.id +
                 (done ? ' was revoked' : ' could not be revoked')
       });
-      res.status(200).end();
+      res.status(HttpStatus.OK).end();
       log.debug("Leaving OAuth2Server.revokeRequest(). A device secret.");
       return undefined;
     }
@@ -23067,7 +23087,7 @@ class OAuth2Server {
             'Too many attempts. Wait ' + limited.retryAfterS +
             ' seconds and try again.');
         }
-        res.status(200).end();
+        res.status(HttpStatus.OK).end();
         log.debug("Leaving OAuth2Server.revokeRequest(). An unknown " +
                   "handle; nothing to revoke.");
         return undefined;
@@ -23092,7 +23112,7 @@ class OAuth2Server {
       : (claims ? self.revocableKindOf(jws, claims, sealed) : null);
     if (!kind) {
       // SECTION 2.2: "invalid tokens do not cause an error response".
-      res.status(200).end();
+      res.status(HttpStatus.OK).end();
       log.debug("Leaving OAuth2Server.revokeRequest(). An invalid token; " +
                 "nothing to revoke.");
       return undefined;
@@ -23173,7 +23193,7 @@ class OAuth2Server {
               (owner || '(no client)') + '"; ' + revoked.length +
               ' jti(s) newly revoked'
     });
-    res.status(200).end();
+    res.status(HttpStatus.OK).end();
     log.debug("Leaving OAuth2Server.revokeRequest(). A " + kind + " token; " +
               revoked.length + " jti(s) newly revoked, " +
               stats.revokedCount() + " revoked so far.");
@@ -23893,7 +23913,8 @@ class OAuth2Server {
       return self.oauthError(res, 400, 'invalid_client_metadata',
                              'the client metadata could not be registered.');
     }
-    res.status(201).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.CREATED).type('application/json').set('Cache-Control',
+      'no-store')
        .send(JSON.stringify(record, null, 2));
     log.debug("Leaving the client registration endpoint. Registered " +
               clientId +
@@ -24098,7 +24119,7 @@ class OAuth2Server {
     });
     applications.updateRegistration(record.client_id, updated,
                                     { softwareStatement: resolved.statement });
-    res.status(200)
+    res.status(HttpStatus.OK)
        .type('application/json')
        .set('Cache-Control', 'no-store')
        .send(JSON.stringify(updated, null, 2));
@@ -24115,7 +24136,7 @@ class OAuth2Server {
       // registration access token (RFC 7592 section 2.1), which the POST that
       // minted them already sent with this header and these two did not until
       // 2026-09-13.
-      res.status(200)
+      res.status(HttpStatus.OK)
          .type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify(record, null, 2));
@@ -24151,7 +24172,7 @@ class OAuth2Server {
       // registration was withdrawn would be losing the fact rather than the
       // configuration.
       applications.forgetRegistration(record.client_id);
-      res.status(204).end();
+      res.status(HttpStatus.NO_CONTENT).end();
     });
     log.debug("Leaving the client delete endpoint.");
   }
@@ -24433,7 +24454,7 @@ class OAuth2Server {
               app.contentSecurityPolicy({ 'style-src': null,
                                                                      'img-src':
                                                                        null }));
-      res.status(200)
+      res.status(HttpStatus.OK)
          .type('application/javascript')
          .set('Cache-Control', 'no-store')
          .send(AUTOPOST_SCRIPT);
@@ -24481,7 +24502,8 @@ class OAuth2Server {
                 { 'script-src': sessionManagement.scriptHashFor(accounts),
                   'style-src': null }));
       res.removeHeader('X-Frame-Options');
-      res.status(200).type('text/html').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('text/html').set('Cache-Control',
+                                                      'no-store')
          .send(sessionManagement.iframePage(accounts));
       log.debug("Leaving the OP iframe.");
       return undefined;
@@ -24521,7 +24543,8 @@ class OAuth2Server {
     // report says the draft is a draft.
     app.get('/oauth2/oauth21', function (req, res) {
       log.debug("Entering the OAuth 2.1 mode report.");
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .send(JSON.stringify(oauth21.state(), null, 2));
       log.debug("Leaving the OAuth 2.1 mode report. enabled=" +
                 oauth21.enabled());
@@ -24534,7 +24557,8 @@ class OAuth2Server {
 
     app.get('/oauth2/rfc9700', function (req, res) {
       log.debug("Entering the RFC 9700 mode report.");
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .send(JSON.stringify(bcp.state(), null, 2));
       log.debug("Leaving the RFC 9700 mode report. enabled=" + bcp.enabled());
     });

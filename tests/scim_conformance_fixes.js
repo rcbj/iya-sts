@@ -47,6 +47,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'scim_conformance_fixes',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -177,14 +178,15 @@ function childMain() {
         userName: 'sc-report', [ENT]: { manager: { value: managerId } } });
       const reportId = r.json && r.json.id;
       const manager = r.json && r.json[ENT] && r.json[ENT].manager;
-      note(r.status === 201 && manager && manager.value === managerId &&
+      note(r.status === HttpStatus.CREATED && manager && manager
+        .value === managerId &&
            /\/scim\/v2\/Users\//.test(String(manager.$ref)),
            'M1. a manager goes out as the manager\'s id, with a $ref, and ' +
            'never as a DN', r.status + ' ' + JSON.stringify(manager));
 
       // S4. `schemas` under ?attributes=
       r = await scim('GET', '/Users/' + reportId + '?attributes=userName');
-      note(r.status === 200 && Array.isArray(r.json.schemas) &&
+      note(r.status === HttpStatus.OK && Array.isArray(r.json.schemas) &&
            r.json.userName === 'sc-report',
            'S4. ?attributes=userName still returns schemas',
            r.status + ' ' + r.text.slice(0, 200));
@@ -194,14 +196,15 @@ function childMain() {
         displayName: 'sc-group', members: [{ value: reportId }] });
       const groupId = r.json && r.json.id;
       const member = r.json && r.json.members && r.json.members[0];
-      note(r.status === 201 && member && member.value === reportId &&
+      note(r.status === HttpStatus.CREATED && member && member
+        .value === reportId &&
            member.display === undefined && member.type === 'User' &&
            /\/scim\/v2\/Users\//.test(String(member.$ref)),
            'G1. a member carries a $ref and no DN display',
            r.status + ' ' + JSON.stringify(member));
       r = await scim('PATCH', '/Groups/' + groupId, { schemas: [PATCH],
         Operations: [{ op: 'remove', path: 'members' }] });
-      note(r.status === 200 && r.json && r.json.members === undefined,
+      note(r.status === HttpStatus.OK && r.json && r.json.members === undefined,
            'G2. a removed members is left out, not sent as []',
            r.status + ' ' + r.text.slice(0, 300));
 
@@ -212,7 +215,8 @@ function childMain() {
           { value: 'DUP@example.test', type: 'work' }],
         phoneNumbers: [{ value: '+1 555 0100', type: 'work',
                          primary: false }] });
-      note(r.status === 201 && (r.json.emails || []).length === 1 &&
+      note(r.status === HttpStatus.CREATED && (r.json.emails || [])
+        .length === 1 &&
            r.json.phoneNumbers && r.json.phoneNumbers[0].primary === undefined,
            'D1. a duplicate email is stored once, and primary is not ' +
            'invented', r.status + ' ' + JSON.stringify(r.json &&
@@ -220,24 +224,26 @@ function childMain() {
       r = await scim('POST', '/Users', { schemas: [USER],
         userName: 'sc-home', emails: [{ value: 'h@example.test',
                                         type: 'home' }] });
-      note(r.status === 400 && r.json && r.json.scimType === 'invalidValue',
+      note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+        .scimType === 'invalidValue',
            'D2. an email of a type the directory cannot hold is refused',
            r.status + ' ' + r.text.slice(0, 200));
 
       // F. FILTERS
       r = await scim('GET', '/Users?filter=' +
         encodeURIComponent('userName eq "SC-REPORT"'));
-      note(r.status === 200 && r.json.totalResults === 1,
+      note(r.status === HttpStatus.OK && r.json.totalResults === 1,
            'F1. userName (caseExact false) matches without regard to case',
            r.status + ' ' + r.text.slice(0, 200));
       r = await scim('GET', '/Users?filter=' +
         encodeURIComponent('id eq "' + reportId.toUpperCase() + '"'));
-      note(r.status === 200 && r.json.totalResults === 0,
+      note(r.status === HttpStatus.OK && r.json.totalResults === 0,
            'F2. id (caseExact true) still compares exactly',
            r.status + ' ' + r.text.slice(0, 200));
       r = await scim('GET', '/Users?filter=' +
         encodeURIComponent('active gt true'));
-      note(r.status === 400 && r.json.scimType === 'invalidFilter' &&
+      note(r.status === HttpStatus.BAD_REQUEST && r.json
+        .scimType === 'invalidFilter' &&
            lastCode('/scim/v2/Users') === 'STS-SCIM-0082',
            'F3. ordering a boolean is refused invalidFilter, STS-SCIM-0082',
            r.status + ' ' + lastCode('/scim/v2/Users') + ' ' +
@@ -246,17 +252,20 @@ function childMain() {
       // P. IF-MATCH
       r = await scim('PUT', '/Users/' + reportId, { schemas: [USER],
         userName: 'sc-report' }, { 'if-match': 'W/"1"' });
-      note(r.status === 412 && lastCode('/scim/v2/Users/') ===
+      note(r.status === HttpStatus.PRECONDITION_FAILED &&
+           lastCode('/scim/v2/Users/') ===
            'STS-SCIM-0081',
            'P1. If-Match on a write is 412, STS-SCIM-0081',
            r.status + ' ' + lastCode('/scim/v2/Users/'));
       r = await scim('PUT', '/Users/' + reportId, { schemas: [USER],
         userName: 'sc-report' }, { 'if-match': '*' });
-      note(r.status === 200, 'P2. If-Match: * is performed', r.status);
+      note(r.status === HttpStatus.OK, 'P2. If-Match: * is performed', r
+        .status);
 
       // U. UNKNOWN PATHS
       r = await scim('GET', '/NoSuchThing');
-      note(r.status === 404 && /scim\+json/.test(r.type) && r.json &&
+      note(r.status === HttpStatus.NOT_FOUND && /scim\+json/.test(r.type) && r
+        .json &&
            Array.isArray(r.json.schemas) &&
            lastCode('/scim/v2/NoSuchThing') === 'STS-SCIM-0080',
            'U1. an unknown path under /scim/v2 is a SCIM 404, STS-SCIM-0080',
@@ -266,13 +275,13 @@ function childMain() {
       r = await scim('PATCH', '/Users/' + reportId, { schemas: [PATCH],
         Operations: [{ op: 'add', path: ENT, value: { schemas: [ENT],
           employeeNumber: '42' } }] });
-      note(r.status === 200 && r.json[ENT] &&
+      note(r.status === HttpStatus.OK && r.json[ENT] &&
            r.json[ENT].employeeNumber === '42',
            'X1. an extension value naming its own schema is applied',
            r.status + ' ' + r.text.slice(0, 200));
       r = await scim('PATCH', '/Users/' + reportId, { schemas: [PATCH],
         Operations: [{ op: 'remove', path: ENT }] });
-      note(r.status === 200 && r.json[ENT] === undefined,
+      note(r.status === HttpStatus.OK && r.json[ENT] === undefined,
            'X2. removing a whole extension removes every attribute of it',
            r.status + ' ' + r.text.slice(0, 200));
 
@@ -300,14 +309,14 @@ function childMain() {
       // I. scim.inventOnCreate
       r = await scim('POST', '/Users', { schemas: [USER],
                                          userName: 'sc-plain' });
-      note(r.status === 201 && r.json.emails === undefined &&
+      note(r.status === HttpStatus.CREATED && r.json.emails === undefined &&
            r.json.name === undefined,
            'I1. off, a create holds only what was sent',
            r.status + ' ' + r.text.slice(0, 200));
       config.setOverride('scim.inventOnCreate', 'true');
       r = await scim('POST', '/Users', { schemas: [USER],
                                          userName: 'sc-invented' });
-      note(r.status === 201 && Array.isArray(r.json.emails),
+      note(r.status === HttpStatus.CREATED && Array.isArray(r.json.emails),
            'I2. on (the default), a development-mode create is filled in',
            r.status + ' ' + r.text.slice(0, 200));
 
@@ -323,7 +332,7 @@ function childMain() {
       for (let i = 0; i < pageUsers.length; i++) {
         r = await scim('POST', '/Users', { schemas: [USER],
                                            userName: pageUsers[i] });
-        if (r.status === 201) {
+        if (r.status === HttpStatus.CREATED) {
           madeUsers += 1;
         }
       }
@@ -347,41 +356,41 @@ function childMain() {
       r = await scim('GET', '/Users?filter=' + pageFilter +
                      '&count=1000&startIndex=1');
       const order = namesOf(r);
-      note(r.status === 200 && r.json.totalResults === 4 &&
+      note(r.status === HttpStatus.OK && r.json.totalResults === 4 &&
            order.length === 4,
            'B1. startIndex 1 returns the four names once',
            pageShape(r));
       r = await scim('GET', '/Users?filter=' + pageFilter +
                      '&count=1000&startIndex=5');
-      note(r.status === 200 && r.json.totalResults === 4 &&
+      note(r.status === HttpStatus.OK && r.json.totalResults === 4 &&
            r.json.startIndex === 5 && namesOf(r).length === 0 &&
            r.json.itemsPerPage === 0,
            'B2. startIndex 5 of 4 Users is an empty page',
            pageShape(r));
       r = await scim('GET', '/Users?attributes=userName&filter=' +
                      pageFilter + '&count=2&startIndex=100');
-      note(r.status === 200 && r.json.totalResults === 4 &&
+      note(r.status === HttpStatus.OK && r.json.totalResults === 4 &&
            r.json.startIndex === 100 && namesOf(r).length === 0 &&
            r.json.itemsPerPage === 0,
            'B3. startIndex 100 with count 2 is empty, not the first 2',
            pageShape(r));
       r = await scim('GET', '/Users?filter=' + pageFilter +
                      '&count=2&startIndex=3');
-      note(r.status === 200 && r.json.totalResults === 4 &&
+      note(r.status === HttpStatus.OK && r.json.totalResults === 4 &&
            r.json.startIndex === 3 && r.json.itemsPerPage === 2 &&
            namesOf(r).join(',') === order.slice(2).join(','),
            'B4. startIndex 3 count 2 is the third and fourth names',
            pageShape(r) + ' vs ' + order.slice(2).join(','));
       r = await scim('GET', '/Users?filter=' + pageFilter +
                      '&count=10&startIndex=3');
-      note(r.status === 200 && r.json.totalResults === 4 &&
+      note(r.status === HttpStatus.OK && r.json.totalResults === 4 &&
            r.json.startIndex === 3 && r.json.itemsPerPage === 2 &&
            namesOf(r).join(',') === order.slice(2).join(','),
            'B5. a short in-range page says how many it returned (#695)',
            pageShape(r));
       r = await scim('GET', '/Users?filter=' + pageFilter +
                      '&count=10&startIndex=4');
-      note(r.status === 200 && r.json.totalResults === 4 &&
+      note(r.status === HttpStatus.OK && r.json.totalResults === 4 &&
            r.json.startIndex === 4 && r.json.itemsPerPage === 1 &&
            namesOf(r).length === 1 && namesOf(r)[0] === order[3],
            'B6. startIndex equal to totalResults is the last name',
@@ -391,7 +400,7 @@ function childMain() {
       for (let g = 0; g < pageGroups.length; g++) {
         r = await scim('POST', '/Groups', { schemas: [GROUP],
                                             displayName: pageGroups[g] });
-        if (r.status === 201) {
+        if (r.status === HttpStatus.CREATED) {
           madeGroups += 1;
         }
       }
@@ -400,21 +409,21 @@ function childMain() {
       const groupFilter = encodeURIComponent('displayName sw "sc-page-"');
       r = await scim('GET', '/Groups?filter=' + groupFilter +
                      '&count=2&startIndex=9');
-      note(r.status === 200 && r.json.totalResults === 3 &&
+      note(r.status === HttpStatus.OK && r.json.totalResults === 3 &&
            r.json.startIndex === 9 && namesOf(r).length === 0 &&
            r.json.itemsPerPage === 0,
            'B8. a Group startIndex past the end is an empty page',
            pageShape(r));
       r = await scim('POST', '/Users/.search', { schemas: [SEARCH],
         filter: 'userName sw "sc-page-"', startIndex: 5, count: 1000 });
-      note(r.status === 200 && r.json.totalResults === 4 &&
+      note(r.status === HttpStatus.OK && r.json.totalResults === 4 &&
            r.json.startIndex === 5 && namesOf(r).length === 0 &&
            r.json.itemsPerPage === 0,
            'B9. POST /Users/.search past the end is an empty page',
            pageShape(r));
       r = await scim('POST', '/.search', { schemas: [SEARCH],
                                            startIndex: 100000, count: 2 });
-      note(r.status === 200 && r.json.startIndex === 100000 &&
+      note(r.status === HttpStatus.OK && r.json.startIndex === 100000 &&
            r.json.totalResults > 0 && r.json.totalResults < 100000 &&
            namesOf(r).length === 0 && r.json.itemsPerPage === 0,
            'B10. POST /.search past the end is empty, not the first rows',
@@ -422,12 +431,12 @@ function childMain() {
       r = await scim('GET', '/Users?filter=' +
                      encodeURIComponent('userName eq "sc-page-nobody"') +
                      '&count=10');
-      note(r.status === 200 && r.json.totalResults === 0 &&
+      note(r.status === HttpStatus.OK && r.json.totalResults === 0 &&
            namesOf(r).length === 0 && r.json.itemsPerPage === 0,
            'B11. a filter that matches nobody has itemsPerPage 0',
            pageShape(r));
       r = await scim('GET', '/Users?filter=' + pageFilter + '&count=0');
-      note(r.status === 200 && r.json.totalResults === 4 &&
+      note(r.status === HttpStatus.OK && r.json.totalResults === 4 &&
            namesOf(r).length === 0 && r.json.itemsPerPage === 0,
            'B12. count 0 is an empty page and the match is still counted',
            pageShape(r));
@@ -437,7 +446,7 @@ function childMain() {
       for (let k = 0; k < lowStarts.length; k++) {
         r = await scim('GET', '/Users?filter=' + pageFilter +
                        '&count=2&startIndex=' + lowStarts[k]);
-        note(r.status === 200 && r.json.totalResults === 4 &&
+        note(r.status === HttpStatus.OK && r.json.totalResults === 4 &&
              r.json.startIndex === 1 &&
              namesOf(r).join(',') === order.slice(0, 2).join(','),
              'B' + (13 + k) + '. startIndex ' + lowStarts[k] +
@@ -458,12 +467,12 @@ function childMain() {
       } finally {
         ldap.writePerson = realWrite;
       }
-      note(r.status === 400,
+      note(r.status === HttpStatus.BAD_REQUEST,
            'R1. a create refused after its entry was written is refused',
            r.status + ' ' + r.text.slice(0, 160));
       r = await scim('POST', '/Users', { schemas: [USER],
                                          userName: 'sc-undone' });
-      note(r.status === 201,
+      note(r.status === HttpStatus.CREATED,
            'R2. and left no entry behind: the same userName is created ' +
            'again rather than meeting a 409',
            r.status + ' ' + r.text.slice(0, 160));

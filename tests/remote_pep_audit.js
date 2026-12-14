@@ -40,6 +40,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'remote_pep_audit',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -236,7 +237,7 @@ function childMain() {
     // (STS-OAUTH-1012) — reachable since phase 4 dropped the RFC 8705 flag
     // whose STS-OAUTH-0487 answered first.
     const unbound = await tokenFor(PEP, 'sts-remote-pep');
-    note(unbound.status === 400 &&
+    note(unbound.status === HttpStatus.BAD_REQUEST &&
          /DPoP/.test(String((unbound.json || {}).error_description || '')) &&
          !/client certificate/.test(String((unbound.json || {})
            .error_description || '')),
@@ -249,7 +250,7 @@ function childMain() {
     // ---------------------------------------------------------------------
     const got = await tokenFor(PEP, CLIENT);
     const token = got.json && got.json.access_token;
-    note(got.status === 200 && !!token &&
+    note(got.status === HttpStatus.OK && !!token &&
          / ?xacml:pep-audit ?/.test(' ' + got.json.scope + ' '),
          '3. the PEP\'s self-assertion is issued xacml:pep-audit',
          got.status + ' ' + got.text.slice(0, 300));
@@ -279,7 +280,7 @@ function childMain() {
         subjectType: 'user', endpoint: 'evaluation', requestId: 'r1' },
       { seq: 9, at: decidedAt, kind: 'something-new' }
     ] });
-    note(pushed.status === 200 && pushed.json &&
+    note(pushed.status === HttpStatus.OK && pushed.json &&
          pushed.json.acknowledged === 9 && pushed.json.recorded === 2 &&
          pushed.json.ignored === 1,
          '4. a push of three is acknowledged to seq 9: two recorded, the ' +
@@ -314,7 +315,7 @@ function childMain() {
     // ---------------------------------------------------------------------
     const elsewhere = await call(port, 'GET', '/admin-api/me',
                                  { Authorization: 'Bearer ' + token }, '');
-    note(elsewhere.status === 403 && /xacml:pep-audit reaches/.test(
+    note(elsewhere.status === HttpStatus.FORBIDDEN && /xacml:pep-audit reaches/.test(
            elsewhere.text),
          '5. the PEP\'s token at GET /admin-api/me is refused (STS-API-0147)',
          elsewhere.status + ' ' + elsewhere.text.slice(0, 300));
@@ -331,7 +332,7 @@ function childMain() {
     const adminToken = adminGot.json && adminGot.json.access_token;
     const adminPush = await push(adminToken || 'none',
       { instance: instance, events: [{ seq: 10, kind: 'enforcement' }] });
-    note(!!adminToken && adminPush.status === 403,
+    note(!!adminToken && adminPush.status === HttpStatus.FORBIDDEN,
          '5. an administrator\'s token at the push is refused',
          adminGot.status + ' / ' + adminPush.status + ' ' +
          adminPush.text.slice(0, 300));
@@ -343,14 +344,15 @@ function childMain() {
     const notRegistered = await push(otherGot.json &&
                                      otherGot.json.access_token,
       { instance: instance, events: [{ seq: 1, kind: 'enforcement' }] });
-    note(notRegistered.status === 404 &&
+    note(notRegistered.status === HttpStatus.NOT_FOUND &&
          /not registered|No Policy Enforcement Point/.test(
            notRegistered.text),
          '6. a PEP in the group but not registered is refused 404 ' +
          '(STS-XACML-0287)',
          notRegistered.status + ' ' + notRegistered.text.slice(0, 300));
     const malformed = await push(token, { instance: instance, events: [] });
-    note(malformed.status === 400, '6. an empty batch is refused 400',
+    note(malformed.status === HttpStatus.BAD_REQUEST,
+         '6. an empty batch is refused 400',
          malformed.status + ' ' + malformed.text.slice(0, 300));
 
     // ---------------------------------------------------------------------
@@ -361,7 +363,7 @@ function childMain() {
     ldap.dropMemberships(ldap.locateEntry(PEP).dn);
     const removed = await push(token,
       { instance: instance, events: [{ seq: 11, kind: 'enforcement' }] });
-    note(removed.status === 403,
+    note(removed.status === HttpStatus.FORBIDDEN,
          '7. taken out of ' + GROUP + ', the PEP\'s token stops at once',
          removed.status + ' ' + removed.text.slice(0, 300));
 

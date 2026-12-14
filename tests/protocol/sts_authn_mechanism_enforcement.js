@@ -55,6 +55,7 @@ const assert = require("assert");
 const crypto = require("crypto");
 const names = require("./random_username.js");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -125,7 +126,8 @@ function postJson(url, payload, headers) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status >= 200 && r.status < 300 && r.body &&
+  assert.ok(r.status >= HttpStatus.OK && r
+    .status < HttpStatus.MULTIPLE_CHOICES && r.body &&
             r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
@@ -408,11 +410,13 @@ async function sectionB(rb) {
   const after = await codesSettle(rb, "STS-AUTHN-0533", before + 2);
   check("B1. a policy listing a value that is not a mechanism is refused, " +
         "naming it", function () {
-    assert.strictEqual(bad.status, 400, bad.raw.slice(0, 300));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, bad.raw.slice(0,
+      300));
     assert.ok(/smoke-signals/.test(bad.raw), bad.raw.slice(0, 300));
   });
   check("B2. and one listing a value that is not a second factor", function () {
-    assert.strictEqual(badSecond.status, 400, badSecond.raw.slice(0, 300));
+    assert.strictEqual(badSecond.status, HttpStatus.BAD_REQUEST, badSecond.raw
+      .slice(0, 300));
     assert.ok(/carrier-pigeon/.test(badSecond.raw),
               badSecond.raw.slice(0, 300));
   });
@@ -423,7 +427,7 @@ async function sectionB(rb) {
                                 "no-such-policy");
   check("B4. an application naming no policy of the realm is refused at " +
         "the write", function () {
-    assert.ok(dangling.status >= 400 || (dangling.body &&
+    assert.ok(dangling.status >= HttpStatus.BAD_REQUEST || (dangling.body &&
               dangling.body.ok === false), dangling.raw.slice(0, 300));
     assert.ok(/no-such-policy/.test(dangling.raw),
               dangling.raw.slice(0, 300));
@@ -441,7 +445,7 @@ async function sectionDE(rb) {
   const straight = await authz(rb, one);
   check("D1. one mechanism allowed routes as the one value did — SPNEGO " +
         "straight to /authn/spnego", function () {
-    assert.strictEqual(straight.status, 302, straight.location);
+    assert.strictEqual(straight.status, HttpStatus.FOUND, straight.location);
     assert.ok(/\/authn\/spnego/.test(straight.location), straight.location);
   });
   assert.strictEqual((await policy(rb, "amec-keywallet",
@@ -454,7 +458,7 @@ async function sectionDE(rb) {
   check("D2. several allowed draw the screen with only those: a key and " +
         "the wallet, no password, no emailed code, no Kerberos", function () {
     assert.ok(SCREEN.test(at.location), at.location);
-    assert.strictEqual(screen.status, 200);
+    assert.strictEqual(screen.status, HttpStatus.OK);
     assert.strictEqual(sv.screen, true);
     assert.strictEqual(sv.password, false);
     assert.ok(!(sv.email && (sv.email.code || sv.email.link)),
@@ -472,7 +476,7 @@ async function sectionDE(rb) {
   const bare = await authnSignin.screen(rb, bareAt.location);
   check("E1. nothing on the screen allowed: no username or password, only " +
         "the doors it allows", function () {
-    assert.strictEqual(bare.status, 200);
+    assert.strictEqual(bare.status, HttpStatus.OK);
     assert.strictEqual(bare.view.screen, false);
     assert.ok(bare.view.wallet && /\/authn\/wallet/.test(
       bare.view.wallet.href));
@@ -487,7 +491,7 @@ async function sectionDE(rb) {
   const after = await codesSettle(rb, "STS-AUTHN-0298", before + 1);
   check("E2. a password posted anyway is refused at the door, saying what " +
         "it allows, with no session, STS-AUTHN-0298", function () {
-    assert.strictEqual(refused.status, 400, refused.text);
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.text);
     assert.ok(/requires signing in with/.test(refused.text), refused.text);
     assert.ok(!sessionCookieIn(refused.headers.getSetCookie().filter(
       function (one) {
@@ -512,7 +516,7 @@ async function sectionFG(rb, plain) {
   check("F1. an authorization request on a password session, for a client " +
         "allowing a key or a wallet, is sent to sign in again, " +
         "STS-OAUTH-0945", function () {
-    assert.strictEqual(reprompt.status, 302);
+    assert.strictEqual(reprompt.status, HttpStatus.FOUND);
     assert.ok(SCREEN.test(reprompt.location), reprompt.location);
     assert.ok(after > before, before + " -> " + after);
   });
@@ -521,7 +525,7 @@ async function sectionFG(rb, plain) {
   after = await codesSettle(rb, "STS-OAUTH-0946", before + 1);
   check("F2. with prompt=none it is login_required at the client instead, " +
         "STS-OAUTH-0946", function () {
-    assert.strictEqual(passive.status, 302);
+    assert.strictEqual(passive.status, HttpStatus.FOUND);
     assert.ok(urls.isAt(passive.location, RP + "/" + oauth) &&
               /error=login_required/.test(passive.location),
               passive.location);
@@ -534,7 +538,8 @@ async function sectionFG(rb, plain) {
     { identifier: wsrealm, name: "amec wsfed " + STAMP,
       protocols: ["wsfed"],
       fields: { wsfedReplyUrl: [reply], appAuthnPolicy: "amec-keywallet" } });
-  assert.ok(created.status < 300, "the WS-Federation application: " +
+  assert.ok(created.status < HttpStatus.MULTIPLE_CHOICES,
+            "the WS-Federation application: " +
             created.raw.slice(0, 300));
   const signIn = rb + "/wsfed?wa=wsignin1.0&wtrealm=" +
     encodeURIComponent(wsrealm) + "&wreply=" + encodeURIComponent(reply);
@@ -543,7 +548,8 @@ async function sectionFG(rb, plain) {
   after = await codesSettle(rb, "STS-WSFED-0017", before + 1);
   check("G1. a WS-Federation sign-in on a password session is sent to sign " +
         "in again, STS-WSFED-0017", function () {
-    assert.strictEqual(wsfed.status, 303, wsfed.raw.slice(0, 200));
+    assert.strictEqual(wsfed.status, HttpStatus.SEE_OTHER, wsfed.raw.slice(0,
+      200));
     assert.ok(SCREEN.test(String(wsfed.headers.get("location"))),
               wsfed.headers.get("location"));
     assert.ok(after > before, before + " -> " + after);
@@ -554,7 +560,8 @@ async function sectionFG(rb, plain) {
   after = await codesSettle(rb, "STS-WSFED-0018", before + 1);
   check("G2. and refused when it comes back from that trip still unmet, " +
         "STS-WSFED-0018", function () {
-    assert.strictEqual(back.status, 403, back.raw.slice(0, 200));
+    assert.strictEqual(back.status, HttpStatus.FORBIDDEN, back.raw.slice(0,
+      200));
     assert.ok(after > before, before + " -> " + after);
   });
 
@@ -573,7 +580,7 @@ async function sectionFG(rb, plain) {
   check("F3. an authorization request on an authenticator-app session, for " +
         "a client allowing only a security key, is sent to sign in again, " +
         "STS-OAUTH-0952", function () {
-    assert.strictEqual(second.status, 302);
+    assert.strictEqual(second.status, HttpStatus.FOUND);
     assert.ok(SCREEN.test(second.location), second.location);
     assert.ok(after > before, before + " -> " + after);
   });
@@ -598,7 +605,7 @@ async function sectionFG(rb, plain) {
     { identifier: wsKeys, name: "amec wsfed keys " + STAMP,
       protocols: ["wsfed"],
       fields: { wsfedReplyUrl: [reply], appAuthnPolicy: "amec-keys-only" } });
-  assert.ok(made.status < 300, made.raw.slice(0, 300));
+  assert.ok(made.status < HttpStatus.MULTIPLE_CHOICES, made.raw.slice(0, 300));
   const keysSignIn = rb + "/wsfed?wa=wsignin1.0&wtrealm=" +
     encodeURIComponent(wsKeys) + "&wreply=" + encodeURIComponent(reply);
   before = await codeCount(rb, "STS-WSFED-0022");
@@ -606,7 +613,7 @@ async function sectionFG(rb, plain) {
   after = await codesSettle(rb, "STS-WSFED-0022", before + 1);
   check("G3. a WS-Federation sign-in on an authenticator-app session is " +
         "sent to sign in again, STS-WSFED-0022", function () {
-    assert.strictEqual(ws2.status, 303, ws2.raw.slice(0, 200));
+    assert.strictEqual(ws2.status, HttpStatus.SEE_OTHER, ws2.raw.slice(0, 200));
     assert.ok(SCREEN.test(String(ws2.headers.get("location"))));
     assert.ok(after > before, before + " -> " + after);
   });
@@ -616,7 +623,8 @@ async function sectionFG(rb, plain) {
   after = await codesSettle(rb, "STS-WSFED-0023", before + 1);
   check("G4. and refused when it comes back still unmet, STS-WSFED-0023",
         function () {
-    assert.strictEqual(ws2back.status, 403, ws2back.raw.slice(0, 200));
+    assert.strictEqual(ws2back.status, HttpStatus.FORBIDDEN, ws2back.raw
+      .slice(0, 200));
     assert.ok(after > before, before + " -> " + after);
   });
   log.debug("Leaving sectionFG().");
@@ -666,7 +674,7 @@ async function sectionH(rb, plain) {
   check("H3. the set-up screen lets the proved person through to the " +
         "passkey registration, though they hold a factor", function () {
     assert.strictEqual(chosen.step, "webauthn", chosen.text);
-    assert.strictEqual(chosenPage.status, 200);
+    assert.strictEqual(chosenPage.status, HttpStatus.OK);
     assert.strictEqual(chosenPage.view.webauthn.mode, "create");
   });
   assert.strictEqual((await policy(rb, "amec-apps-only",
@@ -686,7 +694,7 @@ async function sectionH(rb, plain) {
   check("H4. a second factor required of somebody who holds none offers " +
         "only what the application allows: an authenticator app, no passkey",
         function () {
-    assert.strictEqual(ePage.status, 200, ePage.text);
+    assert.strictEqual(ePage.status, HttpStatus.OK, ePage.text);
     assert.strictEqual(offered.totp, true, JSON.stringify(offered));
     assert.strictEqual(offered.webauthn, false, JSON.stringify(offered));
   });

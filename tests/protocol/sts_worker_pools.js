@@ -32,6 +32,7 @@
 // ===========================================================================
 
 const assert = require("assert");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -116,7 +117,7 @@ async function theApiAnswersTwoPools() {
            "figures ===");
   const r = await api("GET", "/admin-api/worker-pools");
   check("it answers 200", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   const body = r.body;
   check("scoped to the node, naming the process and the node", function () {
@@ -189,7 +190,7 @@ async function thePageAgrees(consoleClient, body) {
   log.info("=== 3. /admin/worker-pools draws the same pools ===");
   const page = await consoleClient.get("/admin/worker-pools");
   check("the page answers 200 and draws each pool", function () {
-    assert.strictEqual(page.status, 200, page.text.slice(0, 300));
+    assert.strictEqual(page.status, HttpStatus.OK, page.text.slice(0, 300));
     ["pool-request", "pool-surface"].forEach(function (anchor) {
       assert.ok(page.text.indexOf('id="' + anchor + '"') >= 0, anchor);
     });
@@ -199,7 +200,7 @@ async function thePageAgrees(consoleClient, body) {
   const json = await consoleClient.get("/admin/worker-pools?format=json");
   check("its ?format=json agrees with the API on each pool's state and " +
         "maximum", function () {
-    assert.strictEqual(json.status, 200, json.text.slice(0, 300));
+    assert.strictEqual(json.status, HttpStatus.OK, json.text.slice(0, 300));
     POOL_IDS.forEach(function (id) {
       const a = poolOf(body, id);
       const b = poolOf(json.body, id);
@@ -221,7 +222,7 @@ async function aRealmTokenIsRefused() {
   const made = await api("POST", "/admin-api/realms/create",
                          { id: REALM, domain: REALM + ".example.net",
                            name: "Worker pools test " + STAMP });
-  assert.ok(made.status === 200, "precondition: creating " + REALM +
+  assert.ok(made.status === HttpStatus.OK, "precondition: creating " + REALM +
             " answered " + made.status + " " + made.text.slice(0, 300));
   const R = "/realm/" + REALM;
   const regenerated = await api("POST", R +
@@ -248,7 +249,8 @@ async function aRealmTokenIsRefused() {
                                                          token } });
   check("GET /admin-api/worker-pools with the realm's token is 403",
         function () {
-          assert.strictEqual(refused.status, 403, refused.text.slice(0, 300));
+          assert.strictEqual(refused.status, HttpStatus.FORBIDDEN, refused.text
+            .slice(0, 300));
         });
   log.debug("Leaving aRealmTokenIsRefused().");
 }
@@ -314,7 +316,7 @@ async function everyNodeByName() {
     const one = await api("GET", "/admin-api/worker-pools?node=" +
                                         encodeURIComponent(n.name));
     check("?node=" + n.name + " answers that node alone", function () {
-      assert.strictEqual(one.status, 200, one.text.slice(0, 200));
+      assert.strictEqual(one.status, HttpStatus.OK, one.text.slice(0, 200));
       assert.strictEqual(one.body.node, n.name);
       assert.strictEqual(one.body.nodes.length, 1);
     });
@@ -322,7 +324,8 @@ async function everyNodeByName() {
   const none = await api("GET", "/admin-api/worker-pools?node=no-such-node-" +
                          STAMP);
   check("an unknown node is 404, with the names there are", function () {
-    assert.strictEqual(none.status, 404, none.text.slice(0, 200));
+    assert.strictEqual(none.status, HttpStatus.NOT_FOUND, none.text.slice(0,
+      200));
     assert.ok(Array.isArray(none.body.nodes), none.text.slice(0, 200));
   });
   log.debug("Leaving everyNodeByName().");

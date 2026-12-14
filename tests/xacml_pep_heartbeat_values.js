@@ -43,6 +43,7 @@ const childProcess = require('child_process');
 const https = require('https');
 const nodeCrypto = require('crypto');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_XACML_PEP_HEARTBEAT_VALUES_CHILD';
@@ -276,12 +277,14 @@ async function childBody() {
   config.setOverride('xacml.pepAuthentication', 'either');
   let r = await request(port, 'POST', PREFIX + '/xacml/pep/register',
                         pepCred, { version: 'test' });
-  t.check(r.status === 201 || r.status === 200, 'setup: the PEP registers',
+  t.check(r.status === HttpStatus.CREATED || r.status === HttpStatus.OK,
+          'setup: the PEP registers',
           brief(r));
   const NAME = r.json ? r.json.name : '';
   r = await request(port, 'POST', BEAT, pepCred,
                     { decisions: 3, allowed: 2, refused: 1 });
-  t.check(r.status === 200, 'setup: a valid heartbeat succeeds', brief(r));
+  t.check(r.status === HttpStatus.OK, 'setup: a valid heartbeat succeeds',
+          brief(r));
   const readRow = function () {
     log.debug("Entering readRow().");
     log.debug("Leaving readRow().");
@@ -298,7 +301,7 @@ async function childBody() {
   const aged = readRow();
   const agedStream = aged && aged.signals && aged.signals.streams &&
     aged.signals.streams[0];
-  t.check(r.status === 200 && aged.decisions === 4 && agedStream &&
+  t.check(r.status === HttpStatus.OK && aged.decisions === 4 && agedStream &&
           agedStream.lastSuccessAt === null &&
           typeof agedStream.lastPollAt === 'string',
           'V0. a stream age of 2^53 - 1 is held as no time, not a 500',
@@ -325,7 +328,8 @@ async function childBody() {
   const since = marks.length;
   r = await request(port, 'POST', BEAT, pepCred, reproducingBody());
   const after = readRow();
-  t.check(r.status === 400 && r.json && r.json.error === 'invalid_request' &&
+  t.check(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+    .error === 'invalid_request' &&
           marks.slice(since).indexOf('STS-XACML-0331') >= 0 &&
           !/STS-/.test(r.text),
           'V1. the fuzz gate\'s body (case S1VvpM) is refused 400 with a ' +
@@ -353,7 +357,7 @@ async function childBody() {
   ];
   for (const one of alone) {
     r = await request(port, 'POST', BEAT, pepCred, one[1]);
-    t.check(r.status === 400 && r.json &&
+    t.check(r.status === HttpStatus.BAD_REQUEST && r.json &&
             r.json.error === 'invalid_request',
             'V2. ' + one[0] + ' is refused 400', brief(r));
   }
@@ -363,7 +367,8 @@ async function childBody() {
                     { decisions: 10, allowed: 7, refused: 3,
                       policyCount: 0, version: 'test-2' });
   const last = readRow();
-  t.check(r.status === 200 && r.json && r.json.acknowledged === true &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json
+    .acknowledged === true &&
           last && last.decisions === 10 && last.allowed === 7 &&
           last.refused === 3 && last.version === 'test-2',
           'V3. a valid heartbeat afterwards succeeds and is stored',

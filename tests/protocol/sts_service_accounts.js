@@ -75,6 +75,7 @@ const crypto = require("crypto");
 const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
 const authnSignin = require("./authn_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -150,7 +151,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -177,7 +178,7 @@ function sleep(ms) {
 async function codeCount(api, code) {
   log.debug("Entering codeCount(). " + code);
   const r = await send(api + "/audit?per=1&code=" + encodeURIComponent(code));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving codeCount().");
   return Number(r.body.matched || 0);
 }
@@ -201,7 +202,8 @@ async function coded(api, code, act) {
 function refusedWith(got, code, what) {
   log.debug("Entering refusedWith(). " + code);
   check(what + ", recorded as " + code, function () {
-    assert.ok(got.answer.status >= 400 && got.answer.status < 500,
+    assert.ok(got.answer.status >= HttpStatus.BAD_REQUEST && got.answer
+      .status < HttpStatus.INTERNAL_SERVER_ERROR,
               got.answer.status + " " + got.answer.raw.slice(0, 300));
     assert.strictEqual(got.grew, 1, code + " rows grew by " + got.grew);
     assert.ok(got.answer.raw.indexOf(code) < 0, "the code was sent");
@@ -433,7 +435,8 @@ async function thePolicy() {
   const partial = await postJson(api + "/policies/save-serviceAccount-policy",
                                  { allowBrowserSignIn: true });
   check("a save that leaves a field out is refused by name", function () {
-    assert.strictEqual(partial.status, 400, partial.raw.slice(0, 300));
+    assert.strictEqual(partial.status, HttpStatus.BAD_REQUEST, partial.raw
+      .slice(0, 300));
     assert.ok((partial.body.errors || []).some(function (one) {
       return /`requireOwner`.*required/.test(one);
     }), partial.raw.slice(0, 400));
@@ -451,7 +454,8 @@ async function thePolicy() {
                                  { user: "svc-unowned" });
   check("with requireOwner off a service account may have none",
         function () {
-    assert.strictEqual(unowned.status, 200, unowned.raw.slice(0, 300));
+    assert.strictEqual(unowned.status, HttpStatus.OK, unowned.raw.slice(0,
+      300));
     assert.strictEqual(unowned.body.serviceAccount, true);
   });
   await ok(api + "/policies/reset-serviceAccount-policy", {},
@@ -471,7 +475,7 @@ async function theDoorsInDevelopment() {
   const grant = await passwordGrant(realmBase, "svc-d");
   check("the password grant's door is open, and takes the account",
         function () {
-    assert.strictEqual(grant.status, 200, grant.raw.slice(0, 300));
+    assert.strictEqual(grant.status, HttpStatus.OK, grant.raw.slice(0, 300));
     assert.ok(grant.body.access_token);
   });
   const screen = await coded(api, "STS-SVCACCT-0010", function () {
@@ -501,7 +505,7 @@ async function theDoorsInDevelopment() {
   });
   check("a closed door refuses the account's right password as a wrong " +
         "one is, recorded as STS-OAUTH-0220", function () {
-    assert.strictEqual(closed.answer.status, 400,
+    assert.strictEqual(closed.answer.status, HttpStatus.BAD_REQUEST,
                        closed.answer.raw.slice(0, 300));
     assert.strictEqual(closed.answer.body.error, "invalid_grant");
     assert.strictEqual(closed.grew, 1);
@@ -690,13 +694,14 @@ async function testBody() {
     username: REFUSED, invent: false, credential: "none",
     serviceAccount: true, owners: ["nobody-" + STAMP.toLowerCase()] });
   check("a service account whose owner is nobody is refused", function () {
-    assert.ok(refused.status >= 400 && refused.status < 500,
+    assert.ok(refused.status >= HttpStatus.BAD_REQUEST && refused
+      .status < HttpStatus.INTERNAL_SERVER_ERROR,
               refused.status + " " + refused.raw.slice(0, 400));
   });
   const ghost = await send(realmApi + "/users?q=" +
                            encodeURIComponent(REFUSED));
   check("and nobody was left behind as an ordinary person", function () {
-    assert.strictEqual(ghost.status, 200, ghost.raw.slice(0, 300));
+    assert.strictEqual(ghost.status, HttpStatus.OK, ghost.raw.slice(0, 300));
     assert.ok(!(ghost.body.users || []).some(function (row) {
       return row.key === REFUSED;
     }), JSON.stringify(ghost.body.users));
@@ -762,7 +767,7 @@ async function testBody() {
     user: ACCOUNT, owners: [] });
   check("an empty list is refused: an account that names owners keeps one",
         function () {
-    assert.ok(emptied.status === 400, emptied.status + " " +
+    assert.ok(emptied.status === HttpStatus.BAD_REQUEST, emptied.status + " " +
               emptied.raw.slice(0, 300));
   });
   await ok(realmApi + "/users/set-service-account", { user: ACCOUNT,
@@ -806,13 +811,15 @@ async function testBody() {
   const noDest = await postJson(realmApi + "/users/rotate-password",
                                 { user: ACCOUNT });
   check("an account naming no destination is refused", function () {
-    assert.ok(noDest.status >= 400 && noDest.status < 500,
+    assert.ok(noDest.status >= HttpStatus.BAD_REQUEST && noDest
+      .status < HttpStatus.INTERNAL_SERVER_ERROR,
               noDest.status + " " + noDest.raw.slice(0, 300));
   });
   const person = await postJson(realmApi + "/users/rotate-password",
                                 { user: OWNER });
   check("and so is a person", function () {
-    assert.ok(person.status >= 400 && person.status < 500,
+    assert.ok(person.status >= HttpStatus.BAD_REQUEST && person
+      .status < HttpStatus.INTERNAL_SERVER_ERROR,
               person.status + " " + person.raw.slice(0, 300));
   });
 
@@ -820,7 +827,8 @@ async function testBody() {
   const monitor = await send(realmApi + "/service-accounts");
   check("GET /admin-api/service-accounts lists it, with the rotation's " +
         "settings", function () {
-    assert.strictEqual(monitor.status, 200, monitor.raw.slice(0, 300));
+    assert.strictEqual(monitor.status, HttpStatus.OK, monitor.raw.slice(0,
+      300));
     assert.ok((monitor.body.accounts || []).some(function (row) {
       return row.username === ACCOUNT;
     }), JSON.stringify(monitor.body.accounts));
@@ -835,7 +843,8 @@ async function testBody() {
                            encodeURIComponent(ACCOUNT));
   check("set-service-account false is refused, and their page still " +
         "describes a service account", function () {
-    assert.strictEqual(cleared.status, 400, cleared.raw.slice(0, 300));
+    assert.strictEqual(cleared.status, HttpStatus.BAD_REQUEST, cleared.raw
+      .slice(0, 300));
     assert.ok(still.body.serviceAccount,
               JSON.stringify(still.body.serviceAccount));
   });

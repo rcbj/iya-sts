@@ -140,6 +140,7 @@ import stsCrypto = require('../common/crypto');
 // mapping already loads.
 import datatypes = require('../xacml/xacml_datatypes');
 import authzenModel = require('./authzen_model');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -1153,10 +1154,10 @@ class AccessRequests {
     // status's phrase (RFC 9457 section 4.2.1), and "Bad request" would
     // tell the caller the body was wrong when it was never read.
     // A 403 — the profile switched off (#2208) — is "Forbidden".
-    const untitled = status >= 500 ? 'Server error'
-      : status === 415 ? 'Unsupported media type'
-        : status === 404 ? 'Not found'
-          : status === 403 ? 'Forbidden' : 'Bad request';
+    const untitled = status >= HttpStatus.INTERNAL_SERVER_ERROR ? 'Server error'
+      : status === HttpStatus.UNSUPPORTED_MEDIA_TYPE ? 'Unsupported media type'
+        : status === HttpStatus.NOT_FOUND ? 'Not found'
+          : status === HttpStatus.FORBIDDEN ? 'Forbidden' : 'Bad request';
     const body: Json = {
       type: named ? named.uri : 'about:blank',
       title: named ? named.title : untitled,
@@ -1865,7 +1866,8 @@ class AccessRequests {
         self.sameAugmentations(earlier, given);
       if (earlier && (again.fingerprint === fingerprint || formMade) &&
           earlier.requester === caller.name) {
-        res.status(earlier.status === 'pending' ? 202 : 201)
+        res.status(earlier.status === 'pending' ? HttpStatus.ACCEPTED :
+                   HttpStatus.CREATED)
            .type('application/json').set('Cache-Control', 'no-store')
            .set('Location', self.handleOf(earlier).status_endpoint)
            .send(JSON.stringify(self.bodyOf(earlier,
@@ -1918,7 +1920,8 @@ class AccessRequests {
       callback: callback.value, key: key, fingerprint: fingerprint,
       actor: caller.name, origin: 'pep', formSubmittedBy: '',
       acting: acting.actor, source: acting.source });
-    res.status(task.status === 'pending' ? 202 : 201)
+    res.status(task.status === 'pending' ? HttpStatus.ACCEPTED :
+               HttpStatus.CREATED)
        .type('application/json').set('Cache-Control', 'no-store')
        .set('Location', self.handleOf(task).status_endpoint)
        .send(JSON.stringify(self.bodyOf(task, self.languagesOf(req)), null,
@@ -2366,7 +2369,8 @@ class AccessRequests {
     const { log } = this.deps;
     log.debug("Entering AccessRequests.sendBundle().");
     const body = this.bundleBody(bundle, languages);
-    res.status(body.task.status === 'pending' ? 202 : 201)
+    res.status(body.task.status === 'pending' ? HttpStatus.ACCEPTED :
+               HttpStatus.CREATED)
        .type('application/json').set('Cache-Control', 'no-store')
        .set('Location', body.task.status_endpoint)
        .send(JSON.stringify(body, null, 2));
@@ -2379,7 +2383,8 @@ class AccessRequests {
     log.debug("Entering AccessRequests.callersBundle().");
     const bundle = this.bundleOf(id);
     if (!bundle || bundle.row.requester !== caller.name) {
-      this.problem(res, 404, 'unknown_task', 'STS-AUTHZEN-0080',
+      this.problem(res, HttpStatus.NOT_FOUND, 'unknown_task',
+                   'STS-AUTHZEN-0080',
                    'There is no such task for this caller.');
       log.debug("Leaving AccessRequests.callersBundle(). Unknown.");
       return null;
@@ -2409,7 +2414,8 @@ class AccessRequests {
       res.set('Retry-After',
               String(self.seconds('authzen.accessRequestRetryAfterS')));
     }
-    res.status(200).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+                                                           'no-store')
        .send(JSON.stringify(body, null, 2));
     log.debug("Leaving AccessRequests.bundleStatus(). " + body.task.status);
   }
@@ -2453,7 +2459,8 @@ class AccessRequests {
     }
     const answer = self.bundleBody(self.bundleOf(id),
                                    self.languagesOf((res as Json).req));
-    res.status(200).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+                                                           'no-store')
        .send(JSON.stringify(answer, null, 2));
     log.debug("Leaving AccessRequests.bundleCancel(). " + cancelled);
   }
@@ -2730,7 +2737,8 @@ class AccessRequests {
     };
     const body = authzenModel.held('catalogs-document', { fields: fields },
                                    'the Catalogs Document');
-    res.status(200).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+                                                           'no-store')
        .send(JSON.stringify(body, null, 2));
     log.debug("Leaving AccessRequests.catalogsDocument().");
   }
@@ -2799,7 +2807,8 @@ class AccessRequests {
       body.next_cursor = Buffer.from(JSON.stringify(
         { o: offset + limit, q: tag }), 'utf8').toString('base64url');
     }
-    res.status(200).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+                                                           'no-store')
        .send(JSON.stringify(authzenModel.held('catalog-response', body,
          'the Catalog Endpoint'), null, 2));
     log.debug("Leaving AccessRequests.catalogItems(). " + page.length);
@@ -3598,7 +3607,7 @@ class AccessRequests {
     const { log } = this.deps;
     log.debug("Entering AccessRequests.deliveryRetryable().");
     let retry = false;
-    if (status >= 500) {
+    if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
       retry = true;
     } else if (status === 0 && (kind === '' || kind === 'network' ||
                                 kind === 'timeout' ||
@@ -4054,7 +4063,8 @@ class AccessRequests {
       res.set('Retry-After',
               String(self.seconds('authzen.accessRequestRetryAfterS')));
     }
-    res.status(200).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+                                                           'no-store')
        .send(JSON.stringify(self.bodyOf(task,
          self.languagesOf((res as Json).req)), null, 2));
     log.debug("Leaving AccessRequests.status(). " + task.status);
@@ -4094,7 +4104,8 @@ class AccessRequests {
       actor: caller.name,
       why: 'by the requesting PEP' + (given.reason
         ? ' (' + String(given.reason).slice(0, 64) + ')' : '') });
-    res.status(200).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+                                                           'no-store')
        .send(JSON.stringify(authzenModel.held('task-response',
          { task: self.handleOf(task, self.languagesOf((res as Json).req)) },
          'the cancellation'), null, 2));

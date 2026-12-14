@@ -49,6 +49,7 @@ const errorCodes = require('../common/error_codes');
 
 const log = require('bunyan').createLogger({ name: 'used_assertions',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // A realm of this file's own, so rows other files left in the default realm
 // cannot fill the cap under an assertion here. `realms.run()` takes a realm
@@ -73,7 +74,7 @@ function inRealm(realm, fn) {
 function fakeRequest() {
   log.debug("Entering fakeRequest().");
   const res = new EventEmitter();
-  res.statusCode = 200;
+  res.statusCode = HttpStatus.OK;
   const req = { res: res };
   log.debug("Leaving fakeRequest().");
   return req;
@@ -216,7 +217,7 @@ async function spentOnlyOnSuccess(t) {
             racing.existing.state === 'reserved',
             'and a replay racing that request is refused on the reservation ' +
             'exactly as on a spent row', racing);
-    finish(req, 400);
+    finish(req, HttpStatus.BAD_REQUEST);
     await later();
     const retry = await usedAssertions.claim(grant);
     t.check(retry.ok,
@@ -227,7 +228,7 @@ async function spentOnlyOnSuccess(t) {
     const req2 = fakeRequest();
     const second = claimOf();
     await usedAssertions.claim(Object.assign({ request: req2 }, second));
-    finish(req2, 200);
+    finish(req2, HttpStatus.OK);
     await later();
     const listed = await usedAssertions.list({ q: second.identifier });
     t.equal(listed.rows.length && listed.rows[0].state, 'spent',
@@ -288,7 +289,7 @@ async function survivesARestart(t) {
     await inRealm(realm, async function () {
       const req = fakeRequest();
       await usedAssertions.claim(Object.assign({ request: req }, released));
-      finish(req, 500);
+      finish(req, HttpStatus.INTERNAL_SERVER_ERROR);
       await usedAssertions.claim(expiring);
     });
     await later(50);
@@ -428,7 +429,7 @@ async function oneVerificationPerRequest(t) {
             'the second was a replay of the request\'s own assertion, and in ' +
             'product mode that client was refused invalid_client',
             { policy: policy, observation: observation });
-    finish(req, 200);
+    finish(req, HttpStatus.OK);
     await later();
     const elsewhere = await ask(fakeRequest());
     t.check(!elsewhere.ok && elsewhere.errorCode === 'STS-OAUTH-0012',

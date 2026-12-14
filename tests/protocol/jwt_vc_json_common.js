@@ -38,6 +38,7 @@ var log = bunyan.createLogger({
     }
   })()
 });
+const HttpStatus = require('../../common/http_status');
 
 const FORMAT = "jwt_vc_json";
 
@@ -241,7 +242,8 @@ async function preAuthorizedAccessToken(issuerBase, profileId) {
     body: JSON.stringify({ profileId: profileId, authMethod: "PRE_AUTHORIZED",
                          valueMode: "BY_VALUE" })
   }).catch(function () { return { ok: false, status: 0, raw: "" }; });
-  if (created.status !== 201 && created.status !== 200) {
+  if (created.status !== HttpStatus.CREATED && created
+    .status !== HttpStatus.OK) {
     log.debug("Leaving preAuthorizedAccessToken(). No offer endpoint (HTTP " +
               created.status + ").");
     return "";
@@ -643,7 +645,7 @@ async function holderAccessToken(issuerBase, holder) {
       grant_type: "authorization_code", code: granted.code,
       redirect_uri: redirectUri, code_verifier: granted.verifier,
       client_id: WALLET_CLIENT_ID }).toString() });
-  assert.strictEqual(tokenSet.status, 200,
+  assert.strictEqual(tokenSet.status, HttpStatus.OK,
     "the holder's code should redeem for an access token: " + tokenSet.raw);
   log.debug("Leaving holderAccessToken().");
   return tokenSet.body.access_token;

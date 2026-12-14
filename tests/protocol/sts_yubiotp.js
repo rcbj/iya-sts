@@ -47,6 +47,7 @@ const https = require("https");
 const nodeCrypto = require("crypto");
 const querystring = require("querystring");
 const { Command, Option } = require("commander");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -308,7 +309,7 @@ function assertAnswer(res, status) {
   log.debug("Entering assertAnswer().");
   // YK-VAL's status is a body field. The HTTP status stays 200, including
   // a refusal: express's send() is what writes the text.
-  assert.strictEqual(res.status, 200, String(res.raw).slice(0, 300));
+  assert.strictEqual(res.status, HttpStatus.OK, String(res.raw).slice(0, 300));
   const fields = ykvalFields(res.raw);
   assert.strictEqual(fields.status, status, res.raw.slice(0, 300));
   assert.strictEqual(res.headers["cache-control"], "no-store",
@@ -344,7 +345,8 @@ async function setFlags(on) {
   });
   const res = await send("POST", realmPath("/admin-api/config/set-many"),
                          { json: body });
-  assert.ok(res.status >= 200 && res.status < 300 && res.json &&
+  assert.ok(res.status >= HttpStatus.OK && res
+    .status < HttpStatus.MULTIPLE_CHOICES && res.json &&
             res.json.ok !== false,
             "the YubiKey OTP settings could not be " +
             (on ? "turned on" : "put back") + ": " + res.status + " " +
@@ -357,14 +359,15 @@ async function setFlags(on) {
 async function allowYubiOtp() {
   log.debug("Entering allowYubiOtp().");
   const got = await send("GET", realmPath("/admin-api/policies"));
-  assert.strictEqual(got.status, 200, String(got.raw).slice(0, 300));
+  assert.strictEqual(got.status, HttpStatus.OK, String(got.raw).slice(0, 300));
   const defaults = got.json && got.json.authn && got.json.authn.defaults;
   assert.ok(defaults, "the policies answer had no defaults");
   const saved = await send("POST",
     realmPath("/admin-api/policies/save-authn-policy"), { json:
       Object.assign({ profile: "default" }, defaults,
                     { yubicoOtpSecondFactor: true }) });
-  assert.ok(saved.status >= 200 && saved.status < 300 && saved.json &&
+  assert.ok(saved.status >= HttpStatus.OK && saved
+    .status < HttpStatus.MULTIPLE_CHOICES && saved.json &&
             saved.json.ok !== false,
             "the yubico-otp row could not be turned on: " + saved.status +
             " " + String(saved.raw).slice(0, 300));
@@ -394,7 +397,8 @@ async function test() {
   log.info("=== a. YK-VAL while it is off ===");
   const created = await send("POST", "/admin-api/realms/create", { json: {
     id: REALM, domain: DOMAIN, name: "YubiKey OTP " + STAMP } });
-  assert.ok(created.status >= 200 && created.status < 300 &&
+  assert.ok(created.status >= HttpStatus.OK && created
+    .status < HttpStatus.MULTIPLE_CHOICES &&
             created.json && created.json.ok !== false,
             "the realm was not created: " + created.status + " " +
             String(created.raw).slice(0, 300));
@@ -425,7 +429,7 @@ async function test() {
         assert.ok(paths.indexOf(OPERATION + p) >= 0,
                   OPERATION + p + " is not in the document");
       });
-      assert.strictEqual(anonymous.status, 401,
+      assert.strictEqual(anonymous.status, HttpStatus.UNAUTHORIZED,
                          anonymous.raw.slice(0, 200));
     });
 
@@ -460,16 +464,21 @@ async function test() {
     check("the CSV is imported and assigned, the second assignment and " +
           "an unknown serial are refused, and no answer carries the " +
           "secret or an error code", function () {
-      assert.strictEqual(person.status, 200, person.raw.slice(0, 400));
-      assert.strictEqual(imported.status, 200, imported.raw.slice(0, 400));
+      assert.strictEqual(person.status, HttpStatus.OK, person.raw.slice(0,
+        400));
+      assert.strictEqual(imported.status, HttpStatus.OK, imported.raw.slice(0,
+        400));
       assert.strictEqual(imported.json.imported.length, 1, imported.raw);
       assert.strictEqual(imported.json.imported[0].publicId,
                          secret.publicId);
-      assert.strictEqual(assigned.status, 200, assigned.raw.slice(0, 400));
+      assert.strictEqual(assigned.status, HttpStatus.OK, assigned.raw.slice(0,
+        400));
       assert.strictEqual(assigned.json.token.holder, PERSON);
       assert.strictEqual(assigned.json.token.status, "assigned");
-      assert.strictEqual(again.status, 409, again.raw.slice(0, 300));
-      assert.strictEqual(unknown.status, 404, unknown.raw.slice(0, 300));
+      assert.strictEqual(again.status, HttpStatus.CONFLICT, again.raw.slice(0,
+        300));
+      assert.strictEqual(unknown.status, HttpStatus.NOT_FOUND, unknown.raw
+        .slice(0, 300));
       const text = imported.raw + assigned.raw + again.raw + unknown.raw +
         person.raw;
       [secret.k, secret.p].forEach(function (needle) {
@@ -495,7 +504,7 @@ async function test() {
           "person by serial and off the person's entry, filtered and " +
           "paged, with no key and no error code", function () {
       const rowOf = function (res) {
-        assert.strictEqual(res.status, 200, res.raw.slice(0, 300));
+        assert.strictEqual(res.status, HttpStatus.OK, res.raw.slice(0, 300));
         return (res.json.tokens || []).filter(function (r) {
           return r.serial === secret.serial;
         })[0] || null;
@@ -518,7 +527,8 @@ async function test() {
       assert.ok(everything.json.paging && everything.json.paging.perPage ===
                 5 && everything.json.paging.page === 1 &&
                 everything.json.capped === false, everything.raw);
-      assert.strictEqual(badStatus.status, 400, "a status the operation " +
+      assert.strictEqual(badStatus.status, HttpStatus.BAD_REQUEST,
+                         "a status the operation " +
                          "does not declare was not refused: " +
                          badStatus.raw.slice(0, 200));
       const text = listedBefore.raw + bySerial.raw + byPerson.raw +
@@ -538,7 +548,7 @@ async function test() {
       otp: confirming, nonce: nonce(), h: "not-a-signature" });
     const added = await send("POST",
       realmPath(OPERATION + "/ykval-client-add"), { json: { id: id } });
-    assert.strictEqual(added.status, 200, added.raw.slice(0, 300));
+    assert.strictEqual(added.status, HttpStatus.OK, added.raw.slice(0, 300));
     const key = added.json && added.json.key;
     assert.ok(key && added.json.id === id, "the client key was not " +
               "answered once");
@@ -647,7 +657,8 @@ async function test() {
     const goneRes = await verify(gone);
     check("removing the client makes the next signed OTP NO_SUCH_CLIENT, " +
           "unsigned, and the key is not in that answer", function () {
-      assert.strictEqual(removed.status, 200, removed.raw.slice(0, 300));
+      assert.strictEqual(removed.status, HttpStatus.OK, removed.raw.slice(0,
+        300));
       assert.ok(removed.raw.indexOf(key) < 0,
                 "the removal answer repeated the client key");
       const fields = assertAnswer(goneRes, "NO_SUCH_CLIENT");
@@ -718,7 +729,8 @@ function disabledPath(path) {
 async function mustAnswer(method, path, json, what) {
   log.debug("Entering mustAnswer(). " + what);
   const res = await send(method, path, { json: json });
-  assert.ok(res.status >= 200 && res.status < 300 && res.json &&
+  assert.ok(res.status >= HttpStatus.OK && res
+    .status < HttpStatus.MULTIPLE_CHOICES && res.json &&
             res.json.ok !== false,
             what + ": " + res.status + " " + String(res.raw).slice(0, 300));
   log.debug("Leaving mustAnswer().");

@@ -60,6 +60,7 @@
 
 const path = require('path');
 const crypto = require('crypto');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const log = require('bunyan').createLogger({
@@ -94,7 +95,7 @@ function fakeSender(calls, answer) {
 function okAnswer() {
   log.debug("Entering okAnswer().");
   log.debug("Leaving okAnswer().");
-  return Promise.resolve({ ok: true, status: 200,
+  return Promise.resolve({ ok: true, status: HttpStatus.OK,
                            body: '{"ok":true,"removed":1}' });
 }
 
@@ -137,7 +138,7 @@ async function claims(t, credentials, tls) {
   t.check(unheld.removed === 0 && /holds no anchor/.test(unheld.error || ''),
           'the real truststore refuses a fingerprint it does not hold',
           JSON.stringify(unheld));
-  const notHeld = { ok: false, status: 400,
+  const notHeld = { ok: false, status: HttpStatus.BAD_REQUEST,
                     body: JSON.stringify({ ok: false,
                                            errors: [unheld.error] }) };
 
@@ -223,7 +224,8 @@ async function claims(t, credentials, tls) {
     credentials.useSender(fakeSender(calls, function () {
       log.debug("Entering the refused remove.");
       log.debug("Leaving the refused remove.");
-      return Promise.resolve({ ok: false, status: 400, body: JSON.stringify(
+      return Promise.resolve({ ok: false, status: HttpStatus.BAD_REQUEST, body:
+                             JSON.stringify(
         { ok: false, errors: ['Name the anchor by its SHA-256 fingerprint ' +
                               'in `fingerprint`. Nothing was removed.'] }) });
     }));
@@ -235,7 +237,7 @@ async function claims(t, credentials, tls) {
     credentials.useSender(fakeSender(calls, function () {
       log.debug("Entering the refused-by-gate remove.");
       log.debug("Leaving the refused-by-gate remove.");
-      return Promise.resolve({ ok: false, status: 403,
+      return Promise.resolve({ ok: false, status: HttpStatus.FORBIDDEN,
                                body: String(unheld.error) });
     }));
     const forbidden = await credentials.removeAnchor(BASE, one);
@@ -348,7 +350,8 @@ async function claims(t, credentials, tls) {
     credentials.useSender(fakeSender(calls, function () {
       log.debug("Entering the failing removes.");
       log.debug("Leaving the failing removes.");
-      return Promise.resolve({ ok: false, status: 500, body: 'boom' });
+      return Promise.resolve({ ok: false, status:
+                             HttpStatus.INTERNAL_SERVER_ERROR, body: 'boom' });
     }));
     got = await outcome(credentials.settleAnchors(BASE, [one], null));
     t.check(!got.resolved && got.error !== jobError &&

@@ -58,6 +58,7 @@ const testCa = require('./protocol/outbound_test_ca');
 
 const log = require('bunyan').createLogger({ name: 'outbound_tls',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -70,7 +71,7 @@ function listen(options, status, seen) {
     req.on('end', function () {
       seen.push(req.url);
       res.writeHead(status, { 'Content-Type': 'application/json' });
-      res.end(status === 200 ? '{"ok":true}' : '');
+      res.end(status === HttpStatus.OK ? '{"ok":true}' : '');
     });
   });
   log.debug("Leaving listen().");
@@ -135,10 +136,10 @@ async function run(t) {
   fs.writeFileSync(emptyFile, 'no certificate here\n');
 
   const seen = [];
-  const trusted = await listen(leaf, 202, seen);
-  const untrusted = await listen(self, 202, seen);
-  const trustedJson = await listen(leaf, 200, seen);
-  const untrustedJson = await listen(self, 200, seen);
+  const trusted = await listen(leaf, HttpStatus.ACCEPTED, seen);
+  const untrusted = await listen(self, HttpStatus.ACCEPTED, seen);
+  const trustedJson = await listen(leaf, HttpStatus.OK, seen);
+  const untrustedJson = await listen(self, HttpStatus.OK, seen);
   const TRUSTED = originOf(trusted, 'https');
   const UNTRUSTED = originOf(untrusted, 'https');
 

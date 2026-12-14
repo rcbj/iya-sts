@@ -54,6 +54,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'oauth_cluster_once',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const HOUR = 60 * 60 * 1000;
@@ -273,7 +274,7 @@ async function refreshFamily(t) {
         const down = await bcp.spendRefreshToken({ claims: {
           jti: 'fam-other', client_id: 'fam-client', exp: exp } });
         t.check(!down.ok && down.errorCode === 'STS-OAUTH-0518' &&
-                down.status === 500,
+                down.status === HttpStatus.INTERNAL_SERVER_ERROR,
                 'A STORE THAT CANNOT BE ASKED REFUSES (fail closed, ' +
                 'STS-OAUTH-0518) rather than redeem a token it cannot prove ' +
                 'unspent', JSON.stringify(down));
@@ -567,7 +568,7 @@ function childMain() {
 
     const authnScreen = require(ROOT + '/tests/tools/authn_screen');
     const signIn = async function (first) {
-      if (!(first.status === 302 &&
+      if (!(first.status === HttpStatus.FOUND &&
             /\/authn\/login/.test(String(first.headers.location || '')))) {
         return first;
       }
@@ -582,7 +583,7 @@ function childMain() {
     };
     const codeFrom = function (r) {
       const loc = String((r && r.headers && r.headers.location) || '');
-      if (!r || r.status !== 302 || !urls.isAt(loc, REDIRECT)) {
+      if (!r || r.status !== HttpStatus.FOUND || !urls.isAt(loc, REDIRECT)) {
         return '';
       }
       return new URL(loc).searchParams.get('code') || '';
@@ -633,7 +634,7 @@ function childMain() {
     note(!!got.code, '3a0. a code is issued',
          got.final.status + ' ' + got.final.headers.location);
     let pair = await Promise.all([redeem(got.code), redeem(got.code)]);
-    note(pair[0].status === 200 && pair[1].status === 200 &&
+    note(pair[0].status === HttpStatus.OK && pair[1].status === HttpStatus.OK &&
          pair[0].json.access_token !== pair[1].json.access_token,
          '3a1. CONTROL — with a claim that always says yes, two Token ' +
          'Requests for one code at once are BOTH ISSUED, two different token ' +
@@ -650,7 +651,8 @@ function childMain() {
       return r.status;
     }).sort();
     note(statuses[0] === 200 && statuses[1] === 400 &&
-         (pair[0].status === 400 ? pair[0] : pair[1]).json.error ===
+         (pair[0].status === HttpStatus.BAD_REQUEST ? pair[0] : pair[1]).json
+           .error ===
            'invalid_grant',
          '3a2. WITH THE CLAIM, ONE REDEMPTION IS ISSUED and the concurrent ' +
          'identical one is refused as the replay it is (RFC 6749 section ' +
@@ -675,7 +677,8 @@ function childMain() {
               state: 'st-par', nonce: 'n-par', code_challenge: CHALLENGE,
               code_challenge_method: 'S256' } });
     const uri = pushed.json && pushed.json.request_uri;
-    note(pushed.status === 201 && !!uri, '3d0. a push is accepted',
+    note(pushed.status === HttpStatus.CREATED && !!uri,
+         '3d0. a push is accepted',
          pushed.status + ' ' + pushed.text.slice(0, 160));
     await claims.claim({ scope: 'oauth.par', value: uri, ttlMs: 60000,
                          realm: 'default' });
@@ -683,7 +686,7 @@ function childMain() {
       new URLSearchParams({ client_id: 'once-a', request_uri: uri })
         .toString());
     let final = await signIn(first);
-    note(final.status === 400 && final.json &&
+    note(final.status === HttpStatus.BAD_REQUEST && final.json &&
          final.json.error === 'invalid_request_uri' &&
          /another request at the same moment/.test(
            final.json.error_description || ''),
@@ -711,13 +714,14 @@ function childMain() {
     await claims.claim({ scope: 'oauth.dpop-jti', value: takenJti,
                          ttlMs: 60000, realm: 'default' });
     let r = await withProof(proof(takenJti));
-    note(r.status === 400 && r.json.error === 'invalid_dpop_proof' &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_dpop_proof' &&
          /already been used/.test(r.json.error_description || ''),
          '3e1. A DPoP PROOF WHOSE JTI ANOTHER NODE HOLDS IS REFUSED',
          r.status + ' ' + r.text.slice(0, 200));
     const freshJti = 'jti-' + crypto.randomBytes(8).toString('hex');
     r = await withProof(proof(freshJti));
-    note(r.status === 200 && r.json.token_type === 'DPoP',
+    note(r.status === HttpStatus.OK && r.json.token_type === 'DPoP',
          '3e2. a fresh proof is accepted', r.status + ' ' + r.text.slice(0,
                                                                          200));
     await sleep(30);
@@ -727,7 +731,7 @@ function childMain() {
     const wrongJti = 'jti-' + crypto.randomBytes(8).toString('hex');
     r = await withProof(proof(wrongJti, BASE + '/somewhere-else'));
     await sleep(30);
-    note(r.status === 400 && !(await claims.isClaimed({
+    note(r.status === HttpStatus.BAD_REQUEST && !(await claims.isClaimed({
       scope: 'oauth.dpop-jti', value: wrongJti, realm: 'default' })),
          '3e4. a proof refused for another reason (its htu) leaves its jti ' +
          'unclaimed — only an accepted proof is remembered, as before',
@@ -735,7 +739,7 @@ function childMain() {
     const racingJti = 'jti-' + crypto.randomBytes(8).toString('hex');
     const racing = proof(racingJti);
     pair = await Promise.all([withProof(racing), withProof(racing)]);
-    note(pair.filter(function (one) { return one.status === 200; })
+    note(pair.filter(function (one) { return one.status === HttpStatus.OK; })
            .length === 1,
          '3e5. one proof on two requests at once: exactly one accepted',
          pair.map(function (one) { return one.status; }).join(','));
@@ -747,8 +751,10 @@ function childMain() {
          got.final.status + ' ' + String(got.final.headers.location ||
                                          got.final.text).slice(0, 200));
     pair = await Promise.all([redeem(got.code), redeem(got.code)]);
-    let ok = pair.filter(function (one) { return one.status === 200; });
-    let bad = pair.filter(function (one) { return one.status !== 200; });
+    let ok = pair.filter(function (one) { return one
+      .status === HttpStatus.OK; });
+    let bad = pair.filter(function (one) { return one
+      .status !== HttpStatus.OK; });
     note(ok.length === 1 && bad.length === 1 &&
          bad[0].json.error === 'invalid_grant',
          '3b1. RFC 9700 MODE: TWO REDEMPTIONS OF ONE CODE AT ONCE — ONE ' +
@@ -757,7 +763,8 @@ function childMain() {
            one.text.slice(0, 120); }).join(' | '));
     if (ok.length === 1) {
       r = await refresh(ok[0].json.refresh_token);
-      note(r.status === 400 && r.json.error === 'invalid_grant',
+      note(r.status === HttpStatus.BAD_REQUEST && r.json
+        .error === 'invalid_grant',
            '3b2. and what the winner bought is revoked (section 4.5): its ' +
            'refresh token is refused', r.status + ' ' + r.text.slice(0, 160));
     }
@@ -765,12 +772,12 @@ function childMain() {
     // --- c. RFC 9700 mode: a concurrent refresh revokes the family -----------
     got = await newCode();
     r = await redeem(got.code);
-    note(r.status === 200 && !!r.json.refresh_token,
+    note(r.status === HttpStatus.OK && !!r.json.refresh_token,
          '3c0. a token set with a refresh token', r.status);
     pair = await Promise.all([refresh(r.json.refresh_token),
                               refresh(r.json.refresh_token)]);
-    ok = pair.filter(function (one) { return one.status === 200; });
-    bad = pair.filter(function (one) { return one.status !== 200; });
+    ok = pair.filter(function (one) { return one.status === HttpStatus.OK; });
+    bad = pair.filter(function (one) { return one.status !== HttpStatus.OK; });
     note(ok.length === 1 && bad.length === 1 &&
          bad[0].json.error === 'invalid_grant',
          '3c1. TWO REFRESHES OF ONE ROTATED TOKEN AT ONCE — ONE ISSUED, ONE ' +
@@ -779,7 +786,8 @@ function childMain() {
            one.text.slice(0, 120); }).join(' | '));
     if (ok.length === 1) {
       r = await refresh(ok[0].json.refresh_token);
-      note(r.status === 400 && r.json.error === 'invalid_grant',
+      note(r.status === HttpStatus.BAD_REQUEST && r.json
+        .error === 'invalid_grant',
            '3c2. and the chain is revoked: the refresh token the winner was ' +
            'issued is refused afterwards', r.status + ' ' +
            r.text.slice(0, 160));

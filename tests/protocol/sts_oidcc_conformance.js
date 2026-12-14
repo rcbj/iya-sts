@@ -56,6 +56,7 @@ const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const oidf = require("./conformance_suite.js");
 const conformanceBrowser = require("./conformance_browser.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -325,7 +326,8 @@ async function staticClients(plan, base, api, alias) {
     const registered = await oidf.send(base + "/oauth2/register", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(metadata) });
-    assert.strictEqual(registered.status, 201, plan.key + " client " + n +
+    assert.strictEqual(registered.status, HttpStatus.CREATED, plan.key +
+                       " client " + n +
                        ": " + registered.raw.slice(0, 400));
     const client = { client_id: registered.body.client_id };
     if (registered.body.client_secret) {

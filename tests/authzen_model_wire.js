@@ -84,6 +84,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'authzen_model_wire',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 const wireRandom = require('./protocol/wire_random.js');
 
 const ROOT = path.join(__dirname, '..');
@@ -244,7 +245,7 @@ function childMain() {
       delivered.push({ attribute: attribute,
                        endpoint: target[attribute], payload: payload,
                        headers: headers });
-      return Promise.resolve({ ok: true, status: 204 });
+      return Promise.resolve({ ok: true, status: HttpStatus.NO_CONTENT });
     };
 
     const MODES = [

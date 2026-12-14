@@ -71,6 +71,7 @@ const wire = require("./passkey_wire_kit.js");
 const portalSignin = require("./portal_signin.js");
 const fixtures = require("./oauth_fixtures.js");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -251,7 +252,7 @@ async function portalRetry() {
               JSON.stringify(retried.pending.options.algorithms));
     assert.strictEqual(retried.pending.fallback.retrying, true);
     assert.strictEqual(retried.pending.fallback.classical, false);
-    assert.strictEqual(done.status, 200, JSON.stringify(done.json)
+    assert.strictEqual(done.status, HttpStatus.OK, JSON.stringify(done.json)
       .slice(0, 300));
   });
   const wrong = await refusedWith(realm, "STS-AUTHN-0228", async function () {
@@ -262,7 +263,8 @@ async function portalRetry() {
   });
   check("F3. an ML-DSA credential answering the classical retry is refused " +
         "as an algorithm not offered (STS-AUTHN-0228)", function () {
-    assert.strictEqual(wrong.r.status, 400, JSON.stringify(wrong.r.json)
+    assert.strictEqual(wrong.r.status, HttpStatus.BAD_REQUEST, JSON
+      .stringify(wrong.r.json)
       .slice(0, 300));
     assert.ok(wrong.recorded > 0, "no STS-AUTHN-0228 row");
   });
@@ -281,7 +283,8 @@ async function portalRetry() {
   check("F4. under webauthn.pqcOnly the retry is refused at the begin " +
         "(STS-AUTHN-0420), and a plain begin asks only ML-DSA and offers no " +
         "retry", function () {
-    assert.ok(onlyRetry.r.status >= 400, JSON.stringify(onlyRetry.r.json));
+    assert.ok(onlyRetry.r.status >= HttpStatus.BAD_REQUEST, JSON
+      .stringify(onlyRetry.r.json));
     assert.ok(onlyRetry.recorded > 0, "no STS-AUTHN-0420 row");
     assert.ok(onlyPlain.pending, JSON.stringify(onlyPlain.begun.json));
     assert.ok(onlyPq(onlyPlain.pending.options.algorithms),
@@ -303,9 +306,10 @@ async function portalRetry() {
   check("F5. registration-and-sign-in refuses the retry too " +
         "(STS-AUTHN-0420); under sign-in the portal still offers it",
         function () {
-    assert.ok(regRetry.r.status >= 400, JSON.stringify(regRetry.r.json));
+    assert.ok(regRetry.r.status >= HttpStatus.BAD_REQUEST, JSON
+      .stringify(regRetry.r.json));
     assert.ok(regRetry.recorded > 0, "no STS-AUTHN-0420 row");
-    assert.strictEqual(signInRetry.begun.status, 200,
+    assert.strictEqual(signInRetry.begun.status, HttpStatus.OK,
                        JSON.stringify(signInRetry.begun.json));
     assert.ok(signInRetry.pending &&
               noPq(signInRetry.pending.options.algorithms),
@@ -360,7 +364,8 @@ async function stepRetry() {
     assert.strictEqual(danView.mode, "create");
     assert.strictEqual(danView.fallback.classical, false,
                        JSON.stringify(danView.fallback));
-    assert.strictEqual(danArmed.r.status, 400, danArmed.r.text
+    assert.strictEqual(danArmed.r.status, HttpStatus.BAD_REQUEST, danArmed.r
+      .text
       .slice(0, 300));
     assert.ok(/would not sign you in/.test(danArmed.r.text),
               danArmed.r.text.slice(0, 300));
@@ -380,12 +385,14 @@ async function listAndRefuse() {
   const catPq = K.authenticator({ alg: -49 });
   const e1 = await K.enrol(client, catClassical);
   const e2 = await K.enrol(client, catPq);
-  assert.ok(e1.done.status === 200 && e2.done.status === 200,
+  assert.ok(e1.done.status === HttpStatus.OK && e2.done
+    .status === HttpStatus.OK,
             JSON.stringify([e1.done.json, e2.done.json]).slice(0, 300));
   const eve = who("eve");
   const eveClient = await portalFor(realm, eve);
   const e3 = await K.enrol(eveClient, K.authenticator({}));
-  assert.strictEqual(e3.done.status, 200, JSON.stringify(e3.done.json));
+  assert.strictEqual(e3.done.status, HttpStatus.OK, JSON.stringify(e3.done
+    .json));
 
   const allowOf = async function (name) {
     const step = await passkeyStepFor(realm, name, K.CLIENT);
@@ -459,7 +466,8 @@ async function listAndRefuse() {
               JSON.stringify(eveView.postQuantumHelp));
     assert.strictEqual(eveView.postQuantumAllowCredentials,
                        "list-and-refuse");
-    assert.strictEqual(eveArmed.status, 400, eveArmed.text.slice(0, 300));
+    assert.strictEqual(eveArmed.status, HttpStatus.BAD_REQUEST, eveArmed.text
+      .slice(0, 300));
   });
   log.debug("Leaving listAndRefuse().");
 }
@@ -476,20 +484,20 @@ async function forOneApplication() {
   const client = await portalFor(realm, alice);
   const aliceKey = K.authenticator({});
   const enrolled = await K.enrol(client, aliceKey);
-  assert.strictEqual(enrolled.done.status, 200,
+  assert.strictEqual(enrolled.done.status, HttpStatus.OK,
                      JSON.stringify(enrolled.done.json));
   const dave = who("dave");
   const daveClient = await portalFor(realm, dave);
   const daveKey = K.authenticator({});
   const daveEnrolled = await K.enrol(daveClient, daveKey);
-  assert.strictEqual(daveEnrolled.done.status, 200,
+  assert.strictEqual(daveEnrolled.done.status, HttpStatus.OK,
                      JSON.stringify(daveEnrolled.done.json));
   const strict = "pq-strict-" + K.STAMP.slice(-6);
   await K.mustSavePolicy(realm, { postQuantumRequired: "sign-in" }, strict,
                          { precedence: 10 });
   const pointed = await K.call(realm, "POST", "/applications/set",
     { application: STRICT, attribute: "appPasskeyPolicy", value: strict });
-  assert.strictEqual(pointed.status, 200, pointed.raw.slice(0, 300));
+  assert.strictEqual(pointed.status, HttpStatus.OK, pointed.raw.slice(0, 300));
 
   const toStrict = await refusedWith(realm, "STS-AUTHN-0356",
                                      async function () {
@@ -526,7 +534,8 @@ async function forOneApplication() {
       .slice(0, 300));
     assert.ok(/requires a post-quantum passkey/.test(
       String(daveView.problem)), JSON.stringify(daveView).slice(0, 300));
-    assert.ok(daveArmed.r.status >= 400, daveArmed.r.text.slice(0, 300));
+    assert.ok(daveArmed.r.status >= HttpStatus.BAD_REQUEST, daveArmed.r.text
+      .slice(0, 300));
     assert.ok(/requires a post-quantum passkey/.test(daveArmed.r.text),
               daveArmed.r.text.slice(0, 300));
     assert.ok(daveArmed.recorded > 0, "no STS-AUTHN-0356 row");
@@ -546,7 +555,8 @@ async function forOneApplication() {
         "refused at the session's start (STS-AUTHN-0356)", function () {
     assert.ok(/requires a post-quantum passkey/.test(
       String(aliceView.problem)), JSON.stringify(aliceView).slice(0, 300));
-    assert.ok(aliceArmed.r.status >= 400, aliceArmed.r.text.slice(0, 300));
+    assert.ok(aliceArmed.r.status >= HttpStatus.BAD_REQUEST, aliceArmed.r.text
+      .slice(0, 300));
     assert.ok(aliceArmed.recorded > 0, "no STS-AUTHN-0356 row at arming");
     assert.notStrictEqual(anyway.r.next, "redirect",
                           K.said(anyway.r).slice(0, 300));
@@ -571,7 +581,7 @@ async function bothLanes() {
         "post-quantum lane, and a classical choice becomes it", function () {
     assert.deepStrictEqual(before.json.enrol.lanes, ["primary", "pqc"]);
     assert.deepStrictEqual(page.json.enrol.lanes, ["pqc"]);
-    assert.strictEqual(chosen.begun.status, 200,
+    assert.strictEqual(chosen.begun.status, HttpStatus.OK,
                        JSON.stringify(chosen.begun.json));
     assert.strictEqual(chosen.pending.lane, "pqc",
                        JSON.stringify(chosen.pending).slice(0, 300));

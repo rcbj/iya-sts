@@ -55,6 +55,7 @@ const replication = require('../persistence/persistence_replication');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'minted_persistence',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // ---------------------------------------------------------------------------
 // A DRIVER THAT KEEPS ROWS AND NOTHING ELSE. It is the interface
@@ -1013,7 +1014,7 @@ async function body(t, dir) {
       settle = resolve;
     });
     const res = {
-      statusCode: 200, headersSent: false, body: null,
+      statusCode: HttpStatus.OK, headersSent: false, body: null,
       req: { method: 'POST', url: '/test/1590', originalUrl: '/test/1590',
              headers: {} },
       setHeader: function (n, v) { headers[String(n).toLowerCase()] = v; },
@@ -1045,13 +1046,14 @@ async function body(t, dir) {
     const answered = await Promise.all([bad.done, good.done]);
     const badRes = answered[0];
     const goodRes = answered[1];
-    t.check(badRes.statusCode === 500 && !badRes.headers['retry-after'] &&
+    t.check(badRes.statusCode === HttpStatus.INTERNAL_SERVER_ERROR && !badRes
+      .headers['retry-after'] &&
             /server_error/.test(String(badRes.body)),
             'A REAL DROP REACHES THE BARRIER AS A PERMANENT REFUSAL: 500, no ' +
             'Retry-After, server_error',
             JSON.stringify({ status: badRes.statusCode,
                              headers: badRes.headers, body: badRes.body }));
-    t.check(goodRes.statusCode === 200 && goodRes.body === 'ok',
+    t.check(goodRes.statusCode === HttpStatus.OK && goodRes.body === 'ok',
             'and the request beside it, whose row committed, is answered its ' +
             'own success', JSON.stringify({ status: goodRes.statusCode,
                                             body: goodRes.body }));

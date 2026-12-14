@@ -86,6 +86,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -203,7 +204,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -363,7 +364,8 @@ async function follow(b, url) {
   log.debug("Entering follow().");
   let r = await b.go("GET", url);
   for (let hops = 0; hops < 12; hops += 1) {
-    if (r.status < 300 || r.status >= 400 || !r.location) {
+    if (r.status < HttpStatus.MULTIPLE_CHOICES || r
+      .status >= HttpStatus.BAD_REQUEST || !r.location) {
       break;
     }
     if (/\/authn\/login(?:\?[^#]*)?[?&#]authn=/.test(r.location) ||
@@ -372,8 +374,9 @@ async function follow(b, url) {
     }
     if (authnSignin.isConsent(r.location)) {
       r = await authnSignin.consentWithJar(r.location, "allow", b.jar);
-      if (r.status === 303 && r.location) {
-        r = { status: 303, location: new URL(r.location, base + "/")
+      if (r.status === HttpStatus.SEE_OTHER && r.location) {
+        r = { status: HttpStatus.SEE_OTHER, location: new URL(r.location, base +
+          "/")
           .toString(), text: "" };
         if (new URL(r.location).origin !== ORIGIN) {
           break;
@@ -409,7 +412,7 @@ async function signInThere(b, where, username) {
 async function signInAndFollow(b, where, username) {
   log.debug("Entering signInAndFollow(). " + username);
   const r = await signInThere(b, where, username);
-  assert.ok(r.status === 303 && r.location,
+  assert.ok(r.status === HttpStatus.SEE_OTHER && r.location,
             "signing in as " + username + " should answer where to go: " +
             r.status + " " + String(r.text || JSON.stringify(r.json))
               .slice(0, 300));
@@ -434,7 +437,7 @@ async function openPicker(b, where) {
   const r = await b.go("GET", realmBase() + "/authn-api/pending/" +
                        encodeURIComponent(id) + "/accounts",
                        { headers: { accept: "application/json" } });
-  assert.ok(r.status === 200 && r.json && r.json.view,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.view,
             "the picker should draw: " + r.status + " " +
             String(r.text).slice(0, 300));
   log.debug("Leaving openPicker().");
@@ -514,7 +517,7 @@ async function atClient(r, verifier) {
       { "Content-Type": "application/x-www-form-urlencoded",
         Authorization: "Basic " + Buffer.from(APP + ":" + SECRET)
           .toString("base64") });
-    assert.ok(t.status === 200 && t.json && t.json.id_token,
+    assert.ok(t.status === HttpStatus.OK && t.json && t.json.id_token,
               "the token endpoint: " + t.status + " " + t.text.slice(0, 300));
     out.idToken = t.json.id_token;
     out.claims = claimsOf(t.json.id_token);
@@ -773,7 +776,7 @@ async function partOff() {
               got.who === ALICE, JSON.stringify(got.saml && got.saml.codes));
     assert.strictEqual(accountSetCookie(b.jar), "",
                        Object.keys(b.jar).join(","));
-    assert.strictEqual(list.status, 200, list.text.slice(0, 300));
+    assert.strictEqual(list.status, HttpStatus.OK, list.text.slice(0, 300));
     assert.strictEqual(list.json.enabled, false, list.text.slice(0, 300));
   });
   const aliceOnly = copyOf(b);
@@ -806,14 +809,14 @@ async function partOff() {
   const script = await iframeScript();
   check("A6. off: the OP iframe's script is byte for byte the one before " +
         "#561", function () {
-    assert.strictEqual(script.status, 200);
+    assert.strictEqual(script.status, HttpStatus.OK);
     assert.strictEqual(sha256Hex(script.text), SCRIPT_BEFORE_561);
   });
   const drawn = await shells();
   check("A7. off: no static surface's shell carries data-sts-accounts",
         function () {
     assert.ok(drawn.every(function (one) {
-      return one.status === 200 && !one.any;
+      return one.status === HttpStatus.OK && !one.any;
     }), JSON.stringify(drawn));
   });
   log.debug("Leaving partOff().");
@@ -830,7 +833,7 @@ async function partProtocols() {
   check("B1. on: every static surface's shell says data-sts-accounts=\"on\"",
         function () {
     assert.ok(drawn.every(function (one) {
-      return one.status === 200 && one.on;
+      return one.status === HttpStatus.OK && one.on;
     }), JSON.stringify(drawn));
   });
   const b = browser();
@@ -1064,8 +1067,9 @@ async function partSet() {
   check("C6. bob's session ended between the picker and the click: " +
         "choosing him goes to the sign-in screen, his name filled in, no " +
         "ticket", function () {
-    assert.strictEqual(revoked.status, 200, revoked.text.slice(0, 300));
-    assert.ok(dead.status === 200 && dead.next === "redirect" &&
+    assert.strictEqual(revoked.status, HttpStatus.OK, revoked.text.slice(0,
+      300));
+    assert.ok(dead.status === HttpStatus.OK && dead.next === "redirect" &&
               /\/authn\/login(?:\?[^#]*)?[?&#]authn=/.test(dead.location) &&
               !/sts_account=/.test(dead.location),
               dead.status + " " + JSON.stringify(dead.json));
@@ -1089,7 +1093,8 @@ async function partSet() {
                                    before345 + 1);
   check("C8. choosing an account this browser does not hold is refused 409, " +
         "STS-AUTHN-0345 recorded, and no code sent", function () {
-    assert.strictEqual(stranger.status, 409, String(stranger.text)
+    assert.strictEqual(stranger.status, HttpStatus.CONFLICT, String(stranger
+      .text)
       .slice(0, 300));
     assert.ok(after345 >= before345 + 1, before345 + " -> " + after345);
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(String(stranger.text)));
@@ -1102,10 +1107,11 @@ async function partSet() {
   const forgetBob = await pickerAct(b, opened, "forget", { account: bobKey });
   check("C9. forgetting a signed-in account is refused 409 (STS-AUTHN-0347); " +
         "a signed-out one is forgotten", function () {
-    assert.strictEqual(forgetLive.status, 409, String(forgetLive.text)
+    assert.strictEqual(forgetLive.status, HttpStatus.CONFLICT, String(forgetLive
+      .text)
       .slice(0, 300));
     assert.ok(after347 >= before347 + 1, before347 + " -> " + after347);
-    assert.ok(forgetBob.status === 200 && forgetBob.next === "stay",
+    assert.ok(forgetBob.status === HttpStatus.OK && forgetBob.next === "stay",
               forgetBob.status + " " + String(forgetBob.text).slice(0, 300));
   });
 
@@ -1129,9 +1135,11 @@ async function partSet() {
   check("C10. with two accounts live, a wallet enrolment naming neither is " +
         "refused 403, one naming alice is admitted, one naming nobody here " +
         "is refused — STS-VC-0093 twice", function () {
-    assert.strictEqual(bare.status, 403, bare.text.slice(0, 300));
-    assert.strictEqual(hinted.status, 200, hinted.text.slice(0, 300));
-    assert.strictEqual(nobody.status, 403, nobody.text.slice(0, 300));
+    assert.strictEqual(bare.status, HttpStatus.FORBIDDEN, bare.text.slice(0,
+      300));
+    assert.strictEqual(hinted.status, HttpStatus.OK, hinted.text.slice(0, 300));
+    assert.strictEqual(nobody.status, HttpStatus.FORBIDDEN, nobody.text.slice(0,
+      300));
     assert.ok(after93 >= before93 + 2, before93 + " -> " + after93);
   });
 
@@ -1150,7 +1158,8 @@ async function partSet() {
   check("C11. a third live account in a set of two is refused, " +
         "STS-AUTHN-0340, and the set still holds the two", function () {
     assert.ok(third.screen, third.status + " " + third.location);
-    assert.ok(!(refused.status === 303 && refused.next === "redirect"),
+    assert.ok(!(refused.status === HttpStatus.SEE_OTHER && refused
+      .next === "redirect"),
               refused.status + " " + JSON.stringify(refused.json || {})
                 .slice(0, 300));
     assert.ok(after340 >= before340 + 1, before340 + " -> " + after340);
@@ -1164,7 +1173,8 @@ async function partSet() {
   list = await accountsList(full);
   check("C12. with one signed out, the remembered account makes room: carol " +
         "signs in, and the set holds no more than two", function () {
-    assert.strictEqual(endAlice.status, 200, endAlice.text.slice(0, 300));
+    assert.strictEqual(endAlice.status, HttpStatus.OK, endAlice.text.slice(0,
+      300));
     assert.ok(roomy.claims, JSON.stringify(roomy));
     assert.strictEqual(stateOf(list.json, CAROL), "signed-in");
     assert.ok((list.json.accounts || []).length <= 2,

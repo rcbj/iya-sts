@@ -58,6 +58,7 @@ const urls = require("./url_match.js");
 const authnSignin = require("./authn_signin");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -190,7 +191,7 @@ function api(realm, method, p, payload) {
 async function apiOk(realm, p, payload, what) {
   log.debug("Entering apiOk(). " + p);
   const r = await api(realm, "POST", p, payload);
-  must(r.status === 200 && r.body && r.body.ok !== false,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
        (what || p) + " answered " + r.status + " " + r.raw.slice(0, 400));
   log.debug("Leaving apiOk().");
   return r.body;
@@ -307,7 +308,7 @@ function browser() {
 function sentToSignIn(r) {
   log.debug("Entering sentToSignIn().");
   log.debug("Leaving sentToSignIn().");
-  return (r.status === 302 || r.status === 303) &&
+  return (r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
     /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location);
 }
 
@@ -580,7 +581,7 @@ async function tokens(client) {
   const at = decode(first.body && first.body.access_token);
   await check("D1. the ID Token and the access token carry sub = " +
               "urn:uuid:<entryUUID>", async function () {
-    expect(first.status === 200, first.status + " " + first.raw
+    expect(first.status === HttpStatus.OK, first.status + " " + first.raw
       .slice(0, 300));
     expect(idt.sub === "urn:uuid:" + frankUuid &&
            at.sub === "urn:uuid:" + frankUuid,
@@ -598,7 +599,7 @@ async function tokens(client) {
                            refresh_token: first.body.refresh_token });
   await check("D3. a refresh after a RENAME is issued with the SAME sub",
               async function () {
-    expect(r3.status === 200 && decode(r3.body.access_token).sub ===
+    expect(r3.status === HttpStatus.OK && decode(r3.body.access_token).sub ===
            "urn:uuid:" + frankUuid, r3.status + " " + r3.raw.slice(0, 300));
   });
   const deleted = await settle(function (done) {
@@ -611,7 +612,8 @@ async function tokens(client) {
   await check("D4. once the person is DELETED and somebody RE-CREATED under " +
               "the old name, the refresh is refused invalid_grant",
               async function () {
-    expect(r4.status === 400 && r4.body && r4.body.error === "invalid_grant",
+    expect(r4.status === HttpStatus.BAD_REQUEST && r4.body && r4.body
+      .error === "invalid_grant",
            r4.status + " " + r4.raw.slice(0, 300));
   });
 
@@ -623,7 +625,8 @@ async function tokens(client) {
   await check("D5. with autocreate off, a password grant for somebody with " +
               "no entry is refused invalid_grant and creates no entry",
               async function () {
-    expect(r5.status === 400 && r5.body && r5.body.error === "invalid_grant",
+    expect(r5.status === HttpStatus.BAD_REQUEST && r5.body && r5.body
+      .error === "invalid_grant",
            r5.status + " " + r5.raw.slice(0, 300));
     expect(!georgeEntry.entry, JSON.stringify(georgeEntry));
   });
@@ -635,7 +638,8 @@ async function tokens(client) {
   await check("D5b. a WS-Trust JWT request for somebody with no entry is " +
               "refused, issuing nothing (STS-WSTRUST-0017)",
               async function () {
-    expect(ws.status >= 400 && !/BinarySecurityToken/.test(ws.raw),
+    expect(ws.status >= HttpStatus.BAD_REQUEST && !/BinarySecurityToken/.test(ws
+      .raw),
            ws.status + " " + ws.raw.slice(0, 300));
     expect(wsCoded, "no STS-WSTRUST-0017 row");
   });
@@ -674,7 +678,8 @@ async function scim(client) {
     USERS_DN.replace(/^ou=users,/, ""), ["member"]);
   await check("E3. a group created with a member given by id stores the " +
               "member's DN", async function () {
-    expect(made.status === 201, made.status + " " + made.raw.slice(0, 300));
+    expect(made.status === HttpStatus.CREATED, made.status + " " + made.raw
+      .slice(0, 300));
     const members = ((groupEntry.entry && groupEntry.entry.member) || [])
       .map(function (m) {
         return String(m).toLowerCase();
@@ -723,7 +728,7 @@ async function refusedSession() {
     { cookie: b.cookie(), headers: { "User-Agent": AGENT } });
   await check("S-A3. the screen is drawn for the SAME pending sign-in",
               async function () {
-    expect(redrawn.status === 200 && !!redrawn.view &&
+    expect(redrawn.status === HttpStatus.OK && !!redrawn.view &&
            redrawn.id === authnSignin.pendingIdOf(at),
            redrawn.status + " " + redrawn.id + " " +
            authnSignin.pendingIdOf(at));
@@ -732,7 +737,7 @@ async function refusedSession() {
     { action: "login", username: real, password: PASSWORD }, b.jar,
     { ignoreOffer: true, headers: { "User-Agent": AGENT } });
   let landed = null;
-  if (after.status === 303 && after.location) {
+  if (after.status === HttpStatus.SEE_OTHER && after.location) {
     landed = await b.go("GET", new URL(after.location,
                                        realmBase(REALM) + "/").toString());
   }

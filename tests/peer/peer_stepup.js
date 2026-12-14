@@ -39,6 +39,7 @@
 
 const util = require("./peer_util.js");
 const jwt = require("./peer_jwt.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = util.logger("peer_stepup");
 
@@ -54,7 +55,8 @@ async function metadataOf(tenant) {
   }
   const url = tenant.realmBase + "/.well-known/oauth-authorization-server";
   const r = await util.outbound("GET", url, { ca: tenant.serviceCaPem });
-  if (r.status !== 200 || !r.json || !r.json.issuer || !r.json.jwks_uri) {
+  if (r.status !== HttpStatus.OK || !r.json || !r.json.issuer || !r.json
+    .jwks_uri) {
     log.debug("Leaving metadataOf(). " + r.status);
     throw new Error("the authorization server metadata at " + url +
                     " answered " + r.status);
@@ -74,7 +76,7 @@ function quoted(text) {
 // The answer, recorded. `decision` is what the job reads back.
 function answer(tenant, name, status, decision, body, challenge) {
   log.debug("Entering answer(). " + status + " " + decision);
-  tenant.record("step-up", { ok: status === 200, resource: name,
+  tenant.record("step-up", { ok: status === HttpStatus.OK, resource: name,
                              status: status, decision: decision,
                              error: body.error || null,
                              token: body.token || null });
@@ -91,7 +93,7 @@ function refused(tenant, name, why) {
   const description = "The resource \"" + name + "\" refuses this token: " +
                       why;
   log.debug("Leaving refused().");
-  return answer(tenant, name, 401, "refused",
+  return answer(tenant, name, HttpStatus.UNAUTHORIZED, "refused",
                 { error: "invalid_token", error_description: description },
                 "Bearer error=\"invalid_token\", error_description=" +
                 quoted(description));
@@ -102,7 +104,7 @@ async function resource(tenant, name, authorization) {
   const config = (tenant.stepUp.resources || {})[name];
   if (!config) {
     log.debug("Leaving resource(). No such resource.");
-    return answer(tenant, name, 404, "unknown",
+    return answer(tenant, name, HttpStatus.NOT_FOUND, "unknown",
                   { error: "invalid_request", error_description: "No " +
                     "resource \"" + String(name).slice(0, 200) + "\" is " +
                     "configured on this resource server." }, null);
@@ -185,12 +187,12 @@ async function resource(tenant, name, authorization) {
       challenge += ", max_age=" + quoted(String(maxAge));
     }
     log.debug("Leaving resource(). Challenged.");
-    return answer(tenant, name, 401, "challenged",
+    return answer(tenant, name, HttpStatus.UNAUTHORIZED, "challenged",
                   { error: "insufficient_user_authentication",
                     error_description: unmet }, challenge);
   }
   log.debug("Leaving resource(). Met.");
-  return answer(tenant, name, 200, "met", {
+  return answer(tenant, name, HttpStatus.OK, "met", {
     resource: name,
     requirement: { acr_values: acrValues.join(" ") || null,
                    max_age: maxAge },

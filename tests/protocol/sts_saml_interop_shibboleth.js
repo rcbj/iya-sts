@@ -56,6 +56,7 @@ const names = require("./random_username.js");
 const kitFactory = require("./saml_peer_kit.js");
 const tls = require("tls");
 const serviceTrust = require("../tools/service_trust.js");
+const HttpStatus = require('../../common/http_status');
 
 const kit = kitFactory.create("sts_saml_interop_shibboleth");
 const log = kit.log;
@@ -125,7 +126,7 @@ async function makeWorld(realmMode) {
 
   const md = await fetch(PEER + "/Shibboleth.sso/Metadata");
   w.spMetadata = await md.text();
-  kit.must(md.status === 200 && /EntityDescriptor/.test(w.spMetadata),
+  kit.must(md.status === HttpStatus.OK && /EntityDescriptor/.test(w.spMetadata),
            "the SP's metadata answered " + md.status);
   w.sp = (/entityID="([^"]+)"/.exec(w.spMetadata) || [])[1];
   kit.must(w.sp, "the SP's metadata names no entityID");
@@ -140,19 +141,22 @@ async function makeWorld(realmMode) {
   const enc = encodeURIComponent(w.sp);
   const m2 = await fetch(rb + "/saml2/metadata/" + enc);
   w.idp2Metadata = await m2.text();
-  kit.must(m2.status === 200, "the SAML 2.0 identity provider metadata " +
+  kit.must(m2.status === HttpStatus.OK,
+           "the SAML 2.0 identity provider metadata " +
            "for the SP answered " + m2.status + " " +
            kit.squash(w.idp2Metadata));
   const m11 = await fetch(rb + "/saml11/metadata/" + enc);
   w.idp11Metadata = await m11.text();
-  kit.must(m11.status === 200, "the SAML 1.1 metadata for the SP answered " +
+  kit.must(m11.status === HttpStatus.OK,
+           "the SAML 1.1 metadata for the SP answered " +
            m11.status + " " + kit.squash(w.idp11Metadata));
   w.idp2 = (/entityID="([^"]+)"/.exec(w.idp2Metadata) || [])[1];
   w.idp11 = (/entityID="([^"]+)"/.exec(w.idp11Metadata) || [])[1];
   // ONE ENTITY, ONE DOCUMENT (iya-sts #523): both paths name the realm's
   // OAuth issuer and describe both SAML versions, so the SP is handed one.
   const asMeta = await fetch(rb + "/.well-known/oauth-authorization-server");
-  const issuer = asMeta.status === 200 ? (await asMeta.json()).issuer : "";
+  const issuer = asMeta.status === HttpStatus.OK ? (await asMeta.json())
+    .issuer : "";
   kit.must(issuer && w.idp2 === issuer && w.idp11 === issuer,
            "the SAML 2.0 (" + w.idp2 + ") and SAML 1.1 (" + w.idp11 + ") " +
            "metadata should both name the realm's OAuth issuer (" + issuer +
@@ -177,7 +181,7 @@ async function configure(idpXml) {
   log.debug("Entering configure().");
   const configured = await control("/configure", { files: {
     "idp.xml": idpXml } });
-  kit.must(configured.status === 200 && configured.body &&
+  kit.must(configured.status === HttpStatus.OK && configured.body &&
            configured.body.ok, "the Shibboleth peer would not take the " +
            "identity provider's metadata: " + configured.text.slice(0, 600));
   log.debug("Leaving configure().");
@@ -232,7 +236,7 @@ async function sessionAt(b) {
   log.debug("Entering sessionAt().");
   const r = await b.hop(PEER + "/peer/env");
   log.debug("Leaving sessionAt(). " + r.status);
-  return r.status === 200 ? kit.jsonOf(r.body) : null;
+  return r.status === HttpStatus.OK ? kit.jsonOf(r.body) : null;
 }
 
 // Runs `fn` as one scenario: the checks it makes, then that Shibboleth's own
@@ -465,7 +469,8 @@ async function attributeQuery(w) {
                nameId + ", walk " + walked.trail.length + " hops)");
       await kit.check(w.mode + ": " + c.what + " — the SP resolved this " +
                       "service's attributes for the person", async function () {
-        kit.assert(r.status === 200, "the SP's AttrQuery handler answered " +
+        kit.assert(r.status === HttpStatus.OK,
+                   "the SP's AttrQuery handler answered " +
                    r.status + " " + kit.squash(r.body));
         kit.assert(r.body.indexOf(w.person) >= 0, "the answer does not " +
                    "carry the person's uid: " + kit.squash(r.body));
@@ -549,7 +554,7 @@ async function backChannel(w) {
                          "unspecified"));
     await kit.check(w.mode + ": CONTROL — and the attribute query is not " +
                     "answered", async function () {
-      kit.assert(!(q.status === 200 && q.body.indexOf(w.person) >= 0),
+      kit.assert(!(q.status === HttpStatus.OK && q.body.indexOf(w.person) >= 0),
                  "the SP's AttrQuery handler answered " + q.status + " " +
                  kit.squash(q.body).slice(0, 300));
     });
@@ -658,7 +663,7 @@ async function test() {
            "directory " + kit.logDir("shibboleth") + " is not readable here; " +
            "it is the harness's error-and-warning source");
   const health = await control("/health");
-  kit.must(health.status === 200, "the Shibboleth peer is not up: " +
+  kit.must(health.status === HttpStatus.OK, "the Shibboleth peer is not up: " +
            health.text.slice(0, 300));
   const only = String(process.env.SAML_PEER_SECTIONS || "").split(",")
     .filter(Boolean);

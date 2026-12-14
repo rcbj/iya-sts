@@ -65,6 +65,7 @@ import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import admin = require('../admin-ui/admin');
 import consoleModel = require('./oauth2_monitor_console');
+import HttpStatus = require('../common/http_status');
 
 type Req = any;
 type Res = any;
@@ -129,7 +130,7 @@ class OAuth2MonitorAdmin {
     const query = consoleModel.checkQuery(req);
     if (!query.ok) {
       errorCodes.mark(res, 'STS-ADMIN-0700');
-      res.status(400)
+      res.status(HttpStatus.BAD_REQUEST)
          .type('text/plain')
          .set('Cache-Control', 'no-store')
          .send(query.detail);

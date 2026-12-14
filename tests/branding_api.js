@@ -42,6 +42,7 @@ const fs = require('fs');
 const path = require('path');
 const log = require('bunyan').createLogger({ name: 'branding_api',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const realms = require('../common/realms');
 const errorCodes = require('../common/error_codes');
@@ -78,7 +79,7 @@ function png(width, height, length) {
 // A response that records what a handler did to it.
 function response(caller) {
   log.debug("Entering response().");
-  const res = { statusCode: 200, headers: {}, body: null,
+  const res = { statusCode: HttpStatus.OK, headers: {}, body: null,
                 locals: caller ? { apiCaller: { name: caller } } : {} };
   res.status = function (code) {
     res.statusCode = code;
@@ -214,7 +215,7 @@ function sectionA(t, rows) {
 function sectionB(t, rows) {
   log.debug("Entering sectionB().");
   const got = call(rows[0], {});
-  t.check(got.status === 200 && got.body.realm === REALM &&
+  t.check(got.status === HttpStatus.OK && got.body.realm === REALM &&
           got.body.previewUrl === '/realm/' + REALM +
             '/web/branding/preview' &&
           got.body.logo === null && got.body.layout === 'centered' &&
@@ -232,14 +233,15 @@ function sectionC(t, rows) {
                      'branding.displayName': 'Example Corp' }) },
                     'carol');
   const after = call(rows[0], {}).body;
-  t.check(saved.status === 200 && saved.body.ok === true &&
+  t.check(saved.status === HttpStatus.OK && saved.body.ok === true &&
           after.layout === 'split' && after.colours.accent === '#0b5394' &&
           after.displayName === 'Example Corp' && after.customised === true,
           'C1. a save writes what it names, in this realm',
           JSON.stringify(saved.body));
   const low = call(rows[2], { params: { action: 'save' }, body:
     JSON.stringify({ 'branding.textColor': '#eeeeee' }) });
-  t.check(low.status === 400 && low.code === 'STS-AUTHN-0544' &&
+  t.check(low.status === HttpStatus.BAD_REQUEST && low
+    .code === 'STS-AUTHN-0544' &&
           call(rows[0], {}).body.colours.text === '#222222',
           'C2. text below AA is refused with the core\'s code, and kept',
           low.code + ' ' + JSON.stringify(low.body));
@@ -247,7 +249,8 @@ function sectionC(t, rows) {
     JSON.stringify({ 'branding.darkTextColor': '#222222' }) });
   const darkSaid = JSON.stringify(darkLow.body);
   const kept = call(rows[0], {}).body;
-  t.check(darkLow.status === 400 && darkLow.code === 'STS-AUTHN-0544' &&
+  t.check(darkLow.status === HttpStatus.BAD_REQUEST && darkLow
+    .code === 'STS-AUTHN-0544' &&
           /branding\.darkTextColor/.test(darkSaid) &&
           /branding\.darkCardColor/.test(darkSaid) &&
           kept.colours.text === '#222222' &&
@@ -258,13 +261,15 @@ function sectionC(t, rows) {
   const darkOk = call(rows[2], { params: { action: 'save' }, body:
     JSON.stringify({ 'branding.darkAccentColor': '#ffffff' }) });
   const both = call(rows[0], {}).body;
-  t.check(darkOk.status === 200 && both.dark.colours.accent === '#ffffff' &&
+  t.check(darkOk.status === HttpStatus.OK && both.dark.colours
+    .accent === '#ffffff' &&
           both.colours.accent === '#0b5394' && both.colours.text === '#222222',
           'C2c. a legal dark accent is saved, and the light palette is ' +
           'unchanged', JSON.stringify(both.dark));
   const other = call(rows[2], { params: { action: 'save' }, body:
     JSON.stringify({ 'oauth2.issuer': 'x' }) });
-  t.check(other.status === 400 && other.code === 'STS-CORE-0004',
+  t.check(other.status === HttpStatus.BAD_REQUEST && other
+    .code === 'STS-CORE-0004',
           'C3. a setting that is not an appearance setting is refused',
           other.code);
   realms.run(realms.get(realms.DEFAULT_ID), function () {
@@ -278,7 +283,8 @@ function sectionD(t, rows) {
   log.debug("Entering sectionD().");
   const got = call(rows[2], { params: { action: 'nonsense' }, body: '{}' });
   const said = ((got.body && got.body.errors) || []).join(' ');
-  t.check(got.status === 400 && got.code === 'STS-API-0038' &&
+  t.check(got.status === HttpStatus.BAD_REQUEST && got
+    .code === 'STS-API-0038' &&
           /Unknown action "nonsense"\. The three are: save, logo, remove-logo\./
             .test(said),
           'D1. an unknown action names all three', said);
@@ -288,18 +294,20 @@ function sectionD(t, rows) {
 function sectionE(t, rows) {
   log.debug("Entering sectionE().");
   const noAlt = call(rows[1], { body: png(32, 32) });
-  t.check(noAlt.status === 400 && noAlt.code === 'STS-AUTHN-0548',
+  t.check(noAlt.status === HttpStatus.BAD_REQUEST && noAlt
+    .code === 'STS-AUTHN-0548',
           'E1. a first logo with no alternative text is refused',
           noAlt.code);
   const raw = call(rows[1], { body: png(32, 32), query: { alt: 'Example' } },
                    'carol');
-  t.check(raw.status === 200 && raw.body.logo &&
+  t.check(raw.status === HttpStatus.OK && raw.body.logo &&
           raw.body.logo.type === 'image/png',
           'E2. the raw parser\'s bytes are stored, with the text',
           JSON.stringify(raw.body).slice(0, 300));
   const kept = call(rows[1], { body: '�PNG', rawBody: png(48, 24) });
   const view = call(rows[0], {}).body;
-  t.check(kept.status === 200 && view.logo && view.logo.width === 48 &&
+  t.check(kept.status === HttpStatus.OK && view.logo && view.logo
+    .width === 48 &&
           view.logoAlt === 'Example' &&
           String(view.logo.src).indexOf('/realm/' + REALM +
                                         '/web/branding/logo?v=') === 0,
@@ -307,14 +315,17 @@ function sectionE(t, rows) {
           'and the logo\'s address is under the realm\'s prefix',
           JSON.stringify(view.logo));
   const html = call(rows[1], { body: Buffer.from('<html></html>') });
-  t.check(html.status === 415 && html.code === 'STS-AUTHN-0545',
+  t.check(html.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE && html
+    .code === 'STS-AUTHN-0545',
           'E4. a file that is no image is 415', html.code);
   const big = call(rows[1], { body: png(32, 32, Number(view.logoMaxBytes) +
                                                 1) });
-  t.check(big.status === 413 && big.code === 'STS-AUTHN-0546',
+  t.check(big.status === HttpStatus.CONTENT_TOO_LARGE && big
+    .code === 'STS-AUTHN-0546',
           'E5. a file over branding.logoMaxBytes is 413', big.code);
   const none = call(rows[1], { body: { not: 'bytes' } });
-  t.check(none.status === 400 && none.code === 'STS-AUTHN-0546',
+  t.check(none.status === HttpStatus.BAD_REQUEST && none
+    .code === 'STS-AUTHN-0546',
           'E6. a body that is no bytes is no image sent', none.code);
   log.debug("Leaving sectionE().");
 }
@@ -329,8 +340,8 @@ function sectionF(t, rows) {
   })[0] || null;
   const second = call(rows[2], { params: { action: 'remove-logo' },
                                  body: '{}' });
-  t.check(first.status === 200 && first.body.removed === true &&
-          second.status === 200 && second.body.removed === false &&
+  t.check(first.status === HttpStatus.OK && first.body.removed === true &&
+          second.status === HttpStatus.OK && second.body.removed === false &&
           call(rows[0], {}).body.logo === null,
           'F1. the logo is removed, and a second removal finds none',
           JSON.stringify([first.body, second.body]));

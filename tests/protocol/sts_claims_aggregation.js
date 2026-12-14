@@ -52,6 +52,7 @@ const facts = require("./service_facts.js");
 const testCa = require("./outbound_test_ca.js");
 const expectation = require("./expectation.js");
 const portalSignin = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -209,7 +210,7 @@ function hiddenFields(html) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await hop(null, "POST", url, { json: payload || {} });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -235,7 +236,7 @@ async function follow(who, first) {
     // THE SIGN-IN SCREEN IS A STATIC PAGE OVER `/authn-api` SINCE #571:
     // each realm's own, signed in through the one helper as the person that
     // realm knows, where the flow is sent to it.
-    if ((r.status === 302 || r.status === 303) &&
+    if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
         /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location)) {
       at = r.location;
       const realmBase = realmBaseOf(at);
@@ -252,7 +253,7 @@ async function follow(who, first) {
     // THE CONSENT SCREEN IS A PAGE OF THE SIGN-IN SURFACE SINCE #576:
     // answered over `/authn-api/consent` through the one helper, this jar
     // kept, and read as the 303 the form was answered with.
-    if ((r.status === 302 || r.status === 303) &&
+    if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
         authnSignin.isConsent(r.location)) {
       at = r.location;
       const answer = await authnSignin.consentFor(at, who.header(at));
@@ -262,7 +263,7 @@ async function follow(who, first) {
             location: answer.location };
       continue;
     }
-    if (!(r.status === 302 || r.status === 303) ||
+    if (!(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) ||
         !urls.isUnder(r.location, root + "/")) {
       break;
     }
@@ -339,7 +340,7 @@ async function rpTokens(browser, client) {
     grant_type: "authorization_code", code: code,
     redirect_uri: RP_REDIRECT, code_verifier: verifier,
     client_id: client.client_id, client_secret: client.client_secret } });
-  assert.strictEqual(tokens.status, 200, "the token response: " +
+  assert.strictEqual(tokens.status, HttpStatus.OK, "the token response: " +
                      tokens.text.slice(0, 300));
   log.debug("Leaving rpTokens().");
   return tokens.json;
@@ -384,7 +385,8 @@ async function register(realmBase, metadata) {
   log.debug("Entering register().");
   const r = await hop(null, "POST", realmBase + "/oauth2/register",
                       { json: metadata });
-  assert.strictEqual(r.status, 201, "registration: " + r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.CREATED, "registration: " + r.text
+    .slice(0, 300));
   log.debug("Leaving register().");
   return r.json;
 }
@@ -481,7 +483,7 @@ async function test() {
   };
   withSession(browser);
   const page = await portal.draw("/portal/claim-sources");
-  assert.strictEqual(page.status, 200, "the portal page: " +
+  assert.strictEqual(page.status, HttpStatus.OK, "the portal page: " +
                      JSON.stringify(page.json).slice(0, 300));
   const unknown = await portal.act("/portal/claim-sources",
                                    { action: "link", id: "nobody" });
@@ -513,8 +515,10 @@ async function test() {
   check("an unknown provider is refused; Link goes to the provider realm, " +
         "and the person comes back linked, with no token shown anywhere",
         function () {
-    assert.strictEqual(unknown.status, 400, unknown.text.slice(0, 300));
-    assert.strictEqual(started.status, 200, started.text.slice(0, 300));
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown.text
+      .slice(0, 300));
+    assert.strictEqual(started.status, HttpStatus.OK, started.text.slice(0,
+      300));
     assert.ok(urls.isAt(away, cpBase + "/oauth2/authorize"), away);
     assert.ok(/code_challenge_method=S256/.test(away));
     // The callback's own words: a failure names its cause.
@@ -527,7 +531,7 @@ async function test() {
       "Link's answer binds the browser: " + started.headers.get("set-cookie"));
     // Back at the portal's page: the shell, which the portal draws from
     // its operation — and the page, drawn, says the provider is linked.
-    assert.strictEqual(back.status, 200, back.status + " " +
+    assert.strictEqual(back.status, HttpStatus.OK, back.status + " " +
                        back.text.slice(0, 300));
     assert.ok(/class="claim-source-linked"/.test(linked.html) &&
               /value="unlink"/.test(linked.html),
@@ -543,7 +547,8 @@ async function test() {
   check("a callback in a browser without the link's binding cookie is " +
         "refused, though it holds the person's own sign-on session, and " +
         "the page says why", function () {
-    assert.strictEqual(stranger.status, 303, stranger.text.slice(0, 200));
+    assert.strictEqual(stranger.status, HttpStatus.SEE_OTHER, stranger.text
+      .slice(0, 200));
     assert.ok(/[?&]problem=/.test(stranger.location), stranger.location);
     assert.ok(/started in another browser/.test(strangerPage.html),
               strangerPage.html.replace(/<[^>]+>/g, " ")
@@ -579,7 +584,8 @@ async function test() {
     assert.ok(!idToken._claim_names.email);
   });
   check("UserInfo carries the same aggregated source", function () {
-    assert.strictEqual(userinfo.status, 200, userinfo.text.slice(0, 300));
+    assert.strictEqual(userinfo.status, HttpStatus.OK, userinfo.text.slice(0,
+      300));
     assert.deepStrictEqual(userinfo.json._claim_names,
                            { credit_score: "cp" });
     assert.strictEqual(String(fromUserinfo.credit_score), SCORE);
@@ -598,7 +604,8 @@ async function test() {
     assert.strictEqual(source.endpoint, cpBase + "/oauth2/userinfo",
                        JSON.stringify(distributed).slice(0, 400));
     assert.ok(source.access_token && !source.JWT);
-    assert.strictEqual(fetched.status, 200, fetched.text.slice(0, 200));
+    assert.strictEqual(fetched.status, HttpStatus.OK, fetched.text.slice(0,
+      200));
     const answered = fetched.json || payloadOf(fetched.text);
     assert.strictEqual(String(answered.credit_score), SCORE);
   });
@@ -618,8 +625,10 @@ async function test() {
         "is not linked are refused", function () {
     assert.strictEqual(afterRevoke._claim_sources, undefined,
                        JSON.stringify(afterRevoke).slice(0, 300));
-    assert.strictEqual(again.status, 400, again.text.slice(0, 200));
-    assert.strictEqual(unlink.status, 400, unlink.text.slice(0, 200));
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST, again.text.slice(0,
+      200));
+    assert.strictEqual(unlink.status, HttpStatus.BAD_REQUEST, unlink.text
+      .slice(0, 200));
   });
 
   assert.ok(checks >= 7, "only " + checks + " checks ran");

@@ -66,6 +66,7 @@ const errorCodes = require('../common/error_codes');
 
 const log = require('bunyan').createLogger({ name: 'scim_client_cells',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const RUN = nodeCrypto.randomBytes(3).toString('hex');
 const BASE = 'https://sp.example.test/scim/v2';
@@ -187,21 +188,22 @@ function provider(from, options, text) {
     if ((!f.from || f.from === from) && f.method === options.method &&
         url.pathname.indexOf(f.path) >= 0) {
       sp.fail.splice(i, 1);
-      return f.status === 503
-        ? answer(503, { status: '503' }, { 'retry-after': '1' })
+      return f.status === HttpStatus.SERVICE_UNAVAILABLE
+        ? answer(HttpStatus.SERVICE_UNAVAILABLE, { status: '503' },
+                 { 'retry-after': '1' })
         : scimError(f.status, f.scimType);
     }
   }
   if (parts[0] === 'ServiceProviderConfig') {
     log.debug('Leaving provider(). Configuration.');
-    return answer(200, { patch: { supported: sp.patch },
+    return answer(HttpStatus.OK, { patch: { supported: sp.patch },
                          filter: { supported: true, maxResults: 100 },
                          etag: { supported: false },
                          bulk: { supported: false } });
   }
   if (parts[0] === 'ResourceTypes') {
     log.debug('Leaving provider(). Types.');
-    return answer(200, { Resources: [
+    return answer(HttpStatus.OK, { Resources: [
       { name: 'User', endpoint: '/Users', schemaExtensions: [] },
       { name: 'Group', endpoint: '/Groups', schemaExtensions: [] }] });
   }
@@ -211,7 +213,7 @@ function provider(from, options, text) {
   const id = parts[1];
   if (!type) {
     log.debug('Leaving provider(). No endpoint.');
-    return scimError(404);
+    return scimError(HttpStatus.NOT_FOUND);
   }
   if (!id && options.method === 'GET') {
     let all = Object.keys(store).map(function (k) {
@@ -230,7 +232,7 @@ function provider(from, options, text) {
       }
     }
     log.debug('Leaving provider(). A list.');
-    return answer(200, { totalResults: all.length, startIndex: 1,
+    return answer(HttpStatus.OK, { totalResults: all.length, startIndex: 1,
       Resources: all.map(function (r) {
         return withMeta(r, type);
       }) });
@@ -244,45 +246,45 @@ function provider(from, options, text) {
     });
     if (clash) {
       log.debug('Leaving provider(). Uniqueness.');
-      return scimError(409, 'uniqueness');
+      return scimError(HttpStatus.CONFLICT, 'uniqueness');
     }
     const made = { id: 'sp-' + (++sp.seq), v: 1, body: body };
     store[made.id] = made;
     log.debug('Leaving provider(). Created.');
-    return answer(201, withMeta(made, type));
+    return answer(HttpStatus.CREATED, withMeta(made, type));
   }
   const r = store[id];
   if (!r) {
     log.debug('Leaving provider(). Not there.');
-    return scimError(404);
+    return scimError(HttpStatus.NOT_FOUND);
   }
   if (options.method === 'GET') {
     log.debug('Leaving provider(). One.');
-    return answer(200, withMeta(r, type));
+    return answer(HttpStatus.OK, withMeta(r, type));
   }
   if (options.method === 'PUT') {
     r.body = body;
     r.v++;
     log.debug('Leaving provider(). Replaced.');
-    return answer(200, withMeta(r, type));
+    return answer(HttpStatus.OK, withMeta(r, type));
   }
   if (options.method === 'PATCH') {
     if (!sp.patch) {
       log.debug('Leaving provider(). No PATCH.');
-      return scimError(501);
+      return scimError(HttpStatus.NOT_IMPLEMENTED);
     }
     applyPatch(r, body.Operations || []);
     r.v++;
     log.debug('Leaving provider(). Patched.');
-    return answer(200, withMeta(r, type));
+    return answer(HttpStatus.OK, withMeta(r, type));
   }
   if (options.method === 'DELETE') {
     delete store[id];
     log.debug('Leaving provider(). Deleted.');
-    return answer(204);
+    return answer(HttpStatus.NO_CONTENT);
   }
   log.debug('Leaving provider(). A method.');
-  return scimError(405);
+  return scimError(HttpStatus.METHOD_NOT_ALLOWED);
 }
 
 // ---------------------------------------------------------------------------
@@ -1074,7 +1076,7 @@ async function sharedPause(t, a, b) {
   a.dir.add('kim');
   b.dir.add('lee');
   sp.fail.push({ from: 'cella', method: 'POST', path: '/Users',
-                 status: 503 });
+                 status: HttpStatus.SERVICE_UNAVAILABLE });
   changed(a, 'kim');
   await drain([a]);
   const paused = pauseRow();
@@ -1112,7 +1114,7 @@ async function sharedPause(t, a, b) {
   a.dir.add('mia');
   b.dir.add('ned');
   sp.fail.push({ from: 'cella', method: 'POST', path: '/Users',
-                 status: 503 });
+                 status: HttpStatus.SERVICE_UNAVAILABLE });
   changed(a, 'mia');
   await drain([a]);
   changed(b, 'ned');
@@ -1195,9 +1197,9 @@ async function consoleAcrossCells(t, a, b) {
   a.dir.add('vic');
   b.dir.add('uma');
   sp.fail.push({ from: 'cella', method: 'POST', path: '/Users',
-                 status: 400 });
+                 status: HttpStatus.BAD_REQUEST });
   sp.fail.push({ from: 'cellb', method: 'POST', path: '/Users',
-                 status: 400 });
+                 status: HttpStatus.BAD_REQUEST });
   changed(a, 'vic');
   changed(b, 'uma');
   await drain([a, b]);
@@ -1236,7 +1238,7 @@ async function consoleAcrossCells(t, a, b) {
           'G5. an act with `cell` goes to that cell alone', purged);
   b.dir.add('wes');
   sp.fail.push({ from: 'cellb', method: 'POST', path: '/Users',
-                 status: 400 });
+                 status: HttpStatus.BAD_REQUEST });
   changed(b, 'wes');
   await drain([b]);
   const everywhere = await a.instance.act({ action: 'retry-dead', id: id },
@@ -1287,7 +1289,7 @@ async function consoleAcrossCells(t, a, b) {
   world.permitted = world.permitted.concat(['ca>us']);
   b.dir.add('xan');
   sp.fail.push({ from: 'cellb', method: 'POST', path: '/Users',
-                 status: 400 });
+                 status: HttpStatus.BAD_REQUEST });
   changed(b, 'xan');
   await drain([b]);
   const drawn = page2.detail({ t: tr, write: true },

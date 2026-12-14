@@ -46,6 +46,7 @@ const clusterSecrets = require('../cluster/cluster_secrets');
 
 const log = require('bunyan').createLogger({ name: 'cluster_foundation',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -494,7 +495,7 @@ async function claimsAndSecrets(t) {
     t.check(again.ok, 'a released claim can be claimed again');
     const handler = {};
     const fakeRes = {
-      statusCode: 400,
+      statusCode: HttpStatus.BAD_REQUEST,
       writableEnded: true,
       once: function (event, fn) { handler[event] = fn; }
     };

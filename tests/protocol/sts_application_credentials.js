@@ -67,6 +67,7 @@ const nodeCrypto = require("crypto");
 const path = require("path");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -189,7 +190,7 @@ async function get(url) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await post(url, body);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + JSON.stringify((r.body && (r.body.errors || r.body.why)) || r.body)
       .slice(0, 500));
@@ -218,7 +219,8 @@ async function applicationView(identifier) {
   log.debug("Entering applicationView().");
   const r = await get(realmApi + "/applications?application=" +
                       encodeURIComponent(identifier));
-  assert.strictEqual(r.status, 200, JSON.stringify(r.body).slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, JSON.stringify(r.body).slice(0,
+    300));
   const body = r.body.application || r.body;
   log.debug("Leaving applicationView().");
   return body;
@@ -426,7 +428,8 @@ async function chainRules() {
   const nothing = await upload(jwt("not a certificate"), "STS-PKI-0142");
   check("text with no PEM certificate in it is refused (STS-PKI-0142)",
         function () {
-    assert.ok(nothing.status === 400 && nothing.recorded, nothing.said);
+    assert.ok(nothing.status === HttpStatus.BAD_REQUEST && nothing.recorded,
+              nothing.said);
   });
   const selfPair = await keys.generateKeyPair("ec-p256");
   const selfLeaf = await certificate("chains-self-signed",
@@ -435,19 +438,22 @@ async function chainRules() {
   const selfSigned = await upload(jwt(selfLeaf), "STS-PKI-0147");
   check("a self-signed leaf is refused (STS-PKI-0147), naming the attribute " +
         "that registers a key by value", function () {
-    assert.ok(selfSigned.status === 400 && selfSigned.recorded,
+    assert.ok(selfSigned.status === HttpStatus.BAD_REQUEST && selfSigned
+      .recorded,
               selfSigned.said);
     assert.ok(/oauthJwks/.test(selfSigned.said), selfSigned.said);
   });
   const caAsLeaf = await upload(jwt(interPem, rootPem), "STS-PKI-0144");
   check("a certificate authority uploaded as the leaf is refused " +
         "(STS-PKI-0144)", function () {
-    assert.ok(caAsLeaf.status === 400 && caAsLeaf.recorded, caAsLeaf.said);
+    assert.ok(caAsLeaf.status === HttpStatus.BAD_REQUEST && caAsLeaf.recorded,
+              caAsLeaf.said);
   });
   const alone = await upload(jwt(leafPem), "STS-PKI-0147");
   check("an external leaf alone is an incomplete chain (STS-PKI-0147), " +
         "naming the issuer nothing vouched for", function () {
-    assert.ok(alone.status === 400 && alone.recorded, alone.said);
+    assert.ok(alone.status === HttpStatus.BAD_REQUEST && alone.recorded, alone
+      .said);
     assert.ok(/Chains Foreign Intermediate/.test(alone.said), alone.said);
   });
   const strayPair = await keys.generateKeyPair("rsa-2048");
@@ -458,7 +464,8 @@ async function chainRules() {
                              "STS-PKI-0148");
   check("a certificate not on the path is refused by name (STS-PKI-0148)",
         function () {
-    assert.ok(extra.status === 400 && extra.recorded, extra.said);
+    assert.ok(extra.status === HttpStatus.BAD_REQUEST && extra.recorded, extra
+      .said);
     assert.ok(/chains-unrelated/.test(extra.said), extra.said);
   });
 
@@ -477,7 +484,7 @@ async function chainRules() {
                                  "STS-PKI-0151");
   check("a chain through an end-entity certificate is refused " +
         "(STS-PKI-0151), though every signature verifies", function () {
-    assert.ok(throughEe.status === 400 && throughEe.recorded,
+    assert.ok(throughEe.status === HttpStatus.BAD_REQUEST && throughEe.recorded,
               throughEe.said);
     assert.ok(/End Entity As Issuer/.test(throughEe.said), throughEe.said);
   });
@@ -499,7 +506,8 @@ async function chainRules() {
                                "STS-PKI-0151");
   check("a root whose pathLen is 0 cannot have an intermediate below it " +
         "(STS-PKI-0151)", function () {
-    assert.ok(tooDeep.status === 400 && tooDeep.recorded, tooDeep.said);
+    assert.ok(tooDeep.status === HttpStatus.BAD_REQUEST && tooDeep.recorded,
+              tooDeep.said);
     assert.ok(/Tight Root/.test(tooDeep.said), tooDeep.said);
   });
   const expiredPem = await certificate("chains-expired", leafPair.publicPem,
@@ -509,7 +517,8 @@ async function chainRules() {
   const expired = await upload(jwt(expiredPem, interPem + rootPem),
                                "STS-PKI-0145");
   check("an expired leaf is refused (STS-PKI-0145)", function () {
-    assert.ok(expired.status === 400 && expired.recorded, expired.said);
+    assert.ok(expired.status === HttpStatus.BAD_REQUEST && expired.recorded,
+              expired.said);
   });
   const shortRsa = nodeCrypto.generateKeyPairSync("rsa",
                                                   { modulusLength: 1024 });
@@ -518,7 +527,8 @@ async function chainRules() {
   const short = await upload(jwt(shortLeaf, interPem + rootPem),
                              "STS-PKI-0146");
   check("a 1024-bit RSA key is refused (STS-PKI-0146)", function () {
-    assert.ok(short.status === 400 && short.recorded, short.said);
+    assert.ok(short.status === HttpStatus.BAD_REQUEST && short.recorded, short
+      .said);
   });
   const ed = nodeCrypto.generateKeyPairSync("ed25519");
   const edLeaf = await certificate("chains-ed25519", spki(ed.publicKey),
@@ -534,17 +544,17 @@ async function chainRules() {
   const k1Saml = await upload(jwt(k1Leaf, interPem + rootPem,
                                   { purpose: "saml" }));
   check("an Ed25519 key is accepted for RFC 7523 and RFC 7522", function () {
-    assert.strictEqual(edJwt.status, 200, edJwt.said);
-    assert.strictEqual(edSaml.status, 200, edSaml.said);
+    assert.strictEqual(edJwt.status, HttpStatus.OK, edJwt.said);
+    assert.strictEqual(edSaml.status, HttpStatus.OK, edSaml.said);
   });
   const k1Keys = JSON.parse((await applicationView(APP)).fields
     .oauthAssertionJwks || "{}").keys || [];
   check("a secp256k1 key is ES256K for RFC 7523 and accepted for RFC 7522",
         function () {
-    assert.strictEqual(k1Jwt.status, 200, k1Jwt.said);
+    assert.strictEqual(k1Jwt.status, HttpStatus.OK, k1Jwt.said);
     assert.strictEqual((k1Keys[0] || {}).alg, "ES256K",
                        JSON.stringify(k1Keys).slice(0, 300));
-    assert.strictEqual(k1Saml.status, 200, k1Saml.said);
+    assert.strictEqual(k1Saml.status, HttpStatus.OK, k1Saml.said);
   });
 
   const external = await upload(jwt(leafPem, rootPem + "\n" + interPem));
@@ -554,7 +564,7 @@ async function chainRules() {
   const jwk = (jwks.keys || [])[0] || {};
   check("a full external chain pasted root-first is accepted, its path " +
         "stored in path order", function () {
-    assert.strictEqual(external.status, 200, external.said);
+    assert.strictEqual(external.status, HttpStatus.OK, external.said);
     assert.strictEqual(pair.source, "uploaded-external-ca");
     assert.strictEqual(pair.privateKeyHeld, false);
     assert.deepStrictEqual((pair.chain || []).map(function (one) {
@@ -572,7 +582,8 @@ async function chainRules() {
   const refusedWrite = await upload(jwt(leafPem), "STS-PKI-0147");
   const afterRefusal = keyPairOf(await applicationView(APP), "jwt");
   check("a refused upload changes nothing on the entry", function () {
-    assert.strictEqual(refusedWrite.status, 400, refusedWrite.said);
+    assert.strictEqual(refusedWrite.status, HttpStatus.BAD_REQUEST, refusedWrite
+      .said);
     assert.strictEqual(afterRefusal.source, "uploaded-external-ca");
     assert.strictEqual(afterRefusal.handle, jwk.kid);
   });
@@ -580,7 +591,8 @@ async function chainRules() {
                                   { target: "person" }), "STS-PKI-0109");
   check("target=person looks the name up among people, where an " +
         "application's identifier is nobody (STS-PKI-0109)", function () {
-    assert.ok(person.status === 400 && person.recorded, person.said);
+    assert.ok(person.status === HttpStatus.BAD_REQUEST && person.recorded,
+              person.said);
   });
 
   const OTHER = (REALM.slice(0, 24) + "-other").slice(0, 31);
@@ -604,7 +616,8 @@ async function chainRules() {
     otherFields.oauthAssertionCertificateChain), "STS-PKI-0021");
   check("another realm's leaf, uploaded with its branch, is refused by the " +
         "realm path check (STS-PKI-0021)", function () {
-    assert.ok(otherUpload.status === 400 && otherUpload.recorded,
+    assert.ok(otherUpload.status === HttpStatus.BAD_REQUEST && otherUpload
+      .recorded,
               otherUpload.said);
   });
 
@@ -628,7 +641,8 @@ async function chainRules() {
   }
   check("a provenance nothing in this service produces is refused " +
         "(STS-REG-0060)", function () {
-    assert.strictEqual(bogus.status, 400, JSON.stringify(bogus.body));
+    assert.strictEqual(bogus.status, HttpStatus.BAD_REQUEST, JSON
+      .stringify(bogus.body));
     assert.ok(bogusRecorded, "no STS-REG-0060 row");
   });
   const TYPED = APP + "-second-typed-secret";
@@ -715,7 +729,7 @@ async function test() {
                          issuedPrivate) });
   check("an assertion signed with it is accepted at the token endpoint",
         function () {
-          assert.strictEqual(withIssued.status, 200,
+          assert.strictEqual(withIssued.status, HttpStatus.OK,
             JSON.stringify(withIssued.body).slice(0, 400));
         });
 
@@ -727,7 +741,7 @@ async function test() {
       chain: ext.interPem });
   check("an external certificate WITHOUT its root is refused 400 as an " +
         "incomplete chain, naming the root that is missing", function () {
-          assert.strictEqual(incomplete.status, 400,
+          assert.strictEqual(incomplete.status, HttpStatus.BAD_REQUEST,
             JSON.stringify(incomplete.body).slice(0, 300));
           const said = (incomplete.body.errors || []).join(" ");
           assert.ok(/incomplete/.test(said) &&
@@ -739,7 +753,7 @@ async function test() {
       chain: ext.interPem + ext.rootPem });
   check("an upload carrying a PRIVATE KEY is refused 400 and says to treat " +
         "the key as exposed", function () {
-          assert.strictEqual(withKey.status, 400);
+          assert.strictEqual(withKey.status, HttpStatus.BAD_REQUEST);
           assert.ok(/exposed/.test((withKey.body.errors || []).join(" ")),
             JSON.stringify(withKey.body).slice(0, 300));
           assert.ok(JSON.stringify(withKey.body)
@@ -791,7 +805,7 @@ async function test() {
                          issuedPrivate) });
   check("AN ASSERTION SIGNED WITH THE REPLACED KEY IS NOW REFUSED " +
         "invalid_grant", function () {
-          assert.strictEqual(oldKey.status, 400,
+          assert.strictEqual(oldKey.status, HttpStatus.BAD_REQUEST,
             JSON.stringify(oldKey.body).slice(0, 300));
           assert.strictEqual(oldKey.body.error, "invalid_grant");
         });
@@ -800,7 +814,7 @@ async function test() {
                          ext.leafPrivatePem) });
   check("AND ONE SIGNED WITH THE APPLICATION'S OWN KEY — whose private half " +
         "this service never saw — IS ACCEPTED", function () {
-          assert.strictEqual(ownKey.status, 200,
+          assert.strictEqual(ownKey.status, HttpStatus.OK,
             JSON.stringify(ownKey.body).slice(0, 400));
           assert.ok(ownKey.body.access_token);
         });
@@ -864,7 +878,7 @@ async function test() {
   });
   const auditRows = await get(realmApi + "/audit?per=200");
   check("and the new secret is nowhere in the audit log", function () {
-    assert.strictEqual(auditRows.status, 200);
+    assert.strictEqual(auditRows.status, HttpStatus.OK);
     assert.ok(auditRows.raw.indexOf(newSecret) < 0,
       "the regenerated secret appears in GET /admin-api/audit");
   });
@@ -876,7 +890,8 @@ async function test() {
       client_id: CLIENT, client_secret: oldSecret });
     check("IN RFC 9700 MODE THE OLD SECRET IS REFUSED invalid_client",
           function () {
-            assert.ok(withOld.status === 400 || withOld.status === 401,
+            assert.ok(withOld.status === HttpStatus.BAD_REQUEST || withOld
+              .status === HttpStatus.UNAUTHORIZED,
               JSON.stringify(withOld.body).slice(0, 300));
             assert.strictEqual(withOld.body.error, "invalid_client",
               JSON.stringify(withOld.body).slice(0, 300));
@@ -884,7 +899,7 @@ async function test() {
     const withNew = await tokenRequest({ grant_type: "client_credentials",
       client_id: CLIENT, client_secret: newSecret });
     check("and the regenerated one is accepted", function () {
-      assert.strictEqual(withNew.status, 200,
+      assert.strictEqual(withNew.status, HttpStatus.OK,
         JSON.stringify(withNew.body).slice(0, 300));
     });
   } finally {
@@ -896,7 +911,7 @@ async function test() {
                              { application: CLIENT + "-absent" });
   check("an application that is not in the registry is refused 400",
         function () {
-          assert.strictEqual(unknown.status, 400);
+          assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST);
         });
 
   await chainRules();

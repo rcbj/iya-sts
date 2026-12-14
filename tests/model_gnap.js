@@ -47,6 +47,7 @@ const log = require('bunyan').createLogger({
   name: 'model_gnap',
   level: process.env.LOG_LEVEL || 'info'
 });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const ModelTables = require('../common/model_tables');
@@ -333,7 +334,7 @@ function setOf(step) {
   } else if (/^gnap-api/.test(step.step)) {
     id = body && body.api !== undefined ? 'gnap-api-index'
       : 'gnap-api-answer';
-  } else if (step.status === 200) {
+  } else if (step.status === HttpStatus.OK) {
     id = { 'discovery': 'discovery',
            'discovery, a named server': 'discovery',
            'rs discovery': 'rs-discovery',

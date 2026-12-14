@@ -75,6 +75,7 @@ import TrustChain = require('./trust_chain');
 import OidfedStore = require('./oidfed_store');
 import SubordinateEvents = require('./subordinate_events');
 import federationKeys = require('./federation_keys');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type Req = any;
@@ -968,7 +969,8 @@ class Oidfed {
       log.debug("Leaving Oidfed.configuration(). No key.");
       return this.refuse('STS-OIDFED-0043', 'this realm holds no ' +
                          'Federation Entity Key it can sign with yet.',
-                         'temporarily_unavailable', 503);
+                         'temporarily_unavailable',
+                           HttpStatus.SERVICE_UNAVAILABLE);
     }
     const id = this.entityId(req);
     const now = this.nowSec();
@@ -1043,7 +1045,8 @@ class Oidfed {
       log.debug("Leaving Oidfed.subordinateStatement(). No key.");
       return this.refuse('STS-OIDFED-0043', 'this realm holds no ' +
                          'Federation Entity Key it can sign with yet.',
-                         'temporarily_unavailable', 503);
+                         'temporarily_unavailable',
+                           HttpStatus.SERVICE_UNAVAILABLE);
     }
     const jwt = EntityStatement.sign(built.claims, TYP.ENTITY_STATEMENT,
                                      signer);
@@ -1073,13 +1076,14 @@ class Oidfed {
     if (!subId) {
       log.debug("Leaving Oidfed.subordinateStatementClaims(). No sub.");
       return this.refuse('STS-OIDFED-0032', 'the sub parameter is ' +
-                         'required (8.1.1).', 'invalid_request', 400);
+                         'required (8.1.1).', 'invalid_request',
+                           HttpStatus.BAD_REQUEST);
     }
     if (subId === id) {
       log.debug("Leaving Oidfed.subordinateStatementClaims(). Itself.");
       return this.refuse('STS-OIDFED-0032', 'sub names this entity ' +
                          'itself, which is no subordinate of its own ' +
-                         '(8.1.2).', 'invalid_request', 400);
+                         '(8.1.2).', 'invalid_request', HttpStatus.BAD_REQUEST);
     }
     const sub = this.subordinates(req).filter(function (s: Json): boolean {
       return s.entityId === subId;
@@ -1087,13 +1091,14 @@ class Oidfed {
     if (!sub) {
       log.debug("Leaving Oidfed.subordinateStatementClaims(). Not ours.");
       return this.refuse('STS-OIDFED-0033', subId + ' is not a subordinate ' +
-                         'of this entity.', 'not_found', 404);
+                         'of this entity.', 'not_found', HttpStatus.NOT_FOUND);
     }
     if (sub.suspended) {
       log.debug("Leaving Oidfed.subordinateStatementClaims(). Suspended.");
       return this.refuse('STS-OIDFED-0057', subId + ' is suspended by this ' +
                          'entity, which issues no statement about it until ' +
-                         'it is reinstated.', 'not_found', 404);
+                         'it is reinstated.', 'not_found',
+                           HttpStatus.NOT_FOUND);
     }
     const now = this.nowSec();
     const lifetime = Math.max(60, Number(config.value(
@@ -1315,7 +1320,7 @@ class Oidfed {
       return this.refuse('STS-OIDFED-0035', 'none of ' +
                          (anchorIds.join(', ') || 'the anchors') + ' is a ' +
                          'Trust Anchor this realm is configured with.',
-                         'invalid_trust_anchor', 404);
+                         'invalid_trust_anchor', HttpStatus.NOT_FOUND);
     }
     const map = resolutions;
     const at = now();
@@ -1345,7 +1350,8 @@ class Oidfed {
                          : String(resolved.why),
                          notFetched ? 'not_found' : String(resolved.error ||
                                                     'invalid_trust_chain'),
-                         notFetched ? 404 : 400);
+                         notFetched ? HttpStatus.NOT_FOUND :
+                           HttpStatus.BAD_REQUEST);
     }
     const anchor = wanted.filter(function (a: Json): boolean {
       return a.entityId === resolved.anchor;
@@ -1393,7 +1399,8 @@ class Oidfed {
       log.debug("Leaving Oidfed.resolveResponse(). No key.");
       return this.refuse('STS-OIDFED-0043', 'this realm holds no ' +
                          'Federation Entity Key it can sign with yet.',
-                         'temporarily_unavailable', 503);
+                         'temporarily_unavailable',
+                           HttpStatus.SERVICE_UNAVAILABLE);
     }
     const metadata: Json = {};
     Object.keys(got.resolved.metadata || {}).forEach(function (type) {
@@ -1492,20 +1499,23 @@ class Oidfed {
     if (!jwt) {
       log.debug("Leaving Oidfed.markStatusResponse(). No mark.");
       return this.refuse('STS-OIDFED-0037', 'the trust_mark parameter is ' +
-                         'required (8.4.1).', 'invalid_request', 400);
+                         'required (8.4.1).', 'invalid_request',
+                           HttpStatus.BAD_REQUEST);
     }
     const status = this.markStatusOf(jwt);
     if (!status) {
       log.debug("Leaving Oidfed.markStatusResponse(). Unknown.");
       return this.refuse('STS-OIDFED-0039', 'this entity did not issue ' +
-                         'that Trust Mark (8.4.2).', 'not_found', 404);
+                         'that Trust Mark (8.4.2).', 'not_found',
+                           HttpStatus.NOT_FOUND);
     }
     const signer = await keys.signer();
     if (!signer) {
       log.debug("Leaving Oidfed.markStatusResponse(). No key.");
       return this.refuse('STS-OIDFED-0043', 'this realm holds no ' +
                          'Federation Entity Key it can sign with yet.',
-                         'temporarily_unavailable', 503);
+                         'temporarily_unavailable',
+                           HttpStatus.SERVICE_UNAVAILABLE);
     }
     const out = EntityStatement.sign({ iss: this.entityId(req),
                                        iat: this.nowSec(), trust_mark: jwt,
@@ -1530,7 +1540,8 @@ class Oidfed {
       log.debug("Leaving Oidfed.historicalKeysResponse(). No key.");
       return this.refuse('STS-OIDFED-0043', 'this realm holds no ' +
                          'Federation Entity Key it can sign with yet.',
-                         'temporarily_unavailable', 503);
+                         'temporarily_unavailable',
+                           HttpStatus.SERVICE_UNAVAILABLE);
     }
     const out = EntityStatement.sign({ iss: this.entityId(req),
                                        iat: this.nowSec(),
@@ -1643,20 +1654,22 @@ class Oidfed {
     if (!sub) {
       log.debug("Leaving Oidfed.eventsResponse(). No sub.");
       return this.refuse('STS-OIDFED-0063', 'the sub parameter is required.',
-                         'invalid_request', 400);
+                         'invalid_request', HttpStatus.BAD_REQUEST);
     }
     const key = this.eventKeyOf(req, sub);
     if (!key) {
       log.debug("Leaving Oidfed.eventsResponse(). Never a subordinate.");
       return this.refuse('STS-OIDFED-0064', sub + ' is not, and never was, ' +
-                         'a subordinate of this entity.', 'not_found', 404);
+                         'a subordinate of this entity.', 'not_found',
+                           HttpStatus.NOT_FOUND);
     }
     const signer = await keys.signer();
     if (!signer) {
       log.debug("Leaving Oidfed.eventsResponse(). No key.");
       return this.refuse('STS-OIDFED-0043', 'this realm holds no ' +
                          'Federation Entity Key it can sign with yet.',
-                         'temporarily_unavailable', 503);
+                         'temporarily_unavailable',
+                           HttpStatus.SERVICE_UNAVAILABLE);
     }
     const subordinate = this.subordinates(req).filter(function (s: Json) {
       return s.key === key;
@@ -1741,7 +1754,8 @@ class Oidfed {
     if (trustMarked === null || intermediate === null) {
       log.debug("Leaving Oidfed.listing(). A boolean that is not one.");
       return this.refuse('STS-OIDFED-0044', 'trust_marked and intermediate ' +
-                         'are true or false (8.2.1).', 'invalid_request', 400);
+                         'are true or false (8.2.1).', 'invalid_request',
+                           HttpStatus.BAD_REQUEST);
     }
     const types: string[] = [].concat(query.entity_type || [])
       .map(String).filter(Boolean);
@@ -1782,7 +1796,7 @@ class Oidfed {
     log.debug("Entering Oidfed.sendError(). " + out.code);
     // error-code: none — the refusal's own code, held in `out.code`
     errorCodes.mark(res, String(out.code || 'STS-OIDFED-0050'));
-    res.status(out.status || 400).type('application/json')
+    res.status(out.status || HttpStatus.BAD_REQUEST).type('application/json')
        .set('Cache-Control', 'no-store')
        .send(JSON.stringify({ error: out.error || 'invalid_request',
                               error_description: String(out.why || '') }));
@@ -1794,7 +1808,7 @@ class Oidfed {
   // send() of a string appends `; charset=utf-8` to any type it is given.
   private sendJwt(res: Res, type: string, jwt: string): void {
     this.deps.log.debug("Entering Oidfed.sendJwt(). " + type);
-    res.status(200).set('Content-Type', 'application/' + type)
+    res.status(HttpStatus.OK).set('Content-Type', 'application/' + type)
        .set('Cache-Control', 'no-store').send(Buffer.from(jwt, 'ascii'));
     this.deps.log.debug("Leaving Oidfed.sendJwt().");
   }
@@ -1812,7 +1826,8 @@ class Oidfed {
                   ' endpoint failed: ' + ((e && e.stack) || e));
         self.sendError(res, { ok: false, code: 'STS-OIDFED-0050',
                               why: 'the ' + name + ' endpoint failed.',
-                              error: 'server_error', status: 500 });
+                              error: 'server_error', status:
+                                HttpStatus.INTERNAL_SERVER_ERROR });
       });
       log.debug("Leaving the OpenID Federation " + name + " endpoint.");
     };
@@ -1854,7 +1869,7 @@ class Oidfed {
           self.sendError(res, out);
           return;
         }
-        res.status(200).type('application/json')
+        res.status(HttpStatus.OK).type('application/json')
            .set('Cache-Control', 'no-store').send(JSON.stringify(out.list));
       }));
     app.get(PATHS.resolve, this.endpoint('resolve',
@@ -1925,7 +1940,7 @@ class Oidfed {
           }).filter(function (sub: string, i: number, all: string[]) {
             return all.indexOf(sub) === i;
           });
-        res.status(200).type('application/json')
+        res.status(HttpStatus.OK).type('application/json')
            .set('Cache-Control', 'no-store').send(JSON.stringify(list));
       }));
     app.get(PATHS.historicalKeys, this.endpoint('historical keys',
@@ -1947,7 +1962,7 @@ class Oidfed {
           self.sendError(res, out);
           return;
         }
-        res.status(200).type('application/json')
+        res.status(HttpStatus.OK).type('application/json')
            .set('Cache-Control', 'no-store').send(JSON.stringify(out.body));
       }));
     // The Entity Collection (#136, draft 01): GET or POST, the parameters
@@ -1964,7 +1979,7 @@ class Oidfed {
                   "Refused.");
         return;
       }
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store').send(JSON.stringify(out.body));
       log.debug("Leaving the OpenID Federation collection handler.");
     };

@@ -41,6 +41,7 @@ const os = require("os");
 const path = require("path");
 const facts = require("./service_facts.js");
 const ownPassword = require("./own_password.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -121,7 +122,7 @@ async function post(url, body) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await post(url, body);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + JSON.stringify((r.body && (r.body.errors || r.body.why)) || r.body)
       .slice(0, 500));
@@ -192,7 +193,7 @@ async function isProduct(realm) {
 async function trustBundle(dir) {
   log.debug("Entering trustBundle().");
   const r = await fetch(base + "/pki/ca/service/root.cer");
-  assert.strictEqual(r.status, 200, "the service Root is published");
+  assert.strictEqual(r.status, HttpStatus.OK, "the service Root is published");
   const root = new nodeCrypto.X509Certificate(
     Buffer.from(await r.arrayBuffer()));
   let extra = "";
@@ -375,7 +376,8 @@ function chainsTo(chain, root) {
 async function realmIntermediate(realm) {
   log.debug("Entering realmIntermediate().");
   const r = await fetch(base + "/pki/ca/" + realm + "/intermediate.cer");
-  assert.strictEqual(r.status, 200, "the realm Intermediate is published");
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "the realm Intermediate is published");
   const x = new nodeCrypto.X509Certificate(Buffer.from(await r.arrayBuffer()));
   log.debug("Leaving realmIntermediate().");
   return x;
@@ -385,7 +387,8 @@ async function crlSerials(realm, ca) {
   log.debug("Entering crlSerials(). ca=" + ca);
   const r = await fetch(base + "/pki/crl/" + realm + "/" + ca + ".crl");
   const bytes = Buffer.from(await r.arrayBuffer());
-  assert.strictEqual(r.status, 200, "the " + ca + " CRL is published");
+  assert.strictEqual(r.status, HttpStatus.OK, "the " + ca +
+                     " CRL is published");
   const crl = new pkijs.CertificateRevocationList({ schema: asn1js.fromBER(
     bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
     .result });

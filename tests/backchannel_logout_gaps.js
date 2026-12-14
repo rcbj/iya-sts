@@ -33,6 +33,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'backchannel_logout_gaps',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -148,26 +149,29 @@ function childMain() {
                               backchannel_logout_uri: HTTP_URI }, members) });
     };
     let r = await registerWith({ token_endpoint_auth_method: 'none' });
-    note(r.status === 400 && r.json &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json &&
            r.json.error === 'invalid_client_metadata' &&
            /confidential/.test(r.json.error_description || ''),
          '1b. registration: a public client\'s http URI is refused',
          r.status + ' ' + r.text.slice(0, 200));
     r = await registerWith({});
-    note(r.status === 400 && r.json &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json &&
            /dead-lettered/.test(r.json.error_description || ''),
          '1c. registration: a confidential client\'s http URI is refused ' +
          'while the outbound policy would not dial it, with its reason',
          r.status + ' ' + r.text.slice(0, 200));
     r = await registerWith({ backchannel_logout_uri: HTTPS_URI });
-    note(r.status === 201, '1d. registration: https is accepted', r.status);
+    note(r.status === HttpStatus.CREATED, '1d. registration: https is accepted',
+         r.status);
     config.setOverride('federation.outboundAllowHttp', true);
     r = await registerWith({});
-    note(r.status === 201, '1e. registration: a confidential client\'s http ' +
+    note(r.status === HttpStatus.CREATED,
+         '1e. registration: a confidential client\'s http ' +
          'URI is accepted where the policy sends over http',
          r.status + ' ' + r.text.slice(0, 200));
     r = await registerWith({ token_endpoint_auth_method: 'none' });
-    note(r.status === 400, '1f. and a public client\'s still is not',
+    note(r.status === HttpStatus.BAD_REQUEST,
+         '1f. and a public client\'s still is not',
          r.status);
     config.setOverride('federation.outboundAllowHttp', false);
     // A REGISTRATION THE REGISTER DID NOT STORE IS NOT ANSWERED 201 (ASVS
@@ -181,7 +185,7 @@ function childMain() {
     } finally {
       applications.register = realRegister;
     }
-    note(r.status === 400 && r.json &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json &&
            r.json.error === 'invalid_client_metadata' && !r.json.client_id,
          '1g. a registration the register refused is not answered 201, and ' +
          'no credentials are handed out', r.status + ' ' + r.text.slice(0, 200));

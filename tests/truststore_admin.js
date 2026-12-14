@@ -80,6 +80,7 @@ const path = require('path');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'truststore_admin',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_TRUSTSTORE_ADMIN_CHILD';
@@ -552,7 +553,7 @@ function theProductRefusal(t) {
   // path nothing is registered on, Express's own 404. The gated doors (the
   // console page and /admin-api/tls/trust) are the only ones, and sections
   // 1 to 4 drive them.
-  t.check(!!report && report.status === 404 &&
+  t.check(!!report && report.status === HttpStatus.NOT_FOUND &&
           /Cannot POST \/tls\/trust/.test(String(report.body || '')),
           'a development service has no POST /tls/trust: it answers as an ' +
           'unrouted path',

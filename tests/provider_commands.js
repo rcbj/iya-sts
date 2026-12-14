@@ -31,6 +31,7 @@ const ldap = require('../ldap/ldap_server');
 const applications = require('../common/applications');
 const credentials = require('../common/credentials');
 const commandsModule = require('../oauth-oidc/provider_commands');
+const HttpStatus = require('../common/http_status');
 require('../oauth-oidc/oauth2');
 
 const log = require('bunyan').createLogger({ name: 'provider_commands',
@@ -91,7 +92,8 @@ function instance(clock, sent, answers, streams) {
           activity++;
           sent.push({ uri: record[attribute], form: form });
           const answer = answers.length ? answers.shift() :
-            { ok: false, status: 500, kind: 'status', why: 'no answer' };
+            { ok: false, status: HttpStatus.INTERNAL_SERVER_ERROR, kind:
+              'status', why: 'no answer' };
           return Promise.resolve(answer);
         },
         streamEvents: function (record, attribute, form, opts) {
@@ -113,8 +115,10 @@ function instance(clock, sent, answers, streams) {
 function json(status, body) {
   log.debug("Entering json().");
   log.debug("Leaving json().");
-  return { ok: status >= 200 && status < 300, status: status,
-           kind: status >= 200 && status < 300 ? '' : 'status',
+  return { ok: status >= HttpStatus.OK && status < HttpStatus.MULTIPLE_CHOICES,
+    status: status,
+           kind: status >= HttpStatus.OK &&
+             status < HttpStatus.MULTIPLE_CHOICES ? '' : 'status',
            body: JSON.stringify(body), why: 'it answered ' + status };
 }
 
@@ -182,7 +186,7 @@ async function body(t) {
   const sub = c.subjectFor('cmd-app', 'cmd-alice');
 
   t.log.info('=== 1. metadata ===');
-  answers.push(json(200, {
+  answers.push(json(HttpStatus.OK, {
     context: { iss: 'https://sts.test', tenant: 'default' },
     commands_supported: ['metadata', 'activate', 'suspend', 'reactivate',
                          'maintain', 'invalidate', 'audit', 'suspend_async',
@@ -211,7 +215,7 @@ async function body(t) {
           JSON.stringify(learned));
 
   t.log.info('=== 2. an account command ===');
-  answers.push(json(200, { sub: sub, account_state: 'active',
+  answers.push(json(HttpStatus.OK, { sub: sub, account_state: 'active',
                            aud_sub: 'rp-7' }));
   c.send('cmd-app', 'activate', 'cmd-alice', {});
   await settle();
@@ -222,14 +226,15 @@ async function body(t) {
           credentials.audSubsOf('cmd-alice').indexOf('cmd-app rp-7') >= 0,
           '2a. sub and the account\'s claims sent; active recorded; the ' +
           'aud_sub learned', JSON.stringify(a));
-  answers.push(json(200, { sub: sub, account_state: 'active' }));
+  answers.push(json(HttpStatus.OK, { sub: sub, account_state: 'active' }));
   c.send('cmd-app', 'audit', 'cmd-alice', {});
   await settle();
   t.check(decode(sent[2].form.command_token).claims.aud_sub === 'rp-7',
           '2b. the learned aud_sub is sent back');
 
   t.log.info('=== 3. refusals and retries ===');
-  answers.push(json(409, { error: 'incompatible_state', sub: sub,
+  answers.push(json(HttpStatus.CONFLICT, { error: 'incompatible_state', sub:
+                    sub,
                            account_state: 'active' }));
   const again = c.send('cmd-app', 'activate', 'cmd-alice', {});
   await settle();
@@ -239,9 +244,10 @@ async function body(t) {
   t.check(deadRow.state === 'dead' && deadRow.errorCode === 'STS-OAUTH-0771',
           '3a. incompatible_state is a dead letter with its code',
           JSON.stringify(deadRow));
-  answers.push({ ok: false, status: 503, kind: 'status',
+  answers.push({ ok: false, status: HttpStatus.SERVICE_UNAVAILABLE, kind:
+               'status',
                  why: 'it answered 503' });
-  answers.push(json(200, { sub: sub, account_state: 'active' }));
+  answers.push(json(HttpStatus.OK, { sub: sub, account_state: 'active' }));
   const flaky = c.send('cmd-app', 'invalidate', 'cmd-alice', {});
   await settle();
   clock.now += 60000;
@@ -253,7 +259,7 @@ async function body(t) {
   t.check(retried.state === 'sent' && retried.attempts === 2,
           '3b. a 503 is retried by the sweep, and lands',
           JSON.stringify(retried));
-  answers.push(json(200, { sub: sub, account_state: 'active' }));
+  answers.push(json(HttpStatus.OK, { sub: sub, account_state: 'active' }));
   const byHand = c.retryDelivery(again.row.id, 'tester');
   await settle();
   t.check(byHand.ok && byHand.row.generation === 2,
@@ -261,7 +267,7 @@ async function body(t) {
           JSON.stringify(byHand));
 
   t.log.info('=== 4. _async and the callback ===');
-  answers.push({ ok: true, status: 202, kind: '', body: '' });
+  answers.push({ ok: true, status: HttpStatus.ACCEPTED, kind: '', body: '' });
   c.send('cmd-app', 'suspend_async', 'cmd-alice', {});
   await settle();
   const asyncClaims = decode(sent[sent.length - 1].form.command_token).claims;
@@ -271,15 +277,17 @@ async function body(t) {
                                 { sub: sub, account_state: 'suspended' });
   const twice = c.acceptCallback(asyncClaims.callback_token,
                                  { sub: sub, account_state: 'suspended' });
-  t.check(asyncClaims.callback_token && bad.status === 401 &&
-          good.status === 204 && twice.status === 401 &&
+  t.check(asyncClaims.callback_token && bad
+    .status === HttpStatus.UNAUTHORIZED &&
+          good.status === HttpStatus.NO_CONTENT && twice
+            .status === HttpStatus.UNAUTHORIZED &&
           c.accountFor('cmd-app', sub).state === 'suspended',
           '4a. 202, then the result through the callback once; a bad ' +
           'token is 401', JSON.stringify([bad, good, twice]));
 
   t.log.info('=== 5. automatic commands ===');
   let before = sent.length;
-  answers.push(json(200, { sub: sub, account_state: 'active' }));
+  answers.push(json(HttpStatus.OK, { sub: sub, account_state: 'active' }));
   c.directoryChanged({ kind: 'updated', username: 'cmd-alice',
                        realm: 'default',
                        before: { pwdAccountLockedTime: ['000001010000Z'] },
@@ -289,7 +297,7 @@ async function body(t) {
     return decode(one.form.command_token).claims.command;
   });
   before = sent.length;
-  answers.push(json(200, { sub: sub, account_state: 'active' }));
+  answers.push(json(HttpStatus.OK, { sub: sub, account_state: 'active' }));
   c.directoryChanged({ kind: 'updated', username: 'cmd-alice',
                        realm: 'default', before: { pwdFailureTime: [] },
                        after: { pwdFailureTime: ['x'] } });
@@ -305,7 +313,7 @@ async function body(t) {
   // A ROLE the person holds moving (#238's `roles` kind) is a change to
   // them, as a group's is: `maintain`.
   before = sent.length;
-  answers.push(json(200, { sub: sub, account_state: 'active' }));
+  answers.push(json(HttpStatus.OK, { sub: sub, account_state: 'active' }));
   c.directoryChanged({ kind: 'roles', username: 'cmd-alice',
                        realm: 'default', before: {}, after: {} });
   await settle();
@@ -316,7 +324,7 @@ async function body(t) {
           '5b. a role moving is maintain, as a group is',
           JSON.stringify(roleMaintained));
   before = sent.length;
-  answers.push(json(200, { sub: sub, account_state: 'suspended' }));
+  answers.push(json(HttpStatus.OK, { sub: sub, account_state: 'suspended' }));
   c.directoryChanged({ kind: 'updated', username: 'cmd-alice',
                        realm: 'default', before: {},
                        after: { pwdAccountLockedTime: ['000001010000Z'] } });
@@ -347,7 +355,8 @@ async function body(t) {
   streams.push({ events: [
     { id: '3', event: 'command-complete',
       data: JSON.stringify({ total_accounts: 2 }) }
-  ], result: { ok: true, status: 200, ended: true, lastEventId: '3' } });
+  ], result: { ok: true, status: HttpStatus.OK, ended: true, lastEventId:
+    '3' } });
   const started = c.startTenant('cmd-app', 'audit_tenant', {});
   // startTenant() runs the stream itself once the minted rows it hands out
   // are committed; calling executeRun() here as well made a second run of
@@ -399,7 +408,7 @@ async function body(t) {
   // role is an object, which refused the whole realm's report. This goes through
   // the real writer and the real report, with a relying party that also sends
   // what no role should be, so one partner cannot refuse every client's row.
-  answers.push(json(200, {
+  answers.push(json(HttpStatus.OK, {
     context: { iss: 'https://sts.test', tenant: 'default' },
     commands_supported: ['metadata', 'audit'],
     command_endpoint: ENDPOINT, client_id: 'cmd-app',

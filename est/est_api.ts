@@ -46,6 +46,7 @@
 // Types a row of actions by its own actions' operations (#1579).
 import ApiRows = require('../common/api_rows');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 const { log, parseBody } = helpers;
 import errorCodes = require('../common/error_codes');
 import InstanceSlot = require('../common/instance_slot');
@@ -149,7 +150,7 @@ class EstApi {
     log.debug("Entering EstApi.sendJson(). status=" + status);
     let reply = body;
     const rows = res.locals && res.locals.protocolEndpoints;
-    if (rows && status === 200 && body && typeof body === 'object' &&
+    if (rows && status === HttpStatus.OK && body && typeof body === 'object' &&
         !Array.isArray(body)) {
       reply = Object.assign({}, body, { protocolEndpoints: rows });
     }

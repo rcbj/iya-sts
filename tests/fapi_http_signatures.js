@@ -39,6 +39,7 @@ const httpSignatures = require('../oauth-oidc/http_signatures');
 
 const log = require('bunyan').createLogger({ name: 'fapi_http_signatures',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const NOW = 1790000000;
 const CLIENT = 'fapi-client';
@@ -119,7 +120,7 @@ function fakeResponse() {
   log.debug("Entering fakeResponse().");
   const headers = {};
   const res = {
-    statusCode: 200, headersSent: false, ended: null, sentBody: null,
+    statusCode: HttpStatus.OK, headersSent: false, ended: null, sentBody: null,
     set: function (name, value) { headers[name.toLowerCase()] = value; },
     setHeader: function (name, value) { headers[name.toLowerCase()] = value; },
     getHeader: function (name) { return headers[name.toLowerCase()]; },
@@ -178,7 +179,7 @@ function request(fixture, options) {
 function refusedWith(t, sent, code, what) {
   log.debug("Entering refusedWith().");
   const res = sent.res;
-  t.check(sent.ok === false && res.statusCode === 401 &&
+  t.check(sent.ok === false && res.statusCode === HttpStatus.UNAUTHORIZED &&
           errorCodes.codeOf(res) === code &&
           /error="invalid_request"/.test(res.getHeader('www-authenticate')),
           what + ' — 401 ' + code,
@@ -372,7 +373,7 @@ function responses(t) {
   // A response with no body carries no Content-Digest and still signs.
   const empty = request(fixture);
   ask(signing, empty);
-  empty.req.res.statusCode = 204;
+  empty.req.res.statusCode = HttpStatus.NO_CONTENT;
   empty.req.res.end();
   t.check(empty.req.res.getHeader('content-digest') === undefined &&
           verifyResponse(fixture, empty, ['@status']).ok,

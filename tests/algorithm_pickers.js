@@ -92,6 +92,7 @@ const AdminActions = require('../admin-core/admin_actions').AdminActions;
 const errorCodes = require('../common/error_codes');
 const consolePage = require('./tools/console_page')
   .consolePage(path.join(__dirname, '..'));
+const HttpStatus = require('../common/http_status');
 const WebForms = require('../admin-ui/web_forms');
 const adminApi = require('../mgmt-api/admin_api');
 const SettingsForms = require('../admin-ui/web_settings');
@@ -268,7 +269,7 @@ async function runBody(t) {
     if (drawn[page] === undefined) {
       try {
         const answer = await consolePage.draw(page, {});
-        drawn[page] = answer.status === 200 ? answer.html : '';
+        drawn[page] = answer.status === HttpStatus.OK ? answer.html : '';
       } catch (e) {
         log.debug("Caught in runBody(): " + ((e && e.message) || e));
         drawn[page] = '';
@@ -343,7 +344,7 @@ async function runBody(t) {
     fields[KEY + '.rank.ES384'] = '1';
     fields[KEY + '.rank.PS256'] = '3';
     const saved = await post(fields);
-    t.check(saved.status < 300 &&
+    t.check(saved.status < HttpStatus.MULTIPLE_CHOICES &&
             String(config.value(KEY)) === 'ES384,RS256',
             'D1. ticking ES384 (1) and RS256 (2) stores ES384,RS256, and an ' +
             'unticked number is ignored',
@@ -364,7 +365,7 @@ async function runBody(t) {
     fields[ENC + '.pick.A256GCM'] = '1';
     fields[ENC + '.rank.A256GCM'] = '1';
     const saved = await post(fields);
-    t.check(saved.status < 300 &&
+    t.check(saved.status < HttpStatus.MULTIPLE_CHOICES &&
             String(config.value(ENC)) === 'A256GCM,A128GCM',
             'D2. ticking A256GCM (1) and A128GCM (2) on ' + home +
             ' stores A256GCM,A128GCM',
@@ -538,7 +539,7 @@ async function emptyLists(t) {
 
   const home = pagesOf(rowOf('keys.signingAlgorithms').group)[0];
   const page = await consolePage.draw(home, {});
-  const html = page.status === 200 ? page.html : '';
+  const html = page.status === HttpStatus.OK ? page.html : '';
   t.check(/data-ordered-empty="keys\.signingAlgorithms"(?! hidden)/
             .test(html) &&
           /data-ordered-empty="keys\.encryptionKemAlgs"(?! hidden)/
@@ -558,7 +559,8 @@ async function emptyLists(t) {
     fields['keys.encryptionKemAlgs.ordered'] = '1';
     fields[ROTATE] = '90';
     const saved = await post(fields);
-    t.check(saved.status < 300 && Number(config.value(ROTATE)) === 90 &&
+    t.check(saved.status < HttpStatus.MULTIPLE_CHOICES && Number(config
+      .value(ROTATE)) === 90 &&
             String(config.value('keys.signingAlgorithms')) === '' &&
             String(config.value('keys.encryptionKemAlgs')) === '' &&
             saved.body.indexOf('STS-ADMIN-0840') < 0,

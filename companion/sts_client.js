@@ -62,6 +62,7 @@ const http = require("http");
 const https = require("https");
 const nodeCrypto = require("crypto");
 const util = require("./companion_util.js");
+const HttpStatus = require('../common/http_status');
 
 const log = util.logger("sts_client");
 
@@ -205,7 +206,7 @@ class StsClient {
       basic: [id, secret],
       form: { grant_type: "client_credentials", scope: SCOPE,
               resource: this.apiBase() } });
-    if (r.status !== 200 || !r.json || !r.json.access_token) {
+    if (r.status !== HttpStatus.OK || !r.json || !r.json.access_token) {
       log.debug("Leaving StsClient.mint(). Refused.");
       throw new Error("the token endpoint refused " + id + ": HTTP " +
                       r.status + " " + r.text.slice(0, 300));
@@ -252,14 +253,15 @@ class StsClient {
                 oauthTokenEndpointAuthMethod: "client_secret_basic",
                 oauthRedirectUri: this.redirectUris } });
     let held = secret;
-    if (made.status !== 200) {
+    if (made.status !== HttpStatus.OK) {
       // Registered before (a restart): a new secret on the entry, which is
       // the one thing the companion did not keep.
       log.info("companion: " + this.clientId + " is registered already " +
                "(" + made.status + "); minting it a new secret.");
       const fresh = await api("/applications/regenerate-secret",
                               { application: this.clientId });
-      if (fresh.status !== 200 || !fresh.json || !fresh.json.clientSecret) {
+      if (fresh.status !== HttpStatus.OK || !fresh.json || !fresh.json
+        .clientSecret) {
         log.debug("Leaving StsClient.ensureRegistered(). Refused.");
         throw new Error("could not register the companion: create answered " +
                         made.status + " " + made.text.slice(0, 200) +
@@ -337,7 +339,7 @@ class StsClient {
               util.stripQuery(path));
     let r = await this.request(method, "/admin-api" + path,
                                { token: await this.token(), json: json });
-    if (r.status === 401) {
+    if (r.status === HttpStatus.UNAUTHORIZED) {
       this.cached = null;
       r = await this.request(method, "/admin-api" + path,
                              { token: await this.token(), json: json });
@@ -362,7 +364,7 @@ class StsClient {
     const made = await this.adminApi("POST",
                                      "/kerberos/principals/create-service",
                                      { spn: spn });
-    if (made.status === 200 && made.json && made.json.keytab) {
+    if (made.status === HttpStatus.OK && made.json && made.json.keytab) {
       log.debug("Leaving StsClient.serviceKeytab(). Created.");
       return made.json;
     }
@@ -373,7 +375,8 @@ class StsClient {
     const turned = await this.adminApi("POST",
                                        "/kerberos/principals/rotate-service",
                                        { spn: spn });
-    if (turned.status !== 200 || !turned.json || !turned.json.keytab) {
+    if (turned.status !== HttpStatus.OK || !turned.json || !turned.json
+      .keytab) {
       log.debug("Leaving StsClient.serviceKeytab(). Refused.");
       throw new Error("the KDC gave no keytab for " + spn + ": create-" +
                       "service answered " + made.status + " " +
@@ -394,7 +397,7 @@ class StsClient {
     log.debug("Entering StsClient.issuerMetadata().");
     const r = await this.request("GET",
                                  "/.well-known/openid-credential-issuer");
-    if (r.status !== 200 || !r.json) {
+    if (r.status !== HttpStatus.OK || !r.json) {
       log.debug("Leaving StsClient.issuerMetadata(). " + r.status);
       throw new Error("the issuer's metadata answered HTTP " + r.status);
     }

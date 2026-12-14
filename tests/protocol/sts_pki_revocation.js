@@ -47,6 +47,7 @@
 
 const assert = require("assert");
 const { Command, Option } = require("commander");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -199,7 +200,7 @@ async function test() {
         "address in it is already inside every certificate this service " +
         "hands out, and a client reads them before it has decided to trust " +
         "anything", function () {
-          assert.strictEqual(index.status, 200,
+          assert.strictEqual(index.status, HttpStatus.OK,
             "status " + index.status + ": " +
             index.bytes.toString().slice(0, 200));
         });
@@ -266,7 +267,7 @@ async function test() {
 
   const crl = await anonymous("/pki/crl/" + scope + "/" + ca);
   check("GET /pki/crl/{scope}/{ca} answers 200 with no credential",
-        function () { assert.strictEqual(crl.status, 200); });
+        function () { assert.strictEqual(crl.status, HttpStatus.OK); });
   check("as application/pkix-crl — the media type IS the protocol here, and " +
         "a handler that sent these bytes as text/html would pass every test " +
         "that parsed the body itself", function () {
@@ -297,7 +298,7 @@ async function test() {
   check("the `.crl` suffix answers identically — a client following a URL " +
         "out of a certificate must never meet a 404 over a routing detail",
         function () {
-          assert.strictEqual(suffixed.status, 200);
+          assert.strictEqual(suffixed.status, HttpStatus.OK);
           assert.ok(/application\/pkix-crl/.test(suffixed.type),
             suffixed.type);
           assert.ok(looksLikeDer(suffixed.bytes),
@@ -310,7 +311,7 @@ async function test() {
   check("an authority that does not exist is a 404 in PLAIN TEXT, not an " +
         "HTML error page — a revocation client is not a browser and will not " +
         "parse one", function () {
-          assert.strictEqual(noSuchCa.status, 404);
+          assert.strictEqual(noSuchCa.status, HttpStatus.NOT_FOUND);
           assert.ok(/text\/plain/.test(noSuchCa.type), noSuchCa.type);
           assert.ok(/\/pki\/revocation/.test(noSuchCa.bytes.toString()),
             "the refusal does not name the index that would have told them");
@@ -321,7 +322,7 @@ async function test() {
         "application/pkix-cert — the caIssuers address in everything it " +
         "signed, and what lets a client sent an incomplete chain finish " +
         "building one", function () {
-          assert.strictEqual(caCert.status, 200);
+          assert.strictEqual(caCert.status, HttpStatus.OK);
           assert.ok(/application\/pkix-cert/.test(caCert.type), caCert.type);
           assert.ok(looksLikeDer(caCert.bytes));
         });
@@ -343,7 +344,8 @@ async function test() {
         "INSIDE the protocol (RFC 6960 appendix A.2), so a client can report " +
         "what happened rather than guessing from a status code",
         function () {
-          assert.strictEqual(garbage.status, 200, "status " + garbage.status);
+          assert.strictEqual(garbage.status, HttpStatus.OK, "status " + garbage
+            .status);
           assert.ok(/application\/ocsp-response/.test(garbage.type),
             garbage.type);
           assert.ok(garbage.bytes.length > 0,
@@ -371,7 +373,8 @@ async function test() {
   check("a POST with NO BODY is answered malformedRequest inside the protocol " +
         "(HTTP 200, application/ocsp-response, responseStatus 1) rather than " +
         "as a certificate status", function () {
-          assert.strictEqual(empty.status, 200, "status " + empty.status);
+          assert.strictEqual(empty.status, HttpStatus.OK, "status " + empty
+            .status);
           assert.ok(/application\/ocsp-response/.test(empty.type), empty.type);
           assert.strictEqual(empty.bytes.toString("hex"), "30030a0101",
             "an unsigned OCSPResponse with responseStatus malformedRequest");
@@ -387,7 +390,8 @@ async function test() {
   });
   check("a POST with a JSON body is answered malformedRequest the same way, " +
         "not with a server error", function () {
-          assert.strictEqual(jsonBody.status, 200, "status " + jsonBody.status);
+          assert.strictEqual(jsonBody.status, HttpStatus.OK, "status " +
+                             jsonBody.status);
           assert.strictEqual(jsonBody.bytes.toString("hex"), "30030a0101",
             "an unsigned OCSPResponse with responseStatus malformedRequest");
         });
@@ -401,7 +405,8 @@ async function test() {
         "UNAUTHENTICATED endpoint that reads a body: a request for one " +
         "certificate is about eighty bytes, so anything approaching a " +
         "megabyte is a client doing something else", function () {
-          assert.ok(huge.status === 413 || huge.status === 400,
+          assert.ok(huge.status === HttpStatus.CONTENT_TOO_LARGE || huge
+            .status === HttpStatus.BAD_REQUEST,
             "status " + huge.status);
         });
 
@@ -410,7 +415,8 @@ async function test() {
   check("the GET form refuses something that is not base64 at all (RFC 6960 " +
         "appendix A.1.1 is the base64 of the DER request as the last path " +
         "segment)", function () {
-          assert.ok(notBase64.status === 400 || notBase64.status === 200,
+          assert.ok(notBase64.status === HttpStatus.BAD_REQUEST || notBase64
+            .status === HttpStatus.OK,
             "status " + notBase64.status);
         });
 
@@ -419,7 +425,7 @@ async function test() {
 
   const view = await getJson("/pki");
   check("GET /admin-api/pki answers", function () {
-    assert.strictEqual(view.status, 200, view.raw.slice(0, 300));
+    assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0, 300));
   });
   check("with `revocation` as the REGISTER and `revocationNote` as the " +
         "SENTENCE. They are two members because an empty list and no lists " +
@@ -489,7 +495,8 @@ async function test() {
     note: "driven by sts_pki_revocation"
   });
   check("a certificate can be revoked through the API", function () {
-    assert.strictEqual(revoked.status, 200, revoked.raw.slice(0, 300));
+    assert.strictEqual(revoked.status, HttpStatus.OK, revoked.raw.slice(0,
+      300));
     assert.strictEqual(revoked.body.ok, true);
   });
   check("and the reply says what it did NOT change, which is most of what an " +
@@ -612,11 +619,11 @@ async function test() {
         "/admin-api's token, which the console gets through the " +
         "authorization code flow like every other page of that console",
         function () {
-          assert.ok(page.status === 200 && /<html/i.test(pageText) &&
+          assert.ok(page.status === HttpStatus.OK && /<html/i.test(pageText) &&
                     !/PRIVATE KEY|"persons"|"connections"/.test(pageText),
             "/admin/pki answered " + page.status + " with " +
             pageText.slice(0, 120));
-          assert.strictEqual(tokenless.status, 401,
+          assert.strictEqual(tokenless.status, HttpStatus.UNAUTHORIZED,
             "GET /admin-api/pki answered " + tokenless.status +
             " to a caller with no token");
         });
@@ -624,8 +631,8 @@ async function test() {
         "matters: a relying party fetches a CRL before it has authenticated " +
         "to anybody, and a list behind an admin gate is a revocation nobody " +
         "acts on", function () {
-          assert.strictEqual(crl.status, 200);
-          assert.strictEqual(index.status, 200);
+          assert.strictEqual(crl.status, HttpStatus.OK);
+          assert.strictEqual(index.status, HttpStatus.OK);
         });
 
   log.info(checks + " check(s) passed.");

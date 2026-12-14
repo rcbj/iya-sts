@@ -54,6 +54,7 @@ const serviceTrust = require("../tools/service_trust.js");
 
 const log = require("bunyan").createLogger({ name: "schemathesis_auth_proxy",
   level: process.env.STS_LOG_LEVEL || process.env.LOG_LEVEL || "info" });
+const HttpStatus = require('../../common/http_status');
 
 const PORT = parseInt(process.env.STS_SCHEMA_PROXY_PORT || "0", 10);
 const SERVICE_BASE = String(process.env.STS_SCHEMA_SERVICE_BASE || "")
@@ -519,7 +520,8 @@ function forwardOnce(method, url, headers, body) {
         const buffer = Buffer.concat(chunks);
         const challenge = String(res.headers["www-authenticate"] || "");
         log.debug("Leaving forwardOnce(). " + res.statusCode);
-        resolve({ status: res.statusCode || 502, headers: res.headers,
+        resolve({ status: res.statusCode || HttpStatus.BAD_GATEWAY, headers: res
+          .headers,
           body: buffer, challenge: challenge,
           nonce: String(res.headers["dpop-nonce"] || "") });
       });
@@ -684,7 +686,8 @@ async function forward(req, url, body) {
     log.debug("Leaving forward(). " + answer.status);
     return answer;
   }
-  for (let attempt = 0; attempt < 3 && answer.status === 401; attempt++) {
+  for (let attempt = 0; attempt < 3 && answer
+    .status === HttpStatus.UNAUTHORIZED; attempt++) {
     if (/use_dpop_nonce/.test(answer.challenge)) {
       if (AUTH === "dpop-pep") {
         // The latest DPoP-Nonce the resource handed, kept for the next proof
@@ -820,7 +823,8 @@ async function handle(req, res) {
       // count from this phrase (schemathesis_kit.js runSurface finally block).
       log.info("[schemathesis] guard: not forwarding (names " + named + ") " +
         req.method + " " + req.url + " [" + protectedRefused + "]");
-      res.writeHead(422, { "content-type": "application/json",
+      res.writeHead(HttpStatus.UNPROCESSABLE_CONTENT, { "content-type":
+                    "application/json",
         "x-sts-schemathesis-proxy": "protected-name" });
       res.end(JSON.stringify({ refused: "protected-infrastructure-name",
         name: named, note: "the fuzz harness does not forward a request that " +
@@ -843,7 +847,7 @@ async function handle(req, res) {
     // not a service finding; 502 with a marker the kit can tell apart from a
     // genuine server error.
     log.debug("Caught in handle(): " + ((e && e.message) || e));
-    res.writeHead(502, { "content-type": "text/plain",
+    res.writeHead(HttpStatus.BAD_GATEWAY, { "content-type": "text/plain",
       "x-sts-schemathesis-proxy": "forward-failed" });
     res.end("proxy could not forward: " + ((e && e.message) || e));
   } finally {
@@ -869,7 +873,8 @@ async function main() {
     handle(req, res).catch(function (e) {
       log.error("Unhandled in handle(): " + ((e && e.message) || e));
       try {
-        res.writeHead(502, { "x-sts-schemathesis-proxy": "handler-failed" });
+        res.writeHead(HttpStatus.BAD_GATEWAY, { "x-sts-schemathesis-proxy":
+                      "handler-failed" });
         res.end("");
       } catch (inner) {
         log.debug("Caught writing 502 in main(): " +

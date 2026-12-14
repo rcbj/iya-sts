@@ -80,6 +80,7 @@ const names = require("./random_username.js");
 const consoleSignIn = require("./console_signin.js");
 const authnSignin = require("./authn_signin.js");
 const facts = require("./service_facts.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -177,7 +178,7 @@ function errorsOf(reply) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, payload);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -207,7 +208,7 @@ async function entryOf(realmBase, user) {
   log.debug("Entering entryOf().");
   const r = await call("GET", realmBase + "/admin-api/users?user=" +
                        encodeURIComponent(user));
-  assert.strictEqual(r.status, 200, r.text.slice(0, 200));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
   log.debug("Leaving entryOf().");
   return ((r.json.ldap || {}).entry || {}).attributes || {};
 }
@@ -365,7 +366,7 @@ async function sectionA(ctx) {
   const open = await nobody.api("GET", "/admin-api/me");
   check("A2. until the bootstrap administrator signs in to the console, a " +
         "person holding no role is OPEN: reads and writes", function () {
-    assert.strictEqual(open.status, 200, open.text.slice(0, 300));
+    assert.strictEqual(open.status, HttpStatus.OK, open.text.slice(0, 300));
     assert.strictEqual(open.json.console.open, true);
     assert.strictEqual(open.json.console.bootstrap.claimedAt, "");
     assert.strictEqual(open.json.read, true);
@@ -386,7 +387,8 @@ async function sectionA(ctx) {
   const stillOpen = await nobody.api("GET", "/admin-api/me");
   check("A3. another realm's bootstrap administrator signing in does not " +
         "close this realm's window", function () {
-    assert.strictEqual(stillOpen.status, 200, stillOpen.text.slice(0, 300));
+    assert.strictEqual(stillOpen.status, HttpStatus.OK, stillOpen.text.slice(0,
+      300));
     assert.strictEqual(stillOpen.json.console.open, true);
   });
 
@@ -395,7 +397,7 @@ async function sectionA(ctx) {
     username: "admin", password: "anything-at-all" }, {});
   check("A4. the sign-in screen answers the change step (next: " +
         "password-change) and starts no session", function () {
-    assert.strictEqual(login.status, 200, JSON.stringify(login.json));
+    assert.strictEqual(login.status, HttpStatus.OK, JSON.stringify(login.json));
     assert.strictEqual(login.next, "password-change");
     assert.ok(/\/authn\/password-change[?#]change=/.test(login.location),
               login.location);
@@ -405,7 +407,8 @@ async function sectionA(ctx) {
     { cookie: login.cookie });
   check("A5. two different passwords are refused and the step kept",
         function () {
-    assert.strictEqual(mismatch.status, 400, JSON.stringify(mismatch.json));
+    assert.strictEqual(mismatch.status, HttpStatus.BAD_REQUEST, JSON
+      .stringify(mismatch.json));
     assert.ok(/not the same/.test(errorsOf(mismatch)), errorsOf(mismatch));
   });
   const reserved = await authnSignin.changePassword(rb, login.location,
@@ -413,7 +416,8 @@ async function sectionA(ctx) {
     { cookie: login.cookie });
   check("A6. the reserved refusal password `invalid` is refused",
         function () {
-    assert.strictEqual(reserved.status, 400, JSON.stringify(reserved.json));
+    assert.strictEqual(reserved.status, HttpStatus.BAD_REQUEST, JSON
+      .stringify(reserved.json));
     assert.ok(/reserved/.test(errorsOf(reserved)), errorsOf(reserved));
   });
   const chosen = "Chosen-Boot-" + crypto.randomBytes(6).toString("base64url") +
@@ -437,7 +441,7 @@ async function sectionA(ctx) {
     { page: "password-change" }).catch(function (e) {
       log.debug("Caught in sectionA(): " + ((e && e.message) || e));
       // The spent step's view refuses, which the helper may throw on.
-      return { status: 400, view: null };
+      return { status: HttpStatus.BAD_REQUEST, view: null };
     });
   const spentRows = await codeRows(rb, "STS-AUTHN-0144");
   check("A8. the change step is spent: no view, recorded STS-AUTHN-0144",
@@ -453,11 +457,12 @@ async function sectionA(ctx) {
     { group: "bs-closed-" + STAMP.slice(0, 12) });
   check("A9. once the bootstrap administrator has signed in to the " +
         "console, the person holding no role is refused", function () {
-    assert.ok(closed.status === 403 ||
-              (closed.status === 200 && closed.json.console.open === false &&
+    assert.ok(closed.status === HttpStatus.FORBIDDEN ||
+              (closed.status === HttpStatus.OK && closed.json.console
+                .open === false &&
                closed.json.write === false),
               closed.status + " " + closed.text.slice(0, 300));
-    assert.strictEqual(refusedWrite.status, 403,
+    assert.strictEqual(refusedWrite.status, HttpStatus.FORBIDDEN,
                        refusedWrite.text.slice(0, 300));
   });
 
@@ -534,9 +539,9 @@ async function sectionA(ctx) {
                                 "/admin-api/users?user=admin");
   check("A11c. the management API refuses to delete the realm's seeded " +
         "administrator, and the entry stays", function () {
-    assert.ok((viaApi.status === 400 &&
+    assert.ok((viaApi.status === HttpStatus.BAD_REQUEST &&
                /bootstrap administrator/.test(errorsOf(viaApi))) ||
-              (viaApi.status === 403 &&
+              (viaApi.status === HttpStatus.FORBIDDEN &&
                /Security Administrator/.test(errorsOf(viaApi))),
               viaApi.status + " " + viaApi.text.slice(0, 300));
     assert.ok(((stillThere.json || {}).ldap || {}).dn,
@@ -594,7 +599,8 @@ async function sectionB(ctx) {
     { cookie: right.cookie });
   check("B5. product: the realm's password policy refuses a weak new " +
         "password and takes a strong one", function () {
-    assert.strictEqual(weak.status, 400, JSON.stringify(weak.json));
+    assert.strictEqual(weak.status, HttpStatus.BAD_REQUEST, JSON.stringify(weak
+      .json));
     assert.strictEqual(weak.next, "refused");
     assert.ok(accepted.next === "mfa" || accepted.next === "redirect",
               JSON.stringify(accepted.json));
@@ -657,10 +663,11 @@ async function sectionC(ctx) {
     { "x-link-token": linkToken.slice(0, -2) + "zz" });
   check("C3. /account-api/reset-password answers the form's view for a " +
         "good link and one sentence for a bad one", function () {
-    assert.strictEqual(good.status, 200, good.text.slice(0, 300));
+    assert.strictEqual(good.status, HttpStatus.OK, good.text.slice(0, 300));
     assert.ok(!good.json.refused && good.json.username === alice,
               good.text.slice(0, 300));
-    assert.strictEqual(bad.status, 400, bad.text.slice(0, 300));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, bad.text.slice(0,
+      300));
     assert.ok(/not valid/.test(bad.text), bad.text.slice(0, 300));
   });
   const newPw = "Ctl-New-" + crypto.randomBytes(6).toString("base64url") +
@@ -673,12 +680,14 @@ async function sectionC(ctx) {
     token: linkToken, password: newPw + "y", confirm: newPw + "y" });
   check("C4. two different passwords are refused; a good one is set; the " +
         "spent link is refused", function () {
-    assert.strictEqual(differ.status, 400, differ.text.slice(0, 300));
+    assert.strictEqual(differ.status, HttpStatus.BAD_REQUEST, differ.text
+      .slice(0, 300));
     assert.ok(/do not match/.test(differ.text), differ.text.slice(0, 300));
-    assert.strictEqual(set.status, 200, set.text.slice(0, 300));
+    assert.strictEqual(set.status, HttpStatus.OK, set.text.slice(0, 300));
     assert.ok(set.json.ok === true && set.json.view.done === true,
               set.text.slice(0, 300));
-    assert.strictEqual(again.status, 400, again.text.slice(0, 300));
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST, again.text.slice(0,
+      300));
   });
 
   const noKeys = await call("POST", rb + "/admin-api/users/" +
@@ -687,9 +696,11 @@ async function sectionC(ctx) {
                            { user: bob });
   check("C5. disable-primary-keys and disable-mfa are refused for somebody " +
         "holding nothing to disable", function () {
-    assert.strictEqual(noKeys.status, 400, noKeys.text.slice(0, 300));
+    assert.strictEqual(noKeys.status, HttpStatus.BAD_REQUEST, noKeys.text
+      .slice(0, 300));
     assert.ok(/holds no passkey/.test(errorsOf(noKeys)), errorsOf(noKeys));
-    assert.strictEqual(noMfa.status, 400, noMfa.text.slice(0, 300));
+    assert.strictEqual(noMfa.status, HttpStatus.BAD_REQUEST, noMfa.text.slice(0,
+      300));
     assert.ok(/holds no second factor/.test(errorsOf(noMfa)),
               errorsOf(noMfa));
   });
@@ -716,7 +727,8 @@ async function sectionC(ctx) {
   const ignored = await authnSignin.stepAct(atSetup.opened, "skip", {});
   check("C8. an Ignore posted at the required step anyway is refused",
         function () {
-    assert.ok(ignored.status >= 400 && ignored.next !== "redirect",
+    assert.ok(ignored.status >= HttpStatus.BAD_REQUEST && ignored
+      .next !== "redirect",
               JSON.stringify(ignored.json));
   });
   const begun = await authnSignin.stepAct(atSetup.opened, "setup/totp", {});
@@ -730,7 +742,8 @@ async function sectionC(ctx) {
   check("C9. the app's secret is shown; a wrong code keeps the step; the " +
         "right one enrols the app and signs them in", function () {
     assert.ok(secret.length >= 16, JSON.stringify(shown.view.setup));
-    assert.strictEqual(wrongCode.status, 400, JSON.stringify(wrongCode.json));
+    assert.strictEqual(wrongCode.status, HttpStatus.BAD_REQUEST, JSON
+      .stringify(wrongCode.json));
     assert.strictEqual(rightCode.next, "redirect",
                        JSON.stringify(rightCode.json));
     assert.ok(sessionCookieIn(rightCode.setCookies),
@@ -749,8 +762,8 @@ async function sectionC(ctx) {
   const liveAfter = await bobSessions();
   check("C10. disable-mfa then removes the authenticator app and ends the " +
         "session it signed in", function () {
-    assert.strictEqual(totpRow.status, 200);
-    assert.ok(disabled.status === 200 && disabled.json.ok === true,
+    assert.strictEqual(totpRow.status, HttpStatus.OK);
+    assert.ok(disabled.status === HttpStatus.OK && disabled.json.ok === true,
               disabled.text.slice(0, 300));
     assert.ok(liveBefore >= 1, String(liveBefore));
     assert.strictEqual(liveAfter, 0, String(liveAfter));
@@ -782,7 +795,7 @@ async function sectionC(ctx) {
   check("C13. with both mechanisms off, that sign-in is refused",
         function () {
     assert.ok(none.next === "refused" ||
-              (none.next === "mfa" && none.status >= 400),
+              (none.next === "mfa" && none.status >= HttpStatus.BAD_REQUEST),
               JSON.stringify(none.json));
   });
   await ok(rb + "/admin-api/policies/reset-authn-policy", {},
@@ -828,10 +841,12 @@ async function sectionD(ctx) {
   check("D2. `always` with no second-factor mechanism is refused, in words " +
         "naming administrators, and so is a value outside if-held, offer " +
         "and always", function () {
-    assert.strictEqual(noMechanism.status, 400, noMechanism.text.slice(0, 300));
+    assert.strictEqual(noMechanism.status, HttpStatus.BAD_REQUEST, noMechanism
+      .text.slice(0, 300));
     assert.ok(/administrators/.test(errorsOf(noMechanism)),
               errorsOf(noMechanism));
-    assert.strictEqual(unknown.status, 400, unknown.text.slice(0, 300));
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown.text
+      .slice(0, 300));
   });
   const admin = ("da" + STAMP).slice(0, 30);
   const realmOnly = ("dr" + STAMP).slice(0, 30);
@@ -905,7 +920,8 @@ async function sectionD(ctx) {
     assert.strictEqual(always.login.next, "mfa",
                        JSON.stringify(always.login.json));
     assert.strictEqual(always.opened.view.setup.optional, false);
-    assert.ok(forced && forced.status >= 400 && forced.next !== "redirect",
+    assert.ok(forced && forced.status >= HttpStatus.BAD_REQUEST && forced
+      .next !== "redirect",
               JSON.stringify(forced && forced.json));
   });
   const stillPlain = await authnSignin.submit(rb, await pendingSignIn(rb),
@@ -932,7 +948,7 @@ async function sectionE(ctx) {
                           "finish-passkey-enrolment"]) {
       const r = await call("POST", rb + "/admin-api/users/" + action,
                            { user: unstorable[kind] });
-      if (r.status !== 400 || r.json.ok !== false ||
+      if (r.status !== HttpStatus.BAD_REQUEST || r.json.ok !== false ||
           !/cannot be stored/.test(errorsOf(r)) ||
           errorsOf(r).indexOf(unstorable[kind]) >= 0) {
         wrong.push(kind + " " + action + " " + r.status + " " +

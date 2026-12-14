@@ -45,6 +45,7 @@
 import bunyan = require('bunyan');
 import ModelTables = require('../common/model_tables');
 import errorCodes = require('../common/error_codes');
+import HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({
   name: 'sts-authzen-model',
@@ -192,7 +193,8 @@ class AuthzenModel {
     const shown = Object.assign({}, values,
       field.refusal || !inherited.refusal ? {} : { path: inherited.path });
     log.debug("Leaving AuthzenModel.refusal().");
-    return { status: 400, code: code, message: fill(said, shown) };
+    return { status: HttpStatus.BAD_REQUEST, code: code, message: fill(said,
+      shown) };
   }
 
   /**
@@ -360,7 +362,7 @@ class AuthzenModel {
           const said = inherited.refusal || stray ||
             request.sentences.strayMember;
           log.debug("Leaving AuthzenModel.readMembers(). A stray member.");
-          return { status: 400, code: code,
+          return { status: HttpStatus.BAD_REQUEST, code: code,
                    message: fill(said, inherited.refusal
                      ? { path: inherited.path } : values) };
         }
@@ -391,7 +393,7 @@ class AuthzenModel {
     const request = AuthzenModel.request(id);
     if (!isObject(body)) {
       log.debug("Leaving AuthzenModel.read(). Not an object.");
-      return { status: 400, code: request.codes.notObject,
+      return { status: HttpStatus.BAD_REQUEST, code: request.codes.notObject,
                message: request.notObject };
     }
     const out = AuthzenModel.readMembers(request, request.fields, body as Json,
@@ -441,7 +443,8 @@ class AuthzenModel {
       return null;
     }
     log.debug("Leaving AuthzenModel.item(). Not an object.");
-    return { status: 400, code: field.code || request.codes.notObject,
+    return { status: HttpStatus.BAD_REQUEST, code: field.code || request.codes
+      .notObject,
              message: String(field.itemRefusal || '') };
   }
 

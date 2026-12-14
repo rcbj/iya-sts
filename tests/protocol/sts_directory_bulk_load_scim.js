@@ -144,6 +144,7 @@
 const assert = require("assert");
 const { Command, Option } = require("commander");
 const bulk = require("./bulk_load.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -214,7 +215,7 @@ async function mintTheScimToken() {
       body: JSON.stringify({ application: "sts-api-client",
                              attribute: "oauthAllowedScope", value: scope }) });
     const text = await r.text();
-    assert.ok(r.status === 200 || /already/i.test(text),
+    assert.ok(r.status === HttpStatus.OK || /already/i.test(text),
       "declaring " + scope + " on sts-api-client answered " + r.status +
       " " + text.slice(0, 200));
   }
@@ -254,7 +255,7 @@ function scim(method, path, payload) {
 async function readTheMapping(catalogue) {
   log.debug("Entering readTheMapping().");
   const doc = await http.get(http.api("/scim"));
-  assert.strictEqual(doc.status, 200,
+  assert.strictEqual(doc.status, HttpStatus.OK,
     "GET /admin-api/scim answered " + doc.status + ". It publishes the " +
     "LDAP-to-SCIM attribute mapping, and this job builds every resource it " +
     "sends out of that table rather than out of a copy — see the header.");
@@ -421,7 +422,8 @@ async function createThePeople(sendable, byLdap) {
     const reply = await scim("POST", "/Users",
                              resourceFor(person, sendable, byLdap));
     watch.lap(reply.ms);
-    if ((reply.status === 201 || reply.status === 200) && reply.body &&
+    if ((reply.status === HttpStatus.CREATED || reply
+      .status === HttpStatus.OK) && reply.body &&
         reply.body.id) {
       created.push({ username: person.username, dn: reply.body.id });
     } else if (failures.length < 5) {
@@ -499,7 +501,8 @@ async function createTheGroups() {
       members: []
     });
     watch.lap(reply.ms);
-    if ((reply.status === 201 || reply.status === 200) && reply.body &&
+    if ((reply.status === HttpStatus.CREATED || reply
+      .status === HttpStatus.OK) && reply.body &&
         reply.body.id) {
       created.push({ displayName: displayName, id: reply.body.id });
     } else if (failures.length < 5) {
@@ -575,7 +578,8 @@ async function addTheMembers(people, groups) {
       });
       watch.lap(reply.ms);
       perGroup.push(reply.ms);
-      if (reply.status === 200 || reply.status === 204) {
+      if (reply.status === HttpStatus.OK || reply
+        .status === HttpStatus.NO_CONTENT) {
         written += 1;
         expected[group.id] = (expected[group.id] || 0) + 1;
       } else if (failures.length < 5) {
@@ -639,7 +643,7 @@ async function itReadsBackWhatItWrote(people, groups, sendable, expected) {
   const wrongValues = [];
   for (const person of sampled) {
     const reply = await scim("GET", "/Users/" + encodeURIComponent(person.dn));
-    if (reply.status !== 200 || !reply.body) {
+    if (reply.status !== HttpStatus.OK || !reply.body) {
       missing += 1;
       continue;
     }
@@ -667,7 +671,7 @@ async function itReadsBackWhatItWrote(people, groups, sendable, expected) {
                                         encodeURIComponent(one.username) +
                                         "&per=5"));
   check("a person's entry carries the fields this job sent", function () {
-    assert.strictEqual(entry.status, 200,
+    assert.strictEqual(entry.status, HttpStatus.OK,
       "GET /admin-api/ldap/directory answered " + entry.status + ".");
     const rows = (entry.body && entry.body.entries) || [];
     // `one.dn` is the SCIM id, which is the entry's `entryUUID` since
@@ -731,7 +735,8 @@ async function itReadsBackWhatItWrote(people, groups, sendable, expected) {
     const reply = await http.get(http.api("/groups?group=" +
                                           encodeURIComponent(group.id)));
     const held = (reply.body && reply.body.group) || {};
-    if (reply.status !== 200 || held.memberCount !== SIZES.PER_GROUP ||
+    if (reply.status !== HttpStatus.OK || held.memberCount !== SIZES
+      .PER_GROUP ||
         held.presentCount !== SIZES.PER_GROUP || held.danglingCount !== 0) {
       wrongCounts.push(group.displayName + " -> " + reply.status +
                        " memberCount=" + held.memberCount +

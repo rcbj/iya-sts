@@ -51,6 +51,7 @@ const kit = require('./tools/saml_signing_kit');
 const log = require('bunyan').createLogger({
   name: 'saml_artifact_and_simplesign',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const NS_SAMLP = 'urn:oasis:names:tc:SAML:2.0:protocol';
 const NS_SAML = 'urn:oasis:names:tc:SAML:2.0:assertion';
@@ -562,7 +563,8 @@ async function run(t) {
       log.debug("Entering postSimple().");
       const res = kit.fakeRes();
       await handler(kit.fakeReq('POST', path, {}, '', body), res);
-      if (res.statusCode === 303 && /\?rid=/.test(res.location)) {
+      if (res.statusCode === HttpStatus.SEE_OTHER && /\?rid=/.test(res
+        .location)) {
         const rid = res.location.split('?rid=')[1];
         const next = kit.fakeRes();
         await sso(kit.fakeReq('GET', '/saml2/sso',
@@ -583,7 +585,8 @@ async function run(t) {
       '</samlp:AuthnRequest>';
     const simple = await postSimple(ssoPost, '/saml2/sso',
                               simpleForm('SAMLRequest', authn, 'r/s+1', ec));
-    t.check(simple.statusCode === 303 && /authn/.test(simple.location) &&
+    t.check(simple.statusCode === HttpStatus.SEE_OTHER && /authn/.test(simple
+      .location) &&
             String(fieldsOf(ssp).samlAuthnRequestVerification)
               .indexOf('verified simplesign ' + ec.uri) === 0,
             'a SimpleSign AuthnRequest is VERIFIED (over the form values, ' +
@@ -592,7 +595,7 @@ async function run(t) {
             fieldsOf(ssp).samlAuthnRequestVerification);
     const tampered = await postSimple(ssoPost, '/saml2/sso',
       simpleForm('SAMLRequest', authn, 'r/s+1', ec, true));
-    t.check(tampered.statusCode === 403 &&
+    t.check(tampered.statusCode === HttpStatus.FORBIDDEN &&
             codeOf(tampered) === 'STS-SAML-0061',
             'a SimpleSign AuthnRequest whose RelayState was changed is ' +
             'REFUSED, STS-SAML-0061',
@@ -603,7 +606,7 @@ async function run(t) {
             'and one signed by another key is refused');
     const overBase64 = await postSimple(ssoPost, '/saml2/sso',
       simpleForm('SAMLRequest', authn, 'r/s+1', ec, false, true));
-    t.check(overBase64.statusCode === 403 &&
+    t.check(overBase64.statusCode === HttpStatus.FORBIDDEN &&
             codeOf(overBase64) === 'STS-SAML-0061',
             'a SimpleSign AuthnRequest signed over the BASE64 text rather ' +
             'than the raw XML is REFUSED, STS-SAML-0061 (#189)',
@@ -624,12 +627,13 @@ async function run(t) {
       value: 'https://simplesign.test/slo' });
     const sloOk = await postSimple(sloPost, '/saml2/slo',
                              simpleForm('SAMLRequest', logout, 'lo', ec));
-    t.check(sloOk.statusCode !== 403,
+    t.check(sloOk.statusCode !== HttpStatus.FORBIDDEN,
             'a SimpleSign LogoutRequest is accepted',
             sloOk.statusCode + ' ' + codeOf(sloOk));
     const sloBad = await postSimple(sloPost, '/saml2/slo',
       simpleForm('SAMLRequest', logout, 'lo', ec, true));
-    t.check(sloBad.statusCode === 403 && codeOf(sloBad) === 'STS-SAML-0061',
+    t.check(sloBad.statusCode === HttpStatus.FORBIDDEN &&
+            codeOf(sloBad) === 'STS-SAML-0061',
             'a tampered SimpleSign LogoutRequest is refused',
             sloBad.statusCode + ' ' + codeOf(sloBad));
     const answer = '<samlp:LogoutResponse xmlns:samlp="' + NS_SAMLP + '" ' +
@@ -640,7 +644,7 @@ async function run(t) {
       '</samlp:LogoutResponse>';
     const lrOk = await postSimple(sloPost, '/saml2/slo',
                             simpleForm('SAMLResponse', answer, undefined, ec));
-    t.check(lrOk.statusCode === 200 && /verified/.test(lrOk.body),
+    t.check(lrOk.statusCode === HttpStatus.OK && /verified/.test(lrOk.body),
             'a SimpleSign LogoutResponse is verified',
             lrOk.statusCode + ' ' + codeOf(lrOk));
     const lrBad = await postSimple(sloPost, '/saml2/slo',

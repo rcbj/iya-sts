@@ -32,6 +32,7 @@
 const assert = require('assert');
 const K = require('./oauth_wire_kit').kit('localized metadata');
 const authnSignin = require('./authn_signin');
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const FLOOR = 13;
@@ -102,7 +103,8 @@ async function test() {
   const registered = await register(tagged());
   const client = registered.json || {};
   K.check('registration echoes the tagged members', function () {
-    assert.strictEqual(registered.status, 201, K.shown(registered));
+    assert.strictEqual(registered.status, HttpStatus.CREATED, K
+      .shown(registered));
     assert.strictEqual(client['client_name#fr'], 'Nom francais');
     assert.strictEqual(client['logo_uri#fr'], LOGO_FR);
   });
@@ -122,14 +124,15 @@ async function test() {
   const shell = await browser.go(started.location);
   const policy = shell.headers.get('content-security-policy') || '';
   K.check('the sign-in shell names both logo origins', function () {
-    assert.strictEqual(shell.status, 200, K.shown(shell));
+    assert.strictEqual(shell.status, HttpStatus.OK, K.shown(shell));
     assert.ok(policy.indexOf('https://cdn.example') >= 0, policy);
     assert.ok(policy.indexOf('https://cdn.fr.example') >= 0, policy);
   });
   const screen = await authnSignin.screen(K.rb(D), started.location,
     { cookie: cookieOf(browser.jar) });
   K.check('the sign-in view lists the French name and logo', function () {
-    assert.strictEqual(screen.status, 200, JSON.stringify(screen.json));
+    assert.strictEqual(screen.status, HttpStatus.OK, JSON.stringify(screen
+      .json));
     const display = screen.view && screen.view.clientDisplay;
     assert.ok(display, JSON.stringify(screen.view).slice(0, 400));
     assert.ok(hasRow(display.names, 'fr', 'text', 'Nom francais'),
@@ -144,7 +147,8 @@ async function test() {
   });
   K.check('a bad language tag is refused and the sentence carries no ' +
           'code', function () {
-    assert.strictEqual(badTag.answer.status, 400, K.shown(badTag.answer));
+    assert.strictEqual(badTag.answer.status, HttpStatus.BAD_REQUEST, K
+      .shown(badTag.answer));
     assert.strictEqual(badTag.answer.json.error, 'invalid_client_metadata');
     assert.ok(badTag.rose >= 1, String(badTag.rose));
     assert.ok(!CODE.test(badTag.answer.json.error_description || ''),
@@ -155,7 +159,7 @@ async function test() {
       'logo_uri#fr': 'http://cdn.fr.example/logo.png' });
   });
   K.check('an http tagged logo is refused the same way', function () {
-    assert.strictEqual(httpLogo.answer.status, 400,
+    assert.strictEqual(httpLogo.answer.status, HttpStatus.BAD_REQUEST,
                        K.shown(httpLogo.answer));
     assert.strictEqual(httpLogo.answer.json.error,
                        'invalid_client_metadata');
@@ -167,7 +171,7 @@ async function test() {
       'client_name#de': 'see STS-OAUTH-0001' });
   });
   K.check('an operator code in a tagged name is not quoted', function () {
-    assert.strictEqual(codedName.answer.status, 400,
+    assert.strictEqual(codedName.answer.status, HttpStatus.BAD_REQUEST,
                        K.shown(codedName.answer));
     const sentence = codedName.answer.json.error_description || '';
     assert.ok(codedName.rose >= 1, String(codedName.rose));
@@ -179,7 +183,7 @@ async function test() {
       'client_name#fr': 'Un', 'client_name#FR': 'Deux' });
   });
   K.check('client_name#fr and client_name#FR are one language', function () {
-    assert.strictEqual(duplicate.answer.status, 400,
+    assert.strictEqual(duplicate.answer.status, HttpStatus.BAD_REQUEST,
                        K.shown(duplicate.answer));
     assert.strictEqual(duplicate.answer.json.error,
                        'invalid_client_metadata');
@@ -198,13 +202,13 @@ async function test() {
   const after = await entryText(client.client_id);
   K.check('an RFC 7592 update that names no tagged member clears them',
           function () {
-    assert.strictEqual(cleared.status, 200, K.shown(cleared));
+    assert.strictEqual(cleared.status, HttpStatus.OK, K.shown(cleared));
     assert.ok(after.indexOf('Nom francais') < 0, after.slice(0, 800));
     assert.ok(after.indexOf('cdn.fr.example') < 0, after.slice(0, 800));
   });
 
   const again = await register(tagged());
-  assert.strictEqual(again.status, 201, K.shown(again));
+  assert.strictEqual(again.status, HttpStatus.CREATED, K.shown(again));
   await K.set(D, 'oauth2.consentRequired', true);
   await K.person(D, 'locmeta-user', 'localized-job-Passw0rd!');
   const second = K.browser();
@@ -218,7 +222,7 @@ async function test() {
     { cookie: cookieOf(second.jar) });
   K.check('the consent view carries the catalog sentence and the French ' +
           'name', function () {
-    assert.strictEqual(opened.status, 200,
+    assert.strictEqual(opened.status, HttpStatus.OK,
                        JSON.stringify(opened.json).slice(0, 400));
     const scopes = (opened.view && opened.view.scopes) || [];
     const openid = scopes.filter(function (row) {
@@ -237,7 +241,8 @@ async function test() {
   const consentPolicy =
     consentShell.headers.get('content-security-policy') || '';
   K.check('the consent shell names both logo origins', function () {
-    assert.strictEqual(consentShell.status, 200, K.shown(consentShell));
+    assert.strictEqual(consentShell.status, HttpStatus.OK, K
+      .shown(consentShell));
     assert.ok(consentPolicy.indexOf('https://cdn.example') >= 0,
               consentPolicy);
     assert.ok(consentPolicy.indexOf('https://cdn.fr.example') >= 0,

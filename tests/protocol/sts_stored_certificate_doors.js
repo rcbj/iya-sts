@@ -54,6 +54,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const forge = require("node-forge");
 const K = require("./oauth_wire_kit.js").kit("sts_stored_certificate_doors");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const FLOOR = 20;
@@ -104,7 +105,7 @@ async function act(realm, path, body, code) {
 function refused(what, out, code, status) {
   log.debug("Entering refused(). " + code);
   check(what + " (" + code + ")", function () {
-    assert.strictEqual(out.answer.status, status || 400,
+    assert.strictEqual(out.answer.status, status || HttpStatus.BAD_REQUEST,
                        K.shown(out.answer));
     assert.ok(out.rose >= 1, code + " rows: " + out.rose);
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(out.answer.text), "a code was sent");
@@ -122,7 +123,8 @@ async function application(realm, app, person) {
   check("A1. add-certificate stores it on the application's entry, answered " +
         "by its SHA-256", function () {
     const j = stored.answer.json || {};
-    assert.strictEqual(stored.answer.status, 200, K.shown(stored.answer));
+    assert.strictEqual(stored.answer.status, HttpStatus.OK, K.shown(stored
+      .answer));
     assert.strictEqual(j.changed, true, K.shown(stored.answer));
     assert.deepStrictEqual((j.certificates || []).map(function (c) {
       return c.sha256;
@@ -144,7 +146,8 @@ async function application(realm, app, person) {
   const again = await act(realm, "/applications/add-certificate",
     { application: app, certificate: mine.pem });
   check("A3. storing it again changes nothing", function () {
-    assert.strictEqual(again.answer.status, 200, K.shown(again.answer));
+    assert.strictEqual(again.answer.status, HttpStatus.OK, K.shown(again
+      .answer));
     assert.strictEqual(again.answer.json.changed, false);
     assert.strictEqual(again.answer.json.certificates.length, 1);
   });
@@ -164,7 +167,7 @@ async function application(realm, app, person) {
   const ghostView = await K.send(K.rb(realm) +
     "/admin-api/applications?application=" + ghost);
   check("A6. and no application is made", function () {
-    assert.ok(ghostView.status === 404 || !(ghostView.json &&
+    assert.ok(ghostView.status === HttpStatus.NOT_FOUND || !(ghostView.json &&
               ghostView.json.application), K.shown(ghostView));
   });
   refused("A7. an act naming no application is refused",
@@ -173,7 +176,8 @@ async function application(realm, app, person) {
   const onPerson = await act(realm, "/users/add-certificate",
     { user: person, certificate: theirs.pem });
   check("B0. a person's add-certificate stores theirs", function () {
-    assert.strictEqual(onPerson.answer.status, 200, K.shown(onPerson.answer));
+    assert.strictEqual(onPerson.answer.status, HttpStatus.OK, K.shown(onPerson
+      .answer));
   });
   refused("A8. a certificate stored on a person is refused on the " +
           "application",
@@ -210,7 +214,8 @@ async function application(realm, app, person) {
   const removed = await act(realm, "/applications/remove-certificate",
     { application: app, sha256: mine.sha256 });
   check("A12. remove-certificate takes it off", function () {
-    assert.strictEqual(removed.answer.status, 200, K.shown(removed.answer));
+    assert.strictEqual(removed.answer.status, HttpStatus.OK, K.shown(removed
+      .answer));
     assert.strictEqual(removed.answer.json.certificates.length, 0);
   });
   log.debug("Leaving application().");
@@ -232,7 +237,7 @@ async function people(realm, person, theirs) {
   const gone = await act(realm, "/users/remove-certificate",
     { user: person, sha256: theirs.sha256 });
   check("B3. a person's remove-certificate takes theirs off", function () {
-    assert.strictEqual(gone.answer.status, 200, K.shown(gone.answer));
+    assert.strictEqual(gone.answer.status, HttpStatus.OK, K.shown(gone.answer));
   });
   log.debug("Leaving people().");
 }
@@ -252,7 +257,7 @@ async function details(realm) {
     "?certificate=" + encodeURIComponent(fp));
   check("C1. a certificate the realm lists is shown by its fingerprint",
         function () {
-    assert.strictEqual(one.status, 200, K.shown(one));
+    assert.strictEqual(one.status, HttpStatus.OK, K.shown(one));
     const body = JSON.stringify(one.json).toLowerCase();
     assert.ok(body.indexOf(fp.replace(/:/g, "").toLowerCase()) >= 0 ||
               body.indexOf(fp.toLowerCase()) >= 0, body.slice(0, 300));
@@ -286,7 +291,7 @@ async function test() {
                   "ef".repeat(32));
   });
   refused("C3. a fingerprint nobody holds is not found", nobody,
-          "STS-ADMIN-0641", 404);
+          "STS-ADMIN-0641", HttpStatus.NOT_FOUND);
   log.debug("Leaving test().");
 }
 

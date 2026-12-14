@@ -42,6 +42,7 @@ const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const saml = require("./saml_xmldsig.js");
 const registry = require("./sts_applications.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -132,7 +133,7 @@ async function call(method, target, body, form) {
 async function ok(target, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", target, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -184,7 +185,8 @@ async function exchange(client, token, type, extra) {
 // A refusal, read as the OAuth error code and never as the status alone.
 function refused(r, what) {
   log.debug("Entering refused().");
-  assert.ok(r.status === 400 && r.json && r.json.error === "invalid_request" &&
+  assert.ok(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+    .error === "invalid_request" &&
             !r.json.access_token,
             what + " should be refused invalid_request; it answered " +
             r.status + " " + r.text.slice(0, 400));
@@ -217,7 +219,7 @@ async function codeRose(code, before) {
 
 function issued(r, what) {
   log.debug("Entering issued().");
-  assert.ok(r.status === 200 && r.json && r.json.access_token,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.access_token,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving issued().");
   return claimsOf(r.json.access_token);

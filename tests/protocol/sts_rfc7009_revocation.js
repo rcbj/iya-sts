@@ -47,6 +47,7 @@
 
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_rfc7009_revocation");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const SECRET_A = "r79-client-a-secret-" + K.rand(8);
@@ -122,14 +123,14 @@ async function test() {
     const r = await K.send(R + "/oauth2/introspect", {
       form: Object.assign({ token: token }, client || A) });
     log.debug("Leaving active().");
-    return r.status === 200 && r.json && r.json.active === true;
+    return r.status === HttpStatus.OK && r.json && r.json.active === true;
   };
   const usable = async function (token) {
     log.debug("Entering usable().");
     const r = await K.send(R + "/oauth2/userinfo",
                            { headers: { authorization: "Bearer " + token } });
     log.debug("Leaving usable().");
-    return r.status === 200;
+    return r.status === HttpStatus.OK;
   };
 
   log.info("=== 2. development ===");
@@ -157,21 +158,21 @@ async function test() {
   const d1Gone = !(await active(d1.access_token));
   K.check("2b. development: an anonymous caller still revokes an access " +
           "token", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.ok(d1Gone);
   });
   r = await revoke(Object.assign({ token: d2.access_token }, WRONG_A));
   let still = await active(d2.access_token);
   K.check("2c. development: a presented secret that does not verify is " +
           "401 invalid_client, and nothing is revoked", function () {
-    assert.strictEqual(r.status, 401, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_client");
     assert.ok(still);
   });
   r = await revoke({ token: d2.access_token },
                    { authorization: basicWrong });
   K.check("2d. and a wrong Basic credential gets the challenge", function () {
-    assert.strictEqual(r.status, 401, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, K.shown(r));
     assert.ok(/^Basic realm=/.test(String(r.headers.get("www-authenticate")
                                           || "")),
               String(r.headers.get("www-authenticate")));
@@ -181,7 +182,7 @@ async function test() {
   K.check("2e. development: an authenticated client revoking another " +
           "client's token is refused invalid_grant, and it stays active",
           function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_grant");
     assert.ok(still);
   });
@@ -190,19 +191,19 @@ async function test() {
   still = await active(d2.access_token);
   K.check("2f. development: an unregistered client_id has nothing to fail " +
           "against, so it goes on unidentified and revokes", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.ok(!still);
   });
   r = await revoke({ token: d1.id_token });
   K.check("2g. development: an ID Token is unsupported_token_type",
           function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "unsupported_token_type");
   });
   r = await revoke({});
   K.check("2h. development: a request with no token is invalid_request",
           function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_request");
     assert.ok(/REQUIRED/.test(r.json.error_description || ""), K.shown(r));
   });
@@ -211,12 +212,12 @@ async function test() {
   still = await active(d3.access_token);
   K.check("2i. development: an unknown token_type_hint is ignored, not " +
           "refused (RFC 7009 section 2.1)", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.ok(!still);
   });
   r = await revoke({ token: "not-a-token" });
   K.check("2j. an invalid token is still 200 (section 2.2)", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   });
 
   const chain = await grant(A);
@@ -225,7 +226,7 @@ async function test() {
   still = await active(chain.refresh_token);
   K.check("2k. (a control: a refresh outside RFC 9700 mode leaves the " +
           "first refresh token working)", function () {
-    assert.strictEqual(second.status, 200, K.shown(second));
+    assert.strictEqual(second.status, HttpStatus.OK, K.shown(second));
     assert.ok(next.access_token && next.refresh_token && still);
   });
   r = await revoke(Object.assign({ token: next.refresh_token,
@@ -237,12 +238,13 @@ async function test() {
   K.check("2l. revoking a refresh token revokes its grant: the refresh " +
           "token it came from and both access tokens (section 2.1)",
           function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(gone.join(","), "false,false,false,false");
   });
   const redeemed = await refresh(A, chain.refresh_token);
   K.check("2m. and the first refresh token no longer refreshes", function () {
-    assert.strictEqual(redeemed.status, 400, K.shown(redeemed));
+    assert.strictEqual(redeemed.status, HttpStatus.BAD_REQUEST, K
+      .shown(redeemed));
     assert.strictEqual(redeemed.json.error, "invalid_grant");
   });
 
@@ -266,7 +268,7 @@ async function test() {
   still = await active(p1.access_token);
   K.check("4a. product: no credential is 401 invalid_client and revokes " +
           "nothing", function () {
-    assert.strictEqual(r.status, 401, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_client");
     assert.ok(still);
   });
@@ -275,7 +277,7 @@ async function test() {
   still = await active(p1.access_token);
   K.check("4b. product: a wrong secret is 401 with the Basic challenge",
           function () {
-    assert.strictEqual(r.status, 401, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_client");
     assert.ok(/^Basic realm=/.test(String(r.headers.get("www-authenticate")
                                           || "")));
@@ -286,7 +288,7 @@ async function test() {
   still = await active(p1.access_token);
   K.check("4c. product: another client's token is invalid_grant and stays " +
           "active", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_grant");
     assert.ok(still);
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.text), r.text);
@@ -315,7 +317,7 @@ async function test() {
   const p1Refresh = await active(p1.refresh_token);
   K.check("4e. product: a client revokes its own access token — and only " +
           "that token, its refresh token stays", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.ok(!p1Access && p1Refresh, p1Access + " " + p1Refresh);
   });
   const usableBefore = await usable(pPub.access_token);
@@ -324,19 +326,19 @@ async function test() {
   K.check("4f. product: a PUBLIC client revokes its own token with its " +
           "client_id alone", function () {
     assert.ok(usableBefore, "the public client's token was not usable");
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.ok(!usableAfter);
   });
   r = await revoke(Object.assign({ token: p2.access_token }, PUB));
   still = await active(p2.access_token);
   K.check("4g. and is refused another client's", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_grant");
     assert.ok(still);
   });
   r = await revoke({ token: p2.access_token, client_id: "r79-nobody" });
   K.check("4h. product: a client_id nobody registered is 401", function () {
-    assert.strictEqual(r.status, 401, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_client");
   });
   r = await revoke({ token: pPub2.access_token, client_id: "r79-nobody",
@@ -344,24 +346,24 @@ async function test() {
   still = await usable(pPub2.access_token);
   K.check("4i. and so is one presenting a secret, which development let " +
           "through unidentified", function () {
-    assert.strictEqual(r.status, 401, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, K.shown(r));
     assert.ok(still);
   });
   r = await revoke(Object.assign({ token: p2.id_token }, A));
   K.check("4j. product: an ID Token is unsupported_token_type", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "unsupported_token_type");
   });
   r = await revoke(Object.assign({}, A));
   K.check("4k. product: no token is invalid_request", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_request");
   });
   r = await revoke(Object.assign({ token: p2.access_token,
                                    token_type_hint: "urn:example:x" }, A));
   still = await active(p2.access_token);
   K.check("4l. product: an unknown hint is ignored", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.ok(!still);
   });
 
@@ -370,7 +372,7 @@ async function test() {
   still = await active(p3.refresh_token);
   K.check("4m. (a control: in product the refresh rotates, retiring the " +
           "presented token)", function () {
-    assert.strictEqual(rotated.status, 200, K.shown(rotated));
+    assert.strictEqual(rotated.status, HttpStatus.OK, K.shown(rotated));
     assert.ok(q.refresh_token && !still);
   });
   r = await revoke(Object.assign({ token: q.refresh_token }, A));
@@ -379,13 +381,13 @@ async function test() {
                  await active(q.refresh_token)];
   K.check("4n. product: revoking the rotated chain's refresh token revokes " +
           "every access token of the grant", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(after.join(","), "false,false,false");
   });
   const again = await refresh(A, q.refresh_token);
   K.check("4o. and the refresh token is refused at the token endpoint",
           function () {
-    assert.strictEqual(again.status, 400, K.shown(again));
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST, K.shown(again));
     assert.strictEqual(again.json.error, "invalid_grant");
   });
 
@@ -403,7 +405,7 @@ async function test() {
   K.check("4p. a profile advertising only private_key_jwt refuses a " +
           "client_secret_post client before its secret is read",
           function () {
-    assert.strictEqual(r.status, 401, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_client");
     assert.ok(/private_key_jwt/.test(r.json.error_description || ""),
               K.shown(r));

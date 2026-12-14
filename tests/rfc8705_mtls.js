@@ -86,6 +86,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'rfc8705_mtls',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -326,7 +327,7 @@ function childMain() {
       const r = await api('/applications/issue-tls-client-certificate',
         Object.assign({ application: id, password: PASSWORD,
                         keyAlg: 'ec-p256' }, extra || {}));
-      if (r.status !== 200 || !r.json.files) {
+      if (r.status !== HttpStatus.OK || !r.json.files) {
         return { response: r };
       }
       const key = crypto.createPrivateKey({ key: r.json.files.key.text,
@@ -384,7 +385,7 @@ function childMain() {
     let r = await token({ grant_type: 'client_credentials',
                           client_id: 'mtls-impl' }, impl.tls);
     const implClaims = claimsOf(r.json && r.json.access_token);
-    note(r.status === 200 && implClaims.cnf &&
+    note(r.status === HttpStatus.OK && implClaims.cnf &&
          implClaims.cnf['x5t#S256'] === thumb(impl.leaf),
          '3b4. tls_client_auth authenticates the application by the ' +
          'certificate issued to it, with nothing registered, and the access ' +
@@ -424,39 +425,44 @@ function childMain() {
     r = await api('/applications/issue-tls-client-certificate',
                   { application: 'mtls-impl', password: PASSWORD,
                     confirm: 'another password entirely' });
-    note(r.status === 400 && (await codeCount('STS-ADMIN-0721')) >= 1,
+    note(r.status === HttpStatus.BAD_REQUEST &&
+         (await codeCount('STS-ADMIN-0721')) >= 1,
          '3c5. the door refuses a file password typed differently twice: ' +
          'STS-ADMIN-0721',
          JSON.stringify(r.json));
     r = await api('/applications/issue-tls-client-certificate',
                   { application: 'mtls-nobody', password: PASSWORD });
-    note(r.status === 400 && (await codeCount('STS-ADMIN-0722')) >= 1,
+    note(r.status === HttpStatus.BAD_REQUEST &&
+         (await codeCount('STS-ADMIN-0722')) >= 1,
          '3c6. and an application that does not exist: STS-ADMIN-0722',
          JSON.stringify(r.json));
     config.setOverride('pki.applicationTlsClientCertificateMax', '1');
     r = await api('/applications/issue-tls-client-certificate',
                   { application: 'mtls-impl', password: PASSWORD });
     config.clearOverride('pki.applicationTlsClientCertificateMax');
-    note(r.status === 400 && (await codeCount('STS-PKI-0180')) >= 1,
+    note(r.status === HttpStatus.BAD_REQUEST &&
+         (await codeCount('STS-PKI-0180')) >= 1,
          '3c7. and past pki.applicationTlsClientCertificateMax: STS-PKI-0180',
          JSON.stringify(r.json));
     const otherIssued = await issueTo('mtls-other');
     r = await api('/applications/revoke-tls-client-certificate',
                   { application: 'mtls-impl',
                     serialHex: otherIssued.serialHex });
-    note(r.status === 400 && (await codeCount('STS-PKI-0181')) >= 1,
+    note(r.status === HttpStatus.BAD_REQUEST &&
+         (await codeCount('STS-PKI-0181')) >= 1,
          '3c8. one application cannot revoke another\'s: STS-PKI-0181',
          JSON.stringify(r.json));
     const doomed = await issueTo('mtls-other', { label: 'doomed' });
     r = await api('/applications/revoke-tls-client-certificate',
                   { application: 'mtls-other', serialHex: doomed.serialHex,
                     reason: 'keyCompromise' });
-    note(r.status === 200, '3c9. the holder\'s certificate is revoked',
+    note(r.status === HttpStatus.OK,
+         '3c9. the holder\'s certificate is revoked',
          JSON.stringify(r.json).slice(0, 300));
     r = await api('/applications/revoke-tls-client-certificate',
                   { application: 'mtls-other', serialHex: doomed.serialHex,
                     reason: 'keyCompromise' });
-    note(r.status === 200 && r.json && r.json.already === true,
+    note(r.status === HttpStatus.OK && r.json && r.json.already === true,
          '3c9a. revoking the same certificate again keeps the earlier ' +
          'entry',
          JSON.stringify(r.json).slice(0, 300));
@@ -468,7 +474,7 @@ function childMain() {
          JSON.stringify(r.json));
     r = await token({ grant_type: 'client_credentials',
                       client_id: 'mtls-other' }, otherIssued.tls);
-    note(r.status === 200, '3c11. its other certificate still does',
+    note(r.status === HttpStatus.OK, '3c11. its other certificate still does',
          JSON.stringify(r.json).slice(0, 200));
 
     // A leaf from the TLS client authority whose CN names one application and
@@ -512,7 +518,7 @@ function childMain() {
       r = await token({ grant_type: 'client_credentials', client_id: row[0] },
                       extTls);
       const c = claimsOf(r.json && r.json.access_token);
-      note(r.status === 200 && c.cnf && c.cnf['x5t#S256'] ===
+      note(r.status === HttpStatus.OK && c.cnf && c.cnf['x5t#S256'] ===
            thumb(read(M.extCert)),
            '3d. a foreign CA\'s certificate authenticates a client that ' +
            'registered ' + row[1] + ' "' + row[2] + '"',
@@ -593,7 +599,7 @@ function childMain() {
       oauthTokenEndpointAuthMethod: 'self_signed_tls_client_auth' });
     r = await token({ grant_type: 'client_credentials',
                       client_id: 'mtls-self-jwks' }, selfTls);
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          claimsOf(r.json.access_token).cnf['x5t#S256'] ===
            thumb(read(M.selfCert)),
          '3e1. a self-signed certificate that is the x5c of a key in the ' +
@@ -601,7 +607,7 @@ function childMain() {
          JSON.stringify(r.json).slice(0, 300));
     r = await token({ grant_type: 'client_credentials',
                       client_id: 'mtls-self-thumb' }, selfTls);
-    note(r.status === 200, '3e2. and by the registered thumbprint',
+    note(r.status === HttpStatus.OK, '3e2. and by the registered thumbprint',
          JSON.stringify(r.json).slice(0, 200));
     r = await raises('STS-OAUTH-0016', '/oauth2/token', function () {
       return token({ grant_type: 'client_credentials',
@@ -646,7 +652,8 @@ function childMain() {
                       scope: 'openid' }, selfTls);
     const publicAccess = r.json && r.json.access_token;
     const publicRefresh = r.json && r.json.refresh_token;
-    note(r.status === 200 && claimsOf(publicAccess).cnf['x5t#S256'] ===
+    note(r.status === HttpStatus.OK && claimsOf(publicAccess)
+      .cnf['x5t#S256'] ===
          thumb(read(M.selfCert)),
          '3g2. and bound to the certificate when it presents one — a public ' +
          'client, section 4', JSON.stringify(r.json).slice(0, 300));
@@ -657,24 +664,25 @@ function childMain() {
         headers: { authorization: 'Bearer ' + accessToken }, tls: tlsOpts });
     };
     r = await userinfo(publicAccess, selfTls);
-    note(r.status === 200, '3h1. UserInfo answers a bound token on a ' +
+    note(r.status === HttpStatus.OK,
+         '3h1. UserInfo answers a bound token on a ' +
          'connection made with its certificate', r.text.slice(0, 200));
     r = await raises('STS-OAUTH-0091', '/oauth2/userinfo', function () {
       return userinfo(publicAccess);
     });
-    note(r.status === 401 && r.coded &&
+    note(r.status === HttpStatus.UNAUTHORIZED && r.coded &&
          /invalid_token/.test(String(r.headers['www-authenticate'] || '')),
          '3h2. and refuses it with no certificate: 401 invalid_token, ' +
          'STS-OAUTH-0091', r.text.slice(0, 200));
     r = await raises('STS-OAUTH-0092', '/oauth2/userinfo', function () {
       return userinfo(publicAccess, self2Tls);
     });
-    note(r.status === 401 && r.coded,
+    note(r.status === HttpStatus.UNAUTHORIZED && r.coded,
          '3h3. and with another certificate: STS-OAUTH-0092',
          r.text.slice(0, 200));
     r = await request('POST', '/oauth2/introspect',
                       { form: { token: publicAccess } });
-    note(r.status === 200 && r.json.active === true && r.json.cnf &&
+    note(r.status === HttpStatus.OK && r.json.active === true && r.json.cnf &&
          r.json.cnf['x5t#S256'] === thumb(read(M.selfCert)),
          '3h4. introspection carries the cnf x5t#S256 (section 3.2)',
          JSON.stringify(r.json).slice(0, 300));
@@ -693,14 +701,15 @@ function childMain() {
                       username: 'mtls-alice', password: 'anything',
                       scope: 'openid' }, impl.tls);
     const implRefresh = r.json && r.json.refresh_token;
-    note(r.status === 200 && !!implRefresh &&
+    note(r.status === HttpStatus.OK && !!implRefresh &&
          claimsOf(r.json.access_token).cnf['x5t#S256'] === thumb(impl.leaf),
          '3i2. a certificate client gets a bound access token and a refresh ' +
          'token', JSON.stringify(r.json).slice(0, 200));
     const renewed = await issueTo('mtls-impl', { label: 'renewed' });
     r = await token({ grant_type: 'refresh_token', client_id: 'mtls-impl',
                       refresh_token: implRefresh }, renewed.tls);
-    note(r.status === 200 && claimsOf(r.json.access_token).cnf['x5t#S256'] ===
+    note(r.status === HttpStatus.OK && claimsOf(r.json.access_token)
+      .cnf['x5t#S256'] ===
          thumb(renewed.leaf),
          '3i3. its refresh on a NEW certificate succeeds, and the new access ' +
          'token is bound to the new certificate (sections 6.3 and 7.1)',
@@ -730,7 +739,7 @@ function childMain() {
       tls_client_auth_san_dns: 'ext.example.com',
       tls_client_certificate_bound_access_tokens: true });
     const regId = r.json && r.json.client_id;
-    note(r.status === 201 && r.json.tls_client_auth_san_dns ===
+    note(r.status === HttpStatus.CREATED && r.json.tls_client_auth_san_dns ===
          'ext.example.com' &&
          r.json.tls_client_certificate_bound_access_tokens === true,
          '3j1. a registration carrying a subject parameter and the flag is ' +
@@ -742,7 +751,8 @@ function childMain() {
          JSON.stringify(regConfig).slice(0, 300));
     r = await token({ grant_type: 'client_credentials', client_id: regId },
                     extTls);
-    note(r.status === 200, '3j3. that registered client authenticates with ' +
+    note(r.status === HttpStatus.OK,
+         '3j3. that registered client authenticates with ' +
          'the foreign certificate', JSON.stringify(r.json).slice(0, 200));
     r = await raises('STS-REG-0131', '/oauth2/register', function () {
       return register({ redirect_uris: ['https://mtls.example/cb'],
@@ -780,18 +790,20 @@ function childMain() {
               resource: 'https://127.0.0.1:' + port + '/admin-api' },
       tls: selfTls });
     const adminToken = r.json && r.json.access_token;
-    note(r.status === 200 && claimsOf(adminToken).cnf &&
+    note(r.status === HttpStatus.OK && claimsOf(adminToken).cnf &&
          claimsOf(adminToken).cnf['x5t#S256'] === thumb(read(M.selfCert)),
          '3k1. an /admin-api access token asked for over a certificate is ' +
          'bound to it', JSON.stringify(r.json).slice(0, 300));
     r = await request('GET', '/admin-api/status', {
       headers: { authorization: 'Bearer ' + adminToken }, tls: selfTls });
-    note(r.status === 200, '3k2. /admin-api answers it on a connection made ' +
+    note(r.status === HttpStatus.OK,
+         '3k2. /admin-api answers it on a connection made ' +
          'with that certificate', r.text.slice(0, 200));
     r = await request('GET', '/admin-api/status', {
       headers: { authorization: 'Bearer ' + adminToken } });
     config.setOverride('adminApi.authRequired', false);
-    note(r.status === 401 && r.json.error === 'invalid_token' &&
+    note(r.status === HttpStatus.UNAUTHORIZED && r.json
+      .error === 'invalid_token' &&
          (await codeCount('STS-API-0110')) >= 1,
          '3k3. and refuses it without the certificate: 401 invalid_token, ' +
          'STS-API-0110', r.text.slice(0, 300));
@@ -823,13 +835,13 @@ function childMain() {
          'the secret with no certificate, is refused an /admin-api token: ' +
          'STS-OAUTH-0489', JSON.stringify(r.json));
     r = await mixedToken({ resource: apiResource }, selfTls);
-    note(r.status === 200 && claimsOf(r.json.access_token).cnf &&
+    note(r.status === HttpStatus.OK && claimsOf(r.json.access_token).cnf &&
          claimsOf(r.json.access_token).cnf['x5t#S256'] ===
            thumb(read(M.selfCert)),
          '3m2. and given one bound to the certificate when it presents one',
          JSON.stringify(r.json).slice(0, 300));
     r = await mixedToken({});
-    note(r.status === 200 && !claimsOf(r.json.access_token).cnf,
+    note(r.status === HttpStatus.OK && !claimsOf(r.json.access_token).cnf,
          '3m3. a token for any other resource is still issued to it unbound',
          JSON.stringify(r.json).slice(0, 300));
     r = await raises('STS-OAUTH-0487', '/oauth2/token', function () {
@@ -869,7 +881,8 @@ function childMain() {
       return gated('/admin-api/status', {
         headers: { authorization: 'Bearer ' + unboundImpl } });
     });
-    note(r.status === 401 && r.json.error === 'invalid_token' && r.coded,
+    note(r.status === HttpStatus.UNAUTHORIZED && r.json
+      .error === 'invalid_token' && r.coded,
          '3m5. /admin-api refuses an unbound token issued to a ' +
          'tls_client_auth client: 401 invalid_token, STS-API-0137',
          r.text.slice(0, 300));
@@ -878,7 +891,7 @@ function childMain() {
         headers: { authorization: 'Bearer ' + unboundImpl },
         tls: impl.tls });
     });
-    note(r.status === 401 && r.coded,
+    note(r.status === HttpStatus.UNAUTHORIZED && r.coded,
          '3m6. and on a connection made with that client\'s own ' +
          'certificate too: the TOKEN is not bound', r.text.slice(0, 300));
     create('mtls-later', {});
@@ -895,7 +908,7 @@ function childMain() {
       return gated('/admin-api/status', {
         headers: { authorization: 'Bearer ' + unboundLater } });
     });
-    note(laterBefore && r.status === 401 && r.coded,
+    note(laterBefore && r.status === HttpStatus.UNAUTHORIZED && r.coded,
          '3m7. a declaration made after the token was minted takes the ' +
          'unbound token away: STS-API-0137', r.text.slice(0, 300));
     r = await request('POST', '/oauth2/token', {
@@ -905,7 +918,7 @@ function childMain() {
     const plainAdmin = r.json && r.json.access_token;
     r = await gated('/admin-api/status', {
       headers: { authorization: 'Bearer ' + plainAdmin } });
-    note(r.status === 200 && !claimsOf(plainAdmin).cnf,
+    note(r.status === HttpStatus.OK && !claimsOf(plainAdmin).cnf,
          '3m8. a client that declares no certificate is unaffected: its ' +
          'unbound /admin-api token is answered', r.text.slice(0, 200));
     const mixedView = await api('/applications?application=mtls-mixed');
@@ -971,7 +984,7 @@ function childMain() {
     const implicitBefore = await codeCount('STS-OAUTH-0490');
     const first = await browse(implicitAsk(plainApi));
     let landed = first;
-    if (first.status === 302 &&
+    if (first.status === HttpStatus.FOUND &&
         /\/authn\/login/.test(String(first.headers.location || ''))) {
       const posted = await screen.submit({ port: plainPort, jar: jar,
         at: String(first.headers.location),
@@ -982,7 +995,8 @@ function childMain() {
     }
     const implicitAt = String((landed.headers && landed.headers.location) ||
                               '');
-    note(landed.status === 302 && urls.isAt(implicitAt, IMPLICIT_CB) &&
+    note(landed.status === HttpStatus.FOUND && urls.isAt(implicitAt,
+                                                         IMPLICIT_CB) &&
          /error=invalid_request/.test(implicitAt) &&
          !/access_token=/.test(implicitAt) &&
          (await codeCount('STS-OAUTH-0490')) > implicitBefore,
@@ -991,7 +1005,7 @@ function childMain() {
          landed.status + ' ' + implicitAt.slice(0, 300));
     landed = await browse(implicitAsk('https://mtls-implicit.example/api'));
     const otherAt = String((landed.headers && landed.headers.location) || '');
-    note(landed.status === 302 && /access_token=/.test(otherAt),
+    note(landed.status === HttpStatus.FOUND && /access_token=/.test(otherAt),
          '3m11. and the same client\'s implicit token for another resource ' +
          'is still issued', landed.status + ' ' + otherAt.slice(0, 200));
     plain.close();
@@ -1004,7 +1018,7 @@ function childMain() {
     // above, and must never be a browser sign-on in the application's name.
     const signIn = await request('GET', '/tls/sign-in', {
       tls: { cert: otherIssued.tls.cert, key: otherIssued.tls.key } });
-    note(signIn.status === 200 && signIn.json &&
+    note(signIn.status === HttpStatus.OK && signIn.json &&
          signIn.json.signedIn === false &&
          signIn.json.session && signIn.json.session.started === false &&
          signIn.json.session.application === 'mtls-other',

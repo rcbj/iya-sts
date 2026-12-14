@@ -36,6 +36,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'oauth_gone_subject_and_documents',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -147,7 +148,7 @@ function childMain() {
           scope: 'openid profile' }) || '');
         let r = await userinfo(oldToken);
         if (refuses) {
-          note(r.status === 401 && r.json &&
+          note(r.status === HttpStatus.UNAUTHORIZED && r.json &&
                r.json.error === 'invalid_token',
                label + ': THE DELETED PERSON\'S TOKEN IS REFUSED ' +
                'invalid_token', r.status + ' ' + r.text.slice(0, 200));
@@ -164,12 +165,12 @@ function childMain() {
                label + ': and nothing of the new person is in the answer',
                r.text.slice(0, 200));
         } else {
-          note(r.status === 200,
+          note(r.status === HttpStatus.OK,
                label + ': the deleted person\'s token is still answered ' +
                '(unchanged)', r.status + ' ' + r.text.slice(0, 160));
         }
         r = await userinfo(mint(name));
-        note(r.status === 200 && r.json && r.json.sub &&
+        note(r.status === HttpStatus.OK && r.json && r.json.sub &&
              r.json.sub !== swap.before,
              label + ': a token for the new person is answered, under the ' +
              'new subject', r.status + ' ' + r.text.slice(0, 160));
@@ -185,7 +186,7 @@ function childMain() {
     const TEST_TEXT = /No credential is ever verified|Test data only/;
     for (const one of ['/docs', '/policy', '/tos']) {
       const dev = await fetchText(one);
-      note(dev.status === 200 && /^text\/plain/.test(dev.type) &&
+      note(dev.status === HttpStatus.OK && /^text\/plain/.test(dev.type) &&
            TEST_TEXT.test(dev.text),
            'development: ' + one + ' keeps its test-double text',
            dev.status + ' ' + dev.text.slice(0, 120));
@@ -196,7 +197,7 @@ function childMain() {
       } finally {
         config.clearOverride('global.mode');
       }
-      note(prod.status === 200 && /^text\/plain/.test(prod.type) &&
+      note(prod.status === HttpStatus.OK && /^text\/plain/.test(prod.type) &&
            !TEST_TEXT.test(prod.text) && /operator/.test(prod.text),
            'PRODUCT: ' + one + ' claims no test-only behaviour, names the ' +
            'operator, and keeps its status and media type',

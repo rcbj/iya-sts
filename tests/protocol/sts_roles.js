@@ -112,6 +112,7 @@ const ownPassword = require("./own_password");
 const assert = require("assert");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -251,7 +252,7 @@ function postForm(url, fields) {
 async function act(resource, action, payload, what) {
   log.debug("Entering act().");
   const r = await postJson(api("/" + resource + "/" + action), payload || {});
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST /admin-api/" + resource + "/" + action + " should have " + what +
     "; it answered " + r.status + " " +
     JSON.stringify((r.body && (r.body.errors || r.body.why)) ||
@@ -263,7 +264,7 @@ async function act(resource, action, payload, what) {
 async function setSetting(key, value) {
   log.debug("Entering setSetting().");
   const r = await postJson(api("/config/set"), { key: key, value: value });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "setting " + key + " in the realm should have worked; it answered " +
     r.status + " " + String(r.text).slice(0, 300));
   log.debug("Leaving setSetting().");
@@ -276,7 +277,7 @@ async function resetSetting(key) {
   // `source: override` behind and tests/protocol/admin_api.js reads that
   // field.
   const r = await postJson(api("/config/reset"), { key: key });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "resetting " + key + " should have worked; it answered " + r.status);
   log.debug("Leaving resetSetting().");
 }
@@ -456,7 +457,7 @@ async function createTheRealm() {
                            { id: REALM,
                              domain: REALM + ".example.net",
                              name: "roles under test" });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "creating the realm " + REALM + " should have worked; it answered " +
     r.status + " " + String(r.text).slice(0, 300));
   log.info("Created the throwaway realm " + REALM + ".");
@@ -522,7 +523,7 @@ async function anUnconfiguredRealmRefusesNobody() {
 
   const register = await get(api("/roles"));
   check("the register reads", function () {
-    assert.strictEqual(register.status, 200,
+    assert.strictEqual(register.status, HttpStatus.OK,
       "GET /admin-api/roles should answer 200; it answered " +
       register.status);
   });
@@ -679,7 +680,7 @@ async function anUnconfiguredRealmRefusesNobody() {
   // somebody nobody has heard of.
   const first = await tokenFor(OUTSIDER, OPEN, "openid");
   check("an unnarrowed application issues to anybody", function () {
-    assert.strictEqual(first.status, 200,
+    assert.strictEqual(first.status, HttpStatus.OK,
       "an application requiring only EVERYBODY must behave exactly as this " +
       "service did before roles existed; it answered " + first.status + " " +
       String(first.text).slice(0, 300));
@@ -701,7 +702,7 @@ async function theClaim() {
             "given " + HOLDER + " the role");
 
   const held = await tokenFor(HOLDER, OPEN, "openid");
-  assert.strictEqual(held.status, 200,
+  assert.strictEqual(held.status, HttpStatus.OK,
     "the holder should still be issued a token by an unnarrowed application; " +
     "it answered " + held.status + " " + String(held.text).slice(0, 300));
   const claims = claimsOf(held.body.access_token);
@@ -795,7 +796,7 @@ async function theTokenEndpointRefuses() {
 
   const refused = await tokenFor(OUTSIDER, NARROWED, "openid");
   check("somebody holding none of the required roles is refused", function () {
-    assert.strictEqual(refused.status, 400,
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST,
       "it should be refused 400; it answered " + refused.status + " " +
       String(refused.text).slice(0, 300));
   });
@@ -825,7 +826,7 @@ async function theTokenEndpointRefuses() {
   // working gate from a service that is refusing for some other reason.
   const allowed = await tokenFor(HOLDER, NARROWED, "openid");
   check("somebody who holds the role is issued one", function () {
-    assert.strictEqual(allowed.status, 200,
+    assert.strictEqual(allowed.status, HttpStatus.OK,
       HOLDER + " holds " + ROLE + " and must still be issued a token; it " +
       "answered " + allowed.status + " " + String(allowed.text).slice(0, 300));
   });
@@ -845,7 +846,7 @@ async function theTokenEndpointRefuses() {
               value: ROLE }, "cleared the requirement");
   const back = await tokenFor(OUTSIDER, NARROWED, "openid");
   check("clearing the requirement lets the outsider back in", function () {
-    assert.strictEqual(back.status, 200,
+    assert.strictEqual(back.status, HttpStatus.OK,
       "with no required role the application requires EVERYBODY again; it " +
       "answered " + back.status + " " + String(back.text).slice(0, 300));
   });
@@ -1023,7 +1024,8 @@ async function theAuthorizationEndpointRefuses() {
   const nothing = await get(api("/roles/preview"));
   check("a preview with nothing asked answers 200 and no decision",
     function () {
-      assert.ok(nothing.status === 200 && nothing.body.answered === false &&
+      assert.ok(nothing.status === HttpStatus.OK && nothing.body
+        .answered === false &&
                 nothing.body.decision === undefined,
         "there must be no `decision` member at all, or a caller who forgot a " +
         "parameter reads a Permit; it answered " + nothing.status + " " +
@@ -1094,7 +1096,8 @@ async function groupsAndApplicationsHoldRoles() {
       members: [{ value: bob.id }]
     })
   });
-  assert.ok(group.status === 201 || group.status === 200,
+  assert.ok(group.status === HttpStatus.CREATED || group
+    .status === HttpStatus.OK,
     "POST /scim/v2/Groups should have created " + GROUP + "; it answered " +
     group.status + " " + String(group.text).slice(0, 300));
 
@@ -1105,7 +1108,7 @@ async function groupsAndApplicationsHoldRoles() {
   const viaGroup = await tokenFor(IN_GROUP, NARROWED, "openid");
   check("somebody who holds the role only through a GROUP is issued one",
     function () {
-      assert.strictEqual(viaGroup.status, 200,
+      assert.strictEqual(viaGroup.status, HttpStatus.OK,
         IN_GROUP + " is in " + GROUP + ", which holds " + ROLE + "; it " +
         "answered " + viaGroup.status + " " +
         String(viaGroup.text).slice(0, 300));
@@ -1121,7 +1124,7 @@ async function groupsAndApplicationsHoldRoles() {
             "taken the role off the group");
   const afterGroup = await tokenFor(IN_GROUP, NARROWED, "openid");
   check("and taking it off the group refuses them again", function () {
-    assert.strictEqual(afterGroup.status, 400,
+    assert.strictEqual(afterGroup.status, HttpStatus.BAD_REQUEST,
       "resolved at DECISION TIME, so the very next request changes; it " +
       "answered " + afterGroup.status);
   });
@@ -1143,7 +1146,7 @@ async function groupsAndApplicationsHoldRoles() {
   });
   check("a client_credentials grant is refused when the CLIENT holds no role",
     function () {
-      assert.ok(beforeRole.status === 400 &&
+      assert.ok(beforeRole.status === HttpStatus.BAD_REQUEST &&
                 beforeRole.body.error === "access_denied",
         "there is no person in this grant, so the subject is the client " +
         "itself; it answered " + beforeRole.status + " " +
@@ -1161,7 +1164,7 @@ async function groupsAndApplicationsHoldRoles() {
           "&client_secret=" + encodeURIComponent(CLIENT_SECRET)
   });
   check("and issued once the client itself holds it", function () {
-    assert.strictEqual(afterRole.status, 200,
+    assert.strictEqual(afterRole.status, HttpStatus.OK,
       "an application is a first-class member of a role precisely so that " +
       "this grant has a subject; it answered " + afterRole.status + " " +
       String(afterRole.text).slice(0, 300));
@@ -1170,7 +1173,7 @@ async function groupsAndApplicationsHoldRoles() {
   // and there is no `username`, which carried the client_id and sent the
   // roles claim looking for a PERSON of that name — and its roles claim is
   // the roles the application holds as itself.
-  const robotClaims = afterRole.status === 200
+  const robotClaims = afterRole.status === HttpStatus.OK
     ? claimsOf(afterRole.body.access_token) : {};
   check("the client's token has no username, and its sub names the client",
     function () {
@@ -1201,7 +1204,7 @@ async function groupsAndApplicationsHoldRoles() {
   await createPerson(ROBOT);
   const asPerson = await tokenFor(ROBOT, ROBOT, "openid");
   check("the same name as a PERSON holds nothing", function () {
-    assert.ok(asPerson.status === 400 &&
+    assert.ok(asPerson.status === HttpStatus.BAD_REQUEST &&
               asPerson.body.error === "access_denied",
       "roleMemberApplication and roleMemberUser are different attributes and " +
       "different questions; it answered " + asPerson.status + " " +
@@ -1225,7 +1228,7 @@ async function applicationPermissions() {
   const person = await postJson(api("/roles/add-member"),
     { role: MACHINES, kind: "user", member: HOLDER });
   check("a person is refused on an applications-only role", function () {
-    assert.strictEqual(person.status, 400,
+    assert.strictEqual(person.status, HttpStatus.BAD_REQUEST,
       "the role says who may hold it; it answered " + person.status + " " +
       String(person.text).slice(0, 300));
   });
@@ -1233,7 +1236,7 @@ async function applicationPermissions() {
     { role: "oddities", memberTypes: ["robot"] });
   check("and a member type that is not user or application is refused",
     function () {
-      assert.strictEqual(badType.status, 400,
+      assert.strictEqual(badType.status, HttpStatus.BAD_REQUEST,
         "memberTypes is a closed set; it answered " + badType.status);
     });
   await act("roles", "add-member",
@@ -1323,7 +1326,7 @@ async function wsTrustWithNoAppliesTo() {
   if (product) {
     check("PRODUCT: an RST with NO AppliesTo is refused before the role " +
           "gate, wst:InvalidRequest (#496)", function () {
-      assert.ok(anonymous.status === 500 &&
+      assert.ok(anonymous.status === HttpStatus.INTERNAL_SERVER_ERROR &&
                 /wst:InvalidRequest/.test(String(anonymous.text)),
         "product issues a token only for a registered application, and " +
         "never with no audience. It answered " + anonymous.status + " " +
@@ -1331,7 +1334,7 @@ async function wsTrustWithNoAppliesTo() {
     });
   } else {
     check("an RST with NO AppliesTo is answered", function () {
-      assert.strictEqual(anonymous.status, 200,
+      assert.strictEqual(anonymous.status, HttpStatus.OK,
         "nothing named an application, so there is no requirement to check " +
         "and the honest answer is to issue. It answered " + anonymous.status +
         " " + String(anonymous.text).slice(0, 300));
@@ -1341,7 +1344,7 @@ async function wsTrustWithNoAppliesTo() {
   const narrowed = await rstFor(NARROWED);
   check("and one naming a narrowed application is refused with a SOAP fault",
     function () {
-      assert.strictEqual(narrowed.status, 403,
+      assert.strictEqual(narrowed.status, HttpStatus.FORBIDDEN,
         "an RST is answered with an RSTR or with a Fault; an RSTR carrying " +
         "no token would be a success that issued nothing. It answered " +
         narrowed.status);
@@ -1365,7 +1368,7 @@ async function turningItOff() {
   await setSetting("roles.enforceIssuance", false);
   const notAsked = await tokenFor(OUTSIDER, NARROWED, "openid");
   check("with enforcement off the outsider is issued a token", function () {
-    assert.strictEqual(notAsked.status, 200,
+    assert.strictEqual(notAsked.status, HttpStatus.OK,
       "turning it off stops the question being asked at all; it answered " +
       notAsked.status + " " + String(notAsked.text).slice(0, 300));
   });
@@ -1385,7 +1388,7 @@ async function turningItOff() {
   await resetSetting("roles.enforceIssuance");
   const askedAgain = await tokenFor(OUTSIDER, NARROWED, "openid");
   check("and turning it back on refuses them again", function () {
-    assert.strictEqual(askedAgain.status, 400,
+    assert.strictEqual(askedAgain.status, HttpStatus.BAD_REQUEST,
       "it answered " + askedAgain.status + " " +
       String(askedAgain.text).slice(0, 300));
   });
@@ -1398,7 +1401,7 @@ async function turningItOff() {
   const noClaim = await tokenFor(HOLDER, NARROWED, "openid");
   check("roles.claim off removes the claim and changes no decision",
     function () {
-      assert.ok(noClaim.status === 200 &&
+      assert.ok(noClaim.status === HttpStatus.OK &&
                 claimsOf(noClaim.body.access_token).roles === undefined,
         "the holder is still issued a token and it carries no roles claim; " +
         "it answered " + noClaim.status + " " +
@@ -1418,7 +1421,7 @@ async function theRegisterRefuses() {
   const builtIn = await postJson(api("/roles/create-role"),
                                  { role: "EVERYBODY" });
   check("a role may not shadow a built-in one", function () {
-    assert.ok(builtIn.status === 400 &&
+    assert.ok(builtIn.status === HttpStatus.BAD_REQUEST &&
               String(JSON.stringify(builtIn.body)).indexOf("built-in") >= 0,
       "the built-in ones are computed and answered FIRST, so a stored role " +
       "of the same name could never be reached; it answered " +
@@ -1428,7 +1431,7 @@ async function theRegisterRefuses() {
   const member = await postJson(api("/roles/add-member"),
     { role: "ALL_AUTHENTICATED_USERS", kind: "user", member: HOLDER });
   check("and a built-in one cannot be given a member", function () {
-    assert.ok(member.status === 400 &&
+    assert.ok(member.status === HttpStatus.BAD_REQUEST &&
               String(JSON.stringify(member.body)).indexOf("BUILT-IN") >= 0,
       "the refusal must NAME it as built-in rather than say there is no such " +
       "role, which would be a flatly false sentence about a role the page " +
@@ -1439,7 +1442,7 @@ async function theRegisterRefuses() {
   const badKind = await postJson(api("/roles/add-member"),
     { role: ROLE, kind: "person", member: HOLDER });
   check("`kind` is one of three and a fourth is refused", function () {
-    assert.strictEqual(badKind.status, 400,
+    assert.strictEqual(badKind.status, HttpStatus.BAD_REQUEST,
       "the three lists are three relations looked up in three places, so a " +
       "kind nobody reads would write something that never matched; it " +
       "answered " + badKind.status);
@@ -1449,7 +1452,7 @@ async function theRegisterRefuses() {
     { role: "not-a-role", kind: "user", member: HOLDER });
   check("and a role that is not there is refused rather than created",
     function () {
-      assert.strictEqual(noSuch.status, 400,
+      assert.strictEqual(noSuch.status, HttpStatus.BAD_REQUEST,
         "creating one as a side effect of adding a member would make a typo " +
         "in the role name a new role; it answered " + noSuch.status);
     });
@@ -1460,7 +1463,7 @@ async function theRegisterRefuses() {
   // middle of changing.
   const deleted = await postJson(api("/roles/delete-role"), { role: ROLE });
   check("deleting a role something still requires SUCCEEDS", function () {
-    assert.ok(deleted.status === 200 && deleted.body.ok,
+    assert.ok(deleted.status === HttpStatus.OK && deleted.body.ok,
       "it answered " + deleted.status + " " +
       String(deleted.text).slice(0, 300));
   });
@@ -1473,14 +1476,14 @@ async function theRegisterRefuses() {
 
   const orphaned = await tokenFor(HOLDER, NARROWED, "openid");
   check("and that application now issues to NOBODY", function () {
-    assert.strictEqual(orphaned.status, 400,
+    assert.strictEqual(orphaned.status, HttpStatus.BAD_REQUEST,
       "the holder held a role that no longer exists, so the requirement can " +
       "be satisfied by nobody at all — which is exactly what the reply above " +
       "warned about; it answered " + orphaned.status);
   });
   const stillOpen = await tokenFor(HOLDER, OPEN, "openid");
   check("while every other application is unaffected", function () {
-    assert.strictEqual(stillOpen.status, 200,
+    assert.strictEqual(stillOpen.status, HttpStatus.OK,
       "an unnarrowed application still requires EVERYBODY; it answered " +
       stillOpen.status);
   });
@@ -1499,7 +1502,7 @@ async function test() {
   // tests/CLAUDE.md records the 2026-08-28 default flip for: a job that reports
   // green having driven nothing is worse than one that is honestly absent.
   const status = await fetchJson(base + "/admin-api/status");
-  assert.strictEqual(status.status, 200,
+  assert.strictEqual(status.status, HttpStatus.OK,
     "GET /admin-api/status answered " + status.status + " at " + base +
     ". This job needs the mock and nothing else.");
 

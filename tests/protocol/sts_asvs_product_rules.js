@@ -80,6 +80,7 @@
 
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_asvs_product_rules");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const CLIENT = "pl-no-grants";
@@ -111,7 +112,8 @@ async function allOrNothing() {
   const after = await K.send(K.rb(DEV) + "/admin-api/applications?" +
     new URLSearchParams({ application: id }));
   check("A1. a create whose metadata is refused is refused", function () {
-    assert.ok(made.status >= 400 || (made.json && made.json.ok === false),
+    assert.ok(made.status >= HttpStatus.BAD_REQUEST || (made.json && made.json
+      .ok === false),
               K.shown(made));
   });
   check("A2. and leaves no application behind", function () {
@@ -148,7 +150,8 @@ function grant(realm, type) {
 function refusedGrant(r) {
   log.debug("Entering refusedGrant().");
   log.debug("Leaving refusedGrant().");
-  return r.status === 400 && /declares no grant_types/.test(r.text);
+  return r.status === HttpStatus.BAD_REQUEST && /declares no grant_types/.test(r
+    .text);
 }
 
 function authorize(realm, type, extra) {
@@ -237,17 +240,18 @@ async function scep() {
   const dev = await caps(DEV);
   const prod = await caps(PROD);
   check("C1. development: SCEP answers", function () {
-    assert.ok(dev.status !== 503, K.shown(dev));
+    assert.ok(dev.status !== HttpStatus.SERVICE_UNAVAILABLE, K.shown(dev));
   });
   check("C2. product: SCEP answers 503 and sends no error code",
         function () {
-    assert.strictEqual(prod.status, 503, K.shown(prod));
+    assert.strictEqual(prod.status, HttpStatus.SERVICE_UNAVAILABLE, K
+      .shown(prod));
     assert.ok(noCode(prod), prod.text);
   });
   await K.set(PROD, "scep.allowInProduct", true);
   const open = await caps(PROD);
   check("C3. until an operator opts in", function () {
-    assert.ok(open.status !== 503, K.shown(open));
+    assert.ok(open.status !== HttpStatus.SERVICE_UNAVAILABLE, K.shown(open));
   });
   await K.unset(PROD, "scep.allowInProduct");
   log.debug("Leaving scep().");
@@ -343,14 +347,14 @@ async function roles() {
   const rw = await scimWrite(reader, PASS);
   check("E1. product: a password with no role is refused at SCIM",
         function () {
-    assert.strictEqual(p.status, 403, K.shown(p));
+    assert.strictEqual(p.status, HttpStatus.FORBIDDEN, K.shown(p));
   });
   const sp = await ssf(plain, PASS);
   const sr = await ssf(reader, PASS);
   const sw = await ssf(writer, PASS);
   const ww = await scimWrite(writer, PASS);
   check("E2. at SSF a password with no role is refused", function () {
-    assert.strictEqual(sp.status, 403, K.shown(sp));
+    assert.strictEqual(sp.status, HttpStatus.FORBIDDEN, K.shown(sp));
   });
   // A TRUST REALM's console roles, granted through its own
   // `/admin-api/rbac/grant`, are what SCIM and SSF ask of a Basic
@@ -358,19 +362,20 @@ async function roles() {
   // read, and both were refused STS-SCIM-0060 / STS-XACML-0044).
   check("E3. in a trust realm, Admin Read granted on the realm reads SCIM " +
         "(200) and does not write it", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
-    assert.strictEqual(rw.status, 403, K.shown(rw));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
+    assert.strictEqual(rw.status, HttpStatus.FORBIDDEN, K.shown(rw));
   });
   check("E4. and Admin Write writes SCIM and reaches SSF", function () {
-    assert.strictEqual(ww.status, 201, K.shown(ww));
-    assert.ok(sw.status !== 401 && sw.status !== 403, K.shown(sw));
+    assert.strictEqual(ww.status, HttpStatus.CREATED, K.shown(ww));
+    assert.ok(sw.status !== HttpStatus.UNAUTHORIZED && sw
+      .status !== HttpStatus.FORBIDDEN, K.shown(sw));
     assert.ok(!/does not hold Admin Write/.test(sw.text), sw.text);
     log.info("E4. Admin Read at SSF answered " + sr.status);
   });
   await K.set(PROD, "security.allowUnscopedPeople", true);
   const lifted = await scimRead(plain, PASS);
   check("E5. security.allowUnscopedPeople lifts it", function () {
-    assert.strictEqual(lifted.status, 200, K.shown(lifted));
+    assert.strictEqual(lifted.status, HttpStatus.OK, K.shown(lifted));
   });
 
   log.info("=== F. a second factor for everybody ===");
@@ -385,14 +390,15 @@ async function roles() {
   const viaApp = await scimRead(reader, appPass);
   check("F1. product: the person's own password is refused at a " +
         "password-only door", function () {
-    assert.ok(own.status === 401 || own.status === 403, K.shown(own));
+    assert.ok(own.status === HttpStatus.UNAUTHORIZED || own
+      .status === HttpStatus.FORBIDDEN, K.shown(own));
   });
   check("F2. an app password can be made with no second factor held",
         function () {
-    assert.ok(made.status === 200 && appPass, K.shown(made));
+    assert.ok(made.status === HttpStatus.OK && appPass, K.shown(made));
   });
   check("F3. and works there with no second factor", function () {
-    assert.strictEqual(viaApp.status, 200, K.shown(viaApp));
+    assert.strictEqual(viaApp.status, HttpStatus.OK, K.shown(viaApp));
   });
   await K.unset(PROD, "security.allowUnscopedPeople");
   log.debug("Leaving roles().");
@@ -438,18 +444,18 @@ async function certificateSignIn() {
   const frame = await ask("same-origin", "iframe", "navigate");
   check("G1. product: a link from another site, an image and a frame start " +
         "nothing", function () {
-    assert.strictEqual(cross.status, 403, K.shown(cross));
-    assert.strictEqual(image.status, 403, K.shown(image));
-    assert.strictEqual(frame.status, 403, K.shown(frame));
+    assert.strictEqual(cross.status, HttpStatus.FORBIDDEN, K.shown(cross));
+    assert.strictEqual(image.status, HttpStatus.FORBIDDEN, K.shown(image));
+    assert.strictEqual(frame.status, HttpStatus.FORBIDDEN, K.shown(frame));
   });
   const typed = await ask("none", "document", "navigate");
   const link = await ask("same-origin", "document", "navigate");
   const program = await ask(undefined);
   check("G2. a typed address, a same-origin link and a program are " +
         "answered", function () {
-    assert.strictEqual(typed.status, 200, K.shown(typed));
-    assert.strictEqual(link.status, 200, K.shown(link));
-    assert.strictEqual(program.status, 200, K.shown(program));
+    assert.strictEqual(typed.status, HttpStatus.OK, K.shown(typed));
+    assert.strictEqual(link.status, HttpStatus.OK, K.shown(link));
+    assert.strictEqual(program.status, HttpStatus.OK, K.shown(program));
   });
   log.debug("Leaving certificateSignIn().");
 }
@@ -523,7 +529,7 @@ async function repeated() {
   const d = await ask(DEV);
   check("J1. product refuses a repeated token parameter invalid_request",
         function () {
-    assert.strictEqual(p.status, 400, K.shown(p));
+    assert.strictEqual(p.status, HttpStatus.BAD_REQUEST, K.shown(p));
     assert.strictEqual(p.json.error, "invalid_request");
     assert.ok(/grant_type/.test(p.json.error_description), p.text);
   });

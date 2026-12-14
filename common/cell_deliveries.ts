@@ -34,6 +34,7 @@ import bunyan = require('bunyan');
 import realms = require('./realms');
 import errorCodes = require('./error_codes');
 import outbound = require('../oauth-oidc/outbound_delivery');
+import HttpStatus = require('./http_status');
 
 const log = bunyan.createLogger({ name: 'sts-cell-deliveries' });
 
@@ -97,7 +98,7 @@ class CellDeliveries {
                                               String(row.op), row.body || {})
           .then(function () {
             log.debug("Leaving the inter-cell delivery's send(). Sent.");
-            return { ok: true, status: 200 };
+            return { ok: true, status: HttpStatus.OK };
           }, function (err: any) {
             const why = String((err && err.message) || err);
             log.debug("Leaving the inter-cell delivery's send(). " + why);

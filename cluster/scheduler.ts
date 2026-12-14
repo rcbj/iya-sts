@@ -134,6 +134,7 @@ import WorkerChannel = require('../common/worker_channel');
 // register every job body is entered in (`asJob()`).
 import ThreadActivity = require('../common/thread_activity');
 import WebKit = require('../admin-ui/web_kit');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -3873,13 +3874,15 @@ class Scheduler {
     const job = this.job(jobId);
     if (!job) {
       log.debug("Leaving Scheduler.requestRun(). Unknown job.");
-      return { ok: false, errorCode: 'STS-SCHED-0004', status: 404,
+      return { ok: false, errorCode: 'STS-SCHED-0004', status:
+        HttpStatus.NOT_FOUND,
                why: 'No job "' + String(jobId) + '" is registered. The ' +
                     'jobs are ' + this.jobIds().join(', ') + '.' };
     }
     if (job.manual === false || job.kind === 'per-process') {
       log.debug("Leaving Scheduler.requestRun(). Not by hand.");
-      return { ok: false, errorCode: 'STS-SCHED-0005', status: 400,
+      return { ok: false, errorCode: 'STS-SCHED-0005', status:
+        HttpStatus.BAD_REQUEST,
                why: job.id + ' runs on its schedule only' +
                     (job.kind === 'per-process'
                       ? ': it is a per-process job, which every process ' +
@@ -3889,13 +3892,15 @@ class Scheduler {
       ? String(o.realm || realms.DEFAULT_ID) : realms.DEFAULT_ID;
     if (job.scope === 'realm' && !realms.get(realmId)) {
       log.debug("Leaving Scheduler.requestRun(). Unknown realm.");
-      return { ok: false, errorCode: 'STS-SCHED-0012', status: 400,
+      return { ok: false, errorCode: 'STS-SCHED-0012', status:
+        HttpStatus.BAD_REQUEST,
                why: 'There is no realm "' + realmId + '".' };
     }
     const off = this.offReason(job, realmId);
     if (off) {
       log.debug("Leaving Scheduler.requestRun(). Off.");
-      return { ok: false, errorCode: 'STS-SCHED-0006', status: 400,
+      return { ok: false, errorCode: 'STS-SCHED-0006', status:
+        HttpStatus.BAD_REQUEST,
                why: job.id + ' is off: ' + off + '.' };
     }
     const params = o.params && typeof o.params === 'object' ? o.params : null;
@@ -3959,7 +3964,8 @@ class Scheduler {
     const o = opts || {};
     if (!this.clustered()) {
       log.debug("Leaving Scheduler.requestStepDown(). Not clustered.");
-      return { ok: false, errorCode: 'STS-SCHED-0010', status: 400,
+      return { ok: false, errorCode: 'STS-SCHED-0010', status:
+        HttpStatus.BAD_REQUEST,
                why: 'This service is not clustered, so there is no other ' +
                     'node to hand the scheduler to.' };
     }

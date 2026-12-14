@@ -38,6 +38,7 @@ const assert = require("assert");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const facts = require("./service_facts.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -111,7 +112,7 @@ async function call(method, url, body) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": POST " + url + " answered " + r.status + " " +
             r.text.slice(0, 400));
   log.info("  " + what);
@@ -125,7 +126,8 @@ const SECRETS = [PASSWORD];
 async function read(realm, query) {
   log.debug("Entering read().");
   const r = await call("GET", realm.api + "/kerberos/trusts" + (query || ""));
-  assert.strictEqual(r.status, 200, "GET /admin-api/kerberos/trusts in " +
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "GET /admin-api/kerberos/trusts in " +
                      realm.id + " answered " + r.status + " " +
                      r.text.slice(0, 300));
   SECRETS.forEach(function (secret) {
@@ -183,7 +185,8 @@ async function test() {
                     addBody));
     check("2-0. in product a trust given a password is refused, 400, " +
           "naming krb5.allowPasswordTrustKeys", function () {
-      assert.strictEqual(refused.status, 400, refused.text.slice(0, 300));
+      assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.text
+        .slice(0, 300));
       assert.ok(/allowPasswordTrustKeys/.test(refused.text),
                 refused.text.slice(0, 300));
     });
@@ -214,7 +217,8 @@ async function test() {
     { partnerRealm: B.krb,
       attributes: ["no-tgt-delegation", "enable-tgt-delegation"] });
   check("2b. a contradiction is refused, 400, naming both bits", function () {
-    assert.strictEqual(bad.status, 400, bad.text.slice(0, 300));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, bad.text.slice(0,
+      300));
     assert.ok(/cannot both be set/.test(bad.text), bad.text.slice(0, 300));
   });
 
@@ -270,7 +274,7 @@ async function test() {
   check("5. its answer's page.krb5Across reads the foreign front end and " +
         "the S4U2Self realm against " + B.id + "'s trust with " + A.krb,
         function () {
-    assert.strictEqual(app.status, 200, app.text.slice(0, 300));
+    assert.strictEqual(app.status, HttpStatus.OK, app.text.slice(0, 300));
     assert.ok(across, "no krb5Across in the answer");
     assert.strictEqual(across.frontEnds.length, 1);
     assert.strictEqual(across.frontEnds[0].actor, front);
@@ -306,7 +310,7 @@ async function test() {
                                  { partnerRealm: B.krb, confirm: "yes" });
   check("7a. remove without the partner realm in confirm is refused, 400",
         function () {
-    assert.strictEqual(unconfirmed.status, 400,
+    assert.strictEqual(unconfirmed.status, HttpStatus.BAD_REQUEST,
                        unconfirmed.text.slice(0, 300));
   });
   await ok(A.api + "/kerberos/trusts/remove",

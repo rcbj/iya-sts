@@ -52,6 +52,7 @@ const names = require("./random_username.js");
 const C = require("./acme_client.js");
 const E = require("./est_client.js");
 const S = require("./scep_client.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -166,7 +167,7 @@ async function step(family, mode, name, method, url, init) {
   const bytes = Buffer.from(await r.arrayBuffer());
   const type = String(r.headers.get('content-type') || '');
   let body = bodyOf(type, bytes);
-  if (family === 'est' && r.status === 200) {
+  if (family === 'est' && r.status === HttpStatus.OK) {
     body = estBody(type, bytes);
   }
   const one = { family: family, mode: mode, step: name, method: method,
@@ -212,7 +213,7 @@ async function conversation() {
       // Not JSON: kept whole enough to read in the problem below.
       json = { raw: text.slice(0, 300) };
     }
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       record.problems.push(op + ' answered ' + r.status + ': ' +
                            text.slice(0, 300));
     }
@@ -990,9 +991,10 @@ async function test() {
         "plain HTTP when recorded, answer over TLS", function () {
     assert.strictEqual(overTls.length, 2);
     overTls.forEach(function (pair) {
-      assert.strictEqual(pair.recorded.status, 403);
+      assert.strictEqual(pair.recorded.status, HttpStatus.FORBIDDEN);
       assert.strictEqual(pair.now.step, pair.recorded.step);
-      assert.strictEqual(pair.now.status, 200, JSON.stringify(pair.now)
+      assert.strictEqual(pair.now.status, HttpStatus.OK, JSON.stringify(pair
+        .now)
         .slice(0, 300));
     });
   });

@@ -31,6 +31,7 @@ const nodeCrypto = require('crypto');
 
 const log = require('bunyan').createLogger({ name: 'cell_saml_federation',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const HERE = 'cac1';
 const THERE = 'usw2';
@@ -142,7 +143,7 @@ async function artifacts(t, cells, cellLocator, samlCells) {
     relay: function (req, res, cellId, opts) {
       log.debug("Entering relay().");
       relays.push({ cell: cellId, opts: opts || {} });
-      res.status(200).send('relayed');
+      res.status(HttpStatus.OK).send('relayed');
       log.debug("Leaving relay().");
       return Promise.resolve();
     }
@@ -468,7 +469,7 @@ async function inboundFederation(t, cells) {
   const res1 = kit.fakeRes();
   await authn.restartPendingAtHome(kit.fakeReq('GET', '/x'), res1, '',
                                    '/oauth2/authorize?client_id=c', THERE);
-  t.check(res1.statusCode === 303 &&
+  t.check(res1.statusCode === HttpStatus.SEE_OTHER &&
           res1.location === '/oauth2/authorize?client_id=c' &&
           /sts_cell=/.test(String(res1.headers['set-cookie'] || '')),
           'the browser is pinned home and sent to the start of its flow',
@@ -614,7 +615,8 @@ async function fetchAttributes(t, cells) {
     { headers: { host: 'idp.test',
                  'content-type': 'application/soap+xml' } }),
                              res, 'bob-' + Date.now(), doc);
-  t.check(res.statusCode === 503 && /Fault/.test(res.body),
+  t.check(res.statusCode === HttpStatus.SERVICE_UNAVAILABLE && /Fault/.test(res
+    .body),
           'a delegated subject whose home cannot be reached is refused, ' +
           'not described from nothing', res.statusCode + ' ' + res.body);
   restoreRouting();

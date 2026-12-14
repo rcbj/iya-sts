@@ -23,6 +23,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_portal_kit');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type PortalPage = import('../types/account-api').PortalPage;
@@ -403,7 +404,7 @@ class OwnedPages {
       kit.esc(query.name || '') + '</h2>';
     // A REFUSAL, DRAWN: the owner rule's sentence, or why there is no owner
     // token. In English, as every refusal is (#539).
-    if (owned.status !== 200) {
+    if (owned.status !== HttpStatus.OK) {
       return head + '<div class="err">' +
         kit.esc((answer.errors || []).join(' ') ||
                 'The management API answered ' + owned.status + '.') +

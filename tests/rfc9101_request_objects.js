@@ -56,6 +56,7 @@ const nodeCrypto = require('crypto');
 
 const log = require('bunyan').createLogger({ name: 'rfc9101_request_objects',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -310,27 +311,29 @@ function childMain() {
       const p = req.url;
       hits[p] = (hits[p] || 0) + 1;
       if (p === '/ro/good' || p === '/ro/digest') {
-        res.writeHead(200, { 'content-type': 'application/oauth-authz-req+jwt' });
+        res.writeHead(HttpStatus.OK, { 'content-type':
+                      'application/oauth-authz-req+jwt' });
         return res.end(served[p]);
       }
       if (p === '/ro/jwt') {
-        res.writeHead(200, { 'content-type': 'application/jwt' });
+        res.writeHead(HttpStatus.OK, { 'content-type': 'application/jwt' });
         return res.end(served['/ro/good']);
       }
       if (p === '/ro/plain') {
-        res.writeHead(200, { 'content-type': 'text/plain' });
+        res.writeHead(HttpStatus.OK, { 'content-type': 'text/plain' });
         return res.end(served['/ro/good']);
       }
       if (p === '/ro/missing') {
-        res.writeHead(404);
+        res.writeHead(HttpStatus.NOT_FOUND);
         return res.end('nope');
       }
       if (p === '/ro/redirect') {
-        res.writeHead(302, { location: '/ro/good' });
+        res.writeHead(HttpStatus.FOUND, { location: '/ro/good' });
         return res.end();
       }
       if (p === '/ro/big') {
-        res.writeHead(200, { 'content-type': 'application/oauth-authz-req+jwt' });
+        res.writeHead(HttpStatus.OK, { 'content-type':
+                      'application/oauth-authz-req+jwt' });
         return res.end(Buffer.alloc(8192, 'a'));
       }
       if (p === '/ro/slow') {
@@ -340,10 +343,11 @@ function childMain() {
         return req.socket.destroy();
       }
       if (p === '/ro/unregistered') {
-        res.writeHead(200, { 'content-type': 'application/oauth-authz-req+jwt' });
+        res.writeHead(HttpStatus.OK, { 'content-type':
+                      'application/oauth-authz-req+jwt' });
         return res.end(served['/ro/good']);
       }
-      res.writeHead(404);
+      res.writeHead(HttpStatus.NOT_FOUND);
       res.end();
     });
     await new Promise(function (r) { roServer.listen(0, '127.0.0.1', r); });
@@ -435,11 +439,12 @@ function childMain() {
                      new URLSearchParams(query).toString());
     };
     const refusedWith = function (r, error, pattern) {
-      return r.status === 400 && r.json && r.json.error === error &&
+      return r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+        .error === error &&
              (!pattern || pattern.test(r.json.error_description || ''));
     };
     const toSignIn = function (r) {
-      return r.status === 302 &&
+      return r.status === HttpStatus.FOUND &&
              /\/authn\/login/.test(String(r.headers.location || ''));
     };
     // Sign in through the real screen and come back; answers the final
@@ -465,7 +470,7 @@ function childMain() {
     };
     const codeAt = function (r, state) {
       const loc = String((r && r.headers && r.headers.location) || '');
-      return r && r.status === 302 && urls.isAt(loc, REDIRECT) &&
+      return r && r.status === HttpStatus.FOUND && urls.isAt(loc, REDIRECT) &&
              /[?&]code=/.test(loc) &&
              (!state || loc.indexOf('state=' + state) >= 0);
     };
@@ -576,15 +581,18 @@ function childMain() {
          r.text.slice(0, 160));
     r = await sent(Buffer.from('{not json').toString('base64url') + '.' +
                    b64(claimsFor('r91')) + '.c2ln');
-    note(r.status === 400 && /invalid_request_object/.test(r.text),
+    note(r.status === HttpStatus.BAD_REQUEST && /invalid_request_object/.test(r
+      .text),
          '3v2. a header that is not JSON is refused', r.text.slice(0, 160));
     r = await sent(b64({ alg: 'none' }) + '.' +
                    Buffer.from('[not an object').toString('base64url') + '.');
-    note(r.status === 400 && /invalid_request_object/.test(r.text),
+    note(r.status === HttpStatus.BAD_REQUEST && /invalid_request_object/.test(r
+      .text),
          '3v3. an unsigned object whose claims are not a JSON object is ' +
          'refused', r.text.slice(0, 160));
     r = await sent('not.a.jwt.at.all.really');
-    note(r.status === 400 && /invalid_request_object/.test(r.text),
+    note(r.status === HttpStatus.BAD_REQUEST && /invalid_request_object/.test(r
+      .text),
          '3v. something that is not a JWT is refused', r.text.slice(0, 120));
 
     // --- c. unsigned --------------------------------------------------------
@@ -815,10 +823,10 @@ function childMain() {
                                         function (req, res) {
       secureHits[req.url] = (secureHits[req.url] || 0) + 1;
       if (secureServed[req.url] === undefined) {
-        res.writeHead(404);
+        res.writeHead(HttpStatus.NOT_FOUND);
         return res.end();
       }
-      res.writeHead(200,
+      res.writeHead(HttpStatus.OK,
                     { 'content-type': 'application/oauth-authz-req+jwt' });
       return res.end(secureServed[req.url]);
     });
@@ -956,7 +964,8 @@ function childMain() {
     r = await sent(stsCrypto.encryptJweCompact(good('r91-nokeys'), {
       alg: 'A256KW', enc: 'A128CBC-HS256', secret: crypto.randomBytes(32),
       cty: 'JWT' }), 'r91-nokeys');
-    note(r.status === 400 && /invalid_request_object/.test(r.text),
+    note(r.status === HttpStatus.BAD_REQUEST && /invalid_request_object/.test(r
+      .text),
          '3bk. a JWE under a secret that is not the client\'s does not open',
          r.text.slice(0, 160));
     r = await sent(encryptRsa('not a jws', encRsa));
@@ -1036,7 +1045,8 @@ function childMain() {
     r = await authorize({ client_id: 'r91',
       request_uri: 'urn:ietf:params:oauth:request_uri:not-a-real-one' },
                         '/r91np');
-    note(r.status === 400 && !/request_uri_parameter_supported/.test(r.text),
+    note(r.status === HttpStatus.BAD_REQUEST &&
+         !/request_uri_parameter_supported/.test(r.text),
          '3bs2. RFC 9126 section 5: a pushed request\'s URN is not refused by ' +
          'request_uri_parameter_supported false', r.text.slice(0, 160));
     servers.removeMember('r91np', 'request_parameter_supported');
@@ -1062,7 +1072,8 @@ function childMain() {
     const parPresent = fs.existsSync(ROOT + '/oauth-oidc/par.ts');
     r = await authorize({ client_id: 'r91',
       request_uri: 'urn:ietf:params:oauth:request_uri:not-a-real-one' });
-    note(r.status === 400 && !/not one client/.test(r.text) &&
+    note(r.status === HttpStatus.BAD_REQUEST && !/not one client/.test(r
+      .text) &&
          (parPresent || refusedWith(r, 'request_uri_not_supported', /RFC 9126/)),
          '3bw. a PAR URN is never matched against request_uris or fetched' +
          (parPresent ? '' : ', and without PAR it is request_uri_not_supported'),
@@ -1172,7 +1183,7 @@ function childMain() {
     const registered = r.json || {};
     const config2 = registered.client_id
       ? applications.clientConfigOf(registered.client_id) : {};
-    note((r.status === 201 || r.status === 200) &&
+    note((r.status === HttpStatus.CREATED || r.status === HttpStatus.OK) &&
          config2.request_object_signing_alg === 'PS256' &&
          config2.request_object_encryption_enc === 'A256GCM' &&
          config2.require_signed_request_object === true &&
@@ -1185,7 +1196,8 @@ function childMain() {
         registered.client_id, { headers: { authorization: 'Bearer ' +
                                            registered.registration_access_token
                                          } });
-      note(read.status === 200 && read.json.request_object_signing_alg ===
+      note(read.status === HttpStatus.OK && read.json
+        .request_object_signing_alg ===
            'PS256' && read.json.require_signed_request_object === true,
            '3cd. RFC 7592: and read back', read.status + ' ' +
            read.text.slice(0, 160));
@@ -1193,13 +1205,15 @@ function childMain() {
     r = await request(port, 'POST', '/oauth2/register', { json: {
       client_name: 'r91 bad', redirect_uris: [REDIRECT],
       request_uris: ['ftp://rp.r91.example/ro.jwt'] } });
-    note(r.status === 400 && r.json.error === 'invalid_client_metadata',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_client_metadata',
          '3ce. a registration with an unusable request_uri is refused',
          r.text.slice(0, 160));
     r = await request(port, 'POST', '/oauth2/register', { json: {
       client_name: 'r91 bad2', redirect_uris: [REDIRECT],
       request_object_encryption_enc: 'A256GCM' } });
-    note(r.status === 400 && r.json.error === 'invalid_client_metadata',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_client_metadata',
          '3cf. a registration with an enc and no alg is refused',
          r.text.slice(0, 160));
 

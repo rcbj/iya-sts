@@ -23,6 +23,7 @@ const path = require("path");
 const crypto = require("crypto");
 const { DatabaseSync } = require("node:sqlite");
 const c = require("./common");
+const HttpStatus = require('../../common/http_status');
 
 const env = process.env;
 const COUNT = c.cfg.COUNT;
@@ -230,7 +231,9 @@ async function http(url, opts, jar) {
     err.outage = true;
     throw err;
   }
-  if (res.status === 502 || res.status === 503 || res.status === 504) {
+  if (res.status === HttpStatus.BAD_GATEWAY || res
+    .status === HttpStatus.SERVICE_UNAVAILABLE || res
+      .status === HttpStatus.GATEWAY_TIMEOUT) {
     const text = await res.text().catch(() => "");
     const err = new FlowError("unavailable", res.status + " " +
                               text.slice(0, 160));
@@ -314,7 +317,7 @@ async function signIn(n) {
   let loc = res.headers.get("location") || "";
   await res.arrayBuffer().catch(() => null);
   const m = /[?&]authn=([^&]+)/.exec(loc);
-  if (res.status !== 302 || !m) {
+  if (res.status !== HttpStatus.FOUND || !m) {
     throw new FlowError("authorize", res.status + " " + loc.slice(0, 120));
   }
   const id = decodeURIComponent(m[1]);
@@ -323,7 +326,7 @@ async function signIn(n) {
                    encodeURIComponent(id),
                    { headers: { accept: "application/json" } }, jar);
   const pending = await res.json().catch(() => ({}));
-  if (res.status !== 200 || !pending.csrf) {
+  if (res.status !== HttpStatus.OK || !pending.csrf) {
     throw new FlowError("pending", String(res.status));
   }
 
@@ -336,8 +339,11 @@ async function signIn(n) {
     body: JSON.stringify({ username: c.uidOf(n), password: PASSWORD })
   }, jar);
   const answer = await res.json().catch(() => ({}));
-  if (res.status === 429) throw new FlowError("rate-limited");
-  if (res.status !== 200 || answer.next !== "redirect" || !answer.location) {
+  if (res.status === HttpStatus.TOO_MANY_REQUESTS) {
+    throw new FlowError("rate-limited");
+  }
+  if (res.status !== HttpStatus.OK || answer.next !== "redirect" || !answer
+    .location) {
     throw new FlowError("password",
       res.status + " next=" + (answer.next || "") + " " +
       String(answer.message || answer.error || "").slice(0, 160));
@@ -346,7 +352,7 @@ async function signIn(n) {
   res = await http(absolute(answer.location), {}, jar);
   loc = res.headers.get("location") || "";
   await res.arrayBuffer().catch(() => null);
-  if (res.status !== 302 || !atRedirect(loc, c.cfg.REDIRECT_URI)) {
+  if (res.status !== HttpStatus.FOUND || !atRedirect(loc, c.cfg.REDIRECT_URI)) {
     throw new FlowError("code", res.status + " " + loc.slice(0, 160));
   }
   const back = new URL(loc).searchParams;
@@ -367,7 +373,7 @@ async function signIn(n) {
       code_verifier: verifier }).toString()
   });
   const tok = await res.json().catch(() => ({}));
-  if (res.status !== 200 || !tok.access_token) {
+  if (res.status !== HttpStatus.OK || !tok.access_token) {
     throw new FlowError("token", res.status + " " + (tok.error || "") + " " +
                         String(tok.error_description || "").slice(0, 160));
   }
@@ -388,8 +394,9 @@ async function refresh(n) {
       refresh_token: row.refresh_token }).toString()
   });
   const tok = await res.json().catch(() => ({}));
-  if (res.status !== 200 || !tok.access_token) {
-    const fatal = res.status === 400 || res.status === 401;
+  if (res.status !== HttpStatus.OK || !tok.access_token) {
+    const fatal = res.status === HttpStatus.BAD_REQUEST || res
+      .status === HttpStatus.UNAUTHORIZED;
     const e = new FlowError(fatal ? "refresh-refused" : "refresh",
       res.status + " " + (tok.error || "") + " " +
       String(tok.error_description || "").slice(0, 160));

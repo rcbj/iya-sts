@@ -45,6 +45,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'scim_auth_discovery',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -185,13 +186,14 @@ function childMain() {
       try {
         // --- A. off, as defaulted: NO override is set ----------------------
         const control = await get(port, '/scim/v2/Users');
-        note(control.status === 401 && control.challenge.length > 0,
+        note(control.status === HttpStatus.UNAUTHORIZED && control.challenge
+          .length > 0,
              'A0. ' + label + ', off: /Users still refuses a request with no ' +
              'credential, with challenges (the control)',
              control.status + ' ' + schemesOf(control.challenge));
         for (const urlPath of DISCOVERY) {
           const r = await get(port, urlPath);
-          note(r.status === 200 && r.challenge.length === 0,
+          note(r.status === HttpStatus.OK && r.challenge.length === 0,
                'A1. ' + label + ', off: ' + urlPath + ' answers a request ' +
                'with no credential', r.status + ' ' + r.text.slice(0, 160));
         }
@@ -207,7 +209,8 @@ function childMain() {
           const before = coded(urlPath, 'STS-SCIM-0058');
           const r = await get(port, urlPath);
           await new Promise(function (res) { setTimeout(res, 30); });
-          note(r.status === 401 && coded(urlPath, 'STS-SCIM-0058') ===
+          note(r.status === HttpStatus.UNAUTHORIZED && coded(urlPath,
+            'STS-SCIM-0058') ===
                before + 1,
                'B1. ' + label + ', on: ' + urlPath + ' refuses a request ' +
                'with no credential 401, under STS-SCIM-0058',
@@ -225,7 +228,8 @@ function childMain() {
         // password, and what is asked here is about the document) ---------
         if (mode === 'development') {
           const r = await get(port, '/scim/v2/ServiceProviderConfig', basic);
-          note(r.status === 200 && namesOf(r.json) === namesOf(open.json),
+          note(r.status === HttpStatus.OK && namesOf(r.json) === namesOf(open
+            .json),
                'C1. ' + label + ', on: with a credential the ' +
                'ServiceProviderConfig is answered, and publishes the same ' +
                'authenticationSchemes as when it was open',

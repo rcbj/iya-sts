@@ -169,6 +169,7 @@ import HeapCollector = require('../common/heap_collector');
 import serverProse = require('../common/server_prose');
 // The page's renderer (#446): a `web_` module, loadable in a browser.
 import NodeHealthPage = require('./web_node_health');
+import HttpStatus = require('../common/http_status');
 
 type Req = any;
 type Res = any;
@@ -1728,7 +1729,8 @@ class NodeHealthAdmin {
     const action = String((body && body.action) || '');
     if (action !== COLLECT_ACTION) {
       log.debug("Leaving NodeHealthAdmin.collectGarbage(). Unknown action.");
-      return { ok: false, status: 400, errorCode: 'STS-CORE-0160',
+      return { ok: false, status: HttpStatus.BAD_REQUEST, errorCode:
+        'STS-CORE-0160',
                errors: ['Unknown action "' + action + '". There is one: ' +
                         COLLECT_ACTION + '.'] };
     }
@@ -1737,7 +1739,8 @@ class NodeHealthAdmin {
     const target = given || 'all';
     if (target !== 'all' && target !== 'front' && !/^\d+$/.test(target)) {
       log.debug("Leaving NodeHealthAdmin.collectGarbage(). Bad target.");
-      return { ok: false, status: 400, errorCode: 'STS-CORE-0160',
+      return { ok: false, status: HttpStatus.BAD_REQUEST, errorCode:
+        'STS-CORE-0160',
                errors: ['The target "' + target + '" is none of all, ' +
                         'front or a worker thread\'s threadId.'] };
     }
@@ -1761,7 +1764,8 @@ class NodeHealthAdmin {
     };
     if (/^\d+$/.test(target) && threadIds.indexOf(target) < 0) {
       log.debug("Leaving NodeHealthAdmin.collectGarbage(). No such thread.");
-      return { ok: false, status: 404, errorCode: 'STS-CORE-0160',
+      return { ok: false, status: HttpStatus.NOT_FOUND, errorCode:
+        'STS-CORE-0160',
                errors: ['This node has no ready worker thread ' + target +
                         '; it has ' + (threadIds.length
                           ? threadIds.join(', ') : 'none') + '.'],
@@ -1853,7 +1857,8 @@ class NodeHealthAdmin {
               collected.length + " collected.");
     return {
       ok: !frontFailedAlone,
-      status: frontFailedAlone ? 500 : 200,
+      status: frontFailedAlone ? HttpStatus.INTERNAL_SERVER_ERROR :
+        HttpStatus.OK,
       errorCode: code || undefined,
       errors: frontFailedAlone ? [String(failed[0].error)] : undefined,
       generatedAt: new Date(now()).toISOString(),

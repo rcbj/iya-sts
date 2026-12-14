@@ -30,6 +30,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'token_exchange_declared_type',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function child() {
   const ROOT = process.env.TXT_ROOT;
@@ -101,7 +102,8 @@ function child() {
     const refused = async function (what, attempt, says) {
       const before = marks();
       const r = await attempt();
-      note(r.status === 400 && r.json.error === 'invalid_request' &&
+      note(r.status === HttpStatus.BAD_REQUEST && r.json
+        .error === 'invalid_request' &&
            !r.json.access_token &&
            String(r.json.error_description || '').indexOf(says) >= 0,
            what + ': refused invalid_request, naming ' + says,
@@ -110,7 +112,8 @@ function child() {
     };
     const accepted = async function (what, attempt) {
       const r = await attempt();
-      note(r.status === 200 && r.json.access_token, what + ': exchanged',
+      note(r.status === HttpStatus.OK && r.json.access_token, what +
+           ': exchanged',
            r.status + ' ' + r.text.slice(0, 300));
     };
 
@@ -122,7 +125,7 @@ function child() {
     const access = String(issued.json.access_token || '');
     const idToken = String(issued.json.id_token || '');
     const refresh = String(issued.json.refresh_token || '');
-    note(issued.status === 200 && access && idToken && refresh,
+    note(issued.status === HttpStatus.OK && access && idToken && refresh,
          'precondition: the password grant issued an access token, an ID ' +
          'Token and a refresh token', issued.status + ' ' +
          issued.text.slice(0, 300));
@@ -178,7 +181,8 @@ function child() {
     });
     const unbound = await exchange(access, 'access_token',
       { actor_token: unsigned, actor_token_type: T + 'access_token' });
-    note(unbound.status === 400 && unbound.json.error === 'invalid_request' &&
+    note(unbound.status === HttpStatus.BAD_REQUEST && unbound.json
+      .error === 'invalid_request' &&
          /not issued to this client/.test(
            String(unbound.json.error_description || '')),
          'D10b. dev (#550): an unverified actor_token naming no client is ' +
@@ -192,7 +196,8 @@ function child() {
       const cc = await post(port, Object.assign(
         { grant_type: 'client_credentials' }, auth));
       const own = String(cc.json.access_token || '');
-      note(cc.status === 200 && own, 'precondition: product issues the ' +
+      note(cc.status === HttpStatus.OK && own,
+           'precondition: product issues the ' +
            'client a token', cc.status + ' ' + cc.text.slice(0, 200));
       await accepted('P1. product: an access token declared access_token',
         function () { return exchange(own, 'access_token'); });

@@ -195,6 +195,7 @@ import WorkerChannel = require('./worker_channel');
 import listenerMap = require('./listener_map');
 import hostedApplications = require('./hosted_applications');
 import tlsModule = require('tls');
+import HttpStatus = require('./http_status');
 
 type SurfaceId = 'admin' | 'portal' | 'report' | 'debugger';
 
@@ -1479,7 +1480,8 @@ class OidcRelyingParty {
       }, function (response) {
         // NO REDIRECT IS FOLLOWED. See the header: a 302 here would hand the
         // Basic credential to whatever Location said.
-        if (response.statusCode >= 300 && response.statusCode < 400) {
+        if (response.statusCode >= HttpStatus.MULTIPLE_CHOICES && response
+          .statusCode < HttpStatus.BAD_REQUEST) {
           response.resume();
           resolve(self.coded('STS-AUTHN-0117', { ok: false,
                     why: 'the token endpoint answered ' +
@@ -2083,7 +2085,7 @@ class OidcRelyingParty {
         clientCertificate: this.surfaceCertificate(surface),
         poolPin: poolPin, from: req
       });
-      if (!pushed.ok || pushed.status !== 201 || !pushed.json ||
+      if (!pushed.ok || pushed.status !== HttpStatus.CREATED || !pushed.json ||
           !pushed.json.request_uri) {
         const why = 'the pushed authorization request was refused: ' +
           (pushed.why || (pushed.status + ' ' +
@@ -2100,7 +2102,8 @@ class OidcRelyingParty {
     } else {
       to.set('request', requestObject);
     }
-    res.status(303).set('Location', authorizationBase + AUTHORIZE_PATH + '?' +
+    res.status(HttpStatus.SEE_OTHER).set('Location', authorizationBase +
+                                         AUTHORIZE_PATH + '?' +
                         to.toString()).end();
     log.debug("Leaving OidcRelyingParty.advancedRedirect(). Redirected.");
     return { ok: true, state: state };
@@ -2156,7 +2159,7 @@ class OidcRelyingParty {
     // as an empty key list until then, so a back-channel timeout arrived as
     // "names key X, which this realm's JWKS does not hold" — a sentence about
     // a key set, when the key was there and the answer had not come.
-    if (!jwksAnswer.ok || jwksAnswer.status !== 200) {
+    if (!jwksAnswer.ok || jwksAnswer.status !== HttpStatus.OK) {
       return refuse('this realm\'s JWKS could not be fetched: ' +
                     (jwksAnswer.why || ('it answered ' + jwksAnswer.status)));
     }
@@ -2615,7 +2618,7 @@ class OidcRelyingParty {
       // 303 rather than 302: this is reached from a GET today and from a POST
       // the moment somebody adds a form that needs a session, and a 302
       // leaves the method up to the browser.
-      res.status(303).set('Location', to).end();
+      res.status(HttpStatus.SEE_OTHER).set('Location', to).end();
       log.debug('Leaving OidcRelyingParty.beginSignIn(). Redirected.');
       return { ok: true, state: state };
     });
@@ -2814,7 +2817,7 @@ class OidcRelyingParty {
         return self.coded(errorCodes.codeOf(tokenAnswer) || 'STS-AUTHN-0120',
                           { ok: false, why: tokenAnswer.why }, res);
       }
-      if (tokenAnswer.status !== 200 || !tokenAnswer.json) {
+      if (tokenAnswer.status !== HttpStatus.OK || !tokenAnswer.json) {
         const detail = (tokenAnswer.json && tokenAnswer.json.error)
           ? tokenAnswer.json.error +
             (tokenAnswer.json.error_description
@@ -2849,7 +2852,8 @@ class OidcRelyingParty {
         poolPin: opts.poolPin,
         from: req
       });
-      if (!jwksAnswer.ok || jwksAnswer.status !== 200 || !jwksAnswer.json) {
+      if (!jwksAnswer.ok || jwksAnswer.status !== HttpStatus.OK || !jwksAnswer
+        .json) {
         return self.coded('STS-AUTHN-0128', { ok: false,
                  why: 'this service\'s own JWKS at ' + JWKS_PATH +
                       ' could not be read: ' +
@@ -3213,7 +3217,7 @@ class OidcRelyingParty {
                                 'STS-AUTHN-0120',
                                 tokenAnswer.why);
     }
-    if (tokenAnswer.status !== 200 || !tokenAnswer.json ||
+    if (tokenAnswer.status !== HttpStatus.OK || !tokenAnswer.json ||
         !tokenAnswer.json.access_token) {
       const detail = (tokenAnswer.json && tokenAnswer.json.error)
         ? tokenAnswer.json.error +
@@ -3237,7 +3241,8 @@ class OidcRelyingParty {
         host: host,
         from: req
       });
-      if (!jwksAnswer.ok || jwksAnswer.status !== 200 || !jwksAnswer.json) {
+      if (!jwksAnswer.ok || jwksAnswer.status !== HttpStatus.OK || !jwksAnswer
+        .json) {
         log.debug("Leaving OidcRelyingParty.renewNow(). The JWKS could not " +
                   "be read.");
         return this.renewalFailed(surface, session, sessionRealmId, res,

@@ -39,6 +39,7 @@ const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const fixtures = require("./oauth_fixtures.js");
 const facts = require("./service_facts.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -131,7 +132,7 @@ async function ok(url, body, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body || {}) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + JSON.stringify((r.body && (r.body.errors || r.body.why)) || r.body)
       .slice(0, 500));
@@ -253,7 +254,7 @@ async function authorizeSignedIn(prefix, query) {
   assert.ok(answer.next === "redirect",
     "the sign-in should answer where to go, got " + answer.status + " " +
     answer.next + " " + JSON.stringify(answer.errors));
-  r = { status: 303, location: answer.location };
+  r = { status: HttpStatus.SEE_OTHER, location: answer.location };
   r = await b.go("GET", r.location);
   log.debug("Leaving authorizeSignedIn(). " + r.status + " " + r.location);
   return r;
@@ -336,7 +337,7 @@ async function theReports() {
   const report = await send(base + PREFIX + "/oauth2/oauth21");
   check("GET /oauth2/oauth21 reports the mode on in the realm, naming the " +
         "draft", function () {
-          assert.strictEqual(report.status, 200);
+          assert.strictEqual(report.status, HttpStatus.OK);
           assert.strictEqual(report.body.enabled, true);
           assert.strictEqual(report.body.draft, "draft-ietf-oauth-v2-1-16");
         });
@@ -354,7 +355,7 @@ async function theReports() {
                               "/.well-known/oauth-authorization-server");
   check("the realm's metadata stops advertising saml2_bearer client " +
         "authentication", function () {
-          assert.strictEqual(metadata.status, 200);
+          assert.strictEqual(metadata.status, HttpStatus.OK);
           const methods = metadata.body.token_endpoint_auth_methods_supported;
           assert.ok(Array.isArray(methods) && methods.length);
           assert.strictEqual(methods.indexOf("saml2_bearer"), -1,
@@ -379,7 +380,7 @@ async function theAuthorizationEndpoint() {
   check("A CLIENT WITH NO REDIRECT URI OF ITS OWN IS REFUSED ON THIS " +
         "SERVER — " +
         "400, nothing redirected", function () {
-          assert.strictEqual(unregistered.status, 400,
+          assert.strictEqual(unregistered.status, HttpStatus.BAD_REQUEST,
                              unregistered.raw.slice(0, 300));
           assert.strictEqual(unregistered.location, "");
           assert.strictEqual(unregistered.body.error, "invalid_request");
@@ -396,7 +397,8 @@ async function theAuthorizationEndpoint() {
       code_challenge_method: "S256" }));
     check("PRODUCT: A CLIENT NOBODY REGISTERED IS REFUSED ON THIS SERVER — " +
           "400 invalid_client, nothing redirected (#496)", function () {
-            assert.strictEqual(never.status, 400, never.raw.slice(0, 300));
+            assert.strictEqual(never.status, HttpStatus.BAD_REQUEST, never.raw
+              .slice(0, 300));
             assert.strictEqual(never.location, "");
             assert.strictEqual(never.body.error, "invalid_client");
           });
@@ -406,7 +408,7 @@ async function theAuthorizationEndpoint() {
     code_challenge_method: "S256" }));
   check("no redirect_uri from a client with TWO registered is refused",
         function () {
-          assert.strictEqual(ambiguous.status, 400,
+          assert.strictEqual(ambiguous.status, HttpStatus.BAD_REQUEST,
                              ambiguous.raw.slice(0, 300));
           assert.strictEqual(ambiguous.location, "");
         });
@@ -415,7 +417,8 @@ async function theAuthorizationEndpoint() {
            code_challenge: p.challenge, code_challenge_method: "S256" }) +
     "&state=a&state=b");
   check("a repeated authorization parameter is refused", function () {
-    assert.strictEqual(repeated.status, 400, repeated.raw.slice(0, 300));
+    assert.strictEqual(repeated.status, HttpStatus.BAD_REQUEST, repeated.raw
+      .slice(0, 300));
     assert.ok(/state/.test(repeated.body.error_description || ""),
               repeated.body.error_description);
   });
@@ -442,7 +445,8 @@ async function theCodeFlowWithoutRedirectUri(issuer) {
     code: got.code, code_verifier: p.verifier, client_id: PUBLIC });
   check("AND THE TOKEN REQUEST WITH NO redirect_uri GETS A TOKEN — section " +
         "10.2, the row that makes this a mode of its own", function () {
-          assert.strictEqual(redeemed.status, 200, redeemed.raw.slice(0, 400));
+          assert.strictEqual(redeemed.status, HttpStatus.OK, redeemed.raw
+            .slice(0, 400));
           assert.ok(redeemed.body.access_token);
         });
 
@@ -458,7 +462,7 @@ async function theCodeFlowWithoutRedirectUri(issuer) {
   check("the SAME token request in an RFC 9700 realm is refused — so the " +
         "acceptance above is the mode and not a service that stopped checking",
         function () {
-          assert.strictEqual(bcpRefused.status, 400,
+          assert.strictEqual(bcpRefused.status, HttpStatus.BAD_REQUEST,
                              bcpRefused.raw.slice(0, 300));
           assert.strictEqual(bcpRefused.body.error, "invalid_grant");
         });
@@ -472,7 +476,8 @@ async function theCodeFlowWithoutRedirectUri(issuer) {
     code: codeFrom(again.location).code, code_verifier: r.verifier,
     client_id: PUBLIC, redirect_uri: OTHER_REDIRECT });
   check("a redirect_uri that IS sent must still be identical", function () {
-    assert.strictEqual(mismatch.status, 400, mismatch.raw.slice(0, 300));
+    assert.strictEqual(mismatch.status, HttpStatus.BAD_REQUEST, mismatch.raw
+      .slice(0, 300));
     assert.strictEqual(mismatch.body.error, "invalid_grant");
   });
   log.debug("Leaving theCodeFlowWithoutRedirectUri().");
@@ -516,7 +521,8 @@ async function pkceForEveryClient() {
     "authorization_code", code: exemptCode, redirect_uri: REDIRECT,
     client_id: CONFIDENTIAL });
   check("which the client cannot redeem without authenticating", function () {
-    assert.ok(unauthenticated.status === 400 || unauthenticated.status === 401,
+    assert.ok(unauthenticated.status === HttpStatus.BAD_REQUEST ||
+              unauthenticated.status === HttpStatus.UNAUTHORIZED,
               unauthenticated.raw.slice(0, 300));
   });
   const exempt2 = await authorizeSignedIn(PREFIX, {
@@ -527,7 +533,7 @@ async function pkceForEveryClient() {
     client_id: CONFIDENTIAL, client_secret: SECRET });
   check("NOR WITHOUT redirect_uri: a code with no PKCE keeps RFC 6749's " +
         "binding", function () {
-          assert.strictEqual(withoutRedirect.status, 400,
+          assert.strictEqual(withoutRedirect.status, HttpStatus.BAD_REQUEST,
                              withoutRedirect.raw.slice(0, 300));
           assert.strictEqual(withoutRedirect.body.error, "invalid_grant");
         });
@@ -538,7 +544,8 @@ async function pkceForEveryClient() {
     code: codeFrom(exempt3.location).code, redirect_uri: REDIRECT,
     client_id: CONFIDENTIAL, client_secret: SECRET });
   check("and with both, it is redeemed", function () {
-    assert.strictEqual(redeemed.status, 200, redeemed.raw.slice(0, 300));
+    assert.strictEqual(redeemed.status, HttpStatus.OK, redeemed.raw.slice(0,
+      300));
     assert.ok(redeemed.body.id_token);
   });
   log.debug("Leaving pkceForEveryClient().");
@@ -551,7 +558,8 @@ async function theTokenEndpointsClients(issuer) {
     client_id: DECLARES_NOTHING });
   check("a token request naming a client that declares nothing is refused " +
         "invalid_client", function () {
-          assert.strictEqual(nothing.status, 401, nothing.raw.slice(0, 300));
+          assert.strictEqual(nothing.status, HttpStatus.UNAUTHORIZED, nothing
+            .raw.slice(0, 300));
           assert.strictEqual(nothing.body.error, "invalid_client");
         });
   // THE SAME REFUSAL ON A GRANT NO OTHER RULE REFUSES FIRST. For
@@ -563,7 +571,7 @@ async function theTokenEndpointsClients(issuer) {
     client_id: DECLARES_NOTHING, refresh_token: "not-a-refresh-token" });
   check("and a refresh naming that client is refused AS A CLIENT, before the " +
         "refresh token is looked at", function () {
-          assert.strictEqual(nothingRefresh.status, 401,
+          assert.strictEqual(nothingRefresh.status, HttpStatus.UNAUTHORIZED,
                              nothingRefresh.raw.slice(0, 300));
           assert.strictEqual(nothingRefresh.body.error, "invalid_client");
         });
@@ -571,14 +579,15 @@ async function theTokenEndpointsClients(issuer) {
     client_id: PUBLIC });
   check("the client credentials grant from a public client is refused " +
         "(section 4.2)", function () {
-          assert.strictEqual(publicCc.status, 401, publicCc.raw.slice(0, 300));
+          assert.strictEqual(publicCc.status, HttpStatus.UNAUTHORIZED, publicCc
+            .raw.slice(0, 300));
           assert.strictEqual(publicCc.body.error, "invalid_client");
         });
   const publicSecret = await token(PREFIX, { grant_type:
     "client_credentials", client_id: PUBLIC, client_secret: "anything" });
   check("a secret presented by a public client, which nothing can verify, " +
         "is refused rather than ignored (section 3.2.2)", function () {
-          assert.strictEqual(publicSecret.status, 401,
+          assert.strictEqual(publicSecret.status, HttpStatus.UNAUTHORIZED,
                              publicSecret.raw.slice(0, 300));
         });
   const two = await token(PREFIX, { grant_type: "client_credentials",
@@ -587,21 +596,24 @@ async function theTokenEndpointsClients(issuer) {
                                       .toString("base64") });
   check("two client authentication methods in one request are refused " +
         "(section 2.4)", function () {
-          assert.strictEqual(two.status, 400, two.raw.slice(0, 300));
+          assert.strictEqual(two.status, HttpStatus.BAD_REQUEST, two.raw
+            .slice(0, 300));
           assert.strictEqual(two.body.error, "invalid_request");
         });
   const repeated = await token(PREFIX, "grant_type=client_credentials" +
     "&grant_type=client_credentials&client_id=" + CONFIDENTIAL +
     "&client_secret=" + encodeURIComponent(SECRET));
   check("a repeated token request parameter is refused", function () {
-    assert.strictEqual(repeated.status, 400, repeated.raw.slice(0, 300));
+    assert.strictEqual(repeated.status, HttpStatus.BAD_REQUEST, repeated.raw
+      .slice(0, 300));
     assert.ok(/grant_type/.test(repeated.body.error_description || ""));
   });
   const good = await token(PREFIX, { grant_type: "client_credentials",
     client_id: CONFIDENTIAL, client_secret: SECRET });
   check("and one authentication method from a declared confidential client " +
         "gets a token", function () {
-          assert.strictEqual(good.status, 200, good.raw.slice(0, 300));
+          assert.strictEqual(good.status, HttpStatus.OK, good.raw.slice(0,
+            300));
         });
   const saml = await token(PREFIX, { grant_type: "client_credentials",
     client_id: SAML_CLIENT });
@@ -612,7 +624,8 @@ async function theTokenEndpointsClients(issuer) {
   // that the client is refused, as a client.
   check("SAML bearer client authentication is refused invalid_client — by " +
         "the metadata that no longer advertises it", function () {
-          assert.ok(saml.status === 400 || saml.status === 401,
+          assert.ok(saml.status === HttpStatus.BAD_REQUEST || saml
+            .status === HttpStatus.UNAUTHORIZED,
                     saml.raw.slice(0, 300));
           assert.strictEqual(saml.body.error, "invalid_client");
           assert.ok(/saml2_bearer|SAML/.test(saml.body.error_description ||
@@ -637,7 +650,7 @@ async function theTokenEndpointsClients(issuer) {
     client_assertion: assertionFor(base + PREFIX + "/oauth2/token") });
   check("A CLIENT ASSERTION ADDRESSED TO THE TOKEN ENDPOINT URL IS REFUSED — " +
         "rfc7523bis requires the issuer as the sole audience", function () {
-          assert.strictEqual(toEndpoint.status, 401,
+          assert.strictEqual(toEndpoint.status, HttpStatus.UNAUTHORIZED,
                              toEndpoint.raw.slice(0, 300));
           assert.ok(/SOLE audience/.test(toEndpoint.body.error_description ||
                                          ""),
@@ -648,7 +661,8 @@ async function theTokenEndpointsClients(issuer) {
     "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
     client_assertion: assertionFor(issuer) });
   check("and one addressed to the issuer alone is accepted", function () {
-    assert.strictEqual(toIssuer.status, 200, toIssuer.raw.slice(0, 300));
+    assert.strictEqual(toIssuer.status, HttpStatus.OK, toIssuer.raw.slice(0,
+      300));
   });
   log.debug("Leaving theTokenEndpointsClients().");
 }
@@ -671,7 +685,8 @@ async function theUnnamedClient() {
     refresh_token: "not-a-refresh-token" });
   check("A REFRESH REQUEST NAMING NO CLIENT IS REFUSED invalid_client in " +
         "OAuth 2.1 mode, before the token is looked at", function () {
-          assert.strictEqual(unnamed.status, 401, unnamed.raw.slice(0, 300));
+          assert.strictEqual(unnamed.status, HttpStatus.UNAUTHORIZED, unnamed
+            .raw.slice(0, 300));
           assert.strictEqual(unnamed.body && unnamed.body.error,
                              "invalid_client", unnamed.raw.slice(0, 300));
         });
@@ -697,7 +712,8 @@ async function theUnnamedClient() {
   check("while the default realm refuses the same request for the TOKEN " +
         "instead — invalid_grant, which is the control on the check above",
         function () {
-          assert.strictEqual(outside.status, 400, outside.raw.slice(0, 300));
+          assert.strictEqual(outside.status, HttpStatus.BAD_REQUEST, outside.raw
+            .slice(0, 300));
           assert.strictEqual(outside.body && outside.body.error,
                              "invalid_grant", outside.raw.slice(0, 300));
         });
@@ -714,7 +730,8 @@ async function theSecretLimit() {
   }
   check("three wrong secrets are refused invalid_client", function () {
     answers.slice(0, 3).forEach(function (r) {
-      assert.strictEqual(r.status, 401, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.raw.slice(0,
+        300));
     });
   });
   check("and the fourth is answered 429 with Retry-After before the secret " +
@@ -727,12 +744,13 @@ async function theSecretLimit() {
     client_id: LOCKED, client_secret: SECRET });
   check("the right secret is refused too while the lock holds — a lock a " +
         "correct guess opened would be no lock", function () {
-          assert.strictEqual(right.status, 429, right.raw.slice(0, 300));
+          assert.strictEqual(right.status, HttpStatus.TOO_MANY_REQUESTS, right
+            .raw.slice(0, 300));
         });
   const other = await token(PREFIX, { grant_type: "client_credentials",
     client_id: CONFIDENTIAL, client_secret: SECRET });
   check("and another client from the same address is unaffected", function () {
-    assert.strictEqual(other.status, 200, other.raw.slice(0, 300));
+    assert.strictEqual(other.status, HttpStatus.OK, other.raw.slice(0, 300));
   });
   log.debug("Leaving theSecretLimit().");
 }
@@ -765,7 +783,8 @@ async function registration() {
                            token_endpoint_auth_method: "saml2_bearer" }) });
   check("a registration asking for saml2_bearer client authentication is " +
         "refused", function () {
-          assert.strictEqual(saml.status, 400, saml.raw.slice(0, 300));
+          assert.strictEqual(saml.status, HttpStatus.BAD_REQUEST, saml.raw
+            .slice(0, 300));
           assert.strictEqual(saml.body.error, "invalid_client_metadata");
         });
   const publicCc = await send(base + PREFIX + "/oauth2/register", {
@@ -775,7 +794,8 @@ async function registration() {
                            token_endpoint_auth_method: "none" }) });
   check("and one asking for client_credentials as a public client",
         function () {
-          assert.strictEqual(publicCc.status, 400, publicCc.raw.slice(0, 300));
+          assert.strictEqual(publicCc.status, HttpStatus.BAD_REQUEST, publicCc
+            .raw.slice(0, 300));
         });
   log.debug("Leaving registration().");
 }

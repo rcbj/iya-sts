@@ -212,6 +212,7 @@ import ScriptIntegrity = require('../common/script_integrity');
 import RedirectNotice = require('../common/redirect_notice');
 import xmldom = require('../common/xml_parser');
 import ClosedSets = require('../common/closed_sets');
+import HttpStatus = require('../common/http_status');
 const { DOMParser } = xmldom;
 // One signer and one verifier for the whole service since 2026-08-27.
 import stsCrypto = require('../common/crypto');
@@ -908,7 +909,7 @@ class Saml11Sso {
       return false;
     }
     errorCodes.mark(res, 'STS-SAML-0083');
-    res.status(404)
+    res.status(HttpStatus.NOT_FOUND)
        .type('text/plain')
        .set('Cache-Control', 'no-store')
        // The name as ClosedSets.saidName() says one (saml2_sso.ts).
@@ -1157,7 +1158,8 @@ class Saml11Sso {
       t: t,
       chooser: ErrorPage.chooser(t, req),
       status: status,
-      title: status === 503 ? t.text('samlErrors.title.busy')
+      title: status === HttpStatus.SERVICE_UNAVAILABLE ? t
+        .text('samlErrors.title.busy')
                             : t.text('samlErrors.title.signIn'),
       message: ErrorPage.sentence(t, [
         known.pageKey ? 'samlErrors.refusal.' + known.pageKey : '',
@@ -1609,7 +1611,7 @@ class Saml11Sso {
               app.contentSecurityPolicy({
                 'script-src': scripts.sources() }));
     }
-    res.status(200)
+    res.status(HttpStatus.OK)
        .type('text/html')
        .set('Cache-Control', 'no-store')
        .send(this.page(title, inner, t));
@@ -1692,7 +1694,7 @@ class Saml11Sso {
              config.value('saml11.maxArtifacts') + ') unresolved ' +
              'artifacts, and a full store refuses rather than forget one.');
     errorCodes.mark(res, 'STS-SAML-0110');
-    this.samlError(res, 503, 'Busy — SAML 1.1',
+    this.samlError(res, HttpStatus.SERVICE_UNAVAILABLE, 'Busy — SAML 1.1',
       'This service is holding as many unresolved SAML 1.1 artifacts as it ' +
       'is configured to (saml11.maxArtifacts), so it cannot issue another ' +
       'one until some are resolved or expire. Nothing was sent to the ' +
@@ -1783,8 +1785,9 @@ class Saml11Sso {
       // at the relying party. The same reasoning authn.js's returnToCaller()
       // writes down at length. A browser document navigation stops on the
       // notice instead (ASVS 5.0.0 3.7.3, #2518).
-      if (!RedirectNotice.redirect(res, 303, url)) {
-        res.set('Cache-Control', 'no-store').redirect(303, url);
+      if (!RedirectNotice.redirect(res, HttpStatus.SEE_OTHER, url)) {
+        res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                      url);
       }
       log.debug("Leaving Saml11Sso.deliver(). By artifact.");
       return;
@@ -1963,7 +1966,8 @@ class Saml11Sso {
                 "expired.");
       errorCodes.mark(res, 'STS-SAML-0025');
       log.debug("Leaving Saml11Sso.interSiteTransfer().");
-      return this.samlError(res, 400, 'This sign-in has expired',
+      return this.samlError(res, HttpStatus.BAD_REQUEST,
+                            'This sign-in has expired',
         'A flow is held for ' + config.value('saml11.requestTtlMin') + ' ' +
         'minute(s) (saml11.requestTtlMin) while the browser is at the ' +
         'sign-in screen. Start again from the relying party.');
@@ -1990,7 +1994,8 @@ class Saml11Sso {
     if (!carried.TARGET && !carried.shire && !carried.providerId) {
       log.debug("Leaving Saml11Sso.interSiteTransfer(). Nothing was asked " +
                 "for, so it describes itself.");
-      return this.sendPage(res, 200, 'SAML 1.1 inter-site transfer service',
+      return this.sendPage(res, HttpStatus.OK,
+                           'SAML 1.1 inter-site transfer service',
                            this.describeSsoPage(base, scoped));
     }
 
@@ -2038,7 +2043,8 @@ class Saml11Sso {
         errorCodes.mark(res, 'STS-SAML-0105');
         log.debug("Leaving Saml11Sso.interSiteTransfer(). The relying " +
                   "party is not registered.");
-        return this.samlError(res, 403, 'That relying party is not ' +
+        return this.samlError(res, HttpStatus.FORBIDDEN,
+                              'That relying party is not ' +
                                         'registered',
           (early.id ? 'The relying party is "' + early.id + '" (' +
                       early.from + '), and no '
@@ -2073,7 +2079,8 @@ class Saml11Sso {
                   "consumer is not registered.");
         errorCodes.mark(res, errorCodes.codeOf(where) || 'STS-SAML-0028');
         log.debug("Leaving Saml11Sso.interSiteTransfer().");
-        return this.samlError(res, 400, 'That assertion consumer is not ' +
+        return this.samlError(res, HttpStatus.BAD_REQUEST,
+                              'That assertion consumer is not ' +
                                         'registered',
                               where.why, undefined,
           { rp: early.id, acs: carried.shire, target: carried.TARGET });
@@ -2088,7 +2095,8 @@ class Saml11Sso {
                'samlAssertionConsumerService registered.');
       errorCodes.mark(res, 'STS-SAML-0028');
       log.debug("Leaving Saml11Sso.interSiteTransfer(). Nowhere to deliver.");
-      return this.samlError(res, 400, 'There is nowhere to send it',
+      return this.samlError(res, HttpStatus.BAD_REQUEST,
+                            'There is nowhere to send it',
         'The request named no shire, and the relying party has no ' +
         'samlAssertionConsumerService registered, so there is no address ' +
         'to deliver the response to. Send a shire, or register one on the ' +
@@ -2101,7 +2109,8 @@ class Saml11Sso {
                 "consumer URL is not absolute.");
       errorCodes.mark(res, 'STS-SAML-0029');
       log.debug("Leaving Saml11Sso.interSiteTransfer().");
-      return this.samlError(res, 400, 'The assertion consumer URL must be ' +
+      return this.samlError(res, HttpStatus.BAD_REQUEST,
+                            'The assertion consumer URL must be ' +
                                       'absolute',
         'It is "' + acsUrl + '". The response is delivered there by form ' +
         'POST ' +
@@ -2117,7 +2126,8 @@ class Saml11Sso {
                 "relying party.");
       errorCodes.mark(res, 'STS-SAML-0030');
       log.debug("Leaving Saml11Sso.interSiteTransfer().");
-      return this.samlError(res, 400, 'Nothing here names a relying party',
+      return this.samlError(res, HttpStatus.BAD_REQUEST,
+                            'Nothing here names a relying party',
         'SAML 1.1 has no request message, so there is no <saml:Issuer> for a ' +
         'relying party to identify itself in. This service takes the ' +
         'audience from the providerId parameter, from the {rp} path segment, ' +
@@ -2171,7 +2181,7 @@ class Saml11Sso {
       errorCodes.mark(res, spStarted ? 'STS-SAML-0114' : 'STS-SAML-0113');
       log.debug("Leaving Saml11Sso.interSiteTransfer(). " + startKey +
                 " is off.");
-      return this.samlError(res, 403, spStarted
+      return this.samlError(res, HttpStatus.FORBIDDEN, spStarted
         ? 'Sign-in started by this relying party is turned off'
         : 'Identity-provider-initiated sign-in is turned off for this ' +
           'relying party',
@@ -2290,7 +2300,8 @@ class Saml11Sso {
       });
       log.debug("Leaving Saml11Sso.interSiteTransfer(). To the sign-in " +
                 "screen, returning to " + returnTo + ".");
-      return res.set('Cache-Control', 'no-store').redirect(303, where);
+      return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                           where);
     }
 
     // The person cancelled at the screen, or it failed. authn.js reports back
@@ -2306,7 +2317,8 @@ class Saml11Sso {
                 "completed.");
       errorCodes.mark(res, 'STS-SAML-0031');
       log.debug("Leaving Saml11Sso.interSiteTransfer().");
-      return this.samlError(res, 400, 'The sign-in did not complete',
+      return this.samlError(res, HttpStatus.BAD_REQUEST,
+                            'The sign-in did not complete',
         String(params.authn_error_description || params.authn_error),
         // The SAML 2.0 profile answers this with AuthnFailed delivered to
         // the service provider; this one cannot, and the page says so.
@@ -2328,7 +2340,7 @@ class Saml11Sso {
         errorCodes.mark(res, 'STS-SAML-0117');
         log.debug("Leaving Saml11Sso.interSiteTransfer(). The class was " +
                   "not earned.");
-        return this.samlError(res, 403,
+        return this.samlError(res, HttpStatus.FORBIDDEN,
           'The sign-in does not meet the requested class',
           'authnContextClassRef asked for ' + askedUris.join(' ') +
           ', and the session does not earn it.',
@@ -2359,7 +2371,8 @@ class Saml11Sso {
       });
       log.debug("Leaving Saml11Sso.interSiteTransfer(). A step-up for the " +
                 "requested class.");
-      return res.set('Cache-Control', 'no-store').redirect(303, whereClass);
+      return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                           whereClass);
     }
 
     // --- step 4: the answer
@@ -2451,7 +2464,8 @@ class Saml11Sso {
       });
       log.debug("Leaving Saml11Sso.interSiteTransfer(). A re-prompt for an " +
                 "allowed sign-in mechanism.");
-      return res.set('Cache-Control', 'no-store').redirect(303, whereAgain);
+      return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                           whereAgain);
     }
     // A STEP-UP ON RISK IS A SIGN-IN, NOT AN ERROR (#62 P3, #711) — the
     // authorization endpoint's branch (oauth-oidc/oauth2.ts), for a profile
@@ -2487,7 +2501,8 @@ class Saml11Sso {
         application: rpId
       });
       log.debug("Leaving Saml11Sso.interSiteTransfer(). A step-up on risk.");
-      return res.set('Cache-Control', 'no-store').redirect(303, whereStepUp);
+      return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                           whereStepUp);
     }
     if (!roleAnswer.allowed) {
       log.info('saml11: the issuance policy refused an assertion for "' +
@@ -2509,7 +2524,8 @@ class Saml11Sso {
                                                : 'STS-SAML-0102')
           : (stepUp && tripped ? 'STS-SAML-0115' : 'STS-SAML-0032')));
       log.debug("Leaving Saml11Sso.interSiteTransfer().");
-      return this.samlError(res, 403, 'Refused by policy', roleAnswer.why,
+      return this.samlError(res, HttpStatus.FORBIDDEN, 'Refused by policy',
+                            roleAnswer.why,
         'policy', { rp: rpId, acs: acsUrl, target: carried.TARGET });
     }
 
@@ -2539,13 +2555,15 @@ class Saml11Sso {
       this.deps.holdPresentation(session);
       log.debug("Leaving Saml11Sso.interSiteTransfer(). To the consent " +
                 "screen.");
-      return res.set('Cache-Control', 'no-store').redirect(303, toScreen);
+      return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                           toScreen);
     }
     if (consentStep.action === 'refuse') {
       pendingFlows.delete(String(params.fid || ''));
       errorCodes.mark(res, 'STS-SAML-0120');
       log.debug("Leaving Saml11Sso.interSiteTransfer(). No consent.");
-      return this.samlError(res, 403, 'Not signed in', consentStep.why,
+      return this.samlError(res, HttpStatus.FORBIDDEN, 'Not signed in',
+                            consentStep.why,
         undefined, { rp: rpId, acs: acsUrl, target: carried.TARGET });
     }
 
@@ -2878,7 +2896,7 @@ class Saml11Sso {
       // is a SAML-layer refusal, and collapsing the two makes a relying party's
       // client throw a transport error where it should be reading a status
       // code.
-      res.status(200)
+      res.status(HttpStatus.OK)
          .type('text/xml; charset=utf-8')
          .set('Cache-Control', 'no-store')
          .send(envelope);
@@ -3498,7 +3516,7 @@ class Saml11Sso {
     // Signed off the event loop for a realm key in the HSM (#1955 P8
     // follow-up).
     const document = await this.metadataForAsync(base, scoped.id);
-    res.status(200)
+    res.status(HttpStatus.OK)
        .type('application/samlmetadata+xml')
        .set('Cache-Control', 'no-store')
        .send(document);
@@ -3679,7 +3697,7 @@ class Saml11Sso {
       const view = this.descriptionView(baseUrlOf(req));
       if (DescriptionPages.asksForJson(req,
             String(req.query.format || '').toLowerCase() === 'json')) {
-        res.status(200).set('Cache-Control', 'no-store').json(view);
+        res.status(HttpStatus.OK).set('Cache-Control', 'no-store').json(view);
         log.debug("Leaving the SAML 1.1 landing page. JSON.");
         return;
       }
@@ -3714,7 +3732,7 @@ class Saml11Sso {
     app.get(RESPONDER_PATH, (req, res) => {
       log.debug("Entering the SAML 1.1 responder description.");
       const where = this.endpointsFor(baseUrlOf(req), '');
-      this.sendPage(res, 200, 'SAML 1.1 SAML responder',
+      this.sendPage(res, HttpStatus.OK, 'SAML 1.1 SAML responder',
         '<h1>SAML 1.1 — the SAML responder</h1>' +
         '<p class="sub">SOAP over HTTP POST at <code>' +
         xmlEscape(where.responder) + '</code></p><p>This is the back ' +

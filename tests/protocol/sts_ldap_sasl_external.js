@@ -73,6 +73,7 @@ const { Parser } = require("ldapjs/lib/messages");
 const names = require("./random_username.js");
 const portal = require("./portal_signin.js");
 const serviceTrust = require("../tools/service_trust.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -157,7 +158,7 @@ async function call(method, url, body) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -173,7 +174,7 @@ async function codeCount(realm, code) {
   log.debug("Entering codeCount(). " + code);
   const r = await call("GET", api(realm) + "/audit?per=500&code=" +
                        encodeURIComponent(code));
-  assert.strictEqual(r.status, 200, "GET audit answered " + r.status);
+  assert.strictEqual(r.status, HttpStatus.OK, "GET audit answered " + r.status);
   log.debug("Leaving codeCount().");
   return ((r.json && r.json.events) || []).length;
 }
@@ -427,7 +428,7 @@ async function selfIssued(realm, username, label) {
     username, null, { password: PASSWORD });
   const r = await browser.act("/portal/signing-key",
     { action: "generate-tls-client", label: label, key_alg: "ec-p256" });
-  assert.strictEqual(r.status, 200, String(r.text).slice(0, 400));
+  assert.strictEqual(r.status, HttpStatus.OK, String(r.text).slice(0, 400));
   const fresh = r.json.view.fresh;
   log.debug("Leaving selfIssued().");
   return { cert: fileText(fresh.files.chain), key: fileText(fresh.files.key),
@@ -490,7 +491,8 @@ async function deletePerson(realm, username) {
             JSON.stringify(body).slice(0, 300));
   const gone = await fetch(base + "/realm/" + realm + "/scim/v2/Users/" + id,
                            { method: "DELETE", headers: headers });
-  assert.strictEqual(gone.status, 204, "deleting " + username + " answered " +
+  assert.strictEqual(gone.status, HttpStatus.NO_CONTENT, "deleting " +
+                     username + " answered " +
                      gone.status);
   log.debug("Leaving deletePerson().");
 }
@@ -551,7 +553,7 @@ async function addAnchor(pem) {
   ANCHORS.push(fingerprint);
   const r = await call("POST", api("") + "/tls/trust/add",
                        { certificates: pem });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             "adding an outside authority answered " + r.status + " " +
             r.text.slice(0, 300));
   log.debug("Leaving addAnchor().");
@@ -632,7 +634,8 @@ async function optional(dns, issued) {
   for (let i = 0; i < 25 && !ends.length; i += 1) {
     const r = await call("GET", api(REALM) +
                          "/audit?per=50&action=directory.unbind");
-    assert.strictEqual(r.status, 200, "GET audit answered " + r.status);
+    assert.strictEqual(r.status, HttpStatus.OK, "GET audit answered " + r
+      .status);
     ends = ((r.json && r.json.events) || []).filter(function (row) {
       return String(row.target || "").toLowerCase() ===
              dns.alice.toLowerCase() &&
@@ -724,7 +727,8 @@ async function optional(dns, issued) {
                              { user: WHO.bob, certificate: outside.cert });
     check("the management API refuses to store it on a second entry",
           function () {
-      assert.strictEqual(twice.status, 400, twice.text.slice(0, 300));
+      assert.strictEqual(twice.status, HttpStatus.BAD_REQUEST, twice.text
+        .slice(0, 300));
       assert.ok(/already stored on/.test(twice.text), twice.text.slice(0, 300));
     });
     const der = new crypto.X509Certificate(outside.cert).raw;
@@ -764,7 +768,8 @@ async function optional(dns, issued) {
     { action: "revoke-tls-client", serial: issued.alice2.serial,
       reason: "keyCompromise" });
   check("precondition: alice's second certificate is revoked", function () {
-    assert.strictEqual(revoked.status, 200, String(revoked.text).slice(0, 300));
+    assert.strictEqual(revoked.status, HttpStatus.OK, String(revoked.text)
+      .slice(0, 300));
   });
   await refused(REALM, "a revoked certificate", issued.alice2, 49,
                 "STS-LDAP-0181");

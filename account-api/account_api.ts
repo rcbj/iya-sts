@@ -75,6 +75,7 @@ import RequestHeaders = require('../common/request_headers');
 import ModelZod = require('../common/model_zod');
 // A refusal as a catalog sentence (#2006): the write budget's (#2167).
 import Sentence = require('../common/sentence');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -853,7 +854,8 @@ class AccountApi {
             (error ? ', error="' + error + '"' : '') +
             ', scope="' + SCOPE + '", algs="ES256 PS256 RS256 EdDSA"');
     // error-code: none — the code is the caller's, passed in `code`.
-    this.refuse(res, 401, code, why, { error: error || 'unauthorized' });
+    this.refuse(res, HttpStatus.UNAUTHORIZED, code, why, { error: error ||
+                'unauthorized' });
     log.debug("Leaving AccountApi.unauthorized().");
     return null;
   }
@@ -914,7 +916,7 @@ class AccountApi {
           res.set('Retry-After', String(limited.retryAfterS));
           log.debug("Leaving AccountApi.authenticate(). Too many unknown " +
                     "handles.");
-          this.refuse(res, 429, 'STS-OAUTH-0983',
+          this.refuse(res, HttpStatus.TOO_MANY_REQUESTS, 'STS-OAUTH-0983',
             'Too many attempts. Wait ' + limited.retryAfterS +
             ' seconds and try again.',
             { error: 'invalid_token' });
@@ -964,7 +966,7 @@ class AccountApi {
       : (claims.aud === undefined || claims.aud === null ? [] : [claims.aud]);
     if (audiences.map(String).indexOf(base + BASE) < 0) {
       log.debug("Leaving AccountApi.authenticate(). Another audience.");
-      this.refuse(res, 403, 'STS-ACCOUNT-0006',
+      this.refuse(res, HttpStatus.FORBIDDEN, 'STS-ACCOUNT-0006',
         'That access token is for ' + JSON.stringify(claims.aud || null) +
         ', and this API answers to "' + base + BASE + '". Ask the token ' +
         'endpoint with resource=' + base + BASE + '.',
@@ -1029,7 +1031,8 @@ class AccountApi {
           res.set('DPoP-Nonce', dpop.issueNonce());
           res.set('WWW-Authenticate', 'DPoP error="use_dpop_nonce"');
           log.debug("Leaving AccountApi.authenticate(). Nonce wanted.");
-          this.refuse(res, 401, checked.errorCode || 'STS-ACCOUNT-0011',
+          this.refuse(res, HttpStatus.UNAUTHORIZED, checked.errorCode ||
+                      'STS-ACCOUNT-0011',
                       checked.description, { error: 'use_dpop_nonce' });
           return null;
         }
@@ -1072,7 +1075,7 @@ class AccountApi {
     // account, and a client on client_credentials has none.
     if (!person || String(claims.sub || '') === issuedTo) {
       log.debug("Leaving AccountApi.authenticate(). No person.");
-      this.refuse(res, 403, 'STS-ACCOUNT-0012',
+      this.refuse(res, HttpStatus.FORBIDDEN, 'STS-ACCOUNT-0012',
         'That access token names no person: this API acts on the signed-in ' +
         'person\'s own account, and a token a client holds for itself ' +
         'has none.', { error: 'forbidden' });
@@ -1103,7 +1106,7 @@ class AccountApi {
       log.debug("Leaving AccountApi.authenticate(). No account:manage.");
       res.set('WWW-Authenticate', 'DPoP error="insufficient_scope", scope="' +
               accepted.join(' ') + '"');
-      this.refuse(res, 403, 'STS-ACCOUNT-0013',
+      this.refuse(res, HttpStatus.FORBIDDEN, 'STS-ACCOUNT-0013',
         'That access token does not carry "' + SCOPE + '", which every ' +
         'operation of this API takes' + (accepted.length > 1
           ? ' (or here "' + accepted.slice(1).join('", "') + '")' : '') +
@@ -1114,7 +1117,7 @@ class AccountApi {
     // call): an allowance taken off a client stops the tokens it holds.
     if (!lazy.scopePolicy().declares(issuedTo, used)) {
       log.debug("Leaving AccountApi.authenticate(). Undeclared.");
-      this.refuse(res, 403, 'STS-ACCOUNT-0014',
+      this.refuse(res, HttpStatus.FORBIDDEN, 'STS-ACCOUNT-0014',
         'The client this token was issued to, ' + JSON.stringify(issuedTo) +
         ', no longer holds a delegated permission grant of "' + used +
         '" (urn:sts:account-api:' +
@@ -1140,7 +1143,7 @@ class AccountApi {
                (req.originalUrl || req.url) + ' for ' + person + '. ' +
                answer.why);
       log.debug("Leaving AccountApi.authenticate(). Policy refused.");
-      this.refuse(res, 403, 'STS-ACCOUNT-0015',
+      this.refuse(res, HttpStatus.FORBIDDEN, 'STS-ACCOUNT-0015',
         'The access policy refused this request. ' + answer.why,
         { error: 'forbidden' });
       return null;
@@ -1228,7 +1231,7 @@ class AccountApi {
       res.locals.apiCaller = { name: (caller as Json).username };
       if (op.recentAuth && !this.signedInRecently(caller)) {
         log.debug("Leaving AccountApi.run(). Sign in again.");
-        return this.json(res, 200, this.stepUpAnswer());
+        return this.json(res, HttpStatus.OK, this.stepUpAnswer());
       }
       if (op.method !== 'GET' && await this.overWriteBudget(req, res,
                                                              caller, op)) {
@@ -1247,7 +1250,8 @@ class AccountApi {
       log.debug("Leaving AccountApi.run(). Refused its shape: " +
                 shape.problem + ".");
       // error-code: none — the code is SHAPE_CODES's, by the kind of refusal
-      return this.refuse(res, 400, SHAPE_CODES[String(shape.problem)],
+      return this.refuse(res, HttpStatus.BAD_REQUEST, SHAPE_CODES[String(shape
+        .problem)],
                          String(shape.sentence));
     }
     // Untyped here: the handler it is handed to is any operation's, and is
@@ -1257,7 +1261,7 @@ class AccountApi {
       const asked = validation.check(req, 'query', op.query);
       if (!asked.ok) {
         log.debug("Leaving AccountApi.run(). Query refused.");
-        return this.refuse(res, 400, 'STS-ACCOUNT-0016',
+        return this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-ACCOUNT-0016',
                            asked.detail || 'The query did not validate.');
       }
       input.query = asked.value;
@@ -1278,7 +1282,8 @@ class AccountApi {
             : Object.keys(req.body).length > 0));
       if ((type || sent) && !/^application\/json\s*(;|$)/i.test(type)) {
         log.debug("Leaving AccountApi.run(). Not JSON.");
-        return this.refuse(res, 415, 'STS-ACCOUNT-0017',
+        return this.refuse(res, HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                           'STS-ACCOUNT-0017',
           'This API takes a JSON request body (Content-Type: ' +
           'application/json).');
       }
@@ -1293,7 +1298,7 @@ class AccountApi {
         const unknown = AccountApi.unknownFields(op.body, parsed);
         if (unknown.length) {
           log.debug("Leaving AccountApi.run(). An unknown field.");
-          return this.refuse(res, 400, 'STS-ACCOUNT-0018',
+          return this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-ACCOUNT-0018',
             'body: ' + unknown.map(function (name) {
               return '"' + name + '"';
             }).join(', ') + (unknown.length === 1 ? ' is not a field'
@@ -1303,7 +1308,7 @@ class AccountApi {
         const checked = validation.checkParsed(parsed, 'body', op.body);
         if (!checked.ok) {
           log.debug("Leaving AccountApi.run(). Body refused.");
-          return this.refuse(res, 400, 'STS-ACCOUNT-0018',
+          return this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-ACCOUNT-0018',
                              checked.detail || 'The body did not validate.');
         }
         input.body = checked.value;
@@ -1326,7 +1331,7 @@ class AccountApi {
       log.error(errorCodes.tag('STS-ACCOUNT-0019') + 'account-api: ' +
                 op.operationId + ' threw: ' + ((e && e.stack) || e));
       if (!res.headersSent) {
-        this.refuse(res, 500, 'STS-ACCOUNT-0019',
+        this.refuse(res, HttpStatus.INTERNAL_SERVER_ERROR, 'STS-ACCOUNT-0019',
                     'That could not be done: the service failed.');
       }
       log.debug("Leaving AccountApi.run(). Threw.");
@@ -1359,7 +1364,7 @@ class AccountApi {
                 ((err && err.message) || err));
       // The registry's refusal, held to the `default` model (#2491).
       res.locals.transactionRefusal = true;
-      this.refuse(res, 503, 'STS-TXN-0014',
+      this.refuse(res, HttpStatus.SERVICE_UNAVAILABLE, 'STS-TXN-0014',
         'The transaction registry could not be reached. Try the same ' +
         'identifier again.', { error: 'transaction_unavailable' });
       log.debug("Leaving AccountApi.redeemIfProtected(). Not loaded.");
@@ -1432,7 +1437,8 @@ class AccountApi {
       Sentence.say('refusals.limits.tooManyActs',
                    { seconds: counted.retryAfterS || 1 });
     res.set('Retry-After', String(counted.retryAfterS || 1));
-    this.refuse(res, 429, 'STS-ACCOUNT-0024', [String(said)],
+    this.refuse(res, HttpStatus.TOO_MANY_REQUESTS, 'STS-ACCOUNT-0024',
+                [String(said)],
                 { messages: Sentence.messagesOf([said]) });
     log.debug("Leaving AccountApi.overWriteBudget(). Refused.");
     return true;

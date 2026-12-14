@@ -39,6 +39,7 @@ delete process.env.CONFIG_FILE;
 const log = require('bunyan').createLogger({
   name: 'admin_ssh_issue_yubiotp_list',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const errorCodes = require('../common/error_codes');
 const sshUserCa = require('../common/ssh_user_ca');
@@ -259,7 +260,7 @@ async function checkApi(t) {
   };
   const ok = await post({ username: 'alice', publicKey: 'ssh-ed25519 AAAA',
                           principals: 'alice, ops', lifetimeS: '600' });
-  t.check(ok.statusCode === 200 && ok.body.username === 'alice' &&
+  t.check(ok.statusCode === HttpStatus.OK && ok.body.username === 'alice' &&
           ok.body.certificate === 'ssh-ed25519-cert AAAA' &&
           ok.body.serialHex === 'c3' && !('pqcCertificate' in ok.body) &&
           seen.issue[0].principals.join('|') === 'alice|ops' &&
@@ -287,12 +288,12 @@ async function checkApi(t) {
     throw new Error('the core threw');
   };
   const threw = await post({ username: 'x', publicKey: 'y' });
-  t.check(threw.statusCode === 500 &&
+  t.check(threw.statusCode === HttpStatus.INTERNAL_SERVER_ERROR &&
           errorCodes.codeOf(threw) === 'STS-SSHCA-0011',
           'B3. a throw is a 500 marked STS-SSHCA-0011');
   const unknown = await drive(acts.handler, { params: { action: 'nope' },
     headers: { 'content-type': 'application/json' }, body: '{}' });
-  t.check(unknown.statusCode === 400 &&
+  t.check(unknown.statusCode === HttpStatus.BAD_REQUEST &&
           /issue-ssh/.test(unknown.body.errors[0]) &&
           /revoke-ssh/.test(unknown.body.errors[0]),
           'B4. the unknown-action sentence names issue-ssh',
@@ -303,7 +304,8 @@ async function checkApi(t) {
   }), 'B5. issue-ssh is its own operation, issueUserSshCertificate');
   const listed = await drive(yubi.handler, { query: { q: '', status:
     'unassigned', page: '1', per: '2' } });
-  t.check(listed.statusCode === 200 && listed.body.tokens.length === 1 &&
+  t.check(listed.statusCode === HttpStatus.OK && listed.body.tokens
+    .length === 1 &&
           listed.body.paging.total === 3 && listed.body.paging.perPage === 2 &&
           listed.body.status === 'unassigned' &&
           seen.list.limit === 2 && seen.list.offset === 0 &&
@@ -312,7 +314,7 @@ async function checkApi(t) {
           'B6. GET .../yubiotp answers the store\'s page with the paging the ' +
           'console reads', JSON.stringify(listed.body));
   const broke = await drive(yubi.handler, { query: { q: 'boom' } });
-  t.check(broke.statusCode === 500 &&
+  t.check(broke.statusCode === HttpStatus.INTERNAL_SERVER_ERROR &&
           errorCodes.codeOf(broke) === 'STS-YUBIOTP-0035',
           'B7. a store that throws is a 500 marked STS-YUBIOTP-0035');
   log.debug("Leaving checkApi().");

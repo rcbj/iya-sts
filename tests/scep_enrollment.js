@@ -54,6 +54,7 @@ const realms = require('../common/realms');
 const ldap = require('../ldap/ldap_server');
 const core = require('../common/cert_enrollment');
 const revocation = require('../common/pki_revocation');
+const HttpStatus = require('../common/http_status');
 require('../scep/scep');
 const cms = require('../scep/scep_cms');
 const ra = require('../scep/scep_ra');
@@ -515,7 +516,8 @@ async function checkConsole(t) {
   t.equal(JSON.stringify(Object.keys(page).sort()),
           JSON.stringify(Object.keys(view).sort()),
           'GET /admin-api/scep answers the view the page is drawn from');
-  t.check(drawn.status === 200 && drawn.html.indexOf(made.challenge) < 0 &&
+  t.check(drawn.status === HttpStatus.OK && drawn.html.indexOf(made
+    .challenge) < 0 &&
           /SCEP/.test(drawn.html),
           'and the page drawn from it carries no challenge');
   const actionsRow = api.ROUTES.filter(function (one) {

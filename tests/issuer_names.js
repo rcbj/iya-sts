@@ -41,6 +41,7 @@ delete process.env.CONFIG_FILE;
 
 const config = require('../common/config');
 const realms = require('../common/realms');
+const HttpStatus = require('../common/http_status');
 require('../common/app');
 const applications = require('../common/applications');
 const dir = require('../ldap/ldap_server');
@@ -143,7 +144,7 @@ function issued(appliesTo, tokenType) {
 // A chainable stand-in for express's response, recording what was sent.
 function fakeRes() {
   log.debug("Entering fakeRes().");
-  const res = { statusCode: 200, headers: {}, body: '', locals: {} };
+  const res = { statusCode: HttpStatus.OK, headers: {}, body: '', locals: {} };
   res.status = function (n) { res.statusCode = n; return res; };
   res.type = function () { return res; };
   res.set = function (k, v) { res.headers[k] = v; return res; };
@@ -289,9 +290,9 @@ function wstrustIssuers(t, expected) {
       const jwt = issued(SP_URL, JWT);
       const first = issued(UNREG_URL);
       const second = issued(UNREG_URL);
-      t.check(s2.status === 200 && s2.issuer === expected &&
-              s11.status === 200 && s11.issuer === expected &&
-              jwt.status === 200 && jwt.iss === expected,
+      t.check(s2.status === HttpStatus.OK && s2.issuer === expected &&
+              s11.status === HttpStatus.OK && s11.issuer === expected &&
+              jwt.status === HttpStatus.OK && jwt.iss === expected,
               'U3. ' + m + ': WS-Trust\'s SAML 2.0 Issuer, SAML 1.1 Issuer ' +
               'and JWT iss are one string, the OAuth issuer (' + expected +
               ')', JSON.stringify([s2, s11, jwt]));
@@ -299,10 +300,12 @@ function wstrustIssuers(t, expected) {
       // Product refuses it — and development, which runs first, has filed
       // an entry for it by then, so product's refusal is of a seen-only one.
       t.check(m === 'development'
-        ? first.status === 200 && first.issuer === expected &&
-          second.status === 200 && second.issuer === expected
-        : first.status === 500 && first.errorCode === 'STS-WSTRUST-0030' &&
-          second.status === 500 && second.errorCode === 'STS-WSTRUST-0030',
+        ? first.status === HttpStatus.OK && first.issuer === expected &&
+          second.status === HttpStatus.OK && second.issuer === expected
+        : first.status === HttpStatus.INTERNAL_SERVER_ERROR && first
+          .errorCode === 'STS-WSTRUST-0030' &&
+          second.status === HttpStatus.INTERNAL_SERVER_ERROR && second
+            .errorCode === 'STS-WSTRUST-0030',
               'U3b. ' + m + ': an AppliesTo nobody registered gets ' +
               (m === 'development'
                 ? 'the same name, before and after seen() files it'
@@ -323,10 +326,10 @@ async function wsfedIssuers(t) {
       const s2 = await wsfedIssued('in-app', wsfed.SAML2_TOKEN_TYPE);
       const s11 = await wsfedIssued('in-app', wsfed.SAML11_TOKEN_TYPE);
       const unreg = await wsfedIssued(UNREG_REALM, wsfed.SAML2_TOKEN_TYPE);
-      t.check(s2.status === 200 && s2.issuer === expected &&
-              s11.status === 200 && s11.issuer === expected &&
+      t.check(s2.status === HttpStatus.OK && s2.issuer === expected &&
+              s11.status === HttpStatus.OK && s11.issuer === expected &&
               s2.signed && s11.signed &&
-              unreg.status === 200 && unreg.issuer === expected &&
+              unreg.status === HttpStatus.OK && unreg.issuer === expected &&
               unreg.signed,
               'U4. ' + m + ': a WS-Federation assertion (SAML 2.0 and 1.1), ' +
               'registered wtrealm or not, carries the issuer, and its ' +
@@ -351,16 +354,17 @@ async function wsfedMetadata(t, prefix) {
       // An entry that merely turned up (the wtrealm the sign-in above
       // filed) is not registered either.
       const seenOnly = await routes.of(UNREG_REALM);
-      t.check(own.status === 200 && own.entityId === expected &&
+      t.check(own.status === HttpStatus.OK && own.entityId === expected &&
               /no-store/.test(own.cache) && bySlug.entityId === expected &&
-              shared.status === 200 && shared.entityId === expected &&
+              shared.status === HttpStatus.OK && shared.entityId === expected &&
               own.roles && shared.roles,
               'U5. ' + m + ': the shared document and /wsfed/metadata/{rp}, ' +
               'by identifier and by slug, name the issuer at the request\'s ' +
               'base (' + expected + '), and each is the WS-Federation view of ' +
               'the realm\'s one entity: its role beside the SAML roles (#524)',
               JSON.stringify([own, bySlug, shared]));
-      t.check(unreg.status === 404 && seenOnly.status === 404 &&
+      t.check(unreg.status === HttpStatus.NOT_FOUND && seenOnly
+        .status === HttpStatus.NOT_FOUND &&
               unreg.code === 'STS-WSFED-0019' &&
               /no-store/.test(unreg.cache),
               'U5b. ' + m + ': an unregistered segment is a 404 ' +

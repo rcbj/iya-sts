@@ -55,6 +55,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'saml2_force_authn',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -180,7 +181,8 @@ function childMain() {
         // THE SIGN-IN SCREEN IS A STATIC PAGE SINCE #571: its act goes to
         // `/authn-api`, and its answer names where the browser goes next,
         // as the form's 303 did.
-        const screenAt = r.status >= 300 && r.status < 400 && r.location &&
+        const screenAt = r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST && r.location &&
           /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location) ? String(r.location) : '';
         if (screenAt) {
           screens += 1;
@@ -215,7 +217,8 @@ function childMain() {
                 text: answer.text };
           continue;
         }
-        if (r.status >= 300 && r.status < 400 && r.location) {
+        if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST && r.location) {
           if (/\/saml2\/sso\?rid=/.test(r.location)) {
             returnTo = r.location;
           }
@@ -363,7 +366,7 @@ function childMain() {
     }
     f = await drive(saml11(true), 'skip', 'fa-erin');
     note(f.screens === 1 && f.record && f.record.forceKey === true &&
-         f.final.status === 403 && lastCode('STS-SAML-0117'),
+         f.final.status === HttpStatus.FORBIDDEN && lastCode('STS-SAML-0117'),
          '10. SAML 1.1 authnContextClassRef is one trip, then a page ' +
          '(STS-SAML-0117)',
          JSON.stringify({ screens: f.screens, status: f.final.status,

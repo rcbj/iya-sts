@@ -45,6 +45,7 @@ const attestation = require('../authn/webauthn_attestation');
 
 const log = require('bunyan').createLogger({ name: 'passkey_attestation_signin',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const AAGUID_A = 'ee882879-721c-4913-9775-3dfcce97072a';
@@ -414,7 +415,7 @@ function childMain() {
       const loc = String(a.location || '');
       const goes = a.next === 'redirect' || a.next === 'mfa' ||
         (a.next === 'refused' && !!loc);
-      return { status: goes ? 303 : a.apiStatus,
+      return { status: goes ? HttpStatus.SEE_OTHER : a.apiStatus,
                headers: goes ? { location: loc } : {},
                text: (a.errors || []).length ? a.errors.join(' ')
                                              : String(a.text || ''),
@@ -450,7 +451,7 @@ function childMain() {
         body: { credential: JSON.stringify(key.assert(armed.challenge)) } });
     };
     const redirected = function (r) {
-      return r.status === 302 || r.status === 303;
+      return r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER;
     };
 
     const AAGUID = 'ee882879-721c-4913-9775-3dfcce97072a';
@@ -476,7 +477,7 @@ function childMain() {
     changes.length = 0;
     r = await signIn('pka-alice', alice, true);
     const marked = row().attestationRefused || null;
-    note(r.status === 400 && !redirected(r) &&
+    note(r.status === HttpStatus.BAD_REQUEST && !redirected(r) &&
          /requires a trusted one/.test(r.text) &&
          sessionRefused('pka-alice', 'STS-AUTHN-0316') && !!marked &&
          changes.length === 1 && changes[0].changeType === 'update' &&

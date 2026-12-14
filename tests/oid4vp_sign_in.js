@@ -65,6 +65,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'oid4vp_sign_in',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -335,7 +336,7 @@ function childMain() {
       const j = r.json || {};
       const where = j.location || (j.ok && j.go) || '';
       if (j.ok && where) {
-        return Object.assign({}, r, { status: 303,
+        return Object.assign({}, r, { status: HttpStatus.SEE_OTHER,
           headers: Object.assign({}, r.headers, { location: where }) });
       }
       return r;
@@ -358,7 +359,7 @@ function childMain() {
       await request(port, 'GET', p + '/authn/wallet?' + q, { browser: who });
       const opened = await request(port, 'GET', p + '/authn-api/wallet?' + q,
                                    { browser: who });
-      if (opened.status !== 200) {
+      if (opened.status !== HttpStatus.OK) {
         return { opened: opened, started: opened };
       }
       who.csrf = opened.json.csrf;
@@ -373,7 +374,7 @@ function childMain() {
       const p = prefix || '';
       const begun = await startOnly(who, authnId, p);
       const started = begun.started;
-      if (started.status !== 303) {
+      if (started.status !== HttpStatus.SEE_OTHER) {
         return { started: started };
       }
       const waitPath = started.headers.location;
@@ -496,7 +497,7 @@ function childMain() {
          JSON.stringify(view.wallet));
     let closedWho = browser();
     r = (await startOnly(closedWho, authnId)).started;
-    note(r.status === 403 && r.code === 'STS-VC-0052' &&
+    note(r.status === HttpStatus.FORBIDDEN && r.code === 'STS-VC-0052' &&
          !closedWho.cookies.sts_wallet_binding &&
          r.json && r.json.next === 'refused' &&
          r.json.view && r.json.view.wallet === 'refused',
@@ -513,12 +514,12 @@ function childMain() {
          '1d. a request demanding two factors IS offered the wallet since ' +
          '#38\'s follow-ups, and is told a second factor follows');
     r = (await startOnly(browser(), mfaId)).started;
-    note(r.status === 303,
+    note(r.status === HttpStatus.SEE_OTHER,
          '1e. and the door takes it: the second factor comes after the ' +
          'presentation (tests/oid4vp_wallet_mfa.js drives it)',
          r.status + ' ' + r.code);
     r = (await startOnly(browser(), 'nothing-pending')).started;
-    note(r.status === 400 && r.code === 'STS-VC-0053',
+    note(r.status === HttpStatus.BAD_REQUEST && r.code === 'STS-VC-0053',
          '1f. a door with no pending authentication refuses, STS-VC-0053',
          r.status + ' ' + r.code);
 
@@ -542,7 +543,7 @@ function childMain() {
     const browser1 = browser();
     let s = await start(browser1, authnId);
     aud = String((s.requestObject || {}).client_id || '');
-    note(s.started.status === 303 &&
+    note(s.started.status === HttpStatus.SEE_OTHER &&
          !!browser1.cookies.sts_wallet_binding,
          '2d. starting sets the binding cookie and sends the browser to the ' +
          'wait page', s.started.status);
@@ -558,14 +559,14 @@ function childMain() {
     const waitShell = await request(port, 'GET', s.waitPath,
                                     { browser: browser1 });
     const scripts = waitShell.text.match(/<script[^>]*>/g) || [];
-    note(waitShell.status === 200 && scripts.length === 2 &&
+    note(waitShell.status === HttpStatus.OK && scripts.length === 2 &&
          /<script src="\/web\/browser-check\.js"/.test(scripts[0]) &&
          /<script src="\/authn\/signin\.js"/.test(scripts[1]) &&
          !/<meta http-equiv="refresh"/.test(waitShell.text),
          '2f. the wait page is the sign-in surface\'s shell: the browser ' +
          'check, then ONE script, /authn/signin.js, and no <meta> refresh',
          JSON.stringify(scripts));
-    note(s.waiting.status === 200 && s.view.wallet === 'wait' &&
+    note(s.waiting.status === HttpStatus.OK && s.view.wallet === 'wait' &&
          s.view.dcRequest &&
          s.view.dcRequest.protocol === 'openid4vp-v1-signed' &&
          !!s.walletUrl && s.view.kind === 'wallet' &&
@@ -585,13 +586,14 @@ function childMain() {
          '2h. its CSP relaxes script-src to \'self\' and nothing else, and ' +
          'keeps frame-ancestors and base-uri', waitCsp);
     const scriptRes = await request(port, 'GET', '/authn/wallet.js');
-    note(scriptRes.status === 404,
+    note(scriptRes.status === HttpStatus.NOT_FOUND,
          '2h-ii. and /authn/wallet.js is not served: the Digital ' +
          'Credentials API call is the sign-in surface\'s runtime\'s (#574)',
          scriptRes.status);
     const otherView = await request(port, 'GET', '/authn-api/wallet/' +
       encodeURIComponent(s.state), { browser: browser() });
-    note(otherView.status === 403 && otherView.code === 'STS-VC-0055' &&
+    note(otherView.status === HttpStatus.FORBIDDEN && otherView
+      .code === 'STS-VC-0055' &&
          !(otherView.json && otherView.json.csrf),
          '2h-iii. and the view is answered to the browser that started ' +
          'the sign-in only, STS-VC-0055', otherView.status + ' ' +
@@ -655,7 +657,7 @@ function childMain() {
       config.setOverride('global.mode', 'product');
     });
     const inProduct = await start(browser(), pendingSignIn());
-    note(inProduct.waiting.status === 200 && inProduct.view.qr === '',
+    note(inProduct.waiting.status === HttpStatus.OK && inProduct.view.qr === '',
          '2j. in product mode it is off too — the default is the same in ' +
          'both modes, and no mode predicate decides it');
     await realms.run(DEFAULT, function () {
@@ -663,7 +665,7 @@ function childMain() {
       config.setOverride('oid4vp.signInCrossDevice', 'true');
     });
     const withQr = await start(browser(), pendingSignIn());
-    note(withQr.waiting.status === 200 &&
+    note(withQr.waiting.status === HttpStatus.OK &&
          /^openid4vp:\/\/\?/.test(withQr.view.qr) &&
          /request_uri=/.test(withQr.view.qr),
          '2j-ii. oid4vp.signInCrossDevice on puts the QR code\'s text in ' +
@@ -671,7 +673,7 @@ function childMain() {
          withQr.view.qr.slice(0, 40));
     const qrShell = await request(port, 'GET', withQr.waitPath + '&qr=1',
                                   { browser: withQr.who });
-    note(qrShell.status === 200 &&
+    note(qrShell.status === HttpStatus.OK &&
          /<script src="\/authn\/signin\.js"/.test(qrShell.text) &&
          !/<meta http-equiv="refresh"/.test(qrShell.text) &&
          withQr.view.pollSeconds > 0,
@@ -687,7 +689,7 @@ function childMain() {
     r = await respond(clear, present(alice.credential, aliceKey,
                                      clear.requestObject.nonce, aud),
                       '', true);
-    note(r.status === 400 && r.code === 'STS-VC-0096',
+    note(r.status === HttpStatus.BAD_REQUEST && r.code === 'STS-VC-0096',
          '2k. an answer in the clear to a sign-in that asked for ' +
          'direct_post.jwt is refused, STS-VC-0096 (HAIP section 5.1)',
          r.status + ' ' + r.code);
@@ -721,14 +723,14 @@ function childMain() {
     r = await respond(haip, present(alice.credential, aliceKey,
                                     haip.requestObject.nonce,
                                     haip.requestObject.client_id));
-    note(r.status === 200 && /response_code=/.test(
+    note(r.status === HttpStatus.OK && /response_code=/.test(
            (r.json && r.json.redirect_uri) || ''),
          '2k-iv. which takes the answer in the clear', r.status + ' ' +
          r.text.slice(0, 120));
     // Collected, so no answered sign-in is left waiting for section 3's
     // inventory to find.
     r = await collect(haip.who, haip, r.json && r.json.redirect_uri);
-    note(r.status === 303 && !!signedInSession(haip.who),
+    note(r.status === HttpStatus.SEE_OTHER && !!signedInSession(haip.who),
          '2k-v. and the browser that started it is signed in',
          r.status + ' ' + r.code + ' ' + (r.headers || {}).location);
     await realms.run(DEFAULT, function () {
@@ -745,32 +747,36 @@ function childMain() {
     const browser2 = browser();
     await start(browser2, pendingSignIn());
     r = await collect(browser2, s);
-    note(r.status === 403 && r.code === 'STS-VC-0055' && !sessionCookie(r),
+    note(r.status === HttpStatus.FORBIDDEN && r.code === 'STS-VC-0055' &&
+         !sessionCookie(r),
          '4a. another browser asking about the sign-in is refused, ' +
          'STS-VC-0055', r.status + ' ' + r.code);
     r = await respond(s, present(alice.credential, aliceKey,
                                  ro.nonce, aud));
     const redirect = r.json && r.json.redirect_uri;
-    note(r.status === 200 && /\/authn\/wallet\/wait\?/.test(redirect || '') &&
+    note(r.status === HttpStatus.OK && /\/authn\/wallet\/wait\?/.test(redirect || '') &&
          /response_code=/.test(redirect || ''),
          '3a. the wallet\'s presentation is accepted and it is sent back to ' +
          'the wait page with a response_code', r.status + ' ' + r.text);
     r = await respond(s, present(alice.credential, aliceKey,
                                  ro.nonce, aud));
-    note(r.status === 400 && r.code === 'STS-VC-0057',
+    note(r.status === HttpStatus.BAD_REQUEST && r.code === 'STS-VC-0057',
          '4b. a second response to a sign-in is refused, STS-VC-0057',
          r.status + ' ' + r.code);
     r = await collect(browser2, s, redirect);
-    note(r.status === 403 && r.code === 'STS-VC-0055' && !sessionCookie(r),
+    note(r.status === HttpStatus.FORBIDDEN && r.code === 'STS-VC-0055' &&
+         !sessionCookie(r),
          '4c. the response_code does not let another browser finish it',
          r.status + ' ' + r.code);
     r = await collect(browser1, s, redirect, 'wrong');
-    note(r.status === 403 && r.code === 'STS-VC-0065' && !sessionCookie(r),
+    note(r.status === HttpStatus.FORBIDDEN && r.code === 'STS-VC-0065' &&
+         !sessionCookie(r),
          '4d. a wrong response_code is refused, STS-VC-0065',
          r.status + ' ' + r.code);
     const wallets = /\/authn\/wallet\/wait\?/.test(redirect || '');
     r = await collect(browser1, s, redirect);
-    note(wallets && r.status === 303 && r.headers.location === '/wsi/after' &&
+    note(wallets && r.status === HttpStatus.SEE_OTHER && r.headers
+      .location === '/wsi/after' &&
          sessionCookie(r),
          '3b. the browser that started it is signed in and sent back to the ' +
          'request that was waiting', r.status + ' ' + r.headers.location);
@@ -799,7 +805,8 @@ function childMain() {
     // session's (a fresh view answers it).
     await startOnly(browser1, pendingSignIn());
     r = await collect(browser1, s, redirect);
-    note(r.status === 400 && r.code === 'STS-VC-0062' && !sessionCookie(r),
+    note(r.status === HttpStatus.BAD_REQUEST && r.code === 'STS-VC-0062' &&
+         !sessionCookie(r),
          '4e. the sign-in is finished once, STS-VC-0062',
          r.status + ' ' + r.code);
 
@@ -831,7 +838,8 @@ function childMain() {
       }));
     });
     r = await collect(outBrowser, withdrawn);
-    note(r.status === 403 && r.code === 'STS-VC-0070' && !sessionCookie(r),
+    note(r.status === HttpStatus.FORBIDDEN && r.code === 'STS-VC-0070' &&
+         !sessionCookie(r),
          '3h. ending it withdraws the sign-in: the browser is told so and ' +
          'nobody is signed in, STS-VC-0070', r.status + ' ' + r.code + ' ' +
          JSON.stringify(ended && ended.done));
@@ -846,10 +854,10 @@ function childMain() {
     });
     r = await respond(late, present(alice.credential, aliceKey,
                                     late.requestObject.nonce, aud));
-    note(r.status === 400,
+    note(r.status === HttpStatus.BAD_REQUEST,
          '4f. a wallet answering an expired sign-in is refused', r.status);
     r = await collect(browser1, late);
-    note(r.status === 400 && r.code === 'STS-VC-0056',
+    note(r.status === HttpStatus.BAD_REQUEST && r.code === 'STS-VC-0056',
          '4g. and the wait page\'s poll says it has expired, STS-VC-0056',
          r.status + ' ' + r.code);
 
@@ -883,7 +891,7 @@ function childMain() {
     const bobAfter = await realms.run(DEFAULT, function () {
       return bobSession ? authn.sessionById(bobSession.id) : null;
     });
-    note(r.status === 303 && aliceThere &&
+    note(r.status === HttpStatus.SEE_OTHER && aliceThere &&
          aliceThere.user.username === 'wsi-alice' &&
          bobSession && aliceThere.id !== bobSession.id && !bobAfter,
          '5b. the wallet sign-in replaced wsi-bob\'s session with a new one ' +
@@ -907,7 +915,7 @@ function childMain() {
       const page = await collect(b, one);
       note(verified === expectVerified &&
            answered.status === (expectVerified ? 200 : 400) &&
-           page.status === 403 && page.code === code &&
+           page.status === HttpStatus.FORBIDDEN && page.code === code &&
            !sessionCookie(page) && !signedInSession(b) &&
            page.json && page.json.next === 'refused' &&
            page.json.view && page.json.view.verdict ===
@@ -1066,7 +1074,7 @@ function childMain() {
       await respond(daveOne, present(dave.credential, daveKey,
                                      daveOne.requestObject.nonce, aud));
       r = await collect(daveBrowser, daveOne);
-      note(r.status === 403 && r.code === 'STS-VC-0064' &&
+      note(r.status === HttpStatus.FORBIDDEN && r.code === 'STS-VC-0064' &&
            !sessionCookie(r),
            '6k. a person the issuance policy refuses verifies and is not ' +
            'signed in, STS-VC-0064', r.status + ' ' + r.code + ' ' +
@@ -1129,7 +1137,8 @@ function childMain() {
           authn.endSessionById(session.id, 'the test, tidying up');
         });
       }
-      return { ok: page.status === 303, code: page.code, page: page,
+      return { ok: page.status === HttpStatus.SEE_OTHER, code: page.code, page:
+        page,
                session: session, who: who, wallet: wallet };
     }
 
@@ -1206,7 +1215,7 @@ function childMain() {
     const globalWallet = afterGlobal.wallet || {};
     const globalSaid = String((globalWallet.json || {}).error_description ||
                               '');
-    note(globalWallet.status === 400 &&
+    note(globalWallet.status === HttpStatus.BAD_REQUEST &&
          (globalWallet.json || {}).error === 'invalid_request' &&
          /Token Status List index \d+ is INVALID — why: a global sign-out/
            .test(globalSaid) &&
@@ -1327,7 +1336,7 @@ function childMain() {
                                               jar: globalIn.who.cookies,
                                               fields: {} });
     const afterPost = await signInWith(gCred.credential, g1);
-    note(posted.status < 400 && afterPost.ok,
+    note(posted.status < HttpStatus.BAD_REQUEST && afterPost.ok,
          '8m. the logout screen\'s global logout leaves the credential ' +
          'able to sign in', posted.status + ' ' + afterPost.code);
     const postedRow = await realms.run(DEFAULT, function () {
@@ -1400,7 +1409,7 @@ function childMain() {
     await realms.run(DEFAULT, function () {
       config.clearOverride('oid4vp.claims');
     });
-    note(barRo && r.status === 200 && r.json &&
+    note(barRo && r.status === HttpStatus.OK && r.json &&
          r.json.redirect_uri === BAR_DONE && !sessionCookie(r) &&
          !signedInSession(barBrowser),
          '7a. a presentation to a verification an administrator started ' +
@@ -1432,7 +1441,7 @@ function childMain() {
     const declined = quiet.ok ? await request(port, 'POST',
       '/oid4vp/response', { form: { state: quiet.record.state,
                                     error: 'access_denied' } }) : null;
-    note(declined && declined.status === 200 && declined.json &&
+    note(declined && declined.status === HttpStatus.OK && declined.json &&
          Object.keys(declined.json).length === 0,
          '7c. a verification started with no completion page is answered ' +
          'with no redirect_uri', declined && (declined.status + ' ' +

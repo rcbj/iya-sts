@@ -67,6 +67,7 @@ const path = require("path");
 const zlib = require("zlib");
 const K = require("./oauth_wire_kit.js").kit("sts_saml_model_wire");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const wireRandom = require("./wire_random.js");
@@ -545,7 +546,7 @@ async function agree(realm, start) {
   log.debug("Entering agree().");
   const s = await signIn(realm, "agree");
   const r = await s.b.go(start);
-  if ((r.status === 302 || r.status === 303) &&
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
       /\/oauth2\/consent/.test(r.location)) {
     await K.consent(s.b, new URL(r.location, K.base).toString());
   }

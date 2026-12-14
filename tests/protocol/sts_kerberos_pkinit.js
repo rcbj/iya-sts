@@ -80,6 +80,7 @@ const ownPassword = require("./own_password");
 const wire = require("./krb5_wire.js");
 const est = require("./est_client.js");
 const { declineToRun } = require("./expectation.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -177,7 +178,7 @@ async function apiCall(method, pathName, body) {
 async function apiOk(pathName, body, what) {
   log.debug("Entering apiOk(). " + pathName);
   const r = await apiCall("POST", pathName, body);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
             "POST /admin-api" + pathName + " should have " + what + "; it " +
             "answered " + r.status + " " + String(r.raw).slice(0, 300));
   log.debug("Leaving apiOk().");
@@ -230,7 +231,8 @@ async function theStatusSaysSo() {
   const pkinit = r.body && r.body.status && r.body.status.pkinit;
   check("GET /admin-api/kerberos carries status.pkinit: PKINIT on, " +
         "anonymous PKINIT on, the freshness token required", function () {
-          assert.strictEqual(r.status, 200, String(r.raw).slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.OK, String(r.raw).slice(0,
+            300));
           assert.ok(pkinit, "no status.pkinit: " +
                     JSON.stringify(r.body && r.body.status).slice(0, 400));
           assert.strictEqual(pkinit.pkinit, true, JSON.stringify(pkinit));
@@ -336,7 +338,7 @@ async function theChain(dir) {
   let chain = [];
   check("EST /cacerts answers the issuing chain: the EST Issuing CA, the " +
         "realm Intermediate and the self-signed service Root", function () {
-          assert.strictEqual(ca.status, 200,
+          assert.strictEqual(ca.status, HttpStatus.OK,
                              Buffer.from(ca.body || "").toString().slice(0,
                                                                          300));
           chain = est.parseCertsOnly(est.base64Body(ca.body)).certificates;
@@ -369,7 +371,7 @@ async function enrol(dir, who, chain) {
   check(who + " enrols a SMART-CARD LOGON certificate over EST with their " +
         "own password: issued by the EST Issuing CA, naming them, with " +
         "id-ms-kp-sc-logon, over the key made here", function () {
-          assert.strictEqual(r.status, 200, "simpleenroll answered " +
+          assert.strictEqual(r.status, HttpStatus.OK, "simpleenroll answered " +
                              r.status + " " + Buffer.from(r.body || "")
                                .toString().slice(0, 300));
           pem = est.parseCertsOnly(est.base64Body(r.body)).certificates[0];

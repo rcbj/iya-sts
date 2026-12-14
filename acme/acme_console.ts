@@ -42,6 +42,7 @@
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 const { log } = helpers;
 import config = require('../common/config');
 import errorCodes = require('../common/error_codes');
@@ -598,7 +599,7 @@ class AcmeConsole {
       }
       const directory = ctx.req ? this.endpointsOf(ctx.req).directory : '';
       monitor.record(FAMILY, { operation: 'create-eab', outcome: 'credential',
-                               status: 200, principal: actor,
+                               status: HttpStatus.OK, principal: actor,
                                target: core.entryUri(created.target) });
       result = {
         ok: true,
@@ -672,7 +673,7 @@ class AcmeConsole {
         return this.handedOn(done, 'STS-ACME-0065');
       }
       monitor.record(FAMILY, { operation: 'revoke-certificate',
-                               outcome: 'revoked', status: 200,
+                               outcome: 'revoked', status: HttpStatus.OK,
                                principal: actor,
                                target: core.entryUri(done.entry),
                                serialHex: done.serialHex });

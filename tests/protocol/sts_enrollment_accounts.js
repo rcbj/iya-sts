@@ -29,6 +29,7 @@ const nodeCrypto = require("crypto");
 const C = require("./acme_client.js");
 const est = require("./est_client.js");
 const K = require("./oauth_wire_kit.js").kit("sts_enrollment_accounts");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const FLOOR = 3;
@@ -56,7 +57,7 @@ async function account(realm, client, who) {
   const key = C.generateAccountKey("ES256");
   const made = await client.newAccount(key, { kid: eab.kid,
     hmacKey: eab.hmacKey });
-  assert.strictEqual(made.status, 201, made.text);
+  assert.strictEqual(made.status, HttpStatus.CREATED, made.text);
   log.debug("Leaving account().");
   return { key: key, kid: made.location };
 }
@@ -81,12 +82,12 @@ async function test() {
   const order = await client.newOrder(a.key, a.kid,
     [{ type: "permanent-identifier", value: alice }],
     { profile: "tls-client" });
-  assert.strictEqual(order.status, 201, order.text);
+  assert.strictEqual(order.status, HttpStatus.CREATED, order.text);
   const csr = await C.buildCsr({ keyAlg: "ec-p256", cn: alice, sans: [
     { kind: "uri", value: "urn:sts:person:" + alice }] });
   const done = await client.finalize(a.key, a.kid, order.body.finalize,
                                      csr.der);
-  assert.strictEqual(done.status, 200, done.text);
+  assert.strictEqual(done.status, HttpStatus.OK, done.text);
   const got = await client.postAsGet(done.body.certificate, a.key, a.kid);
   const leafDer = C.pemToDer(C.splitPemChain(got.text)[0]);
   const byBob = await K.coded(realm, "STS-ACME-0063", function () {
@@ -98,7 +99,8 @@ async function test() {
   check("A1. another person's account revoking it is refused " +
         "unauthorized, recorded STS-ACME-0063 (ACME's own code; the core's " +
         "STS-ENROLL-0071 is not what reaches the audit log)", function () {
-    assert.strictEqual(byBob.answer.status, 403, byBob.answer.text);
+    assert.strictEqual(byBob.answer.status, HttpStatus.FORBIDDEN, byBob.answer
+      .text);
     assert.strictEqual(byBob.answer.body.type,
                        "urn:ietf:params:acme:error:unauthorized");
     assert.ok(byBob.rose >= 1, "rows: " + byBob.rose + "; newest " + seen);
@@ -106,7 +108,7 @@ async function test() {
   });
   const byAlice = await client.revoke(a.key, a.kid, leafDer, 1);
   check("A2. its own account then revokes it", function () {
-    assert.strictEqual(byAlice.status, 200, byAlice.text);
+    assert.strictEqual(byAlice.status, HttpStatus.OK, byAlice.text);
   });
 
   log.info("=== B. a key this CA cannot certify ===");
@@ -122,7 +124,7 @@ async function test() {
   });
   check("B. an X25519 key in a request is refused (STS-ENROLL-0031)",
         function () {
-    assert.ok(r.answer.status >= 400, r.answer.status + " " +
+    assert.ok(r.answer.status >= HttpStatus.BAD_REQUEST, r.answer.status + " " +
               String(r.answer.body).slice(0, 200));
     assert.ok(r.rose >= 1, "rows: " + r.rose + " (" + r.answer.status +
               " " + String(r.answer.body).slice(0, 200) + ")");

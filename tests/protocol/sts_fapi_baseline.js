@@ -59,6 +59,7 @@ const names = require("./random_username.js");
 const facts = require("./service_facts.js");
 const portalSignin = require("./portal_signin.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -141,7 +142,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -248,7 +249,7 @@ function pkce() {
 // Where a redirect to REDIRECT put its parameters, or null.
 function atClient(r) {
   log.debug("Entering atClient().");
-  if (!(r.status === 302 || r.status === 303) ||
+  if (!(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) ||
       !urls.isAt(r.location, REDIRECT)) {
     log.debug("Leaving atClient(). Not at the client.");
     return null;
@@ -276,7 +277,7 @@ async function follow(b, first, who, onConsent) {
   log.debug("Entering follow().");
   let r = first;
   for (let i = 0; i < 12; i++) {
-    if (!(r.status === 302 || r.status === 303)) {
+    if (!(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER)) {
       break;
     }
     const where = absolute(r.location);
@@ -426,7 +427,7 @@ async function unitsOverTheWire(f) {
     f.metadata, { redirect_uris: ["http://127.0.0.1:9000/cb"] }));
   check("i/B. an http redirect URI is refused at a loopback address too " +
         "(item 20)", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
   });
 
   // B. Without openid a request needs state and no nonce: it reaches the
@@ -441,7 +442,8 @@ async function unitsOverTheWire(f) {
   r = await bob.go("GET", R + "/oauth2/authorize?" + form(plain));
   check("i/B. a request without openid and without a nonce, with state, " +
         "is taken to the sign-in screen (5.2.2.3)", function () {
-    assert.ok(r.status === 302 || r.status === 303, r.status + " " +
+    assert.ok(r.status === HttpStatus.FOUND || r
+      .status === HttpStatus.SEE_OTHER, r.status + " " +
               r.location);
     assert.ok(!atClient(r) || !atClient(r).get("error"), r.location);
     assert.ok(/\/authn\/login/.test(r.location), r.location);
@@ -482,7 +484,7 @@ async function unitsOverTheWire(f) {
                              { grant_type: "client_credentials" })) });
   check("i/F. a DPoP-bound client_credentials token lives longer than 600 s",
         function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     assert.strictEqual(r.body.token_type, "DPoP", r.raw.slice(0, 300));
     assert.ok(r.body.expires_in > 600, "expires_in " + r.body.expires_in);
   });
@@ -512,7 +514,7 @@ async function unitsOverTheWire(f) {
   r = await send(base + R + "/follows/oauth2/fapi");
   check("i/A. a named server with no value of its own follows its realm's " +
         "profile", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
     assert.strictEqual(r.body.enabled, true, r.raw.slice(0, 300));
     assert.strictEqual(r.body.profile, "1-baseline", r.raw.slice(0, 300));
   });
@@ -549,7 +551,7 @@ async function unitsOverTheWire(f) {
   const c795 = await codeCount("STS-ADMIN-0795", 0, plainRealm);
   check("i/I. a value that is not a profile is refused STS-ADMIN-0795",
         function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
     assert.ok(c795 >= 1, String(c795));
   });
   log.debug("Leaving unitsOverTheWire().");
@@ -591,7 +593,7 @@ async function test() {
   let r = await send(base + R + "/oauth2/fapi");
   check("GET /oauth2/fapi reports FAPI 1.0 Baseline in force, row by row",
         function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
     assert.strictEqual(r.body.profile, "1-baseline");
     assert.strictEqual(r.body.enabled, true);
     const ids = r.body.requirements.map(function (row) {
@@ -635,13 +637,13 @@ async function test() {
                          token_endpoint_auth_signing_alg: undefined }));
   check("a client_secret_basic registration is refused (item 4)",
         function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
     assert.strictEqual(r.body.error, "invalid_client_metadata");
   });
   r = await postJson(base + R + "/oauth2/register", Object.assign({},
     metadata, { redirect_uris: ["http://rp.fapi.example.test/cb"] }));
   check("an http redirect URI is refused (item 20)", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
     assert.ok(/invalid_redirect_uri|invalid_client_metadata/
       .test(r.body.error), r.raw.slice(0, 300));
   });
@@ -651,13 +653,13 @@ async function test() {
     metadata, { token_endpoint_auth_signing_alg: "RS256",
                 jwks: { keys: [small] } }));
   check("a 1024-bit RSA key is refused (item 5)", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
     assert.strictEqual(r.body.error, "invalid_client_metadata");
   });
   r = await postJson(base + R + "/oauth2/register", metadata);
   check("a private_key_jwt client with a P-256 key is registered",
         function () {
-    assert.strictEqual(r.status, 201, r.raw.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.raw.slice(0, 400));
   });
   const client = r.body;
   const clientAuth = function () {
@@ -691,7 +693,7 @@ async function test() {
     const back = atClient(answer);
     check(what, function () {
       assert.ok((back && back.get("error") === "invalid_request") ||
-                answer.status === 400,
+                answer.status === HttpStatus.BAD_REQUEST,
                 answer.status + " " + answer.location + " " +
                 answer.text.slice(0, 200));
     });
@@ -711,7 +713,8 @@ async function test() {
     good, { redirect_uri: "" })));
   check("no redirect_uri is a 400 on this server, never a redirect " +
         "(item 9)", function () {
-    assert.strictEqual(r.status, 400, r.status + " " + r.location);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.status + " " + r
+      .location);
   });
 
   log.info("=== e. consent ===");
@@ -741,7 +744,7 @@ async function test() {
   check("the code is redeemed by private_key_jwt; the unbound access token " +
         "lives 600 s at most (item 21) and the scope is returned (item 15)",
         function () {
-    assert.strictEqual(t.status, 200, t.raw.slice(0, 400));
+    assert.strictEqual(t.status, HttpStatus.OK, t.raw.slice(0, 400));
     assert.ok(t.body.expires_in <= 600, "expires_in " + t.body.expires_in);
     const at = decode(t.body.access_token).claims;
     assert.ok(at.exp - at.iat <= 600, "exp - iat = " + (at.exp - at.iat));
@@ -751,7 +754,7 @@ async function test() {
   t = await token({ grant_type: "authorization_code", code: code,
                     redirect_uri: REDIRECT, code_verifier: p.verifier });
   check("the same code again is refused (item 13)", function () {
-    assert.strictEqual(t.status, 400, t.raw.slice(0, 300));
+    assert.strictEqual(t.status, HttpStatus.BAD_REQUEST, t.raw.slice(0, 300));
     assert.strictEqual(t.body.error, "invalid_grant");
   });
 
@@ -773,7 +776,8 @@ async function test() {
   // FAPI narrowed is enforced), 401 where FAPI's own check does.
   check("a client authenticating with client_secret_basic is refused " +
         "invalid_client (item 4)", function () {
-    assert.ok(t.status === 400 || t.status === 401, t.raw.slice(0, 300));
+    assert.ok(t.status === HttpStatus.BAD_REQUEST || t
+      .status === HttpStatus.UNAUTHORIZED, t.raw.slice(0, 300));
     assert.strictEqual(t.body.error, "invalid_client");
   });
   t = await send(base + R + "/oauth2/token", { method: "POST",
@@ -784,13 +788,13 @@ async function test() {
   check("a request naming two clients — a Basic header for one, an " +
         "assertion for another — is refused invalid_client (item 19)",
         function () {
-    assert.strictEqual(t.status, 401, t.raw.slice(0, 300));
+    assert.strictEqual(t.status, HttpStatus.UNAUTHORIZED, t.raw.slice(0, 300));
     assert.strictEqual(t.body.error, "invalid_client");
   });
   t = await token({ grant_type: "client_credentials" });
   check("while the private_key_jwt client's client_credentials token is " +
         "issued, for 600 s at most", function () {
-    assert.strictEqual(t.status, 200, t.raw.slice(0, 300));
+    assert.strictEqual(t.status, HttpStatus.OK, t.raw.slice(0, 300));
     assert.ok(t.body.expires_in <= 600, "expires_in " + t.body.expires_in);
   });
 
@@ -802,13 +806,13 @@ async function test() {
            "opted it out of the realm's profile");
   r = await send(base + R + "/open/oauth2/fapi");
   check("a named server with fapi=off reports no profile", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
     assert.strictEqual(r.body.enabled, false, r.raw.slice(0, 300));
   });
   r = await send(base + R + "/.well-known/oauth-authorization-server/open");
   check("and advertises the secret methods FAPI would take away",
         function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
     assert.ok(r.body.token_endpoint_auth_methods_supported
       .indexOf("client_secret_basic") >= 0,
       JSON.stringify(r.body.token_endpoint_auth_methods_supported));
@@ -816,7 +820,8 @@ async function test() {
   r = await postJson(realmApi + "/authorization-servers/set",
                      { id: "open", member: "fapi", value: "2" });
   check("a value that is not a profile or off is refused", function () {
-    assert.ok(r.status >= 400 || (r.body && r.body.ok === false),
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST || (r.body && r.body
+      .ok === false),
               r.status + " " + r.raw.slice(0, 200));
   });
 
@@ -825,7 +830,7 @@ async function test() {
   check("the portal signs its person in under FAPI, as its static runtime " +
         "does — and its account API answers them", function () {
     assert.strictEqual(signedIn.problem, "", signedIn.problem.slice(0, 600));
-    assert.ok(signedIn.me && signedIn.me.status === 200 &&
+    assert.ok(signedIn.me && signedIn.me.status === HttpStatus.OK &&
               signedIn.me.json.user.username === ALICE,
               signedIn.me ? signedIn.me.text.slice(0, 300) : "no answer");
   });

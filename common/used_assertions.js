@@ -136,6 +136,7 @@ const realms = require('./realms');
 const errorCodes = require('./error_codes');
 // A LEAF: the history, described to `/admin/caches` (#74).
 const cacheRegistry = require('./cache_registry');
+const HttpStatus = require('./http_status');
 
 // Registered with `config.js` like `persistence.js`'s own, so the level
 // follows `global.logLevel` rather than being read once here.
@@ -974,7 +975,8 @@ function bindToResponse(request, handle, keepBelow) {
   const onFinish = function () {
     if (!settled) {
       settled = true;
-      settle(handle, res.statusCode >= 200 && res.statusCode < keepBelow);
+      settle(handle, res.statusCode >= HttpStatus.OK && res
+        .statusCode < keepBelow);
     }
   };
   const onClose = function () {

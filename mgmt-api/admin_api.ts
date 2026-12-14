@@ -162,6 +162,7 @@ import createClaims = require('../ldap/directory_create_claims');
 // The username an LDIF import names, which it claims as a create does.
 import personLdif = require('../ldap/person_ldif');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 const { log, parseBody, baseUrlOf, STS } = helpers;
 // BOTH ARE LIBRARIES (rule 3): they register no route, so requiring them here
 // cannot move one or join a cycle. `crypto.js` is THE one place this service
@@ -1701,7 +1702,8 @@ class AdminApi {
       res.setHeader('Retry-After', '5');
       // STS-LDAP-0130, STS-LDAP-0131, STS-LDAP-0139, STS-LDAP-0175.
       errorCodes.mark(res, code);
-      this.sendJson(res, 503, { error: 'temporarily_unavailable',
+      this.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE, { error:
+                    'temporarily_unavailable',
         error_description: 'The directory could not be read; try again ' +
           'shortly.' });
       log.debug("Leaving AdminApi.answerDirectoryFailure(). Unavailable.");
@@ -1711,7 +1713,8 @@ class AdminApi {
               ' could not be drawn: ' + ((e && e.stack) || e));
     // The rejection's own code, or `fallback` (STS-LDAP-0176).
     errorCodes.mark(res, code || fallback);
-    this.sendJson(res, 500, { error: 'server_error',
+    this.sendJson(res, HttpStatus.INTERNAL_SERVER_ERROR, { error:
+                  'server_error',
       error_description: require('../common/mode').hidesFailureDetail()
         ? 'The request could not be completed.'
         : String((e && e.message) || e) });
@@ -1767,7 +1770,8 @@ class AdminApi {
     // A 500 is by definition something nobody planned to say, so product mode
     // says nothing of it to the caller (ASVS 5.0.0 16.5.1). The sites that send
     // one log it.
-    if (status === 500 && body && typeof body === 'object' &&
+    if (status === HttpStatus.INTERNAL_SERVER_ERROR && body &&
+        typeof body === 'object' &&
         require('../common/mode').hidesFailureDetail()) {
       const generic = 'The request could not be completed.';
       body = Object.assign({}, body,
@@ -1779,7 +1783,7 @@ class AdminApi {
     // the member is added to a successful object answer the way the console's
     // `respond()` adds it to the page's JSON. Every other answer is untouched.
     const rows = res.locals && res.locals.protocolEndpoints;
-    if (rows && status === 200 && body && typeof body === 'object' &&
+    if (rows && status === HttpStatus.OK && body && typeof body === 'object' &&
         !Array.isArray(body)) {
       body = Object.assign({}, body, { protocolEndpoints: rows });
     }
@@ -1788,12 +1792,14 @@ class AdminApi {
     // console twin answers them (`withConsoleRoutes()`).
     // AN OWNER'S READ (#607): the one object, not the register around it.
     const ownerProjection = res.locals && res.locals.ownerProjection;
-    if (typeof ownerProjection === 'function' && status === 200 && body &&
+    if (typeof ownerProjection === 'function' && status === HttpStatus.OK &&
+        body &&
         typeof body === 'object' && !Array.isArray(body)) {
       body = ownerProjection(body);
     }
     const consoleMembers = res.locals && res.locals.consoleMembers;
-    if (consoleMembers && status === 200 && body && typeof body === 'object' &&
+    if (consoleMembers && status === HttpStatus.OK && body &&
+        typeof body === 'object' &&
         !Array.isArray(body)) {
       body = Object.assign({}, body);
       consoleMembers.forEach(function (name) {
@@ -1805,7 +1811,8 @@ class AdminApi {
     // console sends the locale it negotiated — and never in an OpenAPI
     // document, which stays English (rcbj's answers 1 and 2). A caller that
     // names no language reads exactly what it read before.
-    if (status >= 200 && status < 300 && this.translatesAnswer(res.req)) {
+    if (status >= HttpStatus.OK && status < HttpStatus.MULTIPLE_CHOICES && this
+      .translatesAnswer(res.req)) {
       // THE PICTURE WAS DRAWN BEFORE THIS TRANSLATION (#1768). Redraw it
       // from the translated graph when that graph is what the picture
       // reads, so `svg` and `picture.svg` are the console's drawing. An
@@ -1874,7 +1881,7 @@ class AdminApi {
     if (typeof res.vary === 'function') {
       res.vary('Accept-Language');
     }
-    res.status(200).set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).set('Cache-Control', 'no-store')
        .type('image/svg+xml').send(view && view.svg);
     log.debug("Leaving AdminApi.sendPicture().");
   }
@@ -2177,7 +2184,8 @@ class AdminApi {
       errorCodes.mark(res, 'STS-TXN-0014');
       // The registry's refusal, held to the `default` model (#2491).
       res.locals.transactionRefusal = true;
-      this.sendJson(res, 503, { ok: false, error: 'transaction_unavailable',
+      this.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE, { ok: false, error:
+                    'transaction_unavailable',
         errors: ['The transaction registry could not be reached. Try ' +
                  'the same identifier again.'] });
       log.debug("Leaving AdminApi.redeemTransaction(). Not loaded.");
@@ -2344,7 +2352,7 @@ class AdminApi {
     res.set('WWW-Authenticate', scheme +
             ' error="insufficient_user_authentication", max_age=' + limit);
     errorCodes.mark(res, 'STS-API-0145');
-    this.sendJson(res, 401, { ok: false,
+    this.sendJson(res, HttpStatus.UNAUTHORIZED, { ok: false,
       error: 'insufficient_user_authentication',
       errors: ['Sign in again to make this change.'] });
     log.debug("Leaving AdminApi.refuseStaleSignIn().");
@@ -2424,7 +2432,8 @@ class AdminApi {
       authority: security ? 'SECURITY_ADMIN' : 'ADMIN_WRITE' });
     if (result.refused) {
       errorCodes.mark(res, result.code || 'STS-ADMIN-0975');
-      this.sendJson(res, 400, { ok: false, errors: result.errors });
+      this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false, errors: result
+        .errors });
       log.debug("Leaving AdminApi.holdForSecondAdministrator(). Refused.");
       return true;
     }
@@ -2434,7 +2443,7 @@ class AdminApi {
     }
     res.set('Location', BASE + '/approvals?id=' +
             encodeURIComponent(result.request.id));
-    this.sendJson(res, 202, { ok: true, pending: true,
+    this.sendJson(res, HttpStatus.ACCEPTED, { ok: true, pending: true,
       message: row.what + ' is waiting for a second administrator: ' +
                'two-person approval is on in this realm. Another ' +
                'administrator holding ' + result.request.authority +
@@ -2501,7 +2510,8 @@ class AdminApi {
     }
     if (body.action !== 'approve') {
       log.debug("Leaving AdminApi.decideHeld(). Unknown action.");
-      return { ok: false, status: 400, errorCode: 'STS-ADMIN-0970',
+      return { ok: false, status: HttpStatus.BAD_REQUEST, errorCode:
+        'STS-ADMIN-0970',
                errors: ['Unknown action "' + body.action + '". The three ' +
                         'are: approve, refuse, withdraw.'] };
     }
@@ -2524,7 +2534,7 @@ class AdminApi {
     log.debug("Leaving AdminApi.decideHeld(). Approved, " + result.status +
               ".");
     return { ok: result.ok,
-             status: result.ok ? 200 : 409,
+             status: result.ok ? HttpStatus.OK : HttpStatus.CONFLICT,
              errorCode: result.ok ? '' : 'STS-ADMIN-0980',
              message: result.ok
                ? 'Approved: ' + result.approval.what + ' ran as ' +
@@ -2556,7 +2566,8 @@ class AdminApi {
     })[0];
     if (!entry) {
       log.debug("Leaving AdminApi.replayHeld(). No such route.");
-      return Promise.resolve({ status: 404, body: { ok: false, errors: [
+      return Promise.resolve({ status: HttpStatus.NOT_FOUND, body: { ok: false,
+                             errors: [
         'The operation ' + row.operationId + ' is no longer served.'] } });
     }
     const url = String(row.route).replace(':action', row.action);
@@ -2572,7 +2583,7 @@ class AdminApi {
     const checked = self.checkRequestBody(req);
     if (!checked.ok) {
       log.debug("Leaving AdminApi.replayHeld(). The body no longer passes.");
-      return Promise.resolve({ status: 400,
+      return Promise.resolve({ status: HttpStatus.BAD_REQUEST,
                                body: { ok: false, errors: checked.errors } });
     }
     const requester = row.requester || {};
@@ -2608,9 +2619,10 @@ class AdminApi {
           body = JSON.parse(captured.text || '{}');
         } catch (e) {
           log.debug("Caught in done(): " + ((e && e.message) || e));
-          body = { ok: captured.status < 400 };
+          body = { ok: captured.status < HttpStatus.BAD_REQUEST };
         }
-        resolve({ status: captured.status || 500, body: body });
+        resolve({ status: captured.status || HttpStatus.INTERNAL_SERVER_ERROR,
+                body: body });
         log.debug("Leaving done().");
       };
       // THE STAND-IN RESPONSE: what a handler and `sendJson()` call on a
@@ -2669,7 +2681,7 @@ class AdminApi {
         log.debug("Entering next().");
         log.debug("Caught in next(): " + ((e && e.message) || e));
         if (!captured.status) {
-          captured.status = 500;
+          captured.status = HttpStatus.INTERNAL_SERVER_ERROR;
           captured.text = JSON.stringify({ ok: false, errors: [
             'The held act failed when it was run.'] });
         }
@@ -5481,7 +5493,7 @@ class AdminApi {
                       "endpoint. None held.");
             return;
           }
-          res.status(200)
+          res.status(HttpStatus.OK)
              .set('Content-Type', 'application/pem-certificate-chain')
              .set('Cache-Control', 'no-store')
              .set('Content-Disposition', 'attachment; filename="' +
@@ -7114,7 +7126,7 @@ class AdminApi {
               }
               const answer = Object.assign({}, result);
               const status = Number(answer.status) ||
-                (answer.ok ? 200 : 400);
+                (answer.ok ? HttpStatus.OK : HttpStatus.BAD_REQUEST);
               delete answer.status;
               delete answer.errorCode;
               self.sendJson(res, status, answer);
@@ -9772,7 +9784,7 @@ class AdminApi {
                         'the mdoc authority could not be minted: ' +
                         ((e && e.message) || e));
               errorCodes.mark(res, 'STS-PKI-0288');
-              res.status(500).type('text/plain')
+              res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('text/plain')
                 .send('The mdoc authority could not be minted.\n');
               log.debug("Leaving the management API mdoc IACA " +
                         "endpoint. Not minted.");
@@ -13266,7 +13278,7 @@ class AdminApi {
     const tag = asked ? i18n.canonical(asked) : '';
     if (asked && (!tag || !i18n.answers(tag))) {
       errorCodes.mark(res, 'STS-I18N-0008');
-      this.sendJson(res, 400, { ok: false, errors: ['"' +
+      this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false, errors: ['"' +
         asked.slice(0, 64) + '" is not a language this service has a ' +
         'catalog for.'] });
       log.debug("Leaving AdminApi.consoleSetLanguage(). Not offered.");
@@ -13274,7 +13286,8 @@ class AdminApi {
     }
     if (!caller || caller.kind !== 'person') {
       errorCodes.mark(res, 'STS-I18N-0010');
-      this.sendJson(res, 400, { ok: false, errors: ['Only a person signed ' +
+      this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false, errors:
+                    ['Only a person signed ' +
         'in to the console has a language of their own to set.'] });
       log.debug("Leaving AdminApi.consoleSetLanguage(). Not a person.");
       return;
@@ -13294,7 +13307,7 @@ class AdminApi {
         : { ok: true });
     if (!written || !written.ok) {
       errorCodes.mark(res, errorCodes.codeOf(written) || 'STS-I18N-0009');
-      this.sendJson(res, 400, { ok: false,
+      this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false,
         errors: (written && written.errors) ||
                 ['The language could not be written.'] });
       log.debug("Leaving AdminApi.consoleSetLanguage(). Refused.");
@@ -13303,7 +13316,8 @@ class AdminApi {
     if (tag) {
       res.append('Set-Cookie', PageLocale.cookieLine(tag));
     }
-    this.sendJson(res, 200, { ok: true, locale: this.consoleLocale(req, res) });
+    this.sendJson(res, HttpStatus.OK, { ok: true, locale: this
+      .consoleLocale(req, res) });
     log.debug("Leaving AdminApi.consoleSetLanguage(). " + (tag || 'removed'));
   }
 

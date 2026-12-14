@@ -35,6 +35,7 @@ import WebSaid = require('../common/web_said');
 // A protected call's lost answer (#2447). The helper asks for an identifier
 // only when the index marks that call.
 import WebTransactions = require('../common/web_transactions');
+import HttpStatus = require('../common/http_status');
 
 const CLIENT_ID = 'sts-report';
 // READ SCOPES ONLY SINCE #2168 (ASVS 5.0.0 10.2.3, rcbj's decision):
@@ -1514,7 +1515,7 @@ class ReportRuntime extends SpaClient {
       code_verifier: saved.verifier,
       resource: this.resource()
     });
-    if (answer.status !== 200 || !answer.json.access_token) {
+    if (answer.status !== HttpStatus.OK || !answer.json.access_token) {
       this.paint(problemHtml(this.t,
         String((answer.json && (answer.json.error_description ||
           answer.json.error)) || this.t.text('report.error'))));
@@ -1580,7 +1581,7 @@ class ReportRuntime extends SpaClient {
       client_id: CLIENT_ID,
       resource: this.resource()
     });
-    if (answer.status !== 200 || !answer.json.access_token) {
+    if (answer.status !== HttpStatus.OK || !answer.json.access_token) {
       this.refreshToken = '';
       return false;
     }
@@ -1673,7 +1674,7 @@ class ReportRuntime extends SpaClient {
         return ABORTED;
       }
       this.keepNonce(res);
-      if (res.status !== 401) {
+      if (res.status !== HttpStatus.UNAUTHORIZED) {
         return res;
       }
       const challenge = String((res.headers && res.headers.get &&
@@ -1759,7 +1760,8 @@ class ReportRuntime extends SpaClient {
       // the next write tries again.
       return;
     }
-    if (!res || typeof res.status !== 'number' || res.status !== 200 ||
+    if (!res || typeof res.status !== 'number' || res
+      .status !== HttpStatus.OK ||
         typeof res.json !== 'function') {
       return;
     }
@@ -1801,7 +1803,8 @@ class ReportRuntime extends SpaClient {
       // is unknown, never another throw the page did not make.
       return null;
     }
-    if (!res || typeof res.status !== 'number' || res.status !== 200) {
+    if (!res || typeof res.status !== 'number' || res
+      .status !== HttpStatus.OK) {
       return null;
     }
     let json: any = null;
@@ -1839,7 +1842,7 @@ class ReportRuntime extends SpaClient {
     if (!created || typeof created.status !== 'number') {
       return created;
     }
-    if (created.status === 403 &&
+    if (created.status === HttpStatus.FORBIDDEN &&
         SpaClient.insufficientScopeOf(created).length) {
       return created;
     }
@@ -1872,10 +1875,11 @@ class ReportRuntime extends SpaClient {
       if (!res || typeof res.status !== 'number') {
         return res;
       }
-      if (res.status >= 200 && res.status < 300) {
+      if (res.status >= HttpStatus.OK && res
+        .status < HttpStatus.MULTIPLE_CHOICES) {
         return res;
       }
-      if (res.status === 403 &&
+      if (res.status === HttpStatus.FORBIDDEN &&
           SpaClient.insufficientScopeOf(res).length) {
         return res;
       }
@@ -2004,7 +2008,7 @@ class ReportRuntime extends SpaClient {
     // is served as application/json, and reading it as the API's JSON
     // left `bytes` empty, so Download said only that something went
     // wrong. A refusal is still read as JSON, for its description.
-    if (options && options.raw && res.status === 200) {
+    if (options && options.raw && res.status === HttpStatus.OK) {
       const bytes = await res.arrayBuffer();
       return { status: res.status, bytes: bytes, media: type, res: res };
     }
@@ -2037,7 +2041,7 @@ class ReportRuntime extends SpaClient {
           (since ? '?since=' + encodeURIComponent(String(since)) : '')))
           .then(function (res: any) {
             return res && typeof res.json === 'function' &&
-                   res.status === 200 ? res.json() : null;
+                   res.status === HttpStatus.OK ? res.json() : null;
           });
       },
       heading: this.t.text('report.announcement.heading'),
@@ -2145,7 +2149,7 @@ class ReportRuntime extends SpaClient {
       } catch (e) {
         res = null;
       }
-      if (res && res.status === 200) {
+      if (res && res.status === HttpStatus.OK) {
         this.prefix = target;
         this.chrome = null;
         this.env.history.pushState(null, '', target + where);
@@ -2166,7 +2170,8 @@ class ReportRuntime extends SpaClient {
   async readPhoto(): Promise<void> {
     try {
       const res = await this.sendOnce('GET', this.url('/report-api/me'));
-      const answer = res && res.status === 200 ? await res.json() : null;
+      const answer = res && res.status === HttpStatus.OK ? await res.json() :
+        null;
       this.photo = String((answer && answer.photo) || '');
     } catch (e) {
       this.photo = '';
@@ -3083,7 +3088,7 @@ class ReportRuntime extends SpaClient {
     if (!answer) {
       return;
     }
-    if (answer.status !== 200 || !answer.bytes) {
+    if (answer.status !== HttpStatus.OK || !answer.bytes) {
       this.flash('err', refusalSaid(this.t, answer.json) ||
         this.t.text('report.downloadFailed',
           { status: String(answer.status || '') }));
@@ -3111,7 +3116,8 @@ class ReportRuntime extends SpaClient {
     if (!answer) {
       return;
     }
-    if (answer.status === 202 && answer.json && answer.json.job) {
+    if (answer.status === HttpStatus.ACCEPTED && answer.json && answer.json
+      .job) {
       const self = this;
       const jobId = String(answer.json.job.id);
       this.env.history.pushState(null, '', this.prefix + BASE + '/jobs/' +
@@ -3366,7 +3372,7 @@ class ReportRuntime extends SpaClient {
         const id = String(el.getAttribute('data-id') || '');
         this.call('DELETE', API + '/definitions/' + encodeURIComponent(id))
           .then(function (answer: any): any {
-            if (answer && answer.status === 200) {
+            if (answer && answer.status === HttpStatus.OK) {
               self.env.history.pushState(null, '', self.prefix + BASE +
                 '/definitions');
               return self.route().then(function (): void {
@@ -3513,7 +3519,7 @@ class ReportRuntime extends SpaClient {
         if (!answer) {
           return null;
         }
-        if (answer.status !== 200) {
+        if (answer.status !== HttpStatus.OK) {
           self.flash('err', (answer.json && answer.json.error_description) ||
             self.t.text('report.error'));
           return null;

@@ -70,6 +70,7 @@ const i18n = require('../common/i18n');
 const log = require('bunyan').createLogger({
   name: 'multi_account_tabs',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ORIGIN = 'https://sts.example.com';
 
@@ -916,7 +917,8 @@ async function switchUserChecks(t) {
 
   // AN ACCOUNT THE CONSOLE REFUSES: the page says so and keeps the way
   // back.
-  const refusedAnswer = { status: 403, json: { error: 'insufficient_role',
+  const refusedAnswer = { status: HttpStatus.FORBIDDEN, json: { error:
+    'insufficient_role',
     error_description: 'This console is not claimed yet.' } };
   const refused = await consoleTab({ list: listOf([ALICE, BOB]),
     answers: { '/admin-api/console': refusedAnswer } }, storageOf(),

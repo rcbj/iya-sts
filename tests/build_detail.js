@@ -40,6 +40,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'build_detail',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -183,7 +184,7 @@ function childMain() {
       for (const p of SURFACES) {
         const r = await get(p, html);
         const found = leaks(r.text);
-        note(r.status === 200 && found.length === 0,
+        note(r.status === HttpStatus.OK && found.length === 0,
              'C. product: ' + p + '\'s shell names no version, build line, ' +
              'build instant or commit', r.status + ' ' + found.join(', '));
         note(r.text.indexOf('class="sts-footer-version"') < 0 &&
@@ -199,7 +200,8 @@ function childMain() {
              'stamped random key');
       }
       const tEn = PageLocale.translatorFor({ headers: {} }, {});
-      const page = ErrorPage.document({ t: tEn, chooser: '', status: 400,
+      const page = ErrorPage.document({ t: tEn, chooser: '', status:
+                                      HttpStatus.BAD_REQUEST,
         title: 'Refused', error: 'invalid_request', message: 'No.',
         diagnostics: [] }, 7, new Date());
       note(leaks(page).length === 0 &&
@@ -216,7 +218,7 @@ function childMain() {
            front.json.view.version === '' && front.json.view.build === '',
            'C. product: the front view carries an empty version');
       const locale = await get('/account-api/locale');
-      note(locale.status === 200 && locale.json &&
+      note(locale.status === HttpStatus.OK && locale.json &&
            JSON.stringify(locale.json.version) ===
              JSON.stringify({ version: '', buildInfo: '' }),
            'C. product: the portal\'s language answer carries no build',

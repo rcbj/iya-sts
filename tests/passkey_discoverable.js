@@ -59,6 +59,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'passkey_discoverable',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -302,7 +303,8 @@ function childMain() {
     };
     // Follows a finished sign-in to the code and redeems it.
     const idTokenOf = async function (s, posted) {
-      if (!(posted.status === 302 || posted.status === 303)) {
+      if (!(posted.status === HttpStatus.FOUND || posted
+        .status === HttpStatus.SEE_OTHER)) {
         return null;
       }
       const back = await s.b.go('GET', String(posted.headers.location));
@@ -332,7 +334,7 @@ function childMain() {
     passkeyPolicy.save('default', Object.assign({}, passkeyPolicy.DEFAULTS,
                                                 { allowUsernameless: false }));
     let s = await screenFor();
-    note(s.screen.status === 200 && s.view.passkey === false,
+    note(s.screen.status === HttpStatus.OK && s.view.passkey === false,
          '1a. OFF: the screen\'s view offers no passkey (no button, no ' +
          'autofill token)', s.screen.status + ' ' +
          JSON.stringify(s.view.passkey));
@@ -403,7 +405,8 @@ function childMain() {
     s = await screenFor();
     const once = alice.assert(await challengeOf(s));
     posted = await usernameless(s, once);
-    note(posted.status === 302 || posted.status === 303,
+    note(posted.status === HttpStatus.FOUND || posted
+      .status === HttpStatus.SEE_OTHER,
          '4a. (a fresh usernameless sign-in)', posted.status);
     const again = await screenFor();
     await challengeOf(again);
@@ -513,7 +516,8 @@ function childMain() {
          'in without a password (STS-AUTHN-0301)', posted.status);
     s = await screenFor();
     posted = await usernameless(s, carol.assert(await challengeOf(s)));
-    note(posted.status === 302 || posted.status === 303,
+    note(posted.status === HttpStatus.FOUND || posted
+      .status === HttpStatus.SEE_OTHER,
          '9b. and with it on the same key signs its owner in: there is no ' +
          'second-factor key any more', posted.status + ' ' +
          String(posted.text || '').slice(0, 200));

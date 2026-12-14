@@ -27,6 +27,7 @@
 // ===========================================================================
 
 const assert = require("assert");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -134,7 +135,8 @@ async function finished(prefix, runId) {
 async function jwksKids(prefix) {
   log.debug("Entering jwksKids().");
   const r = await api("GET", prefix + "/oauth2/jwks");
-  assert.strictEqual(r.status, 200, "GET " + prefix + "/oauth2/jwks answered " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET " + prefix +
+                     "/oauth2/jwks answered " +
                      r.status);
   log.debug("Leaving jwksKids().");
   return (r.body.keys || []).map(function (k) { return k.kid; });
@@ -143,7 +145,8 @@ async function jwksKids(prefix) {
 async function joseUnit(prefix) {
   log.debug("Entering joseUnit().");
   const r = await api("GET", prefix + "/crypto/metadata.json");
-  assert.strictEqual(r.status, 200, "GET " + prefix + "/crypto/metadata.json " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET " + prefix +
+                     "/crypto/metadata.json " +
                      "answered " + r.status);
   const unit = (r.body.units || []).filter(function (u) {
     return u.unit === "jose:RS256";
@@ -202,7 +205,7 @@ async function main() {
   const made = await api("POST", "/admin-api/realms/create",
                          { id: REALM, domain: REALM + ".example.net",
                            name: "Key rotation test " + STAMP });
-  assert.ok(made.status === 200, "precondition: creating " + REALM +
+  assert.ok(made.status === HttpStatus.OK, "precondition: creating " + REALM +
             " answered " + made.status + " " + made.text.slice(0, 300));
 
   // --- 1. the refusals -------------------------------------------------------
@@ -210,19 +213,21 @@ async function main() {
   const unknownAction = await api("POST", R + "/admin-api/keys/twirl", {});
   check("an unknown action is 400 and names export, rotate and emergency",
         function () {
-          assert.strictEqual(unknownAction.status, 400);
+          assert.strictEqual(unknownAction.status, HttpStatus.BAD_REQUEST);
           assert.ok(/export, rotate, emergency/.test(unknownAction.text),
                     unknownAction.text.slice(0, 300));
         });
   const unknownUnit = await api("POST", R + "/admin-api/keys/rotate",
                                 { units: ["jose:nope"] });
   check("an unknown unit is 400", function () {
-    assert.strictEqual(unknownUnit.status, 400, unknownUnit.text);
+    assert.strictEqual(unknownUnit.status, HttpStatus.BAD_REQUEST, unknownUnit
+      .text);
     assert.ok(/jose:nope/.test(unknownUnit.text), unknownUnit.text);
   });
   const unconfirmed = await api("POST", R + "/admin-api/keys/emergency", {});
   check("an emergency without confirm: \"compromised\" is 400", function () {
-    assert.strictEqual(unconfirmed.status, 400, unconfirmed.text);
+    assert.strictEqual(unconfirmed.status, HttpStatus.BAD_REQUEST, unconfirmed
+      .text);
     assert.ok(/compromised/.test(unconfirmed.text), unconfirmed.text);
   });
 
@@ -234,12 +239,14 @@ async function main() {
     return k.state === "current";
   })[0].kid;
   const accepted = await apiAs(token, "GET", R + "/admin-api/keys");
-  assert.strictEqual(accepted.status, 200, "precondition: the realm token " +
+  assert.strictEqual(accepted.status, HttpStatus.OK,
+                     "precondition: the realm token " +
                      "reads /admin-api/keys: " + accepted.text.slice(0, 200));
   const rotated = await api("POST", R + "/admin-api/keys/rotate",
                             { units: ["jose:RS256"] });
   check("a rotation answers 202 with the run it queued", function () {
-    assert.strictEqual(rotated.status, 202, rotated.text.slice(0, 300));
+    assert.strictEqual(rotated.status, HttpStatus.ACCEPTED, rotated.text
+      .slice(0, 300));
     assert.ok(/^m-/.test(rotated.body.runId || ""), rotated.text);
   });
   const run = await finished(R, rotated.body.runId);
@@ -264,7 +271,7 @@ async function main() {
   const stillAccepted = await apiAs(token, "GET", R + "/admin-api/keys");
   check("an access token signed BEFORE the rotation is still accepted",
         function () {
-          assert.strictEqual(stillAccepted.status, 200,
+          assert.strictEqual(stillAccepted.status, HttpStatus.OK,
                              stillAccepted.text.slice(0, 300));
         });
   check("GET /admin-api/keys reports the rotation state", function () {
@@ -292,7 +299,7 @@ async function main() {
   const consoleRun = String((posted.reply.json || {}).runId || "");
   check("and its Rotate form queues a run and answers it",
         function () {
-          assert.strictEqual(posted.reply.status, 202,
+          assert.strictEqual(posted.reply.status, HttpStatus.ACCEPTED,
                              posted.reply.text.slice(0, 300));
           assert.ok(/^m-/.test(consoleRun), posted.reply.text.slice(0, 300));
         });
@@ -307,7 +314,7 @@ async function main() {
   const em = await api("POST", R + "/admin-api/keys/emergency",
                        { confirm: "compromised" });
   check("an emergency answers 202", function () {
-    assert.strictEqual(em.status, 202, em.text.slice(0, 300));
+    assert.strictEqual(em.status, HttpStatus.ACCEPTED, em.text.slice(0, 300));
     assert.strictEqual(em.body.emergency, true);
   });
   const emRun = await finished(R, em.body.runId);
@@ -325,7 +332,8 @@ async function main() {
         });
   const refused = await apiAs(token, "GET", R + "/admin-api/keys");
   check("and the token signed before is refused", function () {
-    assert.strictEqual(refused.status, 401, refused.text.slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.UNAUTHORIZED, refused.text
+      .slice(0, 300));
   });
 
   log.info("sts_key_rotation: " + checks + " check(s) passed.");

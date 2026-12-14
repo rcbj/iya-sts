@@ -133,6 +133,7 @@ const processMemory = require('./process_memory');
 // A LEAF (worker_threads, perf_hooks, bunyan): a worker's name for the
 // scheduler's run lines (#2614).
 const threadActivity = require('./thread_activity');
+const HttpStatus = require('./http_status');
 // THE JA4 READER (#62 P0) IS REQUIRED LAZILY, in `clientHelloModule()`
 // below: this file is loaded by `app.js` before the composition root defers
 // instance building, and a load here would build `tls/client_hello`'s
@@ -1072,7 +1073,7 @@ function noteUnlearntRefresh(ticket) {
 // before the client is sent it. Runs on every proxied answer, so no
 // Entering/Leaving pair, for the reason route() has none.
 function refreshAnswerCandidate(req, answer) {
-  if (!answer || !answer.headers || answer.statusCode !== 200) {
+  if (!answer || !answer.headers || answer.statusCode !== HttpStatus.OK) {
     return false;
   }
   if (req.method !== 'POST') {
@@ -2809,7 +2810,7 @@ function refuseBatch(res, code, why) {
   }
   errorCodes.mark(res, code);
   // error-code: none — the caller names STS-WORKER-0040 or -0041, marked above
-  res.status(503);
+  res.status(HttpStatus.SERVICE_UNAVAILABLE);
   res.set('Retry-After', '5');
   res.type('text/plain');
   res.send('This service is busy with batch traffic (' + why + '). Try ' +
@@ -7156,7 +7157,7 @@ function refuseBehind(entry, req, res, ticket, waitedMs) {
                 'worker\'s own STS-STORE-0039 line says where its pull\'s ' +
                 'time is going.');
   errorCodes.mark(res, 'STS-WORKER-0053');
-  res.status(503);
+  res.status(HttpStatus.SERVICE_UNAVAILABLE);
   res.set('Retry-After', '5');
   res.type('text/plain');
   res.send('The request worker that must answer this request has not yet ' +
@@ -7384,7 +7385,7 @@ function refuseBehindHere(req, res, waitedMs) {
                 'copy could answer wrongly. Its STS-STORE-0039 line says ' +
                 'where the pull\'s time is going.');
   errorCodes.mark(res, 'STS-WORKER-0054');
-  res.status(503);
+  res.status(HttpStatus.SERVICE_UNAVAILABLE);
   res.set('Retry-After', '5');
   res.type('text/plain');
   res.send('This service has not yet caught up with writes answered before ' +
@@ -7567,7 +7568,7 @@ function middleware(options) {
           'process happened to be available, out of two that do not share ' +
           'state.');
         errorCodes.mark(res, 'STS-WORKER-0028');
-        res.status(503);
+        res.status(HttpStatus.SERVICE_UNAVAILABLE);
         res.set('Retry-After', '5');
         res.type('text/plain');
         res.send('No request worker is available. This path is dispatched to ' +
@@ -8556,7 +8557,7 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
       return;
     }
     errorCodes.mark(res, 'STS-WORKER-0030');
-    res.status(502);
+    res.status(HttpStatus.BAD_GATEWAY);
     res.type('text/plain');
     res.send('The request worker handling this request went away' +
              (require('./mode').hidesFailureDetail() ? '' :

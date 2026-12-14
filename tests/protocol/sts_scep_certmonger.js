@@ -57,6 +57,7 @@ const path = require("path");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const K = require("./enroll_clients_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -311,7 +312,7 @@ async function challenge(realm, who) {
 async function monitorRows(realm) {
   log.debug("Entering monitorRows().");
   const r = await K.send(K.realmApi(realm) + "/scep/monitor");
-  assert.strictEqual(r.status, 200, "the SCEP monitor: " + r.status);
+  assert.strictEqual(r.status, HttpStatus.OK, "the SCEP monitor: " + r.status);
   log.debug("Leaving monitorRows().");
   return r.body.recent || [];
 }

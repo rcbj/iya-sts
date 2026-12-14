@@ -50,6 +50,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'console_web_bundle',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -141,7 +142,7 @@ function childMain() {
           }
         };
         const res = {
-          locals: {}, statusCode: 200,
+          locals: {}, statusCode: HttpStatus.OK,
           status: function (code) {
             this.statusCode = code;
             return this;
@@ -199,7 +200,7 @@ function childMain() {
     async function viewOf(page, query) {
       const answer = await apiAnswer(page.operation,
                                      WebPages.operationQuery(page.path, query));
-      if (answer.status !== 200 || !answer.body ||
+      if (answer.status !== HttpStatus.OK || !answer.body ||
           typeof answer.body !== 'object') {
         throw new Error(page.operation + ' answered ' + answer.status);
       }
@@ -2138,11 +2139,12 @@ function childMain() {
          cryptoAsked[0].params.certificate === fp &&
          cryptoAskedBare.indexOf('certificateDetails') < 0 &&
          WebPages.composeKept(pkiPage, 'certificateDetails',
-           { status: 404, json: { ok: false, errors: ['no'] } }) &&
+           { status: HttpStatus.NOT_FOUND, json: { ok: false, errors:
+             ['no'] } }) &&
          !WebPages.composeKept(pkiPage, 'certificateDetails',
-           { status: 404, json: null }) &&
+           { status: HttpStatus.NOT_FOUND, json: null }) &&
          !WebPages.composeKept(pkiPage, 'other',
-           { status: 404, json: { ok: false } }),
+           { status: HttpStatus.NOT_FOUND, json: { ok: false } }),
          'D-Cert-dialog. View details composes the certificates operation ' +
          'into certificateDetails, and a refusal is still drawn',
          JSON.stringify({ pki: pkiAsked, crypto: cryptoAsked,

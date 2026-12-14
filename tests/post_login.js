@@ -63,6 +63,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'post_login',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -372,7 +373,7 @@ function childMain() {
          'lands on the post-login step', JSON.stringify(s.answer.json));
     let opened = await openStep(s.b, s.answer);
     const v = (opened.view || {}).postLogin || {};
-    note(opened.status === 200 && v.role === undefined &&
+    note(opened.status === HttpStatus.OK && v.role === undefined &&
          v.reason === 'classical' && v.canSkip === true &&
          v.snoozeDays === 3 && v.method === 'upgrade',
          'D2. its view names the reason, the method and Skip, and no role ' +

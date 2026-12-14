@@ -98,6 +98,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'federation_oidc_rp',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -218,7 +219,8 @@ function childMain() {
            (/\/token$/.test(url.pathname) &&
             (!sentRt || sentRt === demand.rt)));
         if (asDemanded && proofNonce !== demand.as) {
-          res.writeHead(400, { 'Content-Type': 'application/json',
+          res.writeHead(HttpStatus.BAD_REQUEST, { 'Content-Type':
+                        'application/json',
                                'DPoP-Nonce': demand.as });
           res.end(JSON.stringify({ error: 'use_dpop_nonce' }));
           return;
@@ -229,7 +231,7 @@ function childMain() {
             (presentedAt === 'at-back' ||
              presentedAt === 'at-' + demand.rt) &&
             proofNonce !== demand.rs) {
-          res.writeHead(401, {
+          res.writeHead(HttpStatus.UNAUTHORIZED, {
             'WWW-Authenticate': 'dPoP error="use_dpop_nonce", ' +
               'error_description="Resource server requires nonce in DPoP ' +
               'proof"',
@@ -279,7 +281,8 @@ function childMain() {
             return /\/par$/.test(c.path);
           }).length;
           if (s.parNonce && posts === 1) {
-            res.writeHead(400, { 'Content-Type': 'application/json',
+            res.writeHead(HttpStatus.BAD_REQUEST, { 'Content-Type':
+                          'application/json',
                                  'DPoP-Nonce': String(s.parNonce) });
             res.end(JSON.stringify({ error: 'use_dpop_nonce' }));
             return;
@@ -477,7 +480,8 @@ function childMain() {
     let got = await codeCase('good', function (s) {
       return claims(s);
     });
-    note(got.r.status < 400 && got.asked.indexOf('/op/userinfo') >= 0 &&
+    note(got.r.status < HttpStatus.BAD_REQUEST && got.asked
+      .indexOf('/op/userinfo') >= 0 &&
          got.started.params.get('code_challenge'),
          '1a. a good ID Token signs in, and UserInfo is asked',
          got.r.status + ' ' + JSON.stringify(got.asked) + ' ' +
@@ -512,7 +516,7 @@ function childMain() {
     ];
     for (const one of refusals) {
       got = await codeCase(one[0], one[1], null, one[2]);
-      note(got.r.status === 401 && got.coded === 1 &&
+      note(got.r.status === HttpStatus.UNAUTHORIZED && got.coded === 1 &&
            got.asked.indexOf('/op/userinfo') < 0,
            one[0] + ': refused (' + one[2] + ') and UserInfo never asked',
            got.r.status + ' ' + got.coded + ' ' + JSON.stringify(got.asked) +
@@ -521,7 +525,7 @@ function childMain() {
     got = await codeCase('userinfo', function (s) {
       return claims(s);
     }, { sub: 'somebody-else' }, 'STS-FED-0202');
-    note(got.r.status === 401 && got.coded === 1,
+    note(got.r.status === HttpStatus.UNAUTHORIZED && got.coded === 1,
          '1h. UserInfo answering for another sub is refused (STS-FED-0202)',
          got.r.status + ' ' + got.coded);
 
@@ -530,7 +534,7 @@ function childMain() {
     got = await codeCase('registered alg', function (s) {
       return claims(s);
     }, null, 'STS-FED-0208');
-    note(got.r.status === 401 && got.coded === 1 &&
+    note(got.r.status === HttpStatus.UNAUTHORIZED && got.coded === 1 &&
          got.asked.indexOf('/op/userinfo') < 0,
          '1i. an ID Token under another algorithm than ' +
          'fedIdTokenSignedResponseAlg is refused (STS-FED-0208)',
@@ -540,7 +544,8 @@ function childMain() {
     got = await codeCase('registered alg', function (s) {
       return claims(s);
     });
-    note(got.r.status < 400, '1j. and accepted under the registered one',
+    note(got.r.status < HttpStatus.BAD_REQUEST,
+         '1j. and accepted under the registered one',
          got.r.status);
     const actions = require(ROOT_DIR + '/admin-core/admin_actions');
     op.scenario = {};
@@ -578,7 +583,8 @@ function childMain() {
     }, function (s) {
       return claims(s);
     });
-    note(got.r.status < 400 && got.asked.indexOf('/op/token') >= 0 &&
+    note(got.r.status < HttpStatus.BAD_REQUEST && got.asked
+      .indexOf('/op/token') >= 0 &&
          got.started.params.get('response_type') === 'code id_token' &&
          got.started.params.get('response_mode') === 'form_post' &&
          got.started.params.get('code_challenge_method') === 'S256',
@@ -591,7 +597,7 @@ function childMain() {
     }, function (s) {
       return claims(s);
     }, 'STS-FED-0199');
-    note(got.r.status === 401 && got.coded === 1 &&
+    note(got.r.status === HttpStatus.UNAUTHORIZED && got.coded === 1 &&
          got.asked.indexOf('/op/token') < 0,
          '2b. no c_hash: refused (STS-FED-0199) and the code never redeemed',
          got.r.status + ' ' + got.coded + ' ' + JSON.stringify(got.asked));
@@ -600,7 +606,7 @@ function childMain() {
     }, function (s) {
       return claims(s);
     }, 'STS-FED-0199');
-    note(got.r.status === 401 && got.coded === 1,
+    note(got.r.status === HttpStatus.UNAUTHORIZED && got.coded === 1,
          '2c. a c_hash of another code: refused (STS-FED-0199)',
          got.r.status + ' ' + got.coded);
     got = await hybridCase(function (s) {
@@ -608,7 +614,7 @@ function childMain() {
     }, function (s) {
       return claims(s, { sub: 'somebody-else' });
     }, 'STS-FED-0201');
-    note(got.r.status === 401 && got.coded === 1,
+    note(got.r.status === HttpStatus.UNAUTHORIZED && got.coded === 1,
          '2d. the token endpoint\'s ID Token naming another sub: refused ' +
          '(STS-FED-0201)', got.r.status + ' ' + got.coded);
 
@@ -618,7 +624,7 @@ function childMain() {
                             fedResponseMode: 'fragment' });
     let r = await call('GET', '/federation/acs/' + IMPLICIT);
     const csp = String(r.headers['content-security-policy'] || '');
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          r.text.indexOf('<script src="/federation/fragment.js" integrity="') >
            0 && r.text.indexOf('id="fed-fragment"') > 0 &&
          /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(csp) && /frame-ancestors/.test(csp) &&
@@ -626,13 +632,13 @@ function childMain() {
          '3a. the bare GET is answered with the fragment page and its one ' +
          'script', r.status + ' ' + csp + ' ' + r.text.slice(0, 300));
     r = await call('GET', '/federation/fragment.js');
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          /javascript/.test(String(r.headers['content-type'])) &&
          r.text.indexOf('fed-fragment') > 0 &&
          r.text.indexOf('replaceState') > 0,
          '3b. the script is served', r.status);
     r = await call('GET', '/federation/acs/' + CODE);
-    note(r.status !== 200 || r.text.indexOf('fragment.js') < 0,
+    note(r.status !== HttpStatus.OK || r.text.indexOf('fragment.js') < 0,
          '3c. a relationship that did not choose the fragment mode never ' +
          'answers with the page', r.status);
     const implicitCase = async function (front, access, code) {
@@ -654,7 +660,7 @@ function childMain() {
     got = await implicitCase(function (s) {
       return claims(s, { at_hash: halfHash('another token') });
     }, 'at-front', 'STS-FED-0200');
-    note(got.r.status === 401 && got.coded === 1 &&
+    note(got.r.status === HttpStatus.UNAUTHORIZED && got.coded === 1 &&
          got.started.params.get('response_mode') === null &&
          got.asked.indexOf('/op/userinfo') < 0,
          '3d. id_token token by fragment: no response_mode asked, and a ' +
@@ -663,13 +669,14 @@ function childMain() {
     got = await implicitCase(function (s) {
       return without(claims(s), 'nonce');
     }, 'at-front', 'STS-FED-0198');
-    note(got.r.status === 401 && got.coded === 1,
+    note(got.r.status === HttpStatus.UNAUTHORIZED && got.coded === 1,
          '3e. a front-channel ID Token with no nonce: refused (STS-FED-0198)',
          got.r.status + ' ' + got.coded);
     got = await implicitCase(function (s) {
       return claims(s, { at_hash: halfHash('at-front') });
     }, 'at-front');
-    note(got.r.status < 400 && op.bearer === 'Bearer at-front',
+    note(got.r.status < HttpStatus.BAD_REQUEST && op
+      .bearer === 'Bearer at-front',
          '3f. a right at_hash signs in, asking UserInfo with the front ' +
          'access token', got.r.status + ' ' + op.bearer + ' ' +
          got.r.text.slice(0, 200));
@@ -693,7 +700,7 @@ function childMain() {
     op.calls = [];
     op.scenario = { issuer: opBase, base: opBase };
     let started = await begin(DISCO, {});
-    note(started.status === 302 &&
+    note(started.status === HttpStatus.FOUND &&
          urls.isAt(started.location, opBase + 'disco-authorize') &&
          op.calls.some(function (c) {
            return c.path === '/op/.well-known/openid-configuration';
@@ -704,7 +711,8 @@ function childMain() {
     op.scenario = { issuer: opBase + 'someone-else/', base: opBase };
     let before = coded('STS-FED-0204');
     started = await begin(DISCO, {});
-    note(started.status === 502 && coded('STS-FED-0204') === before + 1,
+    note(started.status === HttpStatus.BAD_GATEWAY &&
+         coded('STS-FED-0204') === before + 1,
          '4c. a document naming another issuer is refused (STS-FED-0204)',
          started.status);
 
@@ -844,7 +852,7 @@ function childMain() {
     const dyn = federation.get(DYN);
     const md = op.registered || {};
     const registeredKey = ((md.jwks || {}).keys || [])[0] || {};
-    note(started.status === 302 && dyn.fedClientId === 'dyn-1' &&
+    note(started.status === HttpStatus.FOUND && dyn.fedClientId === 'dyn-1' &&
          dyn.fedRegisteredIssuer === opBase &&
          started.params.get('client_id') === 'dyn-1' &&
          md.request_object_signing_alg === 'RS256' &&
@@ -871,7 +879,7 @@ function childMain() {
       Buffer.from(parts[0] + '.' + parts[1]),
       nodeCrypto.createPublicKey({ key: registeredKey, format: 'jwk' }),
       Buffer.from(parts[2], 'base64url'));
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          /oauth-authz-req\+jwt/.test(String(r.headers['content-type'])) &&
          verifies && claimsOf.iss === 'dyn-1' && claimsOf.aud === opBase &&
          claimsOf.client_id === 'dyn-1' &&
@@ -882,7 +890,8 @@ function childMain() {
          'partner', r.status + ' ' + JSON.stringify(claimsOf).slice(0, 300));
     before = coded('STS-FED-0218');
     r = await call('GET', requestUri);
-    note(r.status === 404 && coded('STS-FED-0218') === before + 1,
+    note(r.status === HttpStatus.NOT_FOUND && coded('STS-FED-0218') === before +
+                                                    1,
          '7d. a Request Object is answered once (STS-FED-0218)', r.status);
     started = await begin(DYN, {});
     note(op.registrations === 1,
@@ -946,12 +955,13 @@ function childMain() {
     before = coded('STS-FED-0215');
     r = await call('GET', '/federation/webfinger/' + DYN + '?resource=' +
                    encodeURIComponent('acct:a@' + tlsHost));
-    note(r.status === 403 && coded('STS-FED-0215') === before + 1,
+    note(r.status === HttpStatus.FORBIDDEN && coded('STS-FED-0215') === before +
+                                                    1,
          '8a. off by default: refused (STS-FED-0215)', r.status);
     federation.update(DYN, { field: 'fedWebFinger', value: 'TRUE' });
     r = await call('GET', '/federation/webfinger/' + DYN);
     let view = (stateOf(r.text) || {}).view || {};
-    note(r.status === 200 && view.kind === 'webfinger' &&
+    note(r.status === HttpStatus.OK && view.kind === 'webfinger' &&
          view.step === 'ask',
          '8b. the page asks for an identifier', r.status + ' ' +
          JSON.stringify(view));
@@ -961,7 +971,7 @@ function childMain() {
     r = await call('GET', '/federation/webfinger/' + DYN + '?resource=' +
                    encodeURIComponent('a@' + tlsHost));
     view = (stateOf(r.text) || {}).view || {};
-    note(r.status === 200 && view.step === 'found' &&
+    note(r.status === HttpStatus.OK && view.step === 'found' &&
          view.issuer === opBase + 'tenant7' &&
          op.webfinger === 'acct:a@' + tlsHost &&
          op.calls.some(function (c) {
@@ -974,7 +984,7 @@ function childMain() {
          r.status + ' ' + JSON.stringify(view));
     const registeredBefore = op.registrations;
     r = await call('GET', String(view.continueHref || ''));
-    note(r.status === 302 &&
+    note(r.status === HttpStatus.FOUND &&
          urls.isAt(r.headers.location, opBase + 'disco-authorize') &&
          op.registrations === registeredBefore + 1 &&
          federation.get(DYN).fedRegisteredIssuer === opBase + 'tenant7',
@@ -984,7 +994,8 @@ function childMain() {
     before = coded('STS-FED-0217');
     r = await call('GET', '/federation/webfinger/' + DYN + '?resource=' +
                    encodeURIComponent('https://' + tlsHost + '/x'));
-    note(r.status === 403 && coded('STS-FED-0217') === before + 1,
+    note(r.status === HttpStatus.FORBIDDEN && coded('STS-FED-0217') === before +
+                                                    1,
          '8e. an issuer outside fedPeer is refused (STS-FED-0217)',
          r.status);
 
@@ -1025,7 +1036,8 @@ function childMain() {
                    encodeURIComponent('a@' + tlsHost));
     note(BOUND === 'frp-bound-' + stamp &&
          federation.get(BOUND).fedPeer === 'http://127.0.0.1' &&
-         r.status === 403 && coded('STS-FED-0217') === before + 1,
+         r.status === HttpStatus.FORBIDDEN && coded('STS-FED-0217') === before +
+           1,
          '9b. an issuer on another port of fedPeer\'s host is refused ' +
          '(STS-FED-0217)', r.status + ' ' + BOUND + ' ' +
          federation.get(BOUND).fedPeer);
@@ -1034,19 +1046,21 @@ function childMain() {
     before = coded('STS-FED-0205');
     r = await call('GET', '/federation/initiate-login/' + CODE + '?iss=' +
                    encodeURIComponent(opBase));
-    note(r.status === 403 && coded('STS-FED-0205') === before + 1,
+    note(r.status === HttpStatus.FORBIDDEN && coded('STS-FED-0205') === before +
+                                                    1,
          '5a. off by default: refused (STS-FED-0205)', r.status);
     federation.update(CODE, { field: 'fedInitiateLogin', value: 'TRUE' });
     before = coded('STS-FED-0206');
     r = await call('GET', '/federation/initiate-login/' + CODE + '?iss=' +
                    encodeURIComponent('https://another.example/'));
-    note(r.status === 400 && coded('STS-FED-0206') === before + 1,
+    note(r.status === HttpStatus.BAD_REQUEST &&
+         coded('STS-FED-0206') === before + 1,
          '5b. another issuer: refused (STS-FED-0206)', r.status);
     r = await call('POST', '/federation/initiate-login/' + CODE, {
       iss: opBase, login_hint: 'frp@example.org',
       target_link_uri: 'https://elsewhere.example/steal' });
     const sent = new URL(String(r.headers.location || 'http://x/'));
-    note(r.status === 302 &&
+    note(r.status === HttpStatus.FOUND &&
          urls.isAt(r.headers.location, opBase + 'authorize') &&
          sent.searchParams.get('login_hint') === 'frp@example.org',
          '5c. the partner\'s own issuer starts the sign-in, its login_hint ' +
@@ -1089,7 +1103,8 @@ function childMain() {
     const secProof = jwtParts((op.calls.filter(function (c) {
       return /\/par$/.test(c.path);
     })[0] || {}).dpop);
-    note(started.status === 302 && secKeys === 'client_id,request_uri' &&
+    note(started.status === HttpStatus.FOUND &&
+         secKeys === 'client_id,request_uri' &&
          started.params.get('client_id') === 'frp-client' &&
          started.params.get('request_uri') === opBase + 'pushed' &&
          secPar.get('response_type') === 'code' &&
@@ -1115,7 +1130,7 @@ function childMain() {
     const secUser = op.calls.filter(function (c) {
       return /\/userinfo$/.test(c.path);
     })[0] || { auth: '' };
-    note(r.status < 400 && secForm.get('client_assertion') &&
+    note(r.status < HttpStatus.BAD_REQUEST && secForm.get('client_assertion') &&
          !secForm.get('client_secret') && secToken.dpop &&
          secUser.auth.indexOf('DPoP ') === 0,
          '10c. the code is redeemed with private_key_jwt and DPoP, and ' +
@@ -1127,7 +1142,8 @@ function childMain() {
     before = coded('STS-FED-0243');
     op.calls = [];
     started = await begin(NODISCO, {});
-    note(NODISCO === 'frp-fapi2-off-' + stamp && started.status === 502 &&
+    note(NODISCO === 'frp-fapi2-off-' + stamp && started
+      .status === HttpStatus.BAD_GATEWAY &&
          coded('STS-FED-0243') === before + 1 &&
          !op.calls.some(function (c) {
            return /openid-configuration|\/par$/.test(c.path);
@@ -1141,7 +1157,8 @@ function childMain() {
     before = coded('STS-FED-0243');
     op.scenario = { issuer: opBase, base: opBase };
     started = await begin(NOPAR, {});
-    note(started.status === 502 && coded('STS-FED-0243') === before + 1,
+    note(started.status === HttpStatus.BAD_GATEWAY &&
+         coded('STS-FED-0243') === before + 1,
          '10e. a discovery document with no PAR endpoint is refused ' +
          '(STS-FED-0243)', started.status);
 
@@ -1173,7 +1190,7 @@ function childMain() {
     let flow = await secStart();
     before = coded('STS-FED-0249');
     r = await secAnswer(flow, '');
-    note(flow.state && r.status === 401 &&
+    note(flow.state && r.status === HttpStatus.UNAUTHORIZED &&
          coded('STS-FED-0249') === before + 1 && !dialled(/\/token$/),
          '10x. a 2-security answer naming no issuer is refused ' +
          '(STS-FED-0249) and the code is not redeemed',
@@ -1182,14 +1199,16 @@ function childMain() {
     before = coded('STS-FED-0238');
     r = await secAnswer(flow, '&iss=' +
                         encodeURIComponent(opBase + 'someone-else/'));
-    note(r.status === 401 && coded('STS-FED-0238') === before + 1 &&
+    note(r.status === HttpStatus.UNAUTHORIZED &&
+         coded('STS-FED-0238') === before + 1 &&
          !dialled(/\/token$/),
          '10y. a 2-security answer naming another issuer is still ' +
          'refused (STS-FED-0238)', r.status);
     flow = await secStart({ tokenType: 'Bearer' });
     before = coded('STS-FED-0251');
     r = await secAnswer(flow, '&iss=' + encodeURIComponent(opBase));
-    note(r.status === 502 && coded('STS-FED-0251') === before + 1 &&
+    note(r.status === HttpStatus.BAD_GATEWAY &&
+         coded('STS-FED-0251') === before + 1 &&
          dialled(/\/token$/) && !dialled(/\/userinfo$/),
          '10aa. a 2-security token response answered Bearer is refused ' +
          '(STS-FED-0251) and UserInfo is never asked with it',
@@ -1199,7 +1218,8 @@ function childMain() {
     const lowerUser = op.calls.filter(function (c) {
       return /\/userinfo$/.test(c.path);
     })[0] || { auth: '' };
-    note(r.status < 400 && lowerUser.auth.indexOf('DPoP ') === 0,
+    note(r.status < HttpStatus.BAD_REQUEST && lowerUser.auth
+      .indexOf('DPoP ') === 0,
          '10ab. token_type is compared without case: dpop signs in and ' +
          'UserInfo is asked as DPoP', r.status + ' ' + lowerUser.auth);
 
@@ -1209,7 +1229,7 @@ function childMain() {
     const advJar = {};
     started = await begin(ADV, advJar);
     const advReq = jwtParts(started.params.get('request'));
-    note(started.status === 302 &&
+    note(started.status === HttpStatus.FOUND &&
          started.params.get('response_type') === 'code id_token' &&
          started.params.get('response_mode') === 'form_post' &&
          started.params.get('code_challenge_method') === 'S256' &&
@@ -1238,7 +1258,7 @@ function childMain() {
     const advUser = op.calls.filter(function (c) {
       return /\/userinfo$/.test(c.path);
     })[0] || { auth: '' };
-    note(r.status < 400 && advForm.get('client_assertion') &&
+    note(r.status < HttpStatus.BAD_REQUEST && advForm.get('client_assertion') &&
          !advToken.dpop && advUser.auth.indexOf('Bearer ') === 0,
          '10g. 1-advanced with the right s_hash redeems with ' +
          'private_key_jwt and no DPoP, and UserInfo stays bearer',
@@ -1265,12 +1285,14 @@ function childMain() {
                }) };
     };
     got = await advHash({});
-    note(got.r.status === 401 && got.coded === 1 && !got.redeemed,
+    note(got.r.status === HttpStatus.UNAUTHORIZED && got.coded === 1 && !got
+      .redeemed,
          '10v. 1-advanced: a front ID Token with no s_hash is refused ' +
          '(STS-FED-0248) and the code is not redeemed',
          got.r.status + ' ' + got.coded + ' ' + got.r.text.slice(0, 200));
     got = await advHash({ s_hash: halfHash('another state') });
-    note(got.r.status === 401 && got.coded === 1 && !got.redeemed,
+    note(got.r.status === HttpStatus.UNAUTHORIZED && got.coded === 1 && !got
+      .redeemed,
          '10w. 1-advanced: an s_hash of another state is refused ' +
          '(STS-FED-0248)', got.r.status + ' ' + got.coded);
 
@@ -1286,7 +1308,7 @@ function childMain() {
     started = await begin(MS, msJar);
     const msPar = op.par || new URLSearchParams();
     const msReq = jwtParts(msPar.get('request'));
-    note(MS === 'frp-fapi2ms-' + stamp && started.status === 302 &&
+    note(MS === 'frp-fapi2ms-' + stamp && started.status === HttpStatus.FOUND &&
          started.location.indexOf('request=') < 0 &&
          msReq && msReq.header.alg === 'PS256' &&
          msReq.header.typ === 'oauth-authz-req+jwt' &&
@@ -1307,7 +1329,8 @@ function childMain() {
     const msUser = op.calls.filter(function (c) {
       return /\/userinfo$/.test(c.path);
     })[0] || { auth: '' };
-    note(r.status < 400 && /code=c-jarm/.test(msToken.body) &&
+    note(r.status < HttpStatus.BAD_REQUEST && /code=c-jarm/.test(msToken
+      .body) &&
          msToken.dpop && msUser.auth.indexOf('DPoP ') === 0,
          '10i. a JARM response is opened and the code inside it redeemed ' +
          'with DPoP',
@@ -1326,7 +1349,8 @@ function childMain() {
     const refusedPushes = op.calls.filter(function (c) {
       return /\/par$/.test(c.path);
     }).length;
-    note(PARNO === 'frp-fapi-par-' + stamp && started.status === 502 &&
+    note(PARNO === 'frp-fapi-par-' + stamp && started
+      .status === HttpStatus.BAD_GATEWAY &&
          coded('STS-FED-0244') === before + 1 &&
          started.location.indexOf('request_uri') < 0 &&
          refusedPushes === 1,
@@ -1352,7 +1376,7 @@ function childMain() {
     const firstProof = jwtParts(noncePushes[0] && noncePushes[0].dpop);
     const secondProof = jwtParts(noncePushes[1] && noncePushes[1].dpop);
     note(NONCE === 'frp-fapi-nonce-' + stamp && noncePushes.length === 2 &&
-         started.status === 302 &&
+         started.status === HttpStatus.FOUND &&
          started.location.indexOf('request_uri=') >= 0 &&
          firstProof && !firstProof.claims.nonce &&
          secondProof &&
@@ -1377,7 +1401,8 @@ function childMain() {
     started = await begin(REGMS, {});
     let reg = op.registered || {};
     let regKey = ((reg.jwks || {}).keys || [])[0] || {};
-    note(REGMS === 'frp-fapi-regms-' + stamp && started.status === 302 &&
+    note(REGMS === 'frp-fapi-regms-' + stamp && started
+      .status === HttpStatus.FOUND &&
          op.registrations === regsBefore + 1 &&
          reg.token_endpoint_auth_method === 'private_key_jwt' &&
          reg.token_endpoint_auth_signing_alg === 'PS256' &&
@@ -1396,7 +1421,7 @@ function childMain() {
     started = await begin(REGADV, {});
     reg = op.registered || {};
     regKey = ((reg.jwks || {}).keys || [])[0] || {};
-    note(started.status === 302 &&
+    note(started.status === HttpStatus.FOUND &&
          reg.token_endpoint_auth_method === 'private_key_jwt' &&
          reg.token_endpoint_auth_signing_alg === 'PS256' &&
          reg.request_object_signing_alg === 'PS256' &&
@@ -1505,7 +1530,8 @@ function childMain() {
     before = coded('STS-FED-0246');
     r = await jarmGet(signOther({ iss: opBase, aud: 'frp-client',
       state: jState, code: 'c-stolen', exp: jarmExp() }));
-    note(pastedKeys && pastedKeys.ok && jState && r.status === 401 &&
+    note(pastedKeys && pastedKeys.ok && jState && r
+      .status === HttpStatus.UNAUTHORIZED &&
          coded('STS-FED-0246') === before + 1 && noToken() &&
          r.text.indexOf('did not verify') >= 0,
          '10p. a JARM response signed by another key is refused ' +
@@ -1514,7 +1540,8 @@ function childMain() {
     before = coded('STS-FED-0246');
     r = await jarmGet(sign({ iss: opBase, aud: 'frp-client',
       code: 'c-nostate', exp: jarmExp() }));
-    note(r.status === 401 && coded('STS-FED-0246') === before + 1 &&
+    note(r.status === HttpStatus.UNAUTHORIZED &&
+         coded('STS-FED-0246') === before + 1 &&
          noToken() && r.text.indexOf('no state') >= 0,
          '10q. a JARM response with no state is refused (STS-FED-0246) ' +
          'and the code is not redeemed',
@@ -1523,7 +1550,8 @@ function childMain() {
     const jarmCodes = coded('STS-FED-0246');
     r = await jarmGet(sign({ iss: opBase, aud: 'frp-client', state: jState,
       error: 'access_denied', exp: jarmExp() }));
-    note(r.status === 400 && coded('STS-FED-0025') === before + 1 &&
+    note(r.status === HttpStatus.BAD_REQUEST &&
+         coded('STS-FED-0025') === before + 1 &&
          coded('STS-FED-0246') === jarmCodes && noToken() &&
          r.text.indexOf('access_denied') >= 0,
          '10r. a JARM response carrying the partner\'s error is that ' +
@@ -1532,7 +1560,8 @@ function childMain() {
     before = coded('STS-FED-0250');
     r = await jarmGet(sign({ iss: opBase, aud: 'frp-client', state: jState,
       code: 'c-noexp' }));
-    note(r.status === 401 && coded('STS-FED-0250') === before + 1 &&
+    note(r.status === HttpStatus.UNAUTHORIZED &&
+         coded('STS-FED-0250') === before + 1 &&
          noToken() && r.text.indexOf('no exp') >= 0,
          '10z. a JARM response with no exp is refused (STS-FED-0250) and ' +
          'the code is not redeemed', r.status + ' ' + r.text.slice(0, 300));
@@ -1541,7 +1570,8 @@ function childMain() {
     const keptToken = op.calls.filter(function (c) {
       return /\/token$/.test(c.path);
     })[0] || { body: '' };
-    note(r.status < 400 && /code=c-jarm-kept/.test(keptToken.body),
+    note(r.status < HttpStatus.BAD_REQUEST && /code=c-jarm-kept/.test(keptToken
+      .body),
          '10s. the same sign-in still redeems a good JARM response',
          r.status + ' ' + keptToken.body.slice(0, 200));
 
@@ -1741,7 +1771,7 @@ function childMain() {
          'jti is seen twice',
          njtiPar.length + ' ' + njtiToken.length + ' ' + njtiRefresh.length +
          ' ' + JSON.stringify(assertionJtis));
-    note(r.status < 400 && njtiUser.length === 2 &&
+    note(r.status < HttpStatus.BAD_REQUEST && njtiUser.length === 2 &&
          proofNonceOf(njtiUser[0]) === '' &&
          proofNonceOf(njtiUser[1]) === 'rs-nonce-1' &&
          proofNonceOf(njtiPar[0]) === '' &&
@@ -1779,7 +1809,8 @@ function childMain() {
         return one.jti;
       });
     };
-    note(NRO === 'frp-fapi-jtims-' + stamp && started.status === 302 &&
+    note(NRO === 'frp-fapi-jtims-' + stamp && started
+      .status === HttpStatus.FOUND &&
          msPushes.length === 2 && kinds('request').length === 2 &&
          distinct(kinds('request')) &&
          kinds('client_assertion').length === 2 &&
@@ -1823,7 +1854,8 @@ function childMain() {
     got = await mtlsSignIn(MTLS);
     const mtlsView = fedClientCert.viewOf(federation.get(MTLS)) || {};
     const mtlsForm = new URLSearchParams(got.token.body);
-    note(MTLS === 'frp-fapi1-mtls-' + stamp && got.r.status < 400 &&
+    note(MTLS === 'frp-fapi1-mtls-' + stamp && got.r
+      .status < HttpStatus.BAD_REQUEST &&
          mtlsView.held && got.token.cert &&
          got.token.cert === mtlsView.x5tS256 &&
          mtlsForm.get('client_assertion') && !got.token.dpop,
@@ -1865,7 +1897,8 @@ function childMain() {
     got = await mtlsSignIn(MTLS);
     const tcaForm = new URLSearchParams(got.token.body);
     note(federation.readinessOf(federation.get(MTLS)).ready &&
-         got.r.status < 400 && got.token.cert === mtlsView.x5tS256 &&
+         got.r.status < HttpStatus.BAD_REQUEST && got.token.cert === mtlsView
+           .x5tS256 &&
          tcaForm.get('client_id') === 'frp-client' &&
          !tcaForm.get('client_assertion') && !tcaForm.get('client_secret') &&
          !/^Basic /.test(got.token.auth || ''),
@@ -1887,7 +1920,8 @@ function childMain() {
       { sealed: true, privateKey: 'not-a-sealed-value' }), 'a test');
     before = coded('STS-FED-0252');
     got = await mtlsSignIn(MTLS);
-    note(got.r.status === 500 && coded('STS-FED-0252') === before + 1 &&
+    note(got.r.status === HttpStatus.INTERNAL_SERVER_ERROR &&
+         coded('STS-FED-0252') === before + 1 &&
          !op.calls.some(function (c) {
            return /\/token$/.test(c.path);
          }),
@@ -1947,7 +1981,7 @@ function childMain() {
          '10ak. 1-advanced registers tls_client_auth with the certificate\'s ' +
          'subject DN and certificate-bound access tokens',
          JSON.stringify(aliasReg).slice(0, 400));
-    note(r.status < 400 && aliasToken.cert &&
+    note(r.status < HttpStatus.BAD_REQUEST && aliasToken.cert &&
          aliasToken.cert === aliasView.x5tS256,
          '10al. the token request goes to the discovery document\'s ' +
          'mtls_endpoint_aliases with the client certificate',
@@ -1992,7 +2026,7 @@ function childMain() {
     note(aliasAskedUserinfo,
          '10ap. the control: with fedUserinfo at its default, 10al\'s ' +
          'sign-in asks the UserInfo alias', JSON.stringify(op.calls.length));
-    note(r.status < 400 && nouiToken.cert &&
+    note(r.status < HttpStatus.BAD_REQUEST && nouiToken.cert &&
          nouiToken.cert === nouiView.x5tS256 &&
          !op.calls.some(function (c) {
            return /userinfo/.test(c.path);
@@ -2016,14 +2050,14 @@ function childMain() {
                                 { fedFapi: '1-advanced',
                                   fedResponseMode: 'fragment' });
     r = await call('GET', '/federation/acs/' + FAPI1_FRAGMENT);
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          r.text.indexOf('<script src="/federation/fragment.js" integrity="') >
            0 && r.text.indexOf('id="fed-fragment"') > 0,
          '10ao. 1-advanced with the fragment mode and a stored response ' +
          'type of code answers the bare GET with the fragment page',
          r.status + ' ' + String(r.text || '').slice(0, 200));
     r = await call('GET', '/federation/acs/' + MTLS);
-    note(r.status !== 200 || r.text.indexOf('fragment.js') < 0,
+    note(r.status !== HttpStatus.OK || r.text.indexOf('fragment.js') < 0,
          '10ao. 1-advanced without the fragment mode still never answers ' +
          'with the page', r.status);
 

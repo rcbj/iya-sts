@@ -50,6 +50,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const facts = require("./service_facts.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -224,7 +225,8 @@ async function hop(cookies, url, options) {
   if (cookies) {
     cookies.take(r);
   }
-  const body = r.status >= 300 && r.status < 400 ? "" : await r.text();
+  const body = r.status >= HttpStatus.MULTIPLE_CHOICES && r
+    .status < HttpStatus.BAD_REQUEST ? "" : await r.text();
   log.debug("Leaving hop(). " + r.status);
   return { status: r.status, headers: r.headers, body: body, url: url,
            location: r.headers.get("location") || "" };
@@ -279,7 +281,8 @@ async function federatedSignIn(idpUser, opts) {
                   idpScreens: 0 };
   let r = await hop(cookies, realmBase(SP) + "/federation/login/" + REL);
   for (let step = 0; step < 24; step += 1) {
-    if (r.status >= 300 && r.status < 400 && r.location) {
+    if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+      .status < HttpStatus.BAD_REQUEST && r.location) {
       const next = new URL(r.location, r.url).toString();
       // THE SIGN-IN SCREEN IS A STATIC PAGE OVER `/authn-api` SINCE #571:
       // its view is what it offers, and its acts are the API's.
@@ -340,7 +343,7 @@ async function federatedSignIn(idpUser, opts) {
       r = await hop(cookies, next);
       continue;
     }
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       break;
     }
     const forms = formsIn(r.body);
@@ -372,7 +375,7 @@ async function spView(username) {
   log.debug("Entering spView(). " + username);
   const r = await api(SP, "GET", "/users?user=" +
                                   encodeURIComponent(username));
-  must(r.status === 200 && r.body,
+  must(r.status === HttpStatus.OK && r.body,
        "GET /realm/" + SP + "/admin-api/users answered " + r.status + " " +
        r.text.slice(0, 200));
   const ldap = r.body.ldap || {};
@@ -389,7 +392,7 @@ async function subjectAtPartner(username) {
   log.debug("Entering subjectAtPartner(). " + username);
   const r = await api(IDP, "GET", "/users?user=" +
                                    encodeURIComponent(username));
-  must(r.status === 200 && r.body && r.body.subject,
+  must(r.status === HttpStatus.OK && r.body && r.body.subject,
        "the partner realm holds no subject for " + username + ": " +
        r.text.slice(0, 200));
   log.debug("Leaving subjectAtPartner().");
@@ -424,7 +427,7 @@ async function createPerson(realm, username, mailDomain) {
                   sn: username, mail: username + "@" + mailDomain },
     credential: "password",
     password: ownPassword.temporaryFor(PASSWORD) });
-  must(r.status === 200 && r.body && r.body.ok,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok,
        "creating " + username + " in " + realm + " answered " + r.status +
        " " + r.text.slice(0, 300));
   // Temporary, then the person's own (#2160, `own_password.js`): a typed
@@ -447,19 +450,20 @@ async function setUp() {
   for (const id of [IDP, SP]) {
     const made = await api(null, "POST", "/realms/create",
                            { id: id, domain: id + ".example.net", name: id });
-    must(made.status === 200 ||
+    must(made.status === HttpStatus.OK ||
          /already/i.test(JSON.stringify(made.body || made.text)),
          "creating the realm " + id + " answered " + made.status);
   }
   const d = await fetch(realmBase(IDP) + "/.well-known/openid-configuration");
-  must(d.status === 200, "the partner's discovery answered " + d.status);
+  must(d.status === HttpStatus.OK, "the partner's discovery answered " + d
+    .status);
   const discovery = await d.json();
   const k = await fetch(discovery.jwks_uri);
   const jwks = await k.json();
   const made = await api(SP, "POST", "/federation/create",
     { id: REL, role: "service-provider", protocol: "oidc",
       peer: discovery.issuer });
-  must(made.status === 200 && made.body && made.body.ok,
+  must(made.status === HttpStatus.OK && made.body && made.body.ok,
        "creating the relationship answered " + made.status + " " +
        made.text.slice(0, 300));
   const settings = {
@@ -474,12 +478,13 @@ async function setUp() {
     fedAllowUnencrypted: "TRUE" };
   for (const field of Object.keys(settings)) {
     const set = await setRel(field, settings[field]);
-    must(set.status === 200 && set.body && set.body.ok,
+    must(set.status === HttpStatus.OK && set.body && set.body.ok,
          "setting " + field + " answered " + set.status + " " +
          set.text.slice(0, 200));
   }
   const enabled = await api(SP, "POST", "/federation/enable", { id: REL });
-  must(enabled.status === 200 && enabled.body.ok, "enabling answered " +
+  must(enabled.status === HttpStatus.OK && enabled.body.ok,
+       "enabling answered " +
                                                    enabled.status);
   const view = await api(SP, "GET", "/federation?relationship=" + REL);
   const storedAuto = String((((view.body || {}).fields || {})
@@ -488,7 +493,7 @@ async function setUp() {
        "a new relationship stores fedAutocreateUsers " + storedAuto +
        " and this service is " + (isProduct ? "product" : "development"));
   const turned = await setRel("fedAutocreateUsers", "TRUE");
-  must(turned.status === 200 && turned.body && turned.body.ok,
+  must(turned.status === HttpStatus.OK && turned.body && turned.body.ok,
        "turning fedAutocreateUsers on answered " + turned.status + " " +
        turned.text.slice(0, 200));
   // A created person must satisfy the realm's attribute policy (#396) in
@@ -499,7 +504,7 @@ async function setUp() {
     const mapped = await api(SP, "POST", "/federation/add-value",
                              { id: REL, field: "fedAttributeMap",
                                value: mapping });
-    must(mapped.status === 200 && mapped.body && mapped.body.ok,
+    must(mapped.status === HttpStatus.OK && mapped.body && mapped.body.ok,
          "mapping " + mapping + " answered " + mapped.status + " " +
          mapped.text.slice(0, 200));
   }
@@ -515,7 +520,7 @@ async function setUp() {
               // product a client that declares none is issued `openid`
               // alone (#1589).
               oauthAllowedScope: ["openid", "profile", "email"] } });
-  must(app.status === 200 && app.body && app.body.ok,
+  must(app.status === HttpStatus.OK && app.body && app.body.ok,
        "creating the partner's application answered " + app.status + " " +
        app.text.slice(0, 300));
   log.debug("Leaving setUp().");
@@ -588,7 +593,8 @@ async function linkAtFirstSignIn(world) {
                 body: fromElsewhere.text || "",
                 url: got.trail.linkScreenAt,
                 location: fromElsewhere.location };
-  for (let i = 0; i < 5 && other.status >= 300 && other.status < 400;
+  for (let i = 0; i < 5 && other.status >= HttpStatus.MULTIPLE_CHOICES && other
+    .status < HttpStatus.BAD_REQUEST;
        i += 1) {
     other = await hop(elsewhere, new URL(other.location, other.url)
       .toString());
@@ -603,9 +609,11 @@ async function linkAtFirstSignIn(world) {
               (isProduct ? "400 (STS-AUTHN-0552)" : "403 (STS-FED-0111)") +
               " and links nothing", async function () {
     if (isProduct) {
-      assert.strictEqual(other.status, 400, squash(other.body));
+      assert.strictEqual(other.status, HttpStatus.BAD_REQUEST, squash(other
+        .body));
     } else {
-      assert.strictEqual(other.status, 403, squash(other.body));
+      assert.strictEqual(other.status, HttpStatus.FORBIDDEN, squash(other
+        .body));
       const said = linkView(other.body) || {};
       assert.strictEqual(said.kind, "refused", squash(other.body));
       assert.ok(/different browser/.test(said.why), JSON.stringify(said));
@@ -617,7 +625,7 @@ async function linkAtFirstSignIn(world) {
   view = await spView(who);
   await check("Cancel at the linking screen is refused 403 and links " +
               "nothing", async function () {
-    assert.strictEqual(got.r.status, 403, squash(got.r.body));
+    assert.strictEqual(got.r.status, HttpStatus.FORBIDDEN, squash(got.r.body));
     const said = linkView(got.r.body) || {};
     assert.strictEqual(said.what, "The account was not linked",
                        squash(got.r.body));
@@ -631,7 +639,7 @@ async function linkAtFirstSignIn(world) {
   const subject = await subjectAtPartner(who);
   await check("the right password links the partner's iss + sub and signs " +
               "the person in", async function () {
-    assert.strictEqual(got.r.status, 200, squash(got.r.body));
+    assert.strictEqual(got.r.status, HttpStatus.OK, squash(got.r.body));
     const said = linkView(got.r.body) || {};
     assert.strictEqual(said.kind, "signedIn", squash(got.r.body));
     assert.strictEqual(said.username, who, JSON.stringify(said));
@@ -649,7 +657,7 @@ async function linkAtFirstSignIn(world) {
   await check("the next sign-in finds the link and asks for nothing",
               async function () {
     assert.strictEqual(got.trail.linkScreens, 0);
-    assert.strictEqual(got.r.status, 200, squash(got.r.body));
+    assert.strictEqual(got.r.status, HttpStatus.OK, squash(got.r.body));
   });
   log.debug("Leaving linkAtFirstSignIn().");
   return { linked: who };
@@ -665,14 +673,15 @@ async function preLinked() {
   await createPerson(IDP, who, IDP_MAIL);
   await createPerson(SP, who, SP_MAIL);
   const set = await setRel("fedSubjectPolicy", "pre-linked");
-  must(set.status === 200 && set.body.ok, "setting pre-linked answered " +
+  must(set.status === HttpStatus.OK && set.body.ok,
+       "setting pre-linked answered " +
                                           set.status);
   const before = await codesInAudit("STS-FED-0091");
   let got = await federatedSignIn(who, {});
   let view = await spView(who);
   await check("an unlinked person is refused 403 (STS-FED-0091) and " +
               "nothing is written", async function () {
-    assert.strictEqual(got.r.status, 403, squash(got.r.body));
+    assert.strictEqual(got.r.status, HttpStatus.FORBIDDEN, squash(got.r.body));
     assert.strictEqual(got.trail.linkScreens, 0);
     assert.ok(await codesInAudit("STS-FED-0091") > before,
               "no new STS-FED-0091 row");
@@ -685,16 +694,17 @@ async function preLinked() {
   view = await spView(who);
   await check("POST /admin-api/users/federation-link links them, and they " +
               "sign in", async function () {
-    assert.strictEqual(linked.status, 200, linked.text.slice(0, 300));
+    assert.strictEqual(linked.status, HttpStatus.OK, linked.text.slice(0, 300));
     assert.ok(linked.body.ok && linked.body.changed, linked.text);
-    assert.strictEqual(got.r.status, 200, squash(got.r.body));
+    assert.strictEqual(got.r.status, HttpStatus.OK, squash(got.r.body));
     assert.strictEqual(view.links.length, 1);
   });
   const again = await api(SP, "POST", "/users/federation-link",
     { user: names.usernameFor("sp-nobody"), relationship: REL,
       subject: subject });
   await check("the same link on somebody else is refused", async function () {
-    assert.strictEqual(again.status, 400, again.text.slice(0, 300));
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST, again.text.slice(0,
+      300));
   });
   log.debug("Leaving preLinked().");
   return { who: who };
@@ -711,18 +721,18 @@ async function administrators() {
   await createPerson(SP, who, SP_MAIL);
   const granted = await api(SP, "POST", "/rbac/grant",
                             { username: who, role: "read" });
-  must(granted.status === 200, "granting the role answered " +
+  must(granted.status === HttpStatus.OK, "granting the role answered " +
                                granted.status + " " + granted.text);
   const linked = await api(SP, "POST", "/users/federation-link",
     { user: who, relationship: REL, subject: await subjectAtPartner(who) });
-  must(linked.status === 200, "linking answered " + linked.status);
+  must(linked.status === HttpStatus.OK, "linking answered " + linked.status);
   const before = await codesInAudit("STS-FED-0093");
   let got = await federatedSignIn(who, {});
   let view = await spView(who);
   await check("a LINKED console administrator is refused 403 " +
               "(STS-FED-0093), and their entry is not written",
               async function () {
-    assert.strictEqual(got.r.status, 403, squash(got.r.body));
+    assert.strictEqual(got.r.status, HttpStatus.FORBIDDEN, squash(got.r.body));
     assert.ok(/administrator/.test(got.r.body), squash(got.r.body));
     assert.ok(await codesInAudit("STS-FED-0093") > before);
     assert.deepStrictEqual(view.entry.mail, [who + "@" + SP_MAIL]);
@@ -732,7 +742,7 @@ async function administrators() {
   view = await spView(who);
   await check("with fedMayAssertAdministrators on, the same partner signs " +
               "them in", async function () {
-    assert.strictEqual(got.r.status, 200, squash(got.r.body));
+    assert.strictEqual(got.r.status, HttpStatus.OK, squash(got.r.body));
   });
   await setRel("fedMayAssertAdministrators", "FALSE");
   log.debug("Leaving administrators().");
@@ -750,15 +760,16 @@ async function theOtherPolicies() {
   const any = await setRel("fedSubjectPolicy", "any-existing");
   if (isProduct) {
     await check("product refuses to set any-existing", async function () {
-      assert.strictEqual(any.status, 400, any.text.slice(0, 300));
+      assert.strictEqual(any.status, HttpStatus.BAD_REQUEST, any.text.slice(0,
+        300));
     });
   } else {
     const got = await federatedSignIn(who, {});
     const view = await spView(who);
     await check("development: any-existing matches the name and signs the " +
                 "person in directly", async function () {
-      assert.strictEqual(any.status, 200, any.text.slice(0, 300));
-      assert.strictEqual(got.r.status, 200, squash(got.r.body));
+      assert.strictEqual(any.status, HttpStatus.OK, any.text.slice(0, 300));
+      assert.strictEqual(got.r.status, HttpStatus.OK, squash(got.r.body));
       assert.strictEqual(got.trail.linkScreens, 0);
       assert.deepStrictEqual(view.entry.mail, [who + "@" + IDP_MAIL]);
     });
@@ -781,7 +792,7 @@ async function theOtherPolicies() {
               "name, and creates " + jitName, async function () {
     assert.deepStrictEqual(own.entry.mail, [jit + "@" + SP_MAIL]);
     assert.strictEqual(own.links.length, 0);
-    assert.strictEqual(got.r.status, 200, squash(got.r.body));
+    assert.strictEqual(got.r.status, HttpStatus.OK, squash(got.r.body));
     assert.ok(spaced.entry, "no namespaced entry at " + jitName);
     assert.strictEqual(spaced.links.length, 1);
     assert.strictEqual(oldName.entry, null);
@@ -799,21 +810,21 @@ async function ruleAndUnlink(linked) {
   const ruled = await api(SP, "POST", "/federation/add-value",
                           { id: REL, field: "fedSubjectDomain",
                             value: "nowhere.example" });
-  must(ruled.status === 200 && ruled.body && ruled.body.ok,
+  must(ruled.status === HttpStatus.OK && ruled.body && ruled.body.ok,
        "adding the domain rule answered " + ruled.status + " " +
        ruled.text.slice(0, 200));
   const before = await codesInAudit("STS-FED-0092");
   let got = await federatedSignIn(linked, {});
   await check("a domain rule refuses a LINKED person the partner sends " +
               "from elsewhere (STS-FED-0092)", async function () {
-    assert.strictEqual(got.r.status, 403, squash(got.r.body));
+    assert.strictEqual(got.r.status, HttpStatus.FORBIDDEN, squash(got.r.body));
     assert.ok(await codesInAudit("STS-FED-0092") > before);
   });
   await api(SP, "POST", "/federation/remove-value",
             { id: REL, field: "fedSubjectDomain", value: "nowhere.example" });
   got = await federatedSignIn(linked, {});
   let view = await spView(linked);
-  must(got.r.status === 200 && view.federated >= 1,
+  must(got.r.status === HttpStatus.OK && view.federated >= 1,
        "the linked person should hold a federated session: " +
        got.r.status + " " + view.federated);
   const unlinked = await api(SP, "POST", "/users/federation-unlink",
@@ -826,7 +837,8 @@ async function ruleAndUnlink(linked) {
   view = await spView(linked);
   await check("POST /admin-api/users/federation-unlink removes the link and " +
               "ends the sessions that partner made", async function () {
-    assert.strictEqual(unlinked.status, 200, unlinked.text.slice(0, 300));
+    assert.strictEqual(unlinked.status, HttpStatus.OK, unlinked.text.slice(0,
+      300));
     assert.strictEqual(view.links.length, 0);
     assert.strictEqual(after, 0, "federated sessions left: " + after);
   });
@@ -873,7 +885,7 @@ async function scimAndViews(pre) {
   await check("a person created over SCIM with the iya-sts extension " +
               "carries the link, and the resource returns it",
               async function () {
-    assert.strictEqual(r.status, 201, text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.CREATED, text.slice(0, 300));
     const links = (created[EXT] || {}).federationLinks || [];
     assert.strictEqual(links.length, 1, text.slice(0, 400));
     assert.strictEqual(links[0].subject, subject);
@@ -882,7 +894,7 @@ async function scimAndViews(pre) {
   const got = await federatedSignIn(who, {});
   await check("and a pre-linked relationship signs them in",
               async function () {
-    assert.strictEqual(got.r.status, 200, squash(got.r.body));
+    assert.strictEqual(got.r.status, HttpStatus.OK, squash(got.r.body));
   });
   await setRel("fedSubjectPolicy", "");
   const view = await api(SP, "GET", "/federation?relationship=" + REL +

@@ -72,6 +72,7 @@ const { Command, Option } = require("commander");
 const portalSignin = require("./portal_signin.js");
 const authnSignin = require("./authn_signin");
 const wire = require("./passkey_wire_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -378,7 +379,7 @@ async function backupEligible() {
     null, { password: PASSWORD });
   const d = k.authenticator({ eligible: true });
   const daveKey = await k.enrol(davePortal, d, {});
-  assert.strictEqual(daveKey.done.status, 200,
+  assert.strictEqual(daveKey.done.status, HttpStatus.OK,
     "dave's synced key: " + JSON.stringify(daveKey.done.json).slice(0, 300));
 
   await k.mustSavePolicy(realm, { backupEligibility: "disallow" });
@@ -486,7 +487,7 @@ async function firstUseProduct() {
 
   const set = await k.send("POST", k.root + "/admin-api/realms/set",
     { id: realm.id, key: "global.mode", value: "product" });
-  assert.strictEqual(set.status, 200, set.raw.slice(0, 300));
+  assert.strictEqual(set.status, HttpStatus.OK, set.raw.slice(0, 300));
   await k.mustSet(realm, "authn.allowOptionalSecondFactor", true);
 
   const before = await k.codeCount(realm, "STS-AUTHN-0206");
@@ -570,7 +571,7 @@ async function aggregateDevices() {
       null, { password: PASSWORD });
     for (let i = 0; i < one[1]; i += 1) {
       const e = await k.enrol(portal, k.authenticator({}), {});
-      assert.strictEqual(e.done.status, 200,
+      assert.strictEqual(e.done.status, HttpStatus.OK,
         name + "'s key " + i + ": " + JSON.stringify(e.done.json)
           .slice(0, 300));
     }
@@ -586,7 +587,8 @@ async function aggregateDevices() {
     const armed = await authnSignin.stepAct(step, "webauthn/options",
                                             key ? { key: key } : {});
     log.debug("Leaving allowOf().");
-    if (!(armed.status === 200 && armed.json && armed.json.ok !== false)) {
+    if (!(armed.status === HttpStatus.OK && armed.json && armed.json
+      .ok !== false)) {
       return null;
     }
     return (armed.json.allow || []).map(function (one) {
@@ -662,12 +664,13 @@ async function aggregateDevices() {
   check("D3. a chosen key draws the ceremony naming only it; a key that is " +
         "not this person's is not a choice — the list again, no ceremony",
         function () {
-    assert.strictEqual(pick.status, 200, String(pick.text).slice(0, 300));
+    assert.strictEqual(pick.status, HttpStatus.OK, String(pick.text).slice(0,
+      300));
     assert.ok(same(pickAllow, [pickId]), JSON.stringify(pickAllow));
     assert.ok(pick.view.webauthn.chosen, JSON.stringify(pick.view.webauthn)
       .slice(0, 300));
     assert.strictEqual(choicesOf(pick).length, 0);
-    assert.strictEqual(stray.status, 200);
+    assert.strictEqual(stray.status, HttpStatus.OK);
     assert.strictEqual(choicesOf(stray).length, 5);
     assert.strictEqual(strayAllow, null, JSON.stringify(strayAllow));
   });
@@ -727,9 +730,10 @@ async function noRole() {
   const row = (await k.keysOf(realm, pat))[0] || {};
   check("E1. an enrolment begun with the old `role` asks none and stores " +
         "none", function () {
-    assert.ok(begun.status === 200 || begun.status === 400,
+    assert.ok(begun.status === HttpStatus.OK || begun
+      .status === HttpStatus.BAD_REQUEST,
               String(begun.text).slice(0, 300));
-    assert.strictEqual(finished.status, 200,
+    assert.strictEqual(finished.status, HttpStatus.OK,
                        String(finished.text).slice(0, 300));
     assert.ok(!Object.prototype.hasOwnProperty.call(pending, "role"),
               JSON.stringify(pending).slice(0, 300));
@@ -796,7 +800,8 @@ async function noRole() {
   const enrolCodes = await k.newCodes(realm, "STS-AUTHN-0531", before);
   check("E5. both off: a new enrolment is refused (STS-AUTHN-0531)",
         function () {
-    assert.strictEqual(refused.status, 400, String(refused.text)
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, String(refused
+      .text)
       .slice(0, 300));
     assert.ok(enrolCodes > 0, "no STS-AUTHN-0531 row");
   });
@@ -827,10 +832,10 @@ async function noRole() {
         "not removed (STS-AUTHN-0070) while a key may sign in on its own, " +
         "and is removed while it may not — there is no way in to lose",
         function () {
-    assert.notStrictEqual(kept.status, 200, kept.raw.slice(0, 300));
+    assert.notStrictEqual(kept.status, HttpStatus.OK, kept.raw.slice(0, 300));
     assert.ok(lastCodes > 0, "no STS-AUTHN-0070 row");
     assert.strictEqual(stillThere.length, 1);
-    assert.strictEqual(gone.status, 200, gone.raw.slice(0, 300));
+    assert.strictEqual(gone.status, HttpStatus.OK, gone.raw.slice(0, 300));
     assert.strictEqual(afterKeys.length, 0);
   });
 
@@ -845,7 +850,7 @@ async function noRole() {
   await k.person(prod, plain, PASSWORD);
   const set = await k.send("POST", k.root + "/admin-api/realms/set",
     { id: prod.id, key: "global.mode", value: "product" });
-  assert.strictEqual(set.status, 200, set.raw.slice(0, 300));
+  assert.strictEqual(set.status, HttpStatus.OK, set.raw.slice(0, 300));
   await k.mustSet(prod, "authn.allowOptionalSecondFactor", true);
   before = await k.codeCount(prod, "STS-AUTHN-0213");
   const holderDoor = await scimBasic(prod, holder, PASSWORD);

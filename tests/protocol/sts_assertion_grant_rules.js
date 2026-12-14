@@ -53,6 +53,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const saml = require("./saml_xmldsig.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -141,7 +142,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -477,7 +478,7 @@ async function matrix(k) {
   for (const c of cases) {
     const r = await grant(jwe(Object.assign({ rsa: k.rsa, ec: k.ec,
       secret: SECRET, plaintext: innerFor(k) }, c)));
-    if (r.status !== 200 || !r.body.access_token) {
+    if (r.status !== HttpStatus.OK || !r.body.access_token) {
       failures.push(c.alg + "/" + c.enc + " -> " + r.status + " " +
                     String(r.raw).slice(0, 200));
     }
@@ -495,7 +496,8 @@ async function matrix(k) {
     rsa: k.rsa, cty: "application/json", plaintext: innerFor(k) }));
   check("A2. a nested JWT declaring a cty that is not JWT is refused " +
         "invalid_grant, saying so", function () {
-          assert.strictEqual(cty.status, 400, cty.raw.slice(0, 300));
+          assert.strictEqual(cty.status, HttpStatus.BAD_REQUEST, cty.raw
+            .slice(0, 300));
           assert.strictEqual(cty.body.error, "invalid_grant");
           assert.ok(/cty/.test(cty.body.error_description),
                     cty.raw.slice(0, 300));
@@ -508,7 +510,8 @@ async function matrix(k) {
   check("A3. five parts whose protected header is not JSON are refused " +
         "invalid_grant, recorded STS-OAUTH-0029 and no code sent",
         function () {
-          assert.strictEqual(garbled.status, 400, garbled.raw.slice(0, 300));
+          assert.strictEqual(garbled.status, HttpStatus.BAD_REQUEST, garbled.raw
+            .slice(0, 300));
           assert.strictEqual(garbled.body.error, "invalid_grant");
           assert.ok(garbledRow, "no new STS-OAUTH-0029 row");
           assert.ok(!/STS-[A-Z]+-\d{4}/.test(garbled.raw), garbled.raw);
@@ -521,7 +524,8 @@ async function matrix(k) {
   check("A4. an ML-KEM-768 assertion, to a realm that holds no ML-KEM key " +
         "(an administrator's opt-in), is refused naming /oauth2/jwks, " +
         "recorded STS-OAUTH-0030", function () {
-          assert.strictEqual(kem.status, 400, kem.raw.slice(0, 300));
+          assert.strictEqual(kem.status, HttpStatus.BAD_REQUEST, kem.raw
+            .slice(0, 300));
           assert.ok(/no key|oauth2\/jwks/.test(kem.body.error_description),
                     kem.raw.slice(0, 300));
           assert.ok(kemRow, "no new STS-OAUTH-0030 row");
@@ -530,7 +534,8 @@ async function matrix(k) {
   const rsa15 = await grant(jwe({ alg: "RSA1_5", enc: "A256GCM",
                                   plaintext: innerFor(k) }));
   check("A5. RSA1_5 is refused invalid_grant, by name", function () {
-    assert.strictEqual(rsa15.status, 400, rsa15.raw.slice(0, 300));
+    assert.strictEqual(rsa15.status, HttpStatus.BAD_REQUEST, rsa15.raw.slice(0,
+      300));
     assert.ok(/RSA1_5/.test(rsa15.body.error_description),
               rsa15.raw.slice(0, 300));
   });
@@ -539,7 +544,8 @@ async function matrix(k) {
     secret: SECRET, p2c: 2000000000, plaintext: innerFor(k) }));
   check("A6. a PBES2 assertion asking for two billion iterations is " +
         "refused before anything is derived: at most 600000", function () {
-          assert.strictEqual(huge.status, 400, huge.raw.slice(0, 300));
+          assert.strictEqual(huge.status, HttpStatus.BAD_REQUEST, huge.raw
+            .slice(0, 300));
           assert.ok(/at most 600000/.test(huge.body.error_description),
                     huge.raw.slice(0, 300));
         });
@@ -552,7 +558,7 @@ async function matrix(k) {
   check("A7. a PBES2 assertion from a client that registered no PBES2 alg " +
         "is refused invalid_grant by the registration, before its p2c is " +
         "read, recorded STS-KEYS-0273", function () {
-          assert.strictEqual(unregistered.status, 400,
+          assert.strictEqual(unregistered.status, HttpStatus.BAD_REQUEST,
                              unregistered.raw.slice(0, 300));
           assert.strictEqual(unregistered.body.error, "invalid_grant");
           assert.ok(/password-based/.test(
@@ -574,10 +580,12 @@ async function floorAndClaims(k) {
   check("B1. with the realm's security.pbes2MinIterations at 5000, a PBES2 " +
         "assertion at 1000 iterations is refused naming the floor, and one " +
         "at 5000 is issued", function () {
-          assert.strictEqual(low.status, 400, low.raw.slice(0, 300));
+          assert.strictEqual(low.status, HttpStatus.BAD_REQUEST, low.raw
+            .slice(0, 300));
           assert.ok(/at least 5000/.test(low.body.error_description),
                     low.raw.slice(0, 300));
-          assert.strictEqual(enough.status, 200, enough.raw.slice(0, 300));
+          assert.strictEqual(enough.status, HttpStatus.OK, enough.raw.slice(0,
+            300));
         });
 
   const spoofed = await grant(innerFor(k, PERSON, {
@@ -586,7 +594,8 @@ async function floorAndClaims(k) {
   check("B2. a statement in an assertion (department) is carried onto the " +
         "access token, while its client_id, azp and cnf are not: the token " +
         "names the client that asked and is bound to nothing", function () {
-          assert.strictEqual(spoofed.status, 200, spoofed.raw.slice(0, 300));
+          assert.strictEqual(spoofed.status, HttpStatus.OK, spoofed.raw.slice(0,
+            300));
           const claims = claimsOf(spoofed.body.access_token);
           assert.strictEqual(claims.department, "engineering",
                              JSON.stringify(claims));
@@ -599,7 +608,8 @@ async function floorAndClaims(k) {
   const longLived = await grant(innerFor(k, PERSON, { exp: assertionExp }));
   check("B3. an assertion's own exp is not the token's lifetime: the token " +
         "lives for its own expires_in", function () {
-    assert.strictEqual(longLived.status, 200, longLived.raw.slice(0, 300));
+    assert.strictEqual(longLived.status, HttpStatus.OK, longLived.raw.slice(0,
+      300));
     const claims = claimsOf(longLived.body.access_token);
     assert.notStrictEqual(claims.exp, assertionExp);
     assert.ok(Math.abs(claims.exp - claims.iat -
@@ -625,7 +635,8 @@ async function personKeys() {
   check("C1. at pki.personSigningKeyMax (2) valid key pairs a third is " +
         "refused rather than an older one revoked, recorded STS-PKI-0223",
         function () {
-          assert.ok(third.status >= 400 || third.body.ok === false,
+          assert.ok(third.status >= HttpStatus.BAD_REQUEST || third.body
+            .ok === false,
                     third.raw.slice(0, 300));
           assert.ok(thirdRow, "no new STS-PKI-0223 row");
         });
@@ -635,7 +646,8 @@ async function personKeys() {
   const labelRow = await codeRose("STS-PKI-0225", before);
   check("C2. a label that is not a short name is refused, STS-PKI-0225",
         function () {
-          assert.ok(badLabel.status >= 400 || badLabel.body.ok === false,
+          assert.ok(badLabel.status >= HttpStatus.BAD_REQUEST || badLabel.body
+            .ok === false,
                     badLabel.raw.slice(0, 300));
           assert.ok(labelRow, "no new STS-PKI-0225 row");
         });
@@ -646,7 +658,8 @@ async function personKeys() {
   check("C3. a revocation naming one person's kid against another is " +
         "looked up among THAT person's key pairs and refused, STS-PKI-0224",
         function () {
-          assert.ok(notMine.status >= 400 || notMine.body.ok === false,
+          assert.ok(notMine.status >= HttpStatus.BAD_REQUEST || notMine.body
+            .ok === false,
                     notMine.raw.slice(0, 300));
           assert.ok(notMineRow, "no new STS-PKI-0224 row");
         });
@@ -661,7 +674,8 @@ async function personKeys() {
         "pair is kept on the entry until it expires, so it counts (ASVS " +
         "5.0.0 5.2.4, #2373)", function () {
           assert.strictEqual(revoked.onList, true, JSON.stringify(revoked));
-          assert.ok(noRoom.status >= 400 || noRoom.body.ok === false,
+          assert.ok(noRoom.status >= HttpStatus.BAD_REQUEST || noRoom.body
+            .ok === false,
                     noRoom.raw.slice(0, 300));
           assert.ok(noRoomRow, "no new STS-PKI-0223 row");
         });
@@ -681,8 +695,9 @@ async function product(k) {
   check("D1. PRODUCT, RFC 7523: an assertion naming a person the directory " +
         "holds is issued a token, and the same naming nobody is refused " +
         "invalid_grant, recorded STS-OAUTH-0510", function () {
-          assert.strictEqual(known.status, 200, known.raw.slice(0, 300));
-          assert.strictEqual(jwtNobody.status, 400,
+          assert.strictEqual(known.status, HttpStatus.OK, known.raw.slice(0,
+            300));
+          assert.strictEqual(jwtNobody.status, HttpStatus.BAD_REQUEST,
                              jwtNobody.raw.slice(0, 300));
           assert.strictEqual(jwtNobody.body.error, "invalid_grant");
           assert.ok(/no directory entry/i.test(
@@ -703,9 +718,9 @@ async function product(k) {
   const samlRow = await codeRose("STS-OAUTH-0510", before);
   check("D2. PRODUCT, RFC 7522: the same for a SAML 2.0 assertion",
         function () {
-          assert.strictEqual(samlKnown.status, 200,
+          assert.strictEqual(samlKnown.status, HttpStatus.OK,
                              samlKnown.raw.slice(0, 300));
-          assert.strictEqual(samlNobody.status, 400,
+          assert.strictEqual(samlNobody.status, HttpStatus.BAD_REQUEST,
                              samlNobody.raw.slice(0, 300));
           assert.strictEqual(samlNobody.body.error, "invalid_grant");
           assert.ok(samlRow, "no new STS-OAUTH-0510 row");
@@ -749,9 +764,10 @@ async function product(k) {
         "authenticates once; the same assertion on another request is " +
         "refused invalid_client, recorded STS-OAUTH-0012, the refusal " +
         "naming what it was spent as", function () {
-          assert.strictEqual(firstUse.status, 200,
+          assert.strictEqual(firstUse.status, HttpStatus.OK,
                              firstUse.raw.slice(0, 300));
-          assert.strictEqual(replay.status, 401, replay.raw.slice(0, 300));
+          assert.strictEqual(replay.status, HttpStatus.UNAUTHORIZED, replay.raw
+            .slice(0, 300));
           assert.strictEqual(replay.body.error, "invalid_client");
           assert.ok(/client assertion/.test(replay.body.error_description),
                     replay.raw.slice(0, 300));

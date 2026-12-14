@@ -36,6 +36,7 @@ const fixtures = require("./oauth_fixtures");
 
 const log = require("bunyan").createLogger({ name: "report_signin",
   level: process.env.STS_LOG_LEVEL || "info" });
+const HttpStatus = require('../../common/http_status');
 
 // A desktop browser's User-Agent, as portal_signin.js sends: product mode's
 // risk scoring refuses a first sign-in from an agent that reads as a bot.
@@ -149,7 +150,7 @@ async function signInToReport(base, user, log2, options) {
     // keep() reads the fetch Response's own headers.getSetCookie(); the jar
     // from console_signin.js takes the response itself, not a {setCookies}.
     cookies.keep(r);
-    if (r.status >= 400) {
+    if (r.status >= HttpStatus.BAD_REQUEST) {
       // Read a clone so the caller still has the body if it wants it.
       lastRefusal = await r.clone().text().then(function (text) {
         return (r.status + " at " + url + ": " + String(text)).slice(0, 500);
@@ -172,7 +173,7 @@ async function signInToReport(base, user, log2, options) {
     "/.well-known/oauth-authorization-server",
     { headers: { "User-Agent": AGENT } })
     .then(function (r) {
-      return r.status === 200 ? r.json() : {};
+      return r.status === HttpStatus.OK ? r.json() : {};
     }, function () {
       return {};
     });
@@ -196,11 +197,12 @@ async function signInToReport(base, user, log2, options) {
       pushed = { status: r.status, json: await r.json().catch(function () {
         return {};
       }) };
-      if (!(r.status === 400 && pushed.json.error === "use_dpop_nonce")) {
+      if (!(r.status === HttpStatus.BAD_REQUEST && pushed.json
+        .error === "use_dpop_nonce")) {
         break;
       }
     }
-    assert.ok(pushed.status === 201 && pushed.json.request_uri,
+    assert.ok(pushed.status === HttpStatus.CREATED && pushed.json.request_uri,
       "pushing the report client's authorization request answered " +
       pushed.status + " " + JSON.stringify(pushed.json).slice(0, 300));
     authorizeUrl = base + "/oauth2/authorize?" + new URLSearchParams({
@@ -218,7 +220,7 @@ async function signInToReport(base, user, log2, options) {
   // password, so the sign-in answered STS-AUTHN-0054 and this said "the
   // authorization endpoint … answered 400").
   function noteStepRefusal(where, answer) {
-    if (!answer || Number(answer.status) < 400) {
+    if (!answer || Number(answer.status) < HttpStatus.BAD_REQUEST) {
       return;
     }
     const detail = typeof answer.text === "string" && answer.text
@@ -242,16 +244,18 @@ async function signInToReport(base, user, log2, options) {
   let guard = 0;
   while (guard < 8 && !/\/report\/callback\?/.test(location)) {
     guard += 1;
-    if ((at.status === 302 || at.status === 303) &&
+    if ((at.status === HttpStatus.FOUND || at
+      .status === HttpStatus.SEE_OTHER) &&
         authnSignin.isConsent(location) && opts.consent !== false) {
       const answered = await authnSignin.consentFor(
         fromLocation(base, location), cookies.header());
       cookies.keep(answered);
       noteStepRefusal("the consent step", answered);
       at = authnSignin.responseLike(answered);
-    } else if (at.status === 200) {
+    } else if (at.status === HttpStatus.OK) {
       break;
-    } else if (at.status === 302 || at.status === 303) {
+    } else if (at.status === HttpStatus.FOUND || at
+      .status === HttpStatus.SEE_OTHER) {
       at = await fetchKeeping(fromLocation(base, location));
     } else {
       break;
@@ -297,7 +301,8 @@ async function signInToReport(base, user, log2, options) {
       answer = { status: r.status, json: await r.json().catch(function () {
         return {};
       }) };
-      if (!(r.status === 400 && answer.json.error === "use_dpop_nonce")) {
+      if (!(r.status === HttpStatus.BAD_REQUEST && answer.json
+        .error === "use_dpop_nonce")) {
         break;
       }
     }
@@ -308,7 +313,7 @@ async function signInToReport(base, user, log2, options) {
   const issued = await tokenRequest({ grant_type: "authorization_code",
     code: code, redirect_uri: redirectUri, client_id: CLIENT,
     code_verifier: pkce.verifier, resource: resource });
-  assert.ok(issued.status === 200 && issued.json.access_token &&
+  assert.ok(issued.status === HttpStatus.OK && issued.json.access_token &&
             /^dpop$/i.test(String(issued.json.token_type || "")),
     "the report code should redeem for a DPoP-bound access token; the token " +
     "endpoint answered " + issued.status + " " +
@@ -324,7 +329,7 @@ async function signInToReport(base, user, log2, options) {
     }
     const again = await tokenRequest({ grant_type: "refresh_token",
       refresh_token: refreshToken, client_id: CLIENT, resource: resource });
-    if (again.status === 200 && again.json.access_token) {
+    if (again.status === HttpStatus.OK && again.json.access_token) {
       token = again.json.access_token;
       refreshToken = again.json.refresh_token || refreshToken;
     }

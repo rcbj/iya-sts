@@ -49,6 +49,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'authn_consent_api',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -135,7 +136,8 @@ function childMain() {
     let r = await screen.call({ port: port, jar: alice, method: 'GET',
                                 path: at });
     const csp = String(r.headers['content-security-policy'] || '');
-    note(/^\/oauth2\/consent(?:\?app=[^#]*)?[?#]consent=/.test(at) && r.status === 200 &&
+    note(/^\/oauth2\/consent(?:\?app=[^#]*)?[?#]consent=/.test(at) && r
+      .status === HttpStatus.OK &&
          /no-store/.test(String(r.headers['cache-control'])) &&
          r.text.indexOf('<script src="/oauth2/consent.js" defer integrity="') >
            0 &&
@@ -151,23 +153,28 @@ function childMain() {
          'from \'self\' only', csp);
     r = await screen.call({ port: port, jar: alice, method: 'GET',
                             path: '/oauth2/consent?consent=not*an*id' });
-    note(r.status === 400 && r.json && r.json.error === 'invalid_request',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+      .error === 'invalid_request',
          '1c. a malformed id is refused as it always was', r.status);
     r = await screen.call({ port: port, jar: alice, method: 'GET',
       path: '/oauth2/consent?consent=AAAAAAAAAAAAAAAAAAAAAAAA' });
-    note(r.status === 400 && /no consent waiting/i.test(r.text),
+    note(r.status === HttpStatus.BAD_REQUEST && /no consent waiting/i.test(r
+      .text),
          '1d. an unknown id is refused as it always was', r.text);
     r = await screen.call({ port: port, jar: {}, method: 'GET', path: at });
-    note(r.status === 400 && /Nobody is signed in/.test(r.text),
+    note(r.status === HttpStatus.BAD_REQUEST && /Nobody is signed in/.test(r
+      .text),
          '1e. a browser with no session is refused', r.text);
     r = await screen.call({ port: port, jar: bob, method: 'GET', path: at });
-    note(r.status === 400 && /asked of .{0,2}ca-alice/.test(r.text),
+    note(r.status === HttpStatus.BAD_REQUEST && /asked of .{0,2}ca-alice/.test(r
+      .text),
          '1f. another person\'s session is refused', r.text);
     r = await screen.call({ port: port, jar: {}, method: 'GET',
                             path: '/oauth2/consent.js' });
     const signinJs = await screen.call({ port: port, jar: {}, method: 'GET',
                                          path: '/authn/signin.js' });
-    note(r.status === 200 && /javascript/.test(r.headers['content-type']) &&
+    note(r.status === HttpStatus.OK && /javascript/.test(r
+      .headers['content-type']) &&
          r.text.length > 1000 && r.text === signinJs.text &&
          r.text.indexOf('was not built') < 0,
          '1g. the script is served: the sign-in surface\'s bundle', r.status +
@@ -183,7 +190,7 @@ function childMain() {
           op.path === '/authn-api/consent/{id}';
       }).length === 1;
     };
-    note(r.status === 200 && one('GET', 'GET /oauth2/consent') &&
+    note(r.status === HttpStatus.OK && one('GET', 'GET /oauth2/consent') &&
          one('POST', 'POST /oauth2/consent'),
          '2a. the index names the view and the answer and what each mirrors',
          JSON.stringify(ops.filter(function (op) {
@@ -193,7 +200,7 @@ function childMain() {
                             path: '/authn-api/openapi.json' });
     const doc = r.json && r.json.paths &&
       r.json.paths['/authn-api/consent/{id}'];
-    note(r.status === 200 && doc && doc.get && doc.post &&
+    note(r.status === HttpStatus.OK && doc && doc.get && doc.post &&
          doc.post.requestBody,
          '2b. the OpenAPI document carries both, with the body',
          JSON.stringify(doc || {}).slice(0, 300));
@@ -201,7 +208,8 @@ function childMain() {
     // --- 3. the view ---------------------------------------------------------
     let opened = await screen.openConsent({ port: port, jar: alice, at: at });
     const v = opened.view || {};
-    note(opened.shell.status === 200 && opened.status === 200 &&
+    note(opened.shell.status === HttpStatus.OK && opened
+      .status === HttpStatus.OK &&
          v.consent === true && v.username === 'ca-alice' &&
          v.client && v.client.id === 'ca-client' &&
          v.client.name === 'CA <App>' && v.scopes.length === 2 &&
@@ -230,7 +238,7 @@ function childMain() {
          'ui_locales is beside the view', opened.csrf + ' ' +
          opened.json.uiLocales);
     const bobs = await screen.openConsent({ port: port, jar: bob, at: at });
-    note(bobs.status === 400 && !bobs.view &&
+    note(bobs.status === HttpStatus.BAD_REQUEST && !bobs.view &&
          /asked of .{0,2}ca-alice/.test(bobs.text) && codeFree(bobs.text),
          '3e. the view is refused to another person\'s session', bobs.text);
 
@@ -242,34 +250,40 @@ function childMain() {
     };
     r = await tryAct({ contentType: 'application/x-www-form-urlencoded',
                        body: 'action=allow' });
-    note(r.status === 415 && codeFree(r.text),
+    note(r.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE && codeFree(r.text),
          '4a. a body that is not JSON is refused (415)', r.status);
     r = await tryAct({ origin: null });
-    note(r.status === 403, '4b. no Origin is refused (403)', r.status);
+    note(r.status === HttpStatus.FORBIDDEN, '4b. no Origin is refused (403)', r
+      .status);
     r = await tryAct({ origin: 'https://evil.example' });
-    note(r.status === 403, '4c. another origin is refused (403)', r.status);
+    note(r.status === HttpStatus.FORBIDDEN,
+         '4c. another origin is refused (403)', r.status);
     r = await tryAct({ csrf: '' });
-    note(r.status === 403, '4d. no token is refused (403)', r.status);
+    note(r.status === HttpStatus.FORBIDDEN, '4d. no token is refused (403)', r
+      .status);
     r = await tryAct({ csrf: websecurity.tokenFor(session(bob)) });
-    note(r.status === 403 && codeFree(r.text),
+    note(r.status === HttpStatus.FORBIDDEN && codeFree(r.text),
          '4e. another session\'s token is refused (403)', r.status);
     r = await tryAct({ path: '/authn-api/consent/not*an*id' });
-    note(r.status === 400, '4f. a malformed id is refused', r.status);
+    note(r.status === HttpStatus.BAD_REQUEST, '4f. a malformed id is refused', r
+      .status);
     r = await tryAct({ body: { action: 'allow', scope: 'everything' } });
-    note(r.status === 400 && codeFree(r.text),
+    note(r.status === HttpStatus.BAD_REQUEST && codeFree(r.text),
          '4g. a field the operation does not take is refused', r.text);
     r = await tryAct({ body: { action: 'allow', lim_t0r0_admin: '1' } });
-    note(r.status === 400, '4h. a limit control the page never draws is ' +
+    note(r.status === HttpStatus.BAD_REQUEST,
+         '4h. a limit control the page never draws is ' +
          'refused', r.text);
     r = await tryAct({ body: { action: 'maybe' } });
-    note(r.status === 400, '4i. an answer that is neither allow nor deny ' +
+    note(r.status === HttpStatus.BAD_REQUEST,
+         '4i. an answer that is neither allow nor deny ' +
          'is refused', r.text);
     // Bound to Bob's own session (his token), so it reaches the check that
     // matters: whose session this is.
     r = await screen.act({ port: port, jar: bob, opened: bobs,
                            csrf: websecurity.tokenFor(session(bob)),
                            path: answerPath, body: { action: 'allow' } });
-    note(r.status === 400 && /signed in as .{0,2}ca-bob/.test(r.text) &&
+    note(r.status === HttpStatus.BAD_REQUEST && /signed in as .{0,2}ca-bob/.test(r.text) &&
          codeFree(r.text),
          '4j. another person\'s answer is refused, and nothing recorded',
          r.text);
@@ -333,7 +347,8 @@ function childMain() {
             '&action=allow' });
     // 405 since ASVS 5.0.0 4.1.4 (`common/method_refusal.ts`): the GET is
     // still routed, so a POST there is a method it does not implement.
-    note((r.status === 404 || r.status === 405) &&
+    note((r.status === HttpStatus.NOT_FOUND || r
+      .status === HttpStatus.METHOD_NOT_ALLOWED) &&
          !!consentScreen.pendingFor(
            decodeURIComponent(at.split('consent=')[1])),
          '7. POST /oauth2/consent is gone', r.status);
@@ -363,7 +378,8 @@ function childMain() {
       clientName: 'CA Logo <Co>', protocol: 'OAuth 2.0 / OIDC',
       scopes: [{ scope: 'ca.read', permission: null }] });
     opened = await screen.openConsent({ port: port, jar: alice, at: at });
-    note(opened.shell.status === 200 && opened.status === 200 &&
+    note(opened.shell.status === HttpStatus.OK && opened
+      .status === HttpStatus.OK &&
          shownOk(opened.view && opened.view.clientDisplay),
          '8a. the consent view carries the client\'s name, logo, policy and ' +
          'terms', JSON.stringify(opened.view && opened.view.clientDisplay));
@@ -376,7 +392,7 @@ function childMain() {
          opened.shell.headers['content-security-policy']);
     const plain = await screen.openConsent({ port: port, jar: alice,
                                              at: begin('ca-alice') });
-    note(plain.status === 200 && plain.view &&
+    note(plain.status === HttpStatus.OK && plain.view &&
          plain.view.clientDisplay === null &&
          imgSrc(plain.shell.headers) === "'self' data:",
          '8c. a client with none of the three shows nothing and adds no ' +
@@ -386,7 +402,8 @@ function childMain() {
     const signInAt = authn.beginAuthentication({ returnTo: '/ca/after8',
       protocol: 'OAuth 2.0 / OIDC', application: 'ca-logo-client' });
     const login = await screen.open({ port: port, jar: {}, at: signInAt });
-    note(login.shell.status === 200 && login.status === 200 &&
+    note(login.shell.status === HttpStatus.OK && login
+      .status === HttpStatus.OK &&
          shownOk(login.view && login.view.clientDisplay) &&
          imgSrc(login.shell.headers) ===
            "'self' data: https://cdn.ca.example:8443",
@@ -397,7 +414,7 @@ function childMain() {
     const bare = await screen.open({ port: port, jar: {},
       at: authn.beginAuthentication({ returnTo: '/ca/after8b',
         protocol: 'ca-probe', application: '' }) });
-    note(bare.status === 200 && bare.view.clientDisplay === null &&
+    note(bare.status === HttpStatus.OK && bare.view.clientDisplay === null &&
          imgSrc(bare.shell.headers) === "'self' data:",
          '8e. a sign-in for no client shows nothing and adds no image origin',
          JSON.stringify(bare.view.clientDisplay) + ' ' +

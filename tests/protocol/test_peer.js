@@ -45,6 +45,7 @@ const nodeCrypto = require("crypto");
 
 const log = require("bunyan").createLogger({ name: "test_peer",
   level: process.env.LOG_LEVEL || "info" });
+const HttpStatus = require('../../common/http_status');
 
 function url() {
   log.debug("Entering url().");
@@ -107,7 +108,7 @@ async function waitUntilUp(timeoutMs) {
   while (!up && Date.now() < deadline) {
     try {
       const r = await call("GET", "/health");
-      up = r.status === 200;
+      up = r.status === HttpStatus.OK;
       last = r.status + " " + r.text.slice(0, 120);
     } catch (e) {
       log.debug("Caught in waitUntilUp(): " + ((e && e.message) || e));
@@ -139,7 +140,7 @@ async function serviceAnchors(base) {
   try {
     const r = await fetch(String(base).replace(/\/+$/, "") +
                           "/pki/ca/service/root.cer");
-    if (r.status === 200) {
+    if (r.status === HttpStatus.OK) {
       pem += new nodeCrypto.X509Certificate(
         Buffer.from(await r.arrayBuffer())).toString() + "\n";
     }
@@ -173,7 +174,7 @@ async function tenant(id, realmBase, base, extra) {
                                  base || realmBase) }, extra || {});
   const r = await call("PUT", "/peer/tenants/" + encodeURIComponent(id),
                        body);
-  if (r.status !== 200 || !r.json || !r.json.ok) {
+  if (r.status !== HttpStatus.OK || !r.json || !r.json.ok) {
     log.debug("Leaving tenant(). Refused.");
     throw new Error("configuring the test peer's tenant " + id + " answered " +
                     r.status + " " + r.text.slice(0, 300));
@@ -188,7 +189,7 @@ async function received(id, role, since) {
   const r = await call("GET", "/peer/tenants/" + encodeURIComponent(id) +
                        "/received?role=" + encodeURIComponent(role || "") +
                        "&since=" + Number(since || 0));
-  if (r.status !== 200 || !r.json) {
+  if (r.status !== HttpStatus.OK || !r.json) {
     log.debug("Leaving received(). " + r.status);
     throw new Error("the test peer's readback for " + id + " answered " +
                     r.status + " " + r.text.slice(0, 200));

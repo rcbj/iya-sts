@@ -75,6 +75,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -596,7 +597,8 @@ async function ensurePerson(who) {
     username: who, invent: false, attributes: personAttributes(who),
     credential: "password", password: ownPassword.temporaryFor(PASSWORD)
   });
-  assert.ok(r.status === 200 && r.body && r.body.ok && r.body.passwordSet,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok && r.body
+    .passwordSet,
     "POST /admin-api/users/create should create " + who + " with a password " +
     "before they sign in; it answered " + r.status + " " +
     String(r.raw).slice(0, 300));
@@ -613,7 +615,7 @@ async function ensurePerson(who) {
 async function factorsFor(who) {
   log.debug("Entering factorsFor().");
   const r = await get("/users?user=" + encodeURIComponent(who));
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "GET /admin-api/users?user=" + who + " answered " + r.status);
   log.debug("Leaving factorsFor().");
   return r.body.factors || {};
@@ -636,7 +638,7 @@ async function startSignIn(b, root) {
   log.debug("Entering startSignIn().");
   const prefix = new URL(root + "/").pathname.replace(/\/+$/, "");
   let r = await b.go("GET", prefix + PORTAL_DOOR);
-  assert.strictEqual(r.status, 200, "the portal's shell answered " +
+  assert.strictEqual(r.status, HttpStatus.OK, "the portal's shell answered " +
     r.status);
   const verifier = nodeCrypto.randomBytes(32).toString("base64url");
   r = await b.go("GET", prefix + "/oauth2/authorize?" + new URLSearchParams({
@@ -685,7 +687,8 @@ async function stepCeremony(b, r, make) {
   const answer = await authnSignin.passkeyStep(r.step, make);
   b.keep(answer.headers.getSetCookie());
   log.debug("Leaving stepCeremony(). " + answer.next);
-  return { status: answer.next === "redirect" ? 303 : answer.status,
+  return { status: answer.next === "redirect" ? HttpStatus.SEE_OTHER : answer
+    .status,
            location: answer.location, text: answer.text };
 }
 
@@ -701,7 +704,8 @@ function stepMode(r) {
 // to the portal's callback; the code there is the shell's, not this job's.
 async function finishSignIn(b, r) {
   log.debug("Entering finishSignIn().");
-  for (let i = 0; i < 5 && (r.status === 302 || r.status === 303) &&
+  for (let i = 0; i < 5 && (r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
        !/\/portal\/callback\?/.test(r.location); i++) {
     r = await b.go("GET", r.location);
   }
@@ -720,7 +724,7 @@ async function signIn(door, authenticator) {
   let r = await startSignIn(b, base);
   r = await screenSubmit(b, r, { username: PERSON, password: PASSWORD,
                                  action: "login" });
-  if (r.status === 200) {
+  if (r.status === HttpStatus.OK) {
     assert.ok(authenticator,
       "a second factor was asked for and this call brought no authenticator: " +
       String(r.text).slice(0, 300));
@@ -729,7 +733,7 @@ async function signIn(door, authenticator) {
                                  : authenticator.assert(c.challenge);
     });
   }
-  assert.ok(r.status === 303 || r.status === 302,
+  assert.ok(r.status === HttpStatus.SEE_OTHER || r.status === HttpStatus.FOUND,
     "the sign-in did not complete: " + r.status + " " +
     String(r.text).slice(0, 400));
   await finishSignIn(b, r);
@@ -751,7 +755,7 @@ async function enrolAt(b, authenticator, role, label, kind) {
   const begun = await b.go("POST", "/portal/keys",
     form({ action: "begin", role: role, kind: kind || "security-key",
            csrf_token: csrfOf(page.text) }));
-  assert.ok(begun.status === 200 && begun.json && begun.json.ok,
+  assert.ok(begun.status === HttpStatus.OK && begun.json && begun.json.ok,
     "beginning the enrolment answered " + begun.status + " " +
     String(begun.text).slice(0, 400));
   page = await b.go("GET", "/portal/keys");
@@ -764,7 +768,7 @@ async function enrolAt(b, authenticator, role, label, kind) {
            csrf_token: csrfOf(page.text) }));
   let prompt = null;
   let renamed = null;
-  if (done.status === 200 && done.location) {
+  if (done.status === HttpStatus.OK && done.location) {
     prompt = await b.go("GET", done.location);
     if (label) {
       renamed = await b.go("POST", "/portal/rename-key",
@@ -814,7 +818,8 @@ async function twoCallsToAction(b) {
     const begun = await b.go("POST", "/portal/keys",
       form({ action: "begin", role: "mfa", kind: kind,
              csrf_token: csrfOf(page.text) }));
-    assert.strictEqual(begun.status, 200, "arming answered " + begun.status);
+    assert.strictEqual(begun.status, HttpStatus.OK, "arming answered " + begun
+      .status);
     const armed = await b.go("GET", "/portal/keys");
     // The attribute is HTML-escaped JSON.
     const options = JSON.parse((attr(armed.text, "data-options") || "{}")
@@ -838,7 +843,7 @@ async function twoCallsToAction(b) {
     check("A BROWSER THAT CANNOT CREATE A PASSKEY gets the form BACK with " +
           "its error and what to try, rather than the same ceremony re-armed " +
           "on every reload", function () {
-      assert.strictEqual(refused.status, 400,
+      assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST,
         "it answered " + refused.status);
       assert.ok(/NotAllowedError/.test(refused.text) &&
                 /Use a security key/.test(refused.text),
@@ -880,7 +885,7 @@ async function thePortalCanEnrolAKey(first) {
         "page is not one` — and the premise is false: a ceremony belongs to " +
         "whoever is asking, and a signed-in person registering a credential " +
         "is the ordinary WebAuthn flow", function () {
-    assert.strictEqual(page.status, 200,
+    assert.strictEqual(page.status, HttpStatus.OK,
       "/portal/keys answered " + page.status);
     assert.ok(/name="action" value="begin"/.test(page.text),
       "there is no enrolment form on the page: " +
@@ -917,7 +922,8 @@ async function thePortalCanEnrolAKey(first) {
   const armed = await b.go("POST", "/portal/keys",
     form({ action: "begin", role: "mfa",
            csrf_token: csrfOf((await b.go("GET", "/portal/keys")).text) }));
-  assert.strictEqual(armed.status, 200, "arming answered " + armed.status);
+  assert.strictEqual(armed.status, HttpStatus.OK, "arming answered " + armed
+    .status);
   const armedPage = await b.go("GET", "/portal/keys");
   const wrongId = await b.go("POST", "/portal/keys",
     form({ action: "finish", enrolment_id: "not-the-one-in-progress",
@@ -927,7 +933,7 @@ async function thePortalCanEnrolAKey(first) {
   check("A `finish` NAMING A DIFFERENT ENROLMENT IS REFUSED — the challenge " +
         "is held against an id, so a ceremony armed in one tab cannot be " +
         "completed by another", function () {
-    assert.strictEqual(wrongId.status, 400,
+    assert.strictEqual(wrongId.status, HttpStatus.BAD_REQUEST,
       "it answered " + wrongId.status + " " +
       String(wrongId.text).slice(0, 300));
     assert.ok(/not the one in progress/i.test(wrongId.text),
@@ -941,7 +947,7 @@ async function thePortalCanEnrolAKey(first) {
 
   const enrolled = await enrolAt(b, first, "mfa", "the one at my desk");
   check("and a real ceremony against it enrols the key", function () {
-    assert.strictEqual(enrolled.done.status, 200,
+    assert.strictEqual(enrolled.done.status, HttpStatus.OK,
       "the enrolment answered " + enrolled.done.status + " " +
       String(enrolled.done.text).slice(0, 500));
   });
@@ -1018,26 +1024,30 @@ async function thePortalCanEnrolAKey(first) {
     body: JSON.stringify({ credentialId: first.idB64, label: "forged" }) });
   check("a rename is refused for a name over 60 characters, for an id that " +
         "is not one of theirs, and without the portal's token", function () {
-    assert.strictEqual(tooLong.status, 400, "too long: " + tooLong.status);
+    assert.strictEqual(tooLong.status, HttpStatus.BAD_REQUEST, "too long: " +
+                       tooLong.status);
     assert.ok(/at most 60 characters/.test(tooLong.text),
       String(tooLong.text).slice(0, 300));
-    assert.strictEqual(notTheirs.status, 400, "not theirs: " +
+    assert.strictEqual(notTheirs.status, HttpStatus.BAD_REQUEST,
+                       "not theirs: " +
       notTheirs.status);
-    assert.strictEqual(noToken.status, 401, "no token: " + noToken.status);
+    assert.strictEqual(noToken.status, HttpStatus.UNAUTHORIZED, "no token: " +
+                       noToken.status);
   });
   const restored = await b.go("POST", "/portal/rename-key",
     form({ credentialId: first.idB64, label: "",
            csrf_token: csrfOf(listed.text) }));
   const afterRestore = await factorsFor(PERSON);
   check("an EMPTY name restores the default", function () {
-    assert.strictEqual(restored.status, 200, "it answered " + restored.status);
+    assert.strictEqual(restored.status, HttpStatus.OK, "it answered " + restored
+      .status);
     assert.strictEqual(afterRestore.keys[0].label, "Security key",
       JSON.stringify(afterRestore.keys[0]));
   });
   const back = await b.go("POST", "/portal/rename-key",
     form({ credentialId: first.idB64, label: "the one at my desk",
            csrf_token: csrfOf(listed.text) }));
-  assert.strictEqual(back.status, 200, "renaming back answered " +
+  assert.strictEqual(back.status, HttpStatus.OK, "renaming back answered " +
     back.status);
   log.debug("Leaving thePortalCanEnrolAKey().");
   return b;
@@ -1058,7 +1068,7 @@ async function aSecondKeyIsABackupAndTheSameOneIsNot(first, second) {
         "excludeCredentials asks the browser to refuse and this service " +
         "checks again at the write, because the list is a request like every " +
         "other ceremony option", function () {
-    assert.strictEqual(again.done.status, 400,
+    assert.strictEqual(again.done.status, HttpStatus.BAD_REQUEST,
       "the same authenticator was enrolled twice (" + again.done.status + ").");
     assert.ok(/already enrolled/i.test(again.done.text),
       "it was refused without saying why: " +
@@ -1077,7 +1087,7 @@ async function aSecondKeyIsABackupAndTheSameOneIsNot(first, second) {
                                "passkey");
   check("A DIFFERENT AUTHENTICATOR IS ACCEPTED, which is the whole feature",
     function () {
-      assert.strictEqual(backup.done.status, 200,
+      assert.strictEqual(backup.done.status, HttpStatus.OK,
         "the backup was refused: " + backup.done.status + " " +
         String(backup.done.text).slice(0, 400));
     });
@@ -1144,7 +1154,7 @@ async function eitherKeySignsThemIn(first, second) {
   check("AND A THIRD AUTHENTICATOR NOBODY ENROLLED IS STILL REFUSED. Holding " +
         "two keys must not mean holding the door open — the assertion is " +
         "matched to a credential id on this person's own entry", function () {
-    assert.strictEqual(refused.status, 400,
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST,
       "a stranger's authenticator was accepted (" + refused.status + ").");
   });
   log.debug("Leaving eitherKeySignsThemIn().");
@@ -1174,7 +1184,8 @@ async function theLostKeyIsRemovedWithoutAnOperator(first, second) {
   check("THE PERSON REMOVES THE LOST KEY THEMSELVES, signed in with the " +
         "backup. That is what a backup is for and it is the conversation " +
         "with an operator that no longer has to happen", function () {
-    assert.ok(removed.status === 303 || removed.status === 200,
+    assert.ok(removed.status === HttpStatus.SEE_OTHER || removed
+      .status === HttpStatus.OK,
       "the removal answered " + removed.status + " " +
       String(removed.text).slice(0, 400));
   });
@@ -1195,7 +1206,8 @@ async function theLostKeyIsRemovedWithoutAnOperator(first, second) {
         "rather than to none. The last key of a person with no password is " +
         "refused (#1135: any key is a way in), which tests/portal_access.js " +
         "asserts at the layer that decides it", function () {
-    assert.ok(lastOne.status === 303 || lastOne.status === 200,
+    assert.ok(lastOne.status === HttpStatus.SEE_OTHER || lastOne
+      .status === HttpStatus.OK,
       "removing the last second factor answered " + lastOne.status + " " +
       String(lastOne.text).slice(0, 300));
   });
@@ -1230,12 +1242,13 @@ async function aKeyInsteadOfAPasswordAtActivation(authenticator) {
   const created = await apiPost("/users/create",
     { username: NEWCOMER, invent: false, credential: "none",
       attributes: personAttributes(NEWCOMER) });
-  assert.ok(created.status === 200 || created.status === 201,
+  assert.ok(created.status === HttpStatus.OK || created
+    .status === HttpStatus.CREATED,
     "creating " + NEWCOMER + " answered " + created.status + " " +
     String(created.raw).slice(0, 300));
   const issued = await apiPost("/users/issue-activation",
                                { username: NEWCOMER });
-  assert.strictEqual(issued.status, 200,
+  assert.strictEqual(issued.status, HttpStatus.OK,
     "issuing an activation link answered " + issued.status + " " +
     String(issued.raw).slice(0, 300));
   const url = issued.body.activationUrl || issued.body.url || "";
@@ -1257,7 +1270,7 @@ async function aKeyInsteadOfAPasswordAtActivation(authenticator) {
         "finishing — the activation page registers the key, authorised by " +
         "the link, under a shell with script-src 'self' and frame-ancestors " +
         "kept", function () {
-    assert.strictEqual(armed.status, 200,
+    assert.strictEqual(armed.status, HttpStatus.OK,
       "it answered " + armed.status + " " + String(armed.text).slice(0, 400));
     assert.strictEqual(attr(armed.text, "data-mode"), "create",
       "no registration ceremony on the page: " +
@@ -1280,7 +1293,7 @@ async function aKeyInsteadOfAPasswordAtActivation(authenticator) {
   check("a `key` step with no credential is answered by saying why, and the " +
         "ceremony is drawn again rather than the account finished",
         function () {
-    assert.strictEqual(noCeremony.status, 400,
+    assert.strictEqual(noCeremony.status, HttpStatus.BAD_REQUEST,
       "it answered " + noCeremony.status);
     assert.ok(/did not run the ceremony/.test(noCeremony.text),
       "not for the reason expected: " + String(noCeremony.text).slice(0, 300));
@@ -1297,7 +1310,7 @@ async function aKeyInsteadOfAPasswordAtActivation(authenticator) {
              attr(noCeremony.text, "data-challenge"))) }));
   check("A REAL CEREMONY FINISHES THE ACTIVATION, and the page says the key " +
         "is how they sign in", function () {
-    assert.strictEqual(done.status, 200,
+    assert.strictEqual(done.status, HttpStatus.OK,
       "it answered " + done.status + " " + String(done.text).slice(0, 400));
     assert.ok(/Your account is ready/.test(done.text),
       "not the account-ready page: " + String(done.text).slice(0, 400));
@@ -1327,7 +1340,7 @@ async function aKeyInsteadOfAPasswordAtActivation(authenticator) {
   const again = await b.go("GET", url);
   check("and the link is spent only now, once the key is registered",
         function () {
-    assert.strictEqual(again.status, 400,
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST,
       "re-opening the link answered " + again.status);
   });
 
@@ -1339,7 +1352,7 @@ async function aKeyInsteadOfAPasswordAtActivation(authenticator) {
   const mode = stepMode(r);
   check("THE SIGN-IN SCREEN ASKS FOR THE KEY THEY HOLD rather than enrolling " +
         "one or asking for a password", function () {
-    assert.strictEqual(r.status, 200,
+    assert.strictEqual(r.status, HttpStatus.OK,
       "the passwordless sign-in answered " + r.status + " " +
       String(r.text).slice(0, 400));
     assert.strictEqual(mode, "get",
@@ -1349,7 +1362,8 @@ async function aKeyInsteadOfAPasswordAtActivation(authenticator) {
     return authenticator.assert(c.challenge);
   });
   check("and the key alone signs them in", function () {
-    assert.ok(r.status === 303 || r.status === 302,
+    assert.ok(r.status === HttpStatus.SEE_OTHER || r
+      .status === HttpStatus.FOUND,
       "the assertion answered " + r.status + " " +
       String(r.text).slice(0, 400));
   });

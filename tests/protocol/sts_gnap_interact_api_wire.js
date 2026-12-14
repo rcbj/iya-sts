@@ -50,6 +50,7 @@ const K = require("./oauth_wire_kit.js").kit("sts_gnap_interact_api_wire");
 const G = require("./gnap_wire_kit.js").gnapKit(K);
 const gnap = require("./gnap_client.js");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -98,7 +99,7 @@ async function waiting(finish, code) {
                              { type: OTHER, actions: ["read"] }] },
     client: { key: c.keyObject(), display: { name: "GIA client" } },
     interact: interact } });
-  assert.strictEqual(r.status, 200, r.text);
+  assert.strictEqual(r.status, HttpStatus.OK, r.text);
   const start = r.json.interact.redirect;
   log.debug("Leaving waiting().");
   return { pending: r.json, start: start, nonce: nonce };
@@ -108,7 +109,7 @@ async function waiting(finish, code) {
 async function approveOf(one, jar) {
   log.debug("Entering approveOf().");
   const r = await K.send(one.start, { jar: jar });
-  assert.strictEqual(r.status, 303, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.SEE_OTHER, K.shown(r));
   const approve = h.absolute(r.location);
   log.debug("Leaving approveOf().");
   return { approve: approve, api: h.absolute(h.apiOf(r.location)),
@@ -141,7 +142,7 @@ async function shell() {
   const csp = String(r.headers.get("content-security-policy") || "");
   check("1a. /gnap/code answers the shell: the bundle, the notice and no " +
         "form, no-store", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.ok(isShell(r) && !stateOf(r.text), r.text.slice(0, 400));
     assert.ok(/no-store/.test(String(r.headers.get("cache-control"))));
   });
@@ -158,7 +159,7 @@ async function shell() {
   });
   r = await K.send(h.realmBase + "/gnap/interaction.js");
   check("1d. the bundle is served, built", function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     assert.ok(/javascript/.test(String(r.headers.get("content-type"))));
     assert.ok(r.text.length > 1000 && r.text.indexOf("was not built") < 0);
   });
@@ -193,20 +194,20 @@ async function protocolAnswers(person) {
   const spent = stateOf(r.text);
   check("3b. it works once: again, a 400 shell carrying the refusal and no " +
         "code", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.ok(isShell(r) && spent && spent.view.kind === "problem",
               r.text.slice(0, 400));
     assert.ok(codeFree(r.text));
   });
   r = await K.send(h.realmBase + "/gnap/interact/nosuchlinkatall");
   check("3c. an unknown link is the same 400 page", function () {
-    assert.strictEqual(r.status, 400);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST);
     assert.strictEqual(stateOf(r.text).view.kind, "problem");
   });
   r = await K.send(at.approve, { jar: jar });
   check("3d. the approval page sends a browser with no session to the " +
         "sign-in screen", function () {
-    assert.strictEqual(r.status, 303);
+    assert.strictEqual(r.status, HttpStatus.SEE_OTHER);
     assert.ok(/\/authn\/login/.test(r.location), r.location);
   });
   const signIn = r.location;
@@ -215,7 +216,7 @@ async function protocolAnswers(person) {
   const cancelled = await waiting();
   const cAt = await approveOf(cancelled, {});
   r = await K.send(cAt.approve + "?authn_error=access_denied");
-  const back = r.status === 303 ? new URL(r.location) : null;
+  const back = r.status === HttpStatus.SEE_OTHER ? new URL(r.location) : null;
   check("3e. a cancelled sign-in enacts the redirect finish with the " +
         "section 4.2.3 hash", function () {
     assert.ok(back, K.shown(r));
@@ -229,7 +230,7 @@ async function protocolAnswers(person) {
   r = await K.send(at.api, { jar: jar });
   check("4a. with no session the view sends the browser back to the page",
         function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(r.json.next, "page");
     assert.strictEqual(h.absolute(r.json.location), at.approve);
   });
@@ -252,12 +253,12 @@ async function protocolAnswers(person) {
   r = await K.send(at.approve, { jar: jar });
   check("4c. signed in, the approval page is the shell, which fetches its " +
         "view", function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     assert.ok(isShell(r) && !stateOf(r.text));
   });
   const lang = await K.send(h.realmApi + "/users/set-attribute", { json: {
     user: person, attribute: "preferredLanguage", value: "fr" } });
-  assert.strictEqual(lang.status, 200, K.shown(lang));
+  assert.strictEqual(lang.status, HttpStatus.OK, K.shown(lang));
   const gaps = await K.codeCount(realm, "STS-GNAP-0910");
   r = await K.send(at.api, { jar: jar });
   const view = r.json && r.json.view;
@@ -305,8 +306,10 @@ async function protocolAnswers(person) {
     lim_t0r0_amount: ["1", { x: 1 }] }, { csrf: csrf });
   check("5b. a field the act does not take, and a limit control it does " +
         "not draw, are refused", function () {
-    assert.strictEqual(unknownField.status, 400, unknownField.text);
-    assert.strictEqual(limitControl.status, 400, limitControl.text);
+    assert.strictEqual(unknownField.status, HttpStatus.BAD_REQUEST, unknownField
+      .text);
+    assert.strictEqual(limitControl.status, HttpStatus.BAD_REQUEST, limitControl
+      .text);
     assert.ok(codeFree(unknownField.text) && codeFree(limitControl.text));
   });
 
@@ -326,7 +329,7 @@ async function protocolAnswers(person) {
     token: one.pending.continue.access_token.value,
     json: { interact_ref: to.searchParams.get("interact_ref") } });
   check("6b. only the right left ticked is in the token", function () {
-    assert.strictEqual(released.status, 200, released.text);
+    assert.strictEqual(released.status, HttpStatus.OK, released.text);
     assert.deepStrictEqual(released.json.access_token.access.map(
       function (x) {
         return x.type;
@@ -336,7 +339,7 @@ async function protocolAnswers(person) {
                 { csrf: csrf });
   check("6c. a second answer is refused, with a view the page draws",
         function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(r.json.view.kind, "problem");
     assert.ok(codeFree(r.text));
   });
@@ -345,7 +348,7 @@ async function protocolAnswers(person) {
   r = await K.send(qAt.api, { jar: jar });
   r = await act(jar, qAt.api, { action: "deny" }, { csrf: r.json.csrf });
   check("6d. Deny with no finish method answers the done view", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(r.json.next, "done");
     assert.strictEqual(r.json.view.kind, "done");
     assert.strictEqual(r.json.view.approved, false);
@@ -356,7 +359,7 @@ async function protocolAnswers(person) {
   r = await K.send(qcAt.approve + "?authn_error=access_denied");
   check("6e. a cancelled sign-in with no finish is the shell carrying the " +
         "done view", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(stateOf(r.text).view.kind, "done");
     assert.strictEqual(stateOf(r.text).view.approved, false);
   });
@@ -382,19 +385,19 @@ async function userCode(codeJar, later) {
                 { csrf: codeCsrf });
   check("7b. a code typed in either case, with a dash, names the approval " +
         "page", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(r.json.next, "page");
     assert.ok(/\/gnap\/approve\//.test(r.json.location), r.text);
   });
   r = await act(codeJar, h.realmBase + "/gnap-api/code", { code: code },
                 { csrf: codeCsrf });
   check("7c. and it is spent: a second time it is refused", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.ok(codeFree(r.text));
   });
   r = await act(codeJar, h.realmBase + "/gnap-api/code", { code: code });
   check("7d. the code act is bound as every act is", function () {
-    assert.strictEqual(r.status, 403, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, K.shown(r));
   });
   const oldCode = await K.send(h.realmBase + "/gnap/code",
                                { form: "code=X", jar: codeJar });
@@ -402,8 +405,8 @@ async function userCode(codeJar, later) {
                                   { form: "action=allow", jar: later.jar });
   check("8. POST /gnap/code and POST /gnap/approve/{id} are gone",
         function () {
-    assert.strictEqual(oldCode.status, 404);
-    assert.strictEqual(oldApprove.status, 404);
+    assert.strictEqual(oldCode.status, HttpStatus.NOT_FOUND);
+    assert.strictEqual(oldApprove.status, HttpStatus.NOT_FOUND);
   });
   log.debug("Leaving userCode().");
 }

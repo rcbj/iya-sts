@@ -35,6 +35,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'passkey_require_usernameless',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -128,7 +129,7 @@ function childMain() {
 
     // 1. Off by default.
     let s = await screenFor('pru-passkey');
-    note(s.opened.status === 200 && s.view.passkey === true &&
+    note(s.opened.status === HttpStatus.OK && s.view.passkey === true &&
          s.view.usernameless === false,
          '1. off by default: the passkey-only application\'s screen asks ' +
          'for a username as before', JSON.stringify(

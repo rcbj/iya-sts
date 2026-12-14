@@ -48,6 +48,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'enrollment_model_wire',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 const wireRandom = require('./protocol/wire_random.js');
 
 const ROOT = path.join(__dirname, '..');
@@ -132,7 +133,7 @@ function childMain() {
     const bytes = Buffer.from(await r.arrayBuffer());
     const type = String(r.headers.get('content-type') || '');
     let body = bodyOf(type, bytes);
-    if (family === 'est' && r.status === 200) {
+    if (family === 'est' && r.status === HttpStatus.OK) {
       body = estBody(type, bytes);
     }
     const one = { family: family, mode: mode, step: name, method: method,
@@ -184,7 +185,7 @@ function childMain() {
       } catch (e) {
         json = { raw: text.slice(0, 300) };
       }
-      if (r.status !== 200) {
+      if (r.status !== HttpStatus.OK) {
         record.problems.push(op + ' answered ' + r.status + ': ' +
                              text.slice(0, 300));
       }

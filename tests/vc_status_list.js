@@ -47,6 +47,7 @@ const kit = require('./wallet_kit');
 
 const log = require('bunyan').createLogger({ name: 'vc_status_list',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function childMain() {
   /* eslint-disable no-console */
@@ -88,11 +89,11 @@ function childMain() {
     // 1. THE LISTS
     // ==================================================================
     const tsl = await w.request('GET', '/oid4vci/status-lists/1');
-    const tslHeader = tsl.status === 200
+    const tslHeader = tsl.status === HttpStatus.OK
       ? JSON.parse(Buffer.from(tsl.text.split('.')[0], 'base64url')
         .toString('utf8')) : {};
-    const tslClaims = tsl.status === 200 ? w.decode(tsl.text) : {};
-    note(tsl.status === 200 &&
+    const tslClaims = tsl.status === HttpStatus.OK ? w.decode(tsl.text) : {};
+    note(tsl.status === HttpStatus.OK &&
          /^application\/statuslist\+jwt/
            .test(String(tsl.headers['content-type'])) &&
          tslHeader.typ === 'statuslist+jwt' &&
@@ -120,7 +121,7 @@ function childMain() {
     } catch (e) {
       cwtRead = null;
     }
-    note(cwt.status === 200 &&
+    note(cwt.status === HttpStatus.OK &&
          /^application\/statuslist\+cwt/
            .test(String(cwt.headers['content-type'])) &&
          cwtRead && cwtRead.tag === 18 && Array.isArray(cwtRead.value) &&
@@ -129,19 +130,21 @@ function childMain() {
          'elements (section 5.2), not CWT-tagged',
          cwt.status + ' ' + (cwtRead && cwtRead.tag));
     const aggregation = await w.request('GET', '/oid4vci/status-lists');
-    note(aggregation.status === 200 && aggregation.json &&
+    note(aggregation.status === HttpStatus.OK && aggregation.json &&
          JSON.stringify(aggregation.json.status_lists) ===
            JSON.stringify([w.base + '/oid4vci/status-lists/1']),
          '1d. the aggregation endpoint lists this realm\'s one list ' +
          '(section 9.3)', aggregation.text.slice(0, 120));
     const historical = await w.request('GET',
       '/oid4vci/status-lists/1?time=1686925000');
-    note(historical.status === 501 && historical.code === 'STS-VC-0077',
+    note(historical.status === HttpStatus.NOT_IMPLEMENTED && historical
+      .code === 'STS-VC-0077',
          '1e. a historical request is answered 501: this issuer keeps none ' +
          '(section 8.4)', historical.status + ' ' + historical.code);
     const bitstring = await w.request('GET',
       '/oid4vci/status-lists/bitstring/revocation');
-    const bitstringVc = bitstring.status === 200 ? w.decode(bitstring.text)
+    const bitstringVc = bitstring.status === HttpStatus.OK ? w.decode(bitstring
+      .text)
                                                  : {};
     const subject = bitstringVc.credentialSubject || {};
     let bits = null;
@@ -150,7 +153,7 @@ function childMain() {
     } catch (e) {
       bits = null;
     }
-    note(bitstring.status === 200 &&
+    note(bitstring.status === HttpStatus.OK &&
          /^application\/vc\+jwt/
            .test(String(bitstring.headers['content-type'])) &&
          String(bitstringVc.type).indexOf('BitstringStatusListCredential') >=
@@ -167,7 +170,7 @@ function childMain() {
                                 purpose: subject.statusPurpose }));
     const unknownPurpose = await w.request('GET',
       '/oid4vci/status-lists/bitstring/nonsense');
-    note(unknownPurpose.status === 404 &&
+    note(unknownPurpose.status === HttpStatus.NOT_FOUND &&
          unknownPurpose.code === 'STS-VC-0078',
          '1g. a purpose this issuer does not publish is 404, STS-VC-0078',
          unknownPurpose.status + ' ' + unknownPurpose.code);
@@ -279,7 +282,8 @@ function childMain() {
     await w.inRealm(function () {
       m.config.clearOverride('oid4vp.claims');
     });
-    note(barAnswer.status === 400 && barAnswer.code === 'STS-VC-0072' &&
+    note(barAnswer.status === HttpStatus.BAD_REQUEST && barAnswer
+      .code === 'STS-VC-0072' &&
          /Credential status/.test(barAnswer.text),
          '4a. the bar door refuses a revoked credential of this realm, ' +
          'STS-VC-0072 — the Verifier consults the status, not only the ' +
@@ -299,7 +303,7 @@ function childMain() {
     const partnerServer = http.createServer(function (req, res) {
       served += 1;
       if (req.url.indexOf('/statuslist') !== 0) {
-        res.writeHead(404).end();
+        res.writeHead(HttpStatus.NOT_FOUND).end();
         return;
       }
       const values = [];
@@ -311,7 +315,7 @@ function childMain() {
         bytes: bytes }), partnerKey, {
         algorithm: 'RS256',
         header: { alg: 'RS256', typ: 'statuslist+jwt' } });
-      res.writeHead(200,
+      res.writeHead(HttpStatus.OK,
         { 'content-type': 'application/statuslist+jwt' }).end(token);
     });
     await new Promise(function (r) {
@@ -359,13 +363,13 @@ function childMain() {
 
     const foreignValid = await presentToBarDoor(partnerCredential(listPath));
     const fetchedOnce = served;
-    note(foreignValid.status === 200 && served === 1,
+    note(foreignValid.status === HttpStatus.OK && served === 1,
          '5a. a trusted foreign issuer\'s credential is accepted once its ' +
          'Status List Token has been fetched and verified against the ' +
          'certificate that verified the credential',
          foreignValid.status + ' ' + foreignValid.text.slice(0, 160));
     const foreignAgain = await presentToBarDoor(partnerCredential(listPath));
-    note(foreignAgain.status === 200 && served === fetchedOnce,
+    note(foreignAgain.status === HttpStatus.OK && served === fetchedOnce,
          '5b. and the list is CACHED for its ttl: the second presentation ' +
          'fetches nothing', served);
     listValue = 1;
@@ -373,7 +377,7 @@ function childMain() {
       m.status.forgetFetched();
     });
     const foreignRevoked = await presentToBarDoor(partnerCredential(listPath));
-    note(foreignRevoked.status === 400 &&
+    note(foreignRevoked.status === HttpStatus.BAD_REQUEST &&
          foreignRevoked.code === 'STS-VC-0072' &&
          /INVALID/.test(foreignRevoked.text),
          '5c. once that issuer sets the bit, the same credential is refused, ' +
@@ -381,7 +385,8 @@ function childMain() {
     const gone = 'http://127.0.0.1:' + (partnerServer.address().port + 1) +
                  '/statuslist/1';
     const unreachable = await presentToBarDoor(partnerCredential(gone));
-    note(unreachable.status === 400 && unreachable.code === 'STS-VC-0072' &&
+    note(unreachable.status === HttpStatus.BAD_REQUEST && unreachable
+      .code === 'STS-VC-0072' &&
          /no statement about its status/.test(unreachable.text),
          '5d. a list that cannot be fetched means no statement can be made, ' +
          'so the credential is REFUSED (section 8.3), not let through',
@@ -392,7 +397,8 @@ function childMain() {
     // per-issuer exemption keyed by certificate thumbprint.
     // ------------------------------------------------------------------
     const noStatus = await presentToBarDoor(partnerCredential(''));
-    note(noStatus.status === 400 && noStatus.code === 'STS-VC-0088' &&
+    note(noStatus.status === HttpStatus.BAD_REQUEST && noStatus
+      .code === 'STS-VC-0088' &&
          /Credential status/.test(noStatus.text) &&
          /no status reference/.test(noStatus.text),
          '5e. a foreign SD-JWT VC that names NO status is REFUSED by ' +
@@ -404,7 +410,7 @@ function childMain() {
       m.config.setOverride('oid4vp.requireStatusReference', 'own-only');
     });
     const ownOnly = await presentToBarDoor(partnerCredential(''));
-    note(ownOnly.status === 200,
+    note(ownOnly.status === HttpStatus.OK,
          '5f. under own-only the same foreign credential is accepted — the ' +
          'relaxation its description warns about', ownOnly.status + ' ' +
          ownOnly.text.slice(0, 200));
@@ -424,7 +430,7 @@ function childMain() {
                              'deadbeef,' + thumbprint);
       });
       const exempt = await presentToBarDoor(partnerCredential(''));
-      note(exempt.status === 200,
+      note(exempt.status === HttpStatus.OK,
            '5g. under all, a foreign credential with no status is accepted ' +
            'when its issuer certificate\'s thumbprint (' + spelling + ') is ' +
            'in oid4vp.statusOptionalIssuers', exempt.status + ' ' +
@@ -439,7 +445,8 @@ function childMain() {
         m.stsCrypto.certificateThumbprint(other.certPem, { format: 'hex' }));
     });
     const notExempt = await presentToBarDoor(partnerCredential(''));
-    note(notExempt.status === 400 && notExempt.code === 'STS-VC-0088',
+    note(notExempt.status === HttpStatus.BAD_REQUEST && notExempt
+      .code === 'STS-VC-0088',
          '5h. and refused when the exemption names another certificate',
          notExempt.status + ' ' + notExempt.code);
     await w.inRealm(function () {
@@ -448,7 +455,7 @@ function childMain() {
       m.status.forgetFetched();
     });
     const exemptRevoked = await presentToBarDoor(partnerCredential(listPath));
-    note(exemptRevoked.status === 400 &&
+    note(exemptRevoked.status === HttpStatus.BAD_REQUEST &&
          exemptRevoked.code === 'STS-VC-0072',
          '5i. the exemption covers a MISSING reference only: an exempt ' +
          'issuer\'s credential that names a status is still checked against ' +
@@ -494,12 +501,13 @@ function childMain() {
                                  ro.client_id)) } });
     }
     const jwtNoStatus = await presentJwtVcToBarDoor(partnerJwtVc(''));
-    note(jwtNoStatus.status === 400 && jwtNoStatus.code === 'STS-VC-0088',
+    note(jwtNoStatus.status === HttpStatus.BAD_REQUEST && jwtNoStatus
+      .code === 'STS-VC-0088',
          '5j. a foreign jwt_vc_json that names no status is refused too, ' +
          'STS-VC-0088', jwtNoStatus.status + ' ' + jwtNoStatus.code + ' ' +
          jwtNoStatus.text.slice(0, 200));
     const jwtWithStatus = await presentJwtVcToBarDoor(partnerJwtVc(listPath));
-    note(jwtWithStatus.status === 200,
+    note(jwtWithStatus.status === HttpStatus.OK,
          '5k. and one that names a list saying VALID is accepted',
          jwtWithStatus.status + ' ' + jwtWithStatus.text.slice(0, 200));
     partnerServer.close();
@@ -572,12 +580,13 @@ function childMain() {
       return JSON.stringify(c.path) === '["credentialStatus"]';
     }), '6b. the bar door\'s ldp_vc query ASKS for credentialStatus, so a ' +
         'conforming wallet discloses it', JSON.stringify(ldpQuery));
-    note(disclosed.status === 200,
+    note(disclosed.status === HttpStatus.OK,
          '6c. an ldp_vc of this realm that discloses its status entries, ' +
          'VALID, is accepted at the bar door', disclosed.status + ' ' +
          disclosed.text.slice(0, 200));
     const withheld = await presentLdpToBarDoor(withholding);
-    note(withheld.status === 400 && withheld.code === 'STS-VC-0089' &&
+    note(withheld.status === HttpStatus.BAD_REQUEST && withheld
+      .code === 'STS-VC-0089' &&
          /credentialStatus/.test(withheld.text),
          '6d. the same ldp_vc presented WITHOUT its credentialStatus is ' +
          'refused, STS-VC-0089 — withholding is not a way past the check',
@@ -589,9 +598,9 @@ function childMain() {
     });
     const revokedDisclosed = await presentLdpToBarDoor(null);
     const revokedWithheld = await presentLdpToBarDoor(withholding);
-    note(revokedDisclosed.status === 400 &&
+    note(revokedDisclosed.status === HttpStatus.BAD_REQUEST &&
          revokedDisclosed.code === 'STS-VC-0072' &&
-         revokedWithheld.status === 400 &&
+         revokedWithheld.status === HttpStatus.BAD_REQUEST &&
          revokedWithheld.code === 'STS-VC-0089',
          '6e. once revoked, it is refused STS-VC-0072 with the entry ' +
          'disclosed and STS-VC-0089 without it — the hole #165 closed',
@@ -601,7 +610,7 @@ function childMain() {
       m.config.setOverride('oid4vp.requireStatusReference', 'off');
     });
     const offWithheld = await presentLdpToBarDoor(withholding);
-    note(offWithheld.status === 200,
+    note(offWithheld.status === HttpStatus.OK,
          '6f. development, oid4vp.requireStatusReference off: the withheld ' +
          'presentation is accepted — the development-only weakness',
          offWithheld.status + ' ' + offWithheld.text.slice(0, 200));
@@ -639,7 +648,7 @@ function childMain() {
            inForce: refusedOff.inForce }));
     const productWithheld = await presentLdpToBarDoor(withholding,
                                                       begunForProduct);
-    note(productWithheld.status === 400 &&
+    note(productWithheld.status === HttpStatus.BAD_REQUEST &&
          productWithheld.code === 'STS-VC-0089',
          '7b. product, off still stored: the withheld ldp_vc is refused, ' +
          'STS-VC-0089', productWithheld.status + ' ' + productWithheld.code +

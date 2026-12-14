@@ -63,6 +63,7 @@ const portal = require("./portal_signin.js");
 const urls = require("./url_match.js");
 const K = require("./oauth_wire_kit.js").kit(
   "sts_federation_consumer_providers");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 let SP = null;
@@ -111,7 +112,7 @@ function providerHandler(req, res) {
       const back = new URL(url.searchParams.get("redirect_uri"));
       back.searchParams.set("code", code);
       back.searchParams.set("state", url.searchParams.get("state"));
-      res.writeHead(302, { location: back.toString() });
+      res.writeHead(HttpStatus.FOUND, { location: back.toString() });
       res.end();
       return;
     }
@@ -212,7 +213,8 @@ async function signIn(id) {
   log.debug("Entering signIn(). " + id);
   const b = K.browser();
   let r = await b.go(K.rb(SP) + "/federation/login/" + id);
-  for (let i = 0; i < 10 && r.status >= 300 && r.status < 400 && r.location;
+  for (let i = 0; i < 10 && r.status >= HttpStatus.MULTIPLE_CHOICES && r
+    .status < HttpStatus.BAD_REQUEST && r.location;
        i += 1) {
     // The browser reaches the providers on this host's loopback; the
     // service reaches them at OUTBOUND_TEST_HOST.
@@ -249,7 +251,7 @@ async function creation() {
   }
   const d0 = await rel("cp-discord");
   K.check("A1. a provider alone says the role and the protocol", function () {
-    assert.strictEqual(made.discord.status, 200,
+    assert.strictEqual(made.discord.status, HttpStatus.OK,
                        made.discord.text.slice(0, 300));
     assert.strictEqual(d0.role, "service-provider");
     assert.strictEqual(d0.protocol, "oauth2");
@@ -299,7 +301,8 @@ async function creation() {
   K.check("A6. another protocol, the other role, an unknown provider are " +
           "refused", function () {
     wrong.forEach(function (r) {
-      assert.strictEqual(r.status, 400, r.text.slice(0, 200));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+        200));
     });
   });
   K.check("A7. a new provider relationship names the client credentials it " +
@@ -325,7 +328,7 @@ async function discord() {
   const e = await entry(name);
   K.check("D1. a Discord sign-in creates the namespaced entry " + name,
           function () {
-            assert.strictEqual(got.r.status, 200, K.shown(got.r));
+            assert.strictEqual(got.r.status, HttpStatus.OK, K.shown(got.r));
             assert.ok(e.found);
           });
   K.check("D2. the profile's claims reached the entry", function () {
@@ -372,7 +375,7 @@ async function github() {
   const e = await entry("cp-github~583231");
   K.check("E1. GitHub: the primary verified address, not /user's public one",
           function () {
-            assert.strictEqual(got.r.status, 200, K.shown(got.r));
+            assert.strictEqual(got.r.status, HttpStatus.OK, K.shown(got.r));
             assert.strictEqual(attr(e, "mail")[0], "octo@example.com");
           });
   const form = (seen.github[0] || { form: {} }).form;
@@ -397,7 +400,8 @@ async function github() {
   K.check("E4. /user/emails failing costs the address, never the sign-in " +
           "(STS-FED-0176), and /user's public address is not used instead",
   function () {
-    assert.strictEqual(failed.answer.r.status, 200, K.shown(failed.answer.r));
+    assert.strictEqual(failed.answer.r.status, HttpStatus.OK, K.shown(failed
+      .answer.r));
     assert.ok(e2.found);
     assert.ok(attr(e2, "mail").indexOf("public-nomail@example.com") < 0,
               JSON.stringify(attr(e2, "mail")));
@@ -417,7 +421,7 @@ async function google() {
   const got = await signIn("cp-google");
   const e = await entry("cp-google~110169484474386276334");
   K.check("F1. a Google sign-in on a verified ID Token", function () {
-    assert.strictEqual(got.r.status, 200, K.shown(got.r));
+    assert.strictEqual(got.r.status, HttpStatus.OK, K.shown(got.r));
     assert.strictEqual(attr(e, "mail")[0], "gina@example.com");
   });
   people.google = { iss: "accounts.google.com",
@@ -425,13 +429,13 @@ async function google() {
   const alias = await signIn("cp-google");
   K.check("F2. the bare-host alias is Google's, so it is NOT accepted for a " +
           "peer that is not accounts.google.com", function () {
-    assert.notStrictEqual(alias.r.status, 200, K.shown(alias.r));
+    assert.notStrictEqual(alias.r.status, HttpStatus.OK, K.shown(alias.r));
   });
   people.google = { iss: "https://evil.example",
                     claims: { sub: "3", email: "c@example.com" } };
   const evil = await signIn("cp-google");
   K.check("F3. an ID Token naming another issuer is refused", function () {
-    assert.strictEqual(evil.r.status, 401, K.shown(evil.r));
+    assert.strictEqual(evil.r.status, HttpStatus.UNAUTHORIZED, K.shown(evil.r));
   });
   log.debug("Leaving google().");
 }
@@ -452,7 +456,7 @@ async function disconnect(newcomer) {
   let e = await entry(newcomer.name);
   K.check("N1. disconnecting the provider that is a newcomer's only way in " +
           "is refused (409, STS-PORTAL-0614), and the link kept", function () {
-    assert.strictEqual(refused.answer.status, 409,
+    assert.strictEqual(refused.answer.status, HttpStatus.CONFLICT,
                        JSON.stringify(refused.answer.json || refused.answer)
                          .slice(0, 300));
     assert.ok(refused.rose >= 1);
@@ -467,7 +471,8 @@ async function disconnect(newcomer) {
   e = await entry(newcomer.name);
   K.check("N2. with a second connection the same disconnect is allowed and " +
           "the provider's link is gone", function () {
-    assert.strictEqual(allowed.status, 200, JSON.stringify(allowed.json ||
+    assert.strictEqual(allowed.status, HttpStatus.OK, JSON.stringify(allowed
+      .json ||
                                                            allowed));
     assert.ok(!/"cp-discord"|cp-discord https/.test(
       JSON.stringify(e.json.federationLinks)) &&
@@ -490,7 +495,7 @@ async function stampAndSearch(newcomer) {
   K.check("S1 (delegate search A5). an administrator's edit of the " +
           "newcomer keeps stsProvisionedBy federation:cp-discord",
   function () {
-    assert.strictEqual(edited.status, 200, edited.text.slice(0, 300));
+    assert.strictEqual(edited.status, HttpStatus.OK, edited.text.slice(0, 300));
     assert.strictEqual(attr(after, "title")[0], "Edited");
     assert.ok(/"stsProvisionedBy":\s*\[?"federation:cp-discord"/
       .test(JSON.stringify(after.json)), JSON.stringify(after.attrs)
@@ -516,7 +521,7 @@ async function stampAndSearch(newcomer) {
   K.check("S2 (delegate search B2). the search finds the native person and " +
           "not the consumer provider's newcomer whose name holds the same " +
           "digits", function () {
-    assert.strictEqual(found.status, 200, JSON.stringify(found.json)
+    assert.strictEqual(found.status, HttpStatus.OK, JSON.stringify(found.json)
       .slice(0, 300));
     assert.ok(uids.indexOf(native) >= 0, JSON.stringify(uids));
     assert.ok(uids.indexOf(newcomer.name) < 0, JSON.stringify(uids));

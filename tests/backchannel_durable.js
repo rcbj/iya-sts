@@ -54,6 +54,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'backchannel_durable',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -215,7 +216,7 @@ function childMain() {
     };
     const authorize = async function (b, clientId, username, secret) {
       let r = await b.go('GET', authorizeQuery(clientId));
-      if (r.status === 302 &&
+      if (r.status === HttpStatus.FOUND &&
           /\/authn\/login/.test(String(r.headers.location || ''))) {
         // THE SCREEN OVER `/authn-api` (#571), in this browser's jar.
         const sent = await authnScreen.submit({ port: port, jar: b.jar,
@@ -228,7 +229,7 @@ function childMain() {
         r = await b.go('GET', String(sent.location || ''));
       }
       const loc = String(r.headers.location || '');
-      const code = r.status === 302 && urls.isAt(loc, REDIRECT)
+      const code = r.status === HttpStatus.FOUND && urls.isAt(loc, REDIRECT)
         ? new URL(loc).searchParams.get('code') : null;
       if (!code) {
         return { status: r.status, json: {}, text: r.text };
@@ -350,7 +351,7 @@ function childMain() {
          'claimed the same attempt and sent it — the relying party was ' +
          'POSTed once', JSON.stringify(rows) + ' ' + JSON.stringify(swept));
     const afterTakeover = JSON.stringify(rows[0]);
-    releaseDead({ ok: true, status: 200 });
+    releaseDead({ ok: true, status: HttpStatus.OK });
     const deadOutcome = await deadAttempt;
     rows = backchannel.deliveriesFor(['bd-b'], since);
     note(deadOutcome === 'claimed-elsewhere' &&
@@ -511,7 +512,8 @@ function childMain() {
     config.setOverride('oauth2.backchannelLogoutBackoffMs', 300);
     const dying = processWith({
       fedHttp: { deliverForm: function () {
-        return Promise.resolve({ ok: false, kind: 'status', status: 503,
+        return Promise.resolve({ ok: false, kind: 'status', status:
+                               HttpStatus.SERVICE_UNAVAILABLE,
                                  why: 'it answered 503' });
       } },
       // The process died before its retry timer fired.
@@ -547,7 +549,8 @@ function childMain() {
         deliverForm: function () {
           if (failures > 0) {
             failures--;
-            return Promise.resolve({ ok: false, kind: 'status', status: 503,
+            return Promise.resolve({ ok: false, kind: 'status', status:
+                                   HttpStatus.SERVICE_UNAVAILABLE,
                                      why: 'it answered 503' });
           }
           return realHttp.deliverForm.apply(realHttp, arguments);
@@ -757,24 +760,26 @@ function childMain() {
     };
     let r = await reg({ jwks: { keys: [rsaJwk] },
                         id_token_encrypted_response_alg: 'dir' });
-    note(r.status === 400 && r.json.error === 'invalid_client_metadata' &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_client_metadata' &&
          /id_token_encrypted_response_alg/.test(r.json.error_description),
          'I2. a symmetric id_token_encrypted_response_alg is refused ' +
          'invalid_client_metadata', r.status + ' ' + r.text.slice(0, 200));
     r = await reg({ jwks_uri: 'https://rp.example/jwks',
                     id_token_encrypted_response_alg: 'RSA-OAEP' });
-    note(r.status === 400 && r.json.error === 'invalid_client_metadata' &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_client_metadata' &&
          /jwks_uri/.test(r.json.error_description),
          'I3. an algorithm with only a jwks_uri (never fetched) is refused ' +
          'by name', r.status + ' ' + r.text.slice(0, 240));
     r = await reg({ id_token_encrypted_response_enc: 'A128GCM' });
-    note(r.status === 400 && /MUST also be provided/.test(
+    note(r.status === HttpStatus.BAD_REQUEST && /MUST also be provided/.test(
            r.json.error_description),
          'I4. an enc with no alg is refused', r.status);
     r = await reg({ jwks: { keys: [rsaJwk] },
                     id_token_encrypted_response_alg: 'RSA-OAEP' });
     const regClient = r.json.client_id;
-    note(r.status === 201 && regClient &&
+    note(r.status === HttpStatus.CREATED && regClient &&
          r.json.id_token_encrypted_response_alg === 'RSA-OAEP',
          'I5. an RSA-OAEP registration with a key is accepted',
          r.status + ' ' + r.text.slice(0, 200));
@@ -784,7 +789,7 @@ function childMain() {
     const idHeader = partOf(idt, 0);
     const idInner = decrypt(idt, encRsa.privateKey);
     const idClaims = await verifyWith(idInner, 'RS256');
-    note(r.status === 200 && idt.split('.').length === 5 &&
+    note(r.status === HttpStatus.OK && idt.split('.').length === 5 &&
          idHeader.alg === 'RSA-OAEP' && idHeader.enc === 'A128CBC-HS256' &&
          idHeader.cty === 'JWT' && idClaims.aud === regClient &&
          !!idClaims.sid,
@@ -832,7 +837,8 @@ function childMain() {
     const kem768 = stsCrypto.generateJweKemKeyPair('ML-KEM-768', 'c-mlkem');
     r = await reg({ jwks: { keys: [kem768.publicJwk] },
                     id_token_encrypted_response_alg: 'ML-KEM-1024' });
-    note(r.status === 400 && r.json.error === 'invalid_client_metadata',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_client_metadata',
          'I8. an ML-KEM-1024 registration whose only key is an ML-KEM-768 ' +
          'AKP key is refused: an AKP key names exactly one alg',
          r.status + ' ' + r.text.slice(0, 240));
@@ -843,7 +849,7 @@ function childMain() {
         members.id_token_encrypted_response_enc = enc;
       }
       const made = await reg(members);
-      if (made.status !== 201) {
+      if (made.status !== HttpStatus.CREATED) {
         return { error: made.status + ' ' + made.text.slice(0, 200) };
       }
       const got = await authorize(browser(port), made.json.client_id,
@@ -973,7 +979,8 @@ function childMain() {
       sessionRequired: false, iss: base, sub: '', sid: 'node-b-sid',
       username: 'bd-remote', via: 'node B', trigger: 'sign-out',
       state: 'dead', generation: 1, attempts: 3, inFlight: 0, fenceAt: 1,
-      holder: 'node-b:1', status: 500, errorCode: 'STS-OAUTH-0537',
+      holder: 'node-b:1', status: HttpStatus.INTERNAL_SERVER_ERROR, errorCode:
+        'STS-OAUTH-0537',
       why: 'it answered 500 (after 3 attempts)', jti: '', token: '',
       tokenExp: 0, encrypted: '', queuedAt: Date.now(), nextAttemptAt: 0,
       lastAttemptAt: Date.now(), finishedAt: Date.now(),

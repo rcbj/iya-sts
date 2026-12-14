@@ -42,6 +42,7 @@ const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const facts = require("./service_facts.js");
 const portal = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -137,7 +138,7 @@ function postForm(url, fields) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -204,14 +205,14 @@ async function follow(b, path, stopAt) {
     // THE SIGN-IN SCREEN IS A STATIC PAGE OVER `/authn-api` SINCE #571:
     // signed in through the one helper, with this browser's jar, where the
     // flow is sent to it; the answer is read as the form's 303 was.
-    if ((r.status === 302 || r.status === 303) &&
+    if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
         /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location)) {
       r = await authnSignin.signInWithJar(base, r.location,
         { action: "login", username: HOLDER, password: PASSWORD }, b.jar,
         { headers: { "User-Agent": AGENT } });
       continue;
     }
-    if (r.status !== 302 && r.status !== 303) {
+    if (r.status !== HttpStatus.FOUND && r.status !== HttpStatus.SEE_OTHER) {
       break;
     }
     r = await b.go("GET", r.location);
@@ -245,7 +246,8 @@ async function idTokenOf(b) {
   const redeemed = await postForm(base + "/oauth2/token", {
     grant_type: "authorization_code", code: code, redirect_uri: REDIRECT,
     client_id: CLIENT, client_secret: SECRET, code_verifier: verifier });
-  assert.strictEqual(redeemed.status, 200, redeemed.raw.slice(0, 300));
+  assert.strictEqual(redeemed.status, HttpStatus.OK, redeemed.raw.slice(0,
+    300));
   assert.ok(redeemed.body.id_token, "an ID Token: " +
             redeemed.raw.slice(0, 300));
   log.debug("Leaving idTokenOf().");
@@ -262,7 +264,7 @@ async function portalOffer() {
                                                 { password: PASSWORD });
   const made = await client.act("/portal/wallet",
     { configuration: "IdentityCredential", mode: "cross-device" });
-  assert.ok(made.status === 200 && made.json && made.json.offer,
+  assert.ok(made.status === HttpStatus.OK && made.json && made.json.offer,
             "the portal's offer: " + made.status + " " +
             made.text.slice(0, 300));
   const offer = made.json.offer;
@@ -316,7 +318,8 @@ async function test() {
     grant_type: PRE_AUTH, "pre-authorized_code": offer.code,
     tx_code: offer.txCode });
   check("the pre-authorized code is redeemed with no client_id", function () {
-    assert.strictEqual(redeemed.status, 200, redeemed.raw.slice(0, 400));
+    assert.strictEqual(redeemed.status, HttpStatus.OK, redeemed.raw.slice(0,
+      400));
     assert.ok(redeemed.body && redeemed.body.access_token,
               redeemed.raw.slice(0, 400));
   });

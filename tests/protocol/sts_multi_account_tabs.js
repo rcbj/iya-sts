@@ -60,6 +60,7 @@ const browserFlags = require("./browser_flags.js");
 const names = require("./random_username.js");
 // A password the person holds as their own (#2160).
 const ownPassword = require("./own_password.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -134,7 +135,7 @@ async function apiPost(url, payload, what) {
     // Not JSON: reported whole below.
     body = null;
   }
-  assert.ok(r.status === 200 && body && body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && body && body.ok !== false,
             what + ": " + r.status + " " + text.slice(0, 300));
   log.debug("Leaving apiPost().");
   return body;

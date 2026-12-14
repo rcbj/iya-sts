@@ -70,6 +70,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'passkey_first_use_product',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -297,7 +298,8 @@ function childMain() {
         return register(c.rpId, ORIGIN, c.challenge);
       });
       const a = done.answer;
-      return { status: a.next === 'redirect' ? 303 : a.apiStatus,
+      return { status: a.next === 'redirect' ? HttpStatus.SEE_OTHER : a
+        .apiStatus,
                text: (a.errors || []).length ? a.errors.join(' ')
                                              : String(a.text || '') };
     };
@@ -383,11 +385,12 @@ function childMain() {
 
     // 1. Development, the control.
     let s = await passwordless('pfu-dev');
-    note(s.posted.status === 200 && modeOf(s.posted) === 'create',
+    note(s.posted.status === HttpStatus.OK && modeOf(s.posted) === 'create',
          '1a. DEVELOPMENT: a passwordless sign-in for a keyless person is the ' +
          'ENROL ceremony', s.posted.status + ' ' + s.posted.text.slice(0, 160));
     let done = await finish(s.b, s.posted);
-    note((done.status === 302 || done.status === 303) &&
+    note((done.status === HttpStatus.FOUND || done
+      .status === HttpStatus.SEE_OTHER) &&
          primaryKeys('pfu-dev') === 1,
          '1b. and a real registration is accepted and signs them in — the ' +
          'harness reaches the path the refusals below close',
@@ -678,7 +681,8 @@ function childMain() {
       done = await finish(late.b, late.posted);
       // In the one sentence since ASVS 5.0.0 6.3.8: a registration at a
       // passwordless step in product is refused before any verifier runs.
-      note(!(done.status === 302 || done.status === 303) &&
+      note(!(done.status === HttpStatus.FOUND || done
+        .status === HttpStatus.SEE_OTHER) &&
            done.text.indexOf(GENERIC) >= 0 &&
            primaryKeys('pfu-late') === 0,
            '5b. PRODUCT: that step is refused at the REGISTRATION too, in ' +

@@ -65,6 +65,7 @@ const assert = require("assert");
 const zlib = require("zlib");
 const crypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -159,7 +160,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -169,7 +170,7 @@ async function ok(url, payload, what) {
 async function codeCount(code) {
   log.debug("Entering codeCount(). " + code);
   const r = await send(API + "/audit?per=1&code=" + encodeURIComponent(code));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving codeCount().");
   return Number(r.body.matched || 0);
 }
@@ -196,7 +197,7 @@ async function application(identifier) {
   const r = await send(API + "/applications?application=" +
                        encodeURIComponent(identifier));
   log.debug("Leaving application().");
-  return r.status === 200 && r.body && r.body.found ? r.body : null;
+  return r.status === HttpStatus.OK && r.body && r.body.found ? r.body : null;
 }
 
 // The sign-in screen's address; product moves the step's id into the
@@ -204,7 +205,8 @@ async function application(identifier) {
 function toScreen(reply) {
   log.debug("Entering toScreen().");
   log.debug("Leaving toScreen().");
-  return (reply.status === 302 || reply.status === 303) &&
+  return (reply.status === HttpStatus.FOUND || reply
+    .status === HttpStatus.SEE_OTHER) &&
          /\/authn\/login\?(.*[&#])?authn=/.test(reply.location);
 }
 
@@ -327,17 +329,17 @@ async function development() {
     body: new URLSearchParams({ grant_type: "client_credentials",
       client_id: SEEN.client, client_secret: "x" }).toString() });
   check("DEVELOPMENT: the token endpoint issues to it too", function () {
-    assert.strictEqual(minted.status, 200, minted.raw.slice(0, 300));
+    assert.strictEqual(minted.status, HttpStatus.OK, minted.raw.slice(0, 300));
   });
   const issued = await wsTrust(SEEN.wstrust);
   check("DEVELOPMENT: a WS-Trust Issue for an unregistered AppliesTo is " +
         "issued", function () {
-    assert.strictEqual(issued.status, 200, issued.raw.slice(0, 300));
+    assert.strictEqual(issued.status, HttpStatus.OK, issued.raw.slice(0, 300));
     assert.ok(/Assertion/.test(issued.raw));
   });
   const none = await wsTrust(null);
   check("DEVELOPMENT: and so is one with no AppliesTo", function () {
-    assert.strictEqual(none.status, 200, none.raw.slice(0, 300));
+    assert.strictEqual(none.status, HttpStatus.OK, none.raw.slice(0, 300));
   });
   for (const id of [SEEN.client, SEEN.sp, SEEN.rp11, SEEN.wstrust]) {
     const app = await application(id);
@@ -366,7 +368,8 @@ async function product() {
     });
     check("PRODUCT: an AppliesTo " + pair[0] + " is wst:InvalidScope, " +
           "recorded as STS-WSTRUST-0030", function () {
-      assert.strictEqual(got.answer.status, 500, got.answer.raw
+      assert.strictEqual(got.answer.status, HttpStatus.INTERNAL_SERVER_ERROR,
+                         got.answer.raw
         .slice(0, 300));
       assert.ok(/InvalidScope/.test(got.answer.raw));
       assert.strictEqual(got.grew, 1);
@@ -378,13 +381,15 @@ async function product() {
   });
   check("PRODUCT: no AppliesTo is wst:InvalidRequest, recorded as " +
         "STS-WSTRUST-0031", function () {
-    assert.strictEqual(none.answer.status, 500, none.answer.raw.slice(0, 300));
+    assert.strictEqual(none.answer.status, HttpStatus.INTERNAL_SERVER_ERROR,
+                       none.answer.raw.slice(0, 300));
     assert.ok(/InvalidRequest/.test(none.answer.raw));
     assert.strictEqual(none.grew, 1);
   });
   const registered = await wsTrust(REGISTERED.wstrust);
   check("PRODUCT: a registered AppliesTo is issued", function () {
-    assert.strictEqual(registered.status, 200, registered.raw.slice(0, 300));
+    assert.strictEqual(registered.status, HttpStatus.OK, registered.raw.slice(0,
+      300));
     assert.ok(/Assertion/.test(registered.raw));
   });
   const nothing = await application(NEVER.wstrust);
@@ -402,7 +407,7 @@ async function product() {
     check("PRODUCT: a wsignin1.0 for a wtrealm " + pair[0] + " is a 404 " +
           "before the sign-in screen, recorded as STS-WSFED-0021",
           function () {
-      assert.strictEqual(got.answer.status, 404, got.answer.raw
+      assert.strictEqual(got.answer.status, HttpStatus.NOT_FOUND, got.answer.raw
         .slice(0, 300));
       assert.strictEqual(got.grew, 1);
     });
@@ -423,7 +428,8 @@ async function product() {
     });
     check("PRODUCT: an authorization request naming " + pair[0] + " is a " +
           "400 that is not redirected, recorded as " + pair[2], function () {
-      assert.strictEqual(got.answer.status, 400, got.answer.raw
+      assert.strictEqual(got.answer.status, HttpStatus.BAD_REQUEST, got.answer
+        .raw
         .slice(0, 300));
       assert.strictEqual(got.answer.location, "");
       assert.strictEqual(got.grew, 1);
@@ -443,7 +449,8 @@ async function product() {
   });
   check("PRODUCT: a token request from a seen-only client is 401 " +
         "invalid_client, recorded as STS-OAUTH-0949", function () {
-    assert.strictEqual(token.answer.status, 401, token.answer.raw
+    assert.strictEqual(token.answer.status, HttpStatus.UNAUTHORIZED, token
+      .answer.raw
       .slice(0, 300));
     assert.strictEqual(token.answer.body.error, "invalid_client");
     assert.strictEqual(token.grew, 1);
@@ -457,7 +464,7 @@ async function product() {
     });
     check("PRODUCT: an AuthnRequest from an Issuer " + pair[0] + " is a " +
           "403 page, recorded as STS-SAML-0103", function () {
-      assert.strictEqual(got.answer.status, 403, got.answer.raw
+      assert.strictEqual(got.answer.status, HttpStatus.FORBIDDEN, got.answer.raw
         .slice(0, 300));
       assert.strictEqual(got.grew, 1);
     });
@@ -473,7 +480,7 @@ async function product() {
   check("PRODUCT: a registered service provider passes the registration " +
         "check, and its unsigned request is refused for that alone " +
         "(STS-SAML-0063)", function () {
-    assert.strictEqual(samlOk.answer.status, 403);
+    assert.strictEqual(samlOk.answer.status, HttpStatus.FORBIDDEN);
     // The call's row and the refusal's own row each carry it.
     assert.ok(samlOk.grew >= 1, "STS-SAML-0063 rows grew by " + samlOk.grew);
     assert.strictEqual(after0103, before0103);
@@ -483,7 +490,7 @@ async function product() {
   });
   check("PRODUCT: a seen-only service provider's metadata path is a 404, " +
         "recorded as STS-SAML-0082", function () {
-    assert.strictEqual(metadata.answer.status, 404);
+    assert.strictEqual(metadata.answer.status, HttpStatus.NOT_FOUND);
     assert.strictEqual(metadata.grew, 1);
   });
   const rp11 = await coded("STS-SAML-0105", function () {
@@ -491,7 +498,7 @@ async function product() {
   });
   check("PRODUCT: a SAML 1.1 browser flow for a seen-only relying party is " +
         "a 403 page, recorded as STS-SAML-0105", function () {
-    assert.strictEqual(rp11.answer.status, 403, rp11.answer.raw
+    assert.strictEqual(rp11.answer.status, HttpStatus.FORBIDDEN, rp11.answer.raw
       .slice(0, 300));
     assert.strictEqual(rp11.grew, 1);
   });
@@ -519,21 +526,22 @@ async function sourcedAttributes() {
     const r = await add(pair[0]);
     check(pair[0] + " is refused (" + pair[1] + "), and says why",
           function () {
-      assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
       assert.ok(/may not write/.test((r.body.errors || []).join(" ")),
                 r.raw.slice(0, 300));
     });
   }
   const notOne = await add("not a mapping");
   check("a value that is not <incoming>=<attribute> is refused", function () {
-    assert.strictEqual(notOne.status, 400, notOne.raw.slice(0, 300));
+    assert.strictEqual(notOne.status, HttpStatus.BAD_REQUEST, notOne.raw
+      .slice(0, 300));
     assert.ok(/is not a mapping/.test(notOne.raw), notOne.raw.slice(0, 300));
   });
   for (const value of ["dept=departmentNumber", "email=mail",
                        "title=title"]) {
     const r = await add(value);
     check(value + " is mapped: a person's own attribute", function () {
-      assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
       assert.ok((r.body.relationship.fedAttributeMap || [])
         .indexOf(value) >= 0, JSON.stringify(r.body.relationship
           .fedAttributeMap));

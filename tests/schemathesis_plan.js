@@ -27,6 +27,7 @@ const fs = require("fs");
 const path = require("path");
 const kit = require("./protocol/schemathesis_kit");
 const pep = require("./protocol/schemathesis_pep");
+const HttpStatus = require('../common/http_status');
 
 // The four custom checks the plan must name, each this service's own
 // cross-cutting invariant. no_uncaught_server_error is the no-uncaught-5xx
@@ -199,106 +200,110 @@ function codeMemberSection(t) {
     description: CODE }] }] } });
   const cases = [
     ["help text in the settings block, on any /admin-api read", 0,
-     { method: "GET", path: "/admin-api/saml2", status: 200, body: settings }],
+     { method: "GET", path: "/admin-api/saml2", status: HttpStatus.OK, body:
+       settings }],
     ["and in an act's answer", 0,
      { method: "POST", path: "/admin-api/saml-assertions/defaults",
-       status: 200, body: settings }],
+       status: HttpStatus.OK, body: settings }],
     ["a route's own help text", 0,
-     { method: "GET", path: "/admin-api/oauth2", status: 200,
+     { method: "GET", path: "/admin-api/oauth2", status: HttpStatus.OK,
        body: JSON.stringify({ notes: [CODE] }) }],
     ["a recorded failure on a read that draws them", 0,
-     { method: "GET", path: "/admin-api/audit", status: 200,
+     { method: "GET", path: "/admin-api/audit", status: HttpStatus.OK,
        body: JSON.stringify({ rows: [{ errorCode: "STS-HTTP-0011" }] }) }],
     ["the account API's document as the console holds it", 0,
-     { method: "GET", path: "/admin-api/account-api", status: 200,
+     { method: "GET", path: "/admin-api/account-api", status: HttpStatus.OK,
        body: JSON.stringify({ document: { paths: { "/account-api/a": {
          get: { description: CODE } } } } }) }],
     ["a cache's declared bound", 0,
-     { method: "GET", path: "/admin-api/caches", status: 200,
+     { method: "GET", path: "/admin-api/caches", status: HttpStatus.OK,
        body: JSON.stringify({ caches: [{ bound: CODE }] }) }],
     ["a secret's fixed sentence", 0,
-     { method: "GET", path: "/admin-api/secrets", status: 200,
+     { method: "GET", path: "/admin-api/secrets", status: HttpStatus.OK,
        body: JSON.stringify({ notes: { "previous-kek": {
          without: CODE } } }) }],
     ["a seeded policy document in the editor", 0,
-     { method: "GET", path: "/admin-api/xacml/editor", status: 200,
+     { method: "GET", path: "/admin-api/xacml/editor", status: HttpStatus.OK,
        body: JSON.stringify({ document: CODE, alfa: CODE,
          tree: [{ label: CODE, detail: CODE }] }) }],
     ["but a cache's name is not help text", 1,
-     { method: "GET", path: "/admin-api/caches", status: 200,
+     { method: "GET", path: "/admin-api/caches", status: HttpStatus.OK,
        body: JSON.stringify({ caches: [{ name: CODE }] }) }],
     ["an answer naming no code", 0,
-     { method: "GET", path: "/admin-api/oauth2", status: 200, body: "{}" }],
+     { method: "GET", path: "/admin-api/oauth2", status: HttpStatus.OK, body:
+       "{}" }],
     ["a seeded policy document on the policies read", 0,
-     { method: "GET", path: "/admin-api/ldap/policies", status: 200,
+     { method: "GET", path: "/admin-api/ldap/policies", status: HttpStatus.OK,
        body: JSON.stringify({ policies: [{ attributes: {
          xacmlPolicyDocument: [CODE] } }] }) }],
     ["the same document on another route", 1,
-     { method: "GET", path: "/admin-api/ldap/roles", status: 200,
+     { method: "GET", path: "/admin-api/ldap/roles", status: HttpStatus.OK,
        body: JSON.stringify({ policies: [{ attributes: {
          xacmlPolicyDocument: [CODE] } }] }) }],
     ["the same document on the directory read", 0,
-     { method: "GET", path: "/admin-api/ldap/directory", status: 200,
+     { method: "GET", path: "/admin-api/ldap/directory", status: HttpStatus.OK,
        body: JSON.stringify({ entries: [{ attributes: {
          xacmlPolicyDocument: [CODE] } }] }) }],
     ["a directory entry's description, which is stored text", 1,
-     { method: "GET", path: "/admin-api/ldap/directory", status: 200,
+     { method: "GET", path: "/admin-api/ldap/directory", status: HttpStatus.OK,
        body: JSON.stringify({ entries: [{ attributes: {
          description: [CODE] } }] }) }],
     ["a named service-account field's sentence", 0,
-     { method: "GET", path: "/admin-api/policies", status: 200,
+     { method: "GET", path: "/admin-api/policies", status: HttpStatus.OK,
        body: JSON.stringify({ serviceAccount: { named: [{ fields: [{
          what: CODE }] }] } }) }],
     ["a role description, which is stored text", 1,
-     { method: "GET", path: "/admin-api/roles", status: 200,
+     { method: "GET", path: "/admin-api/roles", status: HttpStatus.OK,
        body: JSON.stringify({ roles: [{ description: CODE }],
                               shownRoles: [{ description: CODE }] }) }],
     ["the same text in a refusal", 1,
-     { method: "GET", path: "/admin-api/saml2", status: 400, body: settings }],
+     { method: "GET", path: "/admin-api/saml2", status: HttpStatus.BAD_REQUEST,
+       body: settings }],
     ["the same text on another API", 1,
-     { method: "GET", path: "/account-api/x", status: 200, body: settings }],
+     { method: "GET", path: "/account-api/x", status: HttpStatus.OK, body:
+       settings }],
     ["a route's help text on a route it does not belong to", 1,
-     { method: "GET", path: "/admin-api/saml2", status: 200,
+     { method: "GET", path: "/admin-api/saml2", status: HttpStatus.OK,
        body: JSON.stringify({ notes: [CODE] }) }],
     ["a code in a member nobody listed", 1,
-     { method: "GET", path: "/admin-api/saml2", status: 200,
+     { method: "GET", path: "/admin-api/saml2", status: HttpStatus.OK,
        body: JSON.stringify({ errorCode: "STS-HTTP-0011" }) }],
     ["a description outside the listed members", 1,
-     { method: "GET", path: "/admin-api/saml2", status: 200,
+     { method: "GET", path: "/admin-api/saml2", status: HttpStatus.OK,
        body: JSON.stringify({ reason: { description: CODE } }) }],
     ["a code after help text naming one, which reading the first would miss",
      1,
-     { method: "GET", path: "/admin-api/saml2", status: 200,
+     { method: "GET", path: "/admin-api/saml2", status: HttpStatus.OK,
        body: JSON.stringify({ settings: { groups: [{ settings: [{
          description: CODE }] }] }, errorCode: "STS-HTTP-0011" }) }],
     ["a code in a member's name", 1,
-     { method: "GET", path: "/admin-api/saml2", status: 200,
+     { method: "GET", path: "/admin-api/saml2", status: HttpStatus.OK,
        body: JSON.stringify({ "STS-HTTP-0011": 1 }) }],
     ["an act on a read that draws recorded failures", 1,
-     { method: "POST", path: "/admin-api/audit", status: 200,
+     { method: "POST", path: "/admin-api/audit", status: HttpStatus.OK,
        body: JSON.stringify({ errorCode: "STS-HTTP-0011" }) }],
     // Fuzz run 14: the caller's own text, stored and answered back whole.
     ["a description this request sent, answered back whole", 0,
      { method: "POST", path: "/admin-api/authorization-servers/create",
-       status: 200, echoed: ["tenant1", CODE],
+       status: HttpStatus.OK, echoed: ["tenant1", CODE],
        body: JSON.stringify({ ok: true, profile: { id: "tenant1",
          description: CODE } }) }],
     ["but a code beside the text this request sent", 1,
      { method: "POST", path: "/admin-api/authorization-servers/create",
-       status: 200, echoed: ["note"],
+       status: HttpStatus.OK, echoed: ["note"],
        body: JSON.stringify({ ok: true, profile: {
          description: "note (" + CODE + ")" } }) }],
     ["and the same answer when the request sent something else", 1,
      { method: "POST", path: "/admin-api/authorization-servers/create",
-       status: 200, echoed: ["tenant1"],
+       status: HttpStatus.OK, echoed: ["tenant1"],
        body: JSON.stringify({ ok: true, profile: { id: "tenant1",
          description: CODE } }) }],
     ["and an echo in a refusal still fails", 1,
      { method: "POST", path: "/admin-api/authorization-servers/create",
-       status: 400, echoed: [CODE],
+       status: HttpStatus.BAD_REQUEST, echoed: [CODE],
        body: JSON.stringify({ ok: false, errors: [CODE] }) }],
     ["an answer that is not JSON", 1,
-     { method: "GET", path: "/admin-api/saml2", status: 200,
+     { method: "GET", path: "/admin-api/saml2", status: HttpStatus.OK,
        body: "<p>" + CODE + "</p>" }]
   ];
   const answers = leakedBy(cases.map(function (one) {
@@ -380,17 +385,21 @@ function measureSection(t) {
 // the kit reads the store's own status at the end of a cell (#1463).
 function storeProblemSection(t) {
   t.log.debug("Entering storeProblemSection().");
-  t.equal(kit.storeProblemOf({ status: 200, json: { healthy: false,
+  t.equal(kit.storeProblemOf({ status: HttpStatus.OK, json: { healthy: false,
     lastError: "unsupported Unicode escape sequence" } }),
           "unsupported Unicode escape sequence",
           "a store reporting a failed write is a finding, by its error");
-  t.check(kit.storeProblemOf({ status: 200, json: { healthy: false } }) !== "",
+  t.check(kit.storeProblemOf({ status: HttpStatus.OK, json: { healthy:
+                             false } }) !== "",
           "and one reporting no error is still a finding");
-  t.equal(kit.storeProblemOf({ status: 200, json: { healthy: true } }), "",
+  t.equal(kit.storeProblemOf({ status: HttpStatus.OK, json: { healthy:
+                             true } }), "",
           "a healthy store is not");
-  t.equal(kit.storeProblemOf({ status: 200, json: { healthy: null } }), "",
+  t.equal(kit.storeProblemOf({ status: HttpStatus.OK, json: { healthy:
+                             null } }), "",
           "nor one with nothing to persist");
-  t.equal(kit.storeProblemOf({ status: 403, json: { healthy: false } }), "",
+  t.equal(kit.storeProblemOf({ status: HttpStatus.FORBIDDEN, json: { healthy:
+                             false } }), "",
           "and an answer that could not be read says nothing");
   t.log.debug("Leaving storeProblemSection().");
 }
@@ -809,7 +818,8 @@ function pepSection(t) {
   // accepts as refusals, each with its reason; the edge PDP's door is the
   // first thing its listener asks, so its pass accepts the 401 alone.
   pep.REFUSED_BEFORE_THE_GATE.forEach(function (one) {
-    t.check(one.status >= 400 && one.status < 500 && !!one.reason &&
+    t.check(one.status >= HttpStatus.BAD_REQUEST && one
+      .status < HttpStatus.INTERNAL_SERVER_ERROR && !!one.reason &&
       one.reason.length > 20, "a refusal before the gate, " + one.status +
       ", is a 4xx with a reason");
   });
@@ -862,12 +872,13 @@ function pepSection(t) {
     { body: "thread 'main' panicked at src/sync.rs:41:9" },
     { body: "{\"error\":\"invalid_request\"}" },
     { body: "{\"echo\":\"panicked at\"}", sent: ["x panicked at y"] },
-    { kind: "refusal", route: "POST /xacml/pip", status: 200,
+    { kind: "refusal", route: "POST /xacml/pip", status: HttpStatus.OK,
       statuses: [401] },
-    { kind: "refusal", route: "POST /xacml/pip", status: 401,
+    { kind: "refusal", route: "POST /xacml/pip", status:
+      HttpStatus.UNAUTHORIZED,
       statuses: [401] },
     { kind: "refusal", route: "GET /.well-known/authzen-configuration",
-      status: 200, statuses: [401],
+      status: HttpStatus.OK, statuses: [401],
       public: ["GET /.well-known/authzen-configuration"] }
   ]);
   t.check(typeof bodies[0] === "string" && typeof bodies[1] === "string",

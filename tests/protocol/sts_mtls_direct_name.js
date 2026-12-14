@@ -63,6 +63,7 @@ const nodeCrypto = require('crypto');
 const anchors = require('../tools/pep-credential.js');
 const authnSignin = require('./authn_signin');
 const K = require('./oauth_wire_kit.js').kit('sts_mtls_direct_name');
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 // Twenty-four: A1-A2, B1-B2, C three times, D1-D4, E1-E6, F1-F3, G1-G3
@@ -316,7 +317,8 @@ function atPublic(s, method, path, o) {
 function refused(r) {
   log.debug('Entering refused().');
   log.debug('Leaving refused().');
-  return r.status >= 400 && r.status < 500;
+  return r.status >= HttpStatus.BAD_REQUEST && r
+    .status < HttpStatus.INTERNAL_SERVER_ERROR;
 }
 
 async function serviceOnly(s) {
@@ -349,7 +351,8 @@ async function discovery(s) {
     { headers: { 'x-forwarded-host': 'evil.example' } });
   check('B1. discovery on the direct host is 303 to the pinned issuer, ' +
         'not to X-Forwarded-Host', function () {
-    assert.strictEqual(redirected.status, 303, redirected.text.slice(0, 300));
+    assert.strictEqual(redirected.status, HttpStatus.SEE_OTHER, redirected.text
+      .slice(0, 300));
     const loc = new URL(redirected.location);
     assert.strictEqual(loc.origin, PUBLIC);
     assert.strictEqual(loc.pathname, s.prefix +
@@ -365,7 +368,8 @@ async function discovery(s) {
   check('B2. on the public name every alias is on the direct origin, the ' +
         'same path as its endpoint, device authorization and grant ' +
         'management included', function () {
-    assert.strictEqual(published.status, 200, published.text.slice(0, 300));
+    assert.strictEqual(published.status, HttpStatus.OK, published.text.slice(0,
+      300));
     ['token_endpoint', 'revocation_endpoint', 'introspection_endpoint',
      'pushed_authorization_request_endpoint', 'userinfo_endpoint',
      'device_authorization_endpoint', 'grant_management_endpoint'
@@ -400,7 +404,7 @@ async function authzen(s) {
     check('C. ' + mode + ': every decision endpoint is on the ' +
           (mode === 'bearer' ? 'public' : 'direct') + ' name, the ' +
           'decision point public', function () {
-      assert.strictEqual(doc.status, 200, doc.text.slice(0, 300));
+      assert.strictEqual(doc.status, HttpStatus.OK, doc.text.slice(0, 300));
       endpoints.forEach(function (name) {
         assert.ok(String(doc.json[name] || '').indexOf(where) === 0,
                   name + ' ' + doc.json[name]);
@@ -431,7 +435,7 @@ async function tokens(s, meta) {
   const access = (issued.json && issued.json.access_token) || '';
   check('D1. a token from the alias endpoint, with a certificate, is bound ' +
         'and carries the public iss', function () {
-    assert.strictEqual(issued.status, 200, issued.text.slice(0, 300));
+    assert.strictEqual(issued.status, HttpStatus.OK, issued.text.slice(0, 300));
     const claims = claimsOf(access);
     assert.strictEqual(claims.iss, PUBLIC + s.prefix);
     assert.ok(claims.cnf && claims.cnf['x5t#S256'], JSON.stringify(claims));
@@ -443,7 +447,7 @@ async function tokens(s, meta) {
   check('D2. UserInfo on the public name, which sees no certificate, ' +
         'refuses the bound token: 401 invalid_token, STS-OAUTH-0091',
         function () {
-    assert.strictEqual(coded.answer.status, 401,
+    assert.strictEqual(coded.answer.status, HttpStatus.UNAUTHORIZED,
                        coded.answer.text.slice(0, 300));
     assert.ok(/invalid_token/.test(coded.answer.wwwAuthenticate),
               coded.answer.wwwAuthenticate);
@@ -456,8 +460,9 @@ async function tokens(s, meta) {
   check('D3. the UserInfo alias, with the certificate, answers it, and ' +
         'introspection on the public name carries its cnf for a resource ' +
         'server to refuse it by', function () {
-    assert.strictEqual(answered.status, 200, answered.text.slice(0, 300));
-    assert.strictEqual(introspected.status, 200,
+    assert.strictEqual(answered.status, HttpStatus.OK, answered.text.slice(0,
+      300));
+    assert.strictEqual(introspected.status, HttpStatus.OK,
                        introspected.text.slice(0, 300));
     assert.ok((introspected.json.cnf || {})['x5t#S256'],
               introspected.text.slice(0, 300));
@@ -483,7 +488,7 @@ async function tokens(s, meta) {
     client_assertion: assertion } });
   check('D4. private_key_jwt, the issuer as aud, still works at the public ' +
         'token endpoint, which sees no certificate', function () {
-    assert.strictEqual(pkj.status, 200, pkj.text.slice(0, 300));
+    assert.strictEqual(pkj.status, HttpStatus.OK, pkj.text.slice(0, 300));
     assert.strictEqual(claimsOf(pkj.json.access_token).iss,
                        PUBLIC + s.prefix);
   });
@@ -497,7 +502,7 @@ async function shell(s) {
   const cookie = cookieOf(login, '');
   check('E1. the sign-in shell sets a host-only session cookie',
         function () {
-    assert.strictEqual(login.status, 200, login.text.slice(0, 300));
+    assert.strictEqual(login.status, HttpStatus.OK, login.text.slice(0, 300));
     const session = login.setCookies.filter(function (one) {
       return /sts_session=/.test(String(one));
     });
@@ -507,7 +512,7 @@ async function shell(s) {
   const pendingOff = await atPublic(s, 'GET', '/authn-api/pending',
                                     { headers: { cookie: cookie } });
   check('E2. no navigation token until the handoff is on', function () {
-    assert.strictEqual(pendingOff.status, 200,
+    assert.strictEqual(pendingOff.status, HttpStatus.OK,
                        pendingOff.text.slice(0, 300));
     assert.ok(!pendingOff.json.navigationToken);
   });
@@ -517,7 +522,8 @@ async function shell(s) {
                                    { headers: { cookie: cookie } });
   check('E3. with it on the view offers a navigation token, no-store, and ' +
         'only to a browser holding a session to bind it to', function () {
-    assert.strictEqual(pendingOn.status, 200, pendingOn.text.slice(0, 300));
+    assert.strictEqual(pendingOn.status, HttpStatus.OK, pendingOn.text.slice(0,
+      300));
     assert.equal(typeof pendingOn.json.navigationToken, 'string');
     assert.ok(/no-store/i.test(pendingOn.cache), pendingOn.cache);
     assert.ok(String(pendingOn.json.signInAction).indexOf(s.direct.origin +
@@ -529,7 +535,7 @@ async function shell(s) {
     'sec-fetch-dest': 'document', 'sec-fetch-mode': 'navigate' } });
   check('E4. a document navigation with no certificate goes to the pinned ' +
         'screen with an empty query and fragment', function () {
-    assert.strictEqual(documentNav.status, 303,
+    assert.strictEqual(documentNav.status, HttpStatus.SEE_OTHER,
                        documentNav.text.slice(0, 300));
     const loc = new URL(documentNav.location);
     assert.strictEqual(loc.origin, PUBLIC);
@@ -539,7 +545,8 @@ async function shell(s) {
   const program = await atPublic(s, 'GET', '/tls/sign-in');
   check('E5. a program is told the direct sign-in and no navigation token',
         function () {
-    assert.strictEqual(program.status, 200, program.text.slice(0, 300));
+    assert.strictEqual(program.status, HttpStatus.OK, program.text.slice(0,
+      300));
     assert.strictEqual(program.json.mtls_sign_in,
                        s.direct.origin + s.prefix + '/tls/sign-in');
     assert.ok(!('navigationToken' in program.json));
@@ -548,7 +555,8 @@ async function shell(s) {
                               { form: { navigationToken: 'not-a-token' } });
   check('E6. a dead navigation token is 400, the code not in the body',
         function () {
-    assert.strictEqual(dead.status, 400, dead.text.slice(0, 300));
+    assert.strictEqual(dead.status, HttpStatus.BAD_REQUEST, dead.text.slice(0,
+      300));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(dead.text), dead.text);
   });
   log.debug('Leaving shell().');
@@ -577,7 +585,7 @@ async function flowA(s) {
                  view.json.view.certificate) || {};
   check('F1. the screen offers a cross-host action on the direct name and ' +
         'a proof, never cached', function () {
-    assert.strictEqual(view.status, 200, view.text.slice(0, 300));
+    assert.strictEqual(view.status, HttpStatus.OK, view.text.slice(0, 300));
     assert.ok(String(offer.handoffAction || '').indexOf(s.direct.origin +
               s.prefix + '/authn/certificate/continue?h=') === 0,
               JSON.stringify(offer));
@@ -592,8 +600,10 @@ async function flowA(s) {
   check('F2. a wrong proof is refused and burns nothing; the right one, ' +
         'with the certificate, goes back to the pinned screen with certcont',
         function () {
-    assert.strictEqual(wrong.status, 400, wrong.text.slice(0, 300));
-    assert.strictEqual(right.status, 303, right.text.slice(0, 300));
+    assert.strictEqual(wrong.status, HttpStatus.BAD_REQUEST, wrong.text.slice(0,
+      300));
+    assert.strictEqual(right.status, HttpStatus.SEE_OTHER, right.text.slice(0,
+      300));
     const loc = new URL(right.location);
     assert.strictEqual(loc.origin, PUBLIC);
     assert.ok(/certcont=/.test(loc.hash) && /[#&]h=/.test(loc.hash),
@@ -612,7 +622,8 @@ async function flowA(s) {
   const again = await acceptA();
   check('F3. the accept on the public name completes the sign-in, once',
         function () {
-    assert.ok(accepted.status === 200 || accepted.status === 303,
+    assert.ok(accepted.status === HttpStatus.OK || accepted
+      .status === HttpStatus.SEE_OTHER,
               accepted.status + ' ' + accepted.text.slice(0, 300));
     assert.ok(refused(again), again.status + ' ' + again.text.slice(0, 300));
   });
@@ -641,7 +652,8 @@ async function flowB(s) {
   check('G1. the navigation token and a certificate on the direct name are ' +
         'a transfer back to the pinned screen', function () {
     assert.ok(a.token, 'no navigation token');
-    assert.strictEqual(posted.status, 303, posted.text.slice(0, 300));
+    assert.strictEqual(posted.status, HttpStatus.SEE_OTHER, posted.text.slice(0,
+      300));
     assert.ok(/certxfer=/.test(posted.location), posted.location);
     assert.strictEqual(new URL(posted.location).origin, PUBLIC);
   });
@@ -663,9 +675,9 @@ async function flowB(s) {
   });
   check('G2. the link in another browser names nobody and signs nobody ' +
         'in: 403, STS-TLS-0098, the login CSRF refused', function () {
-    assert.strictEqual(named.answer.status, 403,
+    assert.strictEqual(named.answer.status, HttpStatus.FORBIDDEN,
                        named.answer.text.slice(0, 300));
-    assert.strictEqual(stolen.answer.status, 403,
+    assert.strictEqual(stolen.answer.status, HttpStatus.FORBIDDEN,
                        stolen.answer.text.slice(0, 300));
     assert.ok(!startsSession(stolen.answer),
               JSON.stringify(stolen.answer.setCookies));
@@ -686,7 +698,7 @@ async function flowB(s) {
     log.debug('Entering converged().');
     const deadline = Date.now() + 10000;
     let r = await atPublic(s, 'POST', path, as(a));
-    while (r.status === 400 && Date.now() < deadline) {
+    while (r.status === HttpStatus.BAD_REQUEST && Date.now() < deadline) {
       await K.sleep(250);
       r = await atPublic(s, 'POST', path, as(a));
     }
@@ -699,9 +711,10 @@ async function flowB(s) {
                                as(a));
   check('G3. its own browser reads the holder and accepts it, once',
         function () {
-    assert.strictEqual(holder.status, 200, holder.text.slice(0, 300));
+    assert.strictEqual(holder.status, HttpStatus.OK, holder.text.slice(0, 300));
     assert.strictEqual(holder.json.name, s.alice);
-    assert.strictEqual(accepted.status, 200, accepted.text.slice(0, 300));
+    assert.strictEqual(accepted.status, HttpStatus.OK, accepted.text.slice(0,
+      300));
     assert.ok(startsSession(accepted), JSON.stringify(accepted.setCookies));
     assert.ok(refused(twice), twice.status + ' ' + twice.text.slice(0, 300));
   });
@@ -728,11 +741,14 @@ async function unminted(s) {
                  'x-csrf-token': b.csrf } });
   check('H. no live handoff is 400, the wrong Origin 403, an unknown ' +
         'continuation 400, and no code in any body', function () {
-    assert.strictEqual(missing.status, 400, missing.text.slice(0, 300));
-    assert.strictEqual(stamped.status, 400, stamped.text.slice(0, 300));
-    assert.strictEqual(wrongOrigin.status, 403,
+    assert.strictEqual(missing.status, HttpStatus.BAD_REQUEST, missing.text
+      .slice(0, 300));
+    assert.strictEqual(stamped.status, HttpStatus.BAD_REQUEST, stamped.text
+      .slice(0, 300));
+    assert.strictEqual(wrongOrigin.status, HttpStatus.FORBIDDEN,
                        wrongOrigin.text.slice(0, 300));
-    assert.strictEqual(unknown.status, 400, unknown.text.slice(0, 300));
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown.text
+      .slice(0, 300));
     [missing, stamped, wrongOrigin, unknown].forEach(function (r) {
       assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.text), r.text);
     });

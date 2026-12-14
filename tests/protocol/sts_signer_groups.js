@@ -33,6 +33,7 @@
 
 const assert = require("assert");
 const nodeCrypto = require("crypto");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -106,7 +107,7 @@ async function setting(key, value) {
   log.debug("Entering setting(). " + key + "=" + value);
   const r = await api("POST", R + "/admin-api/config/set",
                       { key: key, value: value });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
             "precondition: setting " + key + " in " + REALM + " answered " +
             r.status + " " + r.text.slice(0, 300));
   log.debug("Leaving setting().");
@@ -164,7 +165,8 @@ function headerOf(token) {
 async function jwks() {
   log.debug("Entering jwks().");
   const r = await api("GET", R + "/oauth2/jwks");
-  assert.strictEqual(r.status, 200, "GET " + R + "/oauth2/jwks answered " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET " + R +
+                     "/oauth2/jwks answered " +
                      r.status);
   log.debug("Leaving jwks().");
   return r.body.keys || [];
@@ -183,7 +185,7 @@ async function main() {
   const made = await api("POST", "/admin-api/realms/create",
                          { id: REALM, domain: REALM + ".example.net",
                            name: "Signer groups test " + STAMP });
-  assert.ok(made.status === 200, "precondition: creating " + REALM +
+  assert.ok(made.status === HttpStatus.OK, "precondition: creating " + REALM +
             " answered " + made.status + " " + made.text.slice(0, 300));
   await setting("keys.signerModel", "hybrid-groups");
   // RS256, as before #2529: section 1 is about the tokens group's RSA-3072
@@ -281,7 +283,8 @@ async function main() {
   // --- 3. /crypto/metadata --------------------------------------------------
   log.info("=== 3. /crypto/metadata names the pairs ===");
   const meta = await api("GET", R + "/crypto/metadata.json");
-  assert.strictEqual(meta.status, 200, "GET /crypto/metadata.json answered " +
+  assert.strictEqual(meta.status, HttpStatus.OK,
+                     "GET /crypto/metadata.json answered " +
                      meta.status);
   const units = (meta.body.units || []).filter(function (u) {
     return u.kind === "group";

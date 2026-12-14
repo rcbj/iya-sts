@@ -39,6 +39,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'federation_pages',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -159,7 +160,7 @@ function childMain() {
       .filter(function (one) {
         return one.id === HALF;
       })[0];
-    note(headersOk(r, 200) && isShell(r) && policyOk(r),
+    note(headersOk(r, HttpStatus.OK) && isShell(r) && policyOk(r),
          '1a. GET /federation: 200, no-store, the federation pages\' shell ' +
          'under a policy that runs its script and keeps frame-ancestors',
          r.status + ' ' + String(r.headers['content-security-policy']) + ' ' +
@@ -178,21 +179,22 @@ function childMain() {
     config.setOverride('federation.enabled', 'false');
     r = await get('/federation/login/' + SP);
     state = stateOf(r.text);
-    note(headersOk(r, 404) && isShell(r) && policyOk(r) && state &&
+    note(headersOk(r, HttpStatus.NOT_FOUND) && isShell(r) && policyOk(r) &&
+      state &&
          state.view.kind === 'off',
          '2a. federation off: 404, the shell saying so', r.status + ' ' +
          JSON.stringify(state));
     config.setOverride('federation.enabled', 'true');
     r = await get('/federation/login/fp-nobody-' + stamp);
     state = stateOf(r.text);
-    note(headersOk(r, 404) && isShell(r) && state &&
+    note(headersOk(r, HttpStatus.NOT_FOUND) && isShell(r) && state &&
          state.view.kind === 'noRelationship' &&
          state.view.id === 'fp-nobody-' + stamp,
          '2b. no such relationship: 404, the shell naming it',
          r.status + ' ' + JSON.stringify(state));
     r = await get('/federation/login/' + IDP);
     state = stateOf(r.text);
-    note(headersOk(r, 400) && isShell(r) && state &&
+    note(headersOk(r, HttpStatus.BAD_REQUEST) && isShell(r) && state &&
          state.view.kind === 'refused' &&
          state.view.what === 'That relationship goes the other way' &&
          state.view.relationship === '',
@@ -201,7 +203,8 @@ function childMain() {
     r = await get('/federation/login/' + SP);
     state = stateOf(r.text);
     const recorded = federation.get(SP);
-    note(headersOk(r, 403) && isShell(r) && policyOk(r) && state &&
+    note(headersOk(r, HttpStatus.FORBIDDEN) && isShell(r) && policyOk(r) &&
+      state &&
          state.view.kind === 'refused' &&
          state.view.what === 'That relationship is disabled' &&
          /fedEnabled is FALSE/.test(state.view.why) &&
@@ -213,7 +216,7 @@ function childMain() {
          JSON.stringify(state) + ' ' + String(recorded.fedLastError));
     r = await get('/federation/login/' + HALF);
     state = stateOf(r.text);
-    note(headersOk(r, 409) && isShell(r) && state &&
+    note(headersOk(r, HttpStatus.CONFLICT) && isShell(r) && state &&
          state.view.kind === 'refused' &&
          /not fully configured/.test(state.view.what),
          '2e. not fully configured: 409, the shell', r.status + ' ' +
@@ -222,7 +225,8 @@ function childMain() {
     // --- 3. the linking endpoint --------------------------------------------
     r = await get('/federation/link/fed-nothing' + stamp);
     state = stateOf(r.text);
-    note(headersOk(r, 400) && isShell(r) && policyOk(r) && state &&
+    note(headersOk(r, HttpStatus.BAD_REQUEST) && isShell(r) && policyOk(r) &&
+      state &&
          state.view.kind === 'refused' &&
          state.view.what === 'There is no link waiting',
          '3. no link waiting: 400, the shell', r.status + ' ' +
@@ -230,7 +234,8 @@ function childMain() {
 
     // --- 4. the assertion consumer service is not converted ----------------
     r = await get('/federation/acs/' + SP);
-    note(r.status >= 400 && stateOf(r.text) === null && !isShell(r) &&
+    note(r.status >= HttpStatus.BAD_REQUEST && stateOf(r.text) === null &&
+                                                       !isShell(r) &&
          /<h1>The federated sign-in was refused<\/h1>/.test(r.text) &&
          /script-src 'none'/.test(String(
            r.headers['content-security-policy'])),
@@ -256,7 +261,7 @@ function childMain() {
          '4a. that refusal is the shared error page (#1327)',
          r.text.slice(0, 1500));
     r = await get('/federation/acs/fp-none-' + stamp);
-    note(r.status === 404 && !isShell(r) &&
+    note(r.status === HttpStatus.NOT_FOUND && !isShell(r) &&
          /No federation relationship by that name signs anybody in here\./
            .test(r.text) &&
          r.text.indexOf('<code>fp-none-' + stamp + '</code>') > 0,
@@ -265,7 +270,7 @@ function childMain() {
     r = await screen.call({ port: port, jar: {}, method: 'GET',
                             path: '/federation/acs/' + SP,
                             headers: { 'accept-language': 'fr' } });
-    note(r.status >= 400 && /<html lang="fr"/.test(r.text) &&
+    note(r.status >= HttpStatus.BAD_REQUEST && /<html lang="fr"/.test(r.text) &&
          /La connexion fédérée a été refusée/.test(r.text) &&
          /<code>That relationship is not usable<\/code>/.test(r.text),
          '4c. drawn in French for a browser that asks, the English what ' +
@@ -273,7 +278,7 @@ function childMain() {
 
     // --- 5. the script ------------------------------------------------------
     r = await get('/federation/pages.js');
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          /javascript/.test(String(r.headers['content-type'])) &&
          r.text.length > 0,
          '5. /federation/pages.js is served as a script',

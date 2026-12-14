@@ -49,6 +49,7 @@ const path = require("path");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const K = require("./enroll_clients_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -220,7 +221,7 @@ async function test() {
     assert.strictEqual(next.answer.ok, false);
     assert.strictEqual(next.answer.exception,
                        "java.lang.UnsupportedOperationException");
-    assert.strictEqual(raw.status, 501);
+    assert.strictEqual(raw.status, HttpStatus.NOT_IMPLEMENTED);
   });
 
   // -------------------------------------------------------------------------

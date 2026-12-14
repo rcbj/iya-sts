@@ -39,6 +39,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'vc_trusted_list',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -114,7 +115,7 @@ function childMain() {
 
     // --- 1. the signature and its chain --------------------------------------
     const got = await get(port, '/oid4vci/trusted-list');
-    const header = got.status === 200 ? part(got.text, 0) : {};
+    const header = got.status === HttpStatus.OK ? part(got.text, 0) : {};
     const chain = (header.x5c || []).map(function (b64) {
       return new nodeCrypto.X509Certificate(Buffer.from(b64, 'base64'));
     });
@@ -124,7 +125,7 @@ function childMain() {
       { key: chain[0].publicKey, dsaEncoding: 'ieee-p1363' },
       Buffer.from(parts[2] || '', 'base64url'));
     const top = chain[chain.length - 1];
-    note(got.status === 200 &&
+    note(got.status === HttpStatus.OK &&
          /^application\/jwt/.test(String(got.headers['content-type'])) &&
          header.alg === 'ES256' && verified &&
          header['x5t#S256'] === nodeCrypto.createHash('sha256')
@@ -139,7 +140,8 @@ function childMain() {
            top: top ? top.subject : null }));
 
     // --- 2. what it says -----------------------------------------------------
-    const lote = got.status === 200 ? (part(got.text, 1).LoTE || {}) : {};
+    const lote = got.status === HttpStatus.OK ? (part(got.text, 1).LoTE || {}) :
+      {};
     const scheme = lote.ListAndSchemeInformation || {};
     const entity = (lote.TrustedEntitiesList || [])[0] || {};
     const services = (entity.TrustedEntityServices || []).map(function (s) {
@@ -175,7 +177,8 @@ function childMain() {
     const again = await get(port, '/oid4vci/trusted-list');
     const notModified = await get(port, '/oid4vci/trusted-list',
       { 'if-none-match': String(got.headers.etag || '') });
-    note(again.text === got.text && notModified.status === 304 &&
+    note(again.text === got.text && notModified
+      .status === HttpStatus.NOT_MODIFIED &&
          String(got.headers['cache-control']) === 'no-cache',
          '3. asked again it is the same signed list, and If-None-Match ' +
          'answers 304', again.status + ' ' + notModified.status);
@@ -183,9 +186,9 @@ function childMain() {
     // --- 4. signed again when it changes ------------------------------------
     config.setOverride('oid4vci.issuerDisplayName', 'Another Issuer Name');
     const changed = await get(port, '/oid4vci/trusted-list');
-    const changedScheme = changed.status === 200
+    const changedScheme = changed.status === HttpStatus.OK
       ? (part(changed.text, 1).LoTE || {}).ListAndSchemeInformation || {} : {};
-    note(changed.status === 200 && changed.text !== got.text &&
+    note(changed.status === HttpStatus.OK && changed.text !== got.text &&
          changedScheme.LoTESequenceNumber === 2 &&
          ((changedScheme.SchemeOperatorName || [])[0] || {}).value ===
            'Another Issuer Name',
@@ -197,7 +200,7 @@ function childMain() {
     config.setOverride('oid4vci.trustedListCertificateHeader', 'none');
     const none = await get(port, '/oid4vci/trusted-list');
     config.clearOverride('oid4vci.trustedListCertificateHeader');
-    note(none.status === 503,
+    note(none.status === HttpStatus.SERVICE_UNAVAILABLE,
          '5. with its certificate header off there is no chain to sign ' +
          'with, and it is not served', none.status + ' ' + none.text);
 

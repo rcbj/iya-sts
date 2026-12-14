@@ -55,6 +55,7 @@ const consentScreen = require("./consent_screen.js");
 var appconfig = require(process.env.CONFIG_FILE);
 
 var bunyan = require("bunyan");
+const HttpStatus = require('../../common/http_status');
 var log = bunyan.createLogger({ name: 'oauth2_sts_endpoints',
                                 level: appconfig.LOG_LEVEL || 'info' });
 log.info("Log initialized. logLevel=" + log.level());
@@ -353,7 +354,7 @@ async function signInAndAuthorize(meta, params, options) {
   // Every answer here is a 302 now, so which one it is has to be read off the
   // Location: the authentication service is on this origin and everything else
   // — an error, or a session that skipped the prompt — goes to the client.
-  assert.strictEqual(r.status, 302,
+  assert.strictEqual(r.status, HttpStatus.FOUND,
     "the authorization endpoint should redirect, either to the client or to " +
         "the authentication service, got HTTP " + r.status + ".");
   const first = r.headers.get("location");
@@ -425,7 +426,7 @@ async function signInAndAuthorize(meta, params, options) {
     log.debug("Leaving signInAndAuthorize(). The user refused at the sign-in screen.");
     return out;
   }
-  assert.strictEqual(r.status, 302,
+  assert.strictEqual(r.status, HttpStatus.FOUND,
     "the authorization endpoint should answer after the login, got HTTP " +
         r.status + ".");
   // AND THE CONSENT SCREEN, which is the hop between signing in and being
@@ -478,7 +479,7 @@ async function profileClaims(meta, idTokenClaims, accessToken) {
       { headers: { Authorization: "Bearer " + accessToken,
                    Accept: "application/json" } });
   const text = await r.text();
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "UserInfo should answer for the access token the sign-in issued. Got " +
         "HTTP " + r.status + ": " + text);
   let body = {};
@@ -516,7 +517,7 @@ async function testLoginScreen(meta, verify) {
   // 1. The unauthenticated request is handed to the authentication service —
   //    a redirect to an endpoint of its own, not a form in this endpoint's body.
   const first = await get(meta.authorization_endpoint + "?" + form(fresh()));
-  assert.strictEqual(first.status, 302,
+  assert.strictEqual(first.status, HttpStatus.FOUND,
     "an unauthenticated request should be sent to the authentication " +
         "service, got HTTP " + first.status + ".");
   const toService = first.headers.get("location");
@@ -530,7 +531,7 @@ async function testLoginScreen(meta, verify) {
   // shell, and what it offers is the view `/authn-api` answers.
   const screen = await get(toService.indexOf("http") === 0 ? toService
     : meta.issuer + toService);
-  assert.strictEqual(screen.status, 200,
+  assert.strictEqual(screen.status, HttpStatus.OK,
       "the sign-in screen should be served at its own URL.");
   assert.ok(/text\/html/.test(screen.headers.get("content-type") || ""),
             "the sign-in screen should be HTML.");
@@ -638,7 +639,7 @@ async function testLoginScreen(meta, verify) {
     grant_type: "authorization_code", code: other.params.get("code"),
     client_id: CLIENT_ID, redirect_uri: REDIRECT_URI
   });
-  assert.strictEqual(otherRedeemed.status, 200,
+  assert.strictEqual(otherRedeemed.status, HttpStatus.OK,
     "the second person's code should be redeemed. The authorization ended " +
         "at " + other.location + "; the token endpoint answered HTTP " +
         otherRedeemed.status + ": " + otherRedeemed.raw);
@@ -662,7 +663,7 @@ async function testLoginScreen(meta, verify) {
   const forced = await get(meta.authorization_endpoint + "?" +
       form(fresh({ prompt: "login" })),
     { headers: { cookie: authz.cookie } });
-  assert.strictEqual(forced.status, 302,
+  assert.strictEqual(forced.status, HttpStatus.FOUND,
     "prompt=login should send the person to the authentication service even " +
         "with a session, got HTTP " + forced.status + ".");
   assert.ok(/\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(forced.headers.get("location")),
@@ -718,7 +719,7 @@ async function testLoginScreen(meta, verify) {
   // 7. Signing out means the next request prompts again.
   let loggedOut = await get(meta.issuer + "/oauth2/logout",
       { headers: { cookie: authz.cookie } });
-  assert.strictEqual(loggedOut.status, 200, "logout should answer.");
+  assert.strictEqual(loggedOut.status, HttpStatus.OK, "logout should answer.");
   // iya-sts #124 asks the person to confirm a sign-out that carries no
   // id_token_hint for this session: press the page's own button. An older
   // sts signs out at once, and its answer has no such form.
@@ -739,13 +740,14 @@ async function testLoginScreen(meta, verify) {
       headers: { cookie: authz.cookie,
                  "Content-Type": "application/x-www-form-urlencoded" },
       body: form(fields) });
-    assert.strictEqual(loggedOut.status, 200, "the confirmed sign-out " +
+    assert.strictEqual(loggedOut.status, HttpStatus.OK,
+                       "the confirmed sign-out " +
                        "should answer.");
   }
   const afterLogout = await get(meta.authorization_endpoint + "?" +
       form(fresh()),
     { headers: { cookie: authz.cookie } });
-  assert.strictEqual(afterLogout.status, 302,
+  assert.strictEqual(afterLogout.status, HttpStatus.FOUND,
     "after signing out the next request should be sent to the " +
         "authentication service again, got HTTP " + afterLogout.status + ".");
   assert.ok(/\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(afterLogout.headers.get("location")),
@@ -777,14 +779,14 @@ async function testEveryAdvertisedEndpointAnswers(meta) {
     // same assertion killed `sts_metadata` with its bodies read: this drain
     // made the race rarer, not impossible. It stays, being right anyway.)
     await r.arrayBuffer();
-    assert.strictEqual(r.status, 200, member + " (" + meta[member] +
+    assert.strictEqual(r.status, HttpStatus.OK, member + " (" + meta[member] +
                        ") returned HTTP " + r.status + ".");
   }
   // The POST endpoints: what matters is that they are implemented, i.e. they do
   // not 404 and they answer in the shape their RFC defines.
   const token = await postForm(meta.token_endpoint,
       { grant_type: "no-such-grant" });
-  assert.strictEqual(token.status, 400,
+  assert.strictEqual(token.status, HttpStatus.BAD_REQUEST,
                      "the token endpoint should answer, got HTTP " +
                      token.status + ".");
   assert.strictEqual(token.body.error, "unsupported_grant_type",
@@ -792,14 +794,14 @@ async function testEveryAdvertisedEndpointAnswers(meta) {
         token.raw);
 
   const introspect = await postForm(meta.introspection_endpoint, { token: "" });
-  assert.strictEqual(introspect.status, 200,
+  assert.strictEqual(introspect.status, HttpStatus.OK,
                      "the introspection endpoint should answer 200.");
   assert.strictEqual(introspect.body.active, false,
                      "introspecting nothing should be inactive.");
 
   const revoke = await postForm(meta.revocation_endpoint,
       { token: "not-a-token" });
-  assert.strictEqual(revoke.status, 200,
+  assert.strictEqual(revoke.status, HttpStatus.OK,
     "RFC 7009: revoking an invalid token is still a 200. Got HTTP " +
         revoke.status + ".");
 
@@ -847,7 +849,8 @@ async function testAuthorizationCode(meta, verify) {
     grant_type: "authorization_code", code: code, client_id: CLIENT_ID,
     redirect_uri: REDIRECT_URI, code_verifier: b64u(crypto.randomBytes(32))
   });
-  assert.strictEqual(wrong.status, 400, "a bad code_verifier must be refused.");
+  assert.strictEqual(wrong.status, HttpStatus.BAD_REQUEST,
+                     "a bad code_verifier must be refused.");
   assert.strictEqual(wrong.body.error, "invalid_grant",
                      "a bad code_verifier should be invalid_grant.");
   log.info("[code] OK — PKCE is verified, not just accepted.");
@@ -861,7 +864,7 @@ async function testAuthorizationCode(meta, verify) {
     grant_type: "authorization_code", code: code, client_id: CLIENT_ID,
     redirect_uri: REDIRECT_URI, code_verifier: verifier
   });
-  assert.strictEqual(corrected.status, 400,
+  assert.strictEqual(corrected.status, HttpStatus.BAD_REQUEST,
     "a code is presented once whatever the outcome (iya-sts #424), so the " +
         "corrected attempt is refused too. Got HTTP " + corrected.status +
         ": " + corrected.raw);
@@ -884,7 +887,8 @@ async function testAuthorizationCode(meta, verify) {
     grant_type: "authorization_code", code: code2, client_id: CLIENT_ID,
     redirect_uri: REDIRECT_URI, code_verifier: verifier2
   });
-  assert.strictEqual(tokens.status, 200, "the code exchange failed: " +
+  assert.strictEqual(tokens.status, HttpStatus.OK,
+                     "the code exchange failed: " +
                      tokens.raw);
   let set = tokens.body;
   assert.strictEqual(set.token_type, "Bearer", "token_type should be Bearer.");
@@ -946,7 +950,7 @@ async function testAuthorizationCode(meta, verify) {
     grant_type: "authorization_code", code: code2, client_id: CLIENT_ID,
     redirect_uri: REDIRECT_URI, code_verifier: verifier2
   });
-  assert.strictEqual(replayed.status, 400,
+  assert.strictEqual(replayed.status, HttpStatus.BAD_REQUEST,
     "a service must refuse a code presented twice. Got HTTP " +
         replayed.status + ": " + replayed.raw);
   assert.strictEqual(replayed.body.error, "invalid_grant",
@@ -970,7 +974,8 @@ async function testAuthorizationCode(meta, verify) {
     grant_type: "authorization_code", code: third.params.get("code"),
     client_id: CLIENT_ID, redirect_uri: REDIRECT_URI
   });
-  assert.strictEqual(renewed.status, 200, "the third code exchange failed: " +
+  assert.strictEqual(renewed.status, HttpStatus.OK,
+                     "the third code exchange failed: " +
                      renewed.raw);
   set = renewed.body;
 
@@ -982,7 +987,7 @@ async function testAuthorizationCode(meta, verify) {
         crypto.randomBytes(12)),
     client_id: CLIENT_ID, redirect_uri: REDIRECT_URI, code_verifier: verifier2
   });
-  assert.strictEqual(unknown.status, 400,
+  assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST,
     "a code this server never issued must be refused. Got HTTP " +
         unknown.status + ": " + unknown.raw);
   assert.strictEqual(unknown.body.error, "invalid_grant",
@@ -1003,7 +1008,7 @@ async function testAuthorizationErrors(meta) {
   // shown to the user agent instead (OAuth 2.0 section 4.1.2.1).
   const r = await get(meta.authorization_endpoint + "?" +
       form({ response_type: "code", client_id: CLIENT_ID }));
-  assert.strictEqual(r.status, 400,
+  assert.strictEqual(r.status, HttpStatus.BAD_REQUEST,
       "a request with no redirect_uri must not redirect anywhere.");
   const body = JSON.parse(await r.text());
   assert.strictEqual(body.error, "invalid_request",
@@ -1016,7 +1021,7 @@ async function testAuthorizationErrors(meta) {
   // redirector, closed.
   const errorOf = async function (query) {
     const r = await get(meta.authorization_endpoint + "?" + form(query));
-    if (r.status === 302) {
+    if (r.status === HttpStatus.FOUND) {
       const at = parseRedirect(r.headers.get("location"));
       return { where: "redirect", error: at.params.get("error"),
                state: at.params.get("state") };
@@ -1075,7 +1080,8 @@ async function testImplicitAndHybrid(meta, verify) {
       const text = await answer.text();
       log.info("[authorize] " + refusedType + " answered HTTP " + answer.status +
                " " + location.slice(0, 160));
-      if (answer.status === 302 && location.indexOf("http") !== 0) {
+      if (answer.status === HttpStatus.FOUND && location
+        .indexOf("http") !== 0) {
         // Sent to sign in first: the refusal comes once somebody has.
         const signed = await authorize(meta, {
           response_type: refusedType, client_id: CLIENT_ID,
@@ -1085,12 +1091,12 @@ async function testImplicitAndHybrid(meta, verify) {
       }
       // Refused on the server (400) or reported to the client as an error;
       // never a sign-in screen that goes on to issue, and never a token.
-      const refused = answer.status === 400 ? {
+      const refused = answer.status === HttpStatus.BAD_REQUEST ? {
         params: new URLSearchParams({ error: (/"error":"([^"]+)"/.exec(text) ||
                                                [])[1] || "(a 400 page)" }),
         location: "HTTP 400" } : parseRedirect(location);
-      assert.ok(answer.status === 400 ||
-                (answer.status === 302 && /[?&#]error=/.test(location)),
+      assert.ok(answer.status === HttpStatus.BAD_REQUEST ||
+                (answer.status === HttpStatus.FOUND && /[?&#]error=/.test(location)),
         refusedType + ": a product-mode service must refuse a token in the " +
             "front channel. Got HTTP " + answer.status + " " + location);
       assert.ok(!/access_token=|id_token=/.test(location),
@@ -1151,7 +1157,7 @@ async function testOtherGrants(meta, verify, codeTokens) {
     grant_type: "refresh_token", refresh_token: codeTokens.refresh_token,
         client_id: CLIENT_ID
   });
-  assert.strictEqual(refreshed.status, 200, "the refresh failed: " +
+  assert.strictEqual(refreshed.status, HttpStatus.OK, "the refresh failed: " +
                      refreshed.raw);
   verify(refreshed.body.access_token, "the refreshed access token");
   assert.ok(advertised.indexOf("refresh_token") >= 0,
@@ -1161,7 +1167,8 @@ async function testOtherGrants(meta, verify, codeTokens) {
       { grant_type: "client_credentials", scope: "api" },
     { Authorization: "Basic " + Buffer.from(SERVICE_CLIENT + ":" +
                                             SERVICE_SECRET).toString("base64") });
-  assert.strictEqual(cc.status, 200, "client_credentials failed: " + cc.raw);
+  assert.strictEqual(cc.status, HttpStatus.OK, "client_credentials failed: " +
+                     cc.raw);
   const ccClaims = verify(cc.body.access_token,
       "the client_credentials access token");
   // RFC 9700 mode (which product mode implies) names a client's own token
@@ -1184,7 +1191,7 @@ async function testOtherGrants(meta, verify, codeTokens) {
       grant_type: "password", username: RO_USER, password: PERSON_PASSWORD,
       scope: "openid", client_id: CLIENT_ID
     });
-    assert.strictEqual(roRefused.status, 400,
+    assert.strictEqual(roRefused.status, HttpStatus.BAD_REQUEST,
       "a product-mode service must refuse the password grant, even with the " +
           "right password. Got HTTP " + roRefused.status + ": " +
           roRefused.raw);
@@ -1200,7 +1207,8 @@ async function testOtherGrants(meta, verify, codeTokens) {
         scope: "openid", client_id: CLIENT_ID
   });
   if (!PRODUCT) {
-  assert.strictEqual(ro.status, 200, "the password grant failed: " + ro.raw);
+  assert.strictEqual(ro.status, HttpStatus.OK, "the password grant failed: " +
+                     ro.raw);
   const roClaims = verify(ro.body.access_token,
       "the password grant access token");
   // `sub` is the directory entry's `urn:uuid:` identifier on a mock STS from
@@ -1219,7 +1227,7 @@ async function testOtherGrants(meta, verify, codeTokens) {
     grant_type: "password", username: RO_USER, password: "invalid",
         client_id: CLIENT_ID
   });
-  assert.strictEqual(roBad.status, 400,
+  assert.strictEqual(roBad.status, HttpStatus.BAD_REQUEST,
                      "the reserved 'invalid' password must be refused.");
   assert.strictEqual(roBad.body.error, "invalid_grant",
                      "a failed password grant is invalid_grant.");
@@ -1231,7 +1239,8 @@ async function testOtherGrants(meta, verify, codeTokens) {
     subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
     audience: EXCHANGE_AUDIENCE, client_id: CLIENT_ID
   });
-  assert.strictEqual(tx.status, 200, "the token exchange failed: " + tx.raw);
+  assert.strictEqual(tx.status, HttpStatus.OK, "the token exchange failed: " +
+                     tx.raw);
   assert.strictEqual(tx.body.issued_token_type,
                      "urn:ietf:params:oauth:token-type:access_token",
     "RFC 8693: the response must say what kind of token was issued.");
@@ -1316,7 +1325,7 @@ async function testIntrospectionAndRevocation(meta, verify) {
     grant_type: "refresh_token", refresh_token: set.refresh_token,
         client_id: CLIENT_ID
   });
-  assert.strictEqual(afterRevoke.status, 400,
+  assert.strictEqual(afterRevoke.status, HttpStatus.BAD_REQUEST,
                      "a revoked refresh token must not mint new tokens.");
   assert.strictEqual(afterRevoke.body.error, "invalid_grant",
                      "using a revoked refresh token is invalid_grant.");
@@ -1337,7 +1346,7 @@ async function testRegistration(meta) {
       token_endpoint_auth_method: "client_secret_basic"
     })
   });
-  assert.strictEqual(r.status, 201,
+  assert.strictEqual(r.status, HttpStatus.CREATED,
                      "registration should answer 201 Created, got " + r.status +
                      ".");
   const reg = await r.json();
@@ -1360,12 +1369,13 @@ async function testRegistration(meta) {
 
   const authed = { Authorization: "Bearer " + reg.registration_access_token };
   const read = await fetch(reg.registration_client_uri, { headers: authed });
-  assert.strictEqual(read.status, 200, "reading the registration failed.");
+  assert.strictEqual(read.status, HttpStatus.OK,
+                     "reading the registration failed.");
   assert.strictEqual((await read.json()).client_id, reg.client_id,
                      "the read should return the same client.");
 
   const unauth = await fetch(reg.registration_client_uri);
-  assert.strictEqual(unauth.status, 401,
+  assert.strictEqual(unauth.status, HttpStatus.UNAUTHORIZED,
       "reading without the registration access token must be refused.");
 
   const updated = await fetch(reg.registration_client_uri, {
@@ -1376,7 +1386,8 @@ async function testRegistration(meta) {
                          client_id: reg.client_id,
                          redirect_uris: [REDIRECT_URI] })
   });
-  assert.strictEqual(updated.status, 200, "updating the registration failed.");
+  assert.strictEqual(updated.status, HttpStatus.OK,
+                     "updating the registration failed.");
   const after = await updated.json();
   assert.strictEqual(after.client_name, "Renamed Client",
                      "the update should take.");
@@ -1394,7 +1405,7 @@ async function testRegistration(meta) {
                            authorization_encrypted_response_alg:
                              "not-an-algorithm" })
   });
-  assert.strictEqual(jarm.status, 400,
+  assert.strictEqual(jarm.status, HttpStatus.BAD_REQUEST,
     "an RFC 7592 update may not store an authorization_encrypted_response_" +
     "alg registration would refuse. Got HTTP " + jarm.status);
   assert.strictEqual((await jarm.json()).error, "invalid_client_metadata",
@@ -1406,13 +1417,14 @@ async function testRegistration(meta) {
 
   const deleted = await fetch(reg.registration_client_uri, { method: "DELETE",
       headers: authed });
-  assert.strictEqual(deleted.status, 204,
+  assert.strictEqual(deleted.status, HttpStatus.NO_CONTENT,
                      "deleting the registration should answer 204.");
   // RFC 7592 section 3: a client that does not exist is 401, and the
   // registration access token is revoked. An sts older than iya-sts #120
   // answered 404, and this job runs against a pinned sts too.
   const gone = await fetch(reg.registration_client_uri, { headers: authed });
-  assert.ok(gone.status === 401 || gone.status === 404,
+  assert.ok(gone.status === HttpStatus.UNAUTHORIZED || gone
+    .status === HttpStatus.NOT_FOUND,
             "the client should be gone after a delete (401; 404 before " +
             "iya-sts #120). Got " + gone.status);
   log.info("[register] OK — register, read, update and delete, with the " +
@@ -1487,7 +1499,7 @@ async function testNativeRedirectsRegistrationAndRefreshScope(meta) {
     response_mode: "form_post", code_challenge: challenge,
     code_challenge_method: "S256"
   }));
-  assert.strictEqual(formPost.status, 400,
+  assert.strictEqual(formPost.status, HttpStatus.BAD_REQUEST,
     "response_mode=form_post to a private-use redirect URI must be refused " +
     "on the server, got HTTP " + formPost.status);
   assert.strictEqual(formPost.headers.get("location"), null,
@@ -1495,7 +1507,7 @@ async function testNativeRedirectsRegistrationAndRefreshScope(meta) {
   for (const bad of ["myapp:/callback", "localhost:3000/callback"]) {
     const refused = await get(meta.authorization_endpoint + "?" + form({
       response_type: "code", client_id: nativeClient, redirect_uri: bad }));
-    assert.strictEqual(refused.status, 400,
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST,
       "a redirect_uri of " + bad + " must be refused on the server, got HTTP " +
       refused.status);
   }
@@ -1506,14 +1518,16 @@ async function testNativeRedirectsRegistrationAndRefreshScope(meta) {
     grant_type: "authorization_code", code: code, client_id: nativeClient,
     redirect_uri: native, code_verifier: verifier
   });
-  assert.strictEqual(tokens.status, 200, "the native code exchange failed: " +
+  assert.strictEqual(tokens.status, HttpStatus.OK,
+                     "the native code exchange failed: " +
                      tokens.raw);
   assert.ok(tokens.body.refresh_token, "no refresh token came back.");
   const narrowed = await postForm(meta.token_endpoint, {
     grant_type: "refresh_token", refresh_token: tokens.body.refresh_token,
     client_id: nativeClient, scope: "openid"
   });
-  assert.strictEqual(narrowed.status, 200, "the narrowing refresh failed: " +
+  assert.strictEqual(narrowed.status, HttpStatus.OK,
+                     "the narrowing refresh failed: " +
                      narrowed.raw);
   assert.strictEqual(narrowed.body.scope, "openid",
     "a refresh asking for less narrows the ACCESS token it issues.");
@@ -1522,7 +1536,8 @@ async function testNativeRedirectsRegistrationAndRefreshScope(meta) {
     refresh_token: narrowed.body.refresh_token || tokens.body.refresh_token,
     client_id: nativeClient
   });
-  assert.strictEqual(renewed.status, 200, "the second refresh failed: " +
+  assert.strictEqual(renewed.status, HttpStatus.OK,
+                     "the second refresh failed: " +
                      renewed.raw);
   assert.deepStrictEqual(String(renewed.body.scope || "").split(" ").sort(),
     ["email", "openid", "profile"],
@@ -1536,7 +1551,7 @@ async function testNativeRedirectsRegistrationAndRefreshScope(meta) {
     body: JSON.stringify({ software_statement: STATEMENT, redirect_uris: ["javascript:alert(1)"],
                            token_endpoint_auth_method: "none" })
   });
-  assert.strictEqual(javascript.status, 400,
+  assert.strictEqual(javascript.status, HttpStatus.BAD_REQUEST,
     "a registration naming javascript: as a redirect URI must be refused, " +
     "got HTTP " + javascript.status);
   assert.strictEqual((await javascript.json()).error, "invalid_redirect_uri",
@@ -1551,7 +1566,8 @@ async function testNativeRedirectsRegistrationAndRefreshScope(meta) {
   assert.ok(reg.client_id, "a private-use redirect URI should register.");
   const authed = { Authorization: "Bearer " + reg.registration_access_token };
   const read = await fetch(reg.registration_client_uri, { headers: authed });
-  assert.strictEqual(read.status, 200, "reading the registration failed.");
+  assert.strictEqual(read.status, HttpStatus.OK,
+                     "reading the registration failed.");
   assert.ok(/no-store/.test(read.headers.get("cache-control") || ""),
     "the RFC 7592 read carries the client_secret, so it must be no-store.");
   const framed = await fetch(reg.registration_client_uri, {
@@ -1561,7 +1577,7 @@ async function testNativeRedirectsRegistrationAndRefreshScope(meta) {
                            client_id: reg.client_id,
                            frontchannel_logout_uri: "javascript:alert(1)" })
   });
-  assert.strictEqual(framed.status, 400,
+  assert.strictEqual(framed.status, HttpStatus.BAD_REQUEST,
     "an RFC 7592 update may not store an unusable frontchannel_logout_uri " +
     "either — the update runs the checks registration runs. Got HTTP " +
     framed.status);
@@ -1584,7 +1600,7 @@ async function test() {
   log.info("Starting Test run. metadata=" + metadataUrl);
 
   const metaResponse = await get(metadataUrl);
-  assert.strictEqual(metaResponse.status, 200,
+  assert.strictEqual(metaResponse.status, HttpStatus.OK,
                      "the metadata document is not available: HTTP " +
                      metaResponse.status);
   const meta = JSON.parse(await metaResponse.text());

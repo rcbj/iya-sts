@@ -51,6 +51,7 @@ const { Command, Option } = require("commander");
 var appconfig = require(process.env.CONFIG_FILE);
 
 var bunyan = require("bunyan");
+const HttpStatus = require('../../common/http_status');
 var log = bunyan.createLogger({ name: "sts_userinfo_protected",
                                 level: appconfig.LOG_LEVEL || "info" });
 log.info("Log initialized. logLevel=" + log.level());
@@ -218,7 +219,8 @@ function requestOnce(url, options, remainingMs) {
             });
           });
           // A Response refuses a body for these statuses, even an empty one.
-          const noBody = [204, 205, 304].indexOf(reply.statusCode) !== -1;
+          const noBody = [HttpStatus.NO_CONTENT, HttpStatus.RESET_CONTENT,
+            HttpStatus.NOT_MODIFIED].indexOf(reply.statusCode) !== -1;
           resolve(new Response(noBody ? null : Buffer.concat(chunks),
             { status: reply.statusCode, statusText: reply.statusMessage,
               headers: answerHeaders }));
@@ -295,7 +297,7 @@ async function tryRegisterClient(metadata) {
 // Refused at registration, by name, as invalid_client_metadata.
 function refusedAtRegistration(attempt, value) {
   log.debug("Entering refusedAtRegistration().");
-  var refused = attempt.status === 400 &&
+  var refused = attempt.status === HttpStatus.BAD_REQUEST &&
     attempt.body.indexOf("invalid_client_metadata") !== -1 &&
     (!value || attempt.body.indexOf(value) !== -1);
   log.debug("Leaving refusedAtRegistration().");
@@ -313,7 +315,7 @@ async function registerClient(metadata) {
                                        metadata))
   });
   var body = await response.text();
-  assert.strictEqual(response.status, 201,
+  assert.strictEqual(response.status, HttpStatus.CREATED,
     "registration should have been accepted; got " + response.status + ": " +
     body.slice(0, 300));
   log.debug("Leaving registerClient().");
@@ -352,7 +354,7 @@ async function accessTokenFor(client) {
     }).toString()
   });
   var body = await response.text();
-  assert.strictEqual(response.status, 200,
+  assert.strictEqual(response.status, HttpStatus.OK,
     "the token endpoint should have issued a token; got " + response.status +
     ": " + body.slice(0, 300));
   log.debug("Leaving accessTokenFor().");
@@ -373,7 +375,8 @@ async function fetchOpJwks() {
   log.debug("Entering fetchOpJwks().");
   if (!opJwks) {
     var response = await stsFetch(stsBase + "/oauth2/jwks");
-    assert.strictEqual(response.status, 200, "the JWKS should resolve.");
+    assert.strictEqual(response.status, HttpStatus.OK,
+                       "the JWKS should resolve.");
     opJwks = await response.json();
   }
   log.debug("Leaving fetchOpJwks().");
@@ -414,7 +417,8 @@ async function unregisteredClientGetsPlainJson() {
   var tokens = await accessTokenFor(client);
   var answer = await callUserinfo(tokens.access_token);
 
-  assert.strictEqual(answer.status, 200, "UserInfo should have answered 200.");
+  assert.strictEqual(answer.status, HttpStatus.OK,
+                     "UserInfo should have answered 200.");
   assert.ok(answer.contentType.indexOf("application/json") !== -1,
     "a client that registered no response protection must get " +
     "application/json; got " + answer.contentType);
@@ -449,7 +453,7 @@ async function everyAdvertisedSigningAlgorithmWorks() {
     var client = await registerClient({ userinfo_signed_response_alg: alg });
     var tokens = await accessTokenFor(client);
     var answer = await callUserinfo(tokens.access_token);
-    assert.strictEqual(answer.status, 200,
+    assert.strictEqual(answer.status, HttpStatus.OK,
       alg + ": UserInfo should have answered 200; got " + answer.status +
       ": " + answer.body.slice(0, 200));
     assert.ok(answer.contentType.indexOf("application/jwt") !== -1,
@@ -529,7 +533,7 @@ async function everyAdvertisedEncryptionPairWorks() {
       });
       var tokens = await accessTokenFor(client);
       var answer = await callUserinfo(tokens.access_token);
-      assert.strictEqual(answer.status, 200,
+      assert.strictEqual(answer.status, HttpStatus.OK,
         alg + "/" + enc + ": UserInfo should have answered 200; got " +
         answer.status + ": " + answer.body.slice(0, 250));
       assert.ok(answer.contentType.indexOf("application/jwt") !== -1,
@@ -581,7 +585,8 @@ async function nestedResponseIsSignedThenEncrypted() {
   });
   var tokens = await accessTokenFor(client);
   var answer = await callUserinfo(tokens.access_token);
-  assert.strictEqual(answer.status, 200, "UserInfo should have answered 200.");
+  assert.strictEqual(answer.status, HttpStatus.OK,
+                     "UserInfo should have answered 200.");
   assert.strictEqual(answer.body.trim().split(".").length, 5,
     "the OUTER document must be the JWE — signed then encrypted, not the " +
     "other way round.");
@@ -625,7 +630,8 @@ async function encRegistrationDefaultsToA128CbcHs256() {
   });
   var tokens = await accessTokenFor(client);
   var answer = await callUserinfo(tokens.access_token);
-  assert.strictEqual(answer.status, 200, "UserInfo should have answered 200.");
+  assert.strictEqual(answer.status, HttpStatus.OK,
+                     "UserInfo should have answered 200.");
   var opened = await jose.decryptCompact({ jwe: answer.body.trim(),
                                            key: keys.rsaPrivatePem });
   assert.strictEqual(opened.header.enc, "A128CBC-HS256",
@@ -672,13 +678,13 @@ async function unsupportedRegistrationsAreRefusedNotDowngraded() {
                "by name — the earliest place a client can be told.");
       continue;
     }
-    assert.strictEqual(attempt.status, 201,
+    assert.strictEqual(attempt.status, HttpStatus.CREATED,
       "registration should have been accepted or refused by name; got " +
       attempt.status + ": " + attempt.body.slice(0, 300));
     var client = JSON.parse(attempt.body);
     var tokens = await accessTokenFor(client);
     var answer = await callUserinfo(tokens.access_token);
-    assert.notStrictEqual(answer.status, 200,
+    assert.notStrictEqual(answer.status, HttpStatus.OK,
       why + " (" + member + "=" + value + ") must not be answered 200. A " +
       "client that registered protection and got an unprotected 200 has no " +
       "way to tell, which is the worst possible outcome here. Got: " +
@@ -692,13 +698,13 @@ async function unsupportedRegistrationsAreRefusedNotDowngraded() {
   var noKeyAttempt = await tryRegisterClient({
     userinfo_encrypted_response_alg: "RSA-OAEP-256" });
   if (!refusedAtRegistration(noKeyAttempt, "")) {
-    assert.strictEqual(noKeyAttempt.status, 201,
+    assert.strictEqual(noKeyAttempt.status, HttpStatus.CREATED,
       "registration should have been accepted or refused by name; got " +
       noKeyAttempt.status + ": " + noKeyAttempt.body.slice(0, 300));
     var noKeyClient = JSON.parse(noKeyAttempt.body);
     var noKeyTokens = await accessTokenFor(noKeyClient);
     var noKeyAnswer = await callUserinfo(noKeyTokens.access_token);
-    assert.notStrictEqual(noKeyAnswer.status, 200,
+    assert.notStrictEqual(noKeyAnswer.status, HttpStatus.OK,
       "a client that asked for an encrypted response and registered no " +
       "jwks must not be answered 200 in the clear.");
   }

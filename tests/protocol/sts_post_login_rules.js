@@ -78,6 +78,7 @@ const assert = require("assert");
 const wire = require("./passkey_wire_kit.js");
 const portalSignin = require("./portal_signin.js");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -121,7 +122,7 @@ function savePolicy(realm, fields, profile) {
 async function mustSavePolicy(realm, fields, profile) {
   log.debug("Entering mustSavePolicy().");
   const r = await savePolicy(realm, fields, profile);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "saving the post-login policy " + JSON.stringify(fields) + " answered " +
     r.status + " " + r.raw.slice(0, 400));
   log.debug("Leaving mustSavePolicy().");
@@ -139,7 +140,7 @@ async function holder(realm, name, alg) {
   if (alg) {
     key = k.authenticator({ alg: alg });
     const done = await k.enrol(portal, key, {});
-    assert.ok(done.done && done.done.status === 200,
+    assert.ok(done.done && done.done.status === HttpStatus.OK,
       "registering " + name + "'s passkey answered " +
       JSON.stringify((done.done || done.begun).json).slice(0, 400));
   }
@@ -239,7 +240,8 @@ async function refusals(realm) {
         "range or a named profile's precedence outside 1 to 1000 by the " +
         "policy (STS-AUTHN-0471), 400 each, no code sent", function () {
     [badName, range, precedence].forEach(function (one) {
-      assert.strictEqual(one.r.status, 400, one.r.raw.slice(0, 300));
+      assert.strictEqual(one.r.status, HttpStatus.BAD_REQUEST, one.r.raw
+        .slice(0, 300));
       assert.ok(one.n >= 1, one.r.raw.slice(0, 300));
       assert.ok(!/STS-[A-Z]+-\d{4}/.test(one.r.raw), one.r.raw);
     });
@@ -252,7 +254,7 @@ async function refusals(realm) {
   });
   check("A2. a passkey policy with both lanes beside classical-only is " +
         "refused (STS-AUTHN-0476)", function () {
-    assert.ok(lanes.r.status === 400 || (lanes.r.body &&
+    assert.ok(lanes.r.status === HttpStatus.BAD_REQUEST || (lanes.r.body &&
               lanes.r.body.ok === false), lanes.r.raw.slice(0, 300));
     assert.ok(lanes.n >= 1, lanes.r.raw.slice(0, 300));
   });
@@ -280,7 +282,8 @@ async function migration(realm) {
   check("B2. its view names the reason, the method and Skip, and no role",
     function () {
       const v = (opened.view || {}).postLogin || {};
-      assert.strictEqual(opened.status, 200, String(opened.text).slice(0,
+      assert.strictEqual(opened.status, HttpStatus.OK, String(opened.text)
+        .slice(0,
                                                                   300));
       assert.ok(v.role === undefined && v.reason === "classical" &&
                 v.canSkip === true && v.snoozeDays === 3 &&
@@ -292,7 +295,8 @@ async function migration(realm) {
   check("B3. another step's act on the post-login step is refused and " +
         "starts nothing", function () {
     assert.ok(!startsSession(roundAbout), k.said(roundAbout));
-    assert.ok(roundAbout.apiStatus === 400 || roundAbout.status === 400,
+    assert.ok(roundAbout.apiStatus === 400 || roundAbout
+      .status === HttpStatus.BAD_REQUEST,
               JSON.stringify([roundAbout.apiStatus, roundAbout.status]));
     assert.strictEqual(startsAfter, startsBefore);
   });
@@ -315,7 +319,8 @@ async function migration(realm) {
     assert.deepStrictEqual(((proved.armed || {}).json || {}).ceremony
       ? proved.armed.json.ceremony.allow : proved.armed.json.allow,
       [ann.key.credentialId]);
-    assert.ok(retry.apiStatus === 400 || retry.status === 400,
+    assert.ok(retry.apiStatus === 400 || retry
+      .status === HttpStatus.BAD_REQUEST,
               JSON.stringify([retry.apiStatus, retry.status]));
     assert.ok(proved.next === "mfa" && proved.step === "webauthn",
               k.said(proved));
@@ -434,7 +439,7 @@ async function migration(realm) {
                 JSON.stringify(ivyFacts.fallback));
       const opts = (ivyRetry.json && (ivyRetry.json.options ||
         (ivyRetry.json.ceremony && ivyRetry.json.ceremony.options))) || {};
-      assert.ok(ivyRetry.apiStatus === 200 || ivyRetry.status === 200,
+      assert.ok(ivyRetry.apiStatus === 200 || ivyRetry.status === HttpStatus.OK,
                 JSON.stringify(ivyRetry.json).slice(0, 300));
       assert.ok((opts.algorithms || []).length > 0 &&
                 opts.algorithms.every(function (one) {
@@ -455,7 +460,7 @@ async function references(realm) {
   const group = who("pl-excl").toLowerCase();
   const made = await k.call(realm, "POST", "/groups/create",
                             { group: group });
-  assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   const eve = await holder(realm, who("pla-eve"), -7);
   const bob = await holder(realm, who("pla-bob"), -7);
   await k.call(realm, "POST", "/groups/add-member",
@@ -471,7 +476,7 @@ async function references(realm) {
   });
   const named = await k.call(realm, "POST", "/groups/set-policy",
     { group: group, attribute: "stsPostLoginPolicy", policy: "excluded" });
-  assert.strictEqual(named.status, 200, named.raw.slice(0, 300));
+  assert.strictEqual(named.status, HttpStatus.OK, named.raw.slice(0, 300));
   const eveIn = await signIn(realm, eve);
   const bobIn = await signIn(realm, bob);
   check("G2. a disabled named profile a group names excludes its member; " +
@@ -508,7 +513,7 @@ async function references(realm) {
   const appSet = await k.call(realm, "POST", "/applications/set", {
     application: k.CLIENT, attribute: "appPostLoginPolicy",
     value: "excluded" });
-  assert.ok(appSet.status === 200 && appSet.body.ok !== false,
+  assert.ok(appSet.status === HttpStatus.OK && appSet.body.ok !== false,
             appSet.raw.slice(0, 300));
   const bobHere = await signIn(realm, bob, k.CLIENT);
   const bobThere = await signIn(realm, bob, other);
@@ -535,7 +540,7 @@ async function references(realm) {
                             { profile: "excluded" });
   const after = await k.call(realm, "GET", "/policies");
   check("G7. once nothing names it, it is deleted", function () {
-    assert.ok(gone.status === 200 && gone.body.ok !== false,
+    assert.ok(gone.status === HttpStatus.OK && gone.body.ok !== false,
               gone.raw.slice(0, 300));
     const kind = (after.body && after.body.postLogin) || {};
     assert.ok(!(kind.named || []).some(function (one) {
@@ -550,7 +555,7 @@ async function references(realm) {
 function refusedLike(r) {
   log.debug("Entering refusedLike().");
   log.debug("Leaving refusedLike().");
-  return r.status >= 400 || (r.body && r.body.ok === false);
+  return r.status >= HttpStatus.BAD_REQUEST || (r.body && r.body.ok === false);
 }
 
 async function started(realm) {
@@ -559,7 +564,7 @@ async function started(realm) {
   const staff = who("pl-staff").toLowerCase();
   const made = await k.call(realm, "POST", "/groups/create",
                             { group: staff });
-  assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   const cat = await holder(realm, who("pla-cat"), -7);
   const hal = await holder(realm, who("pla-hal"), -7);
   await k.call(realm, "POST", "/groups/add-member",
@@ -571,7 +576,7 @@ async function started(realm) {
     });
   const start = await k.call(realm, "POST", "/post-login-activities/start",
     { activity: "pqc-passkey-migration", groups: [staff] });
-  assert.ok(start.status === 200 && start.body.ok !== false,
+  assert.ok(start.status === HttpStatus.OK && start.body.ok !== false,
             "starting the activity answered " + start.status + " " +
             start.raw.slice(0, 400));
   const id = start.body.started && start.body.started.id;
@@ -596,7 +601,7 @@ async function started(realm) {
   });
   const whole = await k.call(realm, "POST", "/post-login-activities/start",
     { activity: "pqc-passkey-migration" });
-  assert.ok(whole.status === 200 && whole.body.ok !== false,
+  assert.ok(whole.status === HttpStatus.OK && whole.body.ok !== false,
             "starting the realm's activity answered " + whole.status + " " +
             whole.raw.slice(0, 400));
   const halNow = await signIn(realm, hal);

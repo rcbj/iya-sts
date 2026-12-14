@@ -38,6 +38,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const zlib = require("zlib");
 const path = require("path");
+const HttpStatus = require('../../common/http_status');
 const REPO = process.env.MOCK_STS_DIR || path.join(__dirname, "..", "..");
 const authnSignin = require("./authn_signin");
 
@@ -213,7 +214,8 @@ function samlKit(K) {
     let action = opts.at;
     for (let hop = 0; hop < 14; hop += 1) {
       const loc = r.location || "";
-      if ((r.status === 302 || r.status === 303) &&
+      if ((r.status === HttpStatus.FOUND || r
+        .status === HttpStatus.SEE_OTHER) &&
           /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(loc)) {
         screens += 1;
         const at = /^https?:/.test(loc) ? loc : K.base + loc;
@@ -265,7 +267,8 @@ function samlKit(K) {
         r = c;
         continue;
       }
-      if ((r.status === 302 || r.status === 303) && loc &&
+      if ((r.status === HttpStatus.FOUND || r
+        .status === HttpStatus.SEE_OTHER) && loc &&
           (/^\//.test(loc) || urls.isUnder(loc, K.base))) {
         r = await b.go(loc);
         continue;

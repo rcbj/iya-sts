@@ -52,6 +52,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'gnap_delegation',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -201,17 +202,17 @@ function childMain() {
     // impersonation.
     let r = await impersonate('gd-imp', 'gd-alice', [right([RS.a])],
                               { aud: 'gd-rp' });
-    note(r.status === 403 && lastCode() === 'STS-GNAP-0073',
+    note(r.status === HttpStatus.FORBIDDEN && lastCode() === 'STS-GNAP-0073',
          'I0. development: an ID Token issued to another client is refused ' +
          '— STS-GNAP-0073', r.status + ' ' + lastCode() + ' ' + r.text);
     r = await impersonate('gd-imp', 'gd-alice', [right([RS.a])],
                           { aud: ['gd-rp', 'gd-imp'] });
-    note(r.status === 200,
+    note(r.status === HttpStatus.OK,
          'I0b. …and one whose audience includes the presenting client is not',
          r.status + ' ' + r.text);
     r = await impersonate('gd-plain', 'gd-alice', [right([RS.a])]);
     let act = newestAct();
-    note(r.status === 200 && r.json && r.json.access_token,
+    note(r.status === HttpStatus.OK && r.json && r.json.access_token,
          'I1. development: a client whose semantics do not include ' +
          'impersonation is still issued the token', r.status + ' ' + r.text);
     note(act.type === 'gnap-impersonation' && act.protocol === 'GNAP' &&
@@ -232,7 +233,7 @@ function childMain() {
     product(true);
     r = await impersonate('gd-plain', 'gd-alice', [right([RS.a])]);
     act = newestAct();
-    note(r.status === 403 && r.json && r.json.error &&
+    note(r.status === HttpStatus.FORBIDDEN && r.json && r.json.error &&
          r.json.error.code === 'request_denied' &&
          lastCode() === 'STS-GNAP-0772',
          'I4. product: refused request_denied, STS-GNAP-0772 (the semantics)',
@@ -242,58 +243,58 @@ function childMain() {
          'I5. …and recorded as a REFUSED act', JSON.stringify(act));
     r = await impersonate('gd-imp', 'gd-alice', [right([RS.a])]);
     act = newestAct();
-    note(r.status === 200 && r.json && r.json.access_token &&
+    note(r.status === HttpStatus.OK && r.json && r.json.access_token &&
          act.outcome === 'issued' &&
          /allowed impersonation/.test(act.authorizedBy),
          'I6. product: impersonation in the client\'s semantics and R on its ' +
          'appAllowedToDelegateTo — issued, and the row says what allowed it',
          r.status + ' ' + r.text + ' ' + JSON.stringify(act));
     r = await impersonate('gd-imp-self', 'gd-alice', [right([RS.a])]);
-    note(r.status === 403 && lastCode() === 'STS-GNAP-0770',
+    note(r.status === HttpStatus.FORBIDDEN && lastCode() === 'STS-GNAP-0770',
          'I7. product: impersonation allowed but R not reachable by the ' +
          'client — STS-GNAP-0770', r.status + ' ' + lastCode());
     // #593 (rcbj's decision 4 on #591): a token whose rights name no
     // resource server is refused before anybody is asked. It was R = "the
     // client itself" (S4U2Self's ticket to yourself) until then.
     r = await impersonate('gd-imp-self', 'gd-alice', ['gd-unregistered']);
-    note(r.status === 400 && r.json && r.json.error &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json.error &&
          r.json.error.code === 'invalid_request' &&
          lastCode() === 'STS-GNAP-0904',
          'I8. product: rights naming no resource server are refused ' +
          'invalid_request before the delegation policy — STS-GNAP-0904',
          r.status + ' ' + lastCode() + ' ' + r.text);
     r = await impersonate('gd-imp', 'gd-bob', [right([RS.a])]);
-    note(r.status === 403 && lastCode() === 'STS-GNAP-0771',
+    note(r.status === HttpStatus.FORBIDDEN && lastCode() === 'STS-GNAP-0771',
          'I9. product: a subject carrying stsNotDelegated — STS-GNAP-0771',
          r.status + ' ' + lastCode());
     r = await impersonate('gd-imp-staff', 'gd-alice', [right([RS.a])]);
-    note(r.status === 403 && lastCode() === 'STS-GNAP-0771',
+    note(r.status === HttpStatus.FORBIDDEN && lastCode() === 'STS-GNAP-0771',
          'I10. product: a subject outside appDelegationSubjectGroup — 0771',
          r.status + ' ' + lastCode());
     r = await impersonate('gd-imp-staff', 'gd-carol', [right([RS.a])]);
-    note(r.status === 200,
+    note(r.status === HttpStatus.OK,
          'I11. …and a member of the group is allowed', r.status + ' ' + r.text);
     r = await impersonate('gd-imp-staff', 'gd-alice', [right([RS.a])],
                           { may_act: { sub: 'gd-imp-staff' } });
-    note(r.status === 200,
+    note(r.status === HttpStatus.OK,
          'I12. a may_act naming the client stands in for the subject group ' +
          '(#186)', r.status + ' ' + r.text);
     product(false);
     r = await impersonate('gd-imp', 'gd-alice', [right([RS.a])],
                           { may_act: { sub: 'somebody-else' } });
-    note(r.status === 403 && lastCode() === 'STS-GNAP-0774',
+    note(r.status === HttpStatus.FORBIDDEN && lastCode() === 'STS-GNAP-0774',
          'I13. a may_act naming somebody else is refused IN DEVELOPMENT TOO ' +
          '— STS-GNAP-0774', r.status + ' ' + lastCode());
     product(true);
     r = await keys['gd-plain'].send('POST', GRANT, { json: {
       client: { key: keys['gd-plain'].keyObject() },
       access_token: { access: [right([RS.a])] } } });
-    note(r.status === 200 && r.json && r.json.access_token &&
+    note(r.status === HttpStatus.OK && r.json && r.json.access_token &&
          !r.json.subject && !claimsOf(r.json.access_token.value).sub,
          'I14. the client acting as itself asks nothing (product, delegation ' +
          'only) and releases no subject', r.status + ' ' + r.text);
     r = await impersonate('gd-imp-oauth', 'gd-alice', [right([RS.a])]);
-    note(r.status === 200 && r.json && !r.json.access_token,
+    note(r.status === HttpStatus.OK && r.json && !r.json.access_token,
          'I15. product: a client declared for OAuth only is refused the ' +
          'token by the issuance gate (appAllowedProtocol)',
          r.status + ' ' + r.text);
@@ -326,7 +327,7 @@ function childMain() {
     };
     r = await derive('gd-rs-c', original, [right([RS.b])]);
     act = newestAct();
-    note(r.status === 403 && lastCode() === 'STS-GNAP-0776' &&
+    note(r.status === HttpStatus.FORBIDDEN && lastCode() === 'STS-GNAP-0776' &&
          act.type === 'gnap-derivation' && act.outcome === 'refused' &&
          act.intermediary.application === 'gd-rs-c' &&
          act.target.application === 'gd-rs-b',
@@ -336,7 +337,7 @@ function childMain() {
     product(false);
     r = await derive('gd-rs-c', original, [right([RS.b])]);
     act = newestAct();
-    note(r.status === 200 && act.outcome === 'issued' &&
+    note(r.status === HttpStatus.OK && act.outcome === 'issued' &&
          /WOULD HAVE BEEN REFUSED/.test(act.authorizedBy),
          'II2. development: issued, and the row says it would have been ' +
          'refused', r.status + ' ' + JSON.stringify(act));
@@ -345,7 +346,7 @@ function childMain() {
     act = newestAct();
     const derived = r.json && r.json.access_token
       ? r.json.access_token.value : '';
-    note(r.status === 200 && !!derived && act.outcome === 'issued' &&
+    note(r.status === HttpStatus.OK && !!derived && act.outcome === 'issued' &&
          act.produced.length === 1,
          'II3. product: A derives for B — A\'s appAllowedToDelegateTo names B',
          r.status + ' ' + r.text);
@@ -361,19 +362,19 @@ function childMain() {
            '#443/#471 rules, #526)', JSON.stringify(claims));
     }
     r = await derive('gd-rs-a', original, [right([RS.b], ['read', 'write'])]);
-    note(r.status === 403 && lastCode() === 'STS-GNAP-0513',
+    note(r.status === HttpStatus.FORBIDDEN && lastCode() === 'STS-GNAP-0513',
          'II5. a derivation asking for more than the original carries — ' +
          'STS-GNAP-0513, whatever is registered downstream',
          r.status + ' ' + lastCode());
     product(false);
     r = await derive('gd-rs-a', original, [right([RS.b], ['read', 'write'])]);
-    note(r.status === 403 && lastCode() === 'STS-GNAP-0513',
+    note(r.status === HttpStatus.FORBIDDEN && lastCode() === 'STS-GNAP-0513',
          'II6. …in development too: the subset rule is the format\'s',
          r.status + ' ' + lastCode());
     product(true);
     config.setOverride('gnap.maxDerivationDepth', 1);
     r = await derive('gd-rs-b', derived, [right([RS.b])]);
-    note(r.status === 403 && lastCode() === 'STS-GNAP-0782',
+    note(r.status === HttpStatus.FORBIDDEN && lastCode() === 'STS-GNAP-0782',
          'II7. with gnap.maxDerivationDepth 1, deriving from a derived token ' +
          'is STS-GNAP-0782', r.status + ' ' + lastCode());
     config.clearOverride('gnap.maxDerivationDepth');
@@ -381,7 +382,7 @@ function childMain() {
     const second = r.json && r.json.access_token
       ? r.json.access_token.value : '';
     act = newestAct();
-    note(r.status === 200 && !!second &&
+    note(r.status === HttpStatus.OK && !!second &&
          /nothing was needed/.test(act.authorizedBy),
          'II8. at the default depth, B narrowing for itself is a self act',
          r.status + ' ' + r.text + ' ' + JSON.stringify(act));
@@ -393,13 +394,13 @@ function childMain() {
            'client at its foot (copied, not added again)',
            JSON.stringify(claims.act));
       r = await derive('gd-rs-b', second, [right([RS.b])]);
-      note(r.status === 403 && lastCode() === 'STS-GNAP-0782',
+      note(r.status === HttpStatus.FORBIDDEN && lastCode() === 'STS-GNAP-0782',
            'II10. a third link is past the default depth of 2',
            r.status + ' ' + lastCode());
       r = await keys['gd-rs-b'].send('POST', base + '/gnap/introspect',
         { json: { access_token: second,
                   resource_server: { key: keys['gd-rs-b'].keyObject() } } });
-      note(r.status === 200 && r.json && r.json.active &&
+      note(r.status === HttpStatus.OK && r.json && r.json.active &&
            JSON.stringify(r.json.act) ===
            JSON.stringify(chainOf('gd-rs-b', 'gd-rs-a', 'gd-imp')),
            'II11. introspection returns the chain', r.text);

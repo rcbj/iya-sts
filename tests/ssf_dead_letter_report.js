@@ -43,6 +43,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'ssf_dead_letter_report',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // Runs in the child. Stringified, so it may use nothing from this file's scope.
 function child() {
@@ -107,7 +108,7 @@ function child() {
     add(refused, 'r2', VERIFY, { why: 'refused', errorCode: 'STS-SSF-0043',
       status: 0 }, true);
     add(down, 'd1', UPDATED, { why: 'answered 503', errorCode: 'STS-SSF-0039',
-      status: 503 }, true);
+      status: HttpStatus.SERVICE_UNAVAILABLE }, true);
     add(down, 'd2', UPDATED, { why: 'backlog', errorCode: 'STS-SSF-0092' },
         false);
     add(down, 'd3', UPDATED, { why: 'declared dead',

@@ -66,6 +66,7 @@ const x509 = require("../../common/crypto_impl/x509");
 const pqx = require("../../common/crypto_impl/pqc_x509");
 const portalSignin = require("./portal_signin.js");
 const wire = require("./passkey_wire_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -349,7 +350,8 @@ async function algorithms() {
   check("A1. an ML-DSA packed attestation under an ML-DSA root is recorded " +
         "on the key's row: its statement ML-DSA-65 (-49), its certificate " +
         "and anchor ML-DSA-87, all post-quantum, trusted", function () {
-    assert.strictEqual(pqKey.done.status, 200, pqKey.said.slice(0, 300));
+    assert.strictEqual(pqKey.done.status, HttpStatus.OK, pqKey.said.slice(0,
+      300));
     assert.strictEqual(pqRow.attestation.trusted, true,
                        JSON.stringify(pqRow.attestation).slice(0, 400));
     assert.strictEqual(pa.statement, "ML-DSA-65", JSON.stringify(pa));
@@ -362,7 +364,8 @@ async function algorithms() {
   check("A2. a classical one is recorded as ES256 under sha256-ecdsa, not " +
         "post-quantum, and the API's key row carries each reading",
         function () {
-    assert.strictEqual(ecKey.done.status, 200, ecKey.said.slice(0, 300));
+    assert.strictEqual(ecKey.done.status, HttpStatus.OK, ecKey.said.slice(0,
+      300));
     assert.strictEqual(ea.statement, "ES256", JSON.stringify(ea));
     assert.strictEqual(ea.certificates[0].algorithm, "sha256-ecdsa");
     assert.strictEqual(ea.anchor && ea.anchor.algorithm, "sha256-ecdsa");
@@ -394,15 +397,17 @@ async function algorithms() {
         "post-quantum and an ML-DSA-87 signature under ml-dsa-65 alone " +
         "(STS-AUTHN-0411), no attestation at all as untrusted " +
         "(STS-AUTHN-0240), and takes the post-quantum one", function () {
-    assert.strictEqual(classical.done.status, 400,
+    assert.strictEqual(classical.done.status, HttpStatus.BAD_REQUEST,
                        classical.said.slice(0, 300));
     assert.ok(classical.recorded > 0, "no STS-AUTHN-0411 row (classical)");
-    assert.strictEqual(unattested.done.status, 400,
+    assert.strictEqual(unattested.done.status, HttpStatus.BAD_REQUEST,
                        unattested.said.slice(0, 300));
     assert.ok(unattested.recorded > 0, "no STS-AUTHN-0240 row (none)");
-    assert.strictEqual(narrow.done.status, 400, narrow.said.slice(0, 300));
+    assert.strictEqual(narrow.done.status, HttpStatus.BAD_REQUEST, narrow.said
+      .slice(0, 300));
     assert.ok(narrow.recorded > 0, "no STS-AUTHN-0411 row (ml-dsa-65)");
-    assert.strictEqual(taken.done.status, 200, taken.said.slice(0, 300));
+    assert.strictEqual(taken.done.status, HttpStatus.OK, taken.said.slice(0,
+      300));
   });
 
   await k.mustSavePolicy(realm, { attestationAlgorithms: "post-quantum" });
@@ -416,9 +421,11 @@ async function algorithms() {
         "refused under post-quantum, and an ES256 credential under the " +
         "ML-DSA chain is taken, its row saying ES256 for the credential and " +
         "ML-DSA-65 for the statement", function () {
-    assert.strictEqual(mixedPq.done.status, 400, mixedPq.said.slice(0, 300));
+    assert.strictEqual(mixedPq.done.status, HttpStatus.BAD_REQUEST, mixedPq.said
+      .slice(0, 300));
     assert.ok(mixedPq.recorded > 0, "no STS-AUTHN-0411 row (mixed)");
-    assert.strictEqual(mixedEc.done.status, 200, mixedEc.said.slice(0, 300));
+    assert.strictEqual(mixedEc.done.status, HttpStatus.OK, mixedEc.said.slice(0,
+      300));
     assert.strictEqual((mixedRow.algorithm || {}).name, "ES256");
     assert.strictEqual(((mixedRow.attestation || {}).algorithms || {})
       .statement, "ML-DSA-65");
@@ -496,7 +503,7 @@ async function atSignIn() {
   let r = await signIn(realm, name, alice);
   check("B1. a key registered with `none` attestation — nothing trusted — " +
         "signs in", function () {
-    assert.strictEqual(plain.done.status, 200);
+    assert.strictEqual(plain.done.status, HttpStatus.OK);
     assert.strictEqual((first.attestation || {}).trusted, false);
     assert.strictEqual(r.next, "redirect", k.said(r).slice(0, 300));
   });
@@ -582,7 +589,8 @@ async function atSignIn() {
   check("B6. a key registered under a wide AAGUID list signs in under it, " +
         "and is refused once the list is narrowed (STS-AUTHN-0316)",
         function () {
-    assert.strictEqual(bobKey.done.status, 200, bobKey.said.slice(0, 300));
+    assert.strictEqual(bobKey.done.status, HttpStatus.OK, bobKey.said.slice(0,
+      300));
     assert.strictEqual(wideIn.next, "redirect", k.said(wideIn).slice(0, 300));
     assert.notStrictEqual(narrowed.answer.next, "redirect",
                           k.said(narrowed.answer).slice(0, 300));
@@ -612,7 +620,8 @@ async function serials() {
   const unbound = await enrolWith(portal, k.authenticator({}));
   check("C1. with the attribute empty nothing is checked: a key with no " +
         "serial registers", function () {
-    assert.strictEqual(unbound.done.status, 200, unbound.said.slice(0, 300));
+    assert.strictEqual(unbound.done.status, HttpStatus.OK, unbound.said.slice(0,
+      300));
   });
 
   // The person's serials in a multi-valued attribute a create may write
@@ -636,13 +645,15 @@ async function serials() {
         "subject's serialNumber and from Yubico's extension, and registers " +
         "where it is one of the person's values (case and spaces aside)",
         function () {
-    assert.strictEqual(untrusted.done.status, 400,
+    assert.strictEqual(untrusted.done.status, HttpStatus.BAD_REQUEST,
                        untrusted.said.slice(0, 300));
     assert.ok(untrusted.recorded > 0, "no STS-AUTHN-0240 row");
     assert.ok(/binds security-key serials/.test(untrusted.said),
               untrusted.said.slice(0, 300));
-    assert.strictEqual(cased.done.status, 200, cased.said.slice(0, 300));
-    assert.strictEqual(yubico.done.status, 200, yubico.said.slice(0, 300));
+    assert.strictEqual(cased.done.status, HttpStatus.OK, cased.said.slice(0,
+      300));
+    assert.strictEqual(yubico.done.status, HttpStatus.OK, yubico.said.slice(0,
+      300));
     assert.strictEqual(casedRow.deviceSerial, "SN-ABC",
                        JSON.stringify(casedRow).slice(0, 300));
     assert.strictEqual(yubicoRow.deviceSerial, "5550001",
@@ -659,11 +670,13 @@ async function serials() {
   check("C3. a serial that is not the person's is refused (STS-AUTHN-0320), " +
         "saying it is not one issued to them, and one that names none is " +
         "refused (STS-AUTHN-0321)", function () {
-    assert.strictEqual(other.done.status, 400, other.said.slice(0, 300));
+    assert.strictEqual(other.done.status, HttpStatus.BAD_REQUEST, other.said
+      .slice(0, 300));
     assert.ok(/not one issued to you/.test(other.said),
               other.said.slice(0, 300));
     assert.ok(other.recorded > 0, "no STS-AUTHN-0320 row");
-    assert.strictEqual(none.done.status, 400, none.said.slice(0, 300));
+    assert.strictEqual(none.done.status, HttpStatus.BAD_REQUEST, none.said
+      .slice(0, 300));
     assert.ok(none.recorded > 0, "no STS-AUTHN-0321 row");
   });
   log.debug("Leaving serials().");

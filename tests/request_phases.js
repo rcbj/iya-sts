@@ -48,6 +48,7 @@ const phases = require('../common/request_phases');
 const log = require('bunyan').createLogger({
   name: 'request_phases',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 async function withEnv(vars, fn) {
   log.debug("Entering withEnv().");
@@ -234,7 +235,7 @@ async function checkThePool(t) {
       const delayed = window && window.routes['GET /oauth2/slow-loop'];
       const seen = answers.concat(slow);
       t.check(seen.every(function (one) {
-        return one.status === 200 &&
+        return one.status === HttpStatus.OK &&
           one.headers['x-sts-pool-phases'] === undefined;
       }), 'Q4. the worker\'s phases do not reach the client',
               JSON.stringify(answers[0] && answers[0].headers));

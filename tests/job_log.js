@@ -32,6 +32,7 @@ const bunyan = require('bunyan');
 const JobLog = require('../common/job_log');
 const errorCodes = require('../common/error_codes');
 const kit = require('./scheduler_kit');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'job_log',
   level: process.env.LOG_LEVEL || 'info' });
@@ -320,12 +321,13 @@ module.exports = {
     const quietReq = { method: 'POST', originalUrl: '/ssf/poll',
                         headers: {}, query: {} };
     const quietWrote = audit.recordHttp(quietReq,
-      { statusCode: 200, locals: { auditQuietWhenOk: true } },
+      { statusCode: HttpStatus.OK, locals: { auditQuietWhenOk: true } },
       { matched: true });
     t.check(quietWrote === null && audit.localEvents().length === before,
             'a scheduler job\'s own successful call is not an audit event');
     const failed = audit.recordHttp(quietReq,
-      { statusCode: 500, locals: { auditQuietWhenOk: true } },
+      { statusCode: HttpStatus.INTERNAL_SERVER_ERROR, locals:
+        { auditQuietWhenOk: true } },
       { matched: true });
     t.check(!!failed && failed.outcome === 'error',
             'a failed call from that job is still recorded',

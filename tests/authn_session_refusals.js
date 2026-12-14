@@ -42,6 +42,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'authn_session_refusals',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -185,7 +186,7 @@ function childMain() {
          'A2. and no session exists for them');
     const redrawn = await authnScreen.open({ port: port, jar: b.jar,
                                             userAgent: UA, at: screenAt });
-    note(redrawn.status === 200 && redrawn.view &&
+    note(redrawn.status === HttpStatus.OK && redrawn.view &&
          redrawn.view.id === refused.opened.id,
          'A3. the screen is drawn for the SAME pending sign-in',
          JSON.stringify(redrawn.json).slice(0, 200));
@@ -194,7 +195,8 @@ function childMain() {
     // finds the session and answers the relying party.
     let finished = after;
     const hops = [after.status + ' ' + String(after.headers.location || '')];
-    for (let i = 0; i < 3 && finished.status >= 300 && finished.status < 400 &&
+    for (let i = 0; i < 3 && finished.status >= HttpStatus.MULTIPLE_CHOICES &&
+         finished.status < HttpStatus.BAD_REQUEST &&
          !urls.isAt(String(finished.headers.location || ''), REDIRECT);
          i++) {
       finished = await b.go('GET', String(finished.headers.location));

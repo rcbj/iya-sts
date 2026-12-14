@@ -65,6 +65,7 @@
 import helpers = require('../common/helpers');
 import exchange = require('./authzen_exchange');
 import OutboundTls = require('../common/outbound_tls');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -590,7 +591,8 @@ class AuthzenExternalPdp {
       return AuthzenExternalPdp.fault('STS-AUTHZEN-0123');
     }
     const status = Number(given.status) || 0;
-    const answered = status >= 200 && status < 300;
+    const answered = status >= HttpStatus.OK &&
+      status < HttpStatus.MULTIPLE_CHOICES;
     if (!answered) {
       logger.error(errorCodes.tag('STS-AUTHZEN-0124') +
                    'the external AuthZEN PDP did not answer (' +
@@ -780,7 +782,7 @@ class AuthzenExternalPdp {
     return {
       ok: false,
       code: code,
-      status: refused ? 400 : 503,
+      status: refused ? HttpStatus.BAD_REQUEST : HttpStatus.SERVICE_UNAVAILABLE,
       error: refused ? (error === 'invalid_target' ? 'invalid_target'
                                                    : 'invalid_grant')
                      : 'temporarily_unavailable',

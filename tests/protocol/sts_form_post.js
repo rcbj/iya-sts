@@ -21,6 +21,7 @@
 const assert = require("assert");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -82,7 +83,7 @@ async function ok(url, payload, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -96,7 +97,7 @@ async function register(members) {
     body: JSON.stringify(Object.assign({ redirect_uris: [REDIRECT],
       grant_types: ["authorization_code"], response_types: ["code"],
       token_endpoint_auth_method: "client_secret_basic" }, members || {})) });
-  assert.strictEqual(r.status, 201, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.CREATED, r.raw.slice(0, 300));
   log.debug("Leaving register().");
   return r.body.client_id;
 }
@@ -137,7 +138,8 @@ async function test() {
     response_mode: "form_post" });
   check("with nobody signed in the error is shown, not redirected",
         function () {
-    assert.strictEqual(r.status, 400, r.status + " " + r.location);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.status + " " + r
+      .location);
     assert.strictEqual(r.location, "");
   });
   check("and the way on is a FORM POSTing error, state and iss to the " +
@@ -159,7 +161,8 @@ async function test() {
     redirect_uri: REDIRECT, scope: "openid", state: "s",
     response_mode: "form_post.jwt" });
   check("form_post.jwt's way on POSTs the one response field", function () {
-    assert.strictEqual(r.status, 400, r.status + " " + r.location);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.status + " " + r
+      .location);
     assert.ok(action.test(r.raw), r.raw.slice(0, 600));
     const jwt = field(r.raw, "response");
     assert.ok(jwt && jwt.split(".").length === 3, String(jwt));
@@ -170,7 +173,8 @@ async function test() {
   r = await authorize({ client_id: clientId, response_type: "bogus",
     redirect_uri: REDIRECT, scope: "openid", state: "s" });
   check("the query mode's way on is still a link", function () {
-    assert.strictEqual(r.status, 400, r.status + " " + r.location);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.status + " " + r
+      .location);
     assert.ok(/href="https:\/\/rp\.formpost\.example\/cb[?#][^"]*error=/
       .test(r.raw), r.raw.slice(0, 600));
   });

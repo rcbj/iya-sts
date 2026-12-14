@@ -139,6 +139,7 @@ const common = require("./jwt_vc_json_common.js");
 // The authorization code walk (#551: a delegated permission needs a person).
 const registry = require("./sts_applications.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -284,7 +285,7 @@ async function post(path, body) {
 async function ok(path, body, what) {
   log.debug("Entering ok(). path=" + path);
   const r = await post(path, body);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + path + " should have " + what + "; it answered " + r.status +
     " " + JSON.stringify((r.body && r.body.errors) || r.body).slice(0, 400));
   log.debug("Leaving ok().");
@@ -297,7 +298,7 @@ async function refused(path, body, expect, what) {
   log.debug("Entering refused(). path=" + path);
   const r = await post(path, body);
   const errors = ((r.body && r.body.errors) || []).join(" | ");
-  assert.strictEqual(r.status, 400,
+  assert.strictEqual(r.status, HttpStatus.BAD_REQUEST,
     "POST " + path + " should refuse " + what + " with 400; it answered " +
     r.status + " " + JSON.stringify(r.body).slice(0, 300));
   assert.ok(expect.test(errors),
@@ -326,7 +327,7 @@ async function theServiceIsThere() {
     log.debug("Leaving theServiceIsThere(). Nothing listening.");
     return false;
   }
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "GET " + api + "/status answered " + reply.status + ". A service is " +
     "listening at " + base + " and has no management API on it, which is " +
     "almost always a checkout older than /admin-api. This is a FAILURE and " +
@@ -355,7 +356,8 @@ async function forgetAnyPreviousExample() {
   let removed = 0;
   for (const app of APPS) {
     const reply = await post("/applications/forget", { application: app.id });
-    if (reply.status === 200 && reply.body && reply.body.ok !== false) {
+    if (reply.status === HttpStatus.OK && reply.body && reply.body
+      .ok !== false) {
       removed++;
     }
   }
@@ -714,7 +716,7 @@ async function theRingIsOneGroup() {
   log.info("=== The grouping: five applications, one group ===");
 
   const list = await get("/permissions/groups");
-  assert.strictEqual(list.status, 200,
+  assert.strictEqual(list.status, HttpStatus.OK,
     "GET /admin-api/permissions/groups should answer 200; it answered " +
     list.status);
   assert.ok(Array.isArray(list.body.groups) && list.body.paging,
@@ -762,7 +764,7 @@ async function theRingIsOneGroup() {
   for (const app of APPS) {
     const one = await get("/permissions/groups?application=" +
                           encodeURIComponent(app.id));
-    assert.strictEqual(one.status, 200,
+    assert.strictEqual(one.status, HttpStatus.OK,
       "GET /permissions/groups?application=" + app.id +
       " should answer 200; it answered " + one.status);
     assert.ok(one.body.group,
@@ -797,7 +799,7 @@ async function theRingIsOneGroup() {
   const absent = "abcapp-not-configured-" + Date.now();
   const none = await get("/permissions/groups?application=" +
                          encodeURIComponent(absent));
-  assert.strictEqual(none.status, 200,
+  assert.strictEqual(none.status, HttpStatus.OK,
     "an application with nothing configured should answer 200; it answered " +
     none.status);
   assert.strictEqual(none.body.group, null,
@@ -948,7 +950,7 @@ async function theTokenSaysBothHalves() {
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: body
   });
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "the default realm's token endpoint should mint a token for a permission " +
     "scope; it answered " + reply.status + " " +
     String(reply.raw).slice(0, 300));
@@ -1029,7 +1031,7 @@ async function theClientCredentialsGrantNeedsARole() {
   // refused, which is fine.
   await post("/roles/delete-role", { role: ROLE_ID });
   const without = await ask();
-  assert.ok(without.status === 400 && without.body &&
+  assert.ok(without.status === HttpStatus.BAD_REQUEST && without.body &&
             without.body.error === "invalid_scope",
     "WITHOUT A ROLE, client_credentials asking only for permissions the " +
     "client holds by DELEGATION is refused invalid_scope: a delegated " +
@@ -1047,7 +1049,7 @@ async function theClientCredentialsGrantNeedsARole() {
              "authorized " + wanted[i] + " by " + ROLE_ID);
   }
   const withRole = await ask();
-  assert.strictEqual(withRole.status, 200,
+  assert.strictEqual(withRole.status, HttpStatus.OK,
     "WITH THE APP ROLE, client_credentials is issued the permissions; it " +
     "answered " + withRole.status + " " + String(withRole.raw).slice(0, 300));
   const token = withRole.body.access_token;
@@ -1073,7 +1075,7 @@ async function theClientCredentialsGrantNeedsARole() {
 async function permissionRegister() {
   log.debug("Entering permissionRegister().");
   const reply = await get("/permissions");
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "GET /admin-api/permissions should answer 200; it answered " +
     reply.status);
   assert.ok(Array.isArray(reply.body.grants) &&
@@ -1088,7 +1090,7 @@ async function registryEntry(identifier) {
   log.debug("Entering registryEntry(). identifier=" + identifier);
   const reply = await get("/applications?application=" +
                           encodeURIComponent(identifier));
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "GET /applications?application=… should answer 200 whether or not the " +
     "entry is there; it answered " + reply.status);
   log.debug("Leaving registryEntry(). found=" + reply.body.found);

@@ -71,6 +71,7 @@ delete process.env.CONFIG_FILE;
 
 const config = require('../common/config');
 const realms = require('../common/realms');
+const HttpStatus = require('../common/http_status');
 require('../common/app');
 const applications = require('../common/applications');
 const dir = require('../ldap/ldap_server');
@@ -161,7 +162,7 @@ function ask(m, opts) {
 function fault(r, code) {
   log.debug("Entering fault().");
   log.debug("Leaving fault().");
-  return r.status === 500 &&
+  return r.status === HttpStatus.INTERNAL_SERVER_ERROR &&
     new RegExp('<soap:Subcode><soap:Value xmlns:wst="[^"]*">wst:' + code +
                '</soap:Value>').test(r.body);
 }
@@ -225,7 +226,7 @@ function wstrustRefusals(t, seenOnly, aliased) {
     });
     const ok = ask('product', { security: sec, tokenType: tokenType,
                                 appliesTo: REG_URL });
-    t.check(ok.status === 200 && !ok.errorCode,
+    t.check(ok.status === HttpStatus.OK && !ok.errorCode,
             'U2b. product, ' + label + ': a registered AppliesTo is issued',
             brief(ok));
   });
@@ -317,7 +318,7 @@ function nothingRecorded(t, seenOnly) {
   // issued and IS recorded — so the absence above is the refusal's.
   const control = ask('product', { security: creds[4],
                                    appliesTo: REG_URL });
-  t.check(control.status === 200 && userRow(requester) &&
+  t.check(control.status === HttpStatus.OK && userRow(requester) &&
           JSON.stringify(stats.userRow(requester)) !== rowBefore,
           'U4b. the control: the same requester for a registered AppliesTo ' +
           'is issued and its /admin/users row changes', brief(control));
@@ -331,7 +332,7 @@ function notAsked(t) {
       '</wst:ValidateTarget>' });
   const cancel = ask('product', { security: signed('ua-alice'),
                                   op: 'Cancel' });
-  t.check(validate.status === 200 && cancel.status === 200,
+  t.check(validate.status === HttpStatus.OK && cancel.status === HttpStatus.OK,
           'U5. product: Validate and Cancel, which issue nothing, are not ' +
           'asked for an AppliesTo', brief(validate) + ' | ' + brief(cancel));
   log.debug("Leaving notAsked().");
@@ -348,7 +349,7 @@ function development(t, unknownFromProduct) {
   });
   const filed = applications.get(fresh);
   t.check(results.every(function (pair) {
-    return pair[0].status === 200 && pair[1].status === 200;
+    return pair[0].status === HttpStatus.OK && pair[1].status === HttpStatus.OK;
   }) && !!filed && !filed.registeredBy && !applications.get(
     unknownFromProduct),
           'U6. development is unchanged: an unregistered AppliesTo and ' +
@@ -374,7 +375,7 @@ function excerpt(body) {
 // A chainable stand-in for express's response, recording what was sent.
 function fakeRes() {
   log.debug("Entering fakeRes().");
-  const res = { statusCode: 200, headers: {}, body: '', locals: {} };
+  const res = { statusCode: HttpStatus.OK, headers: {}, body: '', locals: {} };
   res.status = function (n) {
     res.statusCode = n;
     return res;
@@ -394,7 +395,7 @@ function fakeRes() {
     return res;
   };
   res.redirect = function (n, where) {
-    res.statusCode = typeof n === 'number' ? n : 302;
+    res.statusCode = typeof n === 'number' ? n : HttpStatus.FOUND;
     res.headers.location = String(typeof n === 'number' ? where : n);
     return res;
   };
@@ -469,7 +470,7 @@ function wsfed(t) {
   const refused = [signIn('product', unknown), signIn('product', seenRealm)];
   const seenAfter = applications.get(seenRealm);
   t.check(refused.every(function (r) {
-    return r.status === 404 && r.code === 'STS-WSFED-0021' &&
+    return r.status === HttpStatus.NOT_FOUND && r.code === 'STS-WSFED-0021' &&
       /not registered/.test(r.body) && !r.location;
   }) && !applications.get(unknown) && !!seenBefore && !!seenAfter &&
           seenAfter.lastAt === seenBefore.lastAt,
@@ -477,11 +478,12 @@ function wsfed(t) {
           'a 404 page (STS-WSFED-0021) before the sign-in screen, and ' +
           'nothing is written', JSON.stringify(refused));
   const registered = signIn('product', 'ua-rp');
-  t.check(registered.code !== 'STS-WSFED-0021' && registered.status !== 404,
+  t.check(registered.code !== 'STS-WSFED-0021' && registered
+    .status !== HttpStatus.NOT_FOUND,
           'U7b. product: a registered wtrealm passes the check',
           JSON.stringify(registered));
   const dev = signIn('development', unknown);
-  t.check(dev.code !== 'STS-WSFED-0021' && dev.status !== 404,
+  t.check(dev.code !== 'STS-WSFED-0021' && dev.status !== HttpStatus.NOT_FOUND,
           'U7c. development: a wtrealm nobody registered is not refused',
           JSON.stringify(dev));
   log.debug("Leaving wsfed().");
@@ -529,7 +531,8 @@ async function oauth(t, seenOnlyClient) {
                    vet('product', '')];
   t.check(product[0].code === 'STS-OAUTH-0947' &&
           product[0].error === 'invalid_client' &&
-          product[0].redirect === false && product[0].status === 400 &&
+          product[0].redirect === false &&
+            product[0].status === HttpStatus.BAD_REQUEST &&
           product[1].code === 'STS-OAUTH-0947' &&
           product[2].code === 'STS-OAUTH-0948' &&
           product[2].error === 'invalid_request' && !product[2].redirect,
@@ -568,7 +571,8 @@ async function oauth(t, seenOnlyClient) {
                    await token('product', seenOnlyClient)];
   const after = applications.get(seenOnlyClient);
   t.check(refused.every(function (r) {
-    return r.status === 401 && r.code === 'STS-OAUTH-0949' &&
+    return r.status === HttpStatus.UNAUTHORIZED && r
+      .code === 'STS-OAUTH-0949' &&
       /invalid_client/.test(r.body);
   }) && before && after &&
           // What a refused request would have written is a sighting, and a
@@ -678,7 +682,7 @@ async function saml(t, seenSp) {
                    await ask2(sso, 'product', authn(seenSp))];
   const after = applications.get(seenSp);
   t.check(refused.every(function (r) {
-    return r.status === 403 && r.code === 'STS-SAML-0103' &&
+    return r.status === HttpStatus.FORBIDDEN && r.code === 'STS-SAML-0103' &&
       /not registered/.test(r.body);
   }) && !applications.get(unknown) && before && after &&
           after.lastAt === before.lastAt &&
@@ -702,7 +706,8 @@ async function saml(t, seenSp) {
     'ID="_ua2" Version="2.0" IssueInstant="' + new Date().toISOString() +
     '"><saml:Issuer>' + unknown + '</saml:Issuer><saml:NameID>ua-alice' +
     '</saml:NameID></samlp:LogoutRequest>') });
-  t.check(logout.status === 403 && logout.code === 'STS-SAML-0104',
+  t.check(logout.status === HttpStatus.FORBIDDEN && logout
+    .code === 'STS-SAML-0104',
           'S2. product: a LogoutRequest from an unregistered Issuer ends ' +
           'nothing (STS-SAML-0104)', JSON.stringify(logout));
 
@@ -722,8 +727,9 @@ async function saml(t, seenSp) {
     return { status: res.statusCode, code: errorCodes.codeOf(res) || '' };
   };
   const md = [await askMetadata(seenSp), await askMetadata('ua-sp')];
-  t.check(md[0].status === 404 && md[0].code === 'STS-SAML-0082' &&
-          md[1].status === 200,
+  t.check(md[0].status === HttpStatus.NOT_FOUND &&
+          md[0].code === 'STS-SAML-0082' &&
+          md[1].status === HttpStatus.OK,
           'S3. product: /saml2/metadata/{sp} is a 404 for a seen-only ' +
           'service provider (STS-SAML-0082) and answered for a registered ' +
           'one', JSON.stringify(md));
@@ -737,7 +743,7 @@ async function saml(t, seenSp) {
   const refused11 = [await ask2(sso11, 'product', flow(unknown)),
                      await ask2(sso11, 'product', flow(seenSp))];
   t.check(refused11.every(function (r) {
-    return r.status === 403 && r.code === 'STS-SAML-0105';
+    return r.status === HttpStatus.FORBIDDEN && r.code === 'STS-SAML-0105';
   }), 'S4. product: a SAML 1.1 flow for an unregistered or seen-only ' +
       'relying party is a 403 page (STS-SAML-0105)',
           JSON.stringify(refused11));
@@ -819,7 +825,7 @@ async function gnap(t) {
   const after = applications.get(seenApp);
   t.check(refused.every(function (r) {
     return !r.ok && r.code === 'STS-GNAP-0902' &&
-      r.error === 'invalid_client' && r.status === 401;
+      r.error === 'invalid_client' && r.status === HttpStatus.UNAUTHORIZED;
   }) && before && after && after.lastAt === before.lastAt,
           'G1. product: a key and an instance identifier of a client ' +
           'development created on first sight are 401 invalid_client ' +
@@ -876,7 +882,7 @@ function fixtures(t) {
   const first = ask('development', { security: signed('ua-alice'),
                                      appliesTo: seenOnly });
   const filed = applications.get(seenOnly);
-  t.check(first.status === 200 && filed && !filed.registeredBy,
+  t.check(first.status === HttpStatus.OK && filed && !filed.registeredBy,
           'precondition: development filed ' + seenOnly + ' unregistered',
           brief(first));
   // AN UNREGISTERED ENTRY WHOSE wstrustAppliesTo NAMES ANOTHER ADDRESS — the

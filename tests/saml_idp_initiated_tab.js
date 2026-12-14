@@ -54,6 +54,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'saml_idp_initiated_tab',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -112,7 +113,7 @@ function childMain() {
       return new Promise(function (resolve, reject) {
         const req = requestOf(query);
         const res = {
-          locals: {}, statusCode: 200,
+          locals: {}, statusCode: HttpStatus.OK,
           status: function (code) {
             this.statusCode = code;
             return this;
@@ -207,7 +208,7 @@ function childMain() {
     // --- a. both realm settings off (the default) ----------------------------
     let r = await ask({});
     const offKeys = ours(keysOf(r));
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          offKeys.join() === [ON2 + '|saml2', ON11 + '|saml11',
                              BOTH + '|saml2', NOACS + '|saml2'].join(),
          'a1. with the realm settings off, only entries whose own override ' +

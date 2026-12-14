@@ -38,6 +38,7 @@ delete process.env.CONFIG_FILE;
 
 const config = require('../common/config');
 const realms = require('../common/realms');
+const HttpStatus = require('../common/http_status');
 require('../common/app');
 const applications = require('../common/applications');
 const dir = require('../ldap/ldap_server');
@@ -192,7 +193,7 @@ function cases(t) {
     const r = ask('development', usernameToken('w11-alice'), '', asked);
     const xml = assertionOf(r);
     const signed = helpers.verifyOwnXml(xml, { element: 'Assertion' });
-    t.check(r.status === 200 &&
+    t.check(r.status === HttpStatus.OK &&
             new RegExp('<wst:TokenType>' + SAML11.replace(/[.#]/g, '\\$&') +
                        '</wst:TokenType>').test(String(r.body)) &&
             /^<saml:Assertion[^>]*MajorVersion="1" MinorVersion="1"/
@@ -231,7 +232,7 @@ function cases(t) {
     const wrong = Object.keys(expected).filter(function (k) {
       return JSON.stringify(got[k]) !== JSON.stringify(expected[k]);
     });
-    t.check(r.status === 200 && wrong.length === 0 &&
+    t.check(r.status === HttpStatus.OK && wrong.length === 0 &&
             Object.keys(expected).some(function (k) {
               return / teams$/.test(k);
             }) && JSON.stringify(expected[NS + ' tier']) ===
@@ -257,7 +258,8 @@ function cases(t) {
    }), 'STS-WSTRUST-0006', 'ExpiredData', 'an expired']]
     .forEach(function (one) {
       const r = ask('product', front, wrap('ActAs', one[1]), SAML11);
-      t.check(r.status === 500 && r.errorCode === one[2] &&
+      t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+        .errorCode === one[2] &&
               new RegExp('wst:' + one[3] + '<').test(String(r.body)),
               one[0] + ' (product). ' + one[4] + ' SAML 1.1 assertion ' +
               'inside ActAs is refused: ' + one[2], r.status + ' ' +
@@ -279,7 +281,7 @@ function cases(t) {
   // #522: the requester named in the `delegates` attribute.
   const delegatesAttr = /<saml:Attribute AttributeName="delegates" AttributeNamespace="urn:iya:sts:delegation">((?:<saml:AttributeValue>[^<]*<\/saml:AttributeValue>)+)<\/saml:Attribute>/
     .exec(xml);
-  t.check(r.status === 200 && /<saml:NameIdentifier[^>]*>w11-alice</
+  t.check(r.status === HttpStatus.OK && /<saml:NameIdentifier[^>]*>w11-alice</
             .test(xml) && xml.indexOf('Delegate') < 0 &&
           !!delegatesAttr && delegatesAttr[1] ===
             '<saml:AttributeValue>w11-front</saml:AttributeValue>' &&

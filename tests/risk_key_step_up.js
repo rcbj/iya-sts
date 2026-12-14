@@ -63,6 +63,7 @@ const kit = require('./wallet_kit');
 
 const log = require('bunyan').createLogger({ name: 'risk_key_step_up',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function childMain() {
   const ROOT = process.env.WSI_ROOT;
@@ -294,7 +295,7 @@ function childMain() {
       const answered = w.formLike(raw);
       const at = String((answered.headers &&
                          answered.headers.location) || '');
-      if (answered.status === 303 &&
+      if (answered.status === HttpStatus.SEE_OTHER &&
           /\/authn\/[a-z-]+(?:\?app=[^#]*)?[?#]mfa=/.test(at)) {
         const opened = await authnScreen.openStep({
           port: w.port, jar: who.cookies, userAgent: ua, at: at });

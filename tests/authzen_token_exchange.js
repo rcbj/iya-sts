@@ -66,6 +66,7 @@ delete process.env.CONFIG_FILE;
 
 const fs = require('fs');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -309,7 +310,8 @@ function theFixedRules(t, surface) {
                            context: { client_id: 7 } },
                 [{ subject: { type: 'user', id: 'az-alice' },
                    action: { name: ACCESS } }]);
-    t.check(r[0].status === 400 && codeOf(r) === 'STS-AUTHZEN-0100',
+    t.check(r[0].status === HttpStatus.BAD_REQUEST &&
+            codeOf(r) === 'STS-AUTHZEN-0100',
             'F5. a fixed context member in the wrong JSON type is 400',
             JSON.stringify(r));
     r = ask(surface, { resource: { type: 'audience', id: BACK },
@@ -321,14 +323,16 @@ function theFixedRules(t, surface) {
     r = ask(surface, { resource: { type: 'audience', id: BACK } },
             [{ subject: { type: 'person', id: 'az-alice' },
                action: { name: ACCESS } }]);
-    t.check(r[0].status === 400 && codeOf(r) === 'STS-AUTHZEN-0102',
+    t.check(r[0].status === HttpStatus.BAD_REQUEST &&
+            codeOf(r) === 'STS-AUTHZEN-0102',
             'F7. subject.type is user, client or workload',
             JSON.stringify(r));
     r = ask(surface, { resource: { type: 'document', id: 'd1' },
                        context: { may_act: { sub: 'x' } } },
             [{ subject: { type: 'user', id: 'az-alice' },
                action: { name: 'read' } }]);
-    t.check(r[0].status === 400 && codeOf(r) === 'STS-AUTHZEN-0101',
+    t.check(r[0].status === HttpStatus.BAD_REQUEST &&
+            codeOf(r) === 'STS-AUTHZEN-0101',
             'F8. a binding context member on a tuple that is not the ' +
             'binding\'s is 400', JSON.stringify(r));
     r = ask(surface, { resource: { type: 'audience', id: BACK } },
@@ -338,7 +342,8 @@ function theFixedRules(t, surface) {
                action: { name: 'issue:widget:token_exchange' } }]);
     t.check(r[0].decision === false && codeOf(r, 0) === 'STS-AUTHZEN-0103' &&
             r[1].decision === false && codeOf(r, 1) === 'STS-AUTHZEN-0104' &&
-            r[0].status === 200, 'F9. another grant, and an unregistered ' +
+            r[0].status === HttpStatus.OK,
+              'F9. another grant, and an unregistered ' +
             'token type, are each a decision: false', JSON.stringify(r));
     r = ask(surface, {},
             [{ subject: { type: 'user', id: 'az-alice' },
@@ -367,7 +372,8 @@ function theFixedRules(t, surface) {
                          authorization_details: 'nope' } } },
             [{ subject: { type: 'user', id: 'az-alice' },
                action: { name: ACCESS } }]);
-    t.check(r[0].status === 400 && codeOf(r) === 'STS-AUTHZEN-0100',
+    t.check(r[0].status === HttpStatus.BAD_REQUEST &&
+            codeOf(r) === 'STS-AUTHZEN-0100',
             'F12. subject_token.authorization_details is an array of ' +
             'objects', JSON.stringify(r));
   } finally {
@@ -897,7 +903,7 @@ function theDetails(t) {
           { subject: { type: 'user', id: 'az-alice' },
             action: { name: 'read' } })]);
         t.check(alonePlan.entries[0].kind === '' &&
-                alone[0].status === 400 &&
+                alone[0].status === HttpStatus.BAD_REQUEST &&
                 alone[0].code === 'STS-AUTHZEN-0101',
                 'D5. ' + m + ': a declared type with no gate, carrying ' +
                 'a binding member, is not a detail tuple',
@@ -1009,7 +1015,7 @@ function theDetails(t) {
       const foreign = ask(surface, unissued.defaults, unissued.items);
       t.check(foreign[2].decision === false &&
               foreign[2].code === 'STS-AUTHZEN-0129' &&
-              foreign[2].status === 200,
+              foreign[2].status === HttpStatus.OK,
               'D9. a subject token with no iss is not issued here, so ' +
               'the cell is false before the decider',
               JSON.stringify(foreign[2]));
@@ -1056,7 +1062,7 @@ function theDetails(t) {
                                   'read:contacts', 'account_access',
                                   'acct-1', token);
       const faulted = ask(surface, faultedAsk.defaults, faultedAsk.items);
-      t.check(faulted[2].status === 500 &&
+      t.check(faulted[2].status === HttpStatus.INTERNAL_SERVER_ERROR &&
               faulted[2].code === 'STS-AUTHZEN-0046' &&
               lastRow().errorCode === 'STS-FGA-0015' &&
               counted.n === 2,

@@ -86,6 +86,7 @@ import WebFooter = require('../common/web_footer');
 import WebLeaving = require('../common/web_leaving');
 import WebMask = require('../common/web_mask');
 import WebTransactions = require('../common/web_transactions');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -394,7 +395,7 @@ class PortalRuntime extends SpaClient {
       redirect_uri: this.url(kit.BASE + '/callback'), client_id: CLIENT_ID,
       code_verifier: saved.verifier, resource: this.resource()
     });
-    if (answer.status !== 200 || !answer.json.access_token) {
+    if (answer.status !== HttpStatus.OK || !answer.json.access_token) {
       this.drawProblem('Signing in failed',
         String(answer.json.error_description || answer.json.error ||
                'The token endpoint answered ' + answer.status + '.'));
@@ -447,7 +448,7 @@ class PortalRuntime extends SpaClient {
       grant_type: 'refresh_token', refresh_token: this.refreshToken,
       client_id: CLIENT_ID, resource: this.resource()
     });
-    if (answer.status !== 200 || !answer.json.access_token) {
+    if (answer.status !== HttpStatus.OK || !answer.json.access_token) {
       this.refreshToken = '';
       return false;
     }
@@ -479,7 +480,7 @@ class PortalRuntime extends SpaClient {
       grant_type: 'refresh_token', refresh_token: this.refreshToken,
       client_id: CLIENT_ID, resource: this.ownerResource()
     });
-    if (answer.status !== 200 || !answer.json.access_token) {
+    if (answer.status !== HttpStatus.OK || !answer.json.access_token) {
       this.ownerToken = '';
       this.ownerScopes = [];
       // A REFUSED REFRESH spent nothing, unless the grant is gone — an
@@ -523,7 +524,7 @@ class PortalRuntime extends SpaClient {
           await this.beginSignIn(this.here());
           return null;
         }
-        return { status: 403, json: { ok: false, errors: [
+        return { status: HttpStatus.FORBIDDEN, json: { ok: false, errors: [
           this.t.text('portalOwned.edit.noToken')] } };
       }
       // THE OWNER'S WRITE TOKEN FOR ANYTHING BUT A GET, while one is held
@@ -557,7 +558,7 @@ class PortalRuntime extends SpaClient {
         return null;
       }
       this.keepNonce(res);
-      if (res.status === 401) {
+      if (res.status === HttpStatus.UNAUTHORIZED) {
         const challenge = String((res.headers && res.headers.get &&
                                   res.headers.get('WWW-Authenticate')) || '');
         if (/use_dpop_nonce/.test(challenge) && attempt === 0) {
@@ -596,7 +597,7 @@ class PortalRuntime extends SpaClient {
       }
       return { status: res.status, json: json };
     }
-    return { status: 401, json: { ok: false, errors: [
+    return { status: HttpStatus.UNAUTHORIZED, json: { ok: false, errors: [
       this.t.text('portalOwned.edit.noToken')] } };
   }
 
@@ -694,7 +695,7 @@ class PortalRuntime extends SpaClient {
         return ABORTED;
       }
       this.keepNonce(res);
-      if (res.status !== 401) {
+      if (res.status !== HttpStatus.UNAUTHORIZED) {
         return res;
       }
       const challenge = String((res.headers && res.headers.get &&
@@ -780,7 +781,8 @@ class PortalRuntime extends SpaClient {
       // is unknown, never another throw the page did not make.
       return null;
     }
-    if (!res || typeof res.status !== 'number' || res.status !== 200) {
+    if (!res || typeof res.status !== 'number' || res
+      .status !== HttpStatus.OK) {
       return null;
     }
     let json: Json = null;
@@ -819,7 +821,7 @@ class PortalRuntime extends SpaClient {
     if (!created || typeof created.status !== 'number') {
       return created;
     }
-    if (created.status === 403 &&
+    if (created.status === HttpStatus.FORBIDDEN &&
         SpaClient.insufficientScopeOf(created).length) {
       return created;
     }
@@ -852,12 +854,13 @@ class PortalRuntime extends SpaClient {
       if (!res || typeof res.status !== 'number') {
         return res;
       }
-      if (res.status >= 200 && res.status < 300) {
+      if (res.status >= HttpStatus.OK && res
+        .status < HttpStatus.MULTIPLE_CHOICES) {
         return res;
       }
       // A step-up refusal is returned unread. Redeem has not run, and
       // the issued identifier waits out its expiry. It is not revoked.
-      if (res.status === 403 &&
+      if (res.status === HttpStatus.FORBIDDEN &&
           SpaClient.insufficientScopeOf(res).length) {
         return res;
       }
@@ -1055,7 +1058,7 @@ class PortalRuntime extends SpaClient {
       return true;
     }
     const index = await this.publicJson('GET', API);
-    if (index.status !== 200 || !index.json) {
+    if (index.status !== HttpStatus.OK || !index.json) {
       return false;
     }
     const table: Json = {};
@@ -1317,7 +1320,7 @@ class PortalRuntime extends SpaClient {
     }
     if (forNobody && !this.me) {
       const locale = await this.publicJson('GET', API + '/locale');
-      if (locale.status === 200 && locale.json) {
+      if (locale.status === HttpStatus.OK && locale.json) {
         this.nobody = locale.json;
         this.applyLocale(locale.json.locale);
       }
@@ -1327,7 +1330,7 @@ class PortalRuntime extends SpaClient {
       if (!me) {
         return;
       }
-      if (me.status !== 200 || !me.json) {
+      if (me.status !== HttpStatus.OK || !me.json) {
         this.drawProblem('The portal could not be drawn',
           (me.json && me.json.errors && me.json.errors.join(' ')) ||
           'The account API answered ' + me.status + '.');
@@ -1416,7 +1419,7 @@ class PortalRuntime extends SpaClient {
     // itself (`answered()`'s rule).
     const own = json.view && (json.view.refused || json.view.notOffered ||
                               json.view.tooMany);
-    if ((answer.status !== 200 || json.ok === false) && !own) {
+    if ((answer.status !== HttpStatus.OK || json.ok === false) && !own) {
       this.flash = { error: WebSaid.saidWith(this.t, json) ||
                             'The account API answered ' + answer.status + '.' };
     }
@@ -1438,7 +1441,7 @@ class PortalRuntime extends SpaClient {
         const got = await this.apiJson('GET', memberPath +
           (memberQs ? '?' + memberQs : ''));
         const body = (got && got.json) || {};
-        drawn[members[i]] = got && got.status === 200
+        drawn[members[i]] = got && got.status === HttpStatus.OK
           ? (body.view || body) : { ok: false, refused: true };
       }
       if (identity !== this.identity) {
@@ -1634,7 +1637,7 @@ class PortalRuntime extends SpaClient {
     const json = answer.json || {};
     const secret = json.clientSecret || json.client_secret ||
                    (json.secret && json.secret.value) || '';
-    this.flash = json.ok === false || answer.status >= 400
+    this.flash = json.ok === false || answer.status >= HttpStatus.BAD_REQUEST
       ? { error: (json.errors || []).join(' ') ||
                  this.t.text('portalOwned.edit.refused',
                              { status: answer.status }) }
@@ -1664,7 +1667,7 @@ class PortalRuntime extends SpaClient {
    * @returns nothing
    */
   async answered(path: string | null, answer: Json): Promise<void> {
-    const json = answer.json || { ok: answer.status < 400 };
+    const json = answer.json || { ok: answer.status < HttpStatus.BAD_REQUEST };
     // A PAGE AN ADMINISTRATOR HAS HIDDEN (#2452) does not draw the view a
     // post just answered. The shell says the page is turned off.
     const hiddenPage = path ? PortalPages.find(path) : null;
@@ -1899,7 +1902,7 @@ class PortalRuntime extends SpaClient {
           (since ? '?since=' + encodeURIComponent(String(since)) : '')))
           .then(function (res: Json) {
             return res && typeof res.json === 'function' &&
-                   res.status === 200 ? res.json() : null;
+                   res.status === HttpStatus.OK ? res.json() : null;
           });
       },
       heading: this.t.text('portal.announcement.heading'),

@@ -57,6 +57,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'rp_initiated_logout',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -202,21 +203,22 @@ function childMain() {
     let idToken = await signIn('rl-alice');
     note(idToken && await alive(), 'a0. signed in, the session alive');
     let r = await logout({ post_logout_redirect_uri: 'javascript:alert(1)' });
-    note(r.status === 400 && /text\/html/.test(r.headers['content-type']) &&
+    note(r.status === HttpStatus.BAD_REQUEST && /text\/html/.test(r
+      .headers['content-type']) &&
            await alive(),
          'a1. a malformed sign-out is a 400 PAGE, and the session survives it',
          r.status + ' ' + r.headers['content-type']);
     r = await request(port, 'POST', '/oauth2/logout', {
       raw: '{"id_token_hint":"x"}',
       headers: { 'content-type': 'application/json' } });
-    note(r.status === 400 && await alive(),
+    note(r.status === HttpStatus.BAD_REQUEST && await alive(),
          'a2. a POST that is not a form is refused, the session untouched',
          r.status);
 
     // --- b. confirmation -------------------------------------------------------
     r = await logout({ client_id: 'rl-rp', post_logout_redirect_uri: BACK,
                        state: 'st-b' });
-    note(r.status === 200 && /name="confirm_for"/.test(r.text) &&
+    note(r.status === HttpStatus.OK && /name="confirm_for"/.test(r.text) &&
            /<button type="submit" name="confirm" value="yes"/.test(r.text) &&
            !/<script/i.test(r.text) && await alive(),
          'b1. no hint: a confirmation page with a real button and no script, ' +
@@ -265,7 +267,7 @@ function childMain() {
     let w = await logout({ post_logout_redirect_uri:
                              'https://rp.rl.example/any', state: 's' });
     why = whyOf(w.text);
-    note(w.status === 200 && !w.headers.location &&
+    note(w.status === HttpStatus.OK && !w.headers.location &&
            boxOf(w.text) === boxFor('noClient', 'https://rp.rl.example/any') &&
            /not valid as sent: it carries neither an id_token_hint nor a client_id/
              .test(w.text) &&
@@ -276,7 +278,7 @@ function childMain() {
          'no grey line repeating it', boxOf(w.text) || w.text.slice(0, 400));
     const confirmed = await request(port, 'POST', '/oauth2/logout',
       { form: Object.assign(hiddenOf(w.text), { confirm: 'yes' }) });
-    note(confirmed.status === 200 && !confirmed.headers.location &&
+    note(confirmed.status === HttpStatus.OK && !confirmed.headers.location &&
            boxOf(confirmed.text) ===
              boxFor('noClient', 'https://rp.rl.example/any') &&
            /<h1>Sign-out request partly refused<\/h1>/.test(confirmed.text) &&
@@ -300,7 +302,7 @@ function childMain() {
       post_logout_redirect_uri: BACK, state: 'st-b' })).text);
     w = await logout({});
     why = whyOf(w.text);
-    note(w.status === 200 && why === NO_HINT + SECTION &&
+    note(w.status === HttpStatus.OK && why === NO_HINT + SECTION &&
            !emptyQuoted(why) && await alive(),
          'b1e. no parameters at all: the page says the request carried no ' +
          'id_token_hint, and names no address', why);
@@ -310,17 +312,17 @@ function childMain() {
          'b1f. only state and client_id: the same sentence', why);
     let d = await request(port, 'POST', '/oauth2/logout',
       { form: Object.assign({}, asked, { confirm: 'no' }) });
-    note(d.status === 200 && /still signed in/i.test(d.text) &&
+    note(d.status === HttpStatus.OK && /still signed in/i.test(d.text) &&
            await alive(), 'b2. "Stay signed in" keeps the session');
     d = await request(port, 'POST', '/oauth2/logout',
       { form: Object.assign({}, asked, { confirm: 'yes',
                                          confirm_for: 'forged' }) });
-    note(d.status === 200 && /name="confirm_for"/.test(d.text) &&
+    note(d.status === HttpStatus.OK && /name="confirm_for"/.test(d.text) &&
            await alive(), 'b3. a forged confirm_for is asked again');
     const withCookie = Object.assign({}, jar);
     d = await request(port, 'POST', '/oauth2/logout', { cookies: false,
       form: { client_id: 'rl-rp' } });
-    note(d.status === 200 && /name="confirm_for"/.test(d.text) &&
+    note(d.status === HttpStatus.OK && /name="confirm_for"/.test(d.text) &&
            !String(d.headers['set-cookie'] || '').includes('sts_session=;'),
          'b4. a cross-site POST (no cookie) is asked, and no cookie is cleared',
          JSON.stringify(d.headers['set-cookie'] || []));
@@ -335,7 +337,7 @@ function childMain() {
       { form: Object.assign({}, asked, { confirm: 'yes' }) });
     const back = String(d.headers.location || '');
     // The 302 is the V3.7.3 ceiling: RP-Initiated Logout requires it.
-    note(d.status === 302 && urls.isAt(back, BACK) &&
+    note(d.status === HttpStatus.FOUND && urls.isAt(back, BACK) &&
            /[?&]state=st-b(&|$)/.test(back) && !(await alive()),
          'b5. the page\'s own form signs out and returns to the registered ' +
          'address WITH state', d.status + ' ' + back);
@@ -344,7 +346,7 @@ function childMain() {
     idToken = await signIn('rl-alice');
     r = await logout({ id_token_hint: idToken, post_logout_redirect_uri: BACK,
                        state: 'st-c' });
-    note(r.status === 302 && urls.isAt(r.headers.location, BACK) &&
+    note(r.status === HttpStatus.FOUND && urls.isAt(r.headers.location, BACK) &&
            /state=st-c/.test(String(r.headers.location)) && !(await alive()),
          'c1. a verified hint for this session signs out at once, with state',
          r.status + ' ' + r.headers.location);
@@ -352,7 +354,7 @@ function childMain() {
     const tampered = idToken.slice(0, -4) + (idToken.slice(-4) === 'AAAA'
       ? 'BBBB' : 'AAAA');
     r = await logout({ id_token_hint: tampered });
-    note(r.status === 400 && await alive(),
+    note(r.status === HttpStatus.BAD_REQUEST && await alive(),
          'c2. a hint that does not verify is refused, the session survives',
          r.status);
     // c2d (#1330): the diagnostics must not present that refused hint's
@@ -369,7 +371,7 @@ function childMain() {
     const diagRow = function (label, value) {
       return '<dt>' + label + '</dt><dd><code>' + value + '</code></dd>';
     };
-    note(r.status === 400 && !!hintedClient &&
+    note(r.status === HttpStatus.BAD_REQUEST && !!hintedClient &&
          String(r.text).indexOf('<dt>Application (client_id)</dt>') < 0 &&
          String(r.text).indexOf(diagRow(unverifiedLabel, hintedClient)) > 0,
          'c2d. a refused hint\'s audience is not labelled as the ' +
@@ -377,7 +379,8 @@ function childMain() {
          (String(r.text).match(/<dt>[^<]*<\/dt><dd><code>[^<]*/g) || [])
            .join(' | '));
     r = await logout({ id_token_hint: tampered, client_id: 'rl-bare' });
-    note(r.status === 400 && await alive() && hintedClient !== 'rl-bare' &&
+    note(r.status === HttpStatus.BAD_REQUEST && await alive() &&
+      hintedClient !== 'rl-bare' &&
          String(r.text).indexOf(diagRow('Application (client_id)',
                                         'rl-bare')) > 0 &&
          String(r.text).indexOf(diagRow('Application (client_id)',
@@ -396,7 +399,7 @@ function childMain() {
         '.' + parts[1] + '.';
     };
     r = await logout({ id_token_hint: reheaded({ alg: 'none' }) });
-    note(r.status === 400 && await alive() &&
+    note(r.status === HttpStatus.BAD_REQUEST && await alive() &&
          /is unsigned \(alg none\)/.test(r.text) && !/key ""/.test(r.text),
          'c2b. an alg-none hint is refused as unsigned, naming no empty key',
          r.status + ' ' + (String(r.text).match(/<p>[^<]*/) || [''])[0]
@@ -408,13 +411,14 @@ function childMain() {
     // key, never looked up by kid, so here it is refused as not verifying;
     // a kid-looked-up algorithm says it names no key. Either way no refusal
     // quotes an empty key name.
-    note(r.status === 400 && await alive() && !/key ""/.test(r.text) &&
+    note(r.status === HttpStatus.BAD_REQUEST && await alive() &&
+      !/key ""/.test(r.text) &&
          !/\.\.(\s|<|$)/.test(r.text),
          'c2c. a signed hint with no kid is refused, quoting no empty key',
          r.status + ' ' + (String(r.text).match(/<p>[^<]*/) || [''])[0]
            .slice(3, 220));
     r = await logout({ id_token_hint: idToken, client_id: 'rl-bare' });
-    note(r.status === 400 && await alive(),
+    note(r.status === HttpStatus.BAD_REQUEST && await alive(),
          'c3. a client_id the hint was not issued to is refused', r.status);
     // The signature verified, so the audience is a claim the sentence may
     // quote. It is not an unverified row, and the application is the
@@ -427,7 +431,7 @@ function childMain() {
          (String(r.text).match(/<dt>[^<]*<\/dt><dd><code>[^<]*/g) || [])
            .join(' | '));
     r = await logout({ id_token_hint: idToken, logout_hint: 'somebody-else' });
-    note(r.status === 200 && /name="confirm_for"/.test(r.text) &&
+    note(r.status === HttpStatus.OK && /name="confirm_for"/.test(r.text) &&
            await alive(),
          'c4. a logout_hint naming somebody else asks, even with the hint');
     note(whyOf(r.text) === 'The logout_hint in this sign-out request ' +
@@ -439,7 +443,7 @@ function childMain() {
     const earlier = idToken;
     await signIn('rl-alice');
     r = await logout({ id_token_hint: earlier });
-    note(r.status === 200 && /name="confirm_for"/.test(r.text) &&
+    note(r.status === HttpStatus.OK && /name="confirm_for"/.test(r.text) &&
            whyOf(r.text) === 'The id_token_hint in this sign-out request ' +
              'was issued to another session, not the one signed in to this ' +
              'browser' + SECTION && await alive(),
@@ -448,7 +452,7 @@ function childMain() {
     idToken = await signIn('rl-alice');
     r = await request(port, 'POST', '/oauth2/logout',
       { form: { id_token_hint: idToken, post_logout_redirect_uri: BACK } });
-    note(r.status === 302 && !(await alive()),
+    note(r.status === HttpStatus.FOUND && !(await alive()),
          'c5. POST, section 2\'s other method, with the hint: signed out',
          r.status);
 
@@ -456,7 +460,7 @@ function childMain() {
     idToken = await signIn('rl-alice');
     r = await logout({ id_token_hint: idToken,
                        post_logout_redirect_uri: 'https://evil.example/x' });
-    note(r.status === 200 && !r.headers.location &&
+    note(r.status === HttpStatus.OK && !r.headers.location &&
            /so it is not followed/.test(r.text) && !(await alive()),
          'd1. a registered client is held to its own list: an address it ' +
          'did not register is not followed, and the page says why',
@@ -489,7 +493,8 @@ function childMain() {
     idToken = await signIn('rl-alice');
     r = await logout({ id_token_hint: idToken,
                        post_logout_redirect_uri: BACK + '?extra=1' });
-    note(r.status === 200 && !r.headers.location && !(await alive()) &&
+    note(r.status === HttpStatus.OK && !r.headers.location &&
+         !(await alive()) &&
            warningOf(r.text) === warningFor(BACK + '?extra=1'),
          'd1c. a query added to the registered address: not followed, the ' +
          'same box, the session ended', r.status + ' ' + warningOf(r.text));
@@ -497,7 +502,7 @@ function childMain() {
     idToken = await signIn('rl-alice');
     r = await logout({ id_token_hint: idToken, ui_locales: 'fr',
                        post_logout_redirect_uri: 'https://evil.example/x' });
-    note(r.status === 200 && !(await alive()) &&
+    note(r.status === HttpStatus.OK && !(await alive()) &&
            warningOf(r.text).indexOf(JSON.parse(fs.readFileSync(path.join(
              ROOT, 'common', 'locales', 'oauthPages', 'fr.json'), 'utf8'))[
              'signedOut.notRegistered'].split('<code>')[0]) > 0 &&
@@ -511,12 +516,12 @@ function childMain() {
     r = await logout({ client_id: 'rl-bare',
                        post_logout_redirect_uri: 'https://rp.rl.example/any',
                        state: 's' });
-    note(r.status === 302 &&
+    note(r.status === HttpStatus.FOUND &&
            String(r.headers.location) === 'https://rp.rl.example/any?state=s',
          'd2. no session, a client that registered none: development follows ' +
          'it straight back, with state', r.status + ' ' + r.headers.location);
     r = await logout({ post_logout_redirect_uri: 'com.example.rl:/out' });
-    note(r.status === 200 && !r.headers.location,
+    note(r.status === HttpStatus.OK && !r.headers.location,
          'd3. a private-use address nobody registered is not followed',
          r.status + ' ' + r.headers.location);
     // #187: neither an id_token_hint nor a client_id — section 2's MUST
@@ -524,13 +529,14 @@ function childMain() {
     // never registered (d2), does not follow this one.
     r = await logout({ post_logout_redirect_uri: 'https://rp.rl.example/any',
                        state: 's' });
-    note(r.status === 200 && !r.headers.location &&
+    note(r.status === HttpStatus.OK && !r.headers.location &&
            /neither an id_token_hint nor/.test(r.text),
          'd3b. an https address with no client named is not followed in ' +
          'development either (STS-OAUTH-0785), and the page says why',
          r.status + ' ' + r.headers.location);
     r = await logout({});
-    note(r.status === 200 && /text\/html/.test(r.headers['content-type']) &&
+    note(r.status === HttpStatus.OK && /text\/html/.test(r
+      .headers['content-type']) &&
            !/mock/i.test(r.text),
          'd4. with nowhere to return, a page — not text/plain "mock"',
          r.headers['content-type']);
@@ -552,7 +558,7 @@ function childMain() {
     const plain = await authorize({ redirect_uri: WRONG });
     const page = await authorize({ redirect_uri: WRONG }, HTML);
     const described = String((plain.json || {}).error_description || '');
-    note(plain.status === 400 && !plain.headers.location &&
+    note(plain.status === HttpStatus.BAD_REQUEST && !plain.headers.location &&
            plain.json && plain.json.error === 'invalid_request' &&
            described.indexOf(SENTENCE) >= 0 &&
            !urls.namesAddress(described, REDIRECT) &&
@@ -560,7 +566,7 @@ function childMain() {
          'e1. an unregistered redirect_uri is a 400, never redirected, and ' +
          'says it is not the redirect URI registered for this client, with ' +
          'no directory detail', plain.status + ' ' + described);
-    note(page.status === 400 && !page.headers.location &&
+    note(page.status === HttpStatus.BAD_REQUEST && !page.headers.location &&
            /text\/html/.test(String(page.headers['content-type'])) &&
            /<h1>This request could not be completed<\/h1>/.test(page.text) &&
            page.text.indexOf('invalid_request') >= 0 &&
@@ -576,12 +582,12 @@ function childMain() {
     // error and the page are what they were.
     const NONE = 'This authorization request has no redirect_uri, and one ' +
       'is required: without it there is nowhere to send the response.';
-    note(none.status === 400 && !none.headers.location &&
+    note(none.status === HttpStatus.BAD_REQUEST && !none.headers.location &&
            /text\/html/.test(String(none.headers['content-type'])) &&
            /<h1>This request could not be completed<\/h1>/.test(none.text) &&
            none.text.indexOf('invalid_request') >= 0 &&
            none.text.indexOf(NONE) >= 0 &&
-           noneJson.status === 400 && noneJson.json &&
+           noneJson.status === HttpStatus.BAD_REQUEST && noneJson.json &&
            noneJson.json.error === 'invalid_request' &&
            noneJson.json.error_description === NONE,
          'e3. no redirect_uri: the error page for a browser, the JSON ' +
@@ -590,11 +596,13 @@ function childMain() {
          noneJson.text.slice(0, 300));
     const empty = await authorize({ redirect_uri: '' });
     const bad = await authorize({ redirect_uri: 'not a uri' });
-    note(empty.status === 400 && !empty.headers.location && empty.json &&
+    note(empty.status === HttpStatus.BAD_REQUEST && !empty.headers.location &&
+         empty.json &&
            empty.json.error === 'invalid_request' &&
            empty.json.error_description ===
              'A valid absolute redirect_uri is required.' &&
-           bad.status === 400 && !bad.headers.location && bad.json &&
+           bad.status === HttpStatus.BAD_REQUEST && !bad.headers.location && bad
+             .json &&
            bad.json.error === 'invalid_request' &&
            String(bad.json.error_description || '').indexOf(NONE) < 0 &&
            String(bad.json.error_description || '').length > 0,
@@ -644,7 +652,8 @@ function childMain() {
     const e5Row = audit.localEvents().filter(function (row) {
       return row.seq === e5Id;
     })[0];
-    note(e5.status === 400 && shaped(e5.text) && e5Id > 0 && e5Row &&
+    note(e5.status === HttpStatus.BAD_REQUEST && shaped(e5.text) && e5Id > 0 &&
+                                                        e5Row &&
            e5Row.target === '/oauth2/authorize' && !!e5Row.errorCode &&
            /<code>st-e5<\/code>/.test(e5.text) &&
            /<code>n-e5<\/code>/.test(e5.text) &&
@@ -665,7 +674,8 @@ function childMain() {
     const frFrame = catalog('errorPages', 'fr');
     const e6 = await authorize({ redirect_uri: WRONG, ui_locales: 'fr' },
                                HTML);
-    note(e6.status === 400 && /<html lang="fr"/.test(e6.text) &&
+    note(e6.status === HttpStatus.BAD_REQUEST && /<html lang="fr"/.test(e6
+      .text) &&
            e6.text.indexOf(frPages['authorizeError.title']
              .replace(/'/g, '&#39;')) > 0 &&
            e6.text.indexOf(frFrame.diagnostics) > 0 &&
@@ -679,9 +689,9 @@ function childMain() {
     const e9 = await authorize(e9Query, HTML);
     const e9Json = await authorize(e9Query);
     const en = catalog('oauthPages', 'en');
-    note(e9.status === 400 && shaped(e9.text) &&
+    note(e9.status === HttpStatus.BAD_REQUEST && shaped(e9.text) &&
            e9.text.indexOf(en['refusal.STS-OAUTH-0341']) > 0 &&
-           e9Json.status === 400 && e9Json.json &&
+           e9Json.status === HttpStatus.BAD_REQUEST && e9Json.json &&
            e9Json.json.error === 'invalid_request',
          'e9. both request and request_uri: the page for a browser, saying ' +
          'so in its own sentence; the JSON otherwise',
@@ -691,7 +701,8 @@ function childMain() {
       ? 'BBBB' : 'AAAA');
     const e8 = await logout({ id_token_hint: e8Tampered, ui_locales: 'fr',
                               state: 'st-e8' });
-    note(e8.status === 400 && await alive() && shaped(e8.text) &&
+    note(e8.status === HttpStatus.BAD_REQUEST && await alive() && shaped(e8
+      .text) &&
            incidentOf(e8.text) > 0 &&
            e8.text.indexOf(frPages['logoutRefused.refusedTitle']
              .replace(/'/g, '&#39;')) > 0 &&

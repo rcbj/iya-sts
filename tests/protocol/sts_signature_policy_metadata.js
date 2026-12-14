@@ -44,6 +44,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -113,7 +114,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -232,7 +233,7 @@ function shapeOf(set) {
 async function get(realm, path) {
   log.debug("Entering get(). " + path);
   const r = await send(base + "/realm/" + realm + path);
-  assert.strictEqual(r.status, 200, path + " " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, path + " " + r.raw.slice(0, 300));
   log.debug("Leaving get().");
   return r;
 }

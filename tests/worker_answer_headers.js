@@ -36,6 +36,7 @@ const pool = require('../common/request_pool');
 
 const log = require('bunyan').createLogger({ name: 'worker_answer_headers',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // The client's own parser has the same 16 KiB default; it is raised so that
 // the test sees what the front process sent rather than its own refusal.
@@ -75,7 +76,7 @@ function stubWorker(req, res) {
   if (url.pathname === '/cookie') {
     headers['set-cookie'] = 'big=' + 'b'.repeat(bytes);
   }
-  res.writeHead(303, headers);
+  res.writeHead(HttpStatus.SEE_OTHER, headers);
   res.end('see other');
   log.debug("Leaving stubWorker().");
 }
@@ -117,7 +118,8 @@ async function run(t) {
   t.log.info('=== a 40 KiB Location reaches the client ===');
   const big = 40 * 1024;
   const one = await get(port, '/redirect?bytes=' + big);
-  t.equal(one.status, 303, 'the worker\'s 303 is the client\'s, not a 502',
+  t.equal(one.status, HttpStatus.SEE_OTHER,
+          'the worker\'s 303 is the client\'s, not a 502',
           one.status + ' ' + one.body.slice(0, 200));
   t.equal((one.headers.location || '').length,
           'https://sp.example.com/acs?SAMLResponse='.length + big,
@@ -125,7 +127,8 @@ async function run(t) {
 
   t.log.info('=== a 64 KiB Set-Cookie beside it ===');
   const two = await get(port, '/cookie?bytes=' + 64 * 1024);
-  t.equal(two.status, 303, 'an answer whose header block is over 128 KiB ' +
+  t.equal(two.status, HttpStatus.SEE_OTHER,
+          'an answer whose header block is over 128 KiB ' +
           'is delivered', two.status + ' ' + two.body.slice(0, 200));
   t.equal(String((two.headers['set-cookie'] || [])[0] || '').length,
           'big='.length + 64 * 1024, 'and the cookie is whole', '');
@@ -136,7 +139,8 @@ async function run(t) {
           String(pool.WORKER_ANSWER_MAX_HEADER_BYTES));
   const three = await get(port, '/redirect?bytes=' +
                           (pool.WORKER_ANSWER_MAX_HEADER_BYTES + 1024));
-  t.equal(three.status, 502, 'an answer past it is the 502 it always was',
+  t.equal(three.status, HttpStatus.BAD_GATEWAY,
+          'an answer past it is the 502 it always was',
           String(three.status));
   t.check(/Header overflow/.test(three.body), 'naming the overflow',
           three.body.slice(0, 200));

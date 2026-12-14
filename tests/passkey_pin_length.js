@@ -34,6 +34,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'passkey_pin_length',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -298,7 +299,7 @@ function childMain() {
       const loc = String(a.location || '');
       const goes = a.next === 'redirect' || a.next === 'mfa' ||
         (a.next === 'refused' && !!loc);
-      return { status: goes ? 303 : a.apiStatus,
+      return { status: goes ? HttpStatus.SEE_OTHER : a.apiStatus,
                headers: goes ? { location: loc } : {},
                text: (a.errors || []).length ? a.errors.join(' ')
                                              : String(a.text || ''),
@@ -326,7 +327,7 @@ function childMain() {
       // the sign-in screen with the sentence on its view (#571): the screen
       // is a static page, so the form's POST cannot draw it.
       const at = String(r.headers.location || '');
-      if (r.status === 303 && /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(at)) {
+      if (r.status === HttpStatus.SEE_OTHER && /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(at)) {
         r.screenView = (await authnScreen.open({ port: port, jar: f.s.b.jar,
                                                  at: at })).view || null;
       }
@@ -344,11 +345,11 @@ function childMain() {
     };
     // Refused at the screen: back to it, saying why (#571).
     const refusedAtScreen = function (r, why) {
-      return r.status === 303 && !!r.screenView &&
+      return r.status === HttpStatus.SEE_OTHER && !!r.screenView &&
              why.test(String(r.screenView.error || ''));
     };
     const redirected = function (r) {
-      return r.status === 302 || r.status === 303;
+      return r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER;
     };
 
     const on = function (fields) {
@@ -382,14 +383,14 @@ function childMain() {
          '2a. a key reporting 8 registers, and its row records 8',
          r.status + ' ' + r.text.slice(0, 200));
     r = await register('pkp-carol', makeAuthenticator(RPID, ORIGIN, 4));
-    note(r.status === 400 && !redirected(r) &&
+    note(r.status === HttpStatus.BAD_REQUEST && !redirected(r) &&
          /requires at least 6/.test(r.text) &&
          codeRecorded('STS-AUTHN-0314') &&
          credentials.keysOf('pkp-carol').length === 0,
          '2b. one reporting 4 is refused (STS-AUTHN-0314): the page says ' +
          'why and nothing is written', r.status + ' ' + r.text.slice(0, 300));
     r = await register('pkp-dave', makeAuthenticator(RPID, ORIGIN, null));
-    note(r.status === 400 && !redirected(r) &&
+    note(r.status === HttpStatus.BAD_REQUEST && !redirected(r) &&
          /did not report its minimum PIN length/.test(r.text) &&
          credentials.keysOf('pkp-dave').length === 0,
          '2c. and one that reports nothing is refused too',

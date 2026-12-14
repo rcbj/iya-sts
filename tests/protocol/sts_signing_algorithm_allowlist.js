@@ -52,6 +52,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -121,7 +122,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -202,7 +203,7 @@ function jwsVerifies(token, publicKey) {
 async function configRow(realm, key) {
   log.debug("Entering configRow(). " + key);
   const r = await send(base + "/realm/" + realm + "/admin-api/config");
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   let found = null;
   const walk = function (node) {
     if (found || !node || typeof node !== "object") {
@@ -277,7 +278,7 @@ async function tokens(realmId, id) {
     body: new URLSearchParams({ grant_type: "password", username: PERSON,
       password: SECRET, scope: "openid", client_id: id,
       client_secret: SECRET }).toString() });
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving tokens().");
   return r.body;
 }
@@ -285,7 +286,7 @@ async function tokens(realmId, id) {
 async function doc(realmId, path) {
   log.debug("Entering doc(). " + realmId + path);
   const r = await send(base + "/realm/" + realmId + path);
-  assert.strictEqual(r.status, 200, path + " " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, path + " " + r.raw.slice(0, 300));
   log.debug("Leaving doc().");
   return r.body;
 }
@@ -334,7 +335,8 @@ async function test() {
     key: KEY, value: "ES256,PS256" });
   check("A2. a list without RS256 is refused at the write, naming RS256",
         function () {
-    assert.strictEqual(noRsa.status, 400, noRsa.raw.slice(0, 300));
+    assert.strictEqual(noRsa.status, HttpStatus.BAD_REQUEST, noRsa.raw.slice(0,
+      300));
     assert.ok(/RS256/.test(noRsa.raw), noRsa.raw.slice(0, 300));
   });
 
@@ -387,18 +389,20 @@ async function test() {
   const taken = await register(PLAIN, "saa-es", "ES256");
   check("C6. an application naming ES256 for its ID Tokens is refused in " +
         "the realm with the list", function () {
-    assert.strictEqual(refused.status, 400, refused.raw.slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.raw
+      .slice(0, 300));
     assert.ok(/ES256/.test(refused.raw), refused.raw.slice(0, 300));
   });
   check("C7. and registered in the realm beside it", function () {
-    assert.strictEqual(taken.status, 200, taken.raw.slice(0, 300));
+    assert.strictEqual(taken.status, HttpStatus.OK, taken.raw.slice(0, 300));
   });
   const atWrite = await postJson(base + "/realm/" + LIST +
                                  "/admin-api/config/set", {
     key: "oauth2.accessTokenSigningAlg", value: "ES256" });
   check("C8. an unlisted access-token algorithm cannot be written at the " +
         "realm's own config/set", function () {
-    assert.strictEqual(atWrite.status, 400, atWrite.raw.slice(0, 300));
+    assert.strictEqual(atWrite.status, HttpStatus.BAD_REQUEST, atWrite.raw
+      .slice(0, 300));
     assert.ok(/keys\.signingAlgorithms/.test(atWrite.raw),
               atWrite.raw.slice(0, 300));
   });
@@ -412,7 +416,8 @@ async function test() {
   }
   check("C8a. the root API's realms/set refuses the same write, 400, by " +
         "the rule across settings, recorded STS-KEYS-0192", function () {
-    assert.strictEqual(atRoot.status, 400, atRoot.raw.slice(0, 300));
+    assert.strictEqual(atRoot.status, HttpStatus.BAD_REQUEST, atRoot.raw
+      .slice(0, 300));
     assert.ok(/keys\.signingAlgorithms/.test(atRoot.raw),
               atRoot.raw.slice(0, 300));
     assert.ok(k192 > k192Before, k192Before + " -> " + k192);
@@ -421,7 +426,7 @@ async function test() {
            "reset the list");
   await setting(LIST, "oauth2.accessTokenSigningAlg", "ES256");
   const rs = await register(LIST, "saa-rs", null);
-  assert.strictEqual(rs.status, 200, rs.raw.slice(0, 300));
+  assert.strictEqual(rs.status, HttpStatus.OK, rs.raw.slice(0, 300));
   const before = await tokens(LIST, "saa-rs");
   await setting(LIST, KEY, "RS256");
   const after = await tokens(LIST, "saa-rs");
@@ -436,7 +441,7 @@ async function test() {
   await setting(LIST, KEY, "RS256,ES256");
   const second = await register(LIST, "saa-es2", "ES256");
   check("C10. a listed second algorithm is registrable", function () {
-    assert.strictEqual(second.status, 200, second.raw.slice(0, 300));
+    assert.strictEqual(second.status, HttpStatus.OK, second.raw.slice(0, 300));
   });
   const esTokens = await tokens(LIST, "saa-es2");
   check("C11. and signs", function () {
@@ -495,7 +500,7 @@ async function test() {
   const served = await send(named[0].x5u);
   check("D5. the address answers the same chain the x5c carried",
         function () {
-    assert.strictEqual(served.status, 200);
+    assert.strictEqual(served.status, HttpStatus.OK);
     assert.deepStrictEqual(pemsIn(served.raw).map(b64Of), original.x5c);
   });
   const besideSet = await doc(PLAIN, "/oauth2/jwks");
@@ -559,7 +564,7 @@ async function test() {
   const report = await send(base + "/realm/" + PRODUCT + "/admin-api/crypto");
   check("E4. the realm's crypto report lists, for every list it shares " +
         "with discovery, exactly what discovery publishes", function () {
-    assert.strictEqual(report.status, 200, report.raw.slice(0, 300));
+    assert.strictEqual(report.status, HttpStatus.OK, report.raw.slice(0, 300));
     const family = report.body.families.filter(function (one) {
       return one.name === "OAuth2 / OIDC";
     })[0];
@@ -597,7 +602,7 @@ async function test() {
               oauthTokenEndpointAuthMethod: "private_key_jwt",
               oauthGrantType: ["client_credentials"],
               oauthJwks: JSON.stringify({ keys: [k1Jwk] }) } });
-  assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   const tokenUrl = base + "/realm/" + PRODUCT + "/oauth2/token";
   const present = function () {
     const now = Math.floor(Date.now() / 1000);
@@ -620,7 +625,8 @@ async function test() {
   const k1Bare = await present();
   check("E5. an ES256K client assertion is refused at the product token " +
         "endpoint with no list", function () {
-    assert.strictEqual(k1Bare.status, 401, k1Bare.raw.slice(0, 300));
+    assert.strictEqual(k1Bare.status, HttpStatus.UNAUTHORIZED, k1Bare.raw
+      .slice(0, 300));
     assert.strictEqual(k1Bare.body.error, "invalid_client");
   });
   await setting(PRODUCT, KEY, "RS256,ES256K");
@@ -630,7 +636,8 @@ async function test() {
   });
   const k1Listed = await present();
   check("E7. and an ES256K client assertion is then accepted", function () {
-    assert.strictEqual(k1Listed.status, 200, k1Listed.raw.slice(0, 300));
+    assert.strictEqual(k1Listed.status, HttpStatus.OK, k1Listed.raw.slice(0,
+      300));
   });
 
   assert.ok(checks >= 30, "only " + checks + " checks ran; a section has " +

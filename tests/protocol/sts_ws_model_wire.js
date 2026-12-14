@@ -50,6 +50,7 @@ const fs = require("fs");
 const path = require("path");
 const K = require("./oauth_wire_kit.js").kit("sts_ws_model_wire");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const wireRandom = require("./wire_random.js");
@@ -497,7 +498,7 @@ async function secondFactor() {
                                                       null,
                                                       { password: PASSWORD });
   let r = await portal.act("/portal/mfa", { action: "start" });
-  assert.ok(r.status === 200 && r.json && r.json.ok, K.shown(r));
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok, K.shown(r));
   const page = await portal.page("/portal/mfa");
   const secret = String(((page.json && page.json.setup) || {}).grouped || "")
     .replace(/\s+/g, "");
@@ -505,13 +506,13 @@ async function secondFactor() {
   TOTP = { secret: secret, used: -1 };
   r = await portal.act("/portal/mfa", { action: "confirm",
                                         code: await freshCode() });
-  assert.ok(r.status === 200 && r.json && r.json.ok, K.shown(r));
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok, K.shown(r));
   const made = await portal.act("/portal/app-passwords", { action: "create",
     name: "ws_model_wire", door_wstrust: "on" });
   const password = (made.json && (made.json.password ||
     ((made.json.view || {}).fresh || {}).password ||
     (made.json.made || {}).password)) || "";
-  assert.ok(made.status === 200 && password, "no app password: " +
+  assert.ok(made.status === HttpStatus.OK && password, "no app password: " +
             JSON.stringify(made.json || made).slice(0, 400));
   await K.unset(REALM, "authn.allowOptionalSecondFactor");
   log.debug("Leaving secondFactor().");
@@ -567,7 +568,8 @@ async function agree() {
   const b = LAST_BROWSER;
   const r = await b.go(K.rb(REALM) + "/wsfed?" + new URLSearchParams({
     wa: "wsignin1.0", wtrealm: RP }).toString());
-  assert.ok((r.status === 302 || r.status === 303) &&
+  assert.ok((r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
             /\/oauth2\/consent/.test(r.location), "no consent asked: " +
             K.shown(r));
   await K.consent(b, new URL(r.location, K.base).toString());

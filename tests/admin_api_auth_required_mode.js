@@ -40,6 +40,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'admin_api_auth_required_mode',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -169,7 +170,8 @@ function childMain() {
     note(stored && stored.ok !== false, 'precondition: development stores ' +
          KEY + '=false', JSON.stringify(stored));
     let r = await call(port, 'GET', READ, '');
-    note(r.status === 200, '1. development, ' + KEY + ' off: the API ' +
+    note(r.status === HttpStatus.OK, '1. development, ' + KEY +
+         ' off: the API ' +
          'answers a caller with no credential (the open API, the control)',
          r.status + ' ' + r.text.slice(0, 160));
 
@@ -182,17 +184,20 @@ function childMain() {
       const before = coded('STS-API-0001');
       r = await call(port, 'GET', READ, '');
       await new Promise(function (res) { setTimeout(res, 30); });
-      note(r.status === 401 && coded('STS-API-0001') === before + 1,
+      note(r.status === HttpStatus.UNAUTHORIZED &&
+           coded('STS-API-0001') === before + 1,
            '2. PRODUCT, the false still stored: no credential is 401, ' +
            'recorded under STS-API-0001 (the token gate)',
            r.status + ' ' + r.text.slice(0, 160));
 
       // --- 3. a console session is not a credential here --------------------
       r = await call(port, 'GET', READ, writer);
-      note(r.status === 401, '3a. PRODUCT: an Admin Write console session ' +
+      note(r.status === HttpStatus.UNAUTHORIZED,
+           '3a. PRODUCT: an Admin Write console session ' +
            'does not read (401)', r.status + ' ' + r.text.slice(0, 160));
       r = await call(port, 'POST', WRITE, writer, WRITE_BODY);
-      note(r.status === 401, '3b. PRODUCT: an Admin Write console session ' +
+      note(r.status === HttpStatus.UNAUTHORIZED,
+           '3b. PRODUCT: an Admin Write console session ' +
            'does not write (401)', r.status + ' ' + r.text.slice(0, 160));
 
       // --- 4. stored against in force ---------------------------------------
@@ -224,7 +229,8 @@ function childMain() {
     // --- 6. development again ------------------------------------------------
     config.setOverride(KEY, false);
     r = await call(port, 'GET', READ, '');
-    note(r.status === 200, '6. development again, ' + KEY + ' off: the API ' +
+    note(r.status === HttpStatus.OK, '6. development again, ' + KEY +
+         ' off: the API ' +
          'is open, so the product reading changed nothing stored',
          r.status + ' ' + r.text.slice(0, 160));
     config.clearOverride(KEY);

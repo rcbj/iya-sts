@@ -90,6 +90,7 @@ import realms = require('../common/realms');
 import errorCodes = require('../common/error_codes');
 import stsCrypto = require('../common/crypto');
 import credentials = require('../common/credentials');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type Req = any;
@@ -1165,7 +1166,7 @@ class ClaimsProviders {
       }
       let fetched = await this.fetchClaims(provider, token,
                                            map[provider.id].sub);
-      if (!fetched.ok && fetched.status === 401 &&
+      if (!fetched.ok && fetched.status === HttpStatus.UNAUTHORIZED &&
           map[provider.id].refresh_token) {
         // Revoked or expired early at the provider: one refresh, one retry.
         token = await this.usableToken(username, provider, map, true);

@@ -54,6 +54,7 @@ const os = require('os');
 const path = require('path');
 // The run-time CA the HTTP jobs use, for a FOREIGN listener (section F).
 const testCa = require('./protocol/outbound_test_ca');
+const HttpStatus = require('../common/http_status');
 
 const REALM = 'peptls-a';
 
@@ -216,7 +217,7 @@ async function inProcess(t) {
       .join('\n'),
     key: first.issued.privateKeyPem
   }, function (req, res) {
-    res.writeHead(200);
+    res.writeHead(HttpStatus.OK);
     res.end('ok');
   });
   await new Promise(function (resolve) {
@@ -393,7 +394,7 @@ function notifyListener(cert, key) {
     });
     req.on('end', function () {
       bodies.push(Buffer.concat(chunks).toString('utf8'));
-      res.writeHead(204);
+      res.writeHead(HttpStatus.NO_CONTENT);
       res.end();
     });
   });
@@ -459,7 +460,7 @@ async function theNudgeTrustsThisCa(t) {
     servers.push(own);
     const ownUrl = 'https://127.0.0.1:' + own.address().port + '/notify';
     const delivered = await nudge(ownUrl);
-    t.check(delivered.ok && delivered.status === 204,
+    t.check(delivered.ok && delivered.status === HttpStatus.NO_CONTENT,
             'F1. an https nudge to a listener this realm\'s pep-tls CA ' +
             'certified verifies with no xacml.pepNotifyCaFile',
             JSON.stringify(delivered));
@@ -634,7 +635,7 @@ async function theNudgeTrustsThisCa(t) {
     fs.writeFileSync(caFile, ca.certPem);
     set('xacml.pepNotifyCaFile', caFile);
     const viaFile = await nudge(foreignUrl);
-    t.check(viaFile.ok && viaFile.status === 204,
+    t.check(viaFile.ok && viaFile.status === HttpStatus.NO_CONTENT,
             'F3. and accepted once xacml.pepNotifyCaFile names that CA — an ' +
             'ADDITIONAL anchor', JSON.stringify(viaFile));
     const stillOwn = await nudge(ownUrl);

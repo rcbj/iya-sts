@@ -38,6 +38,7 @@ const kit = require('./wallet_kit');
 
 const log = require('bunyan').createLogger({ name: 'portal_wallet_history',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function childMain() {
   /* eslint-disable no-console */
@@ -105,7 +106,7 @@ function childMain() {
     const first = await alice.page('/portal/wallet');
     const issued = (first.json && first.json.issued) || [];
     const one = issued[0] || {};
-    note(first.status === 200 && issued.length === 1 &&
+    note(first.status === HttpStatus.OK && issued.length === 1 &&
          one.configurationId === 'IdentityCredential' &&
          one.format === 'dc+sd-jwt' && one.status === 'valid' &&
          one.removable === true && one.walletEvent === '' &&
@@ -120,7 +121,8 @@ function childMain() {
               event: 'credential_deleted' } });
     const afterTold = await alice.page('/portal/wallet');
     const toldOne = ((afterTold.json && afterTold.json.issued) || [])[0] || {};
-    note(told.status === 204 && toldOne.walletEvent === 'credential_deleted' &&
+    note(told.status === HttpStatus.NO_CONTENT && toldOne
+      .walletEvent === 'credential_deleted' &&
          !!toldOne.walletEventAt && toldOne.status === 'valid',
          '2. the wallet\'s credential_deleted is shown on it, and revokes ' +
          'nothing', told.status + ' ' + JSON.stringify(toldOne));
@@ -131,7 +133,8 @@ function childMain() {
     const stillAlice = await alice.page('/portal/wallet');
     const stillOne = ((stillAlice.json && stillAlice.json.issued) || [])[0] ||
                      {};
-    note(stolen.status === 400 && stolen.json && stolen.json.ok === false &&
+    note(stolen.status === HttpStatus.BAD_REQUEST && stolen.json && stolen.json
+      .ok === false &&
          stillOne.status === 'valid' &&
          audit.list().some(function (r) {
            return r.action === 'portal.vc.remove' && r.actor === MALLORY &&
@@ -145,7 +148,7 @@ function childMain() {
                                     { id: one.id });
     const removedOne = ((removed.json && removed.json.view &&
                          removed.json.view.issued) || [])[0] || {};
-    note(removed.status === 200 && removed.json.ok === true &&
+    note(removed.status === HttpStatus.OK && removed.json.ok === true &&
          /wallet/i.test(String(removed.json.message || '')) &&
          removedOne.status === 'removed' && removedOne.removable === false &&
          !!removedOne.removedAt,
@@ -175,12 +178,13 @@ function childMain() {
     // --- 5. again ----------------------------------------------------------
     const again = await alice.act('/portal/remove-wallet-credential',
                                   { id: one.id });
-    note(again.status === 200 && again.json.ok === true,
+    note(again.status === HttpStatus.OK && again.json.ok === true,
          '5. removing it again is answered as done', brief(again));
 
     // --- 6. the page -------------------------------------------------------
     const drawn = await alice.draw('/portal/wallet');
-    note(drawn.status === 200 && /id="wallet-issued"/.test(drawn.html) &&
+    note(drawn.status === HttpStatus.OK && /id="wallet-issued"/.test(drawn
+      .html) &&
          /id="wallet-remove-note"/.test(drawn.html) &&
          drawn.html.indexOf('data-issuance="' + one.id + '"') > 0 &&
          drawn.html.indexOf('action="/portal/remove-wallet-credential"') < 0,
@@ -233,7 +237,7 @@ function childMain() {
     const removedOnTwo = await alice.act('/portal/remove-wallet-credential',
                                          { id: onTwo.id, page: '2' });
     const view2 = (removedOnTwo.json && removedOnTwo.json.view) || {};
-    note(removedOnTwo.status === 200 && view2.paging &&
+    note(removedOnTwo.status === HttpStatus.OK && view2.paging &&
          view2.paging.page === 2 && (view2.issued || []).length === 1,
          '7c. a Remove sent from page 2 answers page 2',
          brief(removedOnTwo));

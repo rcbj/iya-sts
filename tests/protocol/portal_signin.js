@@ -61,6 +61,7 @@ const signin = require("./console_signin.js");
 
 const log = require("bunyan").createLogger({ name: "portal_signin",
   level: process.env.STS_LOG_LEVEL || "info" });
+const HttpStatus = require('../../common/http_status');
 
 // A DESKTOP BROWSER'S USER-AGENT on every request, as the portal's own
 // requests carry one: product mode's risk scoring (#62) refuses a first
@@ -147,7 +148,8 @@ async function operationsOf(base) {
     const json = await r.json().catch(function () {
       return null;
     });
-    assert.ok(r.status === 200 && json && Array.isArray(json.operations),
+    assert.ok(r.status === HttpStatus.OK && json && Array.isArray(json
+      .operations),
       "GET " + base + "/account-api should answer the index of " +
       "operations; it answered " + r.status);
     indexes[base] = json.operations;
@@ -249,7 +251,7 @@ async function signInToThePortal(base, user, log2, options) {
   // THE SHELL FIRST, as a browser opens the portal: serving it registers
   // this realm's `/portal/callback` on the seeded portal client.
   const shell = await fetchKeeping(base + "/portal?realm=default");
-  assert.ok(shell.status === 200,
+  assert.ok(shell.status === HttpStatus.OK,
     "GET " + base + "/portal should answer the portal's shell; it answered " +
     shell.status);
 
@@ -303,7 +305,7 @@ async function signInToThePortal(base, user, log2, options) {
   const meta = await fetch(base + "/.well-known/oauth-authorization-server",
     { headers: { "User-Agent": AGENT } })
     .then(function (r) {
-      return r.status === 200 ? r.json() : {};
+      return r.status === HttpStatus.OK ? r.json() : {};
     }, function () {
       return {};
     });
@@ -328,11 +330,12 @@ async function signInToThePortal(base, user, log2, options) {
       pushed = { status: r.status, json: await r.json().catch(function () {
         return {};
       }) };
-      if (!(r.status === 400 && pushed.json.error === "use_dpop_nonce")) {
+      if (!(r.status === HttpStatus.BAD_REQUEST && pushed.json
+        .error === "use_dpop_nonce")) {
         break;
       }
     }
-    assert.ok(pushed.status === 201 && pushed.json.request_uri,
+    assert.ok(pushed.status === HttpStatus.CREATED && pushed.json.request_uri,
       "the realm requires pushed authorization requests, and pushing the " +
       "portal's answered " + pushed.status + " " +
       JSON.stringify(pushed.json).slice(0, 300));
@@ -366,16 +369,18 @@ async function signInToThePortal(base, user, log2, options) {
     // THE CONSENT SCREEN IS A PAGE OF THE SIGN-IN SURFACE SINCE #576:
     // answered over `/authn-api/consent` through the one helper, and its
     // answer read as the 303 the form was answered with.
-    if ((at.status === 302 || at.status === 303) &&
+    if ((at.status === HttpStatus.FOUND || at
+      .status === HttpStatus.SEE_OTHER) &&
         authnSignin.isConsent(location) && opts.consent !== false) {
       consentScreens += 1;
       const answered = await authnSignin.consentFor(fromLocation(location),
         cookies.header(), { headers: { "User-Agent": AGENT } });
       cookies.keep(answered);
       at = authnSignin.responseLike(answered);
-    } else if (at.status === 200) {
+    } else if (at.status === HttpStatus.OK) {
       break;
-    } else if (at.status === 302 || at.status === 303) {
+    } else if (at.status === HttpStatus.FOUND || at
+      .status === HttpStatus.SEE_OTHER) {
       at = await fetchKeeping(fromLocation(location));
     } else {
       break;
@@ -383,7 +388,7 @@ async function signInToThePortal(base, user, log2, options) {
     location = at.headers.get("location") || "";
   }
   // A REFUSAL is said in its own words, which the assertion below carries.
-  const refusedText = at.status >= 400
+  const refusedText = at.status >= HttpStatus.BAD_REQUEST
     ? (await at.text().catch(function () {
       return "";
     })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 400) : "";
@@ -423,7 +428,8 @@ async function signInToThePortal(base, user, log2, options) {
       answer = { status: r.status, json: await r.json().catch(function () {
         return {};
       }) };
-      if (!(r.status === 400 && answer.json.error === "use_dpop_nonce")) {
+      if (!(r.status === HttpStatus.BAD_REQUEST && answer.json
+        .error === "use_dpop_nonce")) {
         break;
       }
     }
@@ -434,7 +440,7 @@ async function signInToThePortal(base, user, log2, options) {
     grant_type: "authorization_code", code: code, redirect_uri: redirectUri,
     client_id: "sts-user-portal", code_verifier: verifier,
     resource: resource });
-  assert.ok(issued.status === 200 && issued.json.access_token &&
+  assert.ok(issued.status === HttpStatus.OK && issued.json.access_token &&
             /^dpop$/i.test(String(issued.json.token_type || "")),
     "the portal's code should redeem for a DPoP-bound access token; the " +
     "token endpoint answered " + issued.status + " " +
@@ -447,7 +453,7 @@ async function signInToThePortal(base, user, log2, options) {
     const answer = await tokenRequest({
       grant_type: "refresh_token", refresh_token: refreshToken,
       client_id: "sts-user-portal", resource: resource });
-    if (answer.status === 200 && answer.json.access_token) {
+    if (answer.status === HttpStatus.OK && answer.json.access_token) {
       token = answer.json.access_token;
       refreshToken = answer.json.refresh_token || refreshToken;
     }
@@ -483,14 +489,16 @@ async function signInToThePortal(base, user, log2, options) {
       answer = { status: r.status, json: json, text: text,
                  headers: r.headers };
       const challenge = String(r.headers.get("www-authenticate") || "");
-      if (r.status === 401 && /invalid_token/.test(challenge) &&
+      if (r.status === HttpStatus.UNAUTHORIZED &&
+          /invalid_token/.test(challenge) &&
           refreshToken && attempt === 0) {
         const renewed = await refresh();
-        if (renewed.status === 200) {
+        if (renewed.status === HttpStatus.OK) {
           continue;
         }
       }
-      if (!(r.status === 401 && /use_dpop_nonce/.test(challenge))) {
+      if (!(r.status === HttpStatus.UNAUTHORIZED &&
+            /use_dpop_nonce/.test(challenge))) {
         break;
       }
     }
@@ -508,7 +516,7 @@ async function signInToThePortal(base, user, log2, options) {
     const answer = await tokenRequest({
       grant_type: "refresh_token", refresh_token: refreshToken,
       client_id: "sts-user-portal", resource: ownerResource });
-    if (answer.status === 200 && answer.json.access_token) {
+    if (answer.status === HttpStatus.OK && answer.json.access_token) {
       ownerToken = answer.json.access_token;
       ownerScope = String(answer.json.scope || "");
       refreshToken = answer.json.refresh_token || refreshToken;
@@ -549,7 +557,8 @@ async function signInToThePortal(base, user, log2, options) {
       }
       answer = { status: r.status, json: json, text: text };
       const challenge = String(r.headers.get("www-authenticate") || "");
-      if (!(r.status === 401 && /use_dpop_nonce/.test(challenge))) {
+      if (!(r.status === HttpStatus.UNAUTHORIZED &&
+            /use_dpop_nonce/.test(challenge))) {
         break;
       }
     }
@@ -616,7 +625,7 @@ async function signInToThePortal(base, user, log2, options) {
         : null;
       const view = answer.json && answer.json.view ? answer.json.view
                                                   : answer.json;
-      const html = answer.status === 200 && view
+      const html = answer.status === HttpStatus.OK && view
         ? table.render(path, view, { t: t, query: query || {}, prefix: "",
                                      origin: base, me: this.me }) : "";
       return { status: answer.status, json: answer.json, html: html };
@@ -636,7 +645,8 @@ async function signInToThePortal(base, user, log2, options) {
           String(row.path).replace(/^(.*\/account-api)\/.*$/,
             "$1/transactions"),
           { operation: row.operationId, type: spec.type });
-        const id = (created.status === 200 || created.status === 201) &&
+        const id = (created.status === HttpStatus.OK || created
+          .status === HttpStatus.CREATED) &&
           created.json && created.json.transactionId;
         if (id) {
           extra["iya-transaction-id"] = String(id);

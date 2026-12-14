@@ -50,6 +50,7 @@ const est = require("./est_client.js");
 const ownPassword = require("./own_password");
 const K = require("./oauth_wire_kit.js").kit(
   "sts_user_activity_every_mechanism");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const REPO = process.env.MOCK_STS_DIR || path.join(__dirname, "..", "..");
@@ -260,11 +261,11 @@ async function codeFlow(realm, clientId, who) {
             String(done.text || "").slice(0, 300));
   const got = await token(realm, clientId, { grant_type: "authorization_code",
     code: code, redirect_uri: REDIRECT, code_verifier: pk.verifier });
-  assert.strictEqual(got.status, 200, K.shown(got));
+  assert.strictEqual(got.status, HttpStatus.OK, K.shown(got));
   if (got.json.refresh_token) {
     const refreshed = await token(realm, clientId, {
       grant_type: "refresh_token", refresh_token: got.json.refresh_token });
-    assert.strictEqual(refreshed.status, 200, K.shown(refreshed));
+    assert.strictEqual(refreshed.status, HttpStatus.OK, K.shown(refreshed));
   }
   log.debug("Leaving codeFlow().");
 }
@@ -296,7 +297,8 @@ async function jwtBearer(realm, clientId, who, stranger) {
     .toString("base64url");
   const got = await token(realm, clientId, { grant_type: JWT_BEARER,
     assertion: head + "." + body + "." + sig, scope: "openid" });
-  assert.strictEqual(got.status, stranger ? 400 : 200, K.shown(got));
+  assert.strictEqual(got.status, stranger ? HttpStatus.BAD_REQUEST :
+                     HttpStatus.OK, K.shown(got));
   log.debug("Leaving jwtBearer().");
 }
 
@@ -312,7 +314,8 @@ async function tlsSignIn(realm, who) {
     url: rb + "/.well-known/est/tls-client/simpleenroll",
     headers: { "Content-Type": "application/pkcs10" },
     body: est.requestBody(csr.der), basic: [who, PW] });
-  assert.strictEqual(r.status, 200, "EST enrolment: " + r.status + " " +
+  assert.strictEqual(r.status, HttpStatus.OK, "EST enrolment: " + r.status +
+                     " " +
                      String(r.body).slice(0, 200));
   const leaf = est.parseCertsOnly(est.base64Body(r.body)).certificates[0];
   const ca = await est.send({ method: "GET",
@@ -385,7 +388,7 @@ async function wsTrust(realm, who) {
     "</wst:RequestSecurityToken></s:Body></s:Envelope>";
   const r = await K.send(K.rb(realm) + "/sts", { raw: envelope,
     headers: { "Content-Type": "application/soap+xml" } });
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   log.debug("Leaving wsTrust().");
 }
 
@@ -436,7 +439,7 @@ async function developmentRealm() {
   who = await person(realm, "ropc");
   const ropc = await token(realm, clientId, { grant_type: "password",
     username: who, password: PW, scope: "openid" });
-  assert.strictEqual(ropc.status, 200, K.shown(ropc));
+  assert.strictEqual(ropc.status, HttpStatus.OK, K.shown(ropc));
   await expect(realm, "password grant", who, { tokens: 1 });
 
   who = await person(realm, "jwt");
@@ -472,7 +475,7 @@ async function developmentRealm() {
   who = await person(realm, "exch");
   const subjectToken = await token(realm, clientId, { grant_type: "password",
     username: who, password: PW, scope: "openid" });
-  assert.strictEqual(subjectToken.status, 200, K.shown(subjectToken));
+  assert.strictEqual(subjectToken.status, HttpStatus.OK, K.shown(subjectToken));
   const held = await settled(realm, who, { tokens: 1 });
   const heldBefore = held.tokensOnSessions + held.tokensSessionless +
                      held.tokensEnded;
@@ -480,7 +483,7 @@ async function developmentRealm() {
     grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
     subject_token: subjectToken.json.access_token,
     subject_token_type: "urn:ietf:params:oauth:token-type:access_token" });
-  assert.strictEqual(exchanged.status, 200, K.shown(exchanged));
+  assert.strictEqual(exchanged.status, HttpStatus.OK, K.shown(exchanged));
   await expect(realm, "token exchange (RFC 8693)", who,
                { tokens: heldBefore + 1 });
 

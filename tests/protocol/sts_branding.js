@@ -46,6 +46,7 @@
 
 const assert = require("assert");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -112,7 +113,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -221,7 +222,8 @@ async function shells(prefix) {
   const out = [];
   for (const one of SHELLS) {
     const r = await send(base + prefix + one.path);
-    assert.strictEqual(r.status, 200, prefix + one.path + " answered " +
+    assert.strictEqual(r.status, HttpStatus.OK, prefix + one.path +
+                       " answered " +
                        r.status);
     out.push({ path: one.path, own: one.own, html: htmlTag(r.raw),
                links: links(r.raw) });
@@ -236,7 +238,7 @@ async function sectionA() {
   const view = await send(API + "/branding");
   check("its view is not customised and carries the old colours, under " +
         "its own realm and preview address", function () {
-    assert.strictEqual(view.status, 200, view.raw.slice(0, 300));
+    assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0, 300));
     assert.strictEqual(view.body.customised, false);
     assert.strictEqual(view.body.layout, "centered");
     assert.strictEqual(view.body.logo, null);
@@ -274,7 +276,7 @@ async function sectionA() {
   });
   const portal = await send(base + PREFIX + "/portal/portal.css");
   check("so does the portal's own stylesheet", function () {
-    assert.strictEqual(portal.status, 200);
+    assert.strictEqual(portal.status, HttpStatus.OK);
     assert.ok(/var\(--sts-accent,#12107c\)/.test(portal.raw),
               portal.raw.slice(0, 300));
   });
@@ -290,7 +292,8 @@ async function sectionB() {
   });
   check("pale text on the white card is refused with the contrast it has",
         function () {
-    assert.strictEqual(pale.status, 400, pale.raw.slice(0, 300));
+    assert.strictEqual(pale.status, HttpStatus.BAD_REQUEST, pale.raw.slice(0,
+      300));
     assert.ok(/contrast of 1\.16:1 against the card/.test(pale.raw) &&
               /WCAG 2\.2 AA asks at least 4\.5:1/.test(pale.raw),
               pale.raw.slice(0, 400));
@@ -303,12 +306,13 @@ async function sectionB() {
                               { "branding.accentColor": "red" });
   check("a colour that is not one is refused, naming the setting",
         function () {
-    assert.strictEqual(word.status, 400, word.raw.slice(0, 300));
+    assert.strictEqual(word.status, HttpStatus.BAD_REQUEST, word.raw.slice(0,
+      300));
     assert.ok(/branding\.accentColor/.test(word.raw), word.raw.slice(0, 300));
   });
   const unknown = await postJson(API + "/branding/nope", {});
   check("an unknown action names all three, logo among them", function () {
-    assert.strictEqual(unknown.status, 400);
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST);
     assert.deepStrictEqual(unknown.body.errors, ["Unknown action \"nope\". " +
       "The three are: save, logo, remove-logo."]);
   });
@@ -360,7 +364,7 @@ async function sectionC() {
   const loose = await send(base + PREFIX + "/web/theme.css");
   check("theme.css carries the colours and derived tones, and is cached for " +
         "good only under its own digest", function () {
-    assert.strictEqual(pinned.status, 200);
+    assert.strictEqual(pinned.status, HttpStatus.OK);
     assert.ok(/--sts-card:#111111/.test(pinned.raw) &&
               /--sts-text:#eeeeee/.test(pinned.raw) &&
               /--sts-accent:#8ab4f8/.test(pinned.raw) &&
@@ -385,7 +389,8 @@ async function sectionC() {
   });
   check("dark text below AA against the dark card is refused, naming " +
         "both settings", function () {
-    assert.strictEqual(darkPale.status, 400, darkPale.raw.slice(0, 400));
+    assert.strictEqual(darkPale.status, HttpStatus.BAD_REQUEST, darkPale.raw
+      .slice(0, 400));
     assert.ok(/branding\.darkTextColor/.test(darkPale.raw) &&
               /branding\.darkCardColor/.test(darkPale.raw),
               darkPale.raw.slice(0, 500));
@@ -423,31 +428,35 @@ async function sectionD() {
     return logo(png(64, 32), null);
   });
   check("a logo without alternative text is refused", function () {
-    assert.strictEqual(noAlt.status, 400, noAlt.raw.slice(0, 300));
+    assert.strictEqual(noAlt.status, HttpStatus.BAD_REQUEST, noAlt.raw.slice(0,
+      300));
   });
   const markup = await refusedWith("STS-AUTHN-0545", function () {
     return logo(Buffer.from("<html><script>x</script></html>"), "Acme");
   });
   check("bytes that are not an image are 415, whatever was declared",
         function () {
-    assert.strictEqual(markup.status, 415, markup.raw.slice(0, 300));
+    assert.strictEqual(markup.status, HttpStatus.UNSUPPORTED_MEDIA_TYPE, markup
+      .raw.slice(0, 300));
   });
   const huge = await refusedWith("STS-AUTHN-0546", function () {
     return logo(png(64, 32, 300000), "Acme");
   });
   check("a logo over the cap is 413", function () {
-    assert.strictEqual(huge.status, 413, huge.raw.slice(0, 300));
+    assert.strictEqual(huge.status, HttpStatus.CONTENT_TOO_LARGE, huge.raw
+      .slice(0, 300));
   });
   const tiny = await refusedWith("STS-AUTHN-0547", function () {
     return logo(png(8, 8), "Acme");
   });
   check("sides under 16 pixels are refused", function () {
-    assert.strictEqual(tiny.status, 400, tiny.raw.slice(0, 300));
+    assert.strictEqual(tiny.status, HttpStatus.BAD_REQUEST, tiny.raw.slice(0,
+      300));
   });
   const kept = await logo(png(64, 32), "Acme");
   check("a PNG with its text is kept, and the answer carries no bytes",
         function () {
-    assert.strictEqual(kept.status, 200, kept.raw.slice(0, 300));
+    assert.strictEqual(kept.status, HttpStatus.OK, kept.raw.slice(0, 300));
     assert.ok(!/"data"/.test(kept.raw), kept.raw.slice(0, 300));
   });
   const view = await send(API + "/branding");
@@ -462,7 +471,7 @@ async function sectionD() {
   const served = await send(base + view.body.logo.src);
   check("the logo is served as its own type, nosniff and sandboxed, with " +
         "an ETag", function () {
-    assert.strictEqual(served.status, 200);
+    assert.strictEqual(served.status, HttpStatus.OK);
     assert.strictEqual(served.headers.get("content-type"), "image/png");
     assert.strictEqual(served.headers.get("x-content-type-options"),
                        "nosniff");
@@ -474,7 +483,7 @@ async function sectionD() {
   const again = await send(base + view.body.logo.src, {
     headers: { "If-None-Match": served.headers.get("etag") } });
   check("and answers 304 to its own ETag", function () {
-    assert.strictEqual(again.status, 304);
+    assert.strictEqual(again.status, HttpStatus.NOT_MODIFIED);
   });
   const portal = await send(base + PREFIX + "/portal");
   check("the shell carries the logo's address and its text", function () {
@@ -486,14 +495,14 @@ async function sectionD() {
     return postJson(API + "/branding/save", { "branding.logoAlt": "" });
   });
   check("the text cannot be emptied while the logo is held", function () {
-    assert.strictEqual(emptied.status, 400);
+    assert.strictEqual(emptied.status, HttpStatus.BAD_REQUEST);
   });
   const plain = await refusedWith("STS-AUTHN-0551", function () {
     return postJson(API + "/branding/save",
                     { "branding.logoLinkUrl": "http://acme.example" });
   });
   check("a link that is not https is refused", function () {
-    assert.strictEqual(plain.status, 400);
+    assert.strictEqual(plain.status, HttpStatus.BAD_REQUEST);
   });
   await ok(API + "/branding/save",
            { "branding.logoLinkUrl": "https://acme.example/" },
@@ -510,17 +519,18 @@ async function sectionD() {
   });
   check("removed, a realm with no logo answers 404", function () {
     assert.ok(removed.removed !== false, JSON.stringify(removed));
-    assert.strictEqual(gone.status, 404);
+    assert.strictEqual(gone.status, HttpStatus.NOT_FOUND);
   });
   const twice = await postJson(API + "/branding/remove-logo", {});
   check("a second removal has nothing to remove", function () {
-    assert.ok(twice.status === 200 && twice.body &&
+    assert.ok(twice.status === HttpStatus.OK && twice.body &&
               twice.body.removed === false, twice.raw.slice(0, 300));
   });
   const emptiedNow = await postJson(API + "/branding/save",
                                     { "branding.logoAlt": "" });
   check("with no logo, its text may be emptied", function () {
-    assert.ok(emptiedNow.status === 200 && emptiedNow.body.ok === true,
+    assert.ok(emptiedNow.status === HttpStatus.OK && emptiedNow.body
+      .ok === true,
               emptiedNow.raw.slice(0, 300));
   });
   const audit = await send(API + "/audit?per=500");
@@ -548,13 +558,13 @@ async function sectionE() {
     return send(base + PREFIX + "/web/branding/preview?accent=url(x)");
   });
   check("a preview of a colour that is not one is refused", function () {
-    assert.strictEqual(bad.status, 400);
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST);
   });
   const drawn = await send(base + PREFIX + "/web/branding/preview?accent=" +
                            "%238ab4f8&layout=banner");
   check("otherwise it is drawn with its layout and its preview stylesheet",
         function () {
-    assert.strictEqual(drawn.status, 200);
+    assert.strictEqual(drawn.status, HttpStatus.OK);
     assert.ok(/data-sts-layout="banner"/.test(drawn.raw), htmlTag(drawn.raw));
     assert.ok(/theme\.css\?preview=1&amp;accent=%238ab4f8&amp;layout=banner/
       .test(drawn.raw), drawn.raw.slice(0, 600));

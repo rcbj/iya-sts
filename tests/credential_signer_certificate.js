@@ -56,6 +56,7 @@ const kit = require('./wallet_kit');
 const log = require('bunyan').createLogger({
   name: 'credential_signer_certificate',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function childMain() {
   /* eslint-disable no-console */
@@ -130,7 +131,7 @@ function childMain() {
     async function presentToBarDoor(credential, holder) {
       const begun = await w.verificationStart('by=reference&format=' +
                                               encodeURIComponent('dc+sd-jwt'));
-      if (begun.status !== 302) {
+      if (begun.status !== HttpStatus.FOUND) {
         return { status: begun.status, text: JSON.stringify(begun.json) };
       }
       const url = new URL(begun.headers.location);
@@ -433,8 +434,9 @@ function childMain() {
       const oldAnswer = await presentToBarDoor(old.credential, oldHolder);
       const newAnswer = await presentToBarDoor(pinned.credential, holder);
       const firstAnswer = await presentToBarDoor(sd.credential, holder);
-      note(oldAnswer.status === 200 && newAnswer.status === 200 &&
-           firstAnswer.status === 200,
+      note(oldAnswer.status === HttpStatus.OK && newAnswer
+        .status === HttpStatus.OK &&
+           firstAnswer.status === HttpStatus.OK,
            'E2. this realm\'s Verifier accepts a credential signed by the ' +
            'general key, one by the credential signer, and one issued ' +
            'under the certificate that was replaced',
@@ -504,7 +506,8 @@ function childMain() {
            ' ' + (reissuedLeaf && reissuedLeaf.serialNumber));
       const oldRefused = await presentToBarDoor(pinned.credential, holder);
       const newAccepted = await presentToBarDoor(reissued.credential, holder);
-      note(oldRefused.status !== 200 && newAccepted.status === 200,
+      note(oldRefused.status !== HttpStatus.OK && newAccepted
+        .status === HttpStatus.OK,
            'F2b. a credential the compromised key signed is refused by ' +
            'this realm\'s Verifier; one the new key signed is accepted',
            oldRefused.status + ' ' + newAccepted.status);
@@ -531,7 +534,7 @@ function childMain() {
            spkiOf(supersededLeaf.publicKey) === spkiB &&
            supersededHeader.kid === reissuedHeader.kid &&
            !revocation.isRevoked('', 'jose', supersededLeaf.serialNumber) &&
-           stillGood.status === 200,
+           stillGood.status === HttpStatus.OK,
            'F3b. revoked superseded, the SAME key gets a new certificate, ' +
            'and what it signed before still verifies',
            (liveB && liveB.serialHex) + ' -> ' +
@@ -548,7 +551,7 @@ function childMain() {
         ? headerOf(afterHold.credential) : {};
       const heldRefused = await presentToBarDoor(reissued.credential, holder);
       note(holdHeader.kid && holdHeader.kid !== reissuedHeader.kid &&
-           heldRefused.status !== 200,
+           heldRefused.status !== HttpStatus.OK,
            'F3c. put on hold, the key signs no more — a new one does — and ' +
            'what it signed is refused while the hold stands',
            holdHeader.kid + ' ' + heldRefused.status);
@@ -560,7 +563,7 @@ function childMain() {
       const releaseHeader = nextAfterRelease.credential
         ? headerOf(nextAfterRelease.credential) : {};
       note(released && released.ok !== false &&
-           afterRelease.status === 200 &&
+           afterRelease.status === HttpStatus.OK &&
            releaseHeader.kid === holdHeader.kid,
            'F3d. the hold released, what the held key signed verifies ' +
            'again, and the newer key goes on signing',

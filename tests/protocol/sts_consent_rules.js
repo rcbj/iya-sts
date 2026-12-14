@@ -41,6 +41,7 @@ const authnSignin = require("./authn_signin");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -135,7 +136,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -146,7 +147,8 @@ async function ok(url, payload, what) {
 async function refused(url, payload, what) {
   log.debug("Entering refused().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 400 && r.body && r.body.ok === false,
+  assert.ok(r.status === HttpStatus.BAD_REQUEST && r.body && r.body
+    .ok === false,
     "POST " + url + " should have refused " + what + "; it answered " +
     r.status + " " + String(r.raw).slice(0, 400));
   assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), "no code is sent: " + r.raw);
@@ -263,7 +265,7 @@ async function authorize(b, client, state, who) {
            code_challenge: nodeCrypto.createHash("sha256")
              .update("v".repeat(43)).digest("base64url"),
            code_challenge_method: "S256" }));
-  if ((r.status === 302 || r.status === 303) &&
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
       /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location) && who) {
     const signed = await signIn(b, r.location, who);
     r = await b.go("GET", signed.location);
@@ -276,7 +278,7 @@ async function allow(b, r) {
   log.debug("Entering allow().");
   const answered = await authnSignin.consentWithJar(absolute(r.location),
     "allow", b.jar, { headers: { "User-Agent": AGENT } });
-  if (answered.status !== 303) {
+  if (answered.status !== HttpStatus.SEE_OTHER) {
     log.debug("Leaving allow(). Not answered: " + answered.status);
     return { status: answered.status, location: "", text: answered.text };
   }
@@ -411,7 +413,8 @@ async function claimByOwner() {
   check("2b. another person's session is refused, and is shown nothing",
         function () {
     assert.ok(!byBob.view, byBob.status + " " + byBob.text.slice(0, 200));
-    assert.strictEqual(byBob.status, 400, byBob.text.slice(0, 200));
+    assert.strictEqual(byBob.status, HttpStatus.BAD_REQUEST, byBob.text.slice(0,
+      200));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(byBob.text), byBob.text);
   });
   const own = await authnSignin.consentPage(where, {
@@ -431,9 +434,9 @@ async function claimByOwner() {
     cookie: bob.header(), headers: { "User-Agent": AGENT } });
   check("2e. once claimed, another session of the same person is refused, " +
         "and so is the other person", function () {
-    assert.ok(!byAlice2.view && byAlice2.status === 400,
+    assert.ok(!byAlice2.view && byAlice2.status === HttpStatus.BAD_REQUEST,
               byAlice2.status + " " + byAlice2.text.slice(0, 200));
-    assert.ok(!byBobAgain.view && byBobAgain.status === 400,
+    assert.ok(!byBobAgain.view && byBobAgain.status === HttpStatus.BAD_REQUEST,
               byBobAgain.status + " " + byBobAgain.text.slice(0, 200));
   });
   const n = await codesSettle(api, "STS-AUTHN-0552", before + 3);

@@ -173,6 +173,7 @@ import ScriptIntegrity = require('../common/script_integrity');
 // already loads; the console's, the portal's and reports' links, and the
 // chooser's sign-in service, are addressed where they are answered.
 import listenerMap = require('../common/listener_map');
+import HttpStatus = require('../common/http_status');
 
 // One response's script set (`ShellDocument.scripts()`).
 type ShellScripts = ReturnType<typeof ShellDocument.scripts>;
@@ -560,7 +561,7 @@ class Home {
         // passes on an endpoint answering for itself — and it is the more
         // useful answer anyway.
         errorCodes.mark(res, 'STS-CORE-0038');
-        res.status(404).type('text/plain')
+        res.status(HttpStatus.NOT_FOUND).type('text/plain')
           .send('The logo could not be read from disk at startup. The ' +
                 'service log says why; nothing else about this service is ' +
                 'affected.\n');

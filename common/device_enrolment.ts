@@ -101,6 +101,7 @@ import passkeyPolicy = require('./passkey_policy');
 // writes the row every other door does. A library over `audit` and the
 // verifier; `credentials` requires it too, so this adds no edge.
 import webauthnCeremonies = require('../authn/webauthn_ceremonies');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -240,7 +241,8 @@ class DeviceEnrolment {
     const { log, errorCodes } = this.deps;
     log.debug("Entering DeviceEnrolment.refuse(). " + code);
     log.debug("Leaving DeviceEnrolment.refuse().");
-    return errorCodes.mark({ ok: false, status: status || 400, error: why,
+    return errorCodes.mark({ ok: false, status: status ||
+                           HttpStatus.BAD_REQUEST, error: why,
                              errors: [why] }, code);
   }
 
@@ -395,7 +397,8 @@ class DeviceEnrolment {
         ? this.refuse('STS-DEVICE-0016', 'That challenge has already been ' +
                       'answered.')
         : this.refuse('STS-DEVICE-0028', 'The challenge could not be ' +
-                      'proved unanswered just now. Try again.', 503);
+                      'proved unanswered just now. Try again.',
+                        HttpStatus.SERVICE_UNAVAILABLE);
     }
     log.debug("Leaving DeviceEnrolment.spendKeyChallenge().");
     return checked;

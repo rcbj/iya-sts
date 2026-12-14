@@ -45,6 +45,7 @@ const path = require('path');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'xacml_pep',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const PEP_DIR = path.join(ROOT, 'xacml-pep');
@@ -453,7 +454,8 @@ async function run(t) {
                                                        decisions: 99 });
     const viaRegister = registry.register({ name: 'pep-1',
       identity: identity.dn, authenticated: true, hostname: bad });
-    t.check(!viaHeartbeat.ok && viaHeartbeat.status === 400 &&
+    t.check(!viaHeartbeat.ok && viaHeartbeat
+      .status === HttpStatus.BAD_REQUEST &&
             errorCodes.codeOf(viaHeartbeat) === 'STS-XACML-0261' &&
             !viaRegister.ok &&
             errorCodes.codeOf(viaRegister) === 'STS-XACML-0261',
@@ -489,12 +491,12 @@ async function run(t) {
   // EVERY REFUSAL CARRIES THE STATUS IT IS ANSWERED WITH (#1830): register
   // and heartbeat answer the registry's status, so each is asserted here,
   // where each refusal can be reached.
-  t.check(orphan.status === 404 &&
+  t.check(orphan.status === HttpStatus.NOT_FOUND &&
           errorCodes.codeOf(orphan) === 'STS-XACML-0021',
           'a heartbeat from a PEP never registered is 404 (STS-XACML-0021)',
           JSON.stringify(orphan));
   const nameless = registry.register({ name: '   ', authenticated: false });
-  t.check(!nameless.ok && nameless.status === 400 &&
+  t.check(!nameless.ok && nameless.status === HttpStatus.BAD_REQUEST &&
           errorCodes.codeOf(nameless) === 'STS-XACML-0019',
           'a registration with no usable name is 400 (STS-XACML-0019)',
           JSON.stringify(nameless));
@@ -502,9 +504,11 @@ async function run(t) {
   const noDirRegister = registry.register({ name: 'pep-2' });
   const noDirHeartbeat = registry.heartbeat('pep-1', { decisions: 1 });
   registry.setDirectory(directory);
-  t.check(!noDirRegister.ok && noDirRegister.status === 503 &&
+  t.check(!noDirRegister.ok && noDirRegister
+    .status === HttpStatus.SERVICE_UNAVAILABLE &&
           errorCodes.codeOf(noDirRegister) === 'STS-XACML-0026' &&
-          !noDirHeartbeat.ok && noDirHeartbeat.status === 503 &&
+          !noDirHeartbeat.ok && noDirHeartbeat
+            .status === HttpStatus.SERVICE_UNAVAILABLE &&
           errorCodes.codeOf(noDirHeartbeat) === 'STS-XACML-0026',
           'with no directory, register and heartbeat are 503 ' +
           '(STS-XACML-0026): the fault is this service\'s, not the PEP\'s',
@@ -526,9 +530,11 @@ async function run(t) {
                                                       version: 'full' });
   const fullCounters = registry.heartbeat('pep-1', { decisions: 2 });
   registry.setDirectory(directory);
-  t.check(!fullRegister.ok && fullRegister.status === 507 &&
+  t.check(!fullRegister.ok &&
+          fullRegister.status === HttpStatus.INSUFFICIENT_STORAGE &&
           errorCodes.codeOf(fullRegister) === 'STS-XACML-0027' &&
-          !fullHeartbeat.ok && fullHeartbeat.status === 507 &&
+          !fullHeartbeat.ok &&
+          fullHeartbeat.status === HttpStatus.INSUFFICIENT_STORAGE &&
           errorCodes.codeOf(fullHeartbeat) === 'STS-XACML-0027',
           'when the directory refuses the write (ou=peps full), register ' +
           'and a heartbeat that changes something durable are 507 ' +

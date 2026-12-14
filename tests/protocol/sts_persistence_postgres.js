@@ -124,6 +124,7 @@ const { spawn } = require("child_process");
 const common = require("./jwt_vc_json_common.js");
 const names = require("./random_username.js");
 const { declineToRun } = require("./expectation.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 var appconfigProblem = "";
@@ -529,7 +530,7 @@ async function startMock(root, databaseUrl, label, extraEnv) {
     }
     try {
       const probe = await common.httpJson(base + "/admin-api/status");
-      if (probe.status === 200) {
+      if (probe.status === HttpStatus.OK) {
         log.info("[mock] " + label + " is listening on " + base + ".");
         log.debug("Leaving startMock().");
         return { base: base, child: child, output: output };
@@ -650,7 +651,7 @@ function pause(ms) {
 async function get(instance, path) {
   log.debug("Entering get(). path=" + path);
   const reply = await common.httpJson(instance.base + path);
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "GET " + path + " should answer 200; it answered " + reply.status + " " +
     String(reply.raw).slice(0, 200));
   log.debug("Leaving get().");
@@ -664,7 +665,8 @@ async function post(instance, path, body) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body || {})
   });
-  assert.ok(reply.status === 200 && reply.body && reply.body.ok !== false,
+  assert.ok(reply.status === HttpStatus.OK && reply.body && reply.body
+    .ok !== false,
     "POST " + path + " " + JSON.stringify(body) + " should succeed; it " +
     "answered " + reply.status + " " +
     JSON.stringify((reply.body && reply.body.errors) || reply.body)
@@ -1096,7 +1098,7 @@ async function mintSomething(instance, made) {
     body: "grant_type=password&username=" + encodeURIComponent(made.person) +
           "&password=x&client_id=pgtest-client&scope=openid"
   });
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "the token endpoint should mint a token; it answered " + reply.status);
   const jwks = await get(instance, "/oauth2/jwks");
   assert.ok(jwks.keys && jwks.keys.length,
@@ -1267,7 +1269,7 @@ async function nothingThatWasMintedComesBack(instance, held) {
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: "token=" + encodeURIComponent(held.accessToken)
   });
-  assert.strictEqual(introspected.status, 200,
+  assert.strictEqual(introspected.status, HttpStatus.OK,
     "introspection should answer 200 whatever it thinks of the token.");
   assert.strictEqual(introspected.body.active, false,
     "AND THE TOKEN MINTED BEFORE THE RESTART MUST BE DEAD. It was signed by " +
@@ -1588,7 +1590,7 @@ async function startMockExpectingFailure(root, databaseUrl, extraEnv) {
   const polling = setInterval(function () {
     common.httpJson("http://127.0.0.1:" + httpPort + "/admin-api/status")
       .then(function (reply) {
-        if (reply.status === 200) {
+        if (reply.status === HttpStatus.OK) {
           everAnswered = true;
         }
       })

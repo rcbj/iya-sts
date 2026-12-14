@@ -60,6 +60,7 @@ const crypto = require("crypto");
 const { usernameFor, runStamp } = require("./random_username.js");
 const consoleSignIn = require("./console_signin.js");
 const authnSignin = require("./authn_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -150,7 +151,8 @@ async function asWriter(writer, method, path, payload) {
   const before = await codeCount("STS-API-0138");
   const reply = await writer.api(method, path, payload);
   let now = before;
-  for (let i = 0; i < 10 && now <= before && reply.status === 403; i += 1) {
+  for (let i = 0; i < 10 && now <= before && reply
+    .status === HttpStatus.FORBIDDEN; i += 1) {
     now = await codeCount("STS-API-0138");
     if (now <= before) {
       await sleep(150);
@@ -164,7 +166,7 @@ function refusedToWrite(got, what) {
   log.debug("Entering refusedToWrite().");
   check("7. Admin Write is refused " + what + ", 403, recorded as " +
         "STS-API-0138", function () {
-    assert.strictEqual(got.reply.status, 403, "it answered " +
+    assert.strictEqual(got.reply.status, HttpStatus.FORBIDDEN, "it answered " +
       got.reply.status + " " + String(got.reply.text).slice(0, 300));
     assert.ok(/Security Administrator/.test(errorsOf(got.reply)),
               errorsOf(got.reply));
@@ -177,7 +179,8 @@ function letWrite(got, what) {
   log.debug("Entering letWrite().");
   check("7. Admin Write is let " + what + ": not a security change",
         function () {
-    assert.ok(got.reply.status !== 403 && got.reply.status !== 401,
+    assert.ok(got.reply.status !== HttpStatus.FORBIDDEN && got.reply
+      .status !== HttpStatus.UNAUTHORIZED,
       "it answered " + got.reply.status + " " +
       String(got.reply.text).slice(0, 300));
     assert.strictEqual(got.grew, 0);
@@ -222,7 +225,8 @@ async function claimConsole() {
     cookies.keep(answered);
   }
   let at = await hop(answered.location || authorize);
-  for (let i = 0; i < 5 && (at.status === 302 || at.status === 303) &&
+  for (let i = 0; i < 5 && (at.status === HttpStatus.FOUND || at
+    .status === HttpStatus.SEE_OTHER) &&
        !/\/admin\/callback\?/.test(at.headers.get("location") || ""); i++) {
     at = await hop(at.headers.get("location"));
   }
@@ -243,7 +247,8 @@ async function theKinds(writer) {
     "/admin-api/policies/save-password-policy",
     Object.assign({}, passwordFields, { profile: "strict",
                                         precedence: 10 }));
-  assert.strictEqual(harnessSave.status, 200, "precondition: a named " +
+  assert.strictEqual(harnessSave.status, HttpStatus.OK,
+                     "precondition: a named " +
     "password policy answered " + harnessSave.status + " " +
     harnessSave.text.slice(0, 300));
   const group = "sec-group-" + STAMP.toLowerCase();
@@ -331,7 +336,8 @@ async function testBody() {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id: REALM, domain: REALM + ".example.net",
                            name: "Security administrator " + STAMP }) });
-  assert.strictEqual(made.status, 200, "creating the realm answered " +
+  assert.strictEqual(made.status, HttpStatus.OK,
+                     "creating the realm answered " +
                      made.status + " " + (await made.text()).slice(0, 300));
   realmBase = base + "/realm/" + REALM;
 
@@ -348,7 +354,8 @@ async function testBody() {
     check("6. PRODUCT: a trust realm's console has no open window; a " +
           "person holding no role is handed neither read, write nor " +
           "security", function () {
-      assert.strictEqual(open.status, 200, "it answered " + open.status);
+      assert.strictEqual(open.status, HttpStatus.OK, "it answered " + open
+        .status);
       assert.ok(open.json.read === false && open.json.write === false &&
                 open.json.security === false &&
                 open.json.console.open === false, JSON.stringify(open.json));
@@ -356,7 +363,8 @@ async function testBody() {
   } else {
     check("6. a trust realm's open window hands a person holding no role " +
           "read and write, and not security", function () {
-      assert.strictEqual(open.status, 200, "it answered " + open.status);
+      assert.strictEqual(open.status, HttpStatus.OK, "it answered " + open
+        .status);
       assert.ok(open.json.read === true && open.json.write === true &&
                 open.json.security === false, JSON.stringify(open.json));
     });
@@ -383,20 +391,21 @@ async function testBody() {
                                            log.info.bind(log));
   const granted = await asHarness("POST", "/admin-api/rbac/grant",
                                   { username: OFFICER, role: "security" });
-  assert.strictEqual(granted.status, 200,
+  assert.strictEqual(granted.status, HttpStatus.OK,
     "precondition: granting the Security Administrator's role answered " +
     granted.status + " " + granted.text.slice(0, 300));
   const officer = await consoleSignIn.signInToTheConsole(realmBase, OFFICER,
                                                          log);
 
   const current = await writer.api("GET", "/admin-api/policies");
-  assert.strictEqual(current.status, 200, "precondition: GET " +
+  assert.strictEqual(current.status, HttpStatus.OK, "precondition: GET " +
     "/admin-api/policies answered " + current.status);
 
   const refused = await writer.api("POST", SAVE, {});
   check("1. Admin Write is refused a Directory → Policies save, 403, in " +
         "words naming the Security Administrator", function () {
-    assert.strictEqual(refused.status, 403, "it answered " + refused.status +
+    assert.strictEqual(refused.status, HttpStatus.FORBIDDEN, "it answered " +
+                       refused.status +
                        " " + String(refused.text).slice(0, 300));
     assert.ok(/Security Administrator/.test(errorsOf(refused)),
       "the refusal does not name the role: " + errorsOf(refused));
@@ -408,14 +417,15 @@ async function testBody() {
                                  { username: WRITER, role: "security" });
   check("2. Admin Write is refused granting itself the Security " +
         "Administrator's role", function () {
-    assert.strictEqual(grant.status, 403, "it answered " + grant.status +
+    assert.strictEqual(grant.status, HttpStatus.FORBIDDEN, "it answered " +
+                       grant.status +
                        " " + String(grant.text).slice(0, 300));
   });
 
   const me = await officer.api("GET", "/admin-api/me");
   check("3a. /admin-api/me says the Security Administrator holds security " +
         "and read, and not write", function () {
-    assert.strictEqual(me.status, 200, "it answered " + me.status);
+    assert.strictEqual(me.status, HttpStatus.OK, "it answered " + me.status);
     assert.ok(me.json.security === true && me.json.read === true &&
               me.json.write === false,
       "it said " + JSON.stringify({ security: me.json.security,
@@ -441,7 +451,8 @@ async function testBody() {
   const saved = await officer.api("POST", SAVE, {});
   check("3b. the Security Administrator's save is not refused on the " +
         "role's grounds", function () {
-    assert.ok(saved.status !== 401 && saved.status !== 403,
+    assert.ok(saved.status !== HttpStatus.UNAUTHORIZED && saved
+      .status !== HttpStatus.FORBIDDEN,
       "it answered " + saved.status + " " + String(saved.text).slice(0, 300));
   });
 
@@ -449,14 +460,16 @@ async function testBody() {
     { username: usernameFor("sec-nobody"), invent: "no" });
   check("4. the Security Administrator is refused an ordinary write: the " +
         "role implies read and not write", function () {
-    assert.strictEqual(created.status, 403, "it answered " + created.status +
+    assert.strictEqual(created.status, HttpStatus.FORBIDDEN, "it answered " +
+                       created.status +
                        " " + String(created.text).slice(0, 300));
   });
 
   const reset = await writer.api("POST", "/admin-api/users/reset-password",
                                  { user: OFFICER });
   check("5. Admin Write is refused acting on a holder's account", function () {
-    assert.strictEqual(reset.status, 403, "it answered " + reset.status +
+    assert.strictEqual(reset.status, HttpStatus.FORBIDDEN, "it answered " +
+                       reset.status +
                        " " + String(reset.text).slice(0, 300));
     assert.ok(/Security Administrator/.test(errorsOf(reset)),
       "the refusal does not name the role: " + errorsOf(reset));
@@ -467,7 +480,8 @@ async function testBody() {
   // TIDY: the role taken back, through the harness's token.
   const revoked = await asHarness("POST", "/admin-api/rbac/revoke",
                                   { username: OFFICER, role: "security" });
-  assert.strictEqual(revoked.status, 200, "revoking the role answered " +
+  assert.strictEqual(revoked.status, HttpStatus.OK,
+                     "revoking the role answered " +
                      revoked.status + " " + revoked.text.slice(0, 200));
 
   assert.ok(checks >= 6, "only " + checks + " checks ran: a section " +

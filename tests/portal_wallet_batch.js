@@ -41,6 +41,7 @@ const kit = require('./wallet_kit');
 
 const log = require('bunyan').createLogger({ name: 'portal_wallet_batch',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function childMain() {
   /* eslint-disable no-console */
@@ -131,7 +132,7 @@ function childMain() {
     const issued = (first.json && first.json.issued) || [];
     const one = issued[0] || {};
     const copies = one.copies || [];
-    note(first.status === 200 && first.json.batchSize === 4 &&
+    note(first.status === HttpStatus.OK && first.json.batchSize === 4 &&
          issued.length === 1 && copies.length === 4 &&
          one.status === 'valid' && one.removable === true &&
          one.counts && one.counts.valid === 4 &&
@@ -165,7 +166,8 @@ function childMain() {
               event: 'credential_accepted' } });
     const afterTold = await alice.page('/portal/wallet');
     const toldOne = ((afterTold.json && afterTold.json.issued) || [])[0] || {};
-    note(told.status === 204 && toldOne.walletEvent === 'credential_accepted' &&
+    note(told.status === HttpStatus.NO_CONTENT && toldOne
+      .walletEvent === 'credential_accepted' &&
          (toldOne.copies || []).length === 4 &&
          toldOne.copies.every(function (c) {
            return c.walletEvent === 'credential_accepted';
@@ -177,7 +179,8 @@ function childMain() {
     const drawn = await alice.draw('/portal/wallet');
     const html = String(drawn.html || '');
     const copyRows = html.match(/<tr data-credential="/g) || [];
-    note(drawn.status === 200 && /id="wallet-batch-note"/.test(html) &&
+    note(drawn.status === HttpStatus.OK &&
+         /id="wallet-batch-note"/.test(html) &&
          /given 4 copies/.test(html) &&
          (html.match(/<tr data-issuance="/g) || []).length === 1 &&
          copyRows.length === 4 && /<details><summary>4 copies<\/summary>/
@@ -199,7 +202,7 @@ function childMain() {
     await w.inRealm(function () {
       m.config.clearOverride('oid4vci.batchSize');
     });
-    note(single.status === 200 && single.json.batchSize === 1 &&
+    note(single.status === HttpStatus.OK && single.json.batchSize === 1 &&
          !/id="wallet-batch-note"/.test(String(single.html || '')) &&
          /id="wallet-issued"/.test(String(single.html || '')),
          '3b. at a batch size of one the page says nothing about batching',
@@ -212,7 +215,8 @@ function childMain() {
                                         { id: copies[0].id });
     const still = await alice.page('/portal/wallet');
     const stillOne = ((still.json && still.json.issued) || [])[0] || {};
-    note(stolenAll.status === 400 && stolenOne.status === 400 &&
+    note(stolenAll.status === HttpStatus.BAD_REQUEST && stolenOne
+      .status === HttpStatus.BAD_REQUEST &&
          stillOne.status === 'valid' && stillOne.counts &&
          stillOne.counts.valid === 4 &&
          audit.list().filter(function (r) {
@@ -251,7 +255,7 @@ function childMain() {
     const afterOne = await states();
     const viewOne = ((removedOne.json && removedOne.json.view &&
                       removedOne.json.view.issued) || [])[0] || {};
-    note(removedOne.status === 200 && removedOne.json.ok === true &&
+    note(removedOne.status === HttpStatus.OK && removedOne.json.ok === true &&
          removedOne.json.scope === 'copy' && removedOne.json.removed === 1 &&
          /other copies/.test(String(removedOne.json.message || '')),
          '5a. Remove on copy 2 answers that one copy was removed',
@@ -295,7 +299,8 @@ function childMain() {
     const act = rowsAfter.filter(function (r) {
       return r.detail && r.detail.scope === 'issuance';
     });
-    note(removedAll.status === 200 && removedAll.json.scope === 'issuance' &&
+    note(removedAll.status === HttpStatus.OK && removedAll.json
+      .scope === 'issuance' &&
          removedAll.json.removed === 3 &&
          /Every copy/.test(String(removedAll.json.message || '')) &&
          afterAll.every(function (s) {
@@ -311,7 +316,7 @@ function childMain() {
                           after: afterAll, view: viewAll.status }));
     const again = await alice.act('/portal/remove-wallet-credential',
                                   { id: one.id });
-    note(again.status === 200 && again.json.ok === true &&
+    note(again.status === HttpStatus.OK && again.json.ok === true &&
          again.json.removed === 0,
          '6b. removing it again is answered as done', brief(again));
 

@@ -50,6 +50,7 @@ const path = require("path");
 const nodeCrypto = require("crypto");
 const est = require("./est_client.js");
 const K = require("./oauth_wire_kit.js").kit("sts_paranoid_pki_own_ca");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const REPO = process.env.MOCK_STS_DIR || path.join(__dirname, "..", "..");
@@ -79,7 +80,7 @@ async function enrol(realm, who, profile, names) {
     url: E + "/" + profile + "/simpleenroll",
     headers: { "Content-Type": "application/pkcs10" },
     body: est.requestBody(Buffer.from(csr.der)), basic: [who, PW] });
-  assert.strictEqual(r.status, 200, profile + ": " + r.status + " " +
+  assert.strictEqual(r.status, HttpStatus.OK, profile + ": " + r.status + " " +
                      String(r.body).slice(0, 200));
   const pem = est.parseCertsOnly(est.base64Body(r.body)).certificates[0];
   const ca = await est.send({ method: "GET",
@@ -188,7 +189,7 @@ async function listener(cert) {
   out.server = https.createServer({ key: cert.key, cert: cert.chain },
     function (req, res) {
       out.asked += 1;
-      res.writeHead(200, { "Content-Type": "application/json" });
+      res.writeHead(HttpStatus.OK, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ resource: "https://api.own-ca.example",
                                authorization_servers: [K.base] }));
     });
@@ -323,7 +324,7 @@ async function test(realm) {
     check("B2. a server whose certificate the realm revoked is refused, " +
           "and asked nothing", function () {
       assert.strictEqual(dark.asked, 0, "asked " + dark.asked);
-      assert.ok(refused.status >= 400, K.shown(refused));
+      assert.ok(refused.status >= HttpStatus.BAD_REQUEST, K.shown(refused));
       assert.ok(!/STS-[A-Z]+-\d{4}/.test(refused.text));
     });
   } finally {

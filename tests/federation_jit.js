@@ -41,6 +41,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({
   name: 'federation_jit', level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -294,7 +295,7 @@ function childMain() {
 
     const first = await created(SAML2, ISS2, 'saml2-first', '2.0');
     const firstOld = person(SAML2 + '~saml2');
-    note(first.r.status === 200 && first.entry && !firstOld &&
+    note(first.r.status === HttpStatus.OK && first.entry && !firstOld &&
          linksOf(first.name).length === 1,
          '1a. SAML 2.0 creates ' + first.name,
          snippet(first.r) + ' links=' + linksOf(first.name).length);
@@ -302,7 +303,7 @@ function childMain() {
     const off = federation.update(SAML2, {
       field: 'fedAutocreateUsers', value: 'FALSE' });
     const absent = await created(SAML2, ISS2, 'saml2-second', '2.0');
-    note(off.ok && absent.r.status === 403 && absent.marked &&
+    note(off.ok && absent.r.status === HttpStatus.FORBIDDEN && absent.marked &&
          /not been provisioned/.test(absent.r.text) && !absent.entry,
          '1b. SAML 2.0 with fedAutocreateUsers off refuses STS-FED-0090 ' +
          'and creates nothing',
@@ -319,7 +320,8 @@ function childMain() {
     function storedUid(entry) {
       return entry ? String((entry.attributes.uid || [])[0] || '') : '';
     }
-    note(aliceA.r.status === 200 && aliceB.r.status === 200 &&
+    note(aliceA.r.status === HttpStatus.OK && aliceB.r
+      .status === HttpStatus.OK &&
          aliceA.entry && aliceB.entry && aliceA.name !== aliceB.name &&
          storedUid(aliceA.entry) === aliceA.name &&
          storedUid(aliceB.entry) === aliceB.name && !collapsed,
@@ -334,9 +336,9 @@ function childMain() {
       field: 'fedProvisionCap', value: String(count) });
     const capped = await created(SAML2, ISS2, 'saml2-capped', '2.0');
     const again = await created(SAML2, ISS2, 'saml2-first', '2.0');
-    note(capSet.ok && count > 0 && capped.r.status === 403 &&
+    note(capSet.ok && count > 0 && capped.r.status === HttpStatus.FORBIDDEN &&
          capped.marked && /not been provisioned/.test(capped.r.text) &&
-         !capped.entry && again.r.status === 200 && again.entry,
+         !capped.entry && again.r.status === HttpStatus.OK && again.entry,
          '3. fedProvisionCap refuses the next newcomer and the linked ' +
          'person still signs in',
          'count=' + count + ' ' + snippet(capped.r) + ' || ' +
@@ -413,14 +415,15 @@ function childMain() {
          (saml11.record && saml11.record.fedAllowUnsolicited) + ' ' +
          saml11.problems.join('; '));
     const unsolicited = await created(SAML11, ISS11, 'saml11-first', '1.1');
-    note(unsolicited.r.status === 200 && unsolicited.entry,
+    note(unsolicited.r.status === HttpStatus.OK && unsolicited.entry,
          '5a. an unsolicited SAML 1.1 response creates ' + unsolicited.name,
          snippet(unsolicited.r));
     federation.update(SAML11, {
       field: 'fedAutocreateUsers', value: 'FALSE' });
     const unsolicitedOff = await created(SAML11, ISS11, 'saml11-second',
                                          '1.1');
-    note(unsolicitedOff.r.status === 403 && unsolicitedOff.marked &&
+    note(unsolicitedOff.r.status === HttpStatus.FORBIDDEN && unsolicitedOff
+      .marked &&
          /not been provisioned/.test(unsolicitedOff.r.text) &&
          !unsolicitedOff.entry,
          '5b. SAML 1.1 with the switch off refuses STS-FED-0090',
@@ -429,13 +432,13 @@ function childMain() {
     const wsfed = makeRel(WSFED, 'wsfed',
                           xmlFields(ISSWS, { unsolicited: true }));
     const ws = await created(WSFED, ISSWS, 'wsfed-first', 'wsfed');
-    note(wsfed.made.ok && ws.r.status === 200 && ws.entry,
+    note(wsfed.made.ok && ws.r.status === HttpStatus.OK && ws.entry,
          '6a. WS-Federation creates ' + ws.name,
          snippet(ws.r) + ' ' + wsfed.problems.join('; '));
     federation.update(WSFED, {
       field: 'fedAutocreateUsers', value: 'FALSE' });
     const wsOff = await created(WSFED, ISSWS, 'wsfed-second', 'wsfed');
-    note(wsOff.r.status === 403 && wsOff.marked &&
+    note(wsOff.r.status === HttpStatus.FORBIDDEN && wsOff.marked &&
          /not been provisioned/.test(wsOff.r.text) && !wsOff.entry,
          '6b. WS-Federation with the switch off refuses STS-FED-0090',
          snippet(wsOff.r));
@@ -463,7 +466,7 @@ function childMain() {
       if (url.pathname === '/authorize') {
         const back = url.searchParams.get('redirect_uri') + '?code=jit-code' +
           '&state=' + encodeURIComponent(url.searchParams.get('state') || '');
-        res.writeHead(302, { Location: back });
+        res.writeHead(HttpStatus.FOUND, { Location: back });
         res.end();
         return;
       }
@@ -471,14 +474,14 @@ function childMain() {
         let dumped = '';
         req.on('data', function (c) { dumped += c; });
         req.on('end', function () {
-          res.writeHead(200, { 'content-type': 'application/json' });
+          res.writeHead(HttpStatus.OK, { 'content-type': 'application/json' });
           res.end(JSON.stringify({
             access_token: accessToken(oauthSubject), token_type: 'Bearer',
             dumped: dumped.length }));
         });
         return;
       }
-      res.writeHead(404);
+      res.writeHead(HttpStatus.NOT_FOUND);
       res.end();
     });
     await new Promise(function (r) { mock.listen(0, '127.0.0.1', r); });
@@ -498,7 +501,8 @@ function childMain() {
       let r = await request('GET', '/federation/login/' + OAUTH);
       for (let hop = 0; hop < 8; hop += 1) {
         const at = r.headers && r.headers.location;
-        if (r.status >= 300 && r.status < 400 && at) {
+        if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST && at) {
           r = await request('GET', at);
           continue;
         }
@@ -509,14 +513,15 @@ function childMain() {
                marked: saw(from, 'STS-FED-0090') };
     }
     const oauthIn = await oauthSignIn('oauth-first');
-    note(oauth.made.ok && oauth.enabled.ok && oauthIn.r.status === 200 &&
+    note(oauth.made.ok && oauth.enabled.ok && oauthIn.r
+      .status === HttpStatus.OK &&
          oauthIn.entry,
          '7a. plain OAuth 2.0 creates ' + oauthIn.name,
          snippet(oauthIn.r) + ' ' + oauth.problems.join('; '));
     federation.update(OAUTH, {
       field: 'fedAutocreateUsers', value: 'FALSE' });
     const oauthOff = await oauthSignIn('oauth-second');
-    note(oauthOff.r.status === 403 && oauthOff.marked &&
+    note(oauthOff.r.status === HttpStatus.FORBIDDEN && oauthOff.marked &&
          /not been provisioned/.test(oauthOff.r.text) && !oauthOff.entry,
          '7b. OAuth 2.0 with the switch off refuses STS-FED-0090',
          snippet(oauthOff.r));

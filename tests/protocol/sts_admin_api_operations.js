@@ -127,6 +127,7 @@ const names = require("./random_username.js");
 const ownPassword = require("./own_password");
 const facts = require("./service_facts.js");
 const registry = require("./sts_applications.js");
+const HttpStatus = require('../../common/http_status');
 // The redirect URI the token-minting client registers: tokens come from the
 // authorization code flow (a product-mode service has no password grant).
 const MINT_REDIRECT_URI = "https://admin-api-operations.example.test/cb";
@@ -299,7 +300,7 @@ function record(method, path, root, accepted) {
 async function get(path, root) {
   log.debug("Entering get(). path=" + path);
   const r = await common.httpJson((root ? rootApi : api) + path);
-  record("GET", path, root, r.status === 200);
+  record("GET", path, root, r.status === HttpStatus.OK);
   log.debug("Leaving get(). status=" + r.status);
   return r;
 }
@@ -315,7 +316,7 @@ async function post(path, body, root) {
   // nothing for a read to confirm, and requiring one would push this file into
   // reading a resource after every probe it makes.
   record("POST", path, root,
-         r.status === 200 && !!r.body && r.body.ok !== false);
+         r.status === HttpStatus.OK && !!r.body && r.body.ok !== false);
   log.debug("Leaving post(). status=" + r.status);
   return r;
 }
@@ -326,7 +327,7 @@ async function post(path, body, root) {
 async function ok(path, body, what, root) {
   log.debug("Entering ok(). path=" + path);
   const r = await post(path, body, root);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + path + " should have " + what + "; it answered " + r.status +
     " " + JSON.stringify((r.body && r.body.errors) || r.body).slice(0, 400));
   log.debug("Leaving ok().");
@@ -341,7 +342,7 @@ async function refused(path, body, expect, what, root) {
   log.debug("Entering refused(). path=" + path);
   const r = await post(path, body, root);
   const errors = ((r.body && r.body.errors) || []).join(" | ");
-  assert.strictEqual(r.status, 400,
+  assert.strictEqual(r.status, HttpStatus.BAD_REQUEST,
     "POST " + path + " should refuse " + what + " with 400; it answered " +
     r.status + " " + JSON.stringify(r.body).slice(0, 300));
   assert.ok(expect.test(errors),
@@ -376,7 +377,7 @@ async function theServiceIsThere() {
     log.debug("Leaving theServiceIsThere(). Nothing listening.");
     return false;
   }
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "GET " + rootApi + "/status answered " + reply.status + ". A service is " +
     "listening at " + base + " and has no management API on it, which is " +
     "almost always the parent project's `sts` submodule pinned at a commit " +
@@ -401,7 +402,8 @@ async function theRealmRegistryWorks() {
   log.debug("Entering theRealmRegistryWorks().");
   log.info("=== The realm registry (create, update, set, unset) ===");
   const before = await get("/realms", true);
-  assert.strictEqual(before.status, 200, "GET /admin-api/realms should " +
+  assert.strictEqual(before.status, HttpStatus.OK,
+                     "GET /admin-api/realms should " +
                                          "answer 200.");
   assert.strictEqual(before.body.current, "default",
     "called at the root, the realm registry should say the call arrived in " +
@@ -477,7 +479,7 @@ async function theRealmRegistryWorks() {
   // carrying it is the registry's account of itself, which is the thing the
   // defect above was consistent with.
   const config = await get("/config");
-  assert.strictEqual(config.status, 200,
+  assert.strictEqual(config.status, HttpStatus.OK,
     "GET " + api + "/config should answer 200 inside the new realm.");
   assert.strictEqual(config.body.realm, REALM,
     "the configuration read under /realm/" + REALM + " should say it is that " +
@@ -637,7 +639,7 @@ async function theRefusalSentencesAreHonest(doc) {
     const body = Object.assign({ }, probes[resource] || {});
     const reply = await post("/" + resource + "/__no_such_action__", body);
     const errors = ((reply.body && reply.body.errors) || []).join(" ");
-    assert.strictEqual(reply.status, 400,
+    assert.strictEqual(reply.status, HttpStatus.BAD_REQUEST,
       "POST /" + resource + "/__no_such_action__ should be refused 400; it " +
       "answered " + reply.status + " " +
       JSON.stringify(reply.body).slice(0, 200));
@@ -884,7 +886,8 @@ async function everyDocumentedExampleIsAccepted(doc) {
     // 202 IS ACCEPTED TOO (2026-09-22): an operation that QUEUES a run on
     // the scheduler (`/scheduler/run`, #49) answers 202 with the run's id,
     // which is RFC 9110's "accepted for processing" and not a refusal.
-    if ((reply.status === 200 || reply.status === 202) && reply.body &&
+    if ((reply.status === HttpStatus.OK || reply
+      .status === HttpStatus.ACCEPTED) && reply.body &&
         reply.body.ok !== false) {
       accepted++;
       await theResourceReadsBack(row.path, row.operationId);
@@ -903,8 +906,9 @@ async function everyDocumentedExampleIsAccepted(doc) {
     // token with 409, and say so in their own `responses`; the example's
     // serial is invented, so that is what a replay meets. What is held to
     // is the same: a documented status, and `errors` saying why.
-    const documentedRefusal = reply.status === 400 ||
-      (reply.status >= 400 && reply.status < 500 &&
+    const documentedRefusal = reply.status === HttpStatus.BAD_REQUEST ||
+      (reply.status >= HttpStatus.BAD_REQUEST && reply
+        .status < HttpStatus.INTERNAL_SERVER_ERROR &&
        row.documented.indexOf(String(reply.status)) >= 0);
     assert.ok(documentedRefusal && errors.length,
       "POST " + row.path + ", sent the document's own example, answered " +
@@ -955,7 +959,7 @@ async function theResourceReadsBack(path, operationId) {
   log.debug("Entering theResourceReadsBack(). path=" + path);
   const resource = path.split("/").slice(0, -1).join("/");
   const reply = await get(resource);
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     operationId + " accepted the document's own example, and GET " + api +
     resource + " — the read operation on the resource it just wrote — then " +
     "answered " + reply.status + " " + String(reply.raw).slice(0, 200) +
@@ -1009,7 +1013,7 @@ function getTrusting(path, anchorPem) {
           log.debug("Caught in getTrusting(): " + ((e && e.message) || e));
           // A non-JSON answer is reported by the caller's assertion.
         }
-        record("GET", path, false, res.statusCode === 200);
+        record("GET", path, false, res.statusCode === HttpStatus.OK);
         log.debug("Leaving getTrusting(). status=" + res.statusCode);
         resolve({ status: res.statusCode, body: body, raw: raw });
       });
@@ -1027,7 +1031,7 @@ async function theRootIsReplacedLast(doc) {
     operation.requestBody.content["application/json"].schema;
   const example = (schema && schema.examples && schema.examples[0]) || {};
   const replaced = await post("/pki/build-root", example);
-  assert.ok(replaced.status === 200 && replaced.body &&
+  assert.ok(replaced.status === HttpStatus.OK && replaced.body &&
             replaced.body.ok !== false,
     "POST /pki/build-root with the document's own example should replace " +
     "the Root; it answered " + replaced.status + " " +
@@ -1036,7 +1040,7 @@ async function theRootIsReplacedLast(doc) {
                                              "trust.js"));
   const anchor = await trust.fetchCertificate(base);
   const reply = await getTrusting("/pki", anchor);
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "GET /pki after the Root was replaced answered " + reply.status + " " +
     String(reply.raw).slice(0, 200));
   assert.strictEqual(typeof reply.body, "object",
@@ -1069,7 +1073,7 @@ async function aKeysCertificateChain() {
   let chosen = null;
   for (const root of [false, true]) {
     const index = await get("/keys/history", root);
-    assert.strictEqual(index.status, 200,
+    assert.strictEqual(index.status, HttpStatus.OK,
       "GET /keys/history answered " + index.status + " " +
       String(index.raw).slice(0, 200));
     const unit = ((index.body && index.body.units) || []).filter(function (u) {
@@ -1091,7 +1095,7 @@ async function aKeysCertificateChain() {
   if (!chosen) {
     const refused = await get("/keys/history/certificate?unit=" +
                               "jose%3ARS256&kid=none");
-    assert.strictEqual(refused.status, 404,
+    assert.strictEqual(refused.status, HttpStatus.NOT_FOUND,
       "GET /keys/history/certificate for a key with no certificate should " +
       "answer 404; it answered " + refused.status + " " +
       String(refused.raw).slice(0, 200));
@@ -1103,7 +1107,7 @@ async function aKeysCertificateChain() {
   const reply = await get("/keys/history/certificate?unit=" +
                           encodeURIComponent(chosen.unit) + "&kid=" +
                           encodeURIComponent(chosen.kid), chosen.root);
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "GET /keys/history/certificate for " + chosen.unit + " " + chosen.kid +
     " should answer 200; it answered " + reply.status + " " +
     String(reply.raw).slice(0, 200));
@@ -1151,7 +1155,7 @@ async function everyReadAnswersAboutThisRealm(doc) {
     // parse. format=json is the object; this walk drives the default.
     if (path === "/passkey-report/export") {
       const exported = await get(path);
-      assert.strictEqual(exported.status, 200,
+      assert.strictEqual(exported.status, HttpStatus.OK,
         "GET " + api + path + " should answer 200; it answered " +
         exported.status + " " + String(exported.raw).slice(0, 200));
       assert.ok(String(exported.raw).indexOf(
@@ -1164,7 +1168,7 @@ async function everyReadAnswersAboutThisRealm(doc) {
     // username nor credentialId the documented refusal is a JSON 400.
     if (path === "/passkey-report/evidence") {
       const missing = await get(path);
-      assert.strictEqual(missing.status, 400,
+      assert.strictEqual(missing.status, HttpStatus.BAD_REQUEST,
         "GET " + api + path + " without a passkey should answer 400; it " +
         "answered " + missing.status + " " +
         String(missing.raw).slice(0, 200));
@@ -1181,7 +1185,7 @@ async function everyReadAnswersAboutThisRealm(doc) {
     if (path === "/oid4vci/notifications") {
       const unknown = await get(path + "?id=" +
                                 encodeURIComponent("no-such-notification"));
-      assert.strictEqual(unknown.status, 404,
+      assert.strictEqual(unknown.status, HttpStatus.NOT_FOUND,
         "GET " + api + path + " for an id this issuer did not issue should " +
         "answer 404; it answered " + unknown.status + " " +
         String(unknown.raw).slice(0, 200));
@@ -1195,7 +1199,7 @@ async function everyReadAnswersAboutThisRealm(doc) {
     // documented refusal is a JSON 400 ("Name the person in `user`").
     if (path === "/users/certificates") {
       const nobody = await get(path);
-      assert.strictEqual(nobody.status, 400,
+      assert.strictEqual(nobody.status, HttpStatus.BAD_REQUEST,
         "GET " + api + path + " without a person should answer 400; it " +
         "answered " + nobody.status + " " + String(nobody.raw).slice(0, 200));
       assert.strictEqual(typeof nobody.body, "object",
@@ -1204,7 +1208,7 @@ async function everyReadAnswersAboutThisRealm(doc) {
       continue;
     }
     const reply = await get(path);
-    assert.strictEqual(reply.status, 200,
+    assert.strictEqual(reply.status, HttpStatus.OK,
       "GET " + api + path + " should answer 200; it answered " + reply.status +
       " " + String(reply.raw).slice(0, 200));
     assert.strictEqual(typeof reply.body, "object",
@@ -1250,7 +1254,8 @@ async function theApplicationsRegistryRoundTrips() {
   log.info("=== Applications: create, set, add, remove, revoke-registration, " +
            "refresh-metadata, forget ===");
   const form = await get("/applications/new");
-  assert.strictEqual(form.status, 200, "GET /applications/new should answer " +
+  assert.strictEqual(form.status, HttpStatus.OK,
+                     "GET /applications/new should answer " +
                                        "200.");
   const kinds = (form.body.kinds || []).map(function (k) {
     return typeof k === "string" ? k : k.kind;
@@ -1448,7 +1453,7 @@ async function theApplicationsRegistryRoundTrips() {
     for (const row of scopedRows) {
       const r = await post("/applications/set",
         { application: probeId, attribute: row.name, value: PROBE_VALUE });
-      if (r.status === 200 && r.body && r.body.ok !== false) {
+      if (r.status === HttpStatus.OK && r.body && r.body.ok !== false) {
         scoped = row;
         break;
       }
@@ -1670,12 +1675,12 @@ async function theObservedReturnAddressesAreDecided() {
       fields: { samlEntityId: [rpId], samlAssertionConsumerService: [TWO] } },
       "registered the relying party with one assertion consumer");
     const registered = await sight(TWO);
-    assert.ok(registered.status < 400,
+    assert.ok(registered.status < HttpStatus.BAD_REQUEST,
       "the REGISTERED shire should be accepted in product mode (a redirect " +
       "to the sign-in screen); it answered " + registered.status + " " +
       registered.text.slice(0, 200));
     const refusedShire = await sight(ONE);
-    assert.strictEqual(refusedShire.status, 400,
+    assert.strictEqual(refusedShire.status, HttpStatus.BAD_REQUEST,
       "a product-mode service must refuse a shire nobody registered; it " +
       "answered " + refusedShire.status);
     await refused("/applications/confirm-address",
@@ -1706,7 +1711,7 @@ async function theObservedReturnAddressesAreDecided() {
     "registered the relying party with no assertion consumer");
   for (const shire of [ONE, TWO]) {
     const seen = await sight(shire);
-    assert.ok(seen.status < 400,
+    assert.ok(seen.status < HttpStatus.BAD_REQUEST,
       "POST " + sso + " naming shire " + shire + " should be accepted in " +
       "development (a redirect to the sign-in screen); it " +
       "answered " + seen.status + " " +
@@ -1751,10 +1756,11 @@ async function theObservedReturnAddressesAreDecided() {
     await until("a product-mode worker refusing an address never on the entry",
                 async function () {
       const probe = await sight(NEVER);
-      return { done: probe.status === 400, detail: probe.status };
+      return { done: probe.status === HttpStatus.BAD_REQUEST, detail: probe
+        .status };
     }, 15000);
     const observed = await sight(ONE);
-    assert.strictEqual(observed.status, 400,
+    assert.strictEqual(observed.status, HttpStatus.BAD_REQUEST,
       "in PRODUCT mode the shire development recorded must be refused; it " +
       "answered " +
       observed.status);
@@ -1774,7 +1780,8 @@ async function theObservedReturnAddressesAreDecided() {
     "after `unset` the realm's row must no longer carry global.mode=product.");
   await until("the realm back in development mode", async function () {
     const probe = await sight(NEVER);
-    return { done: probe.status < 400, detail: probe.status };
+    return { done: probe.status < HttpStatus.BAD_REQUEST, detail: probe
+      .status };
   }, 15000);
   // That development probe was itself a sighting, which is the behaviour being
   // kept: it is discarded below rather than left to read as a real address.
@@ -1817,10 +1824,11 @@ async function theObservedReturnAddressesAreDecided() {
     await until("a product-mode worker refusing an address never registered",
                 async function () {
       const probe = await sight("https://still-never.example.test/acs");
-      return { done: probe.status === 400, detail: probe.status };
+      return { done: probe.status === HttpStatus.BAD_REQUEST, detail: probe
+        .status };
     }, 15000);
     const believed = await sight(ONE);
-    assert.ok(believed.status < 400,
+    assert.ok(believed.status < HttpStatus.BAD_REQUEST,
       "in PRODUCT mode the CONFIRMED shire must be delivered to (a redirect " +
       "to the sign-in screen), from the same worker that has just refused an " +
       "unregistered one; it answered " +
@@ -1837,7 +1845,8 @@ async function theObservedReturnAddressesAreDecided() {
     "after `unset` the realm's row must no longer carry global.mode=product.");
   await until("the realm back in development mode", async function () {
     const probe = await sight(ONE);
-    return { done: probe.status < 400 && (await sight(NEVER)).status < 400,
+    return { done: probe.status < HttpStatus.BAD_REQUEST && (await sight(NEVER))
+      .status < HttpStatus.BAD_REQUEST,
              detail: probe.status };
   }, 15000);
 
@@ -1922,12 +1931,12 @@ async function theDeclaredFlowsAreEnforced() {
   };
 
   const allowed = await token({ grant_type: "client_credentials" });
-  assert.strictEqual(allowed.status, 200,
+  assert.strictEqual(allowed.status, HttpStatus.OK,
     "the declared grant should be answered; client_credentials answered " +
     allowed.status + " " + String(allowed.raw).slice(0, 200));
   const undeclared = await token({ grant_type: "refresh_token",
                                    refresh_token: "not-a-refresh-token" });
-  assert.strictEqual(undeclared.status, 400,
+  assert.strictEqual(undeclared.status, HttpStatus.BAD_REQUEST,
     "a grant the client did not declare should be refused with 400; the " +
     "refresh_token grant answered " + undeclared.status);
   assert.strictEqual((undeclared.body || {}).error, "unauthorized_client",
@@ -1954,7 +1963,8 @@ async function theDeclaredFlowsAreEnforced() {
     .replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + '[^"]*)"').exec(page) ||
                 [])[1] || "";
   const target = location ||
-    (asked.status === 400 ? link.replace(/&amp;/g, "&") : "");
+    (asked.status === HttpStatus.BAD_REQUEST ? link.replace(/&amp;/g, "&") :
+      "");
   assert.ok(urls.isAt(target, MINT_REDIRECT_URI) &&
             /[?&#]error=unauthorized_client/.test(target),
     "a response type the client did not declare should be sent back to its " +
@@ -1978,7 +1988,7 @@ async function application(identifier) {
   log.debug("Entering application(). identifier=" + identifier);
   const reply = await get("/applications?application=" +
                           encodeURIComponent(identifier));
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "GET /applications?application=… should answer 200 whether or not the " +
     "entry is there; it answered " + reply.status);
   log.debug("Leaving application(). found=" + reply.body.found);
@@ -2098,7 +2108,7 @@ async function aClaimSetBelongsToItsRealm() {
       code_verifier: elsewhereGranted.verifier, client_id: elsewhereClient,
       client_secret: MINT_CLIENT_SECRET }).toString()
   });
-  assert.strictEqual(elsewhere.status, 200,
+  assert.strictEqual(elsewhere.status, HttpStatus.OK,
     "the default realm's token endpoint should still mint a token; it " +
     "answered " + elsewhere.status);
   assert.strictEqual(claimOf(elsewhere.body.access_token, claim), "",
@@ -2249,7 +2259,7 @@ async function oneClaimSetRoundTrips(door, set) {
 async function claimSet(door, set) {
   log.debug("Entering claimSet(). door=" + door + ", set=" + set);
   const reply = await get("/" + door);
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "GET /" + door + " should answer 200; it answered " + reply.status);
   // The reply carries EVERY set this door holds, each with its own typed
   // claims and its own selected attributes, rather than one set chosen by a
@@ -2465,7 +2475,7 @@ async function theFederationRegisterRoundTrips() {
   const peerBefore = (await relationship(id)).fields.fedPeer;
   const notAList = await post("/federation/remove-value",
     { id: id, field: "fedPeer", value: "https://not-a-list.example" });
-  assert.ok(notAList.status >= 400 &&
+  assert.ok(notAList.status >= HttpStatus.BAD_REQUEST &&
             JSON.stringify((await relationship(id)).fields.fedPeer) ===
             JSON.stringify(peerBefore),
     "`remove-value` on a single-valued field should change nothing and say " +
@@ -2495,7 +2505,7 @@ async function theFederationRegisterRoundTrips() {
 async function relationship(id) {
   log.debug("Entering relationship(). id=" + id);
   const reply = await get("/federation?relationship=" + encodeURIComponent(id));
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "GET /federation?relationship=… should answer 200; it answered " +
     reply.status);
   log.debug("Leaving relationship(). found=" + reply.body.found);
@@ -2738,7 +2748,7 @@ async function theDelegatedPermissionsRoundTrip() {
 async function permissionRegister() {
   log.debug("Entering permissionRegister().");
   const reply = await get("/permissions");
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "GET /permissions should answer 200; it answered " + reply.status);
   assert.ok(Array.isArray(reply.body.grants) &&
             Array.isArray(reply.body.permissions),
@@ -2782,7 +2792,7 @@ async function mintPermissionToken(client, wanted) {
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: body
   });
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "the realm's token endpoint should mint a token for a permission scope; " +
     "it answered " + reply.status + " " + String(reply.raw).slice(0, 300));
   log.debug("Leaving mintPermissionToken().");
@@ -2954,7 +2964,7 @@ async function theSamlRegistriesRoundTrip() {
 async function serviceProvider(sp) {
   log.debug("Entering serviceProvider(). sp=" + sp);
   const reply = await get("/saml2?sp=" + encodeURIComponent(sp));
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "GET /saml2?sp=… should answer 200; it answered " + reply.status);
   log.debug("Leaving serviceProvider(). found=" + reply.body.found);
   return reply.body;
@@ -3207,7 +3217,8 @@ async function theSpiffeDoorsRoundTrip() {
   log.debug("Entering theSpiffeDoorsRoundTrip().");
   log.info("=== SPIFFE: entries, agents, and the authority ===");
   const before = await get("/spiffe");
-  assert.strictEqual(before.status, 200, "GET /spiffe should answer 200.");
+  assert.strictEqual(before.status, HttpStatus.OK,
+                     "GET /spiffe should answer 200.");
   const trustDomain = before.body.trustDomain;
   assert.ok(trustDomain, "GET /spiffe should name the trust domain it issues " +
                          "for.");
@@ -3605,7 +3616,7 @@ async function theIssuedListGroupsByIssuance() {
   // A key nothing holds is the ORDINARY end of a set's life, so it is a 200
   // saying so rather than a 404.
   const absent = await get("/tokens/set?id=set:no-such-issuance");
-  assert.strictEqual(absent.status, 200,
+  assert.strictEqual(absent.status, HttpStatus.OK,
     "a key nothing holds should answer 200: a set forgotten to the " +
     "registry's cap is the ordinary end of its life, not a caller's mistake.");
   assert.strictEqual(absent.body.found, false, "with `found: false`");
@@ -3746,7 +3757,7 @@ async function ensureTokenParties(username, client, root) {
     }, "created " + username + " before a token is minted for them", root);
     await mintPasswordIsTheirs(username, root);
     const back = await get("/users?user=" + encodeURIComponent(username), root);
-    assert.strictEqual(back.status, 200,
+    assert.strictEqual(back.status, HttpStatus.OK,
       "GET /users?user=" + username + " should read the person just created; " +
       "it answered " + back.status);
     mintedParties[scope + "user:" + username] = true;
@@ -3763,7 +3774,7 @@ async function ensureTokenParties(username, client, root) {
     }, "registered " + client + " before it asks for a token", root);
     const back = await get("/applications?application=" +
                            encodeURIComponent(client), root);
-    assert.strictEqual(back.status, 200,
+    assert.strictEqual(back.status, HttpStatus.OK,
       "GET /applications?application=" + client + " should read the client " +
       "just registered; it answered " + back.status);
     mintedParties[scope + "client:" + client] = true;
@@ -3796,7 +3807,7 @@ async function mintTokens(username, client) {
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: body
   });
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "the realm's token endpoint should mint a token for " + username +
     "; it answered " + reply.status + " " + String(reply.raw).slice(0, 200));
   const out = {
@@ -3850,7 +3861,7 @@ async function mintAssertion(username) {
     headers: { "Content-Type": "application/soap+xml" },
     body: rst
   });
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "the realm's WS-Trust endpoint should issue an assertion for the " +
     "registered relying party " + mintRelyingParty + ". It answered " +
     reply.status + " " + String(reply.raw).slice(0, 200));
@@ -3905,7 +3916,7 @@ async function introspectActive(token) {
               "&client_secret=" + encodeURIComponent(MINT_CLIENT_SECRET)
             : "")
   });
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "introspection should answer 200 whatever it thinks of the token; it " +
     "answered " + reply.status);
   log.debug("Leaving introspectActive(). active=" + reply.body.active);
@@ -3952,7 +3963,7 @@ async function theDirectoryAndSignOutDoorsRoundTrip() {
   assert.ok(String(created.dn || "").indexOf("dc=" + REALM + ",") > 0,
     "the entry should land in THIS realm's ou=users; its DN is " + created.dn);
   const listedUsers = await get("/users?q=" + encodeURIComponent(username));
-  assert.strictEqual(listedUsers.status, 200,
+  assert.strictEqual(listedUsers.status, HttpStatus.OK,
     "GET /users?q=… should answer 200; it answered " + listedUsers.status);
   assert.strictEqual(listedUsers.body.matched, 1,
     "and the person just created should be the one row that matches their " +
@@ -3987,7 +3998,7 @@ async function theDirectoryAndSignOutDoorsRoundTrip() {
 
   const tokens = await mintTokens(username, "logout-client-" + REALM);
   const inventory = await get("/logout?user=" + encodeURIComponent(username));
-  assert.strictEqual(inventory.status, 200,
+  assert.strictEqual(inventory.status, HttpStatus.OK,
     "GET /logout?user=… should answer 200; it answered " + inventory.status);
   assert.ok((inventory.body.families || []).length > 5,
     "the sign-out view should list every family a logout reaches — the " +
@@ -4132,7 +4143,7 @@ async function thePersonDeleteRoundTrip() {
   assert.ok(String(deleted.dn || "").indexOf("dc=" + REALM + ",") > 0,
     "and the DN, in THIS realm's directory; it answered " + deleted.dn);
   const listed = await get("/users?q=" + encodeURIComponent(username));
-  assert.strictEqual(listed.status, 200,
+  assert.strictEqual(listed.status, HttpStatus.OK,
     "GET /users?q=… should answer 200; it answered " + listed.status);
   const still = (listed.body.users || []).filter(function (row) {
     return row.inDirectory === true &&
@@ -4190,7 +4201,7 @@ async function trustAnchorsHeld() {
   // `per` at the API's cap: the truststore holds at most 32, so one page is
   // all of it and a fingerprint cannot hide on page two.
   const reply = await get("/tls/trust?per=100", true);
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "GET /admin-api/tls/trust should answer 200; it answered " + reply.status +
     " " + String(reply.raw).slice(0, 300));
   assert.ok(Array.isArray(reply.body.anchors) && reply.body.installed === true,
@@ -4231,7 +4242,7 @@ async function theTruststoreRoundTrips() {
                  Authorization: "Bearer " + readOnly },
       body: JSON.stringify({ certificates: minted.anchorPem })
     });
-    assert.strictEqual(refusedWrite.status, 403,
+    assert.strictEqual(refusedWrite.status, HttpStatus.FORBIDDEN,
       "POST /admin-api/tls/trust/add with a token carrying only admin:read " +
       "must be refused 403 by the gate; it answered " + refusedWrite.status +
       " " + String(refusedWrite.raw).slice(0, 300));
@@ -4275,7 +4286,7 @@ async function theTruststoreRoundTrips() {
 
     // THE SAME ARRAY UNDER THIS REALM'S PREFIX: the truststore has no realm.
     const inRealm = await get("/tls/trust?per=100");
-    assert.ok(inRealm.status === 200 &&
+    assert.ok(inRealm.status === HttpStatus.OK &&
               inRealm.body.anchors.some(function (one) {
       return one.fingerprint256 === mine;
     }), "GET /realm/" + REALM + "/admin-api/tls/trust must list the same " +
@@ -4353,7 +4364,7 @@ async function theTruststoreRoundTrips() {
 async function kerberosPrincipalsHeld(scopeRoot) {
   log.debug("Entering kerberosPrincipalsHeld().");
   const reply = await get("/kerberos/principals?per=300", scopeRoot);
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "GET /admin-api/kerberos/principals should answer 200; it answered " +
     reply.status + " " + String(reply.raw).slice(0, 300));
   assert.ok(Array.isArray(reply.body.services) &&
@@ -4367,7 +4378,7 @@ async function kerberosPrincipalsHeld(scopeRoot) {
     for (let page = 2; page <= pages; page++) {
       const more = await get("/kerberos/principals?per=300&" + list[1] +
                              "=" + page, scopeRoot);
-      assert.strictEqual(more.status, 200,
+      assert.strictEqual(more.status, HttpStatus.OK,
         "page " + page + " of " + list[0] + " answered " + more.status);
       reply.body[list[0]] = reply.body[list[0]].concat(
         more.body[list[0]] || []);
@@ -4544,7 +4555,7 @@ async function theKerberosPrincipalsRoundTrip() {
     // (everyAcceptedWriteWasReadBack) failed the whole job in every mode.
     const keyPersonBack = await get("/users?user=" +
                                     encodeURIComponent(keyPerson), true);
-    assert.strictEqual(keyPersonBack.status, 200,
+    assert.strictEqual(keyPersonBack.status, HttpStatus.OK,
       "GET /users?user=" + keyPerson + " should read the person just " +
       "created; it answered " + keyPersonBack.status);
     const product = await facts.isProduct(rootApi);
@@ -4685,7 +4696,8 @@ async function theAdminRolesRoundTrip() {
   log.debug("Entering theAdminRolesRoundTrip().");
   log.info("=== Admin roles: grant and revoke, in the DEFAULT realm ===");
   const before = await get("/rbac");
-  assert.strictEqual(before.status, 200, "GET /rbac should answer 200.");
+  assert.strictEqual(before.status, HttpStatus.OK,
+                     "GET /rbac should answer 200.");
   // Each row names itself by the value the GRANT takes — `read` / `write` —
   // beside the group it really is (`cn=admin-read`). Both are published
   // because they are two different facts: one is what this API accepts and
@@ -4719,7 +4731,8 @@ async function theAdminRolesRoundTrip() {
   // made `candidates` thousands of rows and `roles[].members` every
   // membership, on every read of the roster.
   const paged = await get("/rbac?per=1&candidatesPage=999999");
-  assert.strictEqual(paged.status, 200, "GET /rbac?per=1 should answer 200.");
+  assert.strictEqual(paged.status, HttpStatus.OK,
+                     "GET /rbac?per=1 should answer 200.");
   const cp = paged.body.candidatesPaging || {};
   assert.ok(Array.isArray(paged.body.candidates) &&
             paged.body.candidates.length <= 1 && cp.perPage === 1,
@@ -4760,7 +4773,7 @@ async function theAdminRolesRoundTrip() {
   }, "created the person a console role is granted to");
   // Every write here is read back through its resource's own read.
   const subjectBack = await get("/users?user=" + encodeURIComponent(subject));
-  assert.strictEqual(subjectBack.status, 200,
+  assert.strictEqual(subjectBack.status, HttpStatus.OK,
     "GET /users?user=" + subject + " should read the person just created; " +
     "it answered " + subjectBack.status);
   const granted = await ok("/rbac/grant",
@@ -5089,7 +5102,7 @@ async function aNarrowDoorRefusesByName(doc, path, goodKey, misspelling) {
   log.debug("Entering aNarrowDoorRefusesByName(). path=" + path);
   const refusal = await post(path + "/set", { "no.such.key.here": 1 });
   const errors = ((refusal.body && refusal.body.errors) || []).join(" ");
-  assert.strictEqual(refusal.status, 400,
+  assert.strictEqual(refusal.status, HttpStatus.BAD_REQUEST,
     "POST " + path + "/set must REFUSE a key outside its own list. That " +
     "refusal is the entire reason this resource exists beside " +
     "/config/set-many, which ignores an unknown key on purpose — so a narrow " +
@@ -5128,7 +5141,7 @@ async function aNarrowDoorRefusesByName(doc, path, goodKey, misspelling) {
   // would have accepted in silence.
   if (misspelling !== goodKey) {
     const typo = await post(path + "/set", { [misspelling]: 60 });
-    assert.strictEqual(typo.status, 400,
+    assert.strictEqual(typo.status, HttpStatus.BAD_REQUEST,
       "POST " + path + "/set with the near-miss " + misspelling + " must be " +
       "refused. That is the exact wrong answer /config/set-many gives — it " +
       "succeeds, changes nothing, and reports success — and this resource " +
@@ -5838,7 +5851,7 @@ async function theCertificateDetailsAnswer() {
     }
     await new Promise(function (resolve) { setTimeout(resolve, 250); });
   }
-  assert.strictEqual(list.status, 200,
+  assert.strictEqual(list.status, HttpStatus.OK,
     "GET /certificates should answer the list; it answered " + list.status);
   assert.ok(list.body.certificates.length > 0 &&
             list.body.certificates.every(function (row) {
@@ -5860,7 +5873,7 @@ async function theCertificateDetailsAnswer() {
     "within twenty seconds of the realm being created");
 
   const rootView = await get("/certificates?certificate=" + root.fingerprint);
-  assert.strictEqual(rootView.status, 200,
+  assert.strictEqual(rootView.status, HttpStatus.OK,
     "the Root's details should answer 200; it answered " + rootView.status +
     " " + String(rootView.raw).slice(0, 300));
   const rv = rootView.body;
@@ -5889,7 +5902,8 @@ async function theCertificateDetailsAnswer() {
   const colons = issuing.fingerprint.toUpperCase().match(/.{2}/g).join(":");
   const issuingView = await get("/certificates?certificate=" + colons);
   const iv = issuingView.body;
-  assert.ok(issuingView.status === 200 && iv.ok && iv.chain.length === 3 &&
+  assert.ok(issuingView.status === HttpStatus.OK && iv.ok && iv.chain
+    .length === 3 &&
             iv.chainTrusted === true &&
             iv.chain[2].fingerprint === root.fingerprint &&
             iv.chain.every(function (link) {
@@ -5901,16 +5915,16 @@ async function theCertificateDetailsAnswer() {
 
   const elsewhere = await get("/certificates?certificate=" +
                               issuing.fingerprint, true);
-  assert.strictEqual(elsewhere.status, 404,
+  assert.strictEqual(elsewhere.status, HttpStatus.NOT_FOUND,
     "THE REALM BOUNDARY: an Issuing CA of " + REALM + " should be refused " +
     "404 at the default realm's door, whose catalogue does not hold another " +
     "realm's branch; it answered " + elsewhere.status);
   const malformed = await get("/certificates?certificate=not-a-fingerprint");
-  assert.strictEqual(malformed.status, 400,
+  assert.strictEqual(malformed.status, HttpStatus.BAD_REQUEST,
     "a value that is not a SHA-256 fingerprint should be refused 400; it " +
     "answered " + malformed.status);
   const unknown = await get("/certificates?certificate=" + "0".repeat(64));
-  assert.ok(unknown.status === 404 &&
+  assert.ok(unknown.status === HttpStatus.NOT_FOUND &&
             /No certificate/.test((unknown.body.errors || []).join(" ")),
     "a fingerprint nothing here holds should be refused 404 by name; it " +
     "answered " + unknown.status + " " + String(unknown.raw).slice(0, 200));
@@ -5931,7 +5945,7 @@ async function theKeyListMarksPostQuantumKeys() {
   log.debug("Entering theKeyListMarksPostQuantumKeys().");
   log.info("=== The key list marks post-quantum key pairs ===");
   const reply = await get("/keys");
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "GET /keys should answer 200; it answered " + reply.status);
   const rows = reply.body.keys || [];
   const wrong = rows.filter(function (row) {
@@ -6029,7 +6043,7 @@ async function theMalwareCheckAndSessionEndAnswer() {
   assert.ok(/ended/.test(String(ended.message)),
             "POST /sessions/end-all should say so: " + JSON.stringify(ended));
   const read = await get("/sessions");
-  assert.strictEqual(read.status, 200,
+  assert.strictEqual(read.status, HttpStatus.OK,
     "GET /sessions should answer after every session has ended: " +
     String(read.raw).slice(0, 300));
   log.debug("Leaving theMalwareCheckAndSessionEndAnswer().");
@@ -6044,23 +6058,24 @@ async function theSignInLogoRoundTrips() {
       (alt ? "?alt=" + encodeURIComponent(alt) : ""), {
         method: "POST", headers: { "Content-Type": type }, body: bytes });
     record("POST", "/branding/logo", false,
-           r.status === 200 && !!r.body && r.body.ok !== false);
+           r.status === HttpStatus.OK && !!r.body && r.body.ok !== false);
     return r;
   };
   const stored = await upload(image, "image/png", "Admin API operations");
-  assert.ok(stored.status === 200 && stored.body && stored.body.logo &&
+  assert.ok(stored.status === HttpStatus.OK && stored.body && stored.body
+    .logo &&
             stored.body.logo.type === "image/png",
     "POST /branding/logo should store a 16x16 PNG; it answered " +
     stored.status + " " + String(stored.raw).slice(0, 300));
   const read = await get("/branding");
-  assert.ok(read.status === 200 && read.body.logo &&
+  assert.ok(read.status === HttpStatus.OK && read.body.logo &&
             read.body.logo.sha256 === stored.body.logo.sha256 &&
             read.body.logoAlt === "Admin API operations",
     "GET /branding should show the logo just stored and its text: " +
     String(read.raw).slice(0, 300));
   const served = await fetch(base + read.body.logo.src);
   const bytes = Buffer.from(await served.arrayBuffer());
-  assert.ok(served.status === 200 &&
+  assert.ok(served.status === HttpStatus.OK &&
             served.headers.get("content-type") === "image/png" &&
             bytes.equals(image),
     "the realm's /web/branding/logo should serve the bytes stored; it " +
@@ -6074,12 +6089,12 @@ async function theSignInLogoRoundTrips() {
     logoPolicy);
   const refusedFile = await upload(Buffer.from("<svg></svg>"),
                                    "image/png", "");
-  assert.strictEqual(refusedFile.status, 415,
+  assert.strictEqual(refusedFile.status, HttpStatus.UNSUPPORTED_MEDIA_TYPE,
     "a file whose bytes are no PNG, JPEG or WebP should be refused 415, " +
     "whatever it declares; it answered " + refusedFile.status);
   await ok("/branding/remove-logo", {}, "removed the logo");
   const gone = await get("/branding");
-  assert.ok(gone.status === 200 && gone.body.logo === null,
+  assert.ok(gone.status === HttpStatus.OK && gone.body.logo === null,
     "GET /branding should show no logo after the removal: " +
     String(gone.raw).slice(0, 300));
   log.info("[branding] OK — a PNG stored, read back from the API and the " +

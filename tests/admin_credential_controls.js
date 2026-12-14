@@ -60,6 +60,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'admin_credential_controls',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -327,23 +328,23 @@ function childMain() {
       };
       let r = await request(port, 'GET', resetPath + '?user=ctl-alice', null,
                             null, { 'x-link-token': token });
-      note(r.status === 200 && !json(r).refused &&
+      note(r.status === HttpStatus.OK && !json(r).refused &&
            json(r).username === 'ctl-alice',
            '3a. a good link answers the form\'s view', r.status + ' ' +
            r.text.slice(0, 200));
       r = await request(port, 'GET', resetPath + '?user=ctl-alice', null, null,
                         { 'x-link-token': token.slice(0, -2) + 'zz' });
-      note(r.status === 400 && /not valid/.test(r.text),
+      note(r.status === HttpStatus.BAD_REQUEST && /not valid/.test(r.text),
            '3b. a bad link answers the one sentence', r.status);
       r = await requestJson(port, 'POST', resetPath,
         { user: 'ctl-alice', token: token, password: 'New-Pass-456!',
           confirm: 'Other-Pass-456!' });
-      note(r.status === 400 && /do not match/.test(r.text),
+      note(r.status === HttpStatus.BAD_REQUEST && /do not match/.test(r.text),
            '3c. two different passwords are refused', r.status);
       r = await requestJson(port, 'POST', resetPath,
         { user: 'ctl-alice', token: token, password: 'New-Pass-456!',
           confirm: 'New-Pass-456!' });
-      note(r.status === 200 && json(r).ok === true && json(r).view &&
+      note(r.status === HttpStatus.OK && json(r).ok === true && json(r).view &&
            json(r).view.done === true,
            '3d. a good password is set', r.status + ' ' + r.text.slice(0, 80));
       note(credentials.hasPassword('ctl-alice') &&
@@ -352,7 +353,8 @@ function childMain() {
       r = await requestJson(port, 'POST', resetPath,
         { user: 'ctl-alice', token: token, password: 'New-Pass-789!',
           confirm: 'New-Pass-789!' });
-      note(r.status === 400, '3f. the spent link is refused', r.status);
+      note(r.status === HttpStatus.BAD_REQUEST, '3f. the spent link is refused',
+           r.status);
       sets = await waitFor('ctl-alice', 5);
       note(sets.some(function (c) {
         const p = payloadOf(c, CAEP + 'credential-change');
@@ -554,7 +556,7 @@ function childMain() {
       r = await signInAt(authnId, { username: 'ctl-carol',
                                     password: 'anything' });
       const setupPage = r;
-      note(r.status === 200 && r.view && r.view.page === 'setup' &&
+      note(r.status === HttpStatus.OK && r.view && r.view.page === 'setup' &&
            r.view.setup.state === 'choose' && !!r.id && noSession(r),
            '7a. the sign-in draws the set-up step and starts no session',
            r.status + ' ' + String(r.text).slice(0, 120));
@@ -579,7 +581,8 @@ function childMain() {
            r.apiStatus);
       r = await stepAct(setupPage, 'setup/confirm',
                         { code: totp.codeAt(secret) });
-      note(r.next === 'redirect' && r.status === 303 && !!cookieOf(r) &&
+      note(r.next === 'redirect' && r.status === HttpStatus.SEE_OTHER &&
+           !!cookieOf(r) &&
            credentials.mechanismsFor('ctl-carol').totp,
            '7d. the right code enrols the app and signs them in',
            r.apiStatus + ' ' + String(r.location));
@@ -590,7 +593,7 @@ function childMain() {
       authnId = await startSignIn();
       r = await signInAt(authnId, { username: 'ctl-carol',
                                     password: 'anything' });
-      note(r.status === 200 && r.view && r.view.page === 'totp',
+      note(r.status === HttpStatus.OK && r.view && r.view.page === 'totp',
            '7f. once enrolled, the sign-in asks for the code, not a set-up',
            r.status);
 
@@ -622,12 +625,13 @@ function childMain() {
       r = await signInAt(authnId, { username: 'ctl-dave',
                                     password: 'anything' });
       const davePage = r;
-      note(r.status === 200 && r.view && r.view.page === 'setup' && !!r.id,
+      note(r.status === HttpStatus.OK && r.view && r.view.page === 'setup' &&
+           !!r.id,
            '7h. the realm requirement reaches somebody with no flag',
            r.status);
       r = await stepAct(davePage, 'setup/webauthn');
       const ceremony = r.next === 'mfa' ? await reopen(davePage, r) : r;
-      note(r.step === 'webauthn' && ceremony.status === 200 &&
+      note(r.step === 'webauthn' && ceremony.status === HttpStatus.OK &&
            ceremony.view && ceremony.view.webauthn &&
            ceremony.view.webauthn.mode === 'create',
            '7i. choosing a security key draws the ceremony', r.apiStatus);
@@ -712,7 +716,8 @@ function childMain() {
         const grant = await request(port, 'POST', '/oauth2/token',
           { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
             assertion: jwt });
-        note(grant.status === 400 && /invalid_grant/.test(grant.text),
+        note(grant.status === HttpStatus.BAD_REQUEST &&
+             /invalid_grant/.test(grant.text),
              '8e. a clientless assertion grant is judged on its assertion ' +
              '(invalid_grant), not refused as an unknown client',
              grant.status + ' ' + grant.text.slice(0, 200));

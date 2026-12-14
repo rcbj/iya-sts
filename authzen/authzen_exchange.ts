@@ -107,6 +107,7 @@ import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
 import ownMembers = require('../common/own_members');
 import catalogue = require('./authzen_catalogue');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -1106,7 +1107,7 @@ class AuthzenTokenExchange {
     log.debug("Entering AuthzenTokenExchange.answer(). " + entry.kind);
     const out: Answer = { decision: false, code: '', why: '', issuance: null,
                           semantics: '', decidedBy: '', xacmlDecision: '',
-                          fault: false, status: 200, httpCode: '' };
+                          fault: false, status: HttpStatus.OK, httpCode: '' };
     const fixedFalse = function (code: string, why: string): Answer {
       log.debug("Entering fixedFalse(). " + code);
       log.debug("Leaving fixedFalse().");
@@ -1462,7 +1463,8 @@ class AuthzenTokenExchange {
     }
     const fga = errorCodes.codeOf(refusal) || 'STS-FGA-0015';
     log.debug("Leaving AuthzenTokenExchange.detailVerdict(). A fault.");
-    return { fault: true, status: 500, httpCode: 'STS-AUTHZEN-0046',
+    return { fault: true, status: HttpStatus.INTERNAL_SERVER_ERROR, httpCode:
+      'STS-AUTHZEN-0046',
              code: fga, decidedBy: 'fine-grained authorization',
              why: 'The application\'s fine-grained authorization policy ' +
                   'cannot be used, so the request could not be evaluated.' };

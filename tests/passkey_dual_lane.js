@@ -70,6 +70,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'passkey_dual_lane',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -252,7 +253,8 @@ function childMain() {
       });
     };
     const signedIn = function (posted) {
-      return posted.status === 302 || posted.status === 303;
+      return posted.status === HttpStatus.FOUND || posted
+        .status === HttpStatus.SEE_OTHER;
     };
     const refusedAct = function (posted) {
       return posted.apiStatus === 400 && posted.next === 'refused';

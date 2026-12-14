@@ -41,6 +41,7 @@ const testCa = require('./protocol/outbound_test_ca');
 
 const log = require('bunyan').createLogger({ name: 'gnap_push_address',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // A listener on loopback that records every request it is sent.
 function listen(options, seen) {
@@ -50,7 +51,7 @@ function listen(options, seen) {
     req.resume();
     req.on('end', function () {
       seen.push(req.url);
-      res.writeHead(204);
+      res.writeHead(HttpStatus.NO_CONTENT);
       res.end();
     });
   });

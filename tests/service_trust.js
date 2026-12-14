@@ -41,6 +41,7 @@ const serviceTrust = require('./tools/service_trust');
 
 const log = require('bunyan').createLogger({ name: 'service_trust',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // The variables this file changes, put back whatever happens.
 const SAVED = ['NODE_EXTRA_CA_CERTS', 'STS_TRUST_BUNDLE'];
@@ -135,7 +136,7 @@ async function run(t) {
     clearVariables();
     process.env.NODE_EXTRA_CA_CERTS = bundle;
     const ok = await get(at(good), serviceTrust.tlsOptions({}));
-    t.check(ok.status === 200 && ok.body === 'good',
+    t.check(ok.status === HttpStatus.OK && ok.body === 'good',
             'A1. a listener under the bundle\'s Root is answered, verified',
             JSON.stringify(ok.error && ok.error.code));
     const refused = await get(at(bad), serviceTrust.tlsOptions({}));
@@ -149,7 +150,7 @@ async function run(t) {
             'name is checked, not only the chain',
             String(named.error && named.error.code));
     const raw = await get(at(good), { ca: serviceTrust.trustedCa() });
-    t.check(raw.status === 200,
+    t.check(raw.status === HttpStatus.OK,
             'A4. `ca: trustedCa()` on a raw request verifies the same way');
     const kept = serviceTrust.tlsOptions({ servername: 'x', ca: 'EXTRA' });
     t.check(kept.servername === 'x' &&
@@ -198,7 +199,7 @@ async function run(t) {
     const before = await get(at(good), serviceTrust.tlsOptions({}));
     fs.writeFileSync(moving, leaf.cert + root.certPem);
     const after = await get(at(good), serviceTrust.tlsOptions({}));
-    t.check(before.error && after.status === 200,
+    t.check(before.error && after.status === HttpStatus.OK,
             'B6. the file is read at every call: refused under the old ' +
             'bundle, answered once the runner rewrote it',
             String(before.error && before.error.code) + ' ' + after.status);
@@ -230,7 +231,8 @@ async function run(t) {
     const stale = await get(at(rotated), serviceTrust.tlsOptions({}));
     const fetched = await serviceTrust.refresh(at(publisher));
     const fresh = await get(at(rotated), serviceTrust.tlsOptions({}));
-    t.check(stale.error && fetched.length === 2 && fresh.status === 200,
+    t.check(stale.error && fetched.length === 2 && fresh
+      .status === HttpStatus.OK,
             'D1. refresh() reads the new chain over a verified connection ' +
             'and the rotated listener verifies from then on',
             String(stale.error && stale.error.code) + ' ' + fetched.length +
@@ -258,7 +260,7 @@ async function run(t) {
         res.end(der);
         return;
       }
-      res.statusCode = 404;
+      res.statusCode = HttpStatus.NOT_FOUND;
       res.end();
     });
     await new Promise(function (resolve) {

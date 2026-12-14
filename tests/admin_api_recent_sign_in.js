@@ -50,6 +50,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'admin_api_recent_sign_in',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -330,7 +331,7 @@ function childMain() {
     // exists.
     const present = async function (urlPath, what) {
       const r = await call(port, 'GET', urlPath, fresh);
-      if (r.status !== 200 || !r.json) {
+      if (r.status !== HttpStatus.OK || !r.json) {
         return false;
       }
       if (/^\/admin-api\/(applications|groups|federation)\?/
@@ -410,7 +411,7 @@ function childMain() {
     for (const one of FAMILIES) {
       const r = await call(port, 'POST', one.path, stale, one.body);
       const challenge = String(r.headers['www-authenticate'] || '');
-      note(r.status === 401 &&
+      note(r.status === HttpStatus.UNAUTHORIZED &&
            /error="insufficient_user_authentication"/.test(challenge) &&
            /max_age=900/.test(challenge) && !(await one.changed()),
            'B. ' + one.name + ' on a sign-in an hour old is asked to sign ' +
@@ -424,13 +425,13 @@ function childMain() {
         continue;
       }
       const r = await call(port, 'POST', one.path, fresh, one.body);
-      const reached = r.status !== 401 &&
+      const reached = r.status !== HttpStatus.UNAUTHORIZED &&
         !/insufficient_user_authentication/.test(r.text);
       // A serial nobody issued, and data keys this store does not keep,
       // are the handler's own refusals: what matters is that it ran.
       const expected = one.reachedIsEnough
-        ? reached && r.status < 500
-        : reached && r.status === 200 && (await one.changed());
+        ? reached && r.status < HttpStatus.INTERNAL_SERVER_ERROR
+        : reached && r.status === HttpStatus.OK && (await one.changed());
       note(expected, 'C. ' + one.name + ' on a sign-in a minute old reaches ' +
            'its handler', r.status + ' ' + r.text.slice(0, 300));
     }

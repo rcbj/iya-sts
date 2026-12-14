@@ -27,6 +27,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'cookie_wire',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -117,7 +118,7 @@ function childMain() {
       cookie: 'sts_est_nonce=plain; __Host-sts_est_nonce=wire; other=1' } };
     let out = fakeRes();
     const marked = wire.inWorker(one, out);
-    out.writeHead(200);
+    out.writeHead(HttpStatus.OK);
     note(marked && one.headers.cookie === 'sts_est_nonce=wire; other=1' &&
          !('x-sts-wire-tls' in one.headers),
          'a worker translates a marked request by its own view of the mode, ' +
@@ -131,7 +132,7 @@ function childMain() {
     one = { headers: { 'x-sts-wire-tls': '1', cookie: 'sts_session=a' } };
     out = fakeRes();
     wire.inWorker(one, out);
-    out.writeHead(200);
+    out.writeHead(HttpStatus.OK);
     note(one.headers.cookie === 'sts_session=a' &&
          out.set['x-sts-wire-prefix'] === '0',
          'in a development realm it keeps the plain names and says not to ' +
@@ -140,7 +141,7 @@ function childMain() {
     out = fakeRes();
     note(wire.inWorker(one, out) === false &&
          one.headers.cookie === 'sts_session=a' &&
-         out.writeHead(200) === 'flushed' &&
+         out.writeHead(HttpStatus.OK) === 'flushed' &&
          !('x-sts-wire-prefix' in out.set),
          'an unmarked request (cleartext, or relayed by a cell) is left alone',
          JSON.stringify(out.set));

@@ -82,6 +82,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'policy_narrowing_redecision',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -1056,7 +1057,7 @@ function childMain() {
     const active = async function (token) {
       const r = await request(port, 'POST', '/oauth2/introspect',
         Object.assign({ token: token }, C));
-      return r.status === 200 && r.json && r.json.active === true;
+      return r.status === HttpStatus.OK && r.json && r.json.active === true;
     };
     const jtiOf = function (token) {
       try {
@@ -1145,7 +1146,7 @@ function childMain() {
       Object.assign({ grant_type: 'refresh_token',
                       refresh_token: String(carol.refresh_token || '') },
                     C));
-    note(carol.refresh_token && refreshed.status >= 400 &&
+    note(carol.refresh_token && refreshed.status >= HttpStatus.BAD_REQUEST &&
          !(refreshed.json && refreshed.json.access_token),
          '3b2-ii. but her next refresh is refused at once: the refresh ' +
          'grant decides the narrowed policy', refreshed.status + ' ' +

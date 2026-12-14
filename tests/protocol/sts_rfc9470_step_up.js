@@ -59,6 +59,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const portalSignin = require("./portal_signin.js");
 const K = require("./oauth_wire_kit.js").kit("sts_rfc9470_step_up");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const SECRET = "su-secret-" + K.rand(10);
@@ -121,7 +122,8 @@ async function ask(id, b, extra) {
   log.debug("Entering ask().");
   const asked = authorizeUrl(id, extra);
   let r = await b.go(asked.url);
-  for (let hops = 0; hops < 6 && (r.status === 302 || r.status === 303) &&
+  for (let hops = 0; hops < 6 && (r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
        !K.toSignIn(r) && (/^\//.test(r.location) ||
                           urls.isUnder(r.location, K.base)); hops++) {
     r = await b.go(r.location);
@@ -136,7 +138,7 @@ async function redeem(id, code, verifier) {
   const r = await K.send(K.rb(id) + "/oauth2/token", { form: {
     grant_type: "authorization_code", code: code, redirect_uri: REDIRECT,
     code_verifier: verifier, client_id: CLIENT, client_secret: SECRET } });
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   log.debug("Leaving redeem().");
   return r.json;
 }
@@ -196,7 +198,7 @@ async function enrol(id, user) {
   const portal = await portalSignin.signInToThePortal(K.rb(id), user, null,
                                                       { password: PASSWORD });
   let r = await portal.act("/portal/mfa", { action: "start" });
-  assert.ok(r.status === 200 && r.json && r.json.ok, K.shown(r));
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok, K.shown(r));
   const page = await portal.page("/portal/mfa");
   const secret = String(((page.json && page.json.setup) || {}).grouped || "")
     .replace(/\s+/g, "");
@@ -204,7 +206,7 @@ async function enrol(id, user) {
   const at = Date.now();
   r = await portal.act("/portal/mfa", { action: "confirm",
                                         code: codeFor(secret, at) });
-  assert.ok(r.status === 200 && r.json && r.json.ok, K.shown(r));
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok, K.shown(r));
   log.debug("Leaving enrol().");
   return { secret: secret, step: Math.floor(at / 30000) };
 }
@@ -316,7 +318,7 @@ async function test() {
           "challenges a one-factor token with section 3's error and " +
           "acr_values (STS-OAUTH-0503)", function () {
     const r = challenged.answer;
-    assert.strictEqual(r.status, 401, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, K.shown(r));
     const header = String(r.headers.get("www-authenticate") || "");
     assert.ok(/error="insufficient_user_authentication"/.test(header),
               header);
@@ -326,7 +328,7 @@ async function test() {
   await K.unset(id, "oauth2.stepUpAcrValues");
   const freed = await userinfo(id, oneFactor);
   K.check("5b. taken off again, the same token is answered", function () {
-    assert.strictEqual(freed.status, 200, K.shown(freed));
+    assert.strictEqual(freed.status, HttpStatus.OK, K.shown(freed));
   });
   await K.set(id, "oauth2.stepUpMaxAgeS", 1);
   await K.sleep(2100);
@@ -336,7 +338,7 @@ async function test() {
   K.check("5c. with oauth2.stepUpMaxAgeS=1, a token whose authentication is " +
           "older is challenged with max_age (STS-OAUTH-0504)", function () {
     const r = aged.answer;
-    assert.strictEqual(r.status, 401, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, K.shown(r));
     const header = String(r.headers.get("www-authenticate") || "");
     assert.ok(/insufficient_user_authentication/.test(header), header);
     assert.ok(/max_age="?1"?/.test(header), header);
@@ -380,7 +382,8 @@ async function test() {
     b.jar[pair.slice(0, at)] = pair.slice(at + 1);
   });
   let r = await b.go(new URL(coded.location, K.base).toString());
-  for (let hops = 0; hops < 6 && (r.status === 302 || r.status === 303) &&
+  for (let hops = 0; hops < 6 && (r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
        (/^\//.test(r.location) || urls.isUnder(r.location, K.base));
        hops++) {
     r = await b.go(r.location);
@@ -401,7 +404,7 @@ async function test() {
   const answered = await userinfo(id, mfa.access_token);
   K.check("6e. UserInfo requiring mfa answers the stepped-up token",
           function () {
-    assert.strictEqual(answered.status, 200, K.shown(answered));
+    assert.strictEqual(answered.status, HttpStatus.OK, K.shown(answered));
   });
   await K.unset(id, "oauth2.stepUpAcrValues");
   const one = await trip(id, b, { acr_values: "1" }, user);
@@ -414,7 +417,7 @@ async function test() {
     grant_type: "refresh_token", refresh_token: mfa.refresh_token,
     client_id: CLIENT, client_secret: SECRET } });
   K.check("6g. a refresh keeps the acr", function () {
-    assert.strictEqual(refreshed.status, 200, K.shown(refreshed));
+    assert.strictEqual(refreshed.status, HttpStatus.OK, K.shown(refreshed));
     assert.strictEqual(K.decode(refreshed.json.access_token).payload.acr,
                        "mfa");
   });
@@ -428,11 +431,13 @@ async function test() {
   });
   K.check("7a. an acr value with a quote is refused on the application " +
           "(STS-REG-0140)", function () {
-    assert.strictEqual(acrBad.answer.status, 400, K.shown(acrBad.answer));
+    assert.strictEqual(acrBad.answer.status, HttpStatus.BAD_REQUEST, K
+      .shown(acrBad.answer));
     assert.ok(acrBad.rose >= 1, "STS-REG-0140 was not recorded");
   });
   K.check("7b. a negative max age is refused (STS-REG-0141)", function () {
-    assert.strictEqual(ageBad.answer.status, 400, K.shown(ageBad.answer));
+    assert.strictEqual(ageBad.answer.status, HttpStatus.BAD_REQUEST, K
+      .shown(ageBad.answer));
     assert.ok(ageBad.rose >= 1, "STS-REG-0141 was not recorded");
   });
 

@@ -182,6 +182,7 @@ import OutboundTls = require('./../common/outbound_tls');
 import OutboundLimits = require('./../common/outbound_limits');
 // The cloud metadata names and addresses (#2480). A leaf.
 import CloudMetadata = require('./../common/cloud_metadata');
+import HttpStatus = require('../common/http_status');
 
 const { URL } = url;
 
@@ -1758,7 +1759,8 @@ class FederationHttp {
             const status = response.statusCode || 0;
             const cacheControl = String(response.headers['cache-control'] ||
                                         '');
-            if (status >= 300 && status < 400) {
+            if (status >= HttpStatus.MULTIPLE_CHOICES &&
+                status < HttpStatus.BAD_REQUEST) {
               // Header point 3: a redirect is not followed. The token would
               // go wherever the Location pointed.
               response.destroy();
@@ -1788,7 +1790,8 @@ class FederationHttp {
             });
             const finish = function () {
               log.debug("Entering finish().");
-              const ok = status >= 200 && status < 300;
+              const ok = status >= HttpStatus.OK &&
+                status < HttpStatus.MULTIPLE_CHOICES;
               const extra: any = {};
               if (opts.keepBody) {
                 extra.body = Buffer.concat(kept).toString('utf8');
@@ -1982,14 +1985,15 @@ class FederationHttp {
             const status = response.statusCode || 0;
             const contentType = String(response.headers['content-type'] ||
                                        '');
-            if (status >= 300 && status < 400) {
+            if (status >= HttpStatus.MULTIPLE_CHOICES &&
+                status < HttpStatus.BAD_REQUEST) {
               response.destroy();
               done({ ok: false, status: status, kind: 'redirect',
                      why: 'it answered ' + status + ' with a redirect, ' +
                           'which is not followed' });
               return;
             }
-            const streaming = status === 200 &&
+            const streaming = status === HttpStatus.OK &&
               /^text\/event-stream/i.test(contentType);
             if (!streaming) {
               // Read whole and capped: an error answer, or a JSON one.
@@ -2005,7 +2009,8 @@ class FederationHttp {
               });
               const finish = function () {
                 log.debug("Entering finish().");
-                const ok = status >= 200 && status < 300;
+                const ok = status >= HttpStatus.OK &&
+                  status < HttpStatus.MULTIPLE_CHOICES;
                 done({ ok: ok, status: status, kind: ok ? '' : 'status',
                        contentType: contentType,
                        body: Buffer.concat(kept).toString('utf8'),
@@ -2293,7 +2298,8 @@ class FederationHttp {
             const status = response.statusCode || 0;
             const contentType = String(response.headers['content-type'] ||
                                        '');
-            if (status >= 300 && status < 400) {
+            if (status >= HttpStatus.MULTIPLE_CHOICES &&
+                status < HttpStatus.BAD_REQUEST) {
               response.destroy();
               done({ ok: false, status: status, kind: 'redirect',
                      why: 'it answered ' + status + ' redirecting to "' +
@@ -2315,7 +2321,8 @@ class FederationHttp {
               chunks.push(chunk);
             });
             response.on('end', function () {
-              const ok = status >= 200 && status < 300;
+              const ok = status >= HttpStatus.OK &&
+                status < HttpStatus.MULTIPLE_CHOICES;
               done({ ok: ok, status: status, body: Buffer.concat(chunks),
                      contentType: contentType, headers: response.headers,
                      kind: ok ? '' : 'status',
@@ -2396,7 +2403,8 @@ class FederationHttp {
       try {
         request = transport.request(requestOptions, function (response) {
           const status = response.statusCode || 0;
-          if (status >= 300 && status < 400) {
+          if (status >= HttpStatus.MULTIPLE_CHOICES &&
+              status < HttpStatus.BAD_REQUEST) {
             response.destroy();
             done({ ok: false, status: status, kind: 'redirect',
                    headers: response.headers,
@@ -2419,7 +2427,8 @@ class FederationHttp {
             chunks.push(chunk);
           });
           response.on('end', function () {
-            const ok = status >= 200 && status < 300;
+            const ok = status >= HttpStatus.OK &&
+              status < HttpStatus.MULTIPLE_CHOICES;
             done({ ok: ok, status: status, body: Buffer.concat(chunks),
                    headers: response.headers, kind: ok ? '' : 'status',
                    why: ok ? '' : 'it answered ' + status });
@@ -3076,7 +3085,8 @@ class FederationHttp {
         request = transport.request(requestOptions, function (response) {
           const status = response.statusCode || 0;
           const location = response.headers.location;
-          if (status >= 300 && status < 400 && location) {
+          if (status >= HttpStatus.MULTIPLE_CHOICES &&
+              status < HttpStatus.BAD_REQUEST && location) {
             // See the header, point 3. The socket is destroyed rather than
             // read: there is nothing here worth having.
             response.destroy();
@@ -3126,13 +3136,16 @@ class FederationHttp {
               // whether it needed JSON.
               json = null;
             }
-            done({ ok: status >= 200 && status < 300, status: status,
+            done({ ok: status >= HttpStatus.OK &&
+                 status < HttpStatus.MULTIPLE_CHOICES, status: status,
                    json: json,
                    text: text,
                    headers: response.headers,
-                   errorCode: status >= 200 && status < 300 ? ''
+                   errorCode: status >= HttpStatus.OK &&
+                     status < HttpStatus.MULTIPLE_CHOICES ? ''
                      : 'STS-FED-0051',
-                   why: status >= 200 && status < 300 ? ''
+                   why: status >= HttpStatus.OK &&
+                     status < HttpStatus.MULTIPLE_CHOICES ? ''
                      : 'it answered ' + status +
                        (json && json.error ? ' ' + json.error : '') });
           });
