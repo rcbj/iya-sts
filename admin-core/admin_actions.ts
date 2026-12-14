@@ -146,6 +146,7 @@ import config = require('../common/config');
 // whether the override is kept across a restart (rcbj, 2026-10-07). A
 // library, required in the ordinary direction, as `admin_views.ts` does.
 import persistence = require('../persistence/persistence');
+import writeScope = require('../persistence/write_scope');
 import credentials = require('../common/credentials');
 import DirectorySecrets = require('../ldap/directory_secrets');
 import realms = require('../common/realms');
@@ -7355,7 +7356,10 @@ class AdminActions {
     // is written (the declared families above all, which decide which
     // descriptor is read), as `set` consumes one: consumeWrittenMetadata().
     let metadataDocument = '';
-    changes.forEach(function (change) {
+    // Each attribute its own savepoint (#1590 P7, rcbj's Q4): this save
+    // keeps partial success, and an attribute it refused is left exactly
+    // as it was, its removes and adds undone together.
+    this.eachFieldAtomic(changes, errors, function (change) {
       const name = change.attribute;
       const mode = modes[name];
       if (!mode) {
@@ -7604,6 +7608,46 @@ class AdminActions {
    * @param ctx - `actor` and `via`, for the audit rows
    * @returns `{ ok, changed, errors, message }`
    */
+  // A SAVEPOINT OF A FIELD-GRID SAVE (ASVS 5.0.0 2.3.3, #1590 P7, rcbj's
+  // Q4): `fn` runs as a savepoint of the request's unit, and when it calls
+  // `writeScope.abort()` only its own writes are undone. Outside a unit (a
+  // caller with none, or units switched off) it runs as it always did, and
+  // `abort()` answers false, so a caller's own putting-back still runs.
+  private fieldSavepoint(name: string, fn: () => any): any {
+    const { log } = this.deps;
+    log.debug("Entering AdminActions.fieldSavepoint(). " + name);
+    if (!writeScope.current()) {
+      log.debug("Leaving AdminActions.fieldSavepoint(). No unit.");
+      return fn();
+    }
+    const out = writeScope.unit(name, fn);
+    log.debug("Leaving AdminActions.fieldSavepoint().");
+    return out;
+  }
+
+  // EACH ATTRIBUTE OF A FIELD-GRID SAVE IS ITS OWN SAVEPOINT (#1590 P7). A
+  // list is edited by adds and removes, and a refusal of one of them after
+  // another had been written left the attribute half-changed: an attribute
+  // whose `edit` added to `errors` is rolled back whole, and only it.
+  // An item is an attribute's name, or a change naming it (`attribute`).
+  private eachFieldAtomic(items: any[], errors: string[],
+                          edit: (item: any) => void): void {
+    const { log } = this.deps;
+    log.debug("Entering AdminActions.eachFieldAtomic(). " + items.length);
+    const self = this;
+    items.forEach(function (item) {
+      const name = typeof item === 'string' ? item : String(item.attribute);
+      self.fieldSavepoint('field:' + name, function () {
+        const before = errors.length;
+        edit(item);
+        if (errors.length > before) {
+          writeScope.abort(name + ' was refused');
+        }
+      });
+    });
+    log.debug("Leaving AdminActions.eachFieldAtomic().");
+  }
+
   updatePersonFields(who, body, ctx) {
     const { log, personEditor } = this.deps;
     log.debug("Entering AdminActions.updatePersonFields(). who=" + who);
@@ -7647,91 +7691,101 @@ class AdminActions {
     const changed = [];
     const errors = [];
     const context = { actor: ctx && ctx.actor, via: ctx && ctx.via };
-    covered.forEach(function (asked) {
-      const row = rows[asked.toLowerCase()];
-      if (!row) {
-        // Refused by the editor, which names the door to use instead.
-        const refusal = personEditor.update(who, { attribute: asked,
-          mode: 'set', value: '' }, context);
-        (refusal.errors || [asked + ' is not edited here.'])
-          .forEach(function (one) { errors.push(one); });
-        return;
-      }
-      const name = row.name;
-      const current = row.values.map(String);
-      const wanted = [];
-      valuesOf(given[asked] !== undefined ? given[asked] : given[name])
-        .forEach(function (one) {
-          if (!wanted.some(function (held) {
-            return held.toLowerCase() === one.toLowerCase();
-          })) {
-            wanted.push(one);
-          }
-        });
-      const same = current.length === wanted.length &&
-        current.every(function (one) { return wanted.indexOf(one) >= 0; });
-      if (same) {
-        return;
-      }
-      if (!row.editable) {
-        errors.push(name + ' is not edited here. ' + row.why);
-        return;
-      }
-      if (!row.multi || wanted.length <= 1 && !current.length) {
-        if (wanted.length > 1) {
-          errors.push(name + ' holds one value, and ' + wanted.length +
-                      ' were given.');
+    const self = this;
+    // THE WHOLE SAVE IS ONE SAVEPOINT, EACH ATTRIBUTE ONE INSIDE IT (#1590
+    // P7): a refusal anywhere rolls the save back, which is what #1555 put
+    // back by hand below — and a rollback cannot half-fail.
+    const undone = this.fieldSavepoint('the field save of ' + who,
+                                       function () {
+      self.eachFieldAtomic(covered, errors, function (asked) {
+        const row = rows[asked.toLowerCase()];
+        if (!row) {
+          // Refused by the editor, which names the door to use instead.
+          const refusal = personEditor.update(who, { attribute: asked,
+            mode: 'set', value: '' }, context);
+          (refusal.errors || [asked + ' is not edited here.'])
+            .forEach(function (one) { errors.push(one); });
           return;
         }
-        const set = personEditor.update(who, { attribute: name, mode: 'set',
-                                               value: wanted[0] || '' },
-                                        context);
-        if (set.ok) {
-          changed.push(name);
-        } else {
-          (set.errors || []).forEach(function (one) { errors.push(one); });
-        }
-        return;
-      }
-      // A LIST: the values put in are ADDED before the ones taken out are
-      // removed, so a MUST attribute (cn) changed from one value to another
-      // is never empty in between.
-      let ok = true;
-      const lower = function (list) {
-        return list.map(function (one) { return one.toLowerCase(); });
-      };
-      wanted.filter(function (one) {
-        return lower(current).indexOf(one.toLowerCase()) < 0;
-      }).forEach(function (value) {
-        const added = personEditor.update(who, { attribute: name,
-                                                 mode: 'add', value: value },
-                                          context);
-        if (!added.ok) {
-          ok = false;
-          (added.errors || []).forEach(function (one) { errors.push(one); });
-        }
-      });
-      current.filter(function (one) {
-        return lower(wanted).indexOf(one.toLowerCase()) < 0;
-      }).forEach(function (value) {
-        const removed = personEditor.update(who, { attribute: name,
-                                                   mode: 'remove',
-                                                   value: value }, context);
-        if (!removed.ok) {
-          ok = false;
-          (removed.errors || []).forEach(function (one) {
-            errors.push(one);
+        const name = row.name;
+        const current = row.values.map(String);
+        const wanted = [];
+        valuesOf(given[asked] !== undefined ? given[asked] : given[name])
+          .forEach(function (one) {
+            if (!wanted.some(function (held) {
+              return held.toLowerCase() === one.toLowerCase();
+            })) {
+              wanted.push(one);
+            }
           });
+        const same = current.length === wanted.length &&
+          current.every(function (one) { return wanted.indexOf(one) >= 0; });
+        if (same) {
+          return;
+        }
+        if (!row.editable) {
+          errors.push(name + ' is not edited here. ' + row.why);
+          return;
+        }
+        if (!row.multi || wanted.length <= 1 && !current.length) {
+          if (wanted.length > 1) {
+            errors.push(name + ' holds one value, and ' + wanted.length +
+                        ' were given.');
+            return;
+          }
+          const set = personEditor.update(who, { attribute: name, mode: 'set',
+                                                 value: wanted[0] || '' },
+                                          context);
+          if (set.ok) {
+            changed.push(name);
+          } else {
+            (set.errors || []).forEach(function (one) { errors.push(one); });
+          }
+          return;
+        }
+        // A LIST: the values put in are ADDED before the ones taken out are
+        // removed, so a MUST attribute (cn) changed from one value to another
+        // is never empty in between.
+        let ok = true;
+        const lower = function (list) {
+          return list.map(function (one) { return one.toLowerCase(); });
+        };
+        wanted.filter(function (one) {
+          return lower(current).indexOf(one.toLowerCase()) < 0;
+        }).forEach(function (value) {
+          const added = personEditor.update(who, { attribute: name,
+                                                   mode: 'add', value: value },
+                                            context);
+          if (!added.ok) {
+            ok = false;
+            (added.errors || []).forEach(function (one) { errors.push(one); });
+          }
+        });
+        current.filter(function (one) {
+          return lower(wanted).indexOf(one.toLowerCase()) < 0;
+        }).forEach(function (value) {
+          const removed = personEditor.update(who, { attribute: name,
+                                                     mode: 'remove',
+                                                     value: value }, context);
+          if (!removed.ok) {
+            ok = false;
+            (removed.errors || []).forEach(function (one) {
+              errors.push(one);
+            });
+          }
+        });
+        if (ok) {
+          changed.push(name);
         }
       });
-      if (ok) {
-        changed.push(name);
-      }
+      return errors.length > 0 &&
+        writeScope.abort('part of the field save of ' + who + ' was refused');
     });
     if (errors.length) {
       // ALL OR NOTHING (#1555, ASVS 5.0.0 2.3.3): a save that is partly refused
-      // puts back what it had already changed.
-      const notRestored = changed.filter(function (name) {
+      // puts back what it had already changed: the savepoint's rollback
+      // above, or here by hand outside a unit.
+      const notRestored = undone ? [] : changed.filter(function (name) {
         const held = rows[name.toLowerCase()].values.map(String);
         const now = (personEditor.editorFor(who).attributes
           .filter(function (one) {
