@@ -7692,8 +7692,8 @@
     "text": "क्रेडेंशियल जिस एल्गोरिदम से हस्ताक्षरित होते हैं"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "0c7bf351197fe7e1",
-    "text": "वह JWS एल्गोरिदम जिससे dc+sd-jwt और jwt_vc_json क्रेडेंशियल हस्ताक्षरित होते हैं — पोस्ट-क्वांटम वाले शामिल — और जिससे इस विश्वास क्षेत्र की स्टेटस सूचियाँ हस्ताक्षरित होती हैं, और जिसे DID Configuration का Domain Linkage Credential उपयोग करता है। मेटाडेटा का credential_signing_alg_values_supported इसे नाम देता है, /oauth2/jwks और /.well-known/did.json कुंजी प्रकाशित करते हैं, और इस सेवा का Verifier इसके विरुद्ध जाँचता है। ldp_vc bbs-2023 है और प्रभावित नहीं होता। पहले से जारी क्रेडेंशियल उस एल्गोरिदम को रखता है जिससे वह हस्ताक्षरित हुआ। oid4vc.walletCompatibility यहाँ पोस्ट-क्वांटम या कम्पोजिट वाले को अस्वीकार करता है। mso_mdoc पर COSE ES256 (-7) या ESP256 (-9) से हस्ताक्षर होता है, इस एल्गोरिथ्म से नहीं। डिफ़ॉल्ट ES384 (2026-12-08, #2529): NSA का CNSA 1.0 ECDSA P-384 को क्लासिकल हस्ताक्षर के रूप में नामित करता है; 1.1 से अपग्रेड किया गया इंस्टॉलेशन RS256 रखता है, जिसे अपग्रेड स्क्रिप्ट लिखती है।"
+    "en": "9e3df7dd005ae7aa",
+    "text": "वह JWS एल्गोरिदम जिससे dc+sd-jwt और jwt_vc_json क्रेडेंशियल हस्ताक्षरित होते हैं — पोस्ट-क्वांटम वाले शामिल — और जिससे इस विश्वास क्षेत्र की स्टेटस सूचियाँ हस्ताक्षरित होती हैं, और जिसे DID Configuration का Domain Linkage Credential उपयोग करता है। मेटाडेटा का credential_signing_alg_values_supported इसे नाम देता है, /oauth2/jwks और /.well-known/did.json कुंजी प्रकाशित करते हैं, और इस सेवा का Verifier इसके विरुद्ध जाँचता है। ldp_vc bbs-2023 है और प्रभावित नहीं होता। पहले से जारी क्रेडेंशियल उस एल्गोरिदम को रखता है जिससे वह हस्ताक्षरित हुआ। oid4vc.walletCompatibility यहाँ पोस्ट-क्वांटम या कम्पोजिट वाले को अस्वीकार करता है। mso_mdoc पर oid4vci.mdocSigningAlgorithm से हस्ताक्षर होता है, इस एल्गोरिथ्म से नहीं। डिफ़ॉल्ट ES384 (2026-12-08, #2529): NSA का CNSA 1.0 ECDSA P-384 को क्लासिकल हस्ताक्षर के रूप में नामित करता है; 1.1 से अपग्रेड किया गया इंस्टॉलेशन RS256 रखता है, जिसे अपग्रेड स्क्रिप्ट लिखती है।"
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7742,6 +7742,14 @@
   "oid4vci.mdocIssuingAuthority|description": {
     "en": "ab81dc9a73b43680",
     "text": "Issuing Authority CA के common name में नाम और हर mdoc का issuing_authority तत्व। वॉलेट साइन-इन यह तत्व माँगता है, जो हमेशा मौजूद होता है।"
+  },
+  "oid4vci.mdocSigningAlgorithm|label": {
+    "en": "81d9bf54cfabb0f4",
+    "text": "mdoc हस्ताक्षर एल्गोरिथ्म"
+  },
+  "oid4vci.mdocSigningAlgorithm|description": {
+    "en": "32ee444928665914",
+    "text": "वह COSE एल्गोरिथ्म जिससे इस क्षेत्र द्वारा जारी mso_mdoc के Mobile Security Object पर हस्ताक्षर होता है, और इसलिए वह कुंजी जो उसका दस्तावेज़ हस्ताक्षरकर्ता रखता है। डिफ़ॉल्ट ES256 (-7), वह एल्गोरिथ्म जिसे ISO/IEC 18013-5 वॉलेट सत्यापित करते हैं; कोई ऑफ़र उसी कुंजी के तहत अब भी ESP256 (-9) चुन सकता है। ML-DSA-44, -65 और -87 (RFC 9964, COSE -48 से -50) और कम्पोजिट ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 और ML-DSA-44-Ed25519 (draft-ietf-jose-pq-composite-sigs-07, अस्थायी COSE -57, -56, -55, -54 और -58) चुने जा सकते हैं: ISO/IEC 18013-5 इनमें से किसी को सूचीबद्ध नहीं करता, इसलिए सामान्य वॉलेट ऐसे mdoc को सत्यापित नहीं करेगा। पोस्ट-क्वांटम चुनाव पर उस कुंजी वाला दस्तावेज़ हस्ताक्षरकर्ता हस्ताक्षर करता है, जो दूसरे, ML-DSA-87 Issuing Authority CA के अधीन है और GET /oid4vci/mdoc-iaca पर पहले वाले के बाद प्रकाशित होता है; मेटाडेटा इसे -7 और -9 से पहले नाम देता है, और mdoc स्थिति सूची पर भी इसी से हस्ताक्षर होता है। जब तक keys.postQuantumSigning बंद है या oid4vc.walletCompatibility चालू है, यह अस्वीकार होता है और इसकी जगह किसी चीज़ पर हस्ताक्षर नहीं होता।"
   },
   "oid4vci.credentialCertificateHeader|label": {
     "en": "dce4ddde19bfc321",

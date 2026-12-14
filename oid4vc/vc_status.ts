@@ -38,6 +38,17 @@
 // and the aggregation document are unchanged: the aggregation still
 // names the one JOSE list, and the mdoc names its own URI.
 //
+// **ONE mdoc LIST PER MSO ALGORITHM (#2687).** An mdoc whose MSO is signed
+// with ML-DSA or a composite names `/oid4vci/status-lists/mdoc?alg=<name>`:
+// the same bitstring, signed by THAT algorithm's document signer, so a list
+// is signed in the algorithm of the mdocs that name it, as the JOSE list is
+// in the credentials' (draft-ietf-oauth-status-list section 11.3), and an
+// ES256 mdoc's list stays what a stock reader verifies. A query, not a path
+// of its own, because it is one list in several signatures and one route.
+// It answers only for an algorithm a document signer is held for, or the
+// one `oid4vci.mdocSigningAlgorithm` names, so a request cannot mint a key
+// (STS-VC-0196 otherwise), and not while the realm may not sign in it.
+//
 // **ONE INDEX PER CREDENTIAL, THE SAME IN EVERY LIST.** A credential is given
 // one random index (draft section 13.2: an index that counts up says how many
 // credentials came before), and that index is its position in the Token
@@ -498,11 +509,13 @@ class VcStatus {
    * @param base - the credential issuer's URL, realm prefix included
    * @returns the URI
    */
-  tslMdocUri(base: string): string {
+  tslMdocUri(base: string, alg?: string): string {
     const { log } = this.deps;
-    log.debug("Entering VcStatus.tslMdocUri().");
+    log.debug("Entering VcStatus.tslMdocUri(). " + (alg || 'ES256'));
+    const pq = !!alg && alg !== 'ES256' && alg !== 'ESP256';
     log.debug("Leaving VcStatus.tslMdocUri().");
-    return String(base).replace(/\/+$/, '') + MDOC_TSL_PATH;
+    return String(base).replace(/\/+$/, '') + MDOC_TSL_PATH +
+      (pq ? '?alg=' + encodeURIComponent(String(alg)) : '');
   }
 
   /**
@@ -1130,25 +1143,65 @@ class VcStatus {
   async tslMdocCwt(req: any): Promise<Buffer> {
     const { log, now, baseUrlOf } = this.deps;
     log.debug("Entering VcStatus.tslMdocCwt().");
+    const alg = this.mdocListAlg(req);
     const bytes = this.tslBytes();
-    const slot = this.reuse('tsl-mdoc-cwt', bytes);
+    const slot = this.reuse('tsl-mdoc-cwt' + (alg ? '|' + alg : ''), bytes);
     if (slot.token) {
       log.debug("Leaving VcStatus.tslMdocCwt(). Reused.");
       return slot.token;
     }
     const authority = require('./mdoc_authority');
     const base = String(baseUrlOf(req) || '').replace(/\/+$/, '');
-    const ensured = await authority.ensure(helpers.stsKeysFor(), base);
+    const ensured = await authority.ensure(helpers.stsKeysFor(), base,
+                                           alg || undefined);
     const iat = Math.floor(now() / 1000);
     const token = await codec.statusListCwtAsync({
-      sub: this.tslMdocUri(base), iat: iat,
+      sub: this.tslMdocUri(base, alg), iat: iat,
       exp: iat + this.lifetimeSeconds(), ttl: this.ttlSeconds(),
       bits: TSL_BITS, bytes: bytes,
       aggregationUri: base + AGGREGATION_PATH,
-      key: ensured.dsKey, alg: 'ES256', x5chain: ensured.dsDer });
+      key: ensured.dsKey, alg: alg || 'ES256', x5chain: ensured.dsDer,
+      signContext: { chosenBy: 'oid4vci.mdocSigningAlgorithm' } });
     this.remember(slot, token);
     log.debug("Leaving VcStatus.tslMdocCwt().");
     return token;
+  }
+
+  // THE ALGORITHM AN mdoc LIST IS ASKED FOR IN (#2687), '' for the P-256
+  // document signer's, or a refusal marked `notServed`: an algorithm that is
+  // not a post-quantum mdoc one, one no document signer is held for and the
+  // realm's setting does not name (STS-VC-0196), or one the realm may not
+  // sign in now (`vc_mdoc_issue.ts`'s refusal, under its own code).
+  private mdocListAlg(req: any): string {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering VcStatus.mdocListAlg().");
+    const asked = req && req.query && req.query.alg !== undefined
+      ? String(req.query.alg) : '';
+    if (!asked || asked === 'ES256' || asked === 'ESP256') {
+      log.debug("Leaving VcStatus.mdocListAlg(). P-256.");
+      return '';
+    }
+    const authority = require('./mdoc_authority');
+    const mdocIssue = require('./vc_mdoc_issue');
+    const configured = String(this.deps.config.value(
+      'oid4vci.mdocSigningAlgorithm') || 'ES256');
+    if (!authority.isPostQuantum(asked) ||
+        (asked !== configured &&
+         !authority.holds(helpers.stsKeysFor(), asked))) {
+      log.debug("Leaving VcStatus.mdocListAlg(). Not one signed here.");
+      throw errorCodes.mark(Object.assign(new Error('no mdoc of this ' +
+        'realm is signed with ' + asked.slice(0, 40) + ', so it publishes ' +
+        'no status list signed in it.'), { notServed: true }),
+        'STS-VC-0196');
+    }
+    const refused = mdocIssue.signingRefusal(
+      mdocIssue.postQuantumAlgs()[asked]);
+    if (refused) {
+      log.debug("Leaving VcStatus.mdocListAlg(). Refused: " + refused.code);
+      throw Object.assign(refused, { notServed: true });
+    }
+    log.debug("Leaving VcStatus.mdocListAlg(). " + asked);
+    return asked;
   }
 
   // The BitstringStatusListCredential for one purpose, as a VC-JOSE-COSE
@@ -1740,6 +1793,21 @@ class VcStatus {
                 'signed with is not signed as a CWT here.\n');
       }
       log.debug("Leaving VcStatus.failed(). Not acceptable.");
+      return;
+    }
+    // NOT SERVED (#2687): an mdoc list asked for in an algorithm no mdoc
+    // here is signed in, or one the realm may not sign in now. 404, the
+    // refusal's own code.
+    if (e && e.notServed) {
+      const code = errorCodes.codeOf(e) || 'STS-VC-0196';
+      log.warn(errorCodes.tag(code) + 'vc_status: ' + e.message);
+      if (!res.headersSent) {
+        errorCodes.mark(res, code);
+        res.status(404).type('text/plain')
+          .send('This issuer publishes no mdoc status list signed in that ' +
+                'algorithm.\n');
+      }
+      log.debug("Leaving VcStatus.failed(). Not served.");
       return;
     }
     log.error(errorCodes.tag('STS-VC-0076') + 'vc_status: a status list ' +

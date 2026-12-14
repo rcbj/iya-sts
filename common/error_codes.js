@@ -21503,8 +21503,10 @@ const CODES = [
     spec: 'a failed check in the OpenID4VP Verifier\'s result' },
   { code: 'STS-VC-0187',
     summary: 'An mso_mdoc credential could not be built (#1862): the ' +
-      'holder key the proof named is not P-256, or the document signer ' +
-      'could not sign the Mobile Security Object.',
+      'holder key the proof named is neither P-256 nor, where this realm ' +
+      'accepts post-quantum signatures, an ML-DSA or COSE composite key ' +
+      '(#2687), the document signer holds a key for another algorithm, or ' +
+      'it could not sign the Mobile Security Object.',
     spec: 'OpenID4VCI section 8.3: the credential endpoint answers ' +
       'server_error' },
   { code: 'STS-VC-0188',
@@ -21524,6 +21526,21 @@ const CODES = [
       'list is signed with the credentials\' key and algorithm, never another ' +
       'one, so it is published as statuslist+jwt only (#2686).',
     spec: 'draft-ietf-oauth-status-list section 11.3; HTTP 406' },
+  { code: 'STS-VC-0195',
+    summary: 'oid4vci.mdocSigningAlgorithm names a post-quantum algorithm ' +
+      '(ML-DSA or a COSE composite) for an mdoc\'s Mobile Security Object, ' +
+      'and keys.postQuantumSigning is off: no mdoc is signed with it, and ' +
+      'none is signed with ES256 in its place (#2687). Also refuses the ' +
+      'mdoc status list asked for in that algorithm.',
+    spec: 'OID4VCI: HTTP 400 {error: credential_request_denied}; the mdoc ' +
+      'status list: HTTP 404' },
+  { code: 'STS-VC-0196',
+    summary: 'The mdoc Token Status List was asked for in an algorithm ' +
+      '(/oid4vci/status-lists/mdoc?alg=) that no mdoc of this realm is ' +
+      'signed with: not a post-quantum mdoc algorithm, or one no document ' +
+      'signer is held for and oid4vci.mdocSigningAlgorithm does not name. ' +
+      'Nothing is minted for the request (#2687).',
+    spec: 'draft-ietf-oauth-status-list section 8; HTTP 404' },
   { code: 'STS-SSF-0001',
     summary: 'A Shared Signals endpoint was called while the family is ' +
       'turned off (ssf.enabled).',

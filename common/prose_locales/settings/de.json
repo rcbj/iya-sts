@@ -7692,8 +7692,8 @@
     "text": "Algorithmus, mit dem Credentials signiert werden"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "0c7bf351197fe7e1",
-    "text": "Der JWS-Algorithmus, mit dem Credentials dc+sd-jwt und jwt_vc_json signiert werden — Post-Quantum-Algorithmen eingeschlossen — und der, mit dem die Statuslisten dieses Bereichs signiert werden, und der, den das Domain Linkage Credential der DID Configuration verwendet. credential_signing_alg_values_supported der Metadaten nennt ihn, /oauth2/jwks und /.well-known/did.json veröffentlichen den Schlüssel, und der Verifier dieses Dienstes prüft dagegen. ldp_vc ist bbs-2023 und ist nicht betroffen. Ein bereits ausgestelltes Credential behält den Algorithmus, mit dem es signiert wurde. oid4vc.walletCompatibility lehnt hier einen Post-Quantum- oder einen Composite-Algorithmus ab. Ein mso_mdoc wird mit COSE ES256 (-7) oder ESP256 (-9) signiert, nicht mit diesem Algorithmus. Standardmäßig ES384 (2026-12-08, #2529): CNSA 1.0 der NSA nennt ECDSA P-384 als die klassische Signatur; eine von 1.1 aktualisierte Installation behält RS256, vom Upgrade-Skript geschrieben."
+    "en": "9e3df7dd005ae7aa",
+    "text": "Der JWS-Algorithmus, mit dem Credentials dc+sd-jwt und jwt_vc_json signiert werden — Post-Quantum-Algorithmen eingeschlossen — und der, mit dem die Statuslisten dieses Bereichs signiert werden, und der, den das Domain Linkage Credential der DID Configuration verwendet. credential_signing_alg_values_supported der Metadaten nennt ihn, /oauth2/jwks und /.well-known/did.json veröffentlichen den Schlüssel, und der Verifier dieses Dienstes prüft dagegen. ldp_vc ist bbs-2023 und ist nicht betroffen. Ein bereits ausgestelltes Credential behält den Algorithmus, mit dem es signiert wurde. oid4vc.walletCompatibility lehnt hier einen Post-Quantum- oder einen Composite-Algorithmus ab. Ein mso_mdoc wird mit oid4vci.mdocSigningAlgorithm signiert, nicht mit diesem Algorithmus. Standardmäßig ES384 (2026-12-08, #2529): CNSA 1.0 der NSA nennt ECDSA P-384 als die klassische Signatur; eine von 1.1 aktualisierte Installation behält RS256, vom Upgrade-Skript geschrieben."
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7742,6 +7742,14 @@
   "oid4vci.mdocIssuingAuthority|description": {
     "en": "ab81dc9a73b43680",
     "text": "Der Name im Common Name der Issuing Authority CA und das Element issuing_authority jedes mdoc. Eine Wallet-Anmeldung verlangt dieses Element, das immer vorhanden ist."
+  },
+  "oid4vci.mdocSigningAlgorithm|label": {
+    "en": "81d9bf54cfabb0f4",
+    "text": "mdoc-Signaturalgorithmus"
+  },
+  "oid4vci.mdocSigningAlgorithm|description": {
+    "en": "32ee444928665914",
+    "text": "Der COSE-Algorithmus, mit dem das Mobile Security Object eines von diesem Vertrauensbereich ausgestellten mso_mdoc signiert wird, und damit der Schlüssel, den sein Document Signer hält. Standardmäßig ES256 (-7), der Algorithmus, den Wallets nach ISO/IEC 18013-5 prüfen; ein Angebot kann unter demselben Schlüssel weiterhin ESP256 (-9) wählen. ML-DSA-44, -65 und -87 (RFC 9964, COSE -48 bis -50) und die Composites ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 und ML-DSA-44-Ed25519 (draft-ietf-jose-pq-composite-sigs-07, vorläufige COSE -57, -56, -55, -54 und -58) können gewählt werden: ISO/IEC 18013-5 führt keinen davon, daher prüft eine Standard-Wallet ein solches mdoc nicht. Eine Post-Quantum-Wahl wird von einem Document Signer mit diesem Schlüssel unter einer zweiten, ML-DSA-87-Issuing-Authority-CA signiert, die unter GET /oid4vci/mdoc-iaca nach der ersten veröffentlicht wird; die Metadaten nennen sie zuerst, vor -7 und -9, und auch die mdoc-Statusliste wird damit signiert. Abgelehnt, und nichts an ihrer Stelle signiert, solange keys.postQuantumSigning aus oder oid4vc.walletCompatibility an ist."
   },
   "oid4vci.credentialCertificateHeader|label": {
     "en": "dce4ddde19bfc321",

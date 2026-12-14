@@ -1195,6 +1195,7 @@ var config = {
     mdocAgeThresholds: "18,21",                                        // mdoc age-over thresholds
     mdocIssuingCountry: "US",                                          // mdoc issuing country
     mdocIssuingAuthority: "Iya STS",                                   // mdoc issuing authority
+    mdocSigningAlgorithm: "ES256",                                     // mdoc signature algorithm
     credentialCertificateHeader: "x5c",                                // Credential certificate header
     trustedListCertificateHeader: "x5c",                               // Trusted list certificate header
     trustedListTerritory: "",                                          // Trusted list scheme territory

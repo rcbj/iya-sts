@@ -7692,8 +7692,8 @@
     "text": "Algorithm na ipinipirma sa mga credential"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "0c7bf351197fe7e1",
-    "text": "Ang JWS algorithm na ipinipirma sa mga dc+sd-jwt at jwt_vc_json credential — kasama ang mga post-quantum — at ang ipinipirma sa mga status list ng realm na ito, at ang ginagamit ng Domain Linkage Credential ng DID Configuration. Pinapangalanan ito ng credential_signing_alg_values_supported ng metadata, inilalathala ng /oauth2/jwks at /.well-known/did.json ang key, at chine-check ito ng Verifier ng serbisyong ito. Ang ldp_vc ay bbs-2023 at hindi apektado. Pinapanatili ng credential na naiisyu na ang algorithm na ipinirma rito. Tinatanggihan dito ng oid4vc.walletCompatibility ang post-quantum o composite. Ang mso_mdoc ay pinipirmahan gamit ang COSE ES256 (-7) o ESP256 (-9), hindi gamit ang algorithm na ito. ES384 bilang default (2026-12-08, #2529): pinapangalanan ng CNSA 1.0 ng NSA ang ECDSA P-384 bilang classical na pirma; ang install na in-upgrade mula 1.1 ay nananatili sa RS256, na isinulat ng upgrade script."
+    "en": "9e3df7dd005ae7aa",
+    "text": "Ang JWS algorithm na ipinipirma sa mga dc+sd-jwt at jwt_vc_json credential — kasama ang mga post-quantum — at ang ipinipirma sa mga status list ng realm na ito, at ang ginagamit ng Domain Linkage Credential ng DID Configuration. Pinapangalanan ito ng credential_signing_alg_values_supported ng metadata, inilalathala ng /oauth2/jwks at /.well-known/did.json ang key, at chine-check ito ng Verifier ng serbisyong ito. Ang ldp_vc ay bbs-2023 at hindi apektado. Pinapanatili ng credential na naiisyu na ang algorithm na ipinirma rito. Tinatanggihan dito ng oid4vc.walletCompatibility ang post-quantum o composite. Ang mso_mdoc ay pinipirmahan gamit ang oid4vci.mdocSigningAlgorithm, hindi gamit ang algorithm na ito. ES384 bilang default (2026-12-08, #2529): pinapangalanan ng CNSA 1.0 ng NSA ang ECDSA P-384 bilang classical na pirma; ang install na in-upgrade mula 1.1 ay nananatili sa RS256, na isinulat ng upgrade script."
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7742,6 +7742,14 @@
   "oid4vci.mdocIssuingAuthority|description": {
     "en": "ab81dc9a73b43680",
     "text": "Ang pangalan sa common name ng Issuing Authority CA at ang issuing_authority element ng bawat mdoc. Hinihingi ng wallet sign-in ang element na ito, na laging naroon."
+  },
+  "oid4vci.mdocSigningAlgorithm|label": {
+    "en": "81d9bf54cfabb0f4",
+    "text": "Signature algorithm ng mdoc"
+  },
+  "oid4vci.mdocSigningAlgorithm|description": {
+    "en": "32ee444928665914",
+    "text": "Ang COSE algorithm na ipinapirma sa Mobile Security Object ng isang mso_mdoc na ini-issue ng realm na ito, kaya ito rin ang key na hawak ng document signer nito. ES256 (-7) bilang default, ang algorithm na vine-verify ng mga wallet ng ISO/IEC 18013-5; maaari pa ring pumili ang isang offer ng ESP256 (-9) sa parehong key. Maaaring piliin ang ML-DSA-44, -65 at -87 (RFC 9964, COSE -48 hanggang -50) at ang mga composite na ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 at ML-DSA-44-Ed25519 (draft-ietf-jose-pq-composite-sigs-07, provisional na COSE -57, -56, -55, -54 at -58): wala sa mga ito ang nakalista sa ISO/IEC 18013-5, kaya hindi ive-verify ng karaniwang wallet ang ganoong mdoc. Ang post-quantum na pili ay pinipirmahan ng document signer ng key na iyon sa ilalim ng ikalawang Issuing Authority CA na ML-DSA-87, na inilalathala sa GET /oid4vci/mdoc-iaca pagkatapos ng una; pinapangalanan ito muna ng metadata, bago ang -7 at -9, at pinipirmahan din dito ang mdoc status list. Tinatanggihan, at walang pinipirmahan bilang kapalit, habang naka-off ang keys.postQuantumSigning o naka-on ang oid4vc.walletCompatibility."
   },
   "oid4vci.credentialCertificateHeader|label": {
     "en": "dce4ddde19bfc321",

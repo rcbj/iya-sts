@@ -574,6 +574,23 @@ function pqcX509PublicPem(algId, pub) {
 }
 
 /**
+ * `pqc_x509.js`'s `privatePem()`: a post-quantum or composite private key,
+ * its bytes in the form `decodePkcs8()` answers them, as a PKCS#8 `PRIVATE
+ * KEY` PEM (#2687: an mdoc issuing authority's ML-DSA key, kept as raw
+ * bytes on its key-set row, signs a later document signer's certificate).
+ *
+ * @param algId - the algorithm
+ * @param priv - the private key's bytes
+ * @returns the PEM
+ */
+function pqcX509PrivatePem(algId, priv) {
+  log.debug("Entering pqcX509PrivatePem().");
+  const out = pqcX509.privatePem(algId, priv);
+  log.debug("Leaving pqcX509PrivatePem().");
+  return out;
+}
+
+/**
  * `pqc_x509.js`'s `publicFromPrivate()`: the public half of a post-quantum
  * or composite private key.
  *
@@ -847,6 +864,7 @@ module.exports = {
   pqcX509DecodeSpki: pqcX509DecodeSpki,
   pqcX509DecodePkcs8: pqcX509DecodePkcs8,
   pqcX509PublicPem: pqcX509PublicPem,
+  pqcX509PrivatePem: pqcX509PrivatePem,
   pqcX509PublicFromPrivate: pqcX509PublicFromPrivate,
   pqcX509Alg: pqcX509Alg,
   pqcSignatureAlg: pqcSignatureAlg,
