@@ -45,7 +45,7 @@ class SshCertificateDialog {
         try {
           view = JSON.parse(String(link.getAttribute('data-ssh-cert') ||
                                    ''));
-        } catch (e) {
+        } catch {
           // The attribute is the row's own JSON. A row that is not JSON
           // still opens the dialog, which says the certificate could not
           // be read. There is no logger in the browser bundle.

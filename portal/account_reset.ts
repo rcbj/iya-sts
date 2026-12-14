@@ -76,7 +76,6 @@ import credentials = require('../common/credentials');
 import realms = require('../common/realms');
 // THE RECOVERY QUESTION (#724).
 import passkeyPolicy = require('../common/passkey_policy');
-import validation = require('../common/validation');
 import ModelZod = require('../common/model_zod');
 import HttpStatus = require('../common/http_status');
 
@@ -85,9 +84,6 @@ type AccountOperation = import('../types/account-api').AccountOperation;
 type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
-
-const vz = validation.z;
-const vt = validation.types;
 
 // One sentence for every way a reset link can fail — see the header.
 const RESET_REFUSAL =

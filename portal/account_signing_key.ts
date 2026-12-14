@@ -62,7 +62,6 @@ import config = require('../common/config');
 import pki = require('../common/pki');
 import personAssertions = require('../common/person_assertions');
 import tlsClient = require('../common/tls_client_certificates');
-import validation = require('../common/validation');
 import ModelZod = require('../common/model_zod');
 
 type Json = any;
@@ -71,9 +70,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
-
-const vz = validation.z;
-const vt = validation.types;
 
 // THE TWO PROFILES. Their names on the page are the page's own (the
 // `portal.signingKey.*` catalog); the grant type is what the one-time card

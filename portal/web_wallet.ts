@@ -113,7 +113,7 @@ class WalletPages {
     try {
       qr = WebQr.svg(scan, { id: 'offer_qr', pixels: 280,
                              label: t.text('portalWallet.qrAlt') });
-    } catch (e) {
+    } catch {
       // An offer too long for any QR code: the links below still carry it.
       qr = '<p class="err">' + t.html('portalWallet.noQr') + '</p>';
     }

@@ -48,7 +48,6 @@
 
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
-import validation = require('../common/validation');
 import devices = require('../common/devices');
 import deviceEnrolment = require('../common/device_enrolment');
 import deviceAttestation = require('../common/device_attestation');
@@ -66,9 +65,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
 
-const vz = validation.z;
-const vt = validation.types;
-
 interface PortalDevicesDeps {
   log: { debug(message: string): void; info(message: string): void };
   devices: Json;
@@ -77,17 +73,6 @@ interface PortalDevicesDeps {
   webauthnPolicy: Json;
   authn: Json;
   browserDevices: Json;
-}
-
-const ACTIONS = ['remove', 'challenge', 'prove', 'cancel-proof',
-                 'link-begin', 'link-finish', 'link-cancel',
-                 'remember-browser'];
-
-// One optional text field of the form.
-function text(max: number): Json {
-  helpers.log.debug("Entering text().");
-  helpers.log.debug("Leaving text().");
-  return vz.string().max(max).optional();
 }
 
 const FORM = ModelZod.body('account', 'actOnDevices');

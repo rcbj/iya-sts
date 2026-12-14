@@ -499,7 +499,7 @@ class SelfIssuedPages {
   static hostOf(url: string): string {
     try {
       return new URL(url).host;
-    } catch (e) {
+    } catch {
       // Not an address after all: the cell says "web wallet", and the
       // tooltip still carries what was stored.
       return '';

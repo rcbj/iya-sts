@@ -163,7 +163,7 @@ class PemFile {
     let binary = '';
     try {
       binary = atob(compact);
-    } catch (e) {
+    } catch {
       return null;
     }
     const out = new Uint8Array(binary.length);

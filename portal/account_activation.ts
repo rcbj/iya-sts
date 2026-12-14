@@ -59,7 +59,6 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import credentials = require('../common/credentials');
-import validation = require('../common/validation');
 import passkeyPolicy = require('../common/passkey_policy');
 import webauthnPolicy = require('../authn/webauthn_policy');
 import totp = require('../common/totp');
@@ -72,9 +71,6 @@ type AccountOperation = import('../types/account-api').AccountOperation;
 type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
-
-const vz = validation.z;
-const vt = validation.types;
 
 // One sentence for every way an activation link can fail — see the header.
 const ACTIVATION_REFUSAL =

@@ -54,7 +54,6 @@ import totp = require('../common/totp');
 // says about the rest of the credentials (#543 round 2).
 import mode = require('../common/mode');
 import backupCodes = require('../common/backup_codes');
-import validation = require('../common/validation');
 import ModelZod = require('../common/model_zod');
 
 type Json = any;
@@ -63,9 +62,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
-
-const vz = validation.z;
-const vt = validation.types;
 
 const MFA_FORM = ModelZod.body('account', 'changeMfa');
 

@@ -45,7 +45,6 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import config = require('../common/config');
-import validation = require('../common/validation');
 import deviceAuthorization = require('../oauth-oidc/device_authorization');
 import ModelZod = require('../common/model_zod');
 // A session as the model says it means (#1579).
@@ -57,9 +56,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
-
-const vz = validation.z;
-const vt = validation.types;
 
 interface PortalDeviceDeps {
   log: { debug(message: string): void; info(message: string): void };

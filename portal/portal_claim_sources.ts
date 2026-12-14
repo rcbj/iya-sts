@@ -70,7 +70,6 @@ type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
 
 const vz = validation.z;
-const vt = validation.types;
 
 /**
  * The page's path, and the provider's way back.

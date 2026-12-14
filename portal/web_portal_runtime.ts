@@ -357,7 +357,7 @@ class PortalRuntime extends SpaClient {
     try {
       saved = JSON.parse(this.env.sessionStorage.getItem(SIGNIN_KEY) ||
                          'null');
-    } catch (e) {
+    } catch {
       // Not JSON: no sign-in this page started, which the check below says.
       saved = null;
     }
@@ -776,7 +776,7 @@ class PortalRuntime extends SpaClient {
       res = await this.dispatch('POST',
         this.url(API + '/transactions/status'),
         { statusHandle: handle });
-    } catch (e) {
+    } catch {
       // The status ask is how a lost call is described. Its own failure
       // is unknown, never another throw the page did not make.
       return null;
@@ -788,7 +788,7 @@ class PortalRuntime extends SpaClient {
     let json: Json = null;
     try {
       json = await res.json();
-    } catch (e) {
+    } catch {
       // A status answer that is not JSON is the same as none.
       return null;
     }
@@ -828,7 +828,7 @@ class PortalRuntime extends SpaClient {
     let issued: Json = null;
     try {
       issued = await created.json();
-    } catch (e) {
+    } catch {
       // Not JSON: replay an empty body so a later read does not throw.
       return WebTransactions.replay(created.status, null, created.headers);
     }
@@ -843,7 +843,7 @@ class PortalRuntime extends SpaClient {
       let res: Json = null;
       try {
         res = await this.dispatch(method, target, body, transactionId);
-      } catch (e) {
+      } catch {
         // The call never came back. Say what the registry still holds,
         // and do not throw the network error past a held handle.
         if (identity !== this.identity) {
@@ -867,7 +867,7 @@ class PortalRuntime extends SpaClient {
       let json: Json = null;
       try {
         json = await res.json();
-      } catch (e) {
+      } catch {
         // A refusal that is not JSON is still the answer the page reads.
         return WebTransactions.replay(res.status, null, res.headers);
       }
@@ -1556,7 +1556,7 @@ class PortalRuntime extends SpaClient {
     let target: Json = null;
     try {
       target = new URL(posted, this.env.location.href);
-    } catch (e) {
+    } catch {
       // A web_ module logs nothing. Drawing the bad address would replace
       // the guidance the ceremony has just shown (#961).
       return;
@@ -1573,7 +1573,7 @@ class PortalRuntime extends SpaClient {
     let ready = false;
     try {
       ready = await this.ensureFormTable();
-    } catch (e) {
+    } catch {
       // The guidance stays. Saying that the table could not be read would
       // redraw the page, and this bundle has no logger.
       return;
@@ -1596,7 +1596,7 @@ class PortalRuntime extends SpaClient {
       }
       // Not `answered()` (#961). The finish recorded the refusal. Drawing
       // it, or asking for the page again, replaces the classical retry.
-    } catch (e) {
+    } catch {
       // The post failed. The guidance is the page the person is looking at;
       // a web_ module cannot log, and must not draw over it.
       return;
@@ -1926,7 +1926,7 @@ class PortalRuntime extends SpaClient {
     // sign-out that never answers still leaves nothing behind.
     try {
       this.env.sessionStorage.clear();
-    } catch (e) {
+    } catch {
       // Storage refused (a private window): there is nothing held in it.
     }
     // EXCEPT WHOSE TAB IT WAS (#561): a name and no credential. Without it
