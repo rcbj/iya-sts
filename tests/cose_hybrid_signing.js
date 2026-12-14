@@ -406,9 +406,10 @@ async function run(t) {
     }) && acceptedOff.indexOf('ES256') >= 0,
     'C8. a fetched CWT in a composite is accepted only while ' +
     'keys.postQuantumSigning is on');
-    t.check(registry.coseIds('cose.mdoc').every(function (id) {
-      return Object.values(ids).indexOf(id) < 0;
-    }), 'C9. mdoc\'s COSE list names no hybrid (ISO/IEC 18013-5; #2687)');
+    t.check(Object.values(ids).every(function (id) {
+      return registry.coseIds('cose.mdoc').indexOf(id) >= 0;
+    }), 'C9. mdoc\'s COSE list names all five composites (#2687, reversing ' +
+      '#2632\'s exemption; tests/vc_mdoc_pq.js holds the rest)');
 
     // =======================================================================
     // =======================================================================

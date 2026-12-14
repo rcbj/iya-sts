@@ -1418,7 +1418,10 @@ Product mode has no rules until an operator writes one.
     one `urn:sts:person:` or `urn:sts:sa:` name, not revoked), or both, which
     must agree. Its
     checksum and the request's nonce are checked, and the reply carries it
-    back with a checksum of its own (key usage 27 when the client asks).
+    back with a checksum of its own (key usage 27 when the client asks). Both
+    checksums are under the TGS-REQ Authenticator's subkey when the request
+    carries one — as MIT Kerberos's `kvno -U` always does — and under the
+    TGT session key otherwise ([MS-SFU] 2.2.2).
 * **S4U2Proxy** is **delegation**:
   * the front end presents the user's evidence ticket and asks for a ticket to
     the back end;

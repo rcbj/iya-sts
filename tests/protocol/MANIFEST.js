@@ -1939,6 +1939,15 @@ const JOBS = [
   // key set read; another spelling of it still naming it. The realm is
   // removed on a pass.
   { file: 'sts_outbound_allowed_hosts.js', browser: false, local: true },
+  // #2715 (follow-up of #2694): fedFapiSigningAlg and fedDpopAlg as the
+  // partner sees them — oidc_partner_kit.js's stand-in as a FAPI 2.0
+  // authorization server and, on the same listener, a Bluesky server,
+  // directory and data server (OUTBOUND_TEST_HOST). Under the default,
+  // ML-DSA-65 and ML-DSA-65-ES256, the client assertion, request object and
+  // every DPoP proof verified by the job's own code (node crypto, noble);
+  // STS-FED-0270 for a Bluesky server not listing the choice. The realm is
+  // removed on a pass.
+  { file: 'sts_federation_signing_algs.js', browser: false, local: true },
   // #104 (2026-09-23): the deliberate defects and the loosening SPIFFE
   // switches — refused on write in a product realm, and ignored where they
   // are read once a realm holding them is switched to product (the ID

@@ -28,8 +28,8 @@
     "text": "Die benutzerdefinierten Listener des Dienstes"
   },
   "listeners.custom|description": {
-    "en": "581b3de6168d5695",
-    "text": "HTTPS-Listener neben dem Hauptport, auf jedem Knoten gebunden, die jeden Vertrauensbereich unter seinem Präfix beantworten: ein JSON-Array aus { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"clientAuth\", \"tls\" }. id besteht aus Kleinbuchstaben, Ziffern und Bindestrichen; publicBaseUrl ist der https-Origin, unter dem sein Load-Balancer antwortet und auf dem die URLs jeder dort bekannt gegebenen Anwendung aufgebaut werden; hostnames sind die DNS-Namen, die ein ausgestelltes Zertifikat trägt (der Host von publicBaseUrl, wenn weggelassen); certificateFile und privateKeyFile sind das Zertifikat eines Betreibers (beide oder keines — ohne sie stellt die Zertifizierungsstelle des Standard-Vertrauensbereichs eines aus und erneuert es); clientAuth ist none, optional (der Standard) oder required, wodurch ein Handshake ohne ein Client-Zertifikat abgelehnt wird, das zum Truststore verkettet; tls sind die TLS-Einstellungen je Listener über ihre Kurznamen (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, ...), und jede erbt die dienstweite, wo sie weggelassen wird. Leer, der Standard, bedeutet keine: der Hauptport beantwortet alles. Ein Listener, den listeners.applications nennt, kann nicht entfernt werden. Beispiel: [{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]."
+    "en": "58489abeaf4f22ee",
+    "text": "HTTPS-Listener neben dem Hauptport, auf jedem Knoten gebunden, die jeden Vertrauensbereich unter seinem Präfix beantworten: ein JSON-Array aus { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"certificateAlgorithms\", \"clientAuth\", \"tls\" }. id besteht aus Kleinbuchstaben, Ziffern und Bindestrichen; publicBaseUrl ist der https-Origin, unter dem sein Load-Balancer antwortet und auf dem die URLs jeder dort bekannt gegebenen Anwendung aufgebaut werden; hostnames sind die DNS-Namen, die ein ausgestelltes Zertifikat trägt (der Host von publicBaseUrl, wenn weggelassen); certificateFile und privateKeyFile sind das Zertifikat eines Betreibers (beide oder keines — ohne sie stellt die Zertifizierungsstelle des Standard-Vertrauensbereichs eines aus und erneuert es); certificateAlgorithms sind dann die Schlüssel der ausgestellten Zertifikate, beliebige Werte von tls.certificateAlgorithms mit höchstens einer RSA-Größe und einer ECDSA-Kurve (ec-p256, wenn weggelassen); clientAuth ist none, optional (der Standard) oder required, wodurch ein Handshake ohne ein Client-Zertifikat abgelehnt wird, das zum Truststore verkettet; tls sind die TLS-Einstellungen je Listener über ihre Kurznamen (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, ...), und jede erbt die dienstweite, wo sie weggelassen wird. Leer, der Standard, bedeutet keine: der Hauptport beantwortet alles. Ein Listener, den listeners.applications nennt, kann nicht entfernt werden. Beispiel: [{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]."
   },
   "listeners.realm|label": {
     "en": "16e2d0a15946289c",
@@ -7036,12 +7036,60 @@
     "text": "Algorithmen des Serverzertifikats"
   },
   "tls.certificateAlgorithms|description": {
-    "en": "d72109bef4da2504",
-    "text": "Welche Serverzertifikate der Hauptport und LDAPS vorlegen: \"rsa\" (die Vorgabe) und beliebige von ml-dsa-44, ml-dsa-65 und ml-dsa-87. MEHR ALS EINES IST DIE INTERESSANTE EINSTELLUNG — OpenSSL 3.5 liefert das Zertifikat aus, das zu den Signaturalgorithmen passt, die der CLIENT angeboten hat, sodass \"rsa,ml-dsa-65\" einem gewöhnlichen Client mit RSA und einem Post-Quantum-Client mit ML-DSA über denselben Port antwortet, genau so, wie eine echte Migration betrieben wird. Es ist nicht die Vorgabe, weil ein ML-DSA-Zertifikat von allem abgelehnt wird, was älter als OpenSSL 3.5 ist, einschließlich der openssl-Binärdatei in diesen Images."
+    "en": "df47aa1db59585c9",
+    "text": "Welche Serverzertifikate der Hauptport, LDAPS und der Listener des Debuggers vorlegen, in Reihenfolge: \"rsa\" (die Vorgabe; seine Größe ist tls.selfSignedKeyBits), rsa-2048, rsa-3072 oder rsa-4096 (diese Größe, was immer tls.selfSignedKeyBits sagt), ec-p256, ec-p384 oder ec-p521 (ECDSA), ed25519 und ed448 (EdDSA) sowie ml-dsa-44, ml-dsa-65 und ml-dsa-87 (Post-Quanten, RFC 9881). Jedes wird von der TLS-Issuing-CA dieses Dienstes ausgestellt. MEHR ALS EINES IST DIE INTERESSANTE EINSTELLUNG — OpenSSL liefert das Zertifikat aus, das zu den Signaturalgorithmen passt, die der CLIENT angeboten hat, sodass \"ec-p384,ml-dsa-87\" einem gewöhnlichen Client mit ECDSA P-384 und einem Post-Quanten-Client mit ML-DSA über denselben Port antwortet; so läuft eine Migration. OpenSSL hält ein Zertifikat je Schlüsseltyp, daher darf eine Liste höchstens eine RSA-Größe und höchstens eine ECDSA-Kurve nennen; zwei verhindern den Start des Dienstes (STS-TLS-0103). Nicht angeboten: SLH-DSA (OpenSSL 3.5 hat kein TLS-Signaturschema dafür), zusammengesetztes ML-DSA (OpenSSL kann einen zusammengesetzten Schlüssel nicht auf einem Listener laden, STS-PKI-0273), Brainpool und DSA (aus Richtlinie ausgelassen). Der Schlüsselaustausch ist die andere Hälfte einer Post-Quanten-Verbindung und gehört zu tls.groups. ML-DSA ist nicht die Vorgabe, weil es von allem abgelehnt wird, was älter als OpenSSL 3.5 ist. Wird ignoriert, solange tls.certificateFile gesetzt ist."
   },
   "tls.certificateAlgorithms|restartReason": {
     "en": "50cc7c5e884cde2f",
     "text": "die Zertifikate werden ausgestellt, wenn die Listener gebunden werden"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa": {
+    "en": "183a2ff0a97d7425",
+    "text": "RSA, mit tls.selfSignedKeyBits Bit · jeder Client · die Vorgabe"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-2048": {
+    "en": "15d17974a3ccf562",
+    "text": "RSA 2048 · jeder Client"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-3072": {
+    "en": "ff7897ebc8bcc34d",
+    "text": "RSA 3072 · jeder Client · die Größe für 128 Bit Sicherheit"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-4096": {
+    "en": "c5ac33e003308ca0",
+    "text": "RSA 4096 · jeder Client · langsamere Handshakes"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p256": {
+    "en": "789f883530623320",
+    "text": "ECDSA P-256 (ecdsa_secp256r1_sha256) · fast jeder Client"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p384": {
+    "en": "4b5533be1dc7f5a9",
+    "text": "ECDSA P-384 (ecdsa_secp384r1_sha384) · fast jeder Client · die Kurve von CNSA 1.0, wie bei ES384"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p521": {
+    "en": "c5f184afc4897a90",
+    "text": "ECDSA P-521 (ecdsa_secp521r1_sha512) · weniger Clients"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed25519": {
+    "en": "56f043a4a3b300cc",
+    "text": "EdDSA Ed25519 (RFC 8410) · OpenSSL- und Go-Clients, wenige Browser"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed448": {
+    "en": "5b0ac7c210c9d079",
+    "text": "EdDSA Ed448 (RFC 8410) · wenige Clients"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-44": {
+    "en": "f245c47d1173dd45",
+    "text": "ML-DSA-44 (mldsa44, RFC 9881) · Post-Quanten · OpenSSL-3.5-Clients, nur TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-65": {
+    "en": "11b9e2dc94d3c09c",
+    "text": "ML-DSA-65 (mldsa65, RFC 9881) · Post-Quanten · OpenSSL-3.5-Clients, nur TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-87": {
+    "en": "fe14a77d93217eed",
+    "text": "ML-DSA-87 (mldsa87, RFC 9881) · Post-Quanten, die Stufe von CNSA 2.0 · OpenSSL-3.5-Clients, nur TLS 1.3"
   },
   "tls.certificateFile|label": {
     "en": "6a31c730001440c3",
@@ -7644,8 +7692,8 @@
     "text": "Algorithmus, mit dem Credentials signiert werden"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "0c7bf351197fe7e1",
-    "text": "Der JWS-Algorithmus, mit dem Credentials dc+sd-jwt und jwt_vc_json signiert werden — Post-Quantum-Algorithmen eingeschlossen — und der, mit dem die Statuslisten dieses Bereichs signiert werden, und der, den das Domain Linkage Credential der DID Configuration verwendet. credential_signing_alg_values_supported der Metadaten nennt ihn, /oauth2/jwks und /.well-known/did.json veröffentlichen den Schlüssel, und der Verifier dieses Dienstes prüft dagegen. ldp_vc ist bbs-2023 und ist nicht betroffen. Ein bereits ausgestelltes Credential behält den Algorithmus, mit dem es signiert wurde. oid4vc.walletCompatibility lehnt hier einen Post-Quantum- oder einen Composite-Algorithmus ab. Ein mso_mdoc wird mit COSE ES256 (-7) oder ESP256 (-9) signiert, nicht mit diesem Algorithmus. Standardmäßig ES384 (2026-12-08, #2529): CNSA 1.0 der NSA nennt ECDSA P-384 als die klassische Signatur; eine von 1.1 aktualisierte Installation behält RS256, vom Upgrade-Skript geschrieben."
+    "en": "9e3df7dd005ae7aa",
+    "text": "Der JWS-Algorithmus, mit dem Credentials dc+sd-jwt und jwt_vc_json signiert werden — Post-Quantum-Algorithmen eingeschlossen — und der, mit dem die Statuslisten dieses Bereichs signiert werden, und der, den das Domain Linkage Credential der DID Configuration verwendet. credential_signing_alg_values_supported der Metadaten nennt ihn, /oauth2/jwks und /.well-known/did.json veröffentlichen den Schlüssel, und der Verifier dieses Dienstes prüft dagegen. ldp_vc ist bbs-2023 und ist nicht betroffen. Ein bereits ausgestelltes Credential behält den Algorithmus, mit dem es signiert wurde. oid4vc.walletCompatibility lehnt hier einen Post-Quantum- oder einen Composite-Algorithmus ab. Ein mso_mdoc wird mit oid4vci.mdocSigningAlgorithm signiert, nicht mit diesem Algorithmus. Standardmäßig ES384 (2026-12-08, #2529): CNSA 1.0 der NSA nennt ECDSA P-384 als die klassische Signatur; eine von 1.1 aktualisierte Installation behält RS256, vom Upgrade-Skript geschrieben."
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7694,6 +7742,14 @@
   "oid4vci.mdocIssuingAuthority|description": {
     "en": "ab81dc9a73b43680",
     "text": "Der Name im Common Name der Issuing Authority CA und das Element issuing_authority jedes mdoc. Eine Wallet-Anmeldung verlangt dieses Element, das immer vorhanden ist."
+  },
+  "oid4vci.mdocSigningAlgorithm|label": {
+    "en": "81d9bf54cfabb0f4",
+    "text": "mdoc-Signaturalgorithmus"
+  },
+  "oid4vci.mdocSigningAlgorithm|description": {
+    "en": "32ee444928665914",
+    "text": "Der COSE-Algorithmus, mit dem das Mobile Security Object eines von diesem Vertrauensbereich ausgestellten mso_mdoc signiert wird, und damit der Schlüssel, den sein Document Signer hält. Standardmäßig ES256 (-7), der Algorithmus, den Wallets nach ISO/IEC 18013-5 prüfen; ein Angebot kann unter demselben Schlüssel weiterhin ESP256 (-9) wählen. ML-DSA-44, -65 und -87 (RFC 9964, COSE -48 bis -50) und die Composites ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 und ML-DSA-44-Ed25519 (draft-ietf-jose-pq-composite-sigs-07, vorläufige COSE -57, -56, -55, -54 und -58) können gewählt werden: ISO/IEC 18013-5 führt keinen davon, daher prüft eine Standard-Wallet ein solches mdoc nicht. Eine Post-Quantum-Wahl wird von einem Document Signer mit diesem Schlüssel unter einer zweiten, ML-DSA-87-Issuing-Authority-CA signiert, die unter GET /oid4vci/mdoc-iaca nach der ersten veröffentlicht wird; die Metadaten nennen sie zuerst, vor -7 und -9, und auch die mdoc-Statusliste wird damit signiert. Abgelehnt, und nichts an ihrer Stelle signiert, solange keys.postQuantumSigning aus oder oid4vc.walletCompatibility an ist."
   },
   "oid4vci.credentialCertificateHeader|label": {
     "en": "dce4ddde19bfc321",

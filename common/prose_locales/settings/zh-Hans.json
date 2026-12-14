@@ -28,8 +28,8 @@
     "text": "服务的自定义监听器"
   },
   "listeners.custom|description": {
-    "en": "581b3de6168d5695",
-    "text": "主端口之外的 HTTPS 监听器，在每个节点上绑定，以各领域的前缀应答所有领域：一个 JSON 数组，形如 { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"clientAuth\", \"tls\" }。id 由小写字母、数字和连字符组成；publicBaseUrl 是其负载均衡器应答所用的 https 源，公布在该监听器上的每个应用的 URL 都以它为基础构建；hostnames 是所签发证书携带的 DNS 名称（省略时为 publicBaseUrl 的主机）；certificateFile 和 privateKeyFile 是运维人员提供的证书（两者都提供或都不提供——不提供时由默认领域的证书颁发机构签发一张并负责续期）；clientAuth 可为 none、optional（默认）或 required，后者会拒绝没有链接到信任库的客户端证书的握手；tls 是按短名称指定的单个监听器 TLS 设置（minVersion、disableTls12、tls13CipherSuites、pqcOnly、sessionTimeoutS 等），省略的每一项都继承服务范围的设置。留空（默认）表示没有：主端口应答一切。被 listeners.applications 引用的监听器不能删除。示例：[{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]。"
+    "en": "58489abeaf4f22ee",
+    "text": "主端口之外的 HTTPS 监听器，在每个节点上绑定，以各领域的前缀应答所有领域：一个 JSON 数组，形如 { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"certificateAlgorithms\", \"clientAuth\", \"tls\" }。id 由小写字母、数字和连字符组成；publicBaseUrl 是其负载均衡器应答所用的 https 源，公布在该监听器上的每个应用的 URL 都以它为基础构建；hostnames 是所签发证书携带的 DNS 名称（省略时为 publicBaseUrl 的主机）；certificateFile 和 privateKeyFile 是运维人员提供的证书（两者都提供或都不提供——不提供时由默认领域的证书颁发机构签发一张并负责续期）；certificateAlgorithms 为此时签发证书所用的密钥，可取 tls.certificateAlgorithms 的任意值，最多一种 RSA 长度和一条 ECDSA 曲线（省略时为 ec-p256）；clientAuth 可为 none、optional（默认）或 required，后者会拒绝没有链接到信任库的客户端证书的握手；tls 是按短名称指定的单个监听器 TLS 设置（minVersion、disableTls12、tls13CipherSuites、pqcOnly、sessionTimeoutS 等），省略的每一项都继承服务范围的设置。留空（默认）表示没有：主端口应答一切。被 listeners.applications 引用的监听器不能删除。示例：[{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]。"
   },
   "listeners.realm|label": {
     "en": "16e2d0a15946289c",
@@ -7036,12 +7036,60 @@
     "text": "服务器证书算法"
   },
   "tls.certificateAlgorithms|description": {
-    "en": "d72109bef4da2504",
-    "text": "主端口和 LDAPS 出示哪些服务器证书：“rsa”（默认值），以及 ml-dsa-44、ml-dsa-65 和 ml-dsa-87 中的任意一个。设置多个才是有意思的用法——OpenSSL 3.5 会根据客户端提供的签名算法提供与之匹配的证书，因此“rsa,ml-dsa-65”会在同一端口上以 RSA 应答普通客户端，以 ML-DSA 应答后量子客户端，这正是实际迁移的进行方式。它不是默认值，因为 ML-DSA 证书会被所有早于 OpenSSL 3.5 的软件拒绝，包括这些镜像中的 openssl 程序。"
+    "en": "df47aa1db59585c9",
+    "text": "主端口、LDAPS 和调试器的监听器出示哪些服务器证书，按顺序：“rsa”（默认值；长度为 tls.selfSignedKeyBits）、rsa-2048、rsa-3072 或 rsa-4096（即该长度，不论 tls.selfSignedKeyBits 如何设置）、ec-p256、ec-p384 或 ec-p521（ECDSA）、ed25519 和 ed448（EdDSA），以及 ml-dsa-44、ml-dsa-65 和 ml-dsa-87（后量子，RFC 9881）。每一张都由本服务的 TLS 签发 CA 签发。多选才是有意义的设置——OpenSSL 会出示与客户端所提供签名算法相匹配的证书，因此“ec-p384,ml-dsa-87”在同一端口上以 ECDSA P-384 应答普通客户端、以 ML-DSA 应答后量子客户端，迁移正是这样进行的。OpenSSL 每种密钥类型只保存一张证书，所以列表最多只能包含一种 RSA 长度和一条 ECDSA 曲线；出现两个时服务无法启动（STS-TLS-0103）。不提供：SLH-DSA（OpenSSL 3.5 没有对应的 TLS 签名方案）、复合 ML-DSA（OpenSSL 无法在监听器上加载复合密钥，STS-PKI-0273）、brainpool 和 DSA（按策略排除）。密钥交换是后量子连接的另一半，属于 tls.groups。ML-DSA 不是默认值，因为所有早于 OpenSSL 3.5 的软件都会拒绝它。设置了 tls.certificateFile 时忽略此项。"
   },
   "tls.certificateAlgorithms|restartReason": {
     "en": "50cc7c5e884cde2f",
     "text": "证书在监听器绑定时签发"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa": {
+    "en": "183a2ff0a97d7425",
+    "text": "RSA，位数为 tls.selfSignedKeyBits · 所有客户端 · 默认值"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-2048": {
+    "en": "15d17974a3ccf562",
+    "text": "RSA 2048 · 所有客户端"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-3072": {
+    "en": "ff7897ebc8bcc34d",
+    "text": "RSA 3072 · 所有客户端 · 128 位安全强度的长度"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-4096": {
+    "en": "c5ac33e003308ca0",
+    "text": "RSA 4096 · 所有客户端 · 握手较慢"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p256": {
+    "en": "789f883530623320",
+    "text": "ECDSA P-256 (ecdsa_secp256r1_sha256) · 几乎所有客户端"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p384": {
+    "en": "4b5533be1dc7f5a9",
+    "text": "ECDSA P-384 (ecdsa_secp384r1_sha384) · 几乎所有客户端 · CNSA 1.0 的曲线，与 ES384 相同"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p521": {
+    "en": "c5f184afc4897a90",
+    "text": "ECDSA P-521 (ecdsa_secp521r1_sha512) · 支持的客户端较少"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed25519": {
+    "en": "56f043a4a3b300cc",
+    "text": "EdDSA Ed25519 (RFC 8410) · OpenSSL 和 Go 客户端，少数浏览器"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed448": {
+    "en": "5b0ac7c210c9d079",
+    "text": "EdDSA Ed448 (RFC 8410) · 少数客户端"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-44": {
+    "en": "f245c47d1173dd45",
+    "text": "ML-DSA-44 (mldsa44, RFC 9881) · 后量子 · OpenSSL 3.5 客户端，仅 TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-65": {
+    "en": "11b9e2dc94d3c09c",
+    "text": "ML-DSA-65 (mldsa65, RFC 9881) · 后量子 · OpenSSL 3.5 客户端，仅 TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-87": {
+    "en": "fe14a77d93217eed",
+    "text": "ML-DSA-87 (mldsa87, RFC 9881) · 后量子，CNSA 2.0 的级别 · OpenSSL 3.5 客户端，仅 TLS 1.3"
   },
   "tls.certificateFile|label": {
     "en": "6a31c730001440c3",
@@ -7644,8 +7692,8 @@
     "text": "凭证签名算法"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "0c7bf351197fe7e1",
-    "text": "dc+sd-jwt 和 jwt_vc_json 凭证签名所用的 JWS 算法——包括后量子算法——也是此领域状态列表签名所用的算法，以及 DID Configuration 的 Domain Linkage Credential 所用的算法。元数据的 credential_signing_alg_values_supported 会指明它，/oauth2/jwks 和 /.well-known/did.json 会发布该密钥，本服务的验证方也会据此进行检查。ldp_vc 使用 bbs-2023，不受影响。已签发的凭证保留其签名时所用的算法。oid4vc.walletCompatibility 会在此拒绝后量子或组合算法。mso_mdoc 使用 COSE ES256（-7）或 ESP256（-9）签名，而不是此算法。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 RS256，由升级脚本写入。"
+    "en": "9e3df7dd005ae7aa",
+    "text": "dc+sd-jwt 和 jwt_vc_json 凭证签名所用的 JWS 算法——包括后量子算法——也是此领域状态列表签名所用的算法，以及 DID Configuration 的 Domain Linkage Credential 所用的算法。元数据的 credential_signing_alg_values_supported 会指明它，/oauth2/jwks 和 /.well-known/did.json 会发布该密钥，本服务的验证方也会据此进行检查。ldp_vc 使用 bbs-2023，不受影响。已签发的凭证保留其签名时所用的算法。oid4vc.walletCompatibility 会在此拒绝后量子或组合算法。mso_mdoc 使用 oid4vci.mdocSigningAlgorithm 签名，而不是此算法。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 RS256，由升级脚本写入。"
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7694,6 +7742,14 @@
   "oid4vci.mdocIssuingAuthority|description": {
     "en": "ab81dc9a73b43680",
     "text": "签发机构 CA 通用名中的名称，也是每个 mdoc 的 issuing_authority 元素。钱包登录会请求此元素，它始终存在。"
+  },
+  "oid4vci.mdocSigningAlgorithm|label": {
+    "en": "81d9bf54cfabb0f4",
+    "text": "mdoc 签名算法"
+  },
+  "oid4vci.mdocSigningAlgorithm|description": {
+    "en": "32ee444928665914",
+    "text": "本领域签发的 mso_mdoc 的 Mobile Security Object 所用的 COSE 签名算法，因而也是其文档签名者持有的密钥。默认为 ES256（-7），即 ISO/IEC 18013-5 钱包验证的算法；要约仍可在同一密钥下选择 ESP256（-9）。可以选择 ML-DSA-44、-65 和 -87（RFC 9964，COSE -48 至 -50）以及组合算法 ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 和 ML-DSA-44-Ed25519（draft-ietf-jose-pq-composite-sigs-07，临时 COSE -57、-56、-55、-54 和 -58）：ISO/IEC 18013-5 未列出其中任何一个，因此普通钱包不会验证这样的 mdoc。后量子选择由持有该密钥的文档签名者签名，该签名者隶属于第二个 ML-DSA-87 签发机构 CA（IACA），在 GET /oid4vci/mdoc-iaca 中列于第一个之后；元数据将其列在最前，位于 -7 和 -9 之前，mdoc 状态列表也用它签名。当 keys.postQuantumSigning 关闭或 oid4vc.walletCompatibility 开启时被拒绝，且不会以其他算法代签。"
   },
   "oid4vci.credentialCertificateHeader|label": {
     "en": "dce4ddde19bfc321",

@@ -1772,10 +1772,25 @@ async function resolveS4u(ctx) {
       });
     }
     let forUser;
-    // PA-S4U-X509-USER, when sent (#186): its checksum under the TGT session
-    // key, the request's nonce, and the user by name or by certificate.
+    // PA-S4U-X509-USER, when sent (#186): its checksum (under the key below),
+    // the request's nonce, and the user by name or by certificate.
     let x509 = null;
-    const tgtSessionKey = { etype: ticketPart.key.etype, key: ctx.sessionKey };
+    // THE KEY PA-S4U-X509-USER IS CHECKSUMMED UNDER (#2704): [MS-SFU] 2.2.2,
+    // "the session key from the Authenticator in the TGS request, if
+    // present. Otherwise, ... the session key of the TGT", and the SAME key
+    // for the reply's copy. MIT's client keys it with the subkey it always
+    // sends (s4u_creds.c, build_pa_s4u_x509_user()) and MIT's KDC verifies
+    // with `tgs_subkey ? tgs_subkey : tgs_session` (kdc_util.c,
+    // kdc_process_s4u_x509_user()). ONE key, chosen by the request — never
+    // "whichever verifies". FAST changes nothing: the subkey is the
+    // PA-TGS-REQ Authenticator's, not the armor key. Until #2704 this was the
+    // session key alone, and every MIT `kvno -U` was refused STS-KRB-0171.
+    const s4uSubkey = ctx.authenticator && ctx.authenticator.subkey;
+    const s4uChecksumKey = s4uSubkey
+      ? { etype: s4uSubkey.etype, key: s4uSubkey.key }
+      : { etype: ticketPart.key.etype, key: ctx.sessionKey };
+    const s4uKeyName = s4uSubkey ? 'the TGS-REQ Authenticator\'s subkey'
+                                 : 'the TGT session key';
     if (x509Pa) {
       const delegationLib = krb5Delegation();
       try {
@@ -1795,19 +1810,22 @@ async function resolveS4u(ctx) {
         kind: 'PA-S4U-X509-USER',
         note: 'names the user by ' + (x509.certificate
           ? 'certificate' + (x509.cname ? ' and name' : '') : 'name') +
-          ', checksummed under the requester\'s TGT session key'
+          ', checksummed under ' + s4uKeyName
       });
-      if (!(await delegationLib.verifyS4uX509User(x509, tgtSessionKey))) {
+      if (!(await delegationLib.verifyS4uX509User(x509, s4uChecksumKey))) {
         log.info('krb5: the PA-S4U-X509-USER checksum does not verify for ' +
-                 requesterName);
+                 requesterName + ' under ' + s4uKeyName);
         log.debug("Leaving resolveS4u().");
         return refuseS4u(intent, 41, {
           errorCode: 'STS-KRB-0171',
           crealm: ticketPart.crealm, cname: ticketPart.cname,
           realm: ctx.answeringRealm, sname: body.sname,
-          eText: 'the PA-S4U-X509-USER checksum does not verify. It is the ' +
-                 'TGT session key\'s required checksum (HMAC-MD5 for RC4) at ' +
-                 'key usage 26, over the DER of the S4UUserID.'
+          eText: 'the PA-S4U-X509-USER checksum does not verify under ' +
+                 s4uKeyName + '. It is the required checksum (HMAC-MD5 ' +
+                 'for RC4) of the Authenticator\'s subkey when the ' +
+                 'TGS-REQ carries one, and of the TGT session key ' +
+                 'otherwise ([MS-SFU] 2.2.2), at key usage 26, over the ' +
+                 'DER of the S4UUserID.'
         });
       }
       if (x509.nonce !== body.nonce) {
@@ -1952,7 +1970,7 @@ async function resolveS4u(ctx) {
     // referral TGT that carries the user's PAC, and that PAC walked back to
     // the service's realm, which issues the ticket. See crossRealmSelf().
     const across = await crossRealmSelf(ctx, forUser, intent,
-      x509 ? { parsed: x509, sessionKey: tgtSessionKey } : null);
+      x509 ? { parsed: x509, sessionKey: s4uChecksumKey } : null);
     if (across) {
       log.debug("Leaving resolveS4u(). Across a trust.");
       return across;
@@ -2022,7 +2040,7 @@ async function resolveS4u(ctx) {
       // #186: whether the ticket is FORWARDABLE, the policy's answer; and a
       // PA-S4U-X509-USER to answer in the reply.
       forwardable: !!selfDecision.allowed,
-      x509: x509 ? { parsed: x509, sessionKey: tgtSessionKey } : null,
+      x509: x509 ? { parsed: x509, sessionKey: s4uChecksumKey } : null,
       // Carried out to handleTgsReq(), which records it once the ticket has
       // actually been built — an act recorded here would be one this KDC had
       // decided to allow and might still fail to encode.
@@ -4822,7 +4840,7 @@ async function answerTgsReq(request, state) {
       const early = await resolveS4u({
         request: request, body: body, ticketPart: ticketPart, service: null,
         answeringRealm: answeringRealm, sessionKey: sessionKey,
-        apReq: apReq,
+        apReq: apReq, authenticator: authenticator,
         kdcKey: { etype: ownEtype,
                   key: await principals.longTermKey(ownKrbtgt, ownEtype) }
       });
@@ -5319,6 +5337,8 @@ async function answerTgsReq(request, state) {
   const s4u = await resolveS4u({
     request: request, body: body, ticketPart: ticketPart, service: service,
     answeringRealm: answeringRealm, sessionKey: sessionKey, apReq: apReq,
+    // #2704: its subkey, when it carries one, is PA-S4U-X509-USER's key.
+    authenticator: authenticator,
     // #186: the krbtgt key an evidence ticket's PAC signatures verify with.
     kdcKey: { etype: krbtgtEtype,
               key: await principals.longTermKey(krbtgt, krbtgtEtype) }
@@ -5842,7 +5862,9 @@ async function answerTgsReq(request, state) {
   // the FAST padata and make this KDC look as if it had none.
   let replyPadata = null;
   // PA-S4U-X509-USER is answered in the reply ([MS-SFU] 2.2.2, #186): the
-  // request's S4UUserID with a checksum under the TGT session key.
+  // request's S4UUserID with a checksum under the key the request's was
+  // verified with — the Authenticator's subkey when it carried one, the TGT
+  // session key otherwise (#2704; MIT's kdc_make_s4u2self_rep()).
   const x509Reply = s4u.x509
     ? await krb5Delegation().replyS4uX509User(s4u.x509.parsed,
                                               s4u.x509.sessionKey)
