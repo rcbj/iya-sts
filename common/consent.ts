@@ -1252,7 +1252,7 @@ class Consent {
                list.join(', ') + ' for "' + who + '" was not written down. ' +
                'They will be asked again.');
       self.auditGrant(key, who, list, { ok: false, reason: 'no directory' },
-                      actor, via);
+                      actor, via, 'STS-REG-0029');
       log.debug("Leaving Consent.record(). No directory.");
       return errorCodes.mark({ ok: true, stored: false, scopes: list },
                              'STS-REG-0029');
@@ -1287,11 +1287,20 @@ class Consent {
   // THE AUDIT ROW AN AGREEMENT IS OWED (#2744): one `consent.grant` per
   // `record()`, whoever called it. It was the consent screen's alone until
   // the linter found `actor` unread here, so a GNAP approval remembered as
-  // consent was written onto the entry with no row. A write that stored
-  // nothing is a `warning`, because the person will be asked again.
+  // consent was written onto the entry with no row.
+  //
+  // THE OUTCOME IS ONE `audit.js` KNOWS (success, refused, error). This
+  // asked for `warning`, as the screen's own row had, and `audit.js` turns an
+  // outcome it does not know into `success` without a word. The agreement was
+  // given and the request goes on under it, so a person with no entry to
+  // write it on is a `success` whose summary says it was not kept and they
+  // will be asked again; no directory at all is this service's fault, an
+  // `error` carrying STS-REG-0029. The sentence is the row's summary
+  // (`audit.js` keeps a string detail there).
   private auditGrant(key: string, who: string, list: string[],
                      written: { ok?: boolean; reason?: string },
-                     actor?: string, via?: ConsentVia): void {
+                     actor?: string, via?: ConsentVia,
+                     errorCode?: string): void {
     const { log } = this.deps;
     log.debug("Entering Consent.auditGrant().");
     const how = via || {};
@@ -1300,7 +1309,8 @@ class Consent {
       action: 'consent.grant', actor: String(actor || key), target: who,
       protocol: String(how.protocol || 'OAuth 2.0 / OIDC'),
       channel: String(how.channel || 'http'),
-      outcome: written.ok ? 'success' : 'warning',
+      outcome: errorCode ? 'error' : 'success',
+      errorCode: errorCode || undefined,
       detail: 'consented ' + names.join(', ') +
               (written.ok ? '' :
                ' (not written down: ' + (written.reason || 'no entry') +

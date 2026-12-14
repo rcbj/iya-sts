@@ -517,14 +517,16 @@ function run(t) {
           'and the very next request asks again, which is what "not written ' +
           'down" has to mean if it means anything');
   // THE AUDIT ROW IS record()'s OWN (#2744): every caller gets one, not only
-  // the consent screen, and one that stored nothing is a warning.
+  // the consent screen. One the store could not keep (no entry) is still a
+  // success, and its summary says so: `audit.js` has no `warning` outcome,
+  // and keeps a string detail as the row's summary.
   const grantRow = audit.list().filter(function (event) {
     return event.action === 'consent.grant' && event.target === 'webapp2';
   })[0] || {};
-  t.check(grantRow.actor === 'dave' && grantRow.outcome === 'warning' &&
-          /consented profile \(not written down/.test(
-            String(grantRow.detail)),
-          'record() writes one consent.grant row, a warning when nothing ' +
+  t.check(grantRow.actor === 'dave' && grantRow.outcome === 'success' &&
+          /consented profile \(not written down: noEntry, so they will be asked again\)/.test(
+            String(grantRow.summary)),
+          'record() writes one consent.grant row, saying when nothing ' +
           'was stored, the person its actor when none is named',
           JSON.stringify(grantRow));
   consent.record('dave', 'gnap-client', ['digest-1'], 'an administrator',
@@ -535,7 +537,7 @@ function run(t) {
   })[0] || {};
   t.check(viaRow.actor === 'an administrator' &&
           viaRow.protocol === 'GNAP' &&
-          /consented the approved access/.test(String(viaRow.detail)),
+          /consented the approved access/.test(String(viaRow.summary)),
           'and it carries the actor, the protocol and the names the caller ' +
           'passes', JSON.stringify(viaRow));
 
