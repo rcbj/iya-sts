@@ -241,6 +241,7 @@ async function postForm(url, body, headers) {
   try {
     json = JSON.parse(text);
   } catch (e) {
+    log.debug("Caught in postForm(): " + ((e && e.message) || e));
     // Not JSON: the caller gets the raw text instead.
   }
   log.debug("Leaving postForm().");
@@ -1031,6 +1032,7 @@ async function testAuthorizationErrors(meta) {
     try {
       json = JSON.parse(text);
     } catch (e) {
+      log.debug("Caught in errorOf(): " + ((e && e.message) || e));
       // An HTML page: the error is read off its text below.
     }
     return { where: "server " + r.status, error: json.error ||

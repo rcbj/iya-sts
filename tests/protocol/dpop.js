@@ -47,7 +47,7 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).logLevel || "info";
-    } catch (e) {
+    } catch {
       return "info";
     }
   })()
@@ -352,6 +352,7 @@ function htuFor(url) {
   try {
     parsed = new URL(String(url));
   } catch (e) {
+    log.debug("Caught in htuFor(): " + ((e && e.message) || e));
     // Not something this wallet can normalize. Hand back what came in rather
     // than inventing a URL: the receiver's own comparison will refuse it, which
     // is a better failure than a proof that quietly claims the wrong endpoint.

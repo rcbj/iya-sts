@@ -34,7 +34,7 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).logLevel || "info";
-    } catch (e) {
+    } catch {
       return "info";
     }
   })()
@@ -286,6 +286,7 @@ function fetchProtected(opts) {
             try {
               body = JSON.parse(text);
             } catch (e) {
+              log.debug("Caught in attempt(): " + ((e && e.message) || e));
               // Not JSON. A Credential Response may be a JWE, and an error page
               // may be HTML; either way the caller reads `text`.
               body = null;
@@ -668,6 +669,8 @@ function readCredentialResponse(r, text, encryption) {
     try {
       parsed = JSON.parse(text);
     } catch (e) {
+      log.debug("Caught in readCredentialResponse(): " +
+                ((e && e.message) || e));
       // Not JSON: the caller shows the raw text instead.
     }
     log.debug("Leaving readCredentialResponse(). Plain JSON.");

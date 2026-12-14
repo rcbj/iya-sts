@@ -155,6 +155,7 @@ function api(path, payload) {
     .then(function (r) {
       let json = {};
       try { json = JSON.parse(r.body); } catch (e) {
+        log.debug("Caught in api(): " + ((e && e.message) || e));
         // Not JSON — the status and the raw body are what a caller can act on,
         // and a parse failure here is itself the interesting fact.
       }
@@ -740,7 +741,10 @@ async function main() {
   if (link) {
     let xml = Buffer.from(decodeURIComponent(link), 'base64');
     try { xml = require('zlib').inflateRawSync(xml).toString('utf8'); }
-    catch (e) { xml = xml.toString('utf8'); }
+    catch (e) {
+      log.debug("Caught in main(): " + ((e && e.message) || e));
+      xml = xml.toString('utf8');
+    }
     check('the LogoutRequest carries <saml:EncryptedID>', /<saml:EncryptedID/.test(xml));
     check('and no plaintext <saml:NameID> beside it', !/<saml:NameID/.test(xml));
     const block = (/<saml:EncryptedID[\s\S]*?<\/saml:EncryptedID>/.exec(xml) || [])[0];

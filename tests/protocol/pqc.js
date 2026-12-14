@@ -87,7 +87,7 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).logLevel || "info";
-    } catch (e) {
+    } catch {
       return "info";
     }
   })()
@@ -890,6 +890,8 @@ function compositeEntry(name, cfg) {
                                   sigBytes.slice(0, mlSigLen),
                                   strBytes(cfg.label));
       } catch (e) {
+        log.debug("Caught in composite components(): " +
+                  ((e && e.message) || e));
         // A malformed component is a failed component, not an exception the
         // caller has to handle: the whole point of this function is to say
         // which half is bad.
@@ -899,6 +901,8 @@ function compositeEntry(name, cfg) {
         out.trad = tradVerify(t, pkBytes.slice(mlPubLen), mPrime,
                               sigBytes.slice(mlSigLen));
       } catch (e) {
+        log.debug("Caught in composite components(): " +
+                  ((e && e.message) || e));
         // Same reasoning as the ML-DSA half above.
         out.trad = false;
       }

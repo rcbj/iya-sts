@@ -75,7 +75,7 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).LOG_LEVEL || "info";
-    } catch (e) {
+    } catch {
       return "info";
     }
   })()
@@ -215,6 +215,7 @@ async function waitForJson(driver, id, message, timeout) {
         parsed = JSON.parse(last);
         return true;
       } catch (e) {
+        log.debug("Caught in waitForJson(): " + ((e && e.message) || e));
         // Half-written, or not JSON at all — keep waiting rather than throw
         // here.
         return false;

@@ -38,7 +38,7 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).logLevel || "info";
-    } catch (e) {
+    } catch {
       return "info";
     }
   })()
@@ -224,6 +224,8 @@ function clearOpMetadataStorage() {
     try {
       localStorage.setItem(m.name, "");
     } catch (e) {
+      log.debug("Caught in clearOpMetadataStorage(): " +
+                ((e && e.message) || e));
       // No storage available in this context.
     }
   });
@@ -325,6 +327,9 @@ function applyNotesFromStoredDiscovery() {
   try {
     saved = localStorage.getItem(DISCOVERY_INFO_KEY);
   } catch (e) {
+    // No storage: there are no stored notes to apply.
+    log.debug("Caught in applyNotesFromStoredDiscovery(): " +
+              ((e && e.message) || e));
     log.debug("Leaving applyNotesFromStoredDiscovery().");
     return;
   }
@@ -336,6 +341,9 @@ function applyNotesFromStoredDiscovery() {
   try {
     applyNotDefinedNotes(JSON.parse(saved));
   } catch (e) {
+    // Stored discovery that is not JSON: the notes are cleared.
+    log.debug("Caught in applyNotesFromStoredDiscovery(): " +
+              ((e && e.message) || e));
     clearNotDefinedNotes();
   }
   log.debug("Leaving applyNotesFromStoredDiscovery().");

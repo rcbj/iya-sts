@@ -60,7 +60,7 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).logLevel || "info";
-    } catch (e) {
+    } catch {
       return "info";
     }
   })()
@@ -346,6 +346,8 @@ function probeAesSupport() {
             { name: names[n] }, false, usages);
           support[names[n]][sizes[b]] = true;
         } catch (e) {
+          // A size Web Crypto refuses is recorded as unsupported.
+          log.debug("Caught in probeAesSupport(): " + ((e && e.message) || e));
           support[names[n]][sizes[b]] = false;
         }
       }
