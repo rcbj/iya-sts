@@ -789,7 +789,10 @@ function run(t) {
     Object.assign(env, { REV_OUT: out, REV_ROOT: root, LOG_LEVEL: 'fatal',
                          STS_LOG_LEVEL: 'fatal' });
     const result = childProcess.spawnSync(process.execPath,
-      ['-e', '(' + child.toString() + ')()'], {
+      ['-e', 'const HttpStatus = require(' +
+        JSON.stringify(require('path').join(__dirname, '..',
+          'common', 'http_status')) +
+        ');\n(' + child.toString() + ')()'], {
         cwd: root, env: env, encoding: 'utf8', timeout: 120000,
         maxBuffer: 64 * 1024 * 1024 });
     let findings = null;

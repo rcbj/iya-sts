@@ -126,10 +126,10 @@ const CASES = [
     code: 'TS2339', word: 'modelHasNoSuchField' },
   { api: 'Authentication', file: 'authn/authn.ts',
     what: 'an answer member, in the step answer the sign-in acts share',
-    anchor: 'this.answerJson(res, 200, { ok: true, next: next, step: step, ' +
-            'id: id,',
-    edit: 'this.answerJson(res, 200, { ok: true, next: next, step: step, ' +
-          'id: id, modelHasNoSuchMember: 1,',
+    anchor: 'this.answerJson(res, HttpStatus.OK, { ok: true, next: next, ' +
+            'step: step,',
+    edit: 'this.answerJson(res, HttpStatus.OK, { ok: true, next: next, ' +
+          'step: step, modelHasNoSuchMember: 1,',
     code: 'TS2353', word: 'modelHasNoSuchMember' },
   { api: 'Authentication', file: 'authn/email_factor.ts',
     what: 'an answer member, in an emailed factor\'s act',
@@ -153,8 +153,9 @@ const CASES = [
     code: 'TS2353', word: 'modelHasNoSuchMember' },
   { api: 'Reports', file: 'report/report_api.ts',
     what: 'an answer member the operation does not declare',
-    anchor: "reportJson(res, 200, { photo: who && who.kind === 'user'",
-    edit: 'reportJson(res, 200, { modelHasNoSuchMember: 1, ' +
+    anchor: "reportJson(res, HttpStatus.OK, { photo: who && who.kind " +
+            "=== 'user'",
+    edit: 'reportJson(res, HttpStatus.OK, { modelHasNoSuchMember: 1, ' +
           "photo: who && who.kind === 'user'",
     code: 'TS2353', word: 'modelHasNoSuchMember' }
 ];

@@ -426,7 +426,10 @@ async function run(t) {
   // with ONE session — a sign-in's answer with no account ticket on it, a
   // change of person ending the session it replaced.
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   AA_ROOT: ROOT, AA_OUT: out,
                                   STS_AUTHN_MULTIPLE_ACCOUNTS: 'false' }),

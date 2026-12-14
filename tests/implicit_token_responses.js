@@ -948,7 +948,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       // Fourteen realms and the default one: over realms.maxCount's ten.
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', ITR_ROOT: ROOT, ITR_OUT: out,

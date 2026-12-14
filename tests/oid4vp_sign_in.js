@@ -1471,7 +1471,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       // THE OLD DEFAULT, SET EXPLICITLY (#751): parts 3 and 5 hold a
       // redirect with no account ticket and a sign-in as another person
       // REPLACING the browser's session — one session per browser.

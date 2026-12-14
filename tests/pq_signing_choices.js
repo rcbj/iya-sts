@@ -624,7 +624,10 @@ function checkEndpoints(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', PQ_ROOT: ROOT,
         PQ_OUT: out,
         PQ_NOBLE: require.resolve('@noble/post-quantum/ml-dsa.js') }),

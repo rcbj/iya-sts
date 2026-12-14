@@ -650,7 +650,10 @@ function run(t) {
     clean.STS_FEDERATION_OUTBOUND_TIMEOUT_MS = '60000';
   }
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', FP_ROOT: ROOT, FP_OUT: out }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT

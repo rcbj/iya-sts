@@ -823,7 +823,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', 'const fs = require("fs");\n(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n' + 'const fs = require("fs");\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', RL_ROOT: ROOT, RL_OUT: out }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT

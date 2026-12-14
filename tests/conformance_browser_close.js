@@ -146,7 +146,10 @@ function scenario(name, driverPath, extraEnv) {
   delete env.CONFIG_FILE;
   const started = Date.now();
   const child = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')();'],
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')();'],
     { cwd: path.join(ROOT, 'tests'), env: env, encoding: 'utf8',
       timeout: 45000, killSignal: 'SIGKILL' });
   const out = { status: child.status, signal: child.signal,

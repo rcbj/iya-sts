@@ -1038,7 +1038,10 @@ function runMode(t, modeName) {
     clean.STS_FEDERATION_OUTBOUND_TIMEOUT_MS = '60000';
   }
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       // THE OLD DEFAULT, SET EXPLICITLY (#2491): transactions.enforce is on
       // in product, which this child runs; it drives marked operations bare.
       env: Object.assign(clean, { STS_TRANSACTIONS_ENFORCE: 'warn',

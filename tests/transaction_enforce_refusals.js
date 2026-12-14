@@ -298,7 +298,10 @@ async function run(t) {
   // STS_TRANSACTIONS_ENFORCE=on: development's default is warn, and this
   // file is about what `on` answers.
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { STS_TRANSACTIONS_ENFORCE: 'on',
                                   LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   TER_ROOT: ROOT, TER_OUT: out }),

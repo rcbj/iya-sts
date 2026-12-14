@@ -270,6 +270,13 @@ function childMain() {
           found = requires.exec(code);
           continue;
         }
+        // HttpStatus is a leaf with no dependency. The image build inlines
+        // it, so a page can name a status without taking a server module.
+        if (found[1] === '../common/http_status' ||
+            found[1] === './http_status') {
+          found = requires.exec(code);
+          continue;
+        }
         if (!/^(\.\/|\.\.\/[a-z0-9-]+\/)web_[a-z0-9_]+$/.test(found[1])) {
           foreign.push(name + ' requires ' + found[1]);
         }
@@ -2560,7 +2567,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   AG_ROOT: ROOT, AG_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

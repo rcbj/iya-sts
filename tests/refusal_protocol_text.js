@@ -277,7 +277,10 @@ async function run(t) {
   const out = path.join(os.tmpdir(), 'refusal_protocol_text-' + process.pid +
                         '-' + Date.now() + '.json');
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       cwd: ROOT,
       env: Object.assign({}, process.env, { RPT_ROOT: ROOT, RPT_OUT: out,
                                             CONFIG_FILE: '' }),

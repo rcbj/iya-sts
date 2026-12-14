@@ -654,7 +654,10 @@ async function run(t) {
   // by default since 2026-10-20; parts 1-8 hold a browser with one session,
   // and part 9 turns it on itself (and its clear returns to this).
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   DB_ROOT: ROOT, DB_OUT: out,
                                   STS_AUTHN_MULTIPLE_ACCOUNTS: 'false' }),

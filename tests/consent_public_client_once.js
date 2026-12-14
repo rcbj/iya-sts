@@ -214,7 +214,10 @@ async function run(t) {
   // answer's address carries no account ticket, so the pass it names is
   // the authorization request the consent screen was given.
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, {
         LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
         CPO_ROOT: ROOT, CPO_OUT: out,

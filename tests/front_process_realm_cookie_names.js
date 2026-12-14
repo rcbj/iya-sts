@@ -160,7 +160,10 @@ function run(t) {
     STS_WORKERS_READ_YOUR_WRITE: 'off' });
   delete env.CONFIG_FILE;
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', 'const fs = require("fs"); (' + child.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n' + 'const fs = require("fs");\n(' + child.toString() + ')()'], {
       cwd: root, env: env, encoding: 'utf8', timeout: 120000,
       maxBuffer: 64 * 1024 * 1024 });
   let findings = null;

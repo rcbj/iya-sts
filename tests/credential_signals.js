@@ -722,7 +722,10 @@ function inAChild(t, mode) {
     clean.STS_MODE = 'product';
   }
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', CS_ROOT: ROOT,
                                   CS_OUT: out, CS_MODE: mode }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

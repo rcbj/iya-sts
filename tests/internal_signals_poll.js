@@ -324,7 +324,10 @@ async function run(t) {
     STS_LOG_LEVEL: 'fatal', STS_PORT: String(port), STS_HTTPS: 'false' });
   const result = await new Promise(function (resolve) {
     childProcess.execFile(process.execPath,
-      ['-e', '(' + child.toString() + ')()'], {
+      ['-e', 'const HttpStatus = require(' +
+        JSON.stringify(require('path').join(__dirname, '..',
+          'common', 'http_status')) +
+        ');\n(' + child.toString() + ')()'], {
         cwd: root, env: env, encoding: 'utf8', timeout: 180000,
         maxBuffer: 64 * 1024 * 1024 }, function (error, stdout, stderr) {
         resolve({ status: error ? error.code : 0, stderr: stderr });

@@ -3396,9 +3396,9 @@ class WsTrust {
       log.debug("Entering fault().");
       log.info('wstrust: refused a Kerberos token — ' + why);
       log.debug("Leaving fault().");
-      // error-code: none — the code is the caller's, fault('STS-WSTRUST-…')
       return { fault: { status: HttpStatus.INTERNAL_SERVER_ERROR, version: c
         .version, errorCode: code,
+        // error-code: none — the caller's code rides out on the fault
                         body: this.soapFault(c.version, why, trustFault,
                                              c.trustNs) } };
     };
@@ -4567,9 +4567,9 @@ class WsTrust {
     if (!auth.ok) {
       log.debug("Leaving WsTrust.handleRst(). Authentication failed, " +
                 "answering with a SOAP Fault.");
-      // error-code: none — the code was decided where authenticate() refused, and rides out on auth.errorCode
       return { status: HttpStatus.INTERNAL_SERVER_ERROR, version: version,
         errorCode: auth.errorCode,
+        // error-code: none — authenticate() already recorded the code
                body: this.soapFault(version,
                                auth.reason || 'Authentication failed.',
                                auth.trustFault || 'FailedAuthentication',
@@ -4768,9 +4768,9 @@ class WsTrust {
                  '" to "' + audience + '": ' + why);
         log.debug("Leaving the RST handler. The issuance policy refused " +
                   "it.");
-        // error-code: none — `code` rides out on the answer
         return { status: HttpStatus.INTERNAL_SERVER_ERROR, version: version,
           errorCode: code,
+          // error-code: none — `code` rides out on the answer
                  body: this.soapFault(version, why, 'RequestFailed',
                                       trustNs) };
       }

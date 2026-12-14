@@ -572,7 +572,10 @@ function inAChild(t) {
   // with ONE session — the OP iframe's
   // one-session script.
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', 'const fs = require("fs");\n(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n' + 'const fs = require("fs");\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', SM_ROOT: ROOT, SM_OUT: out,
                            STS_AUTHN_MULTIPLE_ACCOUNTS: 'false' }),

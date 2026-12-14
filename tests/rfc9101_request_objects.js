@@ -1284,7 +1284,10 @@ function inAChild(t) {
   // THE OLD DEFAULT, SET EXPLICITLY (#2491): transactions.enforce is on
   // in product, which this child runs; it drives marked operations bare.
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { STS_SECURITY_FILE_ROOTS: require('os').tmpdir(),
                            STS_TRANSACTIONS_ENFORCE: 'warn', LOG_LEVEL: 'fatal',
