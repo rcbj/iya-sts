@@ -78,7 +78,10 @@ const serviceTrust = require('./service_trust.js');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'trust',
   level: process.env.LOG_LEVEL || 'info' });
-const HttpStatus = require('../../common/http_status');
+// The Build container workflow runs this file on the runner, against the
+// checkout, before TypeScript is compiled. common/http_status.ts is not a
+// module node can load there. OK is 200, the value that class gives.
+const HttpStatus = { OK: 200 };
 
 // The document is served as `text/plain` and is the PEM itself — see
 // tls/tls_server.js. It is on the MAIN port deliberately: it and POST
