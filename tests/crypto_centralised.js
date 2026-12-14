@@ -21,11 +21,12 @@
 //
 //   1. no file this repository runs `require`s node's `crypto` (or imports
 //      it for a value) except `common/crypto.js` and the two post-quantum
-//      engines it is built on (`pq_native.js`, `pq_jose.js`), and the
-//      parent project's copies that may not be edited here — `common/
-//      vendored/` and the eight Kerberos codec files (#431 decides those
-//      case by case). A TYPE-only import (`import type … from 'crypto'`,
-//      a JSDoc `import('crypto')`) loads nothing and is allowed;
+//      engines it is built on (`pq_native.js`, `pq_jose.js`), the engines
+//      under `common/crypto_impl/` (skipped by the walk; this service's own
+//      since #1280), and the two Kerberos engines KERBEROS_COPIES names
+//      (`krb5_primitives.js`, `krb5_crypto.js`). A TYPE-only import
+//      (`import type … from 'crypto'`, a JSDoc `import('crypto')`) loads
+//      nothing and is allowed;
 //   2. the libraries that compute a token format's cryptography — GNAP's
 //      macaroon, zcap and Biscuit engines (rcbj's decision of 2026-10-05 on
 //      #453) — are required by `common/crypto.js` and nothing else, so it

@@ -23,8 +23,9 @@
 // what a function dropped, which over HTTP is the absence of a string.
 //
 // What is NOT re-asserted is the encoder: `common/crypto_impl/x509.js`'s
-// preTBSCertificate arithmetic is the parent project's file and is held to
-// its own tests there. What is asserted is that `pki.js` REACHES it — each
+// preTBSCertificate arithmetic is this service's own since #1280, not
+// re-asserted here, and is held by the parent's tests there. What is
+// asserted is that `pki.js` REACHES it — each
 // tier carries the key it was asked for and a signature its issuer's
 // alternative key verifies — and what `pki.js` decides on top of it.
 // ===========================================================================

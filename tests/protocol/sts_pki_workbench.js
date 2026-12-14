@@ -10,8 +10,8 @@
 // eighteen profiles, five cryptographic approaches, forty-one key algorithms,
 // a subject DN, twenty-two X.509v3 extension cards, a PKCS#10 request and four
 // keystore formats — a hundred and fifteen form fields over
-// `common/vendored/x509.js`, which is that project's own encoder byte for
-// byte.
+// `common/crypto_impl/x509.js`, this service's own encoder since #1280
+// (not a byte-identical parent copy).
 //
 // `tests/pki_authoring.js` holds the MODEL in process: the field table against
 // the page that draws it, the six line grammars and their refusals, the three
@@ -120,7 +120,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }

@@ -43,13 +43,25 @@ const PINS = {
   // Moved on 2026-12-11 (#2630), deliberately: the two hybrid composites,
   // ML-DSA-87-ES384 and ML-DSA-65-ES384, at their provisional identifiers.
   // It was '3b673fd284d9fa76f59338cc19adb10c'.
-  coseTable: '7ae4ff9ffc795a2cbcaf1d8c3a29fd22',
+  // Moved on 2026-12-12 (#2686), deliberately: ML-DSA-65-ES256,
+  // ML-DSA-44-ES256 and ML-DSA-44-Ed25519, the other three composites of
+  // draft -07, at their provisional identifiers.
+  // It was '7ae4ff9ffc795a2cbcaf1d8c3a29fd22'.
+  coseTable: '51ac704f70839cfad779626ec041fb94',
   // Moved on 2026-12-11 (#2630), deliberately, for the same two.
   // It was '85ff1cb6ef8e0f9e30028dbf072411be'.
-  coseNames: 'e0772870f67b9e1dcbb7a70fad3615a9',
+  // Moved on 2026-12-12 (#2686), deliberately, for the same three.
+  // It was 'e0772870f67b9e1dcbb7a70fad3615a9'.
+  coseNames: '95d81255d3a87644cc7f0a5af1d23fd8',
   insecureCoseIds: '16664fafdd5eaab7c6b4ead9656ff7c0',
-  coseStatus: 'e9068b40e23af5709dfc807f2f637597',
-  coseMdoc: '1cbe09c75ffedeffcc47a0bc8e3bedfa',
+  // Moved on 2026-12-12 (#2686), deliberately: all five composites, since a
+  // Status List Token is signed in the credentials' algorithm.
+  // It was 'e9068b40e23af5709dfc807f2f637597'.
+  coseStatus: 'ce643c2533164a123d754a71cc2d9002',
+  // Moved on 2026-12-12 (#2687), deliberately: all five composites, since an
+  // mdoc's MSO and DeviceAuth may be signed in one.
+  // It was '1cbe09c75ffedeffcc47a0bc8e3bedfa'.
+  coseMdoc: 'b51cc185b4365d8ffa5682f3464d5fc3',
   // Moved on 2026-12-12 (#2696), deliberately: ML-DSA-65-ES384 and
   // ML-DSA-87-ES384 at their provisional XML identifiers.
   // It was '682b1645360a11078960c86e44f21c74'.
@@ -94,7 +106,11 @@ const JOSE_SETTINGS = ['keys.signingAlgorithms',
   'oauth2.signedMetadataAlgorithm', 'federation.jwtAlgorithms',
   'wstrust.jwtAlgorithm', 'oid4vci.credentialSigningAlgorithm',
   'oid4vp.x509SigningAlgorithm', 'oid4vp.requestObjectSigningAlgorithm',
-  'oidfed.signingAlg', 'did.personKeyAlgorithm', 'ssf.signingAlgorithm'];
+  'oidfed.signingAlg', 'did.personKeyAlgorithm', 'ssf.signingAlgorithm',
+  // #2694's: each names JOSE algorithms, and `access-token` (the refresh
+  // token's "follow the access token") beside `default`.
+  'oauth2.refreshTokenSigningAlg', 'oauth2.softwareStatementSigningAlg',
+  'oauth2.accessTokenStatusListSigningAlg', 'gnap.accessTokenSigningAlg'];
 
 function pin(value) {
   return nodeCrypto.createHash('sha256').update(JSON.stringify(value))
@@ -205,9 +221,9 @@ module.exports = {
     t.check(views.coseMdoc.every(function (id) {
       return registry.bySpelling('cose', id).keyKind !== 'rsa';
     }), 'mdoc takes no RSA (ISO/IEC 18013-5)');
-    t.check(views.coseMdoc.length === 12 &&
-      Object.keys(views.coseStatus).length === 14 &&
-      Object.keys(views.coseTable).length === 22,
+    t.check(views.coseMdoc.length === 17 &&
+      Object.keys(views.coseStatus).length === 19 &&
+      Object.keys(views.coseTable).length === 25,
     'the three COSE sets stay different sizes on purpose');
 
     // 3. The engines' own tables.
@@ -294,7 +310,7 @@ module.exports = {
       t.check(!!row, 'the setting exists', key);
       ((row && (row.enumValues || row.csvValues)) || [])
         .forEach(function (name) {
-          t.check(name === 'default' ||
+          t.check(name === 'default' || name === 'access-token' ||
             registry.bySpelling('jose', name) !== null,
           key + ' names a JOSE row', name);
         });

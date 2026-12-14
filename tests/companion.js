@@ -39,7 +39,7 @@
 //      exchange — the bare challenge, a wrong scheme, an accepted token
 //      answered with the acceptor's token, a refused one; the TCP service —
 //      the AP-REP framed back, a clean close without mutual authentication,
-//      and a refusal as a KRB-ERROR the service's own vendored codec reads
+//      and a refusal as a KRB-ERROR the codec (own since #1280) reads
 //      with the code MIT's message names; `/krb5/service`.
 //   7. `/healthz` lists the demonstrations, the OpenID4VC one first, and
 //      the social dummies among them (#1689).

@@ -429,6 +429,9 @@ const SITES = {
   'common/crypto.js#generatePkcs11KeyPairAsync': ['pkcs11', { randomBytes: 1 }],
   'common/crypto.js#generateSigningJwkPair':
     ['jose-signature', { generateKeyPairSync: 2 }],
+  // #2681: a custom listener's server key of any certificate algorithm.
+  'common/crypto.js#generateTlsServerKeyPair':
+    ['certificates', { generateKeyPair: 1 }],
   'common/crypto.js#hashPassword':
     ['password-hashing', { randomBytes: 2, scryptSync: 1 }],
   'common/crypto.js#hashPasswordAsync':
@@ -552,7 +555,8 @@ const SITES = {
     ['data-encryption', { createCipheriv: 1, randomBytes: 1 }],
   'common/crypto.js#secretKeyObject':
     ['digests-and-keyed-identifiers', { createSecretKey: 1 }],
-  'common/crypto.js#selfSignedMlDsaCertificate':
+  // #2681: the ML-DSA builder became the one for every non-RSA listener key.
+  'common/crypto.js#selfSignedServerCertificate':
     ['certificates', { X509Certificate: 1, generateKeyPairSync: 1, sign: 1 }],
   'common/crypto.js#sessionStateHash':
     ['digests-and-keyed-identifiers', { createHash: 1, randomBytes: 1 }],

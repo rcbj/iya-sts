@@ -19,7 +19,7 @@
 // job which worked only because the service made things up would be testing
 // the making-up.
 //
-// A LOCAL HELPER (tests/vendored/MANIFEST.js), owned here. It requires only
+// A LOCAL HELPER (tests/protocol/MANIFEST.js), owned here. It requires only
 // node's crypto; the /admin-api token is attached to its requests by the
 // runner (tests/tools/attach-admin-token.js), as to every job's.
 // ---------------------------------------------------------------------------

@@ -352,10 +352,11 @@ const bunyan = require('bunyan');
 // obligation until #1280):
 //
 // * every logger is covered: the shared `sts` logger, the hundred or so that
-//   modules make for themselves, child loggers, and the vendored and
-//   parent-owned modules' loggers (the eight krb5 codecs included), none of
-//   which is edited. A method is looked up on the prototype at each call, so
-//   a logger made BEFORE this ran is covered as well;
+//   modules make for themselves, child loggers, and the eight krb5 codec
+//   loggers. Those codecs are this service's own since #1280, previously
+//   copies of the parent's, and are not re-synced; they still build a
+//   logger of their own. A method is looked up on the prototype at each
+//   call, so a logger made BEFORE this ran is covered as well;
 // * the level is read at the CALL, not cached, so `logger.level()` at runtime
 //   (applyLogLevel() below, STS_LOG_LEVEL, the console) takes effect at once in
 //   both directions, and a child that bunyan gave a level of its own is judged
@@ -1098,6 +1099,26 @@ const VC_PQ_SIGNING_ALGS = algorithmRegistry.postQuantumJoseNames();
 // revision they come from (#2630): the passkey picker's notes read them here
 // rather than writing a number of their own.
 const PROVISIONAL_COSE = algorithmRegistry.provisionalCoseIds();
+// Their names, strongest first: the five of
+// draft-ietf-jose-pq-composite-sigs-07 since #2686.
+const PROVISIONAL_COMPOSITES = Object.keys(PROVISIONAL_COSE.ids);
+
+/**
+ * The passkey picker's note for a hybrid composite (#2630, #2686): its
+ * provisional COSE identifier and revision, read from the registry.
+ *
+ * @param name - the composite's JOSE name
+ * @param classical - its classical half, as a reader names it
+ * @returns the note
+ */
+function compositeNote(name, classical) {
+  log.debug("Entering compositeNote(). " + name);
+  const ml = name.replace(/-(ES256|ES384|Ed25519)$/, '');
+  log.debug("Leaving compositeNote().");
+  return 'COSE ' + PROVISIONAL_COSE.ids[name] + ' (provisional) · hybrid ' +
+    'post-quantum: ' + ml + ' and ' + classical + ', both verified (' +
+    PROVISIONAL_COSE.revision + ')';
+}
 
 // THE TLS 1.2 CIPHER SUITES THE PICKER OFFERS (#2546, 2026-12-09), each
 // [OpenSSL name, note], for `tls.ciphers` and every listener's copy. Every
@@ -1166,6 +1187,31 @@ const TLS12_CIPHERS = [
   ['AES256-GCM-SHA384', 'AES-256-GCM, RSA key transport · no forward ' +
     'secrecy; BCP 195 says SHOULD NOT · ' +
     'not in FAPI 2.0\'s list']
+];
+
+// THE SERVER CERTIFICATE ALGORITHMS THE PICKER OFFERS (#2681, 2026-12-12),
+// each [value, note], for `tls.certificateAlgorithms`: common/crypto.js's
+// TLS_CERTIFICATE_ALGORITHMS in its order (this file cannot require that
+// one; tests/tls_certificate_algorithms.js holds the two equal). The note
+// says who can be served the certificate.
+const TLS_CERTIFICATE_ALGORITHMS = [
+  ['rsa', 'RSA, of tls.selfSignedKeyBits bits · every client · the default'],
+  ['rsa-2048', 'RSA 2048 · every client'],
+  ['rsa-3072', 'RSA 3072 · every client · the 128-bit security size'],
+  ['rsa-4096', 'RSA 4096 · every client · slower handshakes'],
+  ['ec-p256', 'ECDSA P-256 (ecdsa_secp256r1_sha256) · nearly every client'],
+  ['ec-p384', 'ECDSA P-384 (ecdsa_secp384r1_sha384) · nearly every client ' +
+    '· CNSA 1.0\'s curve, as ES384 is'],
+  ['ec-p521', 'ECDSA P-521 (ecdsa_secp521r1_sha512) · fewer clients'],
+  ['ed25519', 'EdDSA Ed25519 (RFC 8410) · OpenSSL and Go clients, few ' +
+    'browsers'],
+  ['ed448', 'EdDSA Ed448 (RFC 8410) · few clients'],
+  ['ml-dsa-44', 'ML-DSA-44 (mldsa44, RFC 9881) · post-quantum · OpenSSL ' +
+    '3.5 clients, TLS 1.3 only'],
+  ['ml-dsa-65', 'ML-DSA-65 (mldsa65, RFC 9881) · post-quantum · OpenSSL ' +
+    '3.5 clients, TLS 1.3 only'],
+  ['ml-dsa-87', 'ML-DSA-87 (mldsa87, RFC 9881) · post-quantum, the CNSA 2.0 ' +
+    'level · OpenSSL 3.5 clients, TLS 1.3 only']
 ];
 
 // THE KEY-EXCHANGE GROUPS THE PICKER OFFERS (#2546, 2026-12-09), each
@@ -1259,7 +1305,8 @@ const SETTINGS = [
     description: 'HTTPS listeners beside the main port, bound on every node, ' +
                  'that answer every realm under its prefix: a JSON array of ' +
                  '{ "id", "port", "publicBaseUrl", "hostnames", ' +
-                 '"certificateFile", "privateKeyFile", "clientAuth", "tls" }. ' +
+                 '"certificateFile", "privateKeyFile", ' +
+                 '"certificateAlgorithms", "clientAuth", "tls" }. ' +
                  'id is lower-case letters, digits and hyphens; ' +
                  'publicBaseUrl the https origin its load balancer answers ' +
                  'under, which the URLs of every application advertised on ' +
@@ -1268,6 +1315,10 @@ const SETTINGS = [
                  'out); certificateFile and privateKeyFile an operator\'s ' +
                  'certificate (both or neither — without them the default ' +
                  'realm\'s certificate authority issues one and renews it); ' +
+                 'certificateAlgorithms the keys of the certificates it ' +
+                 'issues then, any of tls.certificateAlgorithms\' values ' +
+                 'with at most one RSA size and one ECDSA curve (ec-p256 ' +
+                 'when left out); ' +
                  'clientAuth none, optional (the default) or required, which ' +
                  'refuses a handshake without a client certificate chaining ' +
                  'to the truststore; tls the per-listener TLS settings by ' +
@@ -2504,6 +2555,31 @@ const SETTINGS = [
                  'resource set that names the formats its resource server ' +
                  'accepts, the resource server\'s gnapAccessTokenFormat, the ' +
                  'client\'s gnapAccessTokenFormat, then this.' },
+  // THE JWS ALGORITHM OF THE TWO JWT FORMATS (#2694). `default` is what they
+  // were signed with until now — the realm's default JWS algorithm
+  // (`signaturePolicy.defaultJoseAlg()`, RS256 unless `keys.pqcOnly`) — and
+  // is byte for byte the old call. Any other value is the access token's
+  // list: a post-quantum one is signed on libuv's thread pool
+  // (`signJwtAsync()`), a classical one off the event loop for an HSM key
+  // (`signJwtOffLoop()`). `GET /gnap/keys` names the alg and kid this
+  // setting signs with now; until #2694 it said RS256 whatever signed.
+  { key: 'gnap.accessTokenSigningAlg', group: 'GNAP', label: 'JWT access ' +
+      'token signing algorithm',
+    path: 'gnap.accessTokenSigningAlg',
+    env: 'STS_GNAP_ACCESS_TOKEN_SIGNING_ALG',
+    type: 'enum',
+    enumValues: ['default'].concat(algorithmRegistry.asymmetricJoseNames()),
+    dflt: 'default', runtime: true,
+    description: 'The JWS algorithm of the jwt-signed and jwt-encrypted ' +
+                 'access tokens (RFC 9767), by this realm\'s key for it; ' +
+                 'GET /gnap/keys names the alg and kid, and the key is in ' +
+                 '/oauth2/jwks. default is the realm\'s default algorithm ' +
+                 '(RS256, or the post-quantum one under keys.pqcOnly), as ' +
+                 'before. The post-quantum choices (ML-DSA, SLH-DSA and the ' +
+                 'composite ML-DSA algorithms) need keys.postQuantumSigning ' +
+                 'on, and a resource server that verifies them; with it off ' +
+                 'the realm\'s default signs instead. A token already ' +
+                 'issued is verified by the algorithm it names.' },
   { key: 'gnap.tokenFormats', group: 'GNAP', label: 'Token formats offered',
     path: 'gnap.tokenFormats', env: 'STS_GNAP_TOKEN_FORMATS', type: 'csv',
     dflt: 'jwt-signed,jwt-encrypted,macaroon,biscuit,zcap', runtime: true,
@@ -4217,14 +4293,15 @@ const SETTINGS = [
     // inverted.
     // The default's seven first, in its order (#1150, #2438), then the
     // rest in the order they had.
-    // THE TWO HYBRID COMPOSITES LAST (#2630), unticked: offered on the
+    // THE HYBRID COMPOSITES LAST (#2630, #2686), unticked: offered on the
     // picker for an administrator to tick and order, never requested by
     // default, because their COSE identifiers are still a draft's request.
+    // All five of draft-ietf-jose-pq-composite-sigs-07's since #2686, in
+    // the registry's order, read from it so a sixth cannot be missed here.
     csvValues: ['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44', 'ES384', 'EdDSA',
                 'ES256', 'RS256', 'ESP256', 'Ed25519', 'ESP384', 'ESP512',
                 'ES512', 'Ed448', 'ES256K', 'PS256', 'PS384', 'PS512',
-                'RS384', 'RS512', 'RS1', 'ML-DSA-87-ES384',
-                'ML-DSA-65-ES384'],
+                'RS384', 'RS512', 'RS1'].concat(PROVISIONAL_COMPOSITES),
     // AN ORDERED CHOICE (2026-10-01, rcbj: "explicitly choose, by
     // checkboxes, which algorithms are requested and an order of
     // preference"): the console draws a checkbox and an order number per
@@ -4240,8 +4317,8 @@ const SETTINGS = [
     selectAll: {
       onlyWhileOn: { 'webauthn.insecureAlgorithms': ['RS1'] },
       aloneWhileOn: { 'webauthn.pqcOnly': ['ML-DSA-87', 'ML-DSA-65',
-                                           'ML-DSA-44', 'ML-DSA-87-ES384',
-                                           'ML-DSA-65-ES384'] }
+                                           'ML-DSA-44']
+                                           .concat(PROVISIONAL_COMPOSITES) }
     },
     csvValueNotes: {
       'ML-DSA-44': 'COSE -48 · post-quantum, RFC 9964 (NIST category 2)',
@@ -4269,14 +4346,11 @@ const SETTINGS = [
            'webauthn.insecureAlgorithms is on (development only)',
       // The identifier is read from the registry, the one place a
       // provisional one is written (#2630).
-      'ML-DSA-87-ES384': 'COSE ' + PROVISIONAL_COSE.ids['ML-DSA-87-ES384'] +
-                         ' (provisional) · hybrid post-quantum: ML-DSA-87 ' +
-                         'and ECDSA P-384, both verified (' +
-                         PROVISIONAL_COSE.revision + ')',
-      'ML-DSA-65-ES384': 'COSE ' + PROVISIONAL_COSE.ids['ML-DSA-65-ES384'] +
-                         ' (provisional) · hybrid post-quantum: ML-DSA-65 ' +
-                         'and ECDSA P-384, both verified (' +
-                         PROVISIONAL_COSE.revision + ')'
+      'ML-DSA-87-ES384': compositeNote('ML-DSA-87-ES384', 'ECDSA P-384'),
+      'ML-DSA-65-ES384': compositeNote('ML-DSA-65-ES384', 'ECDSA P-384'),
+      'ML-DSA-65-ES256': compositeNote('ML-DSA-65-ES256', 'ECDSA P-256'),
+      'ML-DSA-44-ES256': compositeNote('ML-DSA-44-ES256', 'ECDSA P-256'),
+      'ML-DSA-44-Ed25519': compositeNote('ML-DSA-44-Ed25519', 'Ed25519')
     },
     description: '`pubKeyCredParams`, in preference order — the COSE ' +
                  'algorithms this service will accept a credential in. The ' +
@@ -4307,15 +4381,17 @@ const SETTINGS = [
                  'while `webauthn.insecureAlgorithms` is on (development ' +
                  'only); `webauthn.pqcOnly` narrows the list to its ' +
                  'post-quantum algorithms. ' +
-                 '**The hybrid composites `ML-DSA-87-ES384` and ' +
-                 '`ML-DSA-65-ES384`** (' + PROVISIONAL_COSE.revision +
-                 ', COSE ' + PROVISIONAL_COSE.ids['ML-DSA-87-ES384'] +
-                 ' and ' + PROVISIONAL_COSE.ids['ML-DSA-65-ES384'] +
+                 '**The five hybrid composites ' +
+                 PROVISIONAL_COMPOSITES.map(function (name) {
+                   return '`' + name + '` (' + PROVISIONAL_COSE.ids[name] +
+                     ')';
+                 }).join(', ') + '** (' + PROVISIONAL_COSE.revision +
                  ') are never requested by default and may be ticked: ' +
                  'a signature verifies only when its ML-DSA half and its ' +
-                 'ECDSA P-384 half both do. Their COSE identifiers are the ' +
-                 'draft\'s request and not yet assigned by IANA, and few ' +
-                 'authenticators make one yet.' },
+                 'classical half (ECDSA P-384, ECDSA P-256 or Ed25519) both ' +
+                 'do. Their COSE identifiers are the draft\'s request and ' +
+                 'not yet assigned by IANA, and few authenticators make one ' +
+                 'yet.' },
 
   // THE TWO ALGORITHM FLAGS (2026-10-01, rcbj). Per realm, like every
   // runtime row. `authn/webauthn_policy.ts` reads both.
@@ -4340,8 +4416,10 @@ const SETTINGS = [
     runtime: true,
     description: 'On requests ONLY the post-quantum passkey algorithms — RFC ' +
                  '9964\'s `ML-DSA-44` (-48), `ML-DSA-65` (-49) and ' +
-                 '`ML-DSA-87` (-50), and the hybrid composites ' +
-                 '`ML-DSA-87-ES384` and `ML-DSA-65-ES384` — whichever of ' +
+                 '`ML-DSA-87` (-50), and the five hybrid composites (' +
+                 PROVISIONAL_COMPOSITES.map(function (name) {
+                   return '`' + name + '`';
+                 }).join(', ') + ') — whichever of ' +
                  'them `webauthn.algorithms` names, and the three ML-DSA ' +
                  'where it names none. A new passkey must then be ' +
                  'post-quantum: one made with ' +
@@ -5345,11 +5423,18 @@ const SETTINGS = [
     ordered: true,
     description: 'The COSE algorithms this realm signs status-list CWTs and ' +
                  '`vc+cose` credentials with, in order. **Empty, the default, ' +
-                 'leaves what each use case does today.** A hybrid ' +
-                 '(`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) is signed with only ' +
-                 'where this list names it and `keys.postQuantumSigning` is ' +
-                 'on, and only by the VC API\'s hybrid `vc+cose` issuers: ' +
-                 'mdoc and the status-list CWTs never use one. Passkeys are ' +
+                 'leaves what each use case does today.** A hybrid (the ' +
+                 'five composites of ' + PROVISIONAL_COSE.revision + ', ' +
+                 PROVISIONAL_COMPOSITES.map(function (name) {
+                   return '`' + name + '`';
+                 }).join(', ') + ') is signed with only where ' +
+                 '`keys.postQuantumSigning` is on, and only where this list ' +
+                 'names it or, for a status-list CWT, where ' +
+                 '`oid4vci.credentialSigningAlgorithm` does: the CWT is ' +
+                 'signed in the credentials\' algorithm. The VC API\'s ' +
+                 'post-quantum `vc+cose` issuers (ML-DSA and the five ' +
+                 'composites) are offered only where this list names their ' +
+                 'algorithm. mdoc never uses a composite. Passkeys are ' +
                  'not governed here: see `webauthn.algorithms`.' },
   { key: 'cose.acceptedAlgorithms', group: 'Signing algorithms',
     label: 'COSE algorithms accepted',
@@ -7156,8 +7241,9 @@ const SETTINGS = [
     enumValues: ['default'].concat(
       algorithmRegistry.asymmetricJoseNames()),
     dflt: 'ES384', runtime: true,
-    description: 'The JWS algorithm access tokens (and refresh tokens) are ' +
-                 'signed with, by this realm\'s key for it — every one is ' +
+    description: 'The JWS algorithm access tokens are signed with (and ' +
+                 'refresh tokens, while oauth2.refreshTokenSigningAlg is ' +
+                 'access-token), by this realm\'s key for it — every one is ' +
                  'published in the JWKS. ES384 by default (#2529, CNSA 1.0\'s ' +
                  'classical signature; an install upgraded from 1.1 ' +
                  'keeps default). default is RS256, and PS256 under ' +
@@ -8247,6 +8333,32 @@ const SETTINGS = [
                  'permits. Changing this does not move a statement already ' +
                  'issued; its `exp` is inside its signature.' },
 
+  // THE ALGORITHM A SOFTWARE STATEMENT THIS REALM ISSUES IS SIGNED WITH
+  // (#2694). It was RS256, written at both signing calls. RS256 stays the
+  // default; the value goes through `helpers.usableSigningAlg()`, so under
+  // `keys.pqcOnly` (where RS256 was refused and no statement could be
+  // issued) the realm's default signs instead, as the access token's setting
+  // does. The console's and the API's issue is signed off the event loop, a
+  // post-quantum one on libuv's thread pool (`signJwtAsAsync()`), so every
+  // asymmetric JWS algorithm is offered. Only this service verifies a
+  // statement it issued (RFC 7591 section 2.3), against its own keys by the
+  // alg the statement names, so a change strands no statement already
+  // issued.
+  { key: 'oauth2.softwareStatementSigningAlg', group: 'OAuth 2.0 / OIDC',
+    label: 'Issued software statement signing algorithm',
+    env: 'STS_OAUTH2_SOFTWARE_STATEMENT_SIGNING_ALG', type: 'enum',
+    enumValues: algorithmRegistry.asymmetricJoseNames(),
+    dflt: 'RS256', runtime: true,
+    description: 'The JWS algorithm a software statement this realm ISSUES ' +
+                 '(RFC 7591 section 2.3) is signed with, by this realm\'s ' +
+                 'key for it. RS256 by default, as before. The post-quantum ' +
+                 'choices (ML-DSA, SLH-DSA and the composite ML-DSA ' +
+                 'algorithms) need keys.postQuantumSigning on; with it off, ' +
+                 'or with keys.pqcOnly on for RS256, the realm\'s default ' +
+                 'algorithm signs instead. Only this service verifies a ' +
+                 'statement it issued, by the algorithm the statement ' +
+                 'names, so a change strands no statement already issued.' },
+
   // CLIENT-SECRET ROTATION AND EXPIRY (2026-09-22, #49 P5).
   { key: 'oauth2.clientSecretOverlapS', group: 'OAuth 2.0 / OIDC',
     label: 'Keep a rotated client secret working for (seconds)',
@@ -8498,16 +8610,23 @@ const SETTINGS = [
     env: 'STS_OAUTH2_SIGNED_METADATA_ALGORITHM', type: 'enum',
     // ML-DSA SINCE 2026-12-08: a `keys.pqcOnly` realm had no post-quantum
     // choice. SLH-DSA stays out, for oauth2.ts's signedMetadataAlg() reason.
+    // THE SEVEN JOSE COMPOSITES SINCE #2694: each is an ML-DSA signature and
+    // a curve one, so it costs what those two cost on the request thread —
+    // a millisecond or two — which is the bound SLH-DSA fails. The realm
+    // holds a key for each (`pq_jose.PQ_ALGS`), published in /oauth2/jwks.
     enumValues: algorithmRegistry.classicalAsymmetricJoseNames()
-      .concat(['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']),
+      .concat(['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'])
+      .concat(algorithmRegistry.compositeJoseNames()),
     dflt: 'ES384', runtime: true,
     description: 'The JWS algorithm of the `signed_metadata` member of the ' +
                  'RFC 8414 document, the OpenID Provider Configuration and ' +
                  'the OID4VCI issuer metadata. Every value is one this realm ' +
                  'holds a key for, and every key is in /oauth2/jwks under ' +
-                 'its own kid. ML-DSA-44, -65 and -87 are offered; SLH-DSA ' +
-                 'and the composites are not, because some signed metadata ' +
-                 'is signed on the request thread. A value the realm may not ' +
+                 'its own kid. ML-DSA-44, -65 and -87 and the seven ' +
+                 'composite ML-DSA algorithms are offered; SLH-DSA is not, ' +
+                 'because some signed metadata is signed on the request ' +
+                 'thread. A post-quantum value needs keys.postQuantumSigning ' +
+                 'on. A value the realm may not ' +
                  'sign with (RS256 under keys.pqcOnly, one ' +
                  'keys.signingAlgorithms leaves out) signs with the realm\'s ' +
                  'default algorithm instead. ' +
@@ -9988,10 +10107,11 @@ const SETTINGS = [
   // The console's Build form has always taken years per tier. The startup
   // auto-build, a realm created at runtime and the repair `certify()` makes
   // on a stale branch take no form, so until these rows they could only ever
-  // build the vendored profiles' twenty, ten and five. ZERO means exactly that
-  // — the profile's own number — so an unedited service builds what it did,
-  // and a change to what an Intermediate CA IS still reaches this service from
-  // the parent project's table rather than being frozen in a default here.
+  // build the profiles' twenty, ten and five. ZERO means exactly that —
+  // the profile's own number in `common/crypto_impl/x509.js` — so an
+  // unedited service builds what it did. That module is this service's own
+  // since #1280, previously a copy of the parent's, and is not re-synced;
+  // a change to a profile is an edit there, not a pull from the parent.
   // ---------------------------------------------------------------------
   { key: 'pki.rootLifetimeYears', group: 'PKI',
     label: 'Root CA lifetime (years, 0 = the profile\'s)',
@@ -11422,6 +11542,45 @@ const SETTINGS = [
                  'says it is valid (its exp). A resource server must not ' +
                  'use a list past it.' },
 
+  // THE STATUS LIST'S SIGNING ALGORITHM (#2694). It was RS256, or the
+  // realm's post-quantum default under `keys.pqcOnly` (#1368), with no
+  // choice. RS256 is still the default and still means exactly that: the
+  // value goes through `helpers.usableSigningAlg()`, and the only refusal
+  // RS256 meets is `keys.pqcOnly`'s. The list is signed off the event loop
+  // (`signingKeyForAsync()`, `signJwsAsync()`, the CWT's
+  // `statusListCwtAsync()`). ONE ALGORITHM SIGNS BOTH FORMS, so the list is
+  // what both can sign: the status list's COSE table (`cose.status`), which
+  // is every classical asymmetric JWS algorithm, ML-DSA-44, -65 and -87
+  // (RFC 9964) and, since #2686, the five draft -07 composites at their
+  // provisional COSE numbers, which `vc_status_codec.ts`'s `cwtInput()`
+  // signs. SLH-DSA and the two -03 composites have no COSE identifier, and
+  // an algorithm the CWT form could not sign would fail every resource
+  // server that asks for that form, so they are not offered. The token's header names the
+  // alg and the published kid of the key that signed it, which is in
+  // /oauth2/jwks.
+  { key: 'oauth2.accessTokenStatusListSigningAlg', group: 'OAuth 2.0 / OIDC',
+    label: 'Access-token status list signing algorithm',
+    env: 'STS_OAUTH2_ACCESS_TOKEN_STATUS_LIST_SIGNING_ALG', type: 'enum',
+    enumValues: algorithmRegistry.asymmetricJoseNames()
+      .filter(function (alg) {
+        return Object.prototype.hasOwnProperty.call(
+          algorithmRegistry.coseIdsByName('cose.status'), alg);
+      }),
+    dflt: 'RS256', runtime: true,
+    description: 'The algorithm the realm\'s access-token status list is ' +
+                 'signed with, in both its JWT and its CWT form, by this ' +
+                 'realm\'s key for it; the token names the alg and the kid, ' +
+                 'and the key is in /oauth2/jwks. RS256 by default, as ' +
+                 'before. ML-DSA-44, -65 and -87 are post-quantum and need ' +
+                 'keys.postQuantumSigning on, and a resource server that ' +
+                 'verifies them; with it off, or with keys.pqcOnly on for ' +
+                 'RS256, the realm\'s default algorithm signs instead. ' +
+                 'The five composite ML-DSA algorithms with a COSE ' +
+                 'identifier are offered on the same terms; SLH-DSA and ' +
+                 'the other two composites are not: the CWT form has no ' +
+                 'identifier for them. A ' +
+                 'changed choice takes effect at the next fetch.' },
+
   { key: 'oauth2.maxRevokedJtis', group: 'OAuth 2.0 / OIDC',
     label: 'Most revoked token ids kept per realm',
     env: 'STS_OAUTH2_MAX_REVOKED_JTIS', type: 'int', dflt: 100000,
@@ -11498,6 +11657,52 @@ const SETTINGS = [
   // because this file requires nothing from this repository;
   // `tests/refresh_token_encryption.js` fails if the two ever differ.
   // ---------------------------------------------------------------------
+  // THE REFRESH TOKEN'S SIGNING ALGORITHM (#2694). A refresh token is a
+  // nested JWT: a JWS this realm signs, sealed in a JWE to this realm alone
+  // (`refresh_token_crypto.ts`, the two encryption rows below). Until #2694
+  // the inner JWS had no choice of its own and was signed with the access
+  // token's algorithm (`accessTokenAlg()`), which is what `access-token`, the
+  // default, still does — so nothing anybody was sent changes. Any other
+  // value is every asymmetric JWS algorithm the access token offers, for
+  // the same reason: every grant mints the refresh token through
+  // `refreshTokenAsync()`, whose signature is made on libuv's thread pool
+  // (#820) with a post-quantum key made off the event loop (#657). The
+  // refresh grant verifies whatever alg the token NAMES against this realm's
+  // keys (`helpers.verifyOwnJws()`), so changing this strands no token
+  // already issued. `keys.postQuantumSigning` off still wins: the realm's
+  // default signs instead and STS-KEYS-0178 says so once.
+  //
+  // A SETTING OF ITS OWN, BESIDE THE ENCRYPTION ROWS (rcbj, 2026-12-12:
+  // "separate refresh token signing, encryption configuration settings").
+  // Signing and encryption are separate rows and neither drives the other;
+  // an explicit value here is independent of `keys.signingAlgorithms`, the
+  // signature policy's default and the access token's row. The DEFAULT
+  // follows the access token rather than naming a literal, because that is
+  // what a refresh token was signed with until now:
+  // oauth2.accessTokenSigningAlg is ES384 on a new install and `default` (RS256) on one upgraded from
+  // 1.1, so no one literal reproduces both. It sits here, on the same page
+  // and in the same `alg` labelling as the two encryption rows, the console
+  // drawing all three with the one enum control.
+  { key: 'oauth2.refreshTokenSigningAlg', group: 'OAuth 2.0 / OIDC',
+    label: 'Refresh token signing: algorithm (alg)',
+    env: 'STS_OAUTH2_REFRESH_TOKEN_SIGNING_ALG', type: 'enum',
+    enumValues: ['access-token'].concat(
+      algorithmRegistry.asymmetricJoseNames()),
+    dflt: 'access-token', runtime: true,
+    description: 'The JWS algorithm of the signed JWT inside every refresh ' +
+                 'token, by this realm\'s key for it; the JWE around it is ' +
+                 'oauth2.refreshTokenEncryptionAlg and ' +
+                 'oauth2.refreshTokenEncryptionEnc. access-token, the ' +
+                 'default, signs it with the access token\'s algorithm, as ' +
+                 'before. A named authorization server may carry its own ' +
+                 '(refresh_token_signing_alg). The post-quantum choices ' +
+                 '(ML-DSA, SLH-DSA and the composite ML-DSA algorithms) need ' +
+                 'keys.postQuantumSigning on; with it off the realm\'s ' +
+                 'default algorithm signs instead. Under FAPI 1.0 Advanced ' +
+                 'anything but PS256 or ES256 is replaced by PS256. A ' +
+                 'refresh token already issued is redeemed whatever this ' +
+                 'says.' },
+
   { key: 'oauth2.refreshTokenEncryptionAlg', group: 'OAuth 2.0 / OIDC',
     label: 'Refresh token encryption: key management (alg)',
     env: 'STS_OAUTH2_REFRESH_TOKEN_ENCRYPTION_ALG', type: 'enum',
@@ -14649,21 +14854,42 @@ const SETTINGS = [
     label: 'Server certificate algorithms', env: 'STS_TLS_CERT_ALGS',
     type: 'csv', dflt: 'rsa', runtime: false,
     restartReason: 'the certificates are issued when the listeners are bound',
-    // Mirrors tls/tls_server.js: rsa and common/crypto.js's ML_DSA_OIDS (the
-    // reader lower-cases).
-    csvValues: ['rsa', 'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'],
+    // Mirrors common/crypto.js's TLS_CERTIFICATE_ALGORITHMS (#2681), which
+    // tests/tls_certificate_algorithms.js holds equal to this list; the
+    // reader lower-cases. A CLOSED, ORDERED LIST drawn as the picker, with a
+    // note per value as tls.groups draws its own. tls/tls_server.js's write rule
+    // refuses two of one key type (STS-TLS-0103), and so does its start.
+    csvValues: TLS_CERTIFICATE_ALGORITHMS.map(function (row) {
+      return row[0];
+    }),
     ordered: true,
-    description: 'Which server certificates the main port and LDAPS present: ' +
-                 '"rsa" (the default), and any of ml-dsa-44, ml-dsa-65 and ' +
-                 'ml-dsa-87. MORE THAN ONE IS THE INTERESTING SETTING — ' +
-                 'OpenSSL 3.5 serves whichever certificate matches the ' +
-                 'signature algorithms the CLIENT offered, so ' +
-                 '"rsa,ml-dsa-65" answers an ordinary client with RSA and a ' +
-                 'post-quantum one with ML-DSA over the same port, which is ' +
-                 'exactly how a real migration is run. It is not the default ' +
-                 'because an ML-DSA certificate is refused by everything ' +
-                 'older than OpenSSL 3.5, including the openssl binary in ' +
-                 'these images.' },
+    csvValueNotes: TLS_CERTIFICATE_ALGORITHMS.reduce(function (notes, row) {
+      notes[row[0]] = row[1];
+      return notes;
+    }, {}),
+    description: 'Which server certificates the main port, LDAPS and the ' +
+                 'debugger\'s listener present, in order: "rsa" (the ' +
+                 'default; its size is tls.selfSignedKeyBits), rsa-2048, ' +
+                 'rsa-3072 or rsa-4096 (that size, whatever ' +
+                 'tls.selfSignedKeyBits says), ec-p256, ec-p384 or ec-p521 ' +
+                 '(ECDSA), ed25519 and ed448 (EdDSA), and ml-dsa-44, ' +
+                 'ml-dsa-65 and ml-dsa-87 (post-quantum, RFC 9881). Each is ' +
+                 'issued by this service\'s TLS Issuing CA. MORE THAN ONE IS ' +
+                 'THE INTERESTING SETTING — OpenSSL serves whichever ' +
+                 'certificate matches the signature algorithms the CLIENT ' +
+                 'offered, so "ec-p384,ml-dsa-87" answers an ordinary client ' +
+                 'with ECDSA P-384 and a post-quantum one with ML-DSA over ' +
+                 'the same port, which is how a migration is run. OpenSSL ' +
+                 'holds one certificate per key type, so a list may name at ' +
+                 'most one RSA size and at most one ECDSA curve; two stop ' +
+                 'the service (STS-TLS-0103). Not offered: SLH-DSA (OpenSSL ' +
+                 '3.5 has no TLS signature scheme for it), composite ML-DSA ' +
+                 '(OpenSSL cannot load a composite key on a listener, ' +
+                 'STS-PKI-0273), brainpool and DSA (left out by policy). ' +
+                 'The key exchange is the other half of a post-quantum ' +
+                 'connection and is tls.groups\'. ML-DSA is not the default ' +
+                 'because it is refused by everything older than OpenSSL ' +
+                 '3.5. Ignored while tls.certificateFile is set.' },
 
   { key: 'tls.certificateFile', group: 'TLS',
     label: 'Server certificate file', env: 'STS_TLS_CERT_FILE',
@@ -15506,8 +15732,8 @@ const SETTINGS = [
                  'bbs-2023 and is not affected. A credential already issued ' +
                  'keeps the algorithm it was signed with. ' +
                  'oid4vc.walletCompatibility refuses a post-quantum or ' +
-                 'composite one here. An mso_mdoc is signed with COSE ' +
-                 'ES256 (-7) or ESP256 (-9), not with this algorithm. ' +
+                 'composite one here. An mso_mdoc is signed with ' +
+                 'oid4vci.mdocSigningAlgorithm, not with this algorithm. ' +
                  'ES384 by default (2026-12-08, #2529): NSA\'s CNSA 1.0 names ECDSA P-384 as the classical signature; an install upgraded from 1.1 keeps RS256, written by the upgrade script.' },
 
   // AN mdoc's DOCUMENT TYPE AND NAMESPACE (#1862). The same values the
@@ -15568,6 +15794,45 @@ const SETTINGS = [
                  'and the issuing_authority element of every mdoc. A ' +
                  'wallet sign-in asks for this element, which is always ' +
                  'present.' },
+
+  // THE MSO's SIGNATURE ALGORITHM (#2687, rcbj 2026-12-12: "accept on, offer
+  // off"). A REALM SETTING, BECAUSE THAT IS HOW AN mdoc IS CONFIGURED: a realm
+  // has one `mso_mdoc` configuration (IdentityCredentialMdoc), and its
+  // document type, namespace, validity, country and authority are each an
+  // `oid4vci.mdoc*` row of the realm, so the algorithm is one more. ES256 by
+  // default, which is what every ISO/IEC 18013-5 wallet verifies; ML-DSA
+  // (RFC 9964) and the five composites of draft-ietf-jose-pq-composite-sigs-07
+  // are listed by none of 18013-5's tables, so naming one is an
+  // administrator's choice and a stock wallet will not verify the result.
+  // The enum is the registry's mdoc list, less the classical rows: the
+  // P-256 document signer signs ES256 and ESP256 both, and an offer may
+  // still choose -9.
+  { key: 'oid4vci.mdocSigningAlgorithm', group: 'OID4VCI',
+    label: 'mdoc signature algorithm',
+    env: 'OID4VCI_MDOC_SIGNING_ALGORITHM', type: 'enum',
+    enumValues: ['ES256'].concat(Object.keys(
+      algorithmRegistry.coseIdsByName('cose.mdoc')).filter(function (name) {
+      return algorithmRegistry.byId(name).pqc !== null;
+    })),
+    dflt: 'ES256', runtime: true,
+    description: 'The COSE algorithm the Mobile Security Object of an ' +
+                 'mso_mdoc this realm issues is signed with, and so the key ' +
+                 'its document signer holds. ES256 (-7) by default, the ' +
+                 'algorithm ISO/IEC 18013-5 wallets verify; an offer may ' +
+                 'still choose ESP256 (-9) under the same key. ML-DSA-44, ' +
+                 '-65 and -87 (RFC 9964, COSE -48 to -50) and the composites ' +
+                 'ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ' +
+                 'ML-DSA-44-ES256 and ML-DSA-44-Ed25519 ' +
+                 '(draft-ietf-jose-pq-composite-sigs-07, provisional COSE ' +
+                 '-57, -56, -55, -54 and -58) may be chosen: ISO/IEC 18013-5 ' +
+                 'lists none of them, so a stock wallet will not verify such ' +
+                 'an mdoc. A post-quantum choice is signed by a document ' +
+                 'signer of that key under a second, ML-DSA-87 Issuing ' +
+                 'Authority CA, published at GET /oid4vci/mdoc-iaca after ' +
+                 'the first; the metadata names it first, before -7 and -9, ' +
+                 'and the mdoc status list is signed in it too. Refused, and ' +
+                 'nothing signed in its place, while keys.postQuantumSigning ' +
+                 'is off or oid4vc.walletCompatibility is on.' },
 
   // `x5c` BY DEFAULT (2026-10-16): eudi-dev's wallet refused every
   // credential's Token Status List with "no key to verify the status list
@@ -16728,11 +16993,23 @@ const SETTINGS = [
   { key: 'did.personKeyAlgorithm', group: 'Person DIDs',
     label: 'Key algorithm of a realm-generated DID key',
     env: 'STS_DID_PERSON_KEY_ALGORITHM', type: 'enum',
-    enumValues: ['ES256', 'ES384', 'EdDSA'], dflt: 'ES384',
+    // AND THE POST-QUANTUM ONES SINCE #2694: ML-DSA-44, -65 and -87 and the
+    // seven JOSE composites, the keys `crypto.js`'s
+    // `generateSigningJwkPair()` makes as AKP JWKs (RFC 9964 section 3). Not
+    // SLH-DSA, which that door does not make (its note). A post-quantum
+    // value while keys.postQuantumSigning is off makes an ES384 key, said
+    // once (STS-KEYS-0178), the access token's rule.
+    enumValues: ['ES256', 'ES384', 'EdDSA', 'ML-DSA-44', 'ML-DSA-65',
+                 'ML-DSA-87'].concat(algorithmRegistry.compositeJoseNames()),
+    dflt: 'ES384',
     runtime: true,
     description: 'The algorithm of a key the realm generates for a ' +
                  'person\'s DID, in the `realm` and `download` custody ' +
-                 'modes: ES256 (P-256), ES384 (P-384) or EdDSA (Ed25519). A ' +
+                 'modes: ES256 (P-256), ES384 (P-384) or EdDSA (Ed25519), ' +
+                 'or ML-DSA-44, ML-DSA-65, ML-DSA-87 or one of the seven ' +
+                 'composite ML-DSA algorithms, an AKP key (RFC 9964), which ' +
+                 'needs keys.postQuantumSigning on and is ES384 while it is ' +
+                 'off. A ' +
                  'wallet chooses its own key in `wallet` custody. A key ' +
                  'already published keeps its algorithm. ' +
                  'ES384 by default (2026-12-08, #2529): NSA\'s CNSA 1.0 names ECDSA P-384 as the classical signature; an install upgraded from 1.1 keeps ES256, written by the upgrade script.' },
@@ -23873,8 +24150,8 @@ const SETTINGS = [
     // longer than the lifetime less one heartbeat costs the node its
     // membership. The largest such computation a supported console action
     // still makes on the thread is an SLH-DSA-SHAKE-128s signature on
-    // /admin/pki's authoring pane — 13.7s measured with the vendored signer
-    // — past 10000 − 2000 and inside 30000 − 2000 with twice its length to
+    // /admin/pki's authoring pane — 13.7s measured — past 10000 − 2000
+    // and inside 30000 − 2000 with twice its length to
     // spare. The cost is a crashed ACTIVE-PASSIVE node's takeover (up to 30s
     // rather than 10s); a clean stop hands its lease over in one heartbeat
     // either way. `cluster/CLAUDE.md`, *A node's thread and its lifetime*.
@@ -26815,15 +27092,16 @@ function text(key) {
 // logger in helpers.js that every protocol module destructures. Several
 // libraries that make a logger of their own (realms.js, persistence.js, the
 // cluster modules among them) register it here too; one that does not keeps
-// the level it started with. **The eight `krb5_*` codec modules are the
-// exception and cannot be included**: they are byte-identical copies of the
-// parent project's `common/krb5/*` files, kept honest by its
-// `tests/krb5_codec_sync.js`, so a line added to them here would fail that
-// test. Each builds its own logger from
-// CONFIG_FILE at load and therefore keeps the level the process STARTED with —
-// which is ASN.1 and crypto tracing, not the service's account of what it did.
-// Say so rather than quietly leaving a gap: somebody who turns the level down
-// to quieten a run and still sees krb5_asn1 lines is looking at this paragraph.
+// the level it started with. **The eight `krb5_*` codec modules are not
+// registered here.** Each builds its own logger from CONFIG_FILE at load
+// and therefore keeps the level the process STARTED with — ASN.1 and
+// crypto tracing, not the service's account of what it did. They are this
+// service's own since #1280, previously copies of the parent project's
+// `common/krb5/*`, and are not re-synced. The parent's
+// `tests/krb5_codec_sync.js` is that project's and is not in this tree.
+// Say so rather than quietly leaving a gap: somebody who turns the level
+// down to quieten a run and still sees krb5_asn1 lines is looking at this
+// paragraph.
 // ---------------------------------------------------------------------------
 const loggers = [];
 

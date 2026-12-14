@@ -9010,9 +9010,13 @@ class AdminActions {
         base: ctx.base || ''
       };
       // Signed off the event loop where the realm's keys are in the HSM
-      // (#1955 P8 follow-up); the dispatchers take the promise. A software
-      // realm answers in place, as it always did.
-      if (helpers.keysInHsm()) {
+      // (#1955 P8 follow-up), and where oauth2.softwareStatementSigningAlg
+      // names a post-quantum algorithm (#2694), whose key is made and whose
+      // signature is made on libuv's thread pool; the dispatchers take the
+      // promise. A software realm signing a classical statement answers in
+      // place, as it always did.
+      if (helpers.keysInHsm() ||
+          stsCrypto.isPqJwsAlg(softwareStatement.signingAlg())) {
         log.debug("Leaving AdminActions.applicationsAction(). " +
                   "issue-software-statement, off the event loop.");
         return softwareStatement.issueAsync(asked).then((result) => {

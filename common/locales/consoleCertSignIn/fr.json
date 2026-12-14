@@ -56,6 +56,8 @@
   "listener.clientAuthDefault": "Omis (optional)",
   "listener.clientAuthNote": "none ne demande aucun certificat ; optional en demande un et accepte une poignée de main sans ; required refuse une poignée de main sans certificat qui remonte au magasin de confiance client.",
   "listener.filesNote": "Les deux fichiers ou aucun : sans eux, l’autorité de certification de ce domaine émet le certificat de l’écouteur et le renouvelle.",
+  "listener.certificateAlgorithms": "Algorithmes de certificat",
+  "listener.certificateAlgorithmsNote": "Sans fichiers de certificat : un certificat émis par clé, au plus une taille RSA et une courbe ECDSA — rsa, rsa-2048, rsa-3072, rsa-4096, ec-p256, ec-p384, ec-p521, ed25519, ed448, ml-dsa-44, ml-dsa-65, ml-dsa-87. Vide vaut ec-p256. Chaque client reçoit celui que ses algorithmes de signature acceptent.",
   "listener.tlsHeading": "Ses propres paramètres TLS",
   "listener.tlsNote": "Un paramètre TLS par écouteur, par son nom court (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, …) et sa valeur. Un paramètre omis hérite du paramètre du service.",
   "listener.tlsName": "Paramètre",

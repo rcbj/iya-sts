@@ -112,9 +112,9 @@ function applicationTag(n) {
 // `decGeneralString`, `looksConstructed`, `encTaggedSequence` and
 // `readTaggedSequence` are each called once per FIELD of every message —
 // thousands of times for one exchange. Measured on this tree at
-// `logLevel: "debug"` (which client/src/env/local.js and docker-tests.js both
-// set, so the browser bundles really do run this way) logging them took 2,000
-// encode/decode round trips from 72ms to 1,075ms, a 15x cost.
+// `logLevel: "debug"` (the appconfig files ship `info`; this is the debug
+// run) logging them took 2,000 encode/decode round trips from 72ms to
+// 1,075ms, a 15x cost.
 //
 // This is the same call the codebase already makes for cbor.js's item decoder,
 // and the reason is the one recorded in CLAUDE.md: a pair of log lines in a

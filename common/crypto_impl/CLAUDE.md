@@ -414,10 +414,18 @@ brainpool, so they lack the second, independent verifier the NIST curves
 have; node also writes no JWK for a brainpool key, which is why the scalar
 and the point are read out of SEC 1 and the SPKI instead.
 
-**WHAT IS STILL NOT OFFERED, AND WHY.** COSE and XML Signature have no
-composite ML-DSA identifier in any RFC or draft (COSE's -54 to -58 are
-requested, not assigned), and HashML-DSA MUST NOT be used in X.509 (RFC 9881
-section 8.3), so neither is invented here.
+**WHAT IS STILL NOT OFFERED, AND WHY.** XML Signature has no composite
+ML-DSA identifier in any RFC or draft, and HashML-DSA MUST NOT be used in
+X.509 (RFC 9881 section 8.3), so neither is invented here. **COSE's -54 to
+-58 are REQUESTED by draft-ietf-jose-pq-composite-sigs-07, not assigned**,
+and since #2686 all five are admitted at those numbers, PROVISIONALLY:
+written once, in `algorithm_registry.js`'s `PROVISIONAL_COSE`, with a stored
+passkey keeping the algorithm's NAME so a renumbering costs no enrolment.
+Adding a number there widens the COSE surfaces and nothing else
+(`hybridNames()` is an explicit list for that reason, so X.509, CMS, EST,
+PKINIT and the HSM stay as they were). The two -03 composites
+(ML-DSA-65-Ed25519, ML-DSA-87-Ed448) have no COSE number in any draft and
+stay JOSE only.
 
 **THE PARENT DEBUGGER STILL READS -03.** Its `client/src/pqc.js` is not this
 repository's to change: until it moves to -07, a token a realm signs with a

@@ -32,8 +32,9 @@
 //
 // `local: true`: the portal, the API and the console are this repository's.
 // It carries its own AUTHENTICATOR (the CBOR, the authenticator data, the
-// signatures) for `sts_dpop.js`'s reason; the certificates are minted with the
-// vendored X.509 engine, which verifies nothing here.
+// signatures) for `sts_dpop.js`'s reason; the certificates are minted with
+// this service's `common/crypto_impl/x509.js` (its own since #1280), which
+// verifies nothing here.
 //
 // SINCE #568 THE PORTAL IS A STATIC APPLICATION: the person signs in as it
 // does (`portal_signin.js`: PKCE, a DPoP-bound token for the realm's

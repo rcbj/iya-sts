@@ -31,31 +31,21 @@
 // ---------------------------------------------------------------------------
 // WHERE THE XML CODE CAME FROM, AND WHY IT IS NOT WRITTEN HERE.
 //
-// `common/crypto_impl/xmldsig.js` is the parent project's own XML security module,
-// copied here byte-identical under the rule that directory already has. It is
-// not a library somebody found: it is the OTHER END of most of these exchanges.
-// The debugger signs, verifies, encrypts and decrypts with it on its WS-Trust,
-// SAML and Digital Signature pages, and `tests/xmlsec_interop.js` over there
-// already drives it against xml-crypto AND xml-encryption — two independent
-// implementations — across all three SAML versions and their three different
-// signature placements.
-//
-// So using it here buys three things a local implementation could not. Both
-// ends of an exchange now canonicalize with the same code, which matters
-// because a disagreement about c14n is invisible until it is a signature that
-// verifies on one side and not the other. It resolves `AssertionID`,
-// `ResponseID` and `RequestID` natively, so the `Id="_0"` class of bug cannot
-// recur — there is no attribute to invent. And its algorithm coverage is wider
-// than what replaced it: RSA, RSASSA-PSS, ECDSA and HMAC, every c14n mode,
-// InclusiveNamespaces, the XPath transforms.
+// `common/crypto_impl/xmldsig.js` is this service's own XML security module
+// since #363, previously a copy of the parent project's, and it is not
+// re-synced. It is the mechanism: canonicalization, the id attributes
+// (`AssertionID`, `ResponseID` and `RequestID`, so the `Id="_0"` class of
+// bug has no attribute to invent) and the algorithm coverage — RSA,
+// RSASSA-PSS, ECDSA and HMAC, every c14n mode, InclusiveNamespaces, the
+// XPath transforms. A second implementation of that in this file is the
+// drift the split exists to prevent.
 //
 // **THIS FILE IS THE POLICY AND THAT FILE IS THE MECHANISM**, and the split is
 // deliberate rather than tidy. What is here is what is true of THIS service:
 // which placements its six documents use, that a verifier must be told WHICH
 // element's signature to check, that a decryption ANSWERS rather than throws,
 // that a token verified against our own certificate gets the configured clock
-// skew. None of that belongs in a file that has to stay byte-identical to
-// somebody else's copy.
+// skew. None of that belongs in the mechanism.
 //
 // ---------------------------------------------------------------------------
 // THIS MODULE IS A LEAF AND MUST STAY ONE.
@@ -83,15 +73,13 @@ const nodeCrypto = require('crypto');
 const zlib = require('zlib');
 const forge = require('node-forge');
 // FORGE'S GENERATOR IS NODE'S (#65, section 13). forge keeps a Fortuna DRBG
-// of its own and draws from it INSIDE the library — the blinding of every
-// RSA private-key operation (every XML signature `vendored/xmldsig.js` makes
-// with forge's `pk.sign()`, every certificate forge signs), OAEP seeds,
-// PKCS#1 v1.5 padding, PKCS#7 content keys. Calling node here instead of
-// `forge.random` at our own call sites stopped none of that. forge is one
-// module instance, so pointing its default generator at node's once, on
-// load, covers every caller — the vendored ones included, which may not be
-// edited here. `createInstance()` answers the same, so no forge generator of
-// forge's own exists in this process; `tests/random_values.js` holds it.
+// of its own and draws from it INSIDE the library, so replacing
+// `forge.random` only at our own call sites stopped none of that. forge is
+// one module instance, so pointing its default generator at node's once, on
+// load, covers every caller. `createInstance()` answers the same, so no
+// forge generator of forge's own exists in this process;
+// `tests/random_values.js` holds it. Section 13 below says what forge still
+// drew after the call sites had moved.
 installForgeRandom(forge);
 // The DER writer for the post-quantum certificate below. node-forge cannot
 // represent an ML-DSA key at all, so that one certificate is built by hand.
@@ -126,8 +114,9 @@ const log = bunyan.createLogger({
 // ---------------------------------------------------------------------------
 // THE TWO DOM CONSTRUCTORS, INSTALLED AS GLOBALS BEFORE xmldsig.js IS REQUIRED.
 //
-// The vendored module is the parent project's BROWSER code, where `DOMParser`
-// and `XMLSerializer` are ambient. Node has neither. `@xmldom/xmldom` supplies
+// xmldsig.js began as the parent project's browser code, where `DOMParser`
+// and `XMLSerializer` are ambient. It has been this service's own since
+// #363 and is not re-synced. Node has neither. `@xmldom/xmldom` supplies
 // both and is already a dependency of this service, and this is exactly what
 // the parent's own `api/server.js` does at its line 987 for the same file — so
 // this is the established way to run it server-side rather than something
@@ -151,7 +140,7 @@ if (!global.DOMParser) {
 if (!global.XMLSerializer) {
   global.XMLSerializer = /** @type {any} */ (xmldom.XMLSerializer);
 }
-/** The vendored XML Signature engine. */
+/** The XML Signature engine, `crypto_impl/xmldsig.js`. */
 const xmldsig = require('./crypto_impl/xmldsig.js');
 
 // The namespace URIs this file names. They are also exported by xmldsig.js and
@@ -194,10 +183,11 @@ const PLACEMENT = {
   LAST: 'last'
 };
 
-// The id attributes an XML signature reference may name, in the order the
-// vendored findById() searches. SAML 1.1 gives every message type its own
-// spelling instead of one shared attribute, which is the whole reason the old
-// xml-crypto call sites had to be told the name and this one does not.
+// The id attributes an XML signature reference may name, in the order
+// `xmldsig.js`'s findById() searches. SAML 1.1 gives every message type
+// its own spelling instead of one shared attribute, which is the whole
+// reason the old xml-crypto call sites had to be told the name and this
+// one does not.
 const ID_ATTRIBUTES = ['ID', 'AssertionID', 'ResponseID', 'RequestID', 'Id',
                        'id'];
 
@@ -255,7 +245,7 @@ function directChildByLocal(parent, localName, namespaceUri) {
 //                  KeyInfo, which nothing here does but the profile allows.
 //   placement      one of PLACEMENT above. Defaults to AFTER_ISSUER because
 //                  five of the six callers want it.
-//   refUri         normally omitted: the vendored signer reads the root
+//   refUri         normally omitted: `xmldsig.js` reads the root
 //                  element's own id, trying ID, AssertionID and Id in turn, and
 //                  references THAT. Pass it only to reference something the
 //                  root does not carry.
@@ -302,7 +292,7 @@ function signXml(xml, opts) {
   }
   // ---------------------------------------------------------------------
   // THE REFERENCE IS RESOLVED HERE RATHER THAN LEFT TO THE SIGNER, AND A TEST
-  // IS WHY. The vendored signer works the id out from the root element when it
+  // IS WHY. `xmldsig.js` works the id out from the root element when it
   // is given none — but it looks for `ID`, `AssertionID` and `Id` only. SAML
   // 1.1 spells a RESPONSE'S id `ResponseID`, which is on neither that list nor
   // xml-crypto's, so a SAML 1.1 Response signed without an explicit reference
@@ -332,16 +322,16 @@ function signXml(xml, opts) {
   //
   // RSA — every signature this service made before #68 — goes through
   // `signEnveloped()` exactly as it did, byte for byte. The two new families
-  // are ADDITIVE and each takes the vendored path that can carry it:
+  // are ADDITIVE and each takes the `xmldsig.js` path that can carry it:
   //
   //   * POST-QUANTUM (ML-DSA, SLH-DSA; the W3C xmldsig-more draft's
   //     identifiers): `signEnveloped()` itself, which takes an injected
   //     `signer` for exactly these and holds the identifiers but not the
   //     lattice — `pq_jose.js` signs, as it does every post-quantum JWS.
-  //   * ECDSA: the vendored GENERAL engine (`xmldsig.signXml()`), because
-  //     `signEnveloped()`'s classical branch is RSA only (on node's OpenSSL
-  //     since #1615) and the vendored file is not edited here (rcbj's D8). The signature is the
-  //     raw r||s XML Signature 1.1 section 6.4.3 specifies, which node's
+  //   * ECDSA: the general engine (`xmldsig.signXml()`), because
+  //     `signEnveloped()`'s classical branch is RSA only (on node's
+  //     OpenSSL since #1615). The signature is the raw r||s XML
+  //     Signature 1.1 section 6.4.3 specifies, which node's
   //     `ieee-p1363` encoding produces.
   // -------------------------------------------------------------------
   // -------------------------------------------------------------------
@@ -461,7 +451,7 @@ function signXml(xml, opts) {
 // (2026-09-17, #37 follow-up).
 //
 // **UNTIL THIS SECTION EVERY XML SIGNATURE THIS SERVICE CHECKED HAD TO BE
-// RSA.** The vendored engine implements RSA itself and takes everything else
+// RSA.** `xmldsig.js` implements RSA itself and takes everything else
 // through an injected `verifier` (its own header says why: the curves belong
 // in the browser page that has them loaded, not in the SAML bundle). Nothing
 // here ever injected one, so an ECDSA, EdDSA or post-quantum signature from a
@@ -469,20 +459,19 @@ function signXml(xml, opts) {
 // "cannot be checked", and an EC certificate could not even be registered.
 //
 // **THE VERIFIER IS NOW ALWAYS INJECTED, AND IT IS NODE'S OWN OPENSSL.** One
-// table below names every SignatureMethod this process verifies and how; the
-// vendored engine still does everything else — the canonicalization, the
-// transform chain, the reference resolution and the digests — so both ends
-// of an exchange with the debugger still canonicalize with the same code,
-// which was the whole argument for using it.
+// table below names every SignatureMethod this process verifies and how;
+// xmldsig.js still does everything else — the canonicalization, the
+// transform chain, the reference resolution and the digests — so this file
+// does not grow a second verifier, which is what the split above is for.
 //
-// **THE TABLE IS ALSO REGISTERED INTO THE VENDORED MODULE'S OWN TABLES**, and
+// **THE TABLE IS ALSO REGISTERED INTO xmldsig.js's OWN TABLES**, and
 // that is the one thing here that reaches into another file's state. It is
-// ADDITIVE ONLY — a URI the vendored table already names is never touched —
+// ADDITIVE ONLY — a URI that table already names is never touched —
 // and it is required because the engine refuses a SignatureMethod or a
 // DigestMethod it has no row for before it ever calls a verifier. The
 // alternative was a second canonicalizing verifier in this file, which is
-// exactly the drift section 1's header exists to prevent; editing the
-// vendored file is forbidden (`common/crypto_impl/CLAUDE.md`). A registered
+// exactly the drift section 1's header exists to prevent. xmldsig.js has
+// been this service's own since #363 and is not re-synced. A registered
 // digest row's `md` is a node hash dressed as forge's, because that is the
 // shape the engine calls.
 //
@@ -501,7 +490,7 @@ function signXml(xml, opts) {
 //                      signature genuine
 //   EdDSA              Ed25519 and Ed448 (section 2.3.12, pure)
 //   DSA                SHA-1 (XMLDSig core) and SHA-256 (XMLDSig 1.1)
-//   ML-DSA, SLH-DSA    every parameter set in the vendored registry's
+//   ML-DSA, SLH-DSA    every parameter set in `xmldsig.js`'s
 //                      post-quantum rows (draft-eastlake-rfc9231bis-xmlsec-
 //                      uris — an individual DRAFT, no W3C or IETF standard
 //                      names an XML identifier for either yet), pure, empty
@@ -546,8 +535,8 @@ const XML_DIGEST_REFUSED = algorithmRegistry.xmlDigestsRefused();
 // The composites' provisional identifiers (#2696): `{ revision, ids, kems }`.
 const XML_COMPOSITE_IDS = algorithmRegistry.provisionalXmlIds();
 
-// A node hash with the three members of a forge message digest the vendored
-// engine calls: `create()`, `update(binaryString)`, `digest().getBytes()`.
+// A node hash with the three members of a forge message digest `xmldsig.js`
+// calls: `create()`, `update(binaryString)`, `digest().getBytes()`.
 // The three inner methods are a HOT PATH — called for every block of every
 // reference digest — so they carry no Entering/Leaving pair, which would
 // drown the log; the factory that builds them does.
@@ -1506,7 +1495,7 @@ function xmlSignatureAlgorithms() {
 }
 
 // Every X509Certificate element's text emptied, in a serialized signature —
-// what the vendored engine is handed when the key comes from here, so that it
+// what `xmldsig.js` is handed when the key comes from here, so that it
 // never tries to read (with forge, RSA only) a certificate this file already
 // decided about. Only the text: the element and KeyInfo stay where they are.
 function withoutCertificateText(signatureXml) {
@@ -1520,9 +1509,9 @@ function withoutCertificateText(signatureXml) {
 // VERIFY THE SIGNATURE ON ONE NAMED ELEMENT, AND ON NO OTHER.
 //
 // **`element` IS THE WHOLE REASON THIS FUNCTION IS NOT ONE LINE OVER THE
-// VENDORED verifyXml(), AND THE BUG IT PREVENTS IS A REAL ONE THAT WAS
+// xmldsig.js's verifyXml(), AND THE BUG IT PREVENTS IS A REAL ONE THAT WAS
 // MEASURED.** A SAML Response carrying a signed assertion has TWO signatures.
-// Every general-purpose verifier — the vendored one, and three of the four
+// Every general-purpose verifier — `xmldsig.js`, and three of the four
 // implementations this replaced — takes the FIRST <ds:Signature> in document
 // order. On a SAML 1.1 Browser/POST response, where this service signs the
 // Response LAST, the first one is the ASSERTION'S. So a caller asking "is this
@@ -1534,9 +1523,10 @@ function withoutCertificateText(signatureXml) {
 // So the target is chosen HERE, by policy: the DOCUMENT ELEMENT, when it has
 // the wanted local name and carries a ds:Signature as a DIRECT CHILD (since
 // 2026-11-30; `nested: true` restores the first such element anywhere, and
-// `verifyXmlElementSignature()` verifies one nested element as a root). The vendored engine
-// is then handed exactly two things — that one signature, serialized on its
-// own, and the target element with that signature removed as `referencedXml`.
+// `verifyXmlElementSignature()` verifies one nested element as a root).
+// `xmldsig.js` is then handed exactly two things — that one signature,
+// serialized on its own, and the target element with that signature
+// removed as `referencedXml`.
 // It has no opportunity to choose differently, and it still brings its full
 // algorithm coverage: RSA, PSS, ECDSA, HMAC, every canonicalization, the
 // transforms.
@@ -2566,7 +2556,7 @@ function verifyWsSecurityHmac(xml, opts) {
 // BinarySecurityToken carrying the signer's certificate (X.509 Token Profile
 // 1.1 section 3.3.2) — the shape WSS4J, WCF and Metro check.
 //
-// **IT SIGNS WITH NODE'S OPENSSL, NOT WITH THE VENDORED ENGINE'S FORGE**
+// **IT SIGNS WITH NODE'S OPENSSL, NOT WITH xmldsig.js'S FORGE**
 // (ASVS 5.0.0 11.2.1, #1615): RSA PKCS#1 v1.5, RSASSA-PSS (the salt the
 // digest's length, RFC 9231 section 2.3.10), ECDSA as XML Signature 1.1's
 // raw r||s, and EdDSA; a key in the HSM through C_Sign, or C_SignAsync off
@@ -2822,9 +2812,9 @@ async function signWsSecurityMessageOffLoop(xml, opts) {
 // ---------------------------------------------------------------------------
 // `privateKey` (#68 phase 4b) is a signer-group key for an ECDSA or
 // post-quantum `sigAlg` — a KeyObject, or the raw bytes `pq_jose.js` signs
-// with — for which the vendored signer, RSA only, has no path. The
+// with — for which `xmldsig.js`, RSA only, has no path. The
 // ECDSA signature is the raw r||s XML Signature 1.1 specifies, which is what
-// the binding's SigAlg names; RSA takes the vendored path as it always has.
+// the binding's SigAlg names; RSA takes `xmldsig.js`'s path as it always has.
 /**
  * Signs a query string for the SAML HTTP Redirect binding's detached
  * signature.
@@ -2893,7 +2883,7 @@ function signQueryString(queryString, privateKeyPem, sigAlg, privateKey) {
 // usual one).
 //
 // **THE CERTIFICATE IS REQUIRED.** A detached signature carries no KeyInfo, so
-// there is nothing to fall back to, and the vendored verifier says so — but
+// there is nothing to fall back to, and `xmldsig.js` says so — but
 // this wrapper refuses before asking it, because a verifier that could be
 // called with no key is one somebody will call with no key. The key is any
 // section 1a verifies — RSA, ECDSA (r||s), EdDSA, DSA, ML-DSA, SLH-DSA — and
@@ -2966,7 +2956,7 @@ function verifyQueryString(queryString, opts) {
                              why: 'the Signature parameter is not base64' },
                            'STS-KEYS-0060');
   }
-  // THE VENDORED ENGINE STILL DISPATCHES — it decodes the value and hands the
+  // `xmldsig.js` STILL DISPATCHES — it decodes the value and hands the
   // octets to the verifier, which is node (section 1a). No certificate is
   // passed to it: it would read one with forge, which reads RSA only.
   let result;
@@ -2981,7 +2971,7 @@ function verifyQueryString(queryString, opts) {
       }
     });
   } catch (e) {
-    // The vendored verifier answers rather than throws for everything it
+    // `xmldsig.js` answers rather than throws for everything it
     // anticipates; this is the case it did not, and it is a signature that
     // could not be checked rather than one that was wrong.
     log.debug('Caught in verifyQueryString(): ' + ((e && e.message) || e));
@@ -3022,17 +3012,18 @@ function verifyQueryString(queryString, opts) {
 //
 // ---------------------------------------------------------------------------
 // THIS SECTION IS MOVED FROM `saml/saml2.ts` RATHER THAN REPLACED BY THE
-// VENDORED encryptXml()/decryptXml(), AND THAT IS A DELIBERATE EXCEPTION TO
+// xmldsig.js's encryptXml()/decryptXml(), AND THAT IS A DELIBERATE EXCEPTION TO
 // EVERYTHING SAID AT THE TOP OF THIS FILE. It is worth the paragraph, because
-// the obvious reading of this refactor is that the vendored module always wins.
+// the obvious reading of this refactor is that `xmldsig.js` always wins.
 //
 // It does not win here, for two reasons and neither is inertia. The OUTPUT of
 // the two is already byte-compatible — same EncryptedData shape, same
 // EncryptedKey nesting, same echoed recipient certificate, verified element by
 // element — so there was no interop gap to close, which was the whole argument
-// for the signature half. And what this implementation has that the vendored
-// one does not is the DIAGNOSIS: it answers rather than throwing, it names an
-// unknown cipher and an unknown key transport separately, it checks the
+// for the signature half. And what this implementation has that
+// `xmldsig.js` does not is the DIAGNOSIS: it answers rather than
+// throwing, it names an unknown cipher and an unknown key transport
+// separately, it checks the
 // unwrapped key's LENGTH (because RSA-1_5 unwraps a wrong key to plausible
 // garbage instead of failing), it parses the plaintext before calling CBC a
 // success, and it tells a NamespaceError in a perfectly good NameID apart from
@@ -3168,10 +3159,10 @@ const XML_EC_OIDS = { 'P-256': 'urn:oid:1.2.840.10045.3.1.7',
 // and -1024 as the EncryptionMethod of an EncryptedKey, in the draft's own
 // namespace `http://www.w3.org/2026/08/xmldsig-more#` — the namespace its
 // ML-DSA SignatureMethods are in, and like them AN INDIVIDUAL DRAFT, NOT A
-// RECOMMENDATION. The identifiers and the derivation are the vendored
-// engine's (`xmldsig.js`, *THE POST-QUANTUM KEY ENCAPSULATION METHODS*),
-// whose copy in the debugger writes the same bytes, so ONE table holds the
-// URIs (`xmldsig.KEM_METHODS`) and both projects speak one wire format:
+// RECOMMENDATION. The identifiers and the derivation are `xmldsig.js`'s
+// (*THE POST-QUANTUM KEY ENCAPSULATION METHODS*). That file is this
+// service's own since #363 and is not re-synced, so ONE table here holds
+// the URIs (`xmldsig.KEM_METHODS`):
 //
 //   <xenc:EncryptedKey>
 //     <xenc:EncryptionMethod Algorithm="…2026/08/xmldsig-more#ml-kem-768">
@@ -8243,8 +8234,9 @@ function describeJweKemAlg(alg) {
 // (2026-09-10): ECDH-ES and its KDF are implemented in this file
 // (`concatKdf()`), so the two-implementations risk that module's header warns
 // about is real and is answered by the interop tests rather than avoided.
-// That file stays vendored for `key_material.js` and `x509.js`, which require
-// it and which SPIFFE and `pki.js` reach through.
+// That file is this service's own since #1280, previously a copy of the
+// parent's, and is not re-synced. `key_material.js` and `x509.js` still
+// require it, which is why it stays the JWE engine beside this one.
 // ---------------------------------------------------------------------------
 
 // The content encryption algorithms this service speaks, in both families RFC
@@ -10064,6 +10056,139 @@ const DN_TYPES = {
   countryName: { oid: '2.5.4.6', printable: true }
 };
 
+// ---------------------------------------------------------------------------
+// THE TLS SERVER CERTIFICATE ALGORITHMS (#2681, 2026-12-12).
+//
+// Every key OpenSSL 3.5 (node 24) serves a TLS server certificate over,
+// intersected with what this service's certificate authority certifies —
+// `tls.certificateAlgorithms` for the main port, LDAPS and the debugger, and
+// a custom listener's `certificateAlgorithms` (`common/listener_map.js`). One
+// table, so the setting's values, the definition's check, the listener
+// builder and the issuing door cannot disagree; `common/config.js`'s
+// TLS_CERTIFICATE_ALGORITHMS holds the console's note per value (config.js
+// cannot require this file), and `tests/tls_certificate_algorithms.js`
+// holds the two lists equal.
+//
+// `slot` is the KEY TYPE OpenSSL keeps one certificate for in a context
+// (SSL_PKEY_RSA, SSL_PKEY_ECC, SSL_PKEY_ED25519, SSL_PKEY_ED448 and one per
+// ML-DSA parameter set): node takes parallel `key`/`cert` arrays, and a
+// second certificate of a type already held REPLACES the first in silence.
+// So a list may name at most one RSA size and at most one ECDSA curve —
+// `tlsCertificateAlgorithmsProblem()` — and a list naming two is refused at
+// the write and at startup (STS-TLS-0103) rather than served one short.
+//
+// WHAT IS NOT HERE, AND WHY (the setting's description says it too):
+//   * SLH-DSA — OpenSSL 3.5 has no TLS signature scheme for it
+//     (`openssl list -tls-signature-algorithms` names none), so a listener
+//     holding one could never use it;
+//   * composite ML-DSA — OpenSSL cannot load a composite key on a listener
+//     (STS-PKI-0273);
+//   * brainpool and DSA — left out by policy (#212; FIPS 186-5 withdrew DSA
+//     for signing);
+//   * an RSA-PSS-only key (rsa_pss_pss_*) — not a key this certificate
+//     authority makes; an ordinary RSA key already signs rsa_pss_rsae_*.
+// `sigOid` and `hash` are the self-signed bootstrap's signature (RFC 5758
+// section 3.2 for ECDSA, RFC 8410 section 3 for EdDSA, RFC 9881 for ML-DSA);
+// each AlgorithmIdentifier has its parameters ABSENT.
+// ---------------------------------------------------------------------------
+const TLS_CERTIFICATE_ALGORITHMS = [
+  { id: 'rsa', family: 'rsa', slot: 'rsa', bits: 0 },
+  { id: 'rsa-2048', family: 'rsa', slot: 'rsa', bits: 2048 },
+  { id: 'rsa-3072', family: 'rsa', slot: 'rsa', bits: 3072 },
+  { id: 'rsa-4096', family: 'rsa', slot: 'rsa', bits: 4096 },
+  { id: 'ec-p256', family: 'ec', slot: 'ec', curve: 'P-256',
+    sigOid: '1.2.840.10045.4.3.2', hash: 'sha256' },
+  { id: 'ec-p384', family: 'ec', slot: 'ec', curve: 'P-384',
+    sigOid: '1.2.840.10045.4.3.3', hash: 'sha384' },
+  { id: 'ec-p521', family: 'ec', slot: 'ec', curve: 'P-521',
+    sigOid: '1.2.840.10045.4.3.4', hash: 'sha512' },
+  { id: 'ed25519', family: 'eddsa', slot: 'ed25519',
+    sigOid: '1.3.101.112', hash: null },
+  { id: 'ed448', family: 'eddsa', slot: 'ed448',
+    sigOid: '1.3.101.113', hash: null },
+  { id: 'ml-dsa-44', family: 'ml-dsa', slot: 'ml-dsa-44', hash: null },
+  { id: 'ml-dsa-65', family: 'ml-dsa', slot: 'ml-dsa-65', hash: null },
+  { id: 'ml-dsa-87', family: 'ml-dsa', slot: 'ml-dsa-87', hash: null }
+];
+
+/**
+ * One TLS server certificate algorithm (`TLS_CERTIFICATE_ALGORITHMS`), or
+ * null for a value that is not one.
+ *
+ * @param id - `rsa`, `rsa-3072`, `ec-p384`, `ed25519`, `ml-dsa-65`, …
+ * @returns a copy of the row, or null
+ */
+function tlsCertificateAlgorithm(id) {
+  log.debug("Entering tlsCertificateAlgorithm(). " + id);
+  const wanted = String(id || '').trim().toLowerCase();
+  const row = TLS_CERTIFICATE_ALGORITHMS.find(function (one) {
+    return one.id === wanted;
+  });
+  log.debug("Leaving tlsCertificateAlgorithm().");
+  return row ? Object.assign({}, row) : null;
+}
+
+/**
+ * The TLS server certificate algorithm values, in the setting's order.
+ *
+ * @returns the ids
+ */
+function tlsCertificateAlgorithmIds() {
+  log.debug("Entering tlsCertificateAlgorithmIds().");
+  log.debug("Leaving tlsCertificateAlgorithmIds().");
+  return TLS_CERTIFICATE_ALGORITHMS.map(function (one) {
+    return one.id;
+  });
+}
+
+/**
+ * Why a list of TLS server certificate algorithms cannot be served by one
+ * listener, or '' when it can: an unknown value, an empty list, or two of one
+ * key type (OpenSSL keeps one certificate per key type in a context).
+ *
+ * @param list - the values, an array or a comma-separated string
+ * @returns the problem as a sentence, or ''
+ */
+function tlsCertificateAlgorithmsProblem(list) {
+  log.debug("Entering tlsCertificateAlgorithmsProblem().");
+  const values = (Array.isArray(list) ? list : String(list || '').split(','))
+    .map(function (one) {
+      return String(one || '').trim().toLowerCase();
+    }).filter(Boolean);
+  if (!values.length) {
+    log.debug("Leaving tlsCertificateAlgorithmsProblem(). Empty.");
+    return 'it names no certificate algorithm';
+  }
+  const unknown = values.filter(function (one) {
+    return !tlsCertificateAlgorithm(one);
+  });
+  if (unknown.length) {
+    log.debug("Leaving tlsCertificateAlgorithmsProblem(). Unknown.");
+    return '"' + unknown.join('", "') + '" is not a server certificate ' +
+      'algorithm; they are ' + tlsCertificateAlgorithmIds().join(', ');
+  }
+  /** @type {Object<string, string>} */
+  const held = {};
+  let clash = '';
+  values.some(function (one) {
+    const slot = /** @type {any} */ (tlsCertificateAlgorithm(one)).slot;
+    if (held[slot]) {
+      clash = '"' + held[slot] + '" and "' + one + '" are both ' +
+        (slot === 'rsa' ? 'RSA keys'
+          : slot === 'ec' ? 'ECDSA keys' : slot + ' keys') +
+        ', and OpenSSL keeps one certificate per key type on a listener, ' +
+        'so the second would replace the first. Name at most one RSA ' +
+        'size and at most one ECDSA curve';
+      return true;
+    }
+    held[slot] = one;
+    return false;
+  });
+  log.debug("Leaving tlsCertificateAlgorithmsProblem(). " +
+            (clash ? 'Two of one key type.' : 'Usable.'));
+  return clash;
+}
+
 /**
  * Makes an ML-DSA key pair and a self-signed certificate over it (FIPS 204,
  * RFC 9881). Needs a runtime that can generate ML-DSA keys.
@@ -10075,17 +10200,54 @@ const DN_TYPES = {
  */
 function selfSignedMlDsaCertificate(opts) {
   log.debug("Entering selfSignedMlDsaCertificate().");
+  const options = Object.assign({}, opts || {});
+  options.algorithm = String(options.algorithm || 'ml-dsa-65').toLowerCase();
+  // An ML-DSA name only: the general builder below takes the EC and EdDSA
+  // keys too, and this door has always refused anything else.
+  mlDsaOid(options.algorithm);
+  const built = selfSignedServerCertificate(options);
+  log.debug("Leaving selfSignedMlDsaCertificate().");
+  return built;
+}
+
+/**
+ * Makes a key pair on node's OpenSSL and a self-signed TLS server
+ * certificate over it, for every non-RSA `TLS_CERTIFICATE_ALGORITHMS` value:
+ * ECDSA P-256/384/521, Ed25519, Ed448 and ML-DSA-44/65/87 (#2681; ML-DSA
+ * alone until then). keyUsage is digitalSignature alone: none of these keys
+ * enciphers anything. An RSA certificate is `selfSignedRsaCertificate()`'s.
+ *
+ * @param opts - `algorithm`, `commonName`, `organizationName`, `dnsNames`,
+ *   `ipAddresses`, `years`, and `serialNumber` or `serialPrefix`
+ * @returns `{ algorithm, privateKeyPem, publicKeyPem, certPem, certB64,
+ *   notBefore, notAfter }`
+ */
+function selfSignedServerCertificate(opts) {
+  log.debug("Entering selfSignedServerCertificate().");
   const options = opts || {};
   const algorithm = String(options.algorithm || 'ml-dsa-65').toLowerCase();
-  log.debug('Entering selfSignedMlDsaCertificate(). algorithm=' + algorithm +
+  log.debug('Entering selfSignedServerCertificate(). algorithm=' + algorithm +
             ' cn=' + (options.commonName || '(none)'));
-  const oid = mlDsaOid(algorithm);
+  const row = tlsCertificateAlgorithm(algorithm);
+  if (!row || row.family === 'rsa') {
+    log.debug('Leaving selfSignedServerCertificate(). Not one of these.');
+    throw new Error('Not a server certificate algorithm this builder ' +
+                    'makes: ' + algorithm + '. It makes ' +
+                    TLS_CERTIFICATE_ALGORITHMS.filter(function (one) {
+                      return one.family !== 'rsa';
+                    }).map(function (one) {
+                      return one.id;
+                    }).join(', ') + '; an RSA certificate is ' +
+                    'selfSignedRsaCertificate()\'s.');
+  }
+  const mlDsa = row.family === 'ml-dsa';
+  const oid = mlDsa ? mlDsaOid(algorithm) : String(row.sigOid);
   // CHECKED HERE AS WELL AS BY THE CALLER, because this is the door: a caller
   // that forgot to ask should still meet a sentence naming the algorithm, the
   // runtime and the requirement rather than node's `ERR_INVALID_ARG_VALUE`,
   // which names an argument called `type`.
-  if (!mlDsaAvailable()) {
-    log.debug('Leaving selfSignedMlDsaCertificate(). Unsupported runtime.');
+  if (mlDsa && !mlDsaAvailable()) {
+    log.debug('Leaving selfSignedServerCertificate(). Unsupported runtime.');
     throw new Error('This runtime cannot generate an ' + algorithm +
                     ' key, so no ML-DSA certificate can be built here. Node ' +
                     process.versions.node + ' is linked against OpenSSL ' +
@@ -10094,7 +10256,11 @@ function selfSignedMlDsaCertificate(opts) {
                     'every post-quantum algorithm here needs it (#363).');
   }
   // `any`: the algorithm is a variable, and the overloads want literals.
-  const pair = /** @type {any} */ (nodeCrypto.generateKeyPairSync)(algorithm);
+  // An EC key is node's type `ec` with the curve named; the EdDSA and ML-DSA
+  // ones are their own types.
+  const pair = /** @type {any} */ (nodeCrypto.generateKeyPairSync)(
+    row.family === 'ec' ? 'ec' : algorithm,
+    row.family === 'ec' ? { namedCurve: row.curve } : undefined);
   const spkiDer = pair.publicKey.export({ type: 'spki', format: 'der' });
 
   function bufferOf(bytes) {
@@ -10190,9 +10356,10 @@ function selfSignedMlDsaCertificate(opts) {
 
   const extensions = [
     extension('2.5.29.19', true, new asn1js.Sequence({ value: [] })),
-    // digitalSignature only: an ML-DSA key cannot encipher anything, so
-    // keyEncipherment — which the RSA certificate beside this one sets — would
-    // be a lie about the algorithm. RFC 9881 section 4 says the same.
+    // digitalSignature only: an ML-DSA, ECDSA or EdDSA key cannot encipher
+    // anything, so keyEncipherment — which the RSA certificate beside this
+    // one sets — would be a lie about the algorithm. RFC 9881 section 4 and
+    // RFC 8410 section 5 say the same.
     extension('2.5.29.15', true, new asn1js.BitString({
       valueHex: bufferOf([0x80]), unusedBits: 7 })),
     extension('2.5.29.37', false, new asn1js.Sequence({
@@ -10237,9 +10404,12 @@ function selfSignedMlDsaCertificate(opts) {
 
   const tbsDer = Buffer.from(tbs.toBER(false));
   // `null` as the algorithm is how node asks for the key's own built-in
-  // hashing, which is what ML-DSA does: FIPS 204 takes the message, not a
-  // digest of it.
-  const signature = nodeCrypto.sign(null, tbsDer, pair.privateKey);
+  // hashing, which is what ML-DSA and EdDSA do: FIPS 204 and RFC 8032 take
+  // the message, not a digest of it. ECDSA signs the curve's hash, written
+  // as the DER Ecdsa-Sig-Value RFC 5758 puts in the BIT STRING.
+  const signature = nodeCrypto.sign(row.hash || null, tbsDer,
+    row.family === 'ec' ? { key: pair.privateKey, dsaEncoding: 'der' }
+                        : pair.privateKey);
 
   const certificate = new asn1js.Sequence({
     value: [
@@ -10256,7 +10426,7 @@ function selfSignedMlDsaCertificate(opts) {
   // this service cannot itself load is one the listener would fail to start
   // with, at a point where the error names the socket rather than the encoder.
   new nodeCrypto.X509Certificate(certDer);
-  log.debug('Leaving selfSignedMlDsaCertificate(). ' + certDer.length +
+  log.debug('Leaving selfSignedServerCertificate(). ' + certDer.length +
             ' bytes.');
   return {
     algorithm: algorithm,
@@ -10406,6 +10576,23 @@ function jwkThumbprintUri(jwk) {
 // ---------------------------------------------------------------------------
 /** The algorithms `generateSigningJwkPair()` takes. */
 const SIGNING_JWK_PAIR_ALGS = ['ES256', 'ES384', 'EdDSA'];
+// ---------------------------------------------------------------------------
+// AND THE POST-QUANTUM ONES (#2694), for the callers that sign with the key
+// themselves through this module: a person's realm-generated DID key
+// (`did.personKeyAlgorithm`) and the one-sign-in DPoP keys federation makes
+// for a FAPI or atproto partner. ML-DSA-44, -65 and -87 (RFC 9964) and the
+// seven JOSE composites of draft-ietf-jose-pq-composite-sigs, each an AKP
+// JWK whose `priv` is the ML-DSA seed (and, for a composite, the
+// traditional private key after it, `pq_jose.generate()`'s note). SLH-DSA
+// is NOT here: both callers sign on the request thread, where an SLH-DSA
+// signature costs hundreds of milliseconds. `SIGNING_JWK_PAIR_ALGS` stays
+// the classical three, because an application's DID key is read back by
+// `privateKeyFrom()` to sign its Domain Linkage Credential, which takes no
+// AKP key; a caller that can sign one asks for the longer list.
+// ---------------------------------------------------------------------------
+/** The post-quantum algorithms `generateSigningJwkPair()` also takes. */
+const PQ_SIGNING_JWK_PAIR_ALGS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']
+  .concat(algorithmRegistry.compositeJoseNames());
 
 /**
  * Generates a post-quantum signing key through `pq_jose.js`.
@@ -10431,18 +10618,31 @@ function generatePqKeyPair(alg) {
 
 /**
  * Generates a signing key pair and returns both halves as JWKs, with the
- * private half also as PKCS#8 PEM.
+ * private half also as PKCS#8 PEM. A post-quantum pair (#2694) is two AKP
+ * JWKs (RFC 9964 section 3), and has no PEM: `privateKeyPem` is null.
  *
- * @param alg - ES256, ES384 or EdDSA
+ * @param alg - ES256, ES384 or EdDSA, or one of `PQ_SIGNING_JWK_PAIR_ALGS`
  * @returns `{ alg, kid, publicJwk, privateJwk, privateKeyPem }`
  */
 function generateSigningJwkPair(alg) {
   log.debug("Entering generateSigningJwkPair(). alg=" + alg);
   const which = String(alg || 'ES256');
+  if (PQ_SIGNING_JWK_PAIR_ALGS.indexOf(which) >= 0) {
+    const made = generatePqKeyPair(which);
+    const open = pqJose.akpPublicJwk(which, made.pub);
+    const pqKid = jwkThumbprint(open);
+    const publicPq = Object.assign({ kid: pqKid }, open);
+    const privatePq = Object.assign({}, publicPq,
+      { priv: Buffer.from(made.priv).toString('base64url') });
+    log.debug("Leaving generateSigningJwkPair(). Post-quantum, kid=" + pqKid);
+    return { alg: which, kid: pqKid, publicJwk: publicPq,
+             privateJwk: privatePq, privateKeyPem: null };
+  }
   if (SIGNING_JWK_PAIR_ALGS.indexOf(which) < 0) {
     log.debug("Leaving generateSigningJwkPair(). Unknown algorithm.");
     throw new Error('the algorithm must be one of ' +
-                    SIGNING_JWK_PAIR_ALGS.join(', ') + ', not ' + which + '.');
+                    SIGNING_JWK_PAIR_ALGS.concat(PQ_SIGNING_JWK_PAIR_ALGS)
+                      .join(', ') + ', not ' + which + '.');
   }
   const pair = which === 'EdDSA'
     ? nodeCrypto.generateKeyPairSync('ed25519')
@@ -10661,8 +10861,8 @@ function wssCertificateHandles(certificate) {
   return out;
 }
 
-// AN ML-KEM RECIPIENT NAMED BY ITS KEY (#2601). The vendored engine, and the
-// debugger with it, writes the recipient of an ML-KEM EncryptedKey as a
+// AN ML-KEM RECIPIENT NAMED BY ITS KEY (#2601). `xmldsig.js` writes the
+// recipient of an ML-KEM EncryptedKey as a
 // `dsig11:DEREncodedKeyValue` holding the raw FIPS 203 encapsulation key;
 // XML Signature 1.1 section 4.5.4 says the value is a SubjectPublicKeyInfo.
 // Both are read, and both come to one handle: the SHA-256 of the raw key.
@@ -13950,7 +14150,7 @@ function decoyPasswordHash(spec) {
 // protocol says was done — and the key is whatever the caller holds. A key of
 // the wrong kind for the family is `false`, never a throw, as in section 1a.
 // The post-quantum family (ML-DSA, SLH-DSA, composite ML-DSA) goes through
-// the vendored `pqc_x509.js` rather than node, because node reads those keys
+// `pqc_x509.js` rather than node, because node reads those keys
 // only from version 24 and composite never: the same engine that checks a
 // post-quantum certificate chain checks a post-quantum proof of possession.
 //
@@ -13959,8 +14159,10 @@ function decoyPasswordHash(spec) {
 // file's kinds of thing — and the TPM structures they are fed are a codec
 // that stays in `spiffe/spiffe_tpm.ts`.
 //
-// It stays a LEAF: `./crypto_impl/pqc_x509` requires only noble, asn1js and
-// other vendored files.
+// It stays a LEAF: `./crypto_impl/pqc_x509` requires npm leaves, node,
+// `../pq_native` and the other engines in `crypto_impl/` (this service's
+// own since #363 and #1280, not re-synced), and nothing of the protocol
+// stack.
 // ===========================================================================
 const pqcX509 = require('./crypto_impl/pqc_x509');
 
@@ -13983,7 +14185,7 @@ const ECDSA_BYTES = { 'prime256v1': 32, 'secp384r1': 48, 'secp521r1': 66 };
 // What a SubjectPublicKeyInfo holds, as a caller choosing a scheme needs to
 // know it: `kind` is 'rsa', 'ec', 'ed25519', 'ed448' or 'pq', `key` the node
 // KeyObject where node can read one, `curve` for EC, and `pqAlgorithm` (the
-// vendored engine's name, 'ML-DSA-65') for a post-quantum key. `kind` is ''
+// `pqc_x509.js` name, 'ML-DSA-65') for a post-quantum key. `kind` is ''
 // for anything else. Never throws.
 /**
  * Reads a SubjectPublicKeyInfo as a caller choosing a scheme needs it.
@@ -14507,11 +14709,11 @@ async function sha256OfFile(file, limit) {
 // KRB-FX-CF2 of the armor key and the long-term key, and a reply key is
 // STRENGTHENED by KRB-FX-CF2 of a random key and itself. KRB-FX-CF2 (section
 // 5.1) is built on RFC 3961's `pseudo-random()`, which each enctype defines
-// for itself — and the vendored codec (`kerberos/krb5_crypto.js`) has
-// string-to-key, encryption and checksums but no PRF, and may not be edited
-// here. So the PRF is written HERE, for this file's reason (every primitive in
-// one place), and synchronously on node's own crypto, which is all three
-// definitions need:
+// for itself. `kerberos/krb5_crypto.js` — this service's own since #1280,
+// previously a copy, and not re-synced — has string-to-key, encryption
+// and checksums but no PRF. So the PRF is written HERE, for this file's
+// reason (every primitive in one place), and synchronously on node's own
+// crypto, which is all three definitions need:
 //
 //   * aes128/256-cts-hmac-sha1-96 (RFC 3962 section 4): the SHA-1 of the
 //     input, truncated to one AES block, encrypted under DK(key, "prf") —
@@ -14836,16 +15038,17 @@ const COSE_SIGNATURE_ALGS = algorithmRegistry.coseTable();
 //
 // An ECDSA signature here is IEEE P1363 (RFC 9053 section 2.1), never DER.
 //
-// THE HYBRIDS SIGN HERE TOO (#2635): ML-DSA-87-ES384 and ML-DSA-65-ES384,
-// under draft-ietf-jose-pq-composite-sigs-07's provisional identifiers, are
-// family `pq` rows, so `pqSignBytes()` signs them with `pq_jose.js` (always in
-// software: no PKCS#11 mechanism signs a composite) and the signature is the
-// draft's — the ML-DSA signature, then a DER Ecdsa-Sig-Value, which is not
-// the P1363 rule above and is not meant to be. `coseSpecToSign()`'s policy
-// question is what keeps them off by default: `signature_policy.ts` signs a
-// composite COSE row only where `cose.algorithms` names it, and never with
-// `keys.postQuantumSigning` off (STS-KEYS-0282). The status-list codec and
-// mdoc never name one.
+// THE HYBRIDS SIGN HERE TOO (#2635, #2686): the five composites of
+// draft-ietf-jose-pq-composite-sigs-07, under its provisional identifiers,
+// are family `pq` rows, so `pqSignBytes()` signs them with `pq_jose.js`
+// and the signature is the draft's — the ML-DSA signature, then
+// a DER Ecdsa-Sig-Value or a raw Ed25519 signature, which is not the P1363
+// rule above and is not meant to be. `coseSpecToSign()`'s policy question
+// is what keeps them off by default: `signature_policy.ts` signs a
+// composite COSE row only where `cose.algorithms` names it, or where the
+// caller says another setting an administrator set chose it (a status-list
+// CWT, in `oid4vci.credentialSigningAlgorithm`), and never with
+// `keys.postQuantumSigning` off (STS-KEYS-0282). mdoc never names one.
 // ---------------------------------------------------------------------------
 // A CBOR head (RFC 8949 section 3), shortest form.
 function cborHead(major, length) {
@@ -14910,7 +15113,7 @@ function refuseUnacceptableCose(coseAlg) {
 }
 
 // The row to sign with, or a refusal: a broken algorithm is never signed with.
-function coseSpecToSign(coseAlg) {
+function coseSpecToSign(coseAlg, signContext) {
   log.debug("Entering coseSpecToSign(). alg=" + coseAlg);
   const spec = coseSignatureAlg(coseAlg);
   if (!spec || spec.insecure) {
@@ -14919,7 +15122,8 @@ function coseSpecToSign(coseAlg) {
     throw new Error('COSE: this service does not sign with algorithm ' +
                     String(coseAlg) + '.');
   }
-  const cause = signaturePolicy.signCause('cose', String(coseAlg));
+  const cause = signaturePolicy.signCause('cose', String(coseAlg),
+                                         signContext || undefined);
   if (cause) {
     log.debug("Leaving coseSpecToSign(). Not signed here.");
     throw errorCodes.mark(new Error(cause.message), cause.code);
@@ -14936,12 +15140,14 @@ function coseSpecToSign(coseAlg) {
  *   algorithm, a hybrid included, its bytes or `{ priv }`
  * @param protectedBytes - the encoded protected header
  * @param payload - the payload
- * @param options - `external`, the external additional authenticated data
+ * @param options - `external`, the external additional authenticated data;
+ *   `signContext`, what `signature_policy.ts`'s `signCause()` is told of the
+ *   caller (`chosenBy`, the setting that chose the algorithm; #2686)
  * @returns the signature
  */
 function coseSign1Sign(coseAlg, key, protectedBytes, payload, options) {
   log.debug("Entering coseSign1Sign(). alg=" + coseAlg);
-  const spec = coseSpecToSign(coseAlg);
+  const spec = coseSpecToSign(coseAlg, options && options.signContext);
   const toBeSigned = coseSigStructure(protectedBytes,
                                       options && options.external, payload);
   const signature = spec.family === 'pq'
@@ -14964,7 +15170,7 @@ function coseSign1Sign(coseAlg, key, protectedBytes, payload, options) {
 async function coseSign1SignAsync(coseAlg, key, protectedBytes, payload,
                                   options) {
   log.debug("Entering coseSign1SignAsync(). alg=" + coseAlg);
-  const spec = coseSpecToSign(coseAlg);
+  const spec = coseSpecToSign(coseAlg, options && options.signContext);
   if (spec.family !== 'pq') {
     log.debug("Leaving coseSign1SignAsync(). In process.");
     return coseSign1Sign(coseAlg, key, protectedBytes, payload, options);
@@ -15154,6 +15360,17 @@ function nodePublicKeyOf(key) {
   }
 }
 
+// The registry's name for a post-quantum key `pqc_x509.js` read out of a
+// SubjectPublicKeyInfo: its id is the row's own for ML-DSA and SLH-DSA and
+// RFC 10073's PKI id for a composite (#2686). '' for neither.
+function coseNameOfPqKey(pqcId) {
+  log.debug("Entering coseNameOfPqKey(). " + pqcId);
+  const row = algorithmRegistry.bySpelling('x509', pqcId) ||
+    algorithmRegistry.byId(pqcId);
+  log.debug("Leaving coseNameOfPqKey().");
+  return row ? row.id : '';
+}
+
 // Does `signature` verify over `data` under `key` with COSE algorithm
 // `coseAlg`? SYNCHRONOUS — the WebAuthn assertion is checked inside a
 // synchronous block of `authn.ts`, and every algorithm here is microseconds
@@ -15198,7 +15415,15 @@ function verifyCoseSignature(coseAlg, key, data, signature, opts) {
       if (spec.family === 'pq') {
         const read = key.kind === 'pq'
           ? pqcX509.decodeSpki(new Uint8Array(key.spki)) : null;
-        const ok = !!read && String(read.alg) === spec.name &&
+        // THE CERTIFICATE NAMES ITS KEY IN X.509's SPELLING (#2686): an
+        // ML-DSA key as `ML-DSA-87`, a composite as RFC 10073's PKI id
+        // (`mldsa87-ecdsa-p384-sha512`), while the COSE row is named
+        // `ML-DSA-87-ES384`. Compared as they stood, a composite
+        // attestation certificate never verified (nor an mdoc's, #2687):
+        // the registry maps the one to the other, and the key's bytes are
+        // RFC 10073's SerializePublicKey, what `pq_jose.js` reads.
+        const ok = !!read &&
+          coseNameOfPqKey(String(read.alg)) === spec.name &&
           !!pqJose.verify(spec.name, Buffer.from(read.pub), message, sig);
         log.debug("Leaving verifyCoseSignature(). " + spec.name +
                   " from a certificate " + ok);
@@ -16875,7 +17100,7 @@ function dkimVerify(raw, publicKeyPem) {
 //      forge after those two call sites were gone: the blinding of every
 //      RSA XML signature, the older key transports' OAEP seed and padding,
 //      the SCEP key unwrap. `installForgeRandom()` below points forge's own
-//      generator at node's, so no caller, vendored or not, can reach
+//      generator at node's, so no caller can reach
 //      Fortuna; the key transports and the unwrap moved to node's
 //      `publicEncrypt()` / `privateDecrypt()` as well.
 //   3. **A SHORT SECRET.** `randomToken()` refuses fewer than 128 bits, so a
@@ -19588,6 +19813,51 @@ function generateKeyPairAsync(type, options) {
           return;
         }
         resolve({ publicKey: publicKey, privateKey: privateKey });
+      });
+  });
+}
+
+/**
+ * Generates, on libuv's thread pool, the key pair of a TLS server
+ * certificate a custom listener presents (#2681): any
+ * `TLS_CERTIFICATE_ALGORITHMS` value but the bare `rsa`, whose size is the
+ * caller's to name. Node's OpenSSL makes every one of them, Ed448 and ML-DSA
+ * among them, which Web Crypto (`keyMaterialGenerateKeyPair()`) does not.
+ *
+ * @param algorithm - `rsa-3072`, `ec-p384`, `ed448`, `ml-dsa-65`, …
+ * @returns {Promise<{ publicPem: string, privatePem: string }>} the pair as
+ *   SPKI and PKCS #8 PEM
+ */
+function generateTlsServerKeyPair(algorithm) {
+  log.debug("Entering generateTlsServerKeyPair(). " + algorithm);
+  const row = tlsCertificateAlgorithm(algorithm);
+  if (!row || (row.family === 'rsa' && !row.bits)) {
+    log.debug("Leaving generateTlsServerKeyPair(). Refused.");
+    return Promise.reject(new Error('Not a TLS server key this service ' +
+      'generates: ' + algorithm + '.'));
+  }
+  const type = row.family === 'rsa' ? 'rsa'
+    : row.family === 'ec' ? 'ec' : row.id;
+  // PEM asked of node itself, so the callback is handed strings.
+  const options = Object.assign(row.family === 'rsa'
+    ? { modulusLength: row.bits }
+    : row.family === 'ec' ? { namedCurve: row.curve } : {}, {
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
+  });
+  log.debug("Leaving generateTlsServerKeyPair().");
+  return new Promise(function (resolve, reject) {
+    nodeCrypto.generateKeyPair(/** @type {any} */ (type),
+      /** @type {any} */ (options),
+      function (err, publicKey, privateKey) {
+        if (err) {
+          log.debug("Caught in generateTlsServerKeyPair(): " +
+                    ((err && err.message) || err));
+          reject(err);
+          return;
+        }
+        resolve({ publicPem: String(publicKey),
+                  privatePem: String(privateKey) });
       });
   });
 }
@@ -23334,7 +23604,7 @@ function pkinitKdf(kdfOid, z, otherInfo, etype) {
 // section 7.1 compares it (`certificateNameRdns()`, #1242): `pki.js`'s path
 // rules and the client truststore's issuer-lookup question share it.
 //
-// **PARSED SYNCHRONOUSLY, WITH pkijs ONLY FOR THE EXTENSIONS.** The vendored
+// **PARSED SYNCHRONOUSLY, WITH pkijs ONLY FOR THE EXTENSIONS.** `x509.js`'s
 // `describeCertificate()` is asynchronous because of its key import and its
 // digests, and two doors the door serves are synchronous.
 // ===========================================================================
@@ -27492,6 +27762,7 @@ module.exports = {
   pqcX509DecodeSpki: doorPki.pqcX509DecodeSpki,
   pqcX509DecodePkcs8: doorPki.pqcX509DecodePkcs8,
   pqcX509PublicPem: doorPki.pqcX509PublicPem,
+  pqcX509PrivatePem: doorPki.pqcX509PrivatePem,
   pqcX509PublicFromPrivate: doorPki.pqcX509PublicFromPrivate,
   pqcX509Alg: doorPki.pqcX509Alg,
   pqcSignatureAlg: doorPki.pqcSignatureAlg,
@@ -27914,6 +28185,12 @@ module.exports = {
   certificateSerial: certificateSerial,
   selfSignedRsaCertificate: selfSignedRsaCertificate,
   selfSignedMlDsaCertificate: selfSignedMlDsaCertificate,
+  selfSignedServerCertificate: selfSignedServerCertificate,
+  TLS_CERTIFICATE_ALGORITHMS: TLS_CERTIFICATE_ALGORITHMS,
+  tlsCertificateAlgorithm: tlsCertificateAlgorithm,
+  tlsCertificateAlgorithmIds: tlsCertificateAlgorithmIds,
+  tlsCertificateAlgorithmsProblem: tlsCertificateAlgorithmsProblem,
+  generateTlsServerKeyPair: generateTlsServerKeyPair,
   mlDsaAvailable: mlDsaAvailable,
   ML_DSA_OIDS: ML_DSA_OIDS,
   stripPem: stripPem,
@@ -27922,6 +28199,7 @@ module.exports = {
   JWK_THUMBPRINT_URI_PREFIX: JWK_THUMBPRINT_URI_PREFIX,
   jwkThumbprintUri: jwkThumbprintUri,
   SIGNING_JWK_PAIR_ALGS: SIGNING_JWK_PAIR_ALGS,
+  PQ_SIGNING_JWK_PAIR_ALGS: PQ_SIGNING_JWK_PAIR_ALGS,
   generateSigningJwkPair: generateSigningJwkPair,
   generatePqKeyPair: generatePqKeyPair,
   certificateThumbprint: certificateThumbprint,
@@ -28065,7 +28343,7 @@ module.exports = {
   tpm2bContents: tpm2bContents,
   tcgTpmCertifyStatement: tcgTpmCertifyStatement,
   // --- the algorithm URIs, so that there is one spelling of each in the
-  //     process. Taken from the vendored module rather than re-declared.
+  //     process. Taken from `xmldsig.js` rather than re-declared.
   /** The XML Signature namespace. */
   DS_NS: xmldsig.DS_NS,
   /** The XML Encryption namespace. */
@@ -28080,7 +28358,7 @@ module.exports = {
   SIG_RSA_SHA256: xmldsig.SIG_ALG_RSA_SHA256,
   /** The SHA-256 digest method URI. */
   DIGEST_SHA256: xmldsig.XENC_NS + 'sha256',
-  // The vendored engine itself, for the two pages that expose a general XML
+  // `xmldsig.js` itself, for the two pages that expose a general XML
   // signature tool and need its algorithm tables. Everything else here should
   // use the six functions above.
   xmldsig: xmldsig

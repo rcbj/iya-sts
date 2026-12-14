@@ -9,21 +9,21 @@
 // AN EST CLIENT WRITTEN FROM RFC 7030 AND RFC 8951, WITH NOTHING FROM est/
 // (2026-09-13).
 //
-// `tests/vendored/sts_est_enrollment.js` drives the service's EST server with
+// `tests/protocol/sts_est_enrollment.js` drives the service's EST server with
 // this module, and the value of that job rests on this file being a SECOND
 // READING of the RFCs rather than the server's own codec called from a test: a
 // certs-only message the server builds and the server's own reader accepts
 // proves only that one implementation agrees with itself.
 //
-// So it requires nothing from `est/`, `common/cert_enrollment.js` or any other
-// server module. It uses node's `https` and `crypto`, and — for building a
-// PKCS#10 request over a real key pair — the parent project's vendored
-// `x509.js` and `key_material.js`, which is the independent PKI code
+// So it requires nothing from `est/` or `common/cert_enrollment.js`. It uses
+// node's `https` and `crypto`, and — for a PKCS#10 request over a real key
+// pair — this service's `common/crypto_impl/x509.js` and `key_material.js`
+// (its own since #1280, not a vendored parent copy), the encoder
 // `sts_user_credentials.js` builds its certificates with. Everything EST adds
 // on the wire is written out below: the DER reader that walks a certs-only
 // SignedData, a CSR attributes response and a CRL; the multipart parser; the
-// Basic header; and a CSR for a KEY-ENCAPSULATION key, which the vendored
-// builder refuses to make (it cannot prove possession) and a /serverkeygen
+// Basic header; and a CSR for a KEY-ENCAPSULATION key, which that builder
+// refuses to make (it cannot prove possession) and a /serverkeygen
 // TEMPLATE legitimately carries.
 // ===========================================================================
 

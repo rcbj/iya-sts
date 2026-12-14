@@ -63,10 +63,11 @@
 //   * `counter(name)` — `{ hit(), miss(), evicted(n), refused() }`, called
 //     at the ONE place each cache is looked up (and, for the last two, by
 //     `makeRoom()`). Two integers per cache, process-wide, cumulative
-//     since the process started. A store whose lookup is in a file this
-//     repository may not edit (the parent project's Kerberos modules)
-//     registers with `counted: false`, and the page says "not counted" rather
-//     than a ratio of nothing.
+//     since the process started. A store whose lookup sits in a Kerberos
+//     module this repository did not edit until #1280 registers with
+//     `counted: false`, and that arrangement stands. Those modules are this
+//     service's own now and are not re-synced. The page says "not counted"
+//     rather than a ratio of nothing.
 //
 // **A ROW NEVER CARRIES A VALUE.** `entries()` answers a key and how long it
 // has left, and `rowsOf()` below copies only the five named members, so a

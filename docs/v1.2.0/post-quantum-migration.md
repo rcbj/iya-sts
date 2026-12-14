@@ -357,7 +357,7 @@ with ML-DSA is accepted.
 |---|---|---|
 | `tls.groups` | the three ML-KEM hybrids first | The key-exchange groups |
 | `tls.pqcOnly` | `false` | TLS 1.3 only, 256-bit suites only, and ML-KEM groups only. A client offering none is refused at the handshake. Signatures are not restricted |
-| `tls.certificateAlgorithms` | `rsa` | Add `ml-dsa-44`, `ml-dsa-65` or `ml-dsa-87`. With `rsa,ml-dsa-65` OpenSSL serves the certificate that matches what the client offered, so old and new clients share a port |
+| `tls.certificateAlgorithms` | `rsa` | Add `ml-dsa-44`, `ml-dsa-65` or `ml-dsa-87`. With `rsa,ml-dsa-65` (or `ec-p384,ml-dsa-87`) OpenSSL serves the certificate that matches what the client offered, so old and new clients share a port. ECDSA, EdDSA and fixed RSA sizes are values too; at most one RSA size and one ECDSA curve |
 | `tls.signatureAlgorithms` | ML-DSA, then ECDSA, EdDSA, RSA-PSS, RSA PKCS #1 v1.5 | What the listeners sign with and accept from a client certificate |
 
 **What the ecosystem limits.**
@@ -543,8 +543,10 @@ algorithm when they make an offer on the portal.
 * `bbs-2023` (`ldp_vc`) is pairing-based and has no post-quantum
   replacement; it is the only algorithm that gives selective disclosure and
   unlinkable presentations.
-* An ISO mdoc's Mobile Security Object is not signed with a post-quantum COSE
-  algorithm ([Verifiable credentials](verifiable-credentials.md)).
+* An ISO mdoc's Mobile Security Object is signed with a post-quantum COSE
+  algorithm only where `oid4vci.mdocSigningAlgorithm` names one (ML-DSA or a
+  composite, #2687): ISO/IEC 18013-5 lists none, so a stock wallet does not
+  verify it ([OpenID4VCI](oid4vci.md#post-quantum-support)).
 
 **Next steps.**
 
@@ -553,12 +555,15 @@ algorithm when they make an offer on the portal.
 2. *Operator's step*: move `oid4vci.credentialSigningAlgorithm` to ML-DSA once
    the realm's wallets and verifiers accept it. A credential already issued
    keeps its algorithm.
-3. *Future*: a post-quantum mdoc signature (#1862 covers mdoc issuance).
-   **Trigger**: an amendment or revision of ISO/IEC 18013-5 (section 9.1.2,
-   the Mobile Security Object's `COSE_Sign1`) that lists an ML-DSA COSE
-   algorithm (RFC 9964's identifiers), and a wallet that verifies it.
-   **Then** an mdoc's Mobile Security Object may be signed with ML-DSA, per
-   credential configuration, with ES256 kept for every other wallet.
+3. *Done, offered off* (#2687): an mdoc's Mobile Security Object may be
+   signed with ML-DSA-44/65/87 or one of the five COSE composites,
+   chosen by `oid4vci.mdocSigningAlgorithm`, by a document signer of that
+   key under an ML-DSA-87 IACA; ES256 stays the default and every offer may
+   still choose it. The verifier accepts them while post-quantum signing is
+   on. *Operator's step*: choose one once the realm's wallets verify it.
+   **Trigger for the default**: an amendment or revision of ISO/IEC 18013-5
+   (section 9.1.2) that lists an ML-DSA COSE algorithm, and wallets that
+   verify it.
 4. *Future*: the W3C quantum-resistant cryptosuites made final.
    **Trigger**: the W3C *Quantum-Resistant Cryptosuites* reaching
    Recommendation. **Then** the final cryptosuite names are added beside
@@ -656,7 +661,7 @@ What the plan cannot do yet, and what would close each one.
 | Post-quantum XML Encryption uses the identifiers of an individual Internet-Draft | [Post-quantum key establishment](post-quantum-encryption.md#xml-encryption-with-ml-kem) | An IETF RFC succeeding RFC 9231 that publishes draft-eastlake-rfc9231bis-xmlsec-uris's ML-KEM key transport, and xmlsec1 or Apache Santuario implementing it |
 | The hybrid passkeys use provisional COSE identifiers | [Passkeys](passkeys.md#hybrid-composite-passkeys), `common/crypto_impl/algorithm_registry.js` (`PROVISIONAL_COSE`) | IANA assigning COSE identifiers to ML-DSA-87-ES384 and ML-DSA-65-ES384 from draft-ietf-jose-pq-composite-sigs, and authenticators that make them |
 | No post-quantum DKIM | [Mail](mail.md), `common/config.js` (`mail.dkimAlgorithm`) | An RFC registering a post-quantum algorithm in RFC 6376's IANA DKIM Key Type registry, as RFC 8463 did for Ed25519, and receivers that verify it |
-| An mdoc's Mobile Security Object is not post-quantum | [Verifiable credentials](verifiable-credentials.md) | An amendment of ISO/IEC 18013-5 listing an ML-DSA COSE algorithm (RFC 9964) for the Mobile Security Object, and wallets that verify it |
+| An mdoc's post-quantum Mobile Security Object (`oid4vci.mdocSigningAlgorithm`, off by default) is listed by no ISO/IEC 18013-5 table, so a stock wallet does not verify it | [OpenID4VCI](oid4vci.md#post-quantum-support) | An amendment of ISO/IEC 18013-5 listing an ML-DSA COSE algorithm (RFC 9964) for the Mobile Security Object, and wallets that verify it |
 | `ssh-mldsa-65` is this service's own wire name; stock OpenSSH cannot verify it | [PKI](pki.md) | An RFC from the IETF sshm working group defining ML-DSA public keys and signatures for SSH (RFC 4253) and its certificates, and an OpenSSH release that implements it; OpenSSH 10 has post-quantum key exchange (`mlkem768x25519-sha256`), and OpenSSH 10.6 enabled a hybrid signature of its own, `ssh-mldsa44-ed25519`, which is not ML-DSA-65 and is not yet an RFC |
 | Credential-signing keys have no scheduled rotation, so a move to a new algorithm does not retire the old key on a schedule | `docs/v1.2.0/verifiable-credentials.md:958` | A rotation job for credential-signing keys |
 

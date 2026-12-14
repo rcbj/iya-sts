@@ -2831,8 +2831,10 @@ const SPECS: Spec[] = [
               'authenticatorData || SHA-256(clientDataJSON), for ES256/384/' +
               '512, RS256/384/512, PS256/384/512, EdDSA and ML-DSA-44/65/87 ' +
               '(RFC 9964) keys, and since #2630 the hybrid ML-DSA-87-ES384 ' +
-              'and ML-DSA-65-ES384 (draft-ietf-jose-pq-composite-sigs-07, ' +
-              'its COSE identifiers not yet assigned; off by default). ' +
+              'and ML-DSA-65-ES384, since #2686 ML-DSA-65-ES256, ' +
+              'ML-DSA-44-ES256 and ML-DSA-44-Ed25519 ' +
+              '(draft-ietf-jose-pq-composite-sigs-07, its COSE identifiers ' +
+              'not yet assigned; off by default). ' +
               'Since #105 the ATTESTATION STATEMENT is ' +
               'verified in all eight section 8 formats (packed, tpm, ' +
               'android-key, android-safetynet, fido-u2f, none, apple, ' +
@@ -3287,8 +3289,10 @@ const SPECS: Spec[] = [
               'every credential; credentials signed with post-quantum ' +
               'algorithms. An mso_mdoc is issued ' +
               '(IdentityCredentialMdoc, #1862): COSE ES256 (-7) or ' +
-              'ESP256 (-9), and the proof stays a jwt of ES256. No ' +
-              'wallet attestation (Appendix E).' },
+              'ESP256 (-9), or where oid4vci.mdocSigningAlgorithm names ' +
+              'one ML-DSA or a COSE composite (#2687), which ISO/IEC ' +
+              '18013-5 does not list; the proof stays a jwt, ES256 or a ' +
+              'post-quantum key. No wallet attestation (Appendix E).' },
   { id: 'oid4vp', name: 'OpenID for Verifiable Presentations 1.0',
     where: 'OpenID Foundation',
     url: 'https://openid.net/specs/openid-4-verifiable-presentations-1_0.html',
@@ -3553,7 +3557,9 @@ const SPECS: Spec[] = [
               '(section 9.1) in the authorization server metadata. No ' +
               'historical resolution (501), no redirects followed. An ' +
               'issued mdoc names a CWT at /oid4vci/status-lists/mdoc, ' +
-              'signed by the document signer with x5chain (#1862). The ' +
+              'signed by the document signer with x5chain (#1862), and in ' +
+              'the MSO\'s algorithm at ?alg= for a post-quantum MSO ' +
+              '(#2687). The ' +
               'Verifier resolves a presented mdoc\'s CWT against ' +
               'oid4vp.mdocTrustAnchors and this realm\'s IACA once one ' +
               'has been minted (#935).' },
@@ -10880,13 +10886,18 @@ const ENDPOINTS: EndpointEntry[] = [
           'application/statuslist+cwt signed by this realm\'s mdoc ' +
           'document signer. x5chain is that certificate. Cache-Control ' +
           'is max-age of the list\'s ttl, and Vary is Accept. ?time= ' +
-          'answers 501.' },
+          'answers 501. ?alg= names a post-quantum MSO algorithm (ML-DSA ' +
+          'or a COSE composite, #2687): the list signed by that ' +
+          'algorithm\'s document signer, for an algorithm one is held for ' +
+          'or oid4vci.mdocSigningAlgorithm names, 404 otherwise.' },
   { path: '/oid4vci/mdoc-iaca', group: 'VC Issuance (OID4VCI)',
     name: 'mdoc Issuing Authority CA',
     specs: ['oid4vci'],
     what: 'This realm\'s mdoc Issuing Authority CA, PEM, ' +
           'application/pem-certificate-chain, Cache-Control no-store. ' +
-          'Minted on the first call. No private key.' },
+          'Minted on the first call. No private key. The ML-DSA-87 IACA ' +
+          'of the post-quantum document signers follows it once one is ' +
+          'held or oid4vci.mdocSigningAlgorithm names one (#2687).' },
   { path: '/oid4vci/status-lists', group: 'VC Issuance (OID4VCI)',
     name: 'Status List Aggregation',
     specs: ['token-status-list'],

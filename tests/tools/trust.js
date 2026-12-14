@@ -28,10 +28,10 @@
 //   STS_SPKI_PIN          the browser jobs. tests/protocol/browser_flags.js
 //                         already reads exactly this variable and turns it into
 //                         Chrome's --ignore-certificate-errors-spki-list. That
-//                         file is VENDORED from the parent project, whose
-//                         stacks have been https for months, so the browser
-//                         half of this needed no new code at all — only
-//                         somebody to export the variable here.
+//                         file is maintained here since #430 (2026-10-23) and
+//                         already reads the pin, so the browser half of this
+//                         needed no new code at all — only somebody to export
+//                         the variable here.
 //
 // WHY A PIN AND NOT --ignore-certificate-errors: the blunt flag accepts every
 // certificate, and this suite contains assertions about certificates being

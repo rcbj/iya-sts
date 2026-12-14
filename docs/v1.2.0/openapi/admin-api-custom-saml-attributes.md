@@ -277,7 +277,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `attribute` | string | yes | The directory attribute. |
+| `attribute` | string | yes | The directory attribute. A directory attribute name: a letter, then letters, digits or hyphens. Names starting with sts, app, pwd or hoba (any case), and userPassword, audio, jpegPhoto, photo, userCertificate, userPKCS12 and userSMIMECertificate, are refused. |
 | `multi` | boolean |  | Every value rather than the first. |
 | `name` | string | yes |  |
 | `nameFormat` | string |  | The SAML 2.0 set only. |
@@ -751,7 +751,7 @@ Scope: `admin:write`.
 | `claims[].name` | string | yes |  |
 | `claims[].nameFormat` | string |  |  |
 | `claims[].namespace` | string |  |  |
-| `claims[].type` | one of `string`, `number`, `boolean`, `json`, `int64`, `uint64` |  | An attribute claim in a JWT or UserInfo set: the JSON type each value becomes (string, number, boolean, json). A value that is not one is left out. Ignored by the SAML sets. In the Kerberos PAC set (#493) EVERY row has one, of string, int64, uint64 and boolean — the PAC claim type. |
+| `claims[].type` | one of `string`, `number`, `boolean`, `json`, `int64`, `uint64` |  | An attribute claim in a JWT or UserInfo set: the JSON type each value becomes (string, number, boolean, json). A value that is not one is left out. Ignored by the SAML sets. In the Kerberos PAC set (#493) EVERY row has one, of string, int64, uint64 and boolean — the PAC claim type. With `attribute` set, `type` is one of string, number, boolean or json in the JWT and UserInfo sets (int64 and uint64 are for the Kerberos PAC set only); a typed row (no `attribute`) is not checked. |
 | `claims[].value` | string |  | May carry a placeholder such as ${username}; `GET /admin-api/claims` lists the ones this service expands. |
 | `set` | one of `saml2`, `saml11` | yes |  |
 

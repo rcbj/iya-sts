@@ -22,7 +22,10 @@
 //   1. WHAT THE LISTENERS ARE. The main port is the built-in listener `main`.
 //      Beside it an administrator defines HTTPS listeners, each a JSON object
 //      — `id`, `port`, `publicBaseUrl`, `hostnames`, `certificateFile` and
-//      `privateKeyFile`, `clientAuth` (`none`, `optional` or `required`) and
+//      `privateKeyFile`, or `certificateAlgorithms` (#2681: the keys of the
+//      certificates its realm's CA issues it when it names no file,
+//      `ec-p256` alone by default), `clientAuth` (`none`, `optional` or
+//      `required`) and
 //      a `tls` block of the per-listener TLS settings (#429's names, with
 //      #429's inherit values) — in one of two settings:
 //        * `listeners.custom`, the SERVICE's listeners: they answer every
@@ -78,8 +81,9 @@
 //
 // A LEAF IN JAVASCRIPT, for `hosted_applications.js`'s reason: helpers.js
 // requires it at load. It requires the settings, the realms, the error codes
-// and the catalogue; `common/cells.js` and the ambient request
-// (`jose_certificate_header.js`) only lazily, when a write is judged.
+// and the catalogue; `common/cells.js`, the ambient request
+// (`jose_certificate_header.js`) and `common/crypto.js` (the certificate
+// algorithms, #2681) only lazily, when a definition is read.
 // ===========================================================================
 
 const bunyan = require('bunyan');
@@ -131,6 +135,9 @@ const ID_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
 // A DNS name of two labels or more, no leading dot: `authn.cookieDomain`.
 const DOMAIN_PATTERN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
 const CLIENT_AUTH = ['none', 'optional', 'required'];
+// A listener that names no certificateAlgorithms is issued the one leaf
+// every custom listener had before #2681.
+const DEFAULT_CERTIFICATE_ALGORITHMS = ['ec-p256'];
 
 function problem(code, message) {
   log.debug("Entering problem(). " + code);
@@ -234,8 +241,8 @@ function parseListeners(raw, owner) {
       break;
     }
     const known = ['id', 'port', 'publicBaseUrl', 'hostnames',
-                   'certificateFile', 'privateKeyFile', 'clientAuth', 'tls',
-                   'label'];
+                   'certificateFile', 'privateKeyFile',
+                   'certificateAlgorithms', 'clientAuth', 'tls', 'label'];
     const unknown = Object.keys(one).filter(function (k) {
       return known.indexOf(k) < 0;
     });
@@ -284,6 +291,51 @@ function parseListeners(raw, owner) {
         (certificateFile ? 'certificateFile and no privateKeyFile'
                          : 'privateKeyFile and no certificateFile') +
         ': both or neither.');
+      break;
+    }
+    // THE KEYS OF THE CERTIFICATES ITS REALM'S CA ISSUES IT (#2681): an
+    // array or a comma-separated string of `tls.certificateAlgorithms`'
+    // values, in order, at most one RSA size and one ECDSA curve (OpenSSL
+    // keeps one certificate per key type; STS-TLS-0103). Absent is
+    // `ec-p256` alone, the one leaf every listener had until then. A file
+    // is the operator's certificate, so naming both is refused rather than
+    // one of them ignored.
+    const algsGiven = one.certificateAlgorithms !== undefined &&
+      one.certificateAlgorithms !== null && one.certificateAlgorithms !== '';
+    if (algsGiven && !Array.isArray(one.certificateAlgorithms) &&
+        typeof one.certificateAlgorithms !== 'string') {
+      out.problem = problem('STS-CORE-0153', where + '\'s ' +
+        'certificateAlgorithms must be an array of certificate algorithms ' +
+        'or a comma-separated string of them.');
+      break;
+    }
+    const certificateAlgorithms = (algsGiven
+      ? (Array.isArray(one.certificateAlgorithms) ? one.certificateAlgorithms
+        : String(one.certificateAlgorithms).split(','))
+      : DEFAULT_CERTIFICATE_ALGORITHMS).map(function (alg) {
+      return String(alg || '').trim().toLowerCase();
+    }).filter(Boolean);
+    if (algsGiven && certificateFile) {
+      out.problem = problem('STS-CORE-0153', where + ' names both a ' +
+        'certificateFile and certificateAlgorithms: certificateAlgorithms ' +
+        'chooses the certificates this service issues the listener, and ' +
+        'a certificateFile is one it was given instead.');
+      break;
+    }
+    const stsCrypto = require('./crypto');
+    const algProblem = stsCrypto
+      .tlsCertificateAlgorithmsProblem(certificateAlgorithms);
+    if (algProblem) {
+      // A list of known values that is still refused names two of one key
+      // type: STS-TLS-0103, the setting's own code. An unknown value or an
+      // empty list is a malformed definition.
+      const allKnown = certificateAlgorithms.length &&
+        certificateAlgorithms.every(function (alg) {
+          return !!stsCrypto.tlsCertificateAlgorithm(alg);
+        });
+      out.problem = problem(allKnown ? 'STS-TLS-0103' : 'STS-CORE-0153',
+                            where + '\'s certificateAlgorithms cannot be ' +
+                            'served: ' + algProblem + '.');
       break;
     }
     const clientAuth = String(one.clientAuth || 'optional');
@@ -357,6 +409,8 @@ function parseListeners(raw, owner) {
       host: host.toLowerCase(),
       hostnames: hostnames.length ? hostnames : (host ? [host] : []),
       certificateFile: certificateFile, privateKeyFile: privateKeyFile,
+      certificateAlgorithms: certificateFile ? []
+                                             : certificateAlgorithms.slice(),
       clientAuth: clientAuth, tls: Object.assign({}, tls)
     });
   }
@@ -458,7 +512,7 @@ function mainListener(publicBaseUrl) {
   return { id: MAIN, owner: realms.DEFAULT_ID, builtin: true, port: 0,
            label: 'Main port', publicBaseUrl: base, host: host.toLowerCase(),
            hostnames: [], certificateFile: '', privateKeyFile: '',
-           clientAuth: null, tls: {} };
+           certificateAlgorithms: [], clientAuth: null, tls: {} };
 }
 
 // One realm's own raw value of a realm-layer setting — its override alone,
@@ -890,7 +944,7 @@ function startupProblem() {
  *
  * @returns the definitions, each `{ id, owner, builtin, port, label,
  *   publicBaseUrl, host, hostnames, certificateFile, privateKeyFile,
- *   clientAuth, tls }`
+ *   certificateAlgorithms, clientAuth, tls }`
  */
 function allListeners() {
   log.debug("Entering allListeners().");

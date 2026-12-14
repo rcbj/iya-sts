@@ -26,7 +26,7 @@
 //     file this job was told to trust (NODE_EXTRA_CA_CERTS), or the service's
 //     own `/tls/server-certificate` for a run without one.
 //
-// OWNED HERE (a LOCAL helper, tests/vendored/MANIFEST.js).
+// OWNED HERE (a LOCAL helper, tests/protocol/MANIFEST.js).
 // ===========================================================================
 
 "use strict";
@@ -44,7 +44,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }

@@ -771,8 +771,9 @@ operator chooses it:
   `ESP512`, `ES512`, `Ed448`, `ES256K`, `PS256`, `PS384`, `PS512`,
   `RS384`, `RS512`. `RS1` (SHA-1) appears only while
   `webauthn.insecureAlgorithms` is on.
-* **Hybrid post-quantum, offered and unticked:** `ML-DSA-87-ES384` and
-  `ML-DSA-65-ES384` (provisional COSE -57 and -56). See
+* **Hybrid post-quantum, offered and unticked:** `ML-DSA-87-ES384`,
+  `ML-DSA-65-ES384`, `ML-DSA-65-ES256`, `ML-DSA-44-ES256` and
+  `ML-DSA-44-Ed25519` (provisional COSE -57, -56, -55, -54 and -58). See
   [Hybrid (composite) passkeys](#hybrid-composite-passkeys).
 
 On **Protocols → WebAuthn**, the Settings tab gives each algorithm a checkbox
@@ -821,8 +822,9 @@ one falls back to a classical algorithm, so nobody is shut out.
 
 ### Hybrid (composite) passkeys
 
-A hybrid passkey signs with ML-DSA and with classical ECDSA P-384 at once,
-and a signature counts only when **both** halves verify. It stays secure as
+A hybrid passkey signs with ML-DSA and with a classical algorithm (ECDSA
+P-384, ECDSA P-256 or Ed25519) at once, and a signature counts only when
+**both** halves verify. It stays secure as
 long as either algorithm holds: against a quantum computer, and against a
 future weakness found in ML-DSA. The WebAuthn working group is discussing
 these for its recommended list
@@ -832,13 +834,26 @@ these for its recommended list
 |---|---|---|
 | `ML-DSA-87-ES384` | -57 | ML-DSA-87 and ECDSA P-384 |
 | `ML-DSA-65-ES384` | -56 | ML-DSA-65 and ECDSA P-384 |
+| `ML-DSA-65-ES256` | -55 | ML-DSA-65 and ECDSA P-256 |
+| `ML-DSA-44-ES256` | -54 | ML-DSA-44 and ECDSA P-256 |
+| `ML-DSA-44-Ed25519` | -58 | ML-DSA-44 and Ed25519 |
+
+The draft's other two composites, `ML-DSA-65-Ed25519` and `ML-DSA-87-Ed448`,
+come from its revision -03 and have no COSE identifier in any draft, so they
+cannot be passkeys.
 
 **They are a draft.** The format is
 [draft-ietf-jose-pq-composite-sigs-07](https://datatracker.ietf.org/doc/draft-ietf-jose-pq-composite-sigs/),
 over RFC 10073's composite ML-DSA. IANA has not yet assigned the COSE
 identifiers, so this service uses the ones the draft asks for. When the
 specification is final, a later release follows it, and passkeys registered
-before then keep signing in.
+before then keep signing in: a stored passkey records its algorithm's name,
+not the number.
+
+**Attestation.** An authenticator may also attest with a composite key: a
+`packed` statement whose certificate holds an RFC 10073 composite key is
+verified under the composite's COSE identifier. `composite-ml-dsa` in a
+profile's attestation algorithms allows such a statement.
 
 **To offer them**, tick them under `webauthn.algorithms` on **Protocols →
 WebAuthn** and give them a place in the order. For the order the WebAuthn
@@ -2380,9 +2395,11 @@ way, because the browser refuses the ceremony before the service sees it.
 **Yes: ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9964, COSE -48, -49, -50),
 requested first by default.** Registration and every sign-in verify them,
 `webauthn.pqcOnly` requests nothing else, and a passkey policy profile's
-`postQuantumRequired` can require one. The hybrids ML-DSA-87-ES384 and
-ML-DSA-65-ES384 (provisional COSE -57 and -56) are offered unticked
-([Hybrid passkeys](#hybrid-composite-passkeys)). The service's tests make
+`postQuantumRequired` can require one. The five hybrids ML-DSA-87-ES384,
+ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 and ML-DSA-44-Ed25519
+(provisional COSE -57, -56, -55, -54 and -58) are offered unticked
+([Hybrid passkeys](#hybrid-composite-passkeys)), and an attestation
+certificate may hold a composite key. The service's tests make
 ML-DSA passkeys with a software authenticator; no hardware authenticator has
 been tested.
 

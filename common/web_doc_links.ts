@@ -296,7 +296,7 @@ const EXACT: Record<string, string> = {
   'tab-listeners': 'listeners.html',
   'tab-custom': 'listeners.html',
   'tab-applications': 'listeners.html',
-  'tab-defaults': 'listeners.html',
+  'tab-defaults': 'configure-https-listeners.html',
   'tab-cert-sign-in': 'configure-tls.html#smart-card-and-certificate-sign-in',
   'tab-outbound-tls': 'configure-tls.html#outbound-tls-profiles',
   'policies-tab-metadata': 'policies.html',

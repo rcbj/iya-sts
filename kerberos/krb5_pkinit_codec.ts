@@ -49,7 +49,7 @@ import fastCodec = require('./krb5_fast_codec');
 
 const log = helpers.log;
 
-// A decoded structure: plain objects of the vendored codec's shapes.
+// A decoded structure: plain objects of the codec's shapes.
 type Json = any;
 
 const OID_TAG = 0x06;
@@ -116,7 +116,7 @@ class Krb5PkinitCodec {
   static readonly KEY_USAGE_PA_PKINIT_KX = 44;
 
   // -------------------------------------------------------------------------
-  // PRIMITIVES the vendored codec lacks: an OBJECT IDENTIFIER and a BIT
+  // PRIMITIVES the codec lacks: an OBJECT IDENTIFIER and a BIT
   // STRING of whole octets.
   // -------------------------------------------------------------------------
   /**

@@ -127,7 +127,7 @@
 // other chain jobs), so the two never race on one password. The entries are
 // LEFT BEHIND, for the picture, and a rerun reconciles them.
 //
-// OWNED HERE (a LOCAL helper, tests/vendored/MANIFEST.js).
+// OWNED HERE (a LOCAL helper, tests/protocol/MANIFEST.js).
 // ---------------------------------------------------------------------------
 
 const assert = require("assert");

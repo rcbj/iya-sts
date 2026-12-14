@@ -43,8 +43,12 @@
 // `realm-tls` Issuing CA issues for the listener's hostnames (the default
 // realm's for a service listener; rcbj's D5), one slot per listener per node
 // so that one node's issuance never supersedes — and so revokes — another's.
-// An issued one is renewed by the per-process `tls.listener-renew` job once
-// two thirds of its life are gone.
+// SINCE #2681 ONE ISSUED LEAF PER ALGORITHM the definition's
+// `certificateAlgorithms` names (`ec-p256` alone when it names none, the one
+// leaf every listener had), each in a slot of its own, presented together as
+// node's `key`/`cert` arrays so OpenSSL picks per client as on the main port.
+// Issued ones are renewed together by the per-process `tls.listener-renew`
+// job once two thirds of the life of the first to expire are gone.
 // ---------------------------------------------------------------------------
 
 const fs = require('fs');
@@ -63,11 +67,15 @@ const USE_CASE = 'realm-tls';
 /**
  * @typedef {{ id: string, owner: string, port: number, publicBaseUrl: string,
  *   hostnames: string[], certificateFile: string, privateKeyFile: string,
- *   clientAuth: string, label: string }} Desired
+ *   certificateAlgorithms: string[], clientAuth: string,
+ *   label: string }} Desired
+ * @typedef {{ algorithm: string, certPem: string, serialHex: string,
+ *   notBefore: string, notAfter: string }} Leaf
  * @typedef {{ id: string, owner: string, desired: Desired, signature: string,
  *   server: any, state: string, why: string, code: string,
- *   certificate: { key: string, cert: string, source: string,
- *     notBefore: string, notAfter: string, serialHex: string } | null,
+ *   certificate: { key: string | string[], cert: string | string[],
+ *     source: string, notBefore: string, notAfter: string,
+ *     serialHex: string, leaves: Leaf[] } | null,
  *   boundAt: string }} Entry
  */
 
@@ -87,11 +95,18 @@ function signatureOf(desired) {
   return JSON.stringify({ owner: desired.owner, port: desired.port,
                           hostnames: desired.hostnames,
                           certificateFile: desired.certificateFile,
-                          privateKeyFile: desired.privateKeyFile });
+                          privateKeyFile: desired.privateKeyFile,
+                          certificateAlgorithms:
+                            desired.certificateAlgorithms });
 }
 
-function nodeSlot(id) {
-  log.debug("Entering nodeSlot(). " + id);
+// A slot per listener per node — and since #2681 per algorithm: the
+// `ec-p256` leaf every listener had keeps the slot it always had, so a
+// listener whose definition names nothing re-issues over the same slot (and
+// so supersedes its own last certificate) exactly as before; every other
+// algorithm's leaf has `:<algorithm>` after it.
+function nodeSlot(id, algorithm) {
+  log.debug("Entering nodeSlot(). " + id + " " + (algorithm || ''));
   let name = '';
   try {
     name = String(require('../cluster/cluster').nodeName() || '');
@@ -99,7 +114,26 @@ function nodeSlot(id) {
     log.debug("Caught in nodeSlot(): " + ((e && e.message) || e));
   }
   log.debug("Leaving nodeSlot().");
-  return 'listener:' + id + ':' + (name || require('os').hostname());
+  return 'listener:' + id + ':' + (name || require('os').hostname()) +
+         (algorithm && algorithm !== 'ec-p256' ? ':' + algorithm : '');
+}
+
+// The key algorithm a listener's leaf is issued with: an `rsa-N` or curve
+// name as it is, and the bare `rsa` at tls.selfSignedKeyBits, as the main
+// port reads it (2048, 3072 or 4096 — the sizes the CA issues; any other
+// setting is the nearest of those at or above it, 4096 at most).
+function issuedKeyAlg(algorithm) {
+  log.debug("Entering issuedKeyAlg(). " + algorithm);
+  if (algorithm !== 'rsa') {
+    log.debug("Leaving issuedKeyAlg().");
+    return algorithm;
+  }
+  const bits = Number(config.value('tls.selfSignedKeyBits')) || 2048;
+  const size = [2048, 3072, 4096].find(function (one) {
+    return bits <= one;
+  }) || 4096;
+  log.debug("Leaving issuedKeyAlg(). rsa-" + size);
+  return 'rsa-' + size;
 }
 
 // The realm a listener belongs to, as a realm object `realms.run()` takes.
@@ -152,7 +186,7 @@ async function certificateFor(desired) {
     return { ok: true, certificate: { key: key, cert: cert, source: 'file',
                                       notBefore: notBefore,
                                       notAfter: notAfter,
-                                      serialHex: serialHex } };
+                                      serialHex: serialHex, leaves: [] } };
   }
   if (!desired.hostnames.length) {
     log.debug("Leaving certificateFor(). No names.");
@@ -161,26 +195,15 @@ async function certificateFor(desired) {
            'hostnames or publicBaseUrl' }, 'STS-TLS-0040');
   }
   const pki = require('../common/pki');
-  const issue = function () {
-    return pki.issueTlsServerKeyPair(desired.owner, USE_CASE, {
-      slot: nodeSlot(desired.id),
-      label: 'listener ' + desired.id,
-      commonName: desired.hostnames[0],
-      dnsNames: desired.hostnames,
-      ipAddresses: []
-    });
-  };
   const realm = ownerRealm(desired);
-  const result = await (realm ? realms.run(realm, issue) : issue());
-  if (!result || !result.ok) {
-    log.debug("Leaving certificateFor(). The CA refused.");
-    return errorCodes.mark({ ok: false,
-      why: 'the ' + (realm ? 'realm\'s' : 'default realm\'s') +
-           ' certificate authority did not issue one: ' +
-           ((result && (result.errors || []).join(' ')) || 'no answer') },
-      (result && errorCodes.codeOf(result)) || 'STS-TLS-0040');
-  }
-  const issued = result.issued;
+  // ONE LEAF PER ALGORITHM THE DEFINITION NAMES (#2681), `ec-p256` alone
+  // when it names none — the leaf every custom listener had until then.
+  // node takes parallel `key`/`cert` arrays and OpenSSL serves whichever
+  // certificate matches the signature algorithms the client offered, as on
+  // the main port; `listener_map.js` has already refused two of one key type.
+  const algorithms = desired.certificateAlgorithms &&
+    desired.certificateAlgorithms.length ? desired.certificateAlgorithms
+                                         : ['ec-p256'];
   // THE BUNDLE EVERY LISTENER PRESENTS (#1064): the leaf, its chain and the
   // Root that signs it, from the one function that builds it. Lazily, because
   // `tls_server.js` is a JavaScript route module that registers its views
@@ -188,14 +211,79 @@ async function certificateFor(desired) {
   // once the stack is loaded. A certificate from the operator's own files,
   // above, is presented as the file holds it.
   const tlsServer = require('./tls_server');
-  log.debug("Leaving certificateFor(). Issued.");
+  const keys = [];
+  const certs = [];
+  /** @type {Leaf[]} */
+  const leaves = [];
+  for (const algorithm of algorithms) {
+    const issue = function () {
+      return pki.issueTlsServerKeyPair(desired.owner, USE_CASE, {
+        slot: nodeSlot(desired.id, algorithm),
+        label: 'listener ' + desired.id +
+               (algorithm === 'ec-p256' ? '' : ' (' + algorithm + ')'),
+        commonName: desired.hostnames[0],
+        dnsNames: desired.hostnames,
+        ipAddresses: [],
+        keyAlg: issuedKeyAlg(algorithm)
+      });
+    };
+    const result = await (realm ? realms.run(realm, issue) : issue());
+    if (!result || !result.ok) {
+      log.debug("Leaving certificateFor(). The CA refused.");
+      return errorCodes.mark({ ok: false,
+        why: 'the ' + (realm ? 'realm\'s' : 'default realm\'s') +
+             ' certificate authority did not issue its ' + algorithm +
+             ' certificate: ' +
+             ((result && (result.errors || []).join(' ')) || 'no answer') },
+        (result && errorCodes.codeOf(result)) || 'STS-TLS-0040');
+    }
+    const issued = result.issued;
+    keys.push(issued.privateKeyPem);
+    certs.push(tlsServer.presentedBundlePem({
+      certPem: issued.certificatePem, chainPem: issued.chainPem || [] }));
+    leaves.push({ algorithm: algorithm, certPem: issued.certificatePem,
+                  serialHex: String(issued.serialHex || ''),
+                  notBefore: String(issued.notBefore || ''),
+                  notAfter: String(issued.notAfter || '') });
+  }
+  // What the status row reports, as it did with one leaf: the FIRST leaf's
+  // serial, and the window in which EVERY leaf is valid — the latest start
+  // and the earliest end — so renewal is due when the first of them is.
+  const notBefore = leaves.map(function (one) {
+    return one.notBefore;
+  }).sort().pop() || '';
+  const notAfter = leaves.map(function (one) {
+    return one.notAfter;
+  }).sort()[0] || '';
+  log.debug("Leaving certificateFor(). Issued " + leaves.length + ".");
   return { ok: true, certificate: {
-    key: issued.privateKeyPem,
-    cert: tlsServer.presentedBundlePem({ certPem: issued.certificatePem,
-                                         chainPem: issued.chainPem || [] }),
-    source: 'issued', notBefore: String(issued.notBefore || ''),
-    notAfter: String(issued.notAfter || ''),
-    serialHex: String(issued.serialHex || '') } };
+    // One leaf is a string, as it always was; several are node's arrays.
+    key: keys.length === 1 ? keys[0] : keys,
+    cert: certs.length === 1 ? certs[0] : certs,
+    source: 'issued', notBefore: notBefore, notAfter: notAfter,
+    serialHex: leaves[0].serialHex, leaves: leaves } };
+}
+
+/**
+ * Every leaf this process's custom listeners present that this service
+ * issued, as PEM (#2681), for an OCSP staple that must answer for whichever
+ * leaf OpenSSL handed the client (`tls/ocsp_stapling.ts`).
+ *
+ * @returns the leaf PEMs
+ */
+function presentedLeafPems() {
+  log.debug("Entering presentedLeafPems().");
+  const out = [];
+  entries.forEach(function (entry) {
+    const c = entry.certificate;
+    if (c && c.source === 'issued') {
+      (c.leaves || []).forEach(function (one) {
+        out.push(one.certPem);
+      });
+    }
+  });
+  log.debug("Leaving presentedLeafPems(). " + out.length);
+  return out;
 }
 
 function close(entry, why) {
@@ -285,8 +373,13 @@ async function open(desired) {
       log.info('tls: listener "' + desired.id + '"' +
                (desired.owner !== realms.DEFAULT_ID
                  ? ' (realm "' + desired.owner + '")' : '') +
-               ' is bound on port ' + desired.port + ', presenting a ' +
-               got.certificate.source + ' certificate for ' +
+               ' is bound on port ' + desired.port + ', presenting ' +
+               (got.certificate.leaves.length > 1
+                 ? got.certificate.leaves.length + ' issued certificates (' +
+                   got.certificate.leaves.map(function (one) {
+                     return one.algorithm;
+                   }).join(', ') + ')'
+                 : 'a ' + got.certificate.source + ' certificate') + ' for ' +
                desired.hostnames.join(', ') + ', client certificates ' +
                desired.clientAuth + '; URLs advertised on it are built on ' +
                desired.publicBaseUrl + '.');
@@ -320,6 +413,8 @@ function wanted() {
                       hostnames: one.hostnames.slice(),
                       certificateFile: one.certificateFile,
                       privateKeyFile: one.privateKeyFile,
+                      certificateAlgorithms:
+                        (one.certificateAlgorithms || []).slice(),
                       clientAuth: one.clientAuth, label: one.label });
   });
   log.debug("Leaving wanted(). " + out.size);
@@ -533,6 +628,7 @@ module.exports = {
   status: status,
   stop: stop,
   renewDue: renewDue,
+  presentedLeafPems: presentedLeafPems,
   RENEW_JOB: RENEW_JOB,
   USE_CASE: USE_CASE
 };

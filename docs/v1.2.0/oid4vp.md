@@ -769,7 +769,10 @@ see [OpenID4VCI](oid4vci.md#configuration). See
 algorithms on credentials, status lists, Key Binding JWTs, VP JWTs, and can sign
 the Request Object with them ([Post-quantum algorithms](#post-quantum-algorithms),
 above). An mdoc's `issuerAuth` and `DeviceAuth` verify with ML-DSA-44, ML-DSA-65
-and ML-DSA-87. Responses can be encrypted with ML-KEM through HPKE (X-Wing
+and ML-DSA-87 and the five COSE composites, by a document signer's certificate
+or a device key of that kind; ISO/IEC 18013-5 lists none of them. A `vc+cose` credential or a status list in CWT form verifies
+with ML-DSA and with the five composites that have a COSE identifier, while
+`keys.postQuantumSigning` is on. Responses can be encrypted with ML-KEM through HPKE (X-Wing
 first, by default). Wallet compatibility mode turns the post-quantum algorithms
 off.
 

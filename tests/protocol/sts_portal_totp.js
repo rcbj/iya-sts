@@ -80,7 +80,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -673,7 +673,7 @@ async function enrolling() {
     // generated on request instead), and both answers are still accepted.
     //
     // What is asserted here is that the confirmation SUCCEEDED, which both
-    // answers say. `tests/vendored/sts_portal_backup_codes.js` is where the
+    // answers say. `tests/protocol/sts_portal_backup_codes.js` is where the
     // recovery codes' own render is pinned, including that an enrolment
     // shows none.
     // Since #568 the answer is `{ ok: true, message }`.

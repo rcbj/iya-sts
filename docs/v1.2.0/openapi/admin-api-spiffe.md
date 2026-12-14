@@ -625,8 +625,8 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `agentId` | string |  | Optional alias SPIFFE ID, registered as an entry parented on the agent this token attests. |
-| `ttl` | number |  | Lifetime in seconds. Omit it to use spiffe.joinTokenTtl. |
+| `agentId` | string |  | Optional alias SPIFFE ID, registered as an entry parented on the agent this token attests. Must be a SPIFFE ID in this realm's trust domain, not under /spire. |
+| `ttl` | number |  | Lifetime in seconds. Omit it to use spiffe.joinTokenTtl. A whole number of at least 1; 0 does not mean the default, and an expiry past the latest date a JavaScript clock holds (year 275760) is refused. |
 
 **200**: The token, once, and the agent SPIFFE ID it will attest.
 

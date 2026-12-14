@@ -8766,8 +8766,9 @@ const CODES = [
   // postQuantumRequired, decided by the issuance policy's passkey rules.
   { code: 'STS-AUTHN-0355',
     summary: 'A passkey was not registered: its signature algorithm is not ' +
-      'post-quantum (RFC 9964\'s ML-DSA-44, -65 or -87) and the selected ' +
-      'passkey policy profile requires a post-quantum passkey at ' +
+      'post-quantum (RFC 9964\'s ML-DSA-44, -65 or -87, or since #2686 any ' +
+      'of the five draft-ietf-jose-pq-composite-sigs-07 composites) and the ' +
+      'selected passkey policy profile requires a post-quantum passkey at ' +
       'registration (postQuantumRequired registration-and-sign-in, #718). ' +
       'Decided on the algorithm, not the lane. Asked where every key is ' +
       'written, so the sign-in screen, /portal/keys and an activation link ' +
@@ -8775,8 +8776,9 @@ const CODES = [
     spec: 'the ceremony\'s page, drawn again with the reason' },
   { code: 'STS-AUTHN-0356',
     summary: 'A passkey did not sign anybody in: its signature algorithm is ' +
-      'not post-quantum (RFC 9964\'s ML-DSA) and the selected passkey ' +
-      'policy profile requires a post-quantum passkey at sign-in ' +
+      'not post-quantum (RFC 9964\'s ML-DSA, or a composite of it) and the ' +
+      'selected passkey policy profile requires a post-quantum passkey at ' +
+      'sign-in ' +
       '(postQuantumRequired sign-in or registration-and-sign-in, #718), as ' +
       'the first credential or as the second factor. Recorded on a ' +
       'session.refuse row; also when the passkey step finds the person ' +
@@ -8787,7 +8789,8 @@ const CODES = [
   { code: 'STS-AUTHN-0357',
     summary: 'A passkey policy save was refused: it requires a ' +
       'post-quantum passkey (postQuantumRequired not off) while the realm ' +
-      'offers no ML-DSA algorithm at registration (webauthn.algorithms ' +
+      'offers no post-quantum algorithm, ML-DSA or composite, at ' +
+      'registration (webauthn.algorithms ' +
       'names none, and neither webauthn.pqcOnly nor ' +
       'webauthn.pqcAlongsideClassical is on), so no passkey anybody could ' +
       'register would satisfy it (#718).',
@@ -15999,6 +16002,15 @@ const CODES = [
       'line names the certificate, where it was issued and the frames ' +
       'that asked; it is presented anyway (#2615).',
     spec: 'none — a warning' },
+  // 0259-0269 are left for the branches numbering from the next free code
+  // in parallel (#2694).
+  { code: 'STS-FED-0270',
+    summary: 'A Bluesky (atproto-oauth) sign-in was refused before it ' +
+      'started: the server\'s metadata lists ' +
+      'dpop_signing_alg_values_supported without the algorithm the ' +
+      'relationship\'s fedDpopAlg names, so it would refuse every DPoP ' +
+      'proof. The line names both (#2694).',
+    spec: 'HTTP 502 page' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +
@@ -17059,7 +17071,9 @@ const CODES = [
     spec: '[MS-SFU] 2.2.2: KDC_ERR_BADOPTION (13)' },
   { code: 'STS-KRB-0171',
     summary: 'An S4U2Self request\'s PA-S4U-X509-USER checksum did not ' +
-      'verify under the TGT session key at key usage 26 (#186).',
+      'verify at key usage 26 under the TGS-REQ Authenticator\'s subkey, ' +
+      'or under the TGT session key when the Authenticator carried none ' +
+      '(#186, #2704).',
     spec: '[MS-SFU] 2.2.2: KRB_AP_ERR_MODIFIED (41)' },
   { code: 'STS-KRB-0172',
     summary: 'An S4U2Self request\'s PA-S4U-X509-USER carried a nonce that ' +
@@ -20578,6 +20592,17 @@ const CODES = [
       'one realm\'s (#2478), and only a service administrator in the ' +
       'default realm may change it.',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-TLS-0103',
+    summary: 'A list of TLS server certificate algorithms names two of one ' +
+      'key type — two RSA sizes, or two ECDSA curves — which one listener ' +
+      'cannot serve: OpenSSL keeps one certificate per key type, so the ' +
+      'second would replace the first (#2681). Refused at a write of a ' +
+      'custom listener\'s certificateAlgorithms (and by ' +
+      'tls.certificateAlgorithms\' write rule), and at startup for ' +
+      'tls.certificateAlgorithms from the environment or a file, which ' +
+      'stops the service.',
+    spec: 'HTTP 400 { ok: false, errors }, nothing written; at startup, ' +
+      'logged (fatal) and the process exits' },
   { code: 'STS-VC-0001',
     summary: 'An oid4vci encryption setting names no content encryption ' +
       '(enc) this issuer implements, so the implemented list is ' +
@@ -21506,8 +21531,10 @@ const CODES = [
     spec: 'a failed check in the OpenID4VP Verifier\'s result' },
   { code: 'STS-VC-0187',
     summary: 'An mso_mdoc credential could not be built (#1862): the ' +
-      'holder key the proof named is not P-256, or the document signer ' +
-      'could not sign the Mobile Security Object.',
+      'holder key the proof named is neither P-256 nor, where this realm ' +
+      'accepts post-quantum signatures, an ML-DSA or COSE composite key ' +
+      '(#2687), the document signer holds a key for another algorithm, or ' +
+      'it could not sign the Mobile Security Object.',
     spec: 'OpenID4VCI section 8.3: the credential endpoint answers ' +
       'server_error' },
   { code: 'STS-VC-0188',
@@ -21519,6 +21546,29 @@ const CODES = [
       '(mode.issuesUnauthorizedCredentialConfigurations()).',
     spec: 'OpenID4VCI section 8.3.1.2: unknown_credential_configuration ' +
       '(HTTP 400)' },
+  { code: 'STS-VC-0189',
+    summary: 'The Token Status List was asked for as a CWT ' +
+      '(application/statuslist+cwt) in a realm whose credentials are signed ' +
+      'with an algorithm that has no COSE identifier: SLH-DSA, or one of the ' +
+      'two draft -03 composites (ML-DSA-65-Ed25519, ML-DSA-87-Ed448). The ' +
+      'list is signed with the credentials\' key and algorithm, never another ' +
+      'one, so it is published as statuslist+jwt only (#2686).',
+    spec: 'draft-ietf-oauth-status-list section 11.3; HTTP 406' },
+  { code: 'STS-VC-0195',
+    summary: 'oid4vci.mdocSigningAlgorithm names a post-quantum algorithm ' +
+      '(ML-DSA or a COSE composite) for an mdoc\'s Mobile Security Object, ' +
+      'and keys.postQuantumSigning is off: no mdoc is signed with it, and ' +
+      'none is signed with ES256 in its place (#2687). Also refuses the ' +
+      'mdoc status list asked for in that algorithm.',
+    spec: 'OID4VCI: HTTP 400 {error: credential_request_denied}; the mdoc ' +
+      'status list: HTTP 404' },
+  { code: 'STS-VC-0196',
+    summary: 'The mdoc Token Status List was asked for in an algorithm ' +
+      '(/oid4vci/status-lists/mdoc?alg=) that no mdoc of this realm is ' +
+      'signed with: not a post-quantum mdoc algorithm, or one no document ' +
+      'signer is held for and oid4vci.mdocSigningAlgorithm does not name. ' +
+      'Nothing is minted for the request (#2687).',
+    spec: 'draft-ietf-oauth-status-list section 8; HTTP 404' },
   { code: 'STS-SSF-0001',
     summary: 'A Shared Signals endpoint was called while the family is ' +
       'turned off (ssf.enabled).',
@@ -31366,6 +31416,13 @@ const CODES = [
       'store kept that key (#2503, #2668); no keytab was handed over, ' +
       'because it would hold a key nothing accepts.',
     spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  // 1106-1119 are left for the branches numbering from the next free code
+  // in parallel (#2694).
+  { code: 'STS-ADMIN-1120',
+    summary: 'A named authorization server\'s refresh_token_signing_alg was ' +
+      'refused: it is not an asymmetric JWS algorithm this service signs ' +
+      'refresh tokens with (#2694).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
@@ -32495,6 +32552,12 @@ const CODES = [
       'offer to change, so it offered no attribute for that request ' +
       '(#2484).',
     spec: 'none — logged; Overview draws every attribute read-only' },
+  { code: 'STS-PORTAL-0643',
+    summary: 'A person asked /portal/signing-key for a signing key pair of a ' +
+      'key algorithm the profile does not offer — one that signs nothing ' +
+      '(ML-KEM), one under the realm\'s RSA floor, or one this service does ' +
+      'not know — and nothing was generated (#2713).',
+    spec: 'HTTP 400 (account API)' },
   { code: 'STS-ACCOUNT-0001',
     summary: 'A request to /account-api presented no access token.',
     spec: 'RFC 6750 section 3.1 (401, WWW-Authenticate: DPoP)' },

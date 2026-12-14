@@ -193,6 +193,39 @@ const CUSTOM_CHECKS = [
   "no_outbound_fetch"
 ];
 
+// THE MEASUREMENTS (#1394): checks that RECORD and never fail, enabled by
+// name through STS_SCHEMATHESIS_MEASURE (empty, the default, is none), so a
+// run can count something the gate deliberately does not assert. Each key
+// names the hooks file's check. `conforming` is the ticket's "Schema
+// validation mismatch" count, with the refusal each conforming body got: a
+// request schema that under-declares what its handler requires.
+const MEASURE_CHECKS = {
+  conforming: "conforming_refused"
+};
+
+// The measurement checks this run enables, from STS_SCHEMATHESIS_MEASURE.
+// An unknown name throws, as an unknown surface does: a misspelt knob must
+// not quietly measure nothing.
+function measuredChecks() {
+  log.debug("Entering measuredChecks().");
+  const raw = String(process.env.STS_SCHEMATHESIS_MEASURE || "").trim();
+  const checks = [];
+  raw.split(",").forEach(function (one) {
+    const key = one.trim();
+    if (!key) {
+      return;
+    }
+    if (!Object.prototype.hasOwnProperty.call(MEASURE_CHECKS, key)) {
+      log.debug("Leaving measuredChecks(). Unknown " + key);
+      throw new Error("STS_SCHEMATHESIS_MEASURE names " + key + ", which " +
+        "is none of " + Object.keys(MEASURE_CHECKS).join(", "));
+    }
+    checks.push(MEASURE_CHECKS[key]);
+  });
+  log.debug("Leaving measuredChecks(). " + checks.join(","));
+  return checks;
+}
+
 // ---------------------------------------------------------------------------
 // THE SURFACES. Five per realm. `schemaPath` is relative to the realm base
 // (helpers.baseUrlOf carries the realm prefix); `schemaAuth` is what READING
@@ -1915,8 +1948,11 @@ async function runSurface(serviceBase, provisioned, surface, workDir, say,
     // (undeclared-method, schema-valid-rejected, schema-violating-accepted),
     // which this gate does not assert (rcbj, 2026-11-04); naming the checks is
     // how the scope stays the four invariants.
+    // A measurement (#1394) is added to the service's own cells only: the
+    // PEP's documents are a model held by conformance checks of their own.
+    const measuring = isPep ? [] : measuredChecks();
     const enabledChecks = isPep ? pep.checksFor(surface, CUSTOM_CHECKS)
-      : surface.checks.concat(CUSTOM_CHECKS);
+      : surface.checks.concat(CUSTOM_CHECKS).concat(measuring);
     const args = ["run", schemaLocation, "--url", base,
       "--checks", enabledChecks.join(","),
       "-n", String(isPep ? PEP_MAX_EXAMPLES : MAX_EXAMPLES)]
@@ -1939,8 +1975,11 @@ async function runSurface(serviceBase, provisioned, surface, workDir, say,
     const realmSlug = (realmShown || "default").replace(/[^A-Za-z0-9]+/g, "_");
     const findingsPath = path.join(workDir,
       "findings-" + surface.key + "_" + realmSlug + ".jsonl");
+    const measuredPath = path.join(workDir,
+      "measured-" + surface.key + "_" + realmSlug + ".jsonl");
     try {
       fs.rmSync(findingsPath, { force: true });
+      fs.rmSync(measuredPath, { force: true });
     } catch (e) {
       log.debug("Caught removing a stale findings file: " +
                 ((e && e.message) || e));
@@ -1948,6 +1987,7 @@ async function runSurface(serviceBase, provisioned, surface, workDir, say,
     const runEnv = Object.assign({}, process.env,
       { SCHEMATHESIS_HOOKS: HOOKS_FILE,
         STS_SCHEMATHESIS_FINDINGS: findingsPath,
+        STS_SCHEMATHESIS_MEASURED: measuring.length ? measuredPath : "",
         STS_SCHEMA_REALM_PREFIX: provisioned.realmPrefix,
         STS_SCHEMA_SURFACE: surface.key,
         // The unauthenticated pass's expectation (refused_unauthenticated):
@@ -2004,6 +2044,23 @@ async function runSurface(serviceBase, provisioned, surface, workDir, say,
       log.debug("Caught reading the findings file (none is normal on a " +
                 "clean cell): " + ((e && e.message) || e));
     }
+    // The measurement's rows (#1394), apart from the findings: they record
+    // and never change the cell's status.
+    let measured = [];
+    if (measuring.length) {
+      try {
+        measured = fs.readFileSync(measuredPath, "utf8").split("\n")
+          .filter(function (line) {
+            return line.trim().length > 0;
+          }).map(function (line) {
+            return JSON.parse(line);
+          });
+      } catch (e) {
+        log.debug("Caught reading the measurement file (none is normal " +
+                  "on a cell with nothing to record): " +
+                  ((e && e.message) || e));
+      }
+    }
     if (storeProblem) {
       findings.push({ kind: "store_not_writing", realm: realmShown,
         surface: surface.key, route: "(the persistence store)", status: 503,
@@ -2015,6 +2072,7 @@ async function runSurface(serviceBase, provisioned, surface, workDir, say,
     // message — which names the leaked code — survive into the host log.
     return { surface: surface.key, realm: realmShown,
       code: code, status: status, findings: findings.concat(strictFindings),
+      measured: measured,
       output: (((run.stdout || "") + (run.stderr || "")).slice(-40000)) +
         spawnError };
   } finally {
@@ -2344,6 +2402,8 @@ module.exports = {
   AUTH_KINDS: AUTH_KINDS,
   BUILTIN_CHECKS: BUILTIN_CHECKS,
   CUSTOM_CHECKS: CUSTOM_CHECKS,
+  MEASURE_CHECKS: MEASURE_CHECKS,
+  measuredChecks: measuredChecks,
   REQUEST_TIMEOUT_SECONDS: REQUEST_TIMEOUT_SECONDS,
   requestTimeoutArgs: requestTimeoutArgs,
   EXCLUSIONS: EXCLUSIONS,

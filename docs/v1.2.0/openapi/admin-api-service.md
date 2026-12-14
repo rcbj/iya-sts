@@ -1978,7 +1978,7 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `format` | one of `pem`, `der`, `jwk`, `pkcs12` | yes | PKCS#12 is offered only for a key this service holds a certificate for — the signing key and the TLS key. |
 | `key` | string | yes | The `id` from GET /admin-api/keys. |
-| `password` | string |  | REQUIRED for `pkcs12`; optional for the other three, where it encrypts the private half. Empty means the private key comes out in the clear. |
+| `password` | string |  | REQUIRED for `pkcs12`; optional for the other three, where it encrypts the private half. Empty means the private key comes out in the clear. Must be non-empty when `format` is `pkcs12`. |
 
 **200**: The exported files.
 
@@ -2485,7 +2485,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `confirm` | boolean, or one of `true`, `false`, `on` |  | Take the management API off the listener this call arrived on. |
-| `value` | string, or object | yes | The mapping: a JSON object, as text or as the object. |
+| `value` | string, or object | yes | As text it must be valid JSON. Each key is an application id or `*`, each value `{ listeners, advertised }`: `listeners` a non-empty array of listener ids that exist in this realm, `advertised` one of them (the first when absent). |
 
 **200**: That it is set.
 
@@ -2519,7 +2519,7 @@ Scope: `admin:write`.
 
 **Replace the custom listeners this realm defines**
 
-In the default realm, the service's listeners (`listeners.custom`), which answer every realm; in any other, the realm's own (`listeners.realm`), which answer that realm alone. `value` is a JSON array of `{ id, port, publicBaseUrl, hostnames, certificateFile, privateKeyFile, clientAuth, tls }` — or the array itself — and empty for none. Every node binds, rebinds or closes each listener at once; a change of `clientAuth` or `tls` is applied at the next handshake without a rebind. Refused when it would remove a listener a mapping names, reuse a port, or split the sign-on session's applications across host names its cookie cannot reach (STS-CORE-0145 to 0155).
+In the default realm, the service's listeners (`listeners.custom`), which answer every realm; in any other, the realm's own (`listeners.realm`), which answer that realm alone. `value` is a JSON array of `{ id, port, publicBaseUrl, hostnames, certificateFile, privateKeyFile, certificateAlgorithms, clientAuth, tls }` — or the array itself — and empty for none. Every node binds, rebinds or closes each listener at once; a change of `clientAuth` or `tls` is applied at the next handshake without a rebind. Refused when it would remove a listener a mapping names, reuse a port, or split the sign-on session's applications across host names its cookie cannot reach (STS-CORE-0145 to 0155).
 
 **Mirrors** `POST /admin/listeners` on the admin console.
 

@@ -203,12 +203,14 @@ Scope: `admin:read`.
 | `fields.fedClientSigningKey` | string |  |  |
 | `fields.fedContentEncryptionAlgorithm` | string |  |  |
 | `fields.fedDiscovery` | string |  |  |
+| `fields.fedDpopAlg` | string |  |  |
 | `fields.fedEmailsUrl` | string |  |  |
 | `fields.fedEnabled` | string |  |  |
 | `fields.fedEncryptionKey` | string |  |  |
 | `fields.fedEncryptionKeyType` | string |  |  |
 | `fields.fedEndSessionUrl` | string |  |  |
 | `fields.fedFapi` | string |  |  |
+| `fields.fedFapiSigningAlg` | string |  |  |
 | `fields.fedFirstSeen` | string |  |  |
 | `fields.fedHomeRealmDomain` | list |  |  |
 | `fields.fedHomeRealmDomain[]` | string |  |  |
@@ -699,7 +701,7 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `field` | one of `description`, `fedAllowedTenants`, `fedAuthorizeParams`, `fedAttributeMap`, `fedSubjectGroup`, `fedSubjectDomain`, `fedHomeRealmDomain`, `fedSignalsEvents`, `fedRelease` | yes | Which list. |
 | `id` | string | yes | The relationship. |
-| `value` | string | yes | The value to add. |
+| `value` | string | yes | The value to add. For `fedAttributeMap`: `<incoming name>=<LDAP attribute>`, split at the first `=`, both parts non-blank; the target may not be an attribute outside sources cannot write (sts*, app*, fed*, federation*, pwd*, hoba*, uid, objectClass, memberOf, userPassword and the operational attributes). |
 
 **200**: The relationship with the value added.
 
@@ -741,11 +743,13 @@ Scope: `admin:write`.
 | `relationship.fedClientId` | string |  |  |
 | `relationship.fedContentEncryptionAlgorithm` | string |  |  |
 | `relationship.fedDiscovery` | string |  |  |
+| `relationship.fedDpopAlg` | string |  |  |
 | `relationship.fedEmailsUrl` | string |  |  |
 | `relationship.fedEnabled` | string |  |  |
 | `relationship.fedEncryptionKeyType` | string |  |  |
 | `relationship.fedEndSessionUrl` | string |  |  |
 | `relationship.fedFapi` | string |  |  |
+| `relationship.fedFapiSigningAlg` | string |  |  |
 | `relationship.fedFirstSeen` | string |  |  |
 | `relationship.fedHomeRealmDomain` | list |  |  |
 | `relationship.fedHomeRealmDomain[]` | string |  |  |
@@ -856,11 +860,13 @@ Scope: `admin:write`.
 | `relationship.fedClientId` | string |  |  |
 | `relationship.fedContentEncryptionAlgorithm` | string |  |  |
 | `relationship.fedDiscovery` | string |  |  |
+| `relationship.fedDpopAlg` | string |  |  |
 | `relationship.fedEmailsUrl` | string |  |  |
 | `relationship.fedEnabled` | string |  |  |
 | `relationship.fedEncryptionKeyType` | string |  |  |
 | `relationship.fedEndSessionUrl` | string |  |  |
 | `relationship.fedFapi` | string |  |  |
+| `relationship.fedFapiSigningAlg` | string |  |  |
 | `relationship.fedFirstSeen` | string |  |  |
 | `relationship.fedHomeRealmDomain` | list |  |  |
 | `relationship.fedHomeRealmDomain[]` | string |  |  |
@@ -1028,7 +1034,7 @@ Scope: `admin:write`.
 | `name` | string |  | What to call the partner on a page. The id is the name when this is omitted. |
 | `peer` | string |  | The partner's own identifier — a SAML entityID, an OpenID Connect issuer, a WS-Federation wtrealm. On a service-provider-side relationship it is CHECKED: an assertion whose issuer is not this string is refused even when the signature verifies. |
 | `protocol` | one of `saml2`, `saml11`, `wsfed`, `oidc`, `oauth2`, `ssf` | yes | The protocol the relationship runs in. `ssf` (#374) is a partner that signs nobody in and only sends Shared Signals; it takes the service-provider role. |
-| `provider` | one of `google`, `discord`, `github`, `microsoft`, `microsoft-any`, `linkedin`, `yahoo`, `slack`, `twitch`, `salesforce`, `facebook`, `amazon`, `spotify`, `x`, `tiktok`, `apple`, `gitlab`, `gitlab-self-managed`, `bitbucket`, `patreon`, `roblox`, `battlenet`, `epic`, `paypal`, `dropbox`, `box`, `steam`, `codeberg`, `gitea`, `huggingface`, `asana`, `atlassian`, `replit`, `mastodon`, `sourceforge`, `stackoverflow`, `oschina`, `discourse`, `bluesky`, `generic-oidc`, `generic-oauth2` |  | A CONSUMER OR SOCIAL PROVIDER (#565): the profile the relationship is made from. Its endpoints, issuer, scope and token authentication are written onto the relationship, `role` must be `service-provider` and `protocol` the profile's (both are in `consumerProviders` on `GET /admin-api/federation`), and the realm must have `federation.consumerProviders` on. |
+| `provider` | one of `google`, `discord`, `github`, `microsoft`, `microsoft-any`, `linkedin`, `yahoo`, `slack`, `twitch`, `salesforce`, `facebook`, `amazon`, `spotify`, `x`, `tiktok`, `apple`, `gitlab`, `gitlab-self-managed`, `bitbucket`, `patreon`, `roblox`, `battlenet`, `epic`, `paypal`, `dropbox`, `box`, `steam`, `codeberg`, `gitea`, `huggingface`, `asana`, `atlassian`, `replit`, `mastodon`, `sourceforge`, `stackoverflow`, `oschina`, `discourse`, `bluesky`, `generic-oidc`, `generic-oauth2` |  | A CONSUMER OR SOCIAL PROVIDER (#565): the profile the relationship is made from. Its endpoints, issuer, scope and token authentication are written onto the relationship, `role` must be `service-provider` and `protocol` the profile's (both are in `consumerProviders` on `GET /admin-api/federation`), and the realm must have `federation.consumerProviders` on. Refused unless `role` is `service-provider` and `protocol` is the profile's own (oauth2 for the OAuth 2.0 profiles, oidc for OpenID Connect ones). |
 | `role` | one of `service-provider`, `identity-provider` | yes | Which end THIS SERVICE is. `service-provider` means a foreign identity provider authenticates the person and this service consumes what it issues. |
 
 **200**: The relationship as created, and what it still needs before it can be enabled usefully.
@@ -1071,11 +1077,13 @@ Scope: `admin:write`.
 | `relationship.fedClientId` | string |  |  |
 | `relationship.fedContentEncryptionAlgorithm` | string |  |  |
 | `relationship.fedDiscovery` | string |  |  |
+| `relationship.fedDpopAlg` | string |  |  |
 | `relationship.fedEmailsUrl` | string |  |  |
 | `relationship.fedEnabled` | string |  |  |
 | `relationship.fedEncryptionKeyType` | string |  |  |
 | `relationship.fedEndSessionUrl` | string |  |  |
 | `relationship.fedFapi` | string |  |  |
+| `relationship.fedFapiSigningAlg` | string |  |  |
 | `relationship.fedFirstSeen` | string |  |  |
 | `relationship.fedHomeRealmDomain` | list |  |  |
 | `relationship.fedHomeRealmDomain[]` | string |  |  |
@@ -1186,11 +1194,13 @@ Scope: `admin:write`.
 | `relationship.fedClientId` | string |  |  |
 | `relationship.fedContentEncryptionAlgorithm` | string |  |  |
 | `relationship.fedDiscovery` | string |  |  |
+| `relationship.fedDpopAlg` | string |  |  |
 | `relationship.fedEmailsUrl` | string |  |  |
 | `relationship.fedEnabled` | string |  |  |
 | `relationship.fedEncryptionKeyType` | string |  |  |
 | `relationship.fedEndSessionUrl` | string |  |  |
 | `relationship.fedFapi` | string |  |  |
+| `relationship.fedFapiSigningAlg` | string |  |  |
 | `relationship.fedFirstSeen` | string |  |  |
 | `relationship.fedHomeRealmDomain` | list |  |  |
 | `relationship.fedHomeRealmDomain[]` | string |  |  |
@@ -1370,11 +1380,13 @@ Scope: `admin:write`.
 | `relationship.fedClientId` | string |  |  |
 | `relationship.fedContentEncryptionAlgorithm` | string |  |  |
 | `relationship.fedDiscovery` | string |  |  |
+| `relationship.fedDpopAlg` | string |  |  |
 | `relationship.fedEmailsUrl` | string |  |  |
 | `relationship.fedEnabled` | string |  |  |
 | `relationship.fedEncryptionKeyType` | string |  |  |
 | `relationship.fedEndSessionUrl` | string |  |  |
 | `relationship.fedFapi` | string |  |  |
+| `relationship.fedFapiSigningAlg` | string |  |  |
 | `relationship.fedFirstSeen` | string |  |  |
 | `relationship.fedHomeRealmDomain` | list |  |  |
 | `relationship.fedHomeRealmDomain[]` | string |  |  |
@@ -1485,11 +1497,13 @@ Scope: `admin:write`.
 | `relationship.fedClientId` | string |  |  |
 | `relationship.fedContentEncryptionAlgorithm` | string |  |  |
 | `relationship.fedDiscovery` | string |  |  |
+| `relationship.fedDpopAlg` | string |  |  |
 | `relationship.fedEmailsUrl` | string |  |  |
 | `relationship.fedEnabled` | string |  |  |
 | `relationship.fedEncryptionKeyType` | string |  |  |
 | `relationship.fedEndSessionUrl` | string |  |  |
 | `relationship.fedFapi` | string |  |  |
+| `relationship.fedFapiSigningAlg` | string |  |  |
 | `relationship.fedFirstSeen` | string |  |  |
 | `relationship.fedHomeRealmDomain` | list |  |  |
 | `relationship.fedHomeRealmDomain[]` | string |  |  |
@@ -1625,11 +1639,13 @@ Scope: `admin:write`.
 | `relationship.fedClientId` | string |  |  |
 | `relationship.fedContentEncryptionAlgorithm` | string |  |  |
 | `relationship.fedDiscovery` | string |  |  |
+| `relationship.fedDpopAlg` | string |  |  |
 | `relationship.fedEmailsUrl` | string |  |  |
 | `relationship.fedEnabled` | string |  |  |
 | `relationship.fedEncryptionKeyType` | string |  |  |
 | `relationship.fedEndSessionUrl` | string |  |  |
 | `relationship.fedFapi` | string |  |  |
+| `relationship.fedFapiSigningAlg` | string |  |  |
 | `relationship.fedFirstSeen` | string |  |  |
 | `relationship.fedHomeRealmDomain` | list |  |  |
 | `relationship.fedHomeRealmDomain[]` | string |  |  |
@@ -1740,11 +1756,13 @@ Scope: `admin:write`.
 | `relationship.fedClientId` | string |  |  |
 | `relationship.fedContentEncryptionAlgorithm` | string |  |  |
 | `relationship.fedDiscovery` | string |  |  |
+| `relationship.fedDpopAlg` | string |  |  |
 | `relationship.fedEmailsUrl` | string |  |  |
 | `relationship.fedEnabled` | string |  |  |
 | `relationship.fedEncryptionKeyType` | string |  |  |
 | `relationship.fedEndSessionUrl` | string |  |  |
 | `relationship.fedFapi` | string |  |  |
+| `relationship.fedFapiSigningAlg` | string |  |  |
 | `relationship.fedFirstSeen` | string |  |  |
 | `relationship.fedHomeRealmDomain` | list |  |  |
 | `relationship.fedHomeRealmDomain[]` | string |  |  |
@@ -1929,11 +1947,13 @@ Scope: `admin:write`.
 | `relationship.fedClientId` | string |  |  |
 | `relationship.fedContentEncryptionAlgorithm` | string |  |  |
 | `relationship.fedDiscovery` | string |  |  |
+| `relationship.fedDpopAlg` | string |  |  |
 | `relationship.fedEmailsUrl` | string |  |  |
 | `relationship.fedEnabled` | string |  |  |
 | `relationship.fedEncryptionKeyType` | string |  |  |
 | `relationship.fedEndSessionUrl` | string |  |  |
 | `relationship.fedFapi` | string |  |  |
+| `relationship.fedFapiSigningAlg` | string |  |  |
 | `relationship.fedFirstSeen` | string |  |  |
 | `relationship.fedHomeRealmDomain` | list |  |  |
 | `relationship.fedHomeRealmDomain[]` | string |  |  |
@@ -2044,11 +2064,13 @@ Scope: `admin:write`.
 | `relationship.fedClientId` | string |  |  |
 | `relationship.fedContentEncryptionAlgorithm` | string |  |  |
 | `relationship.fedDiscovery` | string |  |  |
+| `relationship.fedDpopAlg` | string |  |  |
 | `relationship.fedEmailsUrl` | string |  |  |
 | `relationship.fedEnabled` | string |  |  |
 | `relationship.fedEncryptionKeyType` | string |  |  |
 | `relationship.fedEndSessionUrl` | string |  |  |
 | `relationship.fedFapi` | string |  |  |
+| `relationship.fedFapiSigningAlg` | string |  |  |
 | `relationship.fedFirstSeen` | string |  |  |
 | `relationship.fedHomeRealmDomain` | list |  |  |
 | `relationship.fedHomeRealmDomain[]` | string |  |  |
@@ -2184,11 +2206,13 @@ Scope: `admin:write`.
 | `relationship.fedClientId` | string |  |  |
 | `relationship.fedContentEncryptionAlgorithm` | string |  |  |
 | `relationship.fedDiscovery` | string |  |  |
+| `relationship.fedDpopAlg` | string |  |  |
 | `relationship.fedEmailsUrl` | string |  |  |
 | `relationship.fedEnabled` | string |  |  |
 | `relationship.fedEncryptionKeyType` | string |  |  |
 | `relationship.fedEndSessionUrl` | string |  |  |
 | `relationship.fedFapi` | string |  |  |
+| `relationship.fedFapiSigningAlg` | string |  |  |
 | `relationship.fedFirstSeen` | string |  |  |
 | `relationship.fedHomeRealmDomain` | list |  |  |
 | `relationship.fedHomeRealmDomain[]` | string |  |  |
@@ -2299,11 +2323,13 @@ Scope: `admin:write`.
 | `relationship.fedClientId` | string |  |  |
 | `relationship.fedContentEncryptionAlgorithm` | string |  |  |
 | `relationship.fedDiscovery` | string |  |  |
+| `relationship.fedDpopAlg` | string |  |  |
 | `relationship.fedEmailsUrl` | string |  |  |
 | `relationship.fedEnabled` | string |  |  |
 | `relationship.fedEncryptionKeyType` | string |  |  |
 | `relationship.fedEndSessionUrl` | string |  |  |
 | `relationship.fedFapi` | string |  |  |
+| `relationship.fedFapiSigningAlg` | string |  |  |
 | `relationship.fedFirstSeen` | string |  |  |
 | `relationship.fedHomeRealmDomain` | list |  |  |
 | `relationship.fedHomeRealmDomain[]` | string |  |  |
@@ -2403,7 +2429,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `field` | one of `fedName`, `fedPeer`, `fedLocalEntityId`, `fedEnabled`, `fedSsoUrl`, `fedTokenUrl`, `fedUserinfoUrl`, `fedJwksUri`, `fedEmailsUrl`, `fedJwks`, `fedTrustAnchor`, `fedSigningCertificate`, `fedClientId`, `fedClientSecret`, `fedResponseMode`, `fedTeamId`, `fedKeyId`, `fedClientSigningKey`, `fedTokenAuth`, `fedScope`, `fedResponseType`, `fedIdTokenSignedResponseAlg`, `fedUserinfoSignedResponseAlg`, `fedUserinfo`, `fedRefreshTokens`, `fedRefreshEverySeconds`, `fedRegister`, `fedRegisteredIssuer`, `fedRequestObject`, `fedRequestObjectSigningAlg`, `fedWebFinger`, `fedDiscovery`, `fedFapi`, `fedInitiateLogin`, `fedBinding`, `fedSignRequest`, `fedUsernameSource`, `fedSubjectClaim`, `fedAutocreateUsers`, `fedUpdateUserAttributes`, `fedProvisionGroups`, `fedProvisionCap`, `fedProvisionIdleMinutes`, `fedSubjectPolicy`, `fedSubjectPattern`, `fedMayAssertAdministrators`, `fedSignalEmailMatch`, `fedSignalsEnabled`, `fedSignalsIssuer`, `fedSignalsDelivery`, `fedSignalsTokenUrl`, `fedSignalsClientId`, `fedSignalsClientSecret`, `fedSignalsScope`, `fedSignalsBearer`, `fedSloUrl`, `fedSloBinding`, `fedEndSessionUrl`, `fedAcceptSignout`, `fedRequireSignedLogout`, `fedEncryptionKeyType`, `fedKeyManagementAlgorithm`, `fedContentEncryptionAlgorithm`, `fedAllowUnencrypted`, `fedAllowUnsolicited`, `fedApplication`, `fedAuthnMechanism`, `fedAuthnRelationship` | yes | The attribute name, e.g. `fedSsoUrl`, `fedSigningCertificate`, `fedClientId`. |
+| `field` | one of `fedName`, `fedPeer`, `fedLocalEntityId`, `fedEnabled`, `fedSsoUrl`, `fedTokenUrl`, `fedUserinfoUrl`, `fedJwksUri`, `fedEmailsUrl`, `fedJwks`, `fedTrustAnchor`, `fedSigningCertificate`, `fedClientId`, `fedClientSecret`, `fedResponseMode`, `fedTeamId`, `fedKeyId`, `fedClientSigningKey`, `fedTokenAuth`, `fedScope`, `fedResponseType`, `fedIdTokenSignedResponseAlg`, `fedUserinfoSignedResponseAlg`, `fedUserinfo`, `fedRefreshTokens`, `fedRefreshEverySeconds`, `fedRegister`, `fedRegisteredIssuer`, `fedRequestObject`, `fedRequestObjectSigningAlg`, `fedWebFinger`, `fedDiscovery`, `fedFapi`, `fedFapiSigningAlg`, `fedDpopAlg`, `fedInitiateLogin`, `fedBinding`, `fedSignRequest`, `fedUsernameSource`, `fedSubjectClaim`, `fedAutocreateUsers`, `fedUpdateUserAttributes`, `fedProvisionGroups`, `fedProvisionCap`, `fedProvisionIdleMinutes`, `fedSubjectPolicy`, `fedSubjectPattern`, `fedMayAssertAdministrators`, `fedSignalEmailMatch`, `fedSignalsEnabled`, `fedSignalsIssuer`, `fedSignalsDelivery`, `fedSignalsTokenUrl`, `fedSignalsClientId`, `fedSignalsClientSecret`, `fedSignalsScope`, `fedSignalsBearer`, `fedSloUrl`, `fedSloBinding`, `fedEndSessionUrl`, `fedAcceptSignout`, `fedRequireSignedLogout`, `fedEncryptionKeyType`, `fedKeyManagementAlgorithm`, `fedContentEncryptionAlgorithm`, `fedAllowUnencrypted`, `fedAllowUnsolicited`, `fedApplication`, `fedAuthnMechanism`, `fedAuthnRelationship` | yes | The attribute name, e.g. `fedSsoUrl`, `fedSigningCertificate`, `fedClientId`. |
 | `id` | string | yes | The relationship. |
 | `value` | string | yes | The new value. An empty string clears it. `fedSigningCertificate` is normalised — PEM armour and whitespace are stripped, because what the schema holds is the base64 DER a ds:X509Certificate carries. |
 
@@ -2447,11 +2473,13 @@ Scope: `admin:write`.
 | `relationship.fedClientId` | string |  |  |
 | `relationship.fedContentEncryptionAlgorithm` | string |  |  |
 | `relationship.fedDiscovery` | string |  |  |
+| `relationship.fedDpopAlg` | string |  |  |
 | `relationship.fedEmailsUrl` | string |  |  |
 | `relationship.fedEnabled` | string |  |  |
 | `relationship.fedEncryptionKeyType` | string |  |  |
 | `relationship.fedEndSessionUrl` | string |  |  |
 | `relationship.fedFapi` | string |  |  |
+| `relationship.fedFapiSigningAlg` | string |  |  |
 | `relationship.fedFirstSeen` | string |  |  |
 | `relationship.fedHomeRealmDomain` | list |  |  |
 | `relationship.fedHomeRealmDomain[]` | string |  |  |
@@ -2562,11 +2590,13 @@ Scope: `admin:write`.
 | `relationship.fedClientId` | string |  |  |
 | `relationship.fedContentEncryptionAlgorithm` | string |  |  |
 | `relationship.fedDiscovery` | string |  |  |
+| `relationship.fedDpopAlg` | string |  |  |
 | `relationship.fedEmailsUrl` | string |  |  |
 | `relationship.fedEnabled` | string |  |  |
 | `relationship.fedEncryptionKeyType` | string |  |  |
 | `relationship.fedEndSessionUrl` | string |  |  |
 | `relationship.fedFapi` | string |  |  |
+| `relationship.fedFapiSigningAlg` | string |  |  |
 | `relationship.fedFirstSeen` | string |  |  |
 | `relationship.fedHomeRealmDomain` | list |  |  |
 | `relationship.fedHomeRealmDomain[]` | string |  |  |

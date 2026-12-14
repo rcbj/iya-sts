@@ -45,9 +45,10 @@
 //      `kinit -T <armor ccache>` for P answering the OTP and PIN prompts.
 //      Without MIT Kerberos that section says so and is skipped.
 //
-// THE CLIENT is `krb5_wire.js` beside this file: the vendored codec for RFC
-// 4120's encodings, and FAST, OTP, the PRF and KRB-FX-CF2 written out there
-// apart from the service's `krb5_fast.ts` (its header says why).
+// THE CLIENT is `krb5_wire.js` beside this file: this service's own codec
+// (since #1280) for RFC 4120's encodings, and FAST, OTP, the PRF and
+// KRB-FX-CF2, written out there apart from the service's `krb5_fast.ts`
+// (its header says why).
 //
 // WHAT IT CHANGES: two people, one host principal. Nothing is loosened; no
 // setting is read-and-changed. KEY MATERIAL is made at run time — the host's

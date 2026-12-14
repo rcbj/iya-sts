@@ -9,7 +9,7 @@
 // THE WIRE FORMAT OF FAST, OTP PRE-AUTHENTICATION AND AUTHENTICATION
 // INDICATORS (#173, 2026-09-22).
 //
-// Three specifications' ASN.1, which the vendored codec does not have:
+// Three specifications' ASN.1, which the Kerberos codec does not have:
 //
 //   * RFC 6113 (FAST) — PA-FX-FAST-REQUEST, KrbFastArmoredReq, KrbFastArmor,
 //     KrbFastReq, PA-FX-FAST-REPLY, KrbFastArmoredRep, KrbFastResponse and
@@ -19,9 +19,10 @@
 //   * RFC 7751 and RFC 8129 — AD-CAMMAC, Verifier-MAC and
 //     AD-AUTHENTICATION-INDICATOR.
 //
-// **A NEW FILE, AND NOT A CHANGE TO `krb5_messages.js`**, because that file
-// and `krb5_asn1.js` are VENDORED (kerberos/CLAUDE.md): byte-identical copies
-// of the parent project's codec that a sync overwrites. What is here is built
+// **A NEW FILE, AND NOT A CHANGE TO `krb5_messages.js`**, because this is
+// the FAST, OTP and CAMMAC ASN.1, built on `krb5_messages.js` and
+// `krb5_asn1.js`. Those codecs are this service's own since #1280, and a
+// sync does not overwrite them. What is here is built
 // on their primitives — `encTaggedSequence()`, `readTaggedSequence()`, the
 // PA-DATA, EncryptedData, Checksum, PrincipalName, KDC-REQ-BODY and
 // AuthorizationData codecs — so a KrbFastReq's req-body is the same reader the
@@ -44,7 +45,7 @@ import msgs = require('./krb5_messages');
 
 const log = helpers.log;
 
-// A decoded structure: plain objects of the vendored codec's shapes.
+// A decoded structure: plain objects of the codec's shapes.
 type Json = any;
 
 // UTF8String, universal tag 12. RFC 6560's otp-service, otp-vendor and
@@ -54,7 +55,7 @@ const UTF8_STRING = 0x0c;
 /**
  * The wire format of Kerberos FAST (RFC 6113), OTP pre-authentication (RFC
  * 6560) and authentication indicators (RFC 7751, RFC 8129): structures to DER
- * and back, built on the vendored codec's primitives.
+ * and back, built on the codec's primitives.
  *
  * It knows no key and no policy; a structure that does not decode throws. A
  * static utility class.
@@ -170,7 +171,7 @@ class Krb5FastCodec {
   };
 
   // -------------------------------------------------------------------------
-  // PRIMITIVES the vendored codec lacks.
+  // PRIMITIVES the codec lacks.
   // -------------------------------------------------------------------------
   /**
    * Encodes a UTF8String.
@@ -382,7 +383,7 @@ class Krb5FastCodec {
 
   // KrbFastReq ::= SEQUENCE { fast-options [0] FastOptions, padata [1]
   // SEQUENCE OF PA-DATA, req-body [2] KDC-REQ-BODY }. `reqBody` is the
-  // vendored reader's, with `raw` kept.
+  // KDC-REQ-BODY reader's, with `raw` kept.
   /**
    * Encodes a KrbFastReq; a `reqBody` carrying its `raw` bytes is placed as
    * they are.
@@ -402,7 +403,7 @@ class Krb5FastCodec {
   }
 
   /**
-   * Decodes a KrbFastReq, the req-body with the vendored KDC-REQ-BODY reader.
+   * Decodes a KrbFastReq, the req-body with the codec's KDC-REQ-BODY reader.
    *
    * @param bytes - the DER
    * @returns `{ fastOptions, padata, reqBody }`

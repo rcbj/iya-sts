@@ -6,12 +6,16 @@
 // File: cose_hybrid_signing.js
 //
 // ===========================================================================
-// HYBRID POST-QUANTUM COSE_Sign1 SIGNING (#2635, part of #2632), in process.
+// HYBRID POST-QUANTUM COSE_Sign1 SIGNING (#2635, part of #2632; #2686), in
+// process.
 //
-// ML-DSA-87-ES384 and ML-DSA-65-ES384 under draft-ietf-jose-pq-composite-
-// sigs-07's PROVISIONAL COSE identifiers, read from the registry and never
-// written here. The independent side is written from the draft with noble's
-// ML-DSA and node's ECDSA (`tests/webauthn_attestation_kit.js`'s table);
+// The five composites of draft-ietf-jose-pq-composite-sigs-07 (ML-DSA-87-
+// ES384 and ML-DSA-65-ES384 since #2635, ML-DSA-65-ES256, ML-DSA-44-ES256 and
+// ML-DSA-44-Ed25519 since #2686) under its PROVISIONAL COSE identifiers, read
+// from the registry and never written here, and since #2686 RFC 9964's
+// ML-DSA in a `vc+cose` credential. The independent side is written from the
+// draft with noble's ML-DSA and node's ECDSA and Ed25519
+// (`tests/webauthn_attestation_kit.js`'s composite signer and verifier);
 // the service signs and verifies with `pq_jose.js` over node's OpenSSL.
 //
 //   A. THE DOOR, BOTH WAYS: a Sig_structure the independent signer signed
@@ -22,13 +26,21 @@
 //      (STS-KEYS-0186), nor does a list that leaves it out; a list that
 //      names it signs; `keys.postQuantumSigning` off refuses it whatever the
 //      list says (STS-KEYS-0282); ES256 is untouched.
-//   C. EXEMPT: a Status List Token is never signed with a hybrid, and
-//      neither the status list's nor mdoc's COSE list names one.
-//   D. THE VC API'S HYBRID ISSUERS: the key is derived, the same on every
-//      derivation and from nothing but the agreed P-384 key; off, the
-//      issuers are unlisted and an issue is refused before anything is
-//      allocated; on, a `vc+cose` credential is issued and verifies by its
-//      did:jwk, an independently signed one verifies, and post-quantum off
+//   C. THE STATUS LIST (#2686): its COSE list names the five composites; a
+//      Status List Token is signed with one where
+//      `oid4vci.credentialSigningAlgorithm` chose it and verifies under the
+//      independent verifier, and is refused without that choice under an
+//      empty list; an algorithm with no COSE identifier (SLH-DSA, a -03
+//      composite) answers 406 STS-VC-0189, as does the policy's own
+//      refusal under its code; a fetched CWT in a composite is accepted
+//      only while `keys.postQuantumSigning` is on. mdoc's list names no
+//      composite (#2687's question).
+//   D. THE VC API'S POST-QUANTUM ISSUERS: the key is derived, the same on
+//      every derivation and from nothing but the agreed P-384 key; off (the
+//      default, ML-DSA included), the issuers are unlisted and an issue is
+//      refused before anything is allocated; on, a `vc+cose` credential is
+//      issued and verifies by its did:jwk, an independently signed one
+//      verifies (each composite, and ML-DSA-65), and post-quantum off
 //      refuses to verify one.
 //   E. CONCURRENCY: many credentials issued at once by one hybrid issuer all
 //      name one issuer and all verify, and parallel derivations agree.
@@ -43,10 +55,14 @@ const log = require('bunyan').createLogger({ name: 'cose_hybrid_signing',
   level: process.env.LOG_LEVEL || 'info' });
 
 const V2 = 'https://www.w3.org/ns/credentials/v2';
-const COMPOSITES = ['ML-DSA-87-ES384', 'ML-DSA-65-ES384'];
-// The independent side's reading of the draft (section 4, RFC 10073).
-const NOBLE = { 'ML-DSA-87-ES384': nobleDsa.ml_dsa87,
-                'ML-DSA-65-ES384': nobleDsa.ml_dsa65 };
+// Every composite with a COSE identifier, from the registry (#2686).
+const COMPOSITES = Object.keys(require('../common/crypto_impl/' +
+  'algorithm_registry').provisionalCoseIds().ids);
+// The two of #2635, which the VC API's first hybrid issuers sign with.
+const P384_HYBRIDS = ['ML-DSA-87-ES384', 'ML-DSA-65-ES384'];
+const NOBLE_ML = { 'ML-DSA-87': nobleDsa.ml_dsa87,
+                   'ML-DSA-65': nobleDsa.ml_dsa65,
+                   'ML-DSA-44': nobleDsa.ml_dsa44 };
 const TOUCHED = ['cose.algorithms', 'cose.acceptedAlgorithms',
                  'keys.postQuantumSigning'];
 
@@ -86,41 +102,20 @@ function sigStructure(protectedBytes, payload) {
                         bstr(payload)]);
 }
 
-// M' = "CompositeAlgorithmSignatures2025" || label || 0x00 || SHA-512(M).
-function mPrimeOf(label, message) {
-  log.debug("Entering mPrimeOf().");
-  log.debug("Leaving mPrimeOf().");
-  return Buffer.concat([
-    Buffer.from('CompositeAlgorithmSignatures2025', 'ascii'),
-    Buffer.from(label, 'ascii'), Buffer.from([0x00]),
-    nodeCrypto.createHash('sha512').update(message).digest()]);
-}
-
-// An independent composite signer: noble's ML-DSA and node's ECDSA P-384.
-// `label` may be another composite's, for the refusal.
+// An independent composite signer: noble's ML-DSA and node's ECDSA or
+// Ed25519, the kit's (#2686). `label` may be another composite's, for the
+// refusal.
 function independentSigner(name) {
   log.debug("Entering independentSigner(). " + name);
   const kit = require('./webauthn_attestation_kit');
-  const cfg = kit.COMPOSITE_PASSKEYS[name];
-  const ml = NOBLE[name].keygen(nodeCrypto.randomBytes(32));
-  const ec = nodeCrypto.generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
-  const jwk = ec.publicKey.export({ format: 'jwk' });
-  const pub = Buffer.concat([Buffer.from(ml.publicKey), Buffer.from([0x04]),
-                             Buffer.from(jwk.x, 'base64url'),
-                             Buffer.from(jwk.y, 'base64url')]);
+  const pair = kit.compositeKeyPair(name);
   const out = {
-    pub: pub,
-    jwk: { kty: 'AKP', alg: name, pub: pub.toString('base64url') },
+    pub: pair.pub,
+    jwk: { kty: 'AKP', alg: name, pub: pair.pub.toString('base64url') },
     sign: function (data, label) {
       log.debug("Entering independentSigner().sign().");
-      const use = label || cfg.label;
-      const mPrime = mPrimeOf(use, data);
-      const mlSig = Buffer.from(NOBLE[name].sign(ml.secretKey, mPrime,
-                                                 Buffer.from(use, 'ascii')));
-      const ecSig = nodeCrypto.sign('sha384', mPrime,
-                                    { key: ec.privateKey, dsaEncoding: 'der' });
       log.debug("Leaving independentSigner().sign().");
-      return Buffer.concat([mlSig, ecSig]);
+      return kit.compositeSign(name, pair, data, label);
     }
   };
   log.debug("Leaving independentSigner().");
@@ -131,30 +126,26 @@ function independentSigner(name) {
 function independentVerify(name, pub, data, signature) {
   log.debug("Entering independentVerify(). " + name);
   const kit = require('./webauthn_attestation_kit');
-  const cfg = kit.COMPOSITE_PASSKEYS[name];
-  const mlPub = pub.subarray(0, cfg.mlPub);
-  const point = pub.subarray(cfg.mlPub);
-  const mlSig = signature.subarray(0, cfg.mlSig);
-  const ecSig = signature.subarray(cfg.mlSig);
-  const mPrime = mPrimeOf(cfg.label, data);
-  let ok = false;
-  try {
-    // The uncompressed P-384 point: 0x04, then x and y of 48 bytes each.
-    const half = 48;
-    const ecKey = nodeCrypto.createPublicKey({ format: 'jwk', key: {
-      kty: 'EC', crv: 'P-384',
-      x: point.subarray(1, 1 + half).toString('base64url'),
-      y: point.subarray(1 + half).toString('base64url') } });
-    ok = NOBLE[name].verify(mlPub, mPrime, mlSig,
-                            Buffer.from(cfg.label, 'ascii')) &&
-      nodeCrypto.verify('sha384', mPrime,
-                        { key: ecKey, dsaEncoding: 'der' }, ecSig);
-  } catch (e) {
-    log.debug("Caught in independentVerify(): " + ((e && e.message) || e));
-    ok = false;
-  }
+  const ok = kit.compositeVerify(name, pub, data, signature);
   log.debug("Leaving independentVerify(). " + ok);
-  return !!ok;
+  return ok;
+}
+
+// An independent ML-DSA signer (RFC 9964, noble): pure ML-DSA, empty
+// context, over the Sig_structure.
+function independentMlDsa(name) {
+  log.debug("Entering independentMlDsa(). " + name);
+  const kp = NOBLE_ML[name].keygen(nodeCrypto.randomBytes(32));
+  log.debug("Leaving independentMlDsa().");
+  return {
+    jwk: { kty: 'AKP', alg: name,
+           pub: Buffer.from(kp.publicKey).toString('base64url') },
+    sign: function (data) {
+      log.debug("Entering independentMlDsa().sign().");
+      log.debug("Leaving independentMlDsa().sign().");
+      return Buffer.from(NOBLE_ML[name].sign(kp.secretKey, data));
+    }
+  };
 }
 
 function fakeRes() {
@@ -264,12 +255,15 @@ async function run(t) {
                 false,
         'A2. ' + name + ': either half changed is refused');
       const other = COMPOSITES.filter(function (n) {
+        return n !== name &&
+          kit.COMPOSITE_PASSKEYS[n].mlSig === cfg.mlSig;
+      })[0] || COMPOSITES.filter(function (n) {
         return n !== name;
       })[0];
       t.check(stsCrypto.coseSign1Verify(id, theirs.jwk, prot, payload,
         theirs.sign(toBeSigned, kit.COMPOSITE_PASSKEYS[other].label)) ===
           false,
-        'A3. ' + name + ': a signature under the other composite\'s label ' +
+        'A3. ' + name + ': a signature under another composite\'s label ' +
         'is refused');
       const ours = pqJose.generate(name);
       const ourSig = await stsCrypto.coseSign1SignAsync(id, ours.priv, prot,
@@ -278,15 +272,16 @@ async function run(t) {
         'A4. ' + name + ': a COSE_Sign1 the service signed verifies under ' +
         'the independent verifier, both halves');
       t.check(ourSig.length > cfg.mlSig &&
-              ourSig[cfg.mlSig] === 0x30,
+              (cfg.hash ? ourSig[cfg.mlSig] === 0x30
+                        : ourSig.length === cfg.mlSig + 64),
         'A5. ' + name + ': the signature is the ML-DSA signature, then a ' +
-        'DER Ecdsa-Sig-Value');
+        'DER Ecdsa-Sig-Value, or 64 Ed25519 bytes');
       const syncSig = stsCrypto.coseSign1Sign(id, ours.priv, prot, payload);
       t.check(independentVerify(name, ours.pub, toBeSigned, syncSig) &&
               !independentVerify(name, ours.pub, toBeSigned,
                                  flip(syncSig, syncSig.length - 3)),
         'A6. ' + name + ': the synchronous door signs the same way, and a ' +
-        'changed ECDSA half fails the independent verifier');
+        'changed classical half fails the independent verifier');
     }
     clear();
 
@@ -334,32 +329,91 @@ async function run(t) {
     })[0].dflt === '', 'B8. cose.algorithms is empty by default');
 
     // =======================================================================
-    t.log.info('=== C. exempt: status lists and mdoc ===');
+    t.log.info('=== C. the status list, and mdoc ===');
     // =======================================================================
-    set('cose.algorithms', COMPOSITES.join(',') + ',ES256');
-    let statusRefusal = '';
-    try {
-      codec.statusListCwt({ sub: 'https://example.com/statuslists/1',
-                            iat: 1700000000, bits: 1,
-                            bytes: Buffer.alloc(16), key: key87.priv,
-                            alg: 'ML-DSA-87-ES384' });
-    } catch (e) {
-      statusRefusal = String((e && e.message) || e);
-    }
-    t.check(/Status List Token is not signed with ML-DSA-87-ES384/.test(
-      statusRefusal),
-    'C1. a Status List Token is never signed with a hybrid, even listed',
-    statusRefusal);
+    const vcStatus = require('../oid4vc/vc_status');
     t.check(COMPOSITES.every(function (name) {
-      return codec.COSE_ALGS[name] === undefined;
-    }), 'C2. the status list\'s COSE table names no hybrid');
-    t.check(registry.coseIds('cose.mdoc').every(function (id) {
-      return Object.values(ids).indexOf(id) < 0;
-    }), 'C3. mdoc\'s COSE list names no hybrid (ISO/IEC 18013-5)');
+      return codec.COSE_ALGS[name] === ids[name];
+    }) && codec.COSE_ALGS['ML-DSA-65-Ed25519'] === undefined,
+    'C1. the status list\'s COSE table names the five composites at their ' +
+    'provisional identifiers, and no -03 composite');
+    const cwtInputFor = function cwtInputFor(name, pair, signContext) {
+      log.debug("Entering cwtInputFor(). " + name);
+      log.debug("Leaving cwtInputFor().");
+      return { sub: 'https://example.com/statuslists/1', iat: 1700000000,
+               bits: 1, bytes: Buffer.alloc(16), key: pair.priv, alg: name,
+               signContext: signContext };
+    };
+    const chosen = { chosenBy: 'oid4vci.credentialSigningAlgorithm' };
+    for (const name of COMPOSITES) {
+      const pair = pqJose.generate(name);
+      t.check(codeThrownBy(function () {
+        return codec.statusListCwt(cwtInputFor(name, pair));
+      }) === 'STS-KEYS-0186',
+      'C2. ' + name + ': with cose.algorithms empty and nothing chosen, a ' +
+      'Status List Token is not signed with it (STS-KEYS-0186)');
+      const cwt = await codec.statusListCwtAsync(cwtInputFor(name, pair,
+                                                             chosen));
+      const read = codec.cborDecode(cwt);
+      const prot = codec.cborDecode(read.value[0]);
+      t.check(read.tag === 18 && prot.get(1) === ids[name] &&
+              prot.get(16) === 'application/statuslist+cwt' &&
+              independentVerify(name, pair.pub,
+                sigStructure(read.value[0], read.value[2]), read.value[3]),
+      'C3. ' + name + ': chosen by oid4vci.credentialSigningAlgorithm, a ' +
+      'Status List Token is signed with it, names the provisional ' +
+      'identifier and verifies under the independent verifier');
+    }
+    set('cose.algorithms', 'ES256');
+    const pair44 = pqJose.generate('ML-DSA-44-Ed25519');
+    t.check(codeThrownBy(function () {
+      return codec.statusListCwt(cwtInputFor('ML-DSA-44-Ed25519', pair44,
+                                             chosen));
+    }) === 'STS-KEYS-0186',
+    'C4. a cose.algorithms that names other algorithms still refuses it, ' +
+    'chosen or not (STS-KEYS-0186)');
     clear();
+    t.check(vcStatus.cwtRefusal('ML-DSA-44-Ed25519') === null &&
+            vcStatus.cwtRefusal('ES256') === null,
+      'C5. the realm publishes its list as a CWT in a composite it signs ' +
+      'its credentials with, and in ES256');
+    const refusals = ['SLH-DSA-SHAKE-256f', 'ML-DSA-65-Ed25519',
+                      'ML-DSA-87-Ed448'].map(function (alg) {
+      const cause = vcStatus.cwtRefusal(alg);
+      return cause && cause.code;
+    });
+    t.check(refusals.every(function (code) {
+      return code === 'STS-VC-0189';
+    }), 'C6. SLH-DSA and the two -03 composites have no COSE identifier: ' +
+        'the CWT form is refused (STS-VC-0189), never signed in another ' +
+        'algorithm', refusals.join(','));
+    set('cose.algorithms', 'ES256');
+    const listedOut = vcStatus.cwtRefusal('ML-DSA-87-ES384');
+    // The list is asked first, so the switch is turned off under an empty
+    // one, where the choice alone would admit the composite.
+    config.clearOverride('cose.algorithms');
+    set('keys.postQuantumSigning', false);
+    const pqOffCwt = vcStatus.cwtRefusal('ML-DSA-87-ES384');
+    const acceptedOff = vcStatus.cwtAlgorithmsAccepted();
+    clear();
+    const acceptedOn = vcStatus.cwtAlgorithmsAccepted();
+    t.check(listedOut && listedOut.code === 'STS-KEYS-0186' &&
+            pqOffCwt && pqOffCwt.code === 'STS-KEYS-0282',
+      'C7. the policy\'s own refusals are answered under their codes',
+      JSON.stringify([listedOut, pqOffCwt]));
+    t.check(COMPOSITES.every(function (name) {
+      return acceptedOn.indexOf(name) >= 0 && acceptedOff.indexOf(name) < 0;
+    }) && acceptedOff.indexOf('ES256') >= 0,
+    'C8. a fetched CWT in a composite is accepted only while ' +
+    'keys.postQuantumSigning is on');
+    t.check(Object.values(ids).every(function (id) {
+      return registry.coseIds('cose.mdoc').indexOf(id) >= 0;
+    }), 'C9. mdoc\'s COSE list names all five composites (#2687, reversing ' +
+      '#2632\'s exemption; tests/vc_mdoc_pq.js holds the rest)');
 
     // =======================================================================
-    t.log.info('=== D. the VC API\'s hybrid issuers ===');
+    // =======================================================================
+    t.log.info('=== D. the VC API\'s post-quantum issuers ===');
     // =======================================================================
     const first = helpers.vcApiCompositeKeyFor('ML-DSA-87-ES384');
     const again = helpers.vcApiCompositeKeyFor('ML-DSA-87-ES384');
@@ -391,9 +445,12 @@ async function run(t) {
     const hybridNames = Object.keys(vcApi.ISSUERS).filter(function (name) {
       return !!vcApi.ISSUERS[name].alg && vcApi.ISSUERS[name].form === 'cose';
     });
-    t.check(hybridNames.length === 2 && api.issuers(req).every(function (one) {
-      return hybridNames.indexOf(one.name) < 0;
-    }), 'D4. off, the hybrid issuers are not listed');
+    t.check(hybridNames.length === COMPOSITES.length + 3 &&
+            api.issuers(req).every(function (one) {
+              return hybridNames.indexOf(one.name) < 0;
+            }),
+      'D4. off, by default, none of the post-quantum issuers is listed ' +
+      '(the five composites and ML-DSA)', hybridNames.join(','));
     const issuer87 = api.issuerFor('cose-ml-dsa-87-es384');
     const credential = { '@context': [V2], type: ['VerifiableCredential'],
                          issuer: issuer87.id,
@@ -412,8 +469,9 @@ async function run(t) {
       return hybridNames.indexOf(one.name) >= 0;
     });
     t.check(listed.length === 2 && listed.every(function (one) {
-      return /^did:jwk:/.test(one.id) && COMPOSITES.indexOf(one.alg) >= 0;
-    }), 'D6. on, both are listed, each named by a did:jwk and its algorithm',
+      return /^did:jwk:/.test(one.id) && P384_HYBRIDS.indexOf(one.alg) >= 0;
+    }), 'D6. on, the two named are listed, and only they, each named by a ' +
+        'did:jwk and its algorithm',
     JSON.stringify(listed.map(function (one) {
       return one.name + ' ' + one.alg;
     })));
@@ -460,6 +518,71 @@ async function run(t) {
       { verificationMethod: { publicKeyJwk: theirs.jwk } });
     t.check(theirCheck.ok, 'D10. an independently signed hybrid vc+cose ' +
             'credential verifies', JSON.stringify(theirCheck.errors));
+
+    // Every other composite, and RFC 9964's ML-DSA, the same way (#2686).
+    const othersSigned = await Promise.all(COMPOSITES.concat(['ML-DSA-65'])
+      .map(function (name) {
+        const signer = /-(ES|Ed)/.test(name) ? independentSigner(name)
+                                             : independentMlDsa(name);
+        const id = registry.byId(name).cose;
+        const prot = codec.cborEncode(new Map([[1, id],
+          [3, 'application/vc'], [16, 'application/vc+cose']]));
+        const cose = codec.cborEncode(new codec.Tagged(18, [prot, new Map(),
+          theirPayload, signer.sign(sigStructure(prot, theirPayload))]));
+        return jose.verify('cose', cose, 'vc',
+          { verificationMethod: { publicKeyJwk: signer.jwk } })
+          .then(function (checked) {
+            return { name: name, ok: checked.ok, errors: checked.errors };
+          });
+      }));
+    t.check(othersSigned.every(function (one) {
+      return one.ok;
+    }), 'D10b. an independently signed vc+cose credential verifies in each ' +
+        'of the five composites and in ML-DSA-65',
+    JSON.stringify(othersSigned.filter(function (one) {
+      return !one.ok;
+    })));
+
+    const pqIssuers = ['cose-ml-dsa-44-ed25519', 'cose-ml-dsa-65'];
+    set('cose.algorithms', 'ML-DSA-44-Ed25519,ML-DSA-65,ES256');
+    const issuedPq = [];
+    for (const issuerName of pqIssuers) {
+      const pqIssuer = api.issuerFor(issuerName);
+      const pqRes = fakeRes();
+      await api.issue({ params: { issuer: issuerName },
+                        body: JSON.stringify({ credential: Object.assign({},
+                          credential, { issuer: pqIssuer.id }) }) },
+                      pqRes);
+      let pqEnvelope = null;
+      try {
+        pqEnvelope = JSON.parse(pqRes.body).verifiableCredential;
+      } catch (e) {
+        log.debug("Caught in run(): " + ((e && e.message) || e));
+        pqEnvelope = null;
+      }
+      const pqChecked = pqEnvelope
+        ? await jose.verifyEnvelope(pqEnvelope, 'vc', {})
+        : { ok: false, errors: ['no envelope: ' + pqRes.body.slice(0, 200)] };
+      issuedPq.push({ name: issuerName, status: pqRes.statusCode,
+                      ok: pqChecked.ok &&
+                        pqChecked.document.issuer === pqIssuer.id,
+                      errors: pqChecked.errors });
+    }
+    t.check(issuedPq.every(function (one) {
+      return one.status === 201 && one.ok;
+    }), 'D10c. listed in cose.algorithms, the ML-DSA-44-Ed25519 and ' +
+        'ML-DSA-65 issuers issue a vc+cose credential that verifies by its ' +
+        'did:jwk', JSON.stringify(issuedPq));
+    const ml65 = helpers.vcApiCompositeKeyFor('ML-DSA-65');
+    const ml65Material = stsCrypto.hkdf('sha384',
+      Buffer.from(base.export({ format: 'jwk' }).d, 'base64url'),
+      Buffer.alloc(0), 'iya-sts vc-api composite key v1 ML-DSA-65', 96);
+    t.check(ml65.publicJwk.pub === pqJose.generateFromSeed('ML-DSA-65',
+              ml65Material).pub.toString('base64url') &&
+            Buffer.from(ml65.publicJwk.pub, 'base64url').length === 1952,
+      'D10d. the ML-DSA-65 issuer\'s key is derived the same way, from its ' +
+      'seed');
+    set('cose.algorithms', 'ML-DSA-87-ES384,ML-DSA-65-ES384,ES256');
 
     set('keys.postQuantumSigning', false);
     const pqOff = await jose.verify('cose', theirCose, 'vc',
@@ -517,10 +640,12 @@ async function run(t) {
 
 module.exports = {
   name: 'cose_hybrid_signing',
-  describe: 'Hybrid post-quantum COSE_Sign1 signing (#2635): ML-DSA-87-ES384 ' +
-            'and ML-DSA-65-ES384 at the COSE door both ways against an ' +
+  describe: 'Hybrid post-quantum COSE_Sign1 signing (#2635, #2686): the ' +
+            'five composites at the COSE door both ways against an ' +
             'independent signer, off unless cose.algorithms names one, ' +
-            'refused with keys.postQuantumSigning off, never for status ' +
-            'lists or mdoc, and the VC API\'s hybrid vc+cose issuers',
+            'refused with keys.postQuantumSigning off, a Status List Token ' +
+            'signed in the credentials\' composite and refused (STS-VC-0189) ' +
+            'where their algorithm has no COSE identifier, never for mdoc, ' +
+            'and the VC API\'s post-quantum vc+cose issuers',
   run: run
 };

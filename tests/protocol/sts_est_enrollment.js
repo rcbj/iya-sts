@@ -19,8 +19,9 @@
 // The client is `est_client.js`, written from the RFCs with nothing from `est/`
 // or `common/cert_enrollment.ts`, so a certs-only message, a multipart response
 // and a csrattrs document are read by a SECOND implementation. CSRs are built
-// with the parent project's vendored `x509.js`, the independent PKI code
-// `sts_user_credentials.js` builds its certificates with.
+// with this service's `common/crypto_impl/x509.js` (its own since #1280,
+// not a vendored parent copy), the encoder `sts_user_credentials.js`
+// builds its certificates with.
 //
 // It works in throwaway trust realms it LEAVES STANDING (`tests/CLAUDE.md`'s
 // *No job removes a realm*). It changes ONE thing outside them, for as short a
@@ -47,7 +48,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -234,7 +235,7 @@ function enroll(url, der, extra) {
   });
 }
 
-// A certificate's subject as the "A=b, C=d" string the vendored CSR builder
+// A certificate's subject as the "A=b, C=d" string `x509.js`'s CSR builder
 // reads, in the order the certificate carries it — which RFC 7030 section
 // 4.2.2 requires a re-enrollment to repeat exactly.
 function subjectString(cert) {

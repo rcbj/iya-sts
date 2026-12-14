@@ -104,7 +104,7 @@ var stsUrl = process.env.WSTRUST_STS_URL || "https://localhost:8081/sts";
 var base = (process.env.OID4VCI_ISSUER_URL ||
             stsUrl.replace(/\/sts\/?$/, "")).replace(/\/+$/, "");
 
-// The repository root, from this file. `tests/vendored/` -> `../..`.
+// The repository root, from this file. `tests/protocol/` -> `../..`.
 const ROOT = path.resolve(__dirname, "..", "..");
 
 // ---------------------------------------------------------------------------

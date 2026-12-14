@@ -84,10 +84,13 @@
 // must stay synchronous — and it answers null where there IS a table, so a
 // token is never minted on an index nobody else was asked about.
 //
-// **THE SIGNER is the realm's RS256 key under the `access-token` use case** —
-// the key a GNAP JWT and every OAuth access token not given another algorithm
-// is signed with, so a resource server resolves one key for the token and its
-// list (section 11.3), from the /oauth2/jwks it already reads.
+// **THE SIGNER is the realm's key under the `access-token` use case**, for
+// the algorithm `oauth2.accessTokenStatusListSigningAlg` names (#2694): RS256
+// by default, the key a GNAP JWT and every OAuth access token not given
+// another algorithm was signed with, so a resource server resolves one key
+// for the token and its list (section 11.3), from the /oauth2/jwks it
+// already reads. Any other choice is a key in that same document, and the
+// token names its alg and published kid.
 //
 // **CACHE-CONTROL** is `max-age` equal to the `ttl`, as `vc_status.ts` argues:
 // the draft puts the caching instruction in the token (section 8.2), and a
@@ -1611,15 +1614,33 @@ class AccessTokenStatus {
     helpers.log.debug("Leaving AccessTokenStatus.fillInvalid(). " + written);
   }
 
-  // The key the list is signed with: see the header.
+  // THE ALGORITHM THE LIST IS SIGNED WITH (#2694): the setting, through
+  // the access token's rule — a choice the realm may not sign with (RS256
+  // under `keys.pqcOnly`, a post-quantum one while keys.postQuantumSigning
+  // is off) is the realm's default instead, said once (STS-KEYS-0178). The
+  // default, RS256, is therefore exactly what was signed before: RS256,
+  // unless `keys.pqcOnly` had the realm sign post-quantum (#1368).
+  private signingAlg(): string {
+    const { log, config } = this.deps;
+    log.debug("Entering AccessTokenStatus.signingAlg().");
+    const alg = helpers.usableSigningAlg(String(
+      config.value('oauth2.accessTokenStatusListSigningAlg') || 'RS256'));
+    log.debug("Leaving AccessTokenStatus.signingAlg(). " + alg + ".");
+    return alg;
+  }
+
+  // The key the list is signed with: see the header. The header names the
+  // alg and the PUBLISHED kid of exactly this key, which is in /oauth2/jwks.
   private async signerAsync(): Promise<{ alg: string; key: any; kid: string;
                                          headerKid: string }> {
     const { log, STS, signingKeyForAsync, publishedKidFor } = this.deps;
     log.debug("Entering AccessTokenStatus.signerAsync().");
-    // RS256, unless `keys.pqcOnly` has the realm sign post-quantum (#1368).
-    const alg = stsCrypto.signaturePolicy.underPqcOnly('RS256');
+    const alg = this.signingAlg();
     const signer = await signingKeyForAsync(alg, 'access-token');
-    if (signer.kid === STS.kid) {
+    // The realm's own RSA key keeps the call it always had, for RS256 only:
+    // the same key signs every RS and PS algorithm, and a PS256 choice must
+    // still say PS256.
+    if (signer.kid === STS.kid && alg === 'RS256') {
       log.debug("Leaving AccessTokenStatus.signerAsync(). The realm key.");
       return { alg: 'RS256', key: STS.privateKey, kid: STS.kid,
                headerKid: publishedKidFor(STS.kid) };
@@ -1663,7 +1684,10 @@ class AccessTokenStatus {
   private reuse(form: string, packed: PackedList): any {
     const { log, realms, now } = this.deps;
     log.debug("Entering AccessTokenStatus.reuse(). " + form);
-    const key = realms.currentId() + '|' + form;
+    // THE ALGORITHM IS PART OF THE KEY (#2694): a list signed RS256 a moment
+    // before the setting moved is the same bits and a different token, and
+    // without this it would be served until its half-life.
+    const key = realms.currentId() + '|' + form + '|' + this.signingAlg();
     const held = signedLists.get(key);
     if (held && held.compressed === packed.compressed &&
         now() - held.signedAt < held.ttlMs / 2) {

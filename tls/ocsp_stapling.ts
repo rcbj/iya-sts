@@ -341,7 +341,7 @@ class OcspStapling {
   }
 
   // The leaves this process's main port presents, from `tls_server.js`,
-  // lazily: a JavaScript route module (root CLAUDE.md, rule 1), loaded long
+  // and its custom listeners' issued ones (`listeners.js`), both lazily: a JavaScript route module (root CLAUDE.md, rule 1), loaded long
   // before any handshake.
   static presentedLeaves(): string[] {
     log.debug("Entering OcspStapling.presentedLeaves().");
@@ -352,6 +352,16 @@ class OcspStapling {
       log.debug("Caught in OcspStapling.presentedLeaves(): " +
                 ((e && (e as any).message) || e));
       out = [];
+    }
+    // AND EVERY CUSTOM LISTENER'S ISSUED LEAVES (#2681): a listener naming
+    // several certificateAlgorithms is the main port's case — node names
+    // one leaf, OpenSSL may hand the client another — and stapleOf() keeps
+    // only those under the named leaf's issuer.
+    try {
+      out = out.concat(require('./listeners').presentedLeafPems() || []);
+    } catch (e) {
+      log.debug("Caught in OcspStapling.presentedLeaves(): " +
+                ((e && (e as any).message) || e));
     }
     log.debug("Leaving OcspStapling.presentedLeaves(). " + out.length);
     return out;
