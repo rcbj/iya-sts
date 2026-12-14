@@ -1082,6 +1082,13 @@ as the parent's copies until #1280, and are bound like the rest since.
   (#627), but its argument is still built, so on a hot path a debug line whose
   message is computed is guarded with `if (log.debug())` — `common/CLAUDE.md`,
   *Disabled debug lines*.
+* **oxlint finds nothing** (#2744, 2026-12-14): `tests/lint.js` fails `npm test`
+  on any diagnostic under `.oxlintrc.json`. Fix a finding by hand, never with
+  `--fix`. An unused parameter is renamed `_name`, never removed, because arity
+  can matter. A require of this service's own module that a `.js` file no longer
+  uses stays as a bare `require()`, for its load-time effect. A deliberate
+  finding takes one `oxlint-disable-next-line` with its reason. `tests/CLAUDE.md`
+  (`lint.js`) argues the rest.
 * **No swallowed exception.** Every `catch` does something with what it caught:
   `log.debug("Caught in NAME(): " + ((e && e.message) || e))` at the least, and
   a promise `.catch()` or `.then(ok, fail)` handler the same. A catch that runs
