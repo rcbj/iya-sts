@@ -146,7 +146,7 @@ async function sections(t) {
   minted.setDriver(driver, 'postgres');
   const stores = {};
   ['a', 'b', 'c', 'd', 'e', 'keep', 'drop'].forEach(function (name) {
-    stores[name] = realms.map({ persist: 'p4a.held.' + name });
+    stores[name] = realms.map({ persist: 'test.p4a.held.' + name });
   });
 
   // A
@@ -156,12 +156,12 @@ async function sections(t) {
     stores.a.set('a-2', { v: 2 });
   });
   await minted.flush();
-  t.equal(upsertsOf(driver, 'p4a.held.a'), 0,
+  t.equal(upsertsOf(driver, 'test.p4a.held.a'), 0,
           'A. a flush while the unit is open writes none of its rows');
   writeScope.end(a, 'abort', 'the test');
   await minted.flush();
   await minted.flush();
-  t.equal(upsertsOf(driver, 'p4a.held.a'), 0,
+  t.equal(upsertsOf(driver, 'test.p4a.held.a'), 0,
           'A. and none after it is rolled back: no row of it ever reached ' +
           'the store');
   t.check(!stores.a.has('a-1'),
@@ -173,10 +173,10 @@ async function sections(t) {
     stores.b.set('b-1', { v: 1 });
   });
   await minted.flush();
-  t.equal(upsertsOf(driver, 'p4a.held.b'), 0, 'B. held while open');
+  t.equal(upsertsOf(driver, 'test.p4a.held.b'), 0, 'B. held while open');
   writeScope.end(b, 'commit');
   await minted.flush();
-  t.equal(upsertsOf(driver, 'p4a.held.b'), 1,
+  t.equal(upsertsOf(driver, 'test.p4a.held.b'), 1,
           'B. written by the first flush after it commits');
 
   // C
@@ -186,13 +186,13 @@ async function sections(t) {
     stores.c.set('c-1', { v: 1 });
   });
   await minted.flush();
-  t.equal(upsertsOf(driver, 'p4a.held.c'), 0, 'C. held while open');
+  t.equal(upsertsOf(driver, 'test.p4a.held.c'), 0, 'C. held while open');
   const before = minted.generation();
   t.check(writeScope.handOver(c) === true &&
           minted.generation() > before,
           'C. handing it over notes its rows again, at a fresh generation');
   await minted.flushThrough(minted.generation(), 0);
-  t.equal(upsertsOf(driver, 'p4a.held.c'), 1,
+  t.equal(upsertsOf(driver, 'test.p4a.held.c'), 1,
           'C. and the wait that follows writes them while the unit is ' +
           'still open');
   writeScope.end(c, 'commit');
@@ -215,8 +215,8 @@ async function sections(t) {
     })
   ]);
   t.check(answered === 'answered' &&
-          upsertsOf(driver, 'p4a.held.e') === 1 &&
-          upsertsOf(driver, 'p4a.held.d') === 0,
+          upsertsOf(driver, 'test.p4a.held.e') === 1 &&
+          upsertsOf(driver, 'test.p4a.held.d') === 0,
           'D. a write outside the unit is committed and its wait answered ' +
           'while the unit\'s row stays held', answered);
   writeScope.end(d, 'abort', 'the test');
@@ -236,7 +236,7 @@ async function sections(t) {
         }, 5000);
       })
     ]);
-    t.check(out === 'answered' && upsertsOf(driver, 'p4a.held.d') === 1,
+    t.check(out === 'answered' && upsertsOf(driver, 'test.p4a.held.d') === 1,
             'E. a wait for the store from inside the unit hands it over ' +
             'and writes its row', out);
   });
@@ -277,12 +277,12 @@ async function sections(t) {
   await Promise.all(runs);
   await minted.flush();
   await minted.flush();
-  t.equal(upsertsOf(driver, 'p4a.held.drop'), 0,
+  t.equal(upsertsOf(driver, 'test.p4a.held.drop'), 0,
           'F. none of the ten rolled-back units\' rows reached the store');
   t.equal(stores.keep.size, N, 'F. every committed unit\'s rows are in memory');
-  t.check(upsertsOf(driver, 'p4a.held.keep') >= N,
+  t.check(upsertsOf(driver, 'test.p4a.held.keep') >= N,
           'F. and every one of the ten committed units\' twenty rows was ' +
-          'written', String(upsertsOf(driver, 'p4a.held.keep')));
+          'written', String(upsertsOf(driver, 'test.p4a.held.keep')));
   t.equal(stores.drop.size, 0,
           'F. and the rolled-back units left nothing in memory');
   log.debug("Leaving sections().");
