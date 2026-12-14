@@ -102,7 +102,9 @@ const ENTRIES = {
     algorithms: ['AES-128/192/256-GCM', 'AES-128/192/256-CBC', 'RSA-OAEP',
                  'RSA-OAEP-MGF1P', 'RSA PKCS#1 v1.5 (development only)',
                  'ECDH-ES (P-256/384/521)', 'ConcatKDF', 'AES key wrap',
-                 'ML-KEM-512/768/1024 (#2601)', 'HKDF'],
+                 'ML-KEM-512/768/1024 (#2601)',
+                 'MLKEM768-X25519, MLKEM768-ECDH-P256, ' +
+                 'MLKEM1024-ECDH-P384 (#2696, provisional URIs)', 'HKDF'],
     purpose: 'XML Encryption 1.1: encrypted SAML assertions, NameIDs and ' +
       'logout messages, a partner\'s encrypted assertion'
   },
@@ -401,8 +403,8 @@ const SITES = {
   'common/crypto.js#ecdhSecret': ['cms', { diffieHellman: 1 }],
   'common/crypto.js#encryptElement':
     ['xml-encryption', {
-      X509Certificate: 1, createCipheriv: 1, diffieHellman: 1,
-      encapsulate: 1, generateKeyPairSync: 1, publicEncrypt: 2
+      createCipheriv: 1, diffieHellman: 1, encapsulate: 1,
+      generateKeyPairSync: 1, publicEncrypt: 2
     }],
   'common/crypto.js#encryptJweCompact': ['jose-encryption', { randomBytes: 2 }],
   'common/crypto.js#encryptJweCompactAsync':
@@ -535,6 +537,10 @@ const SITES = {
   'common/crypto.js#randomString': ['random-values', { randomInt: 1 }],
   'common/crypto.js#randomToken': ['random-values', { randomBytes: 1 }],
   'common/crypto.js#randomUuid': ['random-values', { randomUUID: 1 }],
+  // The key a recipient's certificate holds, a composite ML-KEM's read
+  // from its SPKI where node cannot (#2696).
+  'common/crypto.js#recipientPublicKey':
+    ['xml-encryption', { X509Certificate: 1 }],
   'common/crypto.js#rsaPairFromPem': ['certificates', { createPrivateKey: 1 }],
   'common/crypto.js#rsaPrivateDecrypt': ['cms', { privateDecrypt: 1 }],
   'common/crypto.js#scepContentDecrypt': ['cms', { createDecipheriv: 1 }],
@@ -640,7 +646,7 @@ const SITES = {
   'common/crypto.js#wsSecuritySignatureValue':
     ['xml-signature', { createHash: 1, sign: 4 }],
   'common/crypto.js#wssCertificateHandles':
-    ['xml-signature', { X509Certificate: 1, createHash: 1 }],
+    ['xml-signature', { createHash: 1 }],
   'common/crypto.js#wssKemKeyHandle': ['xml-encryption', { createHash: 1 }],
   'common/crypto.js#wssKeyValueHandle':
     ['xml-encryption', { createHash: 1, createPublicKey: 1 }],
@@ -779,6 +785,22 @@ const SITES = {
     ['post-quantum-primitives', { createHash: 1 }],
   'common/crypto_impl/pqc.js#xwingExpand':
     ['post-quantum-primitives', { createHash: 1 }],
+  // Composite ML-KEM at draft-ietf-lamps-pq-composite-kem-24, XML
+  // Encryption's (#2696); pqc.js's draft-08 composites are JWE's.
+  'common/crypto_impl/pqc_x509.js#compositeKemCombine':
+    ['xml-encryption', { createHash: 1 }],
+  'common/crypto_impl/pqc_x509.js#compositeKemDecapsulate':
+    ['xml-encryption', { createPublicKey: 1, diffieHellman: 1 }],
+  'common/crypto_impl/pqc_x509.js#compositeKemEncapsulate':
+    ['xml-encryption', { diffieHellman: 1, generateKeyPairSync: 2 }],
+  'common/crypto_impl/pqc_x509.js#compositeKemPublic':
+    ['xml-encryption', { createPublicKey: 1 }],
+  'common/crypto_impl/pqc_x509.js#compositeKemTradPrivateKey':
+    ['xml-encryption', { createECDH: 1, createPrivateKey: 2 }],
+  'common/crypto_impl/pqc_x509.js#compositeKemTradPublicKey':
+    ['xml-encryption', { createPublicKey: 2 }],
+  'common/crypto_impl/pqc_x509.js#generateCompositeKemKeyPair':
+    ['xml-encryption', { generateKeyPairSync: 2 }],
   'common/crypto_impl/pqc_x509.js#generateCompositeKeyPair':
     ['certificates', { 'subtle.exportKey': 2, 'subtle.generateKey': 1 }],
   'common/crypto_impl/pqc_x509.js#generateTradKey':

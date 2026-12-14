@@ -4983,6 +4983,191 @@ function xmlViewOf(keys, member) {
 // signature under the wrong key is refused by every verifier, a signature
 // under the default algorithm by none.
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// A REALM'S COMPOSITE XML SIGNING KEYS (#2696): ML-DSA-65-ES384 and
+// ML-DSA-87-ES384, what an XML surface signs with where its
+// `<surface>.signatureAlgorithm` names one and its `xmlComposites` lists it.
+//
+// **DERIVED, NOT MADE**, as the VC API's hybrid keys are (#2635,
+// `vcApiCompositeKeyFor()`, whose argument holds here word for word): HKDF-
+// SHA-384 over the realm's XML signing key, with an `info` naming the
+// algorithm and this purpose, made a key pair by `pq_jose.js`'s
+// generateFromSeed(). So it is sealed, stored and agreed where its input is,
+// the SAME in every worker and every node without a lock, claim or
+// compare-and-set, and replaced when that key rotates (the cache below is
+// keyed on the very view a rotation replaces, and the kid changes, so the
+// certificate is asked for again). A key held in an HSM cannot be read to
+// derive from, and such a realm has no composite XML key: its surfaces sign
+// with `saml.signatureAlgorithm` and say so once.
+//
+// **ITS CERTIFICATE IS MADE WHEN FIRST ASKED**, by `pki.js`'s
+// `certifyXmlComposite()`, and until it exists the surface signs with the
+// realm-wide algorithm: a signature whose KeyInfo carried no certificate
+// could be checked by nobody. Each process certifies a key at most once at a
+// time; two processes certifying at once make two certificates over one key,
+// both valid, the later one held.
+// ---------------------------------------------------------------------------
+// The XML key view a derivation read -> alg -> the derived key.
+const xmlCompositeCache = new WeakMap();
+// `realm|alg|kid` -> the certification in flight, so that one process asks
+// once at a time.
+const xmlCompositeCertifying = new Map();
+// What a surface said it could not sign with, once per process.
+const xmlCompositeSaid = new Set();
+
+/**
+ * Returns a key set's derived composite XML signing key (#2696).
+ *
+ * @param keys - the realm's key set
+ * @param alg - `ML-DSA-65-ES384` or `ML-DSA-87-ES384`
+ * @returns `{ alg, privateKey, publicJwk }`, or null where the realm's XML
+ *   key cannot be read to derive from (an HSM key)
+ */
+function xmlCompositeKeyFor(keys, alg) {
+  log.debug("Entering xmlCompositeKeyFor(). " + alg);
+  const base = xmlKeyFor(keys);
+  let byAlg = xmlCompositeCache.get(base);
+  if (!byAlg) {
+    byAlg = new Map();
+    xmlCompositeCache.set(base, byAlg);
+  }
+  let out = byAlg.get(alg) || null;
+  if (!out) {
+    let secret;
+    try {
+      secret = Buffer.from(String(base.privateKey.export({ format: 'jwk' }).d),
+                           'base64url');
+    } catch (e) {
+      log.debug("Caught in xmlCompositeKeyFor(): " + ((e && e.message) || e));
+      log.debug("Leaving xmlCompositeKeyFor(). The XML key is not readable.");
+      return null;
+    }
+    const material = stsCrypto.hkdf('sha384', secret, Buffer.alloc(0),
+      'iya-sts xml composite key v1 ' + alg, 96);
+    secret.fill(0);
+    const pair = pqJose.generateFromSeed(alg, material);
+    material.fill(0);
+    const publicJwk = pqJose.akpPublicJwk(alg, pair.pub);
+    publicJwk.kid = 'sts-xml-' + alg.toLowerCase() + '-' +
+      stsCrypto.jwkThumbprint(publicJwk, { truncate: 16 });
+    out = { alg: alg, privateKey: pair.priv, publicJwk: publicJwk };
+    byAlg.set(alg, out);
+  }
+  log.debug("Leaving xmlCompositeKeyFor().");
+  return out;
+}
+
+/**
+ * Certifies a key set's composite XML signing key, once at a time per
+ * process (#2696).
+ *
+ * @param keys - the realm's key set; the ambient realm's when absent
+ * @param alg - `ML-DSA-65-ES384` or `ML-DSA-87-ES384`
+ * @returns a promise of `pki.js`'s answer, or a refusal where no key can be
+ *   derived
+ */
+function certifyXmlCompositeKey(keys, alg) {
+  log.debug("Entering certifyXmlCompositeKey(). " + alg);
+  const keySet = keys || stsKeysFor();
+  const derived = xmlCompositeKeyFor(keySet, alg);
+  if (!derived) {
+    log.debug("Leaving certifyXmlCompositeKey(). No key.");
+    return Promise.resolve(errorCodes.mark({ ok: false,
+      errors: ['The realm\'s XML signing key cannot be read to derive a ' +
+               alg + ' key from.'] }, 'STS-PKI-0330'));
+  }
+  const handle = keySet.realm + '|' + alg + '|' + derived.publicJwk.kid;
+  let pending = xmlCompositeCertifying.get(handle);
+  if (!pending) {
+    pending = require('./pki').certifyXmlComposite(keySet.realm, alg,
+                                                    derived.publicJwk)
+      .then(function (done) {
+        xmlCompositeCertifying.delete(handle);
+        return done;
+      }, function (e) {
+        log.debug("Caught in certifyXmlCompositeKey(): " +
+                  ((e && e.message) || e));
+        xmlCompositeCertifying.delete(handle);
+        log.error(errorCodes.tag('STS-PKI-0330') + 'helpers: the ' + alg +
+                  ' XML signing key could not be certified: ' +
+                  ((e && e.message) || e));
+        return { ok: false, errors: [String((e && e.message) || e)] };
+      });
+    xmlCompositeCertifying.set(handle, pending);
+  }
+  log.debug("Leaving certifyXmlCompositeKey().");
+  return pending;
+}
+
+/**
+ * The signer view of a composite XML key, or null — and the reason said once
+ * — where the surface may not sign with it, it cannot be derived, or it is
+ * not certified yet (when it asks for the certificate).
+ *
+ * @param keys - the realm's key set
+ * @param surface - the ambient XML surface
+ * @param alg - the composite's JOSE name
+ * @returns the view, or null
+ */
+function xmlCompositeView(keys, surface, alg) {
+  log.debug("Entering xmlCompositeView(). " + surface + " " + alg);
+  const say = function (reason) {
+    const said = keys.realm + '|' + surface + '|' + alg + '|' + reason;
+    if (!xmlCompositeSaid.has(said)) {
+      xmlCompositeSaid.add(said);
+      log.warn(errorCodes.tag('STS-CORE-0190') + 'helpers: ' + surface +
+               '.signatureAlgorithm is ' + alg + ' in the "' + keys.realm +
+               '" realm, and ' + reason + '; ' + surface + ' signs with ' +
+               'saml.signatureAlgorithm instead.');
+    }
+  };
+  const refused = signaturePolicy.xmlCompositeCause(alg);
+  if (refused) {
+    say(surface + '.xmlComposites does not list it');
+    log.debug("Leaving xmlCompositeView(). Not enabled here.");
+    return null;
+  }
+  const derived = xmlCompositeKeyFor(keys, alg);
+  if (!derived) {
+    say('its XML signing key cannot be read to derive one from');
+    log.debug("Leaving xmlCompositeView(). No key.");
+    return null;
+  }
+  let held = null;
+  try {
+    held = require('./pki').publishedCertificateFor(keys.realm, 'xml',
+      'xml/' + alg, derived.publicJwk.kid);
+  } catch (e) {
+    log.debug("Caught in xmlCompositeView(): " + ((e && e.message) || e));
+    held = null;
+  }
+  if (!held) {
+    certifyXmlCompositeKey(keys, alg);
+    say('its certificate is being made');
+    log.debug("Leaving xmlCompositeView(). Not certified yet.");
+    return null;
+  }
+  const view = {
+    kid: derived.publicJwk.kid, group: 'xml', alg: alg, kind: 'pq',
+    composite: true,
+    certPem: held.certificatePem,
+    certB64: stsCrypto.stripPem(held.certificatePem),
+    certChainPem: held.chainPem.slice(),
+    selfSignedCertPem: held.certificatePem,
+    selfSignedCertB64: stsCrypto.stripPem(held.certificatePem)
+  };
+  Object.defineProperty(view, 'privateKey', {
+    enumerable: false, configurable: true,
+    get: function () {
+      log.debug("Entering get().");
+      log.debug("Leaving get().");
+      return derived.privateKey;
+    }
+  });
+  log.debug("Leaving xmlCompositeView(). kid=" + view.kid);
+  return view;
+}
+
 const xmlFallbackSaid = new Set();
 
 /**
@@ -5008,7 +5193,24 @@ function xmlAlgorithmWithinList(asked) {
 function xmlSignatureChoice() {
   log.debug("Entering xmlSignatureChoice().");
   const keys = stsKeysFor();
+  // THE SURFACE'S OWN ALGORITHM FIRST (#2696): `<surface>.signatureAlgorithm`
+  // on the ambient XML surface, empty meaning `saml.signatureAlgorithm`. A
+  // composite is signed with only where the surface lists it and its key is
+  // certified; otherwise the realm-wide algorithm signs, said once.
+  const surface = signaturePolicy.xmlSurface();
+  const own = surface
+    ? String(mode.valueInForce(surface + '.signatureAlgorithm') || '') : '';
+  const ownRow = own ? signaturePolicy.xmlRowNamed(own) : null;
+  if (ownRow && ownRow.pqc === 'composite') {
+    const compositeView = xmlCompositeView(keys, surface, ownRow.id);
+    if (compositeView) {
+      log.debug("Leaving xmlSignatureChoice(). " + own + " on " + surface +
+                ".");
+      return { name: own, view: compositeView };
+    }
+  }
   const asked = xmlAlgorithmWithinList(String(
+    (own && !(ownRow && ownRow.pqc === 'composite') ? own : '') ||
     mode.valueInForce('saml.signatureAlgorithm') || 'rsa-sha256'));
   const rsaView = function () {
     log.debug("Entering rsaView().");
@@ -5395,6 +5597,20 @@ function ownXmlSigningCertificates(keySet) {
       seen.add(one.kid);
       extra.push({ kid: one.kid, certPem: held.certificatePem,
                    role: one.role, chainPem: held.chainPem.slice() });
+    }
+  });
+  // THE COMPOSITE XML KEYS (#2696) the ambient XML surface enables and the
+  // realm has certified: what this service signed with them is its own too.
+  signaturePolicy.xmlComposites().filter(function (name) {
+    return /^ML-DSA-/.test(name);
+  }).forEach(function (alg) {
+    const derived = xmlCompositeKeyFor(keys, alg);
+    const held = derived ? pki.publishedCertificateFor(keys.realm, 'xml',
+      'xml/' + alg, derived.publicJwk.kid) : null;
+    if (held && !seen.has(derived.publicJwk.kid)) {
+      seen.add(derived.publicJwk.kid);
+      extra.push({ kid: derived.publicJwk.kid, certPem: held.certificatePem,
+                   role: 'composite', chainPem: held.chainPem.slice() });
     }
   });
   const choice = xmlSignatureChoice();
@@ -11012,6 +11228,8 @@ module.exports = {
   credentialPublishedJwks: credentialPublishedJwks,
   credentialVerificationKeys: credentialVerificationKeys,
   xmlSignatureChoice: xmlSignatureChoice,
+  xmlCompositeKeyFor: xmlCompositeKeyFor,
+  certifyXmlCompositeKey: certifyXmlCompositeKey,
   ownXmlSigningCertificates: ownXmlSigningCertificates,
   ownXmlEncryptionCertificates: ownXmlEncryptionCertificates,
   // For tests/signer_groups.js (#68): a token's header, and the public JWK

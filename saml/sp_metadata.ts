@@ -723,13 +723,18 @@ class SpMetadata {
     try {
       // RSA, or ML-KEM (#2601), which `crypto.encryptElement()`
       // encapsulates to: an ML-KEM certificate is an encryption certificate
-      // and nothing else, so one in a signing slot is not a case.
-      const key = stsCrypto.parseCertificate(pem).publicKey;
+      // and nothing else, so one in a signing slot is not a case. A composite
+      // ML-KEM (#2696) too, read by crypto.js where node cannot; whether the
+      // surface encrypting uses it is asked when it does.
+      const key = stsCrypto.recipientPublicKey(pem);
       const type = String((key && key.asymmetricKeyType) || '');
-      if (type !== 'rsa' && !/^ml-kem-(512|768|1024)$/.test(type)) {
+      if (type !== 'rsa' &&
+          !/^ml-kem-(512|768|1024|768-x25519|768-p256|1024-p384)$/
+            .test(type)) {
         log.debug("Leaving SpMetadata.certificateProblem().");
-        return 'its public key is not an RSA or ML-KEM key, and XML ' +
-               'Encryption here wraps to RSA or encapsulates to ML-KEM';
+        return 'its public key is not an RSA, ML-KEM or composite ML-KEM ' +
+               'key, and XML Encryption here wraps to RSA or encapsulates ' +
+               'to ML-KEM';
       }
       log.debug("Leaving SpMetadata.certificateProblem().");
       return '';

@@ -171,6 +171,7 @@ import ClosedSets = require('../common/closed_sets');
 import stsCrypto = require('../common/crypto');
 import app = require('../common/app');
 import helpers = require('../common/helpers');
+import signaturePolicy = require('../common/signature_policy');
 import InstanceSlot = require('../common/instance_slot');
 // The input validator. A LEAF (rule 3): it registers no route and closes no
 // cycle.
@@ -728,6 +729,13 @@ class Saml2Sso {
     const resolveArtifact = this.resolveArtifact.bind(this);
     const singleLogout = this.singleLogout.bind(this);
     log.debug("Entering Saml2Sso.registerRoutes().");
+    // EVERY /saml2 ROUTE IS THE SAML 2.0 XML SURFACE (#2696): what it signs,
+    // verifies, encrypts and decrypts follows saml2.*.
+    // A test's stand-in registrar may have no `use`.
+    if (typeof (app as any).use === 'function') {
+      (app as any).use([BASE_PATH],
+        signaturePolicy.xmlSurfaceMiddleware('saml2'));
+    }
     // **THIS IS THE FIFTH SCRIPTED PAGE IN THIS SERVICE AND THE ARGUMENT IS
     // MADE AGAIN RATHER THAN BY ANALOGY**, which is what the root CLAUDE.md
     // asks for. `app.js` sets `script-src 'none'` on every response, and the

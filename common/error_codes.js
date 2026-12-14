@@ -1501,6 +1501,15 @@ const CODES = [
       'cloud metadata address other than the agent\'s own 169.254.170.2 ' +
       '(#2481). The reader behaves as if the endpoint did not answer.',
     spec: 'none — handled as an endpoint that did not answer' },
+  { code: 'STS-CORE-0190',
+    summary: 'An XML surface\'s <surface>.signatureAlgorithm names a ' +
+      'composite (ML-DSA-65-ES384 or ML-DSA-87-ES384) and it could not sign ' +
+      'with it: the surface\'s xmlComposites does not list it, the realm\'s ' +
+      'XML signing key cannot be read to derive the composite from (a key ' +
+      'in an HSM), or its certificate is still being made. The surface ' +
+      'signs with saml.signatureAlgorithm instead; logged once per realm, ' +
+      'surface and reason (#2696).',
+    spec: 'none — the document is signed with the realm-wide algorithm' },
   { code: 'STS-WORKER-0001',
     summary: 'The IPC channel to a post-quantum worker process failed, so a ' +
       'job sent to it may not arrive or its answer may not come back.' +
@@ -4754,6 +4763,17 @@ const CODES = [
       'is STS-KEYS-0272.',
     spec: 'RFC 9964 section 3; the verification fails as an invalid ' +
       'token would' },
+  { code: 'STS-KEYS-0296',
+    summary: 'A composite XML algorithm (ML-DSA-65-ES384 or ML-DSA-87-ES384 ' +
+      'to sign or verify, ml-kem-768-x25519, ml-kem-768-p256 or ' +
+      'ml-kem-1024-p384 to encrypt or decrypt) was asked for on an XML ' +
+      'surface whose <surface>.xmlComposites does not list it, or outside ' +
+      'every XML surface (WS-Trust, SAML 2.0, SAML 1.1, WS-Federation). ' +
+      'Composites are enabled per surface, never by one setting for all ' +
+      'XML, under provisional identifiers (#2696). Refused before any key ' +
+      'is used.',
+    spec: 'a signature refused as untrusted; an encryption not made; a ' +
+      'decryption failing as the surface fails one' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -6509,6 +6529,14 @@ const CODES = [
       'and saml.xmlSignatureMinRsaBits as well for a message-signing ' +
       'certificate, whose WS-Security signature is XML (#2595).',
     spec: 'HTTP 400 with an errors array' },
+  { code: 'STS-PKI-0330',
+    summary: 'A realm\'s composite XML signing key (ML-DSA-65-ES384 or ' +
+      'ML-DSA-87-ES384, derived from its XML signing key) could not be ' +
+      'certified under its XML Issuing CA: the algorithm is not one an XML ' +
+      'surface signs with, the key could not be encoded, the realm\'s XML ' +
+      'key cannot be read, or the issue failed. The surfaces that chose it ' +
+      'sign with saml.signatureAlgorithm until it is (#2696).',
+    spec: 'none — the document is signed with the realm-wide algorithm' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -31202,8 +31230,9 @@ const CODES = [
     summary: 'A WS-Trust decryption key pair could not be issued to an ' +
       'application from the realm\'s certificate authority: the realm has ' +
       'none yet, the key type is not rsa-3072, ec-p256, ec-p384 (#2660), ' +
-      'ml-kem-512, ml-kem-768 or ml-kem-1024 (#2601), or the issue failed. ' +
-      'Nothing was written (#1668).',
+      'ml-kem-512, ml-kem-768 or ml-kem-1024 (#2601), or a composite ' +
+      'ML-KEM, ml-kem-768-x25519, ml-kem-768-p256 or ml-kem-1024-p384 ' +
+      '(#2696), or the issue failed. Nothing was written (#1668).',
     spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
   { code: 'STS-ADMIN-0946',

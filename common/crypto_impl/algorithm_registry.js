@@ -189,6 +189,60 @@ const PROVISIONAL_COSE = Object.freeze({
   'ML-DSA-44-Ed25519': -58
 });
 
+// THE COMPOSITES' XML IDENTIFIERS ARE PROVISIONAL TOO (#2696, rcbj's decision
+// of 2026-12-12), and this is the ONE place they are written. No W3C note and
+// no Internet-Draft names an XML Signature or XML Encryption identifier for a
+// composite ML-DSA signature or a composite ML-KEM yet, so these are THIS
+// SERVICE'S OWN, in draft-eastlake-rfc9231bis-xmlsec-uris' namespace and
+// spelled after its `#ml-dsa-*` and `#ml-kem-*` ones. The debugger uses the
+// same names. **When a standard names them, change the URI here and nothing
+// else** — the signature table `crypto.js` registers into `xmldsig.js`, the KEM
+// table, the per-surface settings' notes and the documentation all read it
+// from here — and add a legacy mode that still reads the old one, as #2630
+// asks for its COSE numbers. Every label that shows one says "provisional".
+//
+//   ML-DSA-65-ES384, ML-DSA-87-ES384   RFC 10073's id-MLDSA65-ECDSA-P384-SHA512
+//                                      and id-MLDSA87-ECDSA-P384-SHA512: the
+//                                      ML-DSA signature then a DER
+//                                      Ecdsa-Sig-Value, over the canonical
+//                                      SignedInfo, what `pq_jose.js` signs
+//   ml-kem-768-x25519, ml-kem-768-p256, draft-ietf-lamps-pq-composite-kem-24's
+//   ml-kem-1024-p384                   MLKEM768-X25519, MLKEM768-ECDH-P256 and
+//                                      MLKEM1024-ECDH-P384 (`pqc_x509.js`;
+//                                      not `pqc.js`'s draft -08 ones, which
+//                                      JWE keeps), used where a pure
+//                                      `#ml-kem-*` is: an EncryptedKey's
+//                                      EncryptionMethod with an HKDF
+//                                      KeyDerivationMethod, AES-256-GCM
+//
+// The two signatures are the pair #2630 and the VC API carry (category 3 and
+// 5, both over P-384, CNSA's curve). The other RFC 10073 composites are left
+// out on purpose: each would be one more identifier nobody else reads, and a
+// realm's composite XML key is derived per algorithm, so every one added is a
+// key and a certificate per realm for a signature no partner verifies yet.
+const COMPOSITE_XML_NS = 'http://www.w3.org/2026/08/xmldsig-more#';
+const COMPOSITE_XML_REVISION = Object.freeze({
+  signatures: 'RFC 10073; draft-ietf-jose-pq-composite-sigs-07',
+  kems: 'draft-ietf-lamps-pq-composite-kem-24'
+});
+const PROVISIONAL_XML = Object.freeze({
+  'ML-DSA-65-ES384': COMPOSITE_XML_NS + 'ml-dsa-65-es384',
+  'ML-DSA-87-ES384': COMPOSITE_XML_NS + 'ml-dsa-87-es384',
+  'ml-kem-768-x25519': COMPOSITE_XML_NS + 'ml-kem-768-x25519',
+  'ml-kem-768-p256': COMPOSITE_XML_NS + 'ml-kem-768-p256',
+  'ml-kem-1024-p384': COMPOSITE_XML_NS + 'ml-kem-1024-p384'
+});
+// The composite KEMs, by the key id a certificate carries: the parameter
+// sets `pqc.js` implements, and the XML Encryption method of each.
+const COMPOSITE_XML_KEMS = Object.freeze({
+  'ml-kem-768-x25519': { pqc: 'MLKEM768-X25519', mlkem: 'ML-KEM-768',
+                         trad: 'X25519' },
+  'ml-kem-768-p256': { pqc: 'MLKEM768-ECDH-P256', mlkem: 'ML-KEM-768',
+                       trad: 'P-256' },
+  'ml-kem-1024-p384': { pqc: 'MLKEM1024-ECDH-P384', mlkem: 'ML-KEM-1024',
+                        trad: 'P-384' }
+});
+
 // The rows, in preference order. Generated once from the tables they replaced
 // and edited here since.
 const ROWS = [
@@ -524,6 +578,7 @@ const ROWS = [
     keyKind: 'akp', pqc: 'composite',
     jose: 'ML-DSA-87-ES384',
     cose: PROVISIONAL_COSE['ML-DSA-87-ES384'],
+    xml: PROVISIONAL_XML['ML-DSA-87-ES384'],
     pki: 'mldsa87-ecdsa-p384-sha512',
     oid: '1.3.6.1.5.5.7.6.49',
     // RFC 10082 section 2: the CMS signatureAlgorithm is RFC 10073's
@@ -546,7 +601,20 @@ const ROWS = [
         ownSigner: true
       },
       cose: { name: 'ML-DSA-87-ES384', family: 'pq', hash: null, kty: 'AKP',
-              composite: true, provisional: COMPOSITE_COSE_REVISION }
+              composite: true, provisional: COMPOSITE_COSE_REVISION },
+      // #2696: verified with the key `crypto.js` reads from an RFC 10073
+      // certificate, which node's OpenSSL cannot; enabled per XML surface.
+      xml: {
+        family: 'composite',
+        hash: null,
+        keyTypes: ['ml-dsa-composite'],
+        composite: 'ML-DSA-87-ES384',
+        provisional: COMPOSITE_XML_REVISION.signatures,
+        label: 'ML-DSA-87 + ECDSA P-384 (RFC 10073 composite, category ' +
+          '5 — provisional identifier)',
+        weak: false,
+        sha1: false
+      }
     } },
   // JOSE's name since draft -07 (#2545); X.509's id-MLDSA65-ECDSA-P384-
   // SHA512, one row because the two sign under the same Label.
@@ -554,6 +622,7 @@ const ROWS = [
     keyKind: 'akp', pqc: 'composite',
     jose: 'ML-DSA-65-ES384',
     cose: PROVISIONAL_COSE['ML-DSA-65-ES384'],
+    xml: PROVISIONAL_XML['ML-DSA-65-ES384'],
     pki: 'mldsa65-ecdsa-p384-sha512',
     oid: '1.3.6.1.5.5.7.6.46',
     // RFC 10082 section 2: the CMS signatureAlgorithm is RFC 10073's
@@ -576,7 +645,20 @@ const ROWS = [
         ownSigner: true
       },
       cose: { name: 'ML-DSA-65-ES384', family: 'pq', hash: null, kty: 'AKP',
-              composite: true, provisional: COMPOSITE_COSE_REVISION }
+              composite: true, provisional: COMPOSITE_COSE_REVISION },
+      // #2696: verified with the key `crypto.js` reads from an RFC 10073
+      // certificate, which node's OpenSSL cannot; enabled per XML surface.
+      xml: {
+        family: 'composite',
+        hash: null,
+        keyTypes: ['ml-dsa-composite'],
+        composite: 'ML-DSA-65-ES384',
+        provisional: COMPOSITE_XML_REVISION.signatures,
+        label: 'ML-DSA-65 + ECDSA P-384 (RFC 10073 composite, category ' +
+          '3 — provisional identifier)',
+        weak: false,
+        sha1: false
+      }
     } },
   { id: 'ML-DSA-65-Ed25519', family: 'pq', kind: 'composite', hash: null,
     keyKind: 'akp', pqc: 'composite',
@@ -1651,7 +1733,10 @@ const RECORDED = {
         'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-192s',
         'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-192f',
         'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-256s',
-        'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-256f'],
+        'http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-256f',
+        // #2696, last so that nothing recorded before moves.
+        PROVISIONAL_XML['ML-DSA-87-ES384'],
+        PROVISIONAL_XML['ML-DSA-65-ES384']],
   x509: ['sha256-rsa', 'sha384-rsa', 'sha512-rsa', 'sha256-rsapss',
          'sha384-rsapss', 'sha512-rsapss', 'sha1-rsa', 'sha256-ecdsa',
          'sha384-ecdsa', 'sha512-ecdsa', 'sha1-ecdsa', 'ed25519', 'ml-dsa-44',
@@ -1800,7 +1885,9 @@ const XML_DIGESTS_REFUSED = {
 
 const CLASSICAL_KEY_ALGORITHMS = ['rsa-2048', 'rsa-3072', 'rsa-4096', 'ec-p256',
                                   'ec-p384', 'ec-p521', 'ed25519'];
-const KEM_KEY_ALGORITHMS = ['ml-kem-512', 'ml-kem-768', 'ml-kem-1024'];
+const KEM_KEY_ALGORITHMS = ['ml-kem-512', 'ml-kem-768', 'ml-kem-1024']
+  // The composite ML-KEM keys an XML Encryption recipient may hold (#2696).
+  .concat(Object.keys(COMPOSITE_XML_KEMS));
 
 // ---------------------------------------------------------------------------
 // THE ROWS MADE UNIFORM, AND THE INDEX. Run once, at load.
@@ -2039,6 +2126,26 @@ function provisionalCoseIds() {
   return out;
 }
 
+/**
+ * The XML Signature and XML Encryption identifiers that are this service's
+ * own until a standard names them (#2696), by name, with the revisions the
+ * algorithms come from and the composite KEMs' parameter sets.
+ *
+ * @returns `{ revision, ids, kems }`: name to URI, and each KEM id's
+ *   `{ pqc, mlkem, trad }`
+ */
+function provisionalXmlIds() {
+  log.debug("Entering provisionalXmlIds().");
+  const kems = {};
+  Object.keys(COMPOSITE_XML_KEMS).forEach(function (id) {
+    kems[id] = Object.assign({}, COMPOSITE_XML_KEMS[id]);
+  });
+  const out = { revision: Object.assign({}, COMPOSITE_XML_REVISION),
+                ids: Object.assign({}, PROVISIONAL_XML), kems: kems };
+  log.debug("Leaving provisionalXmlIds().");
+  return out;
+}
+
 // THE HYBRIDS THIS SERVICE CARRIES BEYOND JOSE AND X.509 (#2632). Every
 // composite row signs JWS and X.509 already; these two are the ones rcbj chose
 // on 2026-12-11 to carry to every other surface a post-quantum signature
@@ -2263,6 +2370,7 @@ module.exports = {
   coseNames: coseNames,
   insecureCoseIds: insecureCoseIds,
   provisionalCoseIds: provisionalCoseIds,
+  provisionalXmlIds: provisionalXmlIds,
   hybridNames: hybridNames,
   compositeJoseNames: compositeJoseNames,
   coseIds: coseIds,

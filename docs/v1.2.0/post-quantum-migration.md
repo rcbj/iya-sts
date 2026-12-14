@@ -60,6 +60,7 @@ so the result is secure while either half holds:
 | X.509 certificate authorities | A second, ML-DSA key and signature in each certificate (ITU-T X.509 clause 9.8) | Off (`pki.alternativeKeyAlgorithm` `none`) |
 | A realm's signing keys | Each classical key certified together with an ML-DSA key (`keys.signerModel` `hybrid-groups`) | Off (`per-algorithm`) |
 | OpenPGP | RFC 9980 composites: ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ML-KEM-768+X25519, ML-KEM-1024+X448 | All allowed (`openpgp.algorithms`) |
+| XML signatures and XML Encryption (WS-Trust, SAML 2.0, SAML 1.1, WS-Federation) | ML-DSA-65-ES384 and ML-DSA-87-ES384 (RFC 10073); MLKEM768-X25519, MLKEM768-ECDH-P256 and MLKEM1024-ECDH-P384 (draft-ietf-lamps-pq-composite-kem-24), under **provisional** XML identifiers (#2696) | Off, enabled per surface (`<surface>.xmlComposites`, `<surface>.signatureAlgorithm`) |
 
 Pure post-quantum algorithms (ML-DSA, SLH-DSA, ML-KEM) are offered beside the
 hybrids, not instead of them.
@@ -200,10 +201,22 @@ accepts. `keys.pqcOnly` also narrows XML, and needs `hybrid-groups` for a
 post-quantum XML key to exist. See
 [Signer groups](pki.md#signer-groups-a-key-pair-per-use-in-a-chosen-set-of-algorithms).
 
+**Composites, per surface (#2696).** Each XML surface (WS-Trust, SAML 2.0,
+SAML 1.1, WS-Federation) has its own `<surface>.signatureAlgorithm`. When it
+is empty, which is the default, the surface uses `saml.signatureAlgorithm`.
+A surface may also choose `ml-dsa-65-es384` or `ml-dsa-87-es384`, the RFC
+10073 composites of ML-DSA and ECDSA P-384. It signs with one only when
+`<surface>.xmlComposites` lists that composite too. The same list enables the
+composite ML-KEMs for XML Encryption on that surface. These composites are
+off by default, and are never enabled by one setting for all XML. **Their
+XML identifiers are provisional and will change**, because no standard names
+them yet ([WS-Trust → Composite algorithms](ws-trust.md#composite-hybrid-algorithms)).
+
 **What the ecosystem limits.**
 
 * The ML-DSA and SLH-DSA XML identifiers are drafts, and few service
-  providers verify them.
+  providers verify them. The composite identifiers are this service's own,
+  and only this service and the debugger verify them.
 * **Post-quantum XML Encryption rests on an individual Internet-Draft.** XML
   Encryption 1.1 defines no KEM. Since #2601 this service encapsulates to
   ML-KEM-512, -768 or -1024 whenever the recipient's certificate holds an
@@ -227,7 +240,13 @@ post-quantum XML key to exist. See
    security library a service provider uses (xmlsec1, Apache Santuario) that
    implements it. **Then** the published identifiers are added beside the
    draft ones.
-4. *Future*: the ML-DSA and SLH-DSA XML signature identifiers made final.
+4. *Done, provisionally*: composite ML-DSA signatures and composite ML-KEM
+   encryption on every XML surface, each enabled per surface (#2696).
+   *Future*: the provisional identifiers replaced. **Trigger**: a published
+   XML identifier for an RFC 10073 composite or a composite ML-KEM. **Then**
+   the published identifier is used, and the provisional one is kept as a
+   legacy mode.
+5. *Future*: the ML-DSA and SLH-DSA XML signature identifiers made final.
    **Trigger**: a W3C or IETF document publishing the xmldsig-more
    identifiers this service uses today. **Then** the published identifiers
    are added and the draft ones stay accepted.

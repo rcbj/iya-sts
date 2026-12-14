@@ -77,6 +77,11 @@
 //      encrypted in either order, the answer in either order or with its
 //      signature encrypted too, with the presets and with custom
 //      expressions in all four maps at once.
+//   G. A COMPOSITE SIGNER AND A COMPOSITE ML-KEM RECIPIENT (#2696): the
+//      answer signed with ML-DSA-87-ES384 and encrypted to an
+//      MLKEM1024-P384 certificate, enabled for WS-Trust alone, opened and
+//      verified by this service (WSS4J knows neither provisional
+//      identifier); refused when the surface does not list the KEM.
 //
 // IN A CHILD PROCESS, for `wstrust_message_integrity.js`'s reason: it loads
 // the stack and builds a certificate authority, both process state `run.js`
@@ -1353,6 +1358,116 @@ async function childBody() {
           'is altered', JSON.stringify(tamper.map(function (one) {
             return one.ok ? 'ok' : one.message;
           })));
+  configure({});
+
+  // -------------------------------------------------------------------------
+  // G. A COMPOSITE SIGNER AND A COMPOSITE ML-KEM RECIPIENT (#2696): the
+  // answer signed with ML-DSA-87-ES384 (RFC 10073) by the realm's derived
+  // composite key and encrypted to the application's MLKEM1024-ECDH-P384
+  // certificate, both under provisional XML identifiers and both enabled
+  // for WS-Trust alone (wstrust.xmlComposites). WSS4J knows neither
+  // identifier, so the answer is opened and verified by this service's own
+  // verifier, and the request stays WSS4J's RSA one. A surface that does
+  // not list the composite KEM refuses to encrypt (STS-WSTRUST-0077).
+  // -------------------------------------------------------------------------
+  const signaturePolicy = require(ROOT + '/common/signature_policy');
+  const stsCrypto = require(ROOT + '/common/crypto');
+  const MORE = 'http://www.w3.org/2026/08/xmldsig-more#';
+  const XENC = 'http://www.w3.org/2001/04/xmlenc#';
+  await helpers.certifyXmlCompositeKey(undefined, 'ML-DSA-87-ES384');
+  const kemPair = await pki.issueEncryptionKeyPair(undefined, {
+    identifier: 'wpm-composite', encryptionHolder: 'application',
+    keyAlg: 'ml-kem-1024-p384', commonName: 'wpm-composite-encrypt' });
+  t.check(kemPair.ok, 'precondition: a composite ML-KEM recipient',
+          JSON.stringify(kemPair.errors || ''));
+  config.setOverride('pki.paranoid', 'off');
+  config.setOverride('wstrust.signatureAlgorithm', 'ml-dsa-87-es384');
+  config.setOverride('wstrust.xmlComposites',
+                     'ML-DSA-87-ES384,ml-kem-1024-p384');
+  set('wstrustEncryptionCertificate', kemPair.issued.certificatePem);
+  configure({
+    wstrustSignResponseElements: presets('wstrustSignResponseElements',
+                                         true, true),
+    wstrustEncryptResponseElements: presets(
+      'wstrustEncryptResponseElements', true, false) });
+  const compositeBuilt = batch([protectItem(envelope('1.2'), SIGN_BODY,
+                                            null)]);
+  const onWsTrust = function (fn) {
+    log.debug("Entering onWsTrust().");
+    log.debug("Leaving onWsTrust().");
+    return signaturePolicy.withXmlSurface('wstrust', fn);
+  };
+  const compositeAnswer = await onWsTrust(function () {
+    return ask('1.2', String(compositeBuilt[0].xml));
+  });
+  const parse = function (xml) {
+    log.debug("Entering parse().");
+    log.debug("Leaving parse().");
+    return new xmldom.DOMParser().parseFromString(String(xml), 'text/xml');
+  };
+  const openedAnswer = onWsTrust(function () {
+    log.debug("Entering openedAnswer().");
+    const doc = parse(compositeAnswer.body);
+    const data = doc.getElementsByTagNameNS(XENC, 'EncryptedData')[0];
+    const out = stsCrypto.decryptElement(String(compositeAnswer.body),
+                                         kemPair.issued.privateKeyPem);
+    if (!data || !out.ok) {
+      log.debug("Leaving openedAnswer(). Not opened.");
+      return { xml: '', why: JSON.stringify(out) };
+    }
+    const holder = parse('<w xmlns:wst="' + WST + '">' + out.xml + '</w>')
+      .documentElement;
+    const parent = data.parentNode;
+    while (holder.firstChild) {
+      parent.insertBefore(doc.importNode(holder.firstChild, true), data);
+      holder.removeChild(holder.firstChild);
+    }
+    parent.removeChild(data);
+    const keys = doc.getElementsByTagNameNS(XENC, 'EncryptedKey');
+    for (let i = keys.length - 1; i >= 0; i--) {
+      keys[i].parentNode.removeChild(keys[i]);
+    }
+    log.debug("Leaving openedAnswer().");
+    return { xml: new xmldom.XMLSerializer().serializeToString(doc),
+             keyTransport: out.keyTransport };
+  });
+  const compositeCert = pki.publishedCertificateFor(realms.currentId(),
+    'xml', 'xml/ML-DSA-87-ES384', helpers.xmlCompositeKeyFor(
+      helpers.stsKeysFor(), 'ML-DSA-87-ES384').publicJwk.kid);
+  const compositeVerdict = openedAnswer.xml && compositeCert
+    ? onWsTrust(function () {
+      return stsCrypto.verifyWsSecuritySignature(openedAnswer.xml,
+        { certPem: compositeCert.certificatePem });
+    }) : { ok: false };
+  const answerBody = String(compositeAnswer.body || '');
+  t.check(compositeAnswer.status === 200 &&
+          answerBody.indexOf('Algorithm="' + MORE + 'ml-kem-1024-p384"') > 0 &&
+          openedAnswer.keyTransport === 'ml-kem-1024-p384' &&
+          String(openedAnswer.xml).indexOf('Algorithm="' + MORE +
+            'ml-dsa-87-es384"') > 0 &&
+          String(openedAnswer.xml).indexOf(USER) >= 0 &&
+          compositeVerdict.ok,
+          'G1. the answer is signed with ML-DSA-87-ES384 and encrypted to ' +
+          'the application\'s MLKEM1024-P384 certificate; it opens and ' +
+          'its signature verifies',
+          (openedAnswer.why || '') + ' ' + JSON.stringify(compositeVerdict) +
+          ' ' + brief(compositeAnswer));
+  config.setOverride('wstrust.xmlComposites', 'ML-DSA-87-ES384');
+  // A fresh request: a signed request is accepted once.
+  const refusedBuilt = batch([protectItem(envelope('1.2'), SIGN_BODY,
+                                          null)]);
+  const refusedAnswer = await onWsTrust(function () {
+    return ask('1.2', String(refusedBuilt[0].xml));
+  });
+  t.check(refusedAnswer.status === 500 &&
+          refusedAnswer.errorCode === 'STS-WSTRUST-0077',
+          'G2. with ml-kem-1024-p384 not in wstrust.xmlComposites the ' +
+          'answer is not encrypted to it, and not sent (STS-WSTRUST-0077)',
+          brief(refusedAnswer));
+  config.clearOverride('wstrust.xmlComposites');
+  config.clearOverride('wstrust.signatureAlgorithm');
+  config.clearOverride('pki.paranoid');
+  set('wstrustEncryptionCertificate', recipient.certPem);
   configure({});
   log.debug("Leaving childBody().");
   return t.rows;

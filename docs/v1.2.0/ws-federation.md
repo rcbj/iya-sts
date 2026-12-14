@@ -398,9 +398,12 @@ changed on those pages or with `POST /admin-api/config/set`.
 code with the SAML settings: ML-DSA-44, ML-DSA-65, ML-DSA-87 or SLH-DSA when
 `saml.signatureAlgorithm` names one and the realm holds a post-quantum XML
 signing key (`keys.signerModel` `hybrid-groups`), RSA-SHA256 otherwise.
-Federation metadata is signed the same way. There is no composite XML
-Signature identifier. [SAML 2.0](saml2-sso.md#post-quantum-support) has the
-details.
+Federation metadata is signed the same way. WS-Federation may also sign with
+a composite, ML-DSA-65-ES384 or ML-DSA-87-ES384. A composite is off by
+default, and is chosen with `wsfed.signatureAlgorithm` and enabled with
+`wsfed.xmlComposites` (#2696). Its XML identifier is **provisional** and will
+change ([WS-Trust → Composite algorithms](ws-trust.md#composite-hybrid-algorithms)).
+[SAML 2.0](saml2-sso.md#post-quantum-support) has the details.
 
 **Every algorithm, by name:** [XML Signature](supported-algorithms.md#xml-signature) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 

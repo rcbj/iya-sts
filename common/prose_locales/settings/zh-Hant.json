@@ -6395,6 +6395,70 @@
     "en": "1b2eed0780a5fd9c",
     "text": "此服務對 SAML 2.0 或 SAML 1.1 斷言或回應、SAML 中繼資料文件、WS-Federation 中繼資料以及已簽署的聯合 AuthnRequest 所製作之每個封入式 XML 簽章的 SignatureMethod——以及 HTTP Redirect 繫結查詢字串簽章的 SigAlg。摘要隨演算法而定。RSA 值以此領域的 RSA XML 金鑰簽署。其餘的需要 keys.signerModel = hybrid-groups，並以 XML 簽署者群組自己的金鑰簽署：ecdsa-sha256 與 ecdsa-sha384 使用其 P-256 與 P-384 金鑰，ml-dsa-44/65/87 與 slh-dsa-sha2-128s 使用其後量子金鑰，採用 W3C xmldsig-more 草案識別碼——警告：這是草案，目前很少服務提供者會驗證。在沒有該金鑰的領域中（或在其取得憑證之前），領域會改以 rsa-sha256 簽署並說明一次（#68）。`rsa-sha1` 已被破解，提供它的理由與 rsa-1_5 相同：已部署的服務提供者仍要求它，用戶端程式庫有權針對它們進行測試。警告：rsa-sha1 僅限開發模式——在產品模式下，讀取它之處會忽略它（改用 rsa-sha256，記錄一次，STS-CORE-0106），設定它會被拒絕（STS-CORE-0103）。"
   },
+  "wstrust.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML 簽章演算法"
+  },
+  "wstrust.signatureAlgorithm|description": {
+    "en": "746f8f38c353da24",
+    "text": "WS-Trust 產生的每個 XML 簽章的 SignatureMethod。**留空（預設）表示使用 saml.signatureAlgorithm**，它為每個沒有自己演算法的 XML 介面簽章。可取 saml.signatureAlgorithm 接受的任何值（需求相同），另外還有它不接受的兩個值：ml-dsa-65-es384 與 ml-dsa-87-es384，即 RFC 10073 的 ML-DSA + ECDSA P-384 組合演算法（#2696）。警告：它們的 XML 識別碼（http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384、http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384）是暫定的——在某項標準命名之前屬於本服務自有，且將會變更——因此目前只有本服務與除錯器能驗證它們。組合演算法只有在 wstrust.xmlComposites 也列出它時才會簽章，所用金鑰由領域從其 XML 簽章金鑰衍生，並在首次要求時由其 XML 簽發 CA 簽發憑證；在該憑證存在之前，或組合演算法未列出時，該介面使用 saml.signatureAlgorithm 簽章並提示一次（STS-CORE-0190）。"
+  },
+  "wstrust.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "組合 XML 演算法（暫定）"
+  },
+  "wstrust.xmlComposites|description": {
+    "en": "95b9bb70a70fb442",
+    "text": "WS-Trust 使用的組合演算法（#2696），預設不啟用：ML-DSA-65-ES384 與 ML-DSA-87-ES384（RFC 10073）用於簽章與接受簽章；ml-kem-768-x25519、ml-kem-768-p256 與 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用於對持有該金鑰的收件者憑證加密，以及以該金鑰解密。此處僅為 WS-Trust 啟用，其他地方不啟用；未列出某演算法的介面會拒絕它（STS-KEYS-0296）。警告：它們所使用的每個 XML 識別碼都是暫定的——在某項標準命名之前屬於本服務自有，位於 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空間中——且將會變更。傳統演算法與純後量子演算法不受此清單影響。"
+  },
+  "saml2.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML 簽章演算法"
+  },
+  "saml2.signatureAlgorithm|description": {
+    "en": "ef5a77405eab9f25",
+    "text": "SAML 2.0 產生的每個 XML 簽章的 SignatureMethod。**留空（預設）表示使用 saml.signatureAlgorithm**，它為每個沒有自己演算法的 XML 介面簽章。可取 saml.signatureAlgorithm 接受的任何值（需求相同），另外還有它不接受的兩個值：ml-dsa-65-es384 與 ml-dsa-87-es384，即 RFC 10073 的 ML-DSA + ECDSA P-384 組合演算法（#2696）。警告：它們的 XML 識別碼（http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384、http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384）是暫定的——在某項標準命名之前屬於本服務自有，且將會變更——因此目前只有本服務與除錯器能驗證它們。組合演算法只有在 saml2.xmlComposites 也列出它時才會簽章，所用金鑰由領域從其 XML 簽章金鑰衍生，並在首次要求時由其 XML 簽發 CA 簽發憑證；在該憑證存在之前，或組合演算法未列出時，該介面使用 saml.signatureAlgorithm 簽章並提示一次（STS-CORE-0190）。"
+  },
+  "saml2.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "組合 XML 演算法（暫定）"
+  },
+  "saml2.xmlComposites|description": {
+    "en": "629852e2e0430066",
+    "text": "SAML 2.0 使用的組合演算法（#2696），預設不啟用：ML-DSA-65-ES384 與 ML-DSA-87-ES384（RFC 10073）用於簽章與接受簽章；ml-kem-768-x25519、ml-kem-768-p256 與 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用於對持有該金鑰的收件者憑證加密，以及以該金鑰解密。此處僅為 SAML 2.0 啟用，其他地方不啟用；未列出某演算法的介面會拒絕它（STS-KEYS-0296）。警告：它們所使用的每個 XML 識別碼都是暫定的——在某項標準命名之前屬於本服務自有，位於 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空間中——且將會變更。傳統演算法與純後量子演算法不受此清單影響。"
+  },
+  "saml11.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML 簽章演算法"
+  },
+  "saml11.signatureAlgorithm|description": {
+    "en": "9f4044fc58cf0ccc",
+    "text": "SAML 1.1 產生的每個 XML 簽章的 SignatureMethod。**留空（預設）表示使用 saml.signatureAlgorithm**，它為每個沒有自己演算法的 XML 介面簽章。可取 saml.signatureAlgorithm 接受的任何值（需求相同），另外還有它不接受的兩個值：ml-dsa-65-es384 與 ml-dsa-87-es384，即 RFC 10073 的 ML-DSA + ECDSA P-384 組合演算法（#2696）。警告：它們的 XML 識別碼（http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384、http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384）是暫定的——在某項標準命名之前屬於本服務自有，且將會變更——因此目前只有本服務與除錯器能驗證它們。組合演算法只有在 saml11.xmlComposites 也列出它時才會簽章，所用金鑰由領域從其 XML 簽章金鑰衍生，並在首次要求時由其 XML 簽發 CA 簽發憑證；在該憑證存在之前，或組合演算法未列出時，該介面使用 saml.signatureAlgorithm 簽章並提示一次（STS-CORE-0190）。"
+  },
+  "saml11.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "組合 XML 演算法（暫定）"
+  },
+  "saml11.xmlComposites|description": {
+    "en": "adc978ce2f0afa49",
+    "text": "SAML 1.1 使用的組合演算法（#2696），預設不啟用：ML-DSA-65-ES384 與 ML-DSA-87-ES384（RFC 10073）用於簽章與接受簽章；ml-kem-768-x25519、ml-kem-768-p256 與 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用於對持有該金鑰的收件者憑證加密，以及以該金鑰解密。此處僅為 SAML 1.1 啟用，其他地方不啟用；未列出某演算法的介面會拒絕它（STS-KEYS-0296）。警告：它們所使用的每個 XML 識別碼都是暫定的——在某項標準命名之前屬於本服務自有，位於 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空間中——且將會變更。傳統演算法與純後量子演算法不受此清單影響。"
+  },
+  "wsfed.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML 簽章演算法"
+  },
+  "wsfed.signatureAlgorithm|description": {
+    "en": "59cc3e0f1f6b83a0",
+    "text": "WS-Federation 產生的每個 XML 簽章的 SignatureMethod。**留空（預設）表示使用 saml.signatureAlgorithm**，它為每個沒有自己演算法的 XML 介面簽章。可取 saml.signatureAlgorithm 接受的任何值（需求相同），另外還有它不接受的兩個值：ml-dsa-65-es384 與 ml-dsa-87-es384，即 RFC 10073 的 ML-DSA + ECDSA P-384 組合演算法（#2696）。警告：它們的 XML 識別碼（http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384、http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384）是暫定的——在某項標準命名之前屬於本服務自有，且將會變更——因此目前只有本服務與除錯器能驗證它們。組合演算法只有在 wsfed.xmlComposites 也列出它時才會簽章，所用金鑰由領域從其 XML 簽章金鑰衍生，並在首次要求時由其 XML 簽發 CA 簽發憑證；在該憑證存在之前，或組合演算法未列出時，該介面使用 saml.signatureAlgorithm 簽章並提示一次（STS-CORE-0190）。"
+  },
+  "wsfed.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "組合 XML 演算法（暫定）"
+  },
+  "wsfed.xmlComposites|description": {
+    "en": "e46faf31f2723a6f",
+    "text": "WS-Federation 使用的組合演算法（#2696），預設不啟用：ML-DSA-65-ES384 與 ML-DSA-87-ES384（RFC 10073）用於簽章與接受簽章；ml-kem-768-x25519、ml-kem-768-p256 與 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用於對持有該金鑰的收件者憑證加密，以及以該金鑰解密。此處僅為 WS-Federation 啟用，其他地方不啟用；未列出某演算法的介面會拒絕它（STS-KEYS-0296）。警告：它們所使用的每個 XML 識別碼都是暫定的——在某項標準命名之前屬於本服務自有，位於 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空間中——且將會變更。傳統演算法與純後量子演算法不受此清單影響。"
+  },
   "saml.canonicalizationAlgorithm|label": {
     "en": "49b168487cb54ffd",
     "text": "XML 標準化"
