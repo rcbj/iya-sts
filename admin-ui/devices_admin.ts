@@ -62,7 +62,6 @@ import oauth2 = require('../oauth-oidc/oauth2');
 import stsCrypto = require('../common/crypto');
 
 type Req = import('express').Request;
-type Res = import('express').Response;
 type Json = any;
 
 /**
@@ -736,7 +735,7 @@ class DevicesAdmin {
     return view;
   }
 
-  registrationView(req: Req): Json {
+  registrationView(_req: Req): Json {
     const { log, admin, devices } = this.deps;
     log.debug("Entering DevicesAdmin.registrationView().");
     log.debug("Leaving DevicesAdmin.registrationView().");
@@ -923,18 +922,6 @@ class DevicesAdmin {
              complianceSources: devices.COMPLIANCE_SOURCES.slice(0) };
   }
 
-  // Where a console form goes back to: the device it acted on, or the list
-  // once it is gone.
-  private backTo(body: Json, result: Json): string {
-    const { log } = this.deps;
-    log.debug("Entering DevicesAdmin.backTo().");
-    const action = String((body && body.action) || '');
-    const id = result.ok ? String(result.id || '')
-                         : String((body && (body.id || body.device)) || '');
-    log.debug("Leaving DevicesAdmin.backTo().");
-    return id && !(result.ok && action === 'remove')
-      ? LIST + '?device=' + encodeURIComponent(id) : LIST;
-  }
 }
 
 const slot = new InstanceSlot<DevicesAdmin>(

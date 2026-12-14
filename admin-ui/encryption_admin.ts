@@ -86,7 +86,6 @@
 // builds a default instance at load, as loading this module always did.
 // ---------------------------------------------------------------------------
 
-import app = require('../common/app');
 import admin = require('./admin');
 import helpers = require('../common/helpers');
 import config = require('../common/config');
@@ -104,7 +103,6 @@ import serverProse = require('../common/server_prose');
 import HttpStatus = require('../common/http_status');
 
 type Req = any;
-type Res = any;
 type Json = any;
 
 interface EncryptionAdminDeps {
@@ -1170,11 +1168,10 @@ class EncryptionAdmin {
   /**
    * Registers `GET /admin/encryption`.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function; post: Function }): void {
-    const { log, admin } = this.deps;
-    const self = this;
+  registerRoutes(_app: { get: Function; post: Function }): void {
+    const { log } = this.deps;
     log.debug("Entering EncryptionAdmin.registerRoutes().");
     log.debug("Leaving EncryptionAdmin.registerRoutes().");
   }

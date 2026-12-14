@@ -47,11 +47,7 @@ import configDump = require('../admin-core/config_dump');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import mode = require('../common/mode');
-// The page's renderer (#446): a `web_` module, loadable in a browser.
-import ModePage = require('./web_mode');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 /**
@@ -134,33 +130,13 @@ class ModeAdmin {
     return report;
   }
 
-  // ---------------------------------------------------------------------------
-  // THE PAGE IS DRAWN BY `web_mode.ts`, FROM THE VIEW AS A CALLER OF THE API
-  // RECEIVES IT (#446, 2026-10-05).
-  //
-  // This page is the first converted for the static console: its body is
-  // `ModePage.render()`, a function a browser can load, and it was this
-  // class's `html()` moved. Until the console's cutover this process still
-  // draws the page, and it hands the renderer the view passed THROUGH JSON —
-  // so anything the renderer needs that `GET /admin-api/mode` would not carry
-  // fails here, on the server, on the day somebody adds it.
-  // ---------------------------------------------------------------------------
-  private html(json: Json): string {
-    const { log } = this.deps;
-    log.debug("Entering ModeAdmin.html().");
-    const drawn = ModePage.render(JSON.parse(JSON.stringify(json)));
-    log.debug("Leaving ModeAdmin.html().");
-    return drawn;
-  }
-
   /**
    * Registers `GET /admin/mode`.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function }): void {
-    const { log, admin } = this.deps;
-    const self = this;
+  registerRoutes(_app: { get: Function }): void {
+    const { log } = this.deps;
     log.debug("Entering ModeAdmin.registerRoutes().");
     log.debug("Leaving ModeAdmin.registerRoutes().");
   }

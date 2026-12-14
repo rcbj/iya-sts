@@ -87,11 +87,7 @@ import cluster = require('../cluster/cluster');
 // process, so the pid alone no longer tells two of them apart.
 import WorkerChannel = require('../common/worker_channel');
 
-type Req = any;
-type Res = any;
 type Json = any;
-
-const PAGE = '/admin/caches';
 
 // What is NOT registered: three things this page or `docs/v1.2.0/caches.md`
 // could be read as naming that this process does not hold between requests.
@@ -575,11 +571,10 @@ class CachesAdmin {
   /**
    * Registers `GET /admin/caches`, the page and its `?format=json`.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function }): void {
+  registerRoutes(_app: { get: Function }): void {
     const { log } = this.deps;
-    const self = this;
     log.debug("Entering CachesAdmin.registerRoutes().");
     log.debug("Leaving CachesAdmin.registerRoutes().");
   }

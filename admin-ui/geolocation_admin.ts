@@ -54,8 +54,6 @@ import geoMap = require('./geo_map');
 // The page's renderer (#446): a `web_` module, loadable in a browser.
 import GeolocationPage = require('./web_geolocation');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 /**
@@ -366,7 +364,6 @@ class GeolocationAdmin {
    */
   drawing(v: Json): Json {
     const { log, geo } = this.deps;
-    const self = this;
     log.debug("Entering GeolocationAdmin.drawing().");
     const byIso = geo.countries().byIso;
     const max = Math.max(0, ...v.countries.map(function (c: Json): number {
@@ -460,11 +457,10 @@ class GeolocationAdmin {
   /**
    * Registers `GET /admin/geolocation`.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function }): void {
-    const { log, admin, errorCodes } = this.deps;
-    const self = this;
+  registerRoutes(_app: { get: Function }): void {
+    const { log } = this.deps;
     log.debug("Entering GeolocationAdmin.registerRoutes().");
     log.debug("Leaving GeolocationAdmin.registerRoutes().");
   }

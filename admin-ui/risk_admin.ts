@@ -57,7 +57,6 @@ import admin = require('./admin');
 import adminViews = require('../admin-core/admin_views');
 import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
-import lingeringClose = require('../common/lingering_close');
 import realms = require('../common/realms');
 import InstanceSlot = require('../common/instance_slot');
 import riskDatasets = require('../risk/risk_datasets');
@@ -69,7 +68,6 @@ import websecurity = require('../common/websecurity');
 import adminScope = require('./admin_scope');
 
 type Req = any;
-type Res = any;
 type Json = any;
 
 /**
@@ -631,11 +629,10 @@ class RiskAdmin {
   /**
    * Registers both pages, the actions and the upload.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function; post: Function }): void {
-    const { log, admin, errorCodes, parseBody } = this.deps;
-    const self = this;
+  registerRoutes(_app: { get: Function; post: Function }): void {
+    const { log } = this.deps;
     log.debug("Entering RiskAdmin.registerRoutes().");
     log.debug("Leaving RiskAdmin.registerRoutes().");
   }

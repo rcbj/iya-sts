@@ -96,7 +96,6 @@
 // builds a default instance at load, as loading this module always did.
 // ---------------------------------------------------------------------------
 
-import app = require('../common/app');
 import admin = require('./admin');
 import pki = require('../common/pki');
 // The revocation register, the CRLs and the OCSP responders. A LIBRARY
@@ -225,11 +224,6 @@ interface PkiAdminDeps {
 import AdminUiProperties = require('./properties');
 const PKI_MAX_PER_PAGE = AdminUiProperties.PKI_MAX_PER_PAGE;
 const KEY_PAIR_PER_PAGE = PKI_MAX_PER_PAGE;
-const KEY_PAIR_LIST_PARAMS = ['per', 'issuedPage', 'personsPage', 'issuedq',
-                              'personsq'];
-// The longest search a link carries. A term longer than any field it could
-// match is dropped rather than echoed into every link on the page.
-const SEARCH_MAX_LENGTH = AdminUiProperties.SEARCH_MAX_LENGTH;
 
 // ---------------------------------------------------------------------------
 // EACH AUTHORITY'S TWO LISTS IN THE REVOCATION PANE ARE PAGED TOO (#370,
@@ -255,8 +249,6 @@ const SEARCH_MAX_LENGTH = AdminUiProperties.SEARCH_MAX_LENGTH;
 // for the key-pair tables' reason.
 // ---------------------------------------------------------------------------
 const REVOCATION_PER_PAGE = PKI_MAX_PER_PAGE;
-const REVOCATION_LIST_PARAM =
-  /^ca-[a-z0-9_-]{1,120}-(issued|orphans)(Page|q)$/;
 
 // The actions this page's form can post. The refusal sentence names every one
 // of them and the count comes from this list rather than being written out —
@@ -2945,12 +2937,10 @@ class PkiAdmin {
    * Registers `/admin/pki`, its actions, the certificate view and export, and a
    * person's key-pair actions.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function; post: Function }): void {
-    const { log, parseBody, authoring, errorCodes, certificateViews,
-            certificateDialog, admin, esc } = this.deps;
-    const self = this;
+  registerRoutes(_app: { get: Function; post: Function }): void {
+    const { log } = this.deps;
     log.debug("Entering PkiAdmin.registerRoutes().");
 
 
