@@ -970,6 +970,42 @@ function setDriver(theDriver, activeMode) {
 // does not. The value is not the ambient realm's: a realm cannot carry
 // this setting.
 // ---------------------------------------------------------------------------
+// Takes that left an open unit's keys in the journal (#1590 P4a).
+let heldTakes = 0;
+
+// A held key, noted again once its unit hands its answer over (#1590 P4a):
+// back in the journal at a fresh generation, its writer stamp kept, so a
+// drop of the row still refuses its unit; and a flush asked for.
+function renoteHeld(demand) {
+  log.debug("Entering renoteHeld().");
+  const parts = String(demand).split('\u0000');
+  if (parts.length < 3 || stopped) {
+    log.debug("Leaving renoteHeld(). Not a key.");
+    return;
+  }
+  const handle = parts[0];
+  const realmId = parts[1];
+  const key = parts.slice(2).join('\u0000');
+  let byRealm = journal.get(handle);
+  if (!byRealm) {
+    byRealm = new Map();
+    journal.set(handle, byRealm);
+  }
+  let keys = byRealm.get(realmId);
+  if (!keys) {
+    keys = new Set();
+    byRealm.set(realmId, keys);
+  }
+  keys.add(key);
+  generation += 1;
+  if (!flushAsked && scheduler) {
+    flushAsked = scheduler() !== false;
+  }
+  log.debug("Leaving renoteHeld().");
+}
+
+writeScope.setRenoter('m', renoteHeld);
+
 function note(handle, realmId, key) {
   if (restoring || stopped) {
     return;
@@ -2160,6 +2196,12 @@ function takeDisjoint() {
   log.debug("Entering takeDisjoint().");
   const held = heldIds();
   const entries = [];
+  // A KEY AN OPEN UNIT WROTE STAYS IN THE JOURNAL (#1590 P4a): no row of
+  // an operation that may still be rolled back reaches the store. It does
+  // not keep the take from covering — the unit notes it again, at a fresh
+  // generation, when its answer is handed over to wait for the store.
+  let inFlightKept = false;
+  let unitKept = false;
   Array.from(journal.keys()).forEach(function (handle) {
     const byRealm = journal.get(handle);
     if (!byRealm) {
@@ -2175,6 +2217,10 @@ function takeDisjoint() {
         const id = demandId(handle, realmId, key);
         if (held.has(id)) {
           keep.add(key);
+          inFlightKept = true;
+        } else if (writeScope.heldBack(writers.get(id))) {
+          keep.add(key);
+          unitKept = true;
         } else {
           // The writer as of the take. A note that lands while the rows
           // are sealed belongs to a later batch and must not re-label this
@@ -2197,10 +2243,13 @@ function takeDisjoint() {
   // the next note asks for a flush again. A take that removed nothing because
   // every key is held leaves the ask in place: the deferred waiter is the
   // flush, and a new note must not schedule a second one beside it.
-  if (entries.length > 0 || journal.size === 0) {
+  if (entries.length > 0 || journal.size === 0 || !inFlightKept) {
     flushAsked = false;
   }
-  const covers = journal.size === 0;
+  const covers = journal.size === 0 || !inFlightKept;
+  if (unitKept) {
+    heldTakes += 1;
+  }
   const readAt = generation;
   log.debug("Leaving takeDisjoint(). " + entries.length + " key(s).");
   return {

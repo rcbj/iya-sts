@@ -230,11 +230,21 @@ const unitCounts = { begun: 0, committed: 0, rolledBack: 0, cascaded: 0,
                      cycles: 0, timedOut: 0, pinned: 0, writesAfterEnd: 0,
                      afterCommitFailed: 0, independent: 0,
                      independentWrites: 0, compensated: 0,
-                     compensationsFailed: 0 };
+                     compensationsFailed: 0, handedOver: 0 };
 // The stores and attributes whose writes survive an abort (#1590 P2):
 // minted handle -> why, and lower-cased attribute name -> why.
 const independentStores = new Map();
 const independentAttrs = new Map();
+// THE HOLD (#1590 P4a): kind -> what notes a key again for the flush, and
+// a savepoint that committed -> the unit it merged into, while that unit
+// is open, so a key a savepoint wrote is still held for its parent.
+const renoters = new Map();
+const mergedInto = new Map();
+// How long an open unit's rows are held out of the store before they are
+// written anyway: a unit that never hands its answer over must not keep
+// its writes in memory for ever. Past it the unit is degraded
+// (STS-STORE-0187), and what it wrote is written as P1 wrote it.
+const MAX_HOLD_MS = 120000;
 // Call sites already logged for a write after their unit ended, at most
 // MAX_SITES of them: one line per site, never one per write.
 const loggedSites = new Set();
@@ -265,7 +275,8 @@ const DOOMS = {
  *   after?: Function[], compensations?: Function[],
  *   waiters?: Function[], doom?: any,
  *   pinned?: number, spared?: Set<number>,
- *   depKinds?: Map<number, string> }} WriteRecord
+ *   depKinds?: Map<number, string>, handedOver?: boolean,
+ *   merged?: number[], openedAt?: number }} WriteRecord
  */
 
 /**
@@ -305,6 +316,9 @@ function begin(name, parent) {
   u.compensations = [];
   u.waiters = [];
   u.doom = null;
+  u.handedOver = false;
+  u.merged = [];
+  u.openedAt = Date.now();
   u.pinned = 0;
   if (u.parent) {
     u.parent.children.add(u.id);
@@ -1359,8 +1373,19 @@ function forgetOwned(u) {
 // told. Not exported: `end()` is the door.
 function close(u, state) {
   log.debug("Entering close(). " + state);
+  // A TOP-LEVEL UNIT THAT COMMITS WITHOUT HANDING ITS ANSWER OVER (#1590
+  // P4a) — a door with no store wait — has its held rows noted again, so
+  // the next flush writes them. A rolled-back unit's keys were put back
+  // by its appliers, which noted them as no unit's write.
+  const release = !u.parent && state === 'committed' && !u.handedOver;
+  const ids = release ? heldIdsOf(u) : null;
   u.state = state;
   live.delete(u.id);
+  if (!u.parent) {
+    (u.merged || []).forEach(function (id) {
+      mergedInto.delete(id);
+    });
+  }
   if (u.parent) {
     u.parent.children.delete(u.id);
   }
@@ -1371,6 +1396,9 @@ function close(u, state) {
     }
   });
   wake(u);
+  if (ids) {
+    renote(ids);
+  }
   log.debug("Leaving close().");
 }
 
@@ -1520,6 +1548,10 @@ function mergeIntoParent(u) {
   Array.prototype.push.apply(parent.after, u.after.splice(0));
   Array.prototype.push.apply(parent.compensations,
                              u.compensations.splice(0));
+  // Its rows are held for the parent now (#1590 P4a).
+  mergedInto.set(u.id, parent.id);
+  parent.merged.push(u.id);
+  Array.prototype.push.apply(parent.merged, u.merged.splice(0));
   if (u.degraded && !parent.degraded) {
     degrade(parent, 'a savepoint');
   }
@@ -1753,6 +1785,119 @@ function afterCommit(fn) {
   return true;
 }
 
+// Hot path: whether a key this writer wrote is HELD out of the store
+// (#1590 P4a) — its unit, or the unit a committed savepoint of it merged
+// into, is open and has not handed its answer over. A unit held past
+// MAX_HOLD_MS is degraded and holds nothing. No Entering/Leaving pair.
+function heldBack(writer) {
+  let id = typeof writer === 'number' ? writer : 0;
+  if (!id || degraded.has(id)) {
+    return false;
+  }
+  let u = live.get(id);
+  for (let hops = 0; !u && mergedInto.has(id) && hops < 64; hops += 1) {
+    id = mergedInto.get(id);
+    u = live.get(id);
+  }
+  if (!u || u.state !== 'open' || u.degraded) {
+    return false;
+  }
+  const top = topOf(u);
+  if (top.handedOver || top.degraded) {
+    return false;
+  }
+  if (Date.now() - top.openedAt > MAX_HOLD_MS) {
+    degrade(top, 'its rows were held for ' + Math.round(MAX_HOLD_MS /
+                                                        1000) +
+            ' seconds without its answer being handed over');
+    return false;
+  }
+  return true;
+}
+
+// The kind-qualified keys a unit wrote, for its renote: its own ids, which
+// a savepoint's commit relabelled onto it, or every key it owns where its
+// list overflowed.
+function heldIdsOf(u) {
+  log.debug("Entering heldIdsOf().");
+  const out = [];
+  if (u.overflow) {
+    const family = new Set([u.id].concat(u.merged || []));
+    owners.forEach(function (owner, key) {
+      if (family.has(owner)) {
+        out.push(key);
+      }
+    });
+  } else {
+    u.ids.forEach(function (writeAt, key) {
+      out.push(key);
+    });
+  }
+  log.debug("Leaving heldIdsOf(). " + out.length);
+  return out;
+}
+
+// Each key noted again by its kind's renoter. Never throws: a renoter that
+// fails leaves its key for the next note of it, and says so.
+function renote(ids) {
+  log.debug("Entering renote(). " + ids.length);
+  ids.forEach(function (key) {
+    const at = key.indexOf('\u0000');
+    const fn = at > 0 ? renoters.get(key.slice(0, at)) : null;
+    if (!fn) {
+      return;
+    }
+    try {
+      fn(key.slice(at + 1));
+    } catch (e) {
+      log.error(errorCodes.tag('STS-STORE-0200') + 'persistence: a ' +
+                'held row could not be noted for the flush: ' +
+                ((e && e.message) || e) + '. It is written with the next ' +
+                'write of the same key.');
+    }
+  });
+  log.debug("Leaving renote().");
+}
+
+/**
+ * Registers what notes a key of one kind again for the flush, so a held
+ * row is written once its unit hands its answer over (#1590 P4a).
+ * @param kind - 'm', 'd', 'r', 's' or 'p'
+ * @param fn - called with the key
+ */
+function setRenoter(kind, fn) {
+  log.debug("Entering setRenoter(). " + kind);
+  renoters.set(String(kind), fn);
+  log.debug("Leaving setRenoter().");
+}
+
+/**
+ * The unit's answer is handed over to wait for the store (#1590 P4a): from
+ * here its rows are no longer held, and each is noted again at a fresh
+ * generation, so the wait that follows covers them. Called BEFORE the
+ * store's generation is read for that wait. Once per top-level unit; a
+ * record that is not an open unit is left alone.
+ * @param rec - the request's record or unit
+ * @returns true when its rows were released now
+ */
+function handOver(rec) {
+  log.debug("Entering handOver().");
+  if (!rec || !rec.deps || !isOpen(rec)) {
+    log.debug("Leaving handOver(). Not an open unit.");
+    return false;
+  }
+  const top = topOf(rec);
+  if (top.handedOver) {
+    log.debug("Leaving handOver(). Already.");
+    return false;
+  }
+  top.handedOver = true;
+  unitCounts.handedOver += 1;
+  renote(heldIdsOf(top));
+  log.debug("Leaving handOver().");
+  return true;
+}
+
 /**
  * Registers what undoes a step no before-image can put back, run if the
  * unit the caller runs in is rolled back, after its frames are undone, and
@@ -1907,6 +2052,9 @@ module.exports = {
   afterCommit: afterCommit,
   independent: independent,
   compensate: compensate,
+  heldBack: heldBack,
+  handOver: handOver,
+  setRenoter: setRenoter,
   declareIndependent: declareIndependent,
   independentAttributes: independentAttributes,
   independentDeclared: independentDeclared,

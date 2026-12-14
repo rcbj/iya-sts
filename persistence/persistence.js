@@ -1486,6 +1486,61 @@ function applyDirectoryUndo(key, image, nextOwner, journal) {
 }
 
 writeScope.setApplier('d', applyDirectoryUndo);
+
+// ---------------------------------------------------------------------------
+// AN OPEN OPERATION'S ENTRIES ARE HELD OUT OF THE STORE (#1590 P4a). A row
+// whose writer is a unit that has not handed its answer over is taken out
+// of the flush and its DN put back on the journal, where it waits — not
+// dirty, so it starts no flush — until the unit's hand-over notes it again
+// (`renoteDirectory()`), or until its abort puts the entry back. So a
+// rolled-back operation's entry never reaches the store, and never needs
+// writing back over. The shadow is not advanced for it.
+// ---------------------------------------------------------------------------
+function withoutHeldRows(changes) {
+  log.debug("Entering withoutHeldRows().");
+  if (!changes) {
+    log.debug("Leaving withoutHeldRows(). Nothing.");
+    return changes;
+  }
+  let held = 0;
+  const keep = function (row) {
+    if (row.writer && writeScope.heldBack(row.writer)) {
+      dirtyDns.add(String(row.key));
+      held += 1;
+      return false;
+    }
+    return true;
+  };
+  changes.upserts = changes.upserts.filter(keep);
+  changes.deletes = changes.deletes.filter(keep);
+  if (held) {
+    unitHeldRows += held;
+  }
+  log.debug("Leaving withoutHeldRows(). " + held + " held.");
+  return changes;
+}
+
+// Directory rows held for an open unit, over the process's life.
+let unitHeldRows = 0;
+
+// A held DN, noted again once its unit hands its answer over: dirty at a
+// fresh generation, its writer stamp kept, and a flush asked for.
+function renoteDirectory(key) {
+  log.debug("Entering renoteDirectory().");
+  if (!enabled() || restoring) {
+    log.debug("Leaving renoteDirectory(). Not persisting.");
+    return;
+  }
+  directoryDirty = true;
+  dirGeneration += 1;
+  if (!dirtyEverything) {
+    dirtyDns.add(String(key));
+  }
+  schedule();
+  log.debug("Leaving renoteDirectory().");
+}
+
+writeScope.setRenoter('d', renoteDirectory);
 writeScope.setBusy('d', function directoryBusy() {
   log.debug("Entering directoryBusy().");
   log.debug("Leaving directoryBusy().");
@@ -3120,7 +3175,8 @@ function flush() {
   // THE REMOVALS MADE HERE, taken now and forgotten only once written — see
   // `removedHere` above.
   const removals = Array.from(removedHere);
-  const changes = wantDirectory ? diff(live, wanted, removals) : null;
+  const changes = wantDirectory
+    ? withoutHeldRows(diff(live, wanted, removals)) : null;
   // THE REGISTRY AND THE SETTINGS AS DELTAS, computed now for `changes`'
   // reason: what is sent is what the shadows are advanced by.
   const realmChanges = wantRealms ? realmsDelta(removals) : null;
@@ -8964,7 +9020,14 @@ module.exports = {
   // A drain's wait on this process's own flush (#1934's follow-up).
   ownFlushInFlight: ownFlushInFlight,
   settleOwnFlush: settleOwnFlush,
-  flush: flush,
+  // From inside an open unit, released first (#1590 P4a); the flush the
+  // write timer starts runs outside every unit.
+  flush: function () {
+    log.debug("Entering the exported flush().");
+    writeScope.handOver(writeScope.current());
+    log.debug("Leaving the exported flush().");
+    return flush();
+  },
   // A create's claims, given back in the transaction that commits it (#628);
   // see the note above `releaseClaimsAtCommit()`.
   releaseClaimsAtCommit: releaseClaimsAtCommit,
@@ -8997,6 +9060,8 @@ module.exports = {
    */
   flushMinted: function () {
     log.debug("Entering flushMinted().");
+    // From inside an open unit: released first, as commitThrough() says.
+    writeScope.handOver(writeScope.current());
     log.debug("Leaving flushMinted().");
     // AND THE KEYSTORE'S QUEUED ROWS (2026-09-14, #46). A signing key set or
     // a certificate authority written by a request is a write another node
@@ -9078,8 +9143,16 @@ module.exports = {
    */
   commitThrough: function (target, since, writes) {
     log.debug("Entering commitThrough().");
-    const wanted = target || { directory: dirGeneration,
-                               minted: minted.generation() };
+    // A WAIT FROM INSIDE AN OPEN UNIT HANDS IT OVER (#1590 P4a): the
+    // caller wants its writes in the store, and the flush holds them until
+    // it is. Its rows are noted again at a fresh generation, so a target
+    // read before that is raised to cover them.
+    const released = writeScope.handOver(writeScope.current());
+    const wanted = target && !released ? target
+      : { directory: Math.max(dirGeneration,
+                              Number(target && target.directory) || 0),
+          minted: Math.max(minted.generation(),
+                           Number(target && target.minted) || 0) };
     // Each part's wait, for the `COMMIT through` timer (2026-10-22, #820):
     // a response's commit hold measured three times the minted flush, and
     // nothing said which of these it was waiting on.

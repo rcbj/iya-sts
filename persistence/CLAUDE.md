@@ -1755,7 +1755,8 @@ an earlier save already committed converges at the next flush: the store
 is not yet in the unit (P4). **In memory mode the directory has no
 before-image** (`directoryChanged()` keeps none without a store), so a
 directory write is not put back there; ldif and the databases are. A
-realm's creation and `pki/build` entered the unit with P3 (below).
+realm's creation and `pki/build` entered the unit with P3, and the store
+holds an open unit's rows out since P4a (both below).
 `tests/unit_atomicity.js` holds the concurrency cases and the fault
 injector.
 
@@ -1824,6 +1825,57 @@ every purge, so a realm created by an operation that is then rolled back is
 removed again. A realm that was restored or replicated is not, because no
 operation here made it. `tests/unit_pki_atomicity.js` covers each case,
 plus a cascaded issuer answered 503.
+
+### AN OPEN OPERATION'S ROWS ARE HELD OUT OF THE STORE (#1590 P4a)
+
+**No row of an operation that can still be rolled back reaches the
+store.** A minted key or a directory entry whose writer is an open unit
+stays on the journal and out of the take
+(`writeScope.heldBack(writer)`): `takeDisjoint()` keeps the key, and
+`withoutHeldRows()` takes the entry out of the diff and puts its DN back,
+without making the directory dirty. **It does not hold anybody else's
+wait.** A take that kept only held keys still COVERS its generation, so a
+request that wrote something else is answered. **The unit's own wait is
+the one that has to cover them**, so `writeScope.handOver(unit)` runs
+BEFORE the generation that wait targets is read. It is called at the
+barrier's three store waits (`answerHeld()`, the LDAP `answer()`,
+`commitAnswered()`) and at `persistence.flush()`, `flushMinted()` and
+`commitThrough()` when they are called from inside a unit. Each held key is
+noted again at a fresh generation, with its writer stamp kept, so a
+dropped row still refuses its unit. A unit that commits without handing
+over notes its keys again when it closes. A unit that is rolled back has
+its keys put back by its appliers, as no unit's write, and the store never
+held anything else.
+
+**Two bounds, and what they leave.** A unit held for longer than
+`MAX_HOLD_MS` (two minutes) without handing over is degraded
+(STS-STORE-0187), and its rows are then written as P1 wrote them. Realm
+fields, settings and `pki:` rows are not held: the first two are written
+whole and the third by the keystore's own queue. For those, an abort's
+restore is written back over what the store took, which is P1's
+convergence. A failure to note a held key again is STS-STORE-0200.
+`tests/unit_held_rows.js` covers the six cases and a twenty-unit race.
+
+### A REALM OR SETTINGS VALUE THE COLUMN CAN NEVER HOLD (#1463, 2026-11-09)
+
+**The realm and settings save runs ahead of the directory and the minted rows,
+and it was the one save with no answer to a permanent data error.** The #1299
+run stored a NUL in `saml11.nameIdFormat`; `jsonb` refuses it (22P05, and a lone
+surrogate 22P02), every later flush re-sent it, and nothing committed in that
+process again. Each write was answered 503 with `Retry-After`, which the fuzz
+gate allows, so the outage passed as a clean cell.
+
+`checkOverride()` and `realmTextErrors()` refuse such text at the door
+(STS-CORE-0167). `saveRealmsIsolated()` and `saveOverridesIsolated()` are the
+backstop: each part its own transaction, the value that cannot commit dropped
+(STS-STORE-0169) and kept out of the shadow, so the next flush sends it again,
+and a non-permanent error thrown to the flush's retry. A realm drop is per
+field and a settings drop per key. A request that owns a field of the delta
+is the exception in the section above: that request's fields are one save,
+and a permanent failure puts them back. The fuzz kit now reads
+`/admin-api/persistence` when a cell ends, and a store still failing fails
+the cell.
+`tests/unstorable_text.js` holds the writer-0 backstop and that exception.
 
 ### ONE MINTED FLUSH PER KEY, OR THE OLDER VALUE CAN WIN (2026-09-13; #877)
 

@@ -889,6 +889,10 @@ function holdUntilCommitted(res, arrival, req) {
     log.debug("Entering answerHeld().");
     const unit = res[UNIT] || null;
     const handledAt = Date.now();
+    // ITS ROWS ARE RELEASED TO THE STORE NOW (#1590 P4a), before the
+    // generation is read: the flush held them while the unit could still
+    // be rolled back, and the wait below must cover them.
+    writeScope.handOver(unit);
     const store = persistence();
     const positioned = arrival && typeof store.writeGeneration === 'function' &&
                        typeof store.commitThrough === 'function';
@@ -1094,6 +1098,8 @@ function answerAfterCommit(operation, handler, refusal) {
         log.debug("Leaving answer(). Not held.");
         return send(args);
       }
+      // Released to the store before the generation is read (#1590 P4a).
+      writeScope.handOver(unit);
       const now = store.writeGeneration();
       const backlog = writing && typeof store.commitBacklog === 'function' &&
         !!store.commitBacklog();
@@ -1405,6 +1411,8 @@ function commitAnswered(arrival) {
     return Promise.resolve(Object.assign([], { lost: [] }));
   }
   const store = persistence();
+  // Released to the store before the generation is read (#1590 P4a).
+  writeScope.handOver(unit);
   const now = store.writeGeneration();
   const wrote = now.directory !== arrival.directory ||
     mintedWrites(now) !== mintedWrites(arrival) ||
