@@ -123,10 +123,10 @@ class AcmeAdmin {
    * /admin/acme/monitor`; called by the composition root at this module's place
    * in the route order.
    *
-   * @param app - the express app
+   * @param _app - the express app
    */
-  registerRoutes(app: RouteApp): void {
-    const { log, consoleModel, admin, esc, parseBody, validation,
+  registerRoutes(_app: RouteApp): void {
+    const { log,
             errorCodes } = this.deps;
     const self = this;
     log.debug("Entering AcmeAdmin.registerRoutes().");

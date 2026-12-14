@@ -12466,7 +12466,7 @@ class StsMetadata {
   }
 
   private metadataJson(base, report) {
-    const { log, config, port, mode } = this.deps;
+    const { log, port, mode } = this.deps;
     const self = this;
     const APP_VERSION = this.appVersion;
     log.debug("Entering StsMetadata.metadataJson().");
@@ -12579,9 +12579,9 @@ class StsMetadata {
    * data `GET /admin-api/sts-metadata` (`pageJson()`); kept for the
    * composition root's last `register()` call.
    *
-   * @param app - the express app
+   * @param _app - the express app
    */
-  registerRoutes(app: { get: Function }): void {
+  registerRoutes(_app: { get: Function }): void {
     const { log } = this.deps;
     log.debug("Entering StsMetadata.registerRoutes().");
     log.debug("Leaving StsMetadata.registerRoutes().");

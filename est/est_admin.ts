@@ -120,10 +120,10 @@ class EstAdmin {
    * Registers `GET` and `POST /admin/est` and `GET /admin/est/monitor` on the
    * app. Called by `common/protocol_stack.ts`.
    *
-   * @param app - the express app
+   * @param _app - the express app
    */
-  registerRoutes(app: RouteApp): void {
-    const { log, consoleModel, admin, parseBody, errorCodes, esc } = this.deps;
+  registerRoutes(_app: RouteApp): void {
+    const { log } = this.deps;
     const self = this;
     log.debug("Entering EstAdmin.registerRoutes().");
 

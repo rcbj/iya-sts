@@ -1204,7 +1204,7 @@ class XacmlAdmin {
    * `issue-pep-certificate`
    */
   pepAction(given?: any): any {
-    const { log, audit, errorCodes, peps, pepTls, pepCredential } = this.deps;
+    const { log, audit, errorCodes, peps, pepTls } = this.deps;
     log.debug('Entering XacmlAdmin.pepAction(). action=' + (given || {}).action);
     const action = String((given || {}).action || '');
     // `pep` AS WELL AS `name` (2026-11-14). `GET /admin-api/xacml/peps` names
@@ -1453,7 +1453,7 @@ class XacmlAdmin {
   // The stored proxy document with one route's identity replaced, or a
   // refusal: `set-pep-route-identity`'s first half.
   private withRouteIdentity(owner: PepOwner, body: any): any {
-    const { log, errorCodes, peps, pepProxy } = this.deps;
+    const { log, errorCodes, pepProxy } = this.deps;
     log.debug('Entering XacmlAdmin.withRouteIdentity().');
     const name = owner.name;
     const row = owner.row();
@@ -1635,7 +1635,7 @@ class XacmlAdmin {
   // The stored proxy document as a copy to edit, or a refusal: the first
   // half of every one-route action.
   private proxyToEdit(owner: PepOwner): any {
-    const { log, errorCodes, peps, pepProxy } = this.deps;
+    const { log, errorCodes, pepProxy } = this.deps;
     log.debug('Entering XacmlAdmin.proxyToEdit().');
     const name = owner.name;
     const row = owner.row();
@@ -1878,7 +1878,7 @@ class XacmlAdmin {
   // environment listeners as it last reported them; each refusal coded.
   // ===========================================================================
   private listenerAction(action: string, owner: PepOwner, body: any): any {
-    const { log, audit, errorCodes, peps, pepListeners } = this.deps;
+    const { log, audit, errorCodes, pepListeners } = this.deps;
     log.debug('Entering XacmlAdmin.listenerAction(). ' + action);
     const name = owner.name;
     const row = owner.row();
@@ -2037,7 +2037,7 @@ class XacmlAdmin {
   // environment again from its next pull.
   // ===========================================================================
   private settingsAction(action: string, owner: PepOwner, body: any): any {
-    const { log, audit, errorCodes, peps, pepSettings } = this.deps;
+    const { log, audit, errorCodes } = this.deps;
     log.debug('Entering XacmlAdmin.settingsAction(). ' + action);
     const name = owner.name;
     let settings: Record<string, unknown> = {};
@@ -2091,7 +2091,7 @@ class XacmlAdmin {
   // stored document says the resource-id its policy decides. A document
   // that is not JSON is handed on as it is, for the validator's refusal.
   private withDefaultResources(owner: PepOwner, given: any): any {
-    const { log, peps, routePolicies } = this.deps;
+    const { log, routePolicies } = this.deps;
     log.debug('Entering XacmlAdmin.withDefaultResources().');
     let doc: any = given;
     if (typeof given === 'string') {
@@ -2232,7 +2232,7 @@ class XacmlAdmin {
   }
 
   private proxyAction(action: string, owner: PepOwner, body: any): any {
-    const { log, audit, errorCodes, peps, pepProxy } = this.deps;
+    const { log, audit, errorCodes, pepProxy } = this.deps;
     const name = owner.name;
     log.debug('Entering XacmlAdmin.proxyAction(). ' + action);
     if (action === 'clear-pep-proxy') {
@@ -2659,7 +2659,7 @@ class XacmlAdmin {
    */
   clusterAction(given?: any): any {
     const self = this;
-    const { log, audit, peps, pepProxy, pepSettings, pepListeners,
+    const { log, audit, peps, pepProxy,
             routePolicies } = this.deps;
     const clusters = this.deps.clusters;
     const body = given || {};
@@ -3191,10 +3191,10 @@ class XacmlAdmin {
    *
    * @param body - the form or API body, with `action`, `name` and the
    * action's own fields
-   * @param req - the request, when there is one
+   * @param _req - the request, when there is one
    * @returns a result with `ok` and `what` or `why`
    */
-  policyAction(body?: any, req?: Req | null): ActionResult {
+  policyAction(body?: any, _req?: Req | null): ActionResult {
     const self = this;
     const { log, audit, errorCodes, xml, store, templates, alfa } = this.deps;
     log.debug('Entering XacmlAdmin.policyAction(). action=' +
@@ -3804,11 +3804,11 @@ class XacmlAdmin {
   /**
    * Registers the `/admin/xacml` pages and their POST handlers.
    *
-   * @param app - the express app
+   * @param _app - the express app
    */
-  registerRoutes(app: RouteTable): void {
+  registerRoutes(_app: RouteTable): void {
     const self = this;
-    const { log, parseBody, errorCodes, admin, store, editor, esc } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering XacmlAdmin.registerRoutes().");
 
 

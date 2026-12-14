@@ -309,10 +309,10 @@ async function runOnce(options) {
 /**
  * Why the job is off in a realm.
  *
- * @param {string} realmId - the realm
+ * @param {string} _realmId - the realm
  * @returns {string} the reason, or ''
  */
-function offReason(realmId) {
+function offReason(_realmId) {
   log.debug("Entering offReason().");
   if (!durableHere()) {
     log.debug("Leaving offReason(). Not durable.");

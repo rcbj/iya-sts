@@ -1015,7 +1015,7 @@ class AuthzenSurface {
    */
   runSearch(kind: string, given: unknown, caller: any, options: any): any {
     const self = this;
-    const { log, config, audit, errorCodes } = this.deps;
+    const { log, config, audit } = this.deps;
     log.debug("Entering AuthzenSurface.runSearch(). " + kind);
     const opts = options || {};
     const failed = function (status: number, code: string,

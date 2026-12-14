@@ -189,7 +189,7 @@ import WsIntegrity = require('./ws_integrity');
 import SubjectUrn = require('../common/subject_urn');
 import HttpStatus = require('../common/http_status');
 
-const { DOMParser, XMLSerializer } = xmldom;
+const { XMLSerializer } = xmldom;
 
 type Helpers = typeof helpers;
 type Saml2 = typeof saml2;
@@ -1690,7 +1690,7 @@ class WsTrust {
    * section 11 code does not depend on the seat it was presented in
    */
   checkedAssertion(assertion, what) {
-    const { stsCrypto, config, log, STS, firstByLocal } = this.deps;
+    const { config, log, firstByLocal } = this.deps;
     log.debug("Entering WsTrust.checkedAssertion(). what=" + what);
     const nameId = firstByLocal(assertion, 'NameID') ||
                    firstByLocal(assertion, 'NameIdentifier');
@@ -2055,7 +2055,7 @@ class WsTrust {
   // else is checked, and the act's note says so.
   // ---------------------------------------------------------------------------
   private messageSignature(doc, connection?, prepare?: boolean): any {
-    const { stsCrypto, config, credentials, mode, errorCodes, log,
+    const { stsCrypto, credentials, mode, errorCodes, log,
             loadTlsClientCertificates } = this.deps;
     log.debug("Entering WsTrust.messageSignature().");
     if (!doc) {
@@ -3399,7 +3399,7 @@ class WsTrust {
   // Answers the token as buildToken() answers one, or `{ fault }`.
   // ---------------------------------------------------------------------------
   private async issueKerberos(c): Promise<any> {
-    const { log, textByLocal, xmlEscape } = this.deps;
+    const { log, textByLocal } = this.deps;
     log.debug("Entering WsTrust.issueKerberos(). " + c.tokenType);
     const fault = (code: string, trustFault: string, why: string): any => {
       log.debug("Entering fault().");
@@ -3984,7 +3984,7 @@ class WsTrust {
   // TLS client certificate — the fourth credential; absent, as from an
   // in-process caller of handleRst(), there is none.
   private authenticate(doc, jwtIssuer?, base?, audience?, connection?) {
-    const { stats, delegation, mode, log } = this.deps;
+    const { stats, mode, log } = this.deps;
     log.debug("Entering WsTrust.authenticate().");
     const credential = this.requesterCredential(doc, jwtIssuer, base,
                                                 connection);
@@ -4304,8 +4304,8 @@ class WsTrust {
    */
   handleRst(rawBody, contentType, options): any {
     const {
-      config, validation, applications, gate, delegation,
-      mode, errorCodes, log, xmlEscape, iso, firstByLocal, textByLocal,
+      config, validation, gate, delegation,
+      mode, errorCodes, log, xmlEscape, firstByLocal, textByLocal,
       subjectForName, hasSubjectResolver, delegationPolicy
     } = this.deps;
     log.debug("Entering WsTrust.handleRst().");
@@ -5314,7 +5314,7 @@ class WsTrust {
   }
 
   private stsDescriptionEndpoint(req, res) {
-    const { config, log } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering the STS description endpoint.");
     // #523: one name, the realm's OAuth issuer, for every token this STS
     // issues — a SAML assertion's Issuer and a JWT's `iss`.

@@ -54,7 +54,7 @@
 // element is out of the document.
 // ---------------------------------------------------------------------------
 
-const { DOMParser, XMLSerializer } = require('../common/xml_parser');
+const { DOMParser } = require('../common/xml_parser');
 const { log, xmlEscape } = require('../common/helpers');
 const ownMembers = require('../common/own_members');
 const model = require('./xacml_model');

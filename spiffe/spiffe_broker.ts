@@ -763,7 +763,7 @@ class SpiffeBroker {
    * @throws a status error for a refused or unresolvable reference
    */
   async referenced(call: any): Promise<{ resolved: Resolved; caller: any }> {
-    const { log, rpc } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering SpiffeBroker.referenced().");
     const wrapper = ((call.request || {}).reference) || null;
     const typeUrl = String(((wrapper && wrapper.reference) || {}).type_url ||
@@ -1123,7 +1123,7 @@ class SpiffeBroker {
    * @returns the handlers by method name
    */
   handlers(): Record<string, any> {
-    const { log, rpc, workload, ca, spiffeId, errorCodes } = this.deps;
+    const { log, rpc, workload, ca, spiffeId } = this.deps;
     const self = this;
     log.debug("Entering SpiffeBroker.handlers().");
     const subscribeX509Svid = rpc.serverStream('broker', 'SubscribeToX509SVID',

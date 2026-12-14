@@ -204,7 +204,7 @@ async function main() {
                    err.message));
   }
 
-  async function worker(id) {
+  async function worker(_id) {
     let client = null;
     while (!stopping) {
       const n = take();

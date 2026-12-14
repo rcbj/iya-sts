@@ -938,7 +938,7 @@ class SsfReceivers {
    * @returns `{ status, body, entry }`: 202 with the entry on success
    */
   accept(surfaceId?, req?): Loose {
-    const { log, audit, config, errorCodes, events, iso, randomId, realms,
+    const { log, audit, config, errorCodes, realms,
       transport } = this.deps;
     log.debug("Entering SsfReceivers.accept(). " + surfaceId);
     const surface = this.surfaceOf(surfaceId);

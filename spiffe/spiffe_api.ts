@@ -1129,7 +1129,7 @@ class SpiffeApi {
    *   `{ ok: false, errorCode, status, message }`
    */
   issueJoinToken(request) {
-    const { log, crypto, config, nowSec, spiffeId, registry, audit,
+    const { log, crypto, config, nowSec, registry, audit,
             status } = this.deps;
     const self = this;
     const asked = request || {};
@@ -1245,8 +1245,8 @@ class SpiffeApi {
    * @returns the handlers by method name
    */
   buildAgentHandlers() {
-    const { log, rpc, registry, spiffeId, errorCodes, ca, auth, nowSec,
-            crypto, stats, status, audit, config } = this.deps;
+    const { log, rpc, registry, spiffeId, errorCodes, ca, auth,
+            crypto, stats, status, audit } = this.deps;
     const self = this;
     log.debug("Entering SpiffeApi.buildAgentHandlers().");
     const attestation = this.nodeAttestation();

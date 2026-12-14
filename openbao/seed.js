@@ -1306,7 +1306,7 @@ function daysLeft(certFile) {
   }
 }
 
-async function ensureClientCertificate(token, caPem) {
+async function ensureClientCertificate(token, _caPem) {
   log.debug("Entering ensureClientCertificate().");
   fs.mkdirSync(CLIENT_DIR, { recursive: true });
   const certFile = path.join(CLIENT_DIR, 'client.crt');

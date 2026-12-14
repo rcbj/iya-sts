@@ -726,7 +726,7 @@ class VcVerifier {
   }
 
   private trustedIssuerKeys() {
-    const { log, config, errorCodes } = this.deps;
+    const { log, errorCodes } = this.deps;
     log.debug("Entering VcVerifier.trustedIssuerKeys().");
     const text = truststores.configuredPems('vc-issuer').join('\n');
     const blocks = text.match(
@@ -810,7 +810,7 @@ class VcVerifier {
   // ---------------------------------------------------------------------------
   private trustedIssuerPqKeys(): { label: string; pem: string; alg: string;
                                    publicJwk: any }[] {
-    const { log, config, errorCodes } = this.deps;
+    const { log, errorCodes } = this.deps;
     log.debug("Entering VcVerifier.trustedIssuerPqKeys().");
     const text = truststores.configuredPems('vc-issuer').join('\n');
     const blocks = text.match(
@@ -840,7 +840,7 @@ class VcVerifier {
   }
 
   private verifyIssuerSignature(token: unknown) {
-    const { log, STS, jsonFromB64u, stsKeysFor, kidNamesKey,
+    const { log, jsonFromB64u, kidNamesKey,
             stsCrypto } = this.deps;
     log.debug("Entering VcVerifier.verifyIssuerSignature().");
     let header: any = {};
@@ -1560,7 +1560,7 @@ class VcVerifier {
   // mint, so a verifier that has never issued still trusts nobody when
   // the setting is empty (#1862).
   private mdocAnchors(): string {
-    const { log, config } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering VcVerifier.mdocAnchors().");
     const configured = truststores.configuredPems('vc-issuer-mdoc')
       .join('\n');
@@ -1617,7 +1617,7 @@ class VcVerifier {
   // ---------------------------------------------------------------------------
   private async verifyMdoc(presentation: unknown, record: any,
                            ctx: any): Promise<any> {
-    const { log, config } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering VcVerifier.verifyMdoc().");
     const question = record.mdoc || {};
     let thumbprint: Buffer | null = null;
@@ -2033,8 +2033,8 @@ class VcVerifier {
                                    responseMode?: string;
                                    clientIdPrefix?: string;
                                    deferred?: any[] }) {
-    const { log, logArtifact, baseUrlOf, nowSec, randomId, signJwt, vpConfig,
-            stsCrypto, vpTransactions, vpRequests } = this.deps;
+    const { log, logArtifact, baseUrlOf, nowSec, randomId, vpConfig,
+            vpTransactions, vpRequests } = this.deps;
     log.debug("Entering VcVerifier.buildVpRequest(). byReference=" +
               !!opts.byReference +
               ", format=" + (opts.format || 'dc+sd-jwt') +
@@ -2338,7 +2338,7 @@ class VcVerifier {
   // ---------------------------------------------------------------------------
   private dcApiRequest(record: any, origin: string, modeAsked: string,
                        signed?: any, deferred?: any[]): any {
-    const { log, logArtifact, nowSec, keystore, randomId,
+    const { log, logArtifact, nowSec, randomId,
             config } = this.deps;
     log.debug("Entering VcVerifier.dcApiRequest(). origin=" + origin);
     const configured = String(modeAsked ||
@@ -4909,7 +4909,7 @@ class VcVerifier {
    * @returns `{ ok, status, errorCode, why }`
    */
   async answerDcApi(record: any, response: unknown, origin: string) {
-    const { log, stsCrypto, keystore, vpTransactions } = this.deps;
+    const { log, vpTransactions } = this.deps;
     log.debug("Entering VcVerifier.answerDcApi().");
     const refuse = (status: number, errorCode: string, why: string) => {
       log.debug("Leaving VcVerifier.answerDcApi(). " + errorCode);
@@ -5023,7 +5023,7 @@ class VcVerifier {
   // request offered.
   // -------------------------------------------------------------------------
   private openEncryptedResponse(form: any): any {
-    const { log, keystore, stsCrypto, vpTransactions } = this.deps;
+    const { log, vpTransactions } = this.deps;
     log.debug("Entering VcVerifier.openEncryptedResponse().");
     if (!form || typeof form.response !== 'string' || form.vp_token ||
         form.error) {
@@ -5490,8 +5490,8 @@ class VcVerifier {
    * @param app - the shared express application
    */
   registerRoutes(app: any) {
-    const { log, logArtifact, baseUrlOf, xmlEscape, parseBody, oauthError,
-            errorCodes, stats, vpConfig, vpTransactions,
+    const { log, logArtifact, baseUrlOf, parseBody, oauthError,
+            errorCodes, stats, vpTransactions,
             vpRequests } = this.deps;
     log.debug("Entering VcVerifier.registerRoutes().");
     // The Request Object, fetched by reference (request_uri). Signed, and

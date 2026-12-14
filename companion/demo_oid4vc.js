@@ -165,9 +165,9 @@ class Oid4vcDemo {
    * `GET /issuer`.
    *
    * @param {object} res - the response
-   * @param {object} ctx - the request's context
+   * @param {object} _ctx - the request's context
    */
-  async issuerPage(res, ctx) {
+  async issuerPage(res, _ctx) {
     log.debug("Entering Oid4vcDemo.issuerPage().");
     const meta = await this.sts.issuerMetadata();
     const supported = meta.credential_configurations_supported || {};

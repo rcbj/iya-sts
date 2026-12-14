@@ -2412,7 +2412,7 @@ class Krb5PersonKeys {
                           holder?: string,
                           guarded?: boolean): Json | Promise<Json> {
     const self = this;
-    const { log, principals, stsCrypto, keytab, errorCodes, audit } = this.deps;
+    const { log, principals, stsCrypto, keytab, errorCodes } = this.deps;
     const directory = this.directory;
     const holderId = String(holder || spn.identifier);
     log.debug('Entering Krb5PersonKeys.mintServiceKeys(). spn=' + spn.spn +
@@ -3057,7 +3057,7 @@ class Krb5PersonKeys {
                                infoValue: string) => boolean,
                        ttlS?: number,
                        settle?: () => Promise<boolean>): Json | Promise<Json> {
-    const { log, audit } = this.deps;
+    const { log } = this.deps;
     log.debug('Entering Krb5PersonKeys.dropPrevious(). ' + kind + '=' +
               label);
     if (!current || !current.keys) {

@@ -116,10 +116,10 @@ class ScepAdmin {
    * Registers `GET /admin/scep`, `POST /admin/scep` and `GET
    * /admin/scep/monitor`; called by `common/protocol_stack.ts`.
    *
-   * @param app - the express app
+   * @param _app - the express app
    */
-  registerRoutes(app: RouteApp): void {
-    const { log, parseBody, consoleModel, admin, esc, errorCodes } = this.deps;
+  registerRoutes(_app: RouteApp): void {
+    const { log } = this.deps;
     const self = this;
     log.debug("Entering ScepAdmin.registerRoutes().");
 

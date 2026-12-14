@@ -795,7 +795,7 @@ class SpMetadata {
    * @returns a promise of `{ ok, xml, why, status }`
    */
   fetchMetadata(url: string): Promise<FetchAnswer> {
-    const { fedHttp, http, https } = this.deps;
+    const { fedHttp } = this.deps;
     const { log } = this.deps.helpers;
     const { URL } = this.deps.url;
     const self = this;
@@ -1204,7 +1204,7 @@ class SpMetadata {
    * @returns `ok` with what was written, or a refusal carrying its error code
    */
   consume(identifier, xml, how, actor?, family?): Record<string, any> {
-    const { applications, stsCrypto } = this.deps;
+    const { applications } = this.deps;
     const { log } = this.deps.helpers;
     log.debug("Entering SpMetadata.consume(). identifier=" + identifier +
               ", how=" + how);

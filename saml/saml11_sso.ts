@@ -3487,7 +3487,7 @@ class Saml11Sso {
   }
 
   private async serveMetadata(req, res) {
-    const { baseUrlOf, errorCodes, log } = this.deps;
+    const { baseUrlOf, log } = this.deps;
     log.debug("Entering the SAML 1.1 metadata endpoint.");
     const base = baseUrlOf(req);
     const scoped = this.relyingPartyFromSegment(req.params.rp);

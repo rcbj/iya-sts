@@ -1228,7 +1228,7 @@ function reportUnboundedFilter(catalog: any, sourceId?: string): any {
   };
 }
 
-function reportTooManyCandidates(catalog: any): any {
+function reportTooManyCandidates(_catalog: any): any {
   log.debug("Entering reportTooManyCandidates().");
   log.warn(errorCodes.tag('STS-REPORT-0041') +
     'report: an indexed filter matched more people than one read may take ' +

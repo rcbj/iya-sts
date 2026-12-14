@@ -4939,7 +4939,7 @@ class AdminActions {
   // dispatch. The lines below are the arm as it stood there,
   // including every "Leaving AdminActions.usersAction()" line.
   // No Entering/Leaving pair: one would add a debug line.
-  private personSigningCertificateAction(action, body, context, ctx) {
+  private personSigningCertificateAction(action, body, _context, _ctx) {
     const { log } = this.deps;
     const who = String(body.user || body.username || '').trim();
     if (!who) {
@@ -4968,7 +4968,7 @@ class AdminActions {
   // dispatch. The lines below are the arm as it stood there,
   // including every "Leaving AdminActions.usersAction()" line.
   // No Entering/Leaving pair: one would add a debug line.
-  private personTlsCertificateAction(action, body, context, ctx) {
+  private personTlsCertificateAction(action, body, _context, _ctx) {
     const { log } = this.deps;
     const who = String(body.user || body.username || '').trim();
     if (!who) {
@@ -6587,7 +6587,7 @@ class AdminActions {
    *   sentence naming every action
    */
   usersAction(body: IyaApi.AdminActionBody<'/admin-api/users'>, context?) {
-    const { log, numberWord, credentials, auditLog,
+    const { log, numberWord,
             accountSignals } = this.deps;
     log.debug("Entering AdminActions.usersAction(). action=" + (body.action ||
                                                                 '(none)'));

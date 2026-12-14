@@ -144,10 +144,10 @@ class AttributeSourcesAdmin {
    * Registers `GET` and `POST /admin/attribute-sources`: the page, and its
    * acts.
    *
-   * @param app - the express app
+   * @param _app - the express app
    */
-  registerRoutes(app: Json): void {
-    const { log, parseBody, admin, sources, errorCodes } = this.deps;
+  registerRoutes(_app: Json): void {
+    const { log } = this.deps;
     const self = this;
     log.debug("Entering AttributeSourcesAdmin.registerRoutes().");
     log.debug("Leaving AttributeSourcesAdmin.registerRoutes().");

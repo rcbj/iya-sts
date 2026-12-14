@@ -918,7 +918,7 @@ class GnapTokens {
    */
   async verify(format: string, value: any, ctx?: any): Promise<any> {
     const { log } = this;
-    const { STS, stsCrypto, macaroon, biscuit, zcap } = this.deps;
+    const { stsCrypto, macaroon, biscuit, zcap } = this.deps;
     log.debug("Entering GnapTokens.verify(). format=" + format);
     const context = ctx || {};
     if (format === 'jwt-signed' || format === 'jwt-encrypted') {

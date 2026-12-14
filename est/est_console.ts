@@ -590,7 +590,7 @@ class EstConsole {
    * a refusal
    */
   async issueServerKey(asked, actor, via) {
-    const { log, config, core, stsCrypto } = this.deps;
+    const { log, core, stsCrypto } = this.deps;
     log.debug("Entering EstConsole.issueServerKey().");
     // The TARGET's switch: an application's own estServerKeyGeneration,
     // where it set one, overrides the realm's (rcbj, 2026-10-01).

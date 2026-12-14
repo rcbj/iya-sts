@@ -76,7 +76,7 @@ import app = require('../common/app');
 import helpers = require('../common/helpers');
 import HttpStatus = require('../common/http_status');
 import ResponseHandler = require('../common/response_handler');
-const { log, parseBody } = helpers;
+const { log } = helpers;
 
 // The SCEP paths the plain-HTTP listener also answers (#210): `/enroll/scep`
 // and everything under it, bare or under a realm's prefix — one or two

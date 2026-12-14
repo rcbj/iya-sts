@@ -888,7 +888,7 @@ class XacmlSurface {
    * @returns the PDP's response
    */
   decide(request: any, options?: { resolve?: boolean }): any {
-    const { log, config, errorCodes, model, pdp, store, pip } = this.deps;
+    const { log, errorCodes, model, store } = this.deps;
     log.debug('Entering XacmlSurface.decide().');
     const root = store.root();
     if (!root) {
@@ -3197,7 +3197,7 @@ class XacmlSurface {
    */
   registerRoutes(app: RouteTable): void {
     const self = this;
-    const { log, xmlEscape, baseUrlOf, parseBody, validation, websecurity,
+    const { log, baseUrlOf, parseBody, validation, websecurity,
             config, audit, errorCodes, model, json, store, pip, datatypes,
             xml, validate, peps, pepHttp, monitor, accessGate } = this.deps;
     log.debug("Entering XacmlSurface.registerRoutes().");

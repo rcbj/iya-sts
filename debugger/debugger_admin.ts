@@ -151,10 +151,10 @@ class DebuggerAdmin {
    * Registers `GET /admin/debugger` on the app.
    *
    * A view that throws is drawn as a warning and marked STS-DBG-0023.
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: RouteApp): void {
-    const { log, errorCodes, admin } = this.deps;
+  registerRoutes(_app: RouteApp): void {
+    const { log } = this.deps;
     const self = this;
     log.debug("Entering DebuggerAdmin.registerRoutes().");
     log.debug("Leaving DebuggerAdmin.registerRoutes().");

@@ -148,7 +148,7 @@ const app = require('../common/app');
 // registers nothing and requires config, the error codes and the capability
 // table; `common/app.js` has already loaded it.
 const clusterBarrier = require('../cluster/cluster_barrier');
-const { log, xmlEscape, dnRfc4514 } = require('../common/helpers');
+const { log, dnRfc4514 } = require('../common/helpers');
 // The subject resolver slot this module fills (2026-09-14). Named apart from
 // the destructure above because it is a FILLING, not a use.
 const helpers = require('../common/helpers');
@@ -30270,7 +30270,7 @@ function remotePepGroupKey() {
     .toLowerCase();
 }
 
-function designateJoinedRemotePeps(groupDn, before, after, options) {
+function designateJoinedRemotePeps(groupDn, before, after, _options) {
   log.debug('Entering designateJoinedRemotePeps(). ' + groupDn);
   const wanted = remotePepGroupKey();
   const named = function (attributes) {

@@ -22306,9 +22306,9 @@ class Authn {
    * @param app - the express app
    */
   registerRoutes(app: AppModule) {
-    const { log, baseUrlOf, randomId, parseBody, oauthError, stats, config,
-      gate, credentials, websecurity, mode, validation, audit, errorCodes,
-      webauthnVerifier, webauthnPolicy } = this.deps;
+    const { log, baseUrlOf, parseBody, oauthError, config,
+      validation, errorCodes,
+      webauthnVerifier } = this.deps;
     const self = this;
     log.debug("Entering Authn.registerRoutes().");
 

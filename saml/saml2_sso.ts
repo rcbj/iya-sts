@@ -4778,7 +4778,7 @@ class Saml2Sso {
   // an artifact (see authenticateArtifactCaller()).
   private authenticateQueryCaller(req, query, spEntityId): any {
     const { mtls, requestSignature, spMetadata } = this.deps;
-    const { baseUrlOf, log } = this.deps.helpers;
+    const { log } = this.deps.helpers;
     const { XMLSerializer } = this.deps.xmldom;
     log.debug("Entering Saml2Sso.authenticateQueryCaller().");
     const fields = this.fieldsOf(spEntityId);
@@ -5361,7 +5361,7 @@ class Saml2Sso {
   // ---------------------------------------------------------------------------
   private authenticateArtifactCaller(req, resolve, spEntityId, held): any {
     const { audit, mtls, requestSignature, spMetadata } = this.deps;
-    const { baseUrlOf, log } = this.deps.helpers;
+    const { log } = this.deps.helpers;
     const { XMLSerializer } = this.deps.xmldom;
     log.debug("Entering Saml2Sso.authenticateArtifactCaller().");
     const intended = String(held.spEntityId || '');
@@ -5753,7 +5753,7 @@ class Saml2Sso {
   private async singleLogout(req, res) {
     const { applications, errorCodes, mode, validation } = this.deps;
     const { endSession } = this.deps.authn;
-    const { STS, baseUrlOf, firstByLocal, log, logArtifact, textByLocal,
+    const { baseUrlOf, firstByLocal, log, logArtifact, textByLocal,
             xmlEscape } = this.deps.helpers;
     const { decryptElement } = this.deps.saml2;
     const { DOMParser, XMLSerializer } = this.deps.xmldom;
@@ -6453,7 +6453,7 @@ class Saml2Sso {
   private metadataDraft(base, spEntityId, withWsFederation?) {
     const { documentSettings, errorCodes, listenerKeys,
             requestSignature } = this.deps;
-    const { STS, genId, log, logArtifact, xmlEscape } = this.deps.helpers;
+    const { genId, log, logArtifact, xmlEscape } = this.deps.helpers;
     log.debug("Entering Saml2Sso.metadataDraft().");
     const id = genId();
     // At the base the document is built for — the request's in every route,

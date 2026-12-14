@@ -97,11 +97,11 @@ class GnapAdmin {
    *
    * Called by `common/protocol_stack.ts` after `gnap_interact.ts`'s routes.
    *
-   * @param app - the shared express application
+   * @param _app - the shared express application
    */
-  registerRoutes(app: RouteTable): void {
+  registerRoutes(_app: RouteTable): void {
     const self = this;
-    const { log, parseBody, errorCodes, validation, admin,
+    const { log,
             consoleModel } = this.deps;
     log.debug("Entering GnapAdmin.registerRoutes().");
 

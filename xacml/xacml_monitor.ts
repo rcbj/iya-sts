@@ -338,12 +338,12 @@ class XacmlMonitor {
    * order the page draws them; `enforces: false` marks the one row that is
    * not a PEP (`POST /xacml/pdp`).
    * @param log - the logger
-   * @param settings - the settings reader, consulted when a row's `bias()`
+   * @param _settings - the settings reader, consulted when a row's `bias()`
    * is called
    * @returns the catalogue rows
    */
   static catalogue(log: { debug(message: string): void },
-                   settings: { value(key: string): any }): PepDefinition[] {
+                   _settings: { value(key: string): any }): PepDefinition[] {
     log.debug("Entering XacmlMonitor.catalogue().");
     const rows: PepDefinition[] = [
       { id: 'issuance',

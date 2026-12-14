@@ -945,7 +945,7 @@ class GnapProof {
    * @returns the outcome with its `method`, or a refusal
    */
   verifyRequest(req, body, descriptor, options) {
-    const { log, mtls } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering GnapProof.verifyRequest(). method=" +
               (descriptor && descriptor.proof &&
               descriptor.proof.method));

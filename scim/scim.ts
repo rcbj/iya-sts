@@ -3399,7 +3399,7 @@ class Scim {
    * @param app - the shared express application
    */
   registerRoutes(app: any): void {
-    const { log, xmlEscape, baseUrlOf, audit, directory, scimAuth, errorCodes,
+    const { log, baseUrlOf, audit, directory, scimAuth, errorCodes,
             SCIMMY } = this.deps;
     const { coded } = this;
     log.debug("Entering Scim.registerRoutes().");

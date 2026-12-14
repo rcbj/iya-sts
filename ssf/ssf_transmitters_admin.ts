@@ -95,10 +95,10 @@ class SsfTransmittersAdmin {
   /**
    * Registers `GET /admin/ssf/transmitters` on the app.
    *
-   * @param app - the express app
+   * @param _app - the express app
    */
-  registerRoutes(app: Json): void {
-    const { log, admin, transmitters } = this.deps;
+  registerRoutes(_app: Json): void {
+    const { log } = this.deps;
     const self = this;
     log.debug("Entering SsfTransmittersAdmin.registerRoutes().");
     log.debug("Leaving SsfTransmittersAdmin.registerRoutes().");

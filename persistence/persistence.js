@@ -9210,11 +9210,11 @@ module.exports = {
    *
    * Answers with `available: false` and a reason when the mode has no
    * database, no store is open, or the driver has no metrics.
-   * @param options - unused
+   * @param _options - unused
    * @returns a promise of the driver's metrics report, with the declared schema
    * version and objects added
    */
-  databaseMetrics: function (options) {
+  databaseMetrics: function (_options) {
     log.debug('Entering databaseMetrics().');
     const configured = mode();
     if (!storeModes.isDatabase(configured)) {

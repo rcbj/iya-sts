@@ -192,10 +192,10 @@ class OidfedAdmin {
   /**
    * Registers `GET` and `POST /admin/oidfed`.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: Json): void {
-    const { log, parseBody, admin, oidfed, errorCodes } = this.deps;
+  registerRoutes(_app: Json): void {
+    const { log } = this.deps;
     const self = this;
     log.debug("Entering OidfedAdmin.registerRoutes().");
     log.debug("Leaving OidfedAdmin.registerRoutes().");

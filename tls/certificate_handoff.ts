@@ -1028,7 +1028,7 @@ class CertificateHandoff {
    * @param res - the response
    */
   async accept(req: Json, res: Json): Promise<void> {
-    const { log, errorCodes: codes, store, stsCrypto: c } = this.deps;
+    const { log, errorCodes: codes, stsCrypto: c } = this.deps;
     log.debug("Entering CertificateHandoff.accept().");
     res.set({ 'Cache-Control': 'no-store',
               'Referrer-Policy': 'no-referrer' });

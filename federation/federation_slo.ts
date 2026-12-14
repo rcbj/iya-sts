@@ -676,7 +676,7 @@ class FederationSlo {
   // parties. `browser` is false on the back channel, where there is nobody to
   // draw anything for — the Logout Tokens still go, from the session's end.
   private endSessions(sessions, record, how, base, browser) {
-    const { log, audit, xmlEscape } = this.deps;
+    const { log, audit } = this.deps;
     log.debug("Entering FederationSlo.endSessions(). " + sessions.length);
     const logout = this.deps.logout();
     const by = 'the federation partner "' + record.fedId + '" (' + how + ')';
@@ -1367,7 +1367,7 @@ class FederationSlo {
   // service's own fan-out where there is.
   private answerLogoutRequest(res, record, base, params, inResponseTo, status,
                               subStatus, message, ended) {
-    const { errorCodes, log, xmlEscape, app } = this.deps;
+    const { log, xmlEscape, app } = this.deps;
     log.debug("Entering FederationSlo.answerLogoutRequest(). " + status);
     const destination = String(record.fedSloUrl || '').trim();
     const fan = ended ? ended.fanOut : { html: '', policy: {} };
@@ -1604,7 +1604,7 @@ class FederationSlo {
   // SAML 2.0: THE PARTNER ANSWERS OURS (service-provider-initiated).
   // =========================================================================
   private samlLogoutResponse(req, res, record, params) {
-    const { fedSp, errorCodes, audit, log, xmlEscape, firstByLocal,
+    const { fedSp, errorCodes, audit, log, firstByLocal,
             textByLocal } = this.deps;
     log.debug("Entering FederationSlo.samlLogoutResponse().");
     const read = this.readSamlMessage(req, res, record, params,
@@ -1796,7 +1796,7 @@ class FederationSlo {
   }
 
   private wsfedConfirmed(req, res, record, params) {
-    const { fedSp, errorCodes, log, xmlEscape, app, baseUrlOf } = this.deps;
+    const { fedSp, errorCodes, log, app, baseUrlOf } = this.deps;
     log.debug("Entering FederationSlo.wsfedConfirmed().");
     const handle = String(params.confirm || '');
     const context = /^fed-[A-Za-z0-9_-]{1,64}$/.test(handle)
@@ -1857,7 +1857,7 @@ class FederationSlo {
   // OPENID CONNECT: BACK FROM THE PARTNER'S end_session_endpoint.
   // =========================================================================
   private endSessionReturned(req, res, record, params) {
-    const { fedSp, errorCodes, log, xmlEscape } = this.deps;
+    const { fedSp, errorCodes, log } = this.deps;
     log.debug("Entering FederationSlo.endSessionReturned().");
     const handle = String(params.state || '');
     const context = /^fed-[A-Za-z0-9_-]{1,64}$/.test(handle)

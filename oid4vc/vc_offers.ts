@@ -978,7 +978,7 @@ class VcOffers {
                          mode: string, options?: { user?: any;
                                                    signingAlg?: string;
                                                    sessionId?: string }) {
-    const { log, logArtifact, baseUrlOf, randomId, userFor, config,
+    const { log, logArtifact, baseUrlOf, randomId, userFor,
             issuerStates, preAuthorizedCodes } = this.deps;
     log.debug("Entering VcOffers.buildCredentialOffer(). mode=" + mode);
     const base = baseUrlOf(req);

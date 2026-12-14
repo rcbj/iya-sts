@@ -480,7 +480,7 @@ class SsfStreams {
    * @returns `{ ok, stream, errors }`
    */
   createStream(asked?, context?) {
-    const { log, config, events, iso, randomId, subjects } = this.deps;
+    const { log, events, iso, randomId, subjects } = this.deps;
     log.debug("Entering SsfStreams.createStream().");
     const body = (asked && typeof asked === 'object') ? asked : {};
     const ctx = context || {};
@@ -1549,10 +1549,10 @@ class SsfStreams {
    * @param id - the `stream_id`
    * @param asked - the Stream Configuration sent
    * @param mode - `replace` or `merge`
-   * @param context - the caller's context, as `createStream()` takes it
+   * @param _context - the caller's context, as `createStream()` takes it
    * @returns `{ ok, stream, errors }`
    */
-  updateStream(id?, asked?, mode?, context?) {
+  updateStream(id?, asked?, mode?, _context?) {
     const { log, events, iso, subjects } = this.deps;
     log.debug("Entering SsfStreams.updateStream(). " + id + ' ' + mode);
     const record = this.getStream(id);

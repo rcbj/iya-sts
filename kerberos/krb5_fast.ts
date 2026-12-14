@@ -388,7 +388,7 @@ class Krb5Fast {
    *   `{ ok: false, code, errorCode, eText }`
    */
   async openAsRequest(request: Json, pa: Json): Promise<Json> {
-    const { log, codec, msgs, cryptoLib, principals } = this.deps;
+    const { log, codec } = this.deps;
     log.debug('Entering Krb5Fast.openAsRequest().');
     let armored;
     try {

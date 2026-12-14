@@ -203,7 +203,7 @@ class TpmDevidAttestor {
    */
   async attest(context: NodeAttestationContext):
       Promise<NodeAttestationResult> {
-    const { log, config, spiffeId, rpc, pki, stsCrypto,
+    const { log, spiffeId, rpc, pki, stsCrypto,
             tpm } = this.deps;
     const self = this;
     log.debug("Entering TpmDevidAttestor.attest().");

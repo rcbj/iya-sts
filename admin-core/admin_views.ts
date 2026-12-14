@@ -2108,10 +2108,10 @@ class AdminViews {
   /**
    * Returns the XACML decision counts from the XACML pages.
    *
-   * @param req - the request (unused)
+   * @param _req - the request (unused)
    * @returns the view, or the no-XACML answer when the module is not loaded
    */
-  xacmlMonitorView(req): IyaApi.AdminAnswer<'getXacmlMonitor'> {
+  xacmlMonitorView(_req): IyaApi.AdminAnswer<'getXacmlMonitor'> {
     const { log, noXacml } = this.deps;
     log.debug('Entering AdminViews.xacmlMonitorView().');
     const json = xacmlPages ? xacmlPages.monitor() : noXacml();
@@ -3686,7 +3686,7 @@ class AdminViews {
    * @returns the realm
    */
   realmJson(req, realm) {
-    const { log, stsKeysFor, realms, config } = this.deps;
+    const { log, stsKeysFor, realms } = this.deps;
     log.debug("Entering AdminViews.realmJson().");
     const prefix = realms.prefixOf(realm);
     // A REALM WITH LISTENERS OF ITS OWN (#99, #472) is reached on the base
@@ -4832,7 +4832,7 @@ class AdminViews {
    * @returns the view
    */
   sessionsView(req) {
-    const { log, config } = this.deps;
+    const { log } = this.deps;
     const self = this;
     log.debug("Entering AdminViews.sessionsView().");
     const query = req.query || {};
@@ -7735,10 +7735,10 @@ class AdminViews {
    * 2026-11-24), the shape the `show` action answers with `withPem: false`.
    * Certificates and sentences only; no private key is anywhere near it.
    *
-   * @param req - the request
+   * @param _req - the request
    * @returns the JSON
    */
-  namedTruststoresJson(req): IyaApi.AdminAnswer<'getTruststores'> {
+  namedTruststoresJson(_req): IyaApi.AdminAnswer<'getTruststores'> {
     const { log } = this.deps;
     log.debug("Entering AdminViews.namedTruststoresJson().");
     // Lazily: libraries, and this module is loaded long before any of them.
@@ -8727,10 +8727,10 @@ class AdminViews {
   /**
    * Builds `/admin/spiffe`'s JSON: the trust domain page.
    *
-   * @param req - the request
+   * @param _req - the request
    * @returns the JSON
    */
-  spiffeJson(req): IyaApi.AdminAnswer<'getSpiffe'> {
+  spiffeJson(_req): IyaApi.AdminAnswer<'getSpiffe'> {
     const { log, config, spiffeRegistry, spiffeCa, spiffeAuth } = this.deps;
     log.debug("Entering AdminViews.spiffeJson().");
     const state = spiffeCa.state();
@@ -9109,10 +9109,10 @@ class AdminViews {
   /**
    * Builds `/admin/applications/new`'s JSON: the vocabulary the form draws.
    *
-   * @param req - the request
+   * @param _req - the request
    * @returns the JSON
    */
-  newApplicationJson(req):
+  newApplicationJson(_req):
     IyaApi.AdminAnswer<'getNewApplicationForm' |
       'getConsoleNewApplicationForm'> {
     const { log, realms, applications, mode } = this.deps;
