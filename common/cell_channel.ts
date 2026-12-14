@@ -1086,7 +1086,6 @@ class CellChannel {
   relay(req: any, res: any, cellId: string,
         opts?: { reason?: string; body?: Buffer | string }): Promise<void> {
     log.debug("Entering CellChannel.relay(). to " + cellId);
-    const self = this;
     const o = opts || {};
     if (req.stsCellRelay) {
       // ONE HOP — see the header. The caller should never reach here with a

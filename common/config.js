@@ -28985,7 +28985,6 @@ const audit = auditAppconfig();
 const DISTINCTIVE = SETTINGS.filter(function (s) {
   return !s.derived && (s.path || s.key) !== 'logLevel';
 });
-const settable = SETTINGS.filter(function (s) { return !s.derived; }).length;
 const distinctiveMissing = DISTINCTIVE.filter(function (s) {
   return audit.missing.indexOf(s.key) >= 0;
 }).length;

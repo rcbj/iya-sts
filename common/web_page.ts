@@ -367,7 +367,7 @@ class WebPage {
     const href = URL.createObjectURL(blob);
     const a = this.env.document.createElement('a');
     a.href = href;
-    a.download = name.replace(/[\/\\]/g, '_');
+    a.download = name.replace(/[/\\]/g, '_');
     this.env.document.body.appendChild(a);
     a.click();
     a.remove();

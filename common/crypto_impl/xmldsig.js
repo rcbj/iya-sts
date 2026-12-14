@@ -26,7 +26,8 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).logLevel || "info";
-    } catch (e) {
+    } catch {
+      // No logger yet: this is its level. No CONFIG_FILE is info.
       return "info";
     }
   })()
@@ -1241,6 +1242,7 @@ function certSubjectCN(cert) {
     log.debug("Leaving certSubjectCN().");
     return f ? f.value : '';
   } catch (e) {
+    log.debug("Caught in certSubjectCN(): " + ((e && e.message) || e));
     log.debug("Leaving certSubjectCN().");
     return '';
   }
@@ -3126,6 +3128,7 @@ function verifyXml(xml, opts) {
     try {
       publicKey = forge.pki.publicKeyFromPem(o.publicKeyPem);
     } catch (e) {
+      log.debug("Caught in verifyXml(): " + ((e && e.message) || e));
       // Not an RSA SubjectPublicKeyInfo — an EC or HMAC verification does not
       // need one, and an RSA one with no key is reported by defaultVerify().
       publicKey = null;

@@ -123,7 +123,7 @@ class WebAccounts {
         return WebAccounts.off();
       }
       return json;
-    } catch (e) {
+    } catch {
       // Unreachable, or not JSON: OFF, which draws today's page.
       return WebAccounts.off();
     }
