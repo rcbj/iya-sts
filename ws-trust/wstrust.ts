@@ -5839,6 +5839,14 @@ class WsTrust {
       if (result.errorCode) {
         errorCodes.mark(res, result.errorCode);
       }
+      if (result.status >= 500) {
+        // A SOAP FAULT IS A REFUSAL HERE (#1590 P1): WS-Trust answers every
+        // refusal 500, and what was written about it (the delegation act a
+        // product refusal records) commits as a 4xx's would. A failure of
+        // this service is the catch below, which stays a failure.
+        require('../cluster/cluster_barrier').noteRefusal(res,
+          result.errorCode || 'a SOAP fault');
+      }
       res.status(result.status).type(ct).send(result.body);
       log.debug("Leaving the WS-Trust STS endpoint. HTTP " + result.status +
                 ".");

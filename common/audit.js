@@ -92,6 +92,8 @@ const replication = require('../persistence/persistence_replication');
 // the service. See common/error_codes.js for why a code is recorded here and
 // never sent to the client whose request produced it.
 const errorCodes = require('./error_codes');
+// A LEAF: a row is written outside the caller's unit of work (#1590 P1).
+const writeScope = require('../persistence/write_scope');
 // WHO A REQUEST CAME FROM (2026-09-18). A LEAF (rule 3) that `helpers.js`
 // already requires, so it adds nothing to what this file loads.
 const clientAddress = require('./client_address');
@@ -2863,8 +2865,21 @@ function trimToCap() {
   log.debug("Leaving trimToCap().");
 }
 
+// AN AUDIT ROW IS NEVER ROLLED BACK (ASVS 5.0.0 2.3.3 and 16, #1590 P1):
+// an attempt is a fact whether or not the operation that made it stands,
+// and the row's number and the chain's head are counters a rollback would
+// reuse. Written outside the caller's unit of work.
 function record(event) {
   log.debug("Entering record().");
+  const row = writeScope.independent(function () {
+    return recordRow(event);
+  });
+  log.debug("Leaving record().");
+  return row;
+}
+
+function recordRow(event) {
+  log.debug("Entering recordRow().");
   const info = event || {};
   const action = String(info.action || 'protocol.call');
   const category = CATEGORY_OF_ACTION[action] ||
@@ -2975,7 +2990,7 @@ function record(event) {
   if (errorCode && info.summarised !== true) {
     logFailure(row);
   }
-  log.debug("Leaving record().");
+  log.debug("Leaving recordRow().");
   return row;
 }
 

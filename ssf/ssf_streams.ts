@@ -78,6 +78,7 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import config = require('../common/config');
+import writeScope = require('../persistence/write_scope');
 import errorCodes = require('../common/error_codes');
 import realms = require('../common/realms');
 import cacheRegistry = require('../common/cache_registry');
@@ -1274,7 +1275,7 @@ class SsfStreams {
       return;
     }
     record.lastActivityAt = Math.floor(Date.now() / 1000);
-    this.touch(record);
+    this.touchAside(record);
     log.debug("Leaving SsfStreams.noteActivity().");
   }
 
@@ -1397,6 +1398,39 @@ class SsfStreams {
   }
 
   // ---------------------------------------------------------------------------
+  // THE STREAM'S BOOKKEEPING IS NO OPERATION'S (#1590 P1, full run
+  // 48882837985). A count of events queued or delivered, a line saying one
+  // was queued, the time of the last activity: every operation that emits
+  // an event writes its stream's record for them, and so does every poll
+  // that delivers one. Inside the units that made them, an operation that
+  // queued two events around an await, with the internal receiver's poll
+  // between them (POST /ssf/poll from 127.0.0.1), each wrote on top of the
+  // other, and the poll — begun last — was answered 503 (STS-STORE-0195),
+  // 150 times a run. Written as writer 0 they are counted whatever becomes
+  // of the operation, as the call log is. The event itself (the queue's
+  // row) and a change to the stream (its status, subjects, configuration)
+  // stay the operation's. The record is edited in place, so a rollback's
+  // image of it was the edited object anyway.
+  // ---------------------------------------------------------------------------
+  /**
+   * `touch()`, outside the caller's unit of work: for the stream's counts,
+   * activity and queued-lines only.
+   *
+   * @param record - the stream
+   * @returns what `touch()` returns
+   */
+  touchAside(record?) {
+    const { log } = this.deps;
+    log.debug("Entering SsfStreams.touchAside().");
+    const self = this;
+    const out = writeScope.independent(function () {
+      return self.touch(record);
+    });
+    log.debug("Leaving SsfStreams.touchAside().");
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
   // THE RECORD WRITTEN ONCE FOR A BURST OF EVENTS (2026-10-21, #820). Every
   // SET queued rewrote its stream's record — a counter, a total per type, a
   // log line — and the record is replicated to every process: about 5,000
@@ -1419,7 +1453,7 @@ class SsfStreams {
     log.debug("Entering SsfStreams.touchSoon().");
     if (!record || !record.stream_id || !queued.onDemandLive()) {
       log.debug("Leaving SsfStreams.touchSoon(). At once.");
-      this.touch(record);
+      this.touchAside(record);
       return;
     }
     const id = String(record.stream_id);
@@ -1435,7 +1469,7 @@ class SsfStreams {
       self.deps.realms.run(realm, function () {
         const held = streams.get(id);
         if (held) {
-          self.touch(held);
+          self.touchAside(held);
         }
       });
     }, STREAM_TOUCH_MS);
@@ -3035,7 +3069,7 @@ class SsfStreams {
     // A POLL THAT CHANGED NOTHING WRITES NOTHING (#820): the record is
     // replicated to every process, and an internal receiver polls often.
     if (changed) {
-      this.touch(record);
+      this.touchAside(record);
     }
     log.debug("Leaving SsfStreams.poll(). " + Object.keys(sets).length +
               ' set(s), more=' + more);

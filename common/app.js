@@ -103,6 +103,9 @@ const requestPool = require('./request_pool');
 // table and the capability table at load, and `persistence.js` only inside a
 // request. Installed directly below the pool's middleware — see there.
 const clusterBarrier = require('../cluster/cluster_barrier');
+// A LEAF (#1590 P1): the call log's writes are independent of the
+// request's unit of work.
+const writeScope = require('../persistence/write_scope');
 // --- express app -----------------------------------------------------------
 // ADAPTED FOR HTTP/2 (#407), so that the same application answers a request
 // that arrived over HTTP/2 on the main port: plain express throws on the
@@ -1497,6 +1500,9 @@ const BODY_REFUSALS = {
 };
 
 app.use(function (err, req, res, next) {
+  // The request's unit of work is rolled back when its answer goes (ASVS
+  // 5.0.0 2.3.3, #1590 P1), whatever status this handler answers with.
+  clusterBarrier.noteFailure(res, err);
   const type = String((err && err.type) || '');
   let code = 'STS-HTTP-0014';
   if (type === 'entity.too.large') {
@@ -1596,7 +1602,13 @@ app.use(function (req, res, next) {
   // it without `end()` passing through here, and logs the response as before.
   // ---------------------------------------------------------------------
   let recorded = false;
+  // INDEPENDENT OF THE REQUEST'S UNIT OF WORK (#1590 P1): the call's row
+  // and its count are facts about an attempt, and a request that fails is
+  // rolled back without taking them with it.
   const recordTheCall = realms.bind(req.realm, function () {
+    return writeScope.independent(recordTheCallNow);
+  });
+  const recordTheCallNow = function () {
     // Counted when the answer goes out rather than at the top of the
     // middleware because the two things worth counting — the status code and
     // how long it took — do not exist before. `req.route` is set by Express
@@ -1607,7 +1619,9 @@ app.use(function (req, res, next) {
     // nothing has no pattern, which is what `matched` records: those are 404s,
     // and they are the ones the table's cap collapses when a scanner starts
     // inventing paths.
+    log.debug("Entering recordTheCallNow().");
     if (recorded) {
+      log.debug("Leaving recordTheCallNow(). Already recorded.");
       return null;
     }
     recorded = true;
@@ -1628,12 +1642,13 @@ app.use(function (req, res, next) {
     // those carry passwords, bearer tokens and assertions on this service, and
     // the debug log above is where a person who wants them looks. The one field
     // read out of an admin body is `action`, by name — see audit.js.
+    log.debug("Leaving recordTheCallNow().");
     return audit.recordHttp(req, res, {
       route: matchedPath,
       matched: !!matchedPath,
       durationMs: Date.now() - started
     });
-  });
+  };
 
   // A RESPONSE WHOSE COMMIT FAILED IS RECORDED AGAIN, AS WHAT WAS SENT (#351).
   // The row above is written before the barrier decides, with the handler's

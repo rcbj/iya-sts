@@ -3839,8 +3839,10 @@ function residentIn(declared, realmId, key, present) {
 // Puts one minted key back to the image the request's first write replaced.
 // A segmented array is not snapshotted (its restore rebuilds the ring), so
 // this never sees one. Quiet: restore and remove do not journal. A previous
-// owner is re-noted so its value is still owed to the store (#2454).
-function undoMinted(demand, image, nextOwner) {
+// owner is re-noted so its value is still owed to the store (#2454), and so
+// is a unit's abort (`journal`, #1590 P1), which may undo a row an earlier
+// save already wrote: noted as no request's.
+function undoMinted(demand, image, nextOwner, journal) {
   log.debug("Entering undoMinted().");
   const text = String(demand);
   const first = text.indexOf('\u0000');
@@ -3876,8 +3878,10 @@ function undoMinted(demand, image, nextOwner) {
   if (!nextOwner) {
     writers.delete(text);
   }
-  if (nextOwner) {
-    writers.set(text, nextOwner);
+  if (nextOwner || journal) {
+    if (nextOwner) {
+      writers.set(text, nextOwner);
+    }
     requeuing = true;
     try {
       note(handle, realmId, key === '' ? null : key);

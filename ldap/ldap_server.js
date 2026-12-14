@@ -19510,15 +19510,18 @@ OPERATIONS.forEach(function (operation) {
     // unbind has no result to hold. cluster/cluster_barrier.js argues it.
     if (operation !== 'unbind') {
       args[args.length - 1] = clusterBarrier.answerAfterCommit(
-        operation, args[args.length - 1], function (message, lost) {
+        operation, args[args.length - 1], function (message, lost, code) {
           // Logged by the barrier before this is sent: a commit that
           // failed is unavailable (52, STS-STORE-0067), which a client
           // retries; a value the store dropped (#1590's smaller option)
           // is unwillingToPerform (53, STS-STORE-0183), which it does not.
+          // An operation rolled back with another one it wrote on top of
+          // is unavailable too, under the barrier's code for why (#1590).
           return lost
             ? coded('STS-STORE-0183',
                     new ldap.UnwillingToPerformError(message))
-            : coded('STS-STORE-0067', new ldap.UnavailableError(message));
+            : coded(code || 'STS-STORE-0067',
+                    new ldap.UnavailableError(message));
         });
     }
     if (REALMLESS_OPERATIONS.indexOf(operation) < 0) {

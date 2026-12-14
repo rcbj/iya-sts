@@ -72,6 +72,58 @@
 //
 // Every map is touched only on this thread, and `rollback()` does not
 // yield, so no other turn sees a half-restored key.
+//
+// ===========================================================================
+// THE RECORD BECOMES A UNIT OF WORK (ASVS 5.0.0 2.3.3, #1590 P1).
+//
+// A record (`record()`) lives until a save commits its keys. A UNIT
+// (`begin()`, `unit()`) lives until the OPERATION is decided, and its
+// failure puts back every key it wrote, whatever was already saved:
+//
+// * **States.** `open` until `end(u, 'commit' | 'abort')`, then `committed`
+//   or `rolledBack`. `live` holds the open units of this thread.
+// * **Frames are held until the unit ends.** A save that commits a key of
+//   an open unit marks its frame `saved` instead of freeing it
+//   (`releaseKey()`); the commit frees the saved frames, and an abort puts
+//   back every frame, saved or not, through the kind's applier with
+//   `journal` set, so the restored value is owed to the store again. In
+//   this phase the store is unchanged: an earlier save of a unit that
+//   later aborts may already be committed, and the store reaches the
+//   restored value only at the next flush. Holding an open unit's keys out
+//   of the flush, and one transaction per flush, are #1590 P4.
+// * **Savepoints.** `unit(name, fn)` inside a unit opens a child. Its abort
+//   rolls back only its own frames; its commit merges its frames, owners,
+//   dependencies and after-commit queue into the parent, which keeps the
+//   older image of a key both wrote.
+// * **Write-write dependencies (rcbj's Q3).** A unit that writes a key
+//   another open unit owns DEPENDS on it. It cannot commit before that one
+//   has (`ready()`, bounded by `persistence.unitDependencyWaitMs`); if that
+//   one aborts, every unit that depends on it, directly or not, is rolled
+//   back in the same pass and answered 503 with Retry-After; a write that
+//   would close a cycle dooms the operation on it begun last, at once
+//   (wound-wait by age, so nothing deadlocks in memory and the first to
+//   arrive is never starved). Reads are not tracked: a unit
+//   may read another's uncommitted state, which is the accepted residual.
+// * **Writer 0 on an open unit's key** steals it, as before (#2483), and
+//   that key is PINNED: an abort of the unit leaves the job's value, puts
+//   back the rest, and says how many (`STS-STORE-0197`).
+// * **A write after its unit ended** (a promise that outlived its request)
+//   is writer 0's, logged once per call site (`STS-STORE-0193`) so the
+//   leak can be found and moved to `afterCommit()`.
+// * **`afterCommit(fn)`** runs `fn` once the unit has committed, never when
+//   it aborts, and at once with no unit. Nothing is deferred through it yet
+//   (#1590 P6 moves mail, Shared Signals and the outbound deliveries).
+// * **`independent(fn)`** runs `fn` as writer 0, outside every unit, for a
+//   write that must survive the operation's abort (the audit log here;
+//   #1590 P2 wraps the rest of the inventory).
+//
+// `persistence.atomicUnits` off (rcbj's Q9) restores #2454 exactly: the
+// barrier makes a record only where it holds the answer, and `unit()` runs
+// its function in the record it is called in. Shared state, all on one
+// thread: `live` and each unit's `deps`, `dependants`, `children` and
+// queue; every change to them is synchronous, so no turn sees a unit half
+// ended. A unit never crosses a thread: a request worker and the front
+// each have their own module.
 // ===========================================================================
 
 const { AsyncLocalStorage } = require('async_hooks');
@@ -140,19 +192,109 @@ const degraded = new Set();
 const counts = { overflows: 0, skipped: 0 };
 let overflowLoggedAt = 0;
 let overflowLoggedCount = 0;
+// The open units of this thread, by id (#1590 P1). A record made by
+// `record()` is never here: it keeps #2454's life, ended by its saves.
+const live = new Map();
+// What the units did, for `unitStats()`.
+const unitCounts = { begun: 0, committed: 0, rolledBack: 0, cascaded: 0,
+                     cycles: 0, timedOut: 0, pinned: 0, writesAfterEnd: 0,
+                     afterCommitFailed: 0, independent: 0 };
+// Call sites already logged for a write after their unit ended, at most
+// MAX_SITES of them: one line per site, never one per write.
+const loggedSites = new Set();
+const MAX_SITES = 1000;
+// What each doom is answered with. `refuse` is a 503 with Retry-After in
+// place of the handler's answer; an explicit abort keeps the answer the
+// operation chose.
+const DOOMS = {
+  cascade: { code: 'STS-STORE-0194', refuse: true,
+             why: 'an operation it wrote on top of was rolled back' },
+  cycle: { code: 'STS-STORE-0195', refuse: true,
+           why: 'its write would have closed a cycle of write ' +
+                'dependencies with another operation' },
+  timeout: { code: 'STS-STORE-0196', refuse: true,
+             why: 'an operation it wrote on top of did not end within ' +
+                  'persistence.unitDependencyWaitMs' },
+  aborted: { code: '', refuse: false, why: 'it aborted itself' },
+  parent: { code: '', refuse: false,
+            why: 'the operation it is a savepoint of was rolled back' }
+};
+
+/**
+ * A record of one operation's writes; a unit (`begin()`) carries the rest.
+ * @typedef {{ at: number, seq: number, id: number,
+ *   ids: Map<string, number>, overflow: boolean, degraded: boolean,
+ *   state: string, name?: string, parent?: any, deps?: Set<number>,
+ *   dependants?: Set<number>, children?: Set<number>, saved?: Set<string>,
+ *   after?: Function[], waiters?: Function[], doom?: any,
+ *   pinned?: number, spared?: Set<number>,
+ *   depKinds?: Map<number, string> }} WriteRecord
+ */
 
 /**
  * A new record for one request's writes.
- * @returns {{ at: number, seq: number, id: number,
- *   ids: Map<string, number>, overflow: boolean, degraded: boolean }}
+ * @returns {WriteRecord}
  */
 function record() {
   log.debug("Entering record().");
+  /** @type {WriteRecord} */
   const rec = { at: Date.now(), seq: clock, id: nextRecord,
-                ids: new Map(), overflow: false, degraded: false };
+                ids: new Map(), overflow: false, degraded: false,
+                state: 'record' };
   nextRecord += 1;
   log.debug("Leaving record().");
   return rec;
+}
+
+/**
+ * A new open UNIT (#1590 P1): a record that lives until `end()` decides the
+ * operation, whose frames no save frees while it is open. Top level, or a
+ * savepoint of `parent`.
+ * @param name - what the unit is, for the log (`POST /scim/v2/Users`)
+ * @param parent - the open unit this is a savepoint of, or null
+ * @returns the unit
+ */
+function begin(name, parent) {
+  log.debug("Entering begin(). " + name);
+  const u = record();
+  u.state = 'open';
+  u.name = String(name || 'an operation');
+  u.parent = parent && live.has(parent.id) ? parent : null;
+  u.deps = new Set();
+  u.dependants = new Set();
+  u.children = new Set();
+  u.saved = new Set();
+  u.after = [];
+  u.waiters = [];
+  u.doom = null;
+  u.pinned = 0;
+  if (u.parent) {
+    u.parent.children.add(u.id);
+  }
+  live.set(u.id, u);
+  unitCounts.begun += 1;
+  log.debug("Leaving begin(). " + u.id);
+  return u;
+}
+
+// Hot path: whether a record is an open unit. No Entering/Leaving pair.
+function isOpen(rec) {
+  return !!rec && rec.state === 'open' && live.has(rec.id);
+}
+
+// Hot path: whether a record is a unit that has already ended. No
+// Entering/Leaving pair.
+function hasEnded(rec) {
+  return !!rec && (rec.state === 'committed' || rec.state === 'rolledBack');
+}
+
+// The top-level unit a savepoint belongs to. Hot path, beside isOpen().
+function topOf(u) {
+  let at = u;
+  while (at && at.parent) {
+    at = at.parent;
+  }
+  return at;
 }
 
 /**
@@ -196,6 +338,14 @@ function wrote(kind, id) {
     stealOrForget(key);
     return;
   }
+  if (hasEnded(rec)) {
+    writeAfterEnd(rec);
+    stealOrForget(key);
+    return;
+  }
+  if (rec.state === 'open') {
+    noteDependency(rec, key);
+  }
   clock += 1;
   if (!rec.degraded && !owners.has(key) && owners.size >= MAX_OWNERS) {
     degrade(rec, 'owners');
@@ -213,12 +363,238 @@ function wrote(kind, id) {
 }
 
 // Hot path, beside wrote(). No Entering/Leaving pair.
+//
+// A key an open unit owns keeps its frame and is PINNED (#1590 P1): the job
+// read the unit's value and cannot be aborted, so the unit's abort leaves
+// the job's value and says so (`rollback()`, STS-STORE-0197).
 function stealOrForget(key) {
   if (frames.has(key)) {
     setOwner(key, 0);
   } else {
     dropOwner(key);
   }
+}
+
+// Hot path: a unit writes a key, and another open unit owns it. No
+// Entering/Leaving pair; the rare cycle logs nothing here (the abort does).
+//
+// The writer DEPENDS on the owner (rcbj's Q3). A savepoint and the unit it
+// belongs to are one operation and never depend on each other. A write
+// that would close a cycle dooms the operation on it begun last, so the
+// graph stays acyclic and no unit ever waits on one waiting on it.
+function noteDependency(rec, key) {
+  const prev = owners.get(key);
+  if (!prev || prev === rec.id) {
+    return;
+  }
+  const other = live.get(prev);
+  if (!other || rec.deps.has(prev)) {
+    return;
+  }
+  const mine = topOf(rec);
+  if (topOf(other) === mine) {
+    return;
+  }
+  const path = new Set();
+  if (reaches(other, mine, path)) {
+    // WOUND-WAIT BY AGE: the operation on the cycle begun LAST is rolled
+    // back, whichever write closed it, so the one that arrived first is
+    // never starved by later ones (two presentations of one authorization
+    // code: the first to arrive redeems it). The others on the cycle wrote
+    // on top of it or under it and survive: its abort spares them rather
+    // than taking them with it, and their frames keep the image from
+    // before its write (rcbj's Q3: the read was dirty, and that is
+    // accepted).
+    path.add(mine.id);
+    let youngest = mine.id;
+    path.forEach(function (id) {
+      if (id > youngest) {
+        youngest = id;
+      }
+    });
+    const victim = live.get(youngest) || mine;
+    path.delete(victim.id);
+    if (!victim.spared) {
+      victim.spared = new Set();
+    }
+    path.forEach(function (id) {
+      victim.spared.add(id);
+    });
+    if (victim === mine) {
+      doom(rec, 'cycle', 'it met ' + describe(other, kindOf(key)));
+      return;
+    }
+    doom(victim, 'cycle', 'it was met by ' + describe(mine, kindOf(key)));
+    if (topOf(other) === victim) {
+      // No edge into the operation rolled back: this write stands on its
+      // own, and the abort gives its frame that operation's image.
+      return;
+    }
+  }
+  rec.deps.add(prev);
+  other.dependants.add(rec.id);
+  if (!rec.depKinds) {
+    rec.depKinds = new Map();
+  }
+  rec.depKinds.set(prev, kindOf(key));
+}
+
+// Whether `from`, or a unit it depends on, directly or not, belongs to the
+// operation `top`. Walks only open units; the graph is as large as the
+// writes in flight on one thread that collided, which is a handful. `tops`,
+// when given, collects the operations walked.
+function reaches(from, top, tops) {
+  log.debug("Entering reaches().");
+  const seen = new Set();
+  const stack = [from];
+  while (stack.length) {
+    const at = stack.pop();
+    if (!at || seen.has(at.id)) {
+      continue;
+    }
+    seen.add(at.id);
+    if (tops) {
+      tops.add(topOf(at).id);
+    }
+    if (topOf(at) === top) {
+      log.debug("Leaving reaches(). Yes.");
+      return true;
+    }
+    at.deps.forEach(function (id) {
+      const next = live.get(id);
+      if (next) {
+        stack.push(next);
+      }
+    });
+    if (at.parent) {
+      stack.push(at.parent);
+    }
+  }
+  log.debug("Leaving reaches(). No.");
+  return false;
+}
+
+// An open unit for a refusal's log line: what it is and how long it has
+// been open, and the KIND of the key it was met over (never the key's id,
+// which can be a handle or a token). Not hot: only a refusal asks.
+function describe(u, kind) {
+  log.debug("Entering describe().");
+  if (!u) {
+    log.debug("Leaving describe(). None.");
+    return 'an operation that has ended';
+  }
+  let text = u.name + ' (open ' + (Date.now() - u.at) + ' ms';
+  const waits = [];
+  (u.deps || new Set()).forEach(function (id) {
+    const dep = live.get(id);
+    if (dep) {
+      waits.push(dep.name);
+    }
+  });
+  if (waits.length) {
+    text += ', itself waiting on ' + waits.join(', ');
+  }
+  text += ')';
+  if (kind) {
+    text += ' over ' + kind;
+  }
+  log.debug("Leaving describe().");
+  return text;
+}
+
+// The kind of a key (`kind\u0000id`). A minted row's kind names its store
+// as well (`m admin_stats.users`): the store's declared handle, a name in
+// the source and never a value, where the realm and the row's own key
+// that follow it are left out. "over m" was every refusal of full run
+// 48882837985, and said nothing about which store two operations shared.
+function kindOf(key) {
+  log.debug("Entering kindOf().");
+  const parts = String(key).split('\u0000');
+  log.debug("Leaving kindOf().");
+  return parts[0] === 'm' && parts.length > 1 && parts[1]
+    ? 'm ' + parts[1] : parts[0];
+}
+
+/**
+ * Marks an open unit to be rolled back at its end, and wakes its wait.
+ * The first reason given is the one kept.
+ * @param u - the unit
+ * @param why - a key of DOOMS
+ * @param cause - the other operation, for the log; optional
+ */
+function doom(u, why, cause) {
+  log.debug("Entering doom(). " + why);
+  if (!u || u.doom || !DOOMS[why]) {
+    log.debug("Leaving doom(). Already doomed or not a reason.");
+    return;
+  }
+  u.doom = Object.assign({ reason: why }, DOOMS[why]);
+  // WHICH OPERATION, for the refusal's log line (#1590 P1): a 503 that
+  // names only its own route cannot be traced to what held it.
+  u.doom.cause = cause || '';
+  if (why === 'cycle') {
+    unitCounts.cycles += 1;
+  } else if (why === 'timeout') {
+    unitCounts.timedOut += 1;
+  }
+  wake(u);
+  log.debug("Leaving doom().");
+}
+
+// Runs the waits parked on a unit: its own `ready()`, and those of the
+// units that depend on it. Each re-checks; none yields here.
+function wake(u) {
+  log.debug("Entering wake().");
+  const waiting = u.waiters.splice(0);
+  waiting.forEach(function (fn) {
+    try {
+      fn();
+    } catch (e) {
+      log.debug("Caught in wake(): " + ((e && e.message) || e));
+    }
+  });
+  log.debug("Leaving wake(). " + waiting.length);
+}
+
+// The frames that are the stores' own rather than the code that wrote.
+const STORE_FRAMES = /(write_scope|persistence[/\\]persistence|common[/\\]realms|common[/\\]config|directory_window|node:internal|node_modules)/;
+
+// The first frame of a stack that is not this module's or a store
+// facade's, which is the code that made the write. Not hot: it runs once
+// per write after an end, and the line once per site.
+function callSite() {
+  log.debug("Entering callSite().");
+  const lines = String(new Error('call site').stack || '').split('\n');
+  for (let i = 1; i < lines.length; i += 1) {
+    const line = lines[i].trim();
+    if (!STORE_FRAMES.test(line)) {
+      log.debug("Leaving callSite().");
+      return line.replace(/^at /, '').replace(/:\d+\)?$/, '');
+    }
+  }
+  log.debug("Leaving callSite(). Not found.");
+  return 'an unknown site';
+}
+
+/**
+ * A write made under a unit that has already ended: writer 0's, and the
+ * site is said once (#1590 P1).
+ * @param rec - the ended unit
+ */
+function writeAfterEnd(rec) {
+  log.debug("Entering writeAfterEnd().");
+  unitCounts.writesAfterEnd += 1;
+  const site = callSite();
+  if (!loggedSites.has(site) && loggedSites.size < MAX_SITES) {
+    loggedSites.add(site);
+    log.warn(errorCodes.tag('STS-STORE-0193') + 'persistence: a write ' +
+             'was made after its operation (' + rec.name + ') had ended, ' +
+             'at ' + site + '. It is written as no operation\'s, so a ' +
+             'later failure cannot put it back; an effect that must ' +
+             'follow the operation belongs in writeScope.afterCommit(). ' +
+             'Said once per call site.');
+  }
+  log.debug("Leaving writeAfterEnd().");
 }
 
 // Hot path: the first write of a key inside a request. No Entering/Leaving
@@ -228,10 +604,13 @@ function stealOrForget(key) {
 // committed this write, and one that read it before did not (#2483).
 function remember(kind, id, image) {
   const rec = scope.getStore();
-  if (!rec || rec.degraded) {
+  if (!rec || rec.degraded || hasEnded(rec)) {
     return;
   }
   const key = kind + '\u0000' + id;
+  if (rec.state === 'open') {
+    noteDependency(rec, key);
+  }
   let stack = frames.get(key);
   if (!stack) {
     if (frames.size >= MAX_FRAMES) {
@@ -307,14 +686,15 @@ function degrade(rec, which) {
 
 // Hot path: a facade asks before it clones. No Entering/Leaving pair.
 function active() {
-  return !!scope.getStore();
+  const rec = scope.getStore();
+  return !!rec && !hasEnded(rec);
 }
 
 // Hot path: stamped onto a journalled row. No Entering/Leaving pair. A
 // degraded record stamps 0, which is the bisect's path.
 function currentId() {
   const rec = scope.getStore();
-  return rec && rec.id && !rec.degraded ? rec.id : 0;
+  return rec && rec.id && !rec.degraded && !hasEnded(rec) ? rec.id : 0;
 }
 
 // Hot path: a stamp read back at a take. No Entering/Leaving pair. A stamp
@@ -340,27 +720,51 @@ function owner(kind, id) {
 // and a request that wrote the key after the take was then put back
 // everywhere but here). Without it the owner is discarding the key
 // unwritten, and every frame goes.
+//
+// A frame of an OPEN UNIT is not freed (#1590 P1): the save committed it,
+// and the unit can still abort, which must put the key back. It is marked
+// `saved`, and freed when the unit commits. The same for a key the owner
+// discards unwritten (no position): the unit's abort still needs it.
 function releaseKey(kind, id, takenAt) {
   const key = kind + '\u0000' + id;
   const stack = frames.get(key);
-  if (stack && typeof takenAt === 'number') {
+  const positioned = typeof takenAt === 'number';
+  const latest = ownedAt.get(key) || 0;
+  const carried = !positioned || latest <= takenAt;
+  if (stack) {
     let keep = 0;
     for (let i = 0; i < stack.length; i += 1) {
-      if (stack[i].at >= takenAt) {
-        stack[keep] = stack[i];
+      const frame = stack[i];
+      const covered = !positioned || frame.at < takenAt;
+      if (covered && live.has(frame.recId)) {
+        if (carried) {
+          frame.saved = true;
+        }
+        stack[keep] = frame;
+        keep += 1;
+      } else if (!covered) {
+        stack[keep] = frame;
         keep += 1;
       }
     }
     stack.length = keep;
     if (keep) {
-      // A later write holds the key; its owner is that write's or later.
+      // A later write, or an open unit, holds the key; its owner is that
+      // write's or later.
       return;
     }
   }
   frames.delete(key);
-  if (typeof takenAt === 'number' && (ownedAt.get(key) || 0) > takenAt) {
+  if (positioned && latest > takenAt) {
     // A write the save did not read, with no image (a ring, a realm as a
     // whole). Its owner stays for its own save.
+    return;
+  }
+  const holder = live.get(owners.get(key));
+  if (holder) {
+    // An open unit's key with no image (a ring): it keeps the owner, so a
+    // write on top of it still depends on the unit, until the unit ends.
+    holder.saved.add(key);
     return;
   }
   dropOwner(key);
@@ -396,7 +800,9 @@ function releaseKind(kind, takenAt) {
 }
 
 /**
- * The function that puts one kind of key back. `fn(id, image, nextOwner)`.
+ * The function that puts one kind of key back. `fn(id, image, nextOwner,
+ * journal)`: `journal` is true when a unit's abort puts the key back, and
+ * the restored value is then owed to the store again (#1590 P1).
  * @param kind - `m` minted, `d` directory, `r` realm, `s` settings
  * @param fn - the applier
  */
@@ -446,17 +852,30 @@ function setBusy(kind, begin) {
  * Yielding here lets the next turn of this event loop write the same key
  * before the old value is back, and a directory or minted note runs only
  * after the mutation, so the key cannot be locked in time (#2454).
+ *
+ * A UNIT'S ABORT (#1590 P1) passes `journal`: every frame of the unit is
+ * put back, saved or not, and the applier is told the restored value is
+ * owed to the store again, because an earlier save of the unit may already
+ * have committed what is being undone. A key writer 0 wrote on top of the
+ * unit keeps the job's value: it is PINNED, counted, and said once per
+ * abort (STS-STORE-0197). A savepoint merged into its parent leaves two
+ * frames of one id in a stack; they are undone from the top down, so the
+ * key ends at the older image.
  * @param id - the record's id
- * @param options - `{ kind, own }`: the kind of the save that failed, and
- *   the keys (`kind + NUL + id`) that save holds, which are always put back
+ * @param options - `{ kind, own, journal }`: the kind of the save that
+ *   failed, the keys (`kind + NUL + id`) that save holds, which are always
+ *   put back, and whether the restore is owed to the store
+ * @returns how many keys were left as they are: `{ skipped, pinned }`
  */
 function rollback(id, options) {
   log.debug("Entering rollback(). " + id);
   const opts = options || {};
   const own = opts.own instanceof Set ? opts.own : null;
   const failingKind = typeof opts.kind === 'string' ? opts.kind : '';
+  const journal = opts.journal === true;
   const asked = new Map();
   let skipped = 0;
+  let pinned = 0;
   const sentElsewhere = function (kind, keyId, image) {
     if (!asked.has(kind)) {
       const begin = busies.get(kind);
@@ -481,65 +900,76 @@ function rollback(id, options) {
       return false;
     }
   };
+  // The topmost frame of `id` in a stack, or -1. Anonymous on purpose: a
+  // named function would need an Entering/Leaving pair per key.
+  const topmost = function (stack) {
+    for (let i = stack.length - 1; i >= 0; i -= 1) {
+      if (stack[i].recId === id) {
+        return i;
+      }
+    }
+    return -1;
+  };
   const keys = Array.from(frames.keys());
   keys.forEach(function (key) {
-    const stack = frames.get(key);
-    if (!stack) {
-      return;
-    }
-    let idx = -1;
-    for (let i = 0; i < stack.length; i += 1) {
-      if (stack[i].recId === id) {
-        idx = i;
-        break;
+    let stack = frames.get(key);
+    let idx = stack ? topmost(stack) : -1;
+    while (stack && idx >= 0) {
+      const frame = stack[idx];
+      const owns = owners.get(key) === id && idx === stack.length - 1;
+      if (!owns) {
+        if (idx === stack.length - 1 && owners.get(key) === 0) {
+          // Writer 0 wrote on top of this frame: the job's value stays.
+          pinned += 1;
+        }
+        // A later write owns the live value. Skipping this frame means that
+        // later undo restores what was here BEFORE this write, not what this
+        // write left.
+        if (stack[idx + 1]) {
+          stack[idx + 1].image = frame.image;
+        }
+        stack.splice(idx, 1);
+        if (!stack.length) {
+          frames.delete(key);
+          // A write no request owns stole the key. With no frame left there
+          // is nothing for it to protect (#2483).
+          if (owners.get(key) === 0) {
+            dropOwner(key);
+          }
+          return;
+        }
+        idx = topmost(stack);
+        continue;
       }
-    }
-    if (idx < 0) {
-      return;
-    }
-    const frame = stack[idx];
-    const owns = owners.get(key) === id && idx === stack.length - 1;
-    if (!owns) {
-      // A later write owns the live value. Skipping this frame means that
-      // later undo restores what was here BEFORE this write, not what this
-      // write left.
-      if (stack[idx + 1]) {
-        stack[idx + 1].image = frame.image;
+      const cut = key.indexOf('\u0000');
+      const kind = cut < 0 ? key : key.slice(0, cut);
+      const keyId = cut < 0 ? '' : key.slice(cut + 1);
+      // A unit's abort (`journal`) restores a key a save in flight holds as
+      // well, and re-journals it: that save stores the unit's value, and the
+      // next one the restored value (#1590 P1). The #2454 drop leaves it.
+      if (!journal && !(own && own.has(key)) &&
+          sentElsewhere(kind, keyId, frame.image)) {
+        skipped += 1;
+        return;
       }
-      stack.splice(idx, 1);
-      if (!stack.length) {
+      stack.pop();
+      if (stack.length) {
+        setOwner(key, stack[stack.length - 1].recId);
+      } else {
         frames.delete(key);
-        // A write no request owns stole the key. With no frame left there
-        // is nothing for it to protect (#2483).
-        if (owners.get(key) === 0) {
-          dropOwner(key);
+        dropOwner(key);
+      }
+      const nextOwner = owners.has(key) ? owners.get(key) : 0;
+      const apply = appliers.get(kind);
+      if (apply) {
+        try {
+          apply(keyId, frame.image, nextOwner, journal);
+        } catch (e) {
+          log.debug("Caught in rollback(): " + ((e && e.message) || e));
         }
       }
-      return;
-    }
-    const cut = key.indexOf('\u0000');
-    const kind = cut < 0 ? key : key.slice(0, cut);
-    const keyId = cut < 0 ? '' : key.slice(cut + 1);
-    if (!(own && own.has(key)) && sentElsewhere(kind, keyId, frame.image)) {
-      skipped += 1;
-      return;
-    }
-    stack.pop();
-    if (stack.length) {
-      setOwner(key, stack[stack.length - 1].recId);
-    } else {
-      frames.delete(key);
-      dropOwner(key);
-    }
-    const nextOwner = owners.has(key) ? owners.get(key) : 0;
-    const apply = appliers.get(kind);
-    if (!apply) {
-      return;
-    }
-    try {
-      apply(keyId, frame.image, nextOwner);
-    } catch (e) {
-      log.debug("Caught in rollback(): " + ((e && e.message) || e));
+      stack = frames.get(key);
+      idx = stack ? topmost(stack) : -1;
     }
   });
   if (skipped) {
@@ -550,7 +980,617 @@ function rollback(id, options) {
              'them rather than put back, so memory, the shadow and the ' +
              'store agree. The request is still refused. #2483.');
   }
-  log.debug("Leaving rollback(). " + skipped + " left to a save in flight.");
+  if (pinned && journal) {
+    unitCounts.pinned += pinned;
+    log.warn(errorCodes.tag('STS-STORE-0197') + 'persistence: an ' +
+             'operation that was rolled back had ' + pinned + ' key(s) a ' +
+             'job or a sweep had written since; they keep that write, ' +
+             'which read the operation\'s value, and the operation\'s ' +
+             'other keys were put back. #1590.');
+  }
+  log.debug("Leaving rollback(). " + skipped + " left to a save in flight, " +
+            pinned + " pinned.");
+  return { skipped: skipped, pinned: pinned };
+}
+
+// ---------------------------------------------------------------------------
+// THE UNIT'S LIFE (#1590 P1).
+// ---------------------------------------------------------------------------
+
+/**
+ * Whether operations are units (`persistence.atomicUnits`, rcbj's Q9). Read
+ * lazily: `config.js` requires this module, so a require at load would be a
+ * cycle, and by the time anything asks, both are loaded. True when the
+ * setting cannot be read, which is its default.
+ * @returns true when units are on
+ */
+function atomicUnits() {
+  log.debug("Entering atomicUnits().");
+  let on = true;
+  try {
+    on = require('../common/config').value('persistence.atomicUnits') !==
+      false;
+  } catch (e) {
+    log.debug("Caught in atomicUnits(): " + ((e && e.message) || e));
+    on = true;
+  }
+  log.debug("Leaving atomicUnits(). " + on);
+  return on;
+}
+
+/**
+ * How long a unit waits for the units it wrote on top of
+ * (`persistence.unitDependencyWaitMs`). 0 is legal: it waits for nothing,
+ * and a unit with an open dependency is refused at once.
+ * @returns milliseconds
+ */
+function dependencyWaitMs() {
+  log.debug("Entering dependencyWaitMs().");
+  let ms = 5000;
+  try {
+    const value = Number(require('../common/config')
+      .value('persistence.unitDependencyWaitMs'));
+    ms = Number.isFinite(value) && value >= 0 ? value : 5000;
+  } catch (e) {
+    log.debug("Caught in dependencyWaitMs(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving dependencyWaitMs(). " + ms);
+  return ms;
+}
+
+/**
+ * The unit the caller runs in, if it is open; null otherwise.
+ * @returns the unit, or null
+ */
+function current() {
+  log.debug("Entering current().");
+  const rec = scope.getStore();
+  log.debug("Leaving current().");
+  return isOpen(rec) ? rec : null;
+}
+
+/**
+ * Whether a unit still waits on an open unit it wrote on top of.
+ * @param u - the unit
+ * @returns true while one of its dependencies is open
+ */
+function waiting(u) {
+  log.debug("Entering waiting().");
+  let out = false;
+  if (u && u.deps) {
+    u.deps.forEach(function (id) {
+      if (live.has(id)) {
+        out = true;
+      }
+    });
+  }
+  log.debug("Leaving waiting(). " + out);
+  return out;
+}
+
+/**
+ * What a unit's end will be refused with, if it is doomed: `{ reason,
+ * code, refuse, why }`, or null.
+ * @param u - the unit
+ * @returns the doom, or null
+ */
+function refusal(u) {
+  log.debug("Entering refusal().");
+  log.debug("Leaving refusal().");
+  return u && u.doom ? u.doom : null;
+}
+
+/**
+ * Waits until no open unit `u` wrote on top of is still open, for at most
+ * `waitMs` (`dependencyWaitMs()` when omitted). Resolves with `refusal(u)`:
+ * null when it may commit, the doom when it may not — a dependency rolled
+ * back (cascade), a cycle, or the wait ran out (timeout, which dooms it).
+ * Never rejects. The timer is this wait's own, not a periodic one.
+ * @param u - the unit
+ * @param waitMs - the bound, optional
+ * @returns a promise of the doom or null
+ */
+function ready(u, waitMs) {
+  log.debug("Entering ready().");
+  if (!isOpen(u)) {
+    log.debug("Leaving ready(). Not open.");
+    return Promise.resolve(refusal(u));
+  }
+  const bound = typeof waitMs === 'number' && waitMs >= 0 ? waitMs
+    : dependencyWaitMs();
+  log.debug("Leaving ready(). Waiting at most " + bound + " ms.");
+  return new Promise(function (resolve) {
+    let done = false;
+    let timer = null;
+    const finish = function () {
+      if (done) {
+        return;
+      }
+      done = true;
+      if (timer) {
+        clearTimeout(timer);
+      }
+      resolve(refusal(u));
+    };
+    const check = function () {
+      if (done) {
+        return;
+      }
+      if (u.doom || !waiting(u)) {
+        finish();
+        return;
+      }
+      // Parked on every open dependency and on the unit itself (a doom
+      // wakes it); the first to end re-checks.
+      u.waiters.push(check);
+      u.deps.forEach(function (id) {
+        const dep = live.get(id);
+        if (dep) {
+          dep.waiters.push(check);
+        }
+      });
+    };
+    check();
+    if (!done) {
+      timer = setTimeout(function () {
+        const open = [];
+        u.deps.forEach(function (id) {
+          const dep = live.get(id);
+          if (dep) {
+            open.push(describe(dep, u.depKinds && u.depKinds.get(id)));
+          }
+        });
+        doom(u, 'timeout', 'it waited ' + bound + ' ms on ' +
+             (open.length ? open.join('; ') : 'nothing still open'));
+        finish();
+      }, bound);
+      if (timer && typeof timer.unref === 'function') {
+        timer.unref();
+      }
+    }
+  });
+}
+
+// How many times an abort undoes a unit whose restore wrote again.
+const MAX_UNDO_PASSES = 4;
+
+// Whether any key still has a frame of `id`.
+function holdsFrames(id) {
+  log.debug("Entering holdsFrames().");
+  let found = false;
+  frames.forEach(function (stack) {
+    if (!found && stack.some(function (frame) {
+      return frame.recId === id;
+    })) {
+      found = true;
+    }
+  });
+  log.debug("Leaving holdsFrames(). " + found);
+  return found;
+}
+
+// Every open unit that depends on `u`, or on one of its savepoints,
+// directly or not, latest first: the order their frames are undone in.
+// The operations `u`'s cycle spared are not, and nor is anything that
+// depends on `u` only through them.
+function dependantsOf(u) {
+  log.debug("Entering dependantsOf().");
+  const order = [];
+  const spared = topOf(u).spared;
+  const seen = new Set([u.id]);
+  const visit = function (at) {
+    const next = [];
+    at.dependants.forEach(function (id) {
+      next.push(id);
+    });
+    at.children.forEach(function (id) {
+      next.push(id);
+    });
+    next.forEach(function (id) {
+      const one = live.get(id);
+      if (one && spared && spared.has(topOf(one).id)) {
+        one.deps.delete(at.id);
+        return;
+      }
+      if (one && !seen.has(id)) {
+        seen.add(id);
+        visit(one);
+        order.push(one);
+      }
+    });
+  };
+  visit(u);
+  log.debug("Leaving dependantsOf(). " + order.length);
+  return order;
+}
+
+// After a unit's frames are put back: a key it owns with no image (a ring)
+// has nothing to restore and keeps no owner. Walks the keys it wrote, or
+// every owner when it overflowed its record.
+function forgetOwned(u) {
+  log.debug("Entering forgetOwned().");
+  const drop = function (writeAt, key) {
+    if (owners.get(key) === u.id && !frames.has(key)) {
+      dropOwner(key);
+    }
+  };
+  if (u.overflow) {
+    Array.from(owners.keys()).forEach(function (key) {
+      drop(0, key);
+    });
+  } else {
+    u.ids.forEach(drop);
+  }
+  log.debug("Leaving forgetOwned().");
+}
+
+// Ends a unit's life: out of `live`, out of its parent, and its waiters
+// told. Not exported: `end()` is the door.
+function close(u, state) {
+  log.debug("Entering close(). " + state);
+  u.state = state;
+  live.delete(u.id);
+  if (u.parent) {
+    u.parent.children.delete(u.id);
+  }
+  u.deps.forEach(function (id) {
+    const dep = live.get(id);
+    if (dep) {
+      dep.dependants.delete(u.id);
+    }
+  });
+  wake(u);
+  log.debug("Leaving close().");
+}
+
+// The abort of one unit and of everything that wrote on top of it, in one
+// pass that does not yield: the dependants and savepoints first, latest
+// first, then the unit, so each key ends at the value before all of them.
+// A dependant that is still running is doomed and stays open: its own end
+// rolls back what it writes after this and answers 503.
+function abortUnit(u, why) {
+  log.debug("Entering abortUnit(). " + why);
+  const others = dependantsOf(u);
+  others.forEach(function (one) {
+    doom(one, topOf(one) === topOf(u) ? 'parent' : 'cascade',
+         'it wrote on top of ' + describe(u, one.depKinds &&
+                                          one.depKinds.get(u.id)));
+    if (topOf(one) !== topOf(u)) {
+      unitCounts.cascaded += 1;
+    }
+    rollback(one.id, { journal: true });
+    forgetOwned(one);
+  });
+  if (u.degraded) {
+    // Off the undo path since a bound was reached (#2483): nothing it
+    // wrote can be put back, and STS-STORE-0187 already said so.
+    log.debug("abortUnit(): the unit was degraded; nothing to restore.");
+  } else {
+    // A RESTORE CAN WRITE (#1590 P1): putting an entry back tells the
+    // directory's observers, and one of them queued a notice in the unit
+    // while its frames were being undone — a frame the pass had already
+    // gone past. The unit is undone again until it holds no frame, at most
+    // a few times: a restore that keeps writing is a defect, and what it
+    // wrote last stands.
+    for (let pass = 0; pass < MAX_UNDO_PASSES; pass += 1) {
+      const left = rollback(u.id, { journal: true });
+      u.pinned += left.pinned;
+      if (!holdsFrames(u.id)) {
+        break;
+      }
+    }
+  }
+  forgetOwned(u);
+  u.after.length = 0;
+  others.forEach(function (one) {
+    one.after.length = 0;
+  });
+  close(u, 'rolledBack');
+  unitCounts.rolledBack += 1;
+  log.debug("Leaving abortUnit(). " + others.length + " dependant(s).");
+}
+
+// A savepoint's commit: its frames, owners, keys, dependencies and queue
+// become its parent's. The parent keeps the older image of a key both
+// wrote, which is the frame directly below when nothing came between.
+function mergeIntoParent(u) {
+  log.debug("Entering mergeIntoParent().");
+  const parent = u.parent;
+  frames.forEach(function (stack) {
+    for (let i = stack.length - 1; i >= 0; i -= 1) {
+      if (stack[i].recId !== u.id) {
+        continue;
+      }
+      if (i > 0 && stack[i - 1].recId === parent.id) {
+        stack.splice(i, 1);
+      } else {
+        stack[i].recId = parent.id;
+      }
+    }
+  });
+  const relabel = function (writeAt, key) {
+    if (owners.get(key) === u.id) {
+      owners.set(key, parent.id);
+    }
+    const had = parent.ids.get(key) || 0;
+    if (!parent.overflow && parent.ids.size >= MAX_IDS && !had) {
+      parent.overflow = true;
+    } else if (!parent.overflow || had) {
+      parent.ids.set(key, Math.max(had, writeAt || 0));
+    }
+  };
+  if (u.overflow) {
+    parent.overflow = true;
+    owners.forEach(function (owner, key) {
+      if (owner === u.id) {
+        owners.set(key, parent.id);
+      }
+    });
+  }
+  u.ids.forEach(relabel);
+  u.saved.forEach(function (key) {
+    parent.saved.add(key);
+  });
+  const mine = topOf(parent);
+  u.deps.forEach(function (id) {
+    const dep = live.get(id);
+    if (dep && topOf(dep) !== mine) {
+      parent.deps.add(id);
+      dep.dependants.delete(u.id);
+      dep.dependants.add(parent.id);
+    }
+  });
+  u.dependants.forEach(function (id) {
+    const one = live.get(id);
+    if (one) {
+      one.deps.delete(u.id);
+      one.deps.add(parent.id);
+      parent.dependants.add(id);
+    }
+  });
+  u.dependants.clear();
+  u.deps.clear();
+  Array.prototype.push.apply(parent.after, u.after.splice(0));
+  if (u.degraded && !parent.degraded) {
+    degrade(parent, 'a savepoint');
+  }
+  log.debug("Leaving mergeIntoParent().");
+}
+
+// A top-level unit's commit: the frames a save has already committed are
+// freed, and their owners with them. A frame no save has committed yet
+// stays for that save to release (`releaseKey()`), which now frees it,
+// since the unit is no longer open; so does the owner, which still names
+// the unit for the flush that groups its rows.
+function settleCommitted(u) {
+  log.debug("Entering settleCommitted().");
+  const settle = function (writeAt, key) {
+    const stack = frames.get(key);
+    let freed = false;
+    if (stack) {
+      let keep = 0;
+      for (let i = 0; i < stack.length; i += 1) {
+        if (stack[i].recId === u.id && stack[i].saved) {
+          freed = true;
+        } else {
+          stack[keep] = stack[i];
+          keep += 1;
+        }
+      }
+      stack.length = keep;
+      if (!keep) {
+        frames.delete(key);
+      }
+    }
+    if (owners.get(key) === u.id && !frames.has(key) &&
+        (freed || u.saved.has(key))) {
+      dropOwner(key);
+    }
+  };
+  if (u.overflow) {
+    Array.from(frames.keys()).forEach(function (key) {
+      settle(0, key);
+    });
+    u.saved.forEach(function (key) {
+      settle(0, key);
+    });
+  } else {
+    u.ids.forEach(settle);
+  }
+  log.debug("Leaving settleCommitted().");
+}
+
+// The after-commit queue, each outside every unit, each failure its own.
+function runAfterCommit(fns) {
+  log.debug("Entering runAfterCommit(). " + fns.length);
+  fns.forEach(function (fn) {
+    try {
+      const out = scope.exit(fn);
+      if (out && typeof out.then === 'function') {
+        out.then(null, function (e) {
+          unitCounts.afterCommitFailed += 1;
+          log.debug("Caught in runAfterCommit(): " +
+                    ((e && e.message) || e));
+        });
+      }
+    } catch (e) {
+      unitCounts.afterCommitFailed += 1;
+      log.debug("Caught in runAfterCommit(): " + ((e && e.message) || e));
+    }
+  });
+  log.debug("Leaving runAfterCommit().");
+}
+
+/**
+ * Decides a unit (#1590 P1): `commit` keeps what it wrote and runs its
+ * after-commit queue (a savepoint's goes to its parent); `abort` puts back
+ * every key it wrote, and every key of every unit that wrote on top of it.
+ * A doomed unit asked to commit is aborted. Synchronous and never yields.
+ * Ending a unit that has already ended changes nothing.
+ * @param u - the unit
+ * @param outcome - `commit` or `abort`
+ * @param why - for the log: what failed
+ * @returns `{ state, doom }`: `committed` or `rolledBack`, and the doom
+ *   that turned a commit into an abort, or null
+ */
+function end(u, outcome, why) {
+  log.debug("Entering end(). " + outcome);
+  if (!u || !u.deps) {
+    log.debug("Leaving end(). Not a unit.");
+    return { state: 'record', doom: null };
+  }
+  if (!isOpen(u)) {
+    log.debug("Leaving end(). Already " + u.state + ".");
+    return { state: u.state, doom: u.doom };
+  }
+  const doomed = u.doom;
+  if (outcome !== 'commit' || doomed) {
+    const reason = doomed ? doomed.why : String(why || 'it failed');
+    log.debug("end(): " + u.name + " is rolled back: " + reason + ".");
+    abortUnit(u, reason);
+    log.debug("Leaving end(). Rolled back.");
+    return { state: 'rolledBack', doom: doomed || null };
+  }
+  if (u.parent) {
+    mergeIntoParent(u);
+    close(u, 'committed');
+    log.debug("Leaving end(). Merged into its parent.");
+    return { state: 'committed', doom: null };
+  }
+  settleCommitted(u);
+  const queued = u.after.splice(0);
+  close(u, 'committed');
+  unitCounts.committed += 1;
+  runAfterCommit(queued);
+  log.debug("Leaving end(). Committed.");
+  return { state: 'committed', doom: null };
+}
+
+/**
+ * Runs `fn` as one unit of work: committed when it returns or resolves,
+ * rolled back when it throws or rejects (#1590 P1). Inside a unit it is a
+ * SAVEPOINT: its abort undoes only its own writes, and it answers as `fn`
+ * does, synchronously for a synchronous `fn`. At top level it answers a
+ * promise, because its commit may wait for a unit it wrote on top of; a
+ * doomed commit rejects with an error carrying `code`, `status` 503 and
+ * `retryAfter`. With `persistence.atomicUnits` off it runs `fn` in the
+ * record it is called in, as #2454 did.
+ * @param name - what the unit is, for the log
+ * @param fn - the work
+ * @returns what `fn` returns, or a promise of it
+ */
+function unit(name, fn) {
+  log.debug("Entering unit(). " + name);
+  if (!atomicUnits()) {
+    log.debug("Leaving unit(). Units are off.");
+    return fn();
+  }
+  const outer = scope.getStore();
+  const u = begin(name, isOpen(outer) ? outer : null);
+  const nested = !!u.parent;
+  const failed = function (e) {
+    end(u, 'abort', (e && e.message) || String(e));
+  };
+  const finish = function (value) {
+    if (nested) {
+      end(u, 'commit');
+      return value;
+    }
+    return ready(u).then(function (doomed) {
+      const ended = end(u, 'commit');
+      if (doomed && doomed.refuse) {
+        const err = new Error(u.name + ' was rolled back: ' + doomed.why +
+                              '.');
+        Object.assign(err, { code: doomed.code, status: 503,
+                             retryAfter: 5, unitRefused: true });
+        throw err;
+      }
+      log.debug("unit(): " + u.name + " ended " + ended.state + ".");
+      return value;
+    });
+  };
+  let out;
+  try {
+    out = scope.run(u, fn);
+  } catch (e) {
+    log.debug("Caught in unit(): " + ((e && e.message) || e));
+    failed(e);
+    log.debug("Leaving unit(). Threw.");
+    throw e;
+  }
+  if (out && typeof out.then === 'function') {
+    log.debug("Leaving unit(). Asynchronous.");
+    return out.then(finish, function (e) {
+      log.debug("Caught in unit(): " + ((e && e.message) || e));
+      failed(e);
+      throw e;
+    });
+  }
+  log.debug("Leaving unit().");
+  return finish(out);
+}
+
+/**
+ * Marks the unit the caller runs in to be rolled back at its end: an
+ * operation that decided to undo what it wrote, and answers as it chose.
+ * @param reason - for the log
+ * @returns true when there was an open unit to abort
+ */
+function abort(reason) {
+  log.debug("Entering abort(). " + reason);
+  const u = current();
+  if (!u) {
+    log.debug("Leaving abort(). No open unit.");
+    return false;
+  }
+  doom(u, 'aborted');
+  log.debug("Leaving abort().");
+  return true;
+}
+
+/**
+ * Runs `fn` once the unit the caller runs in has committed, and never if
+ * it is rolled back (#1590 P1). With no open unit it runs now. Outside
+ * every unit either way, so what it writes is nobody's operation.
+ * @param fn - the effect
+ * @returns true when deferred, false when run now
+ */
+function afterCommit(fn) {
+  log.debug("Entering afterCommit().");
+  const u = current();
+  if (!u) {
+    runAfterCommit([fn]);
+    log.debug("Leaving afterCommit(). Run now.");
+    return false;
+  }
+  u.after.push(fn);
+  log.debug("Leaving afterCommit(). Deferred.");
+  return true;
+}
+
+/**
+ * Runs `fn` as writer 0, outside every unit: a write that must survive the
+ * operation's abort, such as the audit log's row of an attempt (#1590).
+ * @param fn - the work
+ * @returns what `fn` returns
+ */
+function independent(fn) {
+  log.debug("Entering independent().");
+  unitCounts.independent += 1;
+  const out = scope.exit(fn);
+  log.debug("Leaving independent().");
+  return out;
+}
+
+/**
+ * What the units of this thread did, for a test and a later status.
+ * @returns the counts and the number open now
+ */
+function unitStats() {
+  log.debug("Entering unitStats().");
+  const out = Object.assign({ open: live.size }, unitCounts);
+  log.debug("Leaving unitStats().");
+  return out;
 }
 
 /**
@@ -651,6 +1691,19 @@ function lostFor(rec) {
 
 module.exports = {
   record: record,
+  begin: begin,
+  end: end,
+  unit: unit,
+  ready: ready,
+  waiting: waiting,
+  refusal: refusal,
+  abort: abort,
+  afterCommit: afterCommit,
+  independent: independent,
+  current: current,
+  atomicUnits: atomicUnits,
+  dependencyWaitMs: dependencyWaitMs,
+  unitStats: unitStats,
   run: run,
   exit: exit,
   wrote: wrote,

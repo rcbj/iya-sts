@@ -2009,10 +2009,39 @@ class Scim {
   // status. Inert anywhere a create cannot race.
   // ---------------------------------------------------------------------------
   private claimingIngress(type: string, handler: Fn): Fn {
-    const { log, directory, createClaims, SCIMMY } = this.deps;
+    const { log, SCIMMY } = this.deps;
     const { coded } = this;
     log.debug("Entering Scim.claimingIngress(). " + type);
     log.debug("Leaving Scim.claimingIngress().");
+    // A DEFECT IS A 500, NOT THE 404 SCIMMY MAKES OF IT (#1590 P1). scimmy
+    // rethrows a Types.Error untouched and flattens anything else a write
+    // handler throws into "Resource undefined not found", a 404 — and a 4xx
+    // is a refusal the operation chose, which keeps what it wrote (rcbj's
+    // Q1). An exception half-way through a create is not that: answered
+    // 500, its unit of work is rolled back.
+    const claimed = this.claimedIngress(type, handler);
+    return async (resource, data, ctx) => {
+      try {
+        return await claimed(resource, data, ctx);
+      } catch (e) {
+        log.debug("Caught in the SCIM " + type + " ingress: " +
+                  ((e && e.message) || e));
+        if (e instanceof SCIMMY.Types.Error) {
+          throw e;
+        }
+        throw coded('STS-SCIM-0020', new SCIMMY.Types.Error(500, null,
+          String((e && e.message) || e)));
+      }
+    };
+  }
+
+  // The ingress `claimingIngress()` guards: the cell, the name claim, and
+  // the handler.
+  private claimedIngress(type: string, handler: Fn): Fn {
+    const { log, directory, createClaims, SCIMMY } = this.deps;
+    const { coded } = this;
+    log.debug("Entering Scim.claimedIngress(). " + type);
+    log.debug("Leaving Scim.claimedIngress().");
     return async (resource, data, ctx) => {
       const req = (ctx || {}).req;
       // THE PERSON'S CELL (#98), before either claim below and before
@@ -2053,7 +2082,7 @@ class Scim {
       try {
         written = await handler(resource, data, ctx);
       } catch (e) {
-        log.debug("Caught in Scim.claimingIngress(): " +
+        log.debug("Caught in Scim.claimedIngress(): " +
                   ((e && e.message) || e));
         held.settle(false);
         throw e;
@@ -2416,8 +2445,12 @@ class Scim {
         let createdHere = '';
         const undoCreate = (err: any): any => {
           if (createdHere) {
+            // `undo`: a person who never stood is told nothing, and no
+            // observer hears of an account removed (#1590 P1, as a service
+            // account's compensation does): the mail it queued outlived
+            // the unit of work that rolled the create back.
             const undone = directory.deletePerson(createdHere,
-              { door: 'a SCIM create that was refused' });
+              { door: 'a SCIM create that was refused', undo: true });
             if (!undone.ok) {
               log.warn(errorCodes.tag('STS-SCIM-0090') + 'scim: a refused ' +
                        'create left ' + createdHere + ' behind: ' +
