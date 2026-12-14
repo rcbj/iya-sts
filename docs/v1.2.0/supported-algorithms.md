@@ -123,11 +123,11 @@ The composite numbers are provisional: they are the ones draft-ietf-jose-pq-comp
 | ML-DSA-87 | ML-DSA (FIPS 204) | `-50` | yes | yes | yes | RFC 9964; FIPS 204 |
 | ML-DSA-65 | ML-DSA (FIPS 204) | `-49` | yes | yes | yes | RFC 9964; FIPS 204 |
 | ML-DSA-44 | ML-DSA (FIPS 204) | `-48` | yes | yes | yes | RFC 9964; FIPS 204 |
-| ML-DSA-87-ES384 | Composite ML-DSA | `-57` | yes | yes | — | draft-ietf-jose-pq-composite-sigs-07; RFC 10073 |
-| ML-DSA-65-ES384 | Composite ML-DSA | `-56` | yes | yes | — | draft-ietf-jose-pq-composite-sigs-07; RFC 10073 |
-| ML-DSA-65-ES256 | Composite ML-DSA | `-55` | yes | yes | — | draft-ietf-jose-pq-composite-sigs-07; RFC 10073 |
-| ML-DSA-44-Ed25519 | Composite ML-DSA | `-58` | yes | yes | — | draft-ietf-jose-pq-composite-sigs-07; RFC 10073 |
-| ML-DSA-44-ES256 | Composite ML-DSA | `-54` | yes | yes | — | draft-ietf-jose-pq-composite-sigs-07; RFC 10073 |
+| ML-DSA-87-ES384 | Composite ML-DSA | `-57` | yes | yes | yes | draft-ietf-jose-pq-composite-sigs-07; RFC 10073 |
+| ML-DSA-65-ES384 | Composite ML-DSA | `-56` | yes | yes | yes | draft-ietf-jose-pq-composite-sigs-07; RFC 10073 |
+| ML-DSA-65-ES256 | Composite ML-DSA | `-55` | yes | yes | yes | draft-ietf-jose-pq-composite-sigs-07; RFC 10073 |
+| ML-DSA-44-Ed25519 | Composite ML-DSA | `-58` | yes | yes | yes | draft-ietf-jose-pq-composite-sigs-07; RFC 10073 |
+| ML-DSA-44-ES256 | Composite ML-DSA | `-54` | yes | yes | yes | draft-ietf-jose-pq-composite-sigs-07; RFC 10073 |
 | ES512 | Classical | `-36` | yes | yes | yes | RFC 7518 section 3.4; RFC 9053 |
 | ES384 | Classical | `-35` | yes | yes | yes | RFC 7518 section 3.4; RFC 9053 |
 | ES256 | Classical | `-7` | yes | yes | yes | RFC 7518 section 3.4; RFC 9053 |

@@ -4908,7 +4908,10 @@ class AdminConsole {
       '#geo-map{max-width:960px}' +
       '.geo-swatch{display:inline-block;vertical-align:middle;' +
       'margin:0 4px 0 12px}' +
-      'input.rank{width:4.5em}' +
+      // 6em: at the input's .85em font, 4.5em left one digit beside the
+      // padding and the spinner, and a picker of ten or more rows drew
+      // "10" as "1" (#2681's twelve certificate algorithms).
+      'input.rank{width:6em}' +
       // xacml/web_xacml.ts's warnings and scim/web_scim.ts's top-aligned
       // tiles, which were `style=""` until the families' pages followed.
       '.xacml-alert{color:#b00}.tiles.tiles-top{align-items:flex-start}' +

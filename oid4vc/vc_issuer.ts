@@ -925,7 +925,13 @@ class VcIssuer {
       cryptographic_binding_methods_supported: ['cose_key'],
       credential_signing_alg_values_supported:
         this.deps.vciSigningAlgsFor(mdocId).map(Number),
-      proof_types_supported: this.proofTypesSupported(['ES256']),
+      // ES256, and the post-quantum proof algorithms an mdoc device key may
+      // be (#2687) only once its MSO is itself post-quantum ("offer off"):
+      // the issuer ACCEPTS such a key wherever the verifier would
+      // (`vc_mdoc_issue.ts`), and says so here only when an administrator
+      // chose the post-quantum MSO.
+      proof_types_supported: this.proofTypesSupported(
+        this.mdocProofAlgs(mdocId)),
       display: [{
         name: 'Identity Credential',
         locale: 'en-US',
@@ -1229,6 +1235,22 @@ class VcIssuer {
   // (`key_attestations_required`) and a proof without one is refused. Off by
   // default, where an attestation is still verified and recorded if sent.
   // ---------------------------------------------------------------------------
+  // An mdoc's proof algorithms: ES256, then, where the configuration's
+  // first COSE algorithm is post-quantum (`vc_configs.ts`, which lists one
+  // only where `oid4vci.mdocSigningAlgorithm` names it and it may be
+  // offered), the ML-DSA and composite names its device key may take.
+  private mdocProofAlgs(configId: string): string[] {
+    const { log } = this.deps;
+    log.debug("Entering VcIssuer.mdocProofAlgs().");
+    const mdocIssue = require('./vc_mdoc_issue');
+    const first = this.deps.vciSigningAlgsFor(configId)[0];
+    const pq = Object.keys(mdocIssue.postQuantumAlgs());
+    const out = ['ES256'].concat(
+      pq.indexOf(mdocIssue.nameOf(first)) >= 0 ? pq : []);
+    log.debug("Leaving VcIssuer.mdocProofAlgs(). " + out.length);
+    return out;
+  }
+
   private proofTypesSupported(algs: string[]): any {
     const { log, config } = this.deps;
     log.debug("Entering VcIssuer.proofTypesSupported().");
@@ -2254,7 +2276,12 @@ class VcIssuer {
     const mdocIssue = require('./vc_mdoc_issue');
     const authority = require('./mdoc_authority');
     const issuer = String(credentialIssuer || '').replace(/\/+$/, '');
-    const ensured = await authority.ensure(helpers.stsKeysFor(), issuer);
+    const alg = Number(chosen);
+    const coseAlg = mdocIssue.nameOf(alg) ? alg : -7;
+    // The document signer for the MSO's algorithm (#2687): the P-256 pair
+    // for -7 and -9, otherwise the one holding that post-quantum key.
+    const ensured = await authority.ensure(helpers.stsKeysFor(), issuer,
+                                           mdocIssue.nameOf(coseAlg));
     const days = Number(config.value('oid4vci.mdocValidityDays'));
     const span = Number.isFinite(days) && days >= 1 ? Math.floor(days)
                                                      : 365;
@@ -2262,13 +2289,16 @@ class VcIssuer {
     const validUntilMs = validFromMs + span * 86400000;
     const elements = mdocIssue.elementsOf(subjectClaims, validFromMs,
                                           validUntilMs);
-    const alg = Number(chosen);
-    const coseAlg = alg === -7 || alg === -9 ? alg : -7;
+    // THE STATUS LIST IS SIGNED IN THE MSO's ALGORITHM (#2687), as the JOSE
+    // list is in the credentials' (draft-ietf-oauth-status-list section
+    // 11.3): the same bitstring, its URI naming the algorithm for a
+    // post-quantum MSO (`vc_status.ts`'s `tslMdocUri()`).
+    const { vcStatus } = this.deps;
     let statusRef = null;
     if (status && status.key !== undefined && status.key !== null &&
         String(status.key) !== '') {
       statusRef = { idx: Number(status.key),
-                    uri: issuer + '/oid4vci/status-lists/mdoc' };
+                    uri: vcStatus.tslMdocUri(issuer, ensured.alg) };
     }
     const built = await mdocIssue.issue({
       holderJwk: holderJwk, elements: elements,
@@ -2276,7 +2306,7 @@ class VcIssuer {
       namespace: String(config.value('oid4vci.mdocNamespace') || ''),
       validFromMs: validFromMs, validUntilMs: validUntilMs,
       signedMs: validFromMs, dsKey: ensured.dsKey, dsDer: ensured.dsDer,
-      coseAlg: coseAlg, status: statusRef
+      coseAlg: coseAlg, dsAlg: ensured.alg, status: statusRef
     });
     log.debug("Leaving VcIssuer.buildMdoc().");
     return built;
@@ -2383,11 +2413,28 @@ class VcIssuer {
     // checked it when the offer was made, and the configured algorithm may
     // have changed since. A JOSE algorithm only — ldp_vc is bbs-2023.
     let chosen = String(signingAlg || '');
-    // An mdoc is signed with COSE -7 unless the offer named -7 or -9
-    // (#1862). The JOSE compatibility check does not apply: those
-    // identifiers are not JWS algorithms.
-    if (format === 'mso_mdoc' && !chosen) {
-      chosen = '-7';
+    // An mdoc is signed with the first of its configuration's COSE list
+    // unless the offer named another of it (#1862): -7, or since #2687 the
+    // post-quantum algorithm `oid4vci.mdocSigningAlgorithm` names. The JOSE
+    // compatibility check does not apply: those identifiers are not JWS
+    // algorithms. A post-quantum setting the realm cannot sign in now
+    // (`keys.postQuantumSigning` off, the wallet compatibility mode on, the
+    // signature policy) is REFUSED here, before a status index is taken, and
+    // nothing is signed classically in its place (#657's rule).
+    if (format === 'mso_mdoc') {
+      const mdocIssue = require('./vc_mdoc_issue');
+      const configured = String(this.deps.config.value(
+        'oid4vci.mdocSigningAlgorithm') || 'ES256');
+      const configuredId = mdocIssue.postQuantumAlgs()[configured];
+      if (!chosen) {
+        chosen = configuredId !== undefined ? String(configuredId) : '-7';
+      }
+      const refused = mdocIssue.signingRefusal(chosen);
+      if (refused) {
+        log.debug("Leaving VcIssuer.buildCredentialFor(). The mdoc's " +
+                  "algorithm is refused: " + refused.code);
+        throw refused;
+      }
     }
     // THE WALLET COMPATIBILITY MODE (#657) refuses a post-quantum or
     // composite algorithm here, before a status index is allocated, and
@@ -3713,8 +3760,25 @@ class VcIssuer {
         const authority = require('./mdoc_authority');
         const issuer = String(baseUrlOf(req) || '').replace(/\/+$/, '');
         const held = await authority.ensure(helpers.stsKeysFor(), issuer);
+        // AND THE POST-QUANTUM IACA AFTER IT (#2687): minted on this read
+        // where `oid4vci.mdocSigningAlgorithm` names a post-quantum
+        // algorithm this realm may sign with now, and published wherever
+        // one is held, so a wallet that kept such an mdoc still finds its
+        // anchor after the setting goes back. The P-256 IACA stays FIRST
+        // and alone by default: what every stock wallet reads.
+        const configured = String(config.value(
+          'oid4vci.mdocSigningAlgorithm') || 'ES256');
+        const mdocIssue = require('./vc_mdoc_issue');
+        let pqPem = String(authority.currentPqPem() || '');
+        if (authority.isPostQuantum(configured) &&
+            !mdocIssue.signingRefusal(
+              mdocIssue.postQuantumAlgs()[configured])) {
+          pqPem = (await authority.ensure(helpers.stsKeysFor(), issuer,
+                                          configured)).iacaPem;
+        }
         res.status(200).type('application/pem-certificate-chain')
-           .send(String(held.iacaPem).replace(/\s*$/, '') + '\n');
+           .send(String(held.iacaPem).replace(/\s*$/, '') + '\n' +
+                 (pqPem ? pqPem.replace(/\s*$/, '') + '\n' : ''));
         log.debug("Leaving the mdoc IACA endpoint.");
       } catch (e) {
         log.debug("Caught in the mdoc IACA endpoint: " +
@@ -4176,10 +4240,12 @@ class VcIssuer {
       } catch (e) {
         log.debug("Caught in the OID4VCI credential endpoint: " +
                   ((e && e.message) || e));
-        if (e && e.code === 'STS-VC-0152') {
-          // Wallet compatibility mode (#657): a refusal of the request,
-          // section 8.3.1.2, logged with its code where it was found.
-          errorCodes.mark(res, 'STS-VC-0152');
+        // Wallet compatibility mode (#657): a refusal of the request,
+        // section 8.3.1.2, logged with its code where it was found. And an
+        // mdoc's post-quantum algorithm this realm may not sign in now
+        // (#2687), under its own code.
+        if (e && (e.code === 'STS-VC-0152' || e.credentialRequestDenied)) {
+          errorCodes.mark(res, e.code);
           log.debug("Leaving the OID4VCI credential endpoint. Wallet " +
                     "compatibility mode.");
           return vciError(res, 400, 'credential_request_denied', e.message);
@@ -4328,9 +4394,10 @@ class VcIssuer {
       } catch (e) {
         log.debug("Caught in the OID4VCI deferred credential endpoint: " +
                   ((e && e.message) || e));
-        if (e && e.code === 'STS-VC-0152') {
-          // Wallet compatibility mode (#657), as at the credential endpoint.
-          errorCodes.mark(res, 'STS-VC-0152');
+        if (e && (e.code === 'STS-VC-0152' || e.credentialRequestDenied)) {
+          // Wallet compatibility mode (#657), and an mdoc's refused
+          // post-quantum algorithm (#2687), as at the credential endpoint.
+          errorCodes.mark(res, e.code);
           log.debug("Leaving the OID4VCI deferred credential endpoint. " +
                     "Wallet compatibility mode.");
           return vciError(res, 400, 'credential_request_denied', e.message);

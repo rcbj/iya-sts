@@ -620,8 +620,8 @@
     "text": "full (#124، الذي ضمّ #115، 2026-09-23): يجيب end_session_endpoint عن GET وPOST؛ ويُتحقَّق من الطلب قبل أن تنتهي الجلسة؛ ويُتحقَّق من id_token_hint بوصفه ID Token أصدره خادم التفويض هذا (تُقبل المنتهية، كما يسمح القسم 2) وجمهوره هو العميل، ويُرفض client_id لم يُصدَر إليه؛ ويُطلب من المستخدم النهائي أن يؤكد — صفحة بزر حقيقي وبلا نص برمجي — ما لم يسمِّ التلميح هذه الجلسة وكان أي logout_hint يسمّيه؛ ولا يُتبَع post_logout_redirect_uri إلا عند تطابق تام مع القائمة المسجّلة للعميل، في كل وضع (ما زال التطوير يتبع واحدًا لعميل لم يسجّل شيئًا؛ ولا يفعل ذلك المنتج ولا وضع OAuth 2.1)، وتُعاد state. يُقبل ui_locales وكل صفحة بالإنجليزية، اللغة الوحيدة لدى هذه الخدمة. تسجيل الخروج عبر القناة الأمامية وعبر القناة الخلفية صفان قائمان بذاتهما. بوصفه طرفًا معتمدًا (#167): يعرض تسجيل الخروج عند /logout نقطة end_session_endpoint لدى شريك الاتحاد مع id_token_hint وclient_id وpost_logout_redirect_uri وstate، وتُطابَق العودة عند /federation/slo/{id}."
   },
   "stsmetadata.specs.oid4vci.coverage": {
-    "en": "15dc78bbb604ec84",
-    "text": "partial لكن واسع: بيانات المُصدِر الوصفية، وnonce، وإثبات الحيازة، والإصدار الدفعي، والإصدار المؤجّل، وعروض بيانات الاعتماد (Appendix H.1/H.2/H.3)، ومنحة pre-authorized code مع tx_code، وcredential_identifiers، وتشفير الطلب والاستجابة (القسم 10)، ونقطة نهاية الإشعار (القسم 11). شهادات المفاتيح (Appendix D) في ترويسة إثبات jwt وبوصفها نوع إثبات الشهادة، يُتحقَّق منها مقابل الشهادات المُعدّة؛ وقوائم الحالة لكل بيانات اعتماد؛ وبيانات اعتماد موقّعة بخوارزميات ما بعد الكم. يُصدَر mso_mdoc (IdentityCredentialMdoc، #1862): COSE ES256 (-7) أو ESP256 (-9)، ويبقى الإثبات jwt بـ ES256. بلا شهادة محفظة (Appendix E)."
+    "en": "15b70cea7ecdd4a7",
+    "text": "partial لكن واسع: بيانات المُصدِر الوصفية، وnonce، وإثبات الحيازة، والإصدار الدفعي، والإصدار المؤجّل، وعروض بيانات الاعتماد (Appendix H.1/H.2/H.3)، ومنحة pre-authorized code مع tx_code، وcredential_identifiers، وتشفير الطلب والاستجابة (القسم 10)، ونقطة نهاية الإشعار (القسم 11). شهادات المفاتيح (Appendix D) في ترويسة إثبات jwt وبوصفها نوع إثبات الشهادة، يُتحقَّق منها مقابل الشهادات المُعدّة؛ وقوائم الحالة لكل بيانات اعتماد؛ وبيانات اعتماد موقّعة بخوارزميات ما بعد الكم. يُصدَر mso_mdoc (IdentityCredentialMdoc، #1862): COSE ES256 (-7) أو ESP256 (-9)، أو حيث يسمّي oid4vci.mdocSigningAlgorithm واحدةً، ML-DSA أو خوارزمية COSE مركّبة (#2687) لا يدرجها ISO/IEC 18013-5؛ ويبقى الإثبات jwt، بـ ES256 أو بمفتاح ما بعد كمومي. بلا شهادة محفظة (Appendix E)."
   },
   "stsmetadata.specs.oid4vp.coverage": {
     "en": "65e427209cdba492",
@@ -684,8 +684,8 @@
     "text": "partial: خدمات المُصدِر (issue) والحامل (prove وderive) والمتحقق (بيانات الاعتماد والعروض) والحالة، على مجموعات التشفير وقوائم الحالة والمفاتيح الخاصة بهذه الخدمة من VC API نفسها، متوقفة OFF إلى أن يشغّلها نطاق ثقة (vcApi.enabled)، خلف رمز وصول OAuth 2.0 يحمل vc-api:issue أو vc-api:verify في كل وضع، محدودة المعدل لكل عميل، وخيار لا تفهمه يُرفض. غير مبني: تفويض zcap، ومسارات العمل والتبادلات، والتحديات، وتخزين بيانات الاعتماد والعروض (GET وDELETE لـ /credentials/{id})، ونطاقات operation:path الخاصة بـ VCALM، ونسخ المُصدِر المكوَّنة لكل نطاق ثقة (النسخ ثابتة، واحدة لكل آلية تأمين ومنحنى)."
   },
   "stsmetadata.specs.token-status-list.coverage": {
-    "en": "1159352758ad21d3",
-    "text": "partial: قائمة لكل نطاق ثقة، بِتّان لكل بيان اعتماد (VALID وINVALID وSUSPENDED)، تُقدَّم كـ Status List Token بصيغتَي JWT وCWT وفق Accept، مع ttl وexp، ونقطة نهاية تجميع، وادعاء status في كل بيان اعتماد SD-JWT VC وjwt_vc_json؛ يحلّ المتحقق قائمة مُصدِر أجنبي موثوق ويرفض حين لا يمكن إصدار بيان. وقائمة ثانية لكل نطاق ثقة لرموز الوصول ACCESS TOKENS (#432): بِت واحد لكل رمز، وكل رمز وصول OAuth وفق RFC 9068 وكل رمز GNAP من نوع jwt-signed وjwt-encrypted يحمل ادعاء حالته، ويُعلَن بوصفه status_list_aggregation_endpoint (القسم 9.1) في بيانات خادم التفويض الوصفية. لا حل تاريخي (501)، ولا تُتَّبع إعادات التوجيه. يسمّي mdoc المُصدَر CWT في /oid4vci/status-lists/mdoc، موقَّعًا من موقّع المستند مع x5chain (#1862). ويحلّ المتحقق CWT الخاص بـ mdoc المقدَّم مقابل oid4vp.mdocTrustAnchors وIACA نطاق الثقة هذا بعد سكّها (#935)."
+    "en": "540c19df6a2b9b6d",
+    "text": "partial: قائمة لكل نطاق ثقة، بِتّان لكل بيان اعتماد (VALID وINVALID وSUSPENDED)، تُقدَّم كـ Status List Token بصيغتَي JWT وCWT وفق Accept، مع ttl وexp، ونقطة نهاية تجميع، وادعاء status في كل بيان اعتماد SD-JWT VC وjwt_vc_json؛ يحلّ المتحقق قائمة مُصدِر أجنبي موثوق ويرفض حين لا يمكن إصدار بيان. وقائمة ثانية لكل نطاق ثقة لرموز الوصول ACCESS TOKENS (#432): بِت واحد لكل رمز، وكل رمز وصول OAuth وفق RFC 9068 وكل رمز GNAP من نوع jwt-signed وjwt-encrypted يحمل ادعاء حالته، ويُعلَن بوصفه status_list_aggregation_endpoint (القسم 9.1) في بيانات خادم التفويض الوصفية. لا حل تاريخي (501)، ولا تُتَّبع إعادات التوجيه. يسمّي mdoc المُصدَر CWT في /oid4vci/status-lists/mdoc، موقَّعًا من موقّع المستند مع x5chain (#1862)، وبخوارزمية MSO في ?alg= لكل MSO ما بعد كمومي (#2687). ويحلّ المتحقق CWT الخاص بـ mdoc المقدَّم مقابل oid4vp.mdocTrustAnchors وIACA نطاق الثقة هذا بعد سكّها (#935)."
   },
   "stsmetadata.specs.etsi-ts-119-602.coverage": {
     "en": "d648e3ad690b8900",
@@ -3848,12 +3848,12 @@
     "text": "رمز قائمة الحالة Status List Token لنطاق الثقة هذا: application/statuslist+jwt، أو application/statuslist+cwt حين يطلبه Accept (وهو COSE_Sign1، وليس موسومًا كـ CWT). بتّان لكل بيانات اعتماد؛ وttl هو oid4vci.statusListTtlS، وexp هو oid4vci.statusListLifetimeS، ويُوقَّع بمفتاح بيانات الاعتماد. يجيب ?time= بـ 501: لا تُحفظ قوائم تاريخية."
   },
   "stsmetadata.endpoints./oid4vci/status-lists/mdoc.what": {
-    "en": "635d4fa4e34ca898",
-    "text": "سلسلة البتات نفسها في /oid4vci/status-lists/1، بصيغة application/statuslist+cwt موقَّعة من موقّع مستندات mdoc لنطاق الثقة هذا. وx5chain هي تلك الشهادة. وCache-Control هو max-age بقيمة ttl للقائمة، وVary هو Accept. ويُجاب ?time= بـ 501."
+    "en": "d2f1a421e29ada3d",
+    "text": "سلسلة البتات نفسها في /oid4vci/status-lists/1، بصيغة application/statuslist+cwt موقَّعة من موقّع مستندات mdoc لنطاق الثقة هذا. وx5chain هي تلك الشهادة. وCache-Control هو max-age بقيمة ttl للقائمة، وVary هو Accept. ويُجاب ?time= بـ 501. ويسمّي ?alg= خوارزمية MSO ما بعد كمومية (ML-DSA أو خوارزمية COSE مركّبة، #2687): القائمة موقّعةً من موقّع المستند لتلك الخوارزمية، لخوارزمية يُحمَل لها موقّع أو يسمّيها oid4vci.mdocSigningAlgorithm، و404 فيما عدا ذلك."
   },
   "stsmetadata.endpoints./oid4vci/mdoc-iaca.what": {
-    "en": "ef6376b2dcb0c9f8",
-    "text": "CA السلطة المُصدِرة لـ mdoc الخاصة بنطاق الثقة هذا، PEM، application/pem-certificate-chain، Cache-Control no-store. تُسكّ عند الاستدعاء الأول. بلا مفتاح خاص."
+    "en": "79d1bc488395faa0",
+    "text": "CA السلطة المُصدِرة لـ mdoc الخاصة بنطاق الثقة هذا، PEM، application/pem-certificate-chain، Cache-Control no-store. تُسكّ عند الاستدعاء الأول. بلا مفتاح خاص. وتتبعها IACA بـ ML-DSA-87 لموقّعي المستندات ما بعد الكموميين متى حُمل أحدهم أو سمّى oid4vci.mdocSigningAlgorithm واحدًا (#2687)."
   },
   "stsmetadata.endpoints./oid4vci/status-lists.what": {
     "en": "76f52e390d2c1987",

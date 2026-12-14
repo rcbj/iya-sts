@@ -491,9 +491,10 @@ async function tgsExchange(transport, tgt, sname, realm, opts) {
   });
   // #186: padata beyond the PA-TGS-REQ — PA-FOR-USER, PA-S4U-X509-USER
   // (which has to name this request's nonce, so it may be a function of it),
-  // PA-PAC-OPTIONS.
+  // PA-PAC-OPTIONS. #2704: the function is handed the Authenticator's subkey
+  // too (null when none), which is what keys PA-S4U-X509-USER when present.
   const extra = typeof options.padata === "function"
-    ? await options.padata(nonce) : (options.padata || []);
+    ? await options.padata(nonce, subkey) : (options.padata || []);
   const request = msgs.encKdcReq({
     msgType: msgs.MSG_TYPE.TGS_REQ,
     padata: [{ type: msgs.PA_TYPE.TGS_REQ, value: apReq }].concat(extra),
@@ -531,7 +532,9 @@ async function tgsExchange(transport, tgt, sname, realm, opts) {
     authtime: part.authtime,
     renewTill: part.renewTill,
     // #186: what the reply's padata carried (PA-S4U-X509-USER's answer).
-    replyPadata: rep.padata || []
+    replyPadata: rep.padata || [],
+    // #2704: the Authenticator's subkey, to check that answer with.
+    subkey: subkey
   };
 }
 
@@ -558,7 +561,10 @@ async function paForUser(tgt, userName, userRealm) {
 
 // `user`: { nonce, name (optional), realm, certificate (DER, optional),
 // replyKeyUsage (optional) }. `corrupt` flips the checksum's first byte.
-async function paS4uX509User(tgt, user, corrupt) {
+// `key` ({ etype, key }, optional) keys the checksum in place of the TGT's
+// session key: [MS-SFU] 2.2.2 says the Authenticator's subkey when the
+// TGS-REQ carries one (#2704), which is what MIT's `kvno -U` does.
+async function paS4uX509User(tgt, user, corrupt, key) {
   log.debug("Entering paS4uX509User().");
   const userId = asn1.encTaggedSequence([
     { tag: 0, value: asn1.encInteger(user.nonce) },
@@ -569,8 +575,9 @@ async function paS4uX509User(tgt, user, corrupt) {
       ? asn1.encOctetString(user.certificate) : null },
     { tag: 4, value: user.replyKeyUsage ? asn1.encFlags([2]) : null }
   ]);
-  const profile = kcrypto.etypeById(tgt.etype);
-  const checksum = await profile.checksum(tgt.sessionKey, 26, userId);
+  const profile = kcrypto.etypeById(key ? key.etype : tgt.etype);
+  const checksum = await profile.checksum(key ? key.key : tgt.sessionKey, 26,
+                                          userId);
   if (corrupt) {
     checksum[0] ^= 0xff;
   }
@@ -579,6 +586,32 @@ async function paS4uX509User(tgt, user, corrupt) {
     { tag: 0, value: userId },
     { tag: 1, value: msgs.encChecksum({ type: profile.checksumType,
                                         checksum: checksum }) }]) };
+}
+
+// THE REPLY'S PA-S4U-X509-USER, CHECKED AS A CLIENT CHECKS IT (#2704): MIT's
+// verify_s4u2self_reply() verifies its checksum under the SAME key the
+// request's was made with — the subkey when one was sent — at key usage 27
+// when the reply's S4UUserID carries KERB_S4U_OPTIONS_use_reply_key_usage
+// (bit 2), 26 otherwise. Answers { present, verifies, usage }.
+async function s4uReplyVerifies(result, key) {
+  log.debug("Entering s4uReplyVerifies().");
+  const pa = (result.replyPadata || []).filter(function (one) {
+    return one.type === msgs.PA_TYPE.S4U_X509_USER;
+  })[0];
+  if (!pa) {
+    log.debug("Leaving s4uReplyVerifies(). No PA-S4U-X509-USER.");
+    return { present: false, verifies: false, usage: null };
+  }
+  const outer = asn1.readTaggedSequence(asn1.readTlv(pa.value, 0).value);
+  const userId = asn1.readTaggedSequence(outer[0].value);
+  const options = userId[4]
+    ? asn1.bitsFromFlags(asn1.decFlags(userId[4])) : [];
+  const usage = options.indexOf(2) >= 0 ? 27 : 26;
+  const cksum = msgs.readChecksum(outer[1]);
+  const verifies = await kcrypto.etypeById(key.etype).verifyChecksum(
+    key.key, usage, outer[0].raw, cksum.checksum);
+  log.debug("Leaving s4uReplyVerifies(). " + verifies);
+  return { present: true, verifies: !!verifies, usage: usage };
 }
 
 // PA-PAC-OPTIONS with the resource-based constrained delegation bit
@@ -1258,6 +1291,7 @@ module.exports = {
   // #186: S4U.
   paForUser: paForUser,
   paS4uX509User: paS4uX509User,
+  s4uReplyVerifies: s4uReplyVerifies,
   paPacOptionsRbcd: paPacOptionsRbcd,
   apRequest: apRequest,
   negTokenInit: negTokenInit,

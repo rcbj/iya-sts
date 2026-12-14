@@ -890,8 +890,9 @@ ISO mdoc, `x509_hash`, `direct_post.jwt`, `haip-vp` and a `redirect_uri`
 
 **Not covered:** an mdoc is not carried by the Digital Credentials API, and
 that API's unsigned and multi-signed request forms and `transaction_data`
-are not implemented. An mdoc's Mobile Security Object is not signed with a
-post-quantum COSE algorithm.
+are not implemented. An mdoc's Mobile Security Object is signed with a
+post-quantum COSE algorithm only where `oid4vci.mdocSigningAlgorithm` names
+one, and a stock ISO/IEC 18013-5 wallet does not verify it.
 
 ### The credential-signing certificate
 
@@ -1159,9 +1160,13 @@ changes it, under
   ML-DSA-87-Ed448) have no COSE identifier, so where the credentials use
   one the list is published as a JWT only, and a request for the CWT is
   answered 406 (`STS-VC-0189`).
-* **mdoc**: issued ES256 (ISO/IEC 18013-5 lists no ML-DSA algorithm);
-  verified with ML-DSA too. Post-quantum issuance is tracked in
-  [#2687](https://github.com/rcbj/iya-sts/issues/2687).
+* **mdoc**: issued ES256 by default. `oid4vci.mdocSigningAlgorithm` may
+  name ML-DSA-44/65/87 or one of the five COSE composites; the MSO is then
+  signed by a document signer of that key under an ML-DSA-87 IACA, and the
+  mdoc's status list in the same algorithm. Verified with all of them on
+  `issuerAuth` and `DeviceAuth` while `keys.postQuantumSigning` is on.
+  ISO/IEC 18013-5 lists none of them, so a stock wallet will not verify a
+  post-quantum mdoc ([OpenID4VCI](oid4vci.md#post-quantum-support)).
 
 **Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws), [COSE](supported-algorithms.md#cose), [Data Integrity](supported-algorithms.md#data-integrity) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 

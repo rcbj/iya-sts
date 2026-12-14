@@ -133,7 +133,7 @@ post-quantum signature side by side.
 | OpenID4VP responses | ML-KEM via HPKE | X-Wing (HPKE-10-KE) | **On, X-Wing then ECDH-ES** | HPKE drafts; HAIP | `oid4vp.responseEncryptionKeyAlgs` | [OpenID4VP](oid4vp.md) |
 | Status lists in CWT form | ML-DSA-44/65/87 | the five COSE composites, signed when the credentials are; SLH-DSA and the two -03 composites have no COSE number, so the list is JWT only there | as the credentials' algorithm | RFC 9964; draft-ietf-jose-pq-composite-sigs-07 | `oid4vci.credentialSigningAlgorithm`, `cose.algorithms` | [Verifiable credentials](verifiable-credentials.md) |
 | DID documents | application keys ML-DSA-44/65/87, pasted or generated (#2714), signing the Domain Linkage Credential; person keys ML-DSA-44/65/87 when chosen | the seven JOSE composites (pasted, generated for an application, or chosen for person keys) | person keys ES384; generated application keys ES256 | RFC 9964, draft-ietf-jose-pq-composite-sigs | `did.personKeyAlgorithm`, the `algorithm` of `generate-did-key`, `keys.postQuantumSigning` | [Applications](applications.md#a-did-describing-an-application), [Person DIDs](person-dids.md) |
-| mdoc (ISO/IEC 18013-5) | verified: ML-DSA-44/65/87 on `issuerAuth` and `DeviceAuth`; issued: none | — | ES256 | ISO/IEC 18013-5 lists no ML-DSA algorithm yet | — | [Verifiable credentials](verifiable-credentials.md) |
+| mdoc (ISO/IEC 18013-5) | ML-DSA-44/65/87: verified on `issuerAuth` and `DeviceAuth` while post-quantum signing is on; issued where `oid4vci.mdocSigningAlgorithm` names one | the five COSE composites, the same way | ES256 | RFC 9964; draft-ietf-jose-pq-composite-sigs-07. ISO/IEC 18013-5 lists neither, so a stock wallet will not verify such an mdoc | `oid4vci.mdocSigningAlgorithm`, `keys.postQuantumSigning` | [OpenID4VCI](oid4vci.md#post-quantum-support) |
 
 ### Mail
 
@@ -155,7 +155,10 @@ Each gap closes when a named standard, or a library that implements it,
 arrives. [Post-quantum migration plan](post-quantum-migration.md) names the
 trigger for each.
 
-* **mdoc issuance**: ISO/IEC 18013-5 lists no ML-DSA algorithm.
+* **mdoc in a stock wallet**: this service issues and verifies a
+  post-quantum mdoc, but ISO/IEC 18013-5 lists no ML-DSA or composite
+  algorithm, so a wallet or reader built to it will not verify one. ES256
+  stays the default.
 * **DKIM**: no post-quantum algorithm is registered.
 * **SSH**: there is no IETF ML-DSA certificate format; `ssh-mldsa-65` is
   this service's own name.

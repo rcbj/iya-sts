@@ -28,8 +28,8 @@
     "text": "Tjänstens anpassade lyssnare"
   },
   "listeners.custom|description": {
-    "en": "581b3de6168d5695",
-    "text": "HTTPS-lyssnare vid sidan av huvudporten, bundna på varje nod, som svarar för varje sfär under dess prefix: en JSON-array av { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"clientAuth\", \"tls\" }. id består av gemener, siffror och bindestreck; publicBaseUrl är det https-ursprung som dess lastbalanserare svarar under, och som URL:erna för varje applikation som annonseras på den byggs på; hostnames är de DNS-namn som ett utfärdat certifikat bär (värden i publicBaseUrl om det utelämnas); certificateFile och privateKeyFile är en operatörs certifikat (båda eller ingen — utan dem utfärdar standardsfärens certifikatutfärdare ett och förnyar det); clientAuth är none, optional (standard) eller required, vilket vägrar en handskakning utan ett klientcertifikat som kedjar till förtroendelagret; tls är TLS-inställningarna per lyssnare med sina korta namn (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, ...), där var och en ärver den tjänstegemensamma inställningen om den utelämnas. Tomt, standardvärdet, betyder inga: huvudporten svarar på allt. En lyssnare som listeners.applications namnger kan inte tas bort. Exempel: [{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]."
+    "en": "58489abeaf4f22ee",
+    "text": "HTTPS-lyssnare vid sidan av huvudporten, bundna på varje nod, som svarar för varje sfär under dess prefix: en JSON-array av { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"certificateAlgorithms\", \"clientAuth\", \"tls\" }. id består av gemener, siffror och bindestreck; publicBaseUrl är det https-ursprung som dess lastbalanserare svarar under, och som URL:erna för varje applikation som annonseras på den byggs på; hostnames är de DNS-namn som ett utfärdat certifikat bär (värden i publicBaseUrl om det utelämnas); certificateFile och privateKeyFile är en operatörs certifikat (båda eller ingen — utan dem utfärdar standardsfärens certifikatutfärdare ett och förnyar det); certificateAlgorithms är då nycklarna i de certifikat den utfärdar, vilka som helst av värdena i tls.certificateAlgorithms med högst en RSA-storlek och en ECDSA-kurva (ec-p256 om utelämnat); clientAuth är none, optional (standard) eller required, vilket vägrar en handskakning utan ett klientcertifikat som kedjar till förtroendelagret; tls är TLS-inställningarna per lyssnare med sina korta namn (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, ...), där var och en ärver den tjänstegemensamma inställningen om den utelämnas. Tomt, standardvärdet, betyder inga: huvudporten svarar på allt. En lyssnare som listeners.applications namnger kan inte tas bort. Exempel: [{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]."
   },
   "listeners.realm|label": {
     "en": "16e2d0a15946289c",
@@ -7036,12 +7036,60 @@
     "text": "Algoritmer för servercertifikat"
   },
   "tls.certificateAlgorithms|description": {
-    "en": "d72109bef4da2504",
-    "text": "Vilka servercertifikat huvudporten och LDAPS presenterar: \"rsa\" (standardvärdet), och valfria av ml-dsa-44, ml-dsa-65 och ml-dsa-87. MER ÄN ETT ÄR DEN INTRESSANTA INSTÄLLNINGEN — OpenSSL 3.5 serverar det certifikat som matchar de signaturalgoritmer som KLIENTEN erbjöd, så \"rsa,ml-dsa-65\" svarar en vanlig klient med RSA och en postkvantklient med ML-DSA över samma port, vilket är exakt hur en verklig migrering genomförs. Det är inte standard eftersom ett ML-DSA-certifikat avvisas av allt som är äldre än OpenSSL 3.5, inklusive openssl-programmet i dessa avbildningar."
+    "en": "df47aa1db59585c9",
+    "text": "Vilka servercertifikat huvudporten, LDAPS och felsökarens lyssnare visar, i ordning: \"rsa\" (standardvärdet; dess storlek är tls.selfSignedKeyBits), rsa-2048, rsa-3072 eller rsa-4096 (den storleken, vad tls.selfSignedKeyBits än säger), ec-p256, ec-p384 eller ec-p521 (ECDSA), ed25519 och ed448 (EdDSA) samt ml-dsa-44, ml-dsa-65 och ml-dsa-87 (postkvant, RFC 9881). Vart och ett utfärdas av tjänstens utfärdande TLS-CA. FLER ÄN ETT ÄR DEN INTRESSANTA INSTÄLLNINGEN — OpenSSL serverar det certifikat som matchar de signaturalgoritmer KLIENTEN erbjöd, så \"ec-p384,ml-dsa-87\" svarar en vanlig klient med ECDSA P-384 och en postkvantklient med ML-DSA över samma port, vilket är hur en migrering genomförs. OpenSSL håller ett certifikat per nyckeltyp, så en lista får nämna högst en RSA-storlek och högst en ECDSA-kurva; två hindrar tjänsten från att starta (STS-TLS-0103). Erbjuds inte: SLH-DSA (OpenSSL 3.5 har inget TLS-signaturschema för det), sammansatt ML-DSA (OpenSSL kan inte läsa in en sammansatt nyckel på en lyssnare, STS-PKI-0273), brainpool och DSA (utelämnade enligt policy). Nyckelutbytet är den andra halvan av en postkvantanslutning och hör till tls.groups. ML-DSA är inte standard eftersom allt äldre än OpenSSL 3.5 avvisar det. Ignoreras medan tls.certificateFile är satt."
   },
   "tls.certificateAlgorithms|restartReason": {
     "en": "50cc7c5e884cde2f",
     "text": "certifikaten utfärdas när lyssnarna binds"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa": {
+    "en": "183a2ff0a97d7425",
+    "text": "RSA, med tls.selfSignedKeyBits bitar · alla klienter · standardvärdet"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-2048": {
+    "en": "15d17974a3ccf562",
+    "text": "RSA 2048 · alla klienter"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-3072": {
+    "en": "ff7897ebc8bcc34d",
+    "text": "RSA 3072 · alla klienter · storleken för 128 bitars säkerhet"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-4096": {
+    "en": "c5ac33e003308ca0",
+    "text": "RSA 4096 · alla klienter · långsammare handskakningar"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p256": {
+    "en": "789f883530623320",
+    "text": "ECDSA P-256 (ecdsa_secp256r1_sha256) · nästan alla klienter"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p384": {
+    "en": "4b5533be1dc7f5a9",
+    "text": "ECDSA P-384 (ecdsa_secp384r1_sha384) · nästan alla klienter · kurvan i CNSA 1.0, som ES384"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p521": {
+    "en": "c5f184afc4897a90",
+    "text": "ECDSA P-521 (ecdsa_secp521r1_sha512) · färre klienter"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed25519": {
+    "en": "56f043a4a3b300cc",
+    "text": "EdDSA Ed25519 (RFC 8410) · OpenSSL- och Go-klienter, få webbläsare"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed448": {
+    "en": "5b0ac7c210c9d079",
+    "text": "EdDSA Ed448 (RFC 8410) · få klienter"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-44": {
+    "en": "f245c47d1173dd45",
+    "text": "ML-DSA-44 (mldsa44, RFC 9881) · postkvant · OpenSSL 3.5-klienter, endast TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-65": {
+    "en": "11b9e2dc94d3c09c",
+    "text": "ML-DSA-65 (mldsa65, RFC 9881) · postkvant · OpenSSL 3.5-klienter, endast TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-87": {
+    "en": "fe14a77d93217eed",
+    "text": "ML-DSA-87 (mldsa87, RFC 9881) · postkvant, nivån i CNSA 2.0 · OpenSSL 3.5-klienter, endast TLS 1.3"
   },
   "tls.certificateFile|label": {
     "en": "6a31c730001440c3",
@@ -7644,8 +7692,8 @@
     "text": "Algoritm som autentiseringsuppgifter signeras med"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "0c7bf351197fe7e1",
-    "text": "Den JWS-algoritm som dc+sd-jwt- och jwt_vc_json-autentiseringsuppgifter signeras med — postkvantalgoritmer inräknade — och den som den här sfärens statuslistor signeras med, och den som DID Configurations Domain Linkage Credential använder. Metadatans credential_signing_alg_values_supported anger den, /oauth2/jwks och /.well-known/did.json publicerar nyckeln, och den här tjänstens Verifier kontrollerar mot den. ldp_vc är bbs-2023 och påverkas inte. En redan utfärdad autentiseringsuppgift behåller den algoritm den signerades med. oid4vc.walletCompatibility avvisar här en postkvant- eller kompositalgoritm. Ett mso_mdoc signeras med COSE ES256 (-7) eller ESP256 (-9), inte med den här algoritmen. ES384 som standard (2026-12-08, #2529): NSA:s CNSA 1.0 anger ECDSA P-384 som den klassiska signaturen; en installation som uppgraderats från 1.1 behåller RS256, skrivet av uppgraderingsskriptet."
+    "en": "9e3df7dd005ae7aa",
+    "text": "Den JWS-algoritm som dc+sd-jwt- och jwt_vc_json-autentiseringsuppgifter signeras med — postkvantalgoritmer inräknade — och den som den här sfärens statuslistor signeras med, och den som DID Configurations Domain Linkage Credential använder. Metadatans credential_signing_alg_values_supported anger den, /oauth2/jwks och /.well-known/did.json publicerar nyckeln, och den här tjänstens Verifier kontrollerar mot den. ldp_vc är bbs-2023 och påverkas inte. En redan utfärdad autentiseringsuppgift behåller den algoritm den signerades med. oid4vc.walletCompatibility avvisar här en postkvant- eller kompositalgoritm. Ett mso_mdoc signeras med oid4vci.mdocSigningAlgorithm, inte med den här algoritmen. ES384 som standard (2026-12-08, #2529): NSA:s CNSA 1.0 anger ECDSA P-384 som den klassiska signaturen; en installation som uppgraderats från 1.1 behåller RS256, skrivet av uppgraderingsskriptet."
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7694,6 +7742,14 @@
   "oid4vci.mdocIssuingAuthority|description": {
     "en": "ab81dc9a73b43680",
     "text": "Namnet i common name för CA:n för utfärdande myndighet och elementet issuing_authority i varje mdoc. En plånboksinloggning ber om det här elementet, som alltid finns."
+  },
+  "oid4vci.mdocSigningAlgorithm|label": {
+    "en": "81d9bf54cfabb0f4",
+    "text": "Signaturalgoritm för mdoc"
+  },
+  "oid4vci.mdocSigningAlgorithm|description": {
+    "en": "32ee444928665914",
+    "text": "Den COSE-algoritm som Mobile Security Object i ett mso_mdoc som den här sfären utfärdar signeras med, och därmed den nyckel dess dokumentsignerare har. ES256 (-7) som standard, den algoritm som plånböcker enligt ISO/IEC 18013-5 verifierar; ett erbjudande kan fortfarande välja ESP256 (-9) under samma nyckel. ML-DSA-44, -65 och -87 (RFC 9964, COSE -48 till -50) och kompositerna ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 och ML-DSA-44-Ed25519 (draft-ietf-jose-pq-composite-sigs-07, provisoriska COSE -57, -56, -55, -54 och -58) kan väljas: ISO/IEC 18013-5 listar ingen av dem, så en vanlig plånbok verifierar inte ett sådant mdoc. Ett postkvantval signeras av en dokumentsignerare med den nyckeln under en andra utfärdande CA (IACA) med ML-DSA-87, publicerad på GET /oid4vci/mdoc-iaca efter den första; metadata nämner den först, före -7 och -9, och mdoc-statuslistan signeras också med den. Avvisas, och inget signeras i dess ställe, medan keys.postQuantumSigning är av eller oid4vc.walletCompatibility är på."
   },
   "oid4vci.credentialCertificateHeader|label": {
     "en": "dce4ddde19bfc321",

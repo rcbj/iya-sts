@@ -514,10 +514,15 @@ policy. rcbj's decisions on #186, each load-bearing:
   tried, so an evidence ticket issued before a krbtgt rotation is refused —
   evidence lives minutes, and the rotation is the operator's act.
 * **PA-S4U-X509-USER** ([MS-SFU] 2.2.2): read and answered in
-  `krb5_delegation.ts`. The checksum (the TGT session key's own, usage 26),
+  `krb5_delegation.ts`. The checksum (usage 26, under the TGS-REQ
+  Authenticator's subkey when it carries one and the TGT session key
+  otherwise, [MS-SFU] 2.2.2 — #2704: MIT's `kvno -U` keys it with the subkey
+  it always sends, and was refused while only the session key was tried;
+  one key, chosen by the request, never whichever verifies),
   the nonce, and the user by name, by a certificate this realm issued
   (`common/tls_client_certificates.js`'s `identityOf()`, the `/tls/sign-in`
-  gate), or both agreeing. The reply carries it back (usage 27 when asked).
+  gate), or both agreeing. The reply carries it back under the same key
+  (usage 27 when asked).
   NOT done: the `encrypted-pa-data` copy [MS-SFU] asks for under a
   "not-newer" (RC4/DES) session key — RC4 is development-only here — and
   KERB_S4U_OPTIONS_check_logonhours, which has no logon hours to check.

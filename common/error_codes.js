@@ -17043,7 +17043,9 @@ const CODES = [
     spec: '[MS-SFU] 2.2.2: KDC_ERR_BADOPTION (13)' },
   { code: 'STS-KRB-0171',
     summary: 'An S4U2Self request\'s PA-S4U-X509-USER checksum did not ' +
-      'verify under the TGT session key at key usage 26 (#186).',
+      'verify at key usage 26 under the TGS-REQ Authenticator\'s subkey, ' +
+      'or under the TGT session key when the Authenticator carried none ' +
+      '(#186, #2704).',
     spec: '[MS-SFU] 2.2.2: KRB_AP_ERR_MODIFIED (41)' },
   { code: 'STS-KRB-0172',
     summary: 'An S4U2Self request\'s PA-S4U-X509-USER carried a nonce that ' +
@@ -20562,6 +20564,17 @@ const CODES = [
       'one realm\'s (#2478), and only a service administrator in the ' +
       'default realm may change it.',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-TLS-0103',
+    summary: 'A list of TLS server certificate algorithms names two of one ' +
+      'key type — two RSA sizes, or two ECDSA curves — which one listener ' +
+      'cannot serve: OpenSSL keeps one certificate per key type, so the ' +
+      'second would replace the first (#2681). Refused at a write of a ' +
+      'custom listener\'s certificateAlgorithms (and by ' +
+      'tls.certificateAlgorithms\' write rule), and at startup for ' +
+      'tls.certificateAlgorithms from the environment or a file, which ' +
+      'stops the service.',
+    spec: 'HTTP 400 { ok: false, errors }, nothing written; at startup, ' +
+      'logged (fatal) and the process exits' },
   { code: 'STS-VC-0001',
     summary: 'An oid4vci encryption setting names no content encryption ' +
       '(enc) this issuer implements, so the implemented list is ' +
@@ -21491,8 +21504,10 @@ const CODES = [
     spec: 'a failed check in the OpenID4VP Verifier\'s result' },
   { code: 'STS-VC-0187',
     summary: 'An mso_mdoc credential could not be built (#1862): the ' +
-      'holder key the proof named is not P-256, or the document signer ' +
-      'could not sign the Mobile Security Object.',
+      'holder key the proof named is neither P-256 nor, where this realm ' +
+      'accepts post-quantum signatures, an ML-DSA or COSE composite key ' +
+      '(#2687), the document signer holds a key for another algorithm, or ' +
+      'it could not sign the Mobile Security Object.',
     spec: 'OpenID4VCI section 8.3: the credential endpoint answers ' +
       'server_error' },
   { code: 'STS-VC-0188',
@@ -21512,6 +21527,21 @@ const CODES = [
       'list is signed with the credentials\' key and algorithm, never another ' +
       'one, so it is published as statuslist+jwt only (#2686).',
     spec: 'draft-ietf-oauth-status-list section 11.3; HTTP 406' },
+  { code: 'STS-VC-0195',
+    summary: 'oid4vci.mdocSigningAlgorithm names a post-quantum algorithm ' +
+      '(ML-DSA or a COSE composite) for an mdoc\'s Mobile Security Object, ' +
+      'and keys.postQuantumSigning is off: no mdoc is signed with it, and ' +
+      'none is signed with ES256 in its place (#2687). Also refuses the ' +
+      'mdoc status list asked for in that algorithm.',
+    spec: 'OID4VCI: HTTP 400 {error: credential_request_denied}; the mdoc ' +
+      'status list: HTTP 404' },
+  { code: 'STS-VC-0196',
+    summary: 'The mdoc Token Status List was asked for in an algorithm ' +
+      '(/oid4vci/status-lists/mdoc?alg=) that no mdoc of this realm is ' +
+      'signed with: not a post-quantum mdoc algorithm, or one no document ' +
+      'signer is held for and oid4vci.mdocSigningAlgorithm does not name. ' +
+      'Nothing is minted for the request (#2687).',
+    spec: 'draft-ietf-oauth-status-list section 8; HTTP 404' },
   { code: 'STS-SSF-0001',
     summary: 'A Shared Signals endpoint was called while the family is ' +
       'turned off (ssf.enabled).',

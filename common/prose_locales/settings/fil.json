@@ -28,8 +28,8 @@
     "text": "Mga custom listener ng serbisyo"
   },
   "listeners.custom|description": {
-    "en": "581b3de6168d5695",
-    "text": "Mga HTTPS listener sa tabi ng main port, naka-bind sa bawat node, na sumasagot sa bawat realm sa ilalim ng prefix nito: isang JSON array ng { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"clientAuth\", \"tls\" }. Ang id ay maliliit na titik, digit at gitling; ang publicBaseUrl ay ang https origin kung saan sumasagot ang load balancer nito, na siyang pinagbabatayan ng mga URL ng bawat application na ina-advertise dito; ang hostnames ay ang mga DNS name na dala ng isang na-issue na certificate (ang host ng publicBaseUrl kapag hindi isinama); ang certificateFile at privateKeyFile ay certificate ng isang operator (pareho o wala — kung wala, ang certificate authority ng default realm ang mag-iissue at magre-renew nito); ang clientAuth ay none, optional (ang default) o required, na tumatanggi sa handshake na walang client certificate na naka-chain sa truststore; ang tls ay ang mga TLS setting ng bawat listener ayon sa maiikling pangalan nito (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, ...), na bawat isa ay namamana ang pang-buong-serbisyong setting kapag hindi isinama. Ang walang laman, ang default, ay nangangahulugang wala: ang main port ang sumasagot sa lahat. Hindi maaalis ang listener na pinangangalanan ng listeners.applications. Halimbawa: [{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]."
+    "en": "58489abeaf4f22ee",
+    "text": "Mga HTTPS listener sa tabi ng main port, naka-bind sa bawat node, na sumasagot sa bawat realm sa ilalim ng prefix nito: isang JSON array ng { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"certificateAlgorithms\", \"clientAuth\", \"tls\" }. Ang id ay maliliit na titik, digit at gitling; ang publicBaseUrl ay ang https origin kung saan sumasagot ang load balancer nito, na siyang pinagbabatayan ng mga URL ng bawat application na ina-advertise dito; ang hostnames ay ang mga DNS name na dala ng isang na-issue na certificate (ang host ng publicBaseUrl kapag hindi isinama); ang certificateFile at privateKeyFile ay certificate ng isang operator (pareho o wala — kung wala, ang certificate authority ng default realm ang mag-iissue at magre-renew nito); ang ang certificateAlgorithms naman ang mga key ng mga certificate na iniisyu nito, alinman sa mga value ng tls.certificateAlgorithms na may hindi hihigit sa isang laki ng RSA at isang ECDSA curve (ec-p256 kapag hindi isinama); clientAuth ay none, optional (ang default) o required, na tumatanggi sa handshake na walang client certificate na naka-chain sa truststore; ang tls ay ang mga TLS setting ng bawat listener ayon sa maiikling pangalan nito (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, ...), na bawat isa ay namamana ang pang-buong-serbisyong setting kapag hindi isinama. Ang walang laman, ang default, ay nangangahulugang wala: ang main port ang sumasagot sa lahat. Hindi maaalis ang listener na pinangangalanan ng listeners.applications. Halimbawa: [{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]."
   },
   "listeners.realm|label": {
     "en": "16e2d0a15946289c",
@@ -7036,12 +7036,60 @@
     "text": "Mga algorithm ng server certificate"
   },
   "tls.certificateAlgorithms|description": {
-    "en": "d72109bef4da2504",
-    "text": "Aling mga server certificate ang ipinapakita ng main port at LDAPS: \"rsa\" (ang default), at alinman sa ml-dsa-44, ml-dsa-65 at ml-dsa-87. ANG HIGIT SA ISA ANG KAWILI-WILING SETTING — ibinibigay ng OpenSSL 3.5 ang certificate na tumutugma sa mga signature algorithm na inialok ng CLIENT, kaya ang \"rsa,ml-dsa-65\" ay sumasagot ng RSA sa ordinaryong client at ng ML-DSA sa post-quantum na client sa parehong port, na siyang eksaktong paraan ng pagpapatakbo ng tunay na migration. Hindi ito ang default dahil tinatanggihan ang ML-DSA certificate ng lahat ng mas luma sa OpenSSL 3.5, kasama ang openssl binary sa mga image na ito."
+    "en": "df47aa1db59585c9",
+    "text": "Kung aling mga server certificate ang ipinapakita ng pangunahing port, ng LDAPS at ng listener ng debugger, ayon sa pagkakasunod: \"rsa\" (ang default; ang laki nito ay tls.selfSignedKeyBits), rsa-2048, rsa-3072 o rsa-4096 (ang laking iyon, anuman ang sabihin ng tls.selfSignedKeyBits), ec-p256, ec-p384 o ec-p521 (ECDSA), ed25519 at ed448 (EdDSA), at ml-dsa-44, ml-dsa-65 at ml-dsa-87 (post-quantum, RFC 9881). Bawat isa ay iniisyu ng TLS Issuing CA ng serbisyong ito. HIGIT SA ISA ANG KAWILI-WILING SETTING — ibinibigay ng OpenSSL ang certificate na tumutugma sa mga signature algorithm na inalok ng CLIENT, kaya sinasagot ng \"ec-p384,ml-dsa-87\" ang karaniwang client ng ECDSA P-384 at ang post-quantum na client ng ML-DSA sa iisang port, na siyang paraan ng isang migration. Isang certificate bawat uri ng key ang hawak ng OpenSSL, kaya hindi hihigit sa isang laki ng RSA at isang ECDSA curve ang maaaring pangalanan ng listahan; kapag dalawa, hindi magsisimula ang serbisyo (STS-TLS-0103). Hindi iniaalok: SLH-DSA (walang TLS signature scheme para rito ang OpenSSL 3.5), composite ML-DSA (hindi kayang i-load ng OpenSSL ang composite key sa isang listener, STS-PKI-0273), brainpool at DSA (hindi isinama ayon sa patakaran). Ang key exchange ang kabilang kalahati ng isang post-quantum na koneksyon at sakop ng tls.groups. Hindi default ang ML-DSA dahil tinatanggihan ito ng lahat ng mas luma sa OpenSSL 3.5. Hindi pinapansin habang nakatakda ang tls.certificateFile."
   },
   "tls.certificateAlgorithms|restartReason": {
     "en": "50cc7c5e884cde2f",
     "text": "iniisyu ang mga certificate kapag bina-bind ang mga listener"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa": {
+    "en": "183a2ff0a97d7425",
+    "text": "RSA, na tls.selfSignedKeyBits bits · lahat ng client · ang default"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-2048": {
+    "en": "15d17974a3ccf562",
+    "text": "RSA 2048 · lahat ng client"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-3072": {
+    "en": "ff7897ebc8bcc34d",
+    "text": "RSA 3072 · lahat ng client · ang laki para sa 128-bit na seguridad"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-4096": {
+    "en": "c5ac33e003308ca0",
+    "text": "RSA 4096 · lahat ng client · mas mabagal na handshake"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p256": {
+    "en": "789f883530623320",
+    "text": "ECDSA P-256 (ecdsa_secp256r1_sha256) · halos lahat ng client"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p384": {
+    "en": "4b5533be1dc7f5a9",
+    "text": "ECDSA P-384 (ecdsa_secp384r1_sha384) · halos lahat ng client · ang curve ng CNSA 1.0, gaya ng ES384"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p521": {
+    "en": "c5f184afc4897a90",
+    "text": "ECDSA P-521 (ecdsa_secp521r1_sha512) · mas kaunting client"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed25519": {
+    "en": "56f043a4a3b300cc",
+    "text": "EdDSA Ed25519 (RFC 8410) · mga client ng OpenSSL at Go, kaunting browser"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed448": {
+    "en": "5b0ac7c210c9d079",
+    "text": "EdDSA Ed448 (RFC 8410) · kaunting client"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-44": {
+    "en": "f245c47d1173dd45",
+    "text": "ML-DSA-44 (mldsa44, RFC 9881) · post-quantum · mga client ng OpenSSL 3.5, TLS 1.3 lamang"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-65": {
+    "en": "11b9e2dc94d3c09c",
+    "text": "ML-DSA-65 (mldsa65, RFC 9881) · post-quantum · mga client ng OpenSSL 3.5, TLS 1.3 lamang"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-87": {
+    "en": "fe14a77d93217eed",
+    "text": "ML-DSA-87 (mldsa87, RFC 9881) · post-quantum, ang antas ng CNSA 2.0 · mga client ng OpenSSL 3.5, TLS 1.3 lamang"
   },
   "tls.certificateFile|label": {
     "en": "6a31c730001440c3",
@@ -7644,8 +7692,8 @@
     "text": "Algorithm na ipinipirma sa mga credential"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "0c7bf351197fe7e1",
-    "text": "Ang JWS algorithm na ipinipirma sa mga dc+sd-jwt at jwt_vc_json credential — kasama ang mga post-quantum — at ang ipinipirma sa mga status list ng realm na ito, at ang ginagamit ng Domain Linkage Credential ng DID Configuration. Pinapangalanan ito ng credential_signing_alg_values_supported ng metadata, inilalathala ng /oauth2/jwks at /.well-known/did.json ang key, at chine-check ito ng Verifier ng serbisyong ito. Ang ldp_vc ay bbs-2023 at hindi apektado. Pinapanatili ng credential na naiisyu na ang algorithm na ipinirma rito. Tinatanggihan dito ng oid4vc.walletCompatibility ang post-quantum o composite. Ang mso_mdoc ay pinipirmahan gamit ang COSE ES256 (-7) o ESP256 (-9), hindi gamit ang algorithm na ito. ES384 bilang default (2026-12-08, #2529): pinapangalanan ng CNSA 1.0 ng NSA ang ECDSA P-384 bilang classical na pirma; ang install na in-upgrade mula 1.1 ay nananatili sa RS256, na isinulat ng upgrade script."
+    "en": "9e3df7dd005ae7aa",
+    "text": "Ang JWS algorithm na ipinipirma sa mga dc+sd-jwt at jwt_vc_json credential — kasama ang mga post-quantum — at ang ipinipirma sa mga status list ng realm na ito, at ang ginagamit ng Domain Linkage Credential ng DID Configuration. Pinapangalanan ito ng credential_signing_alg_values_supported ng metadata, inilalathala ng /oauth2/jwks at /.well-known/did.json ang key, at chine-check ito ng Verifier ng serbisyong ito. Ang ldp_vc ay bbs-2023 at hindi apektado. Pinapanatili ng credential na naiisyu na ang algorithm na ipinirma rito. Tinatanggihan dito ng oid4vc.walletCompatibility ang post-quantum o composite. Ang mso_mdoc ay pinipirmahan gamit ang oid4vci.mdocSigningAlgorithm, hindi gamit ang algorithm na ito. ES384 bilang default (2026-12-08, #2529): pinapangalanan ng CNSA 1.0 ng NSA ang ECDSA P-384 bilang classical na pirma; ang install na in-upgrade mula 1.1 ay nananatili sa RS256, na isinulat ng upgrade script."
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7694,6 +7742,14 @@
   "oid4vci.mdocIssuingAuthority|description": {
     "en": "ab81dc9a73b43680",
     "text": "Ang pangalan sa common name ng Issuing Authority CA at ang issuing_authority element ng bawat mdoc. Hinihingi ng wallet sign-in ang element na ito, na laging naroon."
+  },
+  "oid4vci.mdocSigningAlgorithm|label": {
+    "en": "81d9bf54cfabb0f4",
+    "text": "Signature algorithm ng mdoc"
+  },
+  "oid4vci.mdocSigningAlgorithm|description": {
+    "en": "32ee444928665914",
+    "text": "Ang COSE algorithm na ipinapirma sa Mobile Security Object ng isang mso_mdoc na ini-issue ng realm na ito, kaya ito rin ang key na hawak ng document signer nito. ES256 (-7) bilang default, ang algorithm na vine-verify ng mga wallet ng ISO/IEC 18013-5; maaari pa ring pumili ang isang offer ng ESP256 (-9) sa parehong key. Maaaring piliin ang ML-DSA-44, -65 at -87 (RFC 9964, COSE -48 hanggang -50) at ang mga composite na ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 at ML-DSA-44-Ed25519 (draft-ietf-jose-pq-composite-sigs-07, provisional na COSE -57, -56, -55, -54 at -58): wala sa mga ito ang nakalista sa ISO/IEC 18013-5, kaya hindi ive-verify ng karaniwang wallet ang ganoong mdoc. Ang post-quantum na pili ay pinipirmahan ng document signer ng key na iyon sa ilalim ng ikalawang Issuing Authority CA na ML-DSA-87, na inilalathala sa GET /oid4vci/mdoc-iaca pagkatapos ng una; pinapangalanan ito muna ng metadata, bago ang -7 at -9, at pinipirmahan din dito ang mdoc status list. Tinatanggihan, at walang pinipirmahan bilang kapalit, habang naka-off ang keys.postQuantumSigning o naka-on ang oid4vc.walletCompatibility."
   },
   "oid4vci.credentialCertificateHeader|label": {
     "en": "dce4ddde19bfc321",
