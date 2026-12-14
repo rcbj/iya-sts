@@ -1856,6 +1856,40 @@ restore is written back over what the store took, which is P1's
 convergence. A failure to note a held key again is STS-STORE-0200.
 `tests/unit_held_rows.js` covers the six cases and a twenty-unit race.
 
+### WHAT AN OPERATION SENDS LEAVES ONCE IT COMMITS, AND A ROLLBACK IS RECORDED (#1590 P6)
+
+**An outside party hears of an operation only once the operation stands.**
+Every outbound path that a request queues starts its first attempt through
+`writeScope.afterCommit()`. A rolled-back operation's queued row goes with
+it, and its attempt never runs. Outside a unit, which covers a sweep, a
+retry timer and a job, the attempt starts at once.
+
+* **Mail**: `Mail.dispatch()` (P1).
+* **Back-channel Logout Tokens, CIBA notifications and provider
+  commands**: `OutboundDelivery.dispatch()`, the queue all three share.
+* **Outbound SCIM**: `ScimClients.deliverSoon()`'s sweep.
+* **SET pushes**: `SharedSignals.transmitNow()`. The answer says the SET is
+  queued (`deferred: true`).
+
+**An operator's own SSF send pushes at once** (`now: true`). These are the
+verification event, a status change's `stream-updated` and the console's
+transmit. The send is the whole operation, and its answer reports whether
+it arrived. `tests/unit_outbox.js` holds exactly those three sites, so a
+new one has to be argued there.
+
+**A rolled-back operation is recorded once.** The audit rows of its steps
+stand, because an attempt is a fact. So `abortUnit()` tells
+`onRolledBack()`'s listener about each top-level unit that had written.
+`audit.js` writes ONE `persistence.unit-rolled-back` row naming the
+operation and the reason, with the doom's code or STS-STORE-0201. A unit
+that wrote nothing writes no row.
+
+**Not yet here**: `checkpoint()` and its named sites, the replication
+applier's `txn` grouping (it needs P5's column), and the protocol job.
+Until then, an outside call a unit must make mid-operation (a federation
+token call, a provider command whose answer is reported) is made inside
+the unit. If a later step fails, the call's effect at the partner stands.
+
 ### A REALM OR SETTINGS VALUE THE COLUMN CAN NEVER HOLD (#1463, 2026-11-09)
 
 **The realm and settings save runs ahead of the directory and the minted rows,

@@ -84,6 +84,7 @@ import stsCrypto = require('../common/crypto');
 // process, so the pid alone no longer tells two of them apart.
 import WorkerChannel = require('../common/worker_channel');
 import HttpStatus = require('../common/http_status');
+import writeScope = require('../persistence/write_scope');
 
 type Json = any;
 
@@ -826,6 +827,23 @@ class OutboundDelivery {
       return Promise.resolve();
     }
     const realmId = realms.currentId();
+    // AFTER THE OPERATION THAT QUEUED THEM COMMITS (ASVS 5.0.0 2.3.3,
+    // #1590 P6), as `Mail.dispatch()` waits: a back-channel Logout Token, a
+    // CIBA notification or a provider command queued by an operation that
+    // is rolled back goes with its row, and an attempt already under way
+    // would have sent it and written the row back on top of the rollback.
+    // With no unit (the sweep, a retry timer, a test) it starts at once.
+    // The promise of an operation rolled back never settles; nothing in
+    // the service waits on it.
+    if (writeScope.current()) {
+      log.debug("Leaving OutboundDelivery.dispatch(). " + pending.length +
+                " to send after the commit.");
+      return new Promise(function (resolve) {
+        writeScope.afterCommit(function () {
+          resolve(self.dispatch(pending));
+        });
+      });
+    }
     log.debug("Leaving OutboundDelivery.dispatch(). " + pending.length +
               " to send.");
     return Promise.all(pending.map(function (row) {

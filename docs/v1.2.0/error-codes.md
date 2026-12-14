@@ -514,6 +514,7 @@ Raised from: persistence/.
 | `STS-STORE-0198` | A store or a directory attribute was declared to survive an aborted operation without a kind, a name or a reason. The declaration is refused, and its writes are undone with the operation that made them, as every other write is (#1590 P2). | none — a programming error in the log |
 | `STS-STORE-0199` | An operation was rolled back, and a compensation registered for a step no before-image could put back (a realm's creation, a step a checkpoint committed) failed. What it was to undo still stands; the line names the operation (#1590). | none — an error in the log |
 | `STS-STORE-0200` | A row an open operation wrote was held out of the store until its answer was handed over, and noting it again for the flush failed. It is written with the next write of the same key (#1590). | none — an error in the log |
+| `STS-STORE-0201` | An operation that had written was rolled back, and its writes were undone. Recorded on the persistence.unit-rolled-back audit row when the rollback carried no code of its own (#1590). | none — recorded on an audit row, never sent |
 
 ## STS-CLUSTER
 

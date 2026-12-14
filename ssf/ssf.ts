@@ -220,6 +220,7 @@ import errorCodes = require('../common/error_codes');
 // The description page's shell and script (#584).
 import DescriptionPages = require('../common/description_pages');
 import HttpStatus = require('../common/http_status');
+import writeScope = require('../persistence/write_scope');
 
 // A loose JSON-shaped object: the reports, stream records and results this
 // file builds and passes on. Their shapes are the libraries' own, and those
@@ -1109,6 +1110,32 @@ class SharedSignals {
                'event is kept and pushed when the stream is enabled ' +
                'again.' };
       }
+      // ---------------------------------------------------------------
+      // A SET A BUSINESS OPERATION RAISED IS PUSHED ONCE THAT OPERATION
+      // COMMITS (ASVS 5.0.0 2.3.3, #1590 P6). Its queue entry is the
+      // operation's write and goes with it if it is rolled back; a push
+      // already under way would tell the receiver something that did not
+      // happen. So inside a unit the push waits for `afterCommit()`, and
+      // the answer says it is queued. An operator's own send (`now`) is
+      // the operation, and goes at once.
+      // ---------------------------------------------------------------
+      if (!(options && options.now) && writeScope.current()) {
+        writeScope.afterCommit(() => {
+          log.debug('Entering transmitNow()\'s push after the commit.');
+          const live: Json = streams.liveRecord(record) || record;
+          this.pushEntry(live, entry).catch(function (e) {
+            log.debug('Caught in transmitNow()\'s push after the commit: ' +
+                      ((e && e.message) || e));
+          });
+          log.debug('Leaving transmitNow()\'s push after the commit.');
+        });
+        log.debug('Leaving SharedSignals.transmitNow(). Pushed after the ' +
+                  'commit.');
+        return { ok: true, delivered: false, deferred: true,
+          jti: claims.jti, token: token, claims: claims,
+          why: 'Queued, and pushed once the operation that raised it has ' +
+               'committed.' };
+      }
       return this.pushEntry(record, entry);
     }).catch((e): TransmitReport => {
       log.debug('Caught in SharedSignals.transmit(): ' +
@@ -1387,8 +1414,10 @@ class SharedSignals {
     record.lastTransmitterVerificationAt = Math.floor(Date.now() / 1000);
     streams.touch(record);
     log.debug('Leaving SharedSignals.transmitterVerification().');
+    // An operator's send: the send is the operation, so it goes now and
+    // its answer says whether it arrived (#1590 P6).
     return this.transmit(record, { uri: events.SSF_PREFIX + 'verification',
-                                   payload: {} });
+                                   payload: {}, now: true });
   }
 
   // -------------------------------------------------------------------------
@@ -1446,7 +1475,9 @@ class SharedSignals {
       return this.transmit(stream, {
         uri: events.SSF_PREFIX + 'stream-updated',
         payload: { status: status,
-          reason: reason || 'set at ' + this.deps.helpers.iso() } });
+          reason: reason || 'set at ' + this.deps.helpers.iso() },
+        // Its answer reports the delivery; see transmitterVerification().
+        now: true });
     };
     const apply = (): Json => {
       log.debug('Entering apply().');
@@ -3525,7 +3556,7 @@ class SharedSignals {
       log.debug("Leaving SharedSignals.consoleAction().");
       return this.transmit(record, { uri: String(asked.type || ''),
         payload: payload || {}, subject: subject || null,
-        txn: String(asked.txn || '') }).then((report) => {
+        txn: String(asked.txn || ''), now: true }).then((report) => {
         log.debug('Leaving SharedSignals.consoleAction(). Transmitted.');
         return { ok: report.ok, errors: report.ok ? [] : [report.why],
           message: report.ok
