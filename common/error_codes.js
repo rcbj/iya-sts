@@ -2598,6 +2598,12 @@ const CODES = [
       'declaration is refused, and its writes are undone with the ' +
       'operation that made them, as every other write is (#1590 P2).',
     spec: 'none — a programming error in the log' },
+  { code: 'STS-STORE-0199',
+    summary: 'An operation was rolled back, and a compensation registered ' +
+      'for a step no before-image could put back (a realm\'s creation, a ' +
+      'step a checkpoint committed) failed. What it was to undo still ' +
+      'stands; the line names the operation (#1590).',
+    spec: 'none — an error in the log' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +

@@ -229,7 +229,8 @@ const live = new Map();
 const unitCounts = { begun: 0, committed: 0, rolledBack: 0, cascaded: 0,
                      cycles: 0, timedOut: 0, pinned: 0, writesAfterEnd: 0,
                      afterCommitFailed: 0, independent: 0,
-                     independentWrites: 0 };
+                     independentWrites: 0, compensated: 0,
+                     compensationsFailed: 0 };
 // The stores and attributes whose writes survive an abort (#1590 P2):
 // minted handle -> why, and lower-cased attribute name -> why.
 const independentStores = new Map();
@@ -261,7 +262,8 @@ const DOOMS = {
  *   ids: Map<string, number>, overflow: boolean, degraded: boolean,
  *   state: string, name?: string, parent?: any, deps?: Set<number>,
  *   dependants?: Set<number>, children?: Set<number>, saved?: Set<string>,
- *   after?: Function[], waiters?: Function[], doom?: any,
+ *   after?: Function[], compensations?: Function[],
+ *   waiters?: Function[], doom?: any,
  *   pinned?: number, spared?: Set<number>,
  *   depKinds?: Map<number, string> }} WriteRecord
  */
@@ -300,6 +302,7 @@ function begin(name, parent) {
   u.children = new Set();
   u.saved = new Set();
   u.after = [];
+  u.compensations = [];
   u.waiters = [];
   u.doom = null;
   u.pinned = 0;
@@ -1413,9 +1416,45 @@ function abortUnit(u, why) {
   others.forEach(function (one) {
     one.after.length = 0;
   });
+  // WHAT NO IMAGE CAN PUT BACK (#1590 P3): the compensations the unit and
+  // every dependant registered, newest first, once their frames are undone.
+  const owed = [];
+  others.concat([u]).forEach(function (one) {
+    Array.prototype.push.apply(owed, (one.compensations || []).splice(0));
+  });
   close(u, 'rolledBack');
   unitCounts.rolledBack += 1;
+  runCompensations(owed.reverse(), u.name);
   log.debug("Leaving abortUnit(). " + others.length + " dependant(s).");
+}
+
+// Each compensation outside every unit, each failure its own and said: a
+// compensation that fails leaves the operation half applied, which is the
+// one outcome a unit exists to prevent, so it is an error with a code
+// (STS-STORE-0199), never a debug line. One that answers a promise is
+// awaited by nobody: the abort does not yield.
+function runCompensations(fns, name) {
+  log.debug("Entering runCompensations(). " + fns.length);
+  const failed = function (e) {
+    unitCounts.compensationsFailed += 1;
+    log.error(errorCodes.tag('STS-STORE-0199') + 'persistence: "' +
+              String(name || 'an operation') + '" was rolled back and a ' +
+              'compensation for what it did failed: ' +
+              ((e && e.message) || e) + '. What that compensation was to ' +
+              'undo still stands.');
+  };
+  fns.forEach(function (fn) {
+    try {
+      const out = scope.exit(fn);
+      unitCounts.compensated += 1;
+      if (out && typeof out.then === 'function') {
+        out.then(null, failed);
+      }
+    } catch (e) {
+      failed(e);
+    }
+  });
+  log.debug("Leaving runCompensations().");
 }
 
 // A savepoint's commit: its frames, owners, keys, dependencies and queue
@@ -1479,6 +1518,8 @@ function mergeIntoParent(u) {
   u.dependants.clear();
   u.deps.clear();
   Array.prototype.push.apply(parent.after, u.after.splice(0));
+  Array.prototype.push.apply(parent.compensations,
+                             u.compensations.splice(0));
   if (u.degraded && !parent.degraded) {
     degrade(parent, 'a savepoint');
   }
@@ -1587,6 +1628,7 @@ function end(u, outcome, why) {
   }
   settleCommitted(u);
   const queued = u.after.splice(0);
+  u.compensations.length = 0;
   close(u, 'committed');
   unitCounts.committed += 1;
   runAfterCommit(queued);
@@ -1708,6 +1750,27 @@ function afterCommit(fn) {
   }
   u.after.push(fn);
   log.debug("Leaving afterCommit(). Deferred.");
+  return true;
+}
+
+/**
+ * Registers what undoes a step no before-image can put back, run if the
+ * unit the caller runs in is rolled back, after its frames are undone, and
+ * dropped when it commits (#1590 P3): a realm's creation, or (P6) a step a
+ * checkpoint committed. With no open unit nothing can roll back, and
+ * nothing is registered.
+ * @param fn - the compensation; run outside every unit
+ * @returns true when registered
+ */
+function compensate(fn) {
+  log.debug("Entering compensate().");
+  const u = current();
+  if (!u || typeof fn !== 'function') {
+    log.debug("Leaving compensate(). No unit.");
+    return false;
+  }
+  u.compensations.push(fn);
+  log.debug("Leaving compensate(). Registered.");
   return true;
 }
 
@@ -1843,6 +1906,7 @@ module.exports = {
   abort: abort,
   afterCommit: afterCommit,
   independent: independent,
+  compensate: compensate,
   declareIndependent: declareIndependent,
   independentAttributes: independentAttributes,
   independentDeclared: independentDeclared,

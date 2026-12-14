@@ -1755,7 +1755,7 @@ an earlier save already committed converges at the next flush: the store
 is not yet in the unit (P4). **In memory mode the directory has no
 before-image** (`directoryChanged()` keeps none without a store), so a
 directory write is not put back there; ldif and the databases are. A
-realm's creation and `pki/build` enter the unit with P3.
+realm's creation and `pki/build` entered the unit with P3 (below).
 `tests/unit_atomicity.js` holds the concurrency cases and the fault
 injector.
 
@@ -1792,26 +1792,38 @@ consequence of an administrator's change, undone with it). A new store is
 argued in `tests/unit_independent_writes.js`, which holds the inventory
 both ways round and the forty-unit race on one jti.
 
-### A REALM OR SETTINGS VALUE THE COLUMN CAN NEVER HOLD (#1463, 2026-11-09)
+### A CERTIFICATE AUTHORITY'S CHANGE, AND A REALM'S CREATION, ARE THEIR OPERATION'S (#1590 P3)
 
-**The realm and settings save runs ahead of the directory and the minted rows,
-and it was the one save with no answer to a permanent data error.** The #1299
-run stored a NUL in `saml11.nameIdFormat`; `jsonb` refuses it (22P05, and a lone
-surrogate 22P02), every later flush re-sent it, and nothing committed in that
-process again. Each write was answered 503 with `Retry-After`, which the fuzz
-gate allows, so the outage passed as a clean cell.
+**A `pki:<scope>` row is a unit's write, of kind `p`.**
+`keystore.holdAndWritePki()` keeps the row as the scope held it at its
+PREVIOUS save as the before-image, because callers edit the held row in
+place before they save it. The image is a structural copy, and a tier is
+shared with it by reference, since its private key is held non-enumerable
+(ASVS 11.7.2). `pki.js`'s applier puts the row back through
+`pki_merge.merge(current, image, current)`. Tiers, slots and registers come
+back. Every revocation and every issued serial stays, because both are
+unions: an OCSP responder must never answer `unknown` about a certificate
+that exists. The CRL number never goes down. **A tier that another row has
+revoked does not come back.** A rebuild that failed after superseding the
+Intermediate it replaced keeps the replacement, which is forward recovery:
+`adoptPki()` would refuse to bring back a superseded tier anywhere else.
+`keystore.restorePki()` writes the restored row as no unit's write.
+**`ensureRoot()` and `ensureScope()` run as writer 0**: other requests
+read and issue under a hierarchy built because something needed it from
+the moment it exists, so it belongs to no operation. **Key sets are not
+journalled, deliberately**: other requests sign with a new key without
+writing, and a rotation is one synchronous replace that never stops half
+way.
 
-`checkOverride()` and `realmTextErrors()` refuse such text at the door
-(STS-CORE-0167). `saveRealmsIsolated()` and `saveOverridesIsolated()` are the
-backstop: each part its own transaction, the value that cannot commit dropped
-(STS-STORE-0169) and kept out of the shadow, so the next flush sends it again,
-and a non-permanent error thrown to the flush's retry. A realm drop is per
-field and a settings drop per key. A request that owns a field of the delta
-is the exception in the section above: that request's fields are one save,
-and a permanent failure puts them back. The fuzz kit now reads
-`/admin-api/persistence` when a cell ends, and a store still failing fails
-the cell.
-`tests/unstorable_text.js` holds the writer-0 backstop and that exception.
+**What no image can put back is COMPENSATED**:
+`writeScope.compensate(fn)` registers the step that undoes it. It runs
+outside every unit, after the frames are undone, newest first. A
+savepoint's commit hands it to the parent, and a commit drops it. A failure
+is STS-STORE-0199. `realms.create()` registers its own `remove()`, with
+every purge, so a realm created by an operation that is then rolled back is
+removed again. A realm that was restored or replicated is not, because no
+operation here made it. `tests/unit_pki_atomicity.js` covers each case,
+plus a cascaded issuer answered 503.
 
 ### ONE MINTED FLUSH PER KEY, OR THE OLDER VALUE CAN WIN (2026-09-13; #877)
 
