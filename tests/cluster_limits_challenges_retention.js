@@ -750,8 +750,10 @@ function run(t) {
     STS_LOG_LEVEL: 'fatal' });
   delete env.CONFIG_FILE;
   delete env.STS_REQUEST_WORKER;
-  const program = 'const fs = require("fs");\n(' + childMain.toString() +
-                  ')()';
+  const program = 'const HttpStatus = require(' +
+    JSON.stringify(path.join(ROOT, 'common', 'http_status')) +
+    ');\nconst fs = require("fs");\n(' + childMain.toString() +
+    ')()';
   const result = childProcess.spawnSync(process.execPath, ['-e', program], {
     cwd: ROOT, env: env, encoding: 'utf8', timeout: 240000,
     maxBuffer: 64 * 1024 * 1024 });

@@ -75,7 +75,9 @@ function inAChild(t, childMain, name, extraEnv) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(path.join(ROOT, 'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', WSI_ROOT: ROOT,
                                   WSI_OUT: out }, extraEnv || {}),
       encoding: 'utf8', timeout: 480000, cwd: ROOT,

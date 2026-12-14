@@ -606,13 +606,22 @@ async function theApp(t, state) {
   const port = server.address().port;
   try {
     // 1. A WRITE WHOSE COMMIT LANDS: nothing is answered before it does.
+    // The commit is asked only after the route runs, and this server's
+    // first request prepares the realm's key set before that
+    // (common/app.js). On the unit runner that preparation was still going
+    // at 600ms (run 49239933173): no commit had been asked and the client
+    // had nothing, the same shape as a handler that never reached the
+    // barrier. Wait for the ask. A unit parked on another unit is refused
+    // at persistence.unitDependencyWaitMs (5s) without one, so this bound
+    // still fails that case.
     let answered = null;
     const pending = request(port, 'POST', '/test/aac/write')
       .then(function (r) {
         answered = r;
         return r;
       });
-    for (let i = 0; i < 50 && !state.commits.length; i += 1) {
+    const askBy = Date.now() + 15000;
+    while (!state.commits.length && Date.now() < askBy) {
       await sleep(10);
     }
     await sleep(100);

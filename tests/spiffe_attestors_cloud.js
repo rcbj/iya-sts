@@ -606,7 +606,9 @@ function run(t) {
   const outFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(),
                                                      'attestors-cloud-')),
                             'out.json');
-  const script = 'delete process.env.CONFIG_FILE;\n(' + childMain.toString() +
+  const script = 'const HttpStatus = require(' +
+    JSON.stringify(path.join(ROOT, 'common', 'http_status')) +
+    ');\ndelete process.env.CONFIG_FILE;\n(' + childMain.toString() +
     ')(' + JSON.stringify(ROOT) + ').then(function (out) {\n' +
     '  require("fs").writeFileSync(process.env.PROBE_OUT, ' +
     'JSON.stringify(out));\n  process.exit(0);\n}).catch(function (e) {\n' +

@@ -505,7 +505,9 @@ function inAChild(t, mode) {
       STS_KEYS_KEK_FILE: kekFile
     });
   }
-  const script = 'delete process.env.CONFIG_FILE;' +
+  const script = 'const HttpStatus = require(' +
+    JSON.stringify(path.join(ROOT, 'common', 'http_status')) +
+    ');\ndelete process.env.CONFIG_FILE;' +
     '(' + keytabChild.toString() + ')().then(function (r) ' +
     '{require("fs").writeFileSync(process.env.KT_OUT, JSON.stringify(r)); ' +
     'process.exit(0); }).catch(function (e) { ' +

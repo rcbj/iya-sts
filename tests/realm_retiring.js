@@ -551,7 +551,9 @@ function inAChild(t, main, label) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + main.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(path.join(ROOT, 'common', 'http_status')) +
+      ');\n(' + main.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', RTG_ROOT: ROOT,
                            RTG_OUT: out }),
