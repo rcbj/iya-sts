@@ -11617,7 +11617,7 @@ function create(options) {
       const verifier = String((mariadb ? given.mariadb : given.postgres) ||
                               '');
       const shape = mariadb ? /^\*[0-9A-F]{40}$/
-        : /^SCRAM-SHA-256\$\d{4,7}:[A-Za-z0-9+\/=]{4,64}\$[A-Za-z0-9+\/=]{44}:[A-Za-z0-9+\/=]{44}$/;
+        : /^SCRAM-SHA-256\$\d{4,7}:[A-Za-z0-9+/=]{4,64}\$[A-Za-z0-9+/=]{44}:[A-Za-z0-9+/=]{44}$/;
       if (!shape.test(verifier)) {
         log.debug("Leaving changeOwnPassword(). Not a verifier.");
         return Promise.resolve({ ok: false, code: 'STS-STORE-0184',

@@ -126,12 +126,8 @@ class AcmeAdmin {
    * @param _app - the express app
    */
   registerRoutes(_app: RouteApp): void {
-    const { log,
-            errorCodes } = this.deps;
-    const self = this;
+    const { log } = this.deps;
     log.debug("Entering AcmeAdmin.registerRoutes().");
-
-
     log.debug("Leaving AcmeAdmin.registerRoutes().");
   }
 }

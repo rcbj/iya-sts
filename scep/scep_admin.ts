@@ -120,10 +120,7 @@ class ScepAdmin {
    */
   registerRoutes(_app: RouteApp): void {
     const { log } = this.deps;
-    const self = this;
     log.debug("Entering ScepAdmin.registerRoutes().");
-
-
     log.debug("Leaving ScepAdmin.registerRoutes().");
   }
 }

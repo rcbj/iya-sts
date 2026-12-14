@@ -149,11 +149,7 @@ const POST_LOGIN_PIV_BODY = ModelZod.body('authn', 'answerPostLoginPiv');
 
 const OPEN_BODY = ModelZod.body('authn', 'spendEmailedLink');
 
-// The pages a step's view is asked for (`?page=`), and the passkey chosen.
-const MFA_PAGES = ['totp', 'webauthn', 'backup-code', 'password', 'setup',
-                   'email-code', 'email-link', 'email-link-open',
-                   'post-login', 'roles'];
-
+// The page a step's view is asked for (`?page=`), and the passkey chosen.
 const MFA_QUERY = ModelZod.query('authn', 'getStep');
 
 // THE `{id}` OF EVERY PATH HERE is the model's `SignInId` (#1579): one

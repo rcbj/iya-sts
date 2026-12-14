@@ -124,10 +124,7 @@ class EstAdmin {
    */
   registerRoutes(_app: RouteApp): void {
     const { log } = this.deps;
-    const self = this;
     log.debug("Entering EstAdmin.registerRoutes().");
-
-
     log.debug("Leaving EstAdmin.registerRoutes().");
   }
 }

@@ -6592,8 +6592,7 @@ class AdminActions {
    *   sentence naming every action
    */
   usersAction(body: IyaApi.AdminActionBody<'/admin-api/users'>, context?) {
-    const { log, numberWord,
-            accountSignals } = this.deps;
+    const { log, numberWord } = this.deps;
     log.debug("Entering AdminActions.usersAction(). action=" + (body.action ||
                                                                 '(none)'));
     const action = String(body.action || '');

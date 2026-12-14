@@ -1125,11 +1125,6 @@ const ACCOUNT_SESSION_READS_AT_ONCE =
 // a server-drawn page here carries inline — served once, as
 // `/web/card.css` (`common/public_assets.ts`), rather than copied.
 /**
- * The language chooser's stylesheet (#539): `WebCardCss.CHOOSER_CSS`.
- */
-const CHOOSER_CSS = WebCardCss.CHOOSER_CSS;
-
-/**
  * The stylesheet of the sign-in screen and the federation chooser, shared with
  * the consent screen: `WebCardCss.CARD_CSS`.
  */
@@ -22307,8 +22302,7 @@ class Authn {
    */
   registerRoutes(app: AppModule) {
     const { log, baseUrlOf, parseBody, oauthError, config,
-      validation, errorCodes,
-      webauthnVerifier } = this.deps;
+      validation, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering Authn.registerRoutes().");
 

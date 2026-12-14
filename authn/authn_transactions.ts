@@ -50,7 +50,7 @@ class AuthnTransactions {
   /**
    * @param deps - the log
    */
-  constructor(private readonly deps: AuthnTransactionsDeps) {
+  constructor(readonly deps: AuthnTransactionsDeps) {
     deps.log.debug("Entering AuthnTransactions.constructor().");
     deps.log.debug("Leaving AuthnTransactions.constructor().");
   }

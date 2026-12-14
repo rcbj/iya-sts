@@ -9370,7 +9370,6 @@ class AdminViews {
       this.deps;
     log.debug("Entering AdminViews.newUserJson().");
     const given = prefill || {};
-    const values = given.fields || {};
     const username = String(given.username === undefined
       ? (req.query.user || '') : given.username).trim();
     const credential = String(given.credential || DEFAULT_CREDENTIAL);

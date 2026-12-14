@@ -30,7 +30,6 @@ import AttributeSourcesPage = require('./web_attribute_sources');
 
 type Json = any;
 
-const esc = admin.esc;
 /**
  * The page's path.
  */
@@ -148,7 +147,6 @@ class AttributeSourcesAdmin {
    */
   registerRoutes(_app: Json): void {
     const { log } = this.deps;
-    const self = this;
     log.debug("Entering AttributeSourcesAdmin.registerRoutes().");
     log.debug("Leaving AttributeSourcesAdmin.registerRoutes().");
   }

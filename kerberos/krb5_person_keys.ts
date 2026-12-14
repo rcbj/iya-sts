@@ -615,7 +615,7 @@ class Krb5PersonKeys {
       log.debug("Leaving Krb5PersonKeys.personNameProblem().");
       return 'no name';
     }
-    if (text.length > 255 || /[\s\/@=,\\\x00-\x1f]/.test(text)) {
+    if (text.length > 255 || /[\s/@=,\\\x00-\x1f]/.test(text)) {
       log.debug("Leaving Krb5PersonKeys.personNameProblem().");
       return 'not a single-component principal name';
     }

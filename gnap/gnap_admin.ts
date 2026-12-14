@@ -99,14 +99,8 @@ class GnapAdmin {
    * @param _app - the shared express application
    */
   registerRoutes(_app: RouteTable): void {
-    const self = this;
-    const { log,
-            consoleModel } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering GnapAdmin.registerRoutes().");
-
-
-
-
     log.debug("Leaving GnapAdmin.registerRoutes().");
   }
 

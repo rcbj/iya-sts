@@ -155,7 +155,6 @@ class DebuggerAdmin {
    */
   registerRoutes(_app: RouteApp): void {
     const { log } = this.deps;
-    const self = this;
     log.debug("Entering DebuggerAdmin.registerRoutes().");
     log.debug("Leaving DebuggerAdmin.registerRoutes().");
   }

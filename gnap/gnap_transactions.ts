@@ -45,7 +45,7 @@ class GnapTransactions {
   /**
    * @param deps - the log
    */
-  constructor(private readonly deps: GnapTransactionsDeps) {
+  constructor(readonly deps: GnapTransactionsDeps) {
     deps.log.debug("Entering GnapTransactions.constructor().");
     deps.log.debug("Leaving GnapTransactions.constructor().");
   }

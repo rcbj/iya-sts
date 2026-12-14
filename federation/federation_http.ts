@@ -870,7 +870,7 @@ class FederationHttp {
       return problem('is a wildcard; * alone is every host name, and a ' +
                      'domain is written with a leading dot, .example.com');
     }
-    if (/[:@?#\[\]]/.test(host)) {
+    if (/[:@?#[\]]/.test(host)) {
       helpers.log.debug("Leaving FederationHttp.parseEntry(). Not a host.");
       return problem('is not a host name, a domain, an IP address, a CIDR ' +
                      'or a group (' + GROUPS.join(', ') + '); a port is ' +

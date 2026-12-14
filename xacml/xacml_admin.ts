@@ -2657,7 +2657,6 @@ class XacmlAdmin {
    * @returns a result with `ok` and `what` or `why`
    */
   clusterAction(given?: any): any {
-    const self = this;
     const { log, audit, peps, pepProxy,
             routePolicies } = this.deps;
     const clusters = this.deps.clusters;
@@ -3806,19 +3805,8 @@ class XacmlAdmin {
    * @param _app - the express app
    */
   registerRoutes(_app: RouteTable): void {
-    const self = this;
     const { log } = this.deps;
     log.debug("Entering XacmlAdmin.registerRoutes().");
-
-
-
-
-
-
-
-
-
-
     log.debug("Leaving XacmlAdmin.registerRoutes().");
   }
 
