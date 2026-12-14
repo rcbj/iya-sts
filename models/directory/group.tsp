@@ -49,7 +49,7 @@ namespace IyaSts.Directory;
 model Group {
   @attr(#{what: "The group's name, which names the entry (cn=<name>,ou=groups) and is what a roster or a role names the group by."})
   cn?: (string)[];
-  @attr(#{what: "The group's members, one DN per value. Deleting a person leaves their DN here: the directory keeps no referential integrity."})
+  @attr(#{what: "The group's members, one DN per value. A member that names no entry is refused, and deleting an entry takes its DN out of every group."})
   @link(#{to: "person", cardinality: "multi", owns: false, what: "The members, by DN."})
   member?: (string)[];
   @attr(#{what: "What the group is for, as an administrator wrote it."})

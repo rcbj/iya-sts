@@ -21,11 +21,12 @@
 //
 //   1. no file this repository runs `require`s node's `crypto` (or imports
 //      it for a value) except `common/crypto.js` and the two post-quantum
-//      engines it is built on (`pq_native.js`, `pq_jose.js`), and the
-//      parent project's copies that may not be edited here — `common/
-//      vendored/` and the eight Kerberos codec files (#431 decides those
-//      case by case). A TYPE-only import (`import type … from 'crypto'`,
-//      a JSDoc `import('crypto')`) loads nothing and is allowed;
+//      engines it is built on (`pq_native.js`, `pq_jose.js`), the engines
+//      under `common/crypto_impl/` (skipped by the walk; this service's own
+//      since #1280), and the two Kerberos engines KERBEROS_COPIES names
+//      (`krb5_primitives.js`, `krb5_crypto.js`). A TYPE-only import
+//      (`import type … from 'crypto'`, a JSDoc `import('crypto')`) loads
+//      nothing and is allowed;
 //   2. the libraries that compute a token format's cryptography — GNAP's
 //      macaroon, zcap and Biscuit engines (rcbj's decision of 2026-10-05 on
 //      #453) — are required by `common/crypto.js` and nothing else, so it
@@ -103,53 +104,27 @@ const SKIP_PATHS = ['.claude', 'node-ldapjs', 'debugger/embedded', 'tests',
 const THE_MODULE = ['common/crypto.js', 'common/pq_native.js',
                     'common/pq_jose.js'];
 
-// The Kerberos codec modules (#431), exempt for the same reason as
-// common/crypto_impl/: they are the RFC 3961/3962/8009 engines the KDC runs
-// on, not callers that could ask crypto.js. This service's own since #1280.
+// The two Kerberos ENGINES (#431), exempt for the same reason as
+// common/crypto_impl/: they are the RFC 3961/3962/8009 engine the KDC runs
+// on and the hand-written primitives under it, which crypto.js requires
+// (through crypto_impl/door_kerberos.js) rather than callers that could ask
+// it. This service's own since #1280. Until #2647 P2 (2026-12-11) the list
+// named all eight codec modules; the other six (asn1, messages, ndr, pac,
+// gss, spnego) ask crypto.js for every Kerberos operation now, so they are
+// held to the claim like any other module.
 const KERBEROS_COPIES = ['kerberos/krb5_primitives.js',
-                         'kerberos/krb5_asn1.js', 'kerberos/krb5_crypto.js',
-                         'kerberos/krb5_messages.js', 'kerberos/krb5_ndr.js',
-                         'kerberos/krb5_pac.js', 'kerberos/krb5_gss.js',
-                         'kerberos/krb5_spnego.js'];
+                         'kerberos/krb5_crypto.js'];
 
 // Files still allowed while a decision about them is open, each with the
 // reason. It may only shrink (claim 3): an entry whose file offends none of
 // claims 1, 5, 6 and 7 any more fails, so a fixed file cannot leave its
 // permission behind.
-// Empty from #1280 until #2647: `authn/webauthn.js` was the last entry, kept
-// for the parent project's standalone copy of it until rcbj ended that
-// (#453). Since #2647 P1 (2026-12-11) it names every file the ticket's later
-// phases move onto `common/crypto.js`, each with its phase: P2 Kerberos (the
-// modules and the codecs, through `krb5_crypto.js` and the MD4, MD5 and RC4
-// of `krb5_primitives.js`), P3 the PKI layer, P4 the key-encryption key.
-const P2 = 'P2 (#2647): Kerberos, through kerberos/krb5_crypto.js and ' +
-  'krb5_primitives.js';
-const P3 = 'P3 (#2647): the PKI layer, through x509.js, key_material.js, ' +
-  'pqc*.js and pkijs';
-const P4 = 'P4 (#2647): the key-encryption key\'s remote wraps and PKCS#11';
-const PENDING = {
-  'kerberos/krb5_asn1.js': P2,
-  'kerberos/krb5_delegation.ts': P2,
-  'kerberos/krb5_fast.ts': P2,
-  'kerberos/krb5_gss.js': P2,
-  'kerberos/krb5_home.ts': P2,
-  'kerberos/krb5_kdc.js': P2,
-  'kerberos/krb5_messages.js': P2,
-  'kerberos/krb5_ndr.js': P2,
-  'kerberos/krb5_pac.js': P2,
-  'kerberos/krb5_person_keys.ts': P2,
-  'kerberos/krb5_pkinit.ts': P2,
-  'kerberos/krb5_principals.js': P2,
-  'kerberos/krb5_service.js': P2,
-  'kerberos/krb5_spnego.js': P2,
-  'kerberos/krb5_tokens.ts': P2,
-  'kerberos/krb5_trusts.ts': P2,
-  'kerberos/spnego_exchange.js': P2,
-  'common/pki.js': P3,
-  'common/pki_revocation.js': P3,
-  'common/pki_authoring.ts': P3,
-  'common/secrets.js': P4
-};
+// Empty. #1280 ended the parent-project copies, and #2647 P2-P4 landed on
+// develop before this branch's P1 merge, so the Kerberos codecs, the PKI
+// layer and the key-encryption key already reach `common/crypto.js`. P1
+// moves the small consumers in this branch. The list may only shrink, and
+// an empty list is the floor.
+const PENDING = {};
 
 // Tools that run OUTSIDE the service's module graph and cannot load
 // `common/crypto.js`, each with the reason. No module the service runs may
@@ -195,7 +170,19 @@ const STANDALONE = {
   // service to load crypto.js or pki.js from. It makes its key and
   // certificate through key_material.js and x509.js. Its compose command
   // runs it; nothing in the service requires it.
-  'openbao/generate-tls.js': 'the secret store container\'s certificate tool'
+  'openbao/generate-tls.js': 'the secret store container\'s certificate tool',
+  // The directory loader and the million-session soak (utilities/README.md).
+  // They drive a running service over HTTPS and LDAPS and ship in no image
+  // (.dockerignore drops utilities/ except the two clients above). crypto.js
+  // would load the service's configuration, which these scripts never do.
+  // Nothing in the service requires them.
+  'utilities/load-users.js': 'the directory loader, run against a service',
+  'utilities/sessions-1m/common.js': 'the million-session soak\'s shared ' +
+    'client',
+  'utilities/sessions-1m/sessions.js': 'the million-session soak\'s sign-in ' +
+    'loop',
+  'utilities/sessions-1m/setup.js': 'the million-session soak\'s one-time ' +
+    'setup'
 };
 
 // Node's module, by either spelling, required or imported for a value.

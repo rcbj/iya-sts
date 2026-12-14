@@ -237,7 +237,7 @@ async function productChild() {
   const kdc = require(R + '/kerberos/krb5_kdc.js');
   const msgs = require(R + '/kerberos/krb5_messages.js');
   const kcrypto = require(R + '/kerberos/krb5_crypto.js');
-  const prim = require(R + '/kerberos/krb5_primitives.js');
+  const kbytes = require(R + '/kerberos/krb5_bytes.js');
   const directory = require(R + '/ldap/ldap_server');
   const credentials = require(R + '/common/credentials');
   const personKeys = require(R + '/kerberos/krb5_person_keys');
@@ -251,7 +251,7 @@ async function productChild() {
   async function clientKey(etype, count) {
     const params = count ? new Uint8Array([(count >>> 24) & 255,
       (count >>> 16) & 255, (count >>> 8) & 255, count & 255]) : null;
-    return kcrypto.etypeById(etype).stringToKey(PW, prim.utf8(salt), params);
+    return kcrypto.etypeById(etype).stringToKey(PW, kbytes.utf8(salt), params);
   }
 
   async function asReq(etype, key) {

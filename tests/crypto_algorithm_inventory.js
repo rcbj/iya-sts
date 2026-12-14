@@ -476,7 +476,7 @@ const PROBES = {
   'kerberos/zz_probe_e.js':
     "'use strict';\n" +
     "const prim = require('./krb5_primitives.js');\n" +
-    "function nt(p) { return prim.md4(prim.utf16le(p)); }\n" +
+    "function nt(p) { return prim.md4(p); }\n" +
     "module.exports = { nt };\n"
 };
 

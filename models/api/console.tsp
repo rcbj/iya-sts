@@ -29,7 +29,7 @@ using IyaSts.Api.Common;
       `name`:"cell",
       `in`:"query",
       `required`:false,
-      `schema`:#{`type`:"string"},
+      `schema`:#{`type`:"string",`pattern`:"^[^\\u0000-\\u001F\\u007F]*$"},
       `description`:"The cell to answer this request, where this service runs as several. Ignored in a service that runs as one."
     }
   ],
@@ -598,6 +598,7 @@ namespace IyaSts.Api.Console {
 
 @js(#{
     `x-free-form`:"The inside of an OpenAPI document (its paths and components): a statement about this API in OpenAPI's own vocabulary, whose every model is stated at the operation it describes.",
+    `x-free-form-kind`:"openapi",
     `description`:"The inside of an OpenAPI document (its paths and components): a statement about this API in OpenAPI's own vocabulary, whose every model is stated at the operation it describes."
   }) @component model `InsideOpenAPIDocumentPathsComponents` {}
 

@@ -12,7 +12,7 @@
 // they need before config.js exists. There were thirteen when this file was
 // written and there are nineteen on 2026-09-16: common/config.js,
 // common/mode.js, persistence/persistence_ldif.js, the eight common/crypto_impl/
-// modules and the eight Kerberos codec copies. (It was fourteen until
+// modules and the eight Kerberos codec modules. (It was fourteen until
 // 2026-08-24: helpers.js's read had been dead for some time and was removed
 // when CONFIG_FILE became optional, since `require(undefined)` throws.) That
 // was harmless while every module sat in the package root, because node
@@ -30,16 +30,18 @@
 // common/config.js that path is `common/env/local.js`, which does not exist —
 // so config.js, whose read is the only UNGUARDED one left, would die with
 // MODULE_NOT_FOUND naming a path nobody typed, and the guarded reads (the
-// vendored PKI modules and the Kerberos codec among them, which fall back to
+// crypto_impl modules and the Kerberos codec among them, which fall back to
 // "info" so a test can load them with no configuration at all) would quietly
 // log at the wrong level with nothing to point at.
 //
 // So the variable is made ABSOLUTE once, before anything reads it, and every
 // later `require(process.env.CONFIG_FILE)` in any directory then resolves to
-// the same file. It is a mutation of process.env on purpose: the alternative is
-// changing every read site, and sixteen of them are VENDORED files this
-// repository may not edit (see common/crypto_impl/CLAUDE.md and
-// kerberos/CLAUDE.md).
+// the same file. It is a mutation of process.env on purpose: the alternative
+// is changing every read site. The crypto_impl modules and the Kerberos
+// codecs are this service's own since #1280 (`xmldsig.js`, `pqc.js` and
+// `pqc_x509.js` since #363), previously copies, and are not re-synced; they
+// still read CONFIG_FILE themselves, which is why one absolute path covers
+// them.
 //
 // Four callers require this first and between them cover every way the
 // service is loaded: server.js (the whole service), common/request_worker.ts

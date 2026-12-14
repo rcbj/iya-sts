@@ -97,6 +97,7 @@ import macaroon = require('./token_macaroon');
 import biscuit = require('./token_biscuit');
 import zcap = require('./token_zcap');
 import access = require('./gnap_access');
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 
 interface GnapTokensDeps {
   // `helpers` itself: its members are read at call time, as they were.
@@ -152,6 +153,14 @@ const MACAROON_INFO = 'iya-sts gnap macaroon root v1|';
 const JWT_TYP = 'GNAP';
 const JWT_HEADER_TYP = 'gnap-at+jwt';
 const JWT_HEADER_MEDIA_TYPE = 'application/gnap-at+jwt';
+
+// The algorithms a JWT format token is VERIFIED under (#2694): every
+// asymmetric JWS algorithm, because `gnap.accessTokenSigningAlg` may name
+// any of them and a token signed before it changed must still verify. Only
+// this realm's own keys are tried (`helpers.verifyOwnJws()`), so the list
+// admits no key anybody else holds. It was RS256 alone, which refused the
+// realm's own token under `keys.pqcOnly`.
+const JWT_VERIFY_ALGS: string[] = algorithmRegistry.asymmetricJoseNames();
 
 /**
  * The five access token formats of RFC 9767 section 5.3 behind one mint and one
@@ -705,12 +714,26 @@ class GnapTokens {
       // is encrypted to a resource server's key or to a secret. Off the
       // event loop for a realm key in the HSM (#1955 P8 follow-up); a
       // software key signs in place, as `signJwt()` does.
-      const signed = await helpers.signJwtOffLoop(
-        this.claimsOf(valid.model, statusRef, context),
-        { grant: 'gnap', setId: context.setId || null,
-          sessionId: context.sessionId || null },
-        { certificateHeader: 'gnap-access-token',
-          header: { typ: JWT_HEADER_TYP } });
+      // THE ALGORITHM IS `gnap.accessTokenSigningAlg`'s (#2694). `default`
+      // names none, which is the call this was before: the realm's default
+      // algorithm, off the event loop for an HSM key. A post-quantum choice
+      // is signed by `signJwtAsync()`, which makes the realm's post-quantum
+      // key on libuv's thread pool; any other by `signJwtOffLoop()`.
+      const alg = this.jwtSigningAlg();
+      // The use case is named at each call below, where
+      // tests/jose_certificate_header.js reads it.
+      const signOptions: any = { header: { typ: JWT_HEADER_TYP } };
+      if (alg) {
+        signOptions.algorithm = alg;
+      }
+      const recorded = { grant: 'gnap', setId: context.setId || null,
+                         sessionId: context.sessionId || null };
+      const claims = this.claimsOf(valid.model, statusRef, context);
+      const signed = alg && stsCrypto.isPqJwsAlg(alg)
+        ? await helpers.signJwtAsync(claims, recorded, Object.assign(
+          { certificateHeader: 'gnap-access-token' }, signOptions))
+        : await helpers.signJwtOffLoop(claims, recorded, Object.assign(
+          { certificateHeader: 'gnap-access-token' }, signOptions));
       if (typeof signed !== 'string' || signed.split('.').length !== 3) {
         log.debug("Leaving GnapTokens.mint(). The signer produced no JWS.");
         throw new Error('the ' + format + ' access token could not be ' +
@@ -931,8 +954,12 @@ class GnapTokens {
       }
       let claims;
       try {
+        // Any asymmetric algorithm this realm signs with (#2694): a token
+        // is verified by the alg it names, against this realm's own keys
+        // only, so a token signed before `gnap.accessTokenSigningAlg`
+        // changed still verifies after.
         claims = helpers.verifyOwnJws(jws,
-                                     { algorithms: ['RS256'],
+                                     { algorithms: JWT_VERIFY_ALGS,
                                        clockTolerance: 0 });
       } catch (e) {
         log.debug("Caught in GnapTokens.verify(): " +
@@ -942,7 +969,7 @@ class GnapTokens {
         if (e && e.name === 'TokenExpiredError') {
           try {
             claims = helpers.verifyOwnCompactJws(jws,
-                                                { algorithms: ['RS256'] })
+                                                { algorithms: JWT_VERIFY_ALGS })
                               .claims;
           } catch (e2) {
             log.debug("Caught in GnapTokens.verify(): " +
@@ -954,7 +981,7 @@ class GnapTokens {
           }
         } else if (e && e.name === 'NotBeforeError') {
           claims = helpers.verifyOwnCompactJws(jws,
-                                              { algorithms: ['RS256'] })
+                                              { algorithms: JWT_VERIFY_ALGS })
                             .claims;
         } else {
           log.debug("Leaving GnapTokens.verify(). Signature refused: " +
@@ -1057,6 +1084,83 @@ class GnapTokens {
                         '".');
   }
 
+  // THE ALGORITHM OF THE TWO JWT FORMATS (#2694): '' for `default`, which
+  // names none and so signs with the realm's default as it always did;
+  // otherwise the setting through the access token's rule
+  // (`helpers.usableSigningAlg()`): a choice the realm may not sign with — a
+  // post-quantum one while keys.postQuantumSigning is off — is the realm's
+  // default instead, said once (STS-KEYS-0178).
+  /**
+   * The algorithm the JWT formats are signed with, or '' for the realm's
+   * default.
+   *
+   * @returns the algorithm, or ''
+   */
+  jwtSigningAlg(): string {
+    const { log } = this;
+    const { config, helpers } = this.deps;
+    log.debug("Entering GnapTokens.jwtSigningAlg().");
+    const set = String(config.value('gnap.accessTokenSigningAlg') ||
+                       'default');
+    const alg = set === 'default' ? '' : helpers.usableSigningAlg(set);
+    log.debug("Leaving GnapTokens.jwtSigningAlg(). " + (alg || 'default'));
+    return alg;
+  }
+
+  // The alg a JWT format token is signed with NOW, named: the setting's, or
+  // the realm's default where it says `default`.
+  private jwtAlgNamed(): string {
+    const { log } = this;
+    const { stsCrypto } = this.deps;
+    log.debug("Entering GnapTokens.jwtAlgNamed().");
+    const alg = this.jwtSigningAlg() ||
+                stsCrypto.signaturePolicy.defaultJoseAlg();
+    log.debug("Leaving GnapTokens.jwtAlgNamed(). " + alg);
+    return alg;
+  }
+
+  // THE JWT FORMATS' ENTRY IN `GET /gnap/keys`, for the key that signs
+  // them NOW (#2694). Until then it said `alg: RS256` and the realm RSA
+  // key's kid whatever signed — wrong under `keys.pqcOnly`, and wrong for
+  // any other choice. The signer is the one `helpers.signJwt*()` picks for
+  // that algorithm and the `gnap-access-token` use case: a pinned key, a
+  // signer-group key, or the realm's per-algorithm key.
+  private jwtMaterial(base: string, alg: string, signer: any): any {
+    const { log } = this;
+    const { helpers } = this.deps;
+    log.debug("Entering GnapTokens.jwtMaterial(). " + alg);
+    log.debug("Leaving GnapTokens.jwtMaterial().");
+    // The kid a jwt-signed token's header carries, which `keys.kidFormat`
+    // decides (common/jose_kid.js) — the one this document names has to be
+    // it.
+    return { jwks_uri: helpers.rebaseTo(base, 'oauth-oidc') + '/oauth2/jwks',
+             alg: alg,
+             kid: signer.kid ? helpers.publishedKidFor(signer.kid) : '',
+             typ: JWT_HEADER_TYP,
+             // Where a revoked JWT shows (#432): the realm's access-token
+             // status list, named in each token's `status.status_list`.
+             status_list_aggregation_endpoint:
+               this.deps.loadStatusList().aggregationUri(base) };
+  }
+
+  /**
+   * `publicMaterial()`, with the JWT formats' post-quantum signer made off
+   * the event loop where the realm has not made it yet: what
+   * `GET /gnap/keys` answers.
+   *
+   * @param base - the realm's base URL
+   * @returns a promise of the public verification material
+   */
+  async publicMaterialAsync(base: string): Promise<any> {
+    const { log } = this;
+    const { helpers } = this.deps;
+    log.debug("Entering GnapTokens.publicMaterialAsync().");
+    const alg = this.jwtAlgNamed();
+    const signer = await helpers.signingKeyForAsync(alg, 'gnap-access-token');
+    log.debug("Leaving GnapTokens.publicMaterialAsync(). " + alg);
+    return this.material(base, this.jwtMaterial(base, alg, signer));
+  }
+
   // What `GET /gnap/keys` publishes: the material an RS needs to verify the
   // self-contained formats without calling this AS. The macaroon root key is
   // NOT here — it is a secret, and per resource server.
@@ -1070,22 +1174,33 @@ class GnapTokens {
    */
   publicMaterial(base: string) {
     const { log } = this;
-    const { helpers, STS } = this.deps;
+    const { helpers, stsCrypto } = this.deps;
     log.debug("Entering GnapTokens.publicMaterial().");
+    // The console's reading, on the request thread, which must never make
+    // the realm's post-quantum keys: the first one made makes all eleven,
+    // SLH-DSA among them, for seconds (`helpers.curveSigningKeys()`'s
+    // note). So a post-quantum signer is named only once the realm holds
+    // its post-quantum keys, and until then the entry carries no kid; the
+    // first token signed, or `GET /gnap/keys` (`publicMaterialAsync()`,
+    // which makes them off the event loop), makes them.
+    const alg = this.jwtAlgNamed();
+    const made = ((helpers.stsKeysFor() || {}).pqKeys || []).length > 0;
+    const signer = stsCrypto.isPqJwsAlg(alg) && !made
+      ? { kid: '' } : helpers.signingKeyFor(alg, 'gnap-access-token');
+    log.debug("Leaving GnapTokens.publicMaterial().");
+    return this.material(base, this.jwtMaterial(base, alg, signer));
+  }
+
+  // The rest of the document, beside the JWT formats' entry.
+  private material(base: string, jwt: any): any {
+    const { log } = this;
+    const { helpers } = this.deps;
+    log.debug("Entering GnapTokens.material().");
     const keys = this.ed25519Keys();
     const raw = Buffer.from(keys.publicJwk.x, 'base64url');
-    log.debug("Leaving GnapTokens.publicMaterial().");
+    log.debug("Leaving GnapTokens.material().");
     return {
-      // The kid a jwt-signed token's header carries, which `keys.kidFormat`
-      // decides (common/jose_kid.js) — the one this document names has to be
-      // it.
-      jwt: { jwks_uri: helpers.rebaseTo(base, 'oauth-oidc') +
-                       '/oauth2/jwks', alg: 'RS256',
-             kid: helpers.publishedKidFor(STS.kid), typ: JWT_HEADER_TYP,
-             // Where a revoked JWT shows (#432): the realm's access-token
-             // status list, named in each token's `status.status_list`.
-             status_list_aggregation_endpoint:
-               this.deps.loadStatusList().aggregationUri(base) },
+      jwt: jwt,
       biscuit: { algorithm: 'ed25519',
                  root_public_key: 'ed25519/' + raw.toString('hex'),
                  // The revoked biscuits' identifiers (#432). Non-standard,
@@ -1131,7 +1246,8 @@ class GnapTokens {
     log.debug("Entering GnapTokens.describe().");
     log.debug("Leaving GnapTokens.describe().");
     return {
-      jwt: { signs: 'RS256 with the realm signing key',
+      jwt: { signs: this.jwtAlgNamed() + ' with the realm signing key ' +
+                    '(gnap.accessTokenSigningAlg)',
              encrypts: 'dir+A256GCM ' +
              '(realm-derived) or RSA-OAEP-256 / ECDH-ES+A256KW to the ' +
              'resource server\'s gnapJweKey' },
@@ -1241,6 +1357,8 @@ export = {
   zcapKeys: slot.forward('zcapKeys'),
   ed25519Keys: slot.forward('ed25519Keys'),
   publicMaterial: slot.forward('publicMaterial'),
+  publicMaterialAsync: slot.forward('publicMaterialAsync'),
+  jwtSigningAlg: slot.forward('jwtSigningAlg'),
   describe: slot.forward('describe'),
   isRevokedJti: slot.forward('isRevokedJti')
 };

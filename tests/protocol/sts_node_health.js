@@ -38,7 +38,7 @@
 //      `/admin-api/worker-pools` lists); a thread this node does not have is
 //      404 and a malformed target 400; and the press is in the audit log.
 //
-// `local: true` (tests/vendored/MANIFEST.js): it drives this repository's own
+// `local: true` (tests/protocol/MANIFEST.js): it drives this repository's own
 // `/admin` and `/admin-api`, which is tests/CLAUDE.md's first question.
 // ===========================================================================
 

@@ -335,6 +335,14 @@
     "en": "f2b7f8d0b97ba58f",
     "text": "केवल OpenID Connect। वह FAPI क्लाइंट प्रोफ़ाइल जिसका उपयोग यह सेवा भागीदार पर किसी व्यक्ति को साइन इन कराते समय करती है (#931)। खाली, डिफ़ॉल्ट, आज का OpenID Connect relying party है। 1-advanced (FAPI 1.0 Advanced) response type code id_token, PKCE S256 और मान द्वारा एक PS256 request object बाध्य करता है, संबंध का TLS क्लाइंट प्रमाणपत्र (fedClientCertificate) token और UserInfo अंत्य बिंदुओं पर प्रस्तुत करता है ताकि भागीदार अपने access token को उससे बाँध सके (RFC 8705), private_key_jwt से प्रमाणित करता है या, जहाँ fedTokenAuth tls_client_auth हो, उस प्रमाणपत्र से, और DPoP का उपयोग नहीं करता। 2-security (FAPI 2.0 Security Profile) डिस्कवरी, एक pushed authorization request, response type code, PKCE S256, private_key_jwt और DPoP बाध्य करता है। 2-message-signing उस पुश के भीतर एक PS256 request object और एक हस्ताक्षरित प्राधिकरण उत्तर (JARM) जोड़ता है। कोई 2.x प्रोफ़ाइल private_key_jwt बाध्य करती है, fedTokenAuth कुछ भी कहे। यह सेवा CIBA क्लाइंट के रूप में कार्य नहीं करती, और केवल 1-advanced क्लाइंट प्रमाणपत्र प्रस्तुत करता है।"
   },
+  "fed.schema.attributes.fedFapiSigningAlg.what": {
+    "en": "cd38b58967f82fa7",
+    "text": "केवल OpenID Connect, केवल fedFapi (#2694)। वह एल्गोरिद्म जिससे यह सेवा अपना private_key_jwt और अपना रिक्वेस्ट ऑब्जेक्ट साइन करती है, इस रीयल्म की कुंजी से: PS256 (खाली, डिफ़ॉल्ट) या ES256, वे दो जिन्हें FAPI 1.0 Advanced और FAPI 2.0 नामित करते हैं; या ML-DSA-44, ML-DSA-65, ML-DSA-87 (RFC 9964) या सात कम्पोज़िट ML-DSA एल्गोरिद्म में से एक, जिन्हें कोई FAPI प्रोफ़ाइल नामित नहीं करती और जो उस भागीदार के लिए हैं जिसने कहा है कि वह इन्हें स्वीकार करता है। भागीदार पर पंजीकृत कुंजी (fedRegister) तथा token_endpoint_auth_signing_alg और request_object_signing_alg इसका अनुसरण करते हैं। keys.postQuantumSigning बंद रहते हुए पोस्ट-क्वांटम विकल्प PS256 से साइन करता है, जिसकी सूचना एक बार दी जाती है (STS-KEYS-0178)।"
+  },
+  "fed.schema.attributes.fedDpopAlg.what": {
+    "en": "9812d24f2721c571",
+    "text": "fedFapi 2-security और 2-message-signing, और एक BLUESKY (atproto-oauth) संबंध (#2694)। हर साइन-इन के लिए बनाई गई उस कुंजी का एल्गोरिद्म जिससे उसके DPoP प्रमाण (RFC 9449) साइन होते हैं: ES256 (खाली, डिफ़ॉल्ट), ES384, EdDSA (Ed25519), ML-DSA-44, ML-DSA-65, ML-DSA-87 या सात कम्पोज़िट ML-DSA एल्गोरिद्म में से एक। जिस Bluesky सर्वर का मेटाडेटा dpop_signing_alg_values_supported में इसे शामिल किए बिना सूचीबद्ध करता है, वह इसका नाम लेकर साइन-इन अस्वीकार करता है (STS-FED-0270); AT Protocol के सर्वर केवल ES256 सूचीबद्ध करते हैं। keys.postQuantumSigning बंद रहते हुए पोस्ट-क्वांटम विकल्प ES256 कुंजी बनाता है, जिसकी सूचना एक बार दी जाती है (STS-KEYS-0178)।"
+  },
   "fed.schema.attributes.fedInitiateLogin.what": {
     "en": "f4c27cf4c2c9aa2c",
     "text": "केवल OpenID Connect। TRUE इस संबंध के लॉगिन आरंभ अंत्य बिंदु का उत्तर देता है, /federation/initiate-login/{id}, जिसे भागीदार initiate_login_uri के रूप में पंजीकृत करता है (OpenID Connect Core 1.0 अनुभाग 4): एक साइन-इन जिसे भागीदार शुरू करता है, iss में स्वयं का नाम लेते हुए, जो fedPeer होना चाहिए। login_hint आगे बढ़ाया जाता है, और target_link_uri का अनुसरण केवल इस सेवा पर एक पथ तक होता है। FALSE, डिफ़ॉल्ट, इसे अस्वीकार करता है: अन्यथा कहीं का भी पृष्ठ किसी व्यक्ति के ब्राउज़र में साइन-इन शुरू कर सकता था।"
@@ -464,8 +472,8 @@
     "text": "भागीदार के SAML LogoutRequest और LogoutResponse का हस्ताक्षरित होना आवश्यक करें, जैसा saml-profiles-2.0-os अनुभाग 4.4.4.1 कहता है कि उन्हें होना ही चाहिए। डिफ़ॉल्ट रूप से चालू और उत्पाद मोड में हमेशा चालू, जहाँ इसे बंद करना अस्वीकार है (STS-FED-0132)। बंद — केवल विकास — एक अहस्ताक्षरित लॉगआउट संदेश स्वीकार करता है, जिससे कोई भी जो किसी व्यक्ति के भागीदार सत्र का नाम ले सके उसे समाप्त कर सकता है: परीक्षण के अधीन ऐसा भागीदार जो अभी हस्ताक्षर न कर सके, यही एकमात्र कारण है। जो हस्ताक्षर मौजूद है वह दोनों तरह सत्यापित होता है।"
   },
   "fed.schema.attributes.fedEncryptionKeyType.what": {
-    "en": "5499ff6ee41a989b",
-    "text": "वह प्रकार की कुंजी जिस पर कोई भागीदार एन्क्रिप्ट करता है: rsa-3072 (SAML 2.0 और WS-Federation के लिए डिफ़ॉल्ट) या ec-p256 (OpenID Connect के लिए डिफ़ॉल्ट) — या, केवल OpenID Connect के लिए, एक पोस्ट-क्वांटम (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) या ml-kem-768 (ML-KEM-768), संबंध के JWKS में बिना प्रमाणपत्र प्रकाशित एक AKP कुंजी, उन Internet-Drafts से जिन्हें अभी कुछ भागीदार लागू करते हैं। इसे बदलने पर तुरंत उस प्रकार की नई कुंजी जारी होती है और पुरानी federation.encryptionKeyGraceS तक रखी जाती है, जैसा एक घुमाव करता है।"
+    "en": "3c1a87044ac471e4",
+    "text": "वह प्रकार की कुंजी जिस पर कोई भागीदार एन्क्रिप्ट करता है: rsa-3072 (SAML 2.0 और WS-Federation के लिए डिफ़ॉल्ट) या ec-p256 (OpenID Connect के लिए डिफ़ॉल्ट), ec-p384 (#2660, CNSA: ECDH P-384) — या, केवल OpenID Connect के लिए, एक पोस्ट-क्वांटम (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) या ml-kem-768 (ML-KEM-768), संबंध के JWKS में बिना प्रमाणपत्र प्रकाशित एक AKP कुंजी, उन Internet-Drafts से जिन्हें अभी कुछ भागीदार लागू करते हैं। इसे बदलने पर तुरंत उस प्रकार की नई कुंजी जारी होती है और पुरानी federation.encryptionKeyGraceS तक रखी जाती है, जैसा एक घुमाव करता है।"
   },
   "fed.schema.attributes.fedKeyManagementAlgorithm.what": {
     "en": "d806c41bb2e8697a",

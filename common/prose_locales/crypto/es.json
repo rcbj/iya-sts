@@ -272,8 +272,8 @@
     "text": "El conjunto de claims dentro del JWS. `oauth2.clockSkewS` se aplica dondequiera que este servicio vuelve a leer un token que firmó, en UN SOLO lugar desde el 2026-08-27 — cuatro de los diez puntos de llamada que lo hacían habían dejado de hacerlo sin que nadie lo notara."
   },
   "crypto.standards.thumbprint.coverage": {
-    "en": "43bf5a528e56416c",
-    "text": "full para RSA, EC, OKP y oct, que son todos los tipos de clave para los que el RFC define miembros. NO HAY HUELLA PARA `AKP`, el tipo de clave poscuántico, y por eso los algoritmos PQ están excluidos de DPoP."
+    "en": "2aeec8b127bca5d7",
+    "text": "full para RSA, EC, OKP y oct, que son todos los tipos de clave para los que el RFC define miembros, y para `AKP`, el tipo de clave poscuántico, cuyos miembros define RFC 9964 (`alg`, `kty`, `pub`). DPoP vincula mediante ella todos los algoritmos poscuánticos."
   },
   "crypto.standards.thumbprint.what": {
     "en": "3738772040c6c429",
@@ -1056,8 +1056,8 @@
     "text": "Lo que nombre el `DigestMethod` del socio, de la tabla incorporada de abajo."
   },
   "crypto.families.federation.keys": {
-    "en": "8f9899d181079f3d",
-    "text": "Un par de claves de cifrado por relación SAML 2.0, WS-Federation u OpenID Connect, creado al crear la relación: RSA 3072 o EC P-256 bajo la Intermediate del dominio o, para OpenID Connect, X-Wing o ML-KEM-768, que no llevan certificado. Su mitad privada se sella bajo la clave de cifrado de claves dondequiera que las claves persistan; una rotación conserva la que reemplazó durante `federation.encryptionKeyGraceS`, y solo se publica la clave actual. Lo que firma, lo firma con la clave de firma del dominio."
+    "en": "0bc95804de1d04eb",
+    "text": "Un par de claves de cifrado por relación SAML 2.0, WS-Federation u OpenID Connect, creado al crear la relación: RSA 3072 o EC P-256/P-384 bajo la Intermediate del dominio o, para OpenID Connect, X-Wing o ML-KEM-768, que no llevan certificado. Su mitad privada se sella bajo la clave de cifrado de claves dondequiera que las claves persistan; una rotación conserva la que reemplazó durante `federation.encryptionKeyGraceS`, y solo se publica la clave actual. Lo que firma, lo firma con la clave de firma del dominio."
   },
   "crypto.families.federation.whatItDoesNot": {
     "en": "76366a6354696014",
@@ -1336,8 +1336,8 @@
     "text": "HOBA"
   },
   "crypto.families.shared-signals.signs": {
-    "en": "ad10748a9c91a0d6",
-    "text": "CADA SECURITY EVENT TOKEN, y es el documento de este servicio en el que más vale la pena pensar el algoritmo. Un SET registra que algo OCURRIÓ y la sección 4.1.4 de RFC 8417 le prohíbe caducar, así que se lee mucho después de escribirse — que es justamente el caso al que se refiere el argumento de recolectar ahora y descifrar después. La firma pasa por el MISMO firmante que cualquier otro JWT de aquí, así que `ssf.signingAlgorithm` alcanza toda la tabla: RS256 de forma predeterminada, las familias PS y ES, EdDSA, y los poscuánticos — ML-DSA en tres tamaños, SLH-DSA en dos, y los seis algoritmos compuestos ML-DSA + tradicional. Una firma SLH-DSA tarda hasta un segundo y se ejecuta en el pool de hilos de libuv, así que este servicio sigue respondiendo todo el tiempo y es el receptor quien espera."
+    "en": "8a2879343ab681f9",
+    "text": "CADA SECURITY EVENT TOKEN, y es el documento de este servicio en el que más vale la pena pensar el algoritmo. Un SET registra que algo OCURRIÓ y la sección 4.1.4 de RFC 8417 le prohíbe caducar, así que se lee mucho después de escribirse — que es justamente el caso al que se refiere el argumento de recolectar ahora y descifrar después. La firma pasa por el MISMO firmante que cualquier otro JWT de aquí, así que `ssf.signingAlgorithm` alcanza toda la tabla: RS256 de forma predeterminada, las familias PS y ES, EdDSA, y los poscuánticos — ML-DSA en tres tamaños, SLH-DSA en dos, y los siete algoritmos compuestos ML-DSA + tradicional. Una firma SLH-DSA tarda hasta un segundo y se ejecuta en el pool de hilos de libuv, así que este servicio sigue respondiendo todo el tiempo y es el receptor quien espera."
   },
   "crypto.families.shared-signals.verifies": {
     "en": "eb64e2686979148b",

@@ -4162,7 +4162,8 @@ const CODES = [
       'with (#1368)' },
   { code: 'STS-KEYS-0178',
     summary: 'A setting chooses a signing algorithm the realm may not use, so ' +
-      'its signature was made with RS256 instead. Logged once per realm.',
+      'its signature was made with the realm\'s default algorithm ' +
+      'instead. Logged once per realm.',
     spec: 'none — the setting should name an algorithm the realm signs with ' +
       '(#1368)' },
   { code: 'STS-KEYS-0179',
@@ -4606,7 +4607,8 @@ const CODES = [
     summary: 'A JWS was presented for verification with a key of the wrong ' +
       'kind for its algorithm: a non-RSA key for RS* or PS*, an EC key on ' +
       'another curve for ES*, a non-Edwards key for EdDSA, a non-AKP key or ' +
-      'one for another algorithm for a post-quantum algorithm, or an ' +
+      'one for another algorithm or naming none (RFC 9964 section 3, ' +
+      '#2685) for a post-quantum algorithm, or an ' +
       'asymmetric key or PEM text for HS* (RFC 8725 section 3.1). Nothing ' +
       'was verified.',
     spec: 'the verification fails as an invalid token would' },
@@ -4672,6 +4674,51 @@ const CODES = [
       'any secret reached the KDF. No JWE alg this service offers names ' +
       'either; development mode uses them (#2617).',
     spec: 'the caller\'s refusal, as for a JWE it cannot encrypt or decrypt' },
+  { code: 'STS-KEYS-0282',
+    summary: 'A COSE_Sign1 was asked for in a hybrid ML-DSA + ECDSA ' +
+      'algorithm while keys.postQuantumSigning is off, and was not made ' +
+      '(#2635).',
+    spec: 'none — a caller names an algorithm the realm does not sign with ' +
+      'while post-quantum signing is off' },
+  { code: 'STS-KEYS-0291',
+    summary: 'A composite ML-DSA-87-ES384 or ML-DSA-65-ES384 key cannot be ' +
+      'held in the HSM as two token keys, or its ML-DSA half cannot sign: ' +
+      'the token does not offer CKM_ML_DSA (with its generation mechanism) ' +
+      'or EC P-384 with CKM_ECDSA, or the PKCS#11 binding cannot pass ' +
+      'CKM_ML_DSA a context string (CK_SIGN_ADDITIONAL_CONTEXT; pkcs11js ' +
+      '2.1.7 cannot). Refused before C_SignInit or before any half is made; ' +
+      'where keys.pkcs11CompositeKeys asked for one, the key is made in ' +
+      'software and the line says why (#2637).',
+    spec: 'PKCS#11 3.2 CKM_ML_DSA; draft-ietf-jose-pq-composite-sigs-07; ' +
+      'RFC 10073; nothing is signed' },
+  { code: 'STS-KEYS-0292',
+    summary: 'A half of a composite key in the HSM (its ML-DSA or its P-384 ' +
+      'token key) is not on the token, found at the reference\'s ' +
+      'resolution or at a signature. No signature is made with the other ' +
+      'half alone (#2637).',
+    spec: 'the caller\'s own refusal; nothing is signed' },
+  { code: 'STS-KEYS-0293',
+    summary: 'The two token keys a composite key\'s reference names are not ' +
+      'the pair it was made as (their public key is not the one it ' +
+      'records, or a half is of another parameter set or curve), or a ' +
+      'half\'s signature is not the length its algorithm makes. Refused, ' +
+      'never assembled (#2637).',
+    spec: 'the caller\'s own refusal; nothing is signed' },
+  { code: 'STS-KEYS-0294',
+    summary: 'A composite key\'s P-384 half could not be made in the HSM ' +
+      'after its ML-DSA half was: the ML-DSA half is destroyed and no key ' +
+      'is made. Logged at error level where it could not be destroyed, ' +
+      'naming its CKA_ID, an object no reference names (#2637).',
+    spec: 'none — the key is made in software or the build is refused' },
+  { code: 'STS-KEYS-0295',
+    summary: 'A JWS signed with a post-quantum or composite algorithm was ' +
+      'presented for verification with a key of the wrong shape: a bare ' +
+      'string where an AKP JWK or the key\'s bytes are needed, or an AKP ' +
+      '"pub" of a length no key of the token\'s algorithm has. Refused ' +
+      'before the signature is checked (#2685). An AKP JWK with no "alg" ' +
+      'is STS-KEYS-0272.',
+    spec: 'RFC 9964 section 3; the verification fails as an invalid ' +
+      'token would' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -5578,9 +5625,9 @@ const CODES = [
       '{ ok: false, errors }' },
   { code: 'STS-PKI-0192',
     summary: 'An encryption key pair was asked for in a key type this ' +
-      'service does not issue one of (rsa-3072 and ec-p256, #168; and ' +
-      'ml-kem-512/768/1024 for an application\'s WS-Trust decryption key, ' +
-      '#2601).',
+      'service does not issue one of (rsa-3072 and ec-p256, #168; ec-p384, ' +
+      '#2660; and ml-kem-512/768/1024 for an application\'s WS-Trust ' +
+      'decryption key, #2601).',
     spec: 'the caller\'s refusal' },
   { code: 'STS-PKI-0193',
     summary: 'A certificate a merged certificate authority published from ' +
@@ -6022,9 +6069,10 @@ const CODES = [
       'errors}' },
   { code: 'STS-PKI-0269',
     summary: 'A signing key pair was asked for a subject key that has no ' +
-      'JWK this service can publish: a composite ML-DSA key, whose X.509 ' +
-      'bytes are not the JOSE composite, or a key-establishment algorithm ' +
-      'asked to sign. The certificate was not recorded (#1418).',
+      'JWK this service can publish: a composite ML-DSA key JOSE has no ' +
+      'algorithm for (an RSA or brainpool composite; the seven JOSE names ' +
+      'are published since #2685), or a key-establishment algorithm asked ' +
+      'to sign. The certificate was not recorded (#1418).',
     spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
   { code: 'STS-PKI-0270',
@@ -8690,8 +8738,9 @@ const CODES = [
   // postQuantumRequired, decided by the issuance policy's passkey rules.
   { code: 'STS-AUTHN-0355',
     summary: 'A passkey was not registered: its signature algorithm is not ' +
-      'post-quantum (RFC 9964\'s ML-DSA-44, -65 or -87) and the selected ' +
-      'passkey policy profile requires a post-quantum passkey at ' +
+      'post-quantum (RFC 9964\'s ML-DSA-44, -65 or -87, or since #2686 any ' +
+      'of the five draft-ietf-jose-pq-composite-sigs-07 composites) and the ' +
+      'selected passkey policy profile requires a post-quantum passkey at ' +
       'registration (postQuantumRequired registration-and-sign-in, #718). ' +
       'Decided on the algorithm, not the lane. Asked where every key is ' +
       'written, so the sign-in screen, /portal/keys and an activation link ' +
@@ -8699,8 +8748,9 @@ const CODES = [
     spec: 'the ceremony\'s page, drawn again with the reason' },
   { code: 'STS-AUTHN-0356',
     summary: 'A passkey did not sign anybody in: its signature algorithm is ' +
-      'not post-quantum (RFC 9964\'s ML-DSA) and the selected passkey ' +
-      'policy profile requires a post-quantum passkey at sign-in ' +
+      'not post-quantum (RFC 9964\'s ML-DSA, or a composite of it) and the ' +
+      'selected passkey policy profile requires a post-quantum passkey at ' +
+      'sign-in ' +
       '(postQuantumRequired sign-in or registration-and-sign-in, #718), as ' +
       'the first credential or as the second factor. Recorded on a ' +
       'session.refuse row; also when the passkey step finds the person ' +
@@ -8711,7 +8761,8 @@ const CODES = [
   { code: 'STS-AUTHN-0357',
     summary: 'A passkey policy save was refused: it requires a ' +
       'post-quantum passkey (postQuantumRequired not off) while the realm ' +
-      'offers no ML-DSA algorithm at registration (webauthn.algorithms ' +
+      'offers no post-quantum algorithm, ML-DSA or composite, at ' +
+      'registration (webauthn.algorithms ' +
       'names none, and neither webauthn.pqcOnly nor ' +
       'webauthn.pqcAlongsideClassical is on), so no passkey anybody could ' +
       'register would satisfy it (#718).',
@@ -11737,8 +11788,10 @@ const CODES = [
   { code: 'STS-OAUTH-0577',
     summary: 'A client asked for one of this service\'s own protected ' +
       'scopes (admin:read, admin:write, the SCIM or Shared Signals scopes, ' +
-      'the debugger permission) that its oauthAllowedScope does not list. ' +
-      'Held in every mode.',
+      'the debugger permission) that it does not hold: a delegated ' +
+      'permission grant for the scopes of /admin-api, /account-api and ' +
+      '/report-api, its oauthAllowedScope for the others. Held in every ' +
+      'mode.',
     spec: 'invalid_scope (redirected error, or HTTP 400 at the token and ' +
       'pushed authorization request endpoints)' },
   { code: 'STS-OAUTH-0578',
@@ -15921,6 +15974,15 @@ const CODES = [
       'line names the certificate, where it was issued and the frames ' +
       'that asked; it is presented anyway (#2615).',
     spec: 'none — a warning' },
+  // 0259-0269 are left for the branches numbering from the next free code
+  // in parallel (#2694).
+  { code: 'STS-FED-0270',
+    summary: 'A Bluesky (atproto-oauth) sign-in was refused before it ' +
+      'started: the server\'s metadata lists ' +
+      'dpop_signing_alg_values_supported without the algorithm the ' +
+      'relationship\'s fedDpopAlg names, so it would refuse every DPoP ' +
+      'proof. The line names both (#2694).',
+    spec: 'HTTP 502 page' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +
@@ -16981,7 +17043,9 @@ const CODES = [
     spec: '[MS-SFU] 2.2.2: KDC_ERR_BADOPTION (13)' },
   { code: 'STS-KRB-0171',
     summary: 'An S4U2Self request\'s PA-S4U-X509-USER checksum did not ' +
-      'verify under the TGT session key at key usage 26 (#186).',
+      'verify at key usage 26 under the TGS-REQ Authenticator\'s subkey, ' +
+      'or under the TGT session key when the Authenticator carried none ' +
+      '(#186, #2704).',
     spec: '[MS-SFU] 2.2.2: KRB_AP_ERR_MODIFIED (41)' },
   { code: 'STS-KRB-0172',
     summary: 'An S4U2Self request\'s PA-S4U-X509-USER carried a nonce that ' +
@@ -17495,6 +17559,12 @@ const CODES = [
       'generate, for a generated key; turn the setting on only for a ' +
       'partner that can take nothing but a password.',
     spec: 'none (a refused administrative change)' },
+  { code: 'STS-KRB-0271',
+    summary: 'A PKINIT AuthPack was signed with an RFC 10082 composite ' +
+      '(ML-DSA-87-ES384, ML-DSA-65-ES384 or ML-DSA-65-ES256) while ' +
+      'keys.postQuantumSigning is off in the realm, which refuses every ' +
+      'composite signature in both directions (#2636).',
+    spec: 'RFC 4556 section 3.2.2: KDC_ERR_INVALID_SIG (64); RFC 10082' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',
@@ -20494,6 +20564,17 @@ const CODES = [
       'one realm\'s (#2478), and only a service administrator in the ' +
       'default realm may change it.',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-TLS-0103',
+    summary: 'A list of TLS server certificate algorithms names two of one ' +
+      'key type — two RSA sizes, or two ECDSA curves — which one listener ' +
+      'cannot serve: OpenSSL keeps one certificate per key type, so the ' +
+      'second would replace the first (#2681). Refused at a write of a ' +
+      'custom listener\'s certificateAlgorithms (and by ' +
+      'tls.certificateAlgorithms\' write rule), and at startup for ' +
+      'tls.certificateAlgorithms from the environment or a file, which ' +
+      'stops the service.',
+    spec: 'HTTP 400 { ok: false, errors }, nothing written; at startup, ' +
+      'logged (fatal) and the process exits' },
   { code: 'STS-VC-0001',
     summary: 'An oid4vci encryption setting names no content encryption ' +
       '(enc) this issuer implements, so the implemented list is ' +
@@ -21422,8 +21503,10 @@ const CODES = [
     spec: 'a failed check in the OpenID4VP Verifier\'s result' },
   { code: 'STS-VC-0187',
     summary: 'An mso_mdoc credential could not be built (#1862): the ' +
-      'holder key the proof named is not P-256, or the document signer ' +
-      'could not sign the Mobile Security Object.',
+      'holder key the proof named is neither P-256 nor, where this realm ' +
+      'accepts post-quantum signatures, an ML-DSA or COSE composite key ' +
+      '(#2687), the document signer holds a key for another algorithm, or ' +
+      'it could not sign the Mobile Security Object.',
     spec: 'OpenID4VCI section 8.3: the credential endpoint answers ' +
       'server_error' },
   { code: 'STS-VC-0188',
@@ -21435,6 +21518,29 @@ const CODES = [
       '(mode.issuesUnauthorizedCredentialConfigurations()).',
     spec: 'OpenID4VCI section 8.3.1.2: unknown_credential_configuration ' +
       '(HTTP 400)' },
+  { code: 'STS-VC-0189',
+    summary: 'The Token Status List was asked for as a CWT ' +
+      '(application/statuslist+cwt) in a realm whose credentials are signed ' +
+      'with an algorithm that has no COSE identifier: SLH-DSA, or one of the ' +
+      'two draft -03 composites (ML-DSA-65-Ed25519, ML-DSA-87-Ed448). The ' +
+      'list is signed with the credentials\' key and algorithm, never another ' +
+      'one, so it is published as statuslist+jwt only (#2686).',
+    spec: 'draft-ietf-oauth-status-list section 11.3; HTTP 406' },
+  { code: 'STS-VC-0195',
+    summary: 'oid4vci.mdocSigningAlgorithm names a post-quantum algorithm ' +
+      '(ML-DSA or a COSE composite) for an mdoc\'s Mobile Security Object, ' +
+      'and keys.postQuantumSigning is off: no mdoc is signed with it, and ' +
+      'none is signed with ES256 in its place (#2687). Also refuses the ' +
+      'mdoc status list asked for in that algorithm.',
+    spec: 'OID4VCI: HTTP 400 {error: credential_request_denied}; the mdoc ' +
+      'status list: HTTP 404' },
+  { code: 'STS-VC-0196',
+    summary: 'The mdoc Token Status List was asked for in an algorithm ' +
+      '(/oid4vci/status-lists/mdoc?alg=) that no mdoc of this realm is ' +
+      'signed with: not a post-quantum mdoc algorithm, or one no document ' +
+      'signer is held for and oid4vci.mdocSigningAlgorithm does not name. ' +
+      'Nothing is minted for the request (#2687).',
+    spec: 'draft-ietf-oauth-status-list section 8; HTTP 404' },
   { code: 'STS-SSF-0001',
     summary: 'A Shared Signals endpoint was called while the family is ' +
       'turned off (ssf.enabled).',
@@ -22084,8 +22190,8 @@ const CODES = [
       'too many recent failures (#1448).',
     spec: 'HTTP 401' },
   { code: 'STS-SSF-0157',
-    summary: 'A person authenticated by HTTP Basic holds no console role, ' +
-      'in product (ASVS 5.0.0 8.2.1).',
+    summary: 'A person authenticated by HTTP Basic does not hold Admin ' +
+      'Write, in product (ASVS 5.0.0 8.2.1).',
     spec: 'HTTP 403' },
   { code: 'STS-SSF-0158',
     summary: 'A push delivery address was not dialled, in product: it is ' +
@@ -26988,8 +27094,9 @@ const CODES = [
   { code: 'STS-XACML-0265',
     summary: 'A reverse-proxy route chooses an existing policy that this ' +
       'realm\'s repository does not hold, holds disabled, or never sends to ' +
-      'a remote PEP (this service\'s own access and issuance policies, an ' +
-      'application\'s fine-grained policy) (#1760).',
+      'a remote PEP (this service\'s own access, issuance, risk-response ' +
+      'and signal-response policies, an application\'s fine-grained ' +
+      'policy) (#1760, #2662).',
     spec: 'HTTP 400 on /admin-api' },
   { code: 'STS-XACML-0266',
     summary: 'A reverse-proxy route\'s simple policy names a role that is ' +
@@ -31059,9 +31166,9 @@ const CODES = [
   { code: 'STS-ADMIN-0945',
     summary: 'A WS-Trust decryption key pair could not be issued to an ' +
       'application from the realm\'s certificate authority: the realm has ' +
-      'none yet, the key type is not rsa-3072, ec-p256, ml-kem-512, ' +
-      'ml-kem-768 or ml-kem-1024 (#2601), or the issue failed. Nothing was ' +
-      'written (#1668).',
+      'none yet, the key type is not rsa-3072, ec-p256, ec-p384 (#2660), ' +
+      'ml-kem-512, ml-kem-768 or ml-kem-1024 (#2601), or the issue failed. ' +
+      'Nothing was written (#1668).',
     spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
   { code: 'STS-ADMIN-0946',
@@ -31260,6 +31367,32 @@ const CODES = [
       'saml.xmlSignatureMinRsaBits, the floors a stored certificate meets ' +
       'at a certificate sign-in and on a signed WS-Trust request, and ' +
       'keys.storedCertificateRsaFloor is on (#2602).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1103',
+    summary: 'A Kerberos service principal\'s key was not created, ' +
+      'rotated, deleted or dropped: the SPN is claimed by two entries — ' +
+      'an entry named SPN@REALM and an application listing the SPN on ' +
+      'krb5ServicePrincipalName, or two applications listing it (#2668). ' +
+      'One principal is one service; delete the entry or remove the SPN ' +
+      'from all but one application.',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1104',
+    summary: 'A Kerberos service principal was not created: the ' +
+      'application listing its SPN already holds the stored key of ' +
+      'another SPN it lists, and one entry holds one service key (#2668).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1105',
+    summary: 'A Kerberos service principal\'s key was created or rotated ' +
+      'by another request worker or node at the same moment, and the ' +
+      'store kept that key (#2503, #2668); no keytab was handed over, ' +
+      'because it would hold a key nothing accepts.',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  // 1106-1119 are left for the branches numbering from the next free code
+  // in parallel (#2694).
+  { code: 'STS-ADMIN-1120',
+    summary: 'A named authorization server\'s refresh_token_signing_alg was ' +
+      'refused: it is not an asymmetric JWS algorithm this service signs ' +
+      'refresh tokens with (#2694).',
     spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
@@ -31758,6 +31891,37 @@ const CODES = [
       'an adminApi.burstWindowS window, refused for the seconds left of ' +
       'it; a program\'s token has no burst bound.',
     spec: 'HTTP 429 {ok:false, errors} with Retry-After' },
+  { code: 'STS-API-0149',
+    summary: 'An answer of an API this service publishes an OpenAPI ' +
+      'document for met its model, but a value its model leaves free-form ' +
+      '(a partner\'s document, a JWK Set, a relayed claim set) holds a ' +
+      'member named like a credential with a string in it, or a private ' +
+      'JWK member (d, p, q, dp, dq, qi, oth, priv, or k of an oct key) in ' +
+      'an object carrying kty (#2670). Under security.freeFormCredentials = ' +
+      'block, the default, it was not sent and the caller was answered ' +
+      '500; under log it was sent. The log line names the operation, the ' +
+      'status, the place and the member, never the value.',
+    spec: 'HTTP 500 (block), or the answer as it was (log)' },
+  { code: 'STS-API-0150',
+    summary: 'An answer of an API this service publishes an OpenAPI ' +
+      'document for carries a free-form value nested deeper or holding ' +
+      'more members and elements than the bounds the response check ' +
+      'expects (#2670). Logged once per operation and place, and the ' +
+      'answer was sent: a bound says something unusual arrived, not that ' +
+      'it is wrong.',
+    spec: 'none: the answer is sent' },
+  { code: 'STS-API-0151',
+    summary: 'An answer of an API this service publishes an OpenAPI ' +
+      'document for relays a free-form value that does not meet its ' +
+      'specification\'s own schema (#2672): a JWK (an object carrying ' +
+      'kty) that is not an RFC 7517 public key of a registered type, or a ' +
+      'piece of an OpenAPI document that is not OpenAPI 3.1 by the pinned ' +
+      'meta-schema. Logged once per operation, status and place, naming ' +
+      'the keys and schema keywords and never a value, and the answer was ' +
+      'sent: a partner\'s odd value must not turn a page into a failure. ' +
+      'Also said once if one of those schemas would not compile, after ' +
+      'which the process does not hold values to it.',
+    spec: 'none: the answer is sent' },
   { code: 'STS-PORTAL-0001',
     summary: 'A user portal request\'s query string or form body did not ' +
       'match the shape its route accepts, and was refused before ' +
@@ -32359,6 +32523,12 @@ const CODES = [
       'offer to change, so it offered no attribute for that request ' +
       '(#2484).',
     spec: 'none — logged; Overview draws every attribute read-only' },
+  { code: 'STS-PORTAL-0643',
+    summary: 'A person asked /portal/signing-key for a signing key pair of a ' +
+      'key algorithm the profile does not offer — one that signs nothing ' +
+      '(ML-KEM), one under the realm\'s RSA floor, or one this service does ' +
+      'not know — and nothing was generated (#2713).',
+    spec: 'HTTP 400 (account API)' },
   { code: 'STS-ACCOUNT-0001',
     summary: 'A request to /account-api presented no access token.',
     spec: 'RFC 6750 section 3.1 (401, WWW-Authenticate: DPoP)' },
@@ -33586,6 +33756,18 @@ const CODES = [
     spec: 'HTTP 400 {error: invalid_client_metadata} at registration; a ' +
       'console or management API refusal otherwise. The sentence does ' +
       'not quote the value' },
+  { code: 'STS-REG-0378',
+    summary: 'A Kerberos SPN has an entry of its own (SPN@REALM) and an ' +
+      'application also lists it on krb5ServicePrincipalName; the entry ' +
+      'of its own is the service and the application is not (#2668). ' +
+      'Said once per process.',
+    spec: '' },
+  { code: 'STS-REG-0379',
+    summary: 'Two or more applications list one Kerberos SPN on ' +
+      'krb5ServicePrincipalName and none is named after it, so the SPN is ' +
+      'none of them: the KDC holds no key for it and the delegation ' +
+      'policy knows no such service (#2668). Said once per process.',
+    spec: '' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

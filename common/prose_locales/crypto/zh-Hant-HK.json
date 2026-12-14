@@ -208,8 +208,8 @@
     "text": "「這是此功能的全部重點」。夥伴的 SAML Response 及其中的 Assertion，各自「分別」檢查，且各自對照該關係上設定的證書——絕不對照文件在其自身 `ds:KeyInfo` 中攜帶的證書，而那正是天真的實作會略過的檢查。夥伴的 ID Token 則作為一般 JWS，對照夥伴發布的金鑰驗證。夥伴的「登出」——SAML `<LogoutRequest>` 或 Back-Channel Logout Token——對照相同的已設定金鑰驗證，未簽署者會被拒絕，除非該關係關閉 `fedRequireSignedLogout`，而這只有開發模式允許。"
   },
   "crypto.families.federation.keys": {
-    "en": "8f9899d181079f3d",
-    "text": "每個 SAML 2.0、WS-Federation 或 OpenID Connect 關係一組加密金鑰組，在建立關係時產生：在領域的 Intermediate 之下的 RSA 3072 或 EC P-256，或者對 OpenID Connect 而言為 X-Wing 或 ML-KEM-768，它們不帶證書。凡是金鑰會持久保存之處，其私密部分都以金鑰加密金鑰密封；輪替會將被取代的金鑰保留 `federation.encryptionKeyGraceS`，且只發布目前的金鑰。它所簽署的內容，以領域的簽章金鑰簽署。"
+    "en": "0bc95804de1d04eb",
+    "text": "每個 SAML 2.0、WS-Federation 或 OpenID Connect 關係一組加密金鑰組，在建立關係時產生：在領域的 Intermediate 之下的 RSA 3072 或 EC P-256/P-384，或者對 OpenID Connect 而言為 X-Wing 或 ML-KEM-768，它們不帶證書。凡是金鑰會持久保存之處，其私密部分都以金鑰加密金鑰密封；輪替會將被取代的金鑰保留 `federation.encryptionKeyGraceS`，且只發布目前的金鑰。它所簽署的內容，以領域的簽章金鑰簽署。"
   },
   "crypto.families.saml-2-0.signs": {
     "en": "cae50b198b378a2b",
@@ -260,8 +260,8 @@
     "text": "RFC 7616 Digest：SHA-256、SHA-512-256 與 MD5，各含其 `-sess` 變體，依由強到弱的順序提供，因為 section 3.7 如此規定，也因為客戶端會採用它所理解的第一個。每一種都會對照此程序實際擁有的 openssl 檢查，因此挑戰絕不會指名伺服器無法計算的演算法。"
   },
   "crypto.families.shared-signals.signs": {
-    "en": "ad10748a9c91a0d6",
-    "text": "每一個 Security Event Token，而它是本服務中最值得思考演算法的文件。SET 記錄某件事「已經發生」，而 RFC 8417 section 4.1.4 禁止它過期，因此它會在寫入很久之後才被讀取——這正是「先擷取、後解密」論點真正所指的情況。簽章經過此處所有其他 JWT 所經過的「同一個」簽署器，因此 `ssf.signingAlgorithm` 可使用整張表：預設為 RS256，以及 PS 與 ES 系列、EdDSA 與後量子演算法——三種大小的 ML-DSA、兩種的 SLH-DSA，以及六種 ML-DSA + 傳統演算法的複合演算法。SLH-DSA 簽章最多需時一秒，並在 libuv 的線程池上執行，因此本服務在此期間持續回應，而接收端則等待。"
+    "en": "8a2879343ab681f9",
+    "text": "每一個 Security Event Token，而它是本服務中最值得思考演算法的文件。SET 記錄某件事「已經發生」，而 RFC 8417 section 4.1.4 禁止它過期，因此它會在寫入很久之後才被讀取——這正是「先擷取、後解密」論點真正所指的情況。簽章經過此處所有其他 JWT 所經過的「同一個」簽署器，因此 `ssf.signingAlgorithm` 可使用整張表：預設為 RS256，以及 PS 與 ES 系列、EdDSA 與後量子演算法——三種大小的 ML-DSA、兩種的 SLH-DSA，以及七種 ML-DSA + 傳統演算法的複合演算法。SLH-DSA 簽章最多需時一秒，並在 libuv 的線程池上執行，因此本服務在此期間持續回應，而接收端則等待。"
   },
   "crypto.families.shared-signals.encrypts": {
     "en": "3a0ce36975e5d5a1",

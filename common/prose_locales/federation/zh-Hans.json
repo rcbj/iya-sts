@@ -335,6 +335,14 @@
     "en": "f2b7f8d0b97ba58f",
     "text": "仅适用于 OPENID CONNECT。本服务在合作方处为用户登录时使用的 FAPI 客户端配置文件（#931）。留空（默认值）即为当前的 OpenID Connect 依赖方。1-advanced（FAPI 1.0 Advanced）强制使用响应类型 code id_token、PKCE S256 和按值传递的 PS256 请求对象，向令牌端点和 UserInfo 端点出示关系的 TLS 客户端证书（fedClientCertificate），使合作方可以将其访问令牌绑定到该证书（RFC 8705），使用 private_key_jwt 认证，或在 fedTokenAuth 为 tls_client_auth 时使用该证书认证，且不使用 DPoP。2-security（FAPI 2.0 Security Profile）强制使用发现、推送授权请求、响应类型 code、PKCE S256、private_key_jwt 和 DPoP。2-message-signing 在该推送请求中加入 PS256 请求对象，并使用签名的授权响应（JARM）。无论 fedTokenAuth 如何设置，2.x 配置文件都会强制使用 private_key_jwt。本服务不作为 CIBA 客户端，只有 1-advanced 会出示客户端证书。"
   },
+  "fed.schema.attributes.fedFapiSigningAlg.what": {
+    "en": "cd38b58967f82fa7",
+    "text": "仅适用于 OPENID CONNECT，仅适用于 fedFapi（#2694）。本服务用本领域的密钥签名其 private_key_jwt 和请求对象所用的算法：PS256（留空，默认值）或 ES256，即 FAPI 1.0 Advanced 和 FAPI 2.0 指定的两种；或者 ML-DSA-44、ML-DSA-65、ML-DSA-87（RFC 9964）或七种复合 ML-DSA 算法之一，任何 FAPI 配置文件都未指定它们，它们供已声明接受它们的合作方使用。在合作方处注册的密钥（fedRegister）以及 token_endpoint_auth_signing_alg 和 request_object_signing_alg 随之变化。在 keys.postQuantumSigning 关闭时选择后量子算法会改用 PS256 签名，并只提示一次（STS-KEYS-0178）。"
+  },
+  "fed.schema.attributes.fedDpopAlg.what": {
+    "en": "9812d24f2721c571",
+    "text": "fedFapi 2-security 和 2-message-signing，以及 BLUESKY（atproto-oauth）关系（#2694）。为每次登录生成、用于签名其 DPoP 证明（RFC 9449）的密钥的算法：ES256（留空，默认值）、ES384、EdDSA（Ed25519）、ML-DSA-44、ML-DSA-65、ML-DSA-87 或七种复合 ML-DSA 算法之一。若 Bluesky 服务器的元数据中 dpop_signing_alg_values_supported 未列出该算法，则会拒绝登录并指明该算法（STS-FED-0270）；AT Protocol 的服务器只列出 ES256。在 keys.postQuantumSigning 关闭时选择后量子算法会生成 ES256 密钥，并只提示一次（STS-KEYS-0178）。"
+  },
   "fed.schema.attributes.fedInitiateLogin.what": {
     "en": "f4c27cf4c2c9aa2c",
     "text": "仅限 OPENID CONNECT。TRUE 会响应此关系的登录发起端点 /federation/initiate-login/{id}，合作伙伴将其注册为 initiate_login_uri（OpenID Connect Core 1.0 第 4 节）：由合作伙伴发起的登录，在 iss 中标明自身，且 iss 必须是 fedPeer。login_hint 会被转交，target_link_uri 仅在指向本服务上的路径时才会被跟随。FALSE 为默认值，会拒绝它：否则任何页面都可以在某人的浏览器中发起登录。"
@@ -464,8 +472,8 @@
     "text": "要求伙伴的 SAML LogoutRequest 和 LogoutResponse 已签名，正如 saml-profiles-2.0-os 第 4.4.4.1 节规定它们必须如此。默认开启，并且在产品模式中始终开启，在那里关闭它会被拒绝（STS-FED-0132）。关闭（仅限开发）则接受未签名的注销消息，这会让任何能叫出某人伙伴会话的人结束该会话：唯一的理由是正在测试的伙伴尚不能签名。无论如何，存在的签名都会被验证。"
   },
   "fed.schema.attributes.fedEncryptionKeyType.what": {
-    "en": "5499ff6ee41a989b",
-    "text": "伙伴加密时使用的密钥种类：rsa-3072（SAML 2.0 和 WS-Federation 的默认值）或 ec-p256（OpenID Connect 的默认值）——或者，仅对 OpenID Connect，使用后量子密钥（#82）：x-wing（HPKE-10-KE，ML-KEM-768 + X25519）或 ml-kem-768（ML-KEM-768），即在关系的 JWKS 中发布、不带证书的 AKP 密钥，出自目前很少有伙伴实现的互联网草案。更改它会立即签发一个该种类的新密钥，并像轮换一样将旧密钥保留 federation.encryptionKeyGraceS。"
+    "en": "3c1a87044ac471e4",
+    "text": "伙伴加密时使用的密钥种类：rsa-3072（SAML 2.0 和 WS-Federation 的默认值）或 ec-p256（OpenID Connect 的默认值）、ec-p384（#2660，CNSA，P-384 上的 ECDH）——或者，仅对 OpenID Connect，使用后量子密钥（#82）：x-wing（HPKE-10-KE，ML-KEM-768 + X25519）或 ml-kem-768（ML-KEM-768），即在关系的 JWKS 中发布、不带证书的 AKP 密钥，出自目前很少有伙伴实现的互联网草案。更改它会立即签发一个该种类的新密钥，并像轮换一样将旧密钥保留 federation.encryptionKeyGraceS。"
   },
   "fed.schema.attributes.fedKeyManagementAlgorithm.what": {
     "en": "d806c41bb2e8697a",

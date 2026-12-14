@@ -56,6 +56,8 @@
   "listener.clientAuthDefault": "Weggelassen (optional)",
   "listener.clientAuthNote": "none fragt nach keinem Zertifikat; optional fragt und akzeptiert einen Handshake ohne; required lehnt einen Handshake ohne ein Zertifikat ab, das zum Client-Truststore verkettet.",
   "listener.filesNote": "Beide Dateien oder keine: Ohne sie stellt die Zertifizierungsstelle dieses Bereichs das Zertifikat des Listeners aus und erneuert es.",
+  "listener.certificateAlgorithms": "Zertifikatsalgorithmen",
+  "listener.certificateAlgorithmsNote": "Ohne Zertifikatsdateien: ein ausgestelltes Zertifikat je Schlüssel, höchstens eine RSA-Größe und eine ECDSA-Kurve — rsa, rsa-2048, rsa-3072, rsa-4096, ec-p256, ec-p384, ec-p521, ed25519, ed448, ml-dsa-44, ml-dsa-65, ml-dsa-87. Leer bedeutet ec-p256. Jeder Client erhält das Zertifikat, das seine Signaturalgorithmen akzeptieren.",
   "listener.tlsHeading": "Eigene TLS-Einstellungen",
   "listener.tlsNote": "Eine TLS-Einstellung pro Listener mit ihrem Kurznamen (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, …) und ihrem Wert. Eine weggelassene erbt die dienstweite Einstellung.",
   "listener.tlsName": "Einstellung",

@@ -8,6 +8,15 @@
 # inside a tests image because the model compiles only in an image build, and
 # asks oasdiff whether anything a caller relies on has gone (#1390). Needs
 # docker and curl and nothing else.
+#
+# ONE KIND OF BREAKING CHANGE IS ALLOWED, AND ONLY BY NAME (#1394, rcbj's
+# decision of 2026-12-12): a request schema TIGHTENED to state what its
+# handler already refused. A caller loses nothing it had, because the body
+# the old document admitted was refused anyway. Each such change is a row of
+# tests/tools/oasdiff-tightened.txt, copied from this script's own output and
+# ending "— the handler already refused this (#N)"; oasdiff ignores an error
+# whose line a row holds (`--err-ignore`). tests/request_schema_rules.js
+# holds every row to that form. Any other breaking change still fails.
 set -euo pipefail
 
 BASE_REF="${1:?usage: oasdiff-gate.sh <base-ref>}"
@@ -46,10 +55,11 @@ git -C "${WORK}/base-tree" submodule update -q --init --recursive
 documents_of "${WORK}/base-tree" "${WORK}/base" iya-sts-npm-test:oasdiff-base
 documents_of "${PWD}" "${WORK}/head" iya-sts-npm-test:oasdiff-head
 
+TIGHTENED="${PWD}/tests/tools/oasdiff-tightened.txt"
 status=0
 for name in ${DOCUMENTS}; do
   echo "== ${name}"
-  "${WORK}/oasdiff" breaking --fail-on ERR \
+  "${WORK}/oasdiff" breaking --fail-on ERR --err-ignore "${TIGHTENED}" \
     "${WORK}/base/openapi.${name}.json" "${WORK}/head/openapi.${name}.json" ||
     status=1
 done

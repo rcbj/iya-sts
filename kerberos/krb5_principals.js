@@ -75,11 +75,13 @@
 // below, and `kerberos/CLAUDE.md`.
 // ---------------------------------------------------------------------------
 
-const kcrypto = require('./krb5_crypto.js');
-const prim = require('./krb5_primitives.js');
+// The codec's byte plumbing; the cryptography is `common/crypto.js`'s
+// (#2647 P2), required below.
+const kbytes = require('./krb5_bytes.js');
 // `common/crypto.js`, for the SHA-256 an on-demand RID is derived from (see
-// autoRidFor()). `helpers.js` below already requires it at load, so this
-// adds no file to what this module loads (#453).
+// autoRidFor()) and, since #2647 P2, for every long-term key's
+// string-to-key and the etype tables. `helpers.js` below already requires
+// it at load, so this adds no file to what this module loads (#453).
 const stsCrypto = require('../common/crypto');
 const { log } = require('../common/helpers');
 const config = require('../common/config');
@@ -198,7 +200,7 @@ function publishedDefault(key) {
 // list without it (RFC 8429) — see `configuredEtypes()` and
 // `etypePermitted()` below.
 //
-// A number the vendored codec does not implement is REFUSED rather than
+// A number the Kerberos codec does not implement is REFUSED rather than
 // dropped: a list that silently lost an entry would be a KDC offering less than
 // its configuration says, and the first symptom would be KDC_ERR_ETYPE_NOSUPP
 // for a client that asked for exactly what the operator wrote down.
@@ -221,7 +223,7 @@ function parseEtypes(list) {
       return;
     }
     const id = Number(text);
-    if (!/^\d+$/.test(text) || !kcrypto.isSupportedEtype(id)) {
+    if (!/^\d+$/.test(text) || !stsCrypto.krb5IsSupportedEtype(id)) {
       problems.push(text);
       return;
     }
@@ -1301,7 +1303,7 @@ const derivedKeyCount = cacheRegistry.register({
   // One row per principal and encryption type, and at most
   // MAX_KEYED_PRINCIPALS principals hold keys at once (see noteKeyed()).
   maxEntries: function () {
-    return MAX_KEYED_PRINCIPALS * Object.keys(kcrypto.ETYPES).length;
+    return MAX_KEYED_PRINCIPALS * stsCrypto.KRB5_ETYPE_IDS.length;
   },
   bound: 'Enforced: at most ' + MAX_KEYED_PRINCIPALS + ' principals hold ' +
     'keys at once, one row per encryption type; the least recently used ' +
@@ -1322,7 +1324,7 @@ const derivedKeyCount = cacheRegistry.register({
         principals.realmMap(id).forEach(function (principal, name) {
           if (principal && principal.keys instanceof Map) {
             principal.keys.forEach(function (key, etype) {
-              out.set(name + ' — ' + kcrypto.etypeName(etype), etype);
+              out.set(name + ' — ' + stsCrypto.krb5EtypeName(etype), etype);
             });
           }
         });
@@ -3877,9 +3879,10 @@ async function longTermKey(principal, etype) {
   // key it cannot have: pre-authentication, a ticket that will not open.
   if (!etypePermitted(etype)) {
     log.debug("Leaving longTermKey(). Withheld by the mode.");
-    throw new Error('krb5: ' + kcrypto.etypeName(etype) + ' is not used ' +
-                    'in product mode (RFC 8429 deprecates it), so no key of ' +
-                    'that type is derived or used for ' + keyOf(principal));
+    throw new Error('krb5: ' + stsCrypto.krb5EtypeName(etype) +
+                    ' is not used in product mode (RFC 8429 deprecates ' +
+                    'it), so no key of that type is derived or used for ' +
+                    keyOf(principal));
   }
   withKeyCache(principal);
   if (principal.keys.has(etype)) {
@@ -3900,7 +3903,7 @@ async function longTermKey(principal, etype) {
       return material;
     }
     throw new Error('krb5: the trust key ' + keyOf(principal) + ' was ' +
-                    'generated without a ' + kcrypto.etypeName(etype) +
+                    'generated without a ' + stsCrypto.krb5EtypeName(etype) +
                     ' key');
   }
   if (principal.directoryKeys) {
@@ -3913,12 +3916,14 @@ async function longTermKey(principal, etype) {
       return again.keys.get(etype);
     }
     throw new Error('krb5: ' + keyOf(principal) + ' holds no stored key for ' +
-                    kcrypto.etypeName(etype) + ', and a directory-keyed ' +
-                    'principal is never derived from a password here');
+                    stsCrypto.krb5EtypeName(etype) +
+                    ', and a directory-keyed principal is never derived ' +
+                    'from a password here');
   }
-  const profile = kcrypto.etypeById(etype);
-  const key = await profile.stringToKey(principal.password,
-                                        prim.utf8(principal.salt), null);
+  const profile = stsCrypto.krb5Etype(etype);
+  const key = await stsCrypto.krb5StringToKey(profile.id, principal.password,
+                                              kbytes.utf8(principal.salt),
+                                              null);
   principal.keys.set(etype, key);
   noteKeyed(principal);
   log.debug('krb5: derived the ' + profile.name + ' key for ' +
@@ -4088,7 +4093,7 @@ function keyS2kparams(principal, etype) {
     log.debug("Leaving keyS2kparams(). rc4-hmac has no count.");
     return null;
   }
-  const profile = kcrypto.etypeById(etype);
+  const profile = stsCrypto.krb5Etype(etype);
   const stored = principal && principal.iterations
     ? Number(principal.iterations[etype]) : NaN;
   if (!(stored > 0) || stored === profile.defaultIterations) {
@@ -4155,7 +4160,7 @@ function etypeInfo2For(principal, requested) {
     if (s2kparamsMode() === 'omit') {
       return { etype: id, salt: principal.salt, s2kparams: null };
     }
-    const profile = kcrypto.etypeById(id);
+    const profile = stsCrypto.krb5Etype(id);
     const iterations = profile.defaultIterations;
     return {
       etype: id,
@@ -4237,15 +4242,47 @@ function delegationPolicy() {
     return (listOf(raw)[0] || '').toUpperCase() === 'TRUE';
   };
   const suffix = '@' + ctx.REALM;
-  const services = (applications.list() || []).filter(function (row) {
-    return row && String(row.identifier || '').endsWith(suffix) &&
-      /\//.test(String(row.identifier || ''));
-  });
+  // A SERVICE IS ITS APPLICATION (#2668): the entry named `SPN@REALM`, or an
+  // application that lists an SPN of this realm on `krb5ServicePrincipalName`
+  // and that the registry's one resolution says IS that service.
+  const isService = function (row) {
+    log.debug("Entering isService().");
+    const id = String((row && row.identifier) || '');
+    if (id.endsWith(suffix) && /\//.test(id)) {
+      log.debug("Leaving isService(). Its own entry.");
+      return true;
+    }
+    const kdc = DomainClasses.KerberosService.fromEntry(
+      (row && row.fields) || {});
+    const out = listOf(kdc.servicePrincipalName).some(function (spn) {
+      return /\//.test(spn) && (spn.indexOf('@') < 0 ||
+                                spn.endsWith(suffix)) &&
+        applications.kerberosServiceOf(spn, ctx.REALM).identifier === id;
+    });
+    log.debug("Leaving isService(). " + out);
+    return out;
+  };
+  const services = (applications.list() || []).filter(isService);
+  // Whether a value names a service this KDC can issue a ticket for: a
+  // principal it holds, or (#2668) an application that IS one of its
+  // services — by its identifier or by any SPN it lists.
   const known = function (identifier) {
     log.debug("Entering known().");
+    const value = String(identifier);
+    if (find(value.replace(/@[^@]*$/, '').split('/'), ctx.REALM)) {
+      log.debug("Leaving known(). A principal.");
+      return true;
+    }
+    const row = /\//.test(value) ? null : applications.get(value);
     log.debug("Leaving known().");
-    return !!find(String(identifier).replace(/@[^@]*$/, '').split('/'),
-                  ctx.REALM);
+    return !!row && isService(row);
+  };
+  // How a pair names a party: an application's identifier as it is, an SPN
+  // with the realm it was given or this one.
+  const named = function (value) {
+    log.debug("Entering named().");
+    log.debug("Leaving named().");
+    return /@/.test(value) || !/\//.test(value) ? value : value + suffix;
   };
   services.forEach(function (row) {
     const id = String(row.identifier);
@@ -4277,7 +4314,7 @@ function delegationPolicy() {
         mechanism: 'classic',
         type: 'krb5-s4u2proxy-classic',
         frontEnd: id,
-        target: /@/.test(target) ? target : target + suffix,
+        target: named(target),
         realm: ctx.REALM,
         attribute: 'appAllowedToDelegateTo',
         setOn: id,
@@ -4294,7 +4331,8 @@ function delegationPolicy() {
     // act on its behalf, so the pair is built the other way round.
     listOf(app.allowedToActOnBehalfOf).forEach(function (requester) {
       const warnings = [];
-      if (/\//.test(requester) && !known(requester)) {
+      if (!known(requester) && (/\//.test(requester) ||
+                                 !!applications.get(requester))) {
         warnings.push('This KDC has no principal called ' + requester + '. ' +
           'Whoever the attribute meant to authorize cannot present a ticket ' +
           'here under that name.');
@@ -4302,7 +4340,7 @@ function delegationPolicy() {
       pairs.push({
         mechanism: 'rbcd',
         type: 'krb5-s4u2proxy-rbcd',
-        frontEnd: /@/.test(requester) ? requester : requester + suffix,
+        frontEnd: named(requester),
         target: id,
         realm: ctx.REALM,
         attribute: 'appAllowedToActOnBehalfOf',
@@ -4647,7 +4685,7 @@ module.exports = {
         nameType: p.type,
         salt: p.salt,
         etypes: supportedEtypes(p).map(function (id) {
-          return { etype: id, name: kcrypto.etypeName(id) };
+          return { etype: id, name: stsCrypto.krb5EtypeName(id) };
         }),
         requiresPreAuth: !!p.requiresPreAuth,
         revoked: !!p.revoked,

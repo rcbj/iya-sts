@@ -169,8 +169,25 @@ while every other client still gets RSA. Taken from
 -e STS_TLS_CERT_ALGS=rsa,ml-dsa-65
 ```
 
+ECDSA, EdDSA and a fixed RSA size are values too (#2681): `rsa-2048`,
+`rsa-3072`, `rsa-4096`, `ec-p256`, `ec-p384`, `ec-p521`, `ed25519` and
+`ed448`. A CNSA-style port with a post-quantum certificate beside a P-384 one,
+taken from `tests/tls_certificate_algorithms.js`:
+
+```bash
+-e STS_TLS_CERT_ALGS=ec-p384,ml-dsa-87
+```
+
+Name at most one RSA size and one ECDSA curve: OpenSSL keeps one certificate
+per key type, so `ec-p256,ec-p384` stops the service at startup
+(`STS-TLS-0103`). A client that can verify none of
+the listed keys gets a handshake failure, so keep an RSA or ECDSA value while
+older clients remain. [Post-quantum server
+certificates](tls.md#post-quantum-server-certificates) lists every value and
+what is not offered.
+
 `GET /tls/server-certificate` then returns every certificate. Trust the Root,
-which signs both.
+which signs them all.
 
 ### A certificate somebody else issued
 

@@ -31,11 +31,12 @@
 // ---------------------------------------------------------------------------
 // THESE FILES ARE NOT EDITED HERE. EVER.
 //
-// The same rule `common/crypto_impl/` and `tests/protocol/` carry, and here it is
-// stronger rather than weaker, because there is no "edit the parent's copy and
-// re-sync" path available: upstream is somebody else's project. A defect found
-// in a case is reported to AuthzForce, or recorded in EXPECTED_FAILURES below
-// with the reason. It is never fixed in place.
+// `common/crypto_impl/` carried a do-not-edit rule until #1280, and the
+// protocol jobs until #430; neither carries one now. This directory's rule is
+// stronger, and it still holds, because there is no "edit the parent's copy
+// and re-sync" path available: upstream is somebody else's project. A defect
+// found in a case is reported to AuthzForce, or recorded in
+// EXPECTED_FAILURES below with the reason. It is never fixed in place.
 //
 // ---------------------------------------------------------------------------
 // THE THREE DIRECTORIES ARE THREE DIFFERENT CLAIMS, AND THE RUNNER TREATS THEM
@@ -90,8 +91,8 @@ const bunyan = require('bunyan');
 // this file has to run with nothing else loaded — `node
 // xacml/conformance/MANIFEST.js --check` is documented in PROVENANCE.md and
 // must work in a bare checkout, before CONFIG_FILE is set and without the
-// service's module graph. `tests/tools/vendor-check.js` is the precedent and
-// takes its level the same way.
+// service's module graph. The logger takes its level from LOG_LEVEL, then
+// info, the same way a tool that runs before CONFIG_FILE is set does.
 const log = bunyan.createLogger({ name: 'xacml-conformance-manifest',
                                   level: process.env.LOG_LEVEL || 'info' });
 

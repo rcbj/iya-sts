@@ -34,6 +34,8 @@
     - { title: Configuration dump, url: /configuration-dump.html }
     - { title: Trust realms, url: /trust-realms.html }
     - { title: Listeners and hosted applications, url: /listeners.html }
+    - { title: "Configuring the HTTPS listeners", url: /configure-https-listeners.html }
+    - { title: "Video: post-quantum TLS on the HTTPS listeners", url: /https-listeners-video.html }
 
 - section: Pages people read
   items:
@@ -58,11 +60,12 @@
 
 - section: Key management
   items:
+    - { title: Post-quantum cryptography support, url: /post-quantum.html }
+    - { title: Supported algorithms, url: /supported-algorithms.html }
     - { title: Key management, url: /key-management.html }
     - { title: Cryptographic inventory, url: /crypto-inventory.html }
     - { title: Keys in a hardware security module, url: /hsm.html }
     - { title: Post-quantum migration plan, url: /post-quantum-migration.html }
-    - { title: "Post-quantum JWT signatures (ML-DSA), with a video", url: /post-quantum-jwt-signatures.html }
 
 - section: Specifications and reference
   items:
@@ -82,6 +85,7 @@
     - { title: "Configuring OAuth 2.0 grants", url: /configure-oauth2-grants.html }
     - { title: "Configuring OpenID Connect flows", url: /configure-oidc-flows.html }
     - { title: "Videos: every sign-in flow, with idptools.com", url: /oidc-saml-flow-demos.html }
+    - { title: "Post-quantum JWT signatures (ML-DSA), with a video", url: /post-quantum-jwt-signatures.html }
     - { title: "Security profiles: RFC 9700, OAuth 2.1, DPoP, mTLS", url: /oauth-security.html }
     - { title: Post-quantum key establishment, url: /post-quantum-encryption.html }
     - { title: JWT assertions (RFC 7523), url: /jwt-assertions.html }
@@ -99,6 +103,7 @@
     - { title: "Videos: the SAML browser profiles, with idptools.com", url: /oidc-saml-flow-demos.html#8-saml-20-http-redirect-to-http-post }
     - { title: WS-Trust, url: /ws-trust.html }
     - { title: "Configuring WS-Trust", url: /configure-ws-trust.html }
+    - { title: "Video: WS-Trust, post-quantum on every leg", url: /ws-trust-post-quantum-video.html }
     - { title: WS-Federation, url: /ws-federation.html }
     - { title: "Configuring WS-Federation", url: /configure-ws-federation.html }
     - { title: "Video: WS-Federation, with idptools.com", url: /ws-federation-video.html }
@@ -242,9 +247,11 @@
 - section: Administration
   items:
     - { title: Admin console, url: /admin-console.html }
+    - { title: Security Administrator, url: /security-administrator.html }
     - { title: Audit export destinations, url: /audit-export.html }
     - { title: Management API, url: /management-api.html }
     - { title: Account API, url: /account-api.html }
+    - { title: Sign-in API, url: /authn-api.html }
     - { title: Transaction replay protection, url: /transactions.html }
 
 - section: Protocol debugger

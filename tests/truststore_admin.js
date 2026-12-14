@@ -32,7 +32,7 @@
 //      its three functions refuses, and the layers go on reporting "not
 //      installed" rather than listing a truststore they cannot change.
 //   3. **THE ACTIONS AND THE VIEW, THROUGH THAT SLOT.** Add, the house refusal
-//      sentence both vendored jobs read, remove, paging, and the audit row.
+//      sentence both protocol jobs read, remove, paging, and the audit row.
 //   4. **THE ROUTING PIN.** Both doors are answered by the process holding the
 //      listeners; `/admin/tls` beside them and `/admin-api/tlsx` are not
 //      caught by the pin.

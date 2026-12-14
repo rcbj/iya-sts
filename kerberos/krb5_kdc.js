@@ -174,8 +174,12 @@ const audit = require('../common/audit');
 const errorCodes = require('../common/error_codes');
 const asn1 = require('./krb5_asn1.js');
 const msgs = require('./krb5_messages.js');
-const kcrypto = require('./krb5_crypto.js');
-const prim = require('./krb5_primitives.js');
+// Every Kerberos encryption, checksum, string-to-key and random key is a
+// call of `common/crypto.js` (#2647 P2), which alone requires the RFC 3961
+// engine; `helpers.js` above already requires it, so this adds no file.
+const stsCrypto = require('../common/crypto');
+// The codec's byte plumbing, which is not cryptography (#2647 P2).
+const kbytes = require('./krb5_bytes.js');
 const principals = require('./krb5_principals.js');
 const kpac = require('./krb5_pac.js');
 
@@ -201,6 +205,34 @@ function krb5Delegation() {
   }
   log.debug("Leaving krb5Delegation().");
   return delegationFacts;
+}
+
+// ---------------------------------------------------------------------------
+// THE APPLICATION A SERVICE IS (#2668). An application that lists an SPN on
+// `krb5ServicePrincipalName` IS that Kerberos service, so the register's
+// rows, the sighting and the attempts tab name it by the application's
+// identifier, and the map draws ONE box for it in every protocol. The
+// registry's one resolution (`applications.kerberosServiceOf()`); a
+// principal no application is — a person, a krbtgt, another realm's service
+// nobody here lists — stays its own `name@REALM`, as before. What goes on
+// the WIRE does not change: S4U_DELEGATION_INFO still names `SPN@REALM`.
+// ---------------------------------------------------------------------------
+function serviceApplicationOf(nameComponents, realm) {
+  log.debug("Entering serviceApplicationOf().");
+  const principal = (nameComponents || []).join('/') + '@' + realm;
+  let out = principal;
+  try {
+    out = String(applications.kerberosServiceOf(principal,
+                                                principals.REALM)
+      .identifier || principal);
+  } catch (e) {
+    log.debug("Caught in serviceApplicationOf(): " + ((e && e.message) || e));
+    // A registry that cannot answer names no application: the principal
+    // stands as its own name, which is what every row said before.
+    out = principal;
+  }
+  log.debug("Leaving serviceApplicationOf(). " + out);
+  return out;
 }
 
 // THE KERBEROS REALM THIS KDC IS ANSWERING AS, which since 2026-09-15 is a
@@ -289,7 +321,8 @@ function udpMaxReplyBytes() {
 // to listen on 127.0.0.1 still offered its KDC on every interface — wrong in
 // every mode, and the default is unchanged. Read from `config` rather than
 // through `helpers.listenHost()` because this module takes only `log` from
-// helpers, and the parent project's in-process Kerberos jobs load it.
+// helpers. (Shaping that for the parent project's COPY set was an
+// obligation until #1280.)
 function listenHost() {
   log.debug("Entering listenHost().");
   log.debug("Leaving listenHost().");
@@ -689,7 +722,7 @@ function claimsForTicket(opts) {
 // ---------------------------------------------------------------------------
 // A PAC carried into a SERVICE ticket loses the two buffers that describe a
 // TGT (buildPacFor() says which and why); one carried into a TGT keeps them.
-// The vendored re-signer keeps every content buffer it is given, so the trim
+// The re-signer keeps every content buffer it is given, so the trim
 // is done here, before it: the buffers are re-laid out by the codec's own
 // assemblePac() and the old signatures, which resignPac() replaces anyway,
 // travel with them.
@@ -898,7 +931,7 @@ async function issueReferral(ctx) {
              'The trust, not the service, is what has to agree here.'
     });
   }
-  const profile = kcrypto.etypeById(etype);
+  const profile = stsCrypto.krb5Etype(etype);
   const trustKey = await principals.longTermKey(trust, etype);
   const referralSname = { type: msgs.NAME_TYPE.SRV_INST,
                           name: ['krbtgt', ctx.targetRealm] };
@@ -942,7 +975,7 @@ async function issueReferral(ctx) {
   }
   // RFC 6806 section 11: every ticket issued carries enc-pa-rep.
   if (ctx.request[REQUEST_BYTES]) flags = withEncPaRep(flags);
-  const sessionKey = kcrypto.randomBytes(profile.keyBytes);
+  const sessionKey = stsCrypto.krb5RandomBytes(profile.keyBytes);
   const endtime = new Date(Math.min(
     (body.till && body.till > ctx.at ? body.till :
      kdcTime(ticketLifetimeSeconds())).getTime(),
@@ -1038,16 +1071,16 @@ async function issueReferral(ctx) {
   let replyEtype = useSubkey ? ctx.authenticator.subkey.etype :
                    ctx.apReq.ticket.encPart.etype;
   const replyUsage = useSubkey
-    ? kcrypto.KEY_USAGE.TGS_REP_ENCPART_SUBKEY
-    : kcrypto.KEY_USAGE.TGS_REP_ENCPART_SESSKEY;
+    ? stsCrypto.KRB5_KEY_USAGE.TGS_REP_ENCPART_SUBKEY
+    : stsCrypto.KRB5_KEY_USAGE.TGS_REP_ENCPART_SESSKEY;
   const ticket = {
     realm: ctx.answeringRealm,
     sname: referralSname,
     encPart: {
       etype: etype,
       kvno: trust.kvno,
-      cipher: await profile.encrypt(trustKey,
-                                    kcrypto.KEY_USAGE.KDC_REP_TICKET,
+      cipher: await stsCrypto.krb5Encrypt(profile.id, trustKey,
+                                    stsCrypto.KRB5_KEY_USAGE.KDC_REP_TICKET,
                                     encTicketPart)
     }
   };
@@ -1064,7 +1097,7 @@ async function issueReferral(ctx) {
     replyKey = finished.replyKey.key;
     replyEtype = finished.replyKey.etype;
   }
-  const replyProfile = kcrypto.etypeById(replyEtype);
+  const replyProfile = stsCrypto.krb5Etype(replyEtype);
 
   const encRepPart = msgs.encEncKdcRepPart({
     key: { etype: etype, key: sessionKey },
@@ -1106,7 +1139,8 @@ async function issueReferral(ctx) {
     ticket: ticket,
     encPart: {
       etype: replyEtype,
-      cipher: await replyProfile.encrypt(replyKey, replyUsage, encRepPart)
+      cipher: await stsCrypto.krb5Encrypt(replyProfile.id, replyKey,
+                                          replyUsage, encRepPart)
     }
   });
 }
@@ -1687,11 +1721,12 @@ async function resolveS4u(ctx) {
   // `HTTP/frontend.example.com` is one party with an entry in each container —
   // it authenticates, so the funnel files it under ou=users, and tickets are
   // issued FOR it, so applications.js files it under ou=applications — and the
-  // page links to both.
+  // page links to both. Since #2668 the APPLICATION is the one the service
+  // IS — an application listing the SPN on `krb5ServicePrincipalName`, if
+  // one does — so the map draws that application's one box, and the
+  // principal stays on the row as the identity it presented.
   // ---------------------------------------------------------------------------
   const requesterPrincipal = requesterName + '@' + ticketPart.crealm;
-  const targetPrincipal = (body.sname.name || []).join(
-      '/') + '@' + ctx.answeringRealm;
   const intent = {
     protocol: 'Kerberos v5',
     type: wantsSelf ? 'krb5-s4u2self' : 'krb5-s4u2proxy-classic',
@@ -1703,12 +1738,14 @@ async function resolveS4u(ctx) {
     },
     intermediary: {
       presented: requesterPrincipal,
-      application: requesterPrincipal,
+      // The APPLICATION the requester is (#2668), its principal beside it.
+      application: serviceApplicationOf(ticketPart.cname.name,
+                                        ticketPart.crealm),
       what: 'the service that asked, and the only party here that presented ' +
             'a credential of its own'
     },
     target: {
-      application: targetPrincipal,
+      application: serviceApplicationOf(body.sname.name, ctx.answeringRealm),
       what: wantsSelf
         ? 'itself — S4U2Self is a request for a ticket to yourself'
         : 'the service being reached on the user\'s behalf'
@@ -1735,10 +1772,25 @@ async function resolveS4u(ctx) {
       });
     }
     let forUser;
-    // PA-S4U-X509-USER, when sent (#186): its checksum under the TGT session
-    // key, the request's nonce, and the user by name or by certificate.
+    // PA-S4U-X509-USER, when sent (#186): its checksum (under the key below),
+    // the request's nonce, and the user by name or by certificate.
     let x509 = null;
-    const tgtSessionKey = { etype: ticketPart.key.etype, key: ctx.sessionKey };
+    // THE KEY PA-S4U-X509-USER IS CHECKSUMMED UNDER (#2704): [MS-SFU] 2.2.2,
+    // "the session key from the Authenticator in the TGS request, if
+    // present. Otherwise, ... the session key of the TGT", and the SAME key
+    // for the reply's copy. MIT's client keys it with the subkey it always
+    // sends (s4u_creds.c, build_pa_s4u_x509_user()) and MIT's KDC verifies
+    // with `tgs_subkey ? tgs_subkey : tgs_session` (kdc_util.c,
+    // kdc_process_s4u_x509_user()). ONE key, chosen by the request — never
+    // "whichever verifies". FAST changes nothing: the subkey is the
+    // PA-TGS-REQ Authenticator's, not the armor key. Until #2704 this was the
+    // session key alone, and every MIT `kvno -U` was refused STS-KRB-0171.
+    const s4uSubkey = ctx.authenticator && ctx.authenticator.subkey;
+    const s4uChecksumKey = s4uSubkey
+      ? { etype: s4uSubkey.etype, key: s4uSubkey.key }
+      : { etype: ticketPart.key.etype, key: ctx.sessionKey };
+    const s4uKeyName = s4uSubkey ? 'the TGS-REQ Authenticator\'s subkey'
+                                 : 'the TGT session key';
     if (x509Pa) {
       const delegationLib = krb5Delegation();
       try {
@@ -1758,19 +1810,22 @@ async function resolveS4u(ctx) {
         kind: 'PA-S4U-X509-USER',
         note: 'names the user by ' + (x509.certificate
           ? 'certificate' + (x509.cname ? ' and name' : '') : 'name') +
-          ', checksummed under the requester\'s TGT session key'
+          ', checksummed under ' + s4uKeyName
       });
-      if (!(await delegationLib.verifyS4uX509User(x509, tgtSessionKey))) {
+      if (!(await delegationLib.verifyS4uX509User(x509, s4uChecksumKey))) {
         log.info('krb5: the PA-S4U-X509-USER checksum does not verify for ' +
-                 requesterName);
+                 requesterName + ' under ' + s4uKeyName);
         log.debug("Leaving resolveS4u().");
         return refuseS4u(intent, 41, {
           errorCode: 'STS-KRB-0171',
           crealm: ticketPart.crealm, cname: ticketPart.cname,
           realm: ctx.answeringRealm, sname: body.sname,
-          eText: 'the PA-S4U-X509-USER checksum does not verify. It is the ' +
-                 'TGT session key\'s required checksum (HMAC-MD5 for RC4) at ' +
-                 'key usage 26, over the DER of the S4UUserID.'
+          eText: 'the PA-S4U-X509-USER checksum does not verify under ' +
+                 s4uKeyName + '. It is the required checksum (HMAC-MD5 ' +
+                 'for RC4) of the Authenticator\'s subkey when the ' +
+                 'TGS-REQ carries one, and of the TGT session key ' +
+                 'otherwise ([MS-SFU] 2.2.2), at key usage 26, over the ' +
+                 'DER of the S4UUserID.'
         });
       }
       if (x509.nonce !== body.nonce) {
@@ -1867,11 +1922,11 @@ async function resolveS4u(ctx) {
                  'does not use unless crypto.allowLegacyHashes is on.'
         });
       }
-      const arcfour = kcrypto.etypeById(23);
-      const expected = await arcfour.checksum(ctx.sessionKey,
-        kcrypto.KEY_USAGE.PA_FOR_USER_CKSUM,
+      const arcfour = stsCrypto.krb5Etype(23);
+      const expected = await stsCrypto.krb5Checksum(arcfour.id, ctx.sessionKey,
+        stsCrypto.KRB5_KEY_USAGE.PA_FOR_USER_CKSUM,
         s4uByteArray(forUser.userName, forUser.userRealm, forUser.authPackage));
-      if (!prim.equalConstantTime(expected, forUser.cksum.checksum)) {
+      if (!stsCrypto.bytesEqualConstantTime(expected, forUser.cksum.checksum)) {
         log.info('krb5: the PA-FOR-USER checksum does not verify for ' +
                  requesterName);
         log.debug("Leaving resolveS4u().");
@@ -1915,7 +1970,7 @@ async function resolveS4u(ctx) {
     // referral TGT that carries the user's PAC, and that PAC walked back to
     // the service's realm, which issues the ticket. See crossRealmSelf().
     const across = await crossRealmSelf(ctx, forUser, intent,
-      x509 ? { parsed: x509, sessionKey: tgtSessionKey } : null);
+      x509 ? { parsed: x509, sessionKey: s4uChecksumKey } : null);
     if (across) {
       log.debug("Leaving resolveS4u(). Across a trust.");
       return across;
@@ -1985,7 +2040,7 @@ async function resolveS4u(ctx) {
       // #186: whether the ticket is FORWARDABLE, the policy's answer; and a
       // PA-S4U-X509-USER to answer in the reply.
       forwardable: !!selfDecision.allowed,
-      x509: x509 ? { parsed: x509, sessionKey: tgtSessionKey } : null,
+      x509: x509 ? { parsed: x509, sessionKey: s4uChecksumKey } : null,
       // Carried out to handleTgsReq(), which records it once the ticket has
       // actually been built — an act recorded here would be one this KDC had
       // decided to allow and might still fail to encode.
@@ -2080,14 +2135,14 @@ async function resolveS4u(ctx) {
   // which is also the key its PAC is verified with (below).
   let evidenceOpenedWith = null;
   try {
-    const evidenceProfile = kcrypto.etypeById(evidence.encPart.etype);
+    const evidenceProfile = stsCrypto.krb5Etype(evidence.encPart.etype);
     const opening = await ticketKeyFor(evidenceService, evidence.encPart);
     if (opening.key) {
       evidenceOpenedWith = { etype: evidence.encPart.etype,
                              key: opening.key };
-      evidencePart = msgs.readEncTicketPart(await evidenceProfile.decrypt(
-        opening.key, kcrypto.KEY_USAGE.KDC_REP_TICKET,
-        evidence.encPart.cipher));
+      evidencePart = msgs.readEncTicketPart(await stsCrypto.krb5Decrypt(
+        evidenceProfile.id, opening.key,
+        stsCrypto.KRB5_KEY_USAGE.KDC_REP_TICKET, evidence.encPart.cipher));
     } else {
       evidenceKeyVersion = opening.eText;
     }
@@ -2465,6 +2520,9 @@ async function resolveS4u(ctx) {
     // `authorizedBy` names the ATTRIBUTE AND THE ACCOUNT IT IS ON, in the same
     // words as the log line above — the two halves nobody can reconstruct from
     // the ticket afterwards, and the whole reason the page is worth having.
+    // The attribute is named ON THE ENTRY THAT HOLDS IT (#2668): the
+    // application each service is, which is its `SPN@REALM` unless an
+    // application lists the SPN.
     intent: Object.assign({}, intent, {
       outcome: 'issued',
       authorizedBy: (classicVouched
@@ -2473,10 +2531,10 @@ async function resolveS4u(ctx) {
           requesterPrincipal + ' (classic constrained delegation across a ' +
           'trust, krb5.crossRealmClassicDelegation)'
         : classicAllowed
-        ? 'appAllowedToDelegateTo on ' + requesterPrincipal +
+        ? 'appAllowedToDelegateTo on ' + intent.intermediary.application +
           ' (classic constrained delegation — the permission is on the FRONT ' +
           'END)'
-        : 'appAllowedToActOnBehalfOf on ' + targetPrincipal +
+        : 'appAllowedToActOnBehalfOf on ' + intent.target.application +
           ' (resource-based — the permission is on the BACK END, and whoever ' +
           'controls that entry can set it)') + '; ' +
         proxyDecision.authorizedBy,
@@ -2489,20 +2547,21 @@ async function resolveS4u(ctx) {
   };
 }
 
-// [MS-SFU] section 2.2.1's S4UByteArray. Duplicated deliberately from the
-// client's copy — the two ends have to agree, and the parent project's
-// tests/krb5_codec_sync.js compares them.
+// [MS-SFU] section 2.2.1's S4UByteArray. It was duplicated from the parent
+// project's client so the two ends agreed; that project's
+// tests/krb5_codec_sync.js compared them until #1280, and this copy is not
+// re-synced.
 function s4uByteArray(userName, userRealm, authPackage) {
   log.debug("Entering s4uByteArray().");
   const parts = [Uint8Array.from([
     userName.type & 0xff, (userName.type >>> 8) & 0xff,
     (userName.type >>> 16) & 0xff, (userName.type >>> 24) & 0xff
   ])];
-  (userName.name || []).forEach(function (c) { parts.push(prim.utf8(c)); });
-  parts.push(prim.utf8(userRealm));
-  parts.push(prim.utf8(authPackage || 'Kerberos'));
+  (userName.name || []).forEach(function (c) { parts.push(kbytes.utf8(c)); });
+  parts.push(kbytes.utf8(userRealm));
+  parts.push(kbytes.utf8(authPackage || 'Kerberos'));
   log.debug("Leaving s4uByteArray().");
-  return prim.concat(parts);
+  return kbytes.concat(parts);
 }
 
 // Every S4U REFUSAL goes through here on top of errorReply(), so that the
@@ -2543,10 +2602,10 @@ function refuseS4u(intent, code, options) {
 // write a second row for a KdcProxy refusal the call log already records.
 const REFUSAL = Symbol('krb5.kdc.refusal');
 
-// RFC 6560's PA-OTP-REQUEST, which the vendored codec's PA_TYPE table does not
+// RFC 6560's PA-OTP-REQUEST, which the codec's PA_TYPE table does not
 // name (it has RFC 6113's FAST types). #173.
 const PA_OTP_REQUEST = 142;
-// RFC 4556's PA-PK-AS-REQ, which the vendored codec's table does not name
+// RFC 4556's PA-PK-AS-REQ, which the codec's table does not name
 // either (#179), and RFC 4120's AD-IF-RELEVANT, which AD-INITIAL-VERIFIED-CAS
 // rides in.
 const PA_PK_AS_REQ = 16;
@@ -2705,9 +2764,9 @@ async function encPaRepData(request, replyKey) {
     log.debug('Leaving encPaRepData(). Not asked for.');
     return null;
   }
-  const profile = kcrypto.etypeById(replyKey.etype);
-  const checksum = await profile.checksum(replyKey.key, KEY_USAGE_AS_REQ,
-                                          bytes);
+  const profile = stsCrypto.krb5Etype(replyKey.etype);
+  const checksum = await stsCrypto.krb5Checksum(profile.id, replyKey.key,
+                                                KEY_USAGE_AS_REQ, bytes);
   const out = [{ type: PA_REQ_ENC_PA_REP,
                  value: msgs.encChecksum({ type: profile.checksumType,
                                            checksum: checksum }) }];
@@ -2763,7 +2822,7 @@ function listsNewerEtype(etypes) {
 }
 
 // ETYPE-INFO-ENTRY ::= SEQUENCE { etype [0] Int32, salt [1] OCTET STRING
-// OPTIONAL } (RFC 4120 section 5.2.7.4). The vendored codec reads ETYPE-INFO
+// OPTIONAL } (RFC 4120 section 5.2.7.4). The codec reads ETYPE-INFO
 // and does not write it, so the encoder is here; its salt is the same bytes
 // ETYPE-INFO2 carries as a KerberosString, and arcfour's entry carries none.
 function encEtypeInfo(entries) {
@@ -2772,7 +2831,7 @@ function encEtypeInfo(entries) {
     return asn1.encTaggedSequence([
       { tag: 0, value: asn1.encInteger(e.etype) },
       { tag: 1, value: e.salt === null || e.salt === undefined ? null :
-          asn1.encOctetString(prim.utf8(e.salt)) }
+          asn1.encOctetString(kbytes.utf8(e.salt)) }
     ]);
   }));
   log.debug('Leaving encEtypeInfo().');
@@ -2789,7 +2848,7 @@ function saltHints(client, etypes) {
     hints.push(msgs.encPaData({ type: msgs.PA_TYPE.ETYPE_INFO,
                                 value: encEtypeInfo(entries) }));
     hints.push(msgs.encPaData({ type: msgs.PA_TYPE.PW_SALT,
-                                value: prim.utf8(client.salt) }));
+                                value: kbytes.utf8(client.salt) }));
   }
   log.debug('Leaving saltHints().');
   return { entries: entries, padata: hints };
@@ -2873,7 +2932,7 @@ async function preAuthRequiredReply(client, request, fast, offer) {
 // most misleading thing a Kerberos implementation can do.
 async function checkEncTimestamp(client, etype, padata) {
   log.debug('Entering checkEncTimestamp().');
-  const profile = kcrypto.etypeById(etype);
+  const profile = stsCrypto.krb5Etype(etype);
   const key = await principals.longTermKey(client, etype);
   let encrypted;
   try {
@@ -2898,9 +2957,8 @@ async function checkEncTimestamp(client, etype, padata) {
   }
   let plaintext;
   try {
-    plaintext = await profile.decrypt(key,
-                                      kcrypto.KEY_USAGE.AS_REQ_PA_ENC_TIMESTAMP,
-                                      encrypted.cipher);
+    plaintext = await stsCrypto.krb5Decrypt(profile.id, key,
+      stsCrypto.KRB5_KEY_USAGE.AS_REQ_PA_ENC_TIMESTAMP, encrypted.cipher);
   } catch (e) {
     // This is what a wrong password looks like — and also what a wrong SALT
     // looks like, and a wrong key usage number. The KDC cannot tell them apart,
@@ -3201,8 +3259,8 @@ async function answerAnonymousAsReq(request, fast, pkinit) {
     encPart: {
       etype: ticketEtype,
       kvno: krbtgt.kvno,
-      cipher: await kcrypto.etypeById(ticketEtype).encrypt(krbtgtKey,
-        kcrypto.KEY_USAGE.KDC_REP_TICKET, encTicketPart)
+      cipher: await stsCrypto.krb5Encrypt(ticketEtype, krbtgtKey,
+        stsCrypto.KRB5_KEY_USAGE.KDC_REP_TICKET, encTicketPart)
     }
   };
   let replyKey = result.replyKey;
@@ -3233,7 +3291,7 @@ async function answerAnonymousAsReq(request, fast, pkinit) {
     client: 'WELLKNOWN/ANONYMOUS@' + WELLKNOWN_ANONYMOUS_REALM,
     realm: asRealm,
     service: sname.join('/'),
-    etype: kcrypto.etypeById(sessionEtype).name,
+    etype: stsCrypto.krb5Etype(sessionEtype).name,
     expiresAt: endtime.getTime()
   });
   log.info('krb5: issued an ANONYMOUS TGT for ' + asRealm + ' by anonymous ' +
@@ -3249,8 +3307,8 @@ async function answerAnonymousAsReq(request, fast, pkinit) {
     encPart: {
       etype: replyKey.etype,
       kvno: null,
-      cipher: await kcrypto.etypeById(replyKey.etype).encrypt(replyKey.key,
-        kcrypto.KEY_USAGE.AS_REP_ENCPART, encRepPart)
+      cipher: await stsCrypto.krb5Encrypt(replyKey.etype, replyKey.key,
+        stsCrypto.KRB5_KEY_USAGE.AS_REP_ENCPART, encRepPart)
     }
   });
 }
@@ -3453,39 +3511,40 @@ async function answerAsReq(request, fast) {
     principals.onlyWithheldEtypes(body.etypes) : [];
   if (withheld.length) {
     log.info('krb5: ' + client.name.join('/') + ' offered only ' +
-             withheld.map(kcrypto.etypeName).join(', ') + ', which product ' +
-             'mode does not use (RFC 8429).');
+             withheld.map(stsCrypto.krb5EtypeName).join(', ') +
+             ', which product mode does not use (RFC 8429).');
     log.debug("Leaving answerAsReq().");
     return errorReply(14, {
       errorCode: 'STS-KRB-0156',
       crealm: body.realm, cname: body.cname, sname: body.sname,
       eText: 'the request offers only ' +
-             withheld.map(kcrypto.etypeName).join(', ') + ', which this ' +
-             'KDC does not use in product mode (RFC 8429 deprecates it); ' +
-             'offer one of ' +
+             withheld.map(stsCrypto.krb5EtypeName).join(', ') +
+             ', which this KDC does not use in product mode (RFC 8429 ' +
+             'deprecates it); offer one of ' +
              principals.supportedEtypes(client)
-                       .map(kcrypto.etypeName)
+                       .map(stsCrypto.krb5EtypeName)
                        .join(', ')
     });
   }
   if (etype === null) {
     log.info('krb5: no common etype for ' + client.name.join('/') + '. It ' +
         'offers [' +
-      principals.supportedEtypes(client).map(kcrypto.etypeName).join(', ') +
+      principals.supportedEtypes(client).map(stsCrypto.krb5EtypeName)
+        .join(', ') +
         '], ' +
           'the client asked for [' +
-      (body.etypes || []).map(kcrypto.etypeName).join(', ') + ']');
+      (body.etypes || []).map(stsCrypto.krb5EtypeName).join(', ') + ']');
     log.debug("Leaving answerAsReq().");
     return errorReply(14, {
       errorCode: 'STS-KRB-0025',
       crealm: body.realm, cname: body.cname, sname: body.sname,
       eText: 'no common encryption type: this principal supports ' +
              principals.supportedEtypes(client)
-                       .map(kcrypto.etypeName)
+                       .map(stsCrypto.krb5EtypeName)
                        .join(', ')
     });
   }
-  const profile = kcrypto.etypeById(etype);
+  const profile = stsCrypto.krb5Etype(etype);
 
   // Pre-authentication.
   //
@@ -3875,11 +3934,10 @@ async function answerAsReq(request, fast) {
   // the krbtgt's strongest key for the same reason.
   const sessionEtype = principals.chooseEtype(service, body.etypes) || etype;
   const ticketEtype = principals.supportedEtypes(service)[0] || etype;
-  const ticketProfile = kcrypto.etypeById(ticketEtype);
+  const ticketProfile = stsCrypto.krb5Etype(ticketEtype);
   const krbtgtEtype = principals.supportedEtypes(krbtgt)[0] || etype;
   const serviceKey = await principals.longTermKey(service, ticketEtype);
-  const sessionKey = kcrypto.randomBytes(
-    kcrypto.etypeById(sessionEtype).keyBytes);
+  const sessionKey = stsCrypto.krb5RandomKey(sessionEtype);
 
   // The PAC. `encodeTicketPart` is passed as a function because the ticket
   // signature has to be computed over the ticket the PAC is going INTO, which
@@ -3965,9 +4023,8 @@ async function answerAsReq(request, fast) {
     encPart: {
       etype: ticketEtype,
       kvno: service.kvno,
-      cipher: await ticketProfile.encrypt(serviceKey,
-                                          kcrypto.KEY_USAGE.KDC_REP_TICKET,
-                                          encTicketPart)
+      cipher: await stsCrypto.krb5Encrypt(ticketProfile.id, serviceKey,
+        stsCrypto.KRB5_KEY_USAGE.KDC_REP_TICKET, encTicketPart)
     }
   };
 
@@ -4096,8 +4153,8 @@ async function answerAsReq(request, fast) {
     encPart: {
       etype: replyKey.etype,
       kvno: longTermReply ? client.kvno : null,
-      cipher: await kcrypto.etypeById(replyKey.etype).encrypt(replyKey.key,
-        kcrypto.KEY_USAGE.AS_REP_ENCPART, encRepPart)
+      cipher: await stsCrypto.krb5Encrypt(replyKey.etype, replyKey.key,
+        stsCrypto.KRB5_KEY_USAGE.AS_REP_ENCPART, encRepPart)
     }
   });
 }
@@ -4161,8 +4218,8 @@ async function userToUserKey(body, answeringRealm) {
                           : { key: null };
     if (opened.key) {
       part = msgs.readEncTicketPart(
-        await kcrypto.etypeById(additional.encPart.etype).decrypt(
-          opened.key, kcrypto.KEY_USAGE.KDC_REP_TICKET,
+        await stsCrypto.krb5Decrypt(additional.encPart.etype, opened.key,
+          stsCrypto.KRB5_KEY_USAGE.KDC_REP_TICKET,
           additional.encPart.cipher));
     }
   } catch (e) {
@@ -4190,12 +4247,13 @@ async function userToUserKey(body, answeringRealm) {
   if (!principals.etypePermitted(part.key.etype)) {
     log.debug('Leaving userToUserKey(). Withheld enctype.');
     return refuse(14, 'the additional ticket\'s session key is ' +
-                      kcrypto.etypeName(part.key.etype) + ', which this KDC ' +
-                      'does not use in product mode (RFC 8429)');
+                      stsCrypto.krb5EtypeName(part.key.etype) +
+                      ', which this KDC does not use in product mode ' +
+                      '(RFC 8429)');
   }
   log.info('krb5: user-to-user: the ticket for ' + asked + ' is sealed with ' +
            'the session key of its TGT (' +
-           kcrypto.etypeName(part.key.etype) + ')');
+           stsCrypto.krb5EtypeName(part.key.etype) + ')');
   log.debug('Leaving userToUserKey().');
   return { key: { etype: part.key.etype, key: part.key.key } };
 }
@@ -4409,7 +4467,7 @@ async function answerTgsReq(request, state) {
              apReq.ticket.sname.name.join('/') +
              ', which this KDC does not know' });
   }
-  const ticketProfile = kcrypto.etypeById(apReq.ticket.encPart.etype);
+  const ticketProfile = stsCrypto.krb5Etype(apReq.ticket.encPart.etype);
   let ticketPart;
   // The current key, or a PREVIOUS version still kept — see ticketKeyFor().
   let badKeyVersion = '';
@@ -4421,8 +4479,9 @@ async function answerTgsReq(request, state) {
     const opening = await ticketKeyFor(ticketService, apReq.ticket.encPart);
     if (opening.key) {
       ticketOpeningKey = opening.key;
-      ticketPart = msgs.readEncTicketPart(await ticketProfile.decrypt(
-        opening.key, kcrypto.KEY_USAGE.KDC_REP_TICKET,
+      ticketPart = msgs.readEncTicketPart(await stsCrypto.krb5Decrypt(
+        ticketProfile.id, opening.key,
+        stsCrypto.KRB5_KEY_USAGE.KDC_REP_TICKET,
         apReq.ticket.encPart.cipher));
     } else {
       badKeyVersion = opening.eText;
@@ -4446,11 +4505,12 @@ async function answerTgsReq(request, state) {
 
   // 2. The Authenticator, under the ticket's SESSION key at key usage 7.
   const sessionKey = ticketPart.key.key;
-  const authProfile = kcrypto.etypeById(apReq.authenticator.etype);
+  const authProfile = stsCrypto.krb5Etype(apReq.authenticator.etype);
   let authenticator;
   try {
-    authenticator = msgs.readAuthenticator(await authProfile.decrypt(
-      sessionKey, kcrypto.KEY_USAGE.TGS_REQ_AUTH, apReq.authenticator.cipher));
+    authenticator = msgs.readAuthenticator(await stsCrypto.krb5Decrypt(
+      authProfile.id, sessionKey, stsCrypto.KRB5_KEY_USAGE.TGS_REQ_AUTH,
+      apReq.authenticator.cipher));
   } catch (e) {
     log.info('krb5: the TGS-REQ Authenticator will not decrypt: ' + e.message);
     log.debug("Leaving answerTgsReq().");
@@ -4471,15 +4531,16 @@ async function answerTgsReq(request, state) {
       authenticator.subkey.etype : null);
   if (withheldKey !== null) {
     log.info('krb5: refusing a TGS-REQ whose session key or subkey is ' +
-             kcrypto.etypeName(withheldKey) + ', which product mode does ' +
-             'not use.');
+             stsCrypto.krb5EtypeName(withheldKey) +
+             ', which product mode does not use.');
     log.debug("Leaving answerTgsReq().");
     return errorReply(14, { realm: ourRealm(), sname: body.sname,
       errorCode: 'STS-KRB-0157',
       eText: 'the ' + (withheldKey === ticketPart.key.etype ?
                        'ticket\'s session key' : 'Authenticator\'s subkey') +
-             ' is ' + kcrypto.etypeName(withheldKey) + ', which this KDC ' +
-             'does not use in product mode (RFC 8429 deprecates it)' });
+             ' is ' + stsCrypto.krb5EtypeName(withheldKey) +
+             ', which this KDC does not use in product mode (RFC 8429 ' +
+             'deprecates it)' });
   }
 
   // The Authenticator's cname must match the ticket's, or one client's TGT
@@ -4612,8 +4673,8 @@ async function answerTgsReq(request, state) {
   }
   let checksumOk = false;
   try {
-    checksumOk = await authProfile.verifyChecksum(sessionKey,
-      kcrypto.KEY_USAGE.TGS_REQ_AUTH_CKSUM,
+    checksumOk = await stsCrypto.krb5VerifyChecksum(authProfile.id, sessionKey,
+      stsCrypto.KRB5_KEY_USAGE.TGS_REQ_AUTH_CKSUM,
       body.raw, authenticator.cksum.checksum);
   } catch (e) {
     log.warn('krb5: could not verify the request-body checksum: ' + e.message);
@@ -4779,7 +4840,7 @@ async function answerTgsReq(request, state) {
       const early = await resolveS4u({
         request: request, body: body, ticketPart: ticketPart, service: null,
         answeringRealm: answeringRealm, sessionKey: sessionKey,
-        apReq: apReq,
+        apReq: apReq, authenticator: authenticator,
         kdcKey: { etype: ownEtype,
                   key: await principals.longTermKey(ownKrbtgt, ownEtype) }
       });
@@ -5008,11 +5069,11 @@ async function answerTgsReq(request, state) {
       errorCode: 'STS-KRB-0156',
       realm: answeringRealm, sname: body.sname,
       eText: 'the request offers only ' +
-             withheld.map(kcrypto.etypeName).join(', ') + ', which this ' +
-             'KDC does not use in product mode (RFC 8429 deprecates it); ' +
-             service.name.join('/') + ' supports ' +
+             withheld.map(stsCrypto.krb5EtypeName).join(', ') +
+             ', which this KDC does not use in product mode (RFC 8429 ' +
+             'deprecates it); ' + service.name.join('/') + ' supports ' +
              principals.supportedEtypes(service)
-                       .map(kcrypto.etypeName)
+                       .map(stsCrypto.krb5EtypeName)
                        .join(', ') });
   }
   if (etype === null) {
@@ -5023,10 +5084,10 @@ async function answerTgsReq(request, state) {
       eText: 'no common encryption type for ' + service.name.join('/') + ': ' +
           'it supports ' +
              principals.supportedEtypes(service)
-                       .map(kcrypto.etypeName)
+                       .map(stsCrypto.krb5EtypeName)
                        .join(', ') });
   }
-  const profile = kcrypto.etypeById(etype);
+  const profile = stsCrypto.krb5Etype(etype);
   // The SESSION key is `etype`, the first the request listed that the service
   // supports; the TICKET is sealed with the service's strongest key and the
   // PAC's KDC signature made with the krbtgt's (answerAsReq() argues it).
@@ -5054,7 +5115,7 @@ async function answerTgsReq(request, state) {
   }
   const ticketEtype = u2u ? u2u.key.etype
                           : (principals.supportedEtypes(service)[0] || etype);
-  const issuedProfile = kcrypto.etypeById(ticketEtype);
+  const issuedProfile = stsCrypto.krb5Etype(ticketEtype);
 
   // ---------------------------------------------------------------------------
   // FORWARDED — UNCONSTRAINED delegation, and the one the KDC cannot police
@@ -5099,7 +5160,7 @@ async function answerTgsReq(request, state) {
               'this KDC is never told which, and is never consulted again'
       },
       target: {
-        application: (body.sname.name || []).join('/') + '@' + answeringRealm,
+        application: serviceApplicationOf(body.sname.name, answeringRealm),
         what: 'the ticket asked for — and with a forwarded TGT the holder ' +
               'can go on to ask for any other'
       },
@@ -5276,6 +5337,8 @@ async function answerTgsReq(request, state) {
   const s4u = await resolveS4u({
     request: request, body: body, ticketPart: ticketPart, service: service,
     answeringRealm: answeringRealm, sessionKey: sessionKey, apReq: apReq,
+    // #2704: its subkey, when it carries one, is PA-S4U-X509-USER's key.
+    authenticator: authenticator,
     // #186: the krbtgt key an evidence ticket's PAC signatures verify with.
     kdcKey: { etype: krbtgtEtype,
               key: await principals.longTermKey(krbtgt, krbtgtEtype) }
@@ -5448,7 +5511,7 @@ async function answerTgsReq(request, state) {
   // RFC 6806 section 11: every ticket issued carries enc-pa-rep.
   if (request[REQUEST_BYTES]) flags = withEncPaRep(flags);
 
-  const newSessionKey = kcrypto.randomBytes(profile.keyBytes);
+  const newSessionKey = stsCrypto.krb5RandomBytes(profile.keyBytes);
   const authtime = ticketPart.authtime;
   const requestedTill = body.till && body.till > at ? body.till :
                         kdcTime(ticketLifetimeSeconds());
@@ -5781,17 +5844,16 @@ async function answerTgsReq(request, state) {
   let replyEtype = useSubkey ? authenticator.subkey.etype :
                    apReq.ticket.encPart.etype;
   const replyUsage = useSubkey
-    ? kcrypto.KEY_USAGE.TGS_REP_ENCPART_SUBKEY
-    : kcrypto.KEY_USAGE.TGS_REP_ENCPART_SESSKEY;
+    ? stsCrypto.KRB5_KEY_USAGE.TGS_REP_ENCPART_SUBKEY
+    : stsCrypto.KRB5_KEY_USAGE.TGS_REP_ENCPART_SESSKEY;
   const ticket = {
     realm: answeringRealm,
     sname: body.sname,
     encPart: {
       etype: ticketEtype,
       kvno: u2u ? null : service.kvno,
-      cipher: await issuedProfile.encrypt(serviceKey,
-                                          kcrypto.KEY_USAGE.KDC_REP_TICKET,
-                                          encTicketPart)
+      cipher: await stsCrypto.krb5Encrypt(issuedProfile.id, serviceKey,
+        stsCrypto.KRB5_KEY_USAGE.KDC_REP_TICKET, encTicketPart)
     }
   };
   // FAST (#204): the reply's padata goes inside the armor with a
@@ -5800,7 +5862,9 @@ async function answerTgsReq(request, state) {
   // the FAST padata and make this KDC look as if it had none.
   let replyPadata = null;
   // PA-S4U-X509-USER is answered in the reply ([MS-SFU] 2.2.2, #186): the
-  // request's S4UUserID with a checksum under the TGT session key.
+  // request's S4UUserID with a checksum under the key the request's was
+  // verified with — the Authenticator's subkey when it carried one, the TGT
+  // session key otherwise (#2704; MIT's kdc_make_s4u2self_rep()).
   const x509Reply = s4u.x509
     ? await krb5Delegation().replyS4uX509User(s4u.x509.parsed,
                                               s4u.x509.sessionKey)
@@ -5818,7 +5882,7 @@ async function answerTgsReq(request, state) {
     replyKey = finished.replyKey.key;
     replyEtype = finished.replyKey.etype;
   }
-  const replyProfile = kcrypto.etypeById(replyEtype);
+  const replyProfile = stsCrypto.krb5Etype(replyEtype);
 
   const encRepPart = msgs.encEncKdcRepPart({
     key: { etype: etype, key: newSessionKey },
@@ -5906,14 +5970,22 @@ async function answerTgsReq(request, state) {
   // recorded here rather than at the AS exchange because an AS-REQ names no
   // service but the krbtgt: a TGT is a ticket for the KDC itself, and filing
   // that as an application would put this service in its own registry.
+  //
+  // AN APPLICATION THAT LISTS THE SPN IS THE ONE SEEN (#2668): no entry of
+  // the principal's own name is made beside it, which would be a second
+  // claim on the one principal (STS-REG-0378) and a second box.
+  const servicePrincipal = body.sname.name.join('/') + '@' + answeringRealm;
+  const serviceApplication = serviceApplicationOf(body.sname.name,
+                                                  answeringRealm);
   applications.seen({
-    identifier: body.sname.name.join('/') + '@' + answeringRealm,
+    identifier: serviceApplication,
     kind: 'kerberos-service',
     protocol: 'Kerberos v5',
     user: clientName.name.join('/') + '@' + clientRealm,
     note: 'a service ticket was issued for this principal',
-    fields: { krb5ServicePrincipalName: body.sname.name.join('/') + '@' +
-                                        answeringRealm }
+    fields: serviceApplication === servicePrincipal
+      ? { krb5ServicePrincipalName: servicePrincipal }
+      : {}
   });
   stats.recordAuthentication({
     presented: clientName.name.join('/') + '@' + clientRealm,
@@ -5921,11 +5993,11 @@ async function answerTgsReq(request, state) {
     method: s4u.mode === 'none' ? 'TGS-REQ with a TGT (PA-TGS-REQ)'
                                 : 'S4U2' + s4u.mode + ' (impersonated; ' +
                                                       'presented nothing)',
-    // The service principal is Kerberos's name for the application, the
-    // same string seen() filed above, so the attempts tab matches
-    // krb5ServicePrincipalName. Not client_id: the funnel would count
-    // the sighting seen() already recorded.
-    application: body.sname.name.join('/') + '@' + answeringRealm,
+    // The application the service is (#2668) — its `SPN@REALM` when no
+    // application lists the SPN — the same string seen() filed above, so
+    // the attempts tab finds the entry. Not client_id: the funnel would
+    // count the sighting seen() already recorded.
+    application: serviceApplication,
     note: s4u.mode === 'none'
       ? 'Asked ' + answeringRealm + ' for ' + body.sname.name.join('/') + '.'
       : 'Requested by ' + ticketPart.cname.name.join('/') + ', which asked ' +
@@ -5951,7 +6023,8 @@ async function answerTgsReq(request, state) {
     ticket: ticket,
     encPart: {
       etype: replyEtype,
-      cipher: await replyProfile.encrypt(replyKey, replyUsage, encRepPart)
+      cipher: await stsCrypto.krb5Encrypt(replyProfile.id, replyKey,
+                                          replyUsage, encRepPart)
     }
   });
 }
@@ -6611,9 +6684,9 @@ function answerMessage(bytes, transport, client) {
 // `spiffe_grpc.ts`'s `registerWorkerMethod()` carries the argument and the
 // test it cost: requiring `common/request_worker.ts` pulls
 // `common/service_state.ts` in at module scope, and in any other process that
-// is half the service's start-up machinery loaded for a table nothing reads —
-// here it would also be a new require reaching the parent project's
-// in-process copies of this file, which never set `STS_REQUEST_WORKER`. Run
+// is half the service's start-up machinery loaded for a table nothing reads.
+// (Reaching the parent project's in-process copies of this file, which never
+// set `STS_REQUEST_WORKER`, was an obligation until #1280.) The require runs
 // at the foot of this file, at load, which in a worker is
 // `protocol_stack.ts`'s require of it; idempotent, because `register()`
 // throws on a second registration.
@@ -6813,7 +6886,7 @@ app.post('/KdcProxy', function (req, res) {
   let framed;
   try {
     // KDC-PROXY-MESSAGE ::= SEQUENCE { kerb-message [0] OCTET STRING, ... }
-    const outer = asn1.readTlv(prim.toBytes(body), 0);
+    const outer = asn1.readTlv(kbytes.toBytes(body), 0);
     const fields = asn1.readTaggedSequence(outer.value);
     framed = asn1.decOctetString(fields[0]);
   } catch (e) {
@@ -6962,9 +7035,9 @@ registerWorkerOperation();
 //     the partner's KDC holds to check them with.
 //
 // NO REQUIRE WAS ADDED: every function this calls is in this file or in a
-// module it already requires, so the parent project's COPY closure is what
-// it was. `krb5_tokens.ts`, which calls this, is reached from WS-Trust and
-// the token endpoint, neither of which is in that closure.
+// module it already requires. (Keeping the parent project's COPY closure
+// unchanged was an obligation until #1280.) `krb5_tokens.ts`, which calls
+// this, is reached from WS-Trust and the token endpoint.
 //
 // `spec`: { client: { name, realm }, service: { name }, forwardable,
 // forwarded, delegationInfo, carriedPac, lifetimeSeconds, etypes }.
@@ -7057,8 +7130,8 @@ async function mintTicket(spec) {
                             ticketLifetimeSeconds(), ticketLifetimeSeconds());
   const authtime = spec.authtime instanceof Date ? spec.authtime : at;
   const endtime = kdcTime(lifetime);
-  const profile = kcrypto.etypeById(etype);
-  const sessionKey = kcrypto.randomBytes(profile.keyBytes);
+  const profile = stsCrypto.krb5Etype(etype);
+  const sessionKey = stsCrypto.krb5RandomBytes(profile.keyBytes);
   const serverKey = await principals.longTermKey(service, etype);
   const krbtgt = principals.find(['krbtgt', answeringRealm], answeringRealm);
   const krbtgtEtype = krbtgt ? principals.supportedEtypes(krbtgt)[0] : null;
@@ -7125,8 +7198,8 @@ async function mintTicket(spec) {
     encPart: {
       etype: etype,
       kvno: service.kvno,
-      cipher: await profile.encrypt(serverKey,
-                                    kcrypto.KEY_USAGE.KDC_REP_TICKET,
+      cipher: await stsCrypto.krb5Encrypt(profile.id, serverKey,
+                                    stsCrypto.KRB5_KEY_USAGE.KDC_REP_TICKET,
                                     encTicketPart)
     }
   };

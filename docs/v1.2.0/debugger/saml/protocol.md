@@ -5,7 +5,7 @@ nav_order: 21
 
 # SAML in the debugger
 
-> Copied from the [id-proto-debugger](https://github.com/rcbj/id-proto-debugger) release 0.9.5 user guide, which is the debugger this service embeds. Its addresses are the embedded ones: the debugger is `https://localhost:8444/` and its api `https://localhost:8444/api`. [Accessing the debugger](https://github.com/rcbj/id-proto-debugger/blob/0.9.5/docs/v0.9.5/access.md) says how to reach, enable and disable it.
+> Copied from the [id-proto-debugger](https://github.com/rcbj/id-proto-debugger) release 0.9.5 user guide, which is the debugger this service embeds. Its addresses are the embedded ones: the debugger is `https://localhost:8444/` and its api `https://localhost:8444/api`. [Accessing the debugger](../access.md) says how to reach, enable and disable it.
 
 The workflow speaks the Web Browser SSO profile. The debugger is the
 service provider. The identity provider is whoever's metadata you load.
@@ -92,8 +92,9 @@ Key**, prefilled from the service-provider private key when that key
 was saved. Encrypting the `AuthnRequest` itself is off by default. The
 form says most identity providers do not accept one.
 
-iya-sts does not encrypt a Web Browser SSO assertion. A provider that
-does, such as the stack's Keycloak, returns ciphertext the response
+iya-sts encrypts a Web Browser SSO assertion only when it is turned on
+(`saml2.encryptAssertion`, or `saml2EncryptAssertion` on the application;
+off by default). A provider that does, such as the stack's Keycloak, returns ciphertext the response
 page can open with the same key that signed the request.
 
 ## What the identity provider has to know

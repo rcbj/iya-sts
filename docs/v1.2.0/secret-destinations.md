@@ -110,7 +110,10 @@ service account's rotation writes is refused (`STS-SECDEST-0010`).
 Every address is the one an administrator configured on the destination; no
 request can name one. An Azure or Vault address must be `https`, and the
 certificate is always verified — for Vault, against the destination's own CA
-certificates as well as the public roots.
+certificates as well as the public roots. A Vault or OpenBao address is
+dialled only when `security.outboundAllowedHosts` admits it
+(`STS-SECDEST-0019`), and the cloud providers' SDKs ask the same list
+([Communication inventory](communications.md#every-outbound-call-asks-the-list)).
 
 ## Errors
 

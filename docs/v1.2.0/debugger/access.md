@@ -100,11 +100,13 @@ once, at start:
 | `on` | On in either mode |
 | `off` | Off |
 
-**Both compose files turn it on.** [The compose stack](../docker-compose.md)
-and the [quick start](../getting-started.md#with-postgresql-and-openbao-from-published-images)
-run in product mode, where `auto` would leave it off. So they set
-`STS_DEBUGGER_ENABLED=on` and publish port 8444. With either one,
-`docker compose up` serves it.
+**Both compose files leave it off unless you turn it on.**
+[The compose stack](../docker-compose.md) and the
+[quick start](../getting-started.md#with-postgresql-and-openbao-from-published-images)
+run in product mode and pass `STS_DEBUGGER_ENABLED` through with `auto` as
+its default (since 1.2.0; until then they set `on`), so the debugger is off.
+Both publish port 8444. To serve it, put `STS_DEBUGGER_ENABLED=on` in the
+`.env` beside the compose file.
 
 From `docker run`, set the variable and publish the port:
 
@@ -132,8 +134,8 @@ is doing. The log says `debugger: the identity protocol debugger is on port
 There are two levels, and a production deployment should use both.
 
 **1. Off at runtime.** Set `STS_DEBUGGER_ENABLED=off`, or leave the setting at
-`auto` in product mode and do not use the compose files' `on`. Do not publish
-port 8444. With it off, nothing listens on that port and no api process is
+`auto` in product mode, which is what the compose files do unless `.env`
+says `on`. Do not publish port 8444. With it off, nothing listens on that port and no api process is
 started. The debugger's application entry, `sts-debugger-ui`, is still seeded,
 but it grants nothing: nothing answers at its redirect URI.
 

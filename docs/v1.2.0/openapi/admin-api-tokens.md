@@ -721,7 +721,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `artifact` | string | yes | The `key` off a row of GET /admin-api/tokens. |
+| `artifact` | string | yes | The `key` off a row of GET /admin-api/tokens. Must not be empty or blank; `key` is accepted in its place. |
 | `key` | string |  | Accepted for `artifact`. |
 
 **200**: Whether it had been disowned.
@@ -931,7 +931,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `artifact` | string | yes | The `key` off a row of GET /admin-api/tokens. This service's own handle and NOT the protocol's — a Kerberos ticket carries no identifier anybody can quote, so `identifier` cannot address every row and this can. |
+| `artifact` | string | yes | The `key` off a row of GET /admin-api/tokens. This service's own handle and NOT the protocol's — a Kerberos ticket carries no identifier anybody can quote, so `identifier` cannot address every row and this can. Must not be empty or blank; `key` is accepted in its place. |
 | `key` | string |  | Accepted for `artifact`. |
 
 **200**: What was marked, and a sentence saying the holder was not told.

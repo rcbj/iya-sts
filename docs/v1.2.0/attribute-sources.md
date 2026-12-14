@@ -95,6 +95,11 @@ host its network reaches, including internal ones. Set it (for example
 `*.hr.example.com`) for every realm whose administrators you don't trust with
 that. Only a service administrator can change it.
 
+The service-wide `security.outboundAllowedHosts` applies as well: a source's
+host is dialled only when that list admits it, and in product mode the list
+is `private,loopback` until you widen it. A refused source is recorded as
+`STS-ATTR-0016` ([Communication inventory](communications.md#limit-the-hosts-this-service-dials)).
+
 ## Drivers
 
 The PostgreSQL driver is always included. The MySQL / MariaDB driver
@@ -109,5 +114,5 @@ package (`STS-ATTR-0001`).
 
 ## Errors
 
-`STS-ATTR-0001` to `STS-ATTR-0014`; see [error codes](error-codes.md). An
+`STS-ATTR-0001` to `STS-ATTR-0016`; see [error codes](error-codes.md). An
 error code is recorded in the log and audit trail and never sent to a client.

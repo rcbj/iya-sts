@@ -989,7 +989,9 @@ signed-in person, from the realm's own **TLS Client Issuing CA**:
 * it carries `clientAuth`, `CN=<username>`, a `urn:sts:person:<username>`
   subjectAltName (`urn:sts:sa:<username>` for a
   [service account](service-accounts.md)) and, where the directory holds one, your email address;
-* you choose the key (RSA 2048 by default, RSA 3072, ECDSA P-256 or P-384);
+* you choose the key (RSA 2048 by default, RSA 3072, ECDSA P-256 or P-384;
+  RSA 3072 is the default, and RSA 2048 is not offered, where the realm's
+  `keys.peerRsaMinBits` is 3072, as in product);
   there is no file password;
 * the new certificate's row in the card's list then offers two downloads,
   **once**, scrolled into view: the private key as an unencrypted PKCS#8
@@ -1081,7 +1083,9 @@ only:
   application from the **Credentials** section of its `/admin/applications`
   page (drawn for a WS-Trust relying party, and for any application already
   holding one) — never the person on the user portal;
-* the key (RSA 2048 by default, RSA 3072, ECDSA P-256 or P-384), a label and a
+* the key (RSA 2048 by default, RSA 3072, ECDSA P-256 or P-384, or ML-DSA-44,
+  -65 or -87; RSA 3072 is the default, and RSA 2048 is not offered, under a
+  3072-bit RSA floor, as in product), a label and a
   **file password** typed twice are chosen there, and the page that comes back
   offers a `.p12`, an encrypted `-key.pem` and a `-chain.pem`, **once**.
   Nothing keeps the private key; lost, it is revoked and another issued.
@@ -1404,7 +1408,10 @@ While the master is in force, each `pki.paranoid<UseCase>` row, on by default,
 decides its own use case. **A row off, or every row while the master is not in
 force, restores exactly the behaviour that use case had before this mode existed,
 and nothing else changes.** There is no third state, and development mode with
-`auto` is that earlier behaviour, whole.
+`auto` is that earlier behaviour, whole. Which truststores a use case trusts
+does not depend on this mode: a use case consults the truststores it is
+assigned in every mode ([Truststores](truststores.md#in-every-mode)), and the
+mode decides only what is checked on the path.
 
 **No application can exempt a certificate, with one exception.** An application
 declared for WS-Trust may waive the `keyUsage` check, and only that check, on the
@@ -1704,7 +1711,7 @@ that realm SIGNS with for that algorithm, in place of the key it generated:
 
 | Use case | Slots | What the pinned key signs |
 |---|---|---|
-| `jose` | `RS256` (every RS\* and PS\*), `ES256:P-256`, `ES384:P-384`, `ES512:P-521`, `ES256K:secp256k1`, `EdDSA:Ed25519`, `EdDSA:Ed448`, `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`, `SLH-DSA-SHA2-128s`, `SLH-DSA-SHAKE-128s` | ID tokens, access tokens, logout tokens, SETs — every JWS the realm signs with that algorithm |
+| `jose` | `RS256` (every RS\* and PS\*), `ES256:P-256`, `ES384:P-384`, `ES512:P-521`, `ES256K:secp256k1`, `EdDSA:Ed25519`, `EdDSA:Ed448`, `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`, `SLH-DSA-SHA2-128s`, `SLH-DSA-SHAKE-128s`, `ML-DSA-87-ES384`, `ML-DSA-65-ES384` | ID tokens, access tokens, logout tokens, SETs — every JWS the realm signs with that algorithm |
 | `xml` | `RS256` | SAML 2.0 and 1.1, WS-Federation and WS-Trust signatures, and the signing certificate in their metadata — **and DECRYPTION**: the same key is the SAML 2.0 metadata's `use="encryption"` key, and it opens what partners encrypt to it (an `EncryptedID` in a LogoutRequest, an encrypted RFC 7522 assertion) |
 
 `tls` and `assertions` are not signer slots and behave as they always have.
@@ -1712,8 +1719,9 @@ that realm SIGNS with for that algorithm, in place of the key it generated:
 * **The key must be the slot's** (`STS-PKI-0207`): an RSA key of at least 2048
   bits for `RS256`, the slot's curve for ES\* and EdDSA, and the slot's own
   parameter set for ML-DSA and SLH-DSA (a PKCS#8 file carrying the seed). A
-  signer-group slot, a composite post-quantum algorithm, and an `xml` slot
-  other than `RS256` are refused (`STS-PKI-0208`).
+  hybrid slot takes the hybrid's own RFC 10073 PKCS#8 (the ML-DSA seed and the
+  P-384 key). A signer-group slot, any other composite algorithm, and an `xml`
+  slot other than `RS256` are refused (`STS-PKI-0208`).
 * **Your certificate, or ours.** Without one, the key is certified under the
   realm's Issuing CA for the use case and renewed with it. With one, it must
   hold the key and be valid now (`STS-PKI-0210`), and the optional chain —
@@ -1783,16 +1791,15 @@ remembers to rotate. It is shared across the request-worker pool over the same
 channel the signing keys use, so a hierarchy built on one worker is the one every
 other worker issues from.
 
-## The encoder is the debugger's own, vendored byte-identical
+## One encoder, which began as the debugger's
 
-`common/crypto_impl/x509.js` — the same module behind the
-[OAuth2/OIDC Debugger](https://idptools.com)'s *PKI / X.509* workflow page, and
-what `spiffe/spiffe_ca.ts` already issues X509-SVIDs with. So a certificate
-issued here and one issued there are built by **one** encoder, and a difference
-between them is a difference in the arguments rather than in two implementations
-that drifted. The three tiers are that module's own `root-ca`, `intermediate-ca`
-and `issuing-ca` **profiles** rather than a second table, so a change to what an
-Intermediate CA *is* reaches both.
+`common/crypto_impl/x509.js` began as a byte-identical copy of the module
+behind the [OAuth2/OIDC Debugger](https://idptools.com)'s *PKI / X.509*
+workflow page, and is this service's own now. It is also
+what `spiffe/spiffe_ca.ts` issues X509-SVIDs with, so every certificate this
+service issues is built by **one** encoder. The three tiers are that module's
+own `root-ca`, `intermediate-ca` and `issuing-ca` **profiles** rather than a
+second table.
 
 The key and signature algorithm lists offered on the page are read from the
 modules that generate and perform them, which is the rule
@@ -1807,16 +1814,17 @@ encoder cannot produce would be a third entry that is a 500.
 
 **Choose a post-quantum hierarchy knowingly.** What the Issuing CA signs is a
 client assertion somebody else's OAuth library has to verify, and an ML-DSA
-signature is one almost nothing can read yet; the default is `rsa-2048`, and a
+signature is one almost nothing can read yet; the default is `ec-p384`, and a
 [hybrid authority](#hybrid-authorities-a-second-post-quantum-key-and-signature-off-by-default)
 adds post-quantum protection without that cost. The build form lists every key
 algorithm, ML-KEM included, but an ML-KEM key cannot sign, so a hierarchy built
 with one is refused (`STS-PKI-0004`), and so is a process branch whose
 signatures would not fit the listener's handshake (see
 [hybrid authorities](#hybrid-authorities-a-second-post-quantum-key-and-signature-off-by-default)). A leaf issued with a
-pure ML-DSA or SLH-DSA key is published as an AKP JWK (RFC 9964). A composite
-ML-DSA key has no JWK, because its X.509 bytes are not a JOSE key, so issuing a
-signing key pair with one is refused (`STS-PKI-0269`) and nothing is recorded.
+pure ML-DSA or SLH-DSA key is published as an AKP JWK (RFC 9964). Issuing a
+signing key pair with a composite ML-DSA key is refused (`STS-PKI-0269`) and
+nothing is recorded; publishing one as an AKP JWK is tracked in
+[#2685](https://github.com/rcbj/iya-sts/issues/2685).
 The Certificate Workbench is where a certificate nothing can read is the point.
 
 **Leave the signature algorithm empty unless you mean it.** Empty means "the
@@ -1854,6 +1862,32 @@ RSA authority and is marked, and an RSA key certified by an ML-DSA authority
 would not be. The same answer is the `pqc` member of each row of
 `GET /admin-api/keys`, and of the application and person key-pair rows of
 `GET /admin-api/pki`.
+
+### A composite key in a CMS signature (RFC 10082)
+
+A **PQC+** key of ML-DSA-87-ES384 (`mldsa87-ecdsa-p384-sha512`) or
+ML-DSA-65-ES384 (`mldsa65-ecdsa-p384-sha512`) can sign a CMS SignedData
+under RFC 10082 ([#2636](https://github.com/rcbj/iya-sts/issues/2636)). The
+signature algorithm is the key's own OID (`1.3.6.1.5.5.7.6.49` or
+`1.3.6.1.5.5.7.6.46`) with no parameters, the digest algorithm is SHA-512 with
+none, and the signed attributes are the content type, the message digest and
+a CMSAlgorithmProtection (RFC 6211) naming both algorithms. Both halves must
+verify; a SignedData with another digest, parameters on either algorithm, or
+a CMSAlgorithmProtection naming anything else is refused. ML-DSA-65-ES256
+(`1.3.6.1.5.5.7.6.45`) is verified too, which is how the RFC's own example
+is checked.
+
+Two places use it, and both only while `keys.postQuantumSigning` is on:
+
+| Where | Signs | Verifies | Turned on by |
+|---|---|---|---|
+| Kerberos PKINIT | the KDC's reply | a client's AuthPack | `krb5.pkinitKdcKeyAlgorithm` set to a composite id (off by default) for signing; verifying needs nothing more |
+| Passkey attestation evidence | — | an RFC 3161 timestamp token from the configured TSA | `webauthn.attestationEvidenceTsaUrl` and its anchors |
+
+SCEP and EST do not use it: a SCEP reply is encrypted to the requester's
+RSA key and signed with this service's RSA key, and EST answers no signed
+CMS. A composite key is still refused for a certificate authority, so the
+certificates above a composite signer are classical.
 
 ## Looking inside a certificate
 
@@ -2129,7 +2163,7 @@ rebuild the hierarchy.
 |---|---|---|---|---|
 | `pki.autoBuild` | `PKI_AUTO_BUILD` | `true` | no (restart) | Build the hierarchy at startup and certify every key this service generates under it. **Restart-only**: a key can only be issued by an authority that exists when the key is made, and the keys are made at startup. Off leaves every generated key uncertified. |
 | `pki.keyAlgorithm` | `STS_PKI_KEY_ALGORITHM` | `ec-p384` | yes | The key algorithm a build uses when the form names none. EC P-384 (CNSA 1.0) since 1.2.0; it was RSA 2048 (3072 in product), because the leaf signs a client assertion somebody else's OAuth library has to verify, and every such library reads ES384 too. |
-| `pki.signatureAlgorithm` | `STS_PKI_SIGNATURE_ALGORITHM` | *(empty)* | yes | Empty means "the right one for the key algorithm" — see [above](#the-encoder-is-the-debuggers-own-vendored-byte-identical). `sha1-rsa` and `sha1-ecdsa` are development mode only: product uses the key's default instead and refuses setting either, or a build naming one (#181). |
+| `pki.signatureAlgorithm` | `STS_PKI_SIGNATURE_ALGORITHM` | *(empty)* | yes | Empty means "the right one for the key algorithm" — see [above](#one-encoder-which-began-as-the-debuggers). `sha1-rsa` and `sha1-ecdsa` are development mode only: product uses the key's default instead and refuses setting either, or a build naming one (#181). |
 | `pki.alternativeKeyAlgorithm` | `STS_PKI_ALTERNATIVE_KEY_ALGORITHM` | `none` | yes | The post-quantum key every authority built holds beside its classical one, and signs everything it issues with a second time (ITU-T X.509 clause 9.8) — see [Hybrid authorities](#hybrid-authorities-a-second-post-quantum-key-and-signature-off-by-default). One of `ml-dsa-87` (the recommended value when it is turned on), `ml-dsa-65`, `ml-dsa-44`, `slh-dsa-sha2-256s`, `slh-dsa-sha2-192s`, `slh-dsa-sha2-128s` or `none`. `none`, the default, builds classical-only authorities, because many relying parties refuse a hybrid certificate's size. **Warning:** SLH-DSA costs seconds per certificate issued. |
 | `pki.organisation` | `STS_PKI_ORGANISATION` | `iya-sts` | yes | The `O=` every tier and leaf carries, and what the tiers are named after when no common name is given. |
 | `pki.leafLifetimeDays` | `STS_PKI_LEAF_LIFETIME_DAYS` | `365` | yes | How long an issued signing certificate is good for, clamped to the Issuing CA's expiry. |
@@ -2189,7 +2223,7 @@ is checked — see
 | `pki.paranoid` | `STS_PKI_PARANOID` | `auto` | yes | [Paranoid PKI mode](#paranoid-pki-mode): `auto` is on in product and off in development; `on` and `off` force it. |
 | `pki.paranoid<UseCase>` | `STS_PKI_PARANOID_<USE_CASE>` | `true` | yes | One per [use case](pki-use-cases.md). Off, that use case behaves as it did before this mode existed. |
 | `pki.paranoidPolicySigner` | `STS_PKI_PARANOID_POLICY_SIGNER` | `true` | yes | The one row a site forces: while it is on, a policy export's signer chain gets the full checks in every mode, including development. Off, `pki.paranoid` decides, as for every other row. |
-| `pki.policyExportAlgorithm` | `STS_PKI_POLICY_EXPORT_ALGORITHM` | `ES384` | yes | The JWS algorithm a [policy export](policies.md#export-and-import) is signed with: RS256, PS256, ES256, ES384, ES512, EdDSA, ML-DSA-44, ML-DSA-65 or ML-DSA-87. |
+| `pki.policyExportAlgorithm` | `STS_PKI_POLICY_EXPORT_ALGORITHM` | `ES384` | yes | The JWS algorithm a [policy export](policies.md#export-and-import) is signed with: RS256, PS256, ES256, ES384, ES512, EdDSA, ML-DSA-44, ML-DSA-65, ML-DSA-87, or one of the seven JOSE composites (ML-DSA-44-ES256, ML-DSA-65-ES256, ML-DSA-65-ES384, ML-DSA-87-ES384, ML-DSA-44-Ed25519, ML-DSA-65-Ed25519 and ML-DSA-87-Ed448), certified under RFC 10073. |
 | `pki.signerTrustAnchorsFile` | `STS_PKI_SIGNER_TRUST_ANCHORS_FILE` | *(empty)* | restart | A PEM bundle read into the default realm's [signer truststore](signer-truststore.md) at start; fatal when named and unusable. |
 | `pki.pinnedCertificateWarningDays` | `STS_PKI_PINNED_CERTIFICATE_WARNING_DAYS` | `30` | yes | How far ahead of `notAfter` a pinned certificate is marked `expiring`. |
 
@@ -2275,9 +2309,9 @@ changed — `/admin/pki`, or `POST /admin-api/config/set`.
 * **The CA private keys follow the mode.** In memory in development, sealed in
   the persistence store in product, in the same place as the signing keys — see
   [above](#where-the-ca-private-keys-live).
-* **One encoder, the debugger's own, vendored byte-identical.** A certificate
-  issued here and one issued there are built by one implementation — see
-  [above](#the-encoder-is-the-debuggers-own-vendored-byte-identical).
+* **One encoder.** Every certificate this service issues is built by one
+  implementation, which began as the debugger's — see
+  [above](#one-encoder-which-began-as-the-debuggers).
 * **Keys are made on the server.** Generating keys and issuing certificates are
   things the process holding the CA keys should do, not a browser — see
   [above](#keys-are-made-on-the-server-not-in-your-browser).
@@ -2285,6 +2319,27 @@ changed — `/admin/pki`, or `POST /admin-api/config/set`.
   an application's certificate cap, and the per-entry enrollment cap each
   refuse the next request instead of discarding something somebody may still
   be using.
+
+
+## Post-quantum support
+
+**Yes.** The certificate authority can be built with ML-DSA (FIPS 204, RFC
+9881) or SLH-DSA (FIPS 205, RFC 9909) keys, or as a hybrid authority whose
+certificates carry a second, post-quantum signature (X.509 clause 9.8). It
+issues leaves for ML-DSA, SLH-DSA, ML-KEM and the eighteen composite ML-DSA
+key types of RFC 10073. A pure post-quantum authority signs its CRLs and OCSP
+responses post-quantum; a hybrid one signs them classically. The SSH user
+certificate authority signs ML-DSA-65 first (`ssh-mldsa-65`, this service's
+own wire name, which stock OpenSSH cannot verify). Policy exports sign with
+ML-DSA or any of the seven JOSE composites, and a pinned signer slot may hold
+one of them too. A leaf for one of those seven composite key types is
+published as an AKP JWK under its JOSE name, since its RFC 10073 octets are
+the JOSE composite's; a composite JOSE has no name for (RSA, brainpool,
+P-521) is issued with no JWK and refused `STS-PKI-0269` where one is asked
+for ([#2685](https://github.com/rcbj/iya-sts/issues/2685)). The defaults
+are classical (EC P-384).
+
+**Every algorithm, by name:** [X.509](supported-algorithms.md#x509-certificates), [CMS](supported-algorithms.md#cms), [JOSE](supported-algorithms.md#jose-jws) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 
 ## Related
 

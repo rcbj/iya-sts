@@ -108,10 +108,11 @@ import realms = require('../common/realms');
 // One signer and one verifier for the whole service since 2026-08-27.
 import stsCrypto = require('../common/crypto');
 import helpers = require('../common/helpers');
-// THE VENDORED BBS SUITE, REQUIRED AT FIRST USE (#348): it requires `jsonld`
-// at its top, and together they are resident memory in every request worker
-// that never issues or verifies a BBS credential. `common/lazy_module.ts`
-// argues it; `common/helpers.js` defers the same file by hand.
+// THE BBS SUITE, THIS SERVICE'S OWN SINCE #663, REQUIRED AT FIRST USE
+// (#348): it requires `jsonld` at its top, and together they are resident
+// memory in every request worker that never issues or verifies a BBS
+// credential. `common/lazy_module.ts` argues it; `common/helpers.js` defers
+// the same file by hand.
 type Bbs2023 = typeof import('../common/crypto_impl/bbs2023.js');
 const bbs2023: Bbs2023 = stsCrypto.bbs;
 import InstanceSlot = require('../common/instance_slot');
@@ -289,10 +290,22 @@ const REISSUE_PATH = '/portal/wallet';
 //     checked — which is what the setting's own description says.
 //
 // The algorithm list is the credential header's `alg` ALONE, and it must be an
-// asymmetric, non-post-quantum JOSE algorithm: a MAC here would verify a
-// signature with a public key used as a secret, and a post-quantum one would
-// block this thread (the Verifier's checks are synchronous). Naming the one
-// algorithm is what stops a key of one family being tried under another.
+// asymmetric JOSE algorithm: a MAC here would verify a signature with a
+// public key used as a secret. Naming the one algorithm is what stops a key
+// of one family being tried under another.
+//
+// THIS LIST IS THE CLASSICAL HALF, AND THAT IS NOT A GAP (#2685). Every
+// caller enters through `verifyIssuerSignatureAsync()`, which takes ML-DSA,
+// SLH-DSA and every composite itself (on libuv's thread pool, against an AKP
+// JWK) and hands only a classical algorithm to the synchronous
+// `verifyIssuerSignature()` below — whose candidates are node KeyObjects,
+// which no post-quantum key can be. So a post-quantum credential verifies on
+// every path there is, and a post-quantum `alg` that reached the synchronous
+// method directly would be refused by name rather than tried against keys
+// that cannot verify it. `tests/jose_pq_surfaces.js` holds the two lists to
+// that split. The status-list check below uses it for a classical trusted
+// issuer's list for the same reason, and a post-quantum issuer's `alg` for
+// its own.
 // ---------------------------------------------------------------------------
 const ISSUER_ALGS = stsCrypto.JWS_ASYMMETRIC_ALGS.filter(function (alg) {
   return stsCrypto.JWS_ALGS[alg].family !== 'pq';
@@ -845,7 +858,11 @@ class VcVerifier {
                 "alg.");
       throw new Error('the credential is signed with "' + alg + '", and this ' +
           'Verifier accepts ' +
-                      ISSUER_ALGS.join(', ') + '.');
+                      ISSUER_ALGS.join(', ') + (stsCrypto.JWS_ALGS[alg] &&
+                        stsCrypto.JWS_ALGS[alg].family === 'pq'
+                        ? ' here; a post-quantum algorithm is verified by ' +
+                          'verifyIssuerSignatureAsync()'
+                        : '') + '.');
     }
     const candidates = [];
     const family = stsCrypto.JWS_ALGS[alg].family;
@@ -1546,7 +1563,9 @@ class VcVerifier {
     const configured = truststores.configuredPems('vc-issuer-mdoc')
       .join('\n');
     const authority = require('./mdoc_authority');
-    const own = String(authority.currentPem() || '');
+    // Every IACA this realm minted: the P-256 one, and the ML-DSA-87 one
+    // its post-quantum document signers chain to (#2687).
+    const own = String(authority.currentPems() || '');
     let out = configured;
     if (own) {
       out = configured ? configured + '\n' + own : own;
@@ -2380,10 +2399,9 @@ class VcVerifier {
       if (alg === 'ECDH-ES') {
         const pair = stsCrypto.generateKeyPairSync('ec',
                                                    { namedCurve: 'P-256' });
-        publicJwk = Object.assign(pair.publicKey.export({ format: 'jwk' }),
+        publicJwk = Object.assign(stsCrypto.exportJwk(pair.publicKey),
                                   { use: 'enc', alg: 'ECDH-ES', kid: kid });
-        secret = String(pair.privateKey.export(
-          { type: 'pkcs8', format: 'pem' }));
+        secret = String(stsCrypto.exportPkcs8Pem(pair.privateKey));
         kind = 'pem';
       } else {
         const pair = stsCrypto.generateJweKemKeyPair(alg, kid);
@@ -5853,6 +5871,11 @@ export = {
    */
   instanceOrigin: (): string => slot.origin(),
   verifyPresentation: slot.forward('verifyPresentation'),
+  // The issuer algorithms, the synchronous verifier's classical half and
+  // every one the asynchronous verifier takes, for tests/jose_pq_surfaces.js
+  // (#2685).
+  ISSUER_ALGORITHMS: { classical: ISSUER_ALGS.slice(),
+                       all: ALL_ALGS.slice() },
   // For tests/revocation_status.js, which asks it about a revoked certificate.
   issuerCertificateRevocation: slot.forward('issuerCertificateRevocation'),
   buildVpRequest: slot.forward('buildVpRequest'),

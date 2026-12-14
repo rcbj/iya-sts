@@ -1089,11 +1089,12 @@ this service sends, and on nothing else: CAEP and SSF's own events keep
 
 ---
 
-## WHY THE SUBJECT GRAMMAR IS WRITTEN OUT HERE AND NOT VENDORED
+## WHY THE SUBJECT GRAMMAR IS WRITTEN OUT HERE
 
-`common/crypto_impl/` holds byte-identical copies of the parent project's files,
-and `kerberos/`'s eight codec modules are vendored for a reason this file's
-`ssf_subjects.js` deliberately does not follow: **one wire codec must not exist
+`common/crypto_impl/` and `kerberos/`'s eight codec modules began as copies of
+the parent project's files, so one wire codec would not exist twice. Both are
+this service's own since #1280 and are not re-synced. `ssf_subjects.js`
+deliberately does not follow that copy: **one wire codec must not exist
 twice.**
 
 A subject identifier is not a wire codec. It is JSON, and the defect that
@@ -2163,7 +2164,7 @@ different bugs for whoever is being tested.
 `ssf_events.js` has no signer of its own, which is what gives this family every
 algorithm the rest of the service has for no code at all: RS256, the PS and ES
 families, EdDSA, and the **post-quantum** ones — ML-DSA at three sizes, SLH-DSA
-at two, and the six composite ML-DSA + traditional algorithms.
+at two, and the seven composite ML-DSA + traditional algorithms.
 `ssf.signingAlgorithm` picks one.
 
 **A SET is the document in this service most worth signing that way.** It

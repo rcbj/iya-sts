@@ -28,6 +28,29 @@
 // empty trusts nobody, and a test that never asks for a certificate
 // must still find none.
 //
+// **A POST-QUANTUM DOCUMENT SIGNER PER ALGORITHM (#2687, rcbj 2026-12-12).**
+// Where `oid4vci.mdocSigningAlgorithm` names ML-DSA-44, -65 or -87 (RFC 9964)
+// or one of the five composites of draft-ietf-jose-pq-composite-sigs-07, the
+// MSO is signed by a document signer holding THAT key (slot
+// `mdoc-ds-<alg>`, kid `sts-mdoc-ds-<alg>`, both lower case), and its
+// certificate is issued by a SECOND Issuing Authority CA, ML-DSA-87 (slot
+// `mdoc-iaca-pq`). Not under the P-256 IACA: a chain is as strong as its
+// weakest signature, and a post-quantum MSO under an ECDSA certificate is
+// forged by forging the certificate. Not a composite IACA: a composite CA is
+// not something the PKI issues (`docs/v1.2.0/pki.md`), so a composite
+// document signer is a composite leaf under the ML-DSA-87 IACA, which is the
+// strongest of the three sets and certifies every other. The classical pair
+// is untouched and still what ES256 and ESP256 sign with, so a realm that
+// chose nothing issues exactly what it did.
+//
+// **CONCURRENCY.** Each document signer is minted under a cluster claim of
+// its own (`<realm>:<kid>:mdoc:<alg>`) and the post-quantum IACA under one
+// more (`<realm>:<kid>:mdoc-iaca-pq`), taken FIRST inside the document
+// signer's: two processes minting ML-DSA-44 and ML-DSA-65 signers at once
+// would otherwise each mint an IACA, and one signer would chain to the IACA
+// that lost the merge. The requests of one process share one mint per
+// algorithm (`inFlight`), and `keep()` replaces only the slots it made.
+//
 // A LIBRARY (rule 3). It registers nothing. Every hash, key and random
 // value is `common/crypto.js`'s (rule 3r), and both certificates are
 // issued through `common/pki.js`'s `issueOutsideHierarchy()` (3w).
@@ -41,12 +64,21 @@ import config = require('../common/config');
 import errorCodes = require('../common/error_codes');
 import InstanceSlot = require('../common/instance_slot');
 import stsCrypto = require('../common/crypto');
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 
 const GROUP = 'mdoc';
 const IACA_SLOT = 'mdoc-iaca';
 const DS_SLOT = 'mdoc-ds';
 const IACA_KID = 'sts-mdoc-iaca';
 const DS_KID = 'sts-mdoc-ds';
+const PQ_IACA_SLOT = 'mdoc-iaca-pq';
+const PQ_IACA_KID = 'sts-mdoc-iaca-pq';
+// The post-quantum IACA's key and signature, by the registry's id and the
+// PKI's spelling.
+const PQ_IACA_ALG = 'ML-DSA-87';
+const PQ_IACA_PKI = 'ml-dsa-87';
+// The classical document signer's algorithm names: what the P-256 key signs.
+const CLASSICAL_ALGS = ['', 'ES256', 'ESP256'];
 const MINT_SCOPE = 'keys.mdoc-authority-mint';
 const MINT_WAIT_MS = 15000;
 const MINT_POLL_MS = 100;
@@ -72,6 +104,9 @@ interface MdocPair {
   dsDer: Buffer;
   dsKey: any;
   dsKid: string;
+  // The document signer's key algorithm (#2687): `ES256` for the P-256
+  // pair, otherwise the registry's name of the post-quantum one.
+  alg: string;
 }
 
 /**
@@ -137,16 +172,87 @@ class MdocAuthority {
   }
 
   /**
+   * Every IACA certificate already minted, PEM, the classical one first and
+   * the post-quantum one after it where one has been (#2687). Does not mint.
+   *
+   * @param realmId - a named realm, or the ambient one when omitted
+   * @returns the PEMs, newline-joined, or `''`
+   */
+  currentPems(realmId?: string): string {
+    const { log } = this.deps;
+    log.debug("Entering MdocAuthority.currentPems().");
+    const out = [this.currentPem(realmId), this.currentPqPem(realmId)]
+      .filter(function (pem: string) {
+        return !!pem;
+      }).map(function (pem: string) {
+        return pem.replace(/\s*$/, '');
+      }).join('\n');
+    log.debug("Leaving MdocAuthority.currentPems().");
+    return out;
+  }
+
+  /**
+   * The post-quantum IACA certificate PEM when one has been minted, or
+   * `''` (#2687). Does not mint.
+   *
+   * @param realmId - a named realm, or the ambient one when omitted
+   * @returns the PEM, or `''`
+   */
+  currentPqPem(realmId?: string): string {
+    const { log } = this.deps;
+    log.debug("Entering MdocAuthority.currentPqPem().");
+    try {
+      const keys = this.keysFor(realmId);
+      const live = this.slotOf(keys, PQ_IACA_SLOT);
+      if (live && live.certPem) {
+        log.debug("Leaving MdocAuthority.currentPqPem(). Held.");
+        return String(live.certPem);
+      }
+      const held = this.heldCert(keys, realmId, PQ_IACA_SLOT);
+      log.debug("Leaving MdocAuthority.currentPqPem(). " +
+                (held ? "Shared." : "None."));
+      return held;
+    } catch (e) {
+      log.debug("Caught in MdocAuthority.currentPqPem(): " +
+                ((e && e.message) || e));
+      // As `currentPem()`: a realm with no key set has minted nothing.
+      log.debug("Leaving MdocAuthority.currentPqPem(). No key set.");
+      return '';
+    }
+  }
+
+  /**
+   * Says whether `alg` is one a post-quantum document signer is minted
+   * for: ML-DSA or a composite with an mdoc COSE identifier (#2687).
+   *
+   * @param alg - the registry's name
+   * @returns true for a post-quantum mdoc algorithm
+   */
+  static isPostQuantum(alg: string): boolean {
+    helpers.log.debug("Entering MdocAuthority.isPostQuantum(). " + alg);
+    const row = algorithmRegistry.byId(String(alg || ''));
+    const out = !!row && row.pqc !== null && row.cose !== undefined &&
+      algorithmRegistry.coseIds('cose.mdoc').indexOf(row.cose) >= 0;
+    helpers.log.debug("Leaving MdocAuthority.isPostQuantum(). " + out);
+    return out;
+  }
+
+  /**
    * The authority for `keys`, minted on the first call and kept after.
    *
    * @param keys - the realm's key set
    * @param issuerUri - the credential issuer URI the IACA names
+   * @param alg - the MSO's algorithm by the registry's name: `ES256`,
+   *   `ESP256` or none for the P-256 pair, otherwise a post-quantum one
+   *   (#2687)
    * @returns the IACA, the document signer and its key
    */
-  async ensure(keys: any, issuerUri: string): Promise<MdocPair> {
+  async ensure(keys: any, issuerUri: string,
+               alg?: string): Promise<MdocPair> {
     const { log } = this.deps;
-    log.debug("Entering MdocAuthority.ensure().");
-    const held = this.pairFrom(keys);
+    log.debug("Entering MdocAuthority.ensure(). " + (alg || 'ES256'));
+    const which = this.algOf(alg);
+    const held = this.pairFrom(keys, which);
     if (held) {
       log.debug("Leaving MdocAuthority.ensure(). Held.");
       return held;
@@ -163,13 +269,14 @@ class MdocAuthority {
     // requests of one process now share one promise, as
     // `credential_signer.js`'s `memberForAsync()` does.
     const flightKey = keys && keys.realm !== undefined
-      ? String(keys.realm) + ' ' + String(keys.kid || '') : '';
+      ? String(keys.realm) + ' ' + String(keys.kid || '') +
+        (which ? ' ' + which : '') : '';
     const flying = flightKey ? this.inFlight.get(flightKey) : undefined;
     if (flying) {
       log.debug("Leaving MdocAuthority.ensure(). One is in flight.");
       return flying;
     }
-    const running = this.claimAndMint(keys, issuer);
+    const running = this.claimAndMint(keys, issuer, which);
     if (flightKey) {
       this.inFlight.set(flightKey, running);
       const release = (): void => {
@@ -191,17 +298,66 @@ class MdocAuthority {
     return running;
   }
 
+  /**
+   * Says whether this realm already holds a document signer for `alg`
+   * (#2687). Does not mint: the mdoc status list answers for an algorithm
+   * only where an mdoc can have been signed in it.
+   *
+   * @param keys - the realm's key set
+   * @param alg - the registry's name; ES256 or none for the P-256 pair
+   * @returns true when the pair is held
+   */
+  holds(keys: any, alg?: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering MdocAuthority.holds(). " + (alg || 'ES256'));
+    let out = false;
+    try {
+      out = !!this.pairFrom(keys, this.algOf(alg));
+    } catch (e) {
+      log.debug("Caught in MdocAuthority.holds(): " +
+                ((e && e.message) || e));
+      // An algorithm no signer is made for is one none is held for.
+      out = false;
+    }
+    log.debug("Leaving MdocAuthority.holds(). " + out);
+    return out;
+  }
+
+  // '' for the P-256 pair, the registry's name of a post-quantum one, or a
+  // refusal for anything else: an algorithm no document signer is made for.
+  private algOf(alg?: string): string {
+    const { log } = this.deps;
+    log.debug("Entering MdocAuthority.algOf().");
+    const name = String(alg || '');
+    if (CLASSICAL_ALGS.indexOf(name) >= 0) {
+      log.debug("Leaving MdocAuthority.algOf(). P-256.");
+      return '';
+    }
+    if (!MdocAuthority.isPostQuantum(name)) {
+      log.debug("Leaving MdocAuthority.algOf(). Not an mdoc algorithm.");
+      throw this.fail('no mdoc document signer is made for ' + name +
+                      ': it is ES256, ESP256, ML-DSA or one of the five ' +
+                      'COSE composites.');
+    }
+    log.debug("Leaving MdocAuthority.algOf(). " + name);
+    return name;
+  }
+
   // The claim, then either the pair another process made or one made here.
-  private async claimAndMint(keys: any, issuer: string): Promise<MdocPair> {
+  private async claimAndMint(keys: any, issuer: string,
+                             alg: string): Promise<MdocPair> {
     const { log } = this.deps;
     log.debug("Entering MdocAuthority.claimAndMint().");
-    await this.claimMint(keys);
-    const raced = this.pairFrom(keys);
+    await this.claimMint(keys, alg ? ':mdoc:' + alg : ':mdoc', () => {
+      return !!this.pairFrom(keys, alg);
+    });
+    const raced = this.pairFrom(keys, alg);
     if (raced) {
       log.debug("Leaving MdocAuthority.claimAndMint(). Minted elsewhere.");
       return raced;
     }
-    const made = await this.mint(keys, issuer);
+    const made = alg ? await this.mintPostQuantum(keys, issuer, alg)
+                     : await this.mint(keys, issuer);
     log.debug("Leaving MdocAuthority.claimAndMint(). Minted.");
     return made;
   }
@@ -292,13 +448,15 @@ class MdocAuthority {
   // found the pair however long it waited. In the cluster, cells and
   // MariaDB modes each request that lost the claim waited the whole
   // MINT_WAIT_MS and then minted an authority of its own.
-  private pairFrom(keys: any): MdocPair | null {
+  private pairFrom(keys: any, alg?: string): MdocPair | null {
     const { log } = this.deps;
-    log.debug("Entering MdocAuthority.pairFrom().");
+    log.debug("Entering MdocAuthority.pairFrom(). " + (alg || 'ES256'));
     const realmId = keys && keys.realm !== undefined
       ? String(keys.realm) : '';
-    const own = this.pairOf(this.slotOf(keys, IACA_SLOT),
-                            this.slotOf(keys, DS_SLOT), realmId);
+    const iacaSlot = alg ? PQ_IACA_SLOT : IACA_SLOT;
+    const dsSlot = alg ? MdocAuthority.dsSlotOf(alg) : DS_SLOT;
+    const own = this.pairOf(this.slotOf(keys, iacaSlot),
+                            this.slotOf(keys, dsSlot), realmId);
     if (own) {
       log.debug("Leaving MdocAuthority.pairFrom(). On the key set.");
       return own;
@@ -314,7 +472,7 @@ class MdocAuthority {
         return one && one.slot === slot && one.certPem;
       })[0] || null;
     };
-    const held = this.pairOf(heldRow(IACA_SLOT), heldRow(DS_SLOT),
+    const held = this.pairOf(heldRow(iacaSlot), heldRow(dsSlot),
                              realmId);
     log.debug("Leaving MdocAuthority.pairFrom(). " +
               (held ? "Held for the realm." : "Incomplete."));
@@ -341,7 +499,20 @@ class MdocAuthority {
     log.debug("Leaving MdocAuthority.pairOf().");
     return { iacaPem: String(iacaPem), dsPem: String(dsPem),
              dsDer: this.derOf(String(dsPem)), dsKey: dsKey,
-             dsKid: String(kid) };
+             dsKid: String(kid), alg: String(ds.alg || 'ES256') };
+  }
+
+  // A post-quantum document signer's slot and kid, by algorithm.
+  private static dsSlotOf(alg: string): string {
+    helpers.log.debug("Entering MdocAuthority.dsSlotOf(). " + alg);
+    helpers.log.debug("Leaving MdocAuthority.dsSlotOf().");
+    return DS_SLOT + '-' + String(alg).toLowerCase();
+  }
+
+  private static dsKidOf(alg: string): string {
+    helpers.log.debug("Entering MdocAuthority.dsKidOf(). " + alg);
+    helpers.log.debug("Leaving MdocAuthority.dsKidOf().");
+    return DS_KID + '-' + String(alg).toLowerCase();
   }
 
   // One claim for the realm. A lost claim waits, then mints here, which
@@ -349,9 +520,10 @@ class MdocAuthority {
   // named `claim`: its body calls `claims.claim()`, and a method whose body
   // names itself beside a `setTimeout` is what tests/no_periodic_timers.js
   // reads as a timer chain. The wait below is one bounded operation.
-  private async claimMint(keys: any): Promise<void> {
+  private async claimMint(keys: any, suffix: string,
+                          arrived: () => boolean): Promise<void> {
     const { log, errorCodes } = this.deps;
-    log.debug("Entering MdocAuthority.claimMint().");
+    log.debug("Entering MdocAuthority.claimMint(). " + suffix);
     if (!keys || keys.realm === undefined) {
       log.debug("Leaving MdocAuthority.claimMint(). No realm.");
       return;
@@ -362,7 +534,7 @@ class MdocAuthority {
       claimed = await claims.claim({
         scope: MINT_SCOPE,
         value: String(keys.realm) + ':' + String(keys.kid || '') +
-               ':mdoc',
+               suffix,
         realm: String(keys.realm), ttlMs: 60000 });
     } catch (e) {
       log.debug("Caught in MdocAuthority.claimMint(): " +
@@ -377,7 +549,7 @@ class MdocAuthority {
     }
     const deadline = Date.now() + MINT_WAIT_MS;
     while (Date.now() < deadline) {
-      if (this.pairFrom(keys)) {
+      if (arrived()) {
         log.debug("Leaving MdocAuthority.claimMint(). Arrived.");
         return;
       }
@@ -388,7 +560,8 @@ class MdocAuthority {
     }
     log.warn(errorCodes.tag('STS-PKI-0288') + 'mdoc_authority: another ' +
              'process claimed the "' + keys.realm + '" realm\'s mdoc ' +
-             'authority and it did not arrive within ' + MINT_WAIT_MS +
+             'authority (' + suffix + ') and it did not arrive within ' +
+             MINT_WAIT_MS +
              'ms; it is made here.');
     log.debug("Leaving MdocAuthority.claimMint(). Timed out.");
   }
@@ -466,7 +639,194 @@ class MdocAuthority {
     return { iacaPem: ca.pem, dsPem: ds.pem,
              dsDer: Buffer.from(ds.der),
              dsKey: stsCrypto.privateKeyFrom(dsPair.privatePem),
-             dsKid: DS_KID };
+             dsKid: DS_KID, alg: 'ES256' };
+  }
+
+  // THE POST-QUANTUM IACA, ITS CERTIFICATE AND ITS PRIVATE KEY AS PEM: the
+  // one on the key set or held for the realm, else one minted here under a
+  // claim of its own (the header says why it is not the signer's claim).
+  private async pqIaca(keys: any, issuer: string): Promise<any> {
+    const { log } = this.deps;
+    log.debug("Entering MdocAuthority.pqIaca().");
+    const found = (): any => {
+      const realmId = keys && keys.realm !== undefined
+        ? String(keys.realm) : '';
+      let row = this.slotOf(keys, PQ_IACA_SLOT);
+      if (!row && realmId) {
+        const keystore = require('../common/keystore');
+        row = (keystore.credentialSignersHeldFor(realmId) || [])
+          .filter(function (one: any) {
+            return one && one.slot === PQ_IACA_SLOT && one.certPem;
+          })[0] || null;
+      }
+      const priv = row && row.certPem ? this.privateOf(row, realmId) : null;
+      return priv ? { pem: String(row.certPem), priv: Buffer.from(priv) }
+                  : null;
+    };
+    let held = found();
+    if (!held) {
+      await this.claimMint(keys, ':' + PQ_IACA_SLOT, function () {
+        return !!found();
+      });
+      held = found();
+    }
+    if (held) {
+      log.debug("Leaving MdocAuthority.pqIaca(). Held.");
+      return { pem: held.pem,
+               privatePem: this.privatePemOf(PQ_IACA_PKI, held.priv) };
+    }
+    const made = await this.mintPqIaca(keys, issuer);
+    log.debug("Leaving MdocAuthority.pqIaca(). Minted.");
+    return made;
+  }
+
+  // A post-quantum key's raw bytes, as the PKCS#8 PEM the PKI signs with.
+  private privatePemOf(pki: string, priv: Buffer): string {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering MdocAuthority.privatePemOf(). " + pki);
+    const desc = stsCrypto.keyMaterialKeyAlg(pki);
+    const pem = stsCrypto.pqcX509PrivatePem(desc.pqc, new Uint8Array(priv));
+    log.debug("Leaving MdocAuthority.privatePemOf().");
+    return pem;
+  }
+
+  // A post-quantum PKCS#8 PEM read into the raw bytes `pq_jose.js` signs
+  // with, and its public half, RFC 10073's serialization for a composite,
+  // which is also its AKP `pub` (draft-ietf-jose-pq-composite-sigs-07).
+  private pqKeyOf(pair: any): { priv: Buffer; pub: Buffer } {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering MdocAuthority.pqKeyOf().");
+    const priv = stsCrypto.pqcX509DecodePkcs8(this.derOf(pair.privatePem));
+    const pub = stsCrypto.pqcX509DecodeSpki(this.derOf(pair.publicPem));
+    if (!priv || !priv.priv || !pub || !pub.pub) {
+      log.debug("Leaving MdocAuthority.pqKeyOf(). Unreadable.");
+      // error-code: none — a programming error; the caller's fail() marks
+      // STS-PKI-0288 on the mint
+      throw new Error('the post-quantum key pair just made could not be ' +
+                      'read back.');
+    }
+    log.debug("Leaving MdocAuthority.pqKeyOf().");
+    return { priv: Buffer.from(priv.priv), pub: Buffer.from(pub.pub) };
+  }
+
+  // The ML-DSA-87 IACA, self-signed, with the classical IACA's extensions.
+  private async mintPqIaca(keys: any, issuer: string): Promise<any> {
+    const { log, config, stsCrypto } = this.deps;
+    log.debug("Entering MdocAuthority.mintPqIaca().");
+    const country = this.country();
+    const authority = String(config.value(
+      'oid4vci.mdocIssuingAuthority') || 'Iya STS');
+    const pki = require('../common/pki');
+    const now = Date.now();
+    let caPair: any;
+    let ca: any;
+    try {
+      caPair = await stsCrypto.generateCertificateKeyPair(PQ_IACA_PKI);
+      ca = await pki.issueOutsideHierarchy({
+        subject: [{ name: 'C', value: country },
+                  { name: 'CN', value: authority + ' IACA (ML-DSA-87)' }],
+        subjectPublicKey: caPair.publicPem,
+        issuerPrivateKey: caPair.privatePem,
+        signatureAlg: PQ_IACA_PKI,
+        serial: stsCrypto.randomBytes(8).toString('hex'),
+        notBefore: new Date(now - HOUR_MS).toISOString(),
+        notAfter: new Date(now + 10 * YEAR_MS).toISOString(),
+        extensions: {
+          basicConstraints: { present: true, critical: true, ca: true,
+                              pathLen: 0 },
+          keyUsage: { present: true, critical: true,
+                      usages: ['keyCertSign', 'cRLSign'] },
+          subjectKeyIdentifier: { present: true },
+          issuerAltName: { present: true,
+                           names: [{ kind: 'uri', value: issuer }] },
+          cRLDistributionPoints: { present: true,
+                                   urls: [issuer + '/oid4vci/mdoc-crl'] }
+        }
+      });
+    } catch (e) {
+      log.debug("Caught in MdocAuthority.mintPqIaca(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving MdocAuthority.mintPqIaca(). Not minted.");
+      throw this.fail('the post-quantum mdoc IACA could not be minted: ' +
+                      ((e && e.message) || e));
+    }
+    const key = this.pqKeyOf(caPair);
+    this.keep(keys, [this.pqRow(PQ_IACA_SLOT, '', PQ_IACA_KID,
+                                PQ_IACA_ALG, key, ca.pem)]);
+    log.debug("Leaving MdocAuthority.mintPqIaca().");
+    return { pem: ca.pem, privatePem: caPair.privatePem };
+  }
+
+  // A post-quantum document signer for `alg` under the post-quantum IACA.
+  private async mintPostQuantum(keys: any, issuer: string,
+                                alg: string): Promise<MdocPair> {
+    const { log, config, stsCrypto } = this.deps;
+    log.debug("Entering MdocAuthority.mintPostQuantum(). " + alg);
+    const iaca = await this.pqIaca(keys, issuer);
+    const country = this.country();
+    const authority = String(config.value(
+      'oid4vci.mdocIssuingAuthority') || 'Iya STS');
+    const pki = require('../common/pki');
+    const spelling = String(algorithmRegistry.byId(alg).x509 || '');
+    const now = Date.now();
+    let dsPair: any;
+    let ds: any;
+    try {
+      dsPair = await stsCrypto.generateCertificateKeyPair(spelling);
+      ds = await pki.issueOutsideHierarchy({
+        subject: [{ name: 'C', value: country },
+                  { name: 'CN', value: authority + ' document signer (' +
+                    alg + ')' }],
+        subjectPublicKey: dsPair.publicPem,
+        issuer: { certificatePem: iaca.pem,
+                  privateKeyPem: iaca.privatePem,
+                  keyAlg: PQ_IACA_PKI },
+        signatureAlg: PQ_IACA_PKI,
+        serial: stsCrypto.randomBytes(8).toString('hex'),
+        notBefore: new Date(now - HOUR_MS).toISOString(),
+        notAfter: new Date(now + 2 * YEAR_MS).toISOString(),
+        extensions: {
+          keyUsage: { present: true, critical: true,
+                      usages: ['digitalSignature'] },
+          extKeyUsage: { present: true, critical: true,
+                         usages: [DS_EKU] },
+          subjectKeyIdentifier: { present: true },
+          authorityKeyIdentifier: { present: true }
+        }
+      });
+    } catch (e) {
+      log.debug("Caught in MdocAuthority.mintPostQuantum(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving MdocAuthority.mintPostQuantum(). Not minted.");
+      throw this.fail('the ' + alg + ' mdoc document signer could not be ' +
+                      'minted: ' + ((e && e.message) || e));
+    }
+    const key = this.pqKeyOf(dsPair);
+    const kid = MdocAuthority.dsKidOf(alg);
+    this.keep(keys, [this.pqRow(MdocAuthority.dsSlotOf(alg), PQ_IACA_SLOT,
+                                kid, alg, key, ds.pem)]);
+    log.debug("Leaving MdocAuthority.mintPostQuantum(). " + kid);
+    return { iacaPem: iaca.pem, dsPem: ds.pem, dsDer: Buffer.from(ds.der),
+             dsKey: key.priv, dsKid: kid, alg: alg };
+  }
+
+  // A post-quantum key-set row: kind `pq`, the raw private bytes the
+  // keystore seals as it does every ML-DSA signer's, an AKP public JWK
+  // (RFC 9964) naming the algorithm.
+  private pqRow(slot: string, paired: string, kid: string, alg: string,
+                key: { priv: Buffer; pub: Buffer }, certPem: string): any {
+    const { log } = this.deps;
+    log.debug("Entering MdocAuthority.pqRow(). " + slot);
+    log.debug("Leaving MdocAuthority.pqRow().");
+    return {
+      group: GROUP, slot: slot, alg: alg, kind: 'pq',
+      pairedSlot: paired || null,
+      publicJwk: { kty: 'AKP', alg: alg,
+                   pub: key.pub.toString('base64url'), kid: kid,
+                   use: 'sig' },
+      privateKey: key.priv,
+      certPem: certPem
+    };
   }
 
   private country(): string {
@@ -505,9 +865,14 @@ class MdocAuthority {
   private keep(keys: any, made: any[]): void {
     const { log } = this.deps;
     log.debug("Entering MdocAuthority.keep().");
+    // ONLY THE SLOTS MADE HERE ARE REPLACED (#2687): a post-quantum signer
+    // minted beside the classical pair, or another algorithm's, stays.
+    const slots = made.map(function (one: any) {
+      return one.slot;
+    });
     const kept = ((keys && keys.credentialSigners) || [])
       .filter(function (one: any) {
-        return one && one.slot !== IACA_SLOT && one.slot !== DS_SLOT;
+        return one && slots.indexOf(one.slot) < 0;
       });
     keys.credentialSigners = kept.concat(made);
     if (keys && keys.realm !== undefined) {
@@ -560,5 +925,9 @@ export = {
    */
   instanceOrigin: (): string => slot.origin(),
   ensure: slot.forward('ensure'),
-  currentPem: slot.forward('currentPem')
+  currentPem: slot.forward('currentPem'),
+  currentPems: slot.forward('currentPems'),
+  currentPqPem: slot.forward('currentPqPem'),
+  holds: slot.forward('holds'),
+  isPostQuantum: MdocAuthority.isPostQuantum
 };

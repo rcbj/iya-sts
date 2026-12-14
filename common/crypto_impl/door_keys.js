@@ -350,6 +350,22 @@ function akpPublicJwk(alg, pub, kid) {
   return out;
 }
 
+/**
+ * A post-quantum JOSE key derived from secret bytes: `pq_jose.js`'s
+ * `generateFromSeed()`. A VC-API composite key is the case
+ * (`common/helpers.js`).
+ *
+ * @param alg - a composite or an ML-DSA set
+ * @param material - the derived bytes
+ * @returns `pq_jose.js`'s `{ pub, priv }`
+ */
+function generatePqJoseKeyFromSeed(alg, material) {
+  log.debug("Entering generatePqJoseKeyFromSeed(). " + alg);
+  const out = pqJose.generateFromSeed(alg, material);
+  log.debug("Leaving generatePqJoseKeyFromSeed().");
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // KERBEROS'S TABLES (`kerberos/krb5_crypto.js`), for the pages that name
 // encryption types. See the header: P2's engine, read here for its tables.
@@ -509,6 +525,7 @@ module.exports = {
   isPqJoseAlg: isPqJoseAlg,
   generatePqJoseKey: generatePqJoseKey,
   generatePqJoseKeyAsync: generatePqJoseKeyAsync,
+  generatePqJoseKeyFromSeed: generatePqJoseKeyFromSeed,
   akpPublicJwk: akpPublicJwk,
   kerberosEtypeName: kerberosEtypeName,
   kerberosEtypeSupported: kerberosEtypeSupported,

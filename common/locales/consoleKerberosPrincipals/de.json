@@ -89,5 +89,7 @@
   "database": "Jeder Prinzipal, den dieses KDC hält, nur über seine öffentlichen Felder: das Salt und die Enctypes, die ein Client aus den eigenen Antworten des KDC erfährt, die kvno und die Flags. Die Entwicklungs-Fixtures und die bei der ersten Sichtung angelegten Namen sind hier; kein Schlüssel und kein Passwort.",
   "nounDatabase": "Prinzipale",
   "thSalt": "Salt",
-  "thFlags": "Flags"
+  "thFlags": "Flags",
+  "onApplication": "an der Anwendung {application}",
+  "create3": "Eine Anwendung, die den SPN in <code>krb5ServicePrincipalName</code> führt, IST dieser Dienst: Der Schlüssel kommt an ihren Eintrag, und kein eigener Eintrag für den SPN wird angelegt. Zwei Einträge, die einen SPN beanspruchen, werden abgelehnt."
 }

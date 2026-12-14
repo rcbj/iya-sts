@@ -612,9 +612,15 @@ function lastTargetError(target) {
 function withStatus(decision, error) {
   log.debug("Entering withStatus().");
   log.debug("Leaving withStatus().");
+  // An error that is not an IndeterminateError (a bug in a function, a
+  // throw from a library) carries no `xacmlStatus`: it is a processing
+  // error, as `evaluate()` says of one that escapes the tree, and a Status
+  // with no code is one XACML 3.0 section 5.57 does not allow (#2671: the
+  // console's model of the Status is closed).
   return { decision: decision,
-           status: error ? { code: error.xacmlStatus,
-                             message: error.message,
+           status: error ? { code: error.xacmlStatus ||
+                                   model.STATUS.PROCESSING_ERROR,
+                             message: String(error.message || ''),
                              detail: error.xacmlDetail } : null };
 }
 
@@ -1149,7 +1155,9 @@ function evaluateOnlyOneApplicable(children, context, repository,
     } catch (error) {
       log.debug('Leaving evaluateOnlyOneApplicable(). A target threw.');
       return { decision: DECISION.INDETERMINATE_DP, results: [],
-               status: { code: error.xacmlStatus, message: error.message } };
+               status: { code: error.xacmlStatus ||
+                               model.STATUS.PROCESSING_ERROR,
+                         message: String(error.message || '') } };
     }
     if (applicable === MATCH.INDETERMINATE) {
       log.debug('Leaving evaluateOnlyOneApplicable(). A target was ' +

@@ -397,6 +397,15 @@ there, and could not be changed in the console.
 All are per realm. The error codes are under `STS-OPENPGP` on
 [Error codes](error-codes.md).
 
+
+## Post-quantum support
+
+**Yes.** SLH-DSA, the composites ML-DSA-65 + Ed25519 and ML-DSA-87 + Ed448,
+and the KEM ML-KEM-768 + X25519 (RFC 9980), all allowed and post-quantum
+first by default (`openpgp.algorithms`, `openpgp.pqcOnly`).
+
+**Every algorithm, by name:** [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Not offered
 
 - Signing in with an OpenPGP key: there is no standard for it. Use a passkey

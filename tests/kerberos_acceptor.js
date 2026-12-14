@@ -53,7 +53,7 @@ const principals = require('../kerberos/krb5_principals.js');
 const kdc = require('../kerberos/krb5_kdc.js');
 const krb5Service = require('../kerberos/krb5_service.js');
 const exchange = require('../kerberos/spnego_exchange.js');
-const prim = require('../kerberos/krb5_primitives.js');
+const kbytes = require('../kerberos/krb5_bytes.js');
 const asn1 = require('../kerberos/krb5_asn1.js');
 const kcrypto = require('../kerberos/krb5_crypto.js');
 const gss = require('../kerberos/krb5_gss.js');
@@ -168,7 +168,8 @@ async function acceptorSection(t, tgt, ticket) {
     crealm: ticket.realm, cname: ticket.client,
     cksum: { type: profile.checksumType,
              checksum: await profile.checksum(ticket.sessionKey,
-               kcrypto.KEY_USAGE.AP_REQ_AUTH_CKSUM, prim.utf8('not 0x8003')) },
+               kcrypto.KEY_USAGE.AP_REQ_AUTH_CKSUM,
+               kbytes.utf8('not 0x8003')) },
     cusec: 1, ctime: new Date(Math.floor(Date.now() / 1000) * 1000),
     seqNumber: 7 });
   const checksum = await presented(gss.encodeInitialContextToken(
@@ -235,7 +236,7 @@ async function initFor(ticket, mechs, mic) {
       mechListDer: mic === 'tagged' ? asn1.encContext(0, der) : der,
       sequenceNumber: 0 });
     if (mic === 'tampered') {
-      mechListMic = prim.toBytes(mechListMic).slice();
+      mechListMic = kbytes.toBytes(mechListMic).slice();
       mechListMic[mechListMic.length - 1] ^= 0x01;
     }
   }

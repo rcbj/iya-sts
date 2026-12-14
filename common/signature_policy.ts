@@ -25,7 +25,8 @@
 // WHAT THE FAMILY SWITCHES COVER, AND WHAT THEY DO NOT.
 //
 // `keys.postQuantumSigning` governs JOSE and the HTTP signatures that use a
-// JWS name, in both directions. `keys.eddsaSigning` governs JOSE signing only:
+// JWS name, in both directions, and the signing of a hybrid COSE_Sign1
+// (#2635), which is also made only where `cose.algorithms` names it. `keys.eddsaSigning` governs JOSE signing only:
 // it was never about what this realm accepts (#1292). **Neither touches COSE
 // passkeys, XML signatures, TLS or certificate algorithms**, as their rows say:
 // a realm with post-quantum signing off and a post-quantum CA must still be
@@ -80,9 +81,13 @@ interface Cause {
   message: string;
 }
 
-// What a signature is for, where that changes the answer.
+// What a signature is for, where that changes the answer. `chosenBy`
+// (#2686) names the setting an administrator chose the algorithm in, where
+// that is not the surface's own list: a status-list CWT is signed in
+// `oid4vci.credentialSigningAlgorithm`, the credentials' algorithm.
 interface SignContext {
   idToken?: boolean;
+  chosenBy?: string;
 }
 
 // The setting holding each surface's list, and its code when it refuses.
@@ -255,6 +260,27 @@ class SignaturePolicy {
   }
 
   /**
+   * Says whether the surface's configured sign list NAMES an algorithm
+   * (#2686): what an offer of a post-quantum algorithm waits for. An empty
+   * list names nothing, whatever it signs with.
+   *
+   * @param surface - the surface
+   * @param alg - the surface's name for it, or its row id
+   * @returns true where the list names it
+   */
+  static signListNames(surface: Surface, alg: string): boolean {
+    log.debug("Entering SignaturePolicy.signListNames(). " + surface + " " +
+              alg);
+    const lists = LISTS[surface];
+    const row = SignaturePolicy.rowOf(surface, String(alg));
+    const list = lists && lists.sign
+      ? SignaturePolicy.parsed(config.value(lists.sign)) : [];
+    const out = !!list && list.indexOf(row ? row.id : String(alg)) >= 0;
+    log.debug("Leaving SignaturePolicy.signListNames(). " + out);
+    return out;
+  }
+
+  /**
    * Why the ambient realm may not sign with an algorithm.
    *
    * @param surface - the surface
@@ -283,6 +309,35 @@ class SignaturePolicy {
       return { code: lists.signCode,
                message: 'this realm does not sign with ' + name + ': ' +
                  lists.sign + ' does not list it.' };
+    }
+    // A HYBRID COSE SIGNATURE IS AN ADMINISTRATOR'S CHOICE (#2635). Its COSE
+    // identifier is draft-ietf-jose-pq-composite-sigs-07's provisional one
+    // (`algorithm_registry.js`, PROVISIONAL_COSE), which IANA may yet give
+    // another number, so an empty `cose.algorithms` — "what each use case
+    // does today" — never signs with one: only a list that NAMES it does.
+    // And `keys.postQuantumSigning` off refuses it whatever the list says, as
+    // JOSE refuses every post-quantum row below. The same code as an
+    // unlisted algorithm for the first: the list is what would admit it.
+    if (surface === 'cose' && row && row.pqc === 'composite') {
+      if (!SignaturePolicy.postQuantumOn()) {
+        return { code: 'STS-KEYS-0282',
+                 message: 'this realm does not sign with ' + name +
+                   ': keys.postQuantumSigning is off.' };
+      }
+      // OR WHERE ANOTHER SETTING AN ADMINISTRATOR SET CHOSE IT (#2686): a
+      // status-list CWT is signed with the key and algorithm of the
+      // credentials it describes (draft-ietf-oauth-status-list section
+      // 11.3), so a realm whose `oid4vci.credentialSigningAlgorithm` is a
+      // composite has chosen it there, and asking for it again here would
+      // leave the CWT unsigned under an empty list that means "what each
+      // use case does today". A list that NAMES other algorithms still
+      // refuses it, above.
+      if (!ids && !(context && context.chosenBy)) {
+        return { code: lists.signCode,
+                 message: 'this realm does not sign with ' + name + ': its ' +
+                   'COSE identifier is provisional, so it is signed with ' +
+                   'only where ' + lists.sign + ' lists it.' };
+      }
     }
     // The same code as an unlisted algorithm: the list is what would admit it.
     if (surface === 'jose' && SignaturePolicy.unapprovedCurve(name)) {

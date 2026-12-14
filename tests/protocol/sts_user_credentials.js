@@ -21,7 +21,7 @@
 //     ENDPOINT ACCEPTS — about that person, and about nobody else. Until this
 //     date a person could not hold one at all; the refusal is retired.
 //   * THE PERSON'S RFC 7523 KEY PAIR DOES NOT SIGN FOR RFC 7522, which is the
-//     crossing `tests/vendored/sts_saml2_bearer_grant.js` already asserts for
+//     crossing `tests/protocol/sts_saml2_bearer_grant.js` already asserts for
 //     an application.
 //   * AN EXTERNAL CERTIFICATE WITH ITS FULL CHAIN REPLACES A PERSON'S KEY PAIR:
 //     the key the service issued before is refused afterwards and the key the
@@ -56,7 +56,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }

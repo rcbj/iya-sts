@@ -19,8 +19,9 @@
 // FETCHES NOTHING.** It answers from the contexts below, which ship with
 // the service, and refuses every other URL — so a document that names a
 // context this service does not hold is not verified (and not signed), it
-// is refused with the URL named. `vendored/bbs2023.js` made the same choice
-// for bbs-2023 and this is the same rule for the other suites.
+// is refused with the URL named. `common/crypto_impl/bbs2023.js`, this
+// service's own since #663, made the same choice for bbs-2023 and this is
+// the same rule for the other suites.
 //
 // THE CONTEXTS, each fetched from its canonical URL on 2026-09-26 and kept
 // byte for byte (sha256 of the file here):

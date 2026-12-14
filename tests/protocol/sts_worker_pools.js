@@ -27,7 +27,7 @@
 //      with the API on each pool's state and maximum;
 //   4. A REALM'S OWN TOKEN is refused it (403): the pools are the process's.
 //
-// `local: true` (tests/vendored/MANIFEST.js): it drives this repository's own
+// `local: true` (tests/protocol/MANIFEST.js): it drives this repository's own
 // `/admin` and `/admin-api`, which is tests/CLAUDE.md's first question.
 // ===========================================================================
 

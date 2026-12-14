@@ -42,7 +42,7 @@
 // FATAL line while it ran. Shibboleth's log is the error-and-warning source
 // the ticket names; the lines each scenario gained are in this job's output.
 //
-// `local: true`, `samlPeer: 'shibboleth'` (tests/vendored/MANIFEST.js): the
+// `local: true`, `samlPeer: 'shibboleth'` (tests/protocol/MANIFEST.js): the
 // runner skips it, saying why, where the launcher brought up no peer.
 // ===========================================================================
 

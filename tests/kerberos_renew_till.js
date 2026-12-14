@@ -50,7 +50,7 @@ const principals = require('../kerberos/krb5_principals.js');
 const kdc = require('../kerberos/krb5_kdc.js');
 const msgs = require('../kerberos/krb5_messages.js');
 const kcrypto = require('../kerberos/krb5_crypto.js');
-const prim = require('../kerberos/krb5_primitives.js');
+const kbytes = require('../kerberos/krb5_bytes.js');
 
 const log = require('bunyan').createLogger({ name: 'kerberos_renew_till',
   level: process.env.LOG_LEVEL || 'info' });
@@ -126,7 +126,7 @@ async function clientKey(name) {
       profile: profile,
       key: await profile.stringToKey(
         String(config.value('krb5.userPassword')),
-        prim.utf8(principals.REALM + name), null)
+        kbytes.utf8(principals.REALM + name), null)
     };
   }
   log.debug("Leaving clientKey().");

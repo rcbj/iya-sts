@@ -272,8 +272,8 @@
     "text": "Ang claim set sa loob ng JWS. Inilalapat ang `oauth2.clockSkewS` saanman binabasa pabalik ng serbisyong ito ang isang token na pinirmahan nito, sa IISANG lugar mula 2026-08-27 — apat sa sampung call site na dating gumagawa nito ang tahimik na tumigil."
   },
   "crypto.standards.thumbprint.coverage": {
-    "en": "43bf5a528e56416c",
-    "text": "full para sa RSA, EC, OKP at oct, na siyang bawat key type na dine-define-an ng RFC ng mga member. WALANG THUMBPRINT PARA SA `AKP`, ang post-quantum key type, at iyon ang dahilan kung bakit hindi kasama sa DPoP ang mga PQ algorithm."
+    "en": "2aeec8b127bca5d7",
+    "text": "full para sa RSA, EC, OKP at oct, na siyang bawat key type na dine-define-an ng RFC ng mga member, at para sa `AKP`, ang post-quantum key type, na ang mga member ay dine-define ng RFC 9964 (`alg`, `kty`, `pub`). Sa pamamagitan nito ibinibigkis ng DPoP ang bawat post-quantum algorithm."
   },
   "crypto.standards.thumbprint.what": {
     "en": "3738772040c6c429",
@@ -1056,8 +1056,8 @@
     "text": "Anumang pinangangalanan ng `DigestMethod` ng partner, mula sa vendored na table sa ibaba."
   },
   "crypto.families.federation.keys": {
-    "en": "8f9899d181079f3d",
-    "text": "Isang encryption key pair bawat SAML 2.0, WS-Federation o OpenID Connect relationship, ginagawa kapag ginawa ang relationship: RSA 3072 o EC P-256 sa ilalim ng Intermediate ng realm, o para sa OpenID Connect, X-Wing o ML-KEM-768, na walang dalang certificate. Naka-seal ang private half nito sa ilalim ng key-encryption key saanman pine-persist ang mga key; pinapanatili ng rotation ang key na pinalitan nito sa loob ng `federation.encryptionKeyGraceS`, at ang kasalukuyang key lang ang inilalathala. Ang pinipirmahan nito, pinipirmahan nito gamit ang signing key ng realm."
+    "en": "0bc95804de1d04eb",
+    "text": "Isang encryption key pair bawat SAML 2.0, WS-Federation o OpenID Connect relationship, ginagawa kapag ginawa ang relationship: RSA 3072 o EC P-256/P-384 sa ilalim ng Intermediate ng realm, o para sa OpenID Connect, X-Wing o ML-KEM-768, na walang dalang certificate. Naka-seal ang private half nito sa ilalim ng key-encryption key saanman pine-persist ang mga key; pinapanatili ng rotation ang key na pinalitan nito sa loob ng `federation.encryptionKeyGraceS`, at ang kasalukuyang key lang ang inilalathala. Ang pinipirmahan nito, pinipirmahan nito gamit ang signing key ng realm."
   },
   "crypto.families.federation.whatItDoesNot": {
     "en": "76366a6354696014",
@@ -1336,8 +1336,8 @@
     "text": "HOBA"
   },
   "crypto.families.shared-signals.signs": {
-    "en": "ad10748a9c91a0d6",
-    "text": "BAWAT SECURITY EVENT TOKEN, at ito ang dokumento sa serbisyong ito na pinakasulit pag-isipan pagdating sa algorithm. Itinatala ng isang SET na may NANGYARI at ipinagbabawal ng RFC 8417 section 4.1.4 na mag-expire ito, kaya binabasa ito nang matagal pagkatapos itong isulat — na siyang kaso na talagang tinutukoy ng argumentong harvest-now-decrypt-later. Dumadaan ang signature sa PAREHONG signer na dinadaanan ng bawat iba pang JWT dito, kaya naaabot ng `ssf.signingAlgorithm` ang buong table: RS256 bilang default, ang mga PS at ES family, EdDSA, at ang mga post-quantum — ML-DSA sa tatlong laki, SLH-DSA sa dalawa, at ang anim na composite na ML-DSA + traditional na algorithm. Ang isang SLH-DSA signature ay inaabot nang hanggang isang segundo at tumatakbo sa thread pool ng libuv, kaya patuloy na sumasagot ang serbisyong ito at naghihintay ang receiver."
+    "en": "8a2879343ab681f9",
+    "text": "BAWAT SECURITY EVENT TOKEN, at ito ang dokumento sa serbisyong ito na pinakasulit pag-isipan pagdating sa algorithm. Itinatala ng isang SET na may NANGYARI at ipinagbabawal ng RFC 8417 section 4.1.4 na mag-expire ito, kaya binabasa ito nang matagal pagkatapos itong isulat — na siyang kaso na talagang tinutukoy ng argumentong harvest-now-decrypt-later. Dumadaan ang signature sa PAREHONG signer na dinadaanan ng bawat iba pang JWT dito, kaya naaabot ng `ssf.signingAlgorithm` ang buong table: RS256 bilang default, ang mga PS at ES family, EdDSA, at ang mga post-quantum — ML-DSA sa tatlong laki, SLH-DSA sa dalawa, at ang pitong composite na ML-DSA + traditional na algorithm. Ang isang SLH-DSA signature ay inaabot nang hanggang isang segundo at tumatakbo sa thread pool ng libuv, kaya patuloy na sumasagot ang serbisyong ito at naghihintay ang receiver."
   },
   "crypto.families.shared-signals.verifies": {
     "en": "eb64e2686979148b",

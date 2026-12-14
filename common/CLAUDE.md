@@ -36,12 +36,12 @@ more than one family needs it, not because it felt general.
 | `credential_graph.ts` | ONE CREDENTIAL, END TO END: where it came from — who held it, in whose name, to reach what — and every generation of exchange behind it, back to the issuance the line rests on. |
 | `claim_attributes.ts` | Which LDAP attributes a token or an assertion carries, per claim set. |
 | `group_claims.ts` | The groups claim, in all five claim sets at once. |
-| `pki_authoring.ts` | **THE CERTIFICATE & KEY CONFIGURATION PANE, AS A MODEL (2026-09-10)** — the parent project's *PKI / X.509* workflow: fourteen profiles, five cryptographic approaches, a subject DN, twenty-two X.509v3 extensions, PKCS#10 and four keystore formats, over the same vendored encoder. A LEAF (rule 3aa): it draws no HTML and holds no store. |
+| `pki_authoring.ts` | **THE CERTIFICATE & KEY CONFIGURATION PANE, AS A MODEL (2026-09-10)** — the parent project's *PKI / X.509* workflow: fourteen profiles, five cryptographic approaches, a subject DN, twenty-two X.509v3 extensions, PKCS#10 and four keystore formats, over the same vendored encoder (reached through `crypto.js` since #2647 P3). A LEAF (rule 3aa): it draws no HTML and holds no store. |
 | `pqc_support.ts` | **DOES THIS KEY PAIR USE A POST-QUANTUM ALGORITHM — ONE ANSWER (2026-09-13).** Behind the icon on `/admin/pki` and `/admin/keys`, the `pqc` member on those pages' JSON, and the mark in the certificate details dialog. It reads every spelling the two pages hold a key in — a JOSE `alg`, a key-material id, a node key type, an OID, a certificate's SubjectPublicKeyInfo — and answers one of FOUR kinds, because "PQC" is four claims: `pq` (ML-DSA, SLH-DSA), `composite` (one key with a post-quantum and a classical half), `kem` (ML-KEM, which signs nothing), and `hybrid` (a CLASSICAL key whose certificate carries an alternative post-quantum key under X.509 (2019) clause 9.8 — the key itself is not post-quantum). **The key decides, never the signature on its certificate**: an ML-DSA key under an RSA CA is marked and an EC key under an ML-DSA CA is not. A classical key is `null`. A LEAF over `pq_jose.js` and the vendored registry. |
 | `cell_transfer.ts` | **MAY A PERSON'S DATA GO WHERE THEY ARE — THE TRANSFER DECISION AS POLICY (#98 D4 and D11, 2026-09-28)** — `holdDecision()`, `serveDecision()` and `releaseDecision()`, three questions a cell puts to the ISSUANCE POLICY (`hold-session`, `serve-request`, `release-attributes`) with the facts as attributes; the built-in rule is the strict default, a realm's own policy may say otherwise, and single-cell mode asks nothing. Rule 3bu, below. |
 | `certificate_details.ts` | **ONE CERTIFICATE, EVERY FIELD, AND THE PATH IT BUILDS (2026-09-13)** — the model behind the certificate details dialog on `/admin/pki` and `/admin/crypto-metadata` and `GET /admin-api/certificates`: the tbsCertificate in RFC 5280 section 4.1's order (both signature algorithms, every RDN with its OID, each validity bound's ASN.1 time type, the key's parameters and bytes, both unique identifiers, every extension decoded) and a trust chain BUILT by matching each issuer's name AND verifying its signature, because a stored chain is a snapshot and a replaced Root has the same subject as the one it replaced. Built on the vendored inspector (`describeCertificate()`, `verifyChain()`); fingerprints are node's, and a post-quantum key is named from the PQC registry because the inspector summarises a composite by its classical half. A LEAF: it reads no caller's PEM and decides nothing about where a certificate came from — `admin-core/certificate_views.ts` does. |
 | `pki_merge.js` | **ONE CERTIFICATE AUTHORITY ROW WRITTEN BY SEVERAL NODES AT ONCE (2026-09-14, #46).** The three-way merge `keystore.js` applies under the row's lock: revocations and issued serials are unions, a CA tier or certificate slot is first writer wins, the register's CRL number adds. Pure JSON in, JSON out; a LEAF over config and bunyan. Its header argues why a merge and not a row per revocation. |
-| `pki.js` | **A CERTIFICATE AUTHORITY, since 2026-09-10 — ONE ROOT FOR THE SERVICE AND AN INTERMEDIATE PER TRUST REALM since 2026-09-11 (3w)** — Root, Intermediate, an Issuing CA per use case, and the leaves it issues (signing key pairs, TLS certificates, enrolled certificates, and since #168 a federation relationship's ENCRYPTION key pair — `issueEncryptionKeyPair()`, the signing door with keyEncipherment or keyAgreement and never digitalSignature, reached through a marker only this module can make). **And since 2026-09-11 the SPIFFE authority every X509-SVID is minted under**, which is the one Issuing CA here with room beneath it and the one door that issues WITHOUT recording (`issueUnder()`). **And since 2026-09-21 (#40) SOMEBODY ELSE'S certificates**: `verifyPathToAnchors()` — a path to a caller's trust anchors, Go's `x509.Certificate.Verify()` as SPIRE's node attestors use it, failing closed on an unhandled critical extension; since #201 a BACKTRACKING builder over the one set of RFC 5280 rules (`pathRuleProblem()`, name constraints EVALUATED — see *3w, CONTINUED: ONE SET OF PATH RULES*) — and OpenSSH certificates (`parseSshPublicKey()`, `parseSshAuthorizedKey()`, `checkSshHostCertificate()`), moved here from `spiffe/` the day they were written at rcbj's direction; their signatures are `crypto.js`'s section 8. **And since 2026-09-23 (#105) a WebAuthn attestation certificate's facts** — `attestationCertificateFacts()` (version, subject, basicConstraints, EKU, the SAN's directoryName types, the extensions' raw values, the key) and `attestationKeyIdentifier()`, the key identifier FIDO MDS lists a fido-u2f model under; a certificate with an EMPTY subject (a TPM AIK) is named by its SAN in `verifyPathToAnchors()`'s sentences, which read `x509.subject` unguarded until then. The AWS and Azure certificates SPIRE embeds for its cloud attestors are here too, GENERATED into `pki_cloud_anchors.json` (`awsIidCertificate()`, `azureImdsRoots()`). A LEAF (rule 3w): it holds no store, registers no route, and requires `config`, `crypto`, `keystore`, `realms`, `error_codes`, `cluster/cluster_capabilities`, `pkijs` and four vendored modules. |
+| `pki.js` | **A CERTIFICATE AUTHORITY, since 2026-09-10 — ONE ROOT FOR THE SERVICE AND AN INTERMEDIATE PER TRUST REALM since 2026-09-11 (3w)** — Root, Intermediate, an Issuing CA per use case, and the leaves it issues (signing key pairs, TLS certificates, enrolled certificates, and since #168 a federation relationship's ENCRYPTION key pair — `issueEncryptionKeyPair()`, the signing door with keyEncipherment or keyAgreement and never digitalSignature, reached through a marker only this module can make). **And since 2026-09-11 the SPIFFE authority every X509-SVID is minted under**, which is the one Issuing CA here with room beneath it and the one door that issues WITHOUT recording (`issueUnder()`). **And since 2026-09-21 (#40) SOMEBODY ELSE'S certificates**: `verifyPathToAnchors()` — a path to a caller's trust anchors, Go's `x509.Certificate.Verify()` as SPIRE's node attestors use it, failing closed on an unhandled critical extension; since #201 a BACKTRACKING builder over the one set of RFC 5280 rules (`pathRuleProblem()`, name constraints EVALUATED — see *3w, CONTINUED: ONE SET OF PATH RULES*) — and OpenSSH certificates (`parseSshPublicKey()`, `parseSshAuthorizedKey()`, `checkSshHostCertificate()`), moved here from `spiffe/` the day they were written at rcbj's direction; their signatures are `crypto.js`'s section 8. **And since 2026-09-23 (#105) a WebAuthn attestation certificate's facts** — `attestationCertificateFacts()` (version, subject, basicConstraints, EKU, the SAN's directoryName types, the extensions' raw values, the key) and `attestationKeyIdentifier()`, the key identifier FIDO MDS lists a fido-u2f model under; a certificate with an EMPTY subject (a TPM AIK) is named by its SAN in `verifyPathToAnchors()`'s sentences, which read `x509.subject` unguarded until then. The AWS and Azure certificates SPIRE embeds for its cloud attestors are here too, GENERATED into `pki_cloud_anchors.json` (`awsIidCertificate()`, `azureImdsRoots()`). A LEAF (rule 3w): it holds no store, registers no route, and requires `config`, `crypto`, `keystore`, `realms`, `error_codes`, `cluster/cluster_capabilities`, `pkijs` and the algorithm registry; the vendored PKI engines it reaches through `crypto.js` since #2647 P3. |
 | `cert_enrollment.ts` | **WHO MAY BE ISSUED A CERTIFICATE FOR WHOM, AND WHAT GOES IN IT (2026-09-13)** — the core ACME (`acme/`), EST (`est/`) and SCEP (`scep/`) issue through, so none of the three decides any of it: the identity rule (yourself, or any person or application in the realm for a holder of Admin Write), the nine issued `/admin/pki` profiles and the five refused by design, the PKCS#10 proof of possession for every key family, names built from the DIRECTORY ENTRY with an unowned name refusing the request, every certificate kept on the entry it names (and a private key only when this service made it), and the two entry-bound credentials — an ACME EAB key and a SCEP challenge. A LIBRARY (rule 3ag) whose store is the entry, through a slot `ldap/ldap_server.js` fills. |
 | `enrollment_monitor.ts` | **WHAT THE THREE ENROLLMENT PROTOCOLS HAVE DONE (2026-09-13)** — one vocabulary of counters for `/admin/{acme,est,scep}/monitor`, per realm, merged across processes in `gnap_monitor.js`'s shape, and unable to throw into the request it counts. |
 | `enrollment_model.ts` | **THE CERTIFICATE-ENROLLMENT MODEL, AS ACME, EST AND SCEP READ IT (#1579).** Builds every request document's zod validator from `models/generated/enrollment.json` (`body()`, with the hand-written schemas' bounds in their order, so a refusal's sentence is unchanged), answers the registers and operations the three families branch on (`rows()`, `names()`, `map()`, `operations()`), and holds an answer to its model (`undeclared()`, `unknownTerm()`) for the caller to record. A LEAF: `validation`, `model_tables` and bunyan. `acme/CLAUDE.md`, *THE REQUEST SHAPES ARE THE MODEL'S*, has the rest. |
@@ -307,6 +307,24 @@ why `encryptElement()` takes the logger as an ORDINARY PARAMETER that
 `saml/saml2.ts` fills in — not a sixth inverted slot, because rule 3e is for a
 require that would close a cycle or move a route, and a caller that already has
 the function can simply hand it over.
+
+**A METHOD OF A CRYPTOGRAPHIC OBJECT IS CRYPTOGRAPHY TOO (#2647 rule 4,
+P3, 2026-12-11).** A `KeyObject.export()`, an `X509Certificate.verify()` or
+`checkPrivateKey()`, and pkijs's `sign()`, `verify()`, `getPublicKey()` and
+`verifySignature()` on a CRL, an OCSP response, a PKCS#10 request, a
+certificate or a SignedData perform it as surely as a call of node's
+`crypto`, and the discovery walk cannot see them. A feature module asks this
+file instead: `exportSpkiPem()`, `exportSpkiDer()`, `exportJwk()`,
+`exportPkcs8Pem()`, `exportPem()`, `exportSecretKey()`,
+`certificateSignedWith()` (which was here first),
+`certificateHoldsPrivateKey()`, `pkijsSignCrl()`,
+`pkijsSignOcspResponse()`, `pkijsVerifyCrl()` and
+`pkijsVerifyCertificationRequest()` — each the same method on the caller's
+object, called here (`crypto_impl/door_pki.js`, which also carries the PKI's
+forwarders, 3w). `tests/crypto_object_methods.js` holds it, with a PENDING
+list of the files the other phases still owe that may only shrink.
+`checkIssued()` is not on the list: it compares names and key identifiers
+and verifies nothing.
 
 **THE VERIFIER TAKES THE ELEMENT'S NAME AND THAT IS NOT A CONVENIENCE.** A SAML
 Response carrying a signed assertion has two signatures. Three of the four
@@ -631,7 +649,8 @@ through `jwsSignatureOver(alg, key, input, { deterministic: true })`, an
 internal parameter `tests/acvp_pqc.js` passes to compare with NIST's
 vectors — not a setting, and nothing in the service passes it. **The one
 exception is the vendored engine** (`vendored/pqc.js`, which `pki.js`
-signs post-quantum CERTIFICATES and CRLs with through `pqc_x509.sign()`): it
+signs post-quantum CERTIFICATES and CRLs with through `pqc_x509.sign()`,
+reached through `crypto.js` since #2647 P3): it
 still signs deterministically and may not be edited here; the parent project
 owns that change.
 
@@ -915,8 +934,11 @@ to ES384 (`krb5.pkinitKdcKeyAlgorithm` to `ec-p384`), and `pki.keyAlgorithm`
   `STS-KEYS-0178` once); FAPI 1.0 Advanced still replaces it with PS256.
 * **SAML and the TLS listener certificate are NOT in this change**: under
   the default `per-algorithm` signer model `ecdsa-sha384` falls back to
-  rsa-sha256, and `tls.certificateAlgorithms` has no ECDSA value. Both need
-  key code of their own (the follow-up on #2529).
+  rsa-sha256, and `tls.certificateAlgorithms` had no ECDSA value. Both need
+  key code of their own (the follow-up on #2529). **The TLS half is #2681**:
+  `tls.certificateAlgorithms` takes `ec-p256`, `ec-p384` and `ec-p521` (and
+  `ed25519`, `ed448`, `rsa-N`) since, but its default stays `rsa`
+  (`tls/CLAUDE.md`, *Post-quantum certificates*).
 
 ## A REALM'S SIGNING ALGORITHMS, NAMED ONE BY ONE (#1348, 2026-11-05)
 
@@ -8134,6 +8156,15 @@ them — so it would have carried all five while the comment claimed otherwise. 
 peer marked `optional: true` is not installed automatically, which is what the
 prose actually describes.
 
+**Since #2647 P4 the packages that PERFORM cryptography for this file are
+loaded by `crypto.js`'s door, not here** — the three KMS and Key Vault keys
+SDKs, node-vault (one client for the KV store, the login and Transit, built
+there and kept here) and `pkcs11js` — and every call on them is a `crypto.js`
+function (`crypto_impl/door_kek.js`; `common/crypto_impl/CLAUDE.md` has the
+split). The loading is as lazy and as optional as it was, `setSdkLoader()`
+reaches both halves, and a missing package is still this file's sentence
+(`STS-KEYS-0045`). The secret managers' SDKs compute nothing and stay here.
+
 **They are not hand-rolled over REST**, which was the first instinct and the
 wrong one: signing an AWS request is SigV4, and the failure mode of getting it
 subtly wrong is a service that cannot read its own signing key on a Tuesday. The
@@ -8656,7 +8687,9 @@ is a fifth KMS-shaped provider; `keys.signingKeyStore=pkcs11` (per realm,
 off by default) makes a realm's classical signing keys in the token. The
 engine is `crypto_impl/pkcs11.js` (sessions, mechanisms, `C_Sign`), reached
 only through `crypto.js` section 19; `secrets.js` owns the provider, the PIN,
-the RFC 7512 URIs and the per-thread token cache; `helpers.js` decides where a
+the RFC 7512 URIs and the per-thread token cache, and since #2647 P4 asks
+`crypto.js`'s door to load the binding and to find, wrap, unwrap and close
+on a token (`crypto_impl/door_kek.js`); `helpers.js` decides where a
 realm's keys are made. An ML-DSA key is generated and used in the token only
 when the module offers `CKM_ML_DSA` and `CKM_ML_DSA_KEY_PAIR_GEN` (PKCS#11
 3.2). SoftHSM 2 and the YubiHSM 2 do not, so that signature stays in software,
@@ -8762,10 +8795,37 @@ SLH-DSA has no mechanism here. `docs/v1.2.0/hsm.md` is the operator half.
   before a set is read). The RS256, XML and curve keys the module makes; a
   curve it answers "not supported" for (`STS-KEYS-0207`, Ed448 on SoftHSM2)
   is made in software, logged, and `hsmKeyReport()` says so — as it does of
-  every post-quantum key, which never goes to an HSM. `prepareKeySet()` and
+  every post-quantum key it made in software (#2220 and #2637 put some in
+  the token, below). `prepareKeySet()` and
   a rotation's `mintStandbyKey()` generate off the loop
   (`C_GenerateKeyPairAsync`). Signer-group, pinned and credential-signer keys
   stay software.
+* **A COMPOSITE IN THE TOKEN IS TWO KEYS UNDER ONE REFERENCE (#2637,
+  `keys.pkcs11CompositeKeys`, off by default).** ML-DSA-87-ES384 and
+  ML-DSA-65-ES384 only — the realm's published key (`helpers.js`'s
+  `pqCompositeInHsm()`) and a composite CA key (`pki.js`'s
+  `compositeCaKeyPair()`). No mechanism signs a composite, so `crypto.js`
+  (*Composite keys in the HSM*) signs the ML-DSA half over M' with the Label
+  as its context and the P-384 half over SHA-384(M') in the token, both at
+  once, and `pq_jose.compositeFromHalves()` assembles the draft's bytes; the
+  M' and Label are `pq_jose.js`'s, and the published key is
+  `pqc_x509.js`'s SPKI. **The reference is still `pkcs11-key:v1:`**, with
+  `alg` the composite's NAME, `id` both CKA_IDs and a `composite` member
+  `{ml, trad, pub}` — `pub` the SHA-256 of the composite public key, so a
+  resolution that finds two halves not made together refuses
+  (`STS-KEYS-0293`) instead of signing. **One string holds both halves, so
+  every write of it is atomic**: the keystore blob, a rotation's
+  `promoteGenerations()` (the row replaced whole) and the CA tier row — no
+  reader sees one new half and one old. A half missing is `STS-KEYS-0292`;
+  a second half that cannot be made destroys the first (`STS-KEYS-0294`,
+  `destroyById()`). **THE CONTEXT STRING IS THE GATE** (`STS-KEYS-0291`):
+  PKCS#11 3.2's `CK_SIGN_ADDITIONAL_CONTEXT` holds a pointer, pkcs11js 2.1.7
+  has no parameter type for it, and SoftHSM 2.6 has no ML-DSA, so with the
+  shipped binding a composite is made in software and an ML-DSA signature
+  with a context is refused before C_SignInit — never made without it. The
+  engine passes it only through a binding that declares
+  `CK_PARAMS_SIGN_ADDITIONAL_CONTEXT`; `tests/tools/fake-pkcs11.js` is the
+  one that does today (`tests/pkcs11_composite.js`).
 * **EVERY DOOR OFF THE EVENT LOOP (the P8 follow-up, 2026-11-23).** rcbj:
   "I do not want this activity to block the main event loop." Until then the
   synchronous doors either waited on the token there
@@ -8843,7 +8903,8 @@ SLH-DSA has no mechanism here. `docs/v1.2.0/hsm.md` is the operator half.
   software (`STS-PKI-0314`). The tier row holds the reference where the PEM
   was, so the row seals, merges and travels unchanged. **Every CA signature
   goes through one slot**: x509.js's `setExternalSigner()` (rule 3e, filled
-  by `pki.js` at load) catches a key it does not hold in `signBytes()` and
+  by `pki.js` at load, through `crypto.js`'s `x509SetExternalSigner()` since
+  #2647 P3) catches a key it does not hold in `signBytes()` and
   `issueCertificate()` and hands the TBS octets to
   `crypto.hsmX509SignatureAsync()`, which resolves the reference off the
   loop and signs with C_SignAsync; `pki_revocation.js`'s `signCrl()` and
@@ -8929,9 +8990,8 @@ by hand.** So this builds a hierarchy and issues from it.
 
 **IT IS A LEAF (rule 3).** It registers no route, so its position in the require
 order is not a position. It requires `config`, `crypto`, `keystore`, `realms`,
-`error_codes`, `cluster/cluster_capabilities`, `pkijs` and four vendored modules
-(`x509.js`, `key_material.js`, `pqc_x509.js`, `pqc.js`) — none of which requires it
-back — and it is read by `oauth-oidc/assertion_grant.js`,
+`error_codes`, `cluster/cluster_capabilities`, `pkijs` and the algorithm
+registry — none of which requires it back — and it is read by `oauth-oidc/assertion_grant.js`,
 `admin-ui/pki_admin.ts`, `admin-ui/crypto_metadata.ts` and `mgmt-api`. **It
 makes a logger of its own rather than requiring `helpers.js`**, for
 `keystore.js`'s reason one file along: it sits on the token endpoint's path
@@ -8947,6 +9007,27 @@ what `spiffe/spiffe_ca.ts` mints every X509-SVID with. What this file adds is
 what is true of THIS service: which three tiers, which realm they belong to,
 where the private keys live, that a leaf is a SIGNING certificate, and what a
 path check must refuse.
+
+**SINCE #2647 P3 (2026-12-11) THE MECHANISM IS REACHED THROUGH `crypto.js`,
+AND THERE IS NO "PKI LAYER".** This module, `pki_revocation.js` and
+`pki_authoring.ts` used to require `x509.js`, `key_material.js`, `pqc.js` and
+`pqc_x509.js` themselves and call pkijs's `sign()` and `verify()` on their own
+CRLs, OCSP responses and PKCS#10 requests — the one place outside the crypto
+layer allowed to. They require no engine now but the algorithm registry (pure
+data): every engine function they use is `crypto.js`'s, named for its engine
+(`x509IssueCertificate()`, `x509VerifyChain()`, `x509SignBytes()`,
+`keyMaterialGenerateKeyPair()`, `pqcX509DecodeSpki()`, ...), every table too
+(`X509_EKU_OIDS`, `KEY_MATERIAL_KEY_ALGS`, `PQC_X509_COMPOSITE_ALGS`, ...),
+and pkijs's methods are `pkijsSignCrl()`, `pkijsSignOcspResponse()`,
+`pkijsVerifyCrl()` and `pkijsVerifyCertificationRequest()`. Each is a
+forwarder in `crypto_impl/door_pki.js` to the same engine function with the
+same arguments, so nothing an engine computes changed. **The external
+signer's slot is still filled by this module at load** — through
+`crypto.x509SetExternalSigner()` — rather than by `crypto.js`, which could
+fill it but would do so earlier and in every process; P3 changed no WHEN.
+pkijs is still required here, to build and read structures, which #2647's
+rule 3 allows; its cryptographic methods are not called here.
+`tests/crypto_object_methods.js` holds both halves.
 
 The three tiers are that module's own `root-ca`, `intermediate-ca` and
 `issuing-ca` **PROFILES** rather than a table here, so a change to what an
@@ -10993,7 +11074,11 @@ the PAGE; this is the module.
 
 **IT IS A LIBRARY (rule 3)** — it registers no route, so its position in the
 require order is not a position. It requires `config`, `pki`, `error_codes`
-and the two vendored PKI modules; none of them requires it back.
+and `crypto`; none of them requires it back. The two vendored PKI modules,
+`x509.js` and `key_material.js`, it reaches through `crypto.js` since #2647
+P3 (`crypto.x509…()`, `crypto.keyMaterial…()` and the tables
+`X509_KEY_USAGE_BITS`, `X509_EKU_OIDS`, `KEY_MATERIAL_KEY_ALGS` and the
+rest), never by a require.
 
 ### It is not `pki.js` and it is not the renderer
 
@@ -11010,7 +11095,9 @@ one in the other would have made the security-critical file the place somebody
 edits to add a checkbox.
 
 **THE MECHANISM IS THE VENDORED MODULE'S AND THE POLICY IS HERE**, which is
-`crypto.js`'s split made a third time. `x509.issueCertificate()` takes the whole
+`crypto.js`'s split made a third time. (Since #2647 P3 the mechanism is
+reached through `crypto.js` too, as for `pki.js` (3w): `x509.js`'s
+`issueCertificate()` is `crypto.x509IssueCertificate()`.) `x509.issueCertificate()` takes the whole
 extension object; what this file owns is turning a POSTED FORM into one —
 the six line grammars, the subject's encoding order, the profile defaults, which
 algorithms an approach allows, and what an issue does with all of it.
@@ -18454,7 +18541,8 @@ that threw.
 **rcbj's decision, 2026-11-05: every operation of the four published APIs
 (`/admin-api`, `/account-api`, `/authn-api`, `/report-api`) has a response model
 for every status, no model admits a member it does not declare, and every
-response is validated against it, always.** There is no setting, in either mode.
+response is validated against it, always.** There is no setting for the
+shape, in either mode (the credential check below has one).
 
 * **ONE DOOR.** Each API calls `install()` first under its prefix (the management
   API before its gate), which wraps `res.send`, so a gate's refusal meets the same
@@ -18472,7 +18560,34 @@ response is validated against it, always.** There is no setting, in either mode.
 * **THREE SHAPES AND ONLY THREE**: closed, a map where keys are data, and
   free-form with its reason (`x-free-form` in the model, `freeForm('why')` in
   `response_model_kit.ts` for a row still built in code), the argued exception,
-  printed by that test.
+  printed by that test. **The distinct reasons are HELD (#2669)** in
+  `tests/free_form_models.json`, and the test fails when the documents carry
+  a reason the list does not, or the list one they do not: a new exception
+  is a one-line diff argued in its pull request. The list is rebuilt from the
+  TypeSpec with `node tests/tools/free_form_models.js --write`, never by hand;
+  `--check` says what differs, on a checkout, with no image build.
+* **A FREE-FORM VALUE IS STILL READ FOR CREDENTIALS (#2670, rcbj's decisions
+  on #1367, 2026-12-12)**: `x-free-form` is an ajv keyword in
+  `response_models.ts`, compiled with the model, that reads the value for a
+  member named `password`, `client_secret`, `private_key` or `refresh_token`
+  (any spelling) holding a string that is not a mask, and for a JWK's private
+  members (AKP's `priv` among them) in an object with `kty`. **Blocking by default** (`STS-API-0149`,
+  a 500), `security.freeFormCredentials` = `log` sends and logs; a value
+  beyond the depth and size bounds is logged and sent (`STS-API-0150`). A
+  place marked `x-free-form-kind: openapi` (a piece of an OpenAPI document
+  generated from `models/api/*.tsp`) leaves `example` and `examples` unread.
+  The name list, and the false positives that shaped it (bare `secret` on
+  the `application.secret-revealed` audit row, dual control's
+  `(withheld)`), are argued at `CREDENTIAL_NAMES`. **And held to its
+  specification's schema, logged only (#2672)**: every JWK (an object with
+  a string `kty`) against `JWK_PUBLIC`, an RFC 7517 public key per type, and
+  an `openapi` place against the OpenAPI 3.1 meta-schema pinned in
+  `specification_schemas/` (Apache-2.0, in `REUSE.toml`), its
+  `$dynamicRef: "#meta"` compiled as a `$ref`, which ajv 8 otherwise gets
+  wrong. A mismatch is `STS-API-0151`, once per operation, status and place,
+  and the answer is sent. **A new free-form site
+  that relays a credential on purpose is a design problem, not a reason to
+  widen the exemptions.**
 * **NO MEMBER IS `required` UNLESS EVERY BRANCH SENDS IT**: the management API
   removes members after a view built them (an owner's projection, the console's
   own members).

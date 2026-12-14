@@ -161,7 +161,10 @@ changes.
   ECDH-ES otherwise, exactly as before. XML Encryption 1.1 defines no KEM; the
   methods are those of draft-eastlake-rfc9231bis-xmlsec-uris, an individual
   Internet-Draft, and the content key is derived with HKDF. See
-  [XML Encryption with ML-KEM](#xml-encryption-with-ml-kem) below.
+  [XML Encryption with ML-KEM](#xml-encryption-with-ml-kem) below, and
+  [WS-Trust, post-quantum on every leg, in one
+  video](ws-trust-post-quantum-video.md) for an exchange encrypted to ML-KEM
+  both ways.
 
 ## XML Encryption with ML-KEM
 
@@ -227,4 +230,4 @@ A federation relationship's XML encryption key is still RSA or EC.
   XML Encryption), read from the settings in force in the realm.
 * `/admin/keys` lists the realm's post-quantum decryption keys with the
   **PQC KEM** badge.
-* `GET /admin-api/crypto-metadata` returns the same information as JSON.
+* `GET /admin-api/crypto` returns the same information as JSON.

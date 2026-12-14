@@ -9010,9 +9010,13 @@ class AdminActions {
         base: ctx.base || ''
       };
       // Signed off the event loop where the realm's keys are in the HSM
-      // (#1955 P8 follow-up); the dispatchers take the promise. A software
-      // realm answers in place, as it always did.
-      if (helpers.keysInHsm()) {
+      // (#1955 P8 follow-up), and where oauth2.softwareStatementSigningAlg
+      // names a post-quantum algorithm (#2694), whose key is made and whose
+      // signature is made on libuv's thread pool; the dispatchers take the
+      // promise. A software realm signing a classical statement answers in
+      // place, as it always did.
+      if (helpers.keysInHsm() ||
+          stsCrypto.isPqJwsAlg(softwareStatement.signingAlg())) {
         log.debug("Leaving AdminActions.applicationsAction(). " +
                   "issue-software-statement, off the event loop.");
         return softwareStatement.issueAsync(asked).then((result) => {
@@ -13651,9 +13655,11 @@ class AdminActions {
       });
       log.debug("Leaving AdminActions.federationAction(). " + action + " " +
                 (result.ok ? 'ok' : 'refused') + ".");
-      // A NEW KEY TYPE IS A NEW KEY (#168): the one held is of the old type
-      // and decrypts nothing under the new policy, so it is rotated out now
-      // and keeps its grace period like any other.
+      // A NEW KEY TYPE IS A NEW KEY (#168): the one held is of the old type,
+      // so it is rotated out now and keeps its grace period like any other —
+      // decrypting nothing under the new policy when it cannot do its key
+      // management (RSA to EC), and still decrypting through the grace when
+      // it can (an EC key on the other curve, #2660).
       if (result.ok && String(body.field || '') === 'fedEncryptionKeyType' &&
           federation.encrypts(result.relationship)) {
         const current = federation.currentEncryptionKeyOf(

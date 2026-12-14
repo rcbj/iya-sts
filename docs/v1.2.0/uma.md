@@ -59,7 +59,7 @@ mode.
 | `GET /uma/rreg` | Lists the `_id`s this resource server registered for this owner. |
 | `GET`, `PUT`, `DELETE /uma/rreg/{_id}` | Reads, replaces or deletes one. A resource another owner or resource server registered is `not_found`. Withdrawing a scope, or deleting the resource, revokes every RPT that carried it. |
 | `POST /uma/perm` | Takes one `{resource_id, resource_scopes}` object or an array of them, and answers 201 with one permission `ticket`. An unregistered resource is `invalid_resource_id`; an unregistered scope is `invalid_scope`. |
-| `GET /.well-known/uma2-configuration` | The realm's RFC 8414 metadata plus `permission_endpoint`, `resource_registration_endpoint` and `uma_profiles_supported`. The `uma-ticket` grant and `claims_interaction_endpoint` appear once they are performed. Also answered at the inserted form, `/.well-known/uma2-configuration/realm/{id}`. |
+| `GET /.well-known/uma2-configuration` | The realm's RFC 8414 metadata plus `permission_endpoint`, `resource_registration_endpoint` and `uma_profiles_supported`. `grant_types_supported` names the `uma-ticket` grant, and `claims_interaction_endpoint` names `/uma/claims`. Also answered at the inserted form, `/.well-known/uma2-configuration/realm/{id}`. |
 | `GET /uma` | A page describing UMA in the realm; `?format=json` for the same as data. |
 
 While `uma.enabled` is off, every one of these answers 501.
@@ -311,6 +311,15 @@ RPTs' permissions (indexed by resource, owner and requesting party, so a
 withdrawn share finds the tokens that carried it) and the approvals waiting
 for an owner. A ticket and a PCT are stored by digest: a dump of the store
 holds no working handle. A ticket is spent once across the cluster.
+
+
+## Post-quantum support
+
+**Through the authorization server.** UMA's tokens are this service's OAuth
+tokens, so they are signed as [OAuth and OpenID Connect](oauth-oidc.md#post-quantum-support)
+says, ML-DSA included.
+
+**Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 
 ## Error codes
 

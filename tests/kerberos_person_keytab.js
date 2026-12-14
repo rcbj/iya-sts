@@ -19,9 +19,9 @@
 //
 //   * **THE KEYTAB SIGNS IN.** Every keytab is read by an INDEPENDENT reader
 //     written in this file, and its key — not the password — pre-authenticates
-//     a real AS-REQ built here with the vendored codec, and opens the AS-REP.
-//     That is `kinit -k` in miniature; the MIT client itself is driven by
-//     `tests/protocol/sts_kerberos_keytab.js`.
+//     a real AS-REQ built here with the codec (own since #1280), and opens
+//     the AS-REP. That is `kinit -k` in miniature; the MIT client itself is
+//     driven by `tests/protocol/sts_kerberos_keytab.js`.
 //   * **PRODUCT MODE, IN A CHILD PROCESS**, because the principal database is
 //     built at require time in the process's mode (kerberos_person_keys.js's
 //     reason): the keytab from the right password at the current kvno and no
@@ -153,7 +153,7 @@ async function keytabChild() {
   const kdc = require(R + '/kerberos/krb5_kdc.js');
   const msgs = require(R + '/kerberos/krb5_messages.js');
   const kcrypto = require(R + '/kerberos/krb5_crypto.js');
-  const prim = require(R + '/kerberos/krb5_primitives.js');
+  const kbytes = require(R + '/kerberos/krb5_bytes.js');
   const directory = require(R + '/ldap/ldap_server');
   const credentials = require(R + '/common/credentials');
   const personKeys = require(R + '/kerberos/krb5_person_keys');
@@ -203,7 +203,7 @@ async function keytabChild() {
 
   async function asWithPassword(name, password) {
     const key = await kcrypto.etypeById(18).stringToKey(password,
-      prim.utf8(principals.REALM + name), null);
+      kbytes.utf8(principals.REALM + name), null);
     return asWithKey(name, 18, key);
   }
 
@@ -472,7 +472,7 @@ async function keytabChild() {
                                                         alice.keytab) : {};
     out.userPassword = principals.USER_PASSWORD;
     out.expectedOwnKey = Buffer.from(await kcrypto.etypeById(18).stringToKey(
-      principals.USER_PASSWORD, prim.utf8(principals.REALM + 'ktowner'),
+      principals.USER_PASSWORD, kbytes.utf8(principals.REALM + 'ktowner'),
       null)).toString('hex');
   }
   return out;

@@ -28,8 +28,9 @@
 //      (HTTP 400) with the old TGT still refused; in development it clears
 //      the instant and the old TGT is accepted again.
 //
-// THE CLIENT is `krb5_wire.js` beside this file: the vendored codec for RFC
-// 4120's encodings, the exchanges assembled there apart from the KDC.
+// THE CLIENT is `krb5_wire.js` beside this file: this service's own codec
+// (since #1280, not a vendored parent copy) for RFC 4120's encodings, the
+// exchanges assembled there apart from the KDC.
 //
 // WHAT IT CHANGES: one person, created here and signed out here. Nothing is
 // loosened; no setting is changed.

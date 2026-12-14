@@ -54,6 +54,10 @@ an `ldapmodify`.
 | `GET /federation` | what federation is here, every relationship in both directions, and the URL to give each partner |
 | `GET /federation/login/{id}` | **start**: sends the browser to the partner — an `<AuthnRequest>`, a SAML 1.1 inter-site transfer URL, `wa=wsignin1.0`, or an OAuth 2.0 authorization request. Takes `?returnTo=` (a path on this service) and `?application=` (a hint naming what the person is signing in to, so the relationship can count that pair — checked against the live register before anything is written down) |
 | `GET\|POST /federation/acs/{id}` | **finish**: the assertion consumer service, the WS-Federation `wreply` and the OAuth 2.0 `redirect_uri`, all one path. **This is the URL to configure at the partner** |
+| `GET /federation/stepup/{handle}` | where a second factor held here returns when the issuance policy answered a federated sign-in with a step-up; the partner's answer is held for it, single-use and bound to the browser it arrived in |
+| `GET\|POST /federation/profile/{handle}` | the short form that asks a newcomer, in product mode, for the values the realm's attribute policy requires and the partner did not send (see *Development and product mode*, below) |
+| `POST /federation/notifications/{id}` | Sign in with Apple's server-to-server notifications, for a relationship whose provider profile takes them ([Consumer and social providers](federation-consumer-providers.md#sign-in-with-apple)) |
+| `GET /federation/atproto/client/{id}` | a Bluesky relationship's client metadata document, whose address is its client id ([Consumer and social providers](federation-consumer-providers.md#signing-in-with-bluesky)) |
 | `GET /federation/link/{handle}` | where the linking sign-in of `link-at-first-sign-in` returns: after the person has signed in here as the account the partner named, this records the link and finishes the federated sign-in (#109). Single-use, and it records the link only for a fresh local sign-in as that person |
 | `GET /federation/metadata/{id}` | this service's own SAML metadata (an `SPSSODescriptor`) for one SAML partner, unsigned — with its `SingleLogoutService` on the Redirect and POST bindings and, for SAML 2.0, its encryption key (`KeyDescriptor use="encryption"`, #168). For a WS-Federation partner, an `EntityDescriptor` with a `fed:ApplicationServiceType` role, its passive requestor endpoint and its encryption key |
 | `GET\|POST /federation/initiate-login/{id}` | an OpenID Connect relationship's `initiate_login_uri` (OpenID Connect Core section 4): a sign-in the **partner** starts. Off unless `fedInitiateLogin` is on; `iss` must be the relationship's `fedPeer`; `login_hint` is passed on; `target_link_uri` is followed only to a path on this service |
@@ -595,7 +599,7 @@ The checks are made **when the attribute is read**, never when it is written:
 it is a string on a directory entry that `ldapmodify` reaches, and the
 relationship it names can be disabled by somebody who never looked at this
 application. The chooser re-reads them when it is drawn, because the pending
-record lives ten minutes.
+record lives `authn.pendingTtlS` (ten minutes by default).
 
 ### This service as identity provider
 
@@ -624,6 +628,7 @@ entityID, endpoints and certificate stay there) and adds two things:
 | `password-mfa` | the sign-in screen with the second factor required (`amr ["pwd","hwk"]`, `acr "mfa"`) |
 | `webauthn` | a passkey alone, with no password — one factor |
 | `spnego` | a Kerberos ticket the browser already holds, no screen (see [Kerberos](kerberos.md)) |
+| `attested-hardware` | a passkey or a smart-card certificate on a hardware token this realm recorded from its own attestation, and no password (see [Hardware tokens](hardware-tokens.md)) |
 | `wallet` | a credential this realm issued, presented from the person's wallet (see [OpenID4VP](oid4vp.md)) |
 | `federation` | on to another service-provider-side relationship in this realm, named by `fedAuthnRelationship` |
 | *(empty)* | says nothing: falls through to the application entry and then the sign-in screen |
@@ -649,7 +654,9 @@ supplies (WS-Federation's `wreqptr`) is refused, while these are supplied by an
 make this process issue a GET. The API keeps that honest rather than the
 intention: the outbound client **will not take a URL**; it takes a
 relationship and the *name* of the attribute holding one, and refuses any name
-outside its list of three. The rules:
+outside its short list: those three, and `fedEmailsUrl`, which a consumer
+provider's profile writes for a provider that publishes verified addresses
+on an endpoint of their own. The rules:
 
 * `federation.outbound` turns every one of them off;
 * **https only, with the partner's certificate verified.** In development,
@@ -717,8 +724,9 @@ Back-Channel Logout already tells it what that script would find out.
 
 ### A partner's encrypted assertion (#168)
 
-Every SAML 2.0, WS-Federation and OpenID Connect relationship holds an
-encryption key pair of its own, issued under the realm's Intermediate when the
+Every enterprise SAML 2.0, WS-Federation and OpenID Connect
+service-provider-side relationship holds an encryption key pair of its own
+(a consumer provider's is created with none), issued under the realm's Intermediate when the
 relationship is created and published where the partner reads it: the
 metadata's `KeyDescriptor use="encryption"` or `/federation/jwks/{id}`. The
 relationship's page shows the certificate, the JWKS URL and, for OpenID
@@ -763,8 +771,15 @@ not have.
 * Re-checking a federated person with the partner while the session lasts —
   beyond the partner's own sign-out, its `SessionNotOnOrAfter`, and an OpenID
   Connect relationship's `fedRefreshTokens` (off by default), above.
-* Validating the partner's certificate against a CA or its validity dates — it
-  is a pinned key; only its revocation is checked.
+* Validating the partner's certificate against a CA — it is a pinned key.
+  Outside paranoid PKI mode only its revocation is checked.
+
+Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product
+mode, a partner's signing certificate is held to its validity, keyUsage and
+revocation at every use. An administrator registering it on the relationship
+names it, so it needs no chain. A partner key that carries an `x5c` is held
+to what its certificate says, and needs no chain either; a bare key is left
+alone. See the `federation-partner` row of the [use cases](pki-use-cases.md).
 
 ### A partner's Shared Signals
 
@@ -854,11 +869,15 @@ rather than a convenience: `?application=` is a string anybody who can reach
 the port chose, and the attribute it would grow is on the one entry whose
 contents decide whether an assertion is verified.
 
-Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product mode, a partner's signing certificate is held to its validity, keyUsage and revocation at every use. An administrator registering it on the relationship names it, so it needs no chain. A partner key that carries an `x5c` is held to what its certificate says, and needs no chain either; a bare key is left alone. See the `federation-partner` row of the [use cases](pki-use-cases.md).
-
 ## Development and product mode
 
-Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product mode, a back channel to a partner the certificate of whoever answers is checked before anything is sent: extendedKeyUsage serverAuth and revocation, stapled first, as the `tls-server-outbound` row of the [use cases](pki-use-cases.md) says. A CA in the realm's [signer truststore](signer-truststore.md) is trusted beside the setting that names a CA file.
+Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product
+mode, on a back channel to a partner the certificate of whoever answers is
+checked before anything is sent: extendedKeyUsage serverAuth and revocation,
+stapled first, as the `tls-server-outbound` row of the
+[use cases](pki-use-cases.md) says. A CA in the realm's
+[signer truststore](signer-truststore.md) is trusted beside the setting that
+names a CA file.
 
 The refusals above are the same in both modes, except that a SAML 1.1 or
 WS-Federation assertion with no audience is accepted with a warning in
@@ -917,7 +936,6 @@ this*.
 | `federation.outboundSkipTlsVerification` | `STS_FEDERATION_OUTBOUND_SKIP_TLS_VERIFICATION` | `false` | yes | **Development only — a warning.** Accept a partner certificate nothing here trusts, logged on every request. Ignored in product, and refused on write there. |
 | `federation.outboundCaFile` | `STS_FEDERATION_OUTBOUND_CA_FILE` | *(empty)* | yes | A PEM file of CA certificates a partner may chain to, beside node's own store. How product reaches a privately certified partner. |
 | `federation.requestTtlMin` | `STS_FEDERATION_REQUEST_TTL_MIN` | `10` | yes | How long an outbound sign-in's context is remembered; a later response is refused as unsolicited. |
-| `federation.allowUntypedLogoutToken` | `STS_FEDERATION_ALLOW_UNTYPED_LOGOUT_TOKEN` | `false` | yes | Product mode accepts a partner's Logout Token only if it is typed `logout+jwt`. On, one typed `jwt` or carrying no type is accepted too, for a partner that does not send the type. |
 | `federation.maxContexts` | `STS_FEDERATION_MAX_CONTEXTS` | `500` | yes | How many in-flight sign-in contexts are held per trust realm; past it the oldest is dropped. |
 | `federation.maxApplicationLength` | `STS_FEDERATION_MAX_APPLICATION_LENGTH` | `256` | yes | The longest `?application=` a federated login carries across the round trip. |
 | `federation.maxApplicationUse` | `STS_FEDERATION_MAX_APPLICATION_USE` | `64` | yes | How many per-application usage rows one relationship keeps; the busiest are kept. |
@@ -957,6 +975,8 @@ These are attributes of the relationship entry, set on `/admin/federation` or
 | `fedJwksUri`, `fedJwks` | SP | the partner's keys, fetched or pasted (pasted is read first and never refreshed) |
 | `fedSigningCertificate` | SP | the partner's signing certificate, base64 DER — what every SAML and WS-Federation assertion is verified against |
 | `fedClientId`, `fedClientSecret` | SP | this service's client credentials at the partner |
+| `fedTokenAuth` | SP | how this service authenticates at the partner's token endpoint: `client_secret_basic` (the default), `client_secret_post`, or `tls_client_auth` (only with `fedFapi` `1-advanced`) |
+| `fedHomeRealmDomain` | SP (OIDC) | `domain_hint` values that send an authorization request straight to this partner, unless the application names partners of its own |
 | `fedScope`, `fedResponseType` | SP | the scope asked for (`openid profile email` by default for OIDC); `code` (default), `id_token`, `id_token token`, `code id_token`, `code token` or `code id_token token` |
 | `fedResponseMode` | SP | empty, `query`, `form_post` or (OIDC) `fragment` — **`fragment` is a warning**: see [OpenID Connect as the relying party](#openid-connect-as-the-relying-party) |
 | `fedRegister`, `fedRegisteredIssuer` | SP (OIDC) | register this service at the partner (`FALSE` by default); the issuer the client was registered with |
@@ -979,7 +999,7 @@ These are attributes of the relationship entry, set on `/admin/federation` or
 | `fedSubjectPolicy` | SP | what an unlinked subject may become: `link-at-first-sign-in` (default), `pre-linked`, `jit-namespaced`, `any-existing` (development only — see the warning above) |
 | `fedSubjectGroup`, `fedSubjectDomain`, `fedSubjectPattern` | SP | the rules on top of the policy |
 | `fedMayAssertAdministrators` | SP | let the partner sign in a console administrator; `FALSE` by default — see the warning above |
-| `fedEncryptionKeyType`, `fedKeyManagementAlgorithm`, `fedContentEncryptionAlgorithm` | SP (SAML 2.0, WS-Federation, OIDC) | what a partner encrypts to: `rsa-3072` or `ec-p256`, and for OIDC only the post-quantum `x-wing` and `ml-kem-768`; `rsa-oaep`/`ecdh-es` (XML) or `RSA-OAEP-256`, `RSA-OAEP` (**a warning: SHA-1**), `ECDH-ES`, `ECDH-ES+A128KW`, `ECDH-ES+A256KW`, `HPKE-10-KE`, `ML-KEM-768` (JOSE); `aes256-gcm`/`aes128-gcm` or `A256GCM`/`A128GCM`. A new key type issues a key of that type at once |
+| `fedEncryptionKeyType`, `fedKeyManagementAlgorithm`, `fedContentEncryptionAlgorithm` | SP (SAML 2.0, WS-Federation, OIDC) | what a partner encrypts to: `rsa-3072`, `ec-p256` or `ec-p384`, and for OIDC only the post-quantum `x-wing` and `ml-kem-768`; `rsa-oaep`/`ecdh-es` (XML) or `RSA-OAEP-256`, `RSA-OAEP` (**a warning: SHA-1**), `ECDH-ES`, `ECDH-ES+A128KW`, `ECDH-ES+A256KW`, `HPKE-10-KE`, `ML-KEM-768` (JOSE); `aes256-gcm`/`aes128-gcm` or `A256GCM`/`A128GCM`. A new key type issues a key of that type at once |
 | `fedAllowUnencrypted` | SP (SAML 2.0, WS-Federation, OIDC) | accept a plaintext assertion in product; `FALSE` by default — **a warning**: the partner then sends the person's identifier and attributes in clear through the browser |
 | `fedEncryptionKey` | SP | the key table: never editable, never shown with its private key |
 | `fedSignalsEnabled`, `fedSignalsIssuer`, `fedSignalsDelivery`, `fedSignalsEvents` | SP | receive the partner's Shared Signals (on for an `ssf` relationship); its SSF issuer (empty is `fedPeer`); `poll` or `push`; the event types asked for (#373) |
@@ -1085,6 +1105,39 @@ is named on the page and the relationship refuses until it is filled.
 * **Every federation failure** is recorded under an `STS-FED-NNNN` code on the
   audit row and in the log, never sent to the client — see
   [Error codes](error-codes.md).
+
+
+## Post-quantum support
+
+**Partly.**
+
+* **Encryption to this service:** an OpenID Connect partner may encrypt to
+  a post-quantum key, `fedEncryptionKeyType` `x-wing` (ML-KEM-768 and X25519)
+  or `ml-kem-768`. SAML 2.0 and WS-Federation partners encrypt to RSA or EC.
+* **A SAML 2.0 or WS-Federation partner's signature** with ML-DSA or SLH-DSA
+  verifies, as on [SAML 2.0](saml2-sso.md#post-quantum-support).
+* **An OpenID Connect partner's ID Token** verifies under an RSA, an EC or,
+  since [#2685](https://github.com/rcbj/iya-sts/issues/2685), a post-quantum
+  AKP key (RFC 9964): ML-DSA, SLH-DSA or one of the seven JOSE composites,
+  while `keys.postQuantumSigning` is on. An AKP key admits only the `alg` it
+  names, and `federation.jwtAlgorithms` narrows that as it narrows the
+  others; its default names every post-quantum algorithm.
+* **This service's own federation keys** (a relationship's signing key)
+  may be ML-DSA or any of the seven JOSE composites.
+* **This service as a FAPI client** (#2694): a relationship's
+  `fedFapiSigningAlg` signs its `private_key_jwt` and request object (PS256
+  by default, or ES256, ML-DSA-44/65/87 or a JOSE composite), and is what
+  self-registration names; `fedDpopAlg` is the algorithm of the key each
+  sign-in's DPoP proofs are signed with, for a FAPI 2.x or a Bluesky
+  relationship (ES256 by default, or ES384, EdDSA, ML-DSA or a composite).
+  No FAPI profile names a post-quantum algorithm: choose one only for a
+  partner that takes it. A Bluesky server whose metadata does not list the
+  DPoP algorithm refuses the sign-in by name (`STS-FED-0270`); the AT
+  Protocol's servers list ES256 alone. With `keys.postQuantumSigning` off a
+  post-quantum choice is PS256 or ES256. Both are fields of the
+  relationship at `/admin/federation` and through `setFederationField`.
+
+**Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws), [XML Signature](supported-algorithms.md#xml-signature) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 
 ## Related
 

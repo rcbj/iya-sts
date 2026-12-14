@@ -32,7 +32,7 @@ console and used, one short video each.
 
 | Page | Console menu | What you do there |
 |---|---|---|
-| `/admin/saml2` | **Protocols → SAML** | One page with seven tabs: **Metadata**, **Global settings** (the **SAML 2.0** and **SAML 1.1** groups), **Shared profile settings** (the **SAML** group), **SAML 2.0 IdP** (register and list service providers, MDQ), **SAML 1.1 IdP** (register and list relying parties), **SAML assertions** and **Custom SAML attributes**. |
+| `/admin/saml2` | **Protocols → SAML** | One page with eight tabs: **Metadata**, **Global settings** (the **SAML 2.0** and **SAML 1.1** groups), **Shared profile settings** (the **SAML** group), **SAML 2.0 IdP** (register and list service providers, MDQ), **SAML 1.1 IdP** (register and list relying parties), **IdP-Initiated SSO** (where identity-provider-initiated sign-in is on), **SAML assertions** and **Custom SAML attributes**. |
 | `/admin/saml2?sp=<entityID>` | click a service provider's row on **SAML 2.0 IdP** | Upload its metadata, set its certificates and logout address, and find the IdP metadata URL to give it. |
 | `/admin/saml2?rp=<identifier>` | click a relying party's row on **SAML 1.1 IdP** | See its endpoints and what has been recorded about it. |
 | `/admin/applications?application=<id>` | **Directory → Applications** | Per-SP overrides on the **Configuration** tab, sub-tab **SAML 2.0 and SAML 1.1**, which has a **SAML 2.0** and a **SAML 1.1** tab for each family the application is declared for. Each has its own **Save SAML 2.0** / **Save SAML 1.1** button. The **Directory entry** tab's **Change one attribute by name** form (**Set** / **Add to** / **Remove from**) reaches any attribute by name. |

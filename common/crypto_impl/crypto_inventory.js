@@ -36,8 +36,9 @@
 //                  `<module>`.
 //   ENGINE_USES  — every require of one of this repository's crypto engines
 //                  (`common/crypto_impl/*`, `common/pq_native.js`,
-//                  `common/pq_jose.js`, `kerberos/krb5_crypto.js`) from a
-//                  file outside the engine layer, with what it is used for.
+//                  `common/pq_jose.js`, `kerberos/krb5_crypto.js`,
+//                  `kerberos/krb5_primitives.js`) from a file outside the
+//                  engine layer, with what it is used for.
 //   LIBRARIES    — every package a service file requires or loads by name,
 //                  node's built-ins included. `kind` says what it does with
 //                  cryptography: `algorithm` (computes it itself), `tls`
@@ -52,13 +53,15 @@
 //                  where it stands against rcbj's rule that cryptography is
 //                  `common/crypto.js`'s (#453): `engine` (the engine layer
 //                  `tests/crypto_centralised.js` already exempts),
-//                  `pki-layer` (the PKI's own modules, which that test lets
-//                  call the X.509 engine), `standalone` (a process of its
-//                  own, outside the service's module graph), `browser` (runs
-//                  in the browser), `tables` (reads an engine's names and
-//                  tables and performs nothing) or `outside` (performs
-//                  cryptography outside the module, and is recorded rather
-//                  than moved).
+//                  `standalone` (a process of its own, outside the
+//                  service's module graph), `browser` (runs in the
+//                  browser), `tables` (reads an engine's names and tables,
+//                  or builds structures with a library, and performs
+//                  nothing) or `outside` (performs cryptography outside the
+//                  module, and is recorded rather than moved). There was a
+//                  `pki-layer` standing for the certificate authority's
+//                  modules, which called the engines themselves; #2647 P3
+//                  moved them onto crypto.js and retired it.
 //
 // WHAT "EVERY" MEANS HERE: every call the walk can see, which is a call of
 // an API — node's crypto, Web Crypto, an engine, a library, or one of the
@@ -352,8 +355,11 @@ const SITES = {
   'common/crypto.js#certificateSpkiThumbprint':
     ['certificates', { createHash: 1 }],
   'common/crypto.js#certificateThumbprint': ['certificates', { createHash: 3 }],
+  'common/crypto.js#cmsCompositeSignedData': ['cms', { createHash: 1 }],
+  'common/crypto.js#cmsCompositeVerify': ['cms', { createHash: 1 }],
   'common/crypto.js#cmsKeyTransportDecrypt': ['cms', { privateDecrypt: 2 }],
   'common/crypto.js#cmsKeyTransportEncrypt': ['cms', { publicEncrypt: 1 }],
+  'common/crypto.js#compositeFingerprint': ['pkcs11', { createHash: 1 }],
   'common/crypto.js#concatKdf': ['jose-encryption', { createHash: 1 }],
   'common/crypto.js#contentDigest':
     ['http-message-signatures', { createHash: 1 }],
@@ -413,10 +419,17 @@ const SITES = {
     ['keys-by-name', { generateKeyPair: 1 }],
   'common/crypto.js#generateKeyPairSync':
     ['keys-by-name', { generateKeyPairSync: 1 }],
+  'common/crypto.js#generatePkcs11CompositeKeyPair':
+    ['pkcs11', { randomBytes: 2 }],
+  'common/crypto.js#generatePkcs11CompositeKeyPairAsync':
+    ['pkcs11', { randomBytes: 2 }],
   'common/crypto.js#generatePkcs11KeyPair': ['pkcs11', { randomBytes: 1 }],
   'common/crypto.js#generatePkcs11KeyPairAsync': ['pkcs11', { randomBytes: 1 }],
   'common/crypto.js#generateSigningJwkPair':
     ['jose-signature', { generateKeyPairSync: 2 }],
+  // #2681: a custom listener's server key of any certificate algorithm.
+  'common/crypto.js#generateTlsServerKeyPair':
+    ['certificates', { generateKeyPair: 1 }],
   'common/crypto.js#hashPassword':
     ['password-hashing', { randomBytes: 2, scryptSync: 1 }],
   'common/crypto.js#hashPasswordAsync':
@@ -536,7 +549,8 @@ const SITES = {
     ['data-encryption', { createCipheriv: 1, randomBytes: 1 }],
   'common/crypto.js#secretKeyObject':
     ['digests-and-keyed-identifiers', { createSecretKey: 1 }],
-  'common/crypto.js#selfSignedMlDsaCertificate':
+  // #2681: the ML-DSA builder became the one for every non-RSA listener key.
+  'common/crypto.js#selfSignedServerCertificate':
     ['certificates', { X509Certificate: 1, generateKeyPairSync: 1, sign: 1 }],
   'common/crypto.js#sessionStateHash':
     ['digests-and-keyed-identifiers', { createHash: 1, randomBytes: 1 }],
@@ -927,66 +941,15 @@ const ENGINE_USES = {
   'common/crypto_impl/key_material': {
     entry: 'certificates',
     files: {
-      'common/pki.js':
-        'generates every CA and leaf key pair and describes public keys',
-      'common/pki_authoring.ts':
-        'generates and exports the Certificate Workbench\'s key pairs',
-      'common/pki_revocation.js':
-        'reads a signing key\'s algorithm for a CRL or OCSP response',
       'openbao/generate-tls.js':
         'generates the secret store\'s listener key pair'
-    }
-  },
-  'common/crypto_impl/pqc': {
-    entry: 'certificates',
-    files: {
-      'common/pki.js':
-        'post-quantum key fingerprints, AKP JWKs and signature algorithm' +
-        ' names for certificates'
-    }
-  },
-  'common/crypto_impl/pqc_x509': {
-    entry: 'certificates',
-    files: {
-      'common/pki.js':
-        'decodes post-quantum and composite keys and writes their ' +
-        'SubjectPublicKeyInfo'
     }
   },
   'common/crypto_impl/x509': {
     entry: 'certificates',
     files: {
-      'common/pki.js': 'issues and verifies certificates',
-      'common/pki_authoring.ts':
-        'builds the Certificate Workbench\'s certificates and PKCS#10 ' +
-        'requests',
-      'common/pki_revocation.js': 'signs CRLs and OCSP responses',
       'openbao/generate-tls.js':
         'issues the secret store\'s listener certificate'
-    }
-  },
-  'kerberos/krb5_crypto': {
-    entry: 'kerberos',
-    files: {
-      'kerberos/krb5_delegation.ts':
-        'encrypts and decrypts the tickets of a delegation (S4U)',
-      'kerberos/krb5_fast.ts':
-        'FAST armour: encryption, checksums and random keys',
-      'kerberos/krb5_home.ts':
-        'the encryption types of a request homed at another cell',
-      'kerberos/krb5_kdc.js':
-        'the KDC\'s ticket and reply encryption, checksums and session ' +
-        'keys',
-      'kerberos/krb5_person_keys.ts':
-        'derives a person\'s long-term keys (string-to-key) and random ' +
-        'keys',
-      'kerberos/krb5_pkinit.ts': 'the PKINIT reply key\'s encryption type',
-      'kerberos/krb5_principals.js': 'derives principals\' long-term keys',
-      'kerberos/krb5_service.js':
-        'the acceptor\'s ticket decryption, checksums and subkeys',
-      'kerberos/krb5_tokens.ts':
-        'encrypts and decrypts the tickets of WS-Trust\'s Kerberos tokens',
-      'kerberos/krb5_trusts.ts': 'derives the keys of a cross-realm trust'
     }
   }
 };
@@ -1001,7 +964,7 @@ const LIBRARIES = {
     entry: 'remote-key-services',
     why: 'wraps and unwraps data keys under a KMS key-encryption key',
     files: [
-      'common/secrets.js'
+      'common/crypto_impl/door_kek.js'
     ]
   },
   '@aws-sdk/client-secrets-manager':
@@ -1012,7 +975,7 @@ const LIBRARIES = {
     entry: 'remote-key-services',
     why: 'wraps and unwraps data keys under a Key Vault or Managed HSM key',
     files: [
-      'common/secrets.js'
+      'common/crypto_impl/door_kek.js'
     ]
   },
   '@azure/keyvault-secrets':
@@ -1066,7 +1029,7 @@ const LIBRARIES = {
     entry: 'remote-key-services',
     why: 'wraps and unwraps data keys under a Cloud KMS key-encryption key',
     files: [
-      'common/secrets.js'
+      'common/crypto_impl/door_kek.js'
     ]
   },
   '@google-cloud/secret-manager':
@@ -1273,9 +1236,11 @@ const LIBRARIES = {
     entry: 'remote-key-services',
     why:
       'the Vault or OpenBao transit engine as key-encryption key, and ' +
-      'the KV store for secrets',
+      'the KV store for secrets: loaded and its client built by the ' +
+      'key-encryption key\'s door, which makes every Transit call; ' +
+      'secrets.js keeps the client for the KV reads and the login',
     files: [
-      'common/secrets.js'
+      'common/crypto_impl/door_kek.js'
     ]
   },
   'nodemailer': {
@@ -1310,7 +1275,7 @@ const LIBRARIES = {
     entry: 'pkcs11',
     why: 'the PKCS#11 binding a hardware security module is reached through',
     files: [
-      'common/secrets.js'
+      'common/crypto_impl/door_kek.js'
     ]
   },
   'pkijs': {
@@ -1400,13 +1365,16 @@ const OUTSIDE = {
   'common/passkey_evidence.ts': ['tables',
     'parses an RFC 3161 time-stamp token with pkijs; its CMS signature is ' +
     'verified through crypto.js (#2647)'],
-  'common/pki.js': ['pki-layer',
-    'the certificate authority: issues and verifies through x509.js, ' +
-    'key_material.js, pqc.js, pqc_x509.js and pkijs'],
-  'common/pki_authoring.ts': ['pki-layer',
-    'the Certificate Workbench\'s model, part of the PKI layer (rule 3aa)'],
-  'common/pki_revocation.js': ['pki-layer',
-    'signs CRLs and OCSP responses through x509.js and pkijs'],
+  // #2647 P3: the certificate authority requires no engine; it builds and
+  // reads structures with pkijs, and every signature, verification, key
+  // generation and key export is a crypto.js function. pki_authoring.ts
+  // requires neither, and has no row.
+  'common/pki.js': ['tables',
+    'builds and reads certificate, CRL, OCSP and PKCS#10 structures with ' +
+    'pkijs; issuing, signing, verifying and keys are crypto.js\'s'],
+  'common/pki_revocation.js': ['tables',
+    'builds CRLs and OCSP responses with pkijs; their signatures and ' +
+    'checks are crypto.js\'s'],
   'common/pq_jose.js': ['engine',
     'the post-quantum JOSE engine crypto.js rests on'],
   'common/pq_native.js': ['engine',
@@ -1418,9 +1386,6 @@ const OUTSIDE = {
   'common/revocation_status.js': ['tables',
     'parses OCSP responses and CRLs with pkijs; their signatures are ' +
     'checked through crypto.js'],
-  'common/secrets.js': ['outside',
-    'reaches the remote key services and the PKCS#11 binding that hold ' +
-    'the key-encryption key; the wrap is performed there'],
   'common/web_spa_client.ts': ['browser',
     'runs in the browser: PKCE, the DPoP key and proofs, and the JARM ' +
     'signature check use Web Crypto'],
@@ -1428,32 +1393,11 @@ const OUTSIDE = {
     'parses a certificate with pkijs; the key algorithms and profiles an ' +
     'EST request may ask for are crypto.js\'s'],
   'kerberos/krb5_crypto.js': ['engine',
-    'the RFC 3961 engine, one of the Kerberos codecs ' +
-    'tests/crypto_centralised.js exempts: AES-CBC, HMAC-SHA-1/256/384, ' +
+    'the RFC 3961 engine, required by crypto.js alone through ' +
+    'crypto_impl/door_kerberos.js (#2647): AES-CBC, HMAC-SHA-1/256/384, ' +
     'PBKDF2 and random values on Web Crypto; CBC ciphertext stealing over ' +
     'Web Crypto\'s AES and n-fold in JavaScript; and etype 23\'s MD4, MD5, ' +
     'HMAC-MD5 and RC4 from the hand-written kerberos/krb5_primitives.js'],
-  'kerberos/krb5_delegation.ts': ['outside',
-    'encrypts and decrypts S4U tickets through krb5_crypto.js'],
-  'kerberos/krb5_fast.ts': ['outside',
-    'FAST armour through krb5_crypto.js'],
-  'kerberos/krb5_home.ts': ['tables',
-    'reads encryption types for a request homed at another cell'],
-  'kerberos/krb5_kdc.js': ['outside',
-    'the KDC encrypts tickets and replies through krb5_crypto.js'],
-  'kerberos/krb5_person_keys.ts': ['outside',
-    'derives people\'s long-term keys through krb5_crypto.js'],
-  'kerberos/krb5_pkinit.ts': ['outside',
-    'the PKINIT reply key\'s encryption type through krb5_crypto.js; the ' +
-    'CMS and DH halves are crypto.js\'s'],
-  'kerberos/krb5_principals.js': ['outside',
-    'derives principals\' long-term keys through krb5_crypto.js'],
-  'kerberos/krb5_service.js': ['outside',
-    'the acceptor decrypts tickets through krb5_crypto.js'],
-  'kerberos/krb5_tokens.ts': ['outside',
-    'WS-Trust\'s Kerberos tokens through krb5_crypto.js'],
-  'kerberos/krb5_trusts.ts': ['outside',
-    'derives cross-realm trust keys through krb5_crypto.js'],
   'openbao/generate-seal.js': ['standalone',
     'makes the secret store\'s 32-byte seal key in its own container'],
   'openbao/generate-tls.js': ['standalone',
@@ -1591,13 +1535,16 @@ const IN_JAVASCRIPT = [
     where: ['kerberos/krb5_primitives.js#md5',
             'kerberos/krb5_primitives.js#hmacMd5',
             'kerberos/krb5_crypto.js#hmac',
-            'kerberos/krb5_kdc.js#resolveS4u'],
+            'kerberos/krb5_kdc.js#resolveS4u',
+            'common/crypto_impl/door_kerberos.js#krb5Checksum'],
     input: 'secret', standing: 'legacy',
     why: 'etype 23 is development only; the PA-FOR-USER checksum runs in ' +
       'development and, in product, only with crypto.allowLegacyHashes on ' +
       '(STS-KRB-0256 otherwise). Web Crypto has no MD5, and the module ' +
       'does not use node\'s. No secret-dependent branch or table index; ' +
-      'the comparison is constant time (equalConstantTime())' }
+      'the comparisons are constant time (the engine\'s ' +
+      'equalConstantTime(), and crypto.js\'s bytesEqualConstantTime() ' +
+      'where the KDC checks PA-FOR-USER through krb5Checksum(), #2647)' }
 ];
 
 // The words `IN_JAVASCRIPT`'s `standing` may hold (its header says what
@@ -1785,8 +1732,8 @@ module.exports = {
   OUTSIDE: OUTSIDE,
   IN_JAVASCRIPT: IN_JAVASCRIPT,
   IN_JAVASCRIPT_STANDINGS: IN_JAVASCRIPT_STANDINGS,
-  OUTSIDE_STATUSES: ['engine', 'pki-layer', 'standalone', 'browser',
-                     'tables', 'outside'],
+  OUTSIDE_STATUSES: ['engine', 'standalone', 'browser', 'tables',
+                     'outside'],
   LIBRARY_KINDS: ['algorithm', 'tls', 'remote', 'hsm', 'node-crypto',
                   'none'],
   DOC_FILE: DOC_FILE,

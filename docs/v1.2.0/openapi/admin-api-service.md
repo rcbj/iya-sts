@@ -522,7 +522,7 @@ What this service does with cryptography, for every identity service it advertis
 
 EVERY ALGORITHM LIST IN THE REPLY IS READ FROM THE MODULE THAT PERFORMS THE ALGORITHM, the way GET /admin/sts-metadata reads its endpoint list off the live express router — so it cannot claim something this service does not do, and it reports drift against that page's own family list in both directions.
 
-The `postQuantum` member is the one to read before quoting this reply: the signatures are partly post-quantum and the key establishment is entirely classical, and those are reported separately because a signature is checked when it is presented while captured ciphertext can be kept and opened later.
+The `postQuantum` member is the one to read before quoting this reply: the signatures are partly post-quantum, and the key establishment is post-quantum only where it is in force — TLS's ML-KEM hybrid groups, first in tls.groups by default; JWE's ML-KEM and HPKE algs, under keys.offerKemEncryption and keys.encryptionKemAlgs; XML Encryption's ML-KEM, for a recipient whose certificate holds an ML-KEM key — and classical elsewhere (`keyEstablishment.surfaces` says which, surface by surface). Those are reported separately because a signature is checked when it is presented while captured ciphertext can be kept and opened later.
 
 NOTHING HERE IS A SECRET: key types, key identifiers, curve names, certificate fingerprints and validity dates only, all of them already readable from /oauth2/jwks, /tls/server-certificate and the SPIFFE bundle endpoint. Nothing changes anything.
 
@@ -1648,16 +1648,16 @@ An empty object.
 | `(shape 1).run` | string |  | The address to follow the run at. |
 | `(shape 1).runId` | string |  |  |
 | `(shape 2)` | object |  | Two-person approval is on and this act is one it holds (#2166): it was stored, not done. |
-| `(shape 2).approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`. |
+| `(shape 2).approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`. |
 | `(shape 2).approval.action` | string |  | The operation's action, the last segment of its path. |
 | `(shape 2).approval.authority` | string | yes | The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`. |
-| `(shape 2).approval.body` | any JSON |  | The held operation's own request body, as its schema passed it: its shape is that operation's, and any of twenty-six operations may be held. The held operation's own request body, as its schema passed it: its shape is that operation's, and any of twenty-six operations may be held. |
+| `(shape 2).approval.body` | any JSON |  | The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which. |
 | `(shape 2).approval.createdAt` | string |  |  |
 | `(shape 2).approval.decidedAt` | string |  |  |
 | `(shape 2).approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `(shape 2).approval.expiresAt` | string |  |  |
 | `(shape 2).approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `(shape 2).approval.operationId` | string | yes | The /admin-api operation that was asked for. |
+| `(shape 2).approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `(shape 2).approval.outcome` | object |  | How the act answered when it ran. |
 | `(shape 2).approval.outcome.errors` | list |  |  |
 | `(shape 2).approval.outcome.errors[]` | string |  |  |
@@ -1909,16 +1909,16 @@ Scope: `admin:write`.
 | `(shape 1).units` | list |  |  |
 | `(shape 1).units[]` | string |  |  |
 | `(shape 2)` | object |  | Two-person approval is on and this act is one it holds (#2166): it was stored, not done. |
-| `(shape 2).approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`. |
+| `(shape 2).approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`. |
 | `(shape 2).approval.action` | string |  | The operation's action, the last segment of its path. |
 | `(shape 2).approval.authority` | string | yes | The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`. |
-| `(shape 2).approval.body` | any JSON |  | The held operation's own request body, as its schema passed it: its shape is that operation's, and any of twenty-six operations may be held. The held operation's own request body, as its schema passed it: its shape is that operation's, and any of twenty-six operations may be held. |
+| `(shape 2).approval.body` | any JSON |  | The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which. |
 | `(shape 2).approval.createdAt` | string |  |  |
 | `(shape 2).approval.decidedAt` | string |  |  |
 | `(shape 2).approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `(shape 2).approval.expiresAt` | string |  |  |
 | `(shape 2).approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `(shape 2).approval.operationId` | string | yes | The /admin-api operation that was asked for. |
+| `(shape 2).approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `(shape 2).approval.outcome` | object |  | How the act answered when it ran. |
 | `(shape 2).approval.outcome.errors` | list |  |  |
 | `(shape 2).approval.outcome.errors[]` | string |  |  |
@@ -1978,7 +1978,7 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `format` | one of `pem`, `der`, `jwk`, `pkcs12` | yes | PKCS#12 is offered only for a key this service holds a certificate for — the signing key and the TLS key. |
 | `key` | string | yes | The `id` from GET /admin-api/keys. |
-| `password` | string |  | REQUIRED for `pkcs12`; optional for the other three, where it encrypts the private half. Empty means the private key comes out in the clear. |
+| `password` | string |  | REQUIRED for `pkcs12`; optional for the other three, where it encrypts the private half. Empty means the private key comes out in the clear. Must be non-empty when `format` is `pkcs12`. |
 
 **200**: The exported files.
 
@@ -2190,16 +2190,16 @@ Scope: `admin:write`.
 | `(shape 1).units` | list |  |  |
 | `(shape 1).units[]` | string |  |  |
 | `(shape 2)` | object |  | Two-person approval is on and this act is one it holds (#2166): it was stored, not done. |
-| `(shape 2).approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`. |
+| `(shape 2).approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`. |
 | `(shape 2).approval.action` | string |  | The operation's action, the last segment of its path. |
 | `(shape 2).approval.authority` | string | yes | The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`. |
-| `(shape 2).approval.body` | any JSON |  | The held operation's own request body, as its schema passed it: its shape is that operation's, and any of twenty-six operations may be held. The held operation's own request body, as its schema passed it: its shape is that operation's, and any of twenty-six operations may be held. |
+| `(shape 2).approval.body` | any JSON |  | The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which. |
 | `(shape 2).approval.createdAt` | string |  |  |
 | `(shape 2).approval.decidedAt` | string |  |  |
 | `(shape 2).approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `(shape 2).approval.expiresAt` | string |  |  |
 | `(shape 2).approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `(shape 2).approval.operationId` | string | yes | The /admin-api operation that was asked for. |
+| `(shape 2).approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `(shape 2).approval.outcome` | object |  | How the act answered when it ran. |
 | `(shape 2).approval.outcome.errors` | list |  |  |
 | `(shape 2).approval.outcome.errors[]` | string |  |  |
@@ -2485,7 +2485,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `confirm` | boolean, or one of `true`, `false`, `on` |  | Take the management API off the listener this call arrived on. |
-| `value` | string, or object | yes | The mapping: a JSON object, as text or as the object. |
+| `value` | string, or object | yes | As text it must be valid JSON. Each key is an application id or `*`, each value `{ listeners, advertised }`: `listeners` a non-empty array of listener ids that exist in this realm, `advertised` one of them (the first when absent). |
 
 **200**: That it is set.
 
@@ -2519,7 +2519,7 @@ Scope: `admin:write`.
 
 **Replace the custom listeners this realm defines**
 
-In the default realm, the service's listeners (`listeners.custom`), which answer every realm; in any other, the realm's own (`listeners.realm`), which answer that realm alone. `value` is a JSON array of `{ id, port, publicBaseUrl, hostnames, certificateFile, privateKeyFile, clientAuth, tls }` — or the array itself — and empty for none. Every node binds, rebinds or closes each listener at once; a change of `clientAuth` or `tls` is applied at the next handshake without a rebind. Refused when it would remove a listener a mapping names, reuse a port, or split the sign-on session's applications across host names its cookie cannot reach (STS-CORE-0145 to 0155).
+In the default realm, the service's listeners (`listeners.custom`), which answer every realm; in any other, the realm's own (`listeners.realm`), which answer that realm alone. `value` is a JSON array of `{ id, port, publicBaseUrl, hostnames, certificateFile, privateKeyFile, certificateAlgorithms, clientAuth, tls }` — or the array itself — and empty for none. Every node binds, rebinds or closes each listener at once; a change of `clientAuth` or `tls` is applied at the next handshake without a rebind. Refused when it would remove a listener a mapping names, reuse a port, or split the sign-on session's applications across host names its cookie cannot reach (STS-CORE-0145 to 0155).
 
 **Mirrors** `POST /admin/listeners` on the admin console.
 

@@ -887,7 +887,8 @@ class PepRegistry {
   //     and PolicySetIdReference followed, transitively, among the enabled
   //     policies nobody owns. Never another application's policy or a
   //     role's (an owned policy is never a reference target, the store's
-  //     rule), and never the access or issuance policy, which the
+  //     rule), and never this service's own four (access, issuance, risk
+  //     response, signal response; #2662), which the
   //     repository pull withholds by name for its reason (*This service's
   //     own policies are never pushed*). A reference that resolves to none
   //     of these is left unresolved, which the PEP evaluates as
@@ -912,8 +913,14 @@ class PepRegistry {
   boundPull(application: string): BoundPull {
     const { log, config, store, sha256Base64 } = this.deps;
     log.debug('Entering PepRegistry.boundPull(). ' + application);
+    // This service's own four, as `xacml.ts`'s `pepPull()` withholds them
+    // (#2662: risk-response and signal-response joined).
     const internal = [config.value('xacml.accessPolicy') || 'access-control',
-                      config.value('xacml.issuancePolicy') || 'role-issuance']
+                      config.value('xacml.issuancePolicy') || 'role-issuance',
+                      config.value('xacml.riskResponsePolicy') ||
+                        'risk-response',
+                      config.value('xacml.signalResponsePolicy') ||
+                        'signal-response']
       .map(function (one) {
         return String(one).toLowerCase();
       });

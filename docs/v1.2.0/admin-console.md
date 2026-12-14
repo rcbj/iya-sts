@@ -128,7 +128,7 @@ A role no test can grant is a role no test can exercise.
 **A role is granted only to a person who exists.** On `/admin/rbac` and at
 `POST /admin-api/rbac/grant` a name with no entry in the realm's directory is
 refused (400, `reason: "noSuchPerson"`, recorded as `STS-ADMIN-0920`) and
-nothing is written. Create the person first, on Directory → People or with
+nothing is written. Create the person first, on Directory → Users or with
 `POST /admin-api/users/create`, and grant the role then — so that somebody
 created later under an old name inherits no role.
 
@@ -157,8 +157,10 @@ stack).
 
 At startup the service makes the bootstrap administrator (`admin.bootstrapUsername`,
 **`admin`** in development) in the
-default realm if it is absent, puts it in both role groups, and marks a newly
-created account `pwdReset: TRUE`, so its first sign-in asks for a new password
+default realm if it is absent, puts it in the Admin Read, Admin Write and
+Security Administrator groups (a trust realm's own bootstrap administrator
+gets the first two only), and marks a newly created account
+`pwdReset: TRUE`, so its first sign-in asks for a new password
 before anything else. In development any password gets it to that screen; in
 product mode its password is `admin.bootstrapPassword`, or one generated at the
 first start. A generated one is written, with the name, to the file
@@ -200,7 +202,7 @@ only the roster decides, and at first the roster is `admin` alone. Until
 
 ### What the roles grant, and what they do not
 
-**What the two groups grant is the admin console** (and the embedded debugger).
+**What the role groups grant is the admin console** (and the embedded debugger).
 They appear on `/admin/groups` like any other group, deliberately: a membership
 store the console kept for itself could not be seen by an `ldapmodify` and
 would drift from the directory with nothing comparing the two. Outside `/admin`
@@ -312,35 +314,42 @@ way. Its five sections:
   Attributes tabs), Verifiable Credentials, XACML (Metadata, Settings,
   Policies, Policy editor, Remote PEPs and Try a decision tabs), SCIM, SSF
   (Metadata, Shared Signals, CAEP and RISC tabs), Kerberos (Metadata, Settings,
-  PAC claims and Principals tabs), Federation, OpenID
-  Federation, GNAP, the second factors, the hardware-token mechanisms
-  (Hardware tokens, PIV, YubiKey OTP and OATH tokens, each a Metadata and a
-  Settings tab), Kerberos, LDAP, WS-Trust, WS-Federation, PKI, SSH user
-  certificates, OpenPGP, Cert issuance (Metadata, ACME, EST, SCEP and SPIFFE
-  tabs, the SPIFFE tab's sub-tabs the trust domain, registration entries,
-  agents and brokers) and TLS.
+  PAC claims and Principals tabs), Delegation, Federation, OpenID
+  Federation, Provider Commands, Claims Providers, GNAP, UMA 2.0, the
+  second factors, the hardware-token mechanisms (Hardware tokens, PIV,
+  YubiKey OTP and OATH tokens, each a Metadata and a Settings tab), Device
+  registration, LDAP, WS-Trust, WS-Federation, PKI, SSH user certificates,
+  OpenPGP, Cert issuance (Metadata, ACME, EST, SCEP and SPIFFE tabs, the
+  SPIFFE tab's sub-tabs the trust domain, registration entries, agents and
+  brokers), TLS, PKI trust and the client-certificate truststore.
   [Overview](index.md#protocols-by-the-admin-consoles-protocols-menu)
   maps each to its documentation.
   Every page under Protocols is drawn as tabs, and the first tab is
   **Metadata**: the realm's endpoints for that protocol and what explains it
   or reports its state. The other tabs are the registers, forms and settings.
-* **Directory** — users, groups, roles, applications, policies, hardware
-  tokens, OpenPGP keys, and *As the directory holds it*: the raw entries under each container and the directory
+* **Directory** — users, groups, roles, applications, devices, account
+  review, hardware tokens, OpenPGP keys, attribute sources, secret
+  destinations, post-login activities, policies, and *As the directory
+  holds it*: the raw entries under each container and the directory
   service itself.
   A page with more than one section is drawn as tabs, Metadata first (its
   tiles, notes and the container's schema), then the list, its forms and its
   settings. Monitoring and Server configuration follow the same rule: the
   lead, notes and tiles on Metadata, each table, chart or list a tab.
 * **Monitoring** — metrics, sessions, tokens, used assertions, delegation,
-  the Shared Signals monitors, consent, XACML decisions, Remote PEPs, GNAP grants, the
-  enrollment monitors, Verifiable Credentials, passkeys, OAuth activity,
-  SCIM metrics, sign-out, the database,
+  the Shared Signals monitors, consent, grants, XACML decisions, Remote
+  PEPs, GNAP grants, the enrollment monitors, Verifiable Credentials,
+  passkeys, OAuth activity, SCIM metrics, sign-out, the database,
   encryption, the secret store, caches, the worker pools, node health, the
-  scheduler, the mail outbox, risk, the audit log, the audit export and the
-  error codes.
-* **Server configuration** — trust realms, configuration, mode, persistence,
-  cluster, mail, admin roles, the protocol debugger, the service metadata, the
-  API explorer, key pairs and cryptography.
+  TLS connection, CSP reports, the scheduler, devices, service accounts,
+  the mail outbox, risk, risk scoring, geolocation, the audit log, the
+  audit export and the error codes.
+* **Server configuration** — trust realms, the configuration dump,
+  configuration, portal pages, mode, persistence, cluster, listeners,
+  malware scanning, cells, mail, the broadcast announcement, sign-in
+  appearance, admin roles, pending approvals, the protocol debugger, the
+  service metadata, the API explorer, the account API, key pairs and
+  cryptography.
 
 A console page is filed by the question it answers, which is why the three
 Monitoring pages that describe what the service did — how much
@@ -438,10 +447,11 @@ than listed, because OpenAPI has no way to spell a query parameter whose name
 is built at runtime.
 
 **The console needs JavaScript**: it is one page whose script
-(`/admin/console.js`, under `script-src 'self'`) draws every page from
-`/admin-api`. Paging is still links and query parameters, and the diagrams are
-still laid out on the server. The [API explorer](management-api.md#the-explorer)
-loads a script of its own as well.
+(`/admin/console.js`, admitted by its hash and the response's nonce, never by
+`'self'`) draws every page from `/admin-api`. Paging is still links and query
+parameters, and the console's script lays the diagrams out in the browser.
+The [API explorer](management-api.md#the-explorer) loads a script of its own
+as well.
 
 ## Directory
 
@@ -619,8 +629,8 @@ requires them of every person). An attribute its schema declares single-valued
 upper-case), a date of birth a real date (`YYYY-MM-DD` is accepted and stored
 as `YYYYMMDD`), `preferredLanguage` a language range, `labeledURI` an http or
 https URL with an optional label, and `manager`, `secretary` and `seeAlso` a
-DN — checked for its shape only, since this directory keeps no referential
-integrity. No value may hold a line break or exceed 1024 characters.
+DN — checked for its shape only: unlike a group's members, these are not
+looked up in the directory. No value may hold a line break or exceed 1024 characters.
 
 A change is reported to [Shared Signals](shared-signals.md) as a SCIM or LDAP
 write of the same attribute is. An identity verification covers a value only
@@ -775,10 +785,11 @@ breadcrumb trail reads *Admin console › Users › (the new username) › User
 created*, so the users list and the new person's page are each one click away. Issuing another activation link invalidates the
 first, which is also how a lost one is replaced.
 
-**The catalogue is not the whole schema.** It is the twenty-seven claim-bearing
-attributes *Credential claims* chooses from; `inetOrgPerson` allows fifty. So
-`departmentNumber`, `roomNumber`, `manager`, `carLicense` and the rest reach an
-entry over **SCIM** or **LDAP**. All fifty are drawn on the person's own
+**The form is more than the claim catalogue.** *Credential claims* chooses
+from forty claim-bearing attributes; the create also takes every attribute
+the person's **Attributes** tab edits, held to the same rules, so `roomNumber`,
+`manager`, `carLicense` and the rest of `inetOrgPerson` can be set here as
+well as over **SCIM** or **LDAP**. All of them are drawn on the person's own
 `/portal` Overview, with the LDAP name and RFC under each.
 
 **A username that is already there is refused**, naming the entry that holds
@@ -972,9 +983,11 @@ as you typed it; a save lands you on the kind's *Named
 policies*. `GET /admin-api/policies/new?kind=<kind>` answers the same fields,
 each with `required`.
 
-**The password policy** is a minimum length (12), how many previous passwords
-may not be reused (5), a minimum number of symbols (1), and whether an uppercase
-letter and a number are required (both yes). It is the **default profile**,
+**The password policy** is a minimum length (12) and how many previous
+passwords may not be reused (5). Its composition rules (a minimum number of
+symbols, an uppercase letter, a number) are always 0 and off: a policy that
+asks for any of them is refused, because a password of any composition is
+accepted (ASVS 5.0.0 6.2.5). It is the **default profile**,
 stored as `cn=default,ou=passwordPolicies` in the realm's directory in the shape
 of draft-behera-ldap-password-policy (`pwdMinLength`, `pwdInHistory`, with
 `pwdHistory` and `pwdChangedTime` kept on each person), with the composition
@@ -1121,12 +1134,14 @@ WebAuthn), `narrow` or `list-and-refuse`
 
 **The post-login activity policy** (#1096) asks the people it reaches to do
 something after they sign in, before they are sent back to the application:
-today, register a post-quantum (ML-DSA) passkey. It is off by default, has a
+move their mail encryption to a post-quantum key, enrol new PIV slot
+certificates, or register a post-quantum (ML-DSA) passkey. It is off by
+default, has a
 `default` profile and named profiles that groups and applications name,
 ranked by precedence, and
 says how long Skip puts it off, when it becomes required, what a person with
 no passkey is asked, and how a classical passkey is moved (upgraded in place
-or added alongside). See
+or added alongside), with a block of fields per activity. See
 [Post-login activities](post-login-activities.md) and the walk-through in
 [Passkeys](passkeys.md#post-login-activities-moving-people-to-post-quantum-passkeys).
 
@@ -1588,8 +1603,8 @@ capped by `delegation.maxRecords`.
 
 #### The pictures
 
-**`/admin/delegation/map`** draws the acts as a diagram, generated on the
-server. It has **two bands**: the parties on one plane, in chain order, and this
+**`/admin/delegation/map`** draws the acts as a diagram, laid out in the
+browser (below). It has **two bands**: the parties on one plane, in chain order, and this
 service in a band of its own above them, with its lines dropping onto whoever it
 issued to.
 
@@ -1680,13 +1695,13 @@ saved file is how it is opened in something that zooms.
 **A third register on `/admin/delegation`, and the one you type** — on
 Protocols → Delegation and each application's page; `/admin/delegation`
 draws it read-only. The acts are what happened, and the Kerberos table is
-somebody else's configuration; this is configuration of this service's own,
-in the shape Microsoft Entra ID uses. The page draws all three under headings
+somebody else's configuration; this is configuration of this service's own.
+The page draws all three under headings
 saying which is which.
 
 * A **resource** application exposes an API: a base URI
-  (`oauthPermissionBaseUri` — Entra's Application ID URI, `api://<guid>`;
-  anything absolute works here) and a list of permissions (`oauthPermission`).
+  (`oauthPermissionBaseUri` — an absolute URI such as `api://<guid>` or
+  `https://example.com/`) and a list of permissions (`oauthPermission`).
   A permission is identified by the two joined — `https://example.com/` and
   `write` make `https://example.com/write`.
 * A **client** application is granted some of them
@@ -1971,7 +1986,7 @@ entries; this page says a twelfth was created at 14:02 and deleted at 14:03 by
 somebody bound as `uid=carol` over LDAPS, and that a token was revoked from the
 console in the same minute.
 
-**Six categories:**
+**Thirteen categories.** The six every deployment fills:
 
 * **Authentication** — a credential *accepted*, in any protocol family.
 * **Session** — a browser sign-on session created or ended, shared by every
@@ -1983,6 +1998,12 @@ console in the same minute.
 * **Directory** — every LDAP operation, over 389 and 636 alike.
 * **Admin** and **API** — the console and `/admin-api`.
 * **Protocol** — every other endpoint.
+
+And seven more: **Applications** (an application seen for the first time,
+or recording something new), **SPIFFE**, **Shared Signals** (streams and
+every event sent or received), **XACML** (decisions, and what a PEP did with
+them), **Service** (failures of what the service does on its own, such as
+persistence and key handling), **Mail** and **Transactions**.
 
 Each arrives through a funnel the service already had: one point every
 protocol passes through when a credential is accepted, and the call log every
@@ -2048,7 +2069,7 @@ Two settings, on the page itself, take effect immediately:
 `audit.maxEvents` (5,000) is the cap, and what was dropped is counted and shown
 — lowering it discards the excess on the next event. `audit.protocolCalls` (on)
 is whether ordinary protocol calls get a row at all; they are the noisiest
-category (every JWKS poll is one), and turning them off leaves the other five
+category (every JWKS poll is one), and turning them off leaves the other
 categories and `/admin/metrics` untouched.
 
 The log is held per trust realm, in memory, and in product mode on postgres it
@@ -2311,8 +2332,9 @@ Token always carries `name`, `given_name`, `family_name`, `preferred_username`
 and `email` from the sign-in, so ticking `cn`, `givenName`, `sn`, `uid` or `mail`
 *on that set* changes nothing — while the same five reach an access token from
 the directory. Then a typed claim beats a directory attribute of the same name.
-Then the attribute, read from the entry, or invented from the username where
-the entry has none — deterministically. A nested claim stays nested in a JWT
+Then the attribute, read from the entry, or, in development mode only,
+invented from the username where the entry has none — deterministically.
+Product mode invents nothing: no value, no claim. A nested claim stays nested in a JWT
 (`address.locality` is a member of `address`, per OIDC Core 5.1.1) and becomes
 the attribute's literal name in an assertion.
 
@@ -2368,9 +2390,10 @@ already issued against it.
 **A claim's value has three sources, in order.** The **access token** first,
 where it carries a claim of that name — a credential contradicting the token
 that authorised it would be indefensible. Then **the directory entry**, where an
-`ldapmodify` lands. Then **a generated persona**, for a person with no entry, an
-entry without the attribute, or no directory. A claim is never left out because
-a source was missing.
+`ldapmodify` lands. Then, **in development mode only**, a generated persona,
+for a person with no entry, an entry without the attribute, or no directory;
+there a claim is never left out because a source was missing. In product mode
+a claim neither the token nor the entry supplies is absent.
 
 **Generated values are fake on purpose and deterministic on purpose.** Invented
 streets say `Placeholder`, mailboxes are in the RFC 2606 example domains, and
@@ -2382,9 +2405,10 @@ restarts, whichever spelling (`alice`, `urn:sts:user:alice`,
 rather than the login name three times over; the DN and `uid` keep the login
 name, and `displayName` keeps a `(mock)` marker.
 
-**Saving a selection writes to the directory.** Every person under `ou=users`
-gains the selected attributes they are missing, invented from their username,
-so the directory and the credentials keep describing the same people.
+**Saving a selection writes to the directory, in development mode.** Every
+person under `ou=users` gains the selected attributes they are missing,
+invented from their username, so the directory and the credentials keep
+describing the same people. Product mode invents and writes nothing.
 
 * It **never overwrites** an attribute already on an entry, so the seeded people
   keep their own values and an operator's `ldapmodify` is not undone.

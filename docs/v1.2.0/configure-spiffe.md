@@ -416,7 +416,8 @@ api config/set-many '{"spiffe.nodeAttestors":"join_token,x509pop",
 ```
 
 An agent then presents a certificate chaining to that bundle and signs a fresh
-challenge with its key (RSA, ECDSA or ML-DSA). Its SPIFFE ID is
+challenge with its key (RSA, ECDSA, or ML-DSA, SLH-DSA or composite). Its
+SPIFFE ID is
 `spiffe://<trust domain>/spire/agent/x509pop/<SHA-1 of the leaf>` unless
 `spiffe.x509popAgentPathTemplate` says otherwise. An empty
 `spiffe.x509popCaBundle` refuses every x509pop agent.

@@ -64,6 +64,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'saml_model_wire',
   level: process.env.LOG_LEVEL || 'info' });
+const wireRandom = require('./protocol/wire_random.js');
 
 const ROOT = path.join(__dirname, '..');
 const SNAPSHOT = path.join(__dirname, 'saml_model_wire.snapshot.json');
@@ -850,6 +851,12 @@ function normalise(record) {
     // A page's incident number, a held request's and a pending sign-in's
     // handle.
     ['incident', /(Incident ID<\/dt><dd><code>)\d+/g],
+    // AN ERROR PAGE'S SESSION, BY NAME: the session's sid is random, and
+    // `random` below needs a capital AND a digit, which a random sid
+    // sometimes lacks, and the page then differed from the snapshot (unit
+    // runs of #2640 and #2643, 2026-12-11). Written as `<random>`, which is
+    // what the snapshot recorded.
+    ['session', /(Session<\/dt><dd><code>)[^<]+/g],
     ['handle', /\b(authn|rid|fid)=[A-Za-z0-9_-]{12,}/g],
     // The step's text is JSON.stringify()'s, with no space after a colon:
     // until #1579 this read `": "` and never matched, so a handle with no
@@ -883,6 +890,8 @@ function normalise(record) {
         text = text.replace(pair[1], 'value=\\"<value>\\"');
       } else if (pair[0] === 'incident') {
         text = text.replace(pair[1], '$1<incident>');
+      } else if (pair[0] === 'session') {
+        text = text.replace(pair[1], '$1<random>');
       } else if (pair[0] === 'handle') {
         text = text.replace(pair[1], '$1=<handle>');
       } else if (pair[0] === 'handleParam') {
@@ -944,6 +953,14 @@ function firstDifference(a, b, where) {
     log.debug("Leaving firstDifference(). Equal.");
     return null;
   }
+  // A RECORDED `<random>` ACCEPTS ANY RANDOM VALUE IN ITS PLACE (#2654):
+  // a value the `random` pattern missed this run is not a difference.
+  if (wireRandom.matches(a, b)) {
+    log.info("A recorded <random> at " + where + " held a value the " +
+             "`random` pattern did not mask; it wants a name in normalise().");
+    log.debug("Leaving firstDifference(). A recorded random value.");
+    return null;
+  }
   if (a && b && typeof a === 'object' && typeof b === 'object') {
     const keys = Array.from(new Set(Object.keys(a).concat(Object.keys(b))));
     for (let i = 0; i < keys.length; i++) {
@@ -953,6 +970,12 @@ function firstDifference(a, b, where) {
         log.debug("Leaving firstDifference().");
         return inner;
       }
+    }
+    // Every member matched, some through a recorded `<random>`: equal,
+    // unless the members are in another order, which is still reported.
+    if (JSON.stringify(Object.keys(a)) === JSON.stringify(Object.keys(b))) {
+      log.debug("Leaving firstDifference(). Equal member by member.");
+      return null;
     }
   }
   log.debug("Leaving firstDifference().");

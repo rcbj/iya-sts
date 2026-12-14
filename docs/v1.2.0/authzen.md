@@ -204,7 +204,7 @@ holds one. Instead the AuthZEN catalogue it pulls names the applications that
 enforce fine-grained authorization (`fgaApplications`), and an evaluation
 the edge PDP is asked about one of them is sent, as one single evaluation
 naming the application in `context.application`, to this realm's
-`POST /access/v1/evaluation` over mutual TLS with the PEP's own certificate.
+`POST /access/v1/evaluation` on the PEP's own `authzen:evaluate` access token.
 This service decides it against the application's policy, as above, and the
 edge passes the answer back. An error here — the `500` for a policy that
 cannot be used, a refusal of the PEP, no answer — is an error there, never
@@ -1497,6 +1497,16 @@ None of these is advertised in the metadata:
 * The [edge PDP](remote-pep.md#an-authzen-edge-pdp) answers evaluations and
   batches only: no searches, access requests, Obligations Profile, token
   exchange binding or `signed_metadata`.
+
+
+## Post-quantum support
+
+**Through TLS and tokens.** A PEP authenticates with a client certificate over
+the service's TLS listener (hybrid ML-KEM key exchange by default) or with
+an `authzen:evaluate` access token, which may be signed with ML-DSA
+([OAuth and OpenID Connect](oauth-oidc.md#post-quantum-support)).
+
+**Every algorithm, by name:** [TLS](supported-algorithms.md#tls), [JOSE](supported-algorithms.md#jose-jws) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 
 ## Related
 

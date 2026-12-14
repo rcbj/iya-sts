@@ -662,7 +662,8 @@ class ClientAttestation {
       let selfSigned = false;
       try {
         selfSigned = leaf.x509.checkIssued(leaf.x509) &&
-                     leaf.x509.verify(leaf.x509.publicKey);
+                     stsCrypto.certificateSignedWith(leaf.x509,
+                                                     leaf.x509.publicKey);
       } catch (e) {
         log.debug("Caught in ClientAttestation.attesterKeys(): " +
                   ((e && e.message) || e));

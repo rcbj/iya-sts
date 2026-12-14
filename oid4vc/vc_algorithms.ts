@@ -18,7 +18,7 @@
 // per realm.
 //
 // **WHAT IT TURNS OFF IS THE `pq` FAMILY OF `crypto.js`'s JWS_ALGS, ALL
-// ELEVEN**, and the line is drawn there on both of rcbj's tests at once:
+// TWELVE**, and the line is drawn there on both of rcbj's tests at once:
 //
 //   * ML-DSA-44, -65 and -87 are RFC 9964's (IANA-registered JOSE
 //     algorithms) — blessed by a specification, and refused by every wallet

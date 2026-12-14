@@ -280,7 +280,7 @@ class FederationKeys {
     log.debug("Entering FederationKeys.sealed().");
     const text = JSON.stringify(Buffer.isBuffer(privateKey)
       ? { b64: privateKey.toString('base64') }
-      : { pem: privateKey.export({ type: 'pkcs8', format: 'pem' }) });
+      : { pem: stsCrypto.exportPkcs8Pem(privateKey) });
     if (!keystore.sealed()) {
       log.debug("Leaving FederationKeys.sealed(). No key-encryption key.");
       return { privateKey: text, sealed: false };

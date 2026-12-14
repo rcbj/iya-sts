@@ -41,9 +41,10 @@
 // **POST-QUANTUM, BEYOND SPIRE.** SPIRE's challenge has an RSA and an ECDSA
 // member and refuses any other key. A leaf carrying an ML-DSA, SLH-DSA or
 // composite key is challenged here with a third member, `pqc_signature`
-// (`{"nonce", "algorithm"}` — the key's algorithm, as the vendored engine
-// names it), answered with `{"nonce", "signature"}` over the same 32-byte
-// digest. A stock SPIRE agent never sees one — it never holds such a key —
+// (`{"nonce", "algorithm"}` — the key's algorithm, as `pqc_x509.js` names
+// it; that file is this service's own since #363), answered with
+// `{"nonce", "signature"}` over the same 32-byte digest. A stock SPIRE
+// agent never sees one — it never holds such a key —
 // so nothing about the RSA and ECDSA exchange changes; an agent that does
 // hold one can prove possession of it here, and the path to it is checked by
 // the same engine, which reads post-quantum signatures.

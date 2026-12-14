@@ -119,7 +119,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -273,7 +273,7 @@ async function resetSetting(key) {
   log.debug("Entering resetSetting().");
   // `reset` RATHER THAN WRITING THE OLD VALUE BACK, for the reason
   // tests/CLAUDE.md's *Restore a setting with `reset`* records: a `set` leaves
-  // `source: override` behind and tests/vendored/admin_api.js reads that
+  // `source: override` behind and tests/protocol/admin_api.js reads that
   // field.
   const r = await postJson(api("/config/reset"), { key: key });
   assert.ok(r.status === 200 && r.body && r.body.ok !== false,

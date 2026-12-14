@@ -133,7 +133,7 @@ const FALLBACK_ALGS = ['ES256', 'RS256'];
 // ONE COPY since #718: the passkey policy's, which decides whether a key's
 // algorithm is post-quantum and cannot require this module back.
 // TWO LISTS SINCE #2630: `PQC_ALGS` answers "is this post-quantum?" and
-// holds the hybrid composites too (ML-DSA-87-ES384, ML-DSA-65-ES384);
+// holds the hybrid composites too (the five of draft -07 since #2686);
 // `PQC_DEFAULT_ALGS`, the ML-DSA three, is what is REQUESTED where a list
 // names no post-quantum algorithm, because a composite's COSE identifier is
 // still a draft's request and is offered only where an administrator ticked

@@ -40,7 +40,7 @@ get() {   # get <path under /admin-api>
 | `/admin/kerberos#kerberos-tab-principals` | **Protocols → Kerberos → Principals** | Create, rotate and delete service principals; clear a person's keys; drop previous key versions; rotate the `krbtgt` key. |
 | `/admin/kerberos#kerberos-tab-trusts` | **Protocols → Kerberos → Trusts** | Add, edit, enable, disable, rotate, pair and remove trusts with other Kerberos realms. |
 | `/admin/users?user=<name>` | **Directory → Users**, then the person | **Reset password and download keytab**; **Require MFA for this person**; **Never delegate this person**. |
-| `/admin/applications?application=<SPN@REALM>` | **Directory → Applications**, then the service | The **Configuration** tab: delegation lists on **Every protocol** (*Delegation / Impersonation*), Kerberos fields on **Kerberos v5**; required roles on the **Roles** tab. |
+| `/admin/applications?application=<identifier>` | **Directory → Applications**, then the service (the application listing the SPN, or `<SPN@REALM>`) | The **Configuration** tab: delegation lists on **Every protocol** (*Delegation / Impersonation*), Kerberos fields on **Kerberos v5**; required roles on the **Roles** tab. |
 | `/admin/delegation` | the delegation register | Every delegation act, refusals included, and the published policy. |
 | `/admin/scheduler` | **Monitoring → Scheduler** | The `krb5.krbtgt-rotate` and `krb5.krbtgt-rotate-now` jobs. |
 | `/portal/kerberos` | the user portal | A person makes a keytab from their own password. |
@@ -233,8 +233,18 @@ Taken from `sts_kerberos_delegation.js`, `sts_kerberos_fast_otp.js` and
 `sts_kerberos_krbtgt_rotation.js`.
 
 A service principal gets a random key for every enctype in `krb5.enctypes`,
-stored sealed on the application entry `<SPN>@<REALM>`. Its keytab is
-handed over once, by the act that made the key.
+stored sealed on the application entry that **is** that service, and its
+keytab is handed over once, by the act that made the key. That entry is:
+
+1. the entry whose identifier is `<SPN>@<REALM>`, if there is one;
+2. otherwise the one application that lists the SPN on
+   `krb5ServicePrincipalName` (as `<SPN>@<REALM>` or as the bare SPN);
+3. otherwise a new entry `<SPN>@<REALM>`, which the create makes.
+
+The answer's `application` names the entry, and the **Principals** tab shows
+it under the principal. So an application you already have (one that signs
+people in with OpenID Connect, say) becomes the Kerberos service by listing
+its SPN and creating it; you do not get a second entry for the same service.
 
 **Console:**
 1. On **Protocols → Kerberos → Principals**, under **Create a service
@@ -250,7 +260,33 @@ api kerberos/principals/create-service '{"spn":"HTTP/app.example.com"}' |
 
 The SPN may carry `@EXAMPLE.COM` or not. It is refused when it already holds
 a key, when it is `krbtgt/…`, when it names another realm, and when it is not
-two or more `/`-separated parts. The service then uses the keytab as any
+two or more `/`-separated parts. It is also refused when two entries claim
+the SPN (an entry `<SPN>@<REALM>` and an application listing it, or two
+applications listing it), and when the listing application already holds the
+key of another of its SPNs: one entry holds one service key.
+
+### Make an existing application the Kerberos service
+
+For an application `webapp1` and the SPN `HTTP/webapp1.example.com`:
+
+```bash
+api applications/add '{"application":"webapp1",
+  "attribute":"appAllowedProtocol","value":"krb5"}'
+api applications/add '{"application":"webapp1",
+  "attribute":"krb5ServicePrincipalName",
+  "value":"HTTP/webapp1.example.com@EXAMPLE.COM"}'
+api kerberos/principals/create-service '{"spn":"HTTP/webapp1.example.com"}' |
+  tee created.json | jq -r .keytab | base64 -d > webapp1.keytab
+jq .application created.json      # "webapp1"
+```
+
+The key is now on `webapp1`'s entry, the KDC issues tickets for
+`HTTP/webapp1.example.com@EXAMPLE.COM` under it, and the delegation rules,
+required roles and PAC claims of that service are read off `webapp1`. If an
+entry `HTTP/webapp1.example.com@EXAMPLE.COM` already exists it is still the
+service, and the key acts are refused until one entry remains; delete that
+entry (**Directory → Applications**, or `applications/forget`) once nothing
+needs its key, then create the SPN. The service then uses the keytab as any
 Kerberos service does; a host principal (`host/ws1.example.com`) is made the
 same way and used with `kinit -k -t`.
 
@@ -487,7 +523,9 @@ kinit -T FILE:/tmp/armor bob@EXAMPLE.COM
 `krb5.pkinitLegacyKdf` (off) are the safe values. Change them only for a
 client too old to work otherwise. `krb5.pkinitKdcKeyAlgorithm` (`ec-p384`)
 is the key the KDC signs its replies with. It may be `ml-dsa-44`,
-`ml-dsa-65` or `ml-dsa-87`. The default is `ec-p384`, a classical key: no shipping
+`ml-dsa-65` or `ml-dsa-87`, or a hybrid composite under RFC 10082,
+`mldsa87-ecdsa-p384-sha512` or `mldsa65-ecdsa-p384-sha512`, which signs
+only while `keys.postQuantumSigning` is on. The default is `ec-p384`, a classical key: no shipping
 PKINIT client verifies an ML-DSA signature yet, and an ML-KEM exchange
 under that default is confidentiality only.
 
@@ -499,8 +537,12 @@ Global settings** shows the same status above the settings.
 
 Taken from `sts_kerberos_delegation.js`.
 
-A Kerberos service is the application entry `<SPN>@<REALM>` that
-`create-service` makes. Who may delegate to whom is set on those entries, and
+A Kerberos service is the application entry that holds its key: the entry
+`<SPN>@<REALM>` that `create-service` makes, or the application that lists
+the SPN (see [A service principal and its keytab](#a-service-principal-and-its-keytab)).
+`appAllowedToDelegateTo` and `appAllowedToActOnBehalfOf` may name the other
+service by its application identifier or by its `<SPN>@<REALM>`; both match.
+Who may delegate to whom is set on those entries, and
 the same delegation policy decides WS-Trust and the OAuth 2.0 token exchange
 ([Delegation and impersonation](delegation.md)). The rules are enforced in
 both modes.
@@ -628,6 +670,10 @@ api kerberos/trusts/add '{"partnerRealm":"TRUSTB.EXAMPLE.NET","type":"trust-real
 api kerberos/trusts/pair '{"partnerRealm":"TRUSTB.EXAMPLE.NET"}'
 get 'kerberos/trusts?trust=TRUSTB.EXAMPLE.NET'
 ```
+
+In product mode a trust password is refused (`STS-KRB-0270`) unless
+`krb5.allowPasswordTrustKeys` is on, which it is not by default there: give
+`"keySource":"generate"` instead, or no key source.
 
 Both records then hold both keys at kvno 1. **Pair** and a mirrored rotation
 write the other realm's directory, so they need a service administrator, not

@@ -561,8 +561,9 @@ nothing about it. What this directory does about it:
 * **The old fields are still ACCEPTED and IGNORED**: `role` on
   `POST /account-api/keys`, and `key_role` on `POST /account-api/activation`,
   whose `primary` and `mfa` both mean "register a passkey" and `none` means
-  not. The parent project's vendored protocol jobs send them, and those copies
-  are never edited here. No answer carries `role` or `keyRole` any more; the
+  not. Accepting them keeps a body written before #1135 from being refused.
+  The protocol jobs are maintained here since #430. No answer carries `role`
+  or `keyRole` any more; the
   activation views carry `passkey` and `secondStep`.
 * **The audit rows are role-free**: *created a passkey*, *registered a passkey
   while activating*, and no `role` in any `detail`. The device link's
@@ -1608,6 +1609,26 @@ is replaced by a folded note, and the act is refused before a key is generated
 (`STS-PKI-0223`). The new key pair's row carries the two downloads
 (`view.fresh.handle` names it), as the TLS card's new row does.
 `common/CLAUDE.md` 3ab, continued, argues the storage.
+
+### THE KEY-ALGORITHM CHOICE IS NAMED, NEVER AN ID (#2713, 2026-12-12)
+
+#2694 gave both key-pair cards a key-algorithm select, and it drew the bare
+ids. Each profile now carries `keyAlgChoices` — `{ id, name, family }`, the
+name the registry's label (what the console's leaf form draws) and the family
+`pki.signingKeyFamily()`'s TOKEN — and `defaultKeyAlg`,
+`pki.defaultSigningKeyAlg()`, the one copy of what `issueSigningKeyPair()`
+issues for an empty `key_alg`. The page words the family from its catalog
+(`signingKey.keyFamily.<token>`, the static-surface rule: the API stays
+language-free) and names the default on the first choice
+(`signingKey.keyCaNamed`). **A new family token owes a word in every full
+portal catalog**; `tests/portal_key_algorithm_labels.js` fails otherwise, and
+also holds the classification against its own reading of the ids. ML-KEM is
+left out of the offer, since it signs nothing; the console's application
+forms keep it, for an encryption certificate. **The `generate` act holds
+`key_alg` to the same list** and refuses anything else 400 `STS-PORTAL-0643`
+before the lock, the cap and the rate limit, so nothing is generated; the
+check is here and not in `issueSigningKeyPair()`, which the console issues
+encryption certificates through.
 
 ## A TLS CLIENT CERTIFICATE, THE THIRD CARD ON `/portal/signing-key` (2026-09-13)
 

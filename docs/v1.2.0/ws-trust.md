@@ -75,7 +75,8 @@ schema. Its policy assertions are in WS-SecurityPolicy 1.2's namespace,
 `http://docs.oasis-open.org/ws-sx/ws-securitypolicy/200702`.
 
 Each version has a SOAP 1.1 and a SOAP 1.2 binding and port, eight ports in
-all, and every one gives the RequestSecurityToken address as `{base}/sts`:
+all (and eight more for this service's own algorithm suite, below), and every
+one gives the RequestSecurityToken address as `{base}/sts`:
 the service reads the version from the request's own namespace. The
 document's own URL is not that address. A SOAP 1.1 binding's `soapAction` is
 the input action, but the service dispatches on `wst:RequestType`, not on
@@ -1057,7 +1058,9 @@ message, with these prefixes, and adds the list you build to that field.
 
 Every leg of a WS-Trust exchange can be post-quantum (#2601). Classical
 behaviour and defaults are unchanged: each leg turns post-quantum only when a
-key in it is post-quantum.
+key in it is post-quantum. [WS-Trust, post-quantum on every leg, in one
+video](ws-trust-post-quantum-video.md) sets up and runs such an exchange with
+idptools.com.
 
 | Leg | How it becomes post-quantum | Algorithm URI |
 |---|---|---|
@@ -1237,8 +1240,22 @@ changed on `/admin/wstrust` or with `POST /admin-api/config/set`.
   are recorded under `STS-WSTRUST-NNNN` codes — see
   [Error codes](error-codes.md).
 
+
+## Post-quantum support
+
+**Yes: every leg of an exchange can be post-quantum**: ML-DSA or SLH-DSA
+signatures on the request, the response and the issued SAML assertion, and
+ML-KEM encryption of the request and the response. Each leg turns
+post-quantum only when a key in it is post-quantum, and the defaults are
+classical. [Post-quantum algorithms](#post-quantum-algorithms), above, has
+the table.
+
+**Every algorithm, by name:** [XML Signature](supported-algorithms.md#xml-signature), [X.509](supported-algorithms.md#x509-certificates) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
+* [WS-Trust, post-quantum on every leg, in one video](ws-trust-post-quantum-video.md):
+  ML-DSA signatures and ML-KEM encryption both ways, with idptools.com
 * [SAML 2.0 Web Browser SSO](saml2-sso.md) — the assertion builder, assertion
   settings and custom attributes WS-Trust shares
 * [WS-Federation](ws-federation.md), the browser profile that carries an RSTR

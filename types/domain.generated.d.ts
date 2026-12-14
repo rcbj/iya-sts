@@ -373,6 +373,8 @@ declare namespace IyaDomain {
     webFinger?: string;
     discovery?: string;
     fapi?: string;
+    fapiSigningAlg?: string;
+    dpopAlg?: string;
     initiateLogin?: string;
     binding?: string;
     signRequest?: string;

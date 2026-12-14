@@ -264,15 +264,15 @@ function nonce() {
   return out;
 }
 
+// Twelve decimal digits, each drawn uniformly by `randomInt` (#2678): a
+// byte taken modulo 10 favours 0-5, because 256 is not a multiple of 10
+// (common/CLAUDE.md, "Random values"). The first digit is drawn from 1-9,
+// so the id never starts with 0.
 function clientId() {
   log.debug("Entering clientId().");
-  const bytes = nodeCrypto.randomBytes(12);
-  let id = "";
-  for (let i = 0; i < bytes.length; i++) {
-    id += String(bytes[i] % 10);
-  }
-  if (id.charAt(0) === "0") {
-    id = "1" + id.slice(1);
+  let id = String(nodeCrypto.randomInt(1, 10));
+  while (id.length < 12) {
+    id += String(nodeCrypto.randomInt(0, 10));
   }
   log.debug("Leaving clientId().");
   return id;

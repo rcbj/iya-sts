@@ -54,9 +54,10 @@
 // in its fork), `tests` and `xacml-pep` (removed from the service image
 // anyway), `deploy`, `docs` and `openbao` (never run by the service), and
 // `debugger/embedded` (another project's build output, copied into the image
-// after this runs). The vendored copies — `common/crypto_impl/` and the eight
-// Kerberos codec files — ARE stripped, in the image only: what may not be
-// edited is the repository's copy, and that one is untouched.
+// after this runs). `common/crypto_impl/` and the Kerberos codecs — this
+// service's own since #1280 — are stripped like every other service file,
+// in the image only. The repository tree is untouched because --strip runs
+// only in the image.
 //
 // AND IT WRITES THE CHARACTERS ABOVE U+00FF AS ESCAPES, IN STRINGS AND
 // REGULAR EXPRESSIONS (#369, 2026-09-30). After the comments go, what keeps

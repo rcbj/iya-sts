@@ -50,6 +50,7 @@ const fs = require("fs");
 const path = require("path");
 const K = require("./oauth_wire_kit.js").kit("sts_oauth_model_wire");
 const log = K.log;
+const wireRandom = require("./wire_random.js");
 
 const SNAPSHOT = process.env.OAUTH_WIRE_SNAPSHOT ||
   path.join(__dirname, "oauth_model_wire.snapshot.json");
@@ -603,7 +604,12 @@ const VOLATILE_MEMBERS = ['access_token', 'refresh_token', 'device_code',
   'x5c', 'x5t', 'x5t#S256', 'iat', 'exp', 'nbf', 'auth_time',
   'client_id_issued_at', 'client_secret_expires_at', 'dpop-nonce',
   'signed_metadata', 'grant_id', 'device_secret', 'authn', 'idx', 'jkt',
-  'response', 's_hash'];
+  'response', 's_hash',
+  // An AKP key's public key (RFC 9964), by name like `x` and `n` (#2645).
+  // It was left to the generic run pattern, which wants an upper-case letter
+  // and a digit: an SLH-DSA 128s key is 32 bytes, 43 characters, and about
+  // one in 1,500 of those has no digit, so the JWKS failed now and then.
+  'pub'];
 
 const JWT = /^[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*$/;
 
@@ -765,6 +771,14 @@ function firstDifference(a, b, where) {
     log.debug("Leaving firstDifference(). Equal.");
     return null;
   }
+  // A RECORDED `<random>` ACCEPTS ANY RANDOM VALUE IN ITS PLACE (#2654):
+  // a value the `random` pattern missed this run is not a difference.
+  if (wireRandom.matches(a, b)) {
+    log.info("A recorded <random> at " + where + " held a value the " +
+             "`random` pattern did not mask; it wants a name in normalise().");
+    log.debug("Leaving firstDifference(). A recorded random value.");
+    return null;
+  }
   if (a && b && typeof a === 'object' && typeof b === 'object') {
     const keys = Array.from(new Set(Object.keys(a).concat(Object.keys(b))));
     for (let i = 0; i < keys.length; i++) {
@@ -774,6 +788,12 @@ function firstDifference(a, b, where) {
         log.debug("Leaving firstDifference().");
         return inner;
       }
+    }
+    // Every member matched, some through a recorded `<random>`: equal,
+    // unless the members are in another order, which is still reported.
+    if (JSON.stringify(Object.keys(a)) === JSON.stringify(Object.keys(b))) {
+      log.debug("Leaving firstDifference(). Equal member by member.");
+      return null;
     }
   }
   log.debug("Leaving firstDifference().");

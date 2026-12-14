@@ -123,8 +123,8 @@ history.
 
 **This is the part worth reading before relying on any of it.** A SAML assertion
 already in a service provider's hands, a Kerberos *service* ticket already in a
-cache and an X509-SVID already minted cannot be ended — not by this service and
-not by a real one. The reason is the same in all three cases: **nothing consults
+cache and an X509-SVID already minted cannot be ended, by this service or by
+any other issuer. The reason is the same in all three cases: **nothing consults
 the issuer when they are presented.** A relying party checks a signature and some
 `Conditions` and asks nobody. A Kerberos service decrypts a ticket with its own
 key. An SVID verifies against a bundle it already has.
@@ -152,7 +152,7 @@ Three more limits, all honest rather than missing:
   the KDC, and short lifetimes are the entire revocation model.
   `KDC_ERR_TGT_REVOKED` (20) is a registered error code whose text says what is
   meant (RFC 4120 §7.5.9), but no specification defines a mechanism that emits
-  it. What this service does is an invention using the one lever a real KDC
+  it. What this service does is an invention using the one lever any KDC
   has — the `TGS-REQ`, which is the only moment the KDC is back in the loop,
   and the same lever that makes disabling an Active Directory account bite
   within the service-ticket lifetime rather than the TGT's. Do not read it as
@@ -227,7 +227,7 @@ A relying party can also be told **without your browser**. Register a
 `backchannel_logout_session_required`) the same way:
 
 ```bash
-curl -s -X POST http://localhost:8081/oauth2/register \
+curl -k -s -X POST https://localhost:8081/oauth2/register \
   -H 'Content-Type: application/json' \
   -d '{"redirect_uris":["http://localhost:3000/cb"],
        "backchannel_logout_uri": "https://rp.example/bc-logout",
@@ -307,25 +307,19 @@ your own account in the user portal.
 | Button | What it ends |
 |---|---|
 | the console's **Sign out** | it goes to `/logout` below: the sign-on session, and with it everything issued on it — the console's own tokens among them |
-| `POST /portal/signout` | the portal's session **and the sign-on session behind it** |
+| the portal's **Sign out** | the same: the portal forgets its tokens and goes to `/logout` |
 
-**The portal's ends two sessions, and it has to.** The portal is an ordinary
-OpenID Connect client of this service (`sts-user-portal`), so it holds a
-session of its own on top of the sign-on session you have with the identity
-provider. A button that ended only the application's session would sign nobody
-out: the next page runs the authorization code flow, meets the sign-on session
-that is still live, and lets you back in with nothing typed.
+**Neither holds a session of its own.** The console (since 2026-10-05) and the
+portal (since 2026-10-12) are static pages holding a DPoP-bound access token
+in the browser's memory, so each Sign out is the sign-on session's, and their
+refresh tokens are refused once the sign-on session they were issued on has
+ended. Ending only the page's own tokens would sign nobody out: the next page
+would run the authorization code flow, meet the sign-on session that is still
+live, and let you back in with nothing typed.
 
-**The console holds no session of its own** (since 2026-10-05): it is a static
-page holding a DPoP-bound access token in the browser's memory, so its Sign
-out is the global one, and its refresh token is refused once the sign-on
-session it was issued on has ended.
-
-**The portal's is the NARROW sign-out.** What it does not touch is anything
-already issued to other applications — access and refresh tokens, Kerberos
-tickets, credential offers, LDAP binds. `/logout` below is the one that ends
-those, and the portal draws a button for it at the foot of its **Overview**
-page.
+The portal also draws a button for the wider `/logout` at the foot of its
+**Overview** page: every session and credential this identity holds, in every
+protocol.
 
 ## The other two doors
 
@@ -333,7 +327,7 @@ page.
 |---|---|---|
 | `/logout` | a person, about themselves | no console role needed; it is the browser that loads the notifications |
 | `/admin/logout` | an operator, about somebody else | behind the console's two roles; filtered and paged; has two **NON-SPEC** undos — restoring a revoked token, and clearing a Kerberos sign-out instant (development mode only) |
-| `GET|POST /admin-api/logout` | a test | four operations: `global`, `end`, `restore-token`, `restore-kerberos` (refused in product mode) |
+| `GET|POST /admin-api/logout` | a test | five operations: `global`, `end`, `retry-backchannel`, `restore-token`, `restore-kerberos` (refused in product mode) |
 
 All three call one pair of functions, which is what stops them coming to
 disagree about what a live session is.

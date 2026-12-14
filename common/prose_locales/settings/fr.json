@@ -28,8 +28,8 @@
     "text": "Écouteurs personnalisés du service"
   },
   "listeners.custom|description": {
-    "en": "581b3de6168d5695",
-    "text": "Écouteurs HTTPS à côté du port principal, liés sur chaque nœud, qui répondent pour chaque domaine sous son préfixe : un tableau JSON de { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"clientAuth\", \"tls\" }. id se compose de lettres minuscules, de chiffres et de traits d’union ; publicBaseUrl est l’origine https sous laquelle répond son répartiteur de charge, sur laquelle sont construites les URL de chaque application annoncée sur l’écouteur ; hostnames sont les noms DNS que porte un certificat émis (l’hôte de publicBaseUrl s’il est omis) ; certificateFile et privateKeyFile sont le certificat d’un opérateur (les deux ou aucun — sans eux, l’autorité de certification du domaine par défaut en émet un et le renouvelle) ; clientAuth vaut none, optional (la valeur par défaut) ou required, qui refuse une négociation sans certificat client remontant au magasin de confiance ; tls contient les paramètres TLS propres à l’écouteur sous leurs noms courts (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, ...), chacun héritant du paramètre de l’ensemble du service s’il est omis. Vide, la valeur par défaut, signifie aucun : le port principal répond à tout. Un écouteur que nomme listeners.applications ne peut pas être supprimé. Exemple : [{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]."
+    "en": "58489abeaf4f22ee",
+    "text": "Écouteurs HTTPS à côté du port principal, liés sur chaque nœud, qui répondent pour chaque domaine sous son préfixe : un tableau JSON de { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"certificateAlgorithms\", \"clientAuth\", \"tls\" }. id se compose de lettres minuscules, de chiffres et de traits d’union ; publicBaseUrl est l’origine https sous laquelle répond son répartiteur de charge, sur laquelle sont construites les URL de chaque application annoncée sur l’écouteur ; hostnames sont les noms DNS que porte un certificat émis (l’hôte de publicBaseUrl s’il est omis) ; certificateFile et privateKeyFile sont le certificat d’un opérateur (les deux ou aucun — sans eux, l’autorité de certification du domaine par défaut en émet un et le renouvelle) ; certificateAlgorithms sont alors les clés des certificats émis, parmi les valeurs de tls.certificateAlgorithms, avec au plus une taille RSA et une courbe ECDSA (ec-p256 si omis) ; clientAuth vaut none, optional (la valeur par défaut) ou required, qui refuse une négociation sans certificat client remontant au magasin de confiance ; tls contient les paramètres TLS propres à l’écouteur sous leurs noms courts (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, ...), chacun héritant du paramètre de l’ensemble du service s’il est omis. Vide, la valeur par défaut, signifie aucun : le port principal répond à tout. Un écouteur que nomme listeners.applications ne peut pas être supprimé. Exemple : [{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]."
   },
   "listeners.realm|label": {
     "en": "16e2d0a15946289c",
@@ -242,6 +242,14 @@
   "admin.logBootstrapPassword|description": {
     "en": "8591cfda7dde139a",
     "text": "Mode produit uniquement. Désactivé, par défaut, le mot de passe généré pour le premier administrateur est écrit dans le fichier bootstrap-admin-password de persistence.dataDir, lisible par ce seul service, et le journal indique où. Activé, il est écrit dans le journal du service. AVERTISSEMENT : activé, l’exigence 16.2.5 d’ASVS 5.0.0 n’est pas respectée, car un identifiant atteint le journal. Le fichier d’un domaine de confiance ajoute à ce nom un trait d’union et l’identifiant du domaine. Un démarrage ultérieur supprime un fichier dès que le mot de passe qu’il contient n’ouvre plus son compte."
+  },
+  "security.freeFormCredentials|label": {
+    "en": "20b3ebaffe3c709c",
+    "text": "Un identifiant dans une valeur relayée"
+  },
+  "security.freeFormCredentials|description": {
+    "en": "1e2a391548409be8",
+    "text": "Ce que font les API de gestion, de compte, de connexion et de rapports d’une réponse qui relaie une valeur dont la forme n’est pas celle de ce service, comme les métadonnées d’un partenaire ou un JWK Set, lorsque cette valeur contient un membre nommé comme un identifiant secret ou un membre privé d’une JWK. block, par défaut : la réponse n’est pas envoyée, l’appelant reçoit 500 et le journal enregistre STS-API-0149 avec le nom du membre, jamais sa valeur. log : la réponse est envoyée et la même ligne est journalisée. Dans les deux cas, la ligne d’audit de la requête porte le code."
   },
   "oauth2.allowConfidentialWithoutPkce|label": {
     "en": "c33a0a31a1d623b1",
@@ -622,6 +630,14 @@
   "gnap.accessTokenFormat|description": {
     "en": "4c24e750f8d05ea3",
     "text": "Le format de jeton RFC 9767 émis lorsque rien de plus spécifique ne décide. Dans l’ordre, ce qui décide est : un ensemble de ressources enregistré qui nomme les formats qu’accepte son serveur de ressources, le gnapAccessTokenFormat du serveur de ressources, le gnapAccessTokenFormat du client, puis ce paramètre."
+  },
+  "gnap.accessTokenSigningAlg|label": {
+    "en": "885f3038a87468fe",
+    "text": "Algorithme de signature des jetons d'accès JWT"
+  },
+  "gnap.accessTokenSigningAlg|description": {
+    "en": "41ad34ec4ce3f5f2",
+    "text": "L'algorithme JWS des jetons d'accès jwt-signed et jwt-encrypted (RFC 9767), par la clé de ce domaine pour cet algorithme ; GET /gnap/keys indique l'alg et le kid, et la clé figure dans /oauth2/jwks. default est l'algorithme par défaut du domaine (RS256, ou l'algorithme post-quantique sous keys.pqcOnly), comme auparavant. Les choix post-quantiques (ML-DSA, SLH-DSA et les algorithmes ML-DSA composites) exigent keys.postQuantumSigning activé, et un serveur de ressources qui les vérifie ; s'il est désactivé, l'algorithme par défaut du domaine signe à la place. Un jeton déjà émis est vérifié par l'algorithme qu'il indique."
   },
   "gnap.tokenFormats|label": {
     "en": "14497186e4fe4bf9",
@@ -1616,8 +1632,8 @@
     "text": "Algorithmes proposés"
   },
   "webauthn.algorithms|description": {
-    "en": "451d668f228090a4",
-    "text": "`pubKeyCredParams`, par ordre de préférence — les algorithmes COSE dans lesquels ce service acceptera un identifiant. Les noms sont des graphies JOSE et sont associés à des identifiants COSE par la table propre de `authn/webauthn.js`, le module qui vérifie la signature : les post-quantiques de RFC 9964 `ML-DSA-44` (-48), `ML-DSA-65` (-49) et `ML-DSA-87` (-50) ; les entièrement spécifiés de RFC 9864 `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) et `Ed448` (-53), dont la courbe est vérifiée par rapport à la clé ; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8) ; le `ES256K` de RFC 8812 (-47, secp256k1) ; et `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) et `RS512` (-259). Un identifiant dont l’algorithme ne figure pas dans cette liste est refusé (WebAuthn Level 3 section 7.1). Un nom hors de cette table est écarté avec un avertissement plutôt qu’envoyé, car proposer un algorithme que ce service ne peut pas vérifier produit un identifiant qui s’enrôle puis ne fonctionne jamais. **La valeur par défaut en demande sept, dans cet ordre : `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`** ; un authentificateur prend le premier qu’il prend en charge, l’ordre est donc une préférence, et tout autre algorithme peut être coché. Certains navigateurs sous Windows sont incompatibles avec `ES384` ; décochez-le là où ils sont utilisés. Le `RS1` de SHA-1 (-65535) peut être nommé, mais n’est proposé et accepté que tant que `webauthn.insecureAlgorithms` est activé (développement uniquement) ; `webauthn.pqcOnly` restreint la liste à ses algorithmes post-quantiques. **Les composites hybrides `ML-DSA-87-ES384` et `ML-DSA-65-ES384`** (draft-ietf-jose-pq-composite-sigs-07, COSE -57 et -56) ne sont jamais demandés par défaut et peuvent être cochés : une signature n’est vérifiée que lorsque sa moitié ML-DSA et sa moitié ECDSA P-384 le sont toutes deux. Leurs identifiants COSE sont ceux que demande le brouillon et ne sont pas encore attribués par l’IANA, et peu d’authentificateurs en créent encore."
+    "en": "76eceec573347508",
+    "text": "`pubKeyCredParams`, par ordre de préférence — les algorithmes COSE dans lesquels ce service acceptera un identifiant. Les noms sont des graphies JOSE et sont associés à des identifiants COSE par la table propre de `authn/webauthn.js`, le module qui vérifie la signature : les post-quantiques de RFC 9964 `ML-DSA-44` (-48), `ML-DSA-65` (-49) et `ML-DSA-87` (-50) ; les entièrement spécifiés de RFC 9864 `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) et `Ed448` (-53), dont la courbe est vérifiée par rapport à la clé ; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8) ; le `ES256K` de RFC 8812 (-47, secp256k1) ; et `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) et `RS512` (-259). Un identifiant dont l’algorithme ne figure pas dans cette liste est refusé (WebAuthn Level 3 section 7.1). Un nom hors de cette table est écarté avec un avertissement plutôt qu’envoyé, car proposer un algorithme que ce service ne peut pas vérifier produit un identifiant qui s’enrôle puis ne fonctionne jamais. **La valeur par défaut en demande sept, dans cet ordre : `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`** ; un authentificateur prend le premier qu’il prend en charge, l’ordre est donc une préférence, et tout autre algorithme peut être coché. Certains navigateurs sous Windows sont incompatibles avec `ES384` ; décochez-le là où ils sont utilisés. Le `RS1` de SHA-1 (-65535) peut être nommé, mais n’est proposé et accepté que tant que `webauthn.insecureAlgorithms` est activé (développement uniquement) ; `webauthn.pqcOnly` restreint la liste à ses algorithmes post-quantiques. **Les cinq composites hybrides `ML-DSA-87-ES384` (-57), `ML-DSA-65-ES384` (-56), `ML-DSA-65-ES256` (-55), `ML-DSA-44-ES256` (-54) et `ML-DSA-44-Ed25519` (-58)** (draft-ietf-jose-pq-composite-sigs-07) ne sont jamais demandés par défaut et peuvent être cochés : une signature n’est vérifiée que lorsque sa moitié ML-DSA et sa moitié classique (ECDSA P-384, ECDSA P-256 ou Ed25519) le sont toutes deux. Leurs identifiants COSE sont ceux que demande le brouillon et ne sont pas encore attribués par l’IANA, et peu d’authentificateurs en créent encore."
   },
   "webauthn.algorithms|csvValueNotes|ML-DSA-44": {
     "en": "0fed17862f33fa73",
@@ -1707,6 +1723,18 @@
     "en": "c7f28aecf84704b3",
     "text": "COSE -56 (provisoire) · post-quantique hybride : ML-DSA-65 et ECDSA P-384, tous deux vérifiés (draft-ietf-jose-pq-composite-sigs-07)"
   },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-65-ES256": {
+    "en": "f03806072614e9ac",
+    "text": "COSE -55 (provisoire) · post-quantique hybride : ML-DSA-65 et ECDSA P-256, tous deux vérifiés (draft-ietf-jose-pq-composite-sigs-07)"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-44-ES256": {
+    "en": "49e82058b336dc06",
+    "text": "COSE -54 (provisoire) · post-quantique hybride : ML-DSA-44 et ECDSA P-256, tous deux vérifiés (draft-ietf-jose-pq-composite-sigs-07)"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-44-Ed25519": {
+    "en": "bebfb553f156bad3",
+    "text": "COSE -58 (provisoire) · post-quantique hybride : ML-DSA-44 et Ed25519, tous deux vérifiés (draft-ietf-jose-pq-composite-sigs-07)"
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "Utiliser des algorithmes non sûrs (développement uniquement)"
@@ -1720,8 +1748,8 @@
     "text": "Ne demander que des algorithmes post-quantiques"
   },
   "webauthn.pqcOnly|description": {
-    "en": "bcc393b8d8606476",
-    "text": "Activé, UNIQUEMENT les algorithmes de clé d’accès post-quantiques sont demandés — les `ML-DSA-44` (-48), `ML-DSA-65` (-49) et `ML-DSA-87` (-50) de RFC 9964, et les composites hybrides `ML-DSA-87-ES384` et `ML-DSA-65-ES384` — ceux d’entre eux que nomme `webauthn.algorithms`, et les trois ML-DSA s’il n’en nomme aucun. Une nouvelle clé d’accès doit alors être post-quantique : une clé créée avec un autre algorithme est refusée à l’enregistrement (WebAuthn section 7.1). Cela restreint ce qui est DEMANDÉ : une clé classique déjà enrôlée continue de permettre la connexion. La plupart des authentificateurs ne prennent encore en charge aucun ML-DSA et ne peuvent pas s’enregistrer tant que ce paramètre est activé."
+    "en": "b3a8ae4631520d83",
+    "text": "Activé, UNIQUEMENT les algorithmes de clé d’accès post-quantiques sont demandés — les `ML-DSA-44` (-48), `ML-DSA-65` (-49) et `ML-DSA-87` (-50) de RFC 9964, et les cinq composites hybrides (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`, `ML-DSA-65-ES256`, `ML-DSA-44-ES256` et `ML-DSA-44-Ed25519`) — ceux d’entre eux que nomme `webauthn.algorithms`, et les trois ML-DSA s’il n’en nomme aucun. Une nouvelle clé d’accès doit alors être post-quantique : une clé créée avec un autre algorithme est refusée à l’enregistrement (WebAuthn section 7.1). Cela restreint ce qui est DEMANDÉ : une clé classique déjà enrôlée continue de permettre la connexion. La plupart des authentificateurs ne prennent encore en charge aucun ML-DSA et ne peuvent pas s’enregistrer tant que ce paramètre est activé."
   },
   "webauthn.pqcAlongsideClassical|label": {
     "en": "664b4753cc8439b0",
@@ -1984,8 +2012,8 @@
     "text": "Modèle de signataire"
   },
   "keys.signerModel|description": {
-    "en": "2cfc3f704d76eaf9",
-    "text": "Comment les clés de signature de ce domaine sont réparties. `per-algorithm` — la valeur par défaut — correspond à une clé par algorithme JWS (une clé RSA, six clés à courbes et onze clés post-quantiques) partagée par tous les usages JOSE, et une clé RSA pour toutes les signatures XML. `hybrid-groups` donne à chacun des cinq groupes de signataires — jetons OAuth/OIDC, justificatifs vérifiables, Security Event Tokens, WS-Trust et GNAP, XML — des clés qui lui sont PROPRES, dans un ensemble d’algorithmes choisi : RSA-3072, P-256 et P-384, chacun certifié avec une clé ML-DSA (65, 44 et 87) dans un même certificat hybride (ITU-T X.509 clause 9.8), et SLH-DSA-SHA2-128s seul. Une signature dans l’usage d’un groupe signe avec la clé du groupe pour son algorithme ; un algorithme hors de l’ensemble signe toujours avec la clé par algorithme. Chaque clé est une paire de clés à part entière ; ce que partage le certificat hybride, c’est le certificat."
+    "en": "b61c6dc1dabf15dc",
+    "text": "Comment les clés de signature de ce domaine sont réparties. `per-algorithm` — la valeur par défaut — correspond à une clé par algorithme JWS (une clé RSA, six clés à courbes et douze clés post-quantiques) partagée par tous les usages JOSE, et une clé RSA pour toutes les signatures XML. `hybrid-groups` donne à chacun des cinq groupes de signataires — jetons OAuth/OIDC, justificatifs vérifiables, Security Event Tokens, WS-Trust et GNAP, XML — des clés qui lui sont PROPRES, dans un ensemble d’algorithmes choisi : RSA-3072, P-256 et P-384, chacun certifié avec une clé ML-DSA (65, 44 et 87) dans un même certificat hybride (ITU-T X.509 clause 9.8), et SLH-DSA-SHA2-128s seul. Une signature dans l’usage d’un groupe signe avec la clé du groupe pour son algorithme ; un algorithme hors de l’ensemble signe toujours avec la clé par algorithme. Chaque clé est une paire de clés à part entière ; ce que partage le certificat hybride, c’est le certificat."
   },
   "keys.credentialSigner|label": {
     "en": "550ef73b0777ea78",
@@ -2104,8 +2132,8 @@
     "text": "Algorithmes COSE de signature"
   },
   "cose.algorithms|description": {
-    "en": "fb657d7568044786",
-    "text": "Les algorithmes COSE avec lesquels ce domaine signe les CWT de listes d’état et les justificatifs `vc+cose`, dans l’ordre. **Vide, la valeur par défaut, laisse ce que fait aujourd’hui chaque cas d’usage.** Les clés d’accès ne sont pas régies ici : voir `webauthn.algorithms`."
+    "en": "dac80132fe715a07",
+    "text": "Les algorithmes COSE avec lesquels ce domaine signe les CWT de listes d’état et les justificatifs `vc+cose`, dans l’ordre. **Vide, la valeur par défaut, laisse ce que fait aujourd’hui chaque cas d’usage.** Un algorithme hybride (les cinq composites de draft-ietf-jose-pq-composite-sigs-07, `ML-DSA-87-ES384`, `ML-DSA-65-ES384`, `ML-DSA-65-ES256`, `ML-DSA-44-ES256`, `ML-DSA-44-Ed25519`) ne sert à signer que là où `keys.postQuantumSigning` est activé, et seulement là où cette liste le nomme ou, pour un CWT de liste d’état, là où `oid4vci.credentialSigningAlgorithm` le nomme : le CWT est signé dans l’algorithme des attestations. Les émetteurs `vc+cose` post-quantiques de la VC API (ML-DSA et les cinq composites) ne sont proposés que là où cette liste nomme leur algorithme. mdoc n’utilise jamais de composite. Les clés d’accès ne sont pas régies ici : voir `webauthn.algorithms`."
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
@@ -2522,6 +2550,14 @@
   "keys.pkcs11SynchronousSign|description": {
     "en": "328ad6368a172a36",
     "text": "Désactivé, la valeur par défaut : rien de ce qui est fait avec une clé du domaine dans le HSM n'attend sur la boucle d'événements. Chaque porte (un JWS ou jeton d'accès, une signature XML, une assertion SAML, une réponse WS-Federation, un jeton WS-Trust, un déchiffrement XML ou JWE, les certificats d'un jeu de clés) utilise les appels asynchrones `C_SignAsync`, `C_DecryptAsync` et `C_DeriveKeyAsync` de la liaison. Un appel bloquant est refusé (`STS-KEYS-0209`) : c'est ce que reçoit un module sans appel asynchrone. Activé, l'accord explicite aux appels bloquants : un tel module appelle `C_Sign`, `C_Decrypt` ou `C_DeriveKey` et la boucle d'événements attend le jeton. Réglable par domaine."
+  },
+  "keys.pkcs11CompositeKeys|label": {
+    "en": "3c9eadcfcfe76ddb",
+    "text": "Créer les clés composites dans le HSM"
+  },
+  "keys.pkcs11CompositeKeys|description": {
+    "en": "b4148f3d829f277c",
+    "text": "Désactivé, la valeur par défaut : chaque clé ML-DSA composite est créée en logiciel. Activé : une clé ML-DSA-87-ES384 ou ML-DSA-65-ES384 est créée dans le HSM sous la forme de deux clés du jeton, une clé ML-DSA et une clé EC P-384, sous une seule référence : chaque moitié y signe, la signature composite est assemblée à partir des deux, et aucune moitié privée ne quitte le jeton. Cela couvre les clés composites publiées d'un domaine lorsque keys.signingKeyStore vaut `pkcs11`, et la clé d'une autorité de certification de l'un de ces algorithmes lorsque pki.caKeysInHsm place les clés d'AC dans le jeton. Le jeton doit offrir CKM_ML_DSA avec une chaîne de contexte (CK_SIGN_ADDITIONAL_CONTEXT) via une liaison capable de la transmettre ; là où ce n'est pas possible (`STS-KEYS-0291`), la clé est créée en logiciel et le journal en donne la raison. S'applique à une clé créée après le changement. Réglable par domaine."
   },
   "keys.cellKekProvider|label": {
     "en": "9103eeef061197fd",
@@ -3056,8 +3092,8 @@
     "text": "Algorithme de signature des jetons d’accès"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "9aed9ee4d0ed0f16",
-    "text": "L’algorithme JWS avec lequel les jetons d’accès (et les jetons d’actualisation) sont signés, par la clé de ce domaine correspondante — chacune est publiée dans le JWKS. ES384 par défaut (#2529, la signature classique de CNSA 1.0 ; une installation mise à niveau depuis 1.1 conserve default). default correspond à RS256, et à PS256 avec FAPI 1.0 Advanced, qui refuse aussi tout autre algorithme que PS256 ou ES256. Un serveur d’autorisation nommé peut porter le sien (access_token_signing_alg)."
+    "en": "d4a144d325a65d54",
+    "text": "L'algorithme JWS avec lequel les jetons d'accès sont signés (et les jetons d'actualisation, tant que oauth2.refreshTokenSigningAlg vaut access-token), par la clé de ce domaine pour cet algorithme — chacune est publiée dans le JWKS. ES384 par défaut (#2529, la signature classique de CNSA 1.0 ; une installation mise à niveau depuis 1.1 conserve default). default est RS256, et PS256 sous FAPI 1.0 Advanced, qui refuse aussi tout autre algorithme que PS256 ou ES256. Un serveur d'autorisation nommé peut avoir le sien (access_token_signing_alg). Les choix post-quantiques (ML-DSA, SLH-DSA et les algorithmes ML-DSA composites) exigent keys.postQuantumSigning activé, et un serveur de ressources qui les vérifie ; s'il est désactivé, l'algorithme par défaut du domaine signe à la place."
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3408,8 +3444,8 @@
     "text": "Algorithme des réponses signées"
   },
   "oauth2.httpSignatureResponseAlg|description": {
-    "en": "bdd8fe69364e82e4",
-    "text": "Laquelle des clés de signature du domaine signe une réponse de ressource, désignée par son algorithme JWS (RFC 9421 section 3.3.7). La signature nomme la clé par son kid publié, et la clé figure dans /oauth2/jwks avec cet alg. ES256 est l’un des trois qu’autorise FAPI 2.0 ; EdDSA ne l’est que dans sa variante Ed25519 (oauth2.eddsaCurve doit valoir Ed25519). Les choix ML-DSA sont post-quantiques, et un client doit prendre en charge RFC 9964 pour les vérifier."
+    "en": "5e44b8590c6df0a9",
+    "text": "Laquelle des clés de signature du domaine signe une réponse de ressource, désignée par son algorithme JWS (RFC 9421 section 3.3.7). La signature nomme la clé par son kid publié, et la clé figure dans /oauth2/jwks avec cet alg. ES256 est l'un des trois que FAPI 2.0 autorise ; EdDSA n'en est que la variante Ed25519 (oauth2.eddsaCurve doit être Ed25519). Les choix ML-DSA sont post-quantiques, et un client doit prendre en charge la RFC 9964 pour les vérifier. Les choix ML-DSA composites (draft-ietf-jose-pq-composite-sigs) sont hybrides, et un client doit prendre en charge ce projet. FAPI 2.0 n'autorise aucun des choix post-quantiques, donc un client FAPI 2.0 attend ici ES256 ou EdDSA."
   },
   "oauth2.accessTokenRequireDpop|label": {
     "en": "badffdb011ed446a",
@@ -3474,6 +3510,14 @@
   "oauth2.softwareStatementLifetimeS|description": {
     "en": "c94aa6306d1eaa03",
     "text": "Combien de temps un software statement ÉMIS par ce domaine est valide — son `exp`, en secondes après l’émission — sauf si la requête d’émission indique sa propre durée de vie. Un an par défaut, car un statement est livré avec une version du logiciel plutôt que récupéré à chaque enregistrement. ZÉRO émet un statement sans aucun `exp`, ce que RFC 7591 permet. Modifier cette valeur ne change pas un statement déjà émis ; son `exp` se trouve dans sa signature."
+  },
+  "oauth2.softwareStatementSigningAlg|label": {
+    "en": "a41f5abd6ea05687",
+    "text": "Algorithme de signature des software statements émis"
+  },
+  "oauth2.softwareStatementSigningAlg|description": {
+    "en": "97aaa785eab3017c",
+    "text": "L'algorithme JWS avec lequel est signé un software statement que ce domaine ÉMET (RFC 7591 section 2.3), par la clé de ce domaine pour cet algorithme. RS256 par défaut, comme auparavant. Les choix post-quantiques (ML-DSA, SLH-DSA et les algorithmes ML-DSA composites) exigent keys.postQuantumSigning activé ; s'il est désactivé, ou si keys.pqcOnly est activé pour RS256, l'algorithme par défaut du domaine signe à la place. Seul ce service vérifie un statement qu'il a émis, par l'algorithme que le statement indique, de sorte qu'un changement ne laisse en plan aucun statement déjà émis."
   },
   "oauth2.clientSecretOverlapS|label": {
     "en": "96c58176a7ca4226",
@@ -3616,8 +3660,8 @@
     "text": "Algorithme de signature de signed_metadata"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "7e5622173c504403",
-    "text": "L’algorithme JWS du membre `signed_metadata` du document RFC 8414, de l’OpenID Provider Configuration et des métadonnées d’émetteur OID4VCI. Chaque valeur correspond à une clé que détient ce domaine, et chaque clé figure dans /oauth2/jwks sous son propre kid. ML-DSA-44, -65 et -87 sont proposés ; SLH-DSA et les composites ne le sont pas, car certaines métadonnées signées le sont sur le thread de la requête. Une valeur avec laquelle le domaine ne peut pas signer (RS256 sous keys.pqcOnly, ou un algorithme que keys.signingAlgorithms omet) signe avec l’algorithme par défaut du domaine. ES384 par défaut (2026-12-08, #2529) : le CNSA 1.0 de la NSA désigne ECDSA P-384 comme signature classique ; une installation mise à niveau depuis 1.1 conserve RS256, écrit par le script de mise à niveau."
+    "en": "d0f3b3c743e84a4a",
+    "text": "L’algorithme JWS du membre `signed_metadata` du document RFC 8414, de l’OpenID Provider Configuration et des métadonnées d’émetteur OID4VCI. Chaque valeur correspond à une clé que détient ce domaine, et chaque clé figure dans /oauth2/jwks sous son propre kid. ML-DSA-44, -65 et -87 et les sept algorithmes ML-DSA composites sont proposés ; SLH-DSA ne l’est pas, car certaines métadonnées signées le sont sur le thread de la requête. Une valeur post-quantique exige keys.postQuantumSigning activé. Une valeur avec laquelle le domaine ne peut pas signer (RS256 sous keys.pqcOnly, un algorithme que keys.signingAlgorithms omet) signe avec l’algorithme par défaut du domaine. ES384 par défaut (2026-12-08, #2529) : le CNSA 1.0 de la NSA désigne ECDSA P-384 comme signature classique ; une installation mise à niveau depuis 1.1 conserve RS256, écrit par le script de mise à niveau."
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",
@@ -4468,8 +4512,8 @@
     "text": "Construire l’autorité de certification au démarrage"
   },
   "pki.autoBuild|description": {
-    "en": "70b348436d2d77fc",
-    "text": "ACTIVÉ par défaut ; le désactiver fait se comporter ce service comme avant le 2026-09-11.\n\nActivé, une autorité de certification racine est construite pour le SERVICE au démarrage, une autorité de certification intermédiaire pour le processus et une par domaine de confiance, ainsi qu’une autorité de certification émettrice sous chacune pour chaque cas d’usage — et chaque paire de clés générée par ce service est certifiée sous elle. La génération de clés elle-même n’est pas modifiée : la même clé RSA, les mêmes six clés sur courbes, les mêmes onze clés post-quantiques créées à la demande, dans le même ordre et au même moment. Ce qui est ajouté intervient ensuite et ne fait jamais qu’ajouter un certificat.\n\nDésactivé, rien n’est construit tant que personne n’a appuyé sur Build dans /admin/pki, et les propres clés de ce service portent les certificats autosignés avec lesquels elles sont nées."
+    "en": "2ca79ead441eb2d3",
+    "text": "ACTIVÉ par défaut ; le désactiver fait se comporter ce service comme avant le 2026-09-11.\n\nActivé, une autorité de certification racine est construite pour le SERVICE au démarrage, une autorité de certification intermédiaire pour le processus et une par domaine de confiance, ainsi qu’une autorité de certification émettrice sous chacune pour chaque cas d’usage — et chaque paire de clés générée par ce service est certifiée sous elle. La génération de clés elle-même n’est pas modifiée : la même clé RSA, les mêmes six clés sur courbes, les mêmes douze clés post-quantiques créées à la demande, dans le même ordre et au même moment. Ce qui est ajouté intervient ensuite et ne fait jamais qu’ajouter un certificat.\n\nDésactivé, rien n’est construit tant que personne n’a appuyé sur Build dans /admin/pki, et les propres clés de ce service portent les certificats autosignés avec lesquels elles sont nées."
   },
   "pki.autoBuild|restartReason": {
     "en": "6b7b314d17045ea7",
@@ -5096,8 +5140,8 @@
     "text": "Algorithme de signature des exports de politiques"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "e41696cd89127392",
-    "text": "L’algorithme JWS avec lequel un export de politiques depuis Directory → Policies est signé (#1713). Chaque export est signé par une clé neuve de cet algorithme, certifiée par la Policy Export Signing CA de ce domaine, et le document porte ce certificat et toute sa chaîne dans le x5c. ES384 par défaut depuis #2529 (RS256 conservé sur une installation mise à niveau) : l’algorithme de la clé de signature JOSE propre au domaine. Une clé RSA fait 3072 bits. Un changement s’applique à l’export suivant ; un export déjà fait garde l’algorithme avec lequel il a été signé."
+    "en": "579383bb88f8d8e5",
+    "text": "L'algorithme JWS avec lequel une exportation de politique depuis Annuaire → Politiques est signée (#1713). Chaque exportation est signée par une nouvelle clé de cet algorithme, certifiée par la CA de signature des exportations de politiques de ce domaine, et le document porte ce certificat et toute sa chaîne dans le x5c. ES384 par défaut depuis #2529 (RS256 conservé sur une installation mise à niveau) : l'algorithme de la propre clé de signature JOSE du domaine. Une clé RSA fait 3072 bits ; les algorithmes ML-DSA composites (ML-DSA-87-ES384, ML-DSA-65-ES384 et les cinq autres de draft-ietf-jose-pq-composite-sigs) sont hybrides, certifiés selon la RFC 10073. Un changement s'applique à la prochaine exportation ; une exportation déjà faite garde l'algorithme avec lequel elle a été signée."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -5423,6 +5467,14 @@
     "en": "5ed00b104f42d5a2",
     "text": "Durée, après sa signature, pendant laquelle la liste d’état des jetons d’accès se déclare valide (son exp). Un serveur de ressources ne doit pas utiliser une liste au-delà."
   },
+  "oauth2.accessTokenStatusListSigningAlg|label": {
+    "en": "0c2f9d4f0ac78a93",
+    "text": "Algorithme de signature de la liste de statut des jetons d'accès"
+  },
+  "oauth2.accessTokenStatusListSigningAlg|description": {
+    "en": "f456182c33ad3ba7",
+    "text": "L'algorithme avec lequel la liste de statut des jetons d'accès du domaine est signée, sous sa forme JWT comme sous sa forme CWT, par la clé de ce domaine pour cet algorithme ; le jeton indique l'alg et le kid, et la clé figure dans /oauth2/jwks. RS256 par défaut, comme auparavant. ML-DSA-44, -65 et -87 sont post-quantiques et exigent keys.postQuantumSigning activé, et un serveur de ressources qui les vérifie ; s'il est désactivé, ou si keys.pqcOnly est activé pour RS256, l'algorithme par défaut du domaine signe à la place. Les cinq algorithmes ML-DSA composites dotés d'un identifiant COSE sont proposés aux mêmes conditions ; SLH-DSA et les deux autres composites ne le sont pas : la forme CWT n'a pas d'identifiant pour eux. Un choix modifié prend effet à la prochaine récupération."
+  },
   "oauth2.maxRevokedJtis|label": {
     "en": "3ab4fc47d5656fcb",
     "text": "Nombre maximal d’identifiants de jetons révoqués conservés par domaine"
@@ -5454,6 +5506,14 @@
   "oauth2.loopbackPortWildcard|description": {
     "en": "767f0fe61c3c910d",
     "text": "En mode RFC 9700, permettre à une URI de redirection en BOUCLE LOCALE enregistrée (127.0.0.1, [::1] ou localhost) de correspondre sur n’importe quel port — RFC 8252 section 7.3, car une application native ne peut pas en réserver un. Tout le reste de l’URI doit toujours correspondre exactement, et l’hôte doit être le même littéral. ACTIVÉ par défaut parce que la RFC 9700 indique qu’un serveur d’autorisation DOIT l’autoriser ; le DÉSACTIVER rend volontairement ce serveur non conforme, ce qui permet de montrer à un client d’application native ce qui se passe lorsqu’il rencontre un serveur qui s’est trompé sur ce point."
+  },
+  "oauth2.refreshTokenSigningAlg|label": {
+    "en": "61d6cfc00c94ff12",
+    "text": "Signature du jeton d'actualisation : algorithme (alg)"
+  },
+  "oauth2.refreshTokenSigningAlg|description": {
+    "en": "4a53423b51d7118a",
+    "text": "L'algorithme JWS du JWT signé contenu dans chaque jeton d'actualisation, par la clé de ce domaine pour cet algorithme ; le JWE qui l'enveloppe relève de oauth2.refreshTokenEncryptionAlg et oauth2.refreshTokenEncryptionEnc. access-token, la valeur par défaut, le signe avec l'algorithme du jeton d'accès, comme auparavant. Un serveur d'autorisation nommé peut avoir le sien (refresh_token_signing_alg). Les choix post-quantiques (ML-DSA, SLH-DSA et les algorithmes ML-DSA composites) exigent keys.postQuantumSigning activé ; s'il est désactivé, l'algorithme par défaut du domaine signe à la place. Sous FAPI 1.0 Advanced, tout autre algorithme que PS256 ou ES256 est remplacé par PS256. Un jeton d'actualisation déjà émis est accepté quelle que soit cette valeur."
   },
   "oauth2.refreshTokenEncryptionAlg|label": {
     "en": "f7aa182446adcb3d",
@@ -6172,8 +6232,8 @@
     "text": "Délai d’expiration du canal de retour (ms)"
   },
   "federation.outboundTimeoutMs|description": {
-    "en": "6a4ac147d740738b",
-    "text": "Durée d’attente de la réponse d’un partenaire avant abandon. Elle compte davantage qu’un délai d’expiration ordinaire car le navigateur l’ATTEND — une connexion fédérée, c’est une personne qui regarde un onglet vide pendant que ce service échange un code — elle est donc assez courte pour qu’un partenaire hors service produise une page d’erreur plutôt qu’un blocage, et l’erreur nomme le délai. Elle était de 5000 jusqu’au 2026-08-30, et ce qui a changé, c’est que le partenaire ici est LE PLUS SOUVENT CE PROCESSUS : un domaine de confiance est une copie logique de ce service, et la première chose qu’on demande à un domaine tout neuf est son JWKS — ce qui fait naître les onze clés post-quantiques de ce domaine, dont une génération de clé SLH-DSA-SHAKE-128s d’environ cinq secondes. 5000 était un budget qui n’a jamais fonctionné que parce que ce service SE BLOQUAIT AUTREFOIS pendant qu’il répondait : la boucle d’événements arrêtée, le minuteur qui faisait respecter ce budget ne pouvait se déclencher qu’une fois la réponse déjà produite. Les clés sont désormais générées sur le pool de threads de libuv (common/pq_native.js) et préparées à la création d’un domaine : la récupération ordinaire prend donc quelques millisecondes — ceci est le budget pour celle qui arrive pendant qu’un domaine est encore en train de naître."
+    "en": "58b726bbc03dbc85",
+    "text": "Durée d’attente de la réponse d’un partenaire avant abandon. Elle compte davantage qu’un délai d’expiration ordinaire car le navigateur l’ATTEND — une connexion fédérée, c’est une personne qui regarde un onglet vide pendant que ce service échange un code — elle est donc assez courte pour qu’un partenaire hors service produise une page d’erreur plutôt qu’un blocage, et l’erreur nomme le délai. Elle était de 5000 jusqu’au 2026-08-30, et ce qui a changé, c’est que le partenaire ici est LE PLUS SOUVENT CE PROCESSUS : un domaine de confiance est une copie logique de ce service, et la première chose qu’on demande à un domaine tout neuf est son JWKS — ce qui fait naître les douze clés post-quantiques de ce domaine, dont une génération de clé SLH-DSA-SHAKE-128s d’environ cinq secondes. 5000 était un budget qui n’a jamais fonctionné que parce que ce service SE BLOQUAIT AUTREFOIS pendant qu’il répondait : la boucle d’événements arrêtée, le minuteur qui faisait respecter ce budget ne pouvait se déclencher qu’une fois la réponse déjà produite. Les clés sont désormais générées sur le pool de threads de libuv (common/pq_native.js) et préparées à la création d’un domaine : la récupération ordinaire prend donc quelques millisecondes — ceci est le budget pour celle qui arrive pendant qu’un domaine est encore en train de naître."
   },
   "federation.outboundMaxSockets|label": {
     "en": "4d988a6f41b26e78",
@@ -6284,8 +6344,8 @@
     "text": "Algorithmes acceptés sur le JWT d’un partenaire"
   },
   "federation.jwtAlgorithms|description": {
-    "en": "7a327f61624316d1",
-    "text": "Les algorithmes JWS avec lesquels un jeton d’identité ou un jeton d’accès JWT provenant d’un partenaire de fédération peut être signé. Il RESTREINT plutôt qu’il n’élargit : la famille d’algorithmes provient toujours de la CLÉ du partenaire (une clé RSA n’admet que RS*/PS*, une clé EC que ES*), règle qui empêche qu’un jeton désignant HS256 soit vérifié avec une clé publique utilisée comme secret, et aucune valeur ici ne peut réintroduire `none` ou un HMAC. Retirez RS256 pour exiger d’un partenaire qu’il utilise quelque chose de plus fort."
+    "en": "cf9695561a162089",
+    "text": "Les algorithmes JWS avec lesquels un ID Token ou un jeton d'accès JWT d'un partenaire de fédération peut être signé. Ce réglage RESTREINT au lieu d'élargir : la famille d'algorithmes vient toujours de la CLÉ du partenaire (une clé RSA n'admet que RS*/PS*, une clé EC que ES*, une clé AKP que le seul alg qu'elle nomme), règle qui empêche qu'un jeton désignant HS256 soit vérifié avec une clé publique utilisée comme secret, et aucune valeur ici ne peut réintroduire `none` ou un HMAC. Retirez RS256 pour exiger d'un partenaire quelque chose de plus robuste. Les noms post-quantiques (ML-DSA, SLH-DSA et les algorithmes ML-DSA composites, ceux d'une clé AKP) ne sont acceptés que tant que keys.postQuantumSigning est activé."
   },
   "federation.spNameIdFormat|label": {
     "en": "ff2994e594279bda",
@@ -6976,12 +7036,60 @@
     "text": "Algorithmes des certificats serveur"
   },
   "tls.certificateAlgorithms|description": {
-    "en": "d72109bef4da2504",
-    "text": "Les certificats serveur que présentent le port principal et LDAPS : \"rsa\" (la valeur par défaut), et n’importe lesquels parmi ml-dsa-44, ml-dsa-65 et ml-dsa-87. EN INDIQUER PLUSIEURS EST LE RÉGLAGE INTÉRESSANT — OpenSSL 3.5 sert le certificat qui correspond aux algorithmes de signature qu’a proposés le CLIENT : \"rsa,ml-dsa-65\" répond donc à un client ordinaire avec RSA et à un client post-quantique avec ML-DSA sur le même port, ce qui est exactement la manière dont une vraie migration est menée. Ce n’est pas la valeur par défaut car un certificat ML-DSA est refusé par tout ce qui est antérieur à OpenSSL 3.5, y compris le binaire openssl de ces images."
+    "en": "df47aa1db59585c9",
+    "text": "Les certificats de serveur que présentent le port principal, LDAPS et l’écouteur du débogueur, dans l’ordre : « rsa » (la valeur par défaut ; sa taille est tls.selfSignedKeyBits), rsa-2048, rsa-3072 ou rsa-4096 (cette taille, quoi que dise tls.selfSignedKeyBits), ec-p256, ec-p384 ou ec-p521 (ECDSA), ed25519 et ed448 (EdDSA), et ml-dsa-44, ml-dsa-65 et ml-dsa-87 (post-quantiques, RFC 9881). Chacun est émis par l’AC émettrice TLS de ce service. EN METTRE PLUSIEURS EST LE RÉGLAGE INTÉRESSANT : OpenSSL sert le certificat qui correspond aux algorithmes de signature proposés par le CLIENT, de sorte que « ec-p384,ml-dsa-87 » répond à un client ordinaire en ECDSA P-384 et à un client post-quantique en ML-DSA sur le même port ; c’est ainsi que se mène une migration. OpenSSL garde un certificat par type de clé : une liste peut donc nommer au plus une taille RSA et au plus une courbe ECDSA ; deux empêchent le service de démarrer (STS-TLS-0103). Non proposés : SLH-DSA (OpenSSL 3.5 n’a pas de schéma de signature TLS pour lui), ML-DSA composite (OpenSSL ne peut pas charger une clé composite sur un écouteur, STS-PKI-0273), brainpool et DSA (écartés par politique). L’échange de clés est l’autre moitié d’une connexion post-quantique et relève de tls.groups. ML-DSA n’est pas la valeur par défaut parce que tout ce qui est antérieur à OpenSSL 3.5 le refuse. Ignoré tant que tls.certificateFile est défini."
   },
   "tls.certificateAlgorithms|restartReason": {
     "en": "50cc7c5e884cde2f",
     "text": "les certificats sont émis lorsque les écouteurs sont liés"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa": {
+    "en": "183a2ff0a97d7425",
+    "text": "RSA, de tls.selfSignedKeyBits bits · tous les clients · la valeur par défaut"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-2048": {
+    "en": "15d17974a3ccf562",
+    "text": "RSA 2048 · tous les clients"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-3072": {
+    "en": "ff7897ebc8bcc34d",
+    "text": "RSA 3072 · tous les clients · la taille de sécurité 128 bits"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-4096": {
+    "en": "c5ac33e003308ca0",
+    "text": "RSA 4096 · tous les clients · poignées de main plus lentes"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p256": {
+    "en": "789f883530623320",
+    "text": "ECDSA P-256 (ecdsa_secp256r1_sha256) · presque tous les clients"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p384": {
+    "en": "4b5533be1dc7f5a9",
+    "text": "ECDSA P-384 (ecdsa_secp384r1_sha384) · presque tous les clients · la courbe de CNSA 1.0, comme ES384"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p521": {
+    "en": "c5f184afc4897a90",
+    "text": "ECDSA P-521 (ecdsa_secp521r1_sha512) · moins de clients"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed25519": {
+    "en": "56f043a4a3b300cc",
+    "text": "EdDSA Ed25519 (RFC 8410) · clients OpenSSL et Go, peu de navigateurs"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed448": {
+    "en": "5b0ac7c210c9d079",
+    "text": "EdDSA Ed448 (RFC 8410) · peu de clients"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-44": {
+    "en": "f245c47d1173dd45",
+    "text": "ML-DSA-44 (mldsa44, RFC 9881) · post-quantique · clients OpenSSL 3.5, TLS 1.3 uniquement"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-65": {
+    "en": "11b9e2dc94d3c09c",
+    "text": "ML-DSA-65 (mldsa65, RFC 9881) · post-quantique · clients OpenSSL 3.5, TLS 1.3 uniquement"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-87": {
+    "en": "fe14a77d93217eed",
+    "text": "ML-DSA-87 (mldsa87, RFC 9881) · post-quantique, le niveau de CNSA 2.0 · clients OpenSSL 3.5, TLS 1.3 uniquement"
   },
   "tls.certificateFile|label": {
     "en": "6a31c730001440c3",
@@ -7584,8 +7692,8 @@
     "text": "Algorithme de signature des justificatifs"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "0c7bf351197fe7e1",
-    "text": "L’algorithme JWS avec lequel sont signés les justificatifs dc+sd-jwt et jwt_vc_json — algorithmes post-quantiques compris — ainsi que les listes d’état de ce domaine, et celui qu’utilise le Domain Linkage Credential de la DID Configuration. Le credential_signing_alg_values_supported des métadonnées le nomme, /oauth2/jwks et /.well-known/did.json publient la clé, et le vérificateur de ce service s’y réfère. ldp_vc utilise bbs-2023 et n’est pas concerné. Un justificatif déjà émis conserve l’algorithme avec lequel il a été signé. oid4vc.walletCompatibility refuse ici un algorithme post-quantique ou composite. Un mso_mdoc est signé avec COSE ES256 (-7) ou ESP256 (-9), et non avec cet algorithme. ES384 par défaut (2026-12-08, #2529) : le CNSA 1.0 de la NSA désigne ECDSA P-384 comme signature classique ; une installation mise à niveau depuis 1.1 conserve RS256, écrit par le script de mise à niveau."
+    "en": "9e3df7dd005ae7aa",
+    "text": "L’algorithme JWS avec lequel sont signés les justificatifs dc+sd-jwt et jwt_vc_json — algorithmes post-quantiques compris — ainsi que les listes d’état de ce domaine, et celui qu’utilise le Domain Linkage Credential de la DID Configuration. Le credential_signing_alg_values_supported des métadonnées le nomme, /oauth2/jwks et /.well-known/did.json publient la clé, et le vérificateur de ce service s’y réfère. ldp_vc utilise bbs-2023 et n’est pas concerné. Un justificatif déjà émis conserve l’algorithme avec lequel il a été signé. oid4vc.walletCompatibility refuse ici un algorithme post-quantique ou composite. Un mso_mdoc est signé avec oid4vci.mdocSigningAlgorithm, et non avec cet algorithme. ES384 par défaut (2026-12-08, #2529) : le CNSA 1.0 de la NSA désigne ECDSA P-384 comme signature classique ; une installation mise à niveau depuis 1.1 conserve RS256, écrit par le script de mise à niveau."
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7634,6 +7742,14 @@
   "oid4vci.mdocIssuingAuthority|description": {
     "en": "ab81dc9a73b43680",
     "text": "Le nom figurant dans le nom commun de l’AC de l’autorité émettrice et l’élément issuing_authority de chaque mdoc. Une connexion par portefeuille demande cet élément, qui est toujours présent."
+  },
+  "oid4vci.mdocSigningAlgorithm|label": {
+    "en": "81d9bf54cfabb0f4",
+    "text": "Algorithme de signature mdoc"
+  },
+  "oid4vci.mdocSigningAlgorithm|description": {
+    "en": "32ee444928665914",
+    "text": "L’algorithme COSE avec lequel est signé le Mobile Security Object d’un mso_mdoc émis par ce domaine, et donc la clé que détient son signataire de document. ES256 (-7) par défaut, l’algorithme que vérifient les portefeuilles ISO/IEC 18013-5 ; une offre peut encore choisir ESP256 (-9) sous la même clé. ML-DSA-44, -65 et -87 (RFC 9964, COSE -48 à -50) et les composites ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 et ML-DSA-44-Ed25519 (draft-ietf-jose-pq-composite-sigs-07, COSE provisoires -57, -56, -55, -54 et -58) peuvent être choisis : ISO/IEC 18013-5 n’en liste aucun, donc un portefeuille standard ne vérifiera pas un tel mdoc. Un choix post-quantique est signé par un signataire de document de cette clé, sous une seconde autorité de certification émettrice (IACA) ML-DSA-87, publiée à GET /oid4vci/mdoc-iaca après la première ; les métadonnées le nomment en premier, avant -7 et -9, et la liste de statut mdoc est aussi signée avec lui. Refusé, et rien n’est signé à sa place, tant que keys.postQuantumSigning est désactivé ou que oid4vc.walletCompatibility est activé."
   },
   "oid4vci.credentialCertificateHeader|label": {
     "en": "dce4ddde19bfc321",
@@ -7872,8 +7988,8 @@
     "text": "Algorithme de la Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "6a94318eca1d17e5",
-    "text": "L’algorithme de la clé avec laquelle chaque domaine signe ses déclarations de fédération (OpenID Federation 1.1 section 3.1.1), tenue à l’écart des clés de signature des protocoles. Une modification prend effet à la prochaine clé créée ; une rotation manuelle l’applique immédiatement. ES384 par défaut depuis #2529 (CNSA 1.0 ; ES256 conservé sur une installation mise à niveau depuis 1.1). ES256 est celui que vérifient toutes les implémentations de fédération : choisissez-le donc pour une fédération dont les membres ne vérifient rien d’autre ; les clés ML-DSA sont post-quantiques, et une fédération dont les membres les vérifient peut les choisir."
+    "en": "7baecdbe7e5f4d5e",
+    "text": "L'algorithme de la clé avec laquelle chaque domaine signe ses déclarations de fédération (OpenID Federation 1.1 section 3.1.1), tenue à l'écart des clés de signature des protocoles. Un changement prend effet à la prochaine clé créée ; une rotation manuelle l'applique aussitôt. ES384 par défaut depuis #2529 (CNSA 1.0 ; ES256 conservé sur une installation mise à niveau depuis 1.1). ES256 est celui que toute implémentation de fédération vérifie, choisissez-le donc pour une fédération dont les membres ne vérifient rien d'autre ; les clés ML-DSA sont post-quantiques, et une fédération dont les membres les vérifient peut les choisir. Les algorithmes ML-DSA composites (ML-DSA-87-ES384, ML-DSA-65-ES384 et les cinq autres de draft-ietf-jose-pq-composite-sigs) sont hybrides : une déclaration n'est vérifiée que si sa moitié ML-DSA et sa moitié traditionnelle le sont toutes deux."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8352,8 +8468,8 @@
     "text": "Algorithme d'une clé de DID générée par le domaine"
   },
   "did.personKeyAlgorithm|description": {
-    "en": "90d814aff5cc57dc",
-    "text": "L’algorithme d’une clé que le domaine génère pour le DID d’une personne, dans les modes de garde `realm` et `download` : ES256 (P-256), ES384 (P-384) ou EdDSA (Ed25519). En garde `wallet`, le wallet choisit sa propre clé. Une clé déjà publiée garde son algorithme. ES384 par défaut (2026-12-08, #2529) : le CNSA 1.0 de la NSA désigne ECDSA P-384 comme signature classique ; une installation mise à niveau depuis 1.1 conserve ES256, écrit par le script de mise à niveau."
+    "en": "2e492d80e3cda756",
+    "text": "L’algorithme d’une clé que le domaine génère pour le DID d’une personne, dans les modes de garde `realm` et `download` : ES256 (P-256), ES384 (P-384) ou EdDSA (Ed25519), ou ML-DSA-44, ML-DSA-65, ML-DSA-87 ou l’un des sept algorithmes ML-DSA composites, une clé AKP (RFC 9964), qui exige keys.postQuantumSigning activé et vaut ES384 tant qu’il est désactivé. En garde `wallet`, le wallet choisit sa propre clé. Une clé déjà publiée garde son algorithme. ES384 par défaut (2026-12-08, #2529) : le CNSA 1.0 de la NSA désigne ECDSA P-384 comme signature classique ; une installation mise à niveau depuis 1.1 conserve ES256, écrit par le script de mise à niveau."
   },
   "vcApi.enabled|label": {
     "en": "5c2f9e8aabdd4d3b",
@@ -8792,8 +8908,8 @@
     "text": "Algorithme de la clé KDC pour PKINIT"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "17200e272b45b94f",
-    "text": "La clé avec laquelle le KDC signe ses réponses PKINIT, certifiée par l’autorité émettrice Kerberos KDC du domaine. Une modification prend effet lorsqu’un processus crée de nouveau son certificat KDC — à son prochain démarrage, ou un jour avant l’expiration du certificat courant. ec-p384 par défaut depuis #2529 (CNSA 1.0 ; ec-p256 sur une installation mise à niveau depuis 1.1), une clé classique car aucun client PKINIT distribué ne vérifie encore une signature ML-DSA, et un échange ML-KEM sous cette valeur par défaut n’assure que la confidentialité."
+    "en": "3be524cf28c2dfc9",
+    "text": "La clé avec laquelle le KDC signe ses réponses PKINIT, certifiée par l’autorité émettrice Kerberos KDC du domaine. Une modification prend effet lorsqu’un processus crée de nouveau son certificat KDC — à son prochain démarrage, ou un jour avant l’expiration du certificat courant. ec-p384 par défaut depuis #2529 (CNSA 1.0 ; ec-p256 sur une installation mise à niveau depuis 1.1), une clé classique car aucun client PKINIT distribué ne vérifie encore une signature ML-DSA, et un échange ML-KEM sous cette valeur par défaut n’assure que la confidentialité. Les deux composites hybrides, mldsa87-ecdsa-p384-sha512 et mldsa65-ecdsa-p384-sha512, signent selon la RFC 10082, et seulement tant que keys.postQuantumSigning est activé : lorsqu’il est désactivé, le KDC refuse de signer une réponse (STS-KRB-0197)."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -9008,8 +9124,8 @@
     "text": "Limite d’opérations en bloc"
   },
   "scim.bulkMaxOperations|description": {
-    "en": "5ddb6c3971da82e0",
-    "text": "Le nombre d’opérations que peut porter un POST /scim/v2/Bulk, publié comme bulk.maxOperations. Une requête qui en porte davantage est refusée avec 413 et le scimType payloadTooLarge, un cas négatif atteignable qu’il vaut la peine d’avoir."
+    "en": "6b931f759790b0e2",
+    "text": "Le nombre d’opérations que peut porter un POST /scim/v2/Bulk, publié comme bulk.maxOperations. Une requête qui en porte davantage est refusée avec 413 et sans scimType, un cas négatif atteignable qu’il vaut la peine d’avoir."
   },
   "scim.bulkMaxPayloadSize|label": {
     "en": "eb906a0dcaff57cf",

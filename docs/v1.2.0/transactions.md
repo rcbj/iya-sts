@@ -224,7 +224,8 @@ Four jobs run on the scheduler, each on one node of a cluster:
 minutes), `transactions.retire-pending` (every five minutes) and
 `transactions.purge-tombstone` (daily). They are listed on Monitoring →
 **Scheduler**. Bodies are kept for `transactions.bodyRetentionS` (24 hours)
-and then replaced by a hash tombstone. The nine settings are process-wide.
+and then replaced by a hash tombstone. Nine of the ten settings are
+process-wide; `transactions.enforce` is per realm.
 [Every setting](configuration.md#transactions) lists them.
 
 The audit log records `transaction.unknown` when a call presents an
@@ -321,8 +322,8 @@ for these doors is generated and is not the interaction index.
 
 ## What does not change
 
-Under the default `warn`, no write that worked before 1.2.0 needs the
-header. Sending the header to an operation
+Under `warn`, the development default and an upgraded store's value, no
+write that worked before 1.2.0 needs the header. Sending the header to an operation
 that does not declare it is refused as an undeclared header, the same
 400 as any other custom header. Protocol replay, such as an assertion
 used once, is a separate register. The schema version stays 34. No new

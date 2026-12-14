@@ -8,7 +8,7 @@
 // built-in default realm, and a service administrator changes it only while
 // the default realm is ambient.
 //
-// EXCLUSIVE (tests/vendored/MANIFEST.js). The job holds the cap at the live
+// EXCLUSIVE (tests/protocol/MANIFEST.js). The job holds the cap at the live
 // count, so a parallel lane's realm create would be refused STS-CORE-0161
 // for a reason that is not its own; and the count it reads must still be
 // the count when the cap is set, which only an exclusive job can promise.
@@ -43,7 +43,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }

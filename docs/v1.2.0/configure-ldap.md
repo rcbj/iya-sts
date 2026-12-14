@@ -390,19 +390,21 @@ password over LDAP.
 
 **Console:**
 1. On **Directory → Policies**, open the **Password policy** tab.
-2. Set **Minimum length** to `8`, **Previous passwords that may not be reused** to `1`, **Minimum number of symbols** to `0`, **Require an uppercase letter** to off, **Require a number** to on, and **Length of a generated password** to `16`.
+2. Set **Minimum length** to `8`, **Previous passwords that may not be reused** to `1`, **Minimum number of symbols** to `0`, **Require an uppercase letter** and **Require a number** to off, and **Length of a generated password** to `16`.
 3. Click **Save the profile**.
 
 **API:**
 ```bash
-api policies/save-password-policy '{"minLength":8,"history":1,
-  "generatedLength":16}'
+api policies/save-password-policy '{"minLength":8,"history":1,"minSymbols":0,
+  "requireUppercase":false,"requireDigit":false,"generatedLength":16}'
 api policies/reset-password-policy '{}'    # delete the entry; the built-in defaults apply
 ```
 
 **A save must carry the six composition fields.** One that leaves a field out
 is refused by name for each, rather than resetting it. The built-in defaults
-are 12, 5, 1, on, on and 20. The generated length must be at least the
+are 12, 5, 0, off, off and 20. The three composition fields can only be 0,
+off and off: a policy that asks for symbols, an uppercase letter or a number
+is refused (ASVS 5.0.0 6.2.5). The generated length must be at least the
 minimum length.
 
 ### How a password is stored
@@ -544,13 +546,17 @@ api config/set '{"key":"ldap.sizeLimit","value":2000}'
 The client has to manage without these. [LDAP](ldap.md) says why for each.
 
 * **StartTLS.** Use `ldaps://` on 636.
-* **SASL**, including EXTERNAL and GSSAPI. Only a simple bind.
+* **SASL other than EXTERNAL**, including GSSAPI. A simple bind, or EXTERNAL
+  with a client certificate over LDAPS
+  ([LDAP → Binding with a client certificate](ldap.md#binding-with-a-client-certificate)).
 * **Controls and extended operations.** No paged results, no Who am I? (so
   `ldapwhoami` does not work), and no Password Modify (`ldappasswd`). An
   administrator changes a password with an `ldapmodify` of `userPassword`; a
   person changes their own on the portal, which asks for the current one.
 * **A schema.** No object class or syntax is checked.
-* **Referential integrity.** Deleting a person leaves their DN in every group.
+* **General referential integrity.** A delete takes the entry's DN out of
+  every group, role and owner list (#1612); nothing else that names it is
+  rewritten.
 * **Replication.** There is no LDAP replication protocol. Several nodes share
   one directory through the [persistence](persistence.md) store.
 

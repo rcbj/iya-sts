@@ -18,9 +18,10 @@
 // every XML Signature implementation ever written has had a bug.
 //
 // So this file signs with nothing but node's own `crypto` and string
-// concatenation, and the service verifies with the parent project's vendored
-// engine. A signature made here that verifies there is two implementations
-// agreeing.
+// concatenation, and the service verifies with its own
+// `common/crypto_impl/xmldsig.js` (this service's since #363, not a
+// vendored parent copy). A signature made here that verifies there is two
+// implementations agreeing.
 //
 // ---------------------------------------------------------------------------
 // **CANONICAL BY CONSTRUCTION, WHICH IS THE WHOLE TRICK.**

@@ -164,6 +164,8 @@ import FapiClient = require('./fapi_client');
 import xmldom = require('../common/xml_parser');
 // One signer and one verifier for the whole service since 2026-08-27.
 import stsCrypto = require('../common/crypto');
+// The post-quantum JOSE names an AKP partner key may name (#2685). A leaf.
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 
 import app = require('./../common/app');
 import config = require('./../common/config');
@@ -5348,7 +5350,7 @@ class FederationSp {
       pushes += 1;
       const headers: any = {};
       if (FapiClient.usesDpop(profile)) {
-        if (!key || !key.pem) {
+        if (!FapiClient.holdsKey(key)) {
           return Promise.resolve({ ok: false, status: 0, json: null,
                                    headers: {}, errorCode: 'STS-FED-0247',
                                    why: 'this sign-in holds no DPoP key' });
@@ -5501,7 +5503,7 @@ class FederationSp {
         { method: 'POST', form: form,
           clientCertificate: clientCertificate || undefined });
     }
-    if (!key || !key.pem) {
+    if (!FapiClient.holdsKey(key)) {
       log.debug("Leaving FederationSp.fapiTokenRequestSigned(). No key.");
       return Promise.resolve({ ok: false, status: 0, json: null, text: '',
         url: String(record.fedTokenUrl || ''), headers: {},
@@ -5584,7 +5586,7 @@ class FederationSp {
         });
     }
     const url = String(record.fedUserinfoUrl || '');
-    if (!key || !key.pem) {
+    if (!FapiClient.holdsKey(key)) {
       log.debug("Leaving FederationSp.userinfoFetch(). No key.");
       return Promise.resolve({ nonce: String(nonce || ''), answer: {
         ok: false, status: 0, json: null, text: '', url: url, headers: {},
@@ -5863,6 +5865,18 @@ class FederationSp {
     const server = await AtprotoClient.serverMetadata(dial, issuer);
     if (!server) {
       return refused();
+    }
+    const dpopProblem = AtprotoClient.dpopAlgProblem(server, context.atproto);
+    if (dpopProblem) {
+      errorCodes.mark(res, 'STS-FED-0270');
+      log.warn(errorCodes.tag('STS-FED-0270') + 'federation: ' +
+               record.fedId + ': ' + dpopProblem + '.');
+      log.debug("Leaving FederationSp.atprotoRedirect(). The DPoP " +
+                "algorithm.");
+      return this.refuse(res, record, 502, 'Bluesky would not start the ' +
+                         'sign-in', 'Its server does not take DPoP proofs ' +
+                         'signed with the algorithm this relationship ' +
+                         'names (fedDpopAlg): ' + dpopProblem + '.');
     }
     const clientId = this.atprotoClientId(base, record);
     const pushed = await AtprotoClient.postWithDpop(dial,
@@ -6618,7 +6632,9 @@ class FederationSp {
                          { profile: String(profile) }));
         }
         if (FapiClient.usesDpop(profile)) {
-          contextRecord.fapiKey = FapiClient.newKey();
+          // In the relationship's `fedDpopAlg` (#2694), ES256 by default.
+          contextRecord.fapiKey = FapiClient.newKey(
+            FapiClient.dpopAlgOf(shaped));
         }
         contextRecord.discovered = got.endpoints;
         const handle = this.putContext(contextRecord);
@@ -6667,7 +6683,9 @@ class FederationSp {
 
     // OIDC and OAuth 2.0.
     if (consumerProviders.adapts(record, 'atproto-oauth')) {
-      contextRecord.atproto = AtprotoClient.newKey();
+      // In the relationship's `fedDpopAlg` (#2694), ES256 by default.
+      contextRecord.atproto = AtprotoClient.newKey(
+        FapiClient.dpopAlgOf(record));
       const held = this.heldContext(this.putContext(contextRecord));
       log.debug("Leaving the federation login endpoint. A pushed request.");
       return this.atprotoRedirect(req, res, record, held).catch((e) => {
@@ -7007,7 +7025,7 @@ class FederationSp {
           return this.endForRefresh(session, record, entry, 'STS-FED-0247',
             'the DPoP key held for this session is not a key');
         }
-        if (!dpopKey || !dpopKey.pem) {
+        if (!FapiClient.holdsKey(dpopKey)) {
           log.debug("Leaving FederationSp.refreshOne(). No DPoP key.");
           return this.endForRefresh(session, record, entry, 'STS-FED-0247',
             'the DPoP key held for this session has no private key');
@@ -7472,21 +7490,28 @@ class FederationSp {
                                     '/' + id;
     }
     if (profile) {
-      metadata.token_endpoint_auth_signing_alg = 'PS256';
+      // The relationship's `fedFapiSigningAlg`, PS256 by default (#2694).
+      const signingAlg = FapiClient.signingAlgOf(record);
+      metadata.token_endpoint_auth_signing_alg = signingAlg;
       try {
-        // The same RSA key signs private_key_jwt for every profile, and
-        // the request object for the two that send one.
-        metadata.jwks = { keys: [this.requestObjectJwk('PS256')] };
+        // The same key signs private_key_jwt for every profile, and the
+        // request object for the two that send one. A post-quantum key is
+        // made off the event loop if the realm has not made it yet.
+        if (stsCrypto.isPqJwsAlg(signingAlg)) {
+          await helpers.signingKeyForAsync(signingAlg);
+        }
+        metadata.jwks = { keys: [this.requestObjectJwk(signingAlg)] };
       } catch (e) {
         log.debug("Caught in FederationSp.ensureRegistered(): " +
                   ((e && e.message) || e));
         return { ok: false, errorCode: 'STS-FED-0245',
-                 why: 'This realm holds no PS256 key to authenticate to ' +
-                      'the partner with: ' + ((e && e.message) || e) };
+                 why: 'This realm holds no ' + signingAlg + ' key to ' +
+                      'authenticate to the partner with: ' +
+                      ((e && e.message) || e) };
       }
       if (FapiClient.sendsRequestByValue(profile) ||
           FapiClient.usesJarm(profile)) {
-        metadata.request_object_signing_alg = 'PS256';
+        metadata.request_object_signing_alg = signingAlg;
       }
       if (FapiClient.usesDpop(profile)) {
         metadata.dpop_bound_access_tokens = true;
@@ -9022,19 +9047,38 @@ class FederationSp {
   // The algorithms a partner key of this type may verify, as the family the key
   // admits intersected with `federation.jwtAlgorithms`. See the note at the
   // call.
+  //
+  // AN AKP KEY (RFC 9964) ADMITS ITS OWN `alg` AND NOTHING ELSE (#2685): ML-DSA,
+  // SLH-DSA or a composite of draft-ietf-jose-pq-composite-sigs, the one its
+  // JWK names (RFC 9964 section 3 makes `alg` required, and an AKP key with
+  // none admits nothing). Only while `keys.postQuantumSigning` is on, which is
+  // where this realm accepts a post-quantum signature anywhere. The check is
+  // made in place, as every partner signature is: an ML-DSA or composite
+  // verification is well under a millisecond, and an SLH-DSA-128s one a few,
+  // which is the cost of the RSA-4096 check beside it rather than of the
+  // signature SLH-DSA is slow to make.
   /**
    * Returns the algorithms a partner key of a type may verify: the key's family
    * intersected with `federation.jwtAlgorithms`.
    *
    * @param kty - the JWK key type
+   * @param alg - an AKP key's own `alg` (#2685); ignored for any other type
    * @returns the algorithm names
    */
-  familyAlgorithms(kty) {
-    const { config, log } = this.deps;
+  familyAlgorithms(kty, alg?) {
+    const { config, log, stsCrypto } = this.deps;
     log.debug("Entering FederationSp.familyAlgorithms().");
-    const family = kty === 'EC'
-      ? ['ES256', 'ES384', 'ES512']
-      : ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'];
+    let family: string[];
+    if (kty === 'AKP') {
+      family = stsCrypto.signaturePolicy.postQuantumOn() &&
+               algorithmRegistry.postQuantumJoseNames()
+                 .indexOf(String(alg || '')) >= 0
+        ? [String(alg)] : [];
+    } else {
+      family = kty === 'EC'
+        ? ['ES256', 'ES384', 'ES512']
+        : ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'];
+    }
     const allowed = config.value('federation.jwtAlgorithms');
     const list = Array.isArray(allowed) ? allowed :
                  String(allowed || '').split(',');
@@ -9116,7 +9160,11 @@ class FederationSp {
     for (let i = 0; i < candidates.length; i++) {
       let pem = null;
       try {
-        pem = stsCrypto.publicKeyFromJwk(candidates[i]);
+        // An AKP key travels WHOLE to the verifier (#2685), which routes it to
+        // `pq_jose.js` and holds its `alg` to the token's: node has no
+        // KeyObject for one, and `createPublicKey()` would throw.
+        pem = candidates[i] && candidates[i].kty === 'AKP' ? candidates[i]
+          : stsCrypto.publicKeyFromJwk(candidates[i]);
       } catch (e) {
         lastWhy = 'a key in the set could not be read: ' + e.message;
         lastCode = 'STS-FED-0036';
@@ -9132,7 +9180,8 @@ class FederationSp {
           // AND `federation.jwtAlgorithms` NARROWS THAT FAMILY (2026-09-12) —
           // it was a fixed list. The intersection, never the setting alone: a
           // setting naming HS256 must not be able to put the family rule back.
-          algorithms: this.familyAlgorithms(candidates[i].kty),
+          algorithms: this.familyAlgorithms(candidates[i].kty,
+                                            candidates[i].alg),
           clockTolerance: config.value('oauth2.clockSkewS')
         }, opts);
         let payload: any;
@@ -9944,9 +9993,14 @@ class FederationSp {
     // sign-in's own UserInfo still uses the key on the context.
     if (partnerRefresh &&
         FapiClient.usesDpop(FapiClient.profileOf(record)) &&
-        context && context.fapiKey && context.fapiKey.pem) {
+        context && FapiClient.holdsKey(context.fapiKey)) {
+      // Its algorithm and, for a post-quantum key, its private bytes in
+      // place of a PEM (#2694); a key sealed before then holds a PEM and
+      // no `alg`, and `FapiClient.proofKeyOf()` reads it as ES256.
       const sealedKey = federation.sealPartnerToken(JSON.stringify({
-        pem: String(context.fapiKey.pem),
+        alg: String(context.fapiKey.alg || 'ES256'),
+        pem: String(context.fapiKey.pem || ''),
+        priv: String(context.fapiKey.priv || ''),
         jwk: context.fapiKey.jwk || {}
       }));
       if (sealedKey && sealedKey.ok) {

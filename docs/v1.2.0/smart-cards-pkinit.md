@@ -32,6 +32,9 @@ pre-authentication, so a person gets a ticket with no password.
   agreement. `id-pkinit-KEMKeyData` is `{ id-pkinit 7 }`. The bytes may
   move if the RFC does.
 * **RFC 9882**: ML-DSA in CMS, used when the KDC's signing key is ML-DSA.
+* **RFC 10082**: composite ML-DSA in CMS (ML-DSA-87-ES384 and
+  ML-DSA-65-ES384, SHA-512), used when the KDC's signing key is one, and
+  accepted on an AuthPack, while `keys.postQuantumSigning` is on.
 
 ## What iya-sts implements
 
@@ -66,15 +69,18 @@ PKINIT with a smart card* row; the AS exchange itself is not gated by it
 **The KDC's own certificate** comes from the realm's *Kerberos KDC* Issuing
 CA, made the first time PKINIT is used, so a client needs only the service
 Root as its anchor. `krb5.pkinitKdcKeyAlgorithm` chooses that key. The
-default is `ec-p256`. `ml-dsa-44`, `ml-dsa-65` and `ml-dsa-87` sign the
-reply under RFC 9882.
+default is `ec-p384` (`ec-p256` on an install upgraded from 1.1). `ml-dsa-44`, `ml-dsa-65` and `ml-dsa-87` sign the
+reply under RFC 9882; `mldsa87-ecdsa-p384-sha512` and
+`mldsa65-ecdsa-p384-sha512` sign it under RFC 10082, both halves over
+SHA-512 with a CMSAlgorithmProtection attribute, and only while
+`keys.postQuantumSigning` is on.
 
 **Pure ML-KEM.** A client may agree the reply key with ML-KEM-512,
 ML-KEM-768 or ML-KEM-1024 (the editor's copy of
 draft-ietf-kitten-pkinit-pqc). The KDF is HKDF-SHA-512. The client's
 certificate stays the classical smart-card logon certificate; the KEM is
-the ephemeral public value. An exchange signed by the default EC P-256
-KDC key is confidentiality only.
+the ephemeral public value. An exchange signed by a classical KDC key (the
+default EC P-384 included) is confidentiality only.
 
 ## What it does not implement
 

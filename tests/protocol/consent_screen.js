@@ -53,7 +53,7 @@
 // all states in which the screen correctly does not appear — and a helper that
 // insisted on it would make every job here also a test of the consent feature,
 // failing in fifteen places for one reason. What tests the screen itself is
-// `sts/tests/vendored/sts_consent.js`, which asserts it appears, asserts what
+// `sts/tests/protocol/sts_consent.js`, which asserts it appears, asserts what
 // is on it, and asserts what happens when it is refused.
 //
 // **THEY DEFAULT TO ALLOW.** A job that wants the refusal asks for it

@@ -166,11 +166,10 @@ const SAM_ACCOUNT_KRBTGT = "Active Directory resolves the single-component " +
   "sname `krbtgt` as the krbtgt account's sAMAccountName; RFC 4120 names " +
   "the ticket-granting service krbtgt/REALM, and this KDC resolves " +
   "principal names, not sAMAccountNames (KDC_ERR_S_PRINCIPAL_UNKNOWN)";
-const UNICODE = "the vendored Kerberos codec (kerberos/krb5_asn1.js, the " +
-  "parent project's) decodes a KerberosString as Latin-1 and encodes it as " +
-  "UTF-8, so a non-ASCII principal name's salt comes back double-encoded; " +
-  "the fix is in the codec, which is not edited here — " +
-  "rcbj/id-proto-debugger#308";
+const UNICODE = "kerberos/krb5_asn1.js decodes a KerberosString as UTF-8 " +
+  "since #204 (Latin-1 only when the bytes are not UTF-8). This Samba case " +
+  "stays a known failure; the old reason, that the codec was the parent's " +
+  "and not edited here, ended at #1280 (rcbj/id-proto-debugger#308).";
 const ARMOR_NOT_TGT = "an armor ticket that is not a TGT of the realm is " +
   "refused KDC_ERR_PREAUTH_FAILED (STS-KRB-0137), RFC 6113 section 5.4.1's " +
   "code for armor a KDC cannot accept; the test expects Heimdal's " +

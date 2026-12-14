@@ -44,7 +44,7 @@
 // fills — a require in that direction would drag every `/ldap` route to the
 // front of the router. Beyond `common/`'s leaves (helpers, config, audit,
 // error_codes, keystore, mode, realms, and crypto.js, through which it reads
-// the two vendored PKI modules since #2647) it
+// the two PKI modules since #2647 — this service's own since #1280) it
 // requires `common/pki.js`, `common/credentials.ts`,
 // `common/applications.js`, `admin-ui/admin_rbac.ts`, `oauth-oidc/mtls.js`
 // and `cluster/cluster_claims.js` / `cluster_capabilities.js`, all
@@ -1819,8 +1819,8 @@ class CertEnrollment {
   // is different: the CSR is the ONLY thing binding the key to the request, and
   // an unverified one lets somebody enroll a public key they do not hold — then
   // present somebody else's certificate as their own. So the signature is
-  // checked with the request's own key, for every algorithm the vendored
-  // encoder can make: RSA and ECDSA through pkijs, Ed25519 through Web Crypto
+  // checked with the request's own key, for every algorithm `x509.js`
+  // can make: RSA and ECDSA through pkijs, Ed25519 through Web Crypto
   // (pkijs cannot read an Ed25519 SPKI), and the post-quantum and composite
   // families through `x509.verifyBytes()`.
   //

@@ -16,7 +16,7 @@
 //   1. oid4vp.x509SigningAlgorithm: an x509_hash Request Object signed with
 //      it, by the key of the Verifier's certificate in `x5c` — checked as a
 //      wallet does, against the leaf's SubjectPublicKeyInfo under the
-//      vendored X.509 reading (`pqc_x509.js`), not the signer's;
+//      X.509 reading in `pqc_x509.js` (own since #363), not the signer's;
 //   2. oid4vp.requestObjectSigningAlgorithm: a pre-registered Request
 //      Object signed with it, by the key /oauth2/jwks publishes under the
 //      header's `kid`; and for one algorithm the decentralized_identifier
@@ -124,8 +124,8 @@ function childMain() {
     }
 
     // A JWS checked as a WALLET checks it: its signature over the signing
-    // input, against a SubjectPublicKeyInfo, under the vendored X.509
-    // reading — the other implementation in this tree.
+    // input, against a SubjectPublicKeyInfo, under pqc_x509.js (own since
+    // #363) — the other implementation in this tree.
     async function pqJwsVerifies(jws, alg, spki) {
       const parts = String(jws).split('.');
       const decoded = pqcX509.decodeSpki(spki);

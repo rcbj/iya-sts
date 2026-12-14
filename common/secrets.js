@@ -103,6 +103,27 @@
 // A LIBRARY (rule 3): it registers no route. It requires only `config` and
 // `error_codes` from this repository (and makes its own logger — see below),
 // plus node's `fs` and `crypto` and, lazily, the provider SDKs.
+//
+// ---------------------------------------------------------------------------
+// THE KEY SERVICES ARE REACHED THROUGH `crypto.js` (#2647 P4, 2026-12-11).
+//
+// rcbj: "Everything passes through the crypto module." The four key
+// management services and the PKCS#11 token PERFORM cryptography for this
+// file — they wrap and unwrap every data key — so the packages that reach
+// them (`@aws-sdk/client-kms`, `@google-cloud/kms`, `@azure/keyvault-keys`,
+// node-vault and `pkcs11js`) are loaded, and every call on them made, by
+// `crypto.js`'s key-encryption-key door, `crypto_impl/door_kek.js`, whose
+// header argues the split. This file asks `crypto.kekSdk(<provider>)` for a
+// package where it used to `loadSdk()` it — at the same moment, through the
+// same test loader (`setSdkLoader()` forwards it) — still turns a missing
+// one into the sentence naming the package to install, keeps every client
+// it is handed as a handle it passes back, and keeps all it kept before:
+// the providers, the configuration, the credentials, the timeouts and
+// retries, the KV store and the login, the checks of every answer with
+// their codes, the stored form, the versions, the token cache and the PIN.
+// The secret managers' SDKs (Secrets Manager, Secret Manager, Key Vault
+// secrets, `@azure/identity`) read and write secrets and compute nothing,
+// and are still loaded here.
 // ---------------------------------------------------------------------------
 
 const fs = require('fs');
@@ -163,6 +184,10 @@ function loadSdk(name) {
 function setSdkLoader(fn) {
   log.debug("Entering setSdkLoader().");
   sdkLoader = typeof fn === 'function' ? fn : null;
+  // The key services' packages and the PKCS#11 binding are loaded by
+  // `crypto.js`'s key-encryption-key door since #2647 P4; a test's loader
+  // reaches them through it.
+  crypto.setKekSdkLoader(sdkLoader);
   log.debug("Leaving setSdkLoader().");
 }
 
@@ -1157,18 +1182,21 @@ function certAuthMount() {
 // ---------------------------------------------------------------------------
 async function vaultConnect(spec) {
   log.debug('Entering vaultConnect().');
+  // node-vault is LOADED AND BUILT by `crypto.js`'s door (#2647 P4): the
+  // one client serves the KV read here, the login below and the Transit
+  // engine, whose calls are the door's. This file keeps the client.
   let sdk;
   try {
-    sdk = loadSdk('node-vault');
+    sdk = crypto.kekSdk('vault');
   } catch (e) {
-    throw missingModule('node-vault', 'vault', e);
+    throw missingModule(crypto.kekSdkPackage('vault'), 'vault', e);
   }
   // THE SECRET BEING READ decides the endpoint and the token — the key's by
   // default, a secret's own where it names one. See `reachOf()`.
   const endpoint = reachOf(spec, 'vault');
   const token = reachOf(spec, 'token');
   const tls = vaultTls();
-  const client = sdk(Object.assign(
+  const client = crypto.kekVaultClient(sdk, Object.assign(
     { apiVersion: 'v1' },
     endpoint ? { endpoint: endpoint } : {},
     // The token falls back to the SDK's own VAULT_TOKEN handling, which is
@@ -1535,12 +1563,13 @@ const transitProvider = {
     }
     const mount = transitMount();
     let connected = await vaultConnect(secret);
-    async function call(path, method, json) {
-      log.debug('Entering transitProvider.call(). ' + path);
+    // EVERY TRANSIT CALL IS `crypto.js`'S (#2647 P4): `op` is one of the
+    // door's functions over the client this file logged in. The re-login
+    // on a 403 stays here, because the login is this file's.
+    async function call(what, op) {
+      log.debug('Entering transitProvider.call(). ' + what);
       const ask = function () {
-        return connected.client.request(Object.assign(
-          { path: '/' + mount + path, method: method },
-          json ? { json: json } : {}));
+        return op(connected.client);
       };
       try {
         const answer = await ask();
@@ -1559,7 +1588,9 @@ const transitProvider = {
         return answer;
       }
     }
-    const info = await call('/keys/' + encodeURIComponent(name), 'GET', null);
+    const info = await call('key', function (client) {
+      return crypto.kekTransitKey(client, mount, name);
+    });
     const data = (info && info.data) || {};
     if (TRANSIT_AEAD.indexOf(String(data.type || '')) < 0) {
       throw errorCodes.mark(new Error('the Transit key "' + name + '" is ' +
@@ -1573,10 +1604,9 @@ const transitProvider = {
       label: 'Transit key ' + mount + '/' + name,
       wrap: async function (dek, aad) {
         log.debug('Entering transit wrap().');
-        const answer = await call('/encrypt/' + encodeURIComponent(name),
-          'POST', { plaintext: Buffer.from(dek).toString('base64'),
-                    associated_data: Buffer.from(String(aad), 'utf8')
-                      .toString('base64') });
+        const answer = await call('encrypt', function (client) {
+          return crypto.kekTransitEncrypt(client, mount, name, dek, aad);
+        });
         const ct = answer && answer.data && answer.data.ciphertext;
         if (!ct || String(ct).indexOf('$') >= 0) {
           throw errorCodes.mark(new Error('Transit answered no ciphertext'),
@@ -1597,10 +1627,10 @@ const transitProvider = {
           throw errorCodes.mark(new Error('the wrapped data key is not ' +
             'under the Transit key "' + name + '"'), 'STS-KEYS-0103');
         }
-        const answer = await call('/decrypt/' + encodeURIComponent(name),
-          'POST', { ciphertext: parts.ciphertext,
-                    associated_data: Buffer.from(String(aad), 'utf8')
-                      .toString('base64') });
+        const answer = await call('decrypt', function (client) {
+          return crypto.kekTransitDecrypt(client, mount, name,
+                                          parts.ciphertext, aad);
+        });
         const plain = answer && answer.data && answer.data.plaintext;
         if (!plain) {
           throw errorCodes.mark(new Error('Transit answered no plaintext'),
@@ -1628,10 +1658,12 @@ const transitProvider = {
       // A new version, made in Transit (#391 P5); the caller re-wraps.
       rotate: async function () {
         log.debug('Entering transit rotate().');
-        await call('/keys/' + encodeURIComponent(name) + '/rotate', 'POST',
-                   null);
-        const now = await call('/keys/' + encodeURIComponent(name), 'GET',
-                               null);
+        await call('rotate', function (client) {
+          return crypto.kekTransitRotate(client, mount, name);
+        });
+        const now = await call('key', function (client) {
+          return crypto.kekTransitKey(client, mount, name);
+        });
         latest = Math.max(latest, Number(now && now.data &&
                                          now.data.latest_version) || 0);
         log.debug('Leaving transit rotate(). v' + latest);
@@ -1641,8 +1673,9 @@ const transitProvider = {
       // key's read, the one call the policy's `read` already allows.
       lastRotated: async function () {
         log.debug('Entering transit lastRotated().');
-        const now = await call('/keys/' + encodeURIComponent(name), 'GET',
-                               null);
+        const now = await call('key', function (client) {
+          return crypto.kekTransitKey(client, mount, name);
+        });
         const d = (now && now.data) || {};
         const v = Number(d.latest_version) || 0;
         const at = v && d.keys ? instantOf(d.keys[String(v)]) : null;
@@ -1654,8 +1687,9 @@ const transitProvider = {
       // so nothing is ever in progress.
       rotationFacts: async function () {
         log.debug('Entering transit rotationFacts().');
-        const now = await call('/keys/' + encodeURIComponent(name), 'GET',
-                               null);
+        const now = await call('key', function (client) {
+          return crypto.kekTransitKey(client, mount, name);
+        });
         const d = (now && now.data) || {};
         const v = Number(d.latest_version) || 0;
         const facts = {
@@ -1705,17 +1739,18 @@ const awsKmsProvider = {
         secret.ref + ' names no key. Set it to the KMS key\'s id, ARN or ' +
         'alias.'), 'STS-KEYS-0046');
     }
+    // The SDK, the client and every command are `crypto.js`'s door's
+    // (#2647 P4); `kms` is its connection, handed back to it.
     let sdk;
     try {
-      sdk = loadSdk('@aws-sdk/client-kms');
+      sdk = crypto.kekSdk('aws-kms');
     } catch (e) {
-      throw missingModule('@aws-sdk/client-kms', 'aws-kms', e);
+      throw missingModule(crypto.kekSdkPackage('aws-kms'), 'aws-kms', e);
     }
     const region = reachOf(secret, 'region');
-    const client = new sdk.KMSClient(awsLimits(region ? { region: region }
-      : {}));
-    const described = await client.send(new sdk.DescribeKeyCommand(
-      { KeyId: keyId }));
+    const kms = crypto.kekAwsKmsConnect(sdk, awsLimits(region
+      ? { region: region } : {}));
+    const described = await crypto.kekAwsKmsDescribeKey(kms, keyId);
     const meta = (described && described.KeyMetadata) || {};
     if (meta.KeyUsage !== 'ENCRYPT_DECRYPT' ||
         (meta.KeySpec || meta.CustomerMasterKeySpec) !== 'SYMMETRIC_DEFAULT' ||
@@ -1734,9 +1769,8 @@ const awsKmsProvider = {
       label: 'AWS KMS key ' + (meta.Arn || keyId),
       wrap: async function (dek, aad) {
         log.debug('Entering aws-kms wrap().');
-        const answer = await client.send(new sdk.EncryptCommand({
-          KeyId: keyId, Plaintext: Buffer.from(dek),
-          EncryptionContext: context(aad) }));
+        const answer = await crypto.kekAwsKmsEncrypt(kms, keyId, dek,
+                                                     context(aad));
         if (!answer || noBytes(answer.CiphertextBlob)) {
           throw errorCodes.mark(new Error('AWS KMS answered no ciphertext'),
                                 'STS-KEYS-0103');
@@ -1752,10 +1786,8 @@ const awsKmsProvider = {
           throw errorCodes.mark(new Error('the wrapped data key is not ' +
             'under the KMS key "' + keyId + '"'), 'STS-KEYS-0103');
         }
-        const answer = await client.send(new sdk.DecryptCommand({
-          KeyId: keyId,
-          CiphertextBlob: Buffer.from(parts.ciphertext, 'base64'),
-          EncryptionContext: context(aad) }));
+        const answer = await crypto.kekAwsKmsDecrypt(kms, keyId,
+          Buffer.from(parts.ciphertext, 'base64'), context(aad));
         if (!answer || noBytes(answer.Plaintext)) {
           throw errorCodes.mark(new Error('AWS KMS answered no plaintext'),
                                 'STS-KEYS-0103');
@@ -1791,8 +1823,7 @@ const awsKmsProvider = {
         log.debug('Entering aws-kms rotate().');
         const target = await primaryOf();
         try {
-          await target.client.send(new sdk.RotateKeyOnDemandCommand(
-            { KeyId: target.keyId }));
+          await crypto.kekAwsKmsRotateOnDemand(target.kms, target.keyId);
         } catch (e) {
           if (!e || e.name !== 'ConflictException') {
             throw e;
@@ -1836,8 +1867,8 @@ const awsKmsProvider = {
         const facts = { last: await lastOf(target), inProgressSince: null,
                         scheduleDays: null, scheduleError: '' };
         try {
-          const st = await target.client.send(
-            new sdk.GetKeyRotationStatusCommand({ KeyId: target.keyId }));
+          const st = await crypto.kekAwsKmsRotationStatus(target.kms,
+                                                          target.keyId);
           facts.inProgressSince = instantOf(st &&
                                             st.OnDemandRotationStartDate);
           if (st && st.KeyRotationEnabled === true) {
@@ -1862,17 +1893,17 @@ const awsKmsProvider = {
       if (target.replica) {
         // A replica's CreationDate is the replica's, younger than the
         // material it carries; the primary's is the material's.
-        const p = await target.client.send(new sdk.DescribeKeyCommand(
-          { KeyId: target.keyId }));
+        const p = await crypto.kekAwsKmsDescribeKey(target.kms,
+                                                    target.keyId);
         created = p && p.KeyMetadata && p.KeyMetadata.CreationDate;
       }
       let newest = instantOf(created);
       let marker;
       let pages = 0;
       do {
-        const page = await target.client.send(
-          new sdk.ListKeyRotationsCommand(Object.assign(
-            { KeyId: target.keyId }, marker ? { Marker: marker } : {})));
+        const page = await crypto.kekAwsKmsListRotations(target.kms,
+                                                         target.keyId,
+                                                         marker);
         ((page && page.Rotations) || []).forEach(function (one) {
           const at = instantOf(one && one.RotationDate);
           if (at !== null && (newest === null || at > newest)) {
@@ -1891,14 +1922,13 @@ const awsKmsProvider = {
     const primaryClients = new Map();
     async function primaryOf() {
       log.debug('Entering aws-kms primaryOf().');
-      const now = await client.send(new sdk.DescribeKeyCommand(
-        { KeyId: keyId }));
+      const now = await crypto.kekAwsKmsDescribeKey(kms, keyId);
       const m = (now && now.KeyMetadata) || {};
       const mr = m.MultiRegionConfiguration || {};
       const primary = mr.PrimaryKey || {};
       if (m.MultiRegion !== true || mr.MultiRegionKeyType !== 'REPLICA') {
         log.debug('Leaving aws-kms primaryOf(). This key.');
-        return { client: client, keyId: keyId, replica: false,
+        return { kms: kms, keyId: keyId, replica: false,
                  region: region || '', created: m.CreationDate };
       }
       if (!primary.Arn || !primary.Region) {
@@ -1916,12 +1946,13 @@ const awsKmsProvider = {
       }
       let other = primaryClients.get(primary.Region);
       if (!other) {
-        other = new sdk.KMSClient(awsLimits({ region: primary.Region }));
+        other = crypto.kekAwsKmsConnect(sdk,
+                                        awsLimits({ region: primary.Region }));
         primaryClients.set(primary.Region, other);
       }
       log.debug('Leaving aws-kms primaryOf(). The primary in ' +
                 primary.Region + '.');
-      return { client: other, keyId: primary.Arn, replica: true,
+      return { kms: other, keyId: primary.Arn, replica: true,
                region: primary.Region, created: m.CreationDate };
     }
     log.info('secrets: ' + secret.label + ' is the AWS KMS key "' +
@@ -1984,14 +2015,16 @@ const gcpKmsProvider = {
         'of its versions: projects/<project>/locations/<location>/' +
         'keyRings/<ring>/cryptoKeys/<key>.'), 'STS-KEYS-0102');
     }
+    // The SDK, the client and every call are `crypto.js`'s door's (#2647
+    // P4); `client` is its, bounded by `gcpLimits()` and handed back to it.
     let sdk;
     try {
-      sdk = loadSdk('@google-cloud/kms');
+      sdk = crypto.kekSdk('gcp-kms');
     } catch (e) {
-      throw missingModule('@google-cloud/kms', 'gcp-kms', e);
+      throw missingModule(crypto.kekSdkPackage('gcp-kms'), 'gcp-kms', e);
     }
-    const client = gcpLimits(new sdk.KeyManagementServiceClient());
-    const [key] = await client.getCryptoKey({ name: name });
+    const client = crypto.kekGcpKmsClient(sdk, gcpLimits);
+    const [key] = await crypto.kekGcpKmsGetKey(client, name);
     const algorithm = key && key.versionTemplate &&
                       key.versionTemplate.algorithm;
     const primary = (key && key.primary) || {};
@@ -2010,9 +2043,8 @@ const gcpKmsProvider = {
       label: 'Cloud KMS key ' + name,
       wrap: async function (dek, aad) {
         log.debug('Entering gcp-kms wrap().');
-        const [answer] = await client.encrypt({
-          name: name, plaintext: Buffer.from(dek),
-          additionalAuthenticatedData: Buffer.from(String(aad), 'utf8') });
+        const [answer] = await crypto.kekGcpKmsEncrypt(client, name, dek,
+                                                       aad);
         const version = gcpVersionOf(answer && answer.name);
         if (!answer || noBytes(answer.ciphertext) || !version) {
           throw errorCodes.mark(new Error('Cloud KMS answered no ciphertext ' +
@@ -2033,9 +2065,8 @@ const gcpKmsProvider = {
           throw errorCodes.mark(new Error('the wrapped data key is not ' +
             'under the Cloud KMS key "' + name + '"'), 'STS-KEYS-0103');
         }
-        const [answer] = await client.decrypt({
-          name: name, ciphertext: Buffer.from(body[2], 'base64'),
-          additionalAuthenticatedData: Buffer.from(String(aad), 'utf8') });
+        const [answer] = await crypto.kekGcpKmsDecrypt(client, name,
+          Buffer.from(body[2], 'base64'), aad);
         if (!answer || noBytes(answer.plaintext)) {
           throw errorCodes.mark(new Error('Cloud KMS answered no plaintext'),
                                 'STS-KEYS-0103');
@@ -2064,15 +2095,13 @@ const gcpKmsProvider = {
       // earlier version stays enabled for the nodes that have not.
       rotate: async function () {
         log.debug('Entering gcp-kms rotate().');
-        const [made] = await client.createCryptoKeyVersion({
-          parent: name, cryptoKeyVersion: {} });
+        const [made] = await crypto.kekGcpKmsNewVersion(client, name);
         const version = gcpVersionOf(made && made.name);
         if (!version) {
           throw errorCodes.mark(new Error('Cloud KMS made no new version'),
                                 'STS-KEYS-0103');
         }
-        await client.updateCryptoKeyPrimaryVersion({
-          name: name, cryptoKeyVersionId: version });
+        await crypto.kekGcpKmsSetPrimary(client, name, version);
         latest = version;
         log.debug('Leaving gcp-kms rotate(). ' + version);
         return { version: version };
@@ -2081,7 +2110,7 @@ const gcpKmsProvider = {
       // getCryptoKey read cloudkms.viewer already allows.
       lastRotated: async function () {
         log.debug('Entering gcp-kms lastRotated().');
-        const [now] = await client.getCryptoKey({ name: name });
+        const [now] = await crypto.kekGcpKmsGetKey(client, name);
         const at = instantOf(now && now.primary && now.primary.createTime);
         log.debug('Leaving gcp-kms lastRotated().');
         return at;
@@ -2092,7 +2121,7 @@ const gcpKmsProvider = {
       // so nothing is ever in progress.
       rotationFacts: async function () {
         log.debug('Entering gcp-kms rotationFacts().');
-        const [now] = await client.getCryptoKey({ name: name });
+        const [now] = await crypto.kekGcpKmsGetKey(client, name);
         const facts = {
           last: instantOf(now && now.primary && now.primary.createTime),
           inProgressSince: null,
@@ -2170,12 +2199,16 @@ const azureKeysProvider = {
         'which is not a Key Vault key name (letters, digits and "-").'),
         'STS-KEYS-0102');
     }
+    // The keys SDK, its clients and every call are `crypto.js`'s door's
+    // (#2647 P4); the credential stays here (`@azure/identity` carries no
+    // cryptography), and `vaultKeys` is the door's connection.
     let keysSdk;
     let identitySdk;
     try {
-      keysSdk = loadSdk('@azure/keyvault-keys');
+      keysSdk = crypto.kekSdk('azure-keys');
     } catch (e) {
-      throw missingModule('@azure/keyvault-keys', 'azure-keys', e);
+      throw missingModule(crypto.kekSdkPackage('azure-keys'), 'azure-keys',
+                          e);
     }
     try {
       identitySdk = loadSdk('@azure/identity');
@@ -2183,9 +2216,9 @@ const azureKeysProvider = {
       throw missingModule('@azure/identity', 'azure-keys', e);
     }
     const credential = new identitySdk.DefaultAzureCredential();
-    const keyClient = new keysSdk.KeyClient(vault, credential,
-                                            azureLimits());
-    const key = await keyClient.getKey(name);
+    const vaultKeys = crypto.kekAzureConnect(keysSdk, vault, credential,
+                                             azureLimits());
+    const key = await crypto.kekAzureGetKey(vaultKeys, name);
     const props = (key && key.properties) || {};
     const ops = (key && key.keyOperations) || [];
     const type = String((key && key.keyType) || '');
@@ -2226,8 +2259,8 @@ const azureKeysProvider = {
       log.debug('Entering azureKeysProvider.cryptoFor().');
       let one = clients.get(version);
       if (!one) {
-        one = new keysSdk.CryptographyClient(keyRef + '/' + version,
-                                             credential, azureLimits());
+        one = crypto.kekAzureCryptoClient(vaultKeys, keyRef + '/' + version,
+                                          credential, azureLimits());
         clients.set(version, one);
       }
       log.debug('Leaving azureKeysProvider.cryptoFor().');
@@ -2253,9 +2286,7 @@ const azureKeysProvider = {
         const client = cryptoFor(latest);
         let body;
         if (symmetric) {
-          const answer = await client.encrypt({
-            algorithm: 'A256GCM', plaintext: Buffer.from(dek),
-            additionalAuthenticatedData: Buffer.from(String(aad), 'utf8') });
+          const answer = await crypto.kekAzureEncrypt(client, dek, aad);
           if (!answer || noBytes(answer.result) || noBytes(answer.iv) ||
               noBytes(answer.authenticationTag)) {
             throw errorCodes.mark(new Error('Key Vault answered no ' +
@@ -2265,7 +2296,7 @@ const azureKeysProvider = {
             .map(function (b) { return Buffer.from(b).toString('base64'); })
             .join('.');
         } else {
-          const answer = await client.wrapKey('RSA-OAEP-256',
+          const answer = await crypto.kekAzureWrapKey(client,
             Buffer.concat([Buffer.from(dek), aadDigest(aad)]));
           if (!answer || noBytes(answer.result)) {
             throw errorCodes.mark(new Error('Key Vault answered no ' +
@@ -2293,12 +2324,10 @@ const azureKeysProvider = {
                                             'A256GCM ciphertext'),
                                   'STS-KEYS-0103');
           }
-          const answer = await client.decrypt({
-            algorithm: 'A256GCM',
-            iv: Buffer.from(pieces[0], 'base64'),
-            authenticationTag: Buffer.from(pieces[1], 'base64'),
-            ciphertext: Buffer.from(pieces[2], 'base64'),
-            additionalAuthenticatedData: Buffer.from(String(aad), 'utf8') });
+          const answer = await crypto.kekAzureDecrypt(client,
+            Buffer.from(pieces[0], 'base64'),
+            Buffer.from(pieces[1], 'base64'),
+            Buffer.from(pieces[2], 'base64'), aad);
           if (!answer || noBytes(answer.result)) {
             throw errorCodes.mark(new Error('Key Vault answered no ' +
                                             'plaintext'), 'STS-KEYS-0103');
@@ -2306,8 +2335,9 @@ const azureKeysProvider = {
           log.debug('Leaving azure-keys unwrap(). A256GCM.');
           return Buffer.from(answer.result);
         }
-        const answer = await client.unwrapKey('RSA-OAEP-256',
-                                              Buffer.from(m[2], 'base64'));
+        const answer = await crypto.kekAzureUnwrapKey(client,
+                                                      Buffer.from(m[2],
+                                                                  'base64'));
         // Refused before the digest check, which would refuse it too but
         // call a vault that answered nothing a row moved from another.
         if (!answer || noBytes(answer.result)) {
@@ -2349,7 +2379,7 @@ const azureKeysProvider = {
       // and the earlier version stays enabled.
       rotate: async function () {
         log.debug('Entering azure-keys rotate().');
-        const made = await keyClient.rotateKey(name);
+        const made = await crypto.kekAzureRotateKey(vaultKeys, name);
         const version = String((made && made.properties &&
                                 made.properties.version) || '');
         if (!AZURE_VERSION.test(version)) {
@@ -2364,7 +2394,7 @@ const azureKeysProvider = {
       // read (keys/read) the node already makes at start.
       lastRotated: async function () {
         log.debug('Entering azure-keys lastRotated().');
-        const now = await keyClient.getKey(name);
+        const now = await crypto.kekAzureGetKey(vaultKeys, name);
         const at = instantOf(now && now.properties &&
                              now.properties.createdOn);
         log.debug('Leaving azure-keys lastRotated().');
@@ -2377,13 +2407,14 @@ const azureKeysProvider = {
       // policy that cannot be read is reported, not thrown.
       rotationFacts: async function () {
         log.debug('Entering azure-keys rotationFacts().');
-        const now = await keyClient.getKey(name);
+        const now = await crypto.kekAzureGetKey(vaultKeys, name);
         const facts = {
           last: instantOf(now && now.properties && now.properties.createdOn),
           inProgressSince: null, scheduleDays: null, scheduleError: ''
         };
         try {
-          const policy = await keyClient.getKeyRotationPolicy(name);
+          const policy = await crypto.kekAzureRotationPolicy(vaultKeys,
+                                                             name);
           (policy && policy.lifetimeActions || []).forEach(function (one) {
             if (!one || String(one.action || '').toLowerCase() !== 'rotate') {
               return;
@@ -2630,16 +2661,19 @@ async function pkcs11PinFor(tokenLabel) {
 // keys share one token's sessions where they are on one token.
 const pkcs11Tokens = new Map();
 
-// The binding, or the package to install. Loaded through `loadSdk()` so a
-// test hands in a fake.
+// The binding, or the package to install. Loaded by `crypto.js`'s door
+// (#2647 P4), through the loader `setSdkLoader()` hands it, so a test hands
+// in a fake; this file holds it only to hand it to `crypto.openPkcs11Token()`
+// and never calls it.
 function pkcs11Binding() {
   log.debug('Entering pkcs11Binding().');
   try {
-    const binding = loadSdk('pkcs11js');
+    const binding = crypto.kekSdk('pkcs11');
     log.debug('Leaving pkcs11Binding().');
     return binding;
   } catch (e) {
-    throw missingModule('pkcs11js', 'pkcs11', e);
+    log.debug('Leaving pkcs11Binding(). Not installed.');
+    throw missingModule(crypto.kekSdkPackage('pkcs11'), 'pkcs11', e);
   }
 }
 
@@ -2815,7 +2849,7 @@ async function openHsmToken(uri) {
 function forgetHsmTokens() {
   log.debug('Entering forgetHsmTokens().');
   pkcs11Tokens.forEach(function (token) {
-    token.close();
+    crypto.closePkcs11Token(token);
   });
   pkcs11Tokens.clear();
   crypto.forgetPkcs11Libraries();
@@ -2871,9 +2905,11 @@ const pkcs11Provider = {
     const token = await openHsmToken(uri);
     const generate = !!config.value('keys.pkcs11GenerateKey') &&
                      frontThread();
-    const found = token.secretKey({ label: uri.object, id: uri.id,
-                                    generate: generate });
-    const tag = token.wrapMechanism(
+    // The key's search, the mechanism, the wrap and the unwrap are
+    // `crypto.js`'s door's (#2647 P4), each a call of the engine's token.
+    const found = crypto.kekPkcs11Key(token, { label: uri.object, id: uri.id,
+                                               generate: generate });
+    const tag = crypto.kekPkcs11Mechanism(token,
       String(config.value('keys.pkcs11Mechanism') || 'auto'), found.keyType);
     // THE REFERENCE IN EVERY WRAPPED KEY: the token and the key, never the
     // module path (which differs between nodes and images) and never the
@@ -2888,7 +2924,8 @@ const pkcs11Provider = {
       mechanism: tag,
       wrap: async function (dek, aad) {
         log.debug('Entering pkcs11 wrap().');
-        const text = await token.wrapData(found.key, tag, dek, aad);
+        const text = await crypto.kekPkcs11Wrap(token, found.key, tag, dek,
+                                                aad);
         if (!text || text.indexOf('$') >= 0) {
           throw errorCodes.mark(new Error('the HSM answered no wrapped key'),
                                 'STS-KEYS-0103');
@@ -2903,7 +2940,8 @@ const pkcs11Provider = {
           throw errorCodes.mark(new Error('the wrapped data key is not ' +
             'under the PKCS#11 key "' + keyRef + '"'), 'STS-KEYS-0103');
         }
-        const key = await token.unwrapData(found.key, parts.ciphertext, aad);
+        const key = await crypto.kekPkcs11Unwrap(token, found.key,
+                                                 parts.ciphertext, aad);
         if (noBytes(key)) {
           throw errorCodes.mark(new Error('the HSM unwrapped nothing'),
                                 'STS-KEYS-0103');
@@ -4498,15 +4536,17 @@ function connectUnauthenticated(session, spec) {
 // `sys/seal-status` exists to report.
 async function vaultConnectUnauthenticated(spec) {
   log.debug('Entering vaultConnectUnauthenticated().');
+  // `direct`: loaded with `require` whatever a test handed in, as this
+  // client always was (#2647 P4 moved the load, not the choice).
   let sdk;
   try {
-    sdk = require('node-vault');
+    sdk = crypto.kekSdk('vault', { direct: true });
   } catch (e) {
-    throw missingModule('node-vault', 'vault', e);
+    throw missingModule(crypto.kekSdkPackage('vault'), 'vault', e);
   }
   const endpoint = reachOf(spec, 'vault');
   const tls = vaultTls();
-  const client = sdk(Object.assign(
+  const client = crypto.kekVaultClient(sdk, Object.assign(
     { apiVersion: 'v1' },
     endpoint ? { endpoint: endpoint } : {},
     Object.keys(tls.options).length
@@ -4619,9 +4659,8 @@ PROBES['vault-transit'] = {
           throw new Error('no Transit key is configured');
         }
         const connected = await connect(session, spec);
-        const answer = await connected.client.request({
-          path: '/' + transitMount() + '/keys/' + encodeURIComponent(name),
-          method: 'GET' });
+        const answer = await crypto.kekTransitKey(connected.client,
+                                                  transitMount(), name);
         const d = (answer && answer.data) || {};
         return { name: d.name, type: d.type,
                  latestVersion: d.latest_version,
@@ -4654,25 +4693,24 @@ PROBES['aws-kms'] = {
     return [
       runProbe('kms-key', PROBE_WHAT['aws-kms/kms-key'],
                async function () {
+        // Through `crypto.js`'s door, as the provider's read (#2647 P4).
         let sdk;
         try {
-          sdk = loadSdk('@aws-sdk/client-kms');
+          sdk = crypto.kekSdk('aws-kms');
         } catch (e) {
-          throw missingModule('@aws-sdk/client-kms', 'aws-kms', e);
+          throw missingModule(crypto.kekSdkPackage('aws-kms'), 'aws-kms', e);
         }
         if (!keyId) {
           throw new Error('no KMS key is configured');
         }
         const region = reachOf(spec, 'region');
-        const client = new sdk.KMSClient(awsLimits(region
+        const kms = crypto.kekAwsKmsConnect(sdk, awsLimits(region
           ? { region: region } : {}));
-        const described = await client.send(
-          new sdk.DescribeKeyCommand({ KeyId: keyId }));
+        const described = await crypto.kekAwsKmsDescribeKey(kms, keyId);
         const m = (described && described.KeyMetadata) || {};
         let rotation = null;
         try {
-          const r = await client.send(
-            new sdk.GetKeyRotationStatusCommand({ KeyId: keyId }));
+          const r = await crypto.kekAwsKmsRotationStatus(kms, keyId);
           rotation = { enabled: !!r.KeyRotationEnabled,
                        periodDays: r.RotationPeriodInDays,
                        next: r.NextRotationDate };
@@ -4722,26 +4760,17 @@ PROBES.pkcs11 = {
           return { open: false, token: uri.token, object: uri.object };
         }
         // A probe that ANSWERS: an absent key is a finding, not a failure.
-        /** @type {Array<{ type: number, value: any }>} */
-        const template = [{ type: 0x0, value: 4 }];
-        if (uri.object) {
-          template.push({ type: 0x3, value: uri.object });
-        }
-        if (uri.id) {
-          template.push({ type: 0x102, value: uri.id });
-        }
         // Off the event loop (#1955 P8 follow-up): the search and the
-        // attribute reads are the token's control thread's.
-        const found = await token.findAsync(template);
-        const facts = found.length === 1
-          ? await token.attributesAsync(found[0],
-                                        [0x100, 0x161, 0x162, 0x103])
-          : new Map();
+        // attribute reads are the token's control thread's, asked through
+        // `crypto.js`'s door (#2647 P4).
+        const asked = await crypto.kekPkcs11KeyFacts(token, uri.object,
+                                                     uri.id);
+        const facts = asked.facts;
         const flag = function (t) {
           return facts.has(t) ? facts.get(t)[0] !== 0 : null;
         };
         return { open: true, token: token.describe(),
-                 module: token.modulePath, matches: found.length,
+                 module: token.modulePath, matches: asked.matches,
                  keyType: facts.has(0x100) ? facts.get(0x100)
                    .readUInt32LE(0) : null,
                  valueLen: facts.has(0x161) ? facts.get(0x161)
@@ -4770,17 +4799,18 @@ PROBES['gcp-kms'] = {
     log.debug("Leaving secret().");
     return [
       runProbe('kms-key', PROBE_WHAT['gcp-kms/kms-key'], async function () {
+        // Through `crypto.js`'s door, as the provider's read (#2647 P4).
         let sdk;
         try {
-          sdk = loadSdk('@google-cloud/kms');
+          sdk = crypto.kekSdk('gcp-kms');
         } catch (e) {
-          throw missingModule('@google-cloud/kms', 'gcp-kms', e);
+          throw missingModule(crypto.kekSdkPackage('gcp-kms'), 'gcp-kms', e);
         }
         if (!name) {
           throw new Error('no Cloud KMS key is configured');
         }
-        const client = gcpLimits(new sdk.KeyManagementServiceClient());
-        const [k] = await client.getCryptoKey({ name: name });
+        const client = crypto.kekGcpKmsClient(sdk, gcpLimits);
+        const [k] = await crypto.kekGcpKmsGetKey(client, name);
         const primary = (k && k.primary) || {};
         return { name: k && k.name, purpose: k && k.purpose,
                  algorithm: k && k.versionTemplate &&
@@ -4815,10 +4845,11 @@ PROBES['azure-keys'] = {
     return [
       runProbe('vault-key', PROBE_WHAT['azure-keys/vault-key'],
                async function () {
+        // Through `crypto.js`'s door, as the provider's read (#2647 P4).
         let keysSdk;
         let identitySdk;
         try {
-          keysSdk = loadSdk('@azure/keyvault-keys');
+          keysSdk = crypto.kekSdk('azure-keys');
           identitySdk = loadSdk('@azure/identity');
         } catch (e) {
           throw missingModule('@azure/keyvault-keys @azure/identity',
@@ -4827,13 +4858,14 @@ PROBES['azure-keys'] = {
         if (!name || !vault) {
           throw new Error('no Key Vault key is configured');
         }
-        const client = new keysSdk.KeyClient(
-          vault, new identitySdk.DefaultAzureCredential(), azureLimits());
-        const k = await client.getKey(name);
+        const vaultKeys = crypto.kekAzureConnect(keysSdk, vault,
+          new identitySdk.DefaultAzureCredential(), azureLimits());
+        const k = await crypto.kekAzureGetKey(vaultKeys, name);
         const p = (k && k.properties) || {};
         let rotation = null;
         try {
-          const policy = await client.getKeyRotationPolicy(name);
+          const policy = await crypto.kekAzureRotationPolicy(vaultKeys,
+                                                             name);
           rotation = { expiresIn: policy && policy.expiresIn,
                        actions: ((policy && policy.lifetimeActions) || [])
                          .map(function (a) {

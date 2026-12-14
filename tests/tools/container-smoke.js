@@ -52,8 +52,9 @@ const log = require('bunyan').createLogger({ name: 'container-smoke',
 const CONSOLE_USER = 'container-smoke';
 
 // The endpoint count below which the router was plainly not walked. The
-// vendored `sts_metadata.js` job asks for more than twenty; this is a smoke
-// test, so it asks the same and leaves the exact list to that job.
+// `sts_metadata.js` job (maintained here since #430) asks for more than
+// twenty; this is a smoke test, so it asks the same and leaves the exact
+// list to that job.
 const MINIMUM_ENDPOINTS = 20;
 
 async function main(base) {
@@ -65,9 +66,9 @@ async function main(base) {
     throw new Error('STS_ADMIN_API_TOKEN is empty. Mint one with ' +
                     'tests/tools/admin-api-token.js first.');
   }
-  // `grant: 'read'`, as the vendored `sts_metadata.js` job asks: a fresh
-  // container's empty roster admits anybody, and a role given first keeps
-  // that from being what this step depends on.
+  // `grant: 'read'`, as `sts_metadata.js` asks (maintained here, #430): a
+  // fresh container's empty roster admits anybody, and a role given first
+  // keeps that from being what this step depends on.
   const session = await consoleSignIn.signInToTheConsole(base, CONSOLE_USER,
                                                          log,
                                                          { grant: 'read' });

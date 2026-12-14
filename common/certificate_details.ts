@@ -17,16 +17,17 @@
 // cannot describe one certificate three ways.
 //
 // ---------------------------------------------------------------------------
-// THE MECHANISM IS THE VENDORED INSPECTOR'S AND THE COMPLETENESS IS HERE.
+// THE MECHANISM IS x509.js's AND THE COMPLETENESS IS HERE.
 //
-// `common/crypto_impl/x509.js`'s `describeCertificate()`, `describeExtension()`
-// and `verifyChain()` are the parent project's own certificate inspector — the
-// code behind its PKI / X.509 page and `saml_cert.html` — so an extension this
-// service names and one that project names are named by ONE table, and a
-// signature verified here and there is verified by one function. That is
-// `crypto.js`'s split made again: the vendored file is the mechanism, and this
-// one adds what a DETAILS view owes and that inspector deliberately does not
-// carry — the tbsCertificate's inner signature algorithm beside the outer one,
+// `common/crypto_impl/x509.js`'s `describeCertificate()`,
+// `describeExtension()` and `verifyChain()` are the certificate inspector,
+// so an extension this service names is named by ONE table and a signature
+// verified here is verified by one function. That module is this service's
+// own since #1280, previously a copy of the parent project's, and it is
+// not re-synced. The split is `crypto.js`'s again: x509.js is the
+// mechanism, and this file adds what a DETAILS view owes and that
+// inspector deliberately does not carry — the tbsCertificate's inner
+// signature algorithm beside the outer one,
 // every RDN of both names with its attribute OID, the time TYPE of each
 // validity bound (a 2050 date written as UTCTime is a certificate that expired
 // in 1950), the public key's parameters and bytes, the two unique identifiers,
@@ -57,14 +58,15 @@
 //
 // A LIBRARY (rule 3): it registers no route. It requires `config`,
 // `common/crypto.js`, `pkijs` and `asn1js` — none of which requires it back —
-// so it is a LEAF and anything here may require it. The vendored `x509` and
-// `pqc_x509` inspectors are read through `common/crypto.js` since #2647.
+// so it is a LEAF and anything here may require it. The `x509` and
+// `pqc_x509` inspectors are this service's own since #1280 and are read
+// through `common/crypto.js` since #2647.
 //
 // ---------------------------------------------------------------------------
 // TYPESCRIPT, AS A CLASS (#50, 2026-09-16). `CertificateDetails` takes the
 // logger, `common/crypto.js`, `pkijs` and `asn1js` through its constructor, as
 // `CertificateDetailsDeps`, and builds its table of DN attributes by OID from
-// the vendored inspector's, which `common/crypto.js` hands out (#2647). The
+// the inspector's, which `common/crypto.js` hands out (#2647). The
 // module still exports `MAX_PATH`, `fingerprintOf`, `splitPem`,
 // `extensionLabel`, `describe`, `pathFor` and `detailsFor`, for
 // `admin-core/certificate_views.ts` and the tests. Since #50's R2 the
@@ -83,10 +85,11 @@ const log = bunyan.createLogger({
 });
 
 // This service's one cryptographic module (#453): the fingerprints and the
-// key import the key facts are read through, and since #2647 the vendored
-// X.509 inspector (`crypto_impl/x509.js`: names, extensions, signature
-// algorithms) and its post-quantum registry, for the one thing the
-// inspector's summary gets wrong — see `publicKeyLabel()`.
+// key import the key facts are read through, and since #2647 the X.509
+// inspector (`crypto_impl/x509.js`: names, extensions, signature
+// algorithms) and its post-quantum registry. Both are this service's own
+// since #1280. The inspector's summary gets one thing wrong — see
+// `publicKeyLabel()`.
 import stsCrypto = require('./crypto');
 import pkijs = require('pkijs');
 import asn1js = require('asn1js');
@@ -96,7 +99,7 @@ interface Logger {
   debug(message: string): void;
 }
 
-// The vendored modules are JavaScript with no declarations of their own, so
+// The inspector modules are JavaScript with no declarations of their own, so
 // each is described here by what this module reads of it.
 interface CertificateDetailsDeps {
   log: Logger;
@@ -144,10 +147,11 @@ interface KeyFacts {
 const MAX_PATH = 8;
 
 // ---------------------------------------------------------------------------
-// The readable name of an extension, from the vendored module's own NAME for
+// The readable name of an extension, from the inspector's own NAME for
 // it — `subjectKeyIdentifier` becomes "Subject Key Identifier". A handful do
 // not split into English and are written out; everything else is derived, so
-// an extension the vendored table learns tomorrow is labelled the day it does.
+// an extension the inspector's table learns tomorrow is labelled the day it
+// does.
 // ---------------------------------------------------------------------------
 const EXTENSION_LABELS: Record<string, string> = {
   cRLDistributionPoints: 'CRL Distribution Points',
@@ -166,7 +170,7 @@ const EXTENSION_LABELS: Record<string, string> = {
  * `/admin/pki`, `/admin/crypto-metadata` and `GET /admin-api/certificates`
  * answer from.
  *
- * The mechanism is the vendored inspector's (`common/crypto_impl/x509.js`); this
+ * The mechanism is the inspector's (`common/crypto_impl/x509.js`); this
  * class adds what a details view owes.
  */
 class CertificateDetails {
@@ -176,7 +180,7 @@ class CertificateDetails {
   static readonly MAX_PATH = MAX_PATH;
 
   // -------------------------------------------------------------------------
-  // A NAME, RDN BY RDN. The string form is the vendored module's, so it
+  // A NAME, RDN BY RDN. The string form is the inspector's, so it
   // matches what `/admin/pki` already prints; the rows are what a string
   // cannot say — which attribute each value is, by OID, and in what order the
   // certificate actually carries them.
@@ -184,9 +188,9 @@ class CertificateDetails {
   private readonly dnByOid: Record<string, { short: string; label: string }>;
 
   /**
-   * Builds the model, indexing the vendored inspector's DN attributes by OID.
+   * Builds the model, indexing the inspector's DN attributes by OID.
    *
-   * @param deps - the logger, node's crypto, pkijs, asn1js and the vendored
+   * @param deps - the logger, node's crypto, pkijs, asn1js and the
    *   X.509 and post-quantum inspectors
    */
   constructor(private readonly deps: CertificateDetailsDeps) {
@@ -227,8 +231,8 @@ class CertificateDetails {
   }
 
   /**
-   * Returns an extension's readable label, derived from the vendored
-   * inspector's name for it.
+   * Returns an extension's readable label, derived from the inspector's
+   * name for it.
    *
    * @param name - the inspector's name for the extension
    * @param oid - its OID

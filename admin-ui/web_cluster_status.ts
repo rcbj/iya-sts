@@ -390,7 +390,14 @@ class ClusterStatusPage {
         return head + kit.warn(t.html('consoleCluster.cellNoAnswer',
                                       { error: String(row.error || '') }));
       }
-      const sum = row.summary || {};
+      // A cell on another build answered, and its summary was not relayed:
+      // this build's model of one is not that build's (#2671).
+      if (!row.summary) {
+        return head + kit.note(t.html('consoleCluster.cellOtherBuild',
+          { ms: String(row.answeredMs),
+            build: String(row.build || t.text('consoleCluster.unknown')) }));
+      }
+      const sum = row.summary;
       const at = Number(sum.at) || 0;
       if (!sum.clustered) {
         return head + kit.note(t.html('consoleCluster.cellNotClustered',
