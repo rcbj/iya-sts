@@ -1418,6 +1418,47 @@ function storedFromRow(realmId, row) {
 // level, the same copy freezeEntry() made on the write. The bytes of a
 // value stay shared. A failed save puts the DN back, not the request's
 // turn, so the log lines stay.
+// The attributes `keep` names take the live entry's value in the image
+// being restored (#1590 P2); one the live entry lacks leaves the image.
+// Names are matched without case, as LDAP's are. Answers whether the image
+// changed.
+function keepIndependentAttributes(row, live, keep) {
+  log.debug("Entering keepIndependentAttributes().");
+  const into = row.attributes && typeof row.attributes === 'object'
+    ? row.attributes : (row.attributes = {});
+  const from = live.attributes || {};
+  let changed = false;
+  const fromNames = Object.keys(from);
+  Object.keys(into).concat(fromNames).forEach(function (name) {
+    const lower = name.toLowerCase();
+    if (!keep.has(lower)) {
+      return;
+    }
+    const liveName = fromNames.find(function (n) {
+      return n.toLowerCase() === lower;
+    });
+    const imageNames = Object.keys(into).filter(function (n) {
+      return n.toLowerCase() === lower;
+    });
+    const want = liveName === undefined ? undefined
+      : (Array.isArray(from[liveName]) ? from[liveName].slice()
+        : from[liveName]);
+    const had = imageNames.length ? into[imageNames[0]] : undefined;
+    if (JSON.stringify(had) === JSON.stringify(want)) {
+      return;
+    }
+    imageNames.forEach(function (n) {
+      delete into[n];
+    });
+    if (want !== undefined) {
+      into[liveName] = want;
+    }
+    changed = true;
+  });
+  log.debug("Leaving keepIndependentAttributes(). " + changed);
+  return changed;
+}
+
 function detachDirectoryImage(entry) {
   log.debug("Entering detachDirectoryImage().");
   const copy = {};
@@ -6342,9 +6383,17 @@ const directoryHooks = {
   // (`persistence.js`'s `applyDirectoryUndo()`) holds its journal off
   // around this call, as the change-log applier does, so the undo is not
   // journalled as a new write.
-  restoreLocal: function (realmId, key, json) {
+  //
+  // `keep` (#1590 P2) is the set of lower-cased attribute names whose
+  // writes survive an abort (`write_scope.independentAttributes()`): a
+  // failure count kept on the person. Where both the image and the live
+  // entry exist, those attributes keep the value the live entry holds and
+  // the rest go back. Answers whether keeping one made the restored entry
+  // differ from the image, so the caller can owe it to the store.
+  restoreLocal: function (realmId, key, json, keep) {
     log.debug('Entering restoreLocal(). realmId=' + realmId +
               ', key=' + key);
+    let kept = false;
     let row = null;
     if (typeof json === 'string') {
       try {
@@ -6365,6 +6414,9 @@ const directoryHooks = {
     const previous = directoryWindow
       ? directoryWindow.peekIn(realmId, key)
       : (store.get(key) || null);
+    if (row && previous && keep && keep.size) {
+      kept = keepIndependentAttributes(row, previous, keep);
+    }
     const current = indexesCurrent();
     const usernameWasCurrent = usernameIndexIsCurrent();
     realms.run(realms.get(realmId) || realms.DEFAULT_REALM, function () {
@@ -6400,6 +6452,7 @@ const directoryHooks = {
       reapplyTlsTruststoresQuietly();
     }
     log.debug('Leaving restoreLocal().');
+    return kept;
   },
 
   // THE WINDOW ITSELF (#349), for the flush and the change log; null in every

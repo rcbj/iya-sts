@@ -993,8 +993,10 @@ function note(handle, realmId, key) {
     const demand = demandId(handle, id, noted);
     writeScope.wrote('m', demand);
     // A stamp only for a request: 0 is the absence of one, and an entry
-    // per key no request wrote is what grew without bound (#2483).
-    const writer = writeScope.currentId();
+    // per key no request wrote is what grew without bound (#2483). A store
+    // whose writes survive an abort stamps 0 too (#1590 P2): its row is
+    // nobody's operation, so a drop of it refuses nobody.
+    const writer = writeScope.writerFor('m', demand);
     if (writer) {
       writers.set(demand, writer);
     } else {

@@ -2592,6 +2592,12 @@ const CODES = [
       'which read the operation\'s value, and the operation\'s other keys ' +
       'were put back. A job cannot be rolled back (#1590).',
     spec: 'none — a warning in the log' },
+  { code: 'STS-STORE-0198',
+    summary: 'A store or a directory attribute was declared to survive an ' +
+      'aborted operation without a kind, a name or a reason. The ' +
+      'declaration is refused, and its writes are undone with the ' +
+      'operation that made them, as every other write is (#1590 P2).',
+    spec: 'none — a programming error in the log' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
