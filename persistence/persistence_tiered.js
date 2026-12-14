@@ -762,6 +762,12 @@ function create(options) {
       driver[key] = globalDriver[key].bind(globalDriver);
     }
   });
+  // NOT ONE TRANSACTION ACROSS THE TIERS (#1590 P4a): `saveTogether()`
+  // writes the realm and settings rows with the directory's, and here the
+  // first are the global database's and the second partly the cell's. The
+  // cell driver's copy would put the global rows in the cell, so the tiered
+  // flush keeps its steps until rcbj's Q5 compensation is built.
+  delete driver.saveTogether;
 
   // A CLAIM GOES WHERE ITS SCOPE SAYS (`tiers.claimTierOf()`): a global
   // scheduler job's run is claimed in the global tier, so one cell runs it.

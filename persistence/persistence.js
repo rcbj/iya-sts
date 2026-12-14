@@ -1914,6 +1914,20 @@ function withoutHeldRows(changes, wanted) {
   return changes;
 }
 
+// The flushes sent as one transaction, and those a permanent data error
+// sent back to the steps (#1590 P4a), for the status and the tests.
+const togetherCounts = { committed: 0, fellBack: 0 };
+
+/**
+ * How many flushes went as one transaction, and how many fell back.
+ * @returns {{ committed: number, fellBack: number }}
+ */
+function togetherStats() {
+  log.debug('Entering togetherStats().');
+  log.debug('Leaving togetherStats().');
+  return Object.assign({}, togetherCounts);
+}
+
 // The entry at a held key as the operations under the hold left it, as a
 // row of a flush; null when nothing says. `json` null is an absent entry.
 function heldRow(key) {
@@ -3689,72 +3703,25 @@ function flush() {
   // product mode; persistence_replication.js holds a row of an unknown realm
   // back as well). The restore's order, for the restore's reason: a realm
   // has to exist before its directory can be loaded into it.
-  flushingSince = Date.now();
-  // WHAT THIS FLUSH ASKS OF THE STORE, counted (#1590 P0): every step below
-  // that sends a statement runs inside it, and it is counted when the flush
-  // has settled, written or not (`store_metrics.js`).
-  const flushWork = storeMetrics.begin('flush');
-  flushing = Promise.resolve(typeof keystore.settleDeks === 'function'
-    ? keystore.settleDeks() : null).then(flushWork.within(function () {
-    if (!wantRealms) {
-      return null;
-    }
-    // The whole list AND the delta: a snapshot driver writes the first, a
-    // database the second. See `realmShadow` above.
-    realmSaveOut = true;
-    return driver.saveRealms(realmRows(), realmChanges).then(function () {
-      return realmChanges;
-    }, function (err) {
-      if (!sqlDialect.isPermanentDataError(err)) {
-        throw err;
-      }
-      return saveRealmsIsolated(realmChanges, function (part) {
-        return driver.saveRealms(realmRows(), part);
-      }, err, null, writeTaken);
-    }).finally(function () {
-      realmSaveOut = false;
-    }).then(function (saved) {
-      // Every realm write read by this take is stored or was put back
-      // (#2483); the frames and owners of the writes it read go.
-      writeScope.releaseKind('r', writeTaken);
-      // What committed, not the poison: a dropped field stays out of the
-      // shadow, so an identical retry is sent again and refused again
-      // (#1590). A field no request owns is left in memory. A request's
-      // fields are restored by the isolator (#2454).
-      advanceRealmShadow(saved || realmChanges);
-      announceSettingsCommitted();
-    });
-  })).then(flushWork.within(function () {
-    if (!wantConfig) {
-      return null;
-    }
-    settingsSaveOut = true;
-    return driver.saveOverrides(configChanges.live, configChanges)
-      .then(function () {
-        return configChanges;
-      }, function (err) {
-        if (!sqlDialect.isPermanentDataError(err)) {
-          throw err;
-        }
-        return saveOverridesIsolated(configChanges, function (part) {
-          return driver.saveOverrides(configChanges.live, part);
-        }, err, null, writeTaken);
-      })
-      .finally(function () {
-        settingsSaveOut = false;
-      })
-      .then(function (saved) {
-        writeScope.releaseKind('s', writeTaken);
-        advanceAppconfigShadow(saved || configChanges);
-        announceSettingsCommitted();
-      });
-  })).then(flushWork.within(function () {
-    if (!changes) {
-      return null;
-    }
-    if (!changes.upserts.length && !changes.deletes.length &&
-        !changes.removedRealms.length && !windowWrites) {
-      return null;
+  // ---------------------------------------------------------------------
+  // WHAT THE DIRECTORY STEP SENDS, built once (#1590 P4a): by the step, or
+  // first by `sendTogether()`, which sends it in one transaction with the
+  // realm and settings rows. Taking the guards and the claim releases is
+  // what makes it once-only.
+  // ---------------------------------------------------------------------
+  const directoryWork = !!changes && (changes.upserts.length > 0 ||
+    changes.deletes.length > 0 || changes.removedRealms.length > 0 ||
+    windowWrites);
+  let unguarded = null;
+  let sentUpserts = null;
+  let sentDeletes = null;
+  let sentTouched = null;
+  let directoryPayload = null;
+  const prepareDirectory = function () {
+    log.debug('Entering prepareDirectory().');
+    if (directoryPayload) {
+      log.debug('Leaving prepareDirectory(). Built already.');
+      return;
     }
     // ---------------------------------------------------------------------
     // A SNAPSHOT DRIVER STILL GETS ITS SNAPSHOT (2026-09-12).
@@ -3810,17 +3777,17 @@ function flush() {
     // driver decides the compare against the row it locks.
     carriedGuards = takeGuards(takenAt);
     undoneSinceSent.clear();
-    const unguarded = windowWrites
+    unguarded = windowWrites
       ? changes.upserts.concat(windowed.upserts) : changes.upserts;
-    const sentUpserts = withGuards(unguarded, carriedGuards);
-    const sentDeletes = windowWrites
+    sentUpserts = withGuards(unguarded, carriedGuards);
+    sentDeletes = windowWrites
       ? changes.deletes.concat(windowed.deletes.map(function (row) {
         return row.onlyUuid || row.takenAt
           ? { realm: row.realm, key: row.key, onlyUuid: row.onlyUuid,
               takenAt: row.takenAt }
           : { realm: row.realm, key: row.key };
       })) : changes.deletes;
-    const sentTouched = windowWrites
+    sentTouched = windowWrites
       ? Array.from(new Set(changes.touched.concat(
         windowed.upserts.concat(windowed.deletes).map(function (row) {
           return row.realm;
@@ -3844,7 +3811,7 @@ function flush() {
     // A deadlock or any other non-permanent error during the split throws,
     // and the catch below re-journals the batch; rows a slice already
     // committed are written again, which an upsert allows.
-    const directoryPayload = {
+    directoryPayload = {
       upserts: sentUpserts,
       deletes: sentDeletes,
       touched: sentTouched,
@@ -3852,6 +3819,143 @@ function flush() {
       releaseClaims: claimReleaseRows(carriedReleases),
       all: live
     };
+    log.debug('Leaving prepareDirectory().');
+  };
+  // What a committed realm save settles: every realm write read by this
+  // take is stored or was put back (#2483), so the frames and owners of the
+  // writes it read go. What committed, not the poison: a dropped field stays
+  // out of the shadow, so an identical retry is sent again and refused
+  // again (#1590). A field no request owns is left in memory. A request's
+  // fields are restored by the isolator (#2454).
+  const realmsSaved = function (saved) {
+    log.debug('Entering realmsSaved().');
+    writeScope.releaseKind('r', writeTaken);
+    advanceRealmShadow(saved || realmChanges);
+    announceSettingsCommitted();
+    log.debug('Leaving realmsSaved().');
+  };
+  const overridesSaved = function (saved) {
+    log.debug('Entering overridesSaved().');
+    writeScope.releaseKind('s', writeTaken);
+    advanceAppconfigShadow(saved || configChanges);
+    announceSettingsCommitted();
+    log.debug('Leaving overridesSaved().');
+  };
+  // ---------------------------------------------------------------------
+  // ONE TRANSACTION FOR THE REALMS, THE SETTINGS AND THE DIRECTORY (ASVS
+  // 5.0.0 2.3.3, #1590 P4a, rcbj's choice (a) of 2026-12-14). A unit whose
+  // writes span them reached the store in up to three transactions, so a
+  // failure between two left half of it committed and the rest for a retry
+  // that might never come. A driver that offers `saveTogether()` gets all
+  // three in one; the steps below then only SETTLE, in their own order,
+  // after the one commit. Only when two or more have rows: one alone is
+  // already one transaction, and goes as it always went.
+  //
+  // A PERMANENT DATA ERROR FALLS BACK TO THE STEPS. One poison row would
+  // otherwise fail the whole transaction and every retry of it, and the
+  // steps are what isolate it to the one row (#1391) or the one request's
+  // rows (#2454). Nothing committed, so the steps send everything again.
+  // Any other error is the flush's failure, as before, and every part of
+  // it is retried.
+  // ---------------------------------------------------------------------
+  let together = null;
+  const sendTogether = function () {
+    log.debug('Entering sendTogether().');
+    const parts = (wantRealms ? 1 : 0) + (wantConfig ? 1 : 0) +
+                  (directoryWork ? 1 : 0);
+    if (typeof driver.saveTogether !== 'function' || parts < 2) {
+      log.debug('Leaving sendTogether(). Step by step.');
+      return null;
+    }
+    if (directoryWork) {
+      prepareDirectory();
+    }
+    realmSaveOut = wantRealms;
+    settingsSaveOut = wantConfig;
+    log.debug('Leaving sendTogether().');
+    return driver.saveTogether({
+      realms: wantRealms ? { rows: realmRows(), delta: realmChanges } : null,
+      overrides: wantConfig
+        ? { map: configChanges.live, delta: configChanges } : null,
+      directory: directoryWork ? directoryPayload : null
+    }).then(function (result) {
+      together = result || { outcomes: [] };
+      togetherCounts.committed += 1;
+    }, function (err) {
+      if (!sqlDialect.isPermanentDataError(err)) {
+        throw err;
+      }
+      togetherCounts.fellBack += 1;
+      log.warn(errorCodes.tag('STS-STORE-0202') + 'persistence: a flush ' +
+               'of the realms, the settings and the directory in one ' +
+               'transaction met a permanent data error (' + err.message +
+               '); nothing of it committed, and it is written again step ' +
+               'by step, which drops only what can never commit.');
+      together = null;
+    }).finally(function () {
+      realmSaveOut = false;
+      settingsSaveOut = false;
+    });
+  };
+  flushingSince = Date.now();
+  // WHAT THIS FLUSH ASKS OF THE STORE, counted (#1590 P0): every step below
+  // that sends a statement runs inside it, and it is counted when the flush
+  // has settled, written or not (`store_metrics.js`).
+  const flushWork = storeMetrics.begin('flush');
+  flushing = Promise.resolve(typeof keystore.settleDeks === 'function'
+    ? keystore.settleDeks() : null).then(flushWork.within(sendTogether))
+    .then(flushWork.within(function () {
+    if (!wantRealms) {
+      return null;
+    }
+    if (together) {
+      realmsSaved(realmChanges);
+      return null;
+    }
+    // The whole list AND the delta: a snapshot driver writes the first, a
+    // database the second. See `realmShadow` above.
+    realmSaveOut = true;
+    return driver.saveRealms(realmRows(), realmChanges).then(function () {
+      return realmChanges;
+    }, function (err) {
+      if (!sqlDialect.isPermanentDataError(err)) {
+        throw err;
+      }
+      return saveRealmsIsolated(realmChanges, function (part) {
+        return driver.saveRealms(realmRows(), part);
+      }, err, null, writeTaken);
+    }).finally(function () {
+      realmSaveOut = false;
+    }).then(realmsSaved);
+  })).then(flushWork.within(function () {
+    if (!wantConfig) {
+      return null;
+    }
+    if (together) {
+      overridesSaved(configChanges);
+      return null;
+    }
+    settingsSaveOut = true;
+    return driver.saveOverrides(configChanges.live, configChanges)
+      .then(function () {
+        return configChanges;
+      }, function (err) {
+        if (!sqlDialect.isPermanentDataError(err)) {
+          throw err;
+        }
+        return saveOverridesIsolated(configChanges, function (part) {
+          return driver.saveOverrides(configChanges.live, part);
+        }, err, null, writeTaken);
+      })
+      .finally(function () {
+        settingsSaveOut = false;
+      })
+      .then(overridesSaved);
+  })).then(flushWork.within(function () {
+    if (!directoryWork) {
+      return null;
+    }
+    prepareDirectory();
     const commitDirectory = function (payload) {
       log.debug('Entering commitDirectory().');
       log.debug('Leaving commitDirectory().');
@@ -4104,6 +4208,10 @@ function flush() {
       carriedGuards = new Map();
       log.debug('Leaving directoryWritten().');
     };
+    if (together) {
+      directoryWritten(together, null);
+      return null;
+    }
     return commitDirectory(directoryPayload).then(function (result) {
       directoryWritten(result, null);
     }, function (err) {
@@ -9410,6 +9518,7 @@ function claimFenceDropped(handle, realm, key) {
 }
 
 module.exports = {
+  togetherStats: togetherStats,
   // For tests/unstorable_text.js, which hands them a save that fails (#1463).
   saveRealmsIsolated: saveRealmsIsolated,
   saveOverridesIsolated: saveOverridesIsolated,

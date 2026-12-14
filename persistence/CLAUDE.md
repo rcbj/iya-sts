@@ -2063,6 +2063,41 @@ the old one, and the retry finds nothing to send.
 `tests/unit_held_directory.js` and `unit_held_rows.js` cover all of it, each
 part with a race.
 
+### THE REALMS, THE SETTINGS AND THE DIRECTORY OF A FLUSH ARE ONE TRANSACTION (#1590 P4a, part 2)
+
+**rcbj's choice (a) of 2026-12-14.** A unit whose writes span the realm
+registry, the settings and the directory reached the store in up to three
+transactions. A failure between two of them left part of the unit committed
+and the rest waiting for a retry. The PostgreSQL driver's `saveTogether()`
+now sends all three in one `withTransaction()`. `saveDirectory()` takes a
+`before(client)` that runs the realm and settings rows first in its own
+transaction, in the order the steps commit them (realms before the
+directory, for the restore's reason above). A deadlock retry runs them
+again with it.
+
+* **`flush()` builds the directory's payload once** (`prepareDirectory()`)
+  and calls `sendTogether()` before the steps. When it commits, each step
+  only SETTLES: the shadows advance, the frames are released and the
+  outcomes are applied, in the steps' order and after the one COMMIT. A
+  flush that fails therefore settles nothing, and the next one sends all
+  three again.
+* **Only when two or more parts have rows.** One part alone is already one
+  transaction and goes as it always went.
+* **A permanent data error falls back to the steps** (STS-STORE-0202, a
+  warning). The steps isolate one poison row (#1391) or one request's rows
+  (#2454), and nothing of the failed transaction had committed.
+* **Not offered by the portable statements (MariaDB) until P4b, nor by the
+  cells driver.** The cells driver deletes the copy it would forward to the
+  cell, which would put global rows into the cell database. Cross-tier
+  atomicity is rcbj's Q5, a compensating rollback.
+* **Choice (b) is not done yet.** The minted rows and the key rows are still
+  transactions of their own. The minted flush's argument below still holds
+  until (b) is measured against the P0 numbers.
+* `persistence.togetherStats()` counts the flushes committed together and
+  those that fell back. `tests/flush_one_transaction.js` covers one
+  BEGIN/COMMIT, the single part, a failed COMMIT, the fallback, the driver
+  and ten flushes raced. Against the old flush, A, C and D fail.
+
 ### WHAT AN OPERATION SENDS LEAVES ONCE IT COMMITS, AND A ROLLBACK IS RECORDED (#1590 P6)
 
 **An outside party hears of an operation only once the operation stands.**

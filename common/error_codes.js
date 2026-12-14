@@ -2620,6 +2620,12 @@ const CODES = [
       'writes were undone. Recorded on the persistence.unit-rolled-back ' +
       'audit row when the rollback carried no code of its own (#1590).',
     spec: 'none — recorded on an audit row, never sent' },
+  { code: 'STS-STORE-0202',
+    summary: 'A flush of the realms, the settings and the directory in one ' +
+      'transaction met a permanent data error. Nothing of it committed; it ' +
+      'was written again step by step, which drops only the rows that can ' +
+      'never commit (#1590).',
+    spec: 'none — logged, never sent' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
