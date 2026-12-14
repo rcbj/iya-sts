@@ -72,7 +72,12 @@ const ownPassword = require("./own_password");
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'console_signin',
   level: process.env.LOG_LEVEL || 'info' });
-const HttpStatus = require('../../common/http_status');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, FOUND: 302, SEE_OTHER: 303, BAD_REQUEST: 400,
+  UNAUTHORIZED: 401, FORBIDDEN: 403 };
 
 // The jar, and the two things a caller does with it.
 function jar() {

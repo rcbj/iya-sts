@@ -803,6 +803,19 @@ function asTheDoorHoldsIt(schema) {
         delete node.enum;
         delete node[REFUSED_BY_HANDLER];
       }
+      // AND WHAT THE DOOR NEVER ENFORCES AT ALL: `required`, and an enum
+      // without `""` (`AdminApi.structureOnly()`, NOT_ENFORCED_HERE: an
+      // empty string is a form's "nothing chosen"). Kept here, a body the
+      // door passed — `{"username":"bob"}` to rbac/grant — was held, and
+      // its 202 and every later GET /admin-api/approvals answered 500
+      // (STS-API-0139) until the row expired. Only the keyword is dropped:
+      // a member NAMED `required` is an object, not an array.
+      if (Array.isArray(node.required)) {
+        delete node.required;
+      }
+      if (Array.isArray(node.enum) && node.enum.indexOf('') < 0) {
+        node.enum = node.enum.concat('');
+      }
     }
     Object.keys(node).forEach(function (key) {
       if (key !== 'example' && key !== 'examples') {

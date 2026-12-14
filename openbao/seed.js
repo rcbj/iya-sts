@@ -155,7 +155,12 @@ const stsCrypto = require('../common/crypto');
 // This script's own logger. Its level is LOG_LEVEL, and info without one.
 const log = require('bunyan').createLogger({ name: 'sts-bao-seed',
   level: process.env.LOG_LEVEL || 'info' });
-const HttpStatus = require('../common/http_status');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, NO_CONTENT: 204, BAD_REQUEST: 400, FORBIDDEN: 403,
+  NOT_FOUND: 404 };
 
 const ADDR = process.env.STS_BAO_ADDR || 'https://openbao:8200';
 const CA_FILE = process.env.STS_BAO_CA_FILE || '/openbao/file/tls/server.crt';

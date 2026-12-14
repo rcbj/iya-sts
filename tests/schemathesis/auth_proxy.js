@@ -54,7 +54,12 @@ const serviceTrust = require("../tools/service_trust.js");
 
 const log = require("bunyan").createLogger({ name: "schemathesis_auth_proxy",
   level: process.env.STS_LOG_LEVEL || process.env.LOG_LEVEL || "info" });
-const HttpStatus = require('../../common/http_status');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { UNAUTHORIZED: 401, UNPROCESSABLE_CONTENT: 422,
+  BAD_GATEWAY: 502 };
 
 const PORT = parseInt(process.env.STS_SCHEMA_PROXY_PORT || "0", 10);
 const SERVICE_BASE = String(process.env.STS_SCHEMA_SERVICE_BASE || "")

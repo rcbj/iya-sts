@@ -36,7 +36,11 @@ function consolePage(root) {
   const adminApi = require(root + '/mgmt-api/admin_api');
   const WebPages = require(root + '/admin-ui/web_pages');
   const WebKit = require(root + '/admin-ui/web_kit');
-const HttpStatus = require('../../common/http_status');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200 };
 
   const call = function (method, operation, query, body) {
     return new Promise(function (resolve, reject) {

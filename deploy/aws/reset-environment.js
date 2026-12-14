@@ -99,7 +99,12 @@
 const fs = require('fs');
 const https = require('https');
 const crypto = require('crypto');
-const HttpStatus = require('../../common/http_status');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, NO_CONTENT: 204, NOT_FOUND: 404, BAD_GATEWAY: 502,
+  SERVICE_UNAVAILABLE: 503 };
 
 const log = {
   debug: function (message) {

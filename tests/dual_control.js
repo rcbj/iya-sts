@@ -355,6 +355,20 @@ async function run(t) {
             'K2. a held body is refused with a member its operation does ' +
             'not take, under another held operation\'s name (removeRealm ' +
             'takes an `id`), and under an operation that is never held');
+    // K2b. WHAT THE DOOR PASSES, THE MODEL PASSES: `structureOnly()`
+    // enforces no `required` and takes `""` for an enum, so a grant naming
+    // no role, or the empty one, is held — and its 202 and every later
+    // GET /admin-api/approvals answered 500 until the copy dropped both.
+    const noRole = JSON.parse(JSON.stringify(view.request));
+    delete noRole.body.role;
+    const emptyRole = JSON.parse(JSON.stringify(view.request));
+    emptyRole.body.role = '';
+    const doorPassed = [modelProblem('DualControlRequest', noRole),
+                        modelProblem('DualControlRequest', emptyRole)];
+    t.check(doorPassed[0] === '' && doorPassed[1] === '',
+            'K2b. a held body the door passed — no role, or the empty one ' +
+            '— still meets its model, so the list of approvals answers',
+            JSON.stringify(doorPassed));
     const strayAnswer = JSON.parse(JSON.stringify(wire));
     strayAnswer.result = Object.assign({}, strayAnswer.result,
                                        { notAMember: true });

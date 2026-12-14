@@ -49,7 +49,11 @@ const https = require('https');
 // To stderr: stdout is what the command evaluates.
 const log = require('bunyan').createLogger({ name: 'sts-startup-secrets',
   level: process.env.LOG_LEVEL || 'info', stream: process.stderr });
-const HttpStatus = require('../common/http_status');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, NO_CONTENT: 204 };
 
 const ADDR = process.env.STS_BAO_ADDR || process.env.STS_KEYS_KEK_VAULT ||
              'https://openbao:8200';

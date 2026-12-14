@@ -271,6 +271,24 @@ async function run(t) {
         ' choices');
   });
 
+  // A4: with keys.postQuantumSigning off, an RFC 7523 key is a JOSE key no
+  // post-quantum algorithm may sign for, so the jwt profile offers only the
+  // classical ones (and the act, held to this list, issues no other).
+  const pqConfig = require('../common/config');
+  pqConfig.setOverride('keys.postQuantumSigning', false);
+  let offJwt = [];
+  try {
+    offJwt = door.keyAlgChoicesFor('jwt');
+  } finally {
+    pqConfig.clearOverride('keys.postQuantumSigning');
+  }
+  t.check(offJwt.length > 0 && offJwt.every(function (one) {
+    return one.family === 'classical';
+  }), 'A4. with keys.postQuantumSigning off, the jwt profile offers only ' +
+      'classical keys', JSON.stringify(offJwt.map(function (one) {
+    return one.id;
+  })));
+
   const misread = keyMaterial.keyAlgIds().filter(function (id) {
     return pki.signingKeyFamily(id) !== expectedFamily(id);
   }).map(function (id) {

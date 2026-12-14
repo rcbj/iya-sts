@@ -59,7 +59,11 @@ const nodeCrypto = require("crypto");
 
 const log = require("bunyan").createLogger({ name: "test_crl_host",
   level: process.env.LOG_LEVEL || "info" });
-const HttpStatus = require('../../common/http_status');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, NOT_FOUND: 404 };
 
 const REPO = process.env.MOCK_STS_DIR || path.join(__dirname, "..", "..");
 // Required for its side effect as well: it installs the Web Crypto engine the

@@ -370,6 +370,27 @@ class PasskeyEvidence {
       throw new Error('The timestamp token does not carry its signer\'s ' +
                       'certificate.');
     }
+    // THE SIGNER'S CERTIFICATE GOES LAST, because pkijs's chain engine
+    // validates the LAST certificate it is given and nothing else: handed
+    // the token's certificates in the token's own order, a token carrying a
+    // self-made composite signer FIRST and any genuine certificate that
+    // chains to the anchors after it passed the chain check on the genuine
+    // one, and its signature verified under the self-made one — a forged
+    // genTime. `SignedData.verify({ checkChain })` orders them itself; the
+    // composite path has to.
+    const certs: any[] = (signed.certificates || [])
+      .filter(function (one: any): boolean {
+        return one instanceof pkijs.Certificate;
+      });
+    const isLeaf = function (one: any): boolean {
+      return Buffer.from(one.toSchema().toBER(false)).equals(leaf);
+    };
+    const signerCert = certs.filter(isLeaf)[0];
+    if (!signerCert) {
+      log.debug('Leaving PasskeyEvidence.verifyCompositeToken(). No leaf.');
+      throw new Error('The timestamp token does not carry its signer\'s ' +
+                      'certificate.');
+    }
     let chained: any = null;
     try {
       // pkijs's chain engine, asked through crypto.js (#2647): this file
@@ -377,9 +398,9 @@ class PasskeyEvidence {
       // call outside the layer.
       chained = await crypto.verifyPkijsCertificateChain({
         trustedCerts: trust,
-        certs: (signed.certificates || []).filter(function (one: any) {
-          return one instanceof pkijs.Certificate;
-        }),
+        certs: certs.filter(function (one: any): boolean {
+          return !isLeaf(one);
+        }).concat([signerCert]),
         checkDate: at
       });
     } catch (e) {

@@ -183,6 +183,25 @@ module.exports = {
       { family: 'pq', alg: 'ML-DSA-44' }, pq.pub, Buffer.from('other'), made)),
     'and refuses it over other data');
 
+    // ---- An AKP key verifies only under its own algorithm, in COSE too. ----
+    const coseProtected = codec.cborEncode(new Map([[1, -48]]));
+    const coseSig = stsCrypto.coseSign1Sign(-48, pq.priv, coseProtected, data);
+    const akp = function (alg) {
+      return { kty: 'AKP', alg: alg,
+               pub: Buffer.from(pq.pub).toString('base64url') };
+    };
+    t.check(stsCrypto.coseSign1Verify(-48, akp('ML-DSA-44'), coseProtected,
+                                      data, coseSig) &&
+            await stsCrypto.coseSign1VerifyAsync(-48, akp('ML-DSA-44'),
+              coseProtected, data, coseSig),
+    'an ML-DSA-44 COSE_Sign1 verifies under its AKP key, both ways');
+    t.check(!stsCrypto.coseSign1Verify(-48, akp('ML-DSA-65'), coseProtected,
+                                       data, coseSig) &&
+            !(await stsCrypto.coseSign1VerifyAsync(-48, akp('ML-DSA-65'),
+              coseProtected, data, coseSig)),
+    'and not under the same bytes named as a key for another algorithm ' +
+    '(RFC 9964 section 3), both ways');
+
     // ---- A post-quantum CRL and OCSP response: new behaviour. ---------------
     // Until now these failed with STS-PKI-0063 and 0067 for such an authority.
     const pkijs = require('pkijs');
