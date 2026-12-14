@@ -48,6 +48,102 @@ A longer guide to the browser OpenID Connect client, to the Swift client
 for native macOS apps and to the Kotlin client for native Android apps, is
 [OpenID Connect and CAEP clients](client-libraries.md).
 
+## Signature and encryption algorithms
+
+Every authentication library on this page verifies the post-quantum
+signature algorithms iya-sts publishes for that library's protocol, and
+accepts an `AKP` key (RFC 9964). A relying party that is not one of these
+libraries may still reject ML-DSA, or reject a JWK Set that holds an
+`AKP` key. That is why a new realm still signs access tokens ES384 and ID
+Tokens RS256 until a client registers another algorithm, and why
+`keys.offerKemEncryption` and `keys.encryptionKemAlgs` stay off until an
+administrator turns them on. OpenID Connect Discovery also requires RS256
+for ID Tokens.
+
+`iya-pep` is not one of these libraries. This section does not describe
+what it signs.
+
+Each library's own page lists every algorithm it verifies, every one it
+signs, and, where it decrypts, every one it decrypts. The page is
+`algorithms.html` on that library's documentation site, for example
+[oidc-caep-risc-java](https://rcbj.github.io/oidc-caep-risc-java/algorithms.html),
+[oidc-caep-client](https://rcbj.github.io/oidc-caep-client/algorithms.html),
+[gnap-caep-js](https://rcbj.github.io/gnap-caep-js/algorithms.html),
+[saml2-sp-python](https://rcbj.github.io/saml2-sp-python/algorithms.html)
+and
+[wsfed-caep-go](https://rcbj.github.io/wsfed-caep-go/algorithms.html).
+The same page exists for every repository named below, including
+[Android](https://rcbj.github.io/android-oidc-caep-native-app/algorithms.html)
+and
+[Swift](https://rcbj.github.io/swift-oidc-caep-native-app/algorithms.html).
+
+### JSON Web Signatures
+
+The OpenID Connect libraries (the seven server-side languages, the browser
+client, Swift and Android) and the GNAP libraries (the seven server-side
+languages and the browser client) verify a JWS whose `alg` is one of:
+
+* `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` (FIPS 204, RFC 9964)
+* `SLH-DSA-SHA2-128s`, `SLH-DSA-SHAKE-128s` (FIPS 205)
+* `ML-DSA-44-ES256`, `ML-DSA-65-ES256`, `ML-DSA-65-ES384`,
+  `ML-DSA-87-ES384`, `ML-DSA-44-Ed25519`, `ML-DSA-65-Ed25519`,
+  `ML-DSA-87-Ed448` (draft-ietf-jose-pq-composite-sigs)
+
+The SAML 2.0 and WS-Federation libraries verify the same names on a
+Security Event Token. The key is an `AKP` JWK whose `alg` is the token's.
+
+An OpenID Connect library can sign a DPoP proof and a `private_key_jwt`
+client assertion with the same names. A GNAP library can sign an `httpsig`
+or detached-JWS key proof with them. The browser clients sign the proofs
+they send with the same names, except that the browser GNAP client does
+not offer Ed448 for the key it signs with.
+
+Two signatures a library can make are still refused by iya-sts:
+
+* An Ed448 DPoP proof
+  ([#2708](https://github.com/rcbj/iya-sts/issues/2708)). Ed25519 DPoP
+  works. An Ed448 client assertion is accepted.
+* A post-quantum GNAP key proof
+  ([#2709](https://github.com/rcbj/iya-sts/issues/2709)). iya-sts
+  advertises the algorithms and then refuses the key. Use a classical
+  GNAP key until that is fixed.
+
+### XML signatures
+
+Every SAML 2.0 and WS-Federation library verifies these SignatureMethod
+URIs, and can sign an XML message with the same methods:
+
+* `http://www.w3.org/2026/08/xmldsig-more#ml-dsa-44`
+* `http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65`
+* `http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87`
+* `http://www.w3.org/2026/08/xmldsig-more#slh-dsa-sha2-128s`
+
+XML Signature has no composite method, so none of these libraries signs
+or verifies a composite XML signature. iya-sts does not sign XML with
+`slh-dsa-shake-128s`, so that URI is not in the verified set. A library's
+own page says whether it can sign with that key.
+
+### Encryption
+
+None of these libraries encrypts a protocol message.
+
+* **OpenID Connect** decrypts a nested JWE ID Token and a JWE UserInfo
+  response: ML-KEM-512, ML-KEM-768 and ML-KEM-1024, direct and with AES
+  key wrap, and the HPKE suites iya-sts offers while
+  `keys.offerKemEncryption` is on. The browser client does not decrypt an
+  HPKE suite whose AEAD is ChaCha20-Poly1305 (`HPKE-4`, `HPKE-6`,
+  `HPKE-9`, `HPKE-9-KE`, `HPKE-11`, `HPKE-11-KE`, `HPKE-13`,
+  `HPKE-13-KE`). The server-side, Swift and Android clients do.
+* **SAML 2.0 and WS-Federation** decrypt XML Encryption to the relying
+  party's key: RSA-OAEP, ECDH-ES, and ML-KEM-512, ML-KEM-768 and
+  ML-KEM-1024.
+* **GNAP** performs no encryption or decryption.
+
+`keys.offerKemEncryption` is off by default, so a realm does not offer
+the ML-KEM and HPKE algorithms until an administrator turns it on. The
+OpenID conformance suite, and a client library outside this set, may
+reject a discovery list that names an algorithm it does not know.
+
 ## Trusting iya-sts's TLS certificate
 
 Every server-side library has a setting for the CA trust chain of

@@ -2822,7 +2822,10 @@ the seven composite ML-DSA algorithms of draft-ietf-jose-pq-composite-sigs.
   registered `*_signed_response_alg`, ML-DSA included. Access tokens and
   everything else follow `keys.signingAlgorithms` (put an ML-DSA algorithm
   first) or `keys.pqcOnly`. With nothing configured, access tokens are ES384
-  and ID Tokens RS256, because most client libraries cannot verify ML-DSA yet.
+  and ID Tokens RS256. OpenID Connect Discovery requires RS256, and a
+  relying party that is not an
+  [Iya authentication library](authentication-libraries.md#signature-and-encryption-algorithms)
+  may not verify ML-DSA yet. Those libraries do.
 * **A choice for everything else the realm signs** (#2694). Each is a
   setting on **OAuth 2.0 / OIDC** at `/admin/oauth2`, drawn and set like
   `oauth2.accessTokenSigningAlg` (and through `/admin-api`'s settings

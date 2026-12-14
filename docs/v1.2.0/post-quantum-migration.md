@@ -139,10 +139,12 @@ realm's JOSE signing Issuing CA.
 
 **What the ecosystem limits.**
 
-* Most OAuth and OpenID Connect client libraries cannot verify ML-DSA yet,
-  and some reject a JWK Set holding a key type (`AKP`) they do not know. A
-  realm whose clients include such a library can turn
-  `keys.postQuantumSigning` off; nothing post-quantum is then published.
+* Every [Iya authentication library](authentication-libraries.md#signature-and-encryption-algorithms)
+  verifies ML-DSA, SLH-DSA and the JOSE composites, and accepts an `AKP`
+  key. A client library outside that set may not, and some reject a JWK
+  Set holding an `AKP` key they do not know. A realm whose clients include
+  such a library can turn `keys.postQuantumSigning` off; nothing
+  post-quantum is then published.
 * OpenID Connect Discovery requires RS256 for ID Tokens. Even with
   `keys.pqcOnly` on, RS256 stays for a client that registered it or
   registered no algorithm.
@@ -592,8 +594,9 @@ JWE encryption to and from clients can use ML-KEM and HPKE
 
 * Every JWE ML-KEM and HPKE algorithm is from an Internet-Draft, and the
   hybrid HPKE draft has expired. That is why both settings are off by default.
-* Some client libraries reject a JWK Set with an `AKP` key, so
-  `keys.encryptionKemAlgs` is empty by default.
+* The [Iya authentication libraries](authentication-libraries.md#signature-and-encryption-algorithms)
+  accept an `AKP` key. Some other client libraries reject a JWK Set that
+  holds one, so `keys.encryptionKemAlgs` is empty by default.
 * A key management service that wraps data keys with RSA (Azure RSA keys) is
   not post-quantum; an AES-256 key in the KMS avoids it
   ([The key-encryption key in a KMS](encryption-at-rest.md#the-key-encryption-key-in-a-key-management-service)).
@@ -608,12 +611,16 @@ JWE encryption to and from clients can use ML-KEM and HPKE
    sealing at rest.
 2. *Operator's step*: turn on `keys.offerKemEncryption` and set
    `keys.encryptionKemAlgs` for a realm whose clients handle AKP keys.
+   The [Iya authentication libraries](authentication-libraries.md#signature-and-encryption-algorithms)
+   already do.
 3. *Future*: on by default. **Trigger**: draft-ietf-jose-pqc-kem and
    draft-ietf-jose-hpke-encrypt published as RFCs (the hybrid HPKE draft,
    draft-reddy-cose-jose-pqc-hybrid-hpke, has expired and is not a
    trigger). **Then** a release turns `keys.offerKemEncryption` on by
    default under the RFC identifiers, the draft ones still accepted, and
-   `keys.encryptionKemAlgs` stays empty until clients handle AKP keys.
+   `keys.encryptionKemAlgs` stays empty until every client that reads the
+   realm's JWKS handles AKP keys. The Iya authentication libraries already
+   do.
 
 ## Moving a realm today
 

@@ -56,9 +56,12 @@ surface**).
 * verifiable credentials signed with ML-DSA, SLH-DSA or a composite;
 * post-quantum-only operation (`keys.pqcOnly`, `tls.pqcOnly`).
 
-**The classical defaults are kept on purpose.** Most OAuth, OpenID Connect
-and SAML client libraries cannot verify ML-DSA yet, so a new realm signs
-access tokens ES384 and ID Tokens RS256 until it is told otherwise.
+**The classical defaults are kept on purpose.** Every
+[Iya authentication library](authentication-libraries.md#signature-and-encryption-algorithms)
+verifies ML-DSA, SLH-DSA and the composite algorithms this service
+publishes for its protocol. A new realm still signs access tokens ES384
+and ID Tokens RS256: OpenID Connect Discovery requires RS256, and a
+relying party outside that set may not verify ML-DSA yet.
 [Post-quantum migration plan](post-quantum-migration.md) moves a realm one
 reversible step at a time.
 
@@ -191,3 +194,5 @@ trigger for each.
 * [Post-quantum key establishment](post-quantum-encryption.md)
 * [Post-quantum JWT signatures, with a video](post-quantum-jwt-signatures.md)
 * [Cryptographic inventory](crypto-inventory.md)
+* [Authentication libraries](authentication-libraries.md#signature-and-encryption-algorithms):
+  every Iya authentication library verifies these algorithms
