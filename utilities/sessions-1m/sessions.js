@@ -18,7 +18,6 @@
 // behind, and they never pass the person set-passwords.js has reached.
 "use strict";
 
-const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { DatabaseSync } = require("node:sqlite");
@@ -781,6 +780,6 @@ async function main() {
 
 main().catch((e) => {
   c.log("sessions FAILED: " + (e && e.stack || e));
-  try { commit(); } catch (x) { /* closing */ }
+  try { commit(); } catch { /* closing */ }
   process.exit(1);
 });

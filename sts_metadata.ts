@@ -154,9 +154,6 @@ import cryptoMetadata = require('./admin-ui/crypto_metadata');
 // well as in the console's footer — and a test that asserts an endpoint list is
 // a test that wants to say which build produced it. See common/version.js.
 import version = require('./common/version');
-// The page's renderer (#446): a `web_` module, so it requires nothing
-// here and closes no cycle.
-import StsMetadataPage = require('./admin-ui/web_sts_metadata');
 import InstanceSlot = require('./common/instance_slot');
 // Whether the document calls this service a test double is a question of the
 // mode (`describesItselfAsTestDouble()`). A LEAF library `helpers.js` loads

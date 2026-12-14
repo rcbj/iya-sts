@@ -23,8 +23,6 @@
 import kit = require('../admin-ui/web_kit');
 import SettingsForms = require('../admin-ui/web_settings');
 
-type Json = any;
-
 /**
  * Draws CAEP from the answer of `GET /admin-api/caep` and RISC from that of
  * `GET /admin-api/risc`, with the sessions and accounts each one's monitoring

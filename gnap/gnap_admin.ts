@@ -40,7 +40,6 @@
 // without the root builds a default instance when the module loads.
 // ---------------------------------------------------------------------------
 
-import app = require('../common/app');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');

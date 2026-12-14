@@ -22,8 +22,6 @@
 import kit = require('../admin-ui/web_kit');
 import SettingsForms = require('../admin-ui/web_settings');
 
-type Json = any;
-
 /**
  * Draws `/admin/logout` from the answer of `GET /admin-api/logout`: the
  * lookup, or everything an identity holds live across every family and the

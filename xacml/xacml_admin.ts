@@ -94,7 +94,6 @@
 //     members as well.
 // ---------------------------------------------------------------------------
 
-import app = require('../common/app');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import config = require('../common/config');

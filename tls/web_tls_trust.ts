@@ -22,8 +22,6 @@
 
 import kit = require('../admin-ui/web_kit');
 
-type Json = any;
-
 /**
  * Draws the client-certificate truststore from the answer of `GET
  * /admin-api/tls/trust`: the anchors a client certificate is verified against,

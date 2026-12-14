@@ -90,7 +90,6 @@ import stsCrypto = require('../common/crypto');
 // The error codes (common/error_codes.js). A LEAF that requires nothing; a code
 // is marked on the response object and never written into a response.
 import errorCodes = require('../common/error_codes');
-import vcConfigs = require('./vc_configs');
 // THE CLUSTER CLAIM (2026-09-14, #46): the atomic "once" a pre-authorized
 // code is spent through and a Transaction Code failure is counted with — see
 // spendPreAuthorizedCode() and checkTxCode(). A LIBRARY that registers no

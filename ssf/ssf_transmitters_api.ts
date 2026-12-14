@@ -18,8 +18,6 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 interface TransmittersApiDeps {

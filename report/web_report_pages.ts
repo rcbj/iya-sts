@@ -678,7 +678,7 @@ function weekdayName(locale: string, dow: number): string {
   try {
     return new Intl.DateTimeFormat(locale || 'en',
       { weekday: 'short', timeZone: 'UTC' }).format(date);
-  } catch (e) {
+  } catch {
     return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dow];
   }
 }
@@ -1041,7 +1041,7 @@ function queryDocument(form: any, locale: any): any {
     // carried back unchanged while no row is filled in.
     try {
       document.where = JSON.parse(String(form.elements.whereJson.value));
-    } catch (e) {
+    } catch {
       // Not JSON: the filter is dropped, as an empty form drops it.
       document.where = undefined;
     }
@@ -1492,7 +1492,7 @@ class ReportRuntime extends SpaClient {
     try {
       saved = JSON.parse(this.env.sessionStorage.getItem(SIGNIN_KEY) ||
         'null');
-    } catch (e) {
+    } catch {
       saved = null;
     }
     this.env.sessionStorage.removeItem(SIGNIN_KEY);
@@ -1755,7 +1755,7 @@ class ReportRuntime extends SpaClient {
     let res: any = null;
     try {
       res = await this.dispatch('GET', this.url(API));
-    } catch (e) {
+    } catch {
       // The index did not come back. The write goes on unmarked, and
       // the next write tries again.
       return;
@@ -1768,7 +1768,7 @@ class ReportRuntime extends SpaClient {
     let json: any = null;
     try {
       json = await res.json();
-    } catch (e) {
+    } catch {
       // An index that is not JSON leaves the map unset.
       return;
     }
@@ -1798,7 +1798,7 @@ class ReportRuntime extends SpaClient {
       res = await this.dispatch('POST',
         this.url(API + '/transactions/status'),
         { statusHandle: handle });
-    } catch (e) {
+    } catch {
       // The status ask is how a lost call is described. Its own failure
       // is unknown, never another throw the page did not make.
       return null;
@@ -1810,7 +1810,7 @@ class ReportRuntime extends SpaClient {
     let json: any = null;
     try {
       json = await res.json();
-    } catch (e) {
+    } catch {
       // A status answer that is not JSON is the same as none.
       return null;
     }
@@ -1849,7 +1849,7 @@ class ReportRuntime extends SpaClient {
     let issued: any = null;
     try {
       issued = await created.json();
-    } catch (e) {
+    } catch {
       // Not JSON: replay an empty body so a later read does not throw.
       return WebTransactions.replay(created.status, null, created.headers);
     }
@@ -1864,7 +1864,7 @@ class ReportRuntime extends SpaClient {
       let res: any = null;
       try {
         res = await this.dispatch(method, target, body, transactionId);
-      } catch (e) {
+      } catch {
         // The call never came back. Say what the registry still holds,
         // and do not throw the network error past a held handle.
         if (identity !== this.identity) {
@@ -1886,7 +1886,7 @@ class ReportRuntime extends SpaClient {
       let json: any = null;
       try {
         json = await res.json();
-      } catch (e) {
+      } catch {
         // A refusal that is not JSON is still the answer the page reads.
         return WebTransactions.replay(res.status, null, res.headers);
       }
@@ -2016,7 +2016,7 @@ class ReportRuntime extends SpaClient {
       let json: any = null;
       try {
         json = await res.json();
-      } catch (e) {
+      } catch {
         json = null;
       }
       return { status: res.status, json: json, media: type, res: res };
@@ -2058,7 +2058,7 @@ class ReportRuntime extends SpaClient {
   async ensureLanguage(): Promise<void> {
     try {
       this.t = await this.i18n.load();
-    } catch (e) {
+    } catch {
       this.t = WebMessages.WebTranslator.fromData(null);
     }
     // THE PAGE FOOTER the shell drew, outside `<main>`, which is all this
@@ -2146,7 +2146,7 @@ class ReportRuntime extends SpaClient {
       let res: any = null;
       try {
         res = await this.sendOnce('GET', this.urlAt(API, target));
-      } catch (e) {
+      } catch {
         res = null;
       }
       if (res && res.status === HttpStatus.OK) {
@@ -2173,7 +2173,7 @@ class ReportRuntime extends SpaClient {
       const answer = res && res.status === HttpStatus.OK ? await res.json() :
         null;
       this.photo = String((answer && answer.photo) || '');
-    } catch (e) {
+    } catch {
       this.photo = '';
     }
   }
@@ -3477,7 +3477,7 @@ class ReportRuntime extends SpaClient {
       if (raw) {
         try {
           parameters = JSON.parse(raw);
-        } catch (e) {
+        } catch {
           this.paint(problemHtml(this.t, this.t.text('report.error')));
           return;
         }
@@ -3568,7 +3568,7 @@ class ReportRuntime extends SpaClient {
       if (leaving) {
         try {
           event.view.sessionStorage.clear();
-        } catch (e) {
+        } catch {
           // Storage refused (a private window): nothing is held in it.
         }
       }

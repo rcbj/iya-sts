@@ -770,7 +770,7 @@ class WalletFlow {
       let saved: Json = null;
       try {
         saved = JSON.parse(store.getItem(keys[i]) || 'null');
-      } catch (e) {
+      } catch {
         saved = null;
       }
       if (saved && String(saved.state || '') === state) {

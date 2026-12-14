@@ -22,8 +22,6 @@
 import kit = require('../admin-ui/web_kit');
 import SettingsForms = require('../admin-ui/web_settings');
 
-type Json = any;
-
 // THE WORDS ARE THE `consoleSpiffe` CATALOG'S (#539, 2026-10-09).
 //
 // Every heading, label, button and paragraph this file writes is a message in

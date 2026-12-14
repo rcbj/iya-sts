@@ -116,7 +116,6 @@
 //     assigned last.
 // ---------------------------------------------------------------------------
 
-import app = require('../common/app');
 import HttpStatus = require('../common/http_status');
 
 // THE DOOR A TRUST ANCHOR GOES IN BY, as this surface's prose names it: the

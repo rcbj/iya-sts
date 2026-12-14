@@ -51,7 +51,7 @@ function answerMemoryStatus(message: any): void {
   try {
     memory = process.memoryUsage();
     cpu = process.cpuUsage();
-  } catch (e) {
+  } catch {
     // `memoryUsage()` reads /proc and can fail for want of a descriptor; the
     // answer goes back without it, which the parent draws as a /proc row.
     memory = null;

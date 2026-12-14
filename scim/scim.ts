@@ -221,7 +221,6 @@ import scimmyModule = require('scimmy');
 import HttpStatus = require('../common/http_status');
 const SCIMMY: any = scimmyModule;
 
-import app = require('../common/app');
 import helpers = require('../common/helpers');
 import Classes = require('../common/domain_classes');
 import InstanceSlot = require('../common/instance_slot');

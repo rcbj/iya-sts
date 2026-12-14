@@ -4792,7 +4792,12 @@ class AdminActions {
     try {
       posted = typeof body.credential === 'string'
         ? JSON.parse(body.credential || 'null') : body.credential;
-    } catch (e) { posted = null; }
+    } catch (e) {
+      // A credential that is not JSON is carried on as none at all.
+      this.deps.log.debug("Caught in AdminActions.passkeyUpgradeAction(): " +
+        ((e && e.message) || e));
+      posted = null;
+    }
     const upgradeId = String(body.upgradeId || '');
     if (action === 'prove-passkey-upgrade') {
       const checked = passkeyPolicy.withSelection(who, '', function () {

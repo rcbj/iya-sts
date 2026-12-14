@@ -22,8 +22,6 @@
 
 import kit = require('../admin-ui/web_kit');
 
-type Json = any;
-
 /**
  * Draws Kerberos principals from the answer of `GET
  * /admin-api/kerberos/principals`: this realm's KDC principals, people and

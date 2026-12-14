@@ -31,8 +31,6 @@
 import kit = require('../admin-ui/web_kit');
 import SettingsForms = require('../admin-ui/web_settings');
 
-type Json = any;
-
 /**
  * Draws the two SAML identity providers' console pages, `/admin/saml2` and
  * `/admin/saml11`, and their service-provider drill-downs, from the answers of

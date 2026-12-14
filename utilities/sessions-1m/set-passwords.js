@@ -217,8 +217,8 @@ async function main() {
         err = await setPassword(client, c.dnOf(n), password);
         if (!err) break;
         if (lostConnection(err)) {
-          try { client.unbind(); } catch (e) { /* gone */ }
-          try { client.destroy(); } catch (e) { /* gone */ }
+          try { client.unbind(); } catch { /* gone */ }
+          try { client.destroy(); } catch { /* gone */ }
           client = null;
           await new Promise((r) => setTimeout(r, 1000));
           continue;
@@ -252,7 +252,7 @@ async function main() {
       }
       complete(n);
     }
-    if (client) { try { client.unbind(); } catch (e) { /* gone */ } }
+    if (client) { try { client.unbind(); } catch { /* gone */ } }
   }
 
   // Once a minute (STATUS_EVERY_S): how many people have a password now.

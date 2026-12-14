@@ -21,8 +21,6 @@
 
 import kit = require('../admin-ui/web_kit');
 
-type Json = any;
-
 /**
  * Draws `/admin/vc` from the answer of `GET /admin-api/vc`: which directory
  * attributes a Verifiable Credential carries, what they would say about one
