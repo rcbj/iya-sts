@@ -1727,9 +1727,8 @@ node is the store's business, as before.
   refusal (`clusterBarrier.noteRefusal()`) and commits as a 4xx does.
   **The barrier runs once per request**: a handler that calls it again
   (the certificate sign-in) stays in the request's unit, where a second
-  unit waited on the first for ever. The rest of the inventory
-  (replay sets, DPoP `jti`s, lockouts) is #1590 P2's; until it lands, a
-  failed request's consumed one-time value is put back with the rest.
+  unit waited on the first for ever. The rest of the inventory is the
+  next section's (#1590 P2).
 * **WHAT THE FAULT INJECTOR FOUND, AND WHAT CHANGED FOR IT.** A SCIM write
   handler's exception was answered 404 by scimmy (a 4xx commits), and is a
   500 now (`scim/CLAUDE.md`); SCIM's compensation for a failed create told
@@ -1759,6 +1758,39 @@ directory write is not put back there; ldif and the databases are. A
 realm's creation and `pki/build` enter the unit with P3.
 `tests/unit_atomicity.js` holds the concurrency cases and the fault
 injector.
+
+### WHAT AN OPERATION SPENT STAYS SPENT (ASVS 5.0.0 2.3.3; #1590 P2)
+
+**A value an operation SPENT is not put back when the operation is rolled
+back**: a DPoP `jti`, a nonce, a replay-cache entry, a rate-limit count, a
+revocation. Putting one back hands a replayed credential a second go for
+the price of making its first attempt fail with a 5xx. **The store says so
+ONCE, at its declaration** — `realms.map({ persist, independent: '<what
+was spent>' })` — and every write of it is writer 0's in whatever unit it
+is made: no before-image, no owner, no stamp, no dependency, and a dropped
+row refuses nobody. A call site never has to remember to wrap it; a bare
+`independent: true` is refused (STS-STORE-0198), so the undo is not turned
+off by analogy. **A count on a person's entry is a declared ATTRIBUTE**
+(`writeScope.declareIndependent('d', name, why)`, today only
+`stsMailFactorFailures`): `applyDirectoryUndo()` hands the set to the
+directory's `restoreLocal()`, which keeps those attributes at their live
+value and puts the rest of the entry back, and re-journals the entry when
+that made it differ from the image.
+
+**Independent BY CONSTRUCTION, and so not declared**: a claim
+(`cluster_claims.js`) and a counter (`cluster_counters.js`) — a TOTP step,
+an HOTP counter, a WebAuthn signature counter and challenge, a recovery
+code — `used_assertions.js` and `transactions.ts` are statements on the
+store or a plain map, never a write the scope sees.
+
+**NOT independent, deliberately**: an authorization code's removal and its
+courtesy record `oauth2.redeemedCodes` (a code's single use is its removal,
+so a redemption answered 503 can be retried with the same code and one set
+of tokens is ever issued: rcbj's Q2), `gnap.spend` (a failed operation
+spent nothing of a budget), and `oauth2.authorizationRevocations` (the
+consequence of an administrator's change, undone with it). A new store is
+argued in `tests/unit_independent_writes.js`, which holds the inventory
+both ways round and the forty-unit race on one jti.
 
 ### A REALM OR SETTINGS VALUE THE COLUMN CAN NEVER HOLD (#1463, 2026-11-09)
 

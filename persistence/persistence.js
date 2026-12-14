@@ -1441,8 +1441,13 @@ function applyDirectoryUndo(key, image, nextOwner, journal) {
   // undo is not a new write of this process.
   const was = restoring;
   restoring = true;
+  // What a failure count on the entry keeps (#1590 P2): those attributes
+  // stay as they are now, and the entry restored is then not the image, so
+  // it is owed to the store again whatever else holds.
+  let kept = false;
   try {
-    directory.restoreLocal(image.realm, key, image.json);
+    kept = directory.restoreLocal(image.realm, key, image.json,
+      writeScope.independentAttributes()) === true;
   } catch (e) {
     // Memory may be half-restored. The flush has already decided the
     // store did not keep the row; saying so is the rest of the job.
@@ -1451,18 +1456,26 @@ function applyDirectoryUndo(key, image, nextOwner, journal) {
   } finally {
     restoring = was;
   }
-  directoryAfter.set(key, {
-    realm: image.realm, json: image.json
-  });
+  if (kept && typeof directory.entryAt === 'function') {
+    // The entry as restored, in the image's realm (not the ambient one).
+    const now = directory.entryAt(image.realm, key);
+    directoryAfter.set(key, {
+      realm: image.realm, json: now ? freezeEntry(now) : null
+    });
+  } else {
+    directoryAfter.set(key, {
+      realm: image.realm, json: image.json
+    });
+  }
   if (nextOwner) {
     directoryWriters.set(key, nextOwner);
   } else {
     directoryWriters.delete(String(key));
   }
-  if (nextOwner || (journal && enabled())) {
+  if (nextOwner || ((journal || kept) && enabled())) {
     dirtyDns.add(key);
     directoryDirty = true;
-    if (journal) {
+    if (journal || kept) {
       // A restore the store does not hold yet: a commit through now waits
       // for it.
       dirGeneration += 1;

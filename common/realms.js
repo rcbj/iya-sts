@@ -3134,6 +3134,20 @@ function retainOf(options, handle) {
   return asked;
 }
 
+// The reason a declaration gave for its writes surviving an abort, or
+// null; see `independent` in declareHandle() (#1590 P2).
+function independentOf(options, handle) {
+  log.debug("Entering independentOf().");
+  if (options.independent === undefined) {
+    log.debug("Leaving independentOf(). Undone with its operation.");
+    return null;
+  }
+  const declared = writeScope.declareIndependent('m', handle,
+    options.independent);
+  log.debug("Leaving independentOf().");
+  return declared ? String(options.independent).trim() : null;
+}
+
 function declareHandle(options, shape, accessors) {
   log.debug("Entering declareHandle().");
   if (!options || !options.persist) {
@@ -3267,6 +3281,16 @@ function declareHandle(options, shape, accessors) {
     // failure of a retention policy is to keep data, not to lose it.
     // ---------------------------------------------------------------------
     retain: retainOf(options, handle),
+    // ---------------------------------------------------------------------
+    // `independent: '<why>'` (2026-12-14, #1590 P2): what this store holds
+    // is SPENT by the operation that writes it — a nonce, a `jti`, a replay
+    // cache, a rate-limit count, a revocation — and must stay spent when
+    // that operation fails and is rolled back. Every write of it is writer
+    // 0's (`persistence/write_scope.js`, *What survives an abort*). The
+    // value is the sentence saying what was spent; a bare `true` is
+    // refused, so an undo cannot be switched off by analogy.
+    // ---------------------------------------------------------------------
+    independent: independentOf(options, handle),
     // ---------------------------------------------------------------------
     // WHEN ONE ROW STOPS BEING WORTH ANYTHING (2026-09-28, #333).
     //

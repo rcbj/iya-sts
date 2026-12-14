@@ -1384,6 +1384,8 @@ setJwtRecorder(recordJwt);
 // business then, as the refresh tokens' cap is (`onDemandLive()`).
 const revokedJtis = realms.map({
   persist: 'admin_stats.revokedJtis',
+  // #1590 P2: a revocation stands whatever else the operation did.
+  independent: 'a revoked token stays revoked',
   onDemand: { maxEntries: 20000, keysResident: true },
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   expiresAt: function (value) {
@@ -1772,7 +1774,10 @@ const ARTIFACT_TAG = process.pid.toString(36) +
 // accumulator, so the later write winning is exactly right.
 // ---------------------------------------------------------------------------
 const revokedArtifacts =
-    realms.map({ persist: 'admin_stats.revokedArtifacts' });
+    realms.map({ persist: 'admin_stats.revokedArtifacts',
+                 // #1590 P2: a revocation stands, whatever else the
+                 // operation did.
+                 independent: 'a revoked artifact stays revoked' });
 
 // The mark on one artifact, wherever it was made. `null` when nothing has
 // revoked it.

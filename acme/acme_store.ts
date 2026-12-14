@@ -92,6 +92,9 @@ const renewals = realms.map({ persist: 'acme.renewalInfo' });
 // every one-time value, applied here although a Replay-Nonce is public and
 // MAC-bound and grants nothing on its own.
 const usedNonces = realms.map({ persist: 'acme.usedNonces', retain: 'age',
+                                // #1590 P2: a spent nonce stays spent.
+                                independent: 'a Replay-Nonce is spent by ' +
+                                  'the request that carried it',
                                 // #333: the value IS the expiry, seconds.
                                 expiresAt: realms.expiryField(null, 1000) });
 

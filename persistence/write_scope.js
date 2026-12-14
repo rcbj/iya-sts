@@ -114,8 +114,36 @@
 //   it aborts, and at once with no unit. Nothing is deferred through it yet
 //   (#1590 P6 moves mail, Shared Signals and the outbound deliveries).
 // * **`independent(fn)`** runs `fn` as writer 0, outside every unit, for a
-//   write that must survive the operation's abort (the audit log here;
-//   #1590 P2 wraps the rest of the inventory).
+//   write that must survive the operation's abort (the audit log, a
+//   revocation, a failure count).
+//
+// ===========================================================================
+// WHAT SURVIVES AN ABORT, DECLARED AT THE STORE (#1590 P2).
+//
+// A value an operation SPENT stays spent when the operation fails: a DPoP
+// `jti`, a nonce, a replay-cache entry, a rate-limit count, a revocation.
+// Putting one back would hand a replayed credential a second go for the
+// price of making the first attempt fail with a 5xx. So the store says so
+// ONCE, where it is declared (`realms.map({ persist, independent })`,
+// `declareIndependent('m', handle, why)`), and every write of it is writer
+// 0's whatever unit it is made in: no before-image, no owner, no stamp, no
+// dependency, and a dropped row refuses nobody (#1347's row bisect). No
+// call site has to remember to wrap it, which is the point: a new write of
+// a replay set is independent without anybody noticing it was needed.
+//
+// A directory ATTRIBUTE can be independent too (`declareIndependent('d',
+// name, why)`), for a count kept on the person's entry: a unit's rollback
+// of that entry puts back every other attribute and leaves these at the
+// value they hold now (`independentAttributes()`, read by the directory's
+// applier).
+//
+// What is NOT declared here because it never enters a unit: a claim
+// (`cluster/cluster_claims.js`) and a counter (`cluster/cluster_counters.js`)
+// — a TOTP step, a WebAuthn signature counter and challenge, a recovery
+// code, `common/used_assertions.js`, `common/transactions.ts` — are each a
+// statement on the store or this process's plain map, and nothing in them
+// calls this module. `tests/unit_independent_writes.js` holds the list,
+// both halves.
 //
 // `persistence.atomicUnits` off (rcbj's Q9) restores #2454 exactly: the
 // barrier makes a record only where it holds the answer, and `unit()` runs
@@ -200,7 +228,12 @@ const live = new Map();
 // What the units did, for `unitStats()`.
 const unitCounts = { begun: 0, committed: 0, rolledBack: 0, cascaded: 0,
                      cycles: 0, timedOut: 0, pinned: 0, writesAfterEnd: 0,
-                     afterCommitFailed: 0, independent: 0 };
+                     afterCommitFailed: 0, independent: 0,
+                     independentWrites: 0 };
+// The stores and attributes whose writes survive an abort (#1590 P2):
+// minted handle -> why, and lower-cased attribute name -> why.
+const independentStores = new Map();
+const independentAttrs = new Map();
 // Call sites already logged for a write after their unit ended, at most
 // MAX_SITES of them: one line per site, never one per write.
 const loggedSites = new Set();
@@ -337,6 +370,11 @@ function wrote(kind, id) {
   const key = kind + '\u0000' + id;
   const rec = scope.getStore();
   if (!rec) {
+    stealOrForget(key);
+    return;
+  }
+  if (independentStores.size && isIndependent(kind, id)) {
+    unitCounts.independentWrites += 1;
     stealOrForget(key);
     return;
   }
@@ -609,6 +647,9 @@ function remember(kind, id, image) {
   if (!rec || rec.degraded || hasEnded(rec)) {
     return;
   }
+  if (independentStores.size && isIndependent(kind, id)) {
+    return;
+  }
   const key = kind + '\u0000' + id;
   if (rec.state === 'open') {
     noteDependency(rec, key);
@@ -697,6 +738,91 @@ function active() {
 function currentId() {
   const rec = scope.getStore();
   return rec && rec.id && !rec.degraded && !hasEnded(rec) ? rec.id : 0;
+}
+
+// Hot path: the stamp a journalled row of this key carries — 0 for a
+// store whose writes survive an abort (#1590 P2), so its rows take the
+// row bisect and never refuse the operation. No Entering/Leaving pair.
+function writerFor(kind, id) {
+  if (independentStores.size && isIndependent(kind, id)) {
+    return 0;
+  }
+  return currentId();
+}
+
+// Hot path, from wrote(), remember() and writerFor(). No Entering/Leaving
+// pair. A minted key is `handle NUL realm NUL key`, so the handle is what
+// comes before the first NUL.
+function isIndependent(kind, id) {
+  if (kind !== 'm') {
+    return false;
+  }
+  const text = String(id);
+  const cut = text.indexOf('\u0000');
+  return independentStores.has(cut < 0 ? text : text.slice(0, cut));
+}
+
+/**
+ * Declares a store, or a directory attribute, whose writes survive the
+ * abort of the operation that made them (#1590 P2).
+ *
+ * `why` is required and is what `independentDeclared()` reports: a store
+ * is independent because what it holds was SPENT, and the sentence says
+ * what. A declaration without one is refused, so an undo cannot be turned
+ * off by analogy.
+ * @param kind - 'm' for a minted store's handle, 'd' for an attribute
+ * @param name - the handle, or the attribute's name (case is ignored)
+ * @param why - the reason, a sentence
+ * @returns true when declared
+ */
+function declareIndependent(kind, name, why) {
+  log.debug("Entering declareIndependent(). " + kind + ' ' + name);
+  const reason = typeof why === 'string' ? why.trim() : '';
+  const named = typeof name === 'string' ? name.trim() : '';
+  if ((kind !== 'm' && kind !== 'd') || !named || !reason) {
+    log.error(errorCodes.tag('STS-STORE-0198') + 'persistence: "' +
+              String(name) + '" (' + String(kind) + ') was declared to ' +
+              'survive an aborted operation without a kind, a name and a ' +
+              'reason. It is NOT independent: its writes are undone with ' +
+              'the operation that made them.');
+    log.debug("Leaving declareIndependent(). Refused.");
+    return false;
+  }
+  if (kind === 'm') {
+    independentStores.set(named, reason);
+  } else {
+    independentAttrs.set(named.toLowerCase(), reason);
+  }
+  log.debug("Leaving declareIndependent().");
+  return true;
+}
+
+/**
+ * The directory attributes a unit's rollback leaves as they are now.
+ * @returns a set of lower-cased attribute names
+ */
+function independentAttributes() {
+  log.debug("Entering independentAttributes().");
+  const out = new Set(independentAttrs.keys());
+  log.debug("Leaving independentAttributes().");
+  return out;
+}
+
+/**
+ * Every declaration, for a test and the persistence status.
+ * @returns `{ stores: {handle: why}, attributes: {name: why} }`
+ */
+function independentDeclared() {
+  log.debug("Entering independentDeclared().");
+  const out = { stores: {}, attributes: {} };
+  independentStores.forEach(function (why, handle) {
+    out.stores[handle] = why;
+  });
+  independentAttrs.forEach(function (why, name) {
+    out.attributes[name] = why;
+  });
+  log.debug("Leaving independentDeclared().");
+  return out;
 }
 
 // Hot path: a stamp read back at a take. No Entering/Leaving pair. A stamp
@@ -1717,6 +1843,10 @@ module.exports = {
   abort: abort,
   afterCommit: afterCommit,
   independent: independent,
+  declareIndependent: declareIndependent,
+  independentAttributes: independentAttributes,
+  independentDeclared: independentDeclared,
+  writerFor: writerFor,
   current: current,
   atomicUnits: atomicUnits,
   dependencyWaitMs: dependencyWaitMs,
