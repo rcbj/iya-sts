@@ -2066,6 +2066,44 @@ one, and the retry finds nothing to send.
 `tests/unit_held_directory.js` and `unit_held_rows.js` cover all of it, each
 part with a race.
 
+### A PAGE OF THE CHANGE LOG ENDS WHERE ITS TRANSACTIONS END (#1590 P6, part 2)
+
+A unit's rows commit together (P4a) and become visible together. The
+applier read the log in pages of 500, though, and a page could stop
+inside one transaction. The other node then applied half of the unit and
+served requests before applying the rest a page later.
+
+* **A full page is extended** (`persistence_replication.js`,
+  `extendToGroupEnd()`) to the last row of every transaction it holds rows
+  of, using `sts_changes.txn` (P5). The rows in between are taken in seq
+  order, as the next page would take them. Concurrent transactions draw
+  interleaved sequence numbers, so a transaction brought in by the
+  extension can reach further still; it is followed too, until no new one
+  appears.
+* **The driver's `changesThroughGroups(after, groups, limit)`** answers
+  everything after `after` up to the highest seq of those
+  `(origin, txn)` pairs, searching at most `limit` past `after` by the
+  primary key. That is why `txn` needs no index. It is one Knex statement,
+  valid on both engines. A cell's log reaches the cell database through
+  the cells driver's default forwarding, as `changesSince()` does.
+* **The extension stops at GROUP_EXTEND_LIMIT** (ten pages). A page that
+  was not full is never extended, because a transaction is visible whole
+  or not at all. A row with no number is not part of any transaction
+  group. If the extension fails, the page is applied as read.
+* **Not done: applying a page in one synchronous turn.** Each applier
+  still reads its own row from the store asynchronously, so a request can
+  run between two rows of the same page. Doing it needs every applier
+  split into a read step and an install step, which is a separate change.
+  What this change guarantees is that every row of a transaction is in
+  the same page and is applied in one pass of it.
+* `replication.groupsExtended()` counts the extended pages. It is kept out
+  of `status()`, whose API answer is a closed model.
+  `tests/replication_txn_groups.js` covers the cut transaction,
+  interleaved transactions, a driver without the call, a page that was
+  not full, a failed extension, and 4,000 rows of interleaved
+  transactions from three origins. Against the old module, five of its
+  seven checks fail.
+
 ### A COMMIT WHOSE ANSWER WAS LOST IS RESOLVED BY READING (#1590 P5)
 
 **A COMMIT can fail after the server has done it**: the connection drops,

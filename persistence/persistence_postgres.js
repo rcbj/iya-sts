@@ -5737,6 +5737,17 @@ function create(options) {
     return 'in-doubt';
   }
 
+  // One `sts_changes` row as the applier takes it; `txn` null for a row
+  // written outside a transaction or before schema version 35.
+  function changeRowOf(row) {
+    log.debug('Entering changeRowOf().');
+    log.debug('Leaving changeRowOf().');
+    return { seq: Number(row.seq), origin: row.origin, kind: row.kind,
+             realm: row.realm, key: row.key,
+             txn: row.txn === undefined || row.txn === null ? null
+               : Number(row.txn) };
+  }
+
   function transactionOnce(fn) {
     log.debug('Entering transactionOnce().');
     log.debug("Leaving transactionOnce().");
@@ -7959,17 +7970,48 @@ function create(options) {
       // always did — so nothing is applied twice.
       // ---------------------------------------------------------------------
       return dialect.run(readPool, 'changesSince',
-        kx('sts_changes').select('seq', 'origin', 'kind', 'realm', 'key')
+        kx('sts_changes').select('seq', 'origin', 'kind', 'realm', 'key',
+                                 'txn')
           .where('seq', '>', Number(afterSeq) || 0)
           .orderBy('seq', 'asc').limit(Number(limit) || 500)
       ).then(function (r) {
-        const rows = (r.rows || []).map(function (row) {
-          return { seq: Number(row.seq), origin: row.origin, kind: row.kind,
-                   realm: row.realm, key: row.key };
-        });
+        const rows = (r.rows || []).map(changeRowOf);
         log.debug('Leaving the postgres driver changesSince(). ' + rows.length +
                   ' row(s).');
         return rows;
+      });
+    },
+
+    // THE REST OF SOME TRANSACTIONS' ROWS (#1590 P6): every row after
+    // `afterSeq` up to the last one any of `groups` (`{ origin, txn }`)
+    // wrote, so an applier's page that stopped inside them ends where they
+    // do (`persistence_replication.js`, extendToGroupEnd()). The rows between
+    // are read as a page would read them. The search looks no further than
+    // `limit` sequence numbers past `afterSeq`, and answers at most `limit`
+    // rows.
+    changesThroughGroups: function (afterSeq, groups, limit) {
+      log.debug('Entering the postgres driver changesThroughGroups(). ' +
+                'after=' + afterSeq + ' groups=' + (groups || []).length);
+      const after = Number(afterSeq) || 0;
+      const most = Number(limit) || 500;
+      const pairs = (groups || []).map(function (one) {
+        return [String(one.origin), Number(one.txn)];
+      });
+      if (!pairs.length) {
+        log.debug("Leaving changesThroughGroups(). No groups.");
+        return Promise.resolve([]);
+      }
+      log.debug("Leaving changesThroughGroups().");
+      return dialect.run(readPool, 'changesThroughGroups',
+        kx('sts_changes').select('seq', 'origin', 'kind', 'realm', 'key',
+                                 'txn')
+          .where('seq', '>', after)
+          .where('seq', '<=', kx('sts_changes').max('seq')
+            .where('seq', '>', after).where('seq', '<=', after + most)
+            .whereIn(['origin', 'txn'], pairs))
+          .orderBy('seq', 'asc').limit(most)
+      ).then(function (r) {
+        return (r.rows || []).map(changeRowOf);
       });
     },
 
