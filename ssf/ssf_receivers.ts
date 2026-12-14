@@ -326,7 +326,6 @@ const pollOutcomes = new Map<string, string>();
 // half still holds; the first changed with #46, below — on a store several
 // nodes share, the secret is kept there, sealed, so every node agrees on it.
 // ---------------------------------------------------------------------------
-const SECRET_VAR = 'STS_SSF_RECEIVER_SECRET';
 
 // A received entry, a status and a drawn row are open records: members are
 // added to each after it is built, as the JavaScript did.

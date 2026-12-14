@@ -12410,12 +12410,6 @@ class StsMetadata {
              unclaimedGroups: protocols.unclaimedGroups };
   }
 
-  // Called for every cell of every table on the page, so no entering/leaving
-  // pair — the hot-path exception `groupAnchor()` states.
-  private esc(v) {
-    return this.deps.xmlEscape(v == null ? '' : String(v));
-  }
-
   // -------------------------------------------------------------------------
   // Whether a path can be turned into a link a reader can actually follow.
   //

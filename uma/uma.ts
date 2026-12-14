@@ -95,13 +95,6 @@ const METADATA_PATH = '/.well-known/uma2-configuration';
 // The UMA grant, as the token endpoint will name it (phase 4).
 const GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:uma-ticket';
 
-// The members of a resource description (Federated Authorization 3.1).
-// Anything else a resource server sends is not stored: the specification
-// lets an authorization server define extensions, this one defines none,
-// and a member nobody reads is a member nobody bounded.
-const DESCRIPTION_MEMBERS = Object.freeze(['resource_scopes', 'description',
-                                           'icon_uri', 'name', 'type']);
-
 // Bounds on what one request may carry, beside the settings.
 import UmaProperties = require('./properties');
 const MAX_SCOPE_LENGTH = UmaProperties.MAX_SCOPE_LENGTH;
@@ -351,6 +344,10 @@ class UmaSurface {
                            description: MAX_DESCRIPTION_LENGTH,
                            icon_uri: MAX_ICON_URI_LENGTH };
     let problem = '';
+    // The members of a resource description (Federated Authorization 3.1).
+    // Anything else a resource server sends is not stored: the specification
+    // lets an authorization server define extensions, this one defines none,
+    // and a member nobody reads is a member nobody bounded.
     ['name', 'type', 'description', 'icon_uri'].forEach(function (key) {
       if (problem || given[key] === undefined || given[key] === null) {
         return;
