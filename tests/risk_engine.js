@@ -40,6 +40,12 @@
 //      fingerprint and a device type are counted apart, neither makes the
 //      other "seen", and the model's factors are the same with fingerprints
 //      as without them.
+//   K. A TLS stack is recorded only when the sign-in succeeds (#1389). An
+//      assessment with no session yet scores `new-tls-stack` and holds the
+//      JA4; a refusal records nothing, so the retry is still new; a success
+//      records it once. A rise that is that signal alone is tls-only. A
+//      session that already exists records the stack at once, and a live
+//      session's re-assessment records nothing.
 //
 // Every address is a documentation one (RFC 5737), every list synthetic.
 // ===========================================================================
@@ -291,6 +297,7 @@ async function run(t) {
   await sharedNetwork(t);
   await unmappedNetwork(t);
   await deviceFeature(t);
+  await tlsStackHeld(t);
   log.debug("Leaving run().");
 }
 
@@ -589,13 +596,215 @@ async function deviceFeature(t) {
   log.debug("Leaving deviceFeature().");
 }
 
+// ---------------------------------------------------------------------------
+// K. A TLS STACK IS COUNTED WHEN THE SIGN-IN SUCCEEDS (#1389). assess()
+// with no session yet scores `new-tls-stack` and does not record the JA4.
+// settle() records it when the sign-in succeeded, and a refusal records
+// nothing, so the next attempt from that browser is still new. A rise that
+// is that signal alone, with the score without it still below MEDIUM, is
+// tls-only. A companion signal is not. A session that already exists
+// records the stack inside assess(), and a live session's re-assessment
+// records nothing and holds nothing pending.
+// ---------------------------------------------------------------------------
+async function tlsStackHeld(t) {
+  log.debug("Entering tlsStackHeld().");
+  const PERSON = 'urn:uuid:00000000-0000-4000-8000-000000001389';
+  const ADDRESS = '192.0.2.40';
+  const STACK_A = 'ja4-familiar';
+  const STACK_B = 'ja4-held';
+  const STACK_D = 'ja4-posted';
+  const STACK_E = 'ja4-doubled';
+  const STACK_F = 'ja4-session';
+  const STACK_G = 'ja4-automated';
+  const count = async function (feature, value) {
+    log.debug("Entering count(). " + feature);
+    const rows = await riskStore.featureCounts(REALM, PERSON,
+      [{ feature: feature, value: value }], false);
+    log.debug("Leaving count().");
+    return rows.length ? rows[0].count : 0;
+  };
+  const pause = function (ms) {
+    log.debug("Entering pause().");
+    log.debug("Leaving pause().");
+    return new Promise(function (resolve) {
+      setTimeout(resolve, ms);
+    });
+  };
+  const waitCount = async function (feature, value, want) {
+    log.debug("Entering waitCount(). " + feature);
+    let n = 0;
+    for (let i = 0; i < 20; i++) {
+      n = await count(feature, value);
+      if (n === want) {
+        break;
+      }
+      await pause(25);
+    }
+    log.debug("Leaving waitCount(). " + n);
+    return n;
+  };
+  const namesOf = function (a) {
+    log.debug("Entering namesOf().");
+    const names = (a && a.signals || []).map(function (s) {
+      return s.signal;
+    });
+    log.debug("Leaving namesOf().");
+    return names;
+  };
+  const has = function (a, id) {
+    log.debug("Entering has(). " + id);
+    const found = namesOf(a).indexOf(id) >= 0;
+    log.debug("Leaving has(). " + found);
+    return found;
+  };
+  const assessAt = function (ja4, extra) {
+    log.debug("Entering assessAt().");
+    const e = extra || {};
+    log.debug("Leaving assessAt().");
+    return riskEngine.assess({
+      realm: REALM, subject: PERSON,
+      sessionId: e.sessionId === undefined ? '' : e.sessionId,
+      phase: e.phase || 'user',
+      door: 'the sign-in screen', clientId: 'a-client',
+      context: { address: ADDRESS,
+                 uaFingerprint: e.uaFingerprint ||
+                   ('fp-' + (e.userAgent || CHROME).length),
+                 ja4: ja4, credential: { kind: 'password' } },
+      userAgent: e.userAgent || CHROME });
+  };
+  config.setOverride('risk.minimumHistory', 1);
+  try {
+    riskStore.reset();
+    riskDatasets.forget();
+    for (let i = 0; i < 4; i++) {
+      await signIn(ADDRESS, CHROME, { subject: PERSON, ja4: STACK_A });
+    }
+    const held = await assessAt(STACK_B);
+    const tls = (held && held.signals || []).filter(function (s) {
+      return s.signal === 'new-tls-stack';
+    })[0] || {};
+    const factor = Number(tls.factor) || 0;
+    const medium = Number(config.value('risk.mediumScorePercent')) / 100;
+    const without = factor > 0 ? Number(held.score) / factor
+                               : Number(held && held.score);
+    const told = { level: held && held.level, score: held && held.score,
+                   without: without, factor: factor, medium: medium,
+                   tlsOnly: held && held.tlsOnly,
+                   pending: held && held.tlsPending,
+                   signals: namesOf(held) };
+    t.check(has(held, 'new-tls-stack') && held.tlsOnly === true &&
+            held.tlsPending === STACK_B && without < medium,
+            'K1. a sign-in with no session yet scores new-tls-stack, holds ' +
+            'the stack, and is tls-only when that signal is the whole rise ' +
+            'above a sub-MEDIUM score', JSON.stringify(told));
+    const unseen = await count('ja4', STACK_B);
+    const viewed = await riskEngine.view(REALM, { subject: PERSON });
+    const row = (viewed.assessments.rows || []).filter(function (a) {
+      return a.id === held.id;
+    })[0];
+    t.check(unseen === 0 && row && row.tlsOnly === true &&
+            row.tlsPending === undefined,
+            'K2. the stack is not in the history, and the stored row keeps ' +
+            'tls-only and not the pending value',
+            JSON.stringify({ count: unseen, tlsOnly: row && row.tlsOnly,
+                             pending: row && row.tlsPending }));
+    const copied = riskEngine.factsOf(riskEngine.riskOf(held), [], '');
+    const bare = riskEngine.factsOf({ level: held.level, score: held.score,
+      signals: ['new-tls-stack'] }, [], '');
+    const standing = await riskEngine.loadStanding(REALM, 'k-tls', PERSON);
+    t.check(copied && copied.tlsOnly === true && bare &&
+            bare.tlsOnly === false && standing && standing.tlsOnly === true,
+            'K3. factsOf copies the flag, a risk built without it is not ' +
+            'tls-only, and a standing read back works the fact out again',
+            JSON.stringify({ copied: copied && copied.tlsOnly,
+                             bare: bare && bare.tlsOnly,
+                             standing: standing && standing.tlsOnly }));
+    const again = await assessAt(STACK_B);
+    const againCount = await count('ja4', STACK_B);
+    t.check(has(again, 'new-tls-stack') && again.tlsPending === STACK_B &&
+            againCount === 0,
+            'K4. a second attempt from the same stack is still new, and ' +
+            'still unrecorded', JSON.stringify({ signals: namesOf(again),
+                                                 count: againCount }));
+    riskEngine.settle(REALM, again.id, { decision: 'refuse',
+      errorCode: 'STS-RISK-0017', assessment: again });
+    const refusedCount = await count('ja4', STACK_B);
+    const third = await assessAt(STACK_B);
+    t.check(!again.tlsPending && refusedCount === 0 &&
+            has(third, 'new-tls-stack'),
+            'K5. a refused settle records nothing and clears the pending ' +
+            'value, so the next attempt is still new',
+            JSON.stringify({ pending: again.tlsPending,
+                             count: refusedCount,
+                             signals: namesOf(third) }));
+    riskEngine.settle(REALM, held.id, { decision: 'permit',
+                                        assessment: held });
+    const learned = await waitCount('ja4', STACK_B, 1);
+    riskEngine.settle(REALM, held.id, { decision: 'permit',
+                                        assessment: held });
+    await pause(40);
+    const stayed = await count('ja4', STACK_B);
+    t.check(learned === 1 && stayed === 1 && !held.tlsPending,
+            'K6. a successful settle records the stack once, and a second ' +
+            'settle of that assessment does not record it again',
+            JSON.stringify({ learned: learned, stayed: stayed }));
+    const fourth = await assessAt(STACK_B);
+    const known = await count('ja4', STACK_B);
+    t.check(!has(fourth, 'new-tls-stack') && known === 1 &&
+            fourth.tlsPending === STACK_B,
+            'K7. the next attempt from that stack is no longer new, and ' +
+            'the count waits for its own settle',
+            JSON.stringify({ signals: namesOf(fourth), count: known,
+                             pending: fourth.tlsPending }));
+    const posted = await assessAt(STACK_D, { sessionId: 'session-k-d' });
+    const postedCount = await count('ja4', STACK_D);
+    t.check(postedCount === 1 && !posted.tlsPending &&
+            has(posted, 'new-tls-stack'),
+            'K8. an assessment that already names a session records the ' +
+            'stack at once and holds nothing pending',
+            JSON.stringify({ count: postedCount,
+                             pending: posted.tlsPending,
+                             signals: namesOf(posted) }));
+    const doubled = await assessAt(STACK_E);
+    riskEngine.settle(REALM, doubled.id, { decision: 'permit',
+                                           assessment: doubled });
+    riskEngine.settle(REALM, doubled.id, { decision: 'permit',
+                                           assessment: doubled });
+    const once = await waitCount('ja4', STACK_E, 1);
+    await pause(40);
+    const stillOnce = await count('ja4', STACK_E);
+    t.check(has(doubled, 'new-tls-stack') && once === 1 && stillOnce === 1,
+            'K9. two successful settles of one assessment record the stack ' +
+            'once', JSON.stringify({ once: once, still: stillOnce }));
+    const live = await assessAt(STACK_F, { phase: 'session',
+                                           sessionId: 'session-k-f' });
+    const liveCount = await count('ja4', STACK_F);
+    t.check(has(live, 'new-tls-stack') && !live.tlsPending &&
+            liveCount === 0,
+            'K10. a live session\'s re-assessment names a new stack, holds ' +
+            'nothing pending and records nothing',
+            JSON.stringify({ signals: namesOf(live),
+                             pending: live.tlsPending, count: liveCount }));
+    const bot = await assessAt(STACK_G, { userAgent: 'curl/8.5.0' });
+    t.check(bot.tlsOnly === false && has(bot, 'new-tls-stack') &&
+            has(bot, 'automated-client'),
+            'K11. an automated client beside the new stack is not tls-only',
+            JSON.stringify({ tlsOnly: bot.tlsOnly, level: bot.level,
+                             score: bot.score, signals: namesOf(bot) }));
+  } finally {
+    config.clearOverride('risk.minimumHistory');
+  }
+  log.debug("Leaving tlsStackHeld().");
+}
+
 module.exports = {
   name: 'risk_engine',
   describe: 'assessing a sign-in (#62 P2): the device a User-Agent names, a ' +
             'first sign-in unscored, the same person LOW, the evaluators ' +
             'taking a sign-in to HIGH, no address kept in the clear, the ' +
             'person\'s standing and the session\'s context kept, never ' +
-            'a rejection, and the device feature apart from the device ' +
-            'type (#506)',
+            'a rejection, the device feature apart from the device type ' +
+            '(#506), and a TLS stack held until the sign-in succeeds ' +
+            '(#1389)',
   run: run
 };

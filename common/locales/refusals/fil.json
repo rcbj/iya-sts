@@ -108,6 +108,8 @@
   "authn.passwordReserved": "Nakareserba ang password na iyon at tinatanggihan sa bawat pag-sign in, kaya hindi ito maaaring maging iyo.",
   "authn.passwordWrong": "Hindi tama ang password na iyon.",
   "authn.passwordsDiffer": "Hindi magkapareho ang dalawang password.",
+  "authn.policyRefused": "Na-verify ang pag-sign in ni {username}, at pagkatapos ay tinanggihan ng patakaran. Kailangang baguhin ng isang tagapangasiwa ang patakarang iyon.",
+  "authn.policyRefusedPassword": "Tinanggap ang password ni {username}, at tinanggihan ng patakaran ang pag-sign in. Kailangang baguhin ng isang tagapangasiwa ang patakarang iyon.",
   "authn.policyRefusedSession": "Tinanggihan ng patakaran sa pag-isyu ang session na ito.",
   "authn.postLoginNotSkippable": "Lumipas na ang oras na pinapayagan para dito, kaya hindi na ito maaaring laktawan. Irehistro ang passkey para matapos ang pag-sign in.",
   "authn.postLoginOtherActivityPasskey": "Ibang post-login na aktibidad ang hinihingi ng hakbang na ito, hindi isang passkey.",

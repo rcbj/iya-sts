@@ -108,6 +108,8 @@
   "authn.passwordReserved": "Dieses Passwort ist reserviert und wird bei jeder Anmeldung abgelehnt, daher kann es nicht Ihres sein.",
   "authn.passwordWrong": "Dieses Passwort ist nicht richtig.",
   "authn.passwordsDiffer": "Die beiden Passwörter stimmen nicht überein.",
+  "authn.policyRefused": "Die Anmeldung für {username} wurde bestätigt und dann durch die Richtlinie abgelehnt. Ein Administrator muss diese Richtlinie ändern.",
+  "authn.policyRefusedPassword": "Das Kennwort für {username} wurde akzeptiert, und die Anmeldung wurde durch die Richtlinie abgelehnt. Ein Administrator muss diese Richtlinie ändern.",
   "authn.policyRefusedSession": "Die Ausstellungsrichtlinie hat diese Sitzung abgelehnt.",
   "authn.postLoginNotSkippable": "Die dafür erlaubte Zeit ist verstrichen, daher kann dies nicht mehr übersprungen werden. Registrieren Sie den Passkey, um die Anmeldung abzuschließen.",
   "authn.postLoginOtherActivityPasskey": "Dieser Schritt verlangt eine andere Aktivität nach der Anmeldung, keinen Passkey.",

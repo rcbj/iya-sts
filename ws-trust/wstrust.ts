@@ -5677,7 +5677,9 @@ class WsTrust {
   // The assessment is RECORDED (it moves the person's history and standing,
   // as every sign-in's does) and the exchange is decided on it, so a person
   // held at MEDIUM by an earlier sign-in is let through the moment this one
-  // scores lower, and refused the moment it scores higher.
+  // scores lower, and refused the moment it scores higher. The TLS stack is
+  // the exception (#1389): it is counted when the exchange succeeds, from
+  // `settle()`, and a refused attempt leaves it unseen.
   //
   // Answers `{ auth, username, assessment, facts }`, `{ auth }` for a
   // credential that did not authenticate a person (handleRst() answers its

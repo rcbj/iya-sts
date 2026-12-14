@@ -9118,7 +9118,10 @@ class Authn {
           !sessionAnswer.risk.observed) {
         // REFUSED ON RISK — HIGH, or a step-up this door did not ask for. The
         // caller reads `refusedWith`; one that can ask for the factor reads
-        // `riskStepUp` as well. The screen says "Authentication failed".
+        // `riskStepUp` as well. The screen says the credential was accepted
+        // and the sign-in was then refused by policy (#1389). The level and
+        // the signals stay on the audit row. A protocol client keeps the
+        // generic refusal.
         const code = sessionAnswer.risk.action === 'step-up'
           ? 'STS-RISK-0017' : 'STS-RISK-0016';
         log.info('authn: a session for "' + username + '" was REFUSED on ' +
@@ -13457,7 +13460,21 @@ class Authn {
     const code = said.refusedWith ||
       (accountState.isDisabled(username) ? 'STS-AUTHN-0201'
                                          : 'STS-AUTHN-0010');
-    const message = (code === 'STS-AUTHN-0010' ||
+    // A RISK REFUSAL OF A CREDENTIAL THIS SERVICE ALREADY ACCEPTED (#1389).
+    // The password screen, and a sign-in whose credential kind was never
+    // recorded, says the password was accepted. A wallet or a partner that
+    // reaches this screen says the sign-in was verified. Neither sentence
+    // names the level or a signal. The codes stay on the audit row.
+    const riskRefusal = code === 'STS-RISK-0016' || code === 'STS-RISK-0017' ||
+      code === 'STS-RISK-0018';
+    const credentialKind = said.credential && said.credential.kind
+      ? String(said.credential.kind) : '';
+    const riskSentence = (!credentialKind || credentialKind === 'password')
+      ? 'refusals.authn.policyRefusedPassword'
+      : 'refusals.authn.policyRefused';
+    const message = riskRefusal
+      ? Sentence.say(riskSentence, { username: username })
+      : ((code === 'STS-AUTHN-0010' ||
                      code === 'STS-AUTHN-0298' ||
                      code === 'STS-AUTHN-0305' ||
                      code === 'STS-AUTHN-0313' ||
@@ -13474,7 +13491,7 @@ class Authn {
                      code === 'STS-AUTHN-0473') && said.refusedWhy
       ? (Sentence.is(said.refusedWhy) ? said.refusedWhy
                                         : String(said.refusedWhy))
-      : Sentence.say('refusals.authn.failedFor', { username: username });
+      : Sentence.say('refusals.authn.failedFor', { username: username }));
     log.info('authn: the session for "' + username + '" was refused at the ' +
              'end of the sign-in screen (' + code + '); drawing the screen ' +
              'again.');
@@ -14255,7 +14272,8 @@ class Authn {
           log.debug("Leaving Authn.beginSecondFactorAfterWallet(). Refused " +
                     "on risk.");
           return { handled: false,
-                   refused: Sentence.say('refusals.authn.failed'),
+                   refused: Sentence.say('refusals.authn.policyRefused',
+                                         { username: username }),
                    onRisk: true, errorCode: code };
         }
         riskFactor = riskAnswer.risk.factor;
@@ -14273,7 +14291,9 @@ class Authn {
                               policy: '' });
       log.debug("Leaving Authn.beginSecondFactorAfterWallet(). After a " +
                 "partner, nothing held answers the step-up.");
-      return { handled: false, refused: Sentence.say('refusals.authn.failed'),
+      return { handled: false,
+               refused: Sentence.say('refusals.authn.policyRefused',
+                                     { username: username }),
                onRisk: true, errorCode: 'STS-RISK-0018' };
     }
     const needed = !!riskFactor ||
@@ -17221,8 +17241,9 @@ class Authn {
     //     below, as it asks for a second factor anybody is configured for.
     //     The assessment rides on the step, and the finisher's session is
     //     decided on it again with both factors, which the policy permits.
-    //   * REFUSE: "Authentication failed", and nothing else — the level and
-    //     the signals are for the audit row, never for the screen.
+    //   * REFUSE: the password was accepted and the sign-in was refused by
+    //     policy (#1389). The level and the signals stay on the audit row.
+    //     A protocol client is told the generic refusal.
     // -----------------------------------------------------------------------
     const assessment = await this.assessSignIn(req, username,
       record.protocol, { application: String(record.application || ''),
@@ -17260,7 +17281,8 @@ class Authn {
       errorCodes.mark(res, 'STS-RISK-0016');
       log.debug("Leaving Authn.finishPasswordSignIn(). Refused on risk.");
       return this.screenRefused(res, record,
-        Sentence.say('refusals.authn.failedFor', { username: username }));
+        Sentence.say('refusals.authn.policyRefusedPassword',
+                     { username: username }));
     }
     if (!roleAnswer.allowed && roleAnswer.risk && !roleAnswer.risk.observed) {
       riskFactor = roleAnswer.risk.factor;
@@ -17332,7 +17354,8 @@ class Authn {
     // configured factor: somebody who knows the password — which is what an
     // elevated risk suspects — must not be handed a ceremony that registers
     // their own authenticator. So a person holding nothing that answers the
-    // demand is refused, and told nothing more than any refusal says.
+    // demand is refused. The screen says the password was accepted and the
+    // sign-in was then refused by policy (#1389).
     // -----------------------------------------------------------------------
     // Only an mfa-role key answers (#898): the step minted below offers only
     // those, so a primary passkey counted here handed its holder the
@@ -17350,7 +17373,8 @@ class Authn {
       log.debug("Leaving Authn.finishPasswordSignIn(). No factor to step " +
                 "up with.");
       return this.screenRefused(res, record,
-        Sentence.say('refusals.authn.failedFor', { username: username }));
+        Sentence.say('refusals.authn.policyRefusedPassword',
+                     { username: username }));
     }
     const riskChoice = riskFactor === 'security-key' ? 'webauthn'
       : (riskFactor ? (enrolled.secondFactor ||
