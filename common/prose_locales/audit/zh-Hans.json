@@ -1155,6 +1155,26 @@
     "en": "40d52233dda92cda",
     "text": "SPIRE Server API 调用因调用方身份被拒绝"
   },
+  "audit.actions.conditional-access.decide.label": {
+    "en": "4465bff55448089f",
+    "text": "Conditional access decided an issuance"
+  },
+  "audit.actions.conditional-access.save.label": {
+    "en": "e2906d3158b62e10",
+    "text": "An administrator saved a conditional access policy"
+  },
+  "audit.actions.conditional-access.remove.label": {
+    "en": "167bf4af47210675",
+    "text": "An administrator removed a conditional access policy"
+  },
+  "audit.actions.conditional-access.import.label": {
+    "en": "d3bd691b392654cf",
+    "text": "An administrator imported conditional access policies"
+  },
+  "audit.actions.conditional-access.simulate.label": {
+    "en": "4dd162d1f3ffe671",
+    "text": "An administrator simulated a conditional access decision"
+  },
   "audit.actions.xacml.decision.label": {
     "en": "8930a657b99988a7",
     "text": "PDP 作出了决策"
@@ -2062,6 +2082,10 @@
   "audit.actions.scim-client.queue.label": {
     "en": "91401140d4bddd06",
     "text": "出站 SCIM 客户端的死信被重试或清除"
+  },
+  "audit.actions.scim-client.kept-out.label": {
+    "en": "83411133640b37bb",
+    "text": "出站 SCIM 客户端将一名管理员或一个角色组排除在外，或不再将其排除"
   },
   "audit.actions.secret-destination.push.label": {
     "en": "184a296748506865",

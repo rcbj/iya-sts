@@ -4652,6 +4652,8 @@ class FederationSp {
       log.info('federation: a session for ' + username + ' arriving ' +
                'through ' + record.fedId + ' was refused by conditional ' +
                'access.');
+      // The session already named the code (STS-CA-0003, or another
+      // denial from that family). This page records it unchanged.
       errorCodes.mark(res, said.refusedWith);
       log.debug("Leaving FederationSp.startFederatedSession(). Conditional " +
                 "access.");

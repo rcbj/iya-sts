@@ -26,6 +26,593 @@ Unless an operation below says otherwise, any status it does not list answers th
 | `status` | integer |  |  |
 | `why` | string |  |  |
 
+## GET /admin-api/conditional-access
+
+`getConditionalAccess`
+
+**This realm's conditional access policies**
+
+The documents and whether conditionalAccess.enabled is on. The switch is a setting of the XACML group, drawn on /admin/xacml. There is no conditional-access page. A refusal's sentences do not carry an error code.
+
+Scope: `admin:read`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**200**: The documents, the switch and the realm.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `actions` | list | yes | The acts this resource accepts: save, remove, import, export, simulate and history. |
+| `actions[]` | string |  |  |
+| `enabled` | boolean | yes | Whether conditionalAccess.enabled is on in this realm. |
+| `ok` | boolean | yes | True. A refusal is a different model. |
+| `policies` | list | yes | The stored documents. |
+| `policies[]` | object |  | One conditional access policy, as this realm stored it. |
+| `policies[].actions` | list | yes | What a match does. An empty list is a hard deny when the effect is deny. |
+| `policies[].actions[]` | one of 4 shapes |  |  |
+| `policies[].actions[] (shape 1)` | object |  | A conditional access action that refuses the issuance. revoke-session also ends the person's sessions. |
+| `policies[].actions[] (shape 1).type` | one of `deny`, `revoke-session` | yes | deny or revoke-session. |
+| `policies[].actions[] (shape 2)` | object |  | A conditional access action that asks for another factor on a browser sign-in. |
+| `policies[].actions[] (shape 2).acr` | string | yes | The acr to ask for, or empty when the factor is not acr. |
+| `policies[].actions[] (shape 2).factor` | one of `mfa`, `phr`, `acr` | yes | mfa, phr or acr. |
+| `policies[].actions[] (shape 2).type` | one of `step-up` | yes | step-up. |
+| `policies[].actions[] (shape 3)` | object |  | A conditional access action that caps how old a session may be. |
+| `policies[].actions[] (shape 3).maxAgeSeconds` | integer | yes | The greatest age, in seconds, a later issuance may have. |
+| `policies[].actions[] (shape 3).type` | one of `restrict-session` | yes | restrict-session. |
+| `policies[].actions[] (shape 4)` | object |  | A conditional access action that caps a token. One of the two limits may be null. Both are not. |
+| `policies[].actions[] (shape 4).maxLifetimeSeconds` | integer, or null | yes | The greatest lifetime, in seconds, or null when only the scopes are capped. |
+| `policies[].actions[] (shape 4).scopes` | list, or null | yes |  |
+| `policies[].actions[] (shape 4).scopes[]` | string |  |  |
+| `policies[].actions[] (shape 4).type` | one of `restrict-token` | yes | restrict-token. |
+| `policies[].assignments` | object | yes | The policy matches only these. An empty list adds no constraint. |
+| `policies[].assignments.applications` | list | yes | Application ids. |
+| `policies[].assignments.applications[]` | string |  |  |
+| `policies[].assignments.groups` | list | yes | Directory groups, by name. |
+| `policies[].assignments.groups[]` | string |  |  |
+| `policies[].assignments.resources` | list | yes | Resource ids. |
+| `policies[].assignments.resources[]` | string |  |  |
+| `policies[].assignments.roles` | list | yes | Directory roles, by name. |
+| `policies[].assignments.roles[]` | string |  |  |
+| `policies[].assignments.subjects` | list | yes | Directory names. |
+| `policies[].assignments.subjects[]` | string |  |  |
+| `policies[].combine` | one of `all`, `any` | yes | all requires every condition. any requires one. |
+| `policies[].conditions` | list | yes | The conditions. A policy with none matches everyone its assignments allow. |
+| `policies[].conditions[]` | object |  | One condition of a conditional access policy. A time condition carries its window and an empty value list. Any other condition carries values and a null window. |
+| `policies[].conditions[].negate` | boolean | yes | When true, a true comparison is false and a false comparison is true. |
+| `policies[].conditions[].onMissing` | one of `unknown`, `not-applicable`, `match`, `no-match`, `permit` | yes | What a missing fact means, before negate is applied. |
+| `policies[].conditions[].op` | string | yes | eq, gt, gte, lt, lte or in. Empty for a time window. |
+| `policies[].conditions[].type` | string | yes | The fact the condition reads, such as risk.score or network.cidr. |
+| `policies[].conditions[].values` | list | yes | The values the fact is compared with. Numbers are stored as text. A network value is name=cidr. |
+| `policies[].conditions[].values[]` | string |  |  |
+| `policies[].conditions[].window` | object, or null | yes | A time window, in the zone it names. Minutes are from midnight in that zone. Days are 0 for Sunday through 6 for Saturday, and an empty list is every day. |
+| `policies[].conditions[].window.days` | list | yes | Days the window applies, 0 for Sunday through 6 for Saturday. |
+| `policies[].conditions[].window.days[]` | integer |  |  |
+| `policies[].conditions[].window.end` | integer | yes | The minute the window ends, from midnight in the zone. When this is not after start, the window crosses midnight. |
+| `policies[].conditions[].window.holidays` | list | yes | YYYY-MM-DD dates in the zone. |
+| `policies[].conditions[].window.holidays[]` | string |  |  |
+| `policies[].conditions[].window.notAfter` | string | yes | The last YYYY-MM-DD the window is in force, or empty. |
+| `policies[].conditions[].window.notBefore` | string | yes | The first YYYY-MM-DD the window is in force, or empty. |
+| `policies[].conditions[].window.onHoliday` | one of `match`, `skip` | yes | match treats a holiday as inside. skip treats it as outside. |
+| `policies[].conditions[].window.polarity` | one of `deny`, `allow` | yes | deny matches inside the window. allow matches outside it. |
+| `policies[].conditions[].window.start` | integer | yes | The first minute, from midnight in the zone. |
+| `policies[].conditions[].window.zone` | string | yes | An IANA time zone. It is not filled from the server. |
+| `policies[].effect` | one of `deny`, `permit` | yes | deny refuses when the conditions match. permit never refuses. |
+| `policies[].enabled` | boolean | yes | A disabled policy is stored and not evaluated. |
+| `policies[].exclusions` | object | yes | The policy does not match these subjects or groups. |
+| `policies[].exclusions.groups` | list | yes | Directory groups, by name. |
+| `policies[].exclusions.groups[]` | string |  |  |
+| `policies[].exclusions.subjects` | list | yes | Directory names. An assignment matches one of them. An exclusion matches none of them. |
+| `policies[].exclusions.subjects[]` | string |  |  |
+| `policies[].id` | string | yes | The id. Lower case letters, digits and hyphens, at most 64 characters, starting with a letter or a digit. |
+| `policies[].mode` | one of `enforce`, `report-only`, `audit-only` | yes | enforce applies the decision. report-only and audit-only record it. |
+| `policies[].name` | string | yes | The name an administrator sees. |
+| `policies[].notAfter` | string | yes | The last UTC day the policy is in force, YYYY-MM-DD, or empty. |
+| `policies[].notBefore` | string | yes | The first UTC day the policy is in force, YYYY-MM-DD, or empty. |
+| `policies[].onIndeterminate` | one of `deny`, `continue`, `permit` | yes | What an indeterminate condition does. deny refuses. continue skips the policy. permit does not refuse. |
+| `policies[].priority` | integer | yes | Lower numbers are decided first. |
+| `policies[].zone` | string | yes | The policy's IANA time zone, used only for its own dates. A window names its own zone. |
+| `realm` | string | yes | The realm the documents belong to. |
+
+**400**: The operation was refused.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+## POST /admin-api/conditional-access/export
+
+`exportConditionalAccess`
+
+**Export conditional access policies**
+
+Version 1 of this realm's documents. The body is ignored. Nothing is changed.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body** (optional)
+
+An empty object.
+
+**200**: The export.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `enabled` | boolean | yes | Whether conditionalAccess.enabled is on in this realm. |
+| `ok` | boolean | yes | True. |
+| `policies` | list | yes | The stored documents. |
+| `policies[]` | object |  | One conditional access policy, as this realm stored it. |
+| `policies[].actions` | list | yes | What a match does. An empty list is a hard deny when the effect is deny. |
+| `policies[].actions[]` | one of 4 shapes |  |  |
+| `policies[].actions[] (shape 1)` | object |  | A conditional access action that refuses the issuance. revoke-session also ends the person's sessions. |
+| `policies[].actions[] (shape 1).type` | one of `deny`, `revoke-session` | yes | deny or revoke-session. |
+| `policies[].actions[] (shape 2)` | object |  | A conditional access action that asks for another factor on a browser sign-in. |
+| `policies[].actions[] (shape 2).acr` | string | yes | The acr to ask for, or empty when the factor is not acr. |
+| `policies[].actions[] (shape 2).factor` | one of `mfa`, `phr`, `acr` | yes | mfa, phr or acr. |
+| `policies[].actions[] (shape 2).type` | one of `step-up` | yes | step-up. |
+| `policies[].actions[] (shape 3)` | object |  | A conditional access action that caps how old a session may be. |
+| `policies[].actions[] (shape 3).maxAgeSeconds` | integer | yes | The greatest age, in seconds, a later issuance may have. |
+| `policies[].actions[] (shape 3).type` | one of `restrict-session` | yes | restrict-session. |
+| `policies[].actions[] (shape 4)` | object |  | A conditional access action that caps a token. One of the two limits may be null. Both are not. |
+| `policies[].actions[] (shape 4).maxLifetimeSeconds` | integer, or null | yes | The greatest lifetime, in seconds, or null when only the scopes are capped. |
+| `policies[].actions[] (shape 4).scopes` | list, or null | yes |  |
+| `policies[].actions[] (shape 4).scopes[]` | string |  |  |
+| `policies[].actions[] (shape 4).type` | one of `restrict-token` | yes | restrict-token. |
+| `policies[].assignments` | object | yes | The policy matches only these. An empty list adds no constraint. |
+| `policies[].assignments.applications` | list | yes | Application ids. |
+| `policies[].assignments.applications[]` | string |  |  |
+| `policies[].assignments.groups` | list | yes | Directory groups, by name. |
+| `policies[].assignments.groups[]` | string |  |  |
+| `policies[].assignments.resources` | list | yes | Resource ids. |
+| `policies[].assignments.resources[]` | string |  |  |
+| `policies[].assignments.roles` | list | yes | Directory roles, by name. |
+| `policies[].assignments.roles[]` | string |  |  |
+| `policies[].assignments.subjects` | list | yes | Directory names. |
+| `policies[].assignments.subjects[]` | string |  |  |
+| `policies[].combine` | one of `all`, `any` | yes | all requires every condition. any requires one. |
+| `policies[].conditions` | list | yes | The conditions. A policy with none matches everyone its assignments allow. |
+| `policies[].conditions[]` | object |  | One condition of a conditional access policy. A time condition carries its window and an empty value list. Any other condition carries values and a null window. |
+| `policies[].conditions[].negate` | boolean | yes | When true, a true comparison is false and a false comparison is true. |
+| `policies[].conditions[].onMissing` | one of `unknown`, `not-applicable`, `match`, `no-match`, `permit` | yes | What a missing fact means, before negate is applied. |
+| `policies[].conditions[].op` | string | yes | eq, gt, gte, lt, lte or in. Empty for a time window. |
+| `policies[].conditions[].type` | string | yes | The fact the condition reads, such as risk.score or network.cidr. |
+| `policies[].conditions[].values` | list | yes | The values the fact is compared with. Numbers are stored as text. A network value is name=cidr. |
+| `policies[].conditions[].values[]` | string |  |  |
+| `policies[].conditions[].window` | object, or null | yes | A time window, in the zone it names. Minutes are from midnight in that zone. Days are 0 for Sunday through 6 for Saturday, and an empty list is every day. |
+| `policies[].conditions[].window.days` | list | yes | Days the window applies, 0 for Sunday through 6 for Saturday. |
+| `policies[].conditions[].window.days[]` | integer |  |  |
+| `policies[].conditions[].window.end` | integer | yes | The minute the window ends, from midnight in the zone. When this is not after start, the window crosses midnight. |
+| `policies[].conditions[].window.holidays` | list | yes | YYYY-MM-DD dates in the zone. |
+| `policies[].conditions[].window.holidays[]` | string |  |  |
+| `policies[].conditions[].window.notAfter` | string | yes | The last YYYY-MM-DD the window is in force, or empty. |
+| `policies[].conditions[].window.notBefore` | string | yes | The first YYYY-MM-DD the window is in force, or empty. |
+| `policies[].conditions[].window.onHoliday` | one of `match`, `skip` | yes | match treats a holiday as inside. skip treats it as outside. |
+| `policies[].conditions[].window.polarity` | one of `deny`, `allow` | yes | deny matches inside the window. allow matches outside it. |
+| `policies[].conditions[].window.start` | integer | yes | The first minute, from midnight in the zone. |
+| `policies[].conditions[].window.zone` | string | yes | An IANA time zone. It is not filled from the server. |
+| `policies[].effect` | one of `deny`, `permit` | yes | deny refuses when the conditions match. permit never refuses. |
+| `policies[].enabled` | boolean | yes | A disabled policy is stored and not evaluated. |
+| `policies[].exclusions` | object | yes | The policy does not match these subjects or groups. |
+| `policies[].exclusions.groups` | list | yes | Directory groups, by name. |
+| `policies[].exclusions.groups[]` | string |  |  |
+| `policies[].exclusions.subjects` | list | yes | Directory names. An assignment matches one of them. An exclusion matches none of them. |
+| `policies[].exclusions.subjects[]` | string |  |  |
+| `policies[].id` | string | yes | The id. Lower case letters, digits and hyphens, at most 64 characters, starting with a letter or a digit. |
+| `policies[].mode` | one of `enforce`, `report-only`, `audit-only` | yes | enforce applies the decision. report-only and audit-only record it. |
+| `policies[].name` | string | yes | The name an administrator sees. |
+| `policies[].notAfter` | string | yes | The last UTC day the policy is in force, YYYY-MM-DD, or empty. |
+| `policies[].notBefore` | string | yes | The first UTC day the policy is in force, YYYY-MM-DD, or empty. |
+| `policies[].onIndeterminate` | one of `deny`, `continue`, `permit` | yes | What an indeterminate condition does. deny refuses. continue skips the policy. permit does not refuse. |
+| `policies[].priority` | integer | yes | Lower numbers are decided first. |
+| `policies[].zone` | string | yes | The policy's IANA time zone, used only for its own dates. A window names its own zone. |
+| `realm` | string | yes | The realm the documents belong to. |
+| `version` | integer | yes | The export version. This service writes 1. |
+
+**400**: The export was refused.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+## POST /admin-api/conditional-access/history
+
+`historyConditionalAccess`
+
+**Recent conditional access decisions**
+
+Newest first. A row names the subject, the decision and the policies. It does not carry an error code.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body** (optional)
+
+An empty object.
+
+**200**: The rows.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `enabled` | boolean | yes | Whether conditionalAccess.enabled is on in this realm. |
+| `history` | list | yes | The rows. None of them carries an error code. |
+| `history[]` | object |  | One recorded conditional access decision. It carries no error code. |
+| `history[].action` | string | yes | The action that was taken. |
+| `history[].at` | string | yes | When it was recorded, as UTC. |
+| `history[].decision` | string | yes | deny, or the action when it was not a deny. |
+| `history[].policies` | list | yes | The policies that matched. |
+| `history[].policies[]` | string |  |  |
+| `history[].subject` | string | yes | The person the decision was about. |
+| `ok` | boolean | yes | True. |
+| `realm` | string | yes | The realm the rows belong to. |
+
+**400**: The read was refused.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+## POST /admin-api/conditional-access/import
+
+`importConditionalAccess`
+
+**Import conditional access policies**
+
+Every document is checked before replace clears anything. An unknown export version is refused and does not clear. A refusal's sentences do not carry an error code.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body** (optional)
+
+An empty object.
+
+**200**: The documents now stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `enabled` | boolean | yes | Whether conditionalAccess.enabled is on in this realm. |
+| `ok` | boolean | yes | True. |
+| `policies` | list | yes | The documents now stored. |
+| `policies[]` | object |  | One conditional access policy, as this realm stored it. |
+| `policies[].actions` | list | yes | What a match does. An empty list is a hard deny when the effect is deny. |
+| `policies[].actions[]` | one of 4 shapes |  |  |
+| `policies[].actions[] (shape 1)` | object |  | A conditional access action that refuses the issuance. revoke-session also ends the person's sessions. |
+| `policies[].actions[] (shape 1).type` | one of `deny`, `revoke-session` | yes | deny or revoke-session. |
+| `policies[].actions[] (shape 2)` | object |  | A conditional access action that asks for another factor on a browser sign-in. |
+| `policies[].actions[] (shape 2).acr` | string | yes | The acr to ask for, or empty when the factor is not acr. |
+| `policies[].actions[] (shape 2).factor` | one of `mfa`, `phr`, `acr` | yes | mfa, phr or acr. |
+| `policies[].actions[] (shape 2).type` | one of `step-up` | yes | step-up. |
+| `policies[].actions[] (shape 3)` | object |  | A conditional access action that caps how old a session may be. |
+| `policies[].actions[] (shape 3).maxAgeSeconds` | integer | yes | The greatest age, in seconds, a later issuance may have. |
+| `policies[].actions[] (shape 3).type` | one of `restrict-session` | yes | restrict-session. |
+| `policies[].actions[] (shape 4)` | object |  | A conditional access action that caps a token. One of the two limits may be null. Both are not. |
+| `policies[].actions[] (shape 4).maxLifetimeSeconds` | integer, or null | yes | The greatest lifetime, in seconds, or null when only the scopes are capped. |
+| `policies[].actions[] (shape 4).scopes` | list, or null | yes |  |
+| `policies[].actions[] (shape 4).scopes[]` | string |  |  |
+| `policies[].actions[] (shape 4).type` | one of `restrict-token` | yes | restrict-token. |
+| `policies[].assignments` | object | yes | The policy matches only these. An empty list adds no constraint. |
+| `policies[].assignments.applications` | list | yes | Application ids. |
+| `policies[].assignments.applications[]` | string |  |  |
+| `policies[].assignments.groups` | list | yes | Directory groups, by name. |
+| `policies[].assignments.groups[]` | string |  |  |
+| `policies[].assignments.resources` | list | yes | Resource ids. |
+| `policies[].assignments.resources[]` | string |  |  |
+| `policies[].assignments.roles` | list | yes | Directory roles, by name. |
+| `policies[].assignments.roles[]` | string |  |  |
+| `policies[].assignments.subjects` | list | yes | Directory names. |
+| `policies[].assignments.subjects[]` | string |  |  |
+| `policies[].combine` | one of `all`, `any` | yes | all requires every condition. any requires one. |
+| `policies[].conditions` | list | yes | The conditions. A policy with none matches everyone its assignments allow. |
+| `policies[].conditions[]` | object |  | One condition of a conditional access policy. A time condition carries its window and an empty value list. Any other condition carries values and a null window. |
+| `policies[].conditions[].negate` | boolean | yes | When true, a true comparison is false and a false comparison is true. |
+| `policies[].conditions[].onMissing` | one of `unknown`, `not-applicable`, `match`, `no-match`, `permit` | yes | What a missing fact means, before negate is applied. |
+| `policies[].conditions[].op` | string | yes | eq, gt, gte, lt, lte or in. Empty for a time window. |
+| `policies[].conditions[].type` | string | yes | The fact the condition reads, such as risk.score or network.cidr. |
+| `policies[].conditions[].values` | list | yes | The values the fact is compared with. Numbers are stored as text. A network value is name=cidr. |
+| `policies[].conditions[].values[]` | string |  |  |
+| `policies[].conditions[].window` | object, or null | yes | A time window, in the zone it names. Minutes are from midnight in that zone. Days are 0 for Sunday through 6 for Saturday, and an empty list is every day. |
+| `policies[].conditions[].window.days` | list | yes | Days the window applies, 0 for Sunday through 6 for Saturday. |
+| `policies[].conditions[].window.days[]` | integer |  |  |
+| `policies[].conditions[].window.end` | integer | yes | The minute the window ends, from midnight in the zone. When this is not after start, the window crosses midnight. |
+| `policies[].conditions[].window.holidays` | list | yes | YYYY-MM-DD dates in the zone. |
+| `policies[].conditions[].window.holidays[]` | string |  |  |
+| `policies[].conditions[].window.notAfter` | string | yes | The last YYYY-MM-DD the window is in force, or empty. |
+| `policies[].conditions[].window.notBefore` | string | yes | The first YYYY-MM-DD the window is in force, or empty. |
+| `policies[].conditions[].window.onHoliday` | one of `match`, `skip` | yes | match treats a holiday as inside. skip treats it as outside. |
+| `policies[].conditions[].window.polarity` | one of `deny`, `allow` | yes | deny matches inside the window. allow matches outside it. |
+| `policies[].conditions[].window.start` | integer | yes | The first minute, from midnight in the zone. |
+| `policies[].conditions[].window.zone` | string | yes | An IANA time zone. It is not filled from the server. |
+| `policies[].effect` | one of `deny`, `permit` | yes | deny refuses when the conditions match. permit never refuses. |
+| `policies[].enabled` | boolean | yes | A disabled policy is stored and not evaluated. |
+| `policies[].exclusions` | object | yes | The policy does not match these subjects or groups. |
+| `policies[].exclusions.groups` | list | yes | Directory groups, by name. |
+| `policies[].exclusions.groups[]` | string |  |  |
+| `policies[].exclusions.subjects` | list | yes | Directory names. An assignment matches one of them. An exclusion matches none of them. |
+| `policies[].exclusions.subjects[]` | string |  |  |
+| `policies[].id` | string | yes | The id. Lower case letters, digits and hyphens, at most 64 characters, starting with a letter or a digit. |
+| `policies[].mode` | one of `enforce`, `report-only`, `audit-only` | yes | enforce applies the decision. report-only and audit-only record it. |
+| `policies[].name` | string | yes | The name an administrator sees. |
+| `policies[].notAfter` | string | yes | The last UTC day the policy is in force, YYYY-MM-DD, or empty. |
+| `policies[].notBefore` | string | yes | The first UTC day the policy is in force, YYYY-MM-DD, or empty. |
+| `policies[].onIndeterminate` | one of `deny`, `continue`, `permit` | yes | What an indeterminate condition does. deny refuses. continue skips the policy. permit does not refuse. |
+| `policies[].priority` | integer | yes | Lower numbers are decided first. |
+| `policies[].zone` | string | yes | The policy's IANA time zone, used only for its own dates. A window names its own zone. |
+| `realm` | string | yes | The realm the documents were stored in. |
+
+**400**: The import was refused and the store was left as it was.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+## POST /admin-api/conditional-access/remove
+
+`removeConditionalAccess`
+
+**Remove one conditional access policy**
+
+Removes the document with that id. An unknown id is refused and nothing else is removed. A refusal's sentences do not carry an error code.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body** (optional)
+
+An empty object.
+
+**200**: The id that was removed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `enabled` | boolean | yes | Whether conditionalAccess.enabled is on in this realm. |
+| `id` | string | yes | The id that was removed. |
+| `ok` | boolean | yes | True. |
+| `realm` | string | yes | The realm the document was removed from. |
+
+**400**: No policy has that id.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+## POST /admin-api/conditional-access/save
+
+`saveConditionalAccess`
+
+**Save one conditional access policy**
+
+Checks the document and stores it in this realm. The actor is the access token's caller. A password, a token, a secret or an authorization, and a context that claims to be trusted, are refused. A refusal's sentences do not carry an error code.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body** (optional)
+
+An empty object.
+
+**200**: The stored document.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `enabled` | boolean | yes | Whether conditionalAccess.enabled is on in this realm. |
+| `ok` | boolean | yes | True. |
+| `policy` | object | yes | The stored document. |
+| `policy.actions` | list | yes | What a match does. An empty list is a hard deny when the effect is deny. |
+| `policy.actions[]` | one of 4 shapes |  |  |
+| `policy.actions[] (shape 1)` | object |  | A conditional access action that refuses the issuance. revoke-session also ends the person's sessions. |
+| `policy.actions[] (shape 1).type` | one of `deny`, `revoke-session` | yes | deny or revoke-session. |
+| `policy.actions[] (shape 2)` | object |  | A conditional access action that asks for another factor on a browser sign-in. |
+| `policy.actions[] (shape 2).acr` | string | yes | The acr to ask for, or empty when the factor is not acr. |
+| `policy.actions[] (shape 2).factor` | one of `mfa`, `phr`, `acr` | yes | mfa, phr or acr. |
+| `policy.actions[] (shape 2).type` | one of `step-up` | yes | step-up. |
+| `policy.actions[] (shape 3)` | object |  | A conditional access action that caps how old a session may be. |
+| `policy.actions[] (shape 3).maxAgeSeconds` | integer | yes | The greatest age, in seconds, a later issuance may have. |
+| `policy.actions[] (shape 3).type` | one of `restrict-session` | yes | restrict-session. |
+| `policy.actions[] (shape 4)` | object |  | A conditional access action that caps a token. One of the two limits may be null. Both are not. |
+| `policy.actions[] (shape 4).maxLifetimeSeconds` | integer, or null | yes | The greatest lifetime, in seconds, or null when only the scopes are capped. |
+| `policy.actions[] (shape 4).scopes` | list, or null | yes |  |
+| `policy.actions[] (shape 4).scopes[]` | string |  |  |
+| `policy.actions[] (shape 4).type` | one of `restrict-token` | yes | restrict-token. |
+| `policy.assignments` | object | yes | The policy matches only these. An empty list adds no constraint. |
+| `policy.assignments.applications` | list | yes | Application ids. |
+| `policy.assignments.applications[]` | string |  |  |
+| `policy.assignments.groups` | list | yes | Directory groups, by name. |
+| `policy.assignments.groups[]` | string |  |  |
+| `policy.assignments.resources` | list | yes | Resource ids. |
+| `policy.assignments.resources[]` | string |  |  |
+| `policy.assignments.roles` | list | yes | Directory roles, by name. |
+| `policy.assignments.roles[]` | string |  |  |
+| `policy.assignments.subjects` | list | yes | Directory names. |
+| `policy.assignments.subjects[]` | string |  |  |
+| `policy.combine` | one of `all`, `any` | yes | all requires every condition. any requires one. |
+| `policy.conditions` | list | yes | The conditions. A policy with none matches everyone its assignments allow. |
+| `policy.conditions[]` | object |  | One condition of a conditional access policy. A time condition carries its window and an empty value list. Any other condition carries values and a null window. |
+| `policy.conditions[].negate` | boolean | yes | When true, a true comparison is false and a false comparison is true. |
+| `policy.conditions[].onMissing` | one of `unknown`, `not-applicable`, `match`, `no-match`, `permit` | yes | What a missing fact means, before negate is applied. |
+| `policy.conditions[].op` | string | yes | eq, gt, gte, lt, lte or in. Empty for a time window. |
+| `policy.conditions[].type` | string | yes | The fact the condition reads, such as risk.score or network.cidr. |
+| `policy.conditions[].values` | list | yes | The values the fact is compared with. Numbers are stored as text. A network value is name=cidr. |
+| `policy.conditions[].values[]` | string |  |  |
+| `policy.conditions[].window` | object, or null | yes | A time window, in the zone it names. Minutes are from midnight in that zone. Days are 0 for Sunday through 6 for Saturday, and an empty list is every day. |
+| `policy.conditions[].window.days` | list | yes | Days the window applies, 0 for Sunday through 6 for Saturday. |
+| `policy.conditions[].window.days[]` | integer |  |  |
+| `policy.conditions[].window.end` | integer | yes | The minute the window ends, from midnight in the zone. When this is not after start, the window crosses midnight. |
+| `policy.conditions[].window.holidays` | list | yes | YYYY-MM-DD dates in the zone. |
+| `policy.conditions[].window.holidays[]` | string |  |  |
+| `policy.conditions[].window.notAfter` | string | yes | The last YYYY-MM-DD the window is in force, or empty. |
+| `policy.conditions[].window.notBefore` | string | yes | The first YYYY-MM-DD the window is in force, or empty. |
+| `policy.conditions[].window.onHoliday` | one of `match`, `skip` | yes | match treats a holiday as inside. skip treats it as outside. |
+| `policy.conditions[].window.polarity` | one of `deny`, `allow` | yes | deny matches inside the window. allow matches outside it. |
+| `policy.conditions[].window.start` | integer | yes | The first minute, from midnight in the zone. |
+| `policy.conditions[].window.zone` | string | yes | An IANA time zone. It is not filled from the server. |
+| `policy.effect` | one of `deny`, `permit` | yes | deny refuses when the conditions match. permit never refuses. |
+| `policy.enabled` | boolean | yes | A disabled policy is stored and not evaluated. |
+| `policy.exclusions` | object | yes | The policy does not match these subjects or groups. |
+| `policy.exclusions.groups` | list | yes | Directory groups, by name. |
+| `policy.exclusions.groups[]` | string |  |  |
+| `policy.exclusions.subjects` | list | yes | Directory names. An assignment matches one of them. An exclusion matches none of them. |
+| `policy.exclusions.subjects[]` | string |  |  |
+| `policy.id` | string | yes | The id. Lower case letters, digits and hyphens, at most 64 characters, starting with a letter or a digit. |
+| `policy.mode` | one of `enforce`, `report-only`, `audit-only` | yes | enforce applies the decision. report-only and audit-only record it. |
+| `policy.name` | string | yes | The name an administrator sees. |
+| `policy.notAfter` | string | yes | The last UTC day the policy is in force, YYYY-MM-DD, or empty. |
+| `policy.notBefore` | string | yes | The first UTC day the policy is in force, YYYY-MM-DD, or empty. |
+| `policy.onIndeterminate` | one of `deny`, `continue`, `permit` | yes | What an indeterminate condition does. deny refuses. continue skips the policy. permit does not refuse. |
+| `policy.priority` | integer | yes | Lower numbers are decided first. |
+| `policy.zone` | string | yes | The policy's IANA time zone, used only for its own dates. A window names its own zone. |
+| `realm` | string | yes | The realm the document was stored in. |
+
+**400**: The document was refused and nothing was stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+## POST /admin-api/conditional-access/simulate
+
+`simulateConditionalAccess`
+
+**Simulate a conditional access decision**
+
+Explains a hypothetical context. It does not record a decision, end a session, challenge, issue a token, or change a stored restriction. It runs while the feature is off. A password, a token, a secret or an authorization, and a context that claims to be trusted, are refused. A refusal's sentences do not carry an error code.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body** (optional)
+
+An empty object.
+
+**200**: The explanation. hypothetical is true.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `conditions` | list | yes | Each condition that was considered. |
+| `conditions[]` | object |  | One condition in the explanation, naming the policy it came from. |
+| `conditions[].label` | string | yes | The condition in words, with no error code. |
+| `conditions[].policy` | string | yes | The policy id. |
+| `conditions[].state` | string | yes | TRUE, FALSE, UNKNOWN or NOT_APPLICABLE. |
+| `conditions[].type` | string | yes | The fact the condition read. |
+| `decision` | string | yes | deny, permit, report or not-applicable. |
+| `enabled` | boolean | yes | Whether conditionalAccess.enabled is on in this realm. The simulation runs either way. |
+| `explanation` | string | yes | The decision in words, with no error code. |
+| `hypothetical` | boolean | yes | True. A simulation is never an enforcement. |
+| `matched` | list | yes | The ids of the policies that matched. |
+| `matched[]` | string |  |  |
+| `ok` | boolean | yes | True. |
+| `policies` | list | yes | Every enabled policy that was in force, matched or not. |
+| `policies[]` | object |  | One policy's part in an explained decision. |
+| `policies[].conditions` | list | yes | Each condition's state. |
+| `policies[].conditions[]` | object |  | How one condition came out while a decision was explained. |
+| `policies[].conditions[].label` | string | yes | The condition in words, with no error code. |
+| `policies[].conditions[].state` | string | yes | TRUE, FALSE, UNKNOWN or NOT_APPLICABLE. |
+| `policies[].conditions[].synthetic` | boolean | yes | True when the condition came from an assignment or an exclusion rather than the document's own list. |
+| `policies[].conditions[].type` | string | yes | The fact the condition read. |
+| `policies[].decision` | string | yes | What this policy would have done on its own. |
+| `policies[].effect` | string | yes | deny or permit. |
+| `policies[].id` | string | yes | The policy id. |
+| `policies[].matched` | boolean | yes | Whether this policy contributed to the decision. |
+| `policies[].mode` | string | yes | enforce, report-only or audit-only. |
+| `policies[].name` | string | yes | The policy name. |
+| `policies[].pdpAgrees` | boolean, or null | yes | Whether the whole policy and the folded conditions agreed. Null when a condition was indeterminate. |
+| `realm` | string | yes | The realm the policies were read from. |
+
+**400**: The context was refused.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
 ## POST /admin-api/pep-audit
 
 `reportPepDecisions`

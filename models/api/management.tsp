@@ -8059,6 +8059,22 @@ namespace IyaSts.Api.Management {
       `byCell`:#{`$ref`:"#/components/schemas/WithAdditionalPropertiesPropertiesSubject"},
       `queues`:#{`$ref`:"#/components/schemas/WithQueuedRetryingDead"},
       `linked`:#{`type`:"number"},
+      `keptOut`:#{
+        `type`:"array",
+        `description`:"What this client keeps out of its service provider (#2733): each administrator of the realm (a console role, or its bootstrap administrator) and each group conferring one of this service's roles that its scope would otherwise push, with `reason` (`console-role`, `bootstrap-administrator`, `role-group` or `not-known`), the roles, and since when.",
+        `items`:#{
+          `type`:"object",
+          `additionalProperties`:false,
+          `properties`:#{
+            `type`:#{`type`:"string"},
+            `uuid`:#{`type`:"string"},
+            `name`:#{`type`:"string"},
+            `reason`:#{`type`:"string"},
+            `roles`:#{`type`:"array",`items`:#{`type`:"string"}},
+            `since`:#{`type`:"string"}
+          }
+        }
+      },
       `discovery`:#{`$ref`:"#/components/schemas/ChoiceOf330"}
     },
     `$types`:#["object","null"]
@@ -19679,7 +19695,7 @@ op `getGroups`(`parameters/0/schema`: string,
   #{
     `operationId`:"createGroup",
     `summary`:"Put a group in the directory",
-    `description`:"An entry under `ou=groups`, as a `groupOfNames` — so it is counted as a group by BOTH of the rules /admin/groups applies, its placement and its object class, and stays one if a client moves it.\n\n**The name becomes the `cn` AND the RDN**, so it is refused if it carries a character RFC 4514 section 2.4 reserves in a DN (one of `, = + < > # ; \" \\`) — the same rule a username is refused by, and refused rather than escaped for the same reason: an `ldapadd` can still create such an entry with the escaping written out. A DN sent here is refused too, because what it would create is a group whose name is another group's DN.\n\n**A member that names nothing is WRITTEN, not refused.** This directory does no referential integrity in either direction — deleting a person leaves their DN in every group that listed them — so a create that refused a dangling member would make the state /admin/groups exists to report impossible to produce from this door. They come back in `dangling`.\n\n**An empty group is allowed and RFC 4519 says it should not be** (`member` is MUST on `groupOfNames`). SCIM already creates one; a management API stricter than SCIM about the same store would be two doors disagreeing about what this directory holds.\n\n**IT GRANTS NOTHING.** No endpoint here decides anything on a group. The two that do are `admin.readGroup` and `admin.writeGroup`, and they are granted at POST /admin-api/rbac rather than by creating a group with the right name — though creating one with the right name and adding somebody to it does the same thing, because those two ARE ordinary groups in this directory.\n\n**Mirrors** `POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners` on the admin console.",
+    `description`:"An entry under `ou=groups`, as a `groupOfNames` — so it is counted as a group by BOTH of the rules /admin/groups applies, its placement and its object class, and stays one if a client moves it.\n\n**The name becomes the `cn` AND the RDN**, so it is refused if it carries a character RFC 4514 section 2.4 reserves in a DN (one of `, = + < > # ; \" \\`) — the same rule a username is refused by, and refused rather than escaped for the same reason: an `ldapadd` can still create such an entry with the escaping written out. A DN sent here is refused too, because what it would create is a group whose name is another group's DN.\n\n**A member that names nothing is REFUSED** (since 2026-11-10). The directory keeps group membership to entries that exist in both directions — a delete takes the entry's DN out of every group that listed it, and a create or add-member may not put in one that names nothing — and GET /admin-api/ldap/service says `referentialIntegrity: true`. /admin/groups still reports a dangling member an older store holds.\n\n**An empty group is allowed and RFC 4519 says it should not be** (`member` is MUST on `groupOfNames`). SCIM already creates one; a management API stricter than SCIM about the same store would be two doors disagreeing about what this directory holds.\n\n**IT GRANTS NOTHING.** No endpoint here decides anything on a group. The two that do are `admin.readGroup` and `admin.writeGroup`, and they are granted at POST /admin-api/rbac rather than by creating a group with the right name — though creating one with the right name and adding somebody to it does the same thing, because those two ARE ordinary groups in this directory.\n\n**Mirrors** `POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners` on the admin console.",
     `tags`:#["Groups"],
     `responses`:#{
       `200`:#{
@@ -37558,7 +37574,7 @@ op `pairKerberosTrust`(@js(#{
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
   })
 op `getAudit`(`parameters/0/schema`: "authentication" | "session" | "directory" | "admin" | "api" | "application" | "protocol" | "spiffe" | "signals" | "authorization" | "service" | "mail" | "transaction",
-`parameters/1/schema`: "authentication" | "authentication.refused" | "portal.activate" | "portal.activate.refused" | "portal.password.changed" | "authn.password.changed" | "portal.password.refused" | "portal.password.csrf" | "portal.signout" | "portal.signout.csrf" | "portal.key.enrolled" | "portal.key.removed" | "portal.key.renamed" | "portal.tls-client.issued" | "portal.tls-client.revoked" | "activation.issued" | "portal.password-reset" | "portal.password-reset.refused" | "authn.mfa.enrolment.required" | "authn.mfa.enrolment.started" | "authn.mfa.enrolment.offered" | "authn.mfa.enrolment.declined" | "authn.second-factor.skipped" | "authn.mfa.enrolment.at-risk" | "authn.mfa.enrolled" | "authn.recovery.refused" | "authn.recovery.limited" | "authn.recovery.completed" | "authn.sign-in.started-over" | "portal.mfa.started" | "portal.mfa.enrolled" | "portal.mfa.refused" | "portal.mfa.removed" | "portal.mfa.csrf" | "portal.hotp.started" | "portal.hotp.enrolled" | "portal.hotp.refused" | "portal.hotp.removed" | "portal.hotp.resynced" | "portal.hotp.resync-refused" | "portal.yubiotp.started" | "portal.yubiotp.enrolled" | "portal.yubiotp.refused" | "portal.yubiotp.removed" | "portal.yubiotp.claimed" | "portal.yubiotp.claim-refused" | "portal.activate.mfa.started" | "portal.activate.mfa.refused" | "portal.activate.key.started" | "portal.activate.key.enrolled" | "portal.activate.key.refused" | "session.start" | "session.end" | "session.renew" | "authn.session.bound" | "authn.session.refreshed" | "authn.session.binding-skipped" | "logout.global" | "logout.selective" | "logout.backchannel" | "mail.queued" | "mail.sent" | "mail.dead" | "mail.refused" | "mail.reset-requested" | "mail.retry" | "mail.template" | "branding.logo" | "mail.verified" | "mail.preferences" | "scheduler.run" | "scheduler.step-down" | "keys.rotate" | "keys.rotate.emergency" | "application.secret-expiring" | "application.secret-expired" | "keys.retire" | "pki.ca.renew" | "tls.server-certificate.renew" | "keys.credential-signer.rotate" | "keys.encryption.rotate" | "cluster.secret-rotated" | "application.secret-rotated" | "persistence.database-password-changed" | "keys.data-key-rotate" | "keys.data-key-reencrypt" | "keys.data-key-destroy" | "keys.kek-rotate" | "keys.pin" | "keys.unpin" | "oidfed.key-minted" | "oidfed.key-rotated" | "oidfed.key-revoked" | "oidfed.subordinate-set" | "oidfed.subordinate-removed" | "oidfed.anchor-set" | "oidfed.anchor-removed" | "oidfed.mark-type-set" | "oidfed.remove-mark-type" | "oidfed.mark-policy-set" | "oidfed.remove-mark-policy" | "oidfed.mark-issued" | "oidfed.mark-revoked" | "oidfed.held-mark-added" | "oidfed.held-mark-removed" | "oidfed.act-refused" | "oidfed.resolved" | "device.create" | "device.browser.remembered" | "device.update" | "device.delete" | "device.evict" | "device.attestation-revoked" | "webauthn.ceremony" | "webauthn.algorithm-mismatch" | "webauthn.client.learned" | "webauthn.attestation-revoked" | "hardware-token.create" | "hardware-token.credential-add" | "hardware-token.holder-change" | "hardware-token.lost" | "hardware-token.entry-removed" | "hardware-token.entry-refused" | "oath-token.import" | "oath-token.assign" | "oath-token.claim" | "oath-token.remove" | "oath-token.retire" | "yubiotp.import" | "yubiotp.assign" | "yubiotp.claim" | "yubiotp.remove" | "yubiotp.retire" | "yubiotp.client-add" | "yubiotp.client-remove" | "ykval.verify" | "piv-escrow.recover" | "openpgp.challenge" | "openpgp.key-registered" | "openpgp.key-refused" | "openpgp.key-removed" | "openpgp.publication" | "openpgp.mail-encryption" | "openpgp.smime-certificate" | "openpgp.smime-kem-challenge" | "openpgp.smime-kem-refused" | "openpgp.classical-kept" | "openpgp.classical-retired" | "piv.reissued" | "piv.superseded" | "device.key-add" | "device.key-remove" | "device.compliance" | "device.enrol.refused" | "user.create" | "user.delete" | "user.update" | "user.rename" | "user.export" | "user.import" | "directory.value-revealed" | "cells.rehome" | "user.query" | "group.create" | "group.delete" | "group.update" | "group.rename" | "entry.create" | "entry.delete" | "entry.update" | "entry.rename" | "directory.search" | "directory.compare" | "directory.bind" | "directory.unbind" | "directory.disconnect" | "application.create" | "application.secret-revealed" | "application.export" | "application.import" | "application.add-owner" | "application.remove-owner" | "application.update" | "consent.grant" | "consent.deny" | "consent.revoke" | "application.delete" | "oidfed.registered" | "oidfed.registration-refused" | "admin.view" | "admin.change" | "admin.config-dump" | "claims.change" | "admin.role.change" | "admin.console.bootstrap" | "admin.mail.set" | "admin.pseudonym.set" | "admin.localized-claims.set" | "admin.mfa.totp.cleared" | "admin.mfa.hotp.cleared" | "admin.mfa.yubiotp.cleared" | "admin.mfa.key.cleared" | "admin.mfa.key.renamed" | "admin.mfa.key.imported" | "admin.password.reset" | "admin.password.reset-link" | "admin.mfa.primary-keys.removed" | "admin.mfa.disabled" | "admin.mfa.required" | "admin.mfa.unrequired" | "admin.delegation.not-delegated" | "admin.delegation.may-act" | "admin.delegation.semantics" | "portal.delegation.may-act" | "portal.delegation.search" | "admin.password-policy.change" | "admin.policies.export" | "admin.policies.import" | "admin.policies.trust-signer" | "admin.authn-policy.change" | "admin.locale-policy.change" | "admin.post-login-policy.change" | "authn.post-login.asked" | "authn.post-login.skipped" | "authn.post-login.done" | "authn.post-login.held" | "admin.post-login-activity.change" | "authn.post-login.activity-run" | "authn.post-login.unsupported" | "webauthn.key.possibly-replaced" | "authn.mail-factor.change" | "authn.mail-factor.sent" | "authn.mail-factor.accepted" | "authn.mail-factor.refused" | "admin.truststore.change" | "admin.pki.trust.change" | "admin.pki.truststore.change" | "krb5.keys.derived" | "krb5.trust.sid-filtered" | "admin.krb5.keys.cleared" | "admin.krb5.service.created" | "admin.krb5.service.rotated" | "admin.krb5.service.deleted" | "admin.krb5.previous.dropped" | "api.read" | "api.change" | "protocol.call" | "oauth.token.revoke" | "protocol.failure" | "service.failure" | "spiffe.svid.issue" | "spiffe.svid.validate" | "spiffe.entry.create" | "spiffe.entry.update" | "spiffe.entry.delete" | "spiffe.agent.create" | "spiffe.agent.attest" | "spiffe.agent.ban" | "spiffe.agent.unban" | "spiffe.agent.delete" | "spiffe.bundle.read" | "spiffe.bundle.change" | "spiffe.call.refuse" | "xacml.decision" | "xacml.enforcement" | "authzen.decision" | "xacml.remote.enforcement" | "authzen.remote.decision" | "xacml.remote.proxy" | "authzen.search" | "fga.decision" | "admin.authzen.attribute.set" | "admin.authzen.attribute.removed" | "admin.authzen.scope.set" | "admin.authzen.pep.granted" | "admin.authzen.callbacks.set" | "authzen.access-request.submitted" | "authzen.access-request.approved" | "authzen.access-request.denied" | "authzen.access-request.expired" | "authzen.access-request.cancelled" | "authzen.access-request.revoked" | "authzen.access-request.approver-refused" | "authzen.access-request.callback" | "authzen.access-request.failed" | "authzen.access-request.denials-full" | "admin.dual-control.held" | "admin.dual-control.approved" | "admin.dual-control.refused" | "admin.dual-control.withdrawn" | "admin.dual-control.expired" | "admin.dual-control.failed" | "admin.dual-control.decision-refused" | "admin.dual-control.proceeded" | "xacml.issuance.refused" | "xacml.access.refused" | "xacml.issuance.alarm" | "xacml.pep.register" | "xacml.pep.certificate" | "xacml.pep.credential" | "xacml.pep.binding" | "xacml.pep.scope" | "xacml.pip.query" | "saml2.request.signature" | "gnap.grant.request" | "gnap.grant.consent" | "gnap.grant.deny" | "gnap.grant.approve" | "gnap.grant.revoke" | "gnap.grant.owner-queued" | "gnap.grant.forward" | "uma.resource.register" | "uma.resource.update" | "uma.resource.delete" | "uma.permission.ticket" | "uma.decision" | "uma.grant" | "uma.pct.revoke" | "uma.approval.request" | "uma.approval.answer" | "uma.claims.gathered" | "uma.share.add" | "uma.share.remove" | "uma.policy.alfa" | "uma.resource-server.enable" | "uma.resource-server.disable" | "uma.owns-resources.set" | "uma.rpt.revoke" | "gnap.grant.finalize" | "gnap.token.issue" | "gnap.token.rotate" | "gnap.token.revoke" | "gnap.rs.introspect" | "gnap.rs.register" | "ssf.stream.create" | "ssf.stream.update" | "ssf.stream.delete" | "ssf.stream.status" | "ssf.subject.change" | "ssf.event.transmit" | "ssf.announcement.broadcast" | "ssf.event.refused" | "ssf.stream.dead" | "ssf.stream.revived" | "ssf.stream.delivery" | "ssf.deadletter.clear" | "ssf.event.receive" | "caep.event.auto" | "caep.event.emit" | "caep.session.reset" | "caep.session.clear" | "risc.event.auto" | "risc.event.emit" | "risc.account.reset" | "risc.account.clear" | "persistence.minted-drop" | "persistence.database-certificate-changed" | "admin.aud-sub.set" | "admin.mfa.backup-codes.cleared" | "admin.password.reset-keytab" | "admin.user.attribute" | "admin.service-account.set" | "admin.service-account.cleared" | "admin.service-account.owner-added" | "admin.service-account.owner-removed" | "admin.service-account.destination-set" | "admin.service-account.rotate" | "admin.app-password.created" | "admin.app-password.revoked" | "admin.ciba.answered" | "admin.device.removed" | "admin.ida.recorded" | "admin.ida.removed" | "admin.siop.enrolled" | "admin.siop.removed" | "admin.siop.preferred" | "admin.passkey.enrolment-started" | "admin.passkey.enrolment-refused" | "admin.passkey.enrolled" | "admin.passkey.upgrade-started" | "admin.passkey.upgrade-refused" | "admin.passkey.upgrade-proved" | "admin.passkey.upgrade-cancelled" | "admin.passkey.upgraded" | "ssf.signals.discover" | "ssf.signals.stream" | "ssf.signals.unblock" | "ssf.signals.read-stream" | "ssf.signals.update-stream" | "ssf.signals.delete-stream" | "ssf.signals.set-status" | "ssf.signals.add-subject" | "ssf.signals.remove-subject" | "ssf.signals.verify" | "application.key-issued" | "enrollment.acme.account.create" | "enrollment.acme.account.deactivate" | "enrollment.acme.account.key-change" | "enrollment.eab.create" | "enrollment.eab.delete" | "enrollment.challenge.create" | "enrollment.challenge.delete" | "enrollment.issue" | "enrollment.issue.refused" | "enrollment.revoke" | "federation.signal-block" | "federation.signal-unblock" | "federation.signout" | "federation.signout-answered" | "federation.unlink" | "federation.connected" | "federation.provider-notification" | "federation.group-ignored" | "group.add-member" | "group.add-owner" | "group.remove-owner" | "group.owner-protected" | "group.set-mail" | "group.set-policy" | "krb5.keytab.person" | "krb5.keytab.superseded" | "logout.backchannel.retry" | "oauth.device-secret.revoke" | "oauth2.ciba.notify" | "oauth2.claim-source-linked" | "oauth2.claim-source-link-refused" | "oauth2.claims-providers.add-provider" | "oauth2.claims-providers.update-provider" | "oauth2.claims-providers.remove-provider" | "oauth2.claims-providers.revoke-link" | "oauth2.command" | "oauth2.command.tenant" | "oauth2.grant-revoked" | "oauth2.authorization-change-revoked" | "oauth2.par.withdraw" | "password.set" | "service-account.rotated" | "service-account.rotation-failed" | "portal.app-password.created" | "portal.app-password.revoked" | "portal.app-password.csrf" | "portal.certificates.csrf" | "portal.device.remove" | "portal.device.remember-browser" | "portal.kerberos.keytab" | "portal.kerberos.refused" | "portal.kerberos.csrf" | "portal.key.started" | "portal.key.refused" | "portal.key.upgrade-started" | "portal.key.upgrade-refused" | "portal.key.upgraded" | "portal.mfa.backup-codes.generated" | "portal.mfa.backup-codes.confirmed" | "portal.mfa.backup-codes.discarded" | "portal.risc.optOutInitiated" | "portal.risc.optOutCancelled" | "portal.risc.optIn" | "portal.signing-key.issued" | "portal.signing-key.removed" | "portal.signing-key.csrf" | "portal.signing-key.revoked" | "ssh-user-ca.issue" | "ssh-user-ca.revoke" | "ssh-user-ca.entry-refused" | "did.person.published" | "did.person.version" | "did.person.authorized" | "did.person.deactivated" | "admin.did.deactivated" | "portal.siop.enrol" | "portal.siop.remove" | "portal.siop.prefer" | "portal.siop.view" | "portal.siop.did" | "siop.key.pinned" | "siop.key.refused" | "portal.vc.offer" | "portal.vc.remove" | "risk.feedback" | "risk.response" | "risk.terms.accept" | "attribute-sources.add" | "attribute-sources.update" | "attribute-sources.remove" | "attribute-sources.refresh" | "scim-client.change" | "scim-client.delivery" | "scim-client.reconcile" | "scim-client.queue" | "secret-destination.push" | "secret-destination.test-push" | "roles.add-owner" | "roles.remove-owner" | "roles.confer" | "roles.unconfer" | "roles.create" | "roles.delete" | "roles.describe" | "roles.set-mode" | "roles.set-selection" | "roles.eligibility" | "roles.selection.offered" | "roles.selection.chosen" | "roles.selection.refused" | "roles.selection.dropped" | "node-health.collect-garbage" | "saml2.authnrequest" | "saml2.artifact.resolve" | "saml2.attribute-query" | "saml2.metadata.mdq" | "saml2.metadata.refresh" | "account.add" | "account.select" | "account.switch" | "account.forget" | "account.ambiguous" | "session.reauthenticate" | "session.presented" | "session.refuse" | "session.refused" | "ssf.event.act" | "ssf.stream.swept" | "xacml.pep.enable" | "xacml.pep.disable" | "xacml.pep.forget" | "xacml.pep.proxy.set" | "xacml.pep.proxy.clear" | "xacml.pep.validate" | "xacml.pep.sync" | "xacml.pep.listener.certificate" | "xacml.pep.cluster.create" | "xacml.pep.cluster.delete" | "xacml.pep.cluster.member.add" | "xacml.pep.cluster.member.set" | "xacml.pep.cluster.member.remove" | "xacml.policy.write" | "xacml.policy.delete" | "report.definition.create" | "report.definition.update" | "report.definition.share" | "report.definition.delete" | "report.job.submit" | "report.job.start" | "report.job.complete" | "report.job.fail" | "report.job.cancel" | "report.notify" | "report.query" | "report.job.retrieve" | "admin.audit-export.add" | "admin.audit-export.update" | "admin.audit-export.remove" | "admin.audit-export.enable" | "admin.audit-export.disable" | "admin.audit-export.test" | "audit.export.test" | "certificate.stored" | "certificate.unstored" | "wstrust.decryption-key.issue" | "wstrust.decryption-key.upload" | "wstrust.decryption-key.remove" | "federation.link.add" | "federation.link.remove" | "roles.grant" | "roles.revoke" | "roles.authorize" | "roles.unauthorize" | "krb5.trust.add" | "krb5.trust.update" | "krb5.trust.enable" | "krb5.trust.disable" | "krb5.trust.rotate-key" | "krb5.trust.remove" | "krb5.trust.pair" | "admin.authn-policy.save-named" | "admin.authn-policy.delete-named" | "admin.service-account-policy.change" | "admin.passkey-policy.change" | "admin.passkey-client.clear" | "admin.attribute-policy.change" | "admin.attribute-policy.define" | "admin.attribute-policy.update" | "admin.attribute-policy.undefine" | "authn.session.registration.refused" | "authn.session.refresh.refused" | "account.disable" | "account.enable" | "account.dormant-delete" | "identity-assurance.evidence-expired" | "identity-assurance.evidence-retention" | "enrollment.hostname.add" | "enrollment.hostname.remove" | "device.risk" | "device.admin-requirement-armed" | "federation.create" | "federation.update" | "federation.delete" | "federation.encryption-key" | "federation.client-certificate" | "federation.refused" | "krb5.krbtgt.created" | "krb5.krbtgt.rotated" | "krb5.krbtgt.invalidated" | "admin.krb5.krbtgt.created" | "admin.krb5.krbtgt.rotated" | "admin.krb5.krbtgt.invalidated" | "ciba.approved" | "ciba.denied" | "oidfed.subordinate-suspended" | "oidfed.subordinate-reinstated" | "oidfed.collection-crawled" | "portal.device.approve" | "portal.device.deny" | "portal.device.prove" | "portal.device.link" | "portal.vc.view" | "risk.dataset.import" | "risk.dataset.activate" | "risk.dataset.delete" | "ssf.signals.replace-stream" | "ssf.signals.read-status" | "xacml.pep.listener.set" | "xacml.pep.listener.remove" | "xacml.pep.listener.renew" | "xacml.pep.listener.environment" | "xacml.pep.settings.set" | "xacml.pep.settings.clear" | "xacml.pep.cluster.listener.set" | "xacml.pep.cluster.listener.remove" | "xacml.pep.cluster.listener.renew" | "xacml.pep.cluster.listener.environment" | "xacml.pep.cluster.settings.set" | "xacml.pep.cluster.settings.clear" | "xacml.pep.cluster.proxy.set" | "xacml.pep.cluster.proxy.clear" | "transaction.created" | "transaction.redeemed" | "transaction.completed" | "transaction.failed" | "transaction.revoked" | "transaction.replay" | "transaction.context" | "transaction.unavailable" | "transaction.missing" | "transaction.unknown" | "transaction.expired" | "transaction.retired",
+`parameters/1/schema`: "authentication" | "authentication.refused" | "portal.activate" | "portal.activate.refused" | "portal.password.changed" | "authn.password.changed" | "portal.password.refused" | "portal.password.csrf" | "portal.signout" | "portal.signout.csrf" | "portal.key.enrolled" | "portal.key.removed" | "portal.key.renamed" | "portal.tls-client.issued" | "portal.tls-client.revoked" | "activation.issued" | "portal.password-reset" | "portal.password-reset.refused" | "authn.mfa.enrolment.required" | "authn.mfa.enrolment.started" | "authn.mfa.enrolment.offered" | "authn.mfa.enrolment.declined" | "authn.second-factor.skipped" | "authn.mfa.enrolment.at-risk" | "authn.mfa.enrolled" | "authn.recovery.refused" | "authn.recovery.limited" | "authn.recovery.completed" | "authn.sign-in.started-over" | "portal.mfa.started" | "portal.mfa.enrolled" | "portal.mfa.refused" | "portal.mfa.removed" | "portal.mfa.csrf" | "portal.hotp.started" | "portal.hotp.enrolled" | "portal.hotp.refused" | "portal.hotp.removed" | "portal.hotp.resynced" | "portal.hotp.resync-refused" | "portal.yubiotp.started" | "portal.yubiotp.enrolled" | "portal.yubiotp.refused" | "portal.yubiotp.removed" | "portal.yubiotp.claimed" | "portal.yubiotp.claim-refused" | "portal.activate.mfa.started" | "portal.activate.mfa.refused" | "portal.activate.key.started" | "portal.activate.key.enrolled" | "portal.activate.key.refused" | "session.start" | "session.end" | "session.renew" | "authn.session.bound" | "authn.session.refreshed" | "authn.session.binding-skipped" | "logout.global" | "logout.selective" | "logout.backchannel" | "mail.queued" | "mail.sent" | "mail.dead" | "mail.refused" | "mail.reset-requested" | "mail.retry" | "mail.template" | "branding.logo" | "mail.verified" | "mail.preferences" | "scheduler.run" | "scheduler.step-down" | "keys.rotate" | "keys.rotate.emergency" | "application.secret-expiring" | "application.secret-expired" | "keys.retire" | "pki.ca.renew" | "tls.server-certificate.renew" | "keys.credential-signer.rotate" | "keys.encryption.rotate" | "cluster.secret-rotated" | "application.secret-rotated" | "persistence.database-password-changed" | "keys.data-key-rotate" | "keys.data-key-reencrypt" | "keys.data-key-destroy" | "keys.kek-rotate" | "keys.pin" | "keys.unpin" | "oidfed.key-minted" | "oidfed.key-rotated" | "oidfed.key-revoked" | "oidfed.subordinate-set" | "oidfed.subordinate-removed" | "oidfed.anchor-set" | "oidfed.anchor-removed" | "oidfed.mark-type-set" | "oidfed.remove-mark-type" | "oidfed.mark-policy-set" | "oidfed.remove-mark-policy" | "oidfed.mark-issued" | "oidfed.mark-revoked" | "oidfed.held-mark-added" | "oidfed.held-mark-removed" | "oidfed.act-refused" | "oidfed.resolved" | "device.create" | "device.browser.remembered" | "device.update" | "device.delete" | "device.evict" | "device.attestation-revoked" | "webauthn.ceremony" | "webauthn.algorithm-mismatch" | "webauthn.client.learned" | "webauthn.attestation-revoked" | "hardware-token.create" | "hardware-token.credential-add" | "hardware-token.holder-change" | "hardware-token.lost" | "hardware-token.entry-removed" | "hardware-token.entry-refused" | "oath-token.import" | "oath-token.assign" | "oath-token.claim" | "oath-token.remove" | "oath-token.retire" | "yubiotp.import" | "yubiotp.assign" | "yubiotp.claim" | "yubiotp.remove" | "yubiotp.retire" | "yubiotp.client-add" | "yubiotp.client-remove" | "ykval.verify" | "piv-escrow.recover" | "openpgp.challenge" | "openpgp.key-registered" | "openpgp.key-refused" | "openpgp.key-removed" | "openpgp.publication" | "openpgp.mail-encryption" | "openpgp.smime-certificate" | "openpgp.smime-kem-challenge" | "openpgp.smime-kem-refused" | "openpgp.classical-kept" | "openpgp.classical-retired" | "piv.reissued" | "piv.superseded" | "device.key-add" | "device.key-remove" | "device.compliance" | "device.enrol.refused" | "user.create" | "user.delete" | "user.update" | "user.rename" | "user.export" | "user.import" | "directory.value-revealed" | "cells.rehome" | "user.query" | "group.create" | "group.delete" | "group.update" | "group.rename" | "entry.create" | "entry.delete" | "entry.update" | "entry.rename" | "directory.search" | "directory.compare" | "directory.bind" | "directory.unbind" | "directory.disconnect" | "application.create" | "application.secret-revealed" | "application.export" | "application.import" | "application.add-owner" | "application.remove-owner" | "application.update" | "consent.grant" | "consent.deny" | "consent.revoke" | "application.delete" | "oidfed.registered" | "oidfed.registration-refused" | "admin.view" | "admin.change" | "admin.config-dump" | "claims.change" | "admin.role.change" | "admin.console.bootstrap" | "admin.mail.set" | "admin.pseudonym.set" | "admin.localized-claims.set" | "admin.mfa.totp.cleared" | "admin.mfa.hotp.cleared" | "admin.mfa.yubiotp.cleared" | "admin.mfa.key.cleared" | "admin.mfa.key.renamed" | "admin.mfa.key.imported" | "admin.password.reset" | "admin.password.reset-link" | "admin.mfa.primary-keys.removed" | "admin.mfa.disabled" | "admin.mfa.required" | "admin.mfa.unrequired" | "admin.delegation.not-delegated" | "admin.delegation.may-act" | "admin.delegation.semantics" | "portal.delegation.may-act" | "portal.delegation.search" | "admin.password-policy.change" | "admin.policies.export" | "admin.policies.import" | "admin.policies.trust-signer" | "admin.authn-policy.change" | "admin.locale-policy.change" | "admin.post-login-policy.change" | "authn.post-login.asked" | "authn.post-login.skipped" | "authn.post-login.done" | "authn.post-login.held" | "admin.post-login-activity.change" | "authn.post-login.activity-run" | "authn.post-login.unsupported" | "webauthn.key.possibly-replaced" | "authn.mail-factor.change" | "authn.mail-factor.sent" | "authn.mail-factor.accepted" | "authn.mail-factor.refused" | "admin.truststore.change" | "admin.pki.trust.change" | "admin.pki.truststore.change" | "krb5.keys.derived" | "krb5.trust.sid-filtered" | "admin.krb5.keys.cleared" | "admin.krb5.service.created" | "admin.krb5.service.rotated" | "admin.krb5.service.deleted" | "admin.krb5.previous.dropped" | "api.read" | "api.change" | "protocol.call" | "oauth.token.revoke" | "protocol.failure" | "service.failure" | "spiffe.svid.issue" | "spiffe.svid.validate" | "spiffe.entry.create" | "spiffe.entry.update" | "spiffe.entry.delete" | "spiffe.agent.create" | "spiffe.agent.attest" | "spiffe.agent.ban" | "spiffe.agent.unban" | "spiffe.agent.delete" | "spiffe.bundle.read" | "spiffe.bundle.change" | "spiffe.call.refuse" | "xacml.decision" | "xacml.enforcement" | "authzen.decision" | "xacml.remote.enforcement" | "authzen.remote.decision" | "xacml.remote.proxy" | "authzen.search" | "fga.decision" | "admin.authzen.attribute.set" | "admin.authzen.attribute.removed" | "admin.authzen.scope.set" | "admin.authzen.pep.granted" | "admin.authzen.callbacks.set" | "authzen.access-request.submitted" | "authzen.access-request.approved" | "authzen.access-request.denied" | "authzen.access-request.expired" | "authzen.access-request.cancelled" | "authzen.access-request.revoked" | "authzen.access-request.approver-refused" | "authzen.access-request.callback" | "authzen.access-request.failed" | "authzen.access-request.denials-full" | "admin.dual-control.held" | "admin.dual-control.approved" | "admin.dual-control.refused" | "admin.dual-control.withdrawn" | "admin.dual-control.expired" | "admin.dual-control.failed" | "admin.dual-control.decision-refused" | "admin.dual-control.proceeded" | "xacml.issuance.refused" | "xacml.access.refused" | "xacml.issuance.alarm" | "xacml.pep.register" | "xacml.pep.certificate" | "xacml.pep.credential" | "xacml.pep.binding" | "xacml.pep.scope" | "xacml.pip.query" | "saml2.request.signature" | "gnap.grant.request" | "gnap.grant.consent" | "gnap.grant.deny" | "gnap.grant.approve" | "gnap.grant.revoke" | "gnap.grant.owner-queued" | "gnap.grant.forward" | "uma.resource.register" | "uma.resource.update" | "uma.resource.delete" | "uma.permission.ticket" | "uma.decision" | "uma.grant" | "uma.pct.revoke" | "uma.approval.request" | "uma.approval.answer" | "uma.claims.gathered" | "uma.share.add" | "uma.share.remove" | "uma.policy.alfa" | "uma.resource-server.enable" | "uma.resource-server.disable" | "uma.owns-resources.set" | "uma.rpt.revoke" | "gnap.grant.finalize" | "gnap.token.issue" | "gnap.token.rotate" | "gnap.token.revoke" | "gnap.rs.introspect" | "gnap.rs.register" | "ssf.stream.create" | "ssf.stream.update" | "ssf.stream.delete" | "ssf.stream.status" | "ssf.subject.change" | "ssf.event.transmit" | "ssf.announcement.broadcast" | "ssf.event.refused" | "ssf.stream.dead" | "ssf.stream.revived" | "ssf.stream.delivery" | "ssf.deadletter.clear" | "ssf.event.receive" | "caep.event.auto" | "caep.event.emit" | "caep.session.reset" | "caep.session.clear" | "risc.event.auto" | "risc.event.emit" | "risc.account.reset" | "risc.account.clear" | "persistence.minted-drop" | "persistence.database-certificate-changed" | "admin.aud-sub.set" | "admin.mfa.backup-codes.cleared" | "admin.password.reset-keytab" | "admin.user.attribute" | "admin.service-account.set" | "admin.service-account.cleared" | "admin.service-account.owner-added" | "admin.service-account.owner-removed" | "admin.service-account.destination-set" | "admin.service-account.rotate" | "admin.app-password.created" | "admin.app-password.revoked" | "admin.ciba.answered" | "admin.device.removed" | "admin.ida.recorded" | "admin.ida.removed" | "admin.siop.enrolled" | "admin.siop.removed" | "admin.siop.preferred" | "admin.passkey.enrolment-started" | "admin.passkey.enrolment-refused" | "admin.passkey.enrolled" | "admin.passkey.upgrade-started" | "admin.passkey.upgrade-refused" | "admin.passkey.upgrade-proved" | "admin.passkey.upgrade-cancelled" | "admin.passkey.upgraded" | "ssf.signals.discover" | "ssf.signals.stream" | "ssf.signals.unblock" | "ssf.signals.read-stream" | "ssf.signals.update-stream" | "ssf.signals.delete-stream" | "ssf.signals.set-status" | "ssf.signals.add-subject" | "ssf.signals.remove-subject" | "ssf.signals.verify" | "application.key-issued" | "enrollment.acme.account.create" | "enrollment.acme.account.deactivate" | "enrollment.acme.account.key-change" | "enrollment.eab.create" | "enrollment.eab.delete" | "enrollment.challenge.create" | "enrollment.challenge.delete" | "enrollment.issue" | "enrollment.issue.refused" | "enrollment.revoke" | "federation.signal-block" | "federation.signal-unblock" | "federation.signout" | "federation.signout-answered" | "federation.unlink" | "federation.connected" | "federation.provider-notification" | "federation.group-ignored" | "group.add-member" | "group.add-owner" | "group.remove-owner" | "group.owner-protected" | "group.set-mail" | "group.set-policy" | "krb5.keytab.person" | "krb5.keytab.superseded" | "logout.backchannel.retry" | "oauth.device-secret.revoke" | "oauth2.ciba.notify" | "oauth2.claim-source-linked" | "oauth2.claim-source-link-refused" | "oauth2.claims-providers.add-provider" | "oauth2.claims-providers.update-provider" | "oauth2.claims-providers.remove-provider" | "oauth2.claims-providers.revoke-link" | "oauth2.command" | "oauth2.command.tenant" | "oauth2.grant-revoked" | "oauth2.authorization-change-revoked" | "oauth2.par.withdraw" | "password.set" | "service-account.rotated" | "service-account.rotation-failed" | "portal.app-password.created" | "portal.app-password.revoked" | "portal.app-password.csrf" | "portal.certificates.csrf" | "portal.device.remove" | "portal.device.remember-browser" | "portal.kerberos.keytab" | "portal.kerberos.refused" | "portal.kerberos.csrf" | "portal.key.started" | "portal.key.refused" | "portal.key.upgrade-started" | "portal.key.upgrade-refused" | "portal.key.upgraded" | "portal.mfa.backup-codes.generated" | "portal.mfa.backup-codes.confirmed" | "portal.mfa.backup-codes.discarded" | "portal.risc.optOutInitiated" | "portal.risc.optOutCancelled" | "portal.risc.optIn" | "portal.signing-key.issued" | "portal.signing-key.removed" | "portal.signing-key.csrf" | "portal.signing-key.revoked" | "ssh-user-ca.issue" | "ssh-user-ca.revoke" | "ssh-user-ca.entry-refused" | "did.person.published" | "did.person.version" | "did.person.authorized" | "did.person.deactivated" | "admin.did.deactivated" | "portal.siop.enrol" | "portal.siop.remove" | "portal.siop.prefer" | "portal.siop.view" | "portal.siop.did" | "siop.key.pinned" | "siop.key.refused" | "portal.vc.offer" | "portal.vc.remove" | "risk.feedback" | "risk.response" | "risk.terms.accept" | "attribute-sources.add" | "attribute-sources.update" | "attribute-sources.remove" | "attribute-sources.refresh" | "scim-client.change" | "scim-client.delivery" | "scim-client.reconcile" | "scim-client.queue" | "scim-client.kept-out" | "secret-destination.push" | "secret-destination.test-push" | "roles.add-owner" | "roles.remove-owner" | "roles.confer" | "roles.unconfer" | "roles.create" | "roles.delete" | "roles.describe" | "roles.set-mode" | "roles.set-selection" | "roles.eligibility" | "roles.selection.offered" | "roles.selection.chosen" | "roles.selection.refused" | "roles.selection.dropped" | "node-health.collect-garbage" | "saml2.authnrequest" | "saml2.artifact.resolve" | "saml2.attribute-query" | "saml2.metadata.mdq" | "saml2.metadata.refresh" | "account.add" | "account.select" | "account.switch" | "account.forget" | "account.ambiguous" | "session.reauthenticate" | "session.presented" | "session.refuse" | "session.refused" | "ssf.event.act" | "ssf.stream.swept" | "xacml.pep.enable" | "xacml.pep.disable" | "xacml.pep.forget" | "xacml.pep.proxy.set" | "xacml.pep.proxy.clear" | "xacml.pep.validate" | "xacml.pep.sync" | "xacml.pep.listener.certificate" | "xacml.pep.cluster.create" | "xacml.pep.cluster.delete" | "xacml.pep.cluster.member.add" | "xacml.pep.cluster.member.set" | "xacml.pep.cluster.member.remove" | "xacml.policy.write" | "xacml.policy.delete" | "report.definition.create" | "report.definition.update" | "report.definition.share" | "report.definition.delete" | "report.job.submit" | "report.job.start" | "report.job.complete" | "report.job.fail" | "report.job.cancel" | "report.notify" | "report.query" | "report.job.retrieve" | "admin.audit-export.add" | "admin.audit-export.update" | "admin.audit-export.remove" | "admin.audit-export.enable" | "admin.audit-export.disable" | "admin.audit-export.test" | "audit.export.test" | "certificate.stored" | "certificate.unstored" | "wstrust.decryption-key.issue" | "wstrust.decryption-key.upload" | "wstrust.decryption-key.remove" | "federation.link.add" | "federation.link.remove" | "roles.grant" | "roles.revoke" | "roles.authorize" | "roles.unauthorize" | "krb5.trust.add" | "krb5.trust.update" | "krb5.trust.enable" | "krb5.trust.disable" | "krb5.trust.rotate-key" | "krb5.trust.remove" | "krb5.trust.pair" | "admin.authn-policy.save-named" | "admin.authn-policy.delete-named" | "admin.service-account-policy.change" | "admin.passkey-policy.change" | "admin.passkey-client.clear" | "admin.attribute-policy.change" | "admin.attribute-policy.define" | "admin.attribute-policy.update" | "admin.attribute-policy.undefine" | "authn.session.registration.refused" | "authn.session.refresh.refused" | "account.disable" | "account.enable" | "account.dormant-delete" | "identity-assurance.evidence-expired" | "identity-assurance.evidence-retention" | "enrollment.hostname.add" | "enrollment.hostname.remove" | "device.risk" | "device.admin-requirement-armed" | "federation.create" | "federation.update" | "federation.delete" | "federation.encryption-key" | "federation.client-certificate" | "federation.refused" | "krb5.krbtgt.created" | "krb5.krbtgt.rotated" | "krb5.krbtgt.invalidated" | "admin.krb5.krbtgt.created" | "admin.krb5.krbtgt.rotated" | "admin.krb5.krbtgt.invalidated" | "ciba.approved" | "ciba.denied" | "oidfed.subordinate-suspended" | "oidfed.subordinate-reinstated" | "oidfed.collection-crawled" | "portal.device.approve" | "portal.device.deny" | "portal.device.prove" | "portal.device.link" | "portal.vc.view" | "risk.dataset.import" | "risk.dataset.activate" | "risk.dataset.delete" | "ssf.signals.replace-stream" | "ssf.signals.read-status" | "xacml.pep.listener.set" | "xacml.pep.listener.remove" | "xacml.pep.listener.renew" | "xacml.pep.listener.environment" | "xacml.pep.settings.set" | "xacml.pep.settings.clear" | "xacml.pep.cluster.listener.set" | "xacml.pep.cluster.listener.remove" | "xacml.pep.cluster.listener.renew" | "xacml.pep.cluster.listener.environment" | "xacml.pep.cluster.settings.set" | "xacml.pep.cluster.settings.clear" | "xacml.pep.cluster.proxy.set" | "xacml.pep.cluster.proxy.clear" | "transaction.created" | "transaction.redeemed" | "transaction.completed" | "transaction.failed" | "transaction.revoked" | "transaction.replay" | "transaction.context" | "transaction.unavailable" | "transaction.missing" | "transaction.unknown" | "transaction.expired" | "transaction.retired",
   `parameters/2/schema`: "success" | "refused" | "error",
   `parameters/3/schema`: string,
   `parameters/4/schema`: string,
@@ -51929,6 +51945,310 @@ op `postAdminTransactionsProbeNavigation`(
   `responses/503/content/application~1json/schema`: `RefusalFailure`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
+@js(#{`description`:"Who a conditional access policy is limited to, or kept from. Every list is present, and an empty list adds no constraint."})
+@component
+model `ConditionalAccessNames` {
+  @js(#{`description`:"Directory names. An assignment matches one of them. An exclusion matches none of them."})
+  `subjects`: string[];
+  @js(#{`description`:"Directory groups, by name."})
+  `groups`: string[]
+}
+
+@js(#{`description`:"Who and what a conditional access policy is limited to. Every list is present."})
+@component
+model `ConditionalAccessAssignments` {
+  @js(#{`description`:"Directory names."})
+  `subjects`: string[];
+  @js(#{`description`:"Directory groups, by name."})
+  `groups`: string[];
+  @js(#{`description`:"Directory roles, by name."})
+  `roles`: string[];
+  @js(#{`description`:"Application ids."})
+  `applications`: string[];
+  @js(#{`description`:"Resource ids."})
+  `resources`: string[]
+}
+
+@js(#{`description`:"A time window, in the zone it names. Minutes are from midnight in that zone. Days are 0 for Sunday through 6 for Saturday, and an empty list is every day."})
+@component
+model `ConditionalAccessWindow` {
+  @js(#{`description`:"An IANA time zone. It is not filled from the server."})
+  `zone`: string;
+  @js(#{`description`:"Days the window applies, 0 for Sunday through 6 for Saturday."})
+  `days`: integer[];
+  @js(#{`description`:"The first minute, from midnight in the zone."})
+  `start`: integer;
+  @js(#{`description`:"The minute the window ends, from midnight in the zone. When this is not after start, the window crosses midnight."})
+  `end`: integer;
+  @js(#{`description`:"deny matches inside the window. allow matches outside it."})
+  `polarity`: "deny" | "allow";
+  @js(#{`description`:"YYYY-MM-DD dates in the zone."})
+  `holidays`: string[];
+  @js(#{`description`:"match treats a holiday as inside. skip treats it as outside."})
+  `onHoliday`: "match" | "skip";
+  @js(#{`description`:"The first YYYY-MM-DD the window is in force, or empty."})
+  `notBefore`: string;
+  @js(#{`description`:"The last YYYY-MM-DD the window is in force, or empty."})
+  `notAfter`: string
+}
+
+@js(#{`description`:"One condition of a conditional access policy. A time condition carries its window and an empty value list. Any other condition carries values and a null window."})
+@component
+model `ConditionalAccessCondition` {
+  @js(#{`description`:"The fact the condition reads, such as risk.score or network.cidr."})
+  `type`: string;
+  @js(#{`description`:"eq, gt, gte, lt, lte or in. Empty for a time window."})
+  `op`: string;
+  @js(#{`description`:"The values the fact is compared with. Numbers are stored as text. A network value is name=cidr."})
+  `values`: string[];
+  @js(#{`description`:"When true, a true comparison is false and a false comparison is true."})
+  `negate`: boolean;
+  @js(#{`description`:"What a missing fact means, before negate is applied."})
+  `onMissing`: "unknown" | "not-applicable" | "match" | "no-match" | "permit";
+  @js(#{`description`:"The time window, or null when the condition is not a window."})
+  `window`: ConditionalAccessWindow | null
+}
+
+@js(#{`description`:"A conditional access action that refuses the issuance. revoke-session also ends the person's sessions."})
+@component
+model `ConditionalAccessStopAction` {
+  @js(#{`description`:"deny or revoke-session."})
+  `type`: "deny" | "revoke-session"
+}
+
+@js(#{`description`:"A conditional access action that asks for another factor on a browser sign-in."})
+@component
+model `ConditionalAccessStepUpAction` {
+  @js(#{`description`:"step-up."})
+  `type`: "step-up";
+  @js(#{`description`:"mfa, phr or acr."})
+  `factor`: "mfa" | "phr" | "acr";
+  @js(#{`description`:"The acr to ask for, or empty when the factor is not acr."})
+  `acr`: string
+}
+
+@js(#{`description`:"A conditional access action that caps how old a session may be."})
+@component
+model `ConditionalAccessSessionAction` {
+  @js(#{`description`:"restrict-session."})
+  `type`: "restrict-session";
+  @js(#{`description`:"The greatest age, in seconds, a later issuance may have."})
+  `maxAgeSeconds`: integer
+}
+
+@js(#{`description`:"A conditional access action that caps a token. One of the two limits may be null. Both are not."})
+@component
+model `ConditionalAccessTokenAction` {
+  @js(#{`description`:"restrict-token."})
+  `type`: "restrict-token";
+  @js(#{`description`:"The greatest lifetime, in seconds, or null when only the scopes are capped."})
+  `maxLifetimeSeconds`: integer | null;
+  @js(#{`description`:"The scopes a token may still carry, or null when only the lifetime is capped."})
+  `scopes`: string[] | null
+}
+
+@js(#{`description`:"One conditional access policy, as this realm stored it."})
+@component
+model `ConditionalAccessPolicy` {
+  @js(#{`description`:"The id. Lower case letters, digits and hyphens, at most 64 characters, starting with a letter or a digit."})
+  `id`: string;
+  @js(#{`description`:"The name an administrator sees."})
+  `name`: string;
+  @js(#{`description`:"A disabled policy is stored and not evaluated."})
+  `enabled`: boolean;
+  @js(#{`description`:"enforce applies the decision. report-only and audit-only record it."})
+  `mode`: "enforce" | "report-only" | "audit-only";
+  @js(#{`description`:"deny refuses when the conditions match. permit never refuses."})
+  `effect`: "deny" | "permit";
+  @js(#{`description`:"Lower numbers are decided first."})
+  `priority`: integer;
+  @js(#{`description`:"The first UTC day the policy is in force, YYYY-MM-DD, or empty."})
+  `notBefore`: string;
+  @js(#{`description`:"The last UTC day the policy is in force, YYYY-MM-DD, or empty."})
+  `notAfter`: string;
+  @js(#{`description`:"The policy's IANA time zone, used only for its own dates. A window names its own zone."})
+  `zone`: string;
+  @js(#{`description`:"The policy matches only these. An empty list adds no constraint."})
+  `assignments`: ConditionalAccessAssignments;
+  @js(#{`description`:"The policy does not match these subjects or groups."})
+  `exclusions`: ConditionalAccessNames;
+  @js(#{`description`:"all requires every condition. any requires one."})
+  `combine`: "all" | "any";
+  @js(#{`description`:"What an indeterminate condition does. deny refuses. continue skips the policy. permit does not refuse."})
+  `onIndeterminate`: "deny" | "continue" | "permit";
+  @js(#{`description`:"The conditions. A policy with none matches everyone its assignments allow."})
+  `conditions`: ConditionalAccessCondition[];
+  @js(#{`description`:"What a match does. An empty list is a hard deny when the effect is deny."})
+  `actions`: (ConditionalAccessStopAction | ConditionalAccessStepUpAction | ConditionalAccessSessionAction | ConditionalAccessTokenAction)[]
+}
+
+@js(#{`description`:"How one condition came out while a decision was explained."})
+@component
+model `ConditionalAccessConditionState` {
+  @js(#{`description`:"The fact the condition read."})
+  `type`: string;
+  @js(#{`description`:"TRUE, FALSE, UNKNOWN or NOT_APPLICABLE."})
+  `state`: string;
+  @js(#{`description`:"The condition in words, with no error code."})
+  `label`: string;
+  @js(#{`description`:"True when the condition came from an assignment or an exclusion rather than the document's own list."})
+  `synthetic`: boolean
+}
+
+@js(#{`description`:"One policy's part in an explained decision."})
+@component
+model `ConditionalAccessDecisionPolicy` {
+  @js(#{`description`:"The policy id."})
+  `id`: string;
+  @js(#{`description`:"The policy name."})
+  `name`: string;
+  @js(#{`description`:"enforce, report-only or audit-only."})
+  `mode`: string;
+  @js(#{`description`:"deny or permit."})
+  `effect`: string;
+  @js(#{`description`:"Whether this policy contributed to the decision."})
+  `matched`: boolean;
+  @js(#{`description`:"What this policy would have done on its own."})
+  `decision`: string;
+  @js(#{`description`:"Whether the whole policy and the folded conditions agreed. Null when a condition was indeterminate."})
+  `pdpAgrees`: boolean | null;
+  @js(#{`description`:"Each condition's state."})
+  `conditions`: ConditionalAccessConditionState[]
+}
+
+@js(#{`description`:"One condition in the explanation, naming the policy it came from."})
+@component
+model `ConditionalAccessExplainedCondition` {
+  @js(#{`description`:"The policy id."})
+  `policy`: string;
+  @js(#{`description`:"The fact the condition read."})
+  `type`: string;
+  @js(#{`description`:"TRUE, FALSE, UNKNOWN or NOT_APPLICABLE."})
+  `state`: string;
+  @js(#{`description`:"The condition in words, with no error code."})
+  `label`: string
+}
+
+@js(#{`description`:"One recorded conditional access decision. It carries no error code."})
+@component
+model `ConditionalAccessHistoryRow` {
+  @js(#{`description`:"When it was recorded, as UTC."})
+  `at`: string;
+  @js(#{`description`:"The person the decision was about."})
+  `subject`: string;
+  @js(#{`description`:"deny, or the action when it was not a deny."})
+  `decision`: string;
+  @js(#{`description`:"The action that was taken."})
+  `action`: string;
+  @js(#{`description`:"The policies that matched."})
+  `policies`: string[]
+}
+
+@js(#{`description`:"This realm's conditional access documents, and whether the switch is on."})
+@component
+model `ConditionalAccessView` {
+  @js(#{`description`:"True. A refusal is a different model."})
+  `ok`: boolean;
+  @js(#{`description`:"Whether conditionalAccess.enabled is on in this realm."})
+  `enabled`: boolean;
+  @js(#{`description`:"The realm the documents belong to."})
+  `realm`: string;
+  @js(#{`description`:"The stored documents."})
+  `policies`: ConditionalAccessPolicy[];
+  @js(#{`description`:"The acts this resource accepts: save, remove, import, export, simulate and history."})
+  `actions`: string[]
+}
+
+@js(#{`description`:"The document that was stored."})
+@component
+model `ConditionalAccessSaved` {
+  @js(#{`description`:"True."})
+  `ok`: boolean;
+  @js(#{`description`:"Whether conditionalAccess.enabled is on in this realm."})
+  `enabled`: boolean;
+  @js(#{`description`:"The realm the document was stored in."})
+  `realm`: string;
+  @js(#{`description`:"The stored document."})
+  `policy`: ConditionalAccessPolicy
+}
+
+@js(#{`description`:"The id that was removed."})
+@component
+model `ConditionalAccessRemoved` {
+  @js(#{`description`:"True."})
+  `ok`: boolean;
+  @js(#{`description`:"Whether conditionalAccess.enabled is on in this realm."})
+  `enabled`: boolean;
+  @js(#{`description`:"The realm the document was removed from."})
+  `realm`: string;
+  @js(#{`description`:"The id that was removed."})
+  `id`: string
+}
+
+@js(#{`description`:"The documents stored after an import."})
+@component
+model `ConditionalAccessImported` {
+  @js(#{`description`:"True."})
+  `ok`: boolean;
+  @js(#{`description`:"Whether conditionalAccess.enabled is on in this realm."})
+  `enabled`: boolean;
+  @js(#{`description`:"The realm the documents were stored in."})
+  `realm`: string;
+  @js(#{`description`:"The documents now stored."})
+  `policies`: ConditionalAccessPolicy[]
+}
+
+@js(#{`description`:"Version 1 of this realm's conditional access documents."})
+@component
+model `ConditionalAccessExported` {
+  @js(#{`description`:"True."})
+  `ok`: boolean;
+  @js(#{`description`:"Whether conditionalAccess.enabled is on in this realm."})
+  `enabled`: boolean;
+  @js(#{`description`:"The realm the documents belong to."})
+  `realm`: string;
+  @js(#{`description`:"The export version. This service writes 1."})
+  `version`: integer;
+  @js(#{`description`:"The stored documents."})
+  `policies`: ConditionalAccessPolicy[]
+}
+
+@js(#{`description`:"A hypothetical conditional access decision. It changed nothing."})
+@component
+model `ConditionalAccessSimulated` {
+  @js(#{`description`:"True."})
+  `ok`: boolean;
+  @js(#{`description`:"Whether conditionalAccess.enabled is on in this realm. The simulation runs either way."})
+  `enabled`: boolean;
+  @js(#{`description`:"The realm the policies were read from."})
+  `realm`: string;
+  @js(#{`description`:"deny, permit, report or not-applicable."})
+  `decision`: string;
+  @js(#{`description`:"The ids of the policies that matched."})
+  `matched`: string[];
+  @js(#{`description`:"Each condition that was considered."})
+  `conditions`: ConditionalAccessExplainedCondition[];
+  @js(#{`description`:"Every enabled policy that was in force, matched or not."})
+  `policies`: ConditionalAccessDecisionPolicy[];
+  @js(#{`description`:"The decision in words, with no error code."})
+  `explanation`: string;
+  @js(#{`description`:"True. A simulation is never an enforcement."})
+  `hypothetical`: boolean
+}
+
+@js(#{`description`:"Recent conditional access decisions, newest first."})
+@component
+model `ConditionalAccessHistory` {
+  @js(#{`description`:"True."})
+  `ok`: boolean;
+  @js(#{`description`:"Whether conditionalAccess.enabled is on in this realm."})
+  `enabled`: boolean;
+  @js(#{`description`:"The realm the rows belong to."})
+  `realm`: string;
+  @js(#{`description`:"The rows. None of them carries an error code."})
+  `history`: ConditionalAccessHistoryRow[]
+}
+
 @endpoint("/admin-api/conditional-access",
   "get",
   #{
@@ -51946,7 +52266,7 @@ op `postAdminTransactionsProbeNavigation`(
     `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
   })
 op `getConditionalAccess`(
-  `responses/200/content/application~1json/schema`: `ActionResult`,
+  `responses/200/content/application~1json/schema`: `ConditionalAccessView`,
   `responses/400/content/application~1json/schema`: `RefusalFailure`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
@@ -51968,7 +52288,7 @@ op `getConditionalAccess`(
     `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
   })
 op `saveConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true}) `requestBody/content/application~1json/schema`: {},
-  `responses/200/content/application~1json/schema`: `ActionResult`,
+  `responses/200/content/application~1json/schema`: `ConditionalAccessSaved`,
   `responses/400/content/application~1json/schema`: `RefusalFailure`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
@@ -51990,7 +52310,7 @@ op `saveConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true})
     `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
   })
 op `removeConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true}) `requestBody/content/application~1json/schema`: {},
-  `responses/200/content/application~1json/schema`: `ActionResult`,
+  `responses/200/content/application~1json/schema`: `ConditionalAccessRemoved`,
   `responses/400/content/application~1json/schema`: `RefusalFailure`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
@@ -52012,7 +52332,7 @@ op `removeConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true
     `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
   })
 op `importConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true}) `requestBody/content/application~1json/schema`: {},
-  `responses/200/content/application~1json/schema`: `ActionResult`,
+  `responses/200/content/application~1json/schema`: `ConditionalAccessImported`,
   `responses/400/content/application~1json/schema`: `RefusalFailure`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
@@ -52034,7 +52354,7 @@ op `importConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true
     `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
   })
 op `exportConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true}) `requestBody/content/application~1json/schema`: {},
-  `responses/200/content/application~1json/schema`: `ActionResult`,
+  `responses/200/content/application~1json/schema`: `ConditionalAccessExported`,
   `responses/400/content/application~1json/schema`: `RefusalFailure`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
@@ -52056,7 +52376,7 @@ op `exportConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true
     `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
   })
 op `simulateConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true}) `requestBody/content/application~1json/schema`: {},
-  `responses/200/content/application~1json/schema`: `ActionResult`,
+  `responses/200/content/application~1json/schema`: `ConditionalAccessSimulated`,
   `responses/400/content/application~1json/schema`: `RefusalFailure`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
@@ -52078,7 +52398,7 @@ op `simulateConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:tr
     `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
   })
 op `historyConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true}) `requestBody/content/application~1json/schema`: {},
-  `responses/200/content/application~1json/schema`: `ActionResult`,
+  `responses/200/content/application~1json/schema`: `ConditionalAccessHistory`,
   `responses/400/content/application~1json/schema`: `RefusalFailure`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 }

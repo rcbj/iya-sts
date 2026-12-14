@@ -1377,6 +1377,7 @@ var config = {
     bulkMaxPayloadSize: 1048576, // Bulk payload limit
     authDiscovery: false,        // Authenticate discovery too
     inventOnCreate: true,        // Fill a provisioned person in (development mode)
+    protectAdministrators: true, // Refuse SCIM writes of administrators
     authRealm: "SCIM",           // Authentication realm
     scopeRead: "scim:read",      // OAuth scope to read
     scopeWrite: "scim:write",    // OAuth scope to write
@@ -1413,6 +1414,11 @@ var config = {
     allowHttp: false,           // Allow http:// to a service provider (development only)
     skipTlsVerification: false, // Skip TLS verification to a service provider (development only)
     caFile: ""                  // CA certificates file
+  },
+
+  // --- XACML -----------------------------------------------------------
+  conditionalAccess: {
+    enabled: false  // Conditional access
   },
 
   // --- AuthZEN ---------------------------------------------------------

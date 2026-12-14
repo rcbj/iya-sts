@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`, in **61** subsystems.
 
 ## Where a code appears
 
@@ -109,6 +109,7 @@ is an ordinary outcome.
 * [Audit export (`STS-AUDIT`)](#sts-audit)
 * [Data retention (`STS-RETAIN`)](#sts-retain)
 * [Transaction replay protection (`STS-TXN`)](#sts-txn)
+* [Conditional access (`STS-CA`)](#sts-ca)
 
 ## STS-HTTP
 
@@ -3959,6 +3960,7 @@ Raised from: scim/scim_client.ts, scim/scim_client_rules.ts, mgmt-api/scim_clien
 | `STS-SCIMC-0034` | In a service deployed as cells, another cell did not answer scim-client-summary or scim-client-act (#553): the console draws that cell as unreachable, never leaves it off, and an act sent to it was not done there (an act sent to every cell reports that cell's result as unreachable). | HTTP 400 (/admin-api) when the act named that cell; none otherwise |
 | `STS-SCIMC-0035` | A create answered 409 uniqueness (RFC 7644 section 3.3) and the resource found by userName or displayName carries the externalId of another entry — a deleted person's User that deprovisioning left there, or another client's — so it was not adopted (a person made again under a deleted person's name inherits nothing, #1612); dead-lettered for an operator. | none |
 | `STS-SCIMC-0036` | An outbound SCIM client's base URI or token endpoint was not dialled under the outbound policy: its host is not in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). | none — nothing is sent |
+| `STS-SCIMC-0037` | An outbound SCIM client kept a resource out of its service provider because it is an administrator of the realm: a person who holds a console role (Admin Read, Admin Write, Security Administrator) or is the realm's bootstrap administrator, or a group that confers one of this service's own roles (the console's three, remote-peps, xacml-users, authzen-peps, the SSF and report groups, as configured). It is not a dead letter: it is never sent, and one pushed before is deprovisioned as the client's deprovision setting says. Recorded once per change of the decision, and listed on the client's page. | none — nothing is sent; audit row scim-client.kept-out |
 
 ## STS-SCIM
 
@@ -4053,6 +4055,7 @@ Raised from: scim/.
 | `STS-SCIM-0088` | The identity gate threw on a verified client certificate, so it was not taken as a SCIM credential (#1360). | the caller's 401: another scheme, or none |
 | `STS-SCIM-0089` | An HTTP Basic credential was refused without being checked: too many recent failures (#1448). | HTTP 401 |
 | `STS-SCIM-0090` | A SCIM create that was refused after its entry was written could not delete that entry again (ASVS 5.0.0 2.3.3). | — |
+| `STS-SCIM-0091` | A SCIM write of an administrator was refused, whoever asked: a create, PUT, PATCH or delete of a group that confers one of this service's own roles in the realm (the console's three, the groups of REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS and PIV_KEY_RECOVERY, and the groups the SSF and report roles list; by cn or DN, or a displayName naming one), or a PUT, PATCH or delete of the User of a person who holds a console role in the realm or is its bootstrap administrator, while scim.protectAdministrators is on (the default). Inside a Bulk the operation is refused alone. | HTTP 403 (SCIM Error) |
 
 ## STS-SPIFFE
 
@@ -7328,6 +7331,31 @@ Raised from: common/transactions.ts, persistence/transactions_portable.js, accou
 | `STS-TXN-0026` | A redeemed transaction's connection closed before its response finished, so its outcome is not known: the row was settled UNKNOWN rather than left pending. The identifier stays redeemed; the status handle answers UNKNOWN (#2482). | Audit row |
 | `STS-TXN-0027` | A marked operation ran without a transaction identifier because its realm's transactions.enforce is warn. Nothing was refused; the audit row names the operation so the caller sending no Iya-Transaction-ID can be found before the realm is set to on (#2491). | Audit row |
 | `STS-TXN-0028` | A POST under /admin-api/transactions named an action other than status, revoke, probe or probe-navigation. | HTTP 400 { ok: false, errors } |
+
+## STS-CA
+
+**Conditional access.** Realm-scoped conditional access over the XACML PDP: a policy document, a decision at issuance, a step-up, a restriction, and a reevaluation after a signal (#1396).
+
+Raised from: conditional-access/, common/issuance_gate.js.
+
+| Code | What failed | Client sees |
+|---|---|---|
+| `STS-CA-0001` | A conditional access policy document was refused. Nothing was stored. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0002` | Conditional access threw while deciding. Development leaves the role answer and records the fault. Product refuses the issuance. The client sees the catalog sentence. | Audit row and log line. The client sees the catalog sentence, never the code. |
+| `STS-CA-0003` | An enforcing conditional access policy denied the issuance, or revoked the session. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0004` | Conditional access requires a step-up the sign-in can still ask for. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0005` | Conditional access requires a step-up this issuance cannot perform, so the issuance is refused. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0006` | A report-only conditional access policy would have denied. The issuance is allowed and the decision is recorded. | Audit row on an allow. |
+| `STS-CA-0007` | A conditional access condition was indeterminate because a signal it needs was missing, and the policy fails closed. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0008` | A conditional access simulation was refused. Nothing was decided, recorded or changed. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0009` | A conditional access import was refused. The realm's policies were not cleared. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0010` | An ongoing conditional access reevaluation ended the subject's sessions. | Audit row. No client is waiting on this decision. |
+| `STS-CA-0011` | A conditional access condition was indeterminate for a reason other than a missing attribute, and the policy fails closed. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0012` | A conditional access policy id is not in this realm. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0013` | POST /admin-api/conditional-access named an action other than save, remove, import, export, simulate or history. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0014` | The conditional access signal store could not be read, and a policy that asks about a signal fails closed. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0015` | The session is older than the cap conditional access stored for it, so the issuance is refused. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0016` | An audit-only conditional access policy would have denied. The issuance is allowed and the decision is recorded. | Audit row on an allow. |
 
 ## Adding a code
 

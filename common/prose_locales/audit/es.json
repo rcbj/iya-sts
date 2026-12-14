@@ -1155,6 +1155,26 @@
     "en": "40d52233dda92cda",
     "text": "Se rechazó una llamada a la SPIRE Server API por quién la hacía"
   },
+  "audit.actions.conditional-access.decide.label": {
+    "en": "4465bff55448089f",
+    "text": "Conditional access decided an issuance"
+  },
+  "audit.actions.conditional-access.save.label": {
+    "en": "e2906d3158b62e10",
+    "text": "An administrator saved a conditional access policy"
+  },
+  "audit.actions.conditional-access.remove.label": {
+    "en": "167bf4af47210675",
+    "text": "An administrator removed a conditional access policy"
+  },
+  "audit.actions.conditional-access.import.label": {
+    "en": "d3bd691b392654cf",
+    "text": "An administrator imported conditional access policies"
+  },
+  "audit.actions.conditional-access.simulate.label": {
+    "en": "4dd162d1f3ffe671",
+    "text": "An administrator simulated a conditional access decision"
+  },
   "audit.actions.xacml.decision.label": {
     "en": "8930a657b99988a7",
     "text": "El PDP llegó a una decisión"
@@ -2062,6 +2082,10 @@
   "audit.actions.scim-client.queue.label": {
     "en": "91401140d4bddd06",
     "text": "Se reintentó o purgó un mensaje no entregable de un cliente SCIM saliente"
+  },
+  "audit.actions.scim-client.kept-out.label": {
+    "en": "83411133640b37bb",
+    "text": "Un cliente SCIM saliente dejó fuera a un administrador o un grupo de rol, o dejó de excluirlo"
   },
   "audit.actions.secret-destination.push.label": {
     "en": "184a296748506865",

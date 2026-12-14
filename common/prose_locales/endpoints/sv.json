@@ -1479,6 +1479,14 @@
     "en": "d7fa23e10dac9b1d",
     "text": "Ändra inloggningens utseende"
   },
+  "endpoints.route./admin-api/conditional-access.name": {
+    "en": "d26e194aa9e2d5fd",
+    "text": "Conditional access policies"
+  },
+  "endpoints.route./admin-api/conditional-access/:action.name": {
+    "en": "97164a96345762e0",
+    "text": "Change conditional access"
+  },
   "endpoints.route./admin-api/audit/integrity.name": {
     "en": "79de5da36fba17bd",
     "text": "Kontrollera granskningsloggens integritet"
