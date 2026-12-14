@@ -4570,4 +4570,459 @@ op `postAuthnTransactionsProbeNavigation`(`parameters/0/schema`: string,
   `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+// SELF-REGISTRATION (#1395). Anonymous. A refusal is English and carries
+// no error code. The request stays open: the realm's creatable person
+// attributes are not a fixed list. Only the POSTs redeem a transaction.
+
+@js(#{
+  `additionalProperties`: true,
+  `description`: "Ceremony fields plus the person attributes this realm accepts. Administrative names are refused and are not stored."
+})
+model RegistrationBody {
+  `username`?: string;
+  `password`?: string;
+  `user`?: string;
+  `sn`?: string;
+  `cn`?: string;
+  `givenName`?: string;
+  `mail`?: string;
+  `email`?: string;
+  `termsVersion`?: string;
+  `privacyVersion`?: string;
+  `marketing`?: unknown;
+  `attributes`?: unknown;
+  `provider`?: string;
+  `id`?: string;
+  `binding`?: string;
+  `token`?: string;
+  `subject`?: string;
+  `emailVerified`?: boolean;
+  `email_verified`?: boolean;
+}
+
+model RegistrationNotice {
+  `required`: boolean;
+  `version`?: string;
+  `url`?: string;
+}
+
+model RegistrationProvider {
+  `id`?: string;
+  `name`?: string;
+  `protocol`?: string;
+}
+
+model RegistrationDiscovery {
+  `enabled`: boolean;
+  `nativeRegistration`: boolean;
+  `socialRegistration`: boolean;
+  `identityLinking`: boolean;
+  `emailVerificationRequired`: boolean;
+  `additionalSteps`: boolean;
+  `terms`: RegistrationNotice;
+  `privacy`: RegistrationNotice;
+  `marketingOffered`: boolean;
+  `requiredAttributes`: string[];
+  `allowedEmailDomains`: string[];
+  `providers`: RegistrationProvider[];
+}
+
+model RegistrationCreated {
+  `ok`: boolean;
+  `status`: string;
+  `verification`: "mailed" | "satisfied" | "not-required";
+}
+
+model RegistrationStatusBody {
+  `ok`: boolean;
+  `status`: string;
+  // The arrival session's CSRF token, so the hosted page can POST.
+  // Absent on a client that does not need it. Never an error code.
+  `csrf`?: string;
+}
+
+model RegistrationRedirect {
+  `ok`: boolean;
+  `location`: string;
+  `binding`: string;
+}
+
+@endpoint("/authn-api/register/discovery",
+  "get",
+  #{
+    `operationId`: "getAuthnRegisterDiscovery",
+    `tags`: #["Sign-in"],
+    `summary`: "What self-registration offers",
+    `description`: "The closed discovery document (#1395). Public. Each boolean is the master switch and that child. It names no client, secret, role, group or rate limit. It does not mint a session.",
+    `responses`: #{
+      `200`: #{
+        `description`: "The document.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `400`: #{
+        `description`: "A refusal, in English. No error code is in it.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `default`: #{
+        `description`: "A refusal or a failure.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      }
+    },
+    `security`: #[]
+  })
+op getAuthnRegisterDiscovery(
+  `responses/200/content/application~1json/schema`: RegistrationDiscovery,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@endpoint("/authn-api/register/status",
+  "get",
+  #{
+    `operationId`: "getAuthnRegisterStatus",
+    `tags`: #["Sign-in"],
+    `summary`: "The registration status of this ceremony",
+    `description`: "The status of the person this arrival session just created (#1395). No username query. An empty status is a ceremony that has not created anyone. It does not mint a session.",
+    `responses`: #{
+      `200`: #{
+        `description`: "The status, or empty.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `400`: #{
+        `description`: "A refusal, in English. No error code is in it.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `default`: #{
+        `description`: "A refusal or a failure.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      }
+    },
+    `security`: #[]
+  })
+op getAuthnRegisterStatus(
+  `responses/200/content/application~1json/schema`: RegistrationStatusBody,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/authn-api/register/native",
+  "post",
+  #{
+    `operationId`: "postAuthnRegisterNative",
+    `tags`: #["Sign-in"],
+    `summary`: "Register with a password",
+    `description`: "Creates one person when native registration is on (#1395). Anonymous, bound to the arrival session. Does not start a session. A collision, a required bot with no verifier, and a risk refusal share one sentence.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token`.",
+    `parameters`: #[
+      #{
+        `name`: "X-CSRF-Token",
+        `in`: "header",
+        `required`: false,
+        `description`: "The csrf bound to the browser's sts_session cookie.",
+        `schema`: null
+      }
+    ],
+    `responses`: #{
+      `201`: #{
+        `description`: "The person was created.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `400`: #{
+        `description`: "The body, the terms or the password was refused.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `401`: #{
+        `description`: "No caller the registry can bind.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `403`: #{
+        `description`: "Registration is not available, or the browser is not bound.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `409`: #{
+        `description`: "Registration could not be completed.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `415`: #{
+        `description`: "Not a JSON body.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `429`: #{
+        `description`: "Too many registration attempts.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `503`: #{
+        `description`: "The registry could not be asked.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `default`: #{
+        `description`: "A refusal or a failure.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      }
+    },
+    `security`: #[],
+    `requestBody`: #{
+      `required`: true,
+      `content`: #{`application/json`: #{`schema`: null}}
+    }
+  })
+op postAuthnRegisterNative(
+  `requestBody/content/application~1json/schema`: RegistrationBody,
+  `responses/201/content/application~1json/schema`: RegistrationCreated,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/authn-api/register/social/start",
+  "post",
+  #{
+    `operationId`: "postAuthnRegisterSocialStart",
+    `tags`: #["Sign-in"],
+    `summary`: "Start registration at a provider",
+    `description`: "Returns the provider's authorization URL when social registration is on (#1395). Anonymous. Does not create a person and does not start a session.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token`.",
+    `parameters`: #[
+      #{
+        `name`: "X-CSRF-Token",
+        `in`: "header",
+        `required`: false,
+        `description`: "The csrf bound to the browser's sts_session cookie.",
+        `schema`: null
+      }
+    ],
+    `responses`: #{
+      `200`: #{
+        `description`: "The authorization URL and its binding.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `400`: #{
+        `description`: "The body was refused.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `401`: #{
+        `description`: "No caller the registry can bind.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `403`: #{
+        `description`: "Registration is not available, or the browser is not bound.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `409`: #{
+        `description`: "Registration could not be completed.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `415`: #{
+        `description`: "Not a JSON body.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `429`: #{
+        `description`: "Too many registration attempts.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `503`: #{
+        `description`: "The registry could not be asked.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `default`: #{
+        `description`: "A refusal or a failure.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      }
+    },
+    `security`: #[],
+    `requestBody`: #{
+      `required`: true,
+      `content`: #{`application/json`: #{`schema`: null}}
+    }
+  })
+op postAuthnRegisterSocialStart(
+  `requestBody/content/application~1json/schema`: RegistrationBody,
+  `responses/200/content/application~1json/schema`: RegistrationRedirect,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/authn-api/register/social/finish",
+  "post",
+  #{
+    `operationId`: "postAuthnRegisterSocialFinish",
+    `tags`: #["Sign-in"],
+    `summary`: "Finish registration from a provider",
+    `description`: "The JSON finish for a registration connect (#1395). The browser callback may be the existing ACS. Anonymous. Does not start a session.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token`.",
+    `parameters`: #[
+      #{
+        `name`: "X-CSRF-Token",
+        `in`: "header",
+        `required`: false,
+        `description`: "The csrf bound to the browser's sts_session cookie.",
+        `schema`: null
+      }
+    ],
+    `responses`: #{
+      `201`: #{
+        `description`: "The person was created.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `400`: #{
+        `description`: "The body was refused.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `401`: #{
+        `description`: "No caller the registry can bind.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `403`: #{
+        `description`: "Registration is not available, or the browser is not bound.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `409`: #{
+        `description`: "Registration could not be completed.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `415`: #{
+        `description`: "Not a JSON body.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `429`: #{
+        `description`: "Too many registration attempts.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `503`: #{
+        `description`: "The registry could not be asked.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `default`: #{
+        `description`: "A refusal or a failure.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      }
+    },
+    `security`: #[],
+    `requestBody`: #{
+      `required`: true,
+      `content`: #{`application/json`: #{`schema`: null}}
+    }
+  })
+op postAuthnRegisterSocialFinish(
+  `requestBody/content/application~1json/schema`: RegistrationBody,
+  `responses/201/content/application~1json/schema`: RegistrationCreated,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/authn/register/verify",
+  "post",
+  #{
+    `operationId`: "postAuthnRegisterVerify",
+    `tags`: #["Sign-in"],
+    `summary`: "Follow a registration verification link",
+    `description`: "Spends the same mail token the portal uses (#1395). Anonymous. Does not start a session. Allowed whenever the master switch is on.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token`.",
+    `parameters`: #[
+      #{
+        `name`: "X-CSRF-Token",
+        `in`: "header",
+        `required`: false,
+        `description`: "The csrf bound to the browser's sts_session cookie.",
+        `schema`: null
+      }
+    ],
+    `responses`: #{
+      `200`: #{
+        `description`: "The address was verified.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `400`: #{
+        `description`: "The link or the body was refused.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `401`: #{
+        `description`: "No caller the registry can bind.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `403`: #{
+        `description`: "Registration is not available, or the browser is not bound.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `409`: #{
+        `description`: "Registration could not be completed.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `415`: #{
+        `description`: "Not a JSON body.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `429`: #{
+        `description`: "Too many registration attempts.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `503`: #{
+        `description`: "The registry could not be asked.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `default`: #{
+        `description`: "A refusal or a failure.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      }
+    },
+    `security`: #[],
+    `requestBody`: #{
+      `required`: true,
+      `content`: #{`application/json`: #{`schema`: null}}
+    }
+  })
+op postAuthnRegisterVerify(
+  `requestBody/content/application~1json/schema`: RegistrationBody,
+  `responses/200/content/application~1json/schema`: RegistrationStatusBody,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
 }

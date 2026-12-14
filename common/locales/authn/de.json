@@ -248,5 +248,20 @@
   "roles.required": "Sie müssen mindestens eine als erforderlich markierte Rolle wählen.",
   "roles.requiredTag": "erforderlich",
   "roles.exclusive": "(kann nicht mit Rollen derselben Art kombiniert werden)",
-  "roles.continue": "Weiter"
+  "roles.continue": "Weiter",
+  "login.register": "Register",
+  "register.title": "Register",
+  "register.heading": "Register",
+  "register.needsScript": "This page needs its script.",
+  "register.sn": "Surname",
+  "register.givenName": "Given name",
+  "register.cn": "Full name",
+  "register.mail": "Email",
+  "register.terms": "Terms version",
+  "register.privacy": "Privacy version",
+  "register.marketing": "Send me product mail",
+  "register.submit": "Create account",
+  "register.with": "Register with",
+  "register.status": "Registration status",
+  "register.unavailable": "Registration is not available."
 }

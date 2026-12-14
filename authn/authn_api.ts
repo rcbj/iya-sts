@@ -2313,5 +2313,6 @@ export = {
   instanceOrigin: (): string => slot.origin(),
   operations: AuthnApi.operations,
   document: AuthnApi.document,
-  CSRF_HEADER: CSRF_HEADER
+  CSRF_HEADER: CSRF_HEADER,
+  bound: slot.forward('bound')
 };

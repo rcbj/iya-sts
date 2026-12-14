@@ -192,7 +192,7 @@ class WebAuthnLogin {
         'class="sub">' + t.html('authn.login.noScreen') + '</p><div ' +
         'class="row"><button type="submit" id="kc-cancel" name="action" ' +
         'value="cancel" class="secondary">' + t.html('authn.login.cancel') +
-        '</button></div></form>';
+        '</button></div></form>' + WebAuthnLogin.registerLink(v, t);
     }
     const autofill = v.passkey && !(ctx && ctx.autofill === false);
     const email = v.email || {};
@@ -210,7 +210,7 @@ class WebAuthnLogin {
         'name="action" value="passkey">' + t.html('authn.login.passkey') +
         '</button><button type="submit" id="kc-cancel" name="action" ' +
         'value="cancel" class="secondary">' + t.html('authn.login.cancel') +
-        '</button></div></form>';
+        '</button></div></form>' + WebAuthnLogin.registerLink(v, t);
     }
     // THE PASSKEY WITH NO USERNAME LEADS (ASVS 5.0.0 6.3.8, 2026-11-30): it
     // names nobody, so it is the passkey sign-in that tells nobody anything
@@ -271,7 +271,24 @@ class WebAuthnLogin {
               t.html('authn.login.emailLink') + '</button>' : '') +
           '</div>'
         : '') +
-      '</form>';
+      '</form>' + WebAuthnLogin.registerLink(v, t);
+  }
+
+  /**
+   * A link to registration, only when discovery said a door is on.
+   * Absent, this is '' and the sign-in page is unchanged.
+   *
+   * @param v - the view
+   * @param t - the translator
+   * @returns the link, or ''
+   */
+  static registerLink(v: Json, t: Json): string {
+    const reg = v && v.registration;
+    if (!reg || (!reg.native && !reg.social)) {
+      return '';
+    }
+    return '<p class="meta"><a href="/authn/register" ' +
+      'id="authn-register">' + t.html('authn.login.register') + '</a></p>';
   }
 
   /**
@@ -545,6 +562,123 @@ class WebAuthnLogin {
   static title(view: Json, ctx: Json): string {
     void view;
     return ctx.t.text('authn.login.title');
+  }
+
+  /**
+   * The registration page's title.
+   *
+   * @param view - the view
+   * @param ctx - the context
+   * @returns the title
+   */
+  static registerTitle(view: Json, ctx: Json): string {
+    void view;
+    const t = ctx && ctx.t;
+    return t ? t.text('authn.register.title') : 'Register';
+  }
+
+  /**
+   * The registration page. Native fields when that door is on, one form
+   * per provider, and a noscript line. No account is created by a
+   * document POST: the script sends the JSON.
+   *
+   * @param view - discovery plus ceremonyStatus
+   * @param ctx - the context
+   * @returns the body
+   */
+  static registerPage(view: Json, ctx: Json): string {
+    const v = view || {};
+    const t = (ctx && ctx.t) || {
+      html: function (): string { return ''; },
+      text: function (): string { return ''; }
+    };
+    const esc = WebAuthnLogin.esc;
+    const status = v.ceremonyStatus
+      ? '<p id="reg-status">' + t.html('authn.register.status') + ' ' +
+        esc(v.ceremonyStatus) + '</p>'
+      : '';
+    const nativeOn = v.nativeRegistration === true;
+    const socialOn = v.socialRegistration === true;
+    const names = nativeOn || socialOn
+      ? WebAuthnLogin.registerNames(t) : '';
+    const native = nativeOn ? WebAuthnLogin.registerForm(v, t) : '';
+    const providers = socialOn
+      ? WebAuthnLogin.registerProviders(v, t) : '';
+    const off = names ? '' : '<p class="sub">' +
+      t.html('authn.register.unavailable') + '</p>';
+    return '<h1>' + t.html('authn.register.heading') + '</h1>' + status +
+      off + names + native + providers + '<noscript><p>' +
+      t.html('authn.register.needsScript') + '</p></noscript>';
+  }
+
+  /**
+   * The native registration form. The script intercepts the submit.
+   *
+   * @param v - the view
+   * @param t - the translator
+   * @returns the form
+   */
+  static registerForm(v: Json, t: Json): string {
+    const terms = v.terms && v.terms.required === true
+      ? '<label for="reg-terms">' + t.html('authn.register.terms') +
+        '</label><input type="text" id="reg-terms" name="termsVersion">'
+      : '';
+    const privacy = v.privacy && v.privacy.required === true
+      ? '<label for="reg-privacy">' + t.html('authn.register.privacy') +
+        '</label><input type="text" id="reg-privacy" ' +
+        'name="privacyVersion">'
+      : '';
+    const marketing = v.marketingOffered === true
+      ? '<label class="chk"><input type="checkbox" id="reg-marketing" ' +
+        'name="marketing" value="1"> ' +
+        t.html('authn.register.marketing') + '</label>'
+      : '';
+    return '<form method="post" action="/authn/register" id="reg-native">' +
+      '<label for="reg-password">' + t.html('authn.login.password') +
+      '</label><input type="password" id="reg-password" name="password" ' +
+      'autocomplete="new-password">' + terms + privacy + marketing +
+      '<div class="row"><button type="submit" id="reg-submit">' +
+      t.html('authn.register.submit') + '</button></div></form>';
+  }
+
+  /**
+   * The name fields, shared by the native form.
+   *
+   * @param t - the translator
+   * @returns the inputs
+   */
+  static registerNames(t: Json): string {
+    return '<label for="reg-username">' + t.html('authn.login.username') +
+      '</label><input type="text" id="reg-username" name="username" ' +
+      'autocomplete="username">' +
+      '<label for="reg-sn">' + t.html('authn.register.sn') +
+      '</label><input type="text" id="reg-sn" name="sn">' +
+      '<label for="reg-given">' + t.html('authn.register.givenName') +
+      '</label><input type="text" id="reg-given" name="givenName">' +
+      '<label for="reg-cn">' + t.html('authn.register.cn') +
+      '</label><input type="text" id="reg-cn" name="cn">' +
+      '<label for="reg-mail">' + t.html('authn.register.mail') +
+      '</label><input type="email" id="reg-mail" name="mail">';
+  }
+
+  /**
+   * One form per provider. The script reads the name fields above.
+   *
+   * @param v - the view
+   * @param t - the translator
+   * @returns the forms
+   */
+  static registerProviders(v: Json, t: Json): string {
+    const esc = WebAuthnLogin.esc;
+    const rows = Array.isArray(v.providers) ? v.providers : [];
+    return rows.map(function (row: Json): string {
+      const id = String((row && row.id) || '');
+      const name = String((row && row.name) || id);
+      return '<form method="post" action="/authn/register">' +
+        '<button type="submit" name="provider" value="' + esc(id) +
+        '">' + t.html('authn.register.with') + ' ' + esc(name) +
+        '</button></form>';
+    }).join('');
   }
 }
 

@@ -457,6 +457,15 @@ class ProtocolStack {
     require('../authn/authn_api');
     this.build('authn/authn_api', require('../authn/authn_api'), 'AuthnApi');
     this.register(app, require('../authn/authn_api'), 'authn/authn_api');
+    // SELF-REGISTRATION (#1395). Anonymous routes under `/authn/register`
+    // and `/authn-api/register`, after `authn_api` so its CSRF binding and
+    // the response check on `/authn-api` are already installed. The
+    // directory, federation and risk are required lazily. Nothing at load.
+    require('../authn/registration');
+    this.build('authn/registration', require('../authn/registration'),
+               'Registration');
+    this.register(app, require('../authn/registration'),
+                  'authn/registration');
     // THE EMAILED CODE AND LINK (#64): its six routes under `/authn/*`, the
     // paths `authn` declares and draws the buttons for. Right after `authn`,
     // whose pending steps it reads through that module's exports, and — like
@@ -1543,6 +1552,13 @@ class ProtocolStack {
     // load, before the minted rows are restored.
     this.build('common/credential_expiry', require('./credential_expiry'),
                'CredentialExpiry');
+    // 18j-vi-d-2. SELF-REGISTRATION JOBS (#1395): a library that registers
+    // its two cluster jobs and its stsMailVerified watcher when built, and
+    // no route. Beside credential expiry, with the scheduler in hand, and
+    // before ldap/ldap_server (21), whose writes the watcher is told of.
+    // The directory and the console's delete are required at run time.
+    this.build('common/registration_jobs', require('./registration_jobs'),
+               'RegistrationJobs');
     // 18j-vi-e. RETENTION (ASVS 5.0.0 14.2.7): identity-verification
     // evidence expires, and dormant and disabled accounts are flagged. Two
     // libraries that register their scheduler jobs and their entry-observer

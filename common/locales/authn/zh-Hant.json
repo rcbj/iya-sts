@@ -248,5 +248,20 @@
   "roles.required": "您至少需要選擇一個標示為必選的角色。",
   "roles.requiredTag": "必選",
   "roles.exclusive": "（不能與同類角色一起選擇）",
-  "roles.continue": "繼續"
+  "roles.continue": "繼續",
+  "login.register": "Register",
+  "register.title": "Register",
+  "register.heading": "Register",
+  "register.needsScript": "This page needs its script.",
+  "register.sn": "Surname",
+  "register.givenName": "Given name",
+  "register.cn": "Full name",
+  "register.mail": "Email",
+  "register.terms": "Terms version",
+  "register.privacy": "Privacy version",
+  "register.marketing": "Send me product mail",
+  "register.submit": "Create account",
+  "register.with": "Register with",
+  "register.status": "Registration status",
+  "register.unavailable": "Registration is not available."
 }
