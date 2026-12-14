@@ -489,6 +489,12 @@ model StsChanges {
   key: string;
   @column(#{sql: "timestamptz", clauses: "NOT NULL DEFAULT now()", required: true})
   at: utcDateTime;
+  // THE WRITING TRANSACTION'S NUMBER (#1590 P5, schema version 35): an
+  // origin-local counter, the same on every row one transaction recorded,
+  // NULL on a row written outside one. A COMMIT whose answer was lost is
+  // resolved by reading it back (`persistence_postgres.js`).
+  @column(#{sql: "bigint", added: true})
+  txn?: int64;
 }
 
 // -------------------------------------------------------------------------
@@ -1393,5 +1399,5 @@ model StsSchema {
   applied_at: utcDateTime;
 }
 
-@schema(#{version: 34})
+@schema(#{version: 35})
 model PostgresSchema {}

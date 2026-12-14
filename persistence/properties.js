@@ -155,7 +155,12 @@ class PersistenceProperties {
   // persistence/persistence_postgres.js and others
   static CHANGE_ROWS_PER_STATEMENT = 5000;
   // persistence/persistence_postgres.js and others
-  static SCHEMA_VERSION = 34;
+  static SCHEMA_VERSION = 35;
+  // persistence/persistence_postgres.js: a COMMIT whose answer was lost is
+  // asked about this many times (#1590 P5), this far apart
+  static COMMIT_RESOLVE_TRIES = 5;
+  // persistence/persistence_postgres.js
+  static COMMIT_RESOLVE_PAUSE_MS = 200;
   // persistence/persistence_postgres.js
   static SEALED_FLUSH_RETRIES = 5;
   // persistence/persistence_postgres.js

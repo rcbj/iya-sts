@@ -284,8 +284,10 @@ EXPLAIN, D `risk/risk_store`'s RiskStore over the driver with `engine:
 from `schema_mariadb.js` (the application role may not, and is refused
 STS-STORE-0029 naming `mariadb/schema.sql`; MariaDB 11.8 refuses such a role
 even `CREATE … IF NOT EXISTS` on an object that exists, so existence is
-asked first), there is no transaction (MariaDB commits DDL on its own) and
-nothing older to bring forward, the change log's density is
+asked first), there is no transaction (MariaDB commits DDL on its own), the
+one older shape brought forward is a column the model marks `added` (the
+first, #1590 P5's `sts_changes.txn`, refused to that role in the same way),
+the change log's density is
 `auto_increment_increment = 1` with `innodb_autoinc_lock_mode` 0 or 1
 (STS-STORE-0091), and the version row is recorded. `metrics()` sends
 `metrics_mariadb.js`'s probes under `max_statement_time`, the same groups
@@ -2057,11 +2059,61 @@ during its save or after it, ends at the value before both: the store kept
 ours over theirs, last writer wins, and nothing then says theirs had been
 there. A write that must not lose another node's is guarded. And a COMMIT
 whose reply is lost though the database kept it, with the unit rolled back
-in that window: the store can hold the rolled-back value while memory holds
-the old one, and the retry finds nothing to send.
+in that window, where reading it back does not decide it either (P5, in
+doubt): the store can hold the rolled-back value while memory holds the old
+one, and the retry finds nothing to send.
 
 `tests/unit_held_directory.js` and `unit_held_rows.js` cover all of it, each
 part with a race.
+
+### A COMMIT WHOSE ANSWER WAS LOST IS RESOLVED BY READING (#1590 P5)
+
+**A COMMIT can fail after the server has done it**: the connection drops,
+or the server shuts down, between the commit and its answer. Until P5 the
+driver took every failed COMMIT as rolled back. The operation then
+answered "failed" about writes that might be in the store, and #351's
+retry wrote them again. That is harmless for an upsert, but wrong for an
+operation that told its caller it had failed.
+
+* **Every transaction has a number**, written as `sts_changes.txn` (schema
+  version 35, nullable, on both engines) on each change row it records. It
+  is origin-local: a counter from the process's start time in microseconds,
+  so it does not repeat under one origin across restarts. No engine
+  transaction id is needed, which is why MariaDB takes the same column.
+* **Only a failure with no rollback SQLSTATE is asked about**
+  (`commitOutcomeUnknown()`). That covers no SQLSTATE at all (the socket
+  failed), class 08, 57P01–57P03, 57014 and MariaDB's `fatal`. A serialization
+  failure or a deferred constraint at COMMIT is the server saying it rolled
+  back, and goes on as before.
+* **`commitOutcome()` reads it back** on another connection. It asks for
+  the transaction's change row and for whether the server process that ran
+  it (`pg_stat_activity`, `information_schema.PROCESSLIST`) is still there:
+  * Found means it committed (STS-STORE-0204). It is settled exactly as a
+    commit: counted, announced, and the save resolves. The broken
+    connection is discarded.
+  * Not found with the process gone means it rolled back. The original
+    error goes on.
+  * Not found with the process still there is asked again, five times
+    200 ms apart, because a COMMIT the server is still finishing must not
+    be read as rolled back.
+  * Unreadable, still undecided, or a transaction that recorded no change
+    row is **in doubt** (STS-STORE-0203). The error is marked `inDoubt`
+    and the flush keeps its rows and writes them again (#351), which is
+    rcbj's Q2 answer for this case.
+* **Not yet covered**: the minted flush's single statement outside a
+  transaction writes its change rows with `txn` NULL (choice (b) brings
+  it inside), and the applier does not group by `txn` yet (P6 part 2).
+* **MariaDB gained its first added column.** `schema_mariadb.SCHEMA_COLUMNS`
+  comes from the model's `added`, as PostgreSQL's does, and
+  `open_mariadb.addColumns()` adds it, so a store built from the 1.2.0
+  develop schema needs neither script. Both `upgrade-1.1.0.sql` files add
+  it and record version 35.
+* `driver.commitOutcomes()` counts the questions and their three answers.
+  `tests/commit_outcome.js` covers the number on every row, committed,
+  rolled back, a live process then in doubt, an unreadable store, a
+  rollback SQLSTATE not asked, twenty lost answers at once (each resolved
+  by its own number) and the schema. Against the old driver, seven of its
+  twelve checks fail.
 
 ### THE REALMS, THE SETTINGS AND THE DIRECTORY OF A FLUSH ARE ONE TRANSACTION (#1590 P4a, part 2)
 

@@ -2626,6 +2626,16 @@ const CODES = [
       'was written again step by step, which drops only the rows that can ' +
       'never commit (#1590).',
     spec: 'none — logged, never sent' },
+  { code: 'STS-STORE-0203',
+    summary: 'A COMMIT\'s answer was lost (the connection failed or the ' +
+      'server went down while it ran), and whether it committed could not ' +
+      'be told by reading its change row back. The transaction is in ' +
+      'doubt: its writes stay in memory and are written again (#1590).',
+    spec: 'none — logged, never sent' },
+  { code: 'STS-STORE-0204',
+    summary: 'A COMMIT\'s answer was lost, and reading its change row back ' +
+      'showed that it committed: it was settled as committed (#1590).',
+    spec: 'none — logged, never sent' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +

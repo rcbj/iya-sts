@@ -6,7 +6,7 @@
 -- ---------------------------------------------------------------------------
 -- RELEASE 1.1.x TO RELEASE 1.2.0, ON A LIVE STORE.
 --
--- Release 1.1.x is schema version 32; 1.2.0 is 34. This file does these
+-- Release 1.1.x is schema version 32; 1.2.0 is 35. This file does these
 -- things, each idempotent:
 --
 --   * ONE DATA STEP, which keeps a 1.1.x deployment's OAuth clients
@@ -38,7 +38,9 @@
 --   * THE ASKED-NAMES INDEX (#1328, #2662; schema version 34):
 --     `sts_ldap_entries_asked_names` rebuilt with `stslocalizedclaims`
 --     among the asked names, where its definition lacks it, and the
---     version row 34 — THE ASKED-NAMES INDEX, at the end.
+--     version row 34 — THE ASKED-NAMES INDEX, at the end;
+--   * THE WRITING TRANSACTION'S NUMBER (#1590 P5, schema version 35):
+--     the nullable `sts_changes.txn`, and the version row 35, last.
 --
 -- THIS FILE IS HAND-WRITTEN. regenerate-model-docs.sh does not emit it.
 -- tests/postgres_schema.js holds it to the step below.
@@ -668,4 +670,14 @@ CREATE INDEX IF NOT EXISTS sts_ldap_entries_asked_names ON sts_ldap_entries USIN
 
 INSERT INTO sts_schema (version) VALUES (34) ON CONFLICT (version) DO NOTHING;
 
-\echo 'upgrade-1.1.0: done. sts_audit and sts_transactions are in place and the application role may only add to the audit log and read it; sts_ldap_entries_asked_names asks for stslocalizedclaims (schema version 34). schema.sql was not run. The 1.2.0 image can start.'
+-- ---------------------------------------------------------------------------
+-- THE WRITING TRANSACTION'S NUMBER (#1590 P5, schema version 35). Nullable,
+-- so a 1.1.x row reads as "no transaction recorded"; adding it rewrites
+-- nothing. The driver adds it itself when its role may, and the application
+-- role may not, which is why it is here.
+-- ---------------------------------------------------------------------------
+ALTER TABLE sts_changes ADD COLUMN IF NOT EXISTS txn bigint;
+
+INSERT INTO sts_schema (version) VALUES (35) ON CONFLICT (version) DO NOTHING;
+
+\echo 'upgrade-1.1.0: done. sts_audit and sts_transactions are in place and the application role may only add to the audit log and read it; sts_ldap_entries_asked_names asks for stslocalizedclaims (schema version 34); sts_changes records its writing transaction (schema version 35). schema.sql was not run. The 1.2.0 image can start.'

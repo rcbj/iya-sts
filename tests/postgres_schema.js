@@ -450,13 +450,14 @@ function checkTheVersionAgrees(t, sql) {
 // (#882) adds the ninth, `sts_sessions_started`.
 function checkTheSessionIndex(t, sql) {
   log.debug("Entering checkTheSessionIndex().");
-  t.equal(driver.SCHEMA_VERSION, 34,
-          'the driver\'s schema version is 34 (#350, #754, the uid ' +
+  t.equal(driver.SCHEMA_VERSION, 35,
+          'the driver\'s schema version is 35 (#350, #754, the uid ' +
           'trigram index, #820\'s on-demand index and its sort_at, #956, ' +
           '#1024\'s asked-names rebuild, #1028\'s date B-trees, #1045\'s ' +
           'report pieces, #677\'s lock rows, #1290\'s key pair names, ' +
           '#882\'s newest-first session index, #1616\'s append-only ' +
-          'audit log, #1328\'s localized claims)');
+          'audit log, #1328\'s localized claims, #1590\'s ' +
+          'sts_changes.txn)');
   // #820: the on-demand stores' index, in the driver and in the script,
   // and (version 25) the partial index `minted.newest` walks.
   ['sts_minted_index', 'sts_minted_index_key',
@@ -615,7 +616,7 @@ function checkTheReleaseUpgrade(t, sql) {
   });
   t.equal(version.length, 1,
           'schema.sql writes one sts_schema version row');
-  // RELEASE 1.1.0'S VERSION, 32: schema.sql has moved on (34 since #1328,
+  // RELEASE 1.1.0'S VERSION, 32: schema.sql has moved on (35 since #1590,
   // recorded by upgrade-1.1.0.sql since #2662), and upgrade-1.0.0.sql takes
   // a store to 1.1.0 and no further.
   t.check(version.length === 1 && body.some(function (statement) {
@@ -701,12 +702,17 @@ function checkTheScopeUpgrade(t) {
           'index (#2662), and nothing else');
   // The one DROP is the asked-names index's, rebuilt (#2662).
   const drops = code.match(/\bDROP\s+\w+(\s+IF EXISTS)?\s+\w+/ig) || [];
-  t.check(!/\bALTER\s/i.test(code) &&
+  // The one ALTER adds `sts_changes.txn` (#1590 P5, version 35).
+  const alters = code.match(/\bALTER\s[^;]*;/ig) || [];
+  t.check(alters.join(' ') ===
+            'ALTER TABLE sts_changes ADD COLUMN IF NOT EXISTS txn bigint;' &&
           drops.join(',') ===
             'DROP INDEX IF EXISTS sts_ldap_entries_asked_names' &&
-          /INSERT INTO sts_schema \(version\) VALUES \(33\)/.test(code),
-          'and alters nothing, drops only the asked-names index it ' +
-          'rebuilds, and records schema version 33', drops.join(','));
+          /INSERT INTO sts_schema \(version\) VALUES \(33\)/.test(code) &&
+          /INSERT INTO sts_schema \(version\) VALUES \(35\)/.test(code),
+          'and alters only to add sts_changes.txn, drops only the ' +
+          'asked-names index it rebuilds, and records schema versions 33 ' +
+          'and 35', alters.join(' ') + ' | ' + drops.join(','));
   t.check(/WHERE version >= 32/.test(code),
           'upgrade-1.1.0.sql refuses a store older than release 1.1.0');
   t.check(/INSERT INTO sts_appconfig \(key, value\)\s+SELECT 'oauth2\.undeclaredClientScopes', '\{"raw": "legacy"\}'::jsonb\s+WHERE EXISTS \(SELECT 1 FROM sts_ldap_entries\s+WHERE parent_key LIKE 'ou=applications,%'\)\s+ON CONFLICT \(key\) DO NOTHING/
