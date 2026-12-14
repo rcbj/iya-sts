@@ -648,7 +648,9 @@ group that leaves the scope is deleted there.
 * **Discovery first.** Before it writes anything the client reads
   `/ServiceProviderConfig` (PATCH, filtering and its `maxResults`, ETags) and
   `/ResourceTypes` (the User and Group endpoints, and their **required** schema
-  extensions). What it learns is kept for ten minutes. **Test connection**
+  extensions). Where the User type lists the custom-attribute extension, it
+  also reads that schema from `/Schemas` (see the next point). What it learns
+  is kept for ten minutes. **Test connection**
   (`test-connection`) and a reconciliation read it again. A service provider
   that cannot be reached holds the delivery as a failure. One that answers but
   not with SCIM is assumed to support `/Users` and `/Groups` and nothing
@@ -658,7 +660,8 @@ group that leaves the scope is deleted there.
 * **`application/scim+json`** both ways.
 * **A User** is this service's own SCIM mapping of the entry — the same
   resource `/scim/v2` would answer — without `id`, `meta`, `groups` or a
-  password, with no extension but the enterprise one, and with **`externalId`
+  password, with the enterprise extension and, where the service provider
+  takes them, the realm's custom attributes (below), and with **`externalId`
   set to the entry's `entryUUID`**. A `manager` is sent as the service
   provider's id for that person, or not at all. When `/ResourceTypes` marks the
   enterprise extension required, it is sent, empty if need be. Any other
@@ -666,6 +669,27 @@ group that leaves the scope is deleted there.
   not sent and the delivery is a dead letter naming it (`STS-SCIMC-0029`). A
   User without `userName`, or a Group without `displayName`, is not sent
   (`STS-SCIMC-0030`).
+* **The realm's custom attributes** go in the extension
+  `urn:ietf:params:scim:schemas:extension:iya-sts:2.0:CustomAttributes`
+  ([The realm's custom attributes](#the-realms-custom-attributes)), and only
+  to a service provider whose `/ResourceTypes` lists that extension for User,
+  required or not (RFC 7643 section 6). The client reads the extension's
+  schema from `/Schemas/{id}`, or from the `/Schemas` list where that is not
+  answered (RFC 7643 section 7), and sends only the members it defines, under
+  the provider's spelling of each name. A member that is read-only or complex
+  there is not sent. Each value goes in the type the provider declares: an
+  `integer` as a JSON number, a `boolean` as `true` or `false`, a date as
+  `YYYY-MM-DD` to a `string` member and as midnight UTC to a `dateTime` one.
+  A value that would have to change to fit is left out. An attribute the
+  provider does not define, or defines as single-valued where this realm's
+  is multi-valued, is not sent; the client's page names those under **What
+  the service provider supports** (`customAttributes.notDefined` in
+  `/admin-api`). A service provider whose User type does not list the
+  extension gets exactly the resource it got before. **When the provider is
+  another iya-sts realm, that TARGET realm must define the same custom
+  attributes** (Directory → Policies → Attribute policy): a realm that
+  defines none does not list the extension, and one that does not define an
+  attribute does not take its value.
 * **Create** is a `POST`. The returned `id` (and ETag) are kept as the
   resource's link. A **`409` with `scimType` `uniqueness` adopts** the resource
   already there: the client looks for it by `externalId`, then by `userName` or
@@ -675,7 +699,9 @@ group that leaves the scope is deleted there.
 * **Replace** is a `PUT` of everything this client owns to the linked id. An
   attribute the client sent before and the entry no longer has is sent as
   `null`, or `[]` for a multi-valued one, so the service provider clears it
-  (RFC 7644 section 3.5.1). A `404` there creates the resource again.
+  (RFC 7644 section 3.5.1). That includes the custom attributes, while the
+  service provider still defines them. A `404` there creates the resource
+  again.
 * **Groups** are changed by `PATCH` where the service provider supports it:
   `replace` of `displayName`, `add` of the new members, and one `remove` per
   departed member by `members[value eq "<id>"]`. Otherwise they are replaced by
@@ -925,7 +951,9 @@ cell. Only the console and `/admin-api` do.
 * **Bulk** (RFC 7644 section 3.7). Every change is its own request.
 * **Choose a scheme from `authenticationSchemes`.** It authenticates as
   configured.
-* **Send a password**, or this service's own User extension.
+* **Send a password**, or this service's own User extension
+  (`urn:ietf:params:scim:schemas:extension:iya-sts:2.0:User`). The
+  custom-attribute extension is sent, as described above.
 * **Push a group nested in a group** as a member.
 * **Delete what it pushed when a client is removed.**
 * **Sweep a service provider for users no cell knows**, in a service deployed
@@ -960,12 +988,12 @@ a log line. The most common:
 | `STS-SCIMC-0008` | another error status; `429` and `5xx` are retried and pause the client |
 | `STS-SCIMC-0009`, `0010` | the credential, token or certificate was refused; the token request failed |
 | `STS-SCIMC-0017` | a client definition was refused |
-| `STS-SCIMC-0019` | discovery could not be read |
+| `STS-SCIMC-0019` | discovery could not be read, or the custom-attribute extension is listed and `/Schemas` does not define it |
 | `STS-SCIMC-0020` | a `409 uniqueness` with nothing to adopt |
 | `STS-SCIMC-0021` | stale too often (`412` / `invalidVers`) |
 | `STS-SCIMC-0026` | more than one resource there with this entry's `externalId` |
 | `STS-SCIMC-0028` | `tooMany`, even narrowed |
-| `STS-SCIMC-0029` | a required schema extension the client cannot send |
+| `STS-SCIMC-0029` | a required schema extension the client cannot send (the custom-attribute extension, when required, is sent empty if need be once its schema has been read) |
 | `STS-SCIMC-0030` | a required attribute missing |
 | `STS-SCIMC-0031` | in a service deployed as cells, the issuance policy kept a person's data out of the provider's jurisdiction; the person is out of scope |
 | `STS-SCIMC-0032` | in a service deployed as cells, another cell could not be asked for its share of a group; the group is not deleted or replaced, and the delivery is retried |

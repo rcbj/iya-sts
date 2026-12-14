@@ -222,6 +222,36 @@ class ScimClientsPage {
 
   // A client's page in a service deployed as cells (#553): a row per cell
   // with its acts, and each other cell's queues where they are released.
+  // The discovery table's row for the realm's custom attributes (#2732):
+  // those sent, and those not sent with why, so an operator sees why an
+  // attribute does not arrive. Nothing where the view carries no such
+  // member (an older node's answer).
+  static customRow(t: Json, custom: Json): string {
+    if (!custom) {
+      return '';
+    }
+    const sent: string[] = custom.sent || [];
+    const notDefined: string[] = custom.notDefined || [];
+    let cell = '';
+    if (!custom.offered) {
+      cell = t.html('consoleScimClients.detail.customNotOffered');
+    } else {
+      cell = (sent.length
+        ? sent.map(function (name) {
+          return '<code>' + esc(name) + '</code>';
+        }).join(', ')
+        : t.html('consoleScimClients.detail.customNone')) +
+        (custom.why ? ' — ' + esc(custom.why) : '') +
+        (notDefined.length
+          ? '<br><span class="sub">' +
+            t.html('consoleScimClients.detail.customNotDefined',
+                   { names: notDefined.join(', ') }) + '</span>'
+          : '');
+    }
+    return '<tr><th>' + t.html('consoleScimClients.detail.customAttributes') +
+      '</th><td>' + cell + '</td></tr>';
+  }
+
   static cellsSection(t: Json, c: Json, ctx: Json): string {
     const list: Json[] = c.byCell || [];
     if (!list.length) {
@@ -453,6 +483,7 @@ class ScimClientsPage {
            esc((d.endpoints || {}).User) + '</code></td></tr>' +
            '<tr><th>/Groups</th><td><code>' +
            esc((d.endpoints || {}).Group) + '</code></td></tr>' +
+           this.customRow(t, d.customAttributes) +
            '<tr><th>' + t.html('consoleScimClients.detail.read') +
            '</th><td>' + esc(d.at) + (d.ok ? '' : ' — ' + esc(d.why)) +
            '</td></tr></table>'

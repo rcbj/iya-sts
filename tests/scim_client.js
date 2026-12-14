@@ -69,6 +69,14 @@
 //      has committed, and a sweep catches up with the store before it
 //      attempts anything — the two halves that stop a node sending a
 //      person read from a replica that lacks the change.
+//   U. THE REALM'S CUSTOM ATTRIBUTES (#2732): a provider whose User type
+//      does not list the CustomAttributes extension gets no trace of it; one
+//      that does gets exactly the members its /Schemas defines, each in the
+//      type it declares (an integer as a number, a date as a dateTime), one
+//      it does not define — or single-valued where the realm's is
+//      multi-valued — left out and named on the client's view; a replace
+//      clears the members the entry lost; /Schemas is read from the list
+//      where /Schemas/{id} is not answered.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -159,7 +167,12 @@ function freshProvider() {
     // Lists answer no totalResults.
     omitTotal: false,
     // /ResourceTypes' required schemaExtensions, by type.
-    requiredExtensions: {}
+    requiredExtensions: {},
+    // The custom-attribute extension's members as /Schemas defines them
+    // (#2732), listed (not required) on the User type; null: not offered.
+    customMembers: null,
+    // `GET /Schemas/{id}` answered 404, so only the list carries it.
+    schemaByIdMissing: false
   };
 }
 
@@ -309,8 +322,28 @@ function handleScim(req, res, raw) {
                  schemaExtensions: (sp.requiredExtensions[name] || [])
                    .map(function (schema) {
                      return { schema: schema, required: true };
-                   }) };
+                   }).concat(name === 'User' && sp.customMembers &&
+                             (sp.requiredExtensions.User || [])
+                               .indexOf(CUSTOM) < 0
+                     ? [{ schema: CUSTOM, required: false }] : []) };
       }) });
+  }
+  if (parts[0] === 'Schemas') {
+    const doc = { id: CUSTOM, name: 'CustomAttributes',
+                  attributes: (sp.customMembers || []).map(function (m) {
+                    return Object.assign({ multiValued: false,
+                                           mutability: 'readWrite' }, m);
+                  }) };
+    const wanted = parts[1] ? decodeURIComponent(parts[1]) : '';
+    if (wanted) {
+      return wanted === CUSTOM && sp.customMembers && !sp.schemaByIdMissing
+        ? send(res, HttpStatus.OK, doc)
+        : scimError(res, HttpStatus.NOT_FOUND, undefined, 'no such schema');
+    }
+    const list = sp.customMembers ? [doc] : [];
+    return send(res, HttpStatus.OK, { schemas: [
+      'urn:ietf:params:scim:api:messages:2.0:ListResponse'],
+      totalResults: list.length, Resources: list });
   }
   const type = parts[0] === 'Users' ? 'User' : parts[0] === 'Groups'
     ? 'Group' : '';
@@ -999,6 +1032,8 @@ async function certificate(t, material, ca) {
 // ---------------------------------------------------------------------------
 const ENTERPRISE =
   'urn:ietf:params:scim:schemas:extension:enterprise:2.0:User';
+const CUSTOM =
+  'urn:ietf:params:scim:schemas:extension:iya-sts:2.0:CustomAttributes';
 
 // A Basic client of the realm, enabled, with what `extra` adds.
 async function addBasic(id, base, ca, extra) {
@@ -1287,6 +1322,129 @@ async function resourceRules(t, base, ca) {
           JSON.stringify(dead));
   await act({ action: 'remove-client', id: id });
   log.debug('Leaving resourceRules().');
+}
+
+async function customAttributes(t, base, ca) {
+  log.debug('Entering customAttributes().');
+  const attributePolicy = require('../common/attribute_policy');
+  sp = freshProvider();
+  const defined = [
+    attributePolicy.define({ name: 'costCenter', label: 'Cost center',
+                             syntax: 'integer' }),
+    attributePolicy.define({ name: 'badgeIds', label: 'Badges',
+                             syntax: 'string', multiValued: true }),
+    attributePolicy.define({ name: 'hiredOn', label: 'Hired on',
+                             syntax: 'date' }),
+    attributePolicy.define({ name: 'deskCode', label: 'Desk',
+                             syntax: 'string' }),
+    attributePolicy.define({ name: 'roomCodes', label: 'Rooms',
+                             syntax: 'string', multiValued: true })];
+  if (!defined.every(function (one) {
+    return one && one.ok;
+  })) {
+    throw new Error('precondition: five custom attributes defined: ' +
+                    JSON.stringify(defined));
+  }
+  const id = 'custom-' + RUN;
+  await addBasic(id, base, ca, { scopeMode: 'filter',
+                                 scopeFilter: '(sn=Custom)' });
+  const name = 'cora' + RUN;
+  ldap.createUser(name, { attributes: { givenName: 'Cora', sn: 'Custom',
+    mail: name + '@example.test', costCenter: '4711',
+    badgeIds: ['B1', 'B2'], hiredOn: '20240115', deskCode: 'D9',
+    roomCodes: ['R1', 'R2'] } });
+  await drain();
+  const post = requestsTo('POST', '/Users').filter(function (r) {
+    return r.body && r.body.userName === name;
+  })[0];
+  t.check(!!post && post.body.schemas.indexOf(CUSTOM) < 0 &&
+          Object.keys(post.body).every(function (key) {
+            return key.indexOf(CUSTOM) < 0;
+          }) && requestsTo('GET', '/Schemas').length === 0,
+          'U1. a provider whose User type does not list the extension gets ' +
+          'none of it, and /Schemas is not read',
+          JSON.stringify(post && post.body));
+  sp.customMembers = [
+    { name: 'costCenter', type: 'integer' },
+    { name: 'BADGEIDS', type: 'string', multiValued: true },
+    { name: 'hiredOn', type: 'dateTime' },
+    { name: 'roomCodes', type: 'string' },
+    { name: 'serial', type: 'string', mutability: 'readOnly' }];
+  await act({ action: 'test-connection', id: id });
+  const mark = sp.requests.length;
+  rewrite(name, { title: 'Accountant' });
+  await drain();
+  let put = sp.requests.slice(mark).filter(function (r) {
+    return r.method === 'PUT' && /\/Users\//.test(r.path);
+  }).pop();
+  const ext = put && put.body[CUSTOM];
+  t.check(!!ext && put.body.schemas.indexOf(CUSTOM) > 0 &&
+          ext.costCenter === 4711 &&
+          JSON.stringify(ext.BADGEIDS) === '["B1","B2"]' &&
+          ext.hiredOn === '2024-01-15T00:00:00Z' &&
+          !('deskCode' in ext) && !('roomCodes' in ext) &&
+          !('serial' in ext) &&
+          requestsTo('GET', '/Schemas/' + encodeURIComponent(CUSTOM))
+            .length === 1,
+          'U2. a provider that lists it gets the members its /Schemas ' +
+          'defines, in its names and declared types, and nothing else',
+          JSON.stringify(put && put.body));
+  const custom = scimClients.view({ client: id }).client.discovery
+    .customAttributes;
+  t.check(custom && custom.offered === true &&
+          custom.sent.slice().sort().join() ===
+            'badgeIds,costCenter,hiredOn' &&
+          custom.notDefined.slice().sort().join() === 'deskCode,roomCodes' &&
+          !custom.why,
+          'U3. the client\'s view names what is sent and what is not ' +
+          '(not defined there, or single-valued there)',
+          JSON.stringify(custom));
+  const before = sp.requests.length;
+  rewrite(name, {}, ['costCenter', 'badgeIds']);
+  await drain();
+  put = sp.requests.slice(before).filter(function (r) {
+    return r.method === 'PUT' && /\/Users\//.test(r.path);
+  }).pop();
+  t.check(!!put && put.body[CUSTOM] && put.body[CUSTOM].costCenter === null &&
+          Array.isArray(put.body[CUSTOM].BADGEIDS) &&
+          !put.body[CUSTOM].BADGEIDS.length &&
+          put.body[CUSTOM].hiredOn === '2024-01-15T00:00:00Z' &&
+          deadOf(id).length === 0,
+          'U4. a replace clears the custom attributes the entry lost: ' +
+          'null, and [] for a multi-valued one',
+          JSON.stringify(put && put.body));
+  sp.schemaByIdMissing = true;
+  sp.customMembers = [{ name: 'costCenter', type: 'string' }];
+  await act({ action: 'test-connection', id: id });
+  const later = sp.requests.length;
+  rewrite(name, { costCenter: '12' });
+  await drain();
+  put = sp.requests.slice(later).filter(function (r) {
+    return r.method === 'PUT' && /\/Users\//.test(r.path);
+  }).pop();
+  t.check(!!put && put.body[CUSTOM] &&
+          put.body[CUSTOM].costCenter === '12' &&
+          !('hiredOn' in put.body[CUSTOM]) &&
+          requestsTo('GET', '/Schemas').some(function (r) {
+            return /\/Schemas$/.test(r.path);
+          }),
+          'U5. /Schemas is read from the list where /Schemas/{id} is not ' +
+          'answered, and a member the provider no longer defines is ' +
+          'neither sent nor cleared', JSON.stringify(put && put.body));
+  sp.customMembers = null;
+  await act({ action: 'test-connection', id: id });
+  const last = sp.requests.length;
+  rewrite(name, { title: 'Auditor' });
+  await drain();
+  put = sp.requests.slice(last).filter(function (r) {
+    return r.method === 'PUT' && /\/Users\//.test(r.path);
+  }).pop();
+  t.check(!!put && put.body.title === 'Auditor' &&
+          put.body.schemas.indexOf(CUSTOM) < 0 && !(CUSTOM in put.body),
+          'U6. a provider that stops listing the extension gets none of it ' +
+          'again, clears included', JSON.stringify(put && put.body));
+  await act({ action: 'remove-client', id: id });
+  log.debug('Leaving customAttributes().');
 }
 
 async function paging(t, base, ca) {
@@ -1585,6 +1743,7 @@ async function run(t) {
       await groupModes(t, base, material.ca);
       await adoption(t, base, material.ca);
       await resourceRules(t, base, material.ca);
+      await customAttributes(t, base, material.ca);
       await paging(t, base, material.ca);
       await scheduled(t, base, material.ca);
       await deleteStale(t, base, material.ca);

@@ -7979,6 +7979,17 @@ namespace IyaSts.Api.Management {
       `maxResults`:#{`type`:"number"},
       `bulk`:#{`type`:"boolean"},
       `authenticationSchemes`:#{`type`:"array",`items`:#{`type`:"string"}},
+      `customAttributes`:#{
+        `type`:"object",
+        `additionalProperties`:false,
+        `description`:"The realm's custom attributes at this service provider (#2732): whether its User type lists the custom-attribute extension, which attributes are sent, which are not (not defined in its /Schemas, or single-valued there and multi-valued here), and why /Schemas could not be read.",
+        `properties`:#{
+          `offered`:#{`type`:"boolean"},
+          `sent`:#{`type`:"array",`items`:#{`type`:"string"}},
+          `notDefined`:#{`type`:"array",`items`:#{`type`:"string"}},
+          `why`:#{`type`:"string"}
+        }
+      },
       `at`:#{`type`:"string"}
     },
     `$types`:#["object","null"]

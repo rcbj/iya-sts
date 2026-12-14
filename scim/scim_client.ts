@@ -92,6 +92,11 @@
 //     section 4.3 makes none of its attributes required — and any other
 //     required extension, which this client has no values for, is a dead
 //     letter naming it (STS-SCIMC-0029);
+//   * the realm's custom attributes (#2732) go in this service's own
+//     CustomAttributes extension only where the provider's /ResourceTypes
+//     lists it for User, and only the members its /Schemas defines, each in
+//     the type it declares (RFC 7643 sections 3.3, 6, 7); a provider without
+//     it gets exactly the User it got before;
 //   * a resource missing an attribute RFC 7643 requires (`userName`,
 //     `displayName`) is not sent (STS-SCIMC-0030), and a replace clears what
 //     this client sent before and the entry no longer has — `null`, or `[]`
@@ -156,6 +161,15 @@ const USER_SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:User';
 const GROUP_SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:Group';
 const ENTERPRISE_SCHEMA =
   'urn:ietf:params:scim:schemas:extension:enterprise:2.0:User';
+// THE REALM'S CUSTOM ATTRIBUTES (#699 serves them, #2732 sends them): this
+// service's own extension, sent only to a service provider whose
+// /ResourceTypes lists it for User, and only the members its /Schemas
+// defines. `scim_realm_schema.ts` holds the same URN for the provider side.
+const CUSTOM_SCHEMA =
+  'urn:ietf:params:scim:schemas:extension:iya-sts:2.0:CustomAttributes';
+// The extensions a User this client sends may carry, and so the ones whose
+// members `owned` records as `<urn>:<name>`.
+const USER_EXTENSIONS = [ENTERPRISE_SCHEMA, CUSTOM_SCHEMA];
 const PATCH_OP = 'urn:ietf:params:scim:api:messages:2.0:PatchOp';
 const LIST_RESPONSE = 'urn:ietf:params:scim:api:messages:2.0:ListResponse';
 const MEDIA_TYPE = 'application/scim+json';
@@ -254,6 +268,9 @@ const CELL_SHAPED = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 // How long a probe elected in another cell is waited for before a cell
 // takes the probe over (#553 section 5): that cell may have gone.
 const FOREIGN_PROBE_MS = ScimProperties.FOREIGN_PROBE_MS;
+// The default custom-attribute converter, built at its first use (see
+// `defaultDeps()`'s `customAttributes`).
+let customConverter: Json = null;
 
 interface ScimClientsDeps {
   log: typeof helpers.log;
@@ -298,6 +315,11 @@ interface ScimClientsDeps {
   writesCommitLater?(): boolean;
   directoryCommitted?(): Promise<Json[] | null>;
   catchUp?(): Promise<Json | null>;
+  // The ambient realm's custom attributes (#2732), lazily: `definitions()`
+  // and `toScim(attributes)`, `scim_realm_schema.ts`'s two, so a value goes
+  // out in the form the realm's own /scim/v2 answers it (#699). Absent, the
+  // client sends no custom attribute.
+  customAttributes?(): Json;
 }
 
 /**
@@ -508,6 +530,18 @@ class ScimClients {
         const persistence = require('../persistence/persistence');
         return typeof persistence.syncNow === 'function'
           ? persistence.syncNow() : Promise.resolve(null);
+      },
+      customAttributes: function (): Json {
+        // ONE CONVERTER FOR THE PROCESS, HOLDING NOTHING OF A REALM'S: its
+        // `definitions()` reads the AMBIENT realm's register at each call
+        // (it caches only inside `inRequest()`, which this client never
+        // enters), and `toScim()` uses nothing else. scimmy is not handed
+        // to it, because only the provider's `extension()` needs it.
+        if (!customConverter) {
+          const RealmSchema = require('./scim_realm_schema');
+          customConverter = new RealmSchema(RealmSchema.defaultDeps(null));
+        }
+        return customConverter;
       }
     };
   }
@@ -2289,7 +2323,8 @@ class ScimClients {
    * @param c - the client row
    * @param force - true to read it again now
    * @returns a promise of `{ patch, filter, maxResults, etag, endpoints,
-   *   ok, why }`
+   *   custom, ok, why }`, `custom` being what /Schemas defines of the
+   *   custom-attribute extension where the User type lists it
    */
   async discovery(c: Json, force?: boolean): Promise<Json> {
     const { log, realms, now } = this.deps;
@@ -2304,7 +2339,10 @@ class ScimClients {
                         maxResults: 0, etag: false, bulk: false,
                         endpoints: { User: '/Users', Group: '/Groups' },
                         requiredExtensions: {}, authenticationSchemes: [],
-                        why: '' };
+                        why: '',
+                        // `{ offered, members, why }` (customMembers()).
+                        custom: { offered: false, members: [], why: '' } };
+    let offered = false;
     const spc = await this.request(c, 'GET', '/ServiceProviderConfig', null);
     if (spc.ok && spc.json && typeof spc.json === 'object') {
       const j = spc.json;
@@ -2339,8 +2377,28 @@ class ScimClients {
             }).map(function (ext: Json) {
               return String(ext.schema);
             });
+          if (name === 'User') {
+            offered = (Array.isArray(one.schemaExtensions)
+              ? one.schemaExtensions : []).some(function (ext: Json) {
+                return !!ext && ext.schema === CUSTOM_SCHEMA;
+              });
+          }
         }
       });
+    }
+    // THE CUSTOM-ATTRIBUTE EXTENSION (#2732): its members are read from
+    // /Schemas only where the User type lists it (RFC 7643 section 6), and
+    // kept with the rest of this discovery.
+    if (offered) {
+      out.custom = await this.customMembers(c);
+      if (out.custom.answer) {
+        // A provider that did not ANSWER is not one without the members:
+        // the delivery waits, as for any other discovery document.
+        out.ok = false;
+        out.why = out.custom.why;
+        out.answer = out.custom.answer;
+        delete out.custom.answer;
+      }
     }
     if (!out.ok) {
       log.warn(errorCodes.tag('STS-SCIMC-0019') + 'scim client "' +
@@ -2352,22 +2410,229 @@ class ScimClients {
     return out;
   }
 
+  /**
+   * The members a service provider defines for the custom-attribute
+   * extension, read from `GET /Schemas/{urn}` and, where that is not
+   * answered as the schema, from the `GET /Schemas` list (RFC 7644 section
+   * 4 offers both). A member that is read-only there, or complex, is left
+   * out: nothing this client sends could be written to it.
+   *
+   * @param c - the client row
+   * @returns `{ offered: true, members: [{ name, type, multiValued }], why }`;
+   *   no members and a `why` where the schema could not be read, and the
+   *   `answer` where the provider did not answer at all (network, timeout,
+   *   a status worth retrying)
+   */
+  private async customMembers(c: Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.customMembers(). " + c.identifier);
+    const out: Json = { offered: true, members: [], why: '' };
+    let schema: Json = null;
+    const one = await this.request(c, 'GET', '/Schemas/' +
+                                   encodeURIComponent(CUSTOM_SCHEMA), null);
+    if (one.ok && one.json && one.json.id === CUSTOM_SCHEMA) {
+      schema = one.json;
+    } else {
+      const all = await this.request(c, 'GET', '/Schemas', null);
+      const list = all.ok && all.json ? (Array.isArray(all.json) ? all.json
+        : (all.json.Resources || [])) : [];
+      schema = list.filter(function (doc: Json) {
+        return !!doc && doc.id === CUSTOM_SCHEMA;
+      })[0] || null;
+      if (!schema) {
+        out.why = '/Schemas: ' + (all.ok ? 'no schema ' + CUSTOM_SCHEMA
+          : (all.why || one.why || 'not answered'));
+        if (!all.ok && (['timeout', 'network'].indexOf(all.kind) >= 0 ||
+                        Rules.retryable(all.status))) {
+          out.answer = all;
+        }
+      }
+    }
+    if (schema) {
+      (Array.isArray(schema.attributes) ? schema.attributes : [])
+        .forEach(function (attr: Json) {
+          const name = String((attr && attr.name) || '');
+          const type = String((attr && attr.type) || 'string');
+          if (!name || type === 'complex' ||
+              attr.mutability === 'readOnly') {
+            return;
+          }
+          out.members.push({ name: name, type: type,
+                             multiValued: !!attr.multiValued });
+        });
+    } else {
+      // Nothing is sent for the extension; the rest of the discovery
+      // stands, so the delivery goes on without it.
+      log.warn(errorCodes.tag('STS-SCIMC-0019') + 'scim client "' +
+               c.identifier + '": ' + out.why + '. The realm\'s custom ' +
+               'attributes are not sent.');
+    }
+    log.debug("Leaving ScimClients.customMembers(). " + out.members.length);
+    return out;
+  }
+
   // =========================================================================
   // THE RESOURCES THIS CLIENT SENDS.
   // =========================================================================
 
   /**
+   * Which of the ambient realm's custom attributes go to a client's service
+   * provider (#2732): each one whose name (any case, RFC 7643 section 2.1)
+   * the provider's /Schemas defines for the custom-attribute extension, and
+   * that is not multi-valued here where it is single-valued there — a value
+   * is never dropped to fit. Everything else is named in `notDefined`, which
+   * the client's page shows, so an operator sees why it does not arrive.
+   *
+   * @param disc - the discovery, or nothing
+   * @returns `{ offered, members: [{ local, remote }], notDefined, why }`
+   */
+  customPlan(disc: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.customPlan().");
+    const custom = (disc && disc.custom) || { offered: false, members: [] };
+    let defs: Json[] = [];
+    try {
+      defs = this.deps.customAttributes
+        ? this.deps.customAttributes().definitions() || [] : [];
+    } catch (e) {
+      // A register that cannot be read sends nothing custom, as a realm
+      // that defines nothing does; the rest of the User still goes.
+      log.debug("Caught in ScimClients.customPlan(): " +
+                ((e && e.message) || e));
+      defs = [];
+    }
+    const remote: Record<string, Json> = {};
+    (custom.offered ? custom.members || [] : []).forEach(function (m: Json) {
+      remote[String(m.name).toLowerCase()] = m;
+    });
+    const out: Json = { offered: !!custom.offered, members: [],
+                        notDefined: [], why: String(custom.why || '') };
+    defs.forEach(function (local: Json) {
+      const there = remote[String(local.name).toLowerCase()];
+      if (!there || (local.multi && !there.multiValued)) {
+        out.notDefined.push(String(local.name));
+        return;
+      }
+      out.members.push({ local: local, remote: there });
+    });
+    log.debug("Leaving ScimClients.customPlan(). " + out.members.length +
+              " sent, " + out.notDefined.length + " not.");
+    return out;
+  }
+
+  /**
+   * One custom-attribute value, in the form this realm's /scim/v2 answers it
+   * (#699: an integer and a boolean as JSON's, a date `YYYY-MM-DD`, the rest
+   * strings), put in the type the service provider declares for the member
+   * (RFC 7643 section 2.3), or undefined where it cannot be without changing
+   * it.
+   *
+   * @param type - the provider's declared type
+   * @param value - the value as `toScim()` drew it
+   * @returns the value to send, or undefined
+   */
+  static customValue(type: string, value: Json): Json {
+    helpers.log.debug("Entering ScimClients.customValue(). " + type);
+    if (value === undefined || value === null) {
+      helpers.log.debug("Leaving ScimClients.customValue(). No value.");
+      return undefined;
+    }
+    const text = String(value).trim();
+    let out: Json;
+    switch (type) {
+      case 'integer': {
+        const number = typeof value === 'number' ? value
+          : (/^-?\d+$/.test(text) ? Number(text) : NaN);
+        out = Number.isSafeInteger(number) ? number : undefined;
+        break;
+      }
+      case 'decimal': {
+        const number = typeof value === 'number' ? value
+          : (text === '' ? NaN : Number(text));
+        out = Number.isFinite(number) ? number : undefined;
+        break;
+      }
+      case 'boolean': {
+        if (typeof value === 'boolean') {
+          out = value;
+        } else if (/^(true|false)$/i.test(text)) {
+          out = text.toLowerCase() === 'true';
+        } else {
+          out = undefined;
+        }
+        break;
+      }
+      case 'dateTime': {
+        // A date has no time: midnight UTC is the one instant that names
+        // the same day everywhere it is read back as a date.
+        if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+          out = text + 'T00:00:00Z';
+        } else {
+          out = /^\d{4}-\d{2}-\d{2}T/.test(text) ? text : undefined;
+        }
+        break;
+      }
+      default:
+        out = text === '' ? undefined : text;
+    }
+    helpers.log.debug("Leaving ScimClients.customValue(). " +
+                      (out === undefined ? 'Not sendable.' : 'Converted.'));
+    return out;
+  }
+
+  /**
+   * The custom-attribute extension of a User this client sends, from the
+   * entry's values, or null where it carries none (#2732).
+   *
+   * @param entry - the person's entry object
+   * @param disc - the discovery
+   * @returns the extension's object, or null
+   */
+  private customOf(entry: Json, disc: Json): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.customOf().");
+    const plan = this.customPlan(disc);
+    if (!plan.members.length) {
+      log.debug("Leaving ScimClients.customOf(). Nothing to send.");
+      return null;
+    }
+    const held = this.deps.customAttributes().toScim(
+      (entry && entry.attributes) || {}) || {};
+    const out: Json = {};
+    plan.members.forEach(function (one: Json) {
+      const list = (held[one.local.name] === undefined ? []
+        : [].concat(held[one.local.name]))
+        .map(function (value: Json) {
+          return ScimClients.customValue(String(one.remote.type), value);
+        })
+        .filter(function (value: Json) {
+          return value !== undefined;
+        });
+      if (!list.length) {
+        return;
+      }
+      out[one.remote.name] = one.remote.multiValued ? list : list[0];
+    });
+    const count = Object.keys(out).length;
+    log.debug("Leaving ScimClients.customOf(). " + count);
+    return count ? out : null;
+  }
+
+  /**
    * A person's entry as the User resource this client sends: the SCIM
    * server's own mapping, with nothing a client may not send (`id`, `meta`,
-   * `groups`), no extension but the enterprise one, `externalId` the entry's
-   * UUID, and the manager as the service provider's id where that person is
-   * there.
+   * `groups`), the enterprise extension, the realm's custom attributes where
+   * the service provider defines them (#2732) and no other extension,
+   * `externalId` the entry's UUID, and the manager as the service provider's
+   * id where that person is there.
    *
    * @param c - the client row
    * @param entry - the person's entry object
+   * @param disc - the discovery, which says what of the custom-attribute
+   *   extension the service provider defines; without it none is sent
    * @returns the resource
    */
-  outboundUser(c: Json, entry: Json): Json {
+  outboundUser(c: Json, entry: Json, disc?: Json): Json {
     const { log, scimMap, directory, realms } = this.deps;
     log.debug("Entering ScimClients.outboundUser().");
     const map = scimMap();
@@ -2397,8 +2662,9 @@ class ScimClients {
       if (name.indexOf(ENTERPRISE_SCHEMA + ':') === 0) {
         enterprise[name.slice(ENTERPRISE_SCHEMA.length + 1)] = value;
       }
-      // Any other extension — this service's own — is not the service
-      // provider's to read.
+      // Any other extension — this service's own User extension — is not
+      // the service provider's to read. The custom attributes are added
+      // below, from the entry, in the provider's own terms.
     });
     if (enterprise.manager && enterprise.manager.value) {
       const managerUuid = String(dir.resourceIdOfDn(enterprise.manager.value)
@@ -2415,6 +2681,11 @@ class ScimClients {
     if (Object.keys(enterprise).length) {
       out.schemas.push(ENTERPRISE_SCHEMA);
       out[ENTERPRISE_SCHEMA] = enterprise;
+    }
+    const custom = this.customOf(entry, disc);
+    if (custom) {
+      out.schemas.push(CUSTOM_SCHEMA);
+      out[CUSTOM_SCHEMA] = custom;
     }
     out.externalId = this.uuidOf(entry);
     log.debug("Leaving ScimClients.outboundUser().");
@@ -2461,6 +2732,16 @@ class ScimClients {
         body[ENTERPRISE_SCHEMA] = body[ENTERPRISE_SCHEMA] || {};
         return;
       }
+      // The custom attributes, where the provider's /Schemas was read:
+      // added empty if the person holds none, and whether that satisfies
+      // what the provider requires of its members is the provider's to say
+      // (#2732).
+      if (type === 'User' && schema === CUSTOM_SCHEMA && disc.custom &&
+          disc.custom.offered && !disc.custom.why) {
+        body.schemas.push(CUSTOM_SCHEMA);
+        body[CUSTOM_SCHEMA] = body[CUSTOM_SCHEMA] || {};
+        return;
+      }
       unknown.push(schema);
     });
     if (unknown.length) {
@@ -2477,8 +2758,8 @@ class ScimClients {
 
   /**
    * What a User this client sends OWNS there: each attribute it carries
-   * with a value, top-level or of the enterprise extension
-   * (`<urn>:<name>`), and whether it is multi-valued (`many`) or not
+   * with a value, top-level or of the enterprise or custom-attribute
+   * extension (`<urn>:<name>`), and whether it is multi-valued (`many`) or not
    * (`one`). Kept on the link, so the next replace can clear what the
    * entry no longer has.
    *
@@ -2499,9 +2780,9 @@ class ScimClients {
       if (name === 'schemas' || name === 'externalId') {
         return;
       }
-      if (name === ENTERPRISE_SCHEMA) {
+      if (USER_EXTENSIONS.indexOf(name) >= 0) {
         Object.keys(body[name] || {}).forEach(function (sub) {
-          note(ENTERPRISE_SCHEMA + ':' + sub, body[name][sub]);
+          note(name + ':' + sub, body[name][sub]);
         });
         return;
       }
@@ -2519,24 +2800,37 @@ class ScimClients {
    * this realm withdrew, which section 3.5.1 leaves it free to do for an
    * attribute a PUT merely leaves out.
    *
+   * A custom attribute is cleared only while the service provider still
+   * defines it (`clearable`): one it no longer defines would be refused,
+   * and is no longer this client's to clear (#2732).
+   *
    * @param body - the resource to send
    * @param owned - the link's `owned`, or nothing
+   * @param clearable - whether an extension member (`<urn>:<name>`) may be
+   *   sent cleared; every one may, without it
    * @returns a copy of the body with the clears added
    */
-  static withClears(body: Json, owned: Json): Json {
+  static withClears(body: Json, owned: Json,
+                    clearable?: (key: string) => boolean): Json {
     helpers.log.debug("Entering ScimClients.withClears().");
     const out: Json = Object.assign({}, body,
                                     { schemas: body.schemas.slice() });
     Object.keys(owned || {}).forEach(function (key) {
       const empty = owned[key] === 'many' ? [] : null;
-      if (key.indexOf(ENTERPRISE_SCHEMA + ':') === 0) {
-        const sub = key.slice(ENTERPRISE_SCHEMA.length + 1);
-        const ext = Object.assign({}, out[ENTERPRISE_SCHEMA] || {});
+      const urn = USER_EXTENSIONS.filter(function (one) {
+        return key.indexOf(one + ':') === 0;
+      })[0];
+      if (urn) {
+        if (clearable && !clearable(key)) {
+          return;
+        }
+        const sub = key.slice(urn.length + 1);
+        const ext = Object.assign({}, out[urn] || {});
         if (!(sub in ext)) {
           ext[sub] = empty;
-          out[ENTERPRISE_SCHEMA] = ext;
-          if (out.schemas.indexOf(ENTERPRISE_SCHEMA) < 0) {
-            out.schemas.push(ENTERPRISE_SCHEMA);
+          out[urn] = ext;
+          if (out.schemas.indexOf(urn) < 0) {
+            out.schemas.push(urn);
           }
         }
         return;
@@ -2547,6 +2841,26 @@ class ScimClients {
     });
     helpers.log.debug("Leaving ScimClients.withClears().");
     return out;
+  }
+
+  // Which extension members a replace may send cleared, for withClears():
+  // the enterprise ones always, a custom attribute only while the service
+  // provider's /Schemas still defines it (#2732).
+  private clearable(disc: Json): (key: string) => boolean {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.clearable().");
+    const custom = (disc && disc.custom) || {};
+    const defined: Record<string, boolean> = {};
+    (custom.offered ? custom.members || [] : []).forEach(function (m: Json) {
+      defined[String(m.name).toLowerCase()] = true;
+    });
+    log.debug("Leaving ScimClients.clearable().");
+    return function (key: string): boolean {
+      if (key.indexOf(CUSTOM_SCHEMA + ':') !== 0) {
+        return true;
+      }
+      return !!defined[key.slice(CUSTOM_SCHEMA.length + 1).toLowerCase()];
+    };
   }
 
   // =========================================================================
@@ -3131,7 +3445,7 @@ class ScimClients {
       log.debug("Leaving ScimClients.syncUser(). Deactivated.");
       return { ok: true, status: off.status };
     }
-    const body = this.outboundUser(c, entry);
+    const body = this.outboundUser(c, entry, disc);
     const refused = this.unsendable(disc, 'User', body);
     if (refused) {
       log.debug("Leaving ScimClients.syncUser(). Not sendable.");
@@ -3147,7 +3461,8 @@ class ScimClients {
       const path = disc.endpoints.User + '/' + encodeURIComponent(remote.id);
       // What was sent before and is gone now is cleared, not left behind.
       const replaced = await this.writeKnown(c, disc, 'PUT', path,
-        ScimClients.withClears(body, remote.link && remote.link.owned),
+        ScimClients.withClears(body, remote.link && remote.link.owned,
+                               this.clearable(disc)),
         remote.etag || '');
       if (replaced.ok) {
         result = { ok: true, id: remote.id,
@@ -4229,6 +4544,23 @@ class ScimClients {
     return out;
   }
 
+  // What the client's page says of the realm's custom attributes (#2732):
+  // whether the provider's User type lists the extension, which of this
+  // realm's attributes go, which do not (not defined there, or
+  // single-valued there and multi-valued here), and why /Schemas could not
+  // be read where it could not.
+  private customView(disc: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.customView().");
+    const plan = this.customPlan(disc);
+    log.debug("Leaving ScimClients.customView().");
+    return { offered: plan.offered,
+             sent: plan.members.map(function (one: Json) {
+               return String(one.local.name);
+             }),
+             notDefined: plan.notDefined, why: plan.why };
+  }
+
   /**
    * The view Protocols → SCIM → Clients is drawn from: every client of the
    * realm with its queue counts and pause; and, where `query.client` names
@@ -4290,6 +4622,7 @@ class ScimClients {
                               endpoints: disc.endpoints,
                               authenticationSchemes:
                                 disc.authenticationSchemes,
+                              customAttributes: this.customView(disc),
                               at: new Date(disc.at).toISOString(),
                               why: disc.why } : null });
       } else {
