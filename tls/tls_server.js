@@ -1455,7 +1455,13 @@ const SERVER_CERTIFICATES = (function buildServerCertificates() {
   const handed = handedInCertificate();
   (wanted.length ? wanted : ['rsa']).forEach(function (name) {
     const row = stsCrypto.tlsCertificateAlgorithm(name);
-    if (row && handed && !built.length) {
+    // THE FIRST ENTRY THIS RUNTIME CAN BUILD, as the front process chose it
+    // (#2737): with `ml-dsa-65,rsa` on a runtime without ML-DSA the front
+    // skipped ML-DSA and handed over its RSA certificate, which a worker
+    // took at `ml-dsa-65` and labelled so, then built a second RSA one.
+    const buildable = !!row &&
+      !(row.family === 'ml-dsa' && !stsCrypto.mlDsaAvailable());
+    if (buildable && handed && !built.length) {
       built.push(Object.assign({}, handed, { algorithm: name }));
       return;
     }

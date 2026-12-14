@@ -4724,12 +4724,14 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private passkeyUpgradeAction(action, body, context, ctx) {
-    const { credentials, auditLog, accountSignals } = this.deps;
+    const { log, credentials, auditLog, accountSignals } = this.deps;
+    log.debug("Entering AdminActions.passkeyUpgradeAction().");
     const who = String(body.user || body.username || '').trim();
     if (!who) {
+      log.debug("Leaving AdminActions.passkeyUpgradeAction(). Refused, " +
+                "STS-ADMIN-0518.");
       return this.refused('STS-ADMIN-0518', { ok: false,
         errors: ['Name the person whose passkey is being upgraded.'] });
     }
@@ -4749,16 +4751,22 @@ class AdminActions {
       const pending = credentials.pendingKeyUpgradeFor(who);
       if (!pending || (body.upgradeId &&
           String(body.upgradeId) !== String(pending.id))) {
+        log.debug("Leaving AdminActions.passkeyUpgradeAction(). Refused, " +
+                  "STS-AUTHN-0454.");
         return this.refused('STS-AUTHN-0454', { ok: false,
           errors: ['There is no matching passkey upgrade in progress.'] });
       }
       credentials.abandonKeyEnrolment(who);
       audit('admin.passkey.upgrade-cancelled', 'success', {});
-      return { ok: true, message: 'The pending passkey upgrade was cancelled.' };
+      log.debug("Leaving AdminActions.passkeyUpgradeAction(). Done.");
+      return { ok: true,
+               message: 'The pending passkey upgrade was cancelled.' };
     }
     if (action === 'begin-passkey-upgrade') {
       const rpRefusal = ctx.base ? authn.rpIdProblem(ctx.base) : '';
       if (rpRefusal) {
+        log.debug("Leaving AdminActions.passkeyUpgradeAction(). Refused, " +
+                  "STS-AUTHN-0446.");
         return this.refused('STS-AUTHN-0446', { ok: false,
           errors: [rpRefusal] });
       }
@@ -4769,6 +4777,8 @@ class AdminActions {
       if (!begun.ok) {
         audit('admin.passkey.upgrade-refused', 'failure',
           { stage: 'begin', errors: begun.errors || [] });
+        log.debug("Leaving AdminActions.passkeyUpgradeAction(). Refused, " +
+                  "STS-AUTHN-0450.");
         return this.refusedBy('STS-AUTHN-0450', begun);
       }
       audit('admin.passkey.upgrade-started', 'success', {
@@ -4781,6 +4791,7 @@ class AdminActions {
         credentials.keysOf(who).filter(function (one) {
           return String(one.credentialId) === String(begun.credentialId);
         }));
+      log.debug("Leaving AdminActions.passkeyUpgradeAction(). Done.");
       return { ok: true, upgradeId: begun.upgradeId,
         ceremony: { challenge: begun.challenge, rpId: rpId,
           allow: begun.credentialId,
@@ -4801,6 +4812,8 @@ class AdminActions {
           rpId: rpId });
       });
       const self = this;
+      log.debug("Leaving AdminActions.passkeyUpgradeAction(). Answers when " +
+                "the promise settles.");
       return Promise.resolve(checked).then(function (proven) {
         if (!proven.ok) {
           audit('admin.passkey.upgrade-refused', 'failure',
@@ -4829,6 +4842,8 @@ class AdminActions {
       return credentials.confirmKeyUpgrade(who, upgradeId, posted, {
         origin: authn.expectedOriginFor(ctx.base, posted || {}), rpId: rpId });
     });
+    log.debug("Leaving AdminActions.passkeyUpgradeAction(). Answers when the " +
+              "promise settles.");
     return Promise.resolve(finishing).then(function (done) {
       if (!done.ok) {
         audit('admin.passkey.upgrade-refused', 'failure',
@@ -4864,20 +4879,22 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private accountDisabledAction(action, body, context, ctx) {
     const { log } = this.deps;
+    log.debug("Entering AdminActions.accountDisabledAction().");
     const { accountState } = this.deps;
     const who = String(body.user || body.username || '').trim();
     if (!who) {
-      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      log.debug("Leaving AdminActions.accountDisabledAction(). No person " +
+                "named.");
       return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
           'the person in `user`.'] });
     }
     const riscReason = String(body.riscReason || '');
     if (riscReason && ['hijacking', 'bulk-account'].indexOf(riscReason) < 0) {
-      log.debug("Leaving AdminActions.usersAction(). Not a RISC reason.");
+      log.debug("Leaving AdminActions.accountDisabledAction(). Not a RISC " +
+                "reason.");
       return this.refused('STS-ADMIN-0794', { ok: false, errors: ['"' +
         riscReason + '" is not a reason RISC account-disabled carries; ' +
         'it is hijacking or bulk-account (RISC 1.0 section 2.2), or ' +
@@ -4890,14 +4907,14 @@ class AdminActions {
       // `bulk-account`, or nothing — never invented.
       riscReason: riscReason });
     if (!answer.ok) {
-      log.debug("Leaving AdminActions.usersAction(). The " + action +
+      log.debug("Leaving AdminActions.accountDisabledAction(). The " + action +
                 " was refused.");
       return this.refused(errorCodes.codeOf(answer) || 'STS-ADMIN-0793',
                           { ok: false, errors: answer.errors ||
                             ['The account could not be ' + action + 'd.'] });
     }
-    log.debug("Leaving AdminActions.usersAction(). " + action + "d " + who +
-              ".");
+    log.debug("Leaving AdminActions.accountDisabledAction(). " + action + "d " +
+              who + ".");
     return { ok: true, username: who, disabled: answer.disabled,
              changed: answer.changed, ended: answer.ended || null,
              message: answer.message };
@@ -4912,14 +4929,15 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private personAttributeAction(action, body, context, ctx) {
     const { log } = this.deps;
+    log.debug("Entering AdminActions.personAttributeAction().");
     const { personEditor } = this.deps;
     const who = String(body.user || body.username || '').trim();
     if (!who) {
-      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      log.debug("Leaving AdminActions.personAttributeAction(). No person " +
+                "named.");
       return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
           'the person in `user`.'] });
     }
@@ -4928,7 +4946,7 @@ class AdminActions {
       mode: action.slice(0, action.indexOf('-')),
       value: body.value
     }, { actor: ctx.actor, via: ctx.via });
-    log.debug("Leaving AdminActions.usersAction(). " + action + " " +
+    log.debug("Leaving AdminActions.personAttributeAction(). " + action + " " +
               (result.ok ? "ok." : "refused."));
     return this.refusedBy('STS-ADMIN-0819', result);
   }
@@ -4937,25 +4955,27 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private personSigningCertificateAction(action, body, context, ctx) {
     const { log } = this.deps;
+    log.debug("Entering AdminActions.personSigningCertificateAction().");
     const who = String(body.user || body.username || '').trim();
     if (!who) {
-      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      log.debug("Leaving AdminActions.personSigningCertificateAction(). No " +
+                "person named.");
       return this.refused('STS-ADMIN-0518', { ok: false,
         errors: ['Name the person in `user`.'] });
     }
     if (!require('../ldap/ldap_server').storedCertificatesOf('person',
                                                              who)) {
-      log.debug("Leaving AdminActions.usersAction(). No entry.");
+      log.debug("Leaving AdminActions.personSigningCertificateAction(). No " +
+                "entry.");
       return this.refused('STS-ADMIN-0905', { ok: false,
         errors: ['There is no person called "' + who + '" here, and ' +
                  'issuing a certificate creates nobody.'] });
     }
-    log.debug("Leaving AdminActions.usersAction(). A message-signing " +
-              "certificate.");
+    log.debug("Leaving AdminActions.personSigningCertificateAction(). A " +
+              "message-signing certificate.");
     return this.signingCertificateAction(action, 'person', who, body);
   }
 
@@ -4966,25 +4986,26 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private personTlsCertificateAction(action, body, context, ctx) {
     const { log } = this.deps;
+    log.debug("Entering AdminActions.personTlsCertificateAction().");
     const who = String(body.user || body.username || '').trim();
     if (!who) {
-      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      log.debug("Leaving AdminActions.personTlsCertificateAction(). No " +
+                "person named.");
       return this.refused('STS-ADMIN-0939', { ok: false,
         errors: ['Name the person in `user`.'] });
     }
     if (!require('../ldap/ldap_server').storedCertificatesOf('person',
                                                              who)) {
-      log.debug("Leaving AdminActions.usersAction(). No entry.");
+      log.debug("Leaving AdminActions.personTlsCertificateAction(). No entry.");
       return this.refused('STS-ADMIN-0939', { ok: false,
         errors: ['There is no person called "' + who + '" here, and ' +
                  'issuing a certificate creates nobody.'] });
     }
-    log.debug("Leaving AdminActions.usersAction(). A TLS client " +
-              "certificate.");
+    log.debug("Leaving AdminActions.personTlsCertificateAction(). A TLS " +
+              "client certificate.");
     return this.tlsClientCertificateAction(action, who, body);
   }
 
@@ -5008,20 +5029,22 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private issueActivationAction(action, body, context, ctx) {
     const { log, credentials, auditLog, accountSignals } = this.deps;
+    log.debug("Entering AdminActions.issueActivationAction().");
     const who = String(body.user || body.username || '').trim();
     if (!who) {
-      log.debug("Leaving tokenAction(). No user was named.");
+      log.debug("Leaving AdminActions.issueActivationAction(). No user " +
+                "was named.");
       return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
                                    'the person to issue an activation link ' +
                                         'for.'] });
     }
     const issued = credentials.issueActivation(who);
     if (!issued.ok) {
-      log.debug("Leaving tokenAction(). The activation link was refused.");
+      log.debug("Leaving AdminActions.issueActivationAction(). The " +
+                "activation link was refused.");
       return this.refusedBy('STS-ADMIN-0519', issued);
     }
     auditLog.record({
@@ -5046,7 +5069,7 @@ class AdminActions {
       reasonAdmin: 'An administrator started account recovery for ' + who +
                    ' with an activation link.' });
     if (mailed && mailed.ok) {
-      log.debug("Leaving AdminActions.usersAction(). Mailed.");
+      log.debug("Leaving AdminActions.issueActivationAction(). Mailed.");
       return { ok: true, username: who, expiresAt: issued.expiresAt,
                mailedTo: mailed.mailedTo,
                message: 'An activation link for ' + who + ', valid until ' +
@@ -5054,7 +5077,7 @@ class AdminActions {
                         mailed.mailedTo + ' and is not shown here. Issuing ' +
                         'another invalidates it.' };
     }
-    log.debug("Leaving AdminActions.usersAction().");
+    log.debug("Leaving AdminActions.issueActivationAction().");
     return { ok: true, username: who, expiresAt: issued.expiresAt,
              mailError: mailed ? (mailed.errors || []).join(' ') : undefined,
              // THE ONLY TIME THIS VALUE EXISTS OUTSIDE THE PERSON'S BROWSER.
@@ -5103,13 +5126,13 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private clearTotpAction(action, body, context, ctx) {
     const { log, credentials, auditLog, accountSignals } = this.deps;
+    log.debug("Entering AdminActions.clearTotpAction().");
     const who = String(body.user || body.username || '').trim();
     if (!who) {
-      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      log.debug("Leaving AdminActions.clearTotpAction(). No person named.");
       return this.refused('STS-ADMIN-0518', { ok: false,
                                               errors: ['Name the ' +
                                    'person whose authenticator app is ' +
@@ -5117,7 +5140,7 @@ class AdminActions {
     }
     const unproved = this.evidenceRefusal(body);
     if (unproved) {
-      log.debug("Leaving AdminActions.usersAction(). No evidence.");
+      log.debug("Leaving AdminActions.clearTotpAction(). No evidence.");
       return unproved;
     }
     const result = credentials.removeTotp(who);
@@ -5157,7 +5180,7 @@ class AdminActions {
       result.message = 'The authenticator app of ' + who + ' is ' +
         'cleared.' + this.sessionsEndedSentence(ended);
     }
-    log.debug("Leaving AdminActions.usersAction(). clear-totp " +
+    log.debug("Leaving AdminActions.clearTotpAction(). clear-totp " +
               (result.ok ? "ok." : "refused."));
     return this.refusedBy('STS-ADMIN-0520', result);
   }
@@ -5172,20 +5195,20 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private clearHotpAction(action, body, context, ctx) {
     const { log, credentials, auditLog, accountSignals } = this.deps;
+    log.debug("Entering AdminActions.clearHotpAction().");
     const who = String(body.user || body.username || '').trim();
     if (!who) {
-      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      log.debug("Leaving AdminActions.clearHotpAction(). No person named.");
       return this.refused('STS-ADMIN-0518', { ok: false,
         errors: ['Name the person whose one-time code token is being ' +
                  'cleared.'] });
     }
     const unproved = this.evidenceRefusal(body);
     if (unproved) {
-      log.debug("Leaving AdminActions.usersAction(). No evidence.");
+      log.debug("Leaving AdminActions.clearHotpAction(). No evidence.");
       return unproved;
     }
     const result = credentials.removeHotp(who);
@@ -5219,7 +5242,7 @@ class AdminActions {
       result.message = 'The one-time code token of ' + who + ' is ' +
         'cleared.' + (ended ? this.sessionsEndedSentence(ended) : '');
     }
-    log.debug("Leaving AdminActions.usersAction(). clear-hotp " +
+    log.debug("Leaving AdminActions.clearHotpAction(). clear-hotp " +
               (result.ok ? "ok." : "refused."));
     return this.refusedBy('STS-ADMIN-0520', result);
   }
@@ -5233,23 +5256,23 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private clearYubiOtpAction(action, body, context, ctx) {
     const { log, credentials, auditLog, accountSignals } = this.deps;
+    log.debug("Entering AdminActions.clearYubiOtpAction().");
     const who = String(body.user || body.username || '').trim();
     if (!who) {
-      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      log.debug("Leaving AdminActions.clearYubiOtpAction(). No person named.");
       return this.refused('STS-ADMIN-0518', { ok: false,
         errors: ['Name the person whose YubiKey OTP is being cleared.'] });
     }
     const unproved = this.evidenceRefusal(body);
     if (unproved) {
-      log.debug("Leaving AdminActions.usersAction(). No evidence.");
+      log.debug("Leaving AdminActions.clearYubiOtpAction(). No evidence.");
       return unproved;
     }
     if (!credentials.yubiStatusOf(who)) {
-      log.debug("Leaving AdminActions.usersAction(). No YubiKey OTP.");
+      log.debug("Leaving AdminActions.clearYubiOtpAction(). No YubiKey OTP.");
       return this.refused('STS-YUBIOTP-0030', { ok: false,
         errors: ['No YubiKey OTP is enrolled for ' + who + '.'] });
     }
@@ -5282,7 +5305,7 @@ class AdminActions {
       result.message = 'The YubiKey OTP of ' + who + ' is cleared.' +
         (ended ? this.sessionsEndedSentence(ended) : '');
     }
-    log.debug("Leaving AdminActions.usersAction(). clear-yubi " +
+    log.debug("Leaving AdminActions.clearYubiOtpAction(). clear-yubi " +
               (result.ok ? "ok." : "refused."));
     return this.refusedBy('STS-YUBIOTP-0010', result);
   }
@@ -5318,20 +5341,21 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private clearBackupCodesAction(action, body, context, ctx) {
     const { log, credentials, auditLog, accountSignals } = this.deps;
+    log.debug("Entering AdminActions.clearBackupCodesAction().");
     const who = String(body.user || body.username || '').trim();
     if (!who) {
-      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      log.debug("Leaving AdminActions.clearBackupCodesAction(). No person " +
+                "named.");
       return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
                                    'the person whose recovery codes are ' +
                                         'being cleared.'] });
     }
     const unproved = this.evidenceRefusal(body);
     if (unproved) {
-      log.debug("Leaving AdminActions.usersAction(). No evidence.");
+      log.debug("Leaving AdminActions.clearBackupCodesAction(). No evidence.");
       return unproved;
     }
     const result = credentials.removeBackupCodes(who);
@@ -5366,8 +5390,8 @@ class AdminActions {
       result.message = 'The recovery codes of ' + who + ' are cleared.' +
         this.sessionsEndedSentence(ended);
     }
-    log.debug("Leaving AdminActions.usersAction(). clear-backup-codes " +
-              (result.ok ? "ok." : "refused."));
+    log.debug("Leaving AdminActions.clearBackupCodesAction(). " +
+              "clear-backup-codes " + (result.ok ? "ok." : "refused."));
     return this.refusedBy('STS-ADMIN-0521', result);
   }
 
@@ -5380,20 +5404,21 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private clearEmailFactorAction(action, body, context, ctx) {
     const { log } = this.deps;
+    log.debug("Entering AdminActions.clearEmailFactorAction().");
     const who = String(body.user || body.username || '').trim();
     if (!who) {
-      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      log.debug("Leaving AdminActions.clearEmailFactorAction(). No person " +
+                "named.");
       return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
                                    'the person whose emailed second ' +
                                    'factor is being turned off.'] });
     }
     const unproved = this.evidenceRefusal(body);
     if (unproved) {
-      log.debug("Leaving AdminActions.usersAction(). No evidence.");
+      log.debug("Leaving AdminActions.clearEmailFactorAction(). No evidence.");
       return unproved;
     }
     const result = require('../common/mail_factor').clear(who, ctx.actor,
@@ -5407,7 +5432,8 @@ class AdminActions {
     log.info('admin: the emailed second factor of "' + who + '" was ' +
              (result.removed ? 'turned off' : 'already off') + ' by ' +
              (ctx.actor || 'an unnamed caller') + ' (' + ctx.via + ').');
-    log.debug("Leaving AdminActions.usersAction(). clear-email-factor.");
+    log.debug("Leaving AdminActions.clearEmailFactorAction(). " +
+              "clear-email-factor.");
     return result.ok
       ? { ok: true, removed: !!result.removed,
           sessionsEnded: ended ? ended.sessionsEnded : 0,
@@ -5430,14 +5456,14 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private setMailAction(action, body, context, ctx) {
     const { log, auditLog } = this.deps;
+    log.debug("Entering AdminActions.setMailAction().");
     const who = String(body.user || body.username || '').trim();
     const address = String(body.mail || '').trim();
     if (!who) {
-      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      log.debug("Leaving AdminActions.setMailAction(). No person named.");
       return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
                                    'the person whose address is being ' +
                                    'set.'] });
@@ -5446,7 +5472,7 @@ class AdminActions {
       ? require('../common/mail_transports').addressProblem(address)
       : 'is empty';
     if (bad) {
-      log.debug("Leaving AdminActions.usersAction(). Not an address.");
+      log.debug("Leaving AdminActions.setMailAction(). Not an address.");
       return this.refused('STS-ADMIN-0815', { ok: false, errors: ['"' +
         address.slice(0, 80) + '" is not an address this service can ' +
         'send to: it ' + bad + '.'] });
@@ -5455,6 +5481,8 @@ class AdminActions {
     const self = this;
     // writeAddress() is a promise (#644). Returning it from this
     // synchronous function is what the management API already awaits.
+    log.debug("Leaving AdminActions.setMailAction(). Answers when the " +
+              "promise settles.");
     return (async function () {
       const written = dir && typeof dir.writeAddress === 'function'
         ? await dir.writeAddress(who, address, 'admin') : null;
@@ -5464,7 +5492,7 @@ class AdminActions {
         actor: ctx.actor, target: who, outcome: ok ? 'success' : 'failure',
         summary: (ok ? 'set' : 'could not set') + ' the address of ' + who,
         detail: { username: who, via: ctx.via } });
-      log.debug("Leaving AdminActions.usersAction(). set-mail " +
+      log.debug("Leaving AdminActions.setMailAction(). set-mail " +
                 (ok ? "ok." : "refused."));
       return ok
         ? { ok: true, mail: address, verified: true,
@@ -5486,10 +5514,10 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private setPseudonymsAction(action, body, context, ctx) {
     const { log, auditLog } = this.deps;
+    log.debug("Entering AdminActions.setPseudonymsAction().");
     const who = String(body.user || body.username || '').trim();
     const hasAdd = Object.prototype.hasOwnProperty.call(body, 'add');
     const hasRemove = Object.prototype.hasOwnProperty.call(body,
@@ -5506,7 +5534,7 @@ class AdminActions {
                       cancelText === '1' || cancelText === 'yes';
     if (!who || picked !== 1 || (hasAdd && !add) ||
         (hasRemove && !remove) || (hasCancel && !cancelYes)) {
-      log.debug("Leaving AdminActions.usersAction(). A malformed " +
+      log.debug("Leaving AdminActions.setPseudonymsAction(). A malformed " +
                 "set-pseudonyms.");
       return this.refused('STS-ADMIN-0908', { ok: false, errors: ['Name ' +
         'the person and exactly one of add, remove or cancelPending.'] });
@@ -5516,6 +5544,8 @@ class AdminActions {
     const cached = require.cache[require.resolve('../ldap/ldap_server')];
     const dir = cached && cached.exports;
     const self = this;
+    log.debug("Leaving AdminActions.setPseudonymsAction(). Answers when the " +
+              "promise settles.");
     return (async function () {
       const written = dir && typeof dir.writePseudonyms === 'function'
         ? await dir.writePseudonyms(who, { op: op, value: value,
@@ -5534,7 +5564,7 @@ class AdminActions {
                  ' the sign-in names of ' + who,
         detail: { username: who, via: ctx.via, op: op,
                   length: names.length, email: email } });
-      log.debug("Leaving AdminActions.usersAction(). set-pseudonyms " +
+      log.debug("Leaving AdminActions.setPseudonymsAction(). set-pseudonyms " +
                 (ok ? "ok." : "refused."));
       return ok
         ? { ok: true, pseudonyms: names,
@@ -5554,14 +5584,14 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private setLocalizedClaimsAction(action, body, context, ctx) {
     const { log, auditLog } = this.deps;
+    log.debug("Entering AdminActions.setLocalizedClaimsAction().");
     const who = String(body.user || body.username || '').trim();
     if (!who) {
-      log.debug("Leaving AdminActions.usersAction(). A malformed " +
-                "set-localized-claims.");
+      log.debug("Leaving AdminActions.setLocalizedClaimsAction(). A " +
+                "malformed set-localized-claims.");
       return this.refused('STS-ADMIN-1100', { ok: false, errors: [
         'Name the person.'] });
     }
@@ -5577,14 +5607,16 @@ class AdminActions {
       detail: { username: who, via: ctx.via,
                 claim: String(body.claim || ''),
                 locale: String(body.locale || '') } });
-    log.debug("Leaving AdminActions.usersAction(). " +
-              "set-localized-claims " + (ok ? "ok." : "refused."));
     if (ok) {
+      log.debug("Leaving AdminActions.setLocalizedClaimsAction(). " +
+                "set-localized-claims ok.");
       return { ok: true, claims: written.claims,
                offered: written.offered,
                message: 'The languages of ' + who + ' were changed.' };
     }
     const malformed = written && written.reason === 'malformed';
+    log.debug("Leaving AdminActions.setLocalizedClaimsAction(). " +
+              "set-localized-claims refused.");
     return this.refused(malformed ? 'STS-ADMIN-1100' : 'STS-ADMIN-1101',
       { ok: false, errors: [(written && written.error) ||
         'The directory would not write the language document.'] });
@@ -5597,16 +5629,16 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private setAudSubAction(action, body, context, ctx) {
     const { log, credentials, auditLog } = this.deps;
+    log.debug("Entering AdminActions.setAudSubAction().");
     const who = String(body.user || body.username || '').trim();
     const client = String(body.client || '').trim();
     const value = String(body.value || '').trim();
     if (!who || !client || /\s/.test(client) || value.length > 255 ||
         /[\u0000-\u001f]/.test(value)) {
-      log.debug("Leaving AdminActions.usersAction(). A malformed aud_sub.");
+      log.debug("Leaving AdminActions.setAudSubAction(). A malformed aud_sub.");
       return this.refused('STS-ADMIN-0817', { ok: false, errors: ['Name ' +
         'the person and the client (a client_id, no spaces), and give an ' +
         'aud_sub of at most 255 characters with no control characters — ' +
@@ -5625,7 +5657,7 @@ class AdminActions {
       summary: (written ? (value ? 'set' : 'removed') : 'could not set') +
                ' the aud_sub of ' + who + ' at ' + client,
       detail: { username: who, client: client, via: ctx.via } });
-    log.debug("Leaving AdminActions.usersAction(). set-aud-sub " +
+    log.debug("Leaving AdminActions.setAudSubAction(). set-aud-sub " +
               (written ? "ok." : "refused."));
     return written
       ? { ok: true, message: value ? 'The ID Tokens ' + client +
@@ -5639,20 +5671,20 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private clearKeyAction(action, body, context, ctx) {
     const { log, credentials, auditLog, accountSignals } = this.deps;
+    log.debug("Entering AdminActions.clearKeyAction().");
     const who = String(body.user || body.username || '').trim();
     if (!who) {
-      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      log.debug("Leaving AdminActions.clearKeyAction(). No person named.");
       return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
                                    'the person whose security key is being ' +
                                         'removed.'] });
     }
     const unproved = this.evidenceRefusal(body);
     if (unproved) {
-      log.debug("Leaving AdminActions.usersAction(). No evidence.");
+      log.debug("Leaving AdminActions.clearKeyAction(). No evidence.");
       return unproved;
     }
     // THROUGH `removeKey()` AND NOT A WRITE OF ITS OWN — see the header: that
@@ -5695,7 +5727,7 @@ class AdminActions {
       result.message = 'The security key is removed from ' + who + '.' +
         this.sessionsEndedSentence(ended);
     }
-    log.debug("Leaving AdminActions.usersAction(). clear-key " +
+    log.debug("Leaving AdminActions.clearKeyAction(). clear-key " +
               (result.ok ? "ok." : "refused."));
     return this.refusedBy('STS-ADMIN-0522', result);
   }
@@ -5709,13 +5741,13 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private renameKeyAction(action, body, context, ctx) {
     const { log, credentials, auditLog } = this.deps;
+    log.debug("Entering AdminActions.renameKeyAction().");
     const who = String(body.user || body.username || '').trim();
     if (!who) {
-      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      log.debug("Leaving AdminActions.renameKeyAction(). No person named.");
       return this.refused('STS-ADMIN-0849', { ok: false, errors: ['Name ' +
         'the person whose passkey is being renamed.'] });
     }
@@ -5733,7 +5765,7 @@ class AdminActions {
                 to: result.ok ? result.label : undefined,
                 errors: result.ok ? undefined : (result.errors || []) }
     });
-    log.debug("Leaving AdminActions.usersAction(). rename-key " +
+    log.debug("Leaving AdminActions.renameKeyAction(). rename-key " +
               (result.ok ? "ok." : "refused."));
     return result.ok
       ? { ok: true, message: 'The passkey of ' + who + ' is now called "' +
@@ -5752,13 +5784,13 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private importU2fKeyAction(action, body, context, ctx) {
     const { log, credentials, auditLog, accountSignals } = this.deps;
+    log.debug("Entering AdminActions.importU2fKeyAction().");
     const who = String(body.user || body.username || '').trim();
     if (!who) {
-      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      log.debug("Leaving AdminActions.importU2fKeyAction(). No person named.");
       return this.refused('STS-ADMIN-0951', { ok: false, errors: ['Name ' +
         'the person the U2F security key is imported for, in `user`.'] });
     }
@@ -5795,7 +5827,7 @@ class AdminActions {
                   ? String(result.credentialId || '') : undefined,
                 errors: result.ok ? undefined : (result.errors || []) }
     });
-    log.debug("Leaving AdminActions.usersAction(). import-u2f-key " +
+    log.debug("Leaving AdminActions.importU2fKeyAction(). import-u2f-key " +
               (result.ok ? "ok." : "refused."));
     return result.ok
       ? { ok: true, message: 'A U2F security key registered under ' +
@@ -5836,13 +5868,14 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private beginPasskeyEnrolmentAction(action, body, context, ctx) {
     const { log, credentials, auditLog } = this.deps;
+    log.debug("Entering AdminActions.beginPasskeyEnrolmentAction().");
     const who = String(body.user || body.username || '').trim();
     if (!who) {
-      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      log.debug("Leaving AdminActions.beginPasskeyEnrolmentAction(). No " +
+                "person named.");
       return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
         'the person the passkey is for, in `user`.'] });
     }
@@ -5853,8 +5886,8 @@ class AdminActions {
     // cannot hold (STS-STORE-0063), and a newline could name another
     // administrator's record.
     if (/[\u0000-\u001f\u007f]/.test(who) || config.unstorableText(who)) {
-      log.debug("Leaving AdminActions.usersAction(). A name no person " +
-                "holds.");
+      log.debug("Leaving AdminActions.beginPasskeyEnrolmentAction(). A name " +
+                "no person holds.");
       return this.refused('STS-AUTHN-0556', { ok: false, errors: ['The ' +
         'person\'s name holds a control character or text that cannot ' +
         'be stored, so no person has it. Nothing was started or spent.'] });
@@ -5867,8 +5900,8 @@ class AdminActions {
     // anybody touches a key, rather than replaced.
     const rpRefusal = ctx.base ? authn.rpIdProblem(ctx.base) : '';
     if (rpRefusal) {
-      log.debug("Leaving AdminActions.usersAction(). The RP ID does not " +
-                "fit.");
+      log.debug("Leaving AdminActions.beginPasskeyEnrolmentAction(). The RP " +
+                "ID does not fit.");
       return this.refused('STS-AUTHN-0446', { ok: false,
                                               errors: [rpRefusal] });
     }
@@ -5905,8 +5938,8 @@ class AdminActions {
         detail: { username: who, via: ctx.via, stage: 'begin',
                   reason: begun.reason || '',
                   errors: begun.errors || [] } });
-      log.debug("Leaving AdminActions.usersAction(). The begin was " +
-                "refused.");
+      log.debug("Leaving AdminActions.beginPasskeyEnrolmentAction(). The " +
+                "begin was refused.");
       return this.refusedBy('STS-AUTHN-0440', begun);
     }
     const rpId = authn.rpIdOf(ctx.base);
@@ -5936,8 +5969,8 @@ class AdminActions {
     log.info('admin: ' + (ctx.actor || 'an unnamed caller') + ' (' +
              ctx.via + ') started enrolling a passkey for "' + who +
              '".');
-    log.debug("Leaving AdminActions.usersAction(). begin-passkey-" +
-              "enrolment minted a challenge.");
+    log.debug("Leaving AdminActions.beginPasskeyEnrolmentAction(). " +
+              "begin-passkey-enrolment minted a challenge.");
     return { ok: true, username: who, enrolmentId: begun.enrolmentId,
              lane: begun.lane, kind: begun.kind,
              expiresAt: begun.expiresAt,
@@ -5957,13 +5990,14 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private finishPasskeyEnrolmentAction(action, body, context, ctx) {
     const { log, credentials } = this.deps;
+    log.debug("Entering AdminActions.finishPasskeyEnrolmentAction().");
     const who = String(body.user || body.username || '').trim();
     if (!who) {
-      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      log.debug("Leaving AdminActions.finishPasskeyEnrolmentAction(). No " +
+                "person named.");
       return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
         'the person the passkey is for, in `user`.'] });
     }
@@ -5974,8 +6008,8 @@ class AdminActions {
     // cannot hold (STS-STORE-0063), and a newline could name another
     // administrator's record.
     if (/[\u0000-\u001f\u007f]/.test(who) || config.unstorableText(who)) {
-      log.debug("Leaving AdminActions.usersAction(). A name no person " +
-                "holds.");
+      log.debug("Leaving AdminActions.finishPasskeyEnrolmentAction(). A name " +
+                "no person holds.");
       return this.refused('STS-AUTHN-0556', { ok: false, errors: ['The ' +
         'person\'s name holds a control character or text that cannot ' +
         'be stored, so no person has it. Nothing was started or spent.'] });
@@ -5988,7 +6022,7 @@ class AdminActions {
         : (body.credential && typeof body.credential === 'object'
           ? body.credential : null);
     } catch (e) {
-      log.debug("Caught in AdminActions.usersAction(): " +
+      log.debug("Caught in AdminActions.finishPasskeyEnrolmentAction(): " +
                 ((e && e.message) || e));
       // Not JSON: a hand-made request, answered below.
       posted = null;
@@ -5999,7 +6033,8 @@ class AdminActions {
       if (by) {
         credentials.abandonAdminKeyEnrolment(by.username, who);
       }
-      log.debug("Leaving AdminActions.usersAction(). No ceremony result.");
+      log.debug("Leaving AdminActions.finishPasskeyEnrolmentAction(). No " +
+                "ceremony result.");
       return this.refused('STS-AUTHN-0448', { ok: false, errors: ['No ' +
         'ceremony result was sent: `credential` is the browser\'s ' +
         'registration as JSON. A passkey is created by a browser, and ' +
@@ -6012,21 +6047,22 @@ class AdminActions {
       if (by) {
         credentials.abandonAdminKeyEnrolment(by.username, who);
       }
-      log.debug("Leaving AdminActions.usersAction(). The RP ID does not " +
-                "fit.");
+      log.debug("Leaving AdminActions.finishPasskeyEnrolmentAction(). The RP " +
+                "ID does not fit.");
       return this.refused('STS-AUTHN-0446', { ok: false,
                                               errors: [rpRefusal] });
     }
     const self = this;
-    log.debug("Leaving AdminActions.usersAction(). finish-passkey-" +
-              "enrolment answers when the verification settles.");
+    log.debug("Leaving AdminActions.finishPasskeyEnrolmentAction(). " +
+              "finish-passkey-enrolment answers when the verification " +
+              "settles.");
     return credentials.confirmAdminKeyEnrolment(who, admin,
       String(body.enrolmentId || ''), posted,
       { origin: authn.expectedOriginFor(ctx.base, posted),
         rpId: authn.rpIdOf(ctx.base) }).then(function (done) {
       return self.adminKeyEnrolled(who, done, ctx);
     }, function (e) {
-      log.debug("Caught in AdminActions.usersAction(): " +
+      log.debug("Caught in AdminActions.finishPasskeyEnrolmentAction(): " +
                 ((e && e.message) || e));
       log.error(errorCodes.tag('STS-AUTHN-0447') + 'admin: finishing a ' +
                 'passkey enrolment for ' + who + ' threw: ' +
@@ -6066,20 +6102,20 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private setPasswordAction(action, body, context, ctx) {
     const { log, credentials, auditLog, accountSignals } = this.deps;
+    log.debug("Entering AdminActions.setPasswordAction().");
     const who = String(body.user || body.username || '').trim();
     if (!who) {
-      log.debug("Leaving AdminActions.usersAction(). No user was named.");
+      log.debug("Leaving AdminActions.setPasswordAction(). No user was named.");
       return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
           'the person whose password to set.'] });
     }
     const wanted = String(body.password || '');
     const generate = this.truthy(body.generate);
     if (!wanted && !generate) {
-      log.debug("Leaving AdminActions.usersAction(). No password.");
+      log.debug("Leaving AdminActions.setPasswordAction(). No password.");
       return this.refused('STS-ADMIN-0523', { ok: false, errors: ['Send ' +
                                    '`password` with the password to set, ' +
                                    'or `generate` to have one made up and ' +
@@ -6091,7 +6127,7 @@ class AdminActions {
     // nothing to mistype against.
     if (!generate && body.passwordConfirm !== undefined &&
         String(body.passwordConfirm) !== wanted) {
-      log.debug("Leaving AdminActions.usersAction(). The two passwords " +
+      log.debug("Leaving AdminActions.setPasswordAction(). The two passwords " +
                 "differ.");
       return this.refused('STS-ADMIN-0524', { ok: false, errors: ['The two ' +
                                    'passwords do not match. Nothing was ' +
@@ -6101,7 +6137,7 @@ class AdminActions {
     const set = credentials.setPassword(who, password,
                                         { generated: generate });
     if (!set.ok) {
-      log.debug("Leaving AdminActions.usersAction(). The password was " +
+      log.debug("Leaving AdminActions.setPasswordAction(). The password was " +
                 "refused.");
       return this.refusedBy('STS-ADMIN-0525', set);
     }
@@ -6128,7 +6164,7 @@ class AdminActions {
       // response and in one log line's absence.
       detail: { generated: generate, mustChange: temporary }
     });
-    log.debug("Leaving AdminActions.usersAction().");
+    log.debug("Leaving AdminActions.setPasswordAction().");
     return { ok: true, username: who, generated: generate,
              // ONLY WHERE IT WAS GENERATED. Echoing a password the caller
              // already holds back to them buys nothing and puts it in a
@@ -6157,14 +6193,14 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private exportLdifAction(action, body, context, ctx) {
     const { log } = this.deps;
+    log.debug("Entering AdminActions.exportLdifAction().");
     const { personLdif } = this.deps;
     const who = String(body.user || body.username || '').trim();
     if (!who) {
-      log.debug("Leaving AdminActions.usersAction(). No person named.");
+      log.debug("Leaving AdminActions.exportLdifAction(). No person named.");
       return this.refused('STS-ADMIN-0518', { ok: false, errors: ['Name ' +
           'the person in `user`.'] });
     }
@@ -6174,10 +6210,11 @@ class AdminActions {
     const exported: any = personLdif.exportPerson(who,
       { credentials: withCredentials, actor: ctx.actor });
     if (!exported || exported.ok === false) {
-      log.debug("Leaving AdminActions.usersAction(). export-ldif refused.");
+      log.debug("Leaving AdminActions.exportLdifAction(). export-ldif " +
+                "refused.");
       return exported;
     }
-    log.debug("Leaving AdminActions.usersAction(). export-ldif.");
+    log.debug("Leaving AdminActions.exportLdifAction(). export-ldif.");
     return { ok: true, changed: false, username: exported.username,
              credentials: exported.credentials,
              attributes: exported.attributes, leftOut: exported.leftOut,
@@ -6194,10 +6231,10 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private importLdifAction(action, body, context, ctx) {
     const { log, accountSignals } = this.deps;
+    log.debug("Entering AdminActions.importLdifAction().");
     const { personLdif } = this.deps;
     const given: any = body.file;
     const file = given && typeof given === 'object'
@@ -6206,7 +6243,8 @@ class AdminActions {
     const imported: any = personLdif.importPerson(text,
       { actor: ctx.actor });
     if (!imported || imported.ok === false) {
-      log.debug("Leaving AdminActions.usersAction(). import-ldif refused.");
+      log.debug("Leaving AdminActions.importLdifAction(). import-ldif " +
+                "refused.");
       return this.refusedBy('STS-LDAP-0216', imported || { ok: false,
         errors: ['The import was refused.'] });
     }
@@ -6239,7 +6277,7 @@ class AdminActions {
           said, { credentialType: 'x509' }));
       }
     });
-    log.debug("Leaving AdminActions.usersAction(). import-ldif.");
+    log.debug("Leaving AdminActions.importLdifAction(). import-ldif.");
     return { ok: true, changed: true, username: who, dn: imported.dn,
              attributes: imported.attributes,
              credentials: imported.credentials,
@@ -6254,12 +6292,12 @@ class AdminActions {
 
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
-  // including every "Leaving AdminActions.usersAction()" line.
-  // No Entering/Leaving pair: one would add a debug line.
+  // including every Leaving line, now naming this method.
   private createPersonAction(action, body, context, ctx) {
     const { log, credentials, auditLog, accountSignals } = this.deps;
+    log.debug("Entering AdminActions.createPersonAction().");
     if (!directoryWriter) {
-      log.debug("Leaving AdminActions.usersAction(). No directory is " +
+      log.debug("Leaving AdminActions.createPersonAction(). No directory is " +
                 "loaded.");
       return this.refused('STS-ADMIN-0501', { ok: false, errors: ['No LDAP ' +
                                    'directory is loaded in this process, ' +
@@ -6297,8 +6335,9 @@ class AdminActions {
       stsServiceAccountPolicy: policyReference === undefined ? ''
         : String(policyReference) });
     if (referenceRefused) {
-      log.debug("Leaving AdminActions.usersAction(). The service-account " +
-                "policy reference was refused before the create.");
+      log.debug("Leaving AdminActions.createPersonAction(). The " +
+                "service-account policy reference was refused before the " +
+                "create.");
       return this.refusedBy(referenceRefused.code,
         { ok: false, errors: [referenceRefused.message] });
     }
@@ -6308,7 +6347,7 @@ class AdminActions {
         Object.assign({}, body, { policy: policyReference === undefined
           ? '' : String(policyReference) }), '');
       if (precheck.ok !== true) {
-        log.debug("Leaving AdminActions.usersAction(). The service " +
+        log.debug("Leaving AdminActions.createPersonAction(). The service " +
                   "account was refused before the create.");
         return this.refusedBy('STS-SVCACCT-0027', precheck);
       }
@@ -6326,7 +6365,7 @@ class AdminActions {
       requiredExempt: asServiceAccount ? 'service account' : ''
     });
     if (!result.ok) {
-      log.debug("Leaving AdminActions.usersAction(). create refused.");
+      log.debug("Leaving AdminActions.createPersonAction(). create refused.");
       return this.refusedBy('STS-ADMIN-0526', result);
     }
     // ------------------------------------------------------------------
@@ -6388,8 +6427,8 @@ class AdminActions {
                   'a service account (' + why + '); ' +
                   (undone && undone.ok ? 'the entry was deleted again.'
                     : 'the entry could NOT be deleted again.'));
-        log.debug("Leaving AdminActions.usersAction(). Service account " +
-                  "refused after the create; undone.");
+        log.debug("Leaving AdminActions.createPersonAction(). Service " +
+                  "account refused after the create; undone.");
         return this.refused('STS-SVCACCT-0069', { ok: false, errors: [
           (undone && undone.ok
             ? 'Nobody was created: "' + result.username + '" could not be ' +
@@ -6554,8 +6593,8 @@ class AdminActions {
     // activation link in `activationUrl`.
     answer.entry = result.entry
       ? DirectorySecrets.withoutSecrets(result.entry) : result.entry;
-    log.debug("Leaving AdminActions.usersAction(). Created " + result.dn +
-              ".");
+    log.debug("Leaving AdminActions.createPersonAction(). Created " +
+              result.dn + ".");
     answer.message = result.dn + ' now exists in the directory' +
       (result.invented
         ? ', with the invented person behind that name written onto it — ' +
@@ -6571,7 +6610,7 @@ class AdminActions {
       ' They will NOT appear in the table on the Users page until they ' +
       'authenticate somewhere: that list is who this service has seen, and ' +
       'the entry is what the directory HOLDS.';
-    log.debug("Leaving AdminActions.usersAction().");
+    log.debug("Leaving AdminActions.createPersonAction().");
     return answer;
   }
 
@@ -6634,10 +6673,13 @@ class AdminActions {
     if (['begin-passkey-upgrade', 'prove-passkey-upgrade',
          'finish-passkey-upgrade', 'cancel-passkey-upgrade']
           .indexOf(action) >= 0) {
+      log.debug("Leaving AdminActions.usersAction(). " +
+                "A passkey upgrade: " + action + ".");
       return this.passkeyUpgradeAction(action, body, context, ctx);
     }
 
     if (action === 'disable' || action === 'enable') {
+      log.debug("Leaving AdminActions.usersAction(). disable, enable.");
       return this.accountDisabledAction(action, body, context, ctx);
     }
 
@@ -6650,6 +6692,8 @@ class AdminActions {
 
     if (action === 'set-attribute' || action === 'add-attribute' ||
         action === 'remove-attribute') {
+      log.debug("Leaving AdminActions.usersAction(). " +
+                "set-attribute, add-attribute, remove-attribute.");
       return this.personAttributeAction(action, body, context, ctx);
     }
 
@@ -6669,11 +6713,15 @@ class AdminActions {
 
     if (action === 'issue-signing-certificate' ||
         action === 'revoke-signing-certificate') {
+      log.debug("Leaving AdminActions.usersAction(). " +
+                "issue-signing-certificate, revoke-signing-certificate.");
       return this.personSigningCertificateAction(action, body, context, ctx);
     }
 
     if (action === 'issue-tls-client-certificate' ||
         action === 'revoke-tls-client-certificate') {
+      log.debug("Leaving AdminActions.usersAction(). " +
+                "issue-tls-client-certificate, revoke-tls-client-certificate.");
       return this.personTlsCertificateAction(action, body, context, ctx);
     }
 
@@ -6691,78 +6739,98 @@ class AdminActions {
     }
 
     if (action === 'issue-activation') {
+      log.debug("Leaving AdminActions.usersAction(). issue-activation.");
       return this.issueActivationAction(action, body, context, ctx);
     }
 
     if (action === 'clear-totp') {
+      log.debug("Leaving AdminActions.usersAction(). clear-totp.");
       return this.clearTotpAction(action, body, context, ctx);
     }
 
     if (action === 'clear-hotp') {
+      log.debug("Leaving AdminActions.usersAction(). clear-hotp.");
       return this.clearHotpAction(action, body, context, ctx);
     }
 
     if (action === 'clear-yubi') {
+      log.debug("Leaving AdminActions.usersAction(). clear-yubi.");
       return this.clearYubiOtpAction(action, body, context, ctx);
     }
 
     if (action === 'clear-backup-codes') {
+      log.debug("Leaving AdminActions.usersAction(). clear-backup-codes.");
       return this.clearBackupCodesAction(action, body, context, ctx);
     }
 
     if (action === 'clear-email-factor') {
+      log.debug("Leaving AdminActions.usersAction(). clear-email-factor.");
       return this.clearEmailFactorAction(action, body, context, ctx);
     }
 
     if (action === 'set-mail') {
+      log.debug("Leaving AdminActions.usersAction(). set-mail.");
       return this.setMailAction(action, body, context, ctx);
     }
 
     if (action === 'set-pseudonyms') {
+      log.debug("Leaving AdminActions.usersAction(). set-pseudonyms.");
       return this.setPseudonymsAction(action, body, context, ctx);
     }
 
     if (action === 'set-localized-claims') {
+      log.debug("Leaving AdminActions.usersAction(). set-localized-claims.");
       return this.setLocalizedClaimsAction(action, body, context, ctx);
     }
 
     if (action === 'set-aud-sub') {
+      log.debug("Leaving AdminActions.usersAction(). set-aud-sub.");
       return this.setAudSubAction(action, body, context, ctx);
     }
 
     if (action === 'clear-key') {
+      log.debug("Leaving AdminActions.usersAction(). clear-key.");
       return this.clearKeyAction(action, body, context, ctx);
     }
 
     if (action === 'rename-key') {
+      log.debug("Leaving AdminActions.usersAction(). rename-key.");
       return this.renameKeyAction(action, body, context, ctx);
     }
 
     if (action === 'import-u2f-key') {
+      log.debug("Leaving AdminActions.usersAction(). import-u2f-key.");
       return this.importU2fKeyAction(action, body, context, ctx);
     }
 
     if (action === 'begin-passkey-enrolment') {
+      log.debug("Leaving AdminActions.usersAction(). begin-passkey-enrolment.");
       return this.beginPasskeyEnrolmentAction(action, body, context, ctx);
     }
 
     if (action === 'finish-passkey-enrolment') {
+      log.debug("Leaving AdminActions.usersAction(). " +
+                "finish-passkey-enrolment.");
       return this.finishPasskeyEnrolmentAction(action, body, context, ctx);
     }
 
     if (action === 'set-password') {
+      log.debug("Leaving AdminActions.usersAction(). set-password.");
       return this.setPasswordAction(action, body, context, ctx);
     }
 
     if (action === 'export-ldif') {
+      log.debug("Leaving AdminActions.usersAction(). export-ldif.");
       return this.exportLdifAction(action, body, context, ctx);
     }
 
     if (action === 'import-ldif') {
+      log.debug("Leaving AdminActions.usersAction(). import-ldif.");
       return this.importLdifAction(action, body, context, ctx);
     }
 
     if (action === 'create') {
+      log.debug("Leaving AdminActions.usersAction(). create.");
       return this.createPersonAction(action, body, context, ctx);
     }
 
@@ -8243,17 +8311,37 @@ class AdminActions {
         errors: ['There is no application called "' + identifier +
                  '".'] }));
     }
-    if (replace) {
-      [].concat((entry.fields || {}).didPublicKeyJwk || [])
-        .forEach(function (old) {
-          applications.updateApplication(identifier, {
-            mode: 'remove', attribute: 'didPublicKeyJwk', value: old });
-        });
-    }
+    // NOTHING OF A REFUSED PAIR IS KEPT (#2737), and nothing the act took
+    // off either: until then a refused private-key write left the new
+    // public half published with nothing to sign for it, and a refused
+    // public-key write after `replace` left the application with no key at
+    // all. `undo()` puts the public halves back as they were; the private
+    // half is written last, so a refusal there has nothing of its own to
+    // take back.
+    const removed: string[] = replace
+      ? [].concat((entry.fields || {}).didPublicKeyJwk || []).map(String)
+      : [];
+    const added = JSON.stringify(pair.publicJwk);
+    const undo = function (publicAdded: boolean): void {
+      log.debug("Entering AdminActions.writeDidKeyPair()'s undo().");
+      if (publicAdded) {
+        applications.updateApplication(identifier, {
+          mode: 'remove', attribute: 'didPublicKeyJwk', value: added });
+      }
+      removed.forEach(function (old) {
+        applications.updateApplication(identifier, {
+          mode: 'add', attribute: 'didPublicKeyJwk', value: old });
+      });
+      log.debug("Leaving AdminActions.writeDidKeyPair()'s undo().");
+    };
+    removed.forEach(function (old) {
+      applications.updateApplication(identifier, {
+        mode: 'remove', attribute: 'didPublicKeyJwk', value: old });
+    });
     const write = applications.updateApplication(identifier, {
-      mode: 'add', attribute: 'didPublicKeyJwk',
-      value: JSON.stringify(pair.publicJwk) });
+      mode: 'add', attribute: 'didPublicKeyJwk', value: added });
     if (!write.ok) {
+      undo(false);
       log.debug("Leaving AdminActions.writeDidKeyPair(). " +
                 "The write was refused.");
       return Promise.resolve(this.refusedBy('STS-ADMIN-0837', write));
@@ -8275,6 +8363,7 @@ class AdminActions {
       value: JSON.stringify([].concat(Array.isArray(kept) ? kept : [])
         .concat([pair.privateJwk])) });
     if (!keep.ok) {
+      undo(true);
       log.debug("Leaving AdminActions.writeDidKeyPair(). " +
                 "The private key was not kept.");
       return Promise.resolve(this.refusedBy('STS-ADMIN-0837', keep));

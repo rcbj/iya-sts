@@ -452,6 +452,21 @@ const contexts = realms.map({ persist: 'federation_sp.contexts',
 // is gone is dropped by the job that reads it, so the token dies with the
 // session. Only a relationship with fedRefreshTokens on writes here.
 const partnerRefresh = realms.map({ persist: 'federation_sp.partnerRefresh' });
+
+// WHAT A SELF-REGISTRATION REGISTERED (#2737): keyed by relationship id,
+// the client_id and issuer it was made for and what the client's signing
+// depends on (`registeredSigning()`), so a sign-in after the relationship's
+// algorithm or key changed registers again. Per realm and persisted, as the
+// relationship is; `ensureRegistered()` argues why it is not an attribute.
+const registrations = realms.map({ persist: 'federation_sp.registrations' });
+// How long a registration's claim is held (`ensureRegistered()`): longer
+// than a registration and the change log's window, so a second request or
+// node that read the old client finds the claim, not a second registration.
+const REGISTRATION_CLAIM_MS = FederationProperties.REGISTRATION_CLAIM_MS;
+// How long a request waits for the registration another one claimed, and
+// how often it looks.
+const REGISTRATION_WAIT_MS = FederationProperties.REGISTRATION_WAIT_MS;
+const REGISTRATION_POLL_MS = FederationProperties.REGISTRATION_POLL_MS;
 const PARTNER_REFRESH_JOB = 'federation.partner-refresh';
 // How long the claim on one held token's state is kept (refreshOnce()):
 // longer than a refresh can take — a token request, the partner's keys and
@@ -7455,28 +7470,109 @@ class FederationSp {
   // secret the partner answers are written to the relationship (the secret
   // sealed as any `set` seals it), with the issuer they belong to.
   //
+  // AND AGAIN WHEN WHAT ITS SIGNING DEPENDS ON CHANGED (#2737). A client
+  // registered under one key and algorithm signs every private_key_jwt and
+  // Request Object after it under whatever the relationship says NOW — its
+  // fedFapiSigningAlg, its fedRequestObjectSigningAlg, the algorithm
+  // keys.postQuantumSigning lets a post-quantum choice sign with, the
+  // realm's key under it — and a partner holding the old registration
+  // refuses every one. Until #2737 nothing noticed: a client registered with
+  // this issuer was never registered again, and every sign-in failed at the
+  // partner. So the registration records what it registered that the
+  // signing depends on (`registeredSigning()`: the client authentication
+  // method, both signing algorithms, the subject DN of tls_client_auth, and
+  // each registered key's kid and digest), and a sign-in that would register
+  // something else registers again — a fresh RFC 7591 registration, because
+  // this service keeps no registration_access_token and so has no RFC 7592
+  // client configuration endpoint to update. The partner answers a new
+  // client_id, which replaces the old one as the first registration's did.
+  //
+  // WHERE THE RECORD IS KEPT: `federation_sp.registrations`, a store per
+  // realm keyed by relationship, rather than an attribute of the
+  // relationship's entry — an attribute is a directory-model change (its OID,
+  // its concept, the API's closed answer models, every prose catalogue) for
+  // a value nobody edits. The row names the client_id and the issuer it was
+  // made for, so a row that no longer describes the relationship's client (a
+  // client written by hand, a relationship deleted and made again under the
+  // same id) describes nothing and is treated as no row.
+  //
+  // A CLIENT WITH NO ROW — registered before #2737, or by hand with
+  // fedRegisteredIssuer set — IS ADOPTED, NOT REGISTERED AGAIN: what the
+  // relationship would register now is recorded as what was registered, and
+  // only a change after that registers again. Registering every such client
+  // once at the upgrade would hand every partner a second client and change
+  // every client_id it knows this service by (its consents, its allow
+  // lists) for relationships that are working; the cost is that one whose
+  // algorithm was changed BEFORE the upgrade stays broken until an
+  // administrator's register-partner (or clearing fedClientId) registers
+  // it, which is what fixed it before.
+  //
+  // TWO SIGN-INS AT ONCE REGISTER ONCE. The registration is claimed through
+  // `cluster/cluster_claims` under the relationship, its issuer, the client
+  // it replaces and what it registers — the store's single-use claim, so two
+  // processes or two nodes cannot both win. The loser waits a bounded time
+  // for the winner's client to appear and signs in with it; a winner that
+  // fails gives the claim back, and one that succeeds keeps it for its
+  // lifetime, which covers the change log's window in which another node
+  // could still read the old client. An administrator's register-partner
+  // asks for a registration whatever is held and takes no claim.
+  //
   // THE ENDPOINT IS DIALLED THROUGH fetchPublished(): its address is named
   // by the discovery document of an issuer an administrator configured (or
   // one bounded by fedPeer, for WebFinger), and the request carries no
   // credential of this service's — what comes back is one.
   // ---------------------------------------------------------------------------
   /**
-   * Registers a relationship at its partner where it needs to be.
+   * Registers a relationship at its partner where it needs to be: when it
+   * holds no client registered with this issuer, or when what its signing
+   * depends on is no longer what was registered (#2737).
    *
    * @param base - this service's base URL, for its own addresses
    * @param record - the relationship
    * @param endpoints - the discovery document's, from discovered()
+   * @param options - `force`: register whatever is held, unclaimed (an
+   *   administrator's register-partner)
    * @returns a promise of `{ ok, record }` or `{ ok: false, errorCode, why }`
    */
-  async ensureRegistered(base, record, endpoints): Promise<any> {
-    const { federation, fedHttp, log } = this.deps;
+  async ensureRegistered(base, record, endpoints, options?): Promise<any> {
+    const { log } = this.deps;
     log.debug("Entering FederationSp.ensureRegistered(). id=" + record.fedId);
+    const force = !!(options && options.force);
     const issuer = String((endpoints && endpoints.fedPeer) ||
                           record.fedPeer || '');
-    if (String(record.fedClientId || '').trim() &&
-        String(record.fedRegisteredIssuer || '') === issuer) {
-      log.debug("Leaving FederationSp.ensureRegistered(). Registered.");
-      return { ok: true, record: record };
+    const heldClient = String(record.fedClientId || '').trim();
+    const heldHere = !force && !!heldClient &&
+      String(record.fedRegisteredIssuer || '') === issuer;
+    const built = await this.registrationMetadata(base, record);
+    if (heldHere) {
+      if (!built.ok) {
+        // What would be registered cannot be worked out (the realm holds no
+        // key for the algorithm, the client certificate will not open), so
+        // nothing can be compared: the client held is used, as it was before
+        // #2737, and the signing that needs the same key refuses on its own.
+        log.debug("Leaving FederationSp.ensureRegistered(). Registered; " +
+                  "not compared: " + built.why);
+        return { ok: true, record: record };
+      }
+      const signing = this.registeredSigning(built.metadata);
+      const row = registrations.get(String(record.fedId));
+      if (!row || row.clientId !== heldClient || row.issuer !== issuer) {
+        // ADOPTED (see above): no registration of this client was recorded.
+        registrations.set(String(record.fedId), {
+          clientId: heldClient, issuer: issuer, signing: signing,
+          at: new Date().toISOString(), adopted: true });
+        log.debug("Leaving FederationSp.ensureRegistered(). Registered; " +
+                  "adopted.");
+        return { ok: true, record: record };
+      }
+      if (row.signing === signing) {
+        log.debug("Leaving FederationSp.ensureRegistered(). Registered.");
+        return { ok: true, record: record };
+      }
+      log.info('federation: ' + record.fedId + ' registers again at ' +
+               issuer + ': what its signing depends on changed since ' +
+               heldClient + ' was registered (' + row.signing + ' -> ' +
+               signing + ').');
     }
     const url = String((endpoints && endpoints.fedRegistrationUrl) || '');
     if (!url) {
@@ -7487,6 +7583,163 @@ class FederationSp {
                     'itself there (fedRegister). Register it by hand and ' +
                     'set fedClientId, or turn fedRegister off.' };
     }
+    if (!built.ok) {
+      log.debug("Leaving FederationSp.ensureRegistered(). Not built.");
+      return built;
+    }
+    const signing = this.registeredSigning(built.metadata);
+    let claim: any = null;
+    if (!force) {
+      const claimed = await clusterClaims.claim({
+        scope: 'federation_sp.registration',
+        value: [String(record.fedId), issuer, heldHere ? heldClient : '',
+                signing].join('\n'),
+        ttlMs: REGISTRATION_CLAIM_MS
+      });
+      if (!claimed.ok) {
+        const made = claimed.reason === 'used'
+          ? await this.awaitRegistration(record, issuer, signing,
+                                         heldHere ? heldClient : '')
+          : null;
+        if (made) {
+          log.debug("Leaving FederationSp.ensureRegistered(). Registered " +
+                    "by another request.");
+          return { ok: true, record: made };
+        }
+        log.debug("Leaving FederationSp.ensureRegistered(). Not claimed.");
+        return { ok: false, errorCode: 'STS-FED-0271',
+                 why: claimed.reason === 'used'
+                   ? 'Another request is registering this relationship at ' +
+                     issuer + ', and its client did not appear within ' +
+                     Math.round(REGISTRATION_WAIT_MS / 1000) + ' seconds. ' +
+                     'Try again.'
+                   : 'Whether another request is registering this ' +
+                     'relationship could not be asked: ' +
+                     String(claimed.why || '') };
+      }
+      claim = claimed.handle;
+    }
+    const done = await this.registerAt(url, issuer, record, built.metadata,
+                                       signing);
+    if (!done.ok && claim) {
+      // Nothing was registered, or nothing written: the next sign-in tries.
+      await clusterClaims.release(claim);
+    }
+    log.debug("Leaving FederationSp.ensureRegistered(). " +
+              (done.ok ? 'Registered now.' : 'Refused.'));
+    return done;
+  }
+
+  // The registration itself: the metadata POSTed, the client written to the
+  // relationship, and what was registered recorded (#2737). `{ ok, record }`
+  // or `{ ok: false, errorCode, why }`.
+  private async registerAt(url, issuer, record, metadata,
+                           signing): Promise<any> {
+    const { federation, fedHttp, log } = this.deps;
+    log.debug("Entering FederationSp.registerAt(). id=" + record.fedId);
+    const answer = await fedHttp.fetchPublished(url, {
+      method: 'POST', accept: 'application/json',
+      contentType: 'application/json', body: JSON.stringify(metadata) });
+    let registered: any = null;
+    try {
+      registered = answer.ok ? JSON.parse(answer.body.toString('utf8'))
+                             : null;
+    } catch (e) {
+      log.debug("Caught in FederationSp.registerAt(): " +
+                ((e && e.message) || e));
+      registered = null;
+    }
+    if (!registered || !registered.client_id) {
+      log.debug("Leaving FederationSp.registerAt(). Refused.");
+      return { ok: false, errorCode: 'STS-FED-0212',
+               why: 'The registration at ' + url + ' ' +
+                    (answer.ok ? 'answered no client_id'
+                               : 'failed: ' + answer.why) };
+    }
+    const writes = [['fedClientId', String(registered.client_id)],
+                    ['fedClientSecret',
+                     String(registered.client_secret || '')],
+                    ['fedRegisteredIssuer', issuer]];
+    for (let i = 0; i < writes.length; i++) {
+      const wrote = federation.update(record.fedId,
+        { field: writes[i][0], value: writes[i][1] });
+      if (!wrote || !wrote.ok) {
+        log.debug("Leaving FederationSp.registerAt(). Not written.");
+        return { ok: false, errorCode: 'STS-FED-0212',
+                 why: 'The partner registered this service as "' +
+                      registered.client_id + '", and ' + writes[i][0] +
+                      ' could not be written to the relationship.' };
+      }
+    }
+    registrations.set(String(record.fedId), {
+      clientId: String(registered.client_id), issuer: issuer,
+      signing: signing, at: new Date().toISOString() });
+    log.info('federation: ' + record.fedId + ' registered itself at ' +
+             issuer + ' as ' + registered.client_id + '.');
+    log.debug("Leaving FederationSp.registerAt().");
+    return { ok: true, record: federation.get(record.fedId) };
+  }
+
+  // A registration another request claimed: its client, once it is written
+  // and recorded as registering `signing` at `issuer` in place of `replaced`
+  // ('' for a relationship that held none), or null when it has not
+  // appeared within REGISTRATION_WAIT_MS. A retry delay inside one
+  // operation, not a repeating timer (`tests/no_periodic_timers.js`).
+  private async awaitRegistration(record, issuer, signing,
+                                  replaced): Promise<any> {
+    const { federation, log } = this.deps;
+    log.debug("Entering FederationSp.awaitRegistration(). id=" +
+              record.fedId);
+    const until = Date.now() + REGISTRATION_WAIT_MS;
+    for (;;) {
+      const now = federation.get(record.fedId);
+      const row = registrations.get(String(record.fedId));
+      const client = String((now && now.fedClientId) || '').trim();
+      if (now && client && client !== replaced &&
+          String(now.fedRegisteredIssuer || '') === issuer && row &&
+          row.clientId === client && row.signing === signing) {
+        log.debug("Leaving FederationSp.awaitRegistration(). Registered.");
+        return now;
+      }
+      if (Date.now() >= until) {
+        log.debug("Leaving FederationSp.awaitRegistration(). Not in time.");
+        return null;
+      }
+      await new Promise(function (resolve) {
+        setTimeout(resolve, REGISTRATION_POLL_MS);
+      });
+    }
+  }
+
+  // What a registration's signing depends on, as one comparable string
+  // (#2737): the client authentication method and its signing algorithm,
+  // the Request Object's, tls_client_auth's subject DN, and each registered
+  // public key's kid, alg and digest — so a key the realm rotated counts as
+  // a change, as an algorithm does.
+  private registeredSigning(metadata): string {
+    const { log } = this.deps;
+    log.debug("Entering FederationSp.registeredSigning().");
+    const keys = ((metadata.jwks && metadata.jwks.keys) || [])
+      .map(function (key) {
+        return String(key.kid || '') + ':' + String(key.alg || '') + ':' +
+               stsCrypto.sha256Base64Url(JSON.stringify(key));
+      });
+    const signing = JSON.stringify({
+      method: String(metadata.token_endpoint_auth_method || ''),
+      authAlg: String(metadata.token_endpoint_auth_signing_alg || ''),
+      requestAlg: String(metadata.request_object_signing_alg || ''),
+      subjectDn: String(metadata.tls_client_auth_subject_dn || ''),
+      keys: keys });
+    log.debug("Leaving FederationSp.registeredSigning().");
+    return signing;
+  }
+
+  // The client metadata a registration of this relationship sends (RFC
+  // 7591 section 2): `{ ok, metadata }` or `{ ok: false, errorCode, why }`.
+  private async registrationMetadata(base, record): Promise<any> {
+    const { federation, log } = this.deps;
+    log.debug("Entering FederationSp.registrationMetadata(). id=" +
+              record.fedId);
     // A FAPI profile (#931) registers what it will actually send:
     // private_key_jwt under PS256, the response type the profile forces,
     // and PAR, DPoP or JARM where that profile uses them. The ordinary
@@ -7545,8 +7798,9 @@ class FederationSp {
         }
         metadata.jwks = { keys: [this.requestObjectJwk(signingAlg)] };
       } catch (e) {
-        log.debug("Caught in FederationSp.ensureRegistered(): " +
+        log.debug("Caught in FederationSp.registrationMetadata(): " +
                   ((e && e.message) || e));
+        log.debug("Leaving FederationSp.registrationMetadata(). No key.");
         return { ok: false, errorCode: 'STS-FED-0245',
                  why: 'This realm holds no ' + signingAlg + ' key to ' +
                       'authenticate to the partner with: ' +
@@ -7571,7 +7825,7 @@ class FederationSp {
             ? fedClientCert.currentOf(federation.get(record.fedId) || record)
             : null;
           if (!row) {
-            log.debug("Leaving FederationSp.ensureRegistered(). No " +
+            log.debug("Leaving FederationSp.registrationMetadata(). No " +
                       "client certificate.");
             return { ok: false, errorCode: 'STS-FED-0252',
                      why: material.why || 'the relationship holds no ' +
@@ -7597,8 +7851,10 @@ class FederationSp {
           try {
             metadata.jwks = { keys: [this.requestObjectJwk(alg)] };
           } catch (e) {
-            log.debug("Caught in FederationSp.ensureRegistered(): " +
+            log.debug("Caught in FederationSp.registrationMetadata(): " +
                       ((e && e.message) || e));
+            log.debug("Leaving FederationSp.registrationMetadata(). No " +
+                      "key.");
             return { ok: false, errorCode: 'STS-FED-0214',
                      why: 'This realm holds no key for ' + alg + ' to sign ' +
                           'Request Objects with: ' + ((e && e.message) || e) };
@@ -7606,44 +7862,8 @@ class FederationSp {
         }
       }
     }
-    const answer = await fedHttp.fetchPublished(url, {
-      method: 'POST', accept: 'application/json',
-      contentType: 'application/json', body: JSON.stringify(metadata) });
-    let registered: any = null;
-    try {
-      registered = answer.ok ? JSON.parse(answer.body.toString('utf8'))
-                             : null;
-    } catch (e) {
-      log.debug("Caught in FederationSp.ensureRegistered(): " +
-                ((e && e.message) || e));
-      registered = null;
-    }
-    if (!registered || !registered.client_id) {
-      log.debug("Leaving FederationSp.ensureRegistered(). Refused.");
-      return { ok: false, errorCode: 'STS-FED-0212',
-               why: 'The registration at ' + url + ' ' +
-                    (answer.ok ? 'answered no client_id'
-                               : 'failed: ' + answer.why) };
-    }
-    const writes = [['fedClientId', String(registered.client_id)],
-                    ['fedClientSecret',
-                     String(registered.client_secret || '')],
-                    ['fedRegisteredIssuer', issuer]];
-    for (let i = 0; i < writes.length; i++) {
-      const wrote = federation.update(record.fedId,
-        { field: writes[i][0], value: writes[i][1] });
-      if (!wrote || !wrote.ok) {
-        log.debug("Leaving FederationSp.ensureRegistered(). Not written.");
-        return { ok: false, errorCode: 'STS-FED-0212',
-                 why: 'The partner registered this service as "' +
-                      registered.client_id + '", and ' + writes[i][0] +
-                      ' could not be written to the relationship.' };
-      }
-    }
-    log.info('federation: ' + record.fedId + ' registered itself at ' +
-             issuer + ' as ' + registered.client_id + '.');
-    log.debug("Leaving FederationSp.ensureRegistered(). Registered now.");
-    return { ok: true, record: federation.get(record.fedId) };
+    log.debug("Leaving FederationSp.registrationMetadata().");
+    return { ok: true, metadata: metadata };
   }
 
   /**
@@ -7669,8 +7889,8 @@ class FederationSp {
       log.debug("Leaving FederationSp.registerPartner(). Not discovered.");
       return got;
     }
-    const done = await this.ensureRegistered(base,
-      Object.assign({}, record, { fedClientId: '' }), got.endpoints);
+    const done = await this.ensureRegistered(base, record, got.endpoints,
+                                             { force: true });
     log.debug("Leaving FederationSp.registerPartner().");
     return done.ok ? { ok: true, clientId: done.record.fedClientId,
                        issuer: done.record.fedRegisteredIssuer } : done;
