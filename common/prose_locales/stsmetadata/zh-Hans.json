@@ -1308,8 +1308,8 @@
     "text": "第 3.4.3 节——以 POST 主体发送的相同查询，用于过长而无法放入 URL 的过滤器。主体必须携带 SearchRequest 模式 URN，否则以 400 invalidSyntax 拒绝：向 .search POST 一个资源的客户端本意是要创建某样东西，把它当作空搜索来应答将是最令人困惑的回复。"
   },
   "stsmetadata.endpoints./scim/v2/Users/:id.what": {
-    "en": "07d41328f8a13fa5",
-    "text": "id 是条目的 entryUUID（在 2026-09-14 之前是 DN）——RFC 7643 第 3.1 节要求标识符永不被重新分配，而重命名会重新分配 DN；以 DN 作为 id 出示仍然可以解析。PUT 只替换已映射的属性，条目的其余部分保持不变：如果严格解读，SCIM PUT 会在客户端更新电话号码的那一刻删除 schacDateOfBirth、authnMethod 以及每个 x509 属性，而这些都是 SCIM 从不知道、也无法恢复的事实。PATCH 完整实现第 3.5.2 节，包括值过滤路径。DELETE 会在列出该成员的每个组中留下该成员，因为本目录刻意不维护引用完整性。"
+    "en": "e6bdfef91fe46033",
+    "text": "id 是条目的 entryUUID（在 2026-09-14 之前是 DN）——RFC 7643 第 3.1 节要求标识符永不被重新分配，而重命名会重新分配 DN；以 DN 作为 id 出示仍然可以解析。PUT 只替换已映射的属性，条目的其余部分保持不变：如果严格解读，SCIM PUT 会在客户端更新电话号码的那一刻删除 schacDateOfBirth、authnMethod 以及每个 x509 属性，而这些都是 SCIM 从不知道、也无法恢复的事实。PATCH 完整实现第 3.5.2 节，包括值过滤路径。DELETE 会把该成员从列出它的每个组中移除，因为目录把组成员限制为存在的条目。"
   },
   "stsmetadata.endpoints./scim/v2/Users/:id.effect": {
     "en": "5813492e6a6adf8d",
@@ -2024,8 +2024,8 @@
     "text": "非规范。嵌入式 LDAP 目录中的每个组；?group=<dn> 用于深入查看。没有目录的进程以 200 和 directory:false 应答，不存在的组以 found:false 应答，因为两者都是答案而不是错误。这里的组不授予任何东西，只有两个例外：没有任何端点根据组作出任何决定，唯一会这样做的两个是 admin.readGroup 和 admin.writeGroup，它们规定谁可以使用控制台。令牌可以携带组——groups.claim 默认打开——而携带一个事实并不等于据此行事。对应 GET /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
-    "en": "f33a89c807b5522b",
-    "text": "基于嵌入式目录的非规范路径，于 2026-09-06 新增——在此之前，此 API 可以把一个人放入目录，却无法把他们放入组，因此这里通往组的仅有两个入口是原始套接字上的 ldapadd 和 POST /scim/v2/Groups。该模式背后有两个 URL。create 在 cn=<name>,ou=groups 处放置一个 groupOfNames，因此按照 /admin/groups 应用的两条规则它都会被算作组；名称同时成为 cn 和 RDN，因此包含 RFC 4514 第 2.4 节在 DN 中保留的字符的名称会被拒绝而不是转义，与用户名完全相同。可以提供成员，每个成员可以是用户名或任意 DN，因为一个组可以包含另一个组。add-member 向现有组写入一个值，并且是幂等的——已列出的人以 ok 和 changed:false 应答，而不是错误——并且它不会顺带创建组，因为那样的话名称中的拼写错误就会变成一个新组。指向不存在对象的成员会被写入而不是拒绝：本目录在两个方向上都不维护引用完整性，在这里拒绝将使 /admin/groups 用于报告的悬空状态无法通过此入口产生。不会向此人写入任何内容：memberOf 在这里不由任何东西维护，写在那里的值是其他任何入口都无法移除的。删除成员不在这里——那是通过 ldapmodify、SCIM PATCH，或对授予控制台权限的两个组使用 POST /admin-api/rbac。对应 POST /admin/groups。"
+    "en": "039729aa128e5462",
+    "text": "基于嵌入式目录的非规范路径，于 2026-09-06 新增——在此之前，此 API 可以把一个人放入目录，却无法把他们放入组，因此这里通往组的仅有两个入口是原始套接字上的 ldapadd 和 POST /scim/v2/Groups。该模式背后有两个 URL。create 在 cn=<name>,ou=groups 处放置一个 groupOfNames，因此按照 /admin/groups 应用的两条规则它都会被算作组；名称同时成为 cn 和 RDN，因此包含 RFC 4514 第 2.4 节在 DN 中保留的字符的名称会被拒绝而不是转义，与用户名完全相同。可以提供成员，每个成员可以是用户名或任意 DN，因为一个组可以包含另一个组。add-member 向现有组写入一个值，并且是幂等的——已列出的人以 ok 和 changed:false 应答，而不是错误——并且它不会顺带创建组，因为那样的话名称中的拼写错误就会变成一个新组。指向不存在对象的成员会被拒绝：目录在两个方向上都把组成员限制为存在的条目，因此删除会把 DN 从每个组中移除，写入也不能添加指向不存在对象的成员。不会向此人写入任何内容：memberOf 在这里不由任何东西维护，写在那里的值是其他任何入口都无法移除的。删除成员不在这里——那是通过 ldapmodify、SCIM PATCH，或对授予控制台权限的两个组使用 POST /admin-api/rbac。对应 POST /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.effect": {
     "en": "0275120b31981f84",

@@ -1110,11 +1110,13 @@ has.
 Four things about their behaviour are decided in that module and are worth
 knowing before calling either:
 
-* **A member that names nothing is WRITTEN, not refused.** This directory does
-  no referential integrity in either direction — deleting a person leaves their
-  DN in every group that listed them — so refusing here would make the dangling
-  state `/admin/groups` exists to report impossible to produce from this door.
-  `create` returns them in `dangling`; `add-member` returns `present: false`.
+* **A member that names nothing is REFUSED** (`STS-LDAP-0212`, since
+  2026-11-10, #1612). The directory keeps group membership to entries that
+  exist in both directions — a delete takes the DN out of every group, and a
+  write may not add one that names nothing — and `GET /admin/ldap/service`
+  says `referentialIntegrity: true` (#1671). It was WRITTEN, not refused,
+  until then; `/admin/groups` still reports a dangling member an older store
+  holds.
 * **An empty group is allowed and RFC 4519 says it should not be.** `member` is
   MUST on `groupOfNames`. SCIM already creates one, and an API stricter than
   SCIM about the same store would be two doors disagreeing about what this
