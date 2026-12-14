@@ -32493,6 +32493,12 @@ const CODES = [
       'offer to change, so it offered no attribute for that request ' +
       '(#2484).',
     spec: 'none — logged; Overview draws every attribute read-only' },
+  { code: 'STS-PORTAL-0643',
+    summary: 'A person asked /portal/signing-key for a signing key pair of a ' +
+      'key algorithm the profile does not offer — one that signs nothing ' +
+      '(ML-KEM), one under the realm\'s RSA floor, or one this service does ' +
+      'not know — and nothing was generated (#2713).',
+    spec: 'HTTP 400 (account API)' },
   { code: 'STS-ACCOUNT-0001',
     summary: 'A request to /account-api presented no access token.',
     spec: 'RFC 6750 section 3.1 (401, WWW-Authenticate: DPoP)' },

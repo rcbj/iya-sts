@@ -12638,6 +12638,7 @@ Scope: `account:manage`.
 | `offered` | boolean |  |  |
 | `profiles` | list |  |  |
 | `profiles[].atCap` | boolean |  |  |
+| `profiles[].defaultKeyAlg` | string |  | The key algorithm an empty `key_alg` is issued with: the Issuing CA's, raised to the realm's RSA floor; empty without a hierarchy (#2713). |
 | `profiles[].grantType` | string |  |  |
 | `profiles[].held` | object |  |  |
 | `profiles[].held.issuers` | list |  |  |
@@ -12656,6 +12657,10 @@ Scope: `account:manage`.
 | `profiles[].held.keys[].state` | string |  |  |
 | `profiles[].held.valid` | integer |  |  |
 | `profiles[].id` | string |  |  |
+| `profiles[].keyAlgChoices` | list |  | The profile's `keyAlgs`, each with its name and family (#2713). |
+| `profiles[].keyAlgChoices[].family` | one of `classical`, `ml-dsa`, `slh-dsa`, `composite-ecdsa`, `composite-eddsa`, `composite-rsa` | yes | classical (RSA, ECDSA, EdDSA), ml-dsa, slh-dsa, or composite ML-DSA paired with ECDSA, EdDSA or RSA. |
+| `profiles[].keyAlgChoices[].id` | string | yes |  |
+| `profiles[].keyAlgChoices[].name` | string | yes |  |
 | `profiles[].keyAlgs` | list |  |  |
 | `profiles[].keyAlgs[]` | string |  |  |
 | `profiles[].rfc` | string |  |  |
@@ -12810,6 +12815,7 @@ Scope: `account:manage`.
 | `view.offered` | boolean |  |  |
 | `view.profiles` | list |  |  |
 | `view.profiles[].atCap` | boolean |  |  |
+| `view.profiles[].defaultKeyAlg` | string |  | The key algorithm an empty `key_alg` is issued with: the Issuing CA's, raised to the realm's RSA floor; empty without a hierarchy (#2713). |
 | `view.profiles[].grantType` | string |  |  |
 | `view.profiles[].held` | object |  |  |
 | `view.profiles[].held.issuers` | list |  |  |
@@ -12828,6 +12834,10 @@ Scope: `account:manage`.
 | `view.profiles[].held.keys[].state` | string |  |  |
 | `view.profiles[].held.valid` | integer |  |  |
 | `view.profiles[].id` | string |  |  |
+| `view.profiles[].keyAlgChoices` | list |  | The profile's `keyAlgs`, each with its name and family (#2713). |
+| `view.profiles[].keyAlgChoices[].family` | one of `classical`, `ml-dsa`, `slh-dsa`, `composite-ecdsa`, `composite-eddsa`, `composite-rsa` | yes | classical (RSA, ECDSA, EdDSA), ml-dsa, slh-dsa, or composite ML-DSA paired with ECDSA, EdDSA or RSA. |
+| `view.profiles[].keyAlgChoices[].id` | string | yes |  |
+| `view.profiles[].keyAlgChoices[].name` | string | yes |  |
 | `view.profiles[].keyAlgs` | list |  |  |
 | `view.profiles[].keyAlgs[]` | string |  |  |
 | `view.profiles[].rfc` | string |  |  |
@@ -12891,6 +12901,7 @@ Scope: `account:manage`.
 | `view.offered` | boolean |  |  |
 | `view.profiles` | list |  |  |
 | `view.profiles[].atCap` | boolean |  |  |
+| `view.profiles[].defaultKeyAlg` | string |  | The key algorithm an empty `key_alg` is issued with: the Issuing CA's, raised to the realm's RSA floor; empty without a hierarchy (#2713). |
 | `view.profiles[].grantType` | string |  |  |
 | `view.profiles[].held` | object |  |  |
 | `view.profiles[].held.issuers` | list |  |  |
@@ -12909,6 +12920,10 @@ Scope: `account:manage`.
 | `view.profiles[].held.keys[].state` | string |  |  |
 | `view.profiles[].held.valid` | integer |  |  |
 | `view.profiles[].id` | string |  |  |
+| `view.profiles[].keyAlgChoices` | list |  | The profile's `keyAlgs`, each with its name and family (#2713). |
+| `view.profiles[].keyAlgChoices[].family` | one of `classical`, `ml-dsa`, `slh-dsa`, `composite-ecdsa`, `composite-eddsa`, `composite-rsa` | yes | classical (RSA, ECDSA, EdDSA), ml-dsa, slh-dsa, or composite ML-DSA paired with ECDSA, EdDSA or RSA. |
+| `view.profiles[].keyAlgChoices[].id` | string | yes |  |
+| `view.profiles[].keyAlgChoices[].name` | string | yes |  |
 | `view.profiles[].keyAlgs` | list |  |  |
 | `view.profiles[].keyAlgs[]` | string |  |  |
 | `view.profiles[].rfc` | string |  |  |
@@ -12990,6 +13005,7 @@ Scope: `account:manage`.
 | `view.offered` | boolean |  |  |
 | `view.profiles` | list |  |  |
 | `view.profiles[].atCap` | boolean |  |  |
+| `view.profiles[].defaultKeyAlg` | string |  | The key algorithm an empty `key_alg` is issued with: the Issuing CA's, raised to the realm's RSA floor; empty without a hierarchy (#2713). |
 | `view.profiles[].grantType` | string |  |  |
 | `view.profiles[].held` | object |  |  |
 | `view.profiles[].held.issuers` | list |  |  |
@@ -13008,6 +13024,10 @@ Scope: `account:manage`.
 | `view.profiles[].held.keys[].state` | string |  |  |
 | `view.profiles[].held.valid` | integer |  |  |
 | `view.profiles[].id` | string |  |  |
+| `view.profiles[].keyAlgChoices` | list |  | The profile's `keyAlgs`, each with its name and family (#2713). |
+| `view.profiles[].keyAlgChoices[].family` | one of `classical`, `ml-dsa`, `slh-dsa`, `composite-ecdsa`, `composite-eddsa`, `composite-rsa` | yes | classical (RSA, ECDSA, EdDSA), ml-dsa, slh-dsa, or composite ML-DSA paired with ECDSA, EdDSA or RSA. |
+| `view.profiles[].keyAlgChoices[].id` | string | yes |  |
+| `view.profiles[].keyAlgChoices[].name` | string | yes |  |
 | `view.profiles[].keyAlgs` | list |  |  |
 | `view.profiles[].keyAlgs[]` | string |  |  |
 | `view.profiles[].rfc` | string |  |  |
@@ -13071,6 +13091,7 @@ Scope: `account:manage`.
 | `view.offered` | boolean |  |  |
 | `view.profiles` | list |  |  |
 | `view.profiles[].atCap` | boolean |  |  |
+| `view.profiles[].defaultKeyAlg` | string |  | The key algorithm an empty `key_alg` is issued with: the Issuing CA's, raised to the realm's RSA floor; empty without a hierarchy (#2713). |
 | `view.profiles[].grantType` | string |  |  |
 | `view.profiles[].held` | object |  |  |
 | `view.profiles[].held.issuers` | list |  |  |
@@ -13089,6 +13110,10 @@ Scope: `account:manage`.
 | `view.profiles[].held.keys[].state` | string |  |  |
 | `view.profiles[].held.valid` | integer |  |  |
 | `view.profiles[].id` | string |  |  |
+| `view.profiles[].keyAlgChoices` | list |  | The profile's `keyAlgs`, each with its name and family (#2713). |
+| `view.profiles[].keyAlgChoices[].family` | one of `classical`, `ml-dsa`, `slh-dsa`, `composite-ecdsa`, `composite-eddsa`, `composite-rsa` | yes | classical (RSA, ECDSA, EdDSA), ml-dsa, slh-dsa, or composite ML-DSA paired with ECDSA, EdDSA or RSA. |
+| `view.profiles[].keyAlgChoices[].id` | string | yes |  |
+| `view.profiles[].keyAlgChoices[].name` | string | yes |  |
 | `view.profiles[].keyAlgs` | list |  |  |
 | `view.profiles[].keyAlgs[]` | string |  |  |
 | `view.profiles[].rfc` | string |  |  |
@@ -13152,6 +13177,7 @@ Scope: `account:manage`.
 | `view.offered` | boolean |  |  |
 | `view.profiles` | list |  |  |
 | `view.profiles[].atCap` | boolean |  |  |
+| `view.profiles[].defaultKeyAlg` | string |  | The key algorithm an empty `key_alg` is issued with: the Issuing CA's, raised to the realm's RSA floor; empty without a hierarchy (#2713). |
 | `view.profiles[].grantType` | string |  |  |
 | `view.profiles[].held` | object |  |  |
 | `view.profiles[].held.issuers` | list |  |  |
@@ -13170,6 +13196,10 @@ Scope: `account:manage`.
 | `view.profiles[].held.keys[].state` | string |  |  |
 | `view.profiles[].held.valid` | integer |  |  |
 | `view.profiles[].id` | string |  |  |
+| `view.profiles[].keyAlgChoices` | list |  | The profile's `keyAlgs`, each with its name and family (#2713). |
+| `view.profiles[].keyAlgChoices[].family` | one of `classical`, `ml-dsa`, `slh-dsa`, `composite-ecdsa`, `composite-eddsa`, `composite-rsa` | yes | classical (RSA, ECDSA, EdDSA), ml-dsa, slh-dsa, or composite ML-DSA paired with ECDSA, EdDSA or RSA. |
+| `view.profiles[].keyAlgChoices[].id` | string | yes |  |
+| `view.profiles[].keyAlgChoices[].name` | string | yes |  |
 | `view.profiles[].keyAlgs` | list |  |  |
 | `view.profiles[].keyAlgs[]` | string |  |  |
 | `view.profiles[].rfc` | string |  |  |
