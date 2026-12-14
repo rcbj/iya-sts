@@ -890,23 +890,16 @@ class ConsentScreen {
       authorizationDetails.noteConsented(record.username, record.clientId,
                                          record.scopeAnswerDigest, null);
     }
-    const written = consent.record(record.username, record.clientId,
+    // `consent.record()` writes the `consent.grant` row (#2744), so every
+    // caller gets one; this passes what only the screen knows. The protocol
+    // that sent the person here: single sign-on to a SAML or WS-Federation
+    // application asks on this screen too (ASVS 7.6.2).
+    consent.record(record.username, record.clientId,
       record.scopes.map(function (one) {
         return one.scope;
-      }));
-    audit.record({
-      action: 'consent.grant', actor: record.username,
-      target: record.clientId,
-      // The protocol that sent the person here: single sign-on to a SAML or
-      // WS-Federation application asks on this screen too (ASVS 7.6.2).
-      protocol: String(record.protocol || 'OAuth 2.0 / OIDC'),
-      channel: 'http',
-      outcome: written.stored ? 'success' : 'warning',
-      detail: 'consented ' + names.join(', ') +
-              (written.stored ? '' :
-               ' (not written down: ' + (written.reason || 'no entry') +
-               ', so they will be asked again)')
-    });
+      }), record.username,
+      { protocol: String(record.protocol || 'OAuth 2.0 / OIDC'),
+        channel: 'http', names: names });
     this.backToCaller(res, record, null, null);
     log.debug("Leaving ConsentScreen.consentAct(). Allowed.");
   }

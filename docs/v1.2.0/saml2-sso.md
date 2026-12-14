@@ -250,8 +250,9 @@ finds it. **It answers only**:
   required (product, by default);
 * about a person that service provider is signed in for **from this service,
   now**: the query's `NameID` must be the one a live session here gave it,
-  which is also what makes a `transient` NameID answerable; anybody else is
-  `UnknownPrincipal`;
+  in value and, when the query names one other than `unspecified`, in
+  `Format`, which is also what makes a `transient` NameID answerable;
+  anybody else is `UnknownPrincipal`;
 * what that sign-in released, narrowed to the attributes the query names.
 
 The answer's `NameID` repeats the query's, qualifiers included, because the
@@ -362,8 +363,9 @@ session.
 **A `LogoutRequest` sent server to server** — Keycloak's broker does this, with
 no browser and so no cookie — ends the session its `SessionIndex` names, when
 that session signed in to that service provider with the `NameID` the request
-names; one naming anybody else's session ends nothing and is answered
-`UnknownPrincipal`. The `LogoutRequest`s identity-provider-initiated logout
+names, in value and, when the request names one other than `unspecified`, in
+`Format`; one naming anybody else's session, or this one's NameID under
+another Format, ends nothing and is answered `UnknownPrincipal`. The `LogoutRequest`s identity-provider-initiated logout
 builds are signed on the Redirect binding's query string (the XML signature is
 removed, as the binding requires) and name the `NameID` each service provider
 was given. A `LogoutResponse` reports `PartialLogout` when the session was also

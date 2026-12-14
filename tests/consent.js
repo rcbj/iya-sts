@@ -59,6 +59,7 @@ delete process.env.CONFIG_FILE;
 
 const applications = require('../common/applications');
 const consent = require('../common/consent');
+const audit = require('../common/audit');
 
 // This file's own logger, for the Entering/Leaving lines and the handled
 // exceptions the code style asks for. Its level is LOG_LEVEL, which is also
@@ -515,6 +516,28 @@ function run(t) {
           'profile',
           'and the very next request asks again, which is what "not written ' +
           'down" has to mean if it means anything');
+  // THE AUDIT ROW IS record()'s OWN (#2744): every caller gets one, not only
+  // the consent screen, and one that stored nothing is a warning.
+  const grantRow = audit.list().filter(function (event) {
+    return event.action === 'consent.grant' && event.target === 'webapp2';
+  })[0] || {};
+  t.check(grantRow.actor === 'dave' && grantRow.outcome === 'warning' &&
+          /consented profile \(not written down/.test(
+            String(grantRow.detail)),
+          'record() writes one consent.grant row, a warning when nothing ' +
+          'was stored, the person its actor when none is named',
+          JSON.stringify(grantRow));
+  consent.record('dave', 'gnap-client', ['digest-1'], 'an administrator',
+                 { protocol: 'GNAP', names: ['the approved access'] });
+  const viaRow = audit.list().filter(function (event) {
+    return event.action === 'consent.grant' &&
+           event.target === 'gnap-client';
+  })[0] || {};
+  t.check(viaRow.actor === 'an administrator' &&
+          viaRow.protocol === 'GNAP' &&
+          /consented the approved access/.test(String(viaRow.detail)),
+          'and it carries the actor, the protocol and the names the caller ' +
+          'passes', JSON.stringify(viaRow));
 
   // CLEAN UP THE PROCESS-WIDE STATE — see the top of this function. BOTH
   // SLOTS, each put back to WHAT WAS THERE. This comment used to say the
