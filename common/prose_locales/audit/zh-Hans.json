@@ -2063,6 +2063,10 @@
     "en": "91401140d4bddd06",
     "text": "出站 SCIM 客户端的死信被重试或清除"
   },
+  "audit.actions.scim-client.kept-out.label": {
+    "en": "83411133640b37bb",
+    "text": "出站 SCIM 客户端将一名管理员或一个角色组排除在外，或不再将其排除"
+  },
   "audit.actions.secret-destination.push.label": {
     "en": "184a296748506865",
     "text": "服务账户的密码被推送到机密目标"

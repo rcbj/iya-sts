@@ -6395,22 +6395,6 @@
     "en": "1b2eed0780a5fd9c",
     "text": "Le SignatureMethod de chaque signature XML enveloppée que ce service produit sur une assertion ou une réponse SAML 2.0 ou SAML 1.1, un document de métadonnées SAML, les métadonnées WS-Federation et une AuthnRequest fédérée signée — et le SigAlg de la signature dans la chaîne de requête de la liaison HTTP Redirect. Le condensé suit l’algorithme. Les valeurs RSA signent avec la clé XML RSA de ce domaine. Les autres exigent keys.signerModel = hybrid-groups et signent avec la clé propre au groupe de signataires XML : ecdsa-sha256 et ecdsa-sha384 avec ses clés P-256 et P-384, et ml-dsa-44/65/87 et slh-dsa-sha2-128s avec ses clés post-quantiques, sous les identifiants DRAFT du W3C xmldsig-more — AVERTISSEMENT : un draft, que peu de fournisseurs de services vérifient encore. Dans un domaine sans cette clé (ou avant qu’elle ne soit certifiée), le domaine signe en rsa-sha256 à la place et l’indique une fois (#68). `rsa-sha1` est CASSÉ et proposé pour la même raison que rsa-1_5 : des fournisseurs de services déployés l’exigent encore et une bibliothèque cliente a le droit d’être testée face à eux. AVERTISSEMENT : rsa-sha1 est RÉSERVÉ AU MODE DÉVELOPPEMENT — en mode produit, il est ignoré là où il est lu (rsa-sha256 est utilisé, journalisé une fois, STS-CORE-0106) et le définir est refusé (STS-CORE-0103)."
   },
-  "wstrust.signatureAlgorithm|label": {
-    "en": "1bb83e5aeff49310",
-    "text": "Algorithme de signature XML"
-  },
-  "wstrust.signatureAlgorithm|description": {
-    "en": "746f8f38c353da24",
-    "text": "Le SignatureMethod de chaque signature XML que WS-Trust produit. **Vide, la valeur par défaut, signifie saml.signatureAlgorithm**, qui signe chaque surface XML sans algorithme propre. Toute valeur acceptée par saml.signatureAlgorithm, avec les mêmes exigences, plus deux qu'il n'accepte pas : ml-dsa-65-es384 et ml-dsa-87-es384, les composites ML-DSA + ECDSA P-384 de la RFC 10073 (#2696). AVERTISSEMENT : leurs identifiants XML (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) sont PROVISOIRES — propres à ce service jusqu'à ce qu'une norme en désigne un, et ils changeront — si bien que seuls ce service et le débogueur les vérifient pour l'instant. Un composite ne signe que si wstrust.xmlComposites le liste aussi, avec une clé que le domaine dérive de sa clé de signature XML et certifie sous son AC émettrice XML à la première demande ; tant que ce certificat n'existe pas, ou si le composite n'est pas listé, la surface signe avec saml.signatureAlgorithm et le signale une fois (STS-CORE-0190)."
-  },
-  "wstrust.xmlComposites|label": {
-    "en": "fe763b06abb8efb0",
-    "text": "Algorithmes XML composites (provisoires)"
-  },
-  "wstrust.xmlComposites|description": {
-    "en": "95b9bb70a70fb442",
-    "text": "Les algorithmes composites que WS-Trust utilise (#2696), aucun par défaut : ML-DSA-65-ES384 et ML-DSA-87-ES384 (RFC 10073) pour signer et accepter, et ml-kem-768-x25519, ml-kem-768-p256 et ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) pour chiffrer vers un certificat destinataire portant cette clé et déchiffrer avec une telle clé. Activés ici pour WS-Trust et nulle part ailleurs ; une surface qui n'en liste pas un le refuse (STS-KEYS-0296). AVERTISSEMENT : chaque identifiant XML sous lequel ils sont écrits est PROVISOIRE — propre à ce service, dans l'espace de noms de draft-eastlake-rfc9231bis-xmlsec-uris, jusqu'à ce qu'une norme en désigne un — et changera. Les algorithmes classiques et purement post-quantiques ne sont pas concernés par cette liste."
-  },
   "saml2.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
     "text": "Algorithme de signature XML"
@@ -6442,22 +6426,6 @@
   "saml11.xmlComposites|description": {
     "en": "adc978ce2f0afa49",
     "text": "Les algorithmes composites que SAML 1.1 utilise (#2696), aucun par défaut : ML-DSA-65-ES384 et ML-DSA-87-ES384 (RFC 10073) pour signer et accepter, et ml-kem-768-x25519, ml-kem-768-p256 et ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) pour chiffrer vers un certificat destinataire portant cette clé et déchiffrer avec une telle clé. Activés ici pour SAML 1.1 et nulle part ailleurs ; une surface qui n'en liste pas un le refuse (STS-KEYS-0296). AVERTISSEMENT : chaque identifiant XML sous lequel ils sont écrits est PROVISOIRE — propre à ce service, dans l'espace de noms de draft-eastlake-rfc9231bis-xmlsec-uris, jusqu'à ce qu'une norme en désigne un — et changera. Les algorithmes classiques et purement post-quantiques ne sont pas concernés par cette liste."
-  },
-  "wsfed.signatureAlgorithm|label": {
-    "en": "1bb83e5aeff49310",
-    "text": "Algorithme de signature XML"
-  },
-  "wsfed.signatureAlgorithm|description": {
-    "en": "59cc3e0f1f6b83a0",
-    "text": "Le SignatureMethod de chaque signature XML que WS-Federation produit. **Vide, la valeur par défaut, signifie saml.signatureAlgorithm**, qui signe chaque surface XML sans algorithme propre. Toute valeur acceptée par saml.signatureAlgorithm, avec les mêmes exigences, plus deux qu'il n'accepte pas : ml-dsa-65-es384 et ml-dsa-87-es384, les composites ML-DSA + ECDSA P-384 de la RFC 10073 (#2696). AVERTISSEMENT : leurs identifiants XML (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) sont PROVISOIRES — propres à ce service jusqu'à ce qu'une norme en désigne un, et ils changeront — si bien que seuls ce service et le débogueur les vérifient pour l'instant. Un composite ne signe que si wsfed.xmlComposites le liste aussi, avec une clé que le domaine dérive de sa clé de signature XML et certifie sous son AC émettrice XML à la première demande ; tant que ce certificat n'existe pas, ou si le composite n'est pas listé, la surface signe avec saml.signatureAlgorithm et le signale une fois (STS-CORE-0190)."
-  },
-  "wsfed.xmlComposites|label": {
-    "en": "fe763b06abb8efb0",
-    "text": "Algorithmes XML composites (provisoires)"
-  },
-  "wsfed.xmlComposites|description": {
-    "en": "e46faf31f2723a6f",
-    "text": "Les algorithmes composites que WS-Federation utilise (#2696), aucun par défaut : ML-DSA-65-ES384 et ML-DSA-87-ES384 (RFC 10073) pour signer et accepter, et ml-kem-768-x25519, ml-kem-768-p256 et ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) pour chiffrer vers un certificat destinataire portant cette clé et déchiffrer avec une telle clé. Activés ici pour WS-Federation et nulle part ailleurs ; une surface qui n'en liste pas un le refuse (STS-KEYS-0296). AVERTISSEMENT : chaque identifiant XML sous lequel ils sont écrits est PROVISOIRE — propre à ce service, dans l'espace de noms de draft-eastlake-rfc9231bis-xmlsec-uris, jusqu'à ce qu'une norme en désigne un — et changera. Les algorithmes classiques et purement post-quantiques ne sont pas concernés par cette liste."
   },
   "saml.canonicalizationAlgorithm|label": {
     "en": "49b168487cb54ffd",
@@ -6843,6 +6811,22 @@
     "en": "79f98702ed5854f4",
     "text": "Combien d’artefacts SAML 1.1 peuvent attendre d’être résolus, par domaine de confiance. Les artefacts expirés sont effacés d’abord ; un magasin encore plein REFUSE la connexion Browser/Artifact suivante avec une page (HTTP 503) plutôt que d’oublier un artefact qu’une partie de confiance n’a pas encore résolu."
   },
+  "wstrust.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "Algorithme de signature XML"
+  },
+  "wstrust.signatureAlgorithm|description": {
+    "en": "746f8f38c353da24",
+    "text": "Le SignatureMethod de chaque signature XML que WS-Trust produit. **Vide, la valeur par défaut, signifie saml.signatureAlgorithm**, qui signe chaque surface XML sans algorithme propre. Toute valeur acceptée par saml.signatureAlgorithm, avec les mêmes exigences, plus deux qu'il n'accepte pas : ml-dsa-65-es384 et ml-dsa-87-es384, les composites ML-DSA + ECDSA P-384 de la RFC 10073 (#2696). AVERTISSEMENT : leurs identifiants XML (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) sont PROVISOIRES — propres à ce service jusqu'à ce qu'une norme en désigne un, et ils changeront — si bien que seuls ce service et le débogueur les vérifient pour l'instant. Un composite ne signe que si wstrust.xmlComposites le liste aussi, avec une clé que le domaine dérive de sa clé de signature XML et certifie sous son AC émettrice XML à la première demande ; tant que ce certificat n'existe pas, ou si le composite n'est pas listé, la surface signe avec saml.signatureAlgorithm et le signale une fois (STS-CORE-0190)."
+  },
+  "wstrust.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Algorithmes XML composites (provisoires)"
+  },
+  "wstrust.xmlComposites|description": {
+    "en": "95b9bb70a70fb442",
+    "text": "Les algorithmes composites que WS-Trust utilise (#2696), aucun par défaut : ML-DSA-65-ES384 et ML-DSA-87-ES384 (RFC 10073) pour signer et accepter, et ml-kem-768-x25519, ml-kem-768-p256 et ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) pour chiffrer vers un certificat destinataire portant cette clé et déchiffrer avec une telle clé. Activés ici pour WS-Trust et nulle part ailleurs ; une surface qui n'en liste pas un le refuse (STS-KEYS-0296). AVERTISSEMENT : chaque identifiant XML sous lequel ils sont écrits est PROVISOIRE — propre à ce service, dans l'espace de noms de draft-eastlake-rfc9231bis-xmlsec-uris, jusqu'à ce qu'une norme en désigne un — et changera. Les algorithmes classiques et purement post-quantiques ne sont pas concernés par cette liste."
+  },
   "wstrust.tokenLifetimeMin|label": {
     "en": "4175ce1d6bae5af4",
     "text": "Durée de vie des jetons (minutes)"
@@ -6986,6 +6970,22 @@
   "wstrust.recipientIgnoresKeyUsage|description": {
     "en": "58e43975d6e28519",
     "text": "Si une réponse WS-Trust peut être chiffrée pour un certificat dont le keyUsage n'autorise ni keyEncipherment ni keyAgreement — le plus souvent le certificat de signature de la requête : les certificats de signature de messages de ce domaine n'autorisent que digitalSignature. Seule cette vérification est levée ; la validité, le chemin et la révocation du certificat restent vérifiés là où le mode PKI paranoïaque les vérifie. Désactivé par défaut. Le wstrustRecipientIgnoresKeyUsage d'une application le remplace."
+  },
+  "wsfed.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "Algorithme de signature XML"
+  },
+  "wsfed.signatureAlgorithm|description": {
+    "en": "59cc3e0f1f6b83a0",
+    "text": "Le SignatureMethod de chaque signature XML que WS-Federation produit. **Vide, la valeur par défaut, signifie saml.signatureAlgorithm**, qui signe chaque surface XML sans algorithme propre. Toute valeur acceptée par saml.signatureAlgorithm, avec les mêmes exigences, plus deux qu'il n'accepte pas : ml-dsa-65-es384 et ml-dsa-87-es384, les composites ML-DSA + ECDSA P-384 de la RFC 10073 (#2696). AVERTISSEMENT : leurs identifiants XML (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) sont PROVISOIRES — propres à ce service jusqu'à ce qu'une norme en désigne un, et ils changeront — si bien que seuls ce service et le débogueur les vérifient pour l'instant. Un composite ne signe que si wsfed.xmlComposites le liste aussi, avec une clé que le domaine dérive de sa clé de signature XML et certifie sous son AC émettrice XML à la première demande ; tant que ce certificat n'existe pas, ou si le composite n'est pas listé, la surface signe avec saml.signatureAlgorithm et le signale une fois (STS-CORE-0190)."
+  },
+  "wsfed.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Algorithmes XML composites (provisoires)"
+  },
+  "wsfed.xmlComposites|description": {
+    "en": "e46faf31f2723a6f",
+    "text": "Les algorithmes composites que WS-Federation utilise (#2696), aucun par défaut : ML-DSA-65-ES384 et ML-DSA-87-ES384 (RFC 10073) pour signer et accepter, et ml-kem-768-x25519, ml-kem-768-p256 et ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) pour chiffrer vers un certificat destinataire portant cette clé et déchiffrer avec une telle clé. Activés ici pour WS-Federation et nulle part ailleurs ; une surface qui n'en liste pas un le refuse (STS-KEYS-0296). AVERTISSEMENT : chaque identifiant XML sous lequel ils sont écrits est PROVISOIRE — propre à ce service, dans l'espace de noms de draft-eastlake-rfc9231bis-xmlsec-uris, jusqu'à ce qu'une norme en désigne un — et changera. Les algorithmes classiques et purement post-quantiques ne sont pas concernés par cette liste."
   },
   "wsfed.idpInitiatedSso|label": {
     "en": "c2e1dbfea3f7b82f",
@@ -9214,6 +9214,14 @@
   "scim.inventOnCreate|description": {
     "en": "1ddb11b4d91d1c74",
     "text": "RÉSERVÉ AU MODE DÉVELOPPEMENT, et ACTIVÉ par défaut dans ce mode : une personne créée par un client SCIM reçoit les valeurs de persona inventées (un cn, sn, givenName, displayName et mail) et les attributs de revendications d’attestation que sélectionne /admin/vc, partout où le client n’en a envoyé aucun — afin que la personne provisionnée puisse recevoir une attestation comme une personne qui s’est connectée. DÉSACTIVÉ, une création SCIM écrit exactement ce que le client a envoyé, et relire la ressource ne renvoie que cela, ce qu’attend un client de provisionnement qui vérifie son propre aller-retour — ainsi que les bancs de conformité SCIM (#206). Le mode produit n’invente rien, quelle que soit cette valeur."
+  },
+  "scim.protectAdministrators|label": {
+    "en": "eb8201c35b8c5e5f",
+    "text": "Refuser les écritures SCIM sur les administrateurs"
+  },
+  "scim.protectAdministrators|description": {
+    "en": "4eb32f124b42b255",
+    "text": "ACTIVÉ par défaut : /scim/v2 refuse, de tout appelant — un Security Administrator compris — toute écriture d'un groupe qui confère l'un des rôles propres de ce service dans ce domaine (les groupes de la console admin.readGroup, admin.writeGroup et admin.securityGroup, les groupes nommés par roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup et roles.pivKeyRecoveryGroup, et les groupes que listent les rôles SSF et de rapports : une création, une création ou un renommage qui en nomme un, un PUT, un PATCH, une suppression, y compris dans un Bulk) et toute modification ou suppression du User d'une personne qui détient ici un rôle de console ou qui est l'administrateur d'amorçage du domaine, avec un 403 et une Error SCIM. Les lectures sont inchangées. Ainsi un client SCIM, quelle que soit sa portée, ne peut faire de personne un administrateur de ce domaine ni en modifier un. DÉSACTIVÉ, ces écritures sont permises comme avant 1.2.0, et le groupe du Security Administrator et ses détenteurs exigent toujours un appelant détenant SECURITY_ADMIN."
   },
   "scim.authRealm|label": {
     "en": "0661730984d82204",

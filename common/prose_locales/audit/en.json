@@ -515,6 +515,7 @@
   "audit.actions.scim-client.delivery.label": "A change was delivered to a SCIM service provider, or dead-lettered",
   "audit.actions.scim-client.reconcile.label": "An outbound SCIM client reconciled its service provider",
   "audit.actions.scim-client.queue.label": "A dead letter of an outbound SCIM client was retried or purged",
+  "audit.actions.scim-client.kept-out.label": "An outbound SCIM client kept an administrator or a role group out, or stopped keeping one out",
   "audit.actions.secret-destination.push.label": "A service account's password was pushed to a secret destination",
   "audit.actions.secret-destination.test-push.label": "A canary version was pushed to a secret destination's test secret",
   "audit.actions.roles.add-owner.label": "An owner was added to a role",
