@@ -6386,7 +6386,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0594` *(retired)* | A key pair export threw unexpectedly. | HTTP 400 (JSON) or a 303 with error= |
 | `STS-ADMIN-0595` | The crypto report was handed a malformed protocol family list and ignored it; its drift check does not run. | — |
 | `STS-ADMIN-0596` | This build of the admin console offers no crypto reporter slot, so the management API cannot mirror the crypto and key pages. | — |
-| `STS-ADMIN-0597` | The API explorer could not mint an access token for the reader; the page draws and Try it will be refused. | — |
+| `STS-ADMIN-0597` *(retired)* | The API explorer could not mint an access token for the reader; the page draws and Try it will be refused. | — |
 | `STS-ADMIN-0598` *(retired)* | The /admin/database page threw while being drawn. | HTTP 200 page saying it could not be drawn |
 | `STS-ADMIN-0599` *(retired)* | The /admin/secrets page threw while being drawn. | HTTP 200 page saying it could not be drawn |
 | `STS-ADMIN-0600` | The delegation map picture could not be laid out; the page drew without it. | — |
@@ -6413,7 +6413,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0648` | The client metadata given for a software statement to issue names a JWT claim or a member only registration assigns. | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-ADMIN-0649` | A software statement for an application could not be signed or written onto its entry. | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-ADMIN-0650` | A software statement could not be issued because there was no issuer to name: no request address reached the action and oauth2.issuer is not set. | the caller's refusal (errors on a console or /admin-api reply) |
-| `STS-ADMIN-0700` | The query string of /admin/oauth2/monitor did not match the shape the page accepts (state, client_id, page, per, clientsPage, offset, limit, format) and was refused before anything was read. | HTTP 400 text/plain |
+| `STS-ADMIN-0700` *(retired)* | The query string of /admin/oauth2/monitor did not match the shape the page accepts (state, client_id, page, per, clientsPage, offset, limit, format) and was refused before anything was read. | HTTP 400 text/plain |
 | `STS-ADMIN-0701` | An OAuth 2.0 monitoring action named an action the page does not have; the refusal names the one it does. | the caller's refusal (a 303 with error= on the console, HTTP 400 { ok: false, errors } on /admin-api) |
 | `STS-ADMIN-0702` | A withdrawal of a pushed authorization request carried no request_uri_digest (the handle it is listed by), or one longer than a handle could ever be. | the caller's refusal (a 303 with error= on the console, HTTP 400 { ok: false, errors } on /admin-api) |
 | `STS-ADMIN-0703` | A withdrawal of a pushed authorization request named a value that is not a handle: the base64url SHA-256 of a request_uri, 43 characters, which is all the store keeps of one (#614). | the caller's refusal (a 303 with error= on the console, HTTP 400 { ok: false, errors } on /admin-api) |

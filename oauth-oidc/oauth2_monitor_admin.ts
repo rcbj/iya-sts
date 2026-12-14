@@ -64,10 +64,6 @@ import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import admin = require('../admin-ui/admin');
 import consoleModel = require('./oauth2_monitor_console');
-import HttpStatus = require('../common/http_status');
-
-type Req = any;
-type Res = any;
 
 interface OAuth2MonitorAdminDeps {
   log: typeof helpers.log;
@@ -117,28 +113,6 @@ class OAuth2MonitorAdmin {
       esc: admin.esc,
       consoleModel: consoleModel
     };
-  }
-
-  // NO CALLER SINCE THE PAGE WENT STATIC (#446): `/admin-api`'s monitor
-  // operation checks the same query itself (STS-API-0100). Kept rather
-  // than deleted because it is the one place STS-ADMIN-0700 is raised, and
-  // retiring a registered code is a change of its own (#2744).
-  // oxlint-disable-next-line no-unused-private-class-members -- see above
-  private queryRefused(req: Req, res: Res) {
-    const { log, errorCodes, consoleModel } = this.deps;
-    log.debug("Entering OAuth2MonitorAdmin.queryRefused().");
-    const query = consoleModel.checkQuery(req);
-    if (!query.ok) {
-      errorCodes.mark(res, 'STS-ADMIN-0700');
-      res.status(HttpStatus.BAD_REQUEST)
-         .type('text/plain')
-         .set('Cache-Control', 'no-store')
-         .send(query.detail);
-      log.debug("Leaving OAuth2MonitorAdmin.queryRefused(). Refused.");
-      return true;
-    }
-    log.debug("Leaving OAuth2MonitorAdmin.queryRefused().");
-    return false;
   }
 
   /**
