@@ -1513,15 +1513,9 @@ function withoutHeldRows(changes) {
   };
   changes.upserts = changes.upserts.filter(keep);
   changes.deletes = changes.deletes.filter(keep);
-  if (held) {
-    unitHeldRows += held;
-  }
   log.debug("Leaving withoutHeldRows(). " + held + " held.");
   return changes;
 }
-
-// Directory rows held for an open unit, over the process's life.
-let unitHeldRows = 0;
 
 // A held DN, noted again once its unit hands its answer over: dirty at a
 // fresh generation, its writer stamp kept, and a flush asked for.
