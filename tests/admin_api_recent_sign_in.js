@@ -444,6 +444,23 @@ function childMain() {
          AdminApi.signInIsStale({ kind: 'person',
            authTime: Math.floor(Date.now() / 1000) - 3600 }) === true,
          'D. a program is never asked; a person an hour ago is');
+    // A SERVICE ACCOUNT IS A PROGRAM TOO (#2762): its caller's kind is
+    // `person`, and its client-credentials token has no auth_time.
+    const accounts = require(ROOT_DIR + '/common/service_accounts');
+    const realIsService = accounts.isServiceAccountName;
+    accounts.isServiceAccountName = function (name) {
+      return name === 'arsi-pep-service';
+    };
+    let serviceAsked = true;
+    try {
+      serviceAsked = AdminApi.signInIsStale({ kind: 'person',
+                                              name: 'arsi-pep-service' });
+    } finally {
+      accounts.isServiceAccountName = realIsService;
+    }
+    note(serviceAsked === false,
+         'D1. a service account (a person entry, no auth_time) is a ' +
+         'program, and is never asked');
     config.clearOverride('account.recentAuthMinutes');
     note(AdminApi.signInIsStale({ kind: 'person', authTime: 1 }) === false,
          'D2. and with the window at 0 (development) nobody is');

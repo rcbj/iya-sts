@@ -1016,6 +1016,23 @@ class Transactions {
                 ((err && err.message) || err));
       sid = '';
     }
+    // A PROGRAM'S TOKEN IS ITS OWN BINDING (#2761). A client-credentials
+    // token, an application's or a service account's, has no sign-on
+    // session, so until #2761 its create was refused and, with
+    // `transactions.enforce` on (product's default), a script could call no
+    // marked operation at all. Only a caller the door marks `program` gets
+    // this, and only when no session was found: the identifier is then
+    // redeemable by that one access token, which is narrower than the
+    // session a person's identifier is bound to. A person's token with no
+    // session is still refused. The prefix keeps it from ever equalling a
+    // session id.
+    if (!sid && caller && caller.program === true && jti) {
+      const bound = 'token:' + String(jti);
+      if (bound.length <= LIMITS.session_id) {
+        log.debug("Leaving Transactions.sessionOf(). The program's token.");
+        return bound;
+      }
+    }
     log.debug("Leaving Transactions.sessionOf().");
     return sid;
   }
