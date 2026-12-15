@@ -1754,7 +1754,14 @@ back and RE-JOURNALS the restore (the appliers' fourth argument), so a key
 an earlier save already committed converges at the next flush: the store
 is not yet in the unit (P4). **In memory mode the directory has no
 before-image** (`directoryChanged()` keeps none without a store), so a
-directory write is not put back there; ldif and the databases are. A
+directory write is not put back there; ldif and the databases are. **A
+caller that answers as if a savepoint had undone a directory write must
+check**: the field-grid saves (`admin-core/admin_actions.ts`,
+`eachFieldAtomic()` and `updatePersonFields()`) read a refused attribute
+back after the rollback and write back by hand what still differs, which
+with a store is nothing. Until they did, a person's refused save answered
+"Nothing was saved" over a changed title in memory mode
+(`tests/asvs_all_or_nothing.js`). A
 realm's creation and `pki/build` entered the unit with P3, and the store
 holds an open unit's rows out since P4a (both below).
 `tests/unit_atomicity.js` holds the concurrency cases and the fault

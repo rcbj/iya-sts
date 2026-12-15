@@ -1094,6 +1094,15 @@ const KERBEROS_PRINCIPAL_ACTIONS = ['create-service', 'rotate-service',
 const KERBEROS_TRUST_ACTIONS = ['add', 'update', 'enable', 'disable',
                                 'rotate-key', 'remove', 'pair'];
 
+/**
+ * How `eachFieldAtomic()` reads an attribute back and writes it back by
+ * hand, for what a savepoint could not undo (#1590 P7).
+ */
+interface FieldGuard {
+  read(name: string): string[] | null;
+  restore(name: string, held: string[]): boolean;
+}
+
 interface AdminActionsDeps {
   log: typeof helpers.log;
   b64uDecode: typeof helpers.b64uDecode;
@@ -7362,7 +7371,23 @@ class AdminActions {
     let metadataDocument = '';
     // Each attribute its own savepoint (#1590 P7, rcbj's Q4): this save
     // keeps partial success, and an attribute it refused is left exactly
-    // as it was, its removes and adds undone together.
+    // as it was, its removes and adds undone together. What the savepoint
+    // could not undo (memory mode, or no unit) the guard puts back.
+    const appSelf = this;
+    const guard: FieldGuard = {
+      read: function (name) {
+        const now = applications.get(identifier);
+        return now ? valuesOf(now.fields[name]).map(String) : null;
+      },
+      restore: function (name, held) {
+        const now = guard.read(name) || [];
+        return appSelf.putBack(now, held, modes[name] !== 'set',
+                               function (verb, value) {
+          return applications.updateApplication(identifier, {
+            mode: verb, attribute: name, value: value, confirm: confirm });
+        });
+      }
+    };
     this.eachFieldAtomic(changes, errors, function (change) {
       const name = change.attribute;
       const mode = modes[name];
@@ -7443,7 +7468,7 @@ class AdminActions {
       if (ok) {
         changed.push(name);
       }
-    });
+    }, guard);
     // A FAMILY THIS SAVE ADDED gets its primary name from the identifier
     // when the attribute is empty and this body did not name it (#393). A
     // re-save of the same families writes nothing, so an entry that
@@ -7634,22 +7659,80 @@ class AdminActions {
   // another had been written left the attribute half-changed: an attribute
   // whose `edit` added to `errors` is rolled back whole, and only it.
   // An item is an attribute's name, or a change naming it (`attribute`).
+  //
+  // WHAT A SAVEPOINT CANNOT PUT BACK IS PUT BACK BY HAND. In memory mode
+  // the directory keeps no before-image (persistence/CLAUDE.md, *What P1
+  // does not close*), so an aborted savepoint leaves a directory write
+  // standing, and outside a unit nothing is undone at all. With `guard`,
+  // a refused attribute is read back after its savepoint and, where it no
+  // longer holds what it held before, written back by hand; with a store
+  // the rollback has already restored it and nothing is written. A value
+  // that could not be put back is a refusal of its own.
   private eachFieldAtomic(items: any[], errors: string[],
-                          edit: (item: any) => void): void {
+                          edit: (item: any) => void,
+                          guard?: FieldGuard): void {
     const { log } = this.deps;
     log.debug("Entering AdminActions.eachFieldAtomic(). " + items.length);
     const self = this;
     items.forEach(function (item) {
       const name = typeof item === 'string' ? item : String(item.attribute);
+      const held = guard ? guard.read(name) : null;
+      const before = errors.length;
       self.fieldSavepoint('field:' + name, function () {
-        const before = errors.length;
         edit(item);
         if (errors.length > before) {
           writeScope.abort(name + ' was refused');
         }
       });
+      if (guard && held && errors.length > before &&
+          !self.sameValues(guard.read(name), held) &&
+          !guard.restore(name, held)) {
+        errors.push(name + ' was refused, and could not be put back.');
+      }
     });
     log.debug("Leaving AdminActions.eachFieldAtomic().");
+  }
+
+  // Two lists of an attribute's values hold the same values, in any order.
+  private sameValues(a: string[] | null, b: string[] | null): boolean {
+    const { log } = this.deps;
+    log.debug("Entering self.sameValues().");
+    const sorted = function (list) {
+      return (list || []).map(String).sort();
+    };
+    const x = sorted(a);
+    const y = sorted(b);
+    const same = x.length === y.length && x.every(function (one, i) {
+      return one === y[i];
+    });
+    log.debug("Leaving self.sameValues().");
+    return same;
+  }
+
+  // Writes `held` back over what an attribute holds now, by the editor's
+  // own acts (`write(mode, value)`): one `set` for a single value, or the
+  // missing values added and the extra ones removed for a list. Answers
+  // whether every write was accepted.
+  private putBack(now: string[], held: string[], multi: boolean,
+                  write: (mode: string, value: string) => any): boolean {
+    const { log } = this.deps;
+    log.debug("Entering self.putBack().");
+    const results = multi
+      ? held.filter(function (one) {
+        return now.indexOf(one) < 0;
+      }).map(function (value) {
+        return write('add', value);
+      }).concat(now.filter(function (one) {
+        return held.indexOf(one) < 0;
+      }).map(function (value) {
+        return write('remove', value);
+      }))
+      : [write('set', held[0] || '')];
+    const ok = results.every(function (one) {
+      return one && one.ok;
+    });
+    log.debug("Leaving self.putBack(). ok=" + ok);
+    return ok;
   }
 
   updatePersonFields(who, body, ctx) {
@@ -7699,7 +7782,7 @@ class AdminActions {
     // THE WHOLE SAVE IS ONE SAVEPOINT, EACH ATTRIBUTE ONE INSIDE IT (#1590
     // P7): a refusal anywhere rolls the save back, which is what #1555 put
     // back by hand below — and a rollback cannot half-fail.
-    const undone = this.fieldSavepoint('the field save of ' + who,
+    this.fieldSavepoint('the field save of ' + who,
                                        function () {
       self.eachFieldAtomic(covered, errors, function (asked) {
         const row = rows[asked.toLowerCase()];
@@ -7787,31 +7870,33 @@ class AdminActions {
     });
     if (errors.length) {
       // ALL OR NOTHING (#1555, ASVS 5.0.0 2.3.3): a save that is partly refused
-      // puts back what it had already changed: the savepoint's rollback
-      // above, or here by hand outside a unit.
-      const notRestored = undone ? [] : changed.filter(function (name) {
-        const held = rows[name.toLowerCase()].values.map(String);
-        const now = (personEditor.editorFor(who).attributes
-          .filter(function (one) {
-            return one.name === name;
-          })[0] || { values: [] }).values.map(String);
-        const results = rows[name.toLowerCase()].multi
-          ? held.filter(function (one) {
-            return now.indexOf(one) < 0;
-          }).map(function (value) {
-            return personEditor.update(who, { attribute: name, mode: 'add',
-                                              value: value }, context);
-          }).concat(now.filter(function (one) {
-            return held.indexOf(one) < 0;
-          }).map(function (value) {
-            return personEditor.update(who, { attribute: name, mode: 'remove',
-                                              value: value }, context);
-          }))
-          : [personEditor.update(who, { attribute: name, mode: 'set',
-                                        value: held[0] || '' }, context)];
-        return !results.every(function (one) {
-          return one.ok;
+      // puts back what it had already changed. The savepoint's rollback
+      // above does it where the directory keeps a before-image; what it
+      // could not (memory mode, or no unit) is read back and put back here
+      // by hand, every attribute the save covered, a half-changed list
+      // included. With a store nothing differs and nothing is written.
+      const now = {};
+      (personEditor.editorFor(who) || { attributes: [] }).attributes
+        .forEach(function (one) {
+          now[one.name.toLowerCase()] = one.values.map(String);
         });
+      const notRestored = covered.map(function (asked) {
+        return rows[asked.toLowerCase()];
+      }).filter(function (row, i, all) {
+        return row && all.indexOf(row) === i;
+      }).filter(function (row) {
+        const held = row.values.map(String);
+        const there = now[row.name.toLowerCase()] || [];
+        if (self.sameValues(there, held)) {
+          return false;
+        }
+        return !self.putBack(there, held, !!row.multi,
+                                     function (mode, value) {
+          return personEditor.update(who, { attribute: row.name, mode: mode,
+                                            value: value }, context);
+        });
+      }).map(function (row) {
+        return row.name;
       });
       log.debug("Leaving AdminActions.updatePersonFields(). " +
                 errors.length + " refusal(s).");
