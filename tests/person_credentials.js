@@ -55,7 +55,7 @@ const keyMaterial = require('../common/crypto_impl/key_material');
 const ldap = require('../ldap/ldap_server');
 const pkiAdmin = require('../admin-ui/pki_admin');
 const adminViews = require('../admin-core/admin_views');
-const admin = require('../admin-ui/admin');
+require('../admin-ui/admin');
 // This suite's own XML Signature, for `tests/saml_assertion_grant.js`'s reason:
 // a document built by the module that verifies it proves nothing.
 const signer = require('./protocol/saml_xmldsig.js');
@@ -512,10 +512,12 @@ async function runBody(t) {
       t.equal(carolCounted(), 1, 'and Carol holds exactly the cap');
       // One place again: an upload and an issue race for it.
       config.setOverride('pki.personSigningKeyMax', '2');
+      // The leaf is made first, so that both actions start together.
+      const leaf = await carolLeaf();
       const raced = await Promise.all([
         pkiAdmin.pkiAction({
           action: 'upload-certificate', target: 'person', purpose: 'jwt',
-          identifier: CAROL, certificate: await carolLeaf() }),
+          identifier: CAROL, certificate: leaf }),
         pkiAdmin.pkiAction({
           action: 'issue', target: 'person', purpose: 'jwt',
           identifier: CAROL, leafKeyAlg: 'ec-p256' })

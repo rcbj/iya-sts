@@ -104,7 +104,6 @@
 
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
-import validation = require('../common/validation');
 import ModelZod = require('../common/model_zod');
 
 type Json = any;
@@ -113,9 +112,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
-
-const vz = validation.z;
-const vt = validation.types;
 
 interface PortalWalletDeps {
   log: { debug(message: string): void };
@@ -149,10 +145,6 @@ const PER_PAGE = PortalProperties.PER_PAGE;
 const PAGE_QUERY = ModelZod.query('account', 'getOfferableCredentials');
 
 const REMOVE_FORM = ModelZod.body('account', 'removeIssuedCredential');
-
-// The states a credential in the history can be in (`vc_issued.ts`).
-const STATES = ['valid', 'suspended', 'revoked', 'removed', 'signed-out',
-                'expired'];
 
 // The states a copy may still be removed in.
 const REMOVABLE = ['valid', 'suspended'];
@@ -636,9 +628,6 @@ class PortalWallet {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering PortalWallet.accountOperations().");
-    const example = 'openid-credential-offer://?credential_offer_uri=' +
-      encodeURIComponent('https://sts.example/oid4vci/credential-offer/' +
-                         '3q2-7w...');
     const rows: AccountOperation[] = [
       { method: 'GET', path: ctx.BASE + '/credentials/offerable',
         operationId: 'getOfferableCredentials', access: 'person', query: PAGE_QUERY,

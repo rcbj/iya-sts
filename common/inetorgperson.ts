@@ -498,10 +498,9 @@ class InetOrgPerson {
     const held = (entry || {})[row.ldap.toLowerCase()];
     const values: unknown[] = Array.isArray(held) ? held :
                    (held === undefined ? [] : [held]);
-    const present = values.length > 0 &&
-      values.some(function (one) {
-        return String(one) !== '';
-      });
+    const present = values.some(function (one) {
+      return String(one) !== '';
+    });
     const out: DrawnRow = {
       ldap: row.ldap,
       label: row.label,

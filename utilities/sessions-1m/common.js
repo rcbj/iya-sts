@@ -86,7 +86,7 @@ function writeSecret(file, value) {
 function readJson(file, fallback) {
   try {
     return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch (e) {
+  } catch {
     return fallback;
   }
 }
@@ -150,7 +150,7 @@ async function api(method, p, body, timeoutMs) {
   });
   const text = await r.text();
   let json = null;
-  try { json = JSON.parse(text); } catch (e) { json = null; }
+  try { json = JSON.parse(text); } catch { json = null; }
   return { status: r.status, json, text };
 }
 
@@ -196,7 +196,7 @@ function containerIp() {
       "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"],
       { encoding: "utf8" }).trim().split(/\s+/)[0];
     if (ip) return ip;
-  } catch (e) {
+  } catch {
     log("docker inspect " + cfg.CONTAINER + " failed; using localhost");
   }
   return "localhost";
@@ -214,7 +214,7 @@ function containerMemory() {
                    TiB: 1024 ** 4, kB: 1e3, KB: 1e3, MB: 1e6, GB: 1e9,
                    TB: 1e12 }[m[2]] || 1;
     return Math.round(Number(m[1]) * unit);
-  } catch (e) {
+  } catch {
     return null;
   }
 }
@@ -255,7 +255,7 @@ function jwtClaims(jwt) {
   try {
     return JSON.parse(Buffer.from(String(jwt).split(".")[1], "base64url")
       .toString("utf8"));
-  } catch (e) {
+  } catch {
     return {};
   }
 }

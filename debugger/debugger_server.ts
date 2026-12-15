@@ -887,7 +887,7 @@ class DebuggerServer {
    *   port
    */
   listen() {
-    const { log, mode, config, fs, path, apiProcess, errorCodes, https,
+    const { log, mode, config, fs, path, apiProcess, errorCodes,
             tlsServer, http, proxyProtocol, helpers } = this.deps;
     log.debug("Entering DebuggerServer.listen().");
     if (!mode.embedsProtocolDebugger()) {

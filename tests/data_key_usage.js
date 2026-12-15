@@ -88,7 +88,8 @@ function childMain() {
     function read() {
       try {
         return JSON.parse(fs.readFileSync(file, 'utf8'));
-      } catch (e) {
+      } catch {
+        // Not JSON: the fallback below is what is read.
         return {};
       }
     }

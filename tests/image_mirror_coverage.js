@@ -61,7 +61,6 @@ const log = bunyan.createLogger({ name: 'image_mirror_coverage',
 const ROOT = path.join(__dirname, '..');
 const MIRROR = 'ghcr.io/rcbj/iya-sts/mirror/';
 const MIRROR_PREFIX = '${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/';
-const REGISTRY = '${IMAGE_REGISTRY:-ghcr.io/rcbj/iya-sts}/';
 // The Maven drivers' deps image's named context (#2264).
 const MAVEN_DEPS_CONTEXT = 'maven-deps';
 // The apt stages' images' named contexts (2026-12-09): built here, not

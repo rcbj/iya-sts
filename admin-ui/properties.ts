@@ -37,8 +37,6 @@ class AdminUiProperties {
   static readonly MAX_WINDOW_US = 60 * 1000 * 1000;
   // admin-ui/pki_admin.ts
   static readonly PKI_MAX_PER_PAGE = 5;
-  // admin-ui/pki_admin.ts
-  static readonly SEARCH_MAX_LENGTH = 200;
   // admin-ui/risk_admin.ts
   static readonly FAILURES_PER_PAGE = 50;
   // admin-ui/risk_admin.ts

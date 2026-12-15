@@ -146,7 +146,7 @@ function sendError(message: string, code: string, retry: boolean): Error {
 function addressProblem(address: string): string {
   helpers.log.debug("Entering addressProblem().");
   const a = String(address || '');
-  if (!a || a.length > 254 || /[\s<>,;:"()\[\]\\]/.test(a)) {
+  if (!a || a.length > 254 || /[\s<>,;:"()[\]\\]/.test(a)) {
     helpers.log.debug("Leaving addressProblem(). Malformed.");
     return 'is not one plain mailbox address';
   }

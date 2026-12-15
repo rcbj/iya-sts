@@ -134,7 +134,7 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).LOG_LEVEL || "info";
-    } catch (e) {
+    } catch {
       return "info";
     }
   })()
@@ -265,6 +265,7 @@ async function adminGet(base, path) {
   try {
     parsed = JSON.parse(text);
   } catch (e) {
+    log.debug("Caught in adminGet(): " + ((e && e.message) || e));
     // Not JSON — an HTML error page, or an empty body. The status and the raw
     // text say more than a parse error would.
     log.debug("Leaving adminGet(). Not JSON.");
@@ -298,6 +299,8 @@ async function adminPost(base, path, body) {
   try {
     parsed = JSON.parse(text);
   } catch (e) {
+    // Not JSON: the raw text says more than a parse error.
+    log.debug("Caught in adminPost(): " + ((e && e.message) || e));
     log.debug("Leaving adminPost(). Not JSON.");
     throw new Error("POST " + base + "/admin-api" + path + " answered " +
                     response.status + " with something that is not JSON: " +

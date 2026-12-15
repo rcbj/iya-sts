@@ -120,10 +120,6 @@ const header = `// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
 var config = {
 `;
 
-const GROUP_COMMENT = {};
-const lines = [];
-let lastGroup = null;
-
 // Order: the table's own order, which is the order /admin/config renders and
 // the order docs/v1.2.0/configuration.md's table is generated in.
 const rows = c.SETTINGS.filter(function (s) { return !s.derived; });

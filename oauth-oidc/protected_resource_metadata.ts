@@ -124,8 +124,6 @@ import OutboundLimits = require('../common/outbound_limits');
 import HttpStatus = require('../common/http_status');
 
 type Req = any;
-type Res = any;
-type Next = any;
 type Json = any;
 
 interface ProtectedResourceMetadataDeps {
@@ -1270,7 +1268,7 @@ class ProtectedResourceMetadata {
    * @returns the analysis, or a refusal
    */
   analyse(text: Json, origin: Json, context: Json) {
-    const { mode, authorizationServers, log } = this.deps;
+    const { mode, log } = this.deps;
     const self = this;
     log.debug("Entering ProtectedResourceMetadata.analyse().");
     const from = origin || {};

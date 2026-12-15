@@ -296,7 +296,7 @@ function childMain() {
         try {
           mode = fs.statSync(file).mode & 0o777;
           prefix = fs.readFileSync(file, 'utf8').indexOf('admin:') === 0;
-        } catch (e) {
+        } catch {
           // The assertion reports mode -1 when the file is not there.
           mode = -1;
         }
@@ -323,7 +323,7 @@ function childMain() {
         try {
           defaultText = fs.readFileSync(file, 'utf8');
           realmText = fs.readFileSync(realmFile, 'utf8');
-        } catch (e) {
+        } catch {
           // The assertion reports what was read; '' when a file is absent.
           defaultText = defaultText || '';
         }

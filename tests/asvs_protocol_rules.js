@@ -359,7 +359,7 @@ async function run(t) {
           'before it is defined');
   realmsMod.remove('asvs-reused');
   // A partner's sign-in time counts (#1554).
-  const authn = require(ROOT + '/authn/authn');
+  require(ROOT + '/authn/authn');
   const fedProto = fedSp.FederationSp.prototype;
   const quiet = require('bunyan').createLogger({ name: 'q', level: 60 });
   const asked = Math.floor(Date.now() / 1000);

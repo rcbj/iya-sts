@@ -30,7 +30,7 @@ const log = require('bunyan').createLogger({
   level: (function () {
     try {
       return require(String(process.env.CONFIG_FILE)).logLevel || 'info';
-    } catch (e) {
+    } catch {
       // No configuration file to read the level from: the default.
       return 'info';
     }

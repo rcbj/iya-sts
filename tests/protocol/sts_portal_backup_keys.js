@@ -897,7 +897,7 @@ async function thePortalCanEnrolAKey(first) {
         "ceremony is its runtime's. The relaxation goes through " +
         "app.contentSecurityPolicy(), which is what stops the framing clause " +
         "being lost with the page still working", function () {
-    assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(page.csp),
+    assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+/.test(page.csp),
       "the policy does not allow the ceremony script: " + page.csp);
     assert.ok(/frame-ancestors/.test(page.csp),
       "and the framing clause is GONE, which is the failure the builder " +
@@ -1278,7 +1278,7 @@ async function aKeyInsteadOfAPasswordAtActivation(authenticator) {
     assert.ok(attr(armed.text, "data-challenge"), "no challenge on the page.");
     assert.ok(!/Your account is ready/.test(armed.text),
       "the activation finished before any key was registered.");
-    assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(setup.csp),
+    assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+/.test(setup.csp),
       "the policy does not allow the ceremony script: " + setup.csp);
     assert.ok(/frame-ancestors/.test(setup.csp),
       "the framing clause is gone: " + setup.csp);

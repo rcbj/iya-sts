@@ -183,7 +183,6 @@
 //     a module-level `let` with one writer, the setter, now a method.
 // ---------------------------------------------------------------------------
 
-import app = require('../common/app');
 import helpers = require('../common/helpers');
 import HttpStatus = require('../common/http_status');
 // THE BBS SUITE (this service's own since #663), REQUIRED AT FIRST USE
@@ -1349,7 +1348,7 @@ class CryptoMetadata {
   private buildFamilies(): Family[] {
     const { log, config, stsCrypto, bbs2023, spiffeCa, webauthn, webauthnPolicy,
             totp, backupCodes, dpop, clientAuth, mtls, oauth2, introspectionJwt,
-            applicationRegistry, tlsServer, xmldsig, scimAuth, ssfEvents,
+            applicationRegistry, tlsServer, scimAuth, ssfEvents,
             ssfAuth, pki, loadRevocationStatus, loadGnapKeys,
             loadGnapTokens, loadAcmeJws, loadEstCodec, loadScepCms,
             loadFederation } = this.deps;
@@ -3854,7 +3853,7 @@ class CryptoMetadata {
    * @returns the signatures section of the report
    */
   signatures() {
-    const { log, stsCrypto, bbs2023, webauthn, dpop, xmldsig,
+    const { log, stsCrypto, bbs2023, dpop, xmldsig,
             scimAuth } = this.deps;
     log.debug("Entering CryptoMetadata.signatures().");
     const composites = Object.keys(stsCrypto.PQ_JOSE_COMPOSITES || {});
@@ -4352,12 +4351,10 @@ class CryptoMetadata {
    * Registers `/admin/crypto-metadata`, `/admin/keys`, the signing-key history
    * and its certificate download, and the rotate and export actions.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function; post: Function }): void {
-    const { log, baseUrlOf, parseBody, errorCodes, admin, certificateDialog,
-            certificateViews, esc } = this.deps;
-    const self = this;
+  registerRoutes(_app: { get: Function; post: Function }): void {
+    const { log } = this.deps;
     log.debug("Entering CryptoMetadata.registerRoutes().");
 
 
@@ -4841,17 +4838,6 @@ class CryptoMetadata {
     log.debug("Entering CryptoMetadata.rotation().");
     log.debug("Leaving CryptoMetadata.rotation().");
     return require('../common/signing_rotation');
-  }
-
-  // `common/signing_history.ts`, LAZILY and for `rotation()`'s reason: it is
-  // a library nothing here loads at require time, and a process that does not
-  // have it (a test loading this page alone) draws the page without the
-  // history rather than failing to draw it at all.
-  private signingHistory(): any {
-    const { log } = this.deps;
-    log.debug("Entering CryptoMetadata.signingHistory().");
-    log.debug("Leaving CryptoMetadata.signingHistory().");
-    return require('../common/signing_history');
   }
 
   /**

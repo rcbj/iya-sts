@@ -625,7 +625,7 @@ class BrowserDevices {
    *   `remembered` or `already`
    */
   afterSignIn(req: Json, res: Json, spec: Json): Json {
-    const { log, devices, errorCodes, audit } = this.deps;
+    const { log, devices, errorCodes } = this.deps;
     log.debug("Entering BrowserDevices.afterSignIn().");
     const s = spec || {};
     const username = String(s.username || '');

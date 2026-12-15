@@ -62,7 +62,6 @@ import InstanceSlot = require('../common/instance_slot');
 import vcStatus = require('../oid4vc/vc_status');
 
 type Req = any;
-type Res = any;
 type Json = any;
 
 /**
@@ -241,11 +240,10 @@ class VcStatusAdmin {
    * Registers nothing: the static console draws `/admin/vc/monitor` from
    * the management API's two operations (#446), which call this module.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function; post: Function }): void {
-    const { log, admin, errorCodes, parseBody } = this.deps;
-    const self = this;
+  registerRoutes(_app: { get: Function; post: Function }): void {
+    const { log } = this.deps;
     log.debug("Entering VcStatusAdmin.registerRoutes().");
     log.debug("Leaving VcStatusAdmin.registerRoutes().");
   }
