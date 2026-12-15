@@ -51,7 +51,6 @@
 import helpers = require('../common/helpers');
 import Classes = require('../common/domain_classes');
 import InstanceSlot = require('../common/instance_slot');
-import validation = require('../common/validation');
 import config = require('../common/config');
 import ModelZod = require('../common/model_zod');
 // The leaving notice (#2588, ASVS 5.0.0 3.7.3): a library requiring
@@ -65,9 +64,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
-
-const vz = validation.z;
-const vt = validation.types;
 
 /**
  * The page's path.

@@ -698,7 +698,6 @@ class AccountApi {
     const { log, realms } = this.deps;
     const self = this;
     log.debug("Entering AccountApi.ownOperations().");
-    const z = validation.z;
     const rows: AccountOperation[] = [
       { method: 'GET', path: BASE, operationId: 'getIndex', access: 'public',
         handler: function (req, res): unknown {

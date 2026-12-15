@@ -615,7 +615,7 @@ function childMain() {
     let setting;
     try {
       setting = config.value('webauthn.pqcUpgrade');
-    } catch (e) {
+    } catch {
       // An unknown setting throws, which is what is being asserted.
       setting = undefined;
     }

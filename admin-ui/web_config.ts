@@ -23,8 +23,6 @@
 import kit = require('./web_kit');
 import SettingsForms = require('./web_settings');
 
-type Json = any;
-
 /**
  * Draws Configuration from the answer of `GET /admin-api/config`: where every
  * group of settings is drawn, and the form for the rows that belong to no

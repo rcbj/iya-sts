@@ -22,8 +22,6 @@
 import kit = require('./web_kit');
 import SettingsForms = require('./web_settings');
 
-type Json = any;
-
 /**
  * Draws the Audit log from the answer of `GET /admin-api/audit`: what was
  * done, by whom, from where and with what outcome, filtered and paged, and the

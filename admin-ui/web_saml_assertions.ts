@@ -22,8 +22,6 @@
 import kit = require('./web_kit');
 import SettingsForms = require('./web_settings');
 
-type Json = any;
-
 /**
  * Draws SAML assertions from the answer of `GET /admin-api/saml-assertions`:
  * how long an assertion issued here is valid for, the clock skew, signing and

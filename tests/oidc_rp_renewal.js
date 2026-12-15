@@ -395,19 +395,6 @@ function checkRenewal(t) {
 // ---------------------------------------------------------------------------
 // 6. THE REGISTRATION ORDER, AS SOURCE.
 // ---------------------------------------------------------------------------
-function firstIndex(source, patterns) {
-  log.debug("Entering firstIndex().");
-  let best = -1;
-  patterns.forEach(function (re) {
-    const m = re.exec(source);
-    if (m && (best < 0 || m.index < best)) {
-      best = m.index;
-    }
-  });
-  log.debug("Leaving firstIndex().");
-  return best;
-}
-
 function checkRegistration(t) {
   log.debug("Entering checkRegistration().");
   t.log.info('neither hosted surface renews on the server any more');

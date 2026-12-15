@@ -120,7 +120,7 @@ class SignoutSurface extends WebSurface {
     }
     try {
       return await this.dispatch(path, body);
-    } catch (e) {
+    } catch {
       // THE SERVICE COULD NOT BE REACHED (#731): the act was never answered,
       // so nothing is known to have been signed out — and a page that said
       // nothing, the act's rejection unhandled, left the person to assume
@@ -261,7 +261,7 @@ class SignoutSurface extends WebSurface {
       let index: Json = null;
       try {
         index = await this.publicJson('GET', '/authn-api');
-      } catch (e) {
+      } catch {
         // The index did not come back. The act goes on unmarked, and
         // the next act tries again.
         return;
@@ -288,7 +288,7 @@ class SignoutSurface extends WebSurface {
         { statusHandle: handle });
       return answer && answer.status === HttpStatus.OK && answer.json &&
         answer.json.ok === true ? answer.json : null;
-    } catch (e) {
+    } catch {
       // The status ask is how a lost call is described. Its own failure
       // is unknown, never another throw the page did not make.
       return null;
@@ -319,7 +319,7 @@ class SignoutSurface extends WebSurface {
       let answer: Json = null;
       try {
         answer = await this.dispatch(path, body, transactionId);
-      } catch (e) {
+      } catch {
         // The call never came back. Say what the registry still holds,
         // and do not throw the network error past a held handle.
         const lost = WebTransactions.lost(await this.askStatus(handle));

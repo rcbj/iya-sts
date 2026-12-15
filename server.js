@@ -102,7 +102,6 @@ require('./common/delivered_secrets').load();
 
 const http = require('http');
 const http2 = require('http2');
-const https = require('https');
 const app = require('./common/app');
 // `warmPqKeys` joins the three destructured names for one call in announce()
 // below; `realms` for the id of the realm it warms. Both modules are already
@@ -765,8 +764,9 @@ const credentials = require('./common/credentials');
 // that the protocol stack has already loaded, so this is a cache hit that
 // registers no route.
 const adminRbac = require('./admin-ui/admin_rbac');
-// The keystore, for the product-mode key material. A LEAF (rule 3).
-const keystore = require('./common/keystore');
+// The keystore. A LEAF (rule 3). Nothing here calls it by name any more;
+// the require stays so that the order modules load in does not change.
+require('./common/keystore');
 // The startup steps, shared with a request worker. See that file.
 const serviceState = require('./common/service_state');
 // The PROXY protocol v2 reader, a LIBRARY (rule 3): installed on the main

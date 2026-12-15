@@ -3412,7 +3412,7 @@ class UsersPage {
         let host = '';
         try {
           host = new URL(value).host;
-        } catch (e) {
+        } catch {
           // Not an address: the short label stands in, the tooltip still has
           // what was stored.
           host = '';
@@ -4573,7 +4573,7 @@ class UsersPage {
         return parsed;
       }
       return { unreadable: true };
-    } catch (e) {
+    } catch {
       // A browser module has no logger. The card draws the sentence.
       return { unreadable: true };
     }

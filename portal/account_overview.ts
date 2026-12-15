@@ -55,7 +55,6 @@ import LaunchLinks = require('../common/launch_links');
 import signals = require('../ssf/ssf_receivers');
 import accountSignals = require('../ssf/account_signals');
 import risc = require('../ssf/risc');
-import validation = require('../common/validation');
 import ProfilePhoto = require('../common/profile_photo');
 import ModelZod = require('../common/model_zod');
 import errorCodes = require('../common/error_codes');
@@ -66,9 +65,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
-
-const vz = validation.z;
-const vt = validation.types;
 
 // THE FIVE FAMILIES THAT ARE A SIGN-IN DESTINATION, each with the issuance
 // kind the gate is asked about and what it would issue. A sign-in
@@ -1309,7 +1305,6 @@ class AccountOverview {
   applicationsView(caller: AccountCaller, wanted: number,
                    base: string, fresh?: boolean): Json {
     const { log } = this.deps;
-    const self = this;
     log.debug("Entering AccountOverview.applicationsView().");
     const found = this.applicationsFor(caller.username);
     const pages = Math.max(1, Math.ceil(found.rows.length / PER_PAGE));

@@ -261,7 +261,7 @@ async function serviceTicketSection(t, tgt) {
 }
 
 // B. -------------------------------------------------------------------------
-async function pacSection(t, tgt, serviceTicket, password) {
+async function pacSection(t, tgt, serviceTicket, _password) {
   log.debug("Entering pacSection().");
   t.log.info('=== B. the PAC, verified ===');
   const etype = tgt.ticket.encPart.etype;

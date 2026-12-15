@@ -33,7 +33,6 @@ import SsfTransmittersPage = require('./web_ssf_transmitters');
 
 type Json = any;
 
-const esc = admin.esc;
 /**
  * The console page's path, `/admin/ssf/transmitters`.
  */
@@ -95,11 +94,10 @@ class SsfTransmittersAdmin {
   /**
    * Registers `GET /admin/ssf/transmitters` on the app.
    *
-   * @param app - the express app
+   * @param _app - the express app
    */
-  registerRoutes(app: Json): void {
-    const { log, admin, transmitters } = this.deps;
-    const self = this;
+  registerRoutes(_app: Json): void {
+    const { log } = this.deps;
     log.debug("Entering SsfTransmittersAdmin.registerRoutes().");
     log.debug("Leaving SsfTransmittersAdmin.registerRoutes().");
   }

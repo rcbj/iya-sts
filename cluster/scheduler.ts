@@ -711,7 +711,6 @@ class Scheduler {
   private leaderRowAt = 0;
   // The database clock's offset from this process's, at the last reading.
   private clockOffset = 0;
-  private lastClockAt = 0;
   // -------------------------------------------------------------------------
   // THE ROWS A TICK HAS TO SEE, INDEXED (#623): every queued or running
   // MANUAL run and every queued COMMAND, `realm\nrunId` -> `{ realm, runId }`.
@@ -1215,7 +1214,6 @@ class Scheduler {
     return dbNow().then(function (db: number): number {
       const local = now();
       self.clockOffset = Number(db) - local;
-      self.lastClockAt = local;
       return Number(db);
     });
   }

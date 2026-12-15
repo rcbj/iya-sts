@@ -21,8 +21,6 @@
 
 import kit = require('../admin-ui/web_kit');
 
-type Json = any;
-
 /**
  * Draws Monitoring → Shared Signals from the answer of `GET
  * /admin-api/signals`: what this service has transmitted and received, stream

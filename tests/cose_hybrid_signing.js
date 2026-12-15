@@ -196,7 +196,7 @@ async function run(t) {
   const policy = require('../common/signature_policy');
   const codec = require('../oid4vc/vc_status_codec');
   const jose = require('../oid4vc/vc_jose_cose');
-  const di = require('../oid4vc/vc_data_integrity');
+  require('../oid4vc/vc_data_integrity');
   const vcApi = require('../oid4vc/vc_api');
   const kit = require('./webauthn_attestation_kit');
   const ids = registry.provisionalCoseIds().ids;

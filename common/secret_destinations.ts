@@ -260,7 +260,7 @@ class SecretDestinations {
       out.push('An AWS destination needs its region.');
     }
     if ((provider === 'azure' || provider === 'vault') &&
-        !/^https:\/\/[^\s\/?#]+/i.test(location.endpoint || '')) {
+        !/^https:\/\/[^\s/?#]+/i.test(location.endpoint || '')) {
       out.push((provider === 'azure' ? 'An Azure Key Vault destination ' +
                                        'needs its vault URL'
                                      : 'A Vault destination needs its ' +

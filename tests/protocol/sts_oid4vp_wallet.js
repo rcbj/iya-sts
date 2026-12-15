@@ -395,13 +395,6 @@ async function hop(who, method, url, opts) {
            setCookie: setCookie };
 }
 
-function unescapeHtml(text) {
-  log.debug("Entering unescapeHtml().");
-  log.debug("Leaving unescapeHtml().");
-  return String(text).replace(/&quot;/g, "\"").replace(/&#39;/g, "'")
-    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-}
-
 // Whether a response set a live session cookie.
 function setsSession(r) {
   log.debug("Entering setsSession().");

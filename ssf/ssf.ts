@@ -859,7 +859,7 @@ class SharedSignals {
   }
 
   private transmitNow(record: Json, options?: Json): Promise<TransmitReport> {
-    const { log, audit, events, streams, subjects, transport,
+    const { log, audit, events, streams, subjects,
             errorCodes } = this.deps;
     const { iso } = this.deps.helpers;
     log.debug('Entering SharedSignals.transmitNow(). ' + record.stream_id);
@@ -1897,7 +1897,7 @@ class SharedSignals {
    * @returns a promise of what was done
    */
   maintainStreams(nowSecOverride?: number): Promise<Json> {
-    const { log, config, streams } = this.deps;
+    const { log, streams } = this.deps;
     log.debug('Entering SharedSignals.maintainStreams().');
     const now = typeof nowSecOverride === 'number' ? nowSecOverride
       : Math.floor(Date.now() / 1000);
@@ -2384,7 +2384,7 @@ class SharedSignals {
   registerRoutes(app: typeof import('../common/app')): void {
     const { log, config, audit, applications, events, streams, subjects,
             transport, ssfCluster, errorCodes } = this.deps;
-    const { iso, nowSec, xmlEscape } = this.deps.helpers;
+    const { nowSec } = this.deps.helpers;
     const WELL_KNOWN = SharedSignals.WELL_KNOWN;
     log.debug('Entering SharedSignals.registerRoutes().');
 
@@ -3432,11 +3432,11 @@ class SharedSignals {
    *
    * @param name - the action
    * @param body - its fields; most take a `stream_id`
-   * @param req - the request
+   * @param _req - the request
    * @returns a promise of `{ ok, errors, ... }`
    */
-  consoleAction(name: string, body?: Json, req?: Req): Promise<Json> {
-    const { log, audit, events, streams } = this.deps;
+  consoleAction(name: string, body?: Json, _req?: Req): Promise<Json> {
+    const { log, audit, streams } = this.deps;
     const { numberWord } = this.deps.helpers;
     log.debug('Entering SharedSignals.consoleAction(). ' + name);
     const asked = body || {};
@@ -4638,7 +4638,7 @@ class SharedSignals {
    * @returns the report
    */
   caepReport(req?: Req): Json {
-    const { log, subjects, events, caep, streams } = this.deps;
+    const { log, events, caep, streams } = this.deps;
     log.debug('Entering SharedSignals.caepReport().');
     const report: Json = caep.report();
     report.issuer = this.issuerFor(req);
@@ -5967,7 +5967,7 @@ class SharedSignals {
    * @returns the report
    */
   riscReport(req?: Req): Json {
-    const { log, subjects, events, risc, streams } = this.deps;
+    const { log, events, risc, streams } = this.deps;
     log.debug('Entering SharedSignals.riscReport().');
     const report: Json = risc.report();
     report.issuer = this.issuerFor(req);
@@ -6013,7 +6013,7 @@ class SharedSignals {
   // seen.
   // ---------------------------------------------------------------------------
   private riscEmit(asked: Json): Promise<Json> {
-    const { log, audit, subjects, events, caep, risc, streams } = this.deps;
+    const { log, audit, subjects, events, risc, streams } = this.deps;
     log.debug('Entering SharedSignals.riscEmit().');
     const uri = String(asked.type || '').indexOf(events.RISC_PREFIX) === 0
       ? String(asked.type)

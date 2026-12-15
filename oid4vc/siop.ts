@@ -326,7 +326,7 @@ class Siop {
         out = Siop.reportedName(raw);
         break;
       case 'dc_api':
-        out = /^https?:\/\/[A-Za-z0-9.:\[\]-]+$/.test(raw) ? raw.slice(0, 256)
+        out = /^https?:\/\/[A-Za-z0-9.:[\]-]+$/.test(raw) ? raw.slice(0, 256)
                                                            : '';
         break;
     }

@@ -220,7 +220,7 @@ class CertSignInEditors {
     let list: Json = null;
     try {
       list = JSON.parse(raw);
-    } catch (e) {
+    } catch {
       // Not JSON: the box shows it as it is, and the save refuses it.
       return { ok: false, profiles: [], problem: 'notJson' };
     }
@@ -447,7 +447,7 @@ class CertSignInEditors {
     let list: Json = null;
     try {
       list = JSON.parse(raw);
-    } catch (e) {
+    } catch {
       // Not JSON: left to the box, which the save refuses (STS-CORE-0153).
       return { ok: false, listeners: [], problem: 'notJson' };
     }
@@ -663,7 +663,7 @@ class CertSignInEditors {
     let map: Json = null;
     try {
       map = JSON.parse(raw);
-    } catch (e) {
+    } catch {
       // Not JSON: left to the box, which the save refuses (STS-CORE-0154).
       return { ok: false, entries: [], problem: 'notJson' };
     }

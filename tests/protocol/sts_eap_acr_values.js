@@ -208,13 +208,6 @@ async function makeRealm(stem, mode) {
   return id;
 }
 
-function setting(realm, key, value) {
-  log.debug("Entering setting(). " + key + "=" + value);
-  log.debug("Leaving setting().");
-  return apiOk(null, "/realms/set", { id: realm, key: key,
-    value: String(value) }, "set " + key + " on " + realm);
-}
-
 async function createPerson(realm, username, extra) {
   log.debug("Entering createPerson(). " + username);
   const body = await apiOk(realm, "/users/create", Object.assign({

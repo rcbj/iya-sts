@@ -163,7 +163,7 @@ if (token) {
   // ---- http/https.request, for the jobs that build their own ---------------
   [http, https].forEach(function (mod) {
     const real = mod.request;
-    mod.request = function (a, b, c) {
+    mod.request = function (a, b, _c) {
       log.debug("Entering request().");
       let options = null;
       if (typeof a === 'string' || a instanceof URL) {

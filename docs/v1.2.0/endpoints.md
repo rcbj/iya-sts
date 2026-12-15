@@ -143,9 +143,15 @@ no longer exists.
 
 **Its post-quantum section reports signatures and key establishment apart**,
 because the threat differs: a signature is checked when it is presented, while
-ciphertext captured today can be kept and opened later. ML-DSA, SLH-DSA and the
-seven composite algorithms can sign an ID Token, a UserInfo response and a
-published JWK. Key establishment is post-quantum where it is turned on: ML-KEM
+ciphertext captured today can be kept and opened later. **Signatures, surface by
+surface** is read from the realm's signature policy and the choices in force —
+the same answer **Algorithms, by surface** draws — so each surface (ID Tokens,
+access tokens, DPoP, every XML surface, the certificate authority, SPIFFE,
+verifiable credentials, WebAuthn and the rest) says whether a post-quantum or
+composite algorithm is **in force**, only **available** (or the other party
+chooses), or **classical**, with what the realm signs with now, the
+post-quantum algorithms the surface takes and the settings that decide it.
+Key establishment is post-quantum where it is turned on: ML-KEM
 and HPKE over ML-KEM or a hybrid in JWE (`keys.offerKemEncryption`, off by
 default), ML-KEM in XML Encryption for a recipient whose certificate holds an
 ML-KEM key, and the hybrid ML-KEM groups TLS offers first (`tls.groups`).

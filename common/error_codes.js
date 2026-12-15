@@ -30427,7 +30427,7 @@ const CODES = [
   { code: 'STS-ADMIN-0597',
     summary: 'The API explorer could not mint an access token for the ' +
       'reader; the page draws and Try it will be refused.',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-ADMIN-0598',
     summary: 'The /admin/database page threw while being drawn.',
     spec: 'HTTP 200 page saying it could not be drawn', retired: true },
@@ -30539,7 +30539,7 @@ const CODES = [
     summary: 'The query string of /admin/oauth2/monitor did not match the ' +
       'shape the page accepts (state, client_id, page, per, clientsPage, ' +
       'offset, limit, format) and was refused before anything was read.',
-    spec: 'HTTP 400 text/plain' },
+    spec: 'HTTP 400 text/plain', retired: true },
   { code: 'STS-ADMIN-0701',
     summary: 'An OAuth 2.0 monitoring action named an action the page does ' +
       'not have; the refusal names the one it does.',

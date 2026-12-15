@@ -64,7 +64,8 @@ console, the user portal, the reports application, the sign-in and
 sign-out pages and GNAP's interaction pages) always send an identifier,
 so they work unchanged. A script that calls a marked operation must
 create an identifier first and send it (*Creating an identifier*,
-below), or the realm must be set to `warn`.
+below), or the realm must be set to `warn`. A script with a
+client-credentials token can create one too.
 
 Development mode starts at `warn`. A development store, the memory store
 above all, is always a new one, and it is where scripts, test suites and
@@ -119,6 +120,13 @@ redeemed on another API's probe.
 `type` is `api` or `navigation`, and it has to match that operation. The
 answer carries `transactionId` and `statusHandle` once. Both are secrets.
 The registry stores only their hashes.
+
+A program's token has no sign-on session: an application's
+client-credentials token, or a service account's. On the management API
+it creates an identifier with `POST /admin-api/transactions` and the same
+body, and the identifier is bound to that access token instead (#2761).
+Only that token can redeem it, so create it with the token that will make
+the call. A person's token is always bound to its sign-on session.
 
 The token needs the scope that operation already requires. For an account
 operation that is `account:manage`. A token that only has `account:read`

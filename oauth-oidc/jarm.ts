@@ -66,7 +66,6 @@ interface JarmDeps {
 
 const MODES = ['jwt', 'query.jwt', 'fragment.jwt', 'form_post.jwt'];
 const DEFAULT_SIGNING_ALG = 'RS256';
-const DEFAULT_ENC = 'A128CBC-HS256';
 const SIGNING_ALGS = stsCrypto.JWS_SIGNING_ALGS.slice(0);
 const ENCRYPTION_ALGS = applications.ID_TOKEN_ENCRYPTION_ALGS;
 const ENCRYPTION_ENCS = applications.ID_TOKEN_ENCRYPTION_ENCS;

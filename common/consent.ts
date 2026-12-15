@@ -1337,7 +1337,7 @@ class Consent {
    *   errors }`
    */
   revoke(username, clientId, scope, actor?) {
-    const { log, applications, errorCodes, stats } = this.deps;
+    const { log, errorCodes, stats } = this.deps;
     const self = this;
     log.debug("Entering Consent.revoke().");
     const key = stats.identityKeyOf(username);

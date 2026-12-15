@@ -110,7 +110,6 @@ import realms = require('../common/realms');
 // (`generateCertificateKeyPair()`, `key_material.js`'s).
 import stsCrypto = require('../common/crypto');
 import pkijs = require('pkijs');
-import asn1js = require('asn1js');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 const { log, b64u, nowSec, dnRfc4514 } = helpers;

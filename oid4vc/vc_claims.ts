@@ -1185,7 +1185,6 @@ class VcClaims {
       log.debug("Leaving VcClaims.directoryAttributes().");
       return null;
     }
-    log.debug("Leaving VcClaims.directoryAttributes().");
   }
 
   // Fill in what the current selection needs, on every person already in the

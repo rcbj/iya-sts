@@ -72,7 +72,7 @@ class PortalWebAuthn {
     let o: Json = {};
     try {
       o = JSON.parse(d.getAttribute('data-options') || '{}') || {};
-    } catch (e) {
+    } catch {
       o = {};
     }
     const sel = o.authenticatorSelection || { userVerification: 'preferred' };
@@ -181,7 +181,7 @@ class PortalWebAuthn {
   static fallbackOf(d: Json): Json {
     try {
       return JSON.parse(d.getAttribute('data-fallback') || '{}') || {};
-    } catch (e) {
+    } catch {
       // Markup this page did not draw: no facts, and the failure is sent.
       return {};
     }
@@ -237,7 +237,7 @@ class PortalWebAuthn {
         headers: { 'Accept': 'application/json',
                    'Content-Type': 'application/json' },
         body: JSON.stringify(body) });
-    } catch (e) {
+    } catch {
       // A web_ module logs nothing. The guidance is already shown; a throw
       // here rejects the click, and the browser may replace the page.
       return;
