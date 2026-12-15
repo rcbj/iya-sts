@@ -2604,6 +2604,12 @@ const CODES = [
       'step a checkpoint committed) failed. What it was to undo still ' +
       'stands; the line names the operation (#1590).',
     spec: 'none — an error in the log' },
+  { code: 'STS-STORE-0200',
+    summary: 'A row an open operation wrote was held out of the store ' +
+      'until its answer was handed over, and noting it again for the ' +
+      'flush failed. It is written with the next write of the same key ' +
+      '(#1590).',
+    spec: 'none — an error in the log' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +

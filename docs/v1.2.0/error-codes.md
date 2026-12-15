@@ -513,6 +513,7 @@ Raised from: persistence/.
 | `STS-STORE-0197` | An operation that was rolled back had keys a scheduler job or a background sweep had written since; those keep the job's write, which read the operation's value, and the operation's other keys were put back. A job cannot be rolled back (#1590). | none — a warning in the log |
 | `STS-STORE-0198` | A store or a directory attribute was declared to survive an aborted operation without a kind, a name or a reason. The declaration is refused, and its writes are undone with the operation that made them, as every other write is (#1590 P2). | none — a programming error in the log |
 | `STS-STORE-0199` | An operation was rolled back, and a compensation registered for a step no before-image could put back (a realm's creation, a step a checkpoint committed) failed. What it was to undo still stands; the line names the operation (#1590). | none — an error in the log |
+| `STS-STORE-0200` | A row an open operation wrote was held out of the store until its answer was handed over, and noting it again for the flush failed. It is written with the next write of the same key (#1590). | none — an error in the log |
 
 ## STS-CLUSTER
 
