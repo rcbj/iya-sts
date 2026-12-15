@@ -368,8 +368,8 @@
     "text": "partial : une Root pour le service, une Intermediate par domaine de confiance (et une pour le processus) et une Issuing CA par cas d’usage, de sorte qu’un chemin de certificat feuille compte quatre certificats, et un SVID sous une CA SPIFFE en aval cinq. Des CRL RFC 5280 et OCSP RFC 6960 sont publiées par CA, et un certificat présenté est vérifié par rapport à elles selon pki.revocationCheck. Conservée uniquement en mode PRODUIT, où le magasin de clés est persistant ; en mode DÉVELOPPEMENT, la hiérarchie est reconstruite à chaque démarrage. Sans hiérarchie (pki.autoBuild désactivé), une clé conserve le certificat autosigné avec lequel elle est née, et l’autorité SPIFFE d’un domaine se rabat sur une autorité autosignée."
   },
   "crypto.standards.x509.what": {
-    "en": "0bd1dc7400215c5a",
-    "text": "La clé de CA est celle de la hiérarchie, choisie sur /admin/pki (`pki.keyAlgorithm`, RSA 2048 par défaut ; l’Issuing CA SPIFFE préfère EC P-256) ; la clé de signature est RSA 2048, et le certificat TLS est ce que demande `tls.certificateAlgorithms`. `spiffe.x509KeyType` détermine la clé de chaque SVID. LE SUBJECTALTNAME EST LE SEUL ENDROIT OÙ FIGURENT LES NOMS sur le certificat TLS — la RFC 6125 indique depuis 2011 que le CN est ignoré."
+    "en": "387a05799e086b17",
+    "text": "La clé de CA est celle de la hiérarchie, choisie sur /admin/pki (`pki.keyAlgorithm`, EC P-384 par défaut ; l’Issuing CA SPIFFE préfère EC P-256) ; les clés de signature RSA font 2048 bits en mode développement et 3072 en production, et le certificat TLS est ce que demande `tls.certificateAlgorithms`. `spiffe.x509KeyType` détermine la clé de chaque SVID. LE SUBJECTALTNAME EST LE SEUL ENDROIT OÙ FIGURENT LES NOMS sur le certificat TLS — la RFC 6125 indique depuis 2011 que le CN est ignoré."
   },
   "crypto.standards.tls.coverage": {
     "en": "33822c9691deb784",

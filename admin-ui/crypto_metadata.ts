@@ -541,8 +541,9 @@ const STANDARDS = [
               'certificate it was born with, and a realm\'s SPIFFE ' +
               'authority falls back to a self-signed one.',
     what: 'The CA key is the hierarchy\'s, chosen on /admin/pki ' +
-          '(`pki.keyAlgorithm`, RSA 2048 by default; the SPIFFE Issuing CA ' +
-          'prefers EC P-256); the signing key is RSA 2048, and the TLS ' +
+          '(`pki.keyAlgorithm`, EC P-384 by default; the SPIFFE Issuing CA ' +
+          'prefers EC P-256); the RSA signing keys are 2048 bits in ' +
+          'development mode and 3072 in product, and the TLS ' +
           'certificate is whatever `tls.certificateAlgorithms` asks for. ' +
           '`spiffe.x509KeyType` decides the key in each SVID. THE ' +
           'SUBJECTALTNAME IS THE ONLY PLACE THE NAMES ARE on the TLS ' +

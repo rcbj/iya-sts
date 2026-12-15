@@ -368,8 +368,8 @@
     "text": "partial: en rot-CA för tjänsten, en mellanliggande CA per förtroendesfär (och en för processen) och en utfärdande CA per användningsfall, så en lövsökväg är fyra certifikat lång och ett SVID under en nedströms SPIFFE-CA fem. RFC 5280-CRL:er och RFC 6960-OCSP publiceras per CA, och ett uppvisat certifikat kontrolleras mot dem enligt pki.revocationCheck. Behålls bara i PRODUKTläge, där nyckellagret består; i UTVECKLINGSläge byggs hierarkin om vid varje start. Utan hierarki (pki.autoBuild av) behåller en nyckel det självsignerade certifikat den föddes med, och en sfärs SPIFFE-utfärdare faller tillbaka på ett självsignerat."
   },
   "crypto.standards.x509.what": {
-    "en": "0bd1dc7400215c5a",
-    "text": "CA-nyckeln är hierarkins, vald på /admin/pki (`pki.keyAlgorithm`, RSA 2048 som standard; SPIFFE:s utfärdande CA föredrar EC P-256); signeringsnyckeln är RSA 2048, och TLS-certifikatet är vad `tls.certificateAlgorithms` begär. `spiffe.x509KeyType` avgör nyckeln i varje SVID. SUBJECTALTNAME ÄR DET ENDA STÄLLE DÄR NAMNEN FINNS på TLS-certifikatet — RFC 6125 har sagt att CN ignoreras sedan 2011."
+    "en": "387a05799e086b17",
+    "text": "CA-nyckeln är hierarkins, vald på /admin/pki (`pki.keyAlgorithm`, EC P-384 som standard; SPIFFE:s utfärdande CA föredrar EC P-256); RSA-signeringsnycklarna är 2048 bitar i utvecklingsläge och 3072 i produktläge, och TLS-certifikatet är vad `tls.certificateAlgorithms` begär. `spiffe.x509KeyType` avgör nyckeln i varje SVID. SUBJECTALTNAME ÄR DET ENDA STÄLLE DÄR NAMNEN FINNS på TLS-certifikatet — RFC 6125 har sagt att CN ignoreras sedan 2011."
   },
   "crypto.standards.tls.coverage": {
     "en": "33822c9691deb784",

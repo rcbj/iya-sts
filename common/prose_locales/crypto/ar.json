@@ -368,8 +368,8 @@
     "text": "partial: جذر واحد للخدمة، ووسيط لكل نطاق ثقة (وواحد للعملية) وجهة إصدار لكل حالة استخدام، فيكون مسار الورقة بطول أربع شهادات وSVID تحت جهة CA تالية لـ SPIFFE بطول خمس. تُنشر قوائم CRL وفق RFC 5280 وOCSP وفق RFC 6960 لكل CA، وتُفحص الشهادة المقدَّمة مقابلها تحت pki.revocationCheck. يُحتفظ بها في وضع PRODUCT فقط، حيث يستمر مخزن المفاتيح؛ وفي وضع DEVELOPMENT يُعاد بناء التسلسل الهرمي عند كل بدء. ومن دون تسلسل هرمي (pki.autoBuild متوقف) يحتفظ المفتاح بالشهادة الموقَّعة ذاتيًا التي وُلد بها، وترتد جهة SPIFFE للنطاق إلى جهة موقَّعة ذاتيًا."
   },
   "crypto.standards.x509.what": {
-    "en": "0bd1dc7400215c5a",
-    "text": "مفتاح CA هو مفتاح التسلسل، يُختار في /admin/pki (`pki.keyAlgorithm`، RSA 2048 افتراضيًا؛ وتفضّل جهة إصدار SPIFFE منحنى EC P-256)؛ ومفتاح التوقيع RSA 2048، وشهادة TLS هي ما يطلبه `tls.certificateAlgorithms`. يقرر `spiffe.x509KeyType` المفتاح في كل SVID. SUBJECTALTNAME هو الموضع الوحيد للأسماء على شهادة TLS — قال RFC 6125 إن CN يُتجاهل منذ 2011."
+    "en": "387a05799e086b17",
+    "text": "مفتاح CA هو مفتاح التسلسل، يُختار في /admin/pki (`pki.keyAlgorithm`، EC P-384 افتراضيًا؛ وتفضّل جهة إصدار SPIFFE منحنى EC P-256)؛ ومفاتيح التوقيع RSA بطول 2048 بت في وضع التطوير و3072 في وضع الإنتاج، وشهادة TLS هي ما يطلبه `tls.certificateAlgorithms`. يقرر `spiffe.x509KeyType` المفتاح في كل SVID. SUBJECTALTNAME هو الموضع الوحيد للأسماء على شهادة TLS — قال RFC 6125 إن CN يُتجاهل منذ 2011."
   },
   "crypto.standards.tls.coverage": {
     "en": "33822c9691deb784",

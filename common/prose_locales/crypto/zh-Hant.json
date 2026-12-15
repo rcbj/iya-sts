@@ -368,8 +368,8 @@
     "text": "partial：服務有一個 Root，每個信任領域一個 Intermediate（程序另有一個），每個使用情境一個 Issuing CA，因此葉憑證路徑長四張憑證，而 SPIFFE 下游 CA 之下的 SVID 為五張。每個 CA 都發布 RFC 5280 CRL 與 RFC 6960 OCSP，出示的憑證會依 pki.revocationCheck 對照它們檢查。僅在產品模式下保留，因為此時金鑰儲存區會持久保存；在開發模式下，階層於每次啟動時重建。沒有階層時（pki.autoBuild 關閉），金鑰保留其誕生時的自我簽署憑證，而領域的 SPIFFE 授權單位則退回使用自我簽署憑證。"
   },
   "crypto.standards.x509.what": {
-    "en": "0bd1dc7400215c5a",
-    "text": "CA 金鑰屬於階層，於 /admin/pki 選擇（`pki.keyAlgorithm`，預設為 RSA 2048；SPIFFE Issuing CA 偏好 EC P-256）；簽章金鑰為 RSA 2048，而 TLS 憑證則依 `tls.certificateAlgorithms` 的要求而定。`spiffe.x509KeyType` 決定每個 SVID 中的金鑰。在 TLS 憑證上，SUBJECTALTNAME 是名稱出現的唯一位置——RFC 6125 自 2011 年起就規定 CN 會被忽略。"
+    "en": "387a05799e086b17",
+    "text": "CA 金鑰屬於階層，於 /admin/pki 選擇（`pki.keyAlgorithm`，預設為 EC P-384；SPIFFE Issuing CA 偏好 EC P-256）；RSA 簽章金鑰在開發模式下為 2048 位元，在產品模式下為 3072 位元，而 TLS 憑證則依 `tls.certificateAlgorithms` 的要求而定。`spiffe.x509KeyType` 決定每個 SVID 中的金鑰。在 TLS 憑證上，SUBJECTALTNAME 是名稱出現的唯一位置——RFC 6125 自 2011 年起就規定 CN 會被忽略。"
   },
   "crypto.standards.tls.coverage": {
     "en": "33822c9691deb784",
