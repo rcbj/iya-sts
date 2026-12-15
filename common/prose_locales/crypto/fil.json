@@ -356,8 +356,8 @@
     "text": "partial: isang Root para sa serbisyo, isang Intermediate bawat trust realm (at isa para sa process) at isang Issuing CA bawat use case, kaya apat na certificate ang haba ng isang leaf path at lima ang sa isang SVID sa ilalim ng isang SPIFFE downstream CA. Inilalathala bawat CA ang mga RFC 5280 CRL at RFC 6960 OCSP, at sinusuri laban sa mga ito ang isang ipinakitang certificate sa ilalim ng pki.revocationCheck. Itinatago lang sa PRODUCT mode, kung saan persisted ang keystore; sa DEVELOPMENT mode, binubuo muli ang hierarchy sa bawat start. Kung walang hierarchy (naka-off ang pki.autoBuild), pinapanatili ng isang key ang self-signed na certificate na kasama nitong ginawa, at bumabalik sa self-signed ang SPIFFE authority ng isang realm."
   },
   "crypto.standards.x509.what": {
-    "en": "0bd1dc7400215c5a",
-    "text": "Ang CA key ay sa hierarchy, pinipili sa /admin/pki (`pki.keyAlgorithm`, RSA 2048 bilang default; mas gusto ng SPIFFE Issuing CA ang EC P-256); RSA 2048 ang signing key, at ang TLS certificate ay anumang hingin ng `tls.certificateAlgorithms`. Ang `spiffe.x509KeyType` ang nagpapasya ng key sa bawat SVID. ANG SUBJECTALTNAME ANG TANGING LUGAR NG MGA PANGALAN sa TLS certificate — sinabi na ng RFC 6125 mula 2011 na binabalewala ang CN."
+    "en": "387a05799e086b17",
+    "text": "Ang CA key ay sa hierarchy, pinipili sa /admin/pki (`pki.keyAlgorithm`, EC P-384 bilang default; mas gusto ng SPIFFE Issuing CA ang EC P-256); 2048 bits ang mga RSA signing key sa development mode at 3072 sa product, at ang TLS certificate ay anumang hingin ng `tls.certificateAlgorithms`. Ang `spiffe.x509KeyType` ang nagpapasya ng key sa bawat SVID. ANG SUBJECTALTNAME ANG TANGING LUGAR NG MGA PANGALAN sa TLS certificate — sinabi na ng RFC 6125 mula 2011 na binabalewala ang CN."
   },
   "crypto.standards.tls.coverage": {
     "en": "33822c9691deb784",

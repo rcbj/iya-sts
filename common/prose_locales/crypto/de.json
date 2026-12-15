@@ -356,8 +356,8 @@
     "text": "partial: ein Root für den Dienst, ein Intermediate je Vertrauensbereich (und eines für den Prozess) und eine ausstellende CA je Anwendungsfall, sodass ein Blattpfad vier Zertifikate lang ist und ein SVID unter einer nachgelagerten SPIFFE-CA fünf. CRLs nach RFC 5280 und OCSP nach RFC 6960 werden je CA veröffentlicht, und ein vorgelegtes Zertifikat wird unter pki.revocationCheck dagegen geprüft. Behalten nur im Modus PRODUCT, in dem der Keystore bleibt; im Modus DEVELOPMENT wird die Hierarchie bei jedem Start neu aufgebaut. Ohne Hierarchie (pki.autoBuild aus) behält ein Schlüssel das selbstsignierte Zertifikat, mit dem er geboren wurde, und die SPIFFE-Autorität eines Vertrauensbereichs fällt auf eine selbstsignierte zurück."
   },
   "crypto.standards.x509.what": {
-    "en": "0bd1dc7400215c5a",
-    "text": "Der CA-Schlüssel ist der der Hierarchie, gewählt auf /admin/pki (`pki.keyAlgorithm`, standardmäßig RSA 2048; die SPIFFE-ausstellende CA bevorzugt EC P-256); der Signierschlüssel ist RSA 2048, und das TLS-Zertifikat ist das, worum `tls.certificateAlgorithms` bittet. `spiffe.x509KeyType` entscheidet den Schlüssel in jedem SVID. DER SUBJECTALTNAME IST AUF DEM TLS-ZERTIFIKAT DIE EINZIGE STELLE, AN DER DIE NAMEN STEHEN — RFC 6125 sagt seit 2011, dass der CN ignoriert wird."
+    "en": "387a05799e086b17",
+    "text": "Der CA-Schlüssel ist der der Hierarchie, gewählt auf /admin/pki (`pki.keyAlgorithm`, standardmäßig EC P-384; die SPIFFE-ausstellende CA bevorzugt EC P-256); die RSA-Signierschlüssel haben im Entwicklungsmodus 2048 Bit und im Produktmodus 3072, und das TLS-Zertifikat ist das, worum `tls.certificateAlgorithms` bittet. `spiffe.x509KeyType` entscheidet den Schlüssel in jedem SVID. DER SUBJECTALTNAME IST AUF DEM TLS-ZERTIFIKAT DIE EINZIGE STELLE, AN DER DIE NAMEN STEHEN — RFC 6125 sagt seit 2011, dass der CN ignoriert wird."
   },
   "crypto.standards.tls.coverage": {
     "en": "33822c9691deb784",

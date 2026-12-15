@@ -356,8 +356,8 @@
     "text": "partial：整个服务一个根 CA，每个信任领域一个中间 CA（进程也有一个），每个用例一个签发 CA，因此叶证书路径长四个证书，而 SPIFFE 下游 CA 之下的 SVID 长五个。每个 CA 都发布 RFC 5280 CRL 和 RFC 6960 OCSP，所出示的证书会在 pki.revocationCheck 的控制下对照它们进行检查。仅在产品模式下保留，此时密钥库会持久化；在开发模式下，层级结构在每次启动时重建。没有层级结构时（pki.autoBuild 关闭），密钥保留其生成时的自签名证书，领域的 SPIFFE 机构也退回为自签名机构。"
   },
   "crypto.standards.x509.what": {
-    "en": "0bd1dc7400215c5a",
-    "text": "CA 密钥属于层级结构，在 /admin/pki 上选择（`pki.keyAlgorithm`，默认 RSA 2048；SPIFFE 签发 CA 优先使用 EC P-256）；签名密钥是 RSA 2048，TLS 证书则使用 `tls.certificateAlgorithms` 所要求的任何算法。`spiffe.x509KeyType` 决定每个 SVID 中的密钥。subjectAltName 是 TLS 证书上唯一存放名称的地方——RFC 6125 自 2011 年起就规定忽略 CN。"
+    "en": "387a05799e086b17",
+    "text": "CA 密钥属于层级结构，在 /admin/pki 上选择（`pki.keyAlgorithm`，默认 EC P-384；SPIFFE 签发 CA 优先使用 EC P-256）；RSA 签名密钥在开发模式下为 2048 位，在生产模式下为 3072 位，TLS 证书则使用 `tls.certificateAlgorithms` 所要求的任何算法。`spiffe.x509KeyType` 决定每个 SVID 中的密钥。subjectAltName 是 TLS 证书上唯一存放名称的地方——RFC 6125 自 2011 年起就规定忽略 CN。"
   },
   "crypto.standards.tls.coverage": {
     "en": "33822c9691deb784",
