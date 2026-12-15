@@ -76,7 +76,7 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(raw.toString('utf8'));
-          } catch (e) {
+          } catch {
             // Not JSON; the finding reports the text.
             json = null;
           }
@@ -136,7 +136,7 @@ function childMain() {
          '1d. and not the card the server drew before #579: no link row and ' +
          'no inline style', r.text.slice(0, 300));
     note(/frame-ancestors 'none'/.test(csp) && /base-uri /.test(csp) &&
-         /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+(;|$)/.test(csp) &&
+         /script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+(;|$)/.test(csp) &&
          /style-src 'self'(;|$)/.test(csp) &&
          /connect-src 'self'(;|$)/.test(csp) && !/unsafe-inline/.test(csp),
          '1e. its policy keeps frame-ancestors and base-uri, and allows the ' +
@@ -174,7 +174,7 @@ function childMain() {
     let unpacked = null;
     try {
       unpacked = zlib.brotliDecompressSync(r.raw);
-    } catch (e) {
+    } catch {
       // Not brotli; the finding says so.
       unpacked = null;
     }

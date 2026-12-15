@@ -1154,7 +1154,7 @@ function certAuthMount() {
   log.debug("Entering certAuthMount().");
   const raw = String(config.value('keys.vaultCertAuthMount') || 'cert').trim()
     .replace(/^\/+|\/+$/g, '');
-  if (!raw || !/^[A-Za-z0-9._\-\/]+$/.test(raw) ||
+  if (!raw || !/^[A-Za-z0-9._\-/]+$/.test(raw) ||
       /(^|\/)\.\.?(\/|$)/.test(raw)) {
     throw errorCodes.mark(new Error('keys.vaultCertAuthMount is "' + raw +
                     '", ' +
@@ -3189,7 +3189,7 @@ async function readKek() {
 let databaseRedirect = '';
 let databaseSecretMembers = null;
 const DATABASE_POINTER = 'databasePasswordRef';
-const DATABASE_POINTER_SHAPE = /^[A-Za-z0-9_-]+\/data\/[A-Za-z0-9_.\/-]+$/;
+const DATABASE_POINTER_SHAPE = /^[A-Za-z0-9_-]+\/data\/[A-Za-z0-9_./-]+$/;
 
 // The database password's descriptor, following the pointer when one was
 // found: its location replaced, nothing borrowed.
@@ -5001,7 +5001,7 @@ PROBES.azure = {
     log.debug("Leaving store().");
     return [];
   },
-  secret: function (spec, session) {
+  secret: function (spec, _session) {
     log.debug("Entering secret().");
     const at = locationOf(spec, 'ref');
     log.debug("Leaving secret().");
@@ -5575,7 +5575,7 @@ async function pushAzure(target) {
 function vaultSegment(text, what, code) {
   log.debug("Entering vaultSegment(). " + what);
   const raw = String(text || '').trim().replace(/^\/+|\/+$/g, '');
-  if (!raw || !/^[A-Za-z0-9._\-\/]+$/.test(raw) ||
+  if (!raw || !/^[A-Za-z0-9._\-/]+$/.test(raw) ||
       /(^|\/)\.\.?(\/|$)/.test(raw)) {
     throw pushRefusal(what + ' "' + raw + '" is not a path this service ' +
       'will put into a request. Use letters, digits, "-", "_", "." and "/" ' +
@@ -6046,7 +6046,7 @@ async function pushSecret(target) {
       'credential.', 'STS-SECDEST-0002');
   }
   if ((t.provider === 'azure' || t.provider === 'vault') &&
-      !/^https:\/\/[^\s\/?#]+/i.test(String(t.endpoint || ''))) {
+      !/^https:\/\/[^\s/?#]+/i.test(String(t.endpoint || ''))) {
     // An endpoint that is absent is said to be absent, not quoted as "".
     throw pushRefusal('secret destination "' + t.label + '" ' +
       (t.endpoint ? 'is reached at "' + t.endpoint + '", which is not an ' +

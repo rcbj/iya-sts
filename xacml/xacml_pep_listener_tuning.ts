@@ -387,7 +387,7 @@ class PepListenerTuning {
                                         'are ' + PQ_SUITES.join(', ') + '.');
       }
       suites = keptSuites.join(',');
-      const keptGroups = groupText.split(/[:\/\s]+/).map(function (one) {
+      const keptGroups = groupText.split(/[:/\s]+/).map(function (one) {
         return one.trim();
       }).filter(function (one) { return PQ_GROUP.test(one); });
       if (!keptGroups.length) {

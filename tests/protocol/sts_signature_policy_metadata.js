@@ -78,14 +78,6 @@ function check(what, fn) {
   log.debug("Leaving check().");
 }
 
-function sleep(ms) {
-  log.debug("Entering sleep().");
-  log.debug("Leaving sleep().");
-  return new Promise(function (resolve) {
-    setTimeout(resolve, ms);
-  });
-}
-
 async function send(url, options) {
   log.debug("Entering send(). url=" + url);
   const r = await fetch(url, Object.assign({ redirect: "manual" },
@@ -126,28 +118,6 @@ function setting(realm, key, value) {
   log.debug("Leaving setting().");
   return ok(base + "/admin-api/realms/set", { id: realm, key: key,
     value: String(value) }, "set " + key + " on " + realm);
-}
-
-function headerOf(token) {
-  log.debug("Entering headerOf().");
-  const h = JSON.parse(Buffer.from(String(token).split(".")[0], "base64url")
-    .toString("utf8"));
-  log.debug("Leaving headerOf().");
-  return h;
-}
-
-function pemsIn(text) {
-  log.debug("Entering pemsIn().");
-  const found = String(text).match(
-    /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) || [];
-  log.debug("Leaving pemsIn().");
-  return found;
-}
-
-function b64Of(pem) {
-  log.debug("Entering b64Of().");
-  log.debug("Leaving b64Of().");
-  return String(pem).replace(/-----[^-]+-----|\s/g, "");
 }
 
 function pemOfB64(b64) {

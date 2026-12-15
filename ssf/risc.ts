@@ -1324,8 +1324,6 @@ class RiscRegister {
     const { log, iso } = this.deps;
     log.debug("Entering RiscRegister.applyToState(). " + uri);
     const body = (payload && typeof payload === 'object') ? payload : {};
-    const phoneSubject = !!(subject &&
-      (subject.format || subject.subject_type) === 'phone_number');
     const errors = [];
     const warnings = [];
     const short = this.shortNameOf(uri);

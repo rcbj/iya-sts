@@ -57,7 +57,6 @@ const functions = require('./xacml_functions');
 
 const DECISION = model.DECISION;
 const MATCH = model.MATCH;
-const EFFECT = model.EFFECT;
 
 // ---------------------------------------------------------------------------
 // THE EVALUATION CONTEXT.

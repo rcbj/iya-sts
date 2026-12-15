@@ -152,7 +152,6 @@ interface AlfaLanguageDeps {
 
 const F1 = 'urn:oasis:names:tc:xacml:1.0:function:';
 const F3 = 'urn:oasis:names:tc:xacml:3.0:function:';
-const TYPE = model.TYPE;
 
 // ---------------------------------------------------------------------------
 // THE NAMES ALFA USES FOR THINGS THAT HAVE URIs IN XACML.

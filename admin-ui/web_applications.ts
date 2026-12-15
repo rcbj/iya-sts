@@ -27,8 +27,6 @@ import AuditPage = require('./web_audit');
 import DocLinks = require('../common/web_doc_links');
 import WsTrustProtection = require('./web_wstrust_protection');
 
-type Json = any;
-
 // The links the applications pages end with. A function of the translator
 // since #539, where it was the constant APPLICATIONS_LINKS.
 const applicationsLinks = function (t) {
@@ -5257,7 +5255,6 @@ class ApplicationsPage {
     const identifier = row.identifier;
     // The permissions state is the answer's (`page.permissions`, #446).
     const state = row.page.permissions;
-    const held = state.held;
     const exposes = state.exposes;
     const offerable = state.offerable;
     const heldPage = state.heldPage;

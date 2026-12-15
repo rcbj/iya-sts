@@ -470,7 +470,7 @@ class AuditExport {
    * @param ctx - the run context
    */
   async walkDestination(id: string, ctx: Json): Promise<void> {
-    const { log: logger, audit: auditLog, config: cfg } = this.deps;
+    const { log: logger, config: cfg } = this.deps;
     logger.debug("Entering AuditExport.walkDestination(). " + id);
     const dest = this.readDest(id);
     if (!dest || !dest.enabled) {

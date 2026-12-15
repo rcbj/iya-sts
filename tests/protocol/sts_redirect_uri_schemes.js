@@ -42,7 +42,6 @@
 // ---------------------------------------------------------------------------
 
 const assert = require("assert");
-const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const HttpStatus = require('../../common/http_status');
 
@@ -86,12 +85,6 @@ function sleep(ms) {
   });
 }
 
-function form(o) {
-  log.debug("Entering form().");
-  log.debug("Leaving form().");
-  return new URLSearchParams(o).toString();
-}
-
 async function send(url, options) {
   log.debug("Entering send(). url=" + url);
   const r = await fetch(url, Object.assign({ redirect: "manual" },
@@ -116,16 +109,6 @@ function postJson(url, payload) {
   return send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-}
-
-function postForm(url, fields, headers) {
-  log.debug("Entering postForm().");
-  log.debug("Leaving postForm().");
-  return send(url, { method: "POST",
-    headers: Object.assign({ "Content-Type":
-                               "application/x-www-form-urlencoded" },
-                           headers || {}),
-    body: form(fields) });
 }
 
 async function ok(url, payload, what) {

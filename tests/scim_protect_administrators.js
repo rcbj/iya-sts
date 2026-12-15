@@ -98,7 +98,6 @@ function childMain() {
       server.listen(0, '127.0.0.1', r);
     });
     const port = server.address().port;
-    const USER = 'urn:ietf:params:scim:schemas:core:2.0:User';
     const GROUP = 'urn:ietf:params:scim:schemas:core:2.0:Group';
     const PATCH = 'urn:ietf:params:scim:api:messages:2.0:PatchOp';
     const BULK = 'urn:ietf:params:scim:api:messages:2.0:BulkRequest';

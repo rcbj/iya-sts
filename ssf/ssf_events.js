@@ -84,7 +84,7 @@
 // harvest-now-decrypt-later argument is actually about.
 // ---------------------------------------------------------------------------
 
-const { log, signJwtAs, signJwtAsAsync, randomId, nowSec, allSigningKeys,
+const { log, signJwtAs, signJwtAsAsync, randomId, nowSec,
   STS, kidNamesKey } = require('../common/helpers');
 const config = require('../common/config');
 // A leaf (it requires only `config` and `error_codes`): the two deliberate

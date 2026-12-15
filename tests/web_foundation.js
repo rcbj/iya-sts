@@ -407,7 +407,8 @@ function childMain() {
     let idxJson = null;
     try {
       idxJson = JSON.parse(idx.text);
-    } catch (e) {
+    } catch {
+      // Not JSON: the fallback below is what is read.
       idxJson = null;
     }
     note(idx.status === HttpStatus.OK && /json/.test(idx.type) && !!idxJson &&

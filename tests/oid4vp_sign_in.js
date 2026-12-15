@@ -160,7 +160,7 @@ function childMain() {
           let parsed = null;
           try {
             parsed = JSON.parse(text);
-          } catch (e) {
+          } catch {
             // A page, not JSON; the text is what is read.
             parsed = null;
           }
@@ -176,11 +176,6 @@ function childMain() {
   function pathOf(url) {
     const u = new URL(url, 'http://127.0.0.1');
     return u.pathname + u.search;
-  }
-
-  function unescapeHtml(text) {
-    return String(text).replace(/&amp;/g, '&').replace(/&quot;/g, '"')
-      .replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
   }
 
   (async function () {
@@ -578,7 +573,7 @@ function childMain() {
          '2g. the plain QR code is OFF by default, so the view carries no ' +
          'QR text and the page draws no link to it', s.view.qr);
     const waitCsp = waitShell.headers['content-security-policy'];
-    note(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(waitCsp) &&
+    note(/script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+/.test(waitCsp) &&
          !/script-src[^;]*unsafe-inline/.test(waitCsp) &&
          /frame-ancestors 'none'/.test(waitCsp) &&
          /base-uri 'none'/.test(waitCsp) &&

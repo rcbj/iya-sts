@@ -47,7 +47,7 @@ class ReportTransactions {
   /**
    * @param deps - the log
    */
-  constructor(private readonly deps: ReportTransactionsDeps) {
+  constructor(readonly deps: ReportTransactionsDeps) {
     deps.log.debug("Entering ReportTransactions.constructor().");
     deps.log.debug("Leaving ReportTransactions.constructor().");
   }

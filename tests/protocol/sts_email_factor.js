@@ -186,12 +186,6 @@ function codeIn(message) {
   return (String(message.Text || "").match(/\b(\d{6})\b/) || [])[1] || "";
 }
 
-function form(o) {
-  log.debug("Entering form().");
-  log.debug("Leaving form().");
-  return new URLSearchParams(o).toString();
-}
-
 function absolute(location) {
   log.debug("Entering absolute().");
   log.debug("Leaving absolute().");

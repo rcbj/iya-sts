@@ -144,7 +144,9 @@
 // ===========================================================================
 
 const stsCrypto = require('../common/crypto');
-const pki = require('../common/pki');
+// Required for its load-time effects only (it fills x509.js's external
+// signer); the chain checks go through `certificate_trust` now (#2744).
+require('../common/pki');
 // A LEAF that requires nothing: the code a chain refusal carries is read off
 // the verdict `pki.verifySignerChain()` returns.
 const errorCodes = require('../common/error_codes');

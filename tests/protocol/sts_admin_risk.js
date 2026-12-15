@@ -474,7 +474,7 @@ async function theFailureHistory() {
   log.debug("Leaving theFailureHistory().");
 }
 
-async function signInsAreAssessed(consoleClient) {
+async function signInsAreAssessed(_consoleClient) {
   log.debug("Entering signInsAreAssessed().");
   log.info("=== 7. sign-ins are assessed and decided on (#62 P2, P3) ===");
   const found = await until("the console sign-in's assessment",

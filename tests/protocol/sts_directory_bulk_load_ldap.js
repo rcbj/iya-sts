@@ -430,12 +430,6 @@ function attributesOf(entry) {
   return out;
 }
 
-function dnOf(entry) {
-  log.debug("Entering dnOf().");
-  log.debug("Leaving dnOf().");
-  return String((entry && (entry.objectName || entry.dn)) || "");
-}
-
 // ---------------------------------------------------------------------------
 // 0. WHERE THE CONTAINERS ARE.
 //

@@ -331,7 +331,6 @@ function childMain() {
     const passkeyPolicy = require(ROOT + '/common/passkey_policy');
     const applications = require(ROOT + '/common/applications');
     const credentials = require(ROOT + '/common/credentials');
-    const errorCodes = require(ROOT + '/common/error_codes');
     const ldap = require(ROOT + '/ldap/ldap_server');
     const audit = require(ROOT + '/common/audit');
 
@@ -369,11 +368,6 @@ function childMain() {
       return audit.list().some(function (row) {
         return row.action === 'session.refuse' && row.errorCode === code &&
                String(row.actor) === name;
-      });
-    };
-    const codeRecorded = function (code) {
-      return audit.list().some(function (row) {
-        return row.errorCode === code;
       });
     };
     const policy = function (fields) {

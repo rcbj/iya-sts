@@ -314,7 +314,7 @@ async function overLdap(t) {
 
 function theCode(t) {
   log.debug("Entering theCode().");
-  t.check(!!errorCodes.lookup ? !!errorCodes.lookup('STS-ADMIN-0919')
+  t.check(errorCodes.lookup ? !!errorCodes.lookup('STS-ADMIN-0919')
     : errorCodes.CODES.some(function (one) {
       return one.code === 'STS-ADMIN-0919';
     }), 'E1. STS-ADMIN-0919 is in the table');

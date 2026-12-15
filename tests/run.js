@@ -349,8 +349,6 @@ async function main() {
   }
   log.debug('Leaving main(). All passed.');
   exitWhenFlushed(0);
-  return;
-  log.debug("Leaving main().");
 }
 
 // Required by `tests/tools/run-report.js` for the discovery rule, which must
