@@ -2212,6 +2212,12 @@ class AdminApi {
   // Whether the PERSON behind the token signed in longer ago than
   // `account.recentAuthMinutes` allows. Zero (development's default) asks
   // nobody; a program is never asked.
+  //
+  // A PROGRAM IS `callerIsProgram()`, NOT `kind !== 'person'` (#2762). A
+  // service account is a directory person, so its caller's kind is
+  // `person`, and its client-credentials token carries no `auth_time`:
+  // asked, it was always stale, and every embedded PEP's `pep-audit` in
+  // product mode was refused 401 `insufficient_user_authentication`.
   /**
    * Whether the caller must sign in again before a sensitive act.
    *
@@ -2222,7 +2228,8 @@ class AdminApi {
     log.debug("Entering AdminApi.signInIsStale().");
     const limit = Number(require('../common/config')
       .value('account.recentAuthMinutes')) * 60;
-    if (!limit || !caller || caller.kind !== 'person') {
+    if (!limit || !caller || caller.kind !== 'person' ||
+        AdminApi.callerIsProgram(caller)) {
       log.debug("Leaving AdminApi.signInIsStale(). Not asked.");
       return false;
     }
