@@ -122,6 +122,8 @@ const mode = require('./mode');
 // merge. A LEAF (`config` and bunyan), already loaded through `keystore.js`,
 // which requires it at load.
 const pkiMerge = require('./pki_merge');
+// The unit of work a hierarchy's change belongs to (#1590 P3); a leaf.
+const writeScope = require('../persistence/write_scope');
 // NO ENGINE IS REQUIRED HERE (#2647 P3, 2026-12-11). The X.509 encoder
 // (`x509.js`), the key material (`key_material.js`) and the post-quantum
 // encodings (`pqc.js`, `pqc_x509.js`) are reached through `crypto.js`, whose
@@ -2003,9 +2005,28 @@ async function buildRootNow(opts) {
  * @returns a promise of `{ ok: true, root, existing: true }` for a Root
  *   already held, otherwise what the build answered
  */
+// A HIERARCHY MADE BECAUSE IT WAS NEEDED IS NOBODY'S OPERATION (#1590 P3).
+// `ensureRoot()` and `ensureScope()` build what is missing the first time
+// something asks for it, inside whatever request asked: a sign-in, an
+// enrollment, a federation call. Another request reads what was built and
+// issues under it the moment it is held, without writing the row, so a
+// rollback of the request that happened to build it would leave their
+// certificates chaining to nothing. Both run as writer 0
+// (`writeScope.independent()`). `buildChain()`, `buildRoot()` and the
+// console's own acts are an administrator's operation and stay in its unit:
+// an issuance under a hierarchy they change writes the row too, so it
+// depends on that unit and falls with it.
 async function ensureRoot(opts) {
   log.debug("Entering ensureRoot().");
   log.debug("Leaving ensureRoot().");
+  return writeScope.independent(function () {
+    return ensureRootNow(opts);
+  });
+}
+
+async function ensureRootNow(opts) {
+  log.debug("Entering ensureRootNow().");
+  log.debug("Leaving ensureRootNow().");
   return oneBuildAtATime(SERVICE_SCOPE, function () {
     const existing = function () {
       log.debug("Entering existing().");
@@ -3355,6 +3376,163 @@ function hasChain(realmId) {
  * @param realmId - a realm id or scope id
  * @param row - the row
  */
+// ---------------------------------------------------------------------------
+// A HIERARCHY PUT BACK WITH ITS OPERATION (#1590 P3). `keystore.js` keeps the
+// row a scope held at its previous save as the unit's image (kind `p`) and
+// this puts it back. Not verbatim: `pki_merge.merge(current, image,
+// current)` is "the image's change over what is held now", so a tier, a
+// slot or a register the operation replaced comes back, and the members the
+// merge never loses stay as they are now — every revocation and issued
+// serial (a union; an RFC 5280 hold the operation placed is released with
+// it, being the one reversible reason), the CRL number (it only goes up: a
+// CRL already published under a number is never followed by a lower one),
+// and no tier that comes back is left on its own CRL. Then held, shared and
+// written as a save is (`keystore.restorePki()`, which notes no write), and
+// its revocation lists published again.
+//
+// **A TIER ANOTHER ROW HAS REVOKED DOES NOT COME BACK.** A rebuild
+// supersedes the Intermediate it replaces ON THE ROOT'S LIST, which is the
+// service row, and that revocation may already be on a CRL somebody
+// fetched: it is permanent (RFC 5280 section 5.3.1), the union keeps it, and
+// `keystore.adoptPki()` refuses any copy publishing a superseded tier. So
+// where the image's tier is revoked in any row held here, the tier held now
+// stays: an operation that failed after superseding what it replaced keeps
+// the replacement (the one forward recovery), and one that failed before
+// is rolled back whole.
+// ---------------------------------------------------------------------------
+function revokedSerialsHeld(id, restored) {
+  log.debug('Entering revokedSerialsHeld().');
+  const out = new Set();
+  const note = function (revoked) {
+    Object.keys(revoked || {}).forEach(function (ca) {
+      (revoked[ca] || []).forEach(function (one) {
+        if (one && one.serialHex) {
+          out.add(String(one.serialHex).toLowerCase()
+            .replace(/[^0-9a-f]/g, '').replace(/^0+/, '') || '0');
+        }
+      });
+    });
+  };
+  keystore.pkiAll().forEach(function (held) {
+    note(held.realm === id ? (restored && restored.revoked)
+                           : (held.chain && held.chain.revoked));
+  });
+  log.debug('Leaving revokedSerialsHeld(). ' + out.size + '.');
+  return out;
+}
+
+function keepRevokedTiersCurrent(id, restored, current) {
+  log.debug('Entering keepRevokedTiersCurrent().');
+  const revoked = revokedSerialsHeld(id, restored);
+  const kept = [];
+  const isRevoked = function (tier) {
+    const serial = tier && tier.serialHex ? String(tier.serialHex)
+      .toLowerCase().replace(/[^0-9a-f]/g, '').replace(/^0+/, '') || '0'
+      : '';
+    return !!serial && revoked.has(serial);
+  };
+  ['root', 'intermediate', 'sshUserCa', 'sshUserCaPqc']
+    .forEach(function (member) {
+      if (restored[member] && restored[member] !== current[member] &&
+          isRevoked(restored[member])) {
+        restored[member] = current[member];
+        kept.push(member);
+      }
+    });
+  if (restored.issuing && current.issuing) {
+    const issuing = Object.assign({}, restored.issuing);
+    Object.keys(issuing).forEach(function (useCase) {
+      if (issuing[useCase] !== current.issuing[useCase] &&
+          isRevoked(issuing[useCase])) {
+        issuing[useCase] = current.issuing[useCase];
+        kept.push('issuing.' + useCase);
+      }
+    });
+    restored.issuing = issuing;
+  }
+  log.debug('Leaving keepRevokedTiersCurrent(). ' + kept.length + '.');
+  return kept;
+}
+
+// A CERTIFICATE THE UNDO TAKES OUT OF ITS SLOT STILL EXISTS (#1590 P3):
+// the merge above reads a slot only the image lacks as a removal both sides
+// agree on, so it records no displaced serial. Each slot whose certificate
+// the restore drops or replaces is added to the issued register here, as a
+// slot certified over is (`pki_merge.displacedRecord()`): an OCSP responder
+// must not answer `unknown` about a certificate somebody holds.
+function keepDisplacedSerials(restored, current) {
+  log.debug('Entering keepDisplacedSerials().');
+  const now = current.certs || {};
+  const after = restored.certs || {};
+  const register = Array.isArray(restored.issuedKeyPairs)
+    ? restored.issuedKeyPairs.slice() : [];
+  const have = new Set(register.map(function (one) {
+    return pkiMerge.normalSerial(one && one.serialHex) + '/' +
+      String((one && one.useCase) || '');
+  }));
+  let added = 0;
+  Object.keys(now).forEach(function (slot) {
+    const was = now[slot];
+    const left = after[slot];
+    const same = !!left && pkiMerge.normalSerial(left.serialHex) ===
+      pkiMerge.normalSerial(was && was.serialHex);
+    if (!was || !was.serialHex || same) {
+      return;
+    }
+    const record = pkiMerge.displacedRecord(slot, was);
+    const key = pkiMerge.normalSerial(record.serialHex) + '/' +
+      String(record.useCase || '');
+    if (!have.has(key)) {
+      have.add(key);
+      register.push(record);
+      added += 1;
+    }
+  });
+  if (added) {
+    restored.issuedKeyPairs = register;
+  }
+  log.debug('Leaving keepDisplacedSerials(). ' + added + ' kept.');
+}
+
+function undoPkiRow(id, image) {
+  log.debug('Entering undoPkiRow(). scope=' + id);
+  const current = keystore.pkiFor(id) || null;
+  let restored = null;
+  let kept = [];
+  if (image && image.present && image.row) {
+    restored = current
+      ? pkiMerge.merge(current, image.row, current).row
+      : Object.assign({}, image.row);
+    delete restored.tiers;
+    if (current) {
+      keepDisplacedSerials(restored, current);
+      kept = keepRevokedTiersCurrent(id, restored, current);
+    }
+  }
+  if (!restored && !current) {
+    log.debug('Leaving undoPkiRow(). Nothing held either way.');
+    return;
+  }
+  keystore.restorePki(id, restored);
+  try {
+    require('./pki_revocation').publishScopeSoon(id);
+  } catch (e) {
+    log.debug("Caught in undoPkiRow(): " + ((e && e.message) || e));
+    // The lists are published again at the next save of the scope; the
+    // hierarchy is back either way.
+  }
+  log.info('pki: the "' + (id || 'default') + '" certificate authority ' +
+           (restored ? 'went back to what it was before' : 'was removed ' +
+           'again, as it was before') + ' an operation that was rolled ' +
+           'back; its revocations and issued serials were kept' +
+           (kept.length ? ', and ' + kept.join(', ') + ' stayed as the ' +
+            'operation left them, the tier it replaced being revoked' : '') +
+           '.');
+  log.debug('Leaving undoPkiRow().');
+}
+
+writeScope.setApplier('p', undoPkiRow);
+
 function saveRow(realmId, row) {
   log.debug('Entering saveRow().');
   const id = realmIdOf(realmId);
@@ -14777,6 +14955,15 @@ function buildsRealmBranches() {
 async function ensureScope(scopeId, opts) {
   log.debug("Entering ensureScope().");
   log.debug("Leaving ensureScope().");
+  // Nobody's operation: see above `ensureRoot()` (#1590 P3).
+  return writeScope.independent(function () {
+    return ensureScopeQueued(scopeId, opts);
+  });
+}
+
+async function ensureScopeQueued(scopeId, opts) {
+  log.debug("Entering ensureScopeQueued().");
+  log.debug("Leaving ensureScopeQueued().");
   // Looked for INSIDE the queue — see `oneBuildAtATime()`. Looking first and
   // queueing the build afterwards is the race it exists to remove.
   return oneBuildAtATime(String(scopeId), function () {

@@ -1584,6 +1584,23 @@ function create(given) {
     restored: !!(spec && spec.restored),
     fields: fieldsHeld(realm)
   });
+  // A REALM CREATED BY AN OPERATION THAT IS THEN ROLLED BACK IS REMOVED
+  // AGAIN (ASVS 5.0.0 2.3.3, #1590 P3). Its existence has no before-image:
+  // what puts it back is `remove()`, with every purge, run once the unit's
+  // frames are undone. Not for a realm restored or replicated, which no
+  // operation here made, and not for one defined again since.
+  if (!(spec && (spec.restored || spec.replicated))) {
+    writeScope.compensate(function () {
+      log.debug("Entering create()'s compensation. id=" + id);
+      if (realms.get(id) === realm) {
+        const undone = remove(id);
+        log.info('realms: "' + id + '" was removed again: the operation ' +
+                 'that defined it was rolled back' +
+                 (undone && undone.ok ? '.' : ', and the removal failed.'));
+      }
+      log.debug("Leaving create()'s compensation.");
+    });
+  }
   log.debug("Leaving create().");
   return { ok: true, errors: [], realm: realm };
 }
