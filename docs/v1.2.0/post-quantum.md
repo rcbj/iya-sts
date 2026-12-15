@@ -25,7 +25,9 @@ with no configuration. Every algorithm, with its name on each surface, is on
 [Supported algorithms](supported-algorithms.md). A running realm publishes
 what it actually does at `GET /crypto/metadata` and on the console's
 **Cryptography** page (`/admin/crypto-metadata`, **Algorithms, by
-surface**).
+surface**). A [narrated overview](pqc-hybrid-overview-video.md) walks
+through the settings, the metadata and the client libraries in six
+minutes.
 
 ## At a glance
 
@@ -187,6 +189,7 @@ trigger for each.
 
 ## Related
 
+* [Video: post-quantum and hybrid cryptography, an overview](pqc-hybrid-overview-video.md)
 * [Supported algorithms](supported-algorithms.md): every algorithm, every
   surface
 * [Signature algorithms](crypto.md): the settings
