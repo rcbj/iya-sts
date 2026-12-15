@@ -1096,7 +1096,7 @@ function framedContentSecurityPolicy(origins, overrides) {
   const allowed = (Array.isArray(origins) ? origins : [])
     .map(String)
     .filter(function (one) {
-      return /^https?:\/\/[A-Za-z0-9.\-\[\]:]+$/.test(one);
+      return /^https?:\/\/[A-Za-z0-9.\-[\]:]+$/.test(one);
     });
   const merged = Object.assign({}, CSP_DIRECTIVES, overrides || {});
   merged['base-uri'] = CSP_DIRECTIVES['base-uri'];

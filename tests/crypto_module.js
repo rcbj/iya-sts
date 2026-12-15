@@ -43,7 +43,6 @@
 const crypto = require('../common/crypto');
 const { SignedXml } = require('xml-crypto');
 const { DOMParser } = require('@xmldom/xmldom');
-const forge = require('node-forge');
 const nodeCrypto = require('crypto');
 const fs = require('fs');
 const path = require('path');

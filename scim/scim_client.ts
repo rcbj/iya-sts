@@ -171,7 +171,6 @@ const CUSTOM_SCHEMA =
 // members `owned` records as `<urn>:<name>`.
 const USER_EXTENSIONS = [ENTERPRISE_SCHEMA, CUSTOM_SCHEMA];
 const PATCH_OP = 'urn:ietf:params:scim:api:messages:2.0:PatchOp';
-const LIST_RESPONSE = 'urn:ietf:params:scim:api:messages:2.0:ListResponse';
 const MEDIA_TYPE = 'application/scim+json';
 const UUID_SHAPED = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 import writeScope = require('../persistence/write_scope');

@@ -1026,12 +1026,11 @@ class WsFederation {
 
   // --- sign-in (13.2.1 -> 13.2.2) -------------------------------------------
   private signIn(req, res, params) {
-    const { applications, baseUrlOf, beginAuthentication, errorCodes, log, mode,
+    const { applications, beginAuthentication, errorCodes, log, mode,
             notePresented, returnAddress, sessionOf, xmlEscape,
             stepUpMarker } = this.deps;
     log.debug("Entering WsFederation.signIn(). wtrealm=" +
               (params.wtrealm || '(none)'));
-    const base = baseUrlOf(req);
 
     if (params.wreqptr) {
       log.debug("Leaving WsFederation.signIn(). wreqptr was used.");
@@ -2515,7 +2514,7 @@ class WsFederation {
   // what it was is a bad first impression of a service whose entire purpose is
   // to be looked at.
   private descriptionPage(base) {
-    const { config, log, mode, xmlEscape } = this.deps;
+    const { log, mode, xmlEscape } = this.deps;
     log.debug("Entering WsFederation.descriptionPage().");
     const inner = '<h1>WS-Federation 1.2 — passive requestor endpoint</h1>' +
       '<p class="sub">Issuer <code>' + xmlEscape(IssuerNames.issuer()) +
@@ -2646,7 +2645,7 @@ class WsFederation {
   // Async since #1955 P8 follow-up: the document is signed off the event
   // loop for a realm key in the HSM (`federationMetadataAsync()`).
   private async sendMetadata(req, res, application?) {
-    const { baseUrlOf, errorCodes, log } = this.deps;
+    const { baseUrlOf, log } = this.deps;
     log.debug("Entering WsFederation.sendMetadata().");
     const document = await this.federationMetadataAsync(baseUrlOf(req),
                                                         application);
@@ -2731,7 +2730,7 @@ class WsFederation {
    * @returns the RoleDescriptor element
    */
   roleDescriptor(base) {
-    const { log, mode, stsCrypto, xmlEscape } = this.deps;
+    const { log, mode, xmlEscape } = this.deps;
     log.debug("Entering WsFederation.roleDescriptor().");
     // One offered claim type, from the model's `wsfed.claim`: its URI, its
     // display name, and the description of what THIS REALM'S MODE emits
@@ -2851,7 +2850,7 @@ class WsFederation {
    * @returns `{ ok, why, signatureMethod, canonicalization }`
    */
   verifyAssertionSignature(xml, element) {
-    const { STS, log, stsCrypto } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering WsFederation.verifyAssertionSignature(). element=" +
               element);
     // **THE `idAttribute` ARGUMENT IS GONE, AND THE PARAGRAPHS ABOVE ARE THE
@@ -2889,7 +2888,7 @@ class WsFederation {
    * @param app - the express app
    */
   registerRoutes(app: RouteApp): void {
-    const { baseUrlOf, errorCodes, log, logArtifact, parseBody } = this.deps;
+    const { errorCodes, log } = this.deps;
     log.debug("Entering WsFederation.registerRoutes().");
     // EVERY WS-FEDERATION ROUTE IS ITS XML SURFACE (#2696): what it signs —
     // the SAML assertion in a wresult and the metadata — follows wsfed.*.

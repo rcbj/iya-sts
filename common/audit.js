@@ -3282,7 +3282,6 @@ function actionOf(req) {
     log.debug("Leaving actionOf().");
     return '';
   }
-  log.debug("Leaving actionOf().");
 }
 
 // What a status code means as an outcome. See OUTCOMES above for why 4xx and

@@ -222,7 +222,6 @@ function childMain() {
     const passkeyPolicy = require(ROOT + '/common/passkey_policy');
     const applications = require(ROOT + '/common/applications');
     const credentials = require(ROOT + '/common/credentials');
-    const errorCodes = require(ROOT + '/common/error_codes');
     const ldap = require(ROOT + '/ldap/ldap_server');
     const audit = require(ROOT + '/common/audit');
 
@@ -332,16 +331,6 @@ function childMain() {
                                                  at: at })).view || null;
       }
       return r;
-    };
-    const usernameless = async function (key) {
-      const s = await screenFor();
-      // Armed and sent as the screen's page does (#571).
-      const armed = await authnScreen.passkeyOptions({ port: port,
-        jar: s.b.jar, opened: s.opened });
-      return authnScreen.act({ port: port, jar: s.b.jar, opened: s.opened,
-        path: '/authn-api/pending/' + encodeURIComponent(s.opened.id) +
-              '/passkey',
-        body: { credential: JSON.stringify(key.assert(armed.challenge)) } });
     };
     // Refused at the screen: back to it, saying why (#571).
     const refusedAtScreen = function (r, why) {

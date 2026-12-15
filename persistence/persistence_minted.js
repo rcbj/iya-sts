@@ -970,9 +970,6 @@ function setDriver(theDriver, activeMode) {
 // does not. The value is not the ambient realm's: a realm cannot carry
 // this setting.
 // ---------------------------------------------------------------------------
-// Takes that left an open unit's keys in the journal (#1590 P4a).
-let heldTakes = 0;
-
 // A held key, noted again once its unit hands its answer over (#1590 P4a):
 // back in the journal at a fresh generation, its writer stamp kept, so a
 // drop of the row still refuses its unit; and a flush asked for.
@@ -2201,7 +2198,6 @@ function takeDisjoint() {
   // not keep the take from covering — the unit notes it again, at a fresh
   // generation, when its answer is handed over to wait for the store.
   let inFlightKept = false;
-  let unitKept = false;
   Array.from(journal.keys()).forEach(function (handle) {
     const byRealm = journal.get(handle);
     if (!byRealm) {
@@ -2220,7 +2216,6 @@ function takeDisjoint() {
           inFlightKept = true;
         } else if (writeScope.heldBack(writers.get(id))) {
           keep.add(key);
-          unitKept = true;
         } else {
           // The writer as of the take. A note that lands while the rows
           // are sealed belongs to a later batch and must not re-label this
@@ -2247,9 +2242,6 @@ function takeDisjoint() {
     flushAsked = false;
   }
   const covers = journal.size === 0 || !inFlightKept;
-  if (unitKept) {
-    heldTakes += 1;
-  }
   const readAt = generation;
   log.debug("Leaving takeDisjoint(). " + entries.length + " key(s).");
   return {

@@ -154,9 +154,6 @@ import cryptoMetadata = require('./admin-ui/crypto_metadata');
 // well as in the console's footer — and a test that asserts an endpoint list is
 // a test that wants to say which build produced it. See common/version.js.
 import version = require('./common/version');
-// The page's renderer (#446): a `web_` module, so it requires nothing
-// here and closes no cycle.
-import StsMetadataPage = require('./admin-ui/web_sts_metadata');
 import InstanceSlot = require('./common/instance_slot');
 // Whether the document calls this service a test double is a question of the
 // mode (`describesItselfAsTestDouble()`). A LEAF library `helpers.js` loads
@@ -12413,12 +12410,6 @@ class StsMetadata {
              unclaimedGroups: protocols.unclaimedGroups };
   }
 
-  // Called for every cell of every table on the page, so no entering/leaving
-  // pair — the hot-path exception `groupAnchor()` states.
-  private esc(v) {
-    return this.deps.xmlEscape(v == null ? '' : String(v));
-  }
-
   // -------------------------------------------------------------------------
   // Whether a path can be turned into a link a reader can actually follow.
   //
@@ -12466,7 +12457,7 @@ class StsMetadata {
   }
 
   private metadataJson(base, report) {
-    const { log, config, port, mode } = this.deps;
+    const { log, port, mode } = this.deps;
     const self = this;
     const APP_VERSION = this.appVersion;
     log.debug("Entering StsMetadata.metadataJson().");
@@ -12579,9 +12570,9 @@ class StsMetadata {
    * data `GET /admin-api/sts-metadata` (`pageJson()`); kept for the
    * composition root's last `register()` call.
    *
-   * @param app - the express app
+   * @param _app - the express app
    */
-  registerRoutes(app: { get: Function }): void {
+  registerRoutes(_app: { get: Function }): void {
     const { log } = this.deps;
     log.debug("Entering StsMetadata.registerRoutes().");
     log.debug("Leaving StsMetadata.registerRoutes().");

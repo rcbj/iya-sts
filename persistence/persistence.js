@@ -1513,15 +1513,9 @@ function withoutHeldRows(changes) {
   };
   changes.upserts = changes.upserts.filter(keep);
   changes.deletes = changes.deletes.filter(keep);
-  if (held) {
-    unitHeldRows += held;
-  }
   log.debug("Leaving withoutHeldRows(). " + held + " held.");
   return changes;
 }
-
-// Directory rows held for an open unit, over the process's life.
-let unitHeldRows = 0;
 
 // A held DN, noted again once its unit hands its answer over: dirty at a
 // fresh generation, its writer stamp kept, and a flush asked for.
@@ -9296,11 +9290,11 @@ module.exports = {
    *
    * Answers with `available: false` and a reason when the mode has no
    * database, no store is open, or the driver has no metrics.
-   * @param options - unused
+   * @param _options - unused
    * @returns a promise of the driver's metrics report, with the declared schema
    * version and objects added
    */
-  databaseMetrics: function (options) {
+  databaseMetrics: function (_options) {
     log.debug('Entering databaseMetrics().');
     const configured = mode();
     if (!storeModes.isDatabase(configured)) {

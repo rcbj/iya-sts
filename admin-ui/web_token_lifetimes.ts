@@ -23,8 +23,6 @@
 import kit = require('./web_kit');
 import SettingsForms = require('./web_settings');
 
-type Json = any;
-
 // Which token kind each lifetime governs, so the page can put the count of what
 // is already out there beside the number that decided it. `oauth2.clockSkewS`
 // governs no kind — it is applied when a token of any kind is read back — and

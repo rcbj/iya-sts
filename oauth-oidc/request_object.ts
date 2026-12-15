@@ -1006,7 +1006,7 @@ class RequestObject {
   // ---------------------------------------------------------------------------
   private async verify(jws: Json, client: Json, clientId: Json,
                        profile: Json, required: Json): Promise<Json> {
-    const { stsCrypto, pki, errorCodes, revocationStatus, applications, config,
+    const { stsCrypto, errorCodes, revocationStatus, applications, config,
             mode, assertionGrant, log } = this.deps;
     const self = this;
     log.debug("Entering RequestObject.verify().");

@@ -34,7 +34,6 @@ import outbound = require('./outbound_delivery');
 // The page's renderer (#446): a `web_` module, loadable in a browser.
 import ProviderCommandsPage = require('./web_provider_commands');
 
-type Req = any;
 type Json = any;
 
 /**
@@ -138,12 +137,10 @@ class ProviderCommandsAdmin {
   /**
    * Registers `GET` and `POST` for both pages.
    *
-   * @param app - the express app
+   * @param _app - the express app
    */
-  registerRoutes(app: Json): void {
-    const { log, parseBody, admin, commands, errorCodes, outbound,
-            baseUrlOf } = this.deps;
-    const self = this;
+  registerRoutes(_app: Json): void {
+    const { log } = this.deps;
     log.debug("Entering ProviderCommandsAdmin.registerRoutes().");
     log.debug("Leaving ProviderCommandsAdmin.registerRoutes().");
   }

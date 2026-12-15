@@ -31,7 +31,6 @@ import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import HttpStatus = require('../common/http_status');
 
-type Req = any;
 type Res = any;
 type Json = any;
 

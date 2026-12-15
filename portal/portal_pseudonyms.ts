@@ -25,7 +25,6 @@ import helpers = require('../common/helpers');
 import Classes = require('../common/domain_classes');
 import InstanceSlot = require('../common/instance_slot');
 import mail = require('../common/mail');
-import validation = require('../common/validation');
 import rules = require('../ldap/pseudonym_rules');
 import ModelZod = require('../common/model_zod');
 
@@ -35,9 +34,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
-
-const vz = validation.z;
-const vt = validation.types;
 
 const VERIFY_PATH = '/portal/verify-pseudonym';
 

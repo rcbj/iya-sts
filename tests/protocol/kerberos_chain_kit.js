@@ -145,7 +145,7 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).LOG_LEVEL || "info";
-    } catch (e) {
+    } catch {
       // A hand run without CONFIG_FILE still loads; the level falls back.
       return "info";
     }

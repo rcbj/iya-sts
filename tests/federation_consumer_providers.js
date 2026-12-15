@@ -247,7 +247,8 @@ function childMain() {
           try {
             claims = jwt.verify(proof, crypto.createPublicKey({
               key: header.jwk, format: 'jwk' }), { algorithms: ['ES256'] });
-          } catch (e) {
+          } catch {
+            // A signature that does not verify is the answer, not an error.
             claims = null;
           }
           (what === 'par' ? atp.par : atp.token).push({ form: form,
@@ -379,7 +380,8 @@ function childMain() {
               verified = jwt.verify(form.get('client_secret') || '',
                                     appleKey.publicKey,
                                     { algorithms: ['ES256'] });
-            } catch (e) {
+            } catch {
+              // A signature that does not verify is the answer, not an error.
               verified = null;
             }
             grant.appleSecret = verified;
@@ -1290,7 +1292,8 @@ function childMain() {
       let posted = null;
       try {
         posted = JSON.parse(answered.text);
-      } catch (e) {
+      } catch {
+        // Not JSON: the fallback below is what is read.
         posted = null;
       }
       if (!posted || !posted.action) {
@@ -1526,7 +1529,8 @@ function childMain() {
           .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
         try {
           return JSON.parse(text).view;
-        } catch (e) {
+        } catch {
+          // Not JSON: the fallback below is what is read.
           return null;
         }
       }
@@ -1563,7 +1567,7 @@ function childMain() {
            names + ' ' + JSON.stringify(entryOf(newcomer) &&
                                         entryOf(newcomer).dn));
       const csp = String(asked.headers['content-security-policy'] || '');
-      note(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(csp) && /frame-ancestors/.test(csp) &&
+      note(/script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+/.test(csp) && /frame-ancestors/.test(csp) &&
            /federation\/pages\.js/.test(asked.text) &&
            /<noscript>/.test(asked.text),
            'N2. the form is the federation surface\'s shell: script-src ' +

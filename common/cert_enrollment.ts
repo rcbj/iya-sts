@@ -1316,7 +1316,7 @@ class CertEnrollment {
    * @returns a promise of `ok` and the principal, or a refusal
    */
   async authenticatePresentedCertificate(pem, via?, options?) {
-    const { stsCrypto, log, pki, realms } = this.deps;
+    const { stsCrypto, log, realms } = this.deps;
     const self = this;
     log.debug("Entering CertEnrollment.authenticatePresentedCertificate().");
     const opts = options || {};

@@ -250,7 +250,7 @@ class DeviceAttestation {
   // a revocation check must read (#902) rather than what the caller sent.
   private async chainOf(leaf: Buffer, rest: Buffer[], anchors: Json,
                         variant?: string): Promise<Json> {
-    const { log, pki } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering DeviceAttestation.chainOf().");
     if (!CertificateTrust.anchorsAvailable('device-attestation',
                                            anchors.anchors)) {
@@ -690,7 +690,7 @@ class DeviceAttestation {
   // tcg-attest-tpm-certify: TPM2_Certify's output over the request's key.
   private async tpmCertify(stmtDer: Buffer, certs: Buffer[],
                            publicKeyPem: string): Promise<Json> {
-    const { log, stsCrypto, pki, config } = this.deps;
+    const { log, stsCrypto, pki } = this.deps;
     log.debug("Entering DeviceAttestation.tpmCertify().");
     const falsified = (why: string): Json => {
       log.debug("Entering falsified().");

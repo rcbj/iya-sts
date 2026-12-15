@@ -574,6 +574,7 @@ async function run(t) {
   await checkTheCookieRace(t);
   await checkTheMarkedOperation(t);
   await checkTheIssuingRealm(t);
+  await checkTheProgramToken(t);
   log.debug("Leaving run().");
 }
 
@@ -1036,6 +1037,77 @@ async function checkTheIssuingRealm(t) {
   t.check(won === true, '22c. and the marked write redeems it there',
     JSON.stringify(box));
   log.debug("Leaving checkTheIssuingRealm().");
+}
+
+// A PROGRAM'S TOKEN IS ITS OWN BINDING (#2761). A client-credentials token
+// resolves to no sign-on session. A caller the door marks `program` is
+// bound to its token's jti instead; a person's sessionless token is still
+// refused, and another token of the same program cannot redeem it.
+async function checkTheProgramToken(t) {
+  log.debug("Entering checkTheProgramToken().");
+  const deps = memoryDeps({ 'transactions.enforce': 'on' });
+  deps.stats = function () {
+    return {
+      sessionIdOfJti: function (_jti) {
+        return '';
+      }
+    };
+  };
+  const reg = new Transactions(deps);
+  const op = 'addRoleMember';
+  const program = function (jti, isProgram) {
+    return {
+      sub: 'sts-api-client', realm: 'default', clientId: 'sts-api-client',
+      scopes: ['admin:read', 'admin:write'], jti: jti,
+      program: isProgram
+    };
+  };
+  const person = await reg.create({
+    document: 'management', caller: program('jti-person', false),
+    body: { operation: op, type: 'api' }, req: request(),
+    requiredScopes: ['admin:write']
+  });
+  t.check(person.ok !== true && person.error === 'transaction_forbidden',
+    '23a. a caller that is not a program, with no session, is still ' +
+      'refused', JSON.stringify(person));
+  const made = await reg.create({
+    document: 'management', caller: program('jti-prog-1', true),
+    body: { operation: op, type: 'api' }, req: request(),
+    requiredScopes: ['admin:write']
+  });
+  t.check(made.ok === true,
+    '23b. a program with no session gets an identifier',
+    JSON.stringify(made));
+  if (made.ok !== true) {
+    log.debug("Leaving checkTheProgramToken(). No identifier.");
+    return;
+  }
+  const otherBox = capture();
+  const other = await reg.enforce({
+    document: 'management', operationId: op, method: 'POST',
+    req: request(made.body.transactionId), res: response(),
+    caller: program('jti-prog-2', true), refuse: refuseOf(otherBox)
+  });
+  t.check(other === false,
+    '23c. another token of the same program cannot redeem it',
+    JSON.stringify(otherBox));
+  const box = capture();
+  const won = await reg.enforce({
+    document: 'management', operationId: op, method: 'POST',
+    req: request(made.body.transactionId), res: response(),
+    caller: program('jti-prog-1', true), refuse: refuseOf(box)
+  });
+  t.check(won === true, '23d. the token that created it redeems it',
+    JSON.stringify(box));
+  const againBox = capture();
+  const again = await reg.enforce({
+    document: 'management', operationId: op, method: 'POST',
+    req: request(made.body.transactionId), res: response(),
+    caller: program('jti-prog-1', true), refuse: refuseOf(againBox)
+  });
+  t.check(again === false, '23e. and only once',
+    JSON.stringify(againBox));
+  log.debug("Leaving checkTheProgramToken().");
 }
 
 module.exports = {

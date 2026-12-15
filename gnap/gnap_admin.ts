@@ -40,7 +40,6 @@
 // without the root builds a default instance when the module loads.
 // ---------------------------------------------------------------------------
 
-import app = require('../common/app');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
@@ -97,17 +96,11 @@ class GnapAdmin {
    *
    * Called by `common/protocol_stack.ts` after `gnap_interact.ts`'s routes.
    *
-   * @param app - the shared express application
+   * @param _app - the shared express application
    */
-  registerRoutes(app: RouteTable): void {
-    const self = this;
-    const { log, parseBody, errorCodes, validation, admin,
-            consoleModel } = this.deps;
+  registerRoutes(_app: RouteTable): void {
+    const { log } = this.deps;
     log.debug("Entering GnapAdmin.registerRoutes().");
-
-
-
-
     log.debug("Leaving GnapAdmin.registerRoutes().");
   }
 

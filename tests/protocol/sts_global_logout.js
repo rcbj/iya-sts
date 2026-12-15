@@ -327,18 +327,6 @@ async function follow(cookies, url, options) {
   return { r: r, landed: r.url };
 }
 
-function hiddenFields(html) {
-  log.debug("Entering hiddenFields().");
-  const body = new URLSearchParams();
-  [...html.matchAll(/<input[^>]*type="hidden"[^>]*>/g)].forEach(function (m) {
-    const n = m[0].match(/name="([^"]+)"/);
-    const v = m[0].match(/value="([^"]*)"/);
-    if (n) body.set(n[1], v ? v[1] : "");
-  });
-  log.debug("Leaving hiddenFields().");
-  return body;
-}
-
 // THE SIGN-IN SCREEN AND THE CONSENT SCREEN, answered wherever they appear.
 // Both are pages of the sign-in surface since #571 and #576; the loop is bounded because a flow that kept
 // redrawing one would otherwise hang rather than fail.

@@ -4325,8 +4325,7 @@ class FederationSp {
   // ---------------------------------------------------------------------------
   private finishSignIn(req, res, record, result, mapped, decision) {
     const {
-      applications, authn, federation, errorCodes, log, subjectForName,
-      hasSubjectResolver
+      applications, authn, federation, errorCodes, log
     } = this.deps;
     log.debug("Entering FederationSp.finishSignIn(). " + decision.username);
     const username = decision.username;
@@ -4509,7 +4508,7 @@ class FederationSp {
   private startFederatedSession(req, res, record, result, mapped, decision,
                                 amr, via, detail, protocolLabel, assessed) {
     const {
-      authn, federation, errorCodes, log, subjectForName, hasSubjectResolver
+      authn, errorCodes, log, subjectForName, hasSubjectResolver
     } = this.deps;
     log.debug("Entering FederationSp.startFederatedSession().");
     const username = decision.username;
@@ -5495,7 +5494,6 @@ class FederationSp {
                                clientCertificate): Promise<any> {
     const { fedHttp, log } = this.deps;
     log.debug("Entering FederationSp.fapiTokenRequestWith().");
-    const profile = FapiClient.profileOf(record);
     if (FapiClient.usesTlsClientAuth(record)) {
       form.client_id = String(record.fedClientId || '');
       log.debug("Leaving FederationSp.fapiTokenRequestWith(). " +
@@ -6388,7 +6386,7 @@ class FederationSp {
   private loginEndpoint(req, res, initiated?: { returnTo: string;
                                                loginHint: string }) {
     const {
-      federation, errorCodes, log, xmlEscape, baseUrlOf, randomId
+      federation, errorCodes, log, baseUrlOf, randomId
     } = this.deps;
     log.debug("Entering the federation login endpoint. id=" + req.params.id);
     // A PAGE OF THE FEDERATION SURFACE (#580): what this endpoint SAYS — it
@@ -8165,7 +8163,7 @@ class FederationSp {
    *   errorCode }`
    */
   checkPartner(record): Promise<any> {
-    const { federation, fedHttp, stsCrypto, log } = this.deps;
+    const { federation, stsCrypto, log } = this.deps;
     log.debug("Entering FederationSp.checkPartner(). id=" + record.fedId);
     if (!record || record.fedRole !== 'service-provider' ||
         record.fedProtocol !== 'oidc') {
@@ -8615,7 +8613,7 @@ class FederationSp {
   // ---------------------------------------------------------------------------
   private consumeSamlResponse(req, res, record, params, version) {
     const {
-      config, federation, errorCodes, log, logArtifact, xmlEscape,
+      config, federation, errorCodes, log, logArtifact,
       firstByLocal, textByLocal, baseUrlOf
     } = this.deps;
     log.debug("Entering FederationSp.consumeSamlResponse(). version=" +

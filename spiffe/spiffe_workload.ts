@@ -875,7 +875,7 @@ class SpiffeWorkload {
    * @returns the handler
    */
   buildFetchJwtSvid() {
-    const { log, rpc, ca, errorCodes, spiffeId } = this.deps;
+    const { log, rpc, ca, spiffeId } = this.deps;
     const self = this;
     log.debug("Entering SpiffeWorkload.buildFetchJwtSvid().");
     const fetchJwtSvid = rpc.unary('workload', 'FetchJWTSVID',

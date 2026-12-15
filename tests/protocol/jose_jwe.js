@@ -60,7 +60,7 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).logLevel || "info";
-    } catch (e) {
+    } catch {
       return "info";
     }
   })()
@@ -346,6 +346,8 @@ function probeAesSupport() {
             { name: names[n] }, false, usages);
           support[names[n]][sizes[b]] = true;
         } catch (e) {
+          // A size Web Crypto refuses is recorded as unsupported.
+          log.debug("Caught in probeAesSupport(): " + ((e && e.message) || e));
           support[names[n]][sizes[b]] = false;
         }
       }
@@ -384,7 +386,7 @@ function probeAesSupport() {
 // one place they were most likely to be needed. An algorithm this file can do
 // is never reported as unavailable.
 // ---------------------------------------------------------------------------
-function algUnsupportedReason(alg, support) {
+function algUnsupportedReason(alg, _support) {
   log.debug("Entering algUnsupportedReason(). alg=" + alg);
   if (supportedAlgs().indexOf(alg) === -1) {
     log.debug("Leaving algUnsupportedReason(). Not offered at all.");
@@ -394,7 +396,7 @@ function algUnsupportedReason(alg, support) {
   return "";
 }
 
-function encUnsupportedReason(enc, support) {
+function encUnsupportedReason(enc, _support) {
   log.debug("Entering encUnsupportedReason(). enc=" + enc);
   if (!ENC_KEY_BYTES[enc]) {
     log.debug("Leaving encUnsupportedReason(). Unknown.");

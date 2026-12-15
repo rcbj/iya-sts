@@ -435,12 +435,6 @@ async function enforcementFor(subject, action) {
 // ---------------------------------------------------------------------------
 // THE BROWSER.
 // ---------------------------------------------------------------------------
-function pause(ms) {
-  log.debug("Entering pause().");
-  log.debug("Leaving pause().");
-  return new Promise(function (resolve) { setTimeout(resolve, ms); });
-}
-
 async function open(driver, url) {
   log.debug("Entering open(). url=" + url);
   // THE CONSOLE IS A STATIC APPLICATION SINCE #446: every /admin path answers
