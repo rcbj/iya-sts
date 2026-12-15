@@ -204,8 +204,8 @@
     "text": "TLS — der Hauptport, LDAPS und der Listener des Debuggers"
   },
   "crypto.keyEstablishment.tlsPq": {
-    "en": "b68367c2a8d321c1",
-    "text": "Die hybriden Gruppen (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024) stehen in `tls.groups` (#212) an erster Stelle, und das node im Image des Dienstes — OpenSSL 3.5 — handelt sie mit jedem Client aus, der eine anbietet."
+    "en": "536f18db989b0560",
+    "text": "Die hybriden Gruppen {{groups}} stehen in `tls.groups` (#212), und das node im Image des Dienstes — OpenSSL 3.5 — handelt sie mit jedem Client aus, der eine anbietet."
   },
   "crypto.keyEstablishment.tlsNone": {
     "en": "b032759b3e0d7e2f",
@@ -218,6 +218,18 @@
   "crypto.keyEstablishment.xmlHow": {
     "en": "6aee13ed12fbe927",
     "text": "RSA-OAEP-Schlüsseltransport oder ECDH-ES-Schlüsselvereinbarung, und ML-KEM-Schlüsselkapselung mit einem per HKDF abgeleiteten Inhaltsschlüssel für einen Empfänger, dessen Zertifikat einen ML-KEM-Schlüssel enthält (#2601) — das Verschlüsselungszertifikat eines SAML-Dienstanbieters, ein WS-Trust-Antwortempfänger, der WS-Trust-Entschlüsselungsschlüssel einer Anwendung. XML Encryption 1.1 definiert kein KEM: Die ML-KEM-Methoden stammen aus draft-eastlake-rfc9231bis-xmlsec-uris, einem INDIVIDUELLEN Entwurf."
+  },
+  "crypto.keyEstablishment.xmlCompositeSurface": {
+    "en": "fccfa81c4c4dae7a",
+    "text": "XML Encryption mit einem Verbund-ML-KEM — WS-Trust, SAML 2.0, SAML 1.1, WS-Federation"
+  },
+  "crypto.keyEstablishment.xmlCompositeOn": {
+    "en": "e0bab17015e38f3e",
+    "text": "Aktiviert auf {{surfaces}}: {{kems}} (`<surface>.xmlComposites`), für einen Empfänger, dessen Zertifikat diesen Verbundschlüssel enthält, unter den eigenen vorläufigen Bezeichnern dieses Dienstes."
+  },
+  "crypto.keyEstablishment.xmlCompositeOff": {
+    "en": "5fe1912adc06f25d",
+    "text": "Aus: keine XML-Oberfläche nennt ein Verbund-ML-KEM in `<surface>.xmlComposites`. Die Bezeichner sind die eigenen und vorläufigen dieses Dienstes, daher entscheidet sich jede Oberfläche für sich."
   },
   "crypto.keyEstablishment.draftMlKem": {
     "en": "f6d7c744b504a044",
@@ -232,8 +244,8 @@
     "text": "draft-reddy-cose-jose-pqc-hybrid-hpke-11 (HPKE-8 bis HPKE-16), ein INDIVIDUAL-Draft, der am 2026-08-20 abgelaufen ist, und das einzige Dokument, das ein hybrides JWE-alg benennt"
   },
   "crypto.keyEstablishment.what": {
-    "en": "b84af2bfe888da27",
-    "text": "DIES IST DIE HÄLFTE, AUF DIE ES AM FRÜHESTEN ANKOMMT: eine Signatur wird geprüft, wenn sie vorgelegt wird, daher ist ein Signaturalgorithmus, der 2035 fällt, erst 2035 ein Problem, während heute aufgezeichneter Geheimtext aufbewahrt und geöffnet werden kann, wenn die Maschine da ist. JWE hat hier Post-Quanten- und hybride PQ/T-Schlüsselvereinbarung — ML-KEM und HPKE über ML-KEM oder ein Hybrid (X-Wing ist HPKE-10) — und TLS stellt die hybriden Gruppen nach vorn. Was klassisch bleibt, steht unten mit seinem Grund, und jeder dieser JWE-Algorithmen stammt aus einem Internet-Draft."
+    "en": "ad437393cc34dc8d",
+    "text": "DIES IST DIE HÄLFTE, AUF DIE ES AM FRÜHESTEN ANKOMMT: eine Signatur wird geprüft, wenn sie vorgelegt wird, daher ist ein Signaturalgorithmus, der 2035 fällt, erst 2035 ein Problem, während heute aufgezeichneter Geheimtext aufbewahrt und geöffnet werden kann, wenn die Maschine da ist. JWE hat hier Post-Quanten- und hybride PQ/T-Schlüsselvereinbarung — ML-KEM und HPKE über ML-KEM oder ein Hybrid (X-Wing ist HPKE-10) —, XML Encryption hat ML-KEM für einen Empfänger, der einen solchen Schlüssel hält, und TLS hat die hybriden ML-KEM-Gruppen. Jede Zeile unten sagt, ob es in diesem Realm in Kraft ist, und jeder dieser JWE- und XML-Algorithmen stammt aus einem Internet-Draft."
   },
   "crypto.keyEstablishment.whatWouldClose": {
     "en": "2e910ae86a243be3",
@@ -1928,84 +1940,124 @@
     "text": "X.509-Zertifikatssignaturen"
   },
   "crypto.pq.algorithms.what": {
-    "en": "86c7af6a76fda4b9",
-    "text": "ML-DSA ist FIPS 204 und SLH-DSA ist FIPS 205 — eine gitterbasierte Signatur und eine hashbasierte, zwei verschiedene Wetten, und beide sind aus genau diesem Grund hier. Die sechs VERBUNDSIGNATUREN sind draft-ietf-jose-pq-composite-sigs: eine ML-DSA-Signatur und eine herkömmliche Signatur über dieselbe Nachricht, die beide verifiziert werden müssen, sodass das Paar nicht schwächer ist als seine stärkere Hälfte. Jede trägt einen DOMÄNENTRENNER sowohl in die Verbundnachricht als auch in die ML-DSA-Kontextzeichenfolge; genau das verhindert, dass eine für eine Verbundsignatur erzeugte Signatur als eine andere wiederverwendet wird."
+    "en": "eac341869bcee98b",
+    "text": "ML-DSA ist FIPS 204 und SLH-DSA ist FIPS 205 — eine gitterbasierte Signatur und eine hashbasierte, zwei verschiedene Wetten, und beide sind aus genau diesem Grund hier. Die {{count}} VERBUNDSIGNATUREN stammen aus draft-ietf-jose-pq-composite-sigs: eine ML-DSA-Signatur und eine herkömmliche Signatur über dieselbe Nachricht, die beide verifiziert werden müssen, sodass das Paar nicht schwächer ist als seine stärkere Hälfte. Jede trägt einen DOMÄNENTRENNER sowohl in die Verbundnachricht als auch in die ML-DSA-Kontextzeichenfolge; genau das verhindert, dass eine für eine Verbundsignatur erzeugte Signatur als eine andere wiederverwendet wird."
   },
   "crypto.pq.algorithms.independence": {
     "en": "3cdf2b7a57681a4e",
     "text": "Das Gitter-PRIMITIV ist das OpenSSL 3.5 von node (#363), während der Debugger @noble/post-quantum verwendet, sodass ML-DSA selbst zwischen zwei Implementierungen gegengeprüft wird. ALLES DARUM HERUM ist hier anhand der Spezifikationen geschrieben, und die herkömmliche Hälfte jedes Verbunds läuft auf dem OpenSSL von node statt auf der Kurvenbibliothek, die die Gegenseite verwendet. Genau dort hat die Gegenprüfung überhaupt einen Wert: ein gemeinsames Missverständnis über die Rahmung würde mit sich selbst vollkommen übereinstimmen und mit nichts interoperieren."
   },
-  "crypto.pq.signatures.0.surface": {
-    "en": "43b13a17ca0ec49f",
-    "text": "ID Token"
+  "crypto.pq.signatures.idToken.surface": {
+    "en": "5750bb2ea63b8d94",
+    "text": "ID Tokens"
   },
-  "crypto.pq.signatures.0.how": {
-    "en": "529fa3a0343d70ce",
-    "text": "Ein Client registriert `id_token_signed_response_alg`, und die bekanntgegebene Liste IST die gemeinsame JWS-Tabelle — sodass jeder ML-DSA-, SLH-DSA- und Verbundalgorithmus wählbar ist."
+  "crypto.pq.signatures.idToken.how": {
+    "en": "c74aab897215dfb4",
+    "text": "Der Client wählt, indem er `id_token_signed_response_alg` registriert; einer, der nichts nennt, erhält eine RS256-Signatur, die OpenID Connect Discovery verlangt. Jeder Post-Quanten- und Verbundalgorithmus, mit dem dieser Realm signieren darf, wird angeboten und kann registriert werden."
   },
-  "crypto.pq.signatures.1.surface": {
-    "en": "fe8507eede42f0e1",
-    "text": "Signierte UserInfo-Antwort"
+  "crypto.pq.signatures.userInfo.surface": {
+    "en": "017a33a45be87785",
+    "text": "Signierte UserInfo-Antworten"
   },
-  "crypto.pq.signatures.1.how": {
-    "en": "c088631501cab27c",
-    "text": "Die Post-Quanten-Einträge werden per Filter aus der gemeinsamen Tabelle übernommen, nicht eigens aufgeführt, sodass diese Liste nicht hinter ihr zurückbleiben kann."
+  "crypto.pq.signatures.userInfo.how": {
+    "en": "c9476ef7a226698e",
+    "text": "Der Client wählt, indem er `userinfo_signed_response_alg` registriert, aus der Liste, die dieser Realm anbietet."
   },
-  "crypto.pq.signatures.2.surface": {
+  "crypto.pq.signatures.jwks.surface": {
     "en": "cf12c2348883a409",
     "text": "JWKS-Veröffentlichung"
   },
-  "crypto.pq.signatures.2.how": {
-    "en": "6278d02404536b1e",
-    "text": "Jeder Post-Quanten-Schlüssel wird als `AKP`-JWK mit eigenem `kid` veröffentlicht, sodass ein Client einen tatsächlich VERIFIZIEREN kann, statt ihn bloß angeboten zu bekommen. Sie werden bei ERSTER VERWENDUNG erzeugt, und genau das macht den ersten JWKS-Abruf eines Vertrauensbereichs langsam."
+  "crypto.pq.signatures.jwks.how": {
+    "en": "a60ef868860c20ce",
+    "text": "Jeder Post-Quanten- und Verbundschlüssel wird als `AKP`-JWK (RFC 9964) mit einer eigenen `kid` veröffentlicht, sodass ein Client prüfen kann, was ihm angeboten wird. Sie werden bei der ERSTEN VERWENDUNG erzeugt, weshalb der erste JWKS-Abruf in einem neuen Realm langsam ist, und `keys.postQuantumSigning` aus zieht sie zurück."
   },
-  "crypto.pq.signatures.3.surface": {
+  "crypto.pq.signatures.accessTokens.surface": {
     "en": "627636b4e140b9ec",
     "text": "Zugriffstoken und Aktualisierungstoken"
   },
-  "crypto.pq.signatures.3.how": {
-    "en": "b1af7e79ec3085c8",
-    "text": "RS256, immer. `signJwt()` ist der einzige Pfad, der ein Token in den Zählern der Konsole erfasst, und er signiert mit dem RSA-Schlüssel des Vertrauensbereichs."
+  "crypto.pq.signatures.accessTokens.how": {
+    "en": "6aaa8bb4cebcf09e",
+    "text": "Dieser Realm wählt: `oauth2.accessTokenSigningAlg`, und `oauth2.refreshTokenSigningAlg` für die JWS in einem Aktualisierungstoken. Eine Wahl, die die Signaturrichtlinie ablehnt oder die FAPI 1.0 Advanced nicht erlaubt, signiert stattdessen mit dem Standard."
   },
-  "crypto.pq.signatures.4.surface": {
+  "crypto.pq.signatures.dpop.surface": {
     "en": "9199abebcef8fe6e",
     "text": "DPoP-Nachweise"
   },
-  "crypto.pq.signatures.4.how": {
-    "en": "0b0a7888ad6cfa27",
-    "text": "ABSICHTLICH, und es ist der interessanteste Ausschluss hier. Ein DPoP-Nachweis wird über `cnf.jkt` gebunden, den JWK-Thumbprint nach RFC 7638 — und RFC 7638 legt die erforderlichen Member nur für RSA, EC, OKP und oct fest. Ein ML-DSA-Schlüssel ist `kty: \"AKP\"`, wofür kein Thumbprint registriert ist, sodass ein damit signierter Nachweis einwandfrei verifiziert würde und an NICHTS gebunden wäre. Die Lücke liegt in der Bindung, nicht in der Signatur."
+  "crypto.pq.signatures.dpop.how": {
+    "en": "413d8f197dac7d6f",
+    "text": "Der Client signiert, und dieser Realm prüft. Ein `AKP`-Schlüssel wird über `cnf.jkt` gebunden wie ein EC-Schlüssel: RFC 9964 definiert seine Thumbprint-Mitglieder, und das eigene `alg` des Schlüssels muss das des Nachweises sein. SLH-DSA und die Verbundalgorithmen werden unter Draft-Namen signiert, die eine spätere Revision ändern kann."
   },
-  "crypto.pq.signatures.5.surface": {
-    "en": "85f00831d63f0dfa",
-    "text": "Jede XML-Signatur — SAML 2.0, SAML 1.1, WS-Federation, WS-Trust, Föderation"
+  "crypto.pq.signatures.httpSignatures.surface": {
+    "en": "a0879f02d897a5cb",
+    "text": "HTTP-Nachrichtensignaturen (RFC 9421)"
   },
-  "crypto.pq.signatures.5.how": {
-    "en": "2835531d7d7db342",
-    "text": "RSA-SHA256. XMLDSIG hat keine registrierte Post-Quanten-SignatureMethod, sodass nichts zur Wahl steht: das ist eine Lücke im Spezifikationsstapel, nicht in diesem Dienst."
+  "crypto.pq.signatures.httpSignatures.how": {
+    "en": "1c0d64da3607e3ee",
+    "text": "Dieser Realm signiert eine Antwort mit `oauth2.httpSignatureResponseAlg` und akzeptiert eine Anfragesignatur in `oauth2.httpSignatureAcceptedAlgorithms`."
   },
-  "crypto.pq.signatures.6.surface": {
-    "en": "fa5f732d88799b31",
-    "text": "X.509-Zertifikate und SPIFFE-SVIDs"
+  "crypto.pq.signatures.otherJws.surface": {
+    "en": "ffe5eb9495e1155a",
+    "text": "Andere JWS, die dieser Realm signiert — Shared-Signals-SETs, OpenID-Federation-Entity-Statements, WS-Trust-JWTs, OpenID4VP-Request-Objects, signierte Metadaten"
   },
-  "crypto.pq.signatures.6.how": {
-    "en": "eb2d0cae1421130c",
-    "text": "RSA 2048 oder eine elliptische Kurve. Die Schlüsseltypen der SPIFFE-Autorität sind EC P-256/384/521, RSA 2048/4096 und Ed25519 — alle durch Shor gebrochen."
+  "crypto.pq.signatures.otherJws.how": {
+    "en": "0c2d82376df4a9af",
+    "text": "Jede wird mit einer eigenen Einstellung gewählt, unter den Algorithmen, die diese Einstellung anbietet. Eine Wahl, die die Signaturrichtlinie ablehnt, signiert stattdessen mit dem Standard des Realms."
   },
-  "crypto.pq.signatures.7.surface": {
-    "en": "3ed217bd349c451a",
-    "text": "Verifizierbare Berechtigungsnachweise"
+  "crypto.pq.signatures.xml.surface": {
+    "en": "2182463ca8fbb63e",
+    "text": "XML-Signaturen — {{surface}}"
   },
-  "crypto.pq.signatures.7.how": {
-    "en": "197a934d4f2a9aa9",
-    "text": "RS256 für ein SD-JWT-VC und `bbs-2023` für ein `ldp_vc` — eine paarungsbasierte Signatur, die wenn überhaupt STÄRKER exponiert ist als schlichtes ECDSA."
+  "crypto.pq.signatures.xml.how": {
+    "en": "177aa064fc7b6993",
+    "text": "Pro Oberfläche gewählt: `<surface>.signatureAlgorithm`, oder `saml.signatureAlgorithm`, wo diese leer ist. ML-DSA und SLH-DSA signieren nur unter `keys.signerModel` = hybrid-groups, mit dessen zertifiziertem XML-Schlüssel und den xmldsig-more-Draft-Bezeichnern; ein Verbundalgorithmus nur dort, wo `<surface>.xmlComposites` ihn nennt, unter den vorläufigen Bezeichnern dieses Dienstes. Ohne den Schlüssel signiert der Realm rsa-sha256 und sagt es einmal."
   },
-  "crypto.pq.signatures.8.surface": {
-    "en": "03f7f9d91f479718",
-    "text": "WebAuthn-Assertions"
+  "crypto.pq.signatures.x509.surface": {
+    "en": "66e8644632cd0872",
+    "text": "X.509-Zertifikate — die Zertifizierungsstelle dieses Realms"
   },
-  "crypto.pq.signatures.8.how": {
-    "en": "d2274d309abdae8b",
-    "text": "ES256, RS256 oder EdDSA, und es ist nicht die Wahl dieses Dienstes: der AUTHENTIFIKATOR signiert, und COSE registriert keinen Post-Quanten-Algorithmus, den ein Plattform-Authentifikator erzeugt."
+  "crypto.pq.signatures.x509.how": {
+    "en": "c3758f80d005b82c",
+    "text": "Was in Kraft ist, wird aus der Hierarchie gelesen, nicht aus den Einstellungen: `pki.keyAlgorithm` und `pki.alternativeKeyAlgorithm` sind Standards für den NÄCHSTEN Aufbau auf /admin/pki. ML-DSA oder SLH-DSA kann der Schlüssel selbst sein oder ein alternativer Schlüssel nach ITU-T X.509 Abschnitt 9.8 neben einem klassischen — ein hybrides Zertifikat. Eine Verbund-ID wird für keine CA verwendet: OpenSSL kann sie in der Kette eines TLS-Listeners nicht lesen."
+  },
+  "crypto.pq.signatures.spiffe.surface": {
+    "en": "01d8da272dcbfcd9",
+    "text": "SPIFFE-SVIDs"
+  },
+  "crypto.pq.signatures.spiffe.how": {
+    "en": "fe57bd5e85a016bc",
+    "text": "Gewählt mit `spiffe.x509KeyType` und `spiffe.jwtKeyType`, unter den eigenen Schlüsseltypen der SPIFFE-Autorität, gleich was die Zertifizierungsstelle des Realms verwendet."
+  },
+  "crypto.pq.signatures.credentials.surface": {
+    "en": "3937c4de31bf3372",
+    "text": "Verifizierbare Nachweise — SD-JWT VC und JWT VC"
+  },
+  "crypto.pq.signatures.credentials.how": {
+    "en": "978545337fe3c81d",
+    "text": "Gewählt mit `oid4vci.credentialSigningAlgorithm`. Solange `oid4vc.walletCompatibility` an oder `keys.postQuantumSigning` aus ist, wird kein Post-Quanten- oder Verbundalgorithmus angeboten, und ein konfigurierter signiert nichts."
+  },
+  "crypto.pq.signatures.mdoc.surface": {
+    "en": "ef8244db7d4bec85",
+    "text": "mdoc-Nachweise (COSE)"
+  },
+  "crypto.pq.signatures.mdoc.how": {
+    "en": "5da17d666b645d6d",
+    "text": "Gewählt mit `oid4vci.mdocSigningAlgorithm`. Ein Post-Quanten-Algorithmus steht an erster Stelle, mit -7 und -9 danach, damit eine gewöhnliche ISO/IEC-18013-5-Wallet weiterhin ein mdoc erhalten kann, das sie prüft; dieselben beiden Schalter schalten ihn ab."
+  },
+  "crypto.pq.signatures.dataIntegrity.surface": {
+    "en": "7a0e2588f3f3c441",
+    "text": "Data-Integrity-Nachweise — `ldp_vc`-Nachweise und GNAP-ZCAPs"
+  },
+  "crypto.pq.signatures.dataIntegrity.how": {
+    "en": "10d8f7fdbe546512",
+    "text": "Ein ZCAP wird mit `gnap.zcapCryptosuite` signiert, innerhalb von `vc.cryptosuites`. Ein `ldp_vc`-Nachweis wird mit `bbs-2023` signiert, einer paarungsbasierten Signatur, die der Shor-Algorithmus bricht."
+  },
+  "crypto.pq.signatures.webauthn.surface": {
+    "en": "465ec15970a59883",
+    "text": "WebAuthn-Passkeys"
+  },
+  "crypto.pq.signatures.webauthn.how": {
+    "en": "eded1542d2f0b913",
+    "text": "Der AUTHENTIFIKATOR signiert und nimmt den ersten Algorithmus in `webauthn.algorithms`, den er unterstützt — eine Liste mit ML-DSA vorn erzeugt also eine ML-DSA-Anmeldeinformation, wo immer der Authentifikator es kann. Die Verbundalgorithmen tragen vorläufige COSE-Bezeichner und werden nur angefragt, wo ein Administrator sie ankreuzt."
   },
   "crypto.pq.symmetric.what": {
     "en": "657d0ce4c2df4646",

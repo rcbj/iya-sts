@@ -24844,6 +24844,11 @@ export = {
   USERINFO_SIGNING_ALGS: USERINFO_SIGNING_ALGS,
   accessToken: slot.forward('accessToken'),
   accessTokenAsync: slot.forward('accessTokenAsync'),
+  // The algorithms an access token and a refresh token are signed with now,
+  // for the crypto report's post-quantum section (#2755): the one decision
+  // the token endpoint makes, read rather than restated.
+  accessTokenAlg: slot.forward('accessTokenAlg'),
+  refreshTokenAlg: slot.forward('refreshTokenAlg'),
   tokenSet: slot.forward('tokenSet'),
   // THE TWO SCOPE POLICIES (#110), for `tests/scope_policy.js`: which scopes
   // a client may be issued, and whether it holds a delegated permission.

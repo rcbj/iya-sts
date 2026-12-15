@@ -72,7 +72,11 @@ hybrids, not instead of them.
   algorithm is not used. **Key establishment, surface by surface** shows the
   same for encryption. `GET /admin-api/crypto` returns it as JSON, and
   `GET /crypto/metadata` publishes it with no sign-in.
-* The same page's **Post-quantum** tab counts the TLS handshakes on this
+* The same page's **Post-quantum** tab has **Signatures, surface by
+  surface**: whether each signature surface has a post-quantum or composite
+  algorithm in force, only available, or none, read from the same policy,
+  with what the realm signs with now and the settings that decide it. It
+  also counts the TLS handshakes on this
   node by the key exchange they negotiated, and how many were ML-KEM
   (`GET /admin-api/tls/key-exchange`): whether clients are ready for
   `tls.pqcOnly`.
