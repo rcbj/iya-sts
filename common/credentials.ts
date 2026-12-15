@@ -620,6 +620,8 @@ class Credentials {
       try {
         one = JSON.parse(raw[i]);
       } catch (e) {
+        log.debug("Caught in Credentials.renewAttestationEvidence(): " +
+                  ((e && e.message) || e));
         // A value this service cannot parse is outside evidence renewal's
         // ownership. Preserve it exactly, as keysOfValues() does for reads.
         kept.push(raw[i]);
@@ -2985,7 +2987,7 @@ class Credentials {
 
   // Is there an entry for them at all, credential or not? Asked only by the
   // bootstrap, which has to tell "nobody has a password" from "nobody exists".
-  private hasEntry(username) {
+  private hasEntry(_username) {
     const { log } = this.deps;
     const directory = this.directory;
     log.debug("Entering Credentials.hasEntry().");
@@ -11344,7 +11346,7 @@ class Credentials {
    * @returns `{ username, password, primaryKeys, mfaKeys, keys, totp, … }`
    */
   mechanismsFor(username, opts?) {
-    const { log, totp, backupCodes } = this.deps;
+    const { log, backupCodes } = this.deps;
     log.debug("Entering Credentials.mechanismsFor().");
     const name = String(username || '').trim();
     const keys = this.keysOf(name);
@@ -11934,7 +11936,7 @@ class Credentials {
   }
 
   private checkKeyEnrolment(username, enrolmentId, credential, opts) {
-    const { log, webauthnPolicy, webauthnVerifier } = this.deps;
+    const { log } = this.deps;
     const coded = this.coded.bind(this);
     log.debug("Entering Credentials.checkKeyEnrolment().");
     const name = String(username || '').trim();
@@ -14129,7 +14131,7 @@ class Credentials {
    * @returns `{ required, byUser, byRealm, … }`
    */
   mfaRequirementFor(username) {
-    const { log, config } = this.deps;
+    const { log } = this.deps;
     const directory = this.directory;
     log.debug("Entering Credentials.mfaRequirementFor().");
     const name = String(username || '').trim();
@@ -14728,7 +14730,7 @@ class Credentials {
    * @returns `{ ok: true, username, removed }`, or a refusal
    */
   removeSecondFactors(username) {
-    const { log, totp, backupCodes, errorCodes } = this.deps;
+    const { log, errorCodes } = this.deps;
     const directory = this.directory;
     const coded = this.coded.bind(this);
     log.debug("Entering Credentials.removeSecondFactors().");

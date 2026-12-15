@@ -66,7 +66,8 @@ function child() {
       if (/STS-STORE-00(14|16|89)/.test(one)) {
         try {
           lines.push(JSON.parse(one));
-        } catch (e) {
+        } catch {
+          // Not JSON: the fallback below is what is read.
           lines.push({ level: -1, msg: one });
         }
       }

@@ -499,6 +499,7 @@ function thumbprintsIn(value, out, src) {
       try {
         text = decodeURIComponent(text);
       } catch (e) {
+        log.debug("Caught in thumbprintsIn(): " + ((e && e.message) || e));
         // Not URI-encoded after all: the text is read as it is.
         text = value;
       }

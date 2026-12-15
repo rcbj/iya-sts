@@ -77,8 +77,9 @@ const API_MODULE = 'mgmt-api/admin_api.ts';
 //
 // `xacmlPages` is in BOTH lists and that is not a mistake: the actions
 // dispatch on it and the views draw from it, so one statement in the console's
-// setter now has three destinations — its own variable and one in each half.
-// Still one writer, which is the only property that matters.
+// setter has two destinations, one in each half (the console's own copy went
+// in #2744: nothing read it). Still one writer, which is the only property
+// that matters.
 //
 // `truststore` (2026-09-12) is in both for the same reason: the actions add and
 // remove through it and the view lists through it. It is the one collaborator
@@ -647,7 +648,6 @@ function checkEveryNameResolves(t) {
 
   LAYERS.forEach(function (layer) {
     const src = read(layer);
-    const code = codeOf(src);
     // PER FUNCTION, which is the only version of this that works.
     //
     // The first attempt collected every declaration in the file and treated a

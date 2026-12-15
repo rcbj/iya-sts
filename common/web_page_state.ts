@@ -204,7 +204,7 @@ class WebPageState {
       env.sessionStorage.setItem(key, JSON.stringify({
         prefix: facts.prefix, path: facts.path, subject: facts.subject,
         at: env.now ? env.now() : Date.now(), forms: kept }));
-    } catch (e) {
+    } catch {
       // NO ROOM, or storage refused: the page comes back without what it
       // held, as it did before.
       return false;
@@ -228,7 +228,7 @@ class WebPageState {
     try {
       saved = JSON.parse(env.sessionStorage.getItem(key) || 'null');
       env.sessionStorage.removeItem(key);
-    } catch (e) {
+    } catch {
       // Not JSON, or storage refused: nothing this page kept.
       saved = null;
     }

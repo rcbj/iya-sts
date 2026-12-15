@@ -103,7 +103,7 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).LOG_LEVEL || "info";
-    } catch (e) {
+    } catch {
       return "info";
     }
   })()
@@ -125,6 +125,7 @@ function originOf(url) {
     log.debug("Leaving originOf().");
     return new URL(s).origin;
   } catch (e) {
+    log.debug("Caught in originOf(): " + ((e && e.message) || e));
     // Not parseable as a URL: fall back to the string without a trailing slash,
     // which is what the callers pass in practice ("http://client:3000").
     log.debug("Leaving originOf().");
@@ -508,6 +509,7 @@ function downloadDir() {
     try {
       fs.rmSync(throwawayDownloads, { recursive: true, force: true });
     } catch (e) {
+      log.debug("Caught in downloadDir(): " + ((e && e.message) || e));
       /* a directory that is already gone is the outcome asked for */
     }
   });

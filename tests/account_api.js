@@ -202,7 +202,8 @@ function childMain() {
           html = page.render(r.json, { t: t, query: {}, prefix: '',
             origin: base, me: pair[1], locale: pair[1].locale,
             version: pair[1].version, here: page.path });
-        } catch (e) {
+        } catch {
+          // A page that cannot draw has no forms; the check below fails on it.
           html = '';
         }
         const forms = html.match(

@@ -319,7 +319,8 @@ function childMain() {
     let to = null;
     try {
       to = new URL(String(r.headers.location || ''));
-    } catch (e) {
+    } catch {
+      // Not a URL: the fallback below stands for it.
       to = null;
     }
     // The 303 is the V3.7.3 ceiling: Core section 4 requires the hop.
@@ -338,7 +339,8 @@ function childMain() {
       let at = null;
       try {
         at = new URL(String(got.headers.location || ''));
-      } catch (e) {
+      } catch {
+        // Not a URL: the fallback below stands for it.
         at = null;
       }
       return { status: got.status,

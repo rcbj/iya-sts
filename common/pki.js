@@ -8487,7 +8487,6 @@ async function certify(scopeId, useCaseId, spec) {
   // can produce it and the right default when it cannot, so this is a repair
   // and not a new policy.
   // ---------------------------------------------------------------------
-  const issuerDesc = stsCrypto.keyMaterialKeyAlg(ca.keyAlg);
   const sigAlgId = signatureForIssuer(ca, ca.signatureAlg, ca.keyAlg);
   const days = Number(spec.days) > 0 ? Math.floor(Number(spec.days))
                                      : Number(config.value(
@@ -10563,28 +10562,6 @@ function issuerFor(realmId, issuerId) {
 // self-signed one it was born with. Saying so beats a service that blocks a
 // realm creation on nine signatures.
 // ===========================================================================
-
-// The JOSE slots a realm's key set fills, derived from the key set itself
-// rather than written out — `helpers.js` decides which curves exist and a
-// second list here would be the first thing to disagree with it.
-function joseSlotsOf(keys) {
-  log.debug("Entering joseSlotsOf().");
-  const out = [{ slot: 'RS256', alg: 'RS256', keyAlg: 'rsa-2048',
-                 publicKeyPem: null, label: 'RSA signing key' }];
-  (keys.extraKeys || []).forEach(function (one) {
-    const jwk = one.publicJwk || {};
-    // The SLOT names the curve as well as the algorithm, because the two EdDSA
-    // entries share an `alg` and a slot that did not tell them apart would
-    // certify one of them twice and the other never. It is `kidOf()`'s own
-    // reasoning, applied to a different handle.
-    const slot = jwk.crv ? (one.alg + ':' + jwk.crv) : one.alg;
-    out.push({ slot: slot, alg: one.alg, crv: jwk.crv || '',
-               keyAlg: '', publicKeyPem: null,
-               label: (jwk.crv || one.alg) + ' signing key' });
-  });
-  log.debug("Leaving joseSlotsOf().");
-  return out;
-}
 
 // ===========================================================================
 // THE ELEVEN POST-QUANTUM KEYS ARE LEAVES OF THIS TREE TOO (2026-09-13).
@@ -15267,20 +15244,6 @@ async function extensionsOf(one) {
   const described = await stsCrypto.x509DescribeCertificate(one.pem);
   log.debug("Leaving extensionsOf().");
   return (described && described.extensions) || [];
-}
-
-// A certificate's subject as one line, for a reason. A certificate with an
-// EMPTY subject — a TPM attestation key's (WebAuthn Level 3 section 8.3.1,
-// #105), whose name is in its subjectAltName — has none at all as far as
-// node's X509Certificate is concerned, so it is named by its SAN instead.
-function subjectText(one) {
-  log.debug("Entering subjectText().");
-  const subject = String((one && one.x509 && one.x509.subject) || '');
-  log.debug("Leaving subjectText().");
-  return subject ? subject.replace(/\n/g, ', ')
-    : 'the certificate with an empty subject' +
-      (one && one.x509 && one.x509.subjectAltName
-        ? ' (' + String(one.x509.subjectAltName) + ')' : '');
 }
 
 // The certificates a named source of anchors holds, as `certificateFromDer()`

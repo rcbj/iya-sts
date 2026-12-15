@@ -151,7 +151,6 @@
 // that has to be asked for is the better shape as well as the only one left.
 // ---------------------------------------------------------------------------
 
-const https = require('https');
 const tls = require('tls');
 const fs = require('fs');
 // The RSA keygen-and-self-sign skeleton this shares with `common/helpers.js`
@@ -830,7 +829,6 @@ if (typeof config.addWriteRule === 'function') {
 // State every registered listener shares (the two this module owned until
 // 2026-09-16, and now the main port and the debugger's).
 let anchors = [];
-let listenError = null;
 
 // ---------------------------------------------------------------------------
 // The server certificate.
@@ -1068,19 +1066,6 @@ function makeServerCertificate(bits, own) {
     fingerprint256: fingerprintOf(pem),
     notAfter: keys.notAfter.toISOString()
   };
-}
-
-// The extra sentence a bootstrap instruction needs when there is no plain port
-// left to bootstrap from. Empty in the ordinary case, so it can be appended
-// unconditionally.
-function bootstrapNote() {
-  log.debug("Entering bootstrapNote().");
-  log.debug("Leaving bootstrapNote().");
-  return config.value('global.https')
-    ? ' That port is HTTPS too (global.https), so the first fetch has to be ' +
-      'made without verifying the certificate — curl -k, or its equivalent — ' +
-      'since this is where the certificate to verify with comes from.'
-    : '';
 }
 
 // WHAT THIS SERVICE'S CERTIFICATE IS, in a phrase another module can put in
@@ -2515,22 +2500,6 @@ function issuedAnchorsSignature() {
   log.debug("Entering issuedAnchorsSignature().");
   const out = issuedClientCertificateAnchor().join('');
   log.debug("Leaving issuedAnchorsSignature().");
-  return out;
-}
-
-// What the truststore report says about the Root added above, or null in a
-// process with no certificate authority.
-function issuedClientCertificateReport() {
-  log.debug("Entering issuedClientCertificateReport().");
-  let out = null;
-  try {
-    out = require('../common/tls_client_certificates').report();
-  } catch (e) {
-    log.debug("Caught in issuedClientCertificateReport(): " +
-              ((e && e.message) || e));
-    out = null;
-  }
-  log.debug("Leaving issuedClientCertificateReport().");
   return out;
 }
 

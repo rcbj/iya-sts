@@ -117,14 +117,6 @@ function expect(condition, message) {
   log.debug("Leaving expect().");
 }
 
-function sleep(ms) {
-  log.debug("Entering sleep().");
-  log.debug("Leaving sleep().");
-  return new Promise(function (resolve) {
-    setTimeout(resolve, ms);
-  });
-}
-
 function form(o) {
   log.debug("Entering form().");
   log.debug("Leaving form().");
@@ -197,13 +189,6 @@ async function makeRealm(stem, mode) {
   return id;
 }
 
-function setting(realm, key, value) {
-  log.debug("Entering setting(). " + key + "=" + value);
-  log.debug("Leaving setting().");
-  return apiOk(null, "/realms/set", { id: realm, key: key,
-    value: String(value) }, "set " + key + " on " + realm);
-}
-
 async function createPerson(realm, username, extra) {
   log.debug("Entering createPerson(). " + username);
   const body = await apiOk(realm, "/users/create", Object.assign({
@@ -214,31 +199,6 @@ async function createPerson(realm, username, extra) {
   "created " + username);
   log.debug("Leaving createPerson().");
   return body;
-}
-
-// How many of a realm's audit rows carry `code`.
-async function codeCount(realm, code) {
-  log.debug("Entering codeCount(). " + code);
-  const r = await api(realm, "GET", "/audit?per=500&code=" +
-                      encodeURIComponent(code));
-  const b = r.body && typeof r.body === "object" ? r.body : {};
-  const rows = b.rows || b.events || [];
-  const n = typeof b.matched === "number" ? b.matched : rows.length;
-  log.debug("Leaving codeCount(). " + n);
-  return n;
-}
-
-// Whether a new row with `code` arrived since `before`: the row is written
-// as the response finishes, so the read after it may need a moment.
-async function newRowWith(realm, code, before) {
-  log.debug("Entering newRowWith(). " + code);
-  let after = await codeCount(realm, code);
-  for (let i = 0; i < 30 && after <= before; i += 1) {
-    await sleep(200);
-    after = await codeCount(realm, code);
-  }
-  log.debug("Leaving newRowWith(). " + before + " -> " + after);
-  return after > before;
 }
 
 // A browser: a cookie jar (a plain object, which `authn_signin.js` writes
@@ -297,14 +257,6 @@ function sentToSignIn(r) {
   log.debug("Leaving sentToSignIn().");
   return (r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
     /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location);
-}
-
-function decode(token) {
-  log.debug("Entering decode().");
-  const parts = String(token || "").split(".");
-  log.debug("Leaving decode().");
-  return JSON.parse(Buffer.from(parts[1] || "", "base64url")
-    .toString("utf8") || "{}");
 }
 
 function pkce() {

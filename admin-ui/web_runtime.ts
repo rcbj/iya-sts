@@ -934,7 +934,7 @@ class ConsoleRuntime extends SpaClient {
       this.env.sessionStorage.setItem(RESTORE_KEY, JSON.stringify({
         prefix: this.prefix, path: this.here(), subject: this.subject,
         at: this.env.now ? this.env.now() : Date.now(), forms: kept }));
-    } catch (e) {
+    } catch {
       // NO ROOM, or storage refused: the sign-in still goes, and the page
       // comes back without what was typed, as it did before #508.
       return;
@@ -952,7 +952,7 @@ class ConsoleRuntime extends SpaClient {
     try {
       saved = JSON.parse(this.env.sessionStorage.getItem(RESTORE_KEY) ||
                          'null');
-    } catch (e) {
+    } catch {
       // Not JSON: nothing this page kept, and nothing to put back.
       saved = null;
     }
@@ -1299,7 +1299,7 @@ class ConsoleRuntime extends SpaClient {
       res = await this.dispatch('POST',
         this.url('/admin-api/transactions/status'),
         { statusHandle: handle });
-    } catch (e) {
+    } catch {
       // The status ask is how a lost call is described. Its own failure
       // is unknown, never another throw the page did not make.
       return null;
@@ -1311,7 +1311,7 @@ class ConsoleRuntime extends SpaClient {
     let json: Json = null;
     try {
       json = await res.json();
-    } catch (e) {
+    } catch {
       // A status answer that is not JSON is the same as none.
       return null;
     }
@@ -1350,7 +1350,7 @@ class ConsoleRuntime extends SpaClient {
     let issued: Json = null;
     try {
       issued = await created.json();
-    } catch (e) {
+    } catch {
       // Not JSON: replay an empty body so a later read does not throw.
       return WebTransactions.replay(created.status, null, created.headers);
     }
@@ -1365,7 +1365,7 @@ class ConsoleRuntime extends SpaClient {
       let res: Json = null;
       try {
         res = await this.dispatch(method, target, body, transactionId);
-      } catch (e) {
+      } catch {
         // The call never came back. Say what the registry still holds,
         // and do not throw the network error past a held handle.
         if (identity !== this.identity) {
@@ -1387,7 +1387,7 @@ class ConsoleRuntime extends SpaClient {
       let json: Json = null;
       try {
         json = await res.json();
-      } catch (e) {
+      } catch {
         // A refusal that is not JSON is still the answer the page reads.
         return WebTransactions.replay(res.status, null, res.headers);
       }
@@ -1605,7 +1605,7 @@ class ConsoleRuntime extends SpaClient {
         const res = await self.env.fetch(self.env.location.origin +
           files[tag]);
         return res && res.ok ? await res.json() : null;
-      } catch (e) {
+      } catch {
         return null;
       }
     }));
@@ -2164,7 +2164,7 @@ class ConsoleRuntime extends SpaClient {
       const res = await this.env.fetch(this.env.location.origin +
         this.prefix + path);
       held = res && res.ok ? await res.json() : null;
-    } catch (e) {
+    } catch {
       // The page says what it could not draw; nothing else is owed.
       held = null;
     }
@@ -2605,7 +2605,7 @@ class ConsoleRuntime extends SpaClient {
           if (parsed && typeof parsed === 'object') {
             value = parsed;
           }
-        } catch (e) {
+        } catch {
           // Not JSON: sent as typed, and the operation names what it is.
           value = fieldsIn[name];
         }
@@ -2622,7 +2622,7 @@ class ConsoleRuntime extends SpaClient {
           try {
             const parsed = JSON.parse(one);
             return parsed && typeof parsed === 'object' ? parsed : one;
-          } catch (e) {
+          } catch {
             // Not JSON: sent as typed.
             return one;
           }
@@ -3698,7 +3698,7 @@ class ConsoleRuntime extends SpaClient {
     // sign-out that never answers still leaves nothing behind.
     try {
       this.env.sessionStorage.clear();
-    } catch (e) {
+    } catch {
       // Storage refused (a private window): there is nothing held in it.
     }
     // EXCEPT WHOSE TAB IT WAS (#561): a name and no credential. Without it
@@ -3779,7 +3779,7 @@ class ConsoleRuntime extends SpaClient {
     this.submitting = null;
     try {
       this.env.sessionStorage.removeItem(RESTORE_KEY);
-    } catch (e) {
+    } catch {
       // Storage refused: nothing was kept that could be put back.
       this.dirty = false;
     }
@@ -4210,7 +4210,7 @@ class ConsoleRuntime extends SpaClient {
       try {
         rules = JSON.parse(String(sw.getAttribute('data-select-all') ||
                                   '{}'));
-      } catch (e) {
+      } catch {
         // A rule set that does not parse narrows nothing: Select all then
         // ticks every value, and the server still refuses what it refuses.
         rules = {};

@@ -27,8 +27,6 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 interface UmaApiDeps {
@@ -41,12 +39,6 @@ interface UmaApiDeps {
 }
 
 const BASE = '/admin-api';
-
-const APPLICATION = { type: 'string', minLength: 1, maxLength: 256,
-  description: 'The application\'s identifier.' };
-const OWNER = { type: 'string', minLength: 1, maxLength: 256,
-  description: 'The application whose document it is; it must carry ' +
-               'umaOwnsResources TRUE.' };
 
 /**
  * The `/admin-api/uma` operations: Protocols -> UMA and its acts.

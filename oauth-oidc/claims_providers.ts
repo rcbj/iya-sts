@@ -93,7 +93,6 @@ import credentials = require('../common/credentials');
 import HttpStatus = require('../common/http_status');
 
 type Json = any;
-type Req = any;
 
 /**
  * The scheduler job id that refreshes linked tokens and drops stale setup

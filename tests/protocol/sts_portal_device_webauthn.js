@@ -764,7 +764,7 @@ async function theLink(driver, platform, product) {
       return /^\s*script-src\s/.test(d);
     })[0] || "").trim();
     // Its scripts by hash and this response's nonce, never 'self' (#2402).
-    assert.ok(/^script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+$/
+    assert.ok(/^script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+$/
       .test(scriptSrc),
       "the armed page's script-src is not its scripts' nonce and hashes: " +
       armed.csp);

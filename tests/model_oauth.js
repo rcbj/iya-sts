@@ -394,7 +394,8 @@ function childMain() {
         res.on('end', function () {
           try {
             resolve(JSON.parse(text));
-          } catch (e) {
+          } catch {
+            // Not JSON: the fallback below is what is read.
             resolve(null);
           }
         });

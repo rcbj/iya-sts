@@ -701,7 +701,7 @@ function childMain() {
       children.forEach(function (c) {
         try {
           c.kill('SIGKILL');
-        } catch (e) {
+        } catch {
           // Already gone.
         }
       });

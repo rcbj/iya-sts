@@ -398,7 +398,7 @@ function kindsOf(schema) {
       out.kinds.add('any');
       return;
     }
-    if (one.$ref || one.properties || (one.enum && one.enum.length > 0 &&
+    if (one.$ref || one.properties || (one.enum &&
         one.enum.every(function (v) {
           return typeof v === 'string';
         }) && one.enum.length > 1)) {

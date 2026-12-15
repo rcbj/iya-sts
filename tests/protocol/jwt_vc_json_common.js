@@ -31,7 +31,7 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).logLevel || "info";
-    } catch (e) {
+    } catch {
       // Loaded outside a configured run: info is the useful default and a
       // missing config file is not a reason to fail to load.
       return "info";
@@ -111,6 +111,7 @@ async function httpJson(url, options) {
   try {
     body = JSON.parse(raw);
   } catch (e) {
+    log.debug("Caught in httpJson(): " + ((e && e.message) || e));
     // Not JSON — an HTML error page, or an empty body. The caller reports the
     // status and the raw text, which says more than a parse error would.
     body = raw;
@@ -135,6 +136,7 @@ async function issuerMetadata(issuerBase) {
     origin = u.origin;
     path = u.pathname.replace(/\/+$/, "");
   } catch (e) {
+    log.debug("Caught in issuerMetadata(): " + ((e && e.message) || e));
     // Not an absolute URL: fall back to appending, which is all that can be
     // done.
     log.debug("issuerMetadata(): " + base + " is not an absolute URL.");
@@ -232,6 +234,8 @@ async function preAuthorizedAccessToken(issuerBase, profileId) {
   try {
     origin = new URL(base).origin;
   } catch (e) {
+    log.debug("Caught in preAuthorizedAccessToken(): " +
+              ((e && e.message) || e));
     // Not absolute; the offer call below will fail and "" is returned.
     log.debug("preAuthorizedAccessToken(): " + base +
               " is not an absolute URL.");
@@ -255,6 +259,9 @@ async function preAuthorizedAccessToken(issuerBase, profileId) {
         "https://wallet.invalid/"))
       .searchParams.get("credential_offer") || "";
   } catch (e) {
+    // An offer that is not a URL carries no offer.
+    log.debug("Caught in preAuthorizedAccessToken(): " +
+              ((e && e.message) || e));
     offerParam = "";
   }
   if (!offerParam) {
@@ -277,6 +284,9 @@ async function preAuthorizedAccessToken(issuerBase, profileId) {
               (function () { try {
                 return new URL(base).pathname.replace(/\/+$/, "");
               } catch (e) {
+                // Not absolute: no path to keep.
+                log.debug("Caught in preAuthorizedAccessToken(): " +
+                          ((e && e.message) || e));
                 return "";
               } })();
   var as = await httpJson(asUrl);

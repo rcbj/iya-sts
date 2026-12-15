@@ -3704,9 +3704,9 @@ class IndexedMap extends Map {
     let keys = [];
     try {
       keys = value === undefined ? [] : (this.indexBy(value, key) || []);
-    } catch (e) {
+    } catch {
       // A record the owner cannot index is filed under nothing; it is still
-      // in the Map, so a walk finds it.
+      // in the Map, so a walk finds it. A hot path (above): no logger line.
       keys = [];
     }
     return keys;
@@ -4830,7 +4830,7 @@ function arr(options) {
   });
   log.debug("Leaving arr().");
   return new Proxy([], {
-    get: function (target, prop, receiver) {
+    get: function (target, prop, _receiver) {
       log.debug("Entering get().");
       const real = per();
       const v = Reflect.get(real, prop, real);

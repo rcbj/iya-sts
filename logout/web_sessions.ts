@@ -21,8 +21,6 @@
 
 import kit = require('../admin-ui/web_kit');
 
-type Json = any;
-
 /**
  * Draws Sessions from the answer of `GET /admin-api/sessions`: every live
  * session in every protocol family, filtered and paged, with the controls that

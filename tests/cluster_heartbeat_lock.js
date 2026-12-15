@@ -387,9 +387,13 @@ async function againstPostgres(t) {
                 'removed', nodeId);
       }
     } catch (e) {
+      log.debug("Caught in againstPostgres(): " + ((e && e.message) || e));
+      // 42P01: public has no cluster tables, so nothing leaked into it.
+      // Anything else is a failure REPORTED, not thrown: a throw from this
+      // finally would hide the error that brought the test here and skip
+      // the clean-up below, leaving the scratch schema and both pools open.
       if (!(e && e.code === '42P01')) {
-        log.debug("Caught in againstPostgres(): " + ((e && e.message) || e));
-        throw e;
+        t.bad('the leak check on public ran', (e && e.message) || String(e));
       }
     }
     await probe.end();

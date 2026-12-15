@@ -101,7 +101,8 @@ function childMain() {
           if (/json/.test(type) && text) {
             try {
               parsed = JSON.parse(text);
-            } catch (e) {
+            } catch {
+              // Not JSON: the fallback below is what is read.
               parsed = { unparsed: text };
             }
           } else {

@@ -224,7 +224,7 @@ class CommitAnnouncer {
   // dirty bit is set, and the sequence read is one indexed query. What it buys
   // is that "did this request write" stops being a guess made from the method
   // by the process that did not run the handler.
-  announcesWrites(req: http.IncomingMessage): boolean {
+  announcesWrites(_req: http.IncomingMessage): boolean {
     const { log, config } = this.deps;
     log.debug("Entering CommitAnnouncer.announcesWrites().");
     log.debug("Leaving CommitAnnouncer.announcesWrites().");

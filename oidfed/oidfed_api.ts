@@ -136,16 +136,16 @@ class OidfedApi {
    *
    * @param action - the action's name
    * @param operationId - the OpenAPI operation id
-   * @param summary - the operation's summary
-   * @param description - its description
-   * @param properties - the body's properties
-   * @param required - the required members
-   * @param example - an example body
+   * @param _summary - the operation's summary
+   * @param _description - its description
+   * @param _properties - the body's properties
+   * @param _required - the required members
+   * @param _example - an example body
    * @returns the action's row
    */
-  action(action: string, operationId: string, summary: string,
-         description: string, properties: Json, required: string[],
-         example: Json): Json {
+  action(action: string, operationId: string, _summary: string,
+         _description: string, _properties: Json, _required: string[],
+         _example: Json): Json {
     const { log } = this.deps;
     log.debug("Entering OidfedApi.action(). " + action);
     log.debug("Leaving OidfedApi.action().");

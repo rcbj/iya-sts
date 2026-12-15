@@ -59,15 +59,12 @@ import listenerMap = require('../common/listener_map');
 // The outbound TLS profiles (ASVS 5.0.0 12.1.2), on a tab of this page. A
 // library: it registers nothing.
 import OutboundTlsProfiles = require('../common/outbound_tls_profiles');
-// The page's renderer (#446): a `web_` module, loadable in a browser.
-import ListenersPage = require('./web_listeners');
 // The templates the policy's truststore is filled from, and the namespace
 // `prose()` extracts (#543). Safe at the top: nothing `server_prose` loads
 // requires this file, which `protocol_stack.ts` reaches at 18k-iii.
 import serverProse = require('../common/server_prose');
 
 type Req = any;
-type Res = any;
 type Json = any;
 
 /**
@@ -469,26 +466,13 @@ class ListenersAdmin {
     return result;
   }
 
-  // DRAWN BY `web_listeners.ts` (#446): this page is converted for the static
-  // console, and its renderer is a module a browser can load. Until the
-  // cutover this process still draws it, handing the renderer the view passed
-  // THROUGH JSON, so it is held to what the API's caller receives.
-  private html(json: Json): string {
-    const { log } = this.deps;
-    log.debug("Entering ListenersAdmin.html().");
-    const drawn = ListenersPage.render(JSON.parse(JSON.stringify(json)));
-    log.debug("Leaving ListenersAdmin.html().");
-    return drawn;
-  }
-
   /**
    * Registers `GET /admin/listeners`.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function }): void {
-    const { log, admin } = this.deps;
-    const self = this;
+  registerRoutes(_app: { get: Function }): void {
+    const { log } = this.deps;
     log.debug("Entering ListenersAdmin.registerRoutes().");
     log.debug("Leaving ListenersAdmin.registerRoutes().");
   }

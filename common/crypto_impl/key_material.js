@@ -89,8 +89,6 @@ if (logLevelProblem) {
 var derToPem = jose.derToPem;
 var pemToDer = jose.pemToDer;
 var bytesToB64u = jose.bytesToB64u;
-var strToB64u = jose.strToB64u;
-var concatBytes = jose.concatBytes;
 
 // ---------------------------------------------------------------------------
 // The key algorithms this project generates.

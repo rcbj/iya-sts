@@ -60,7 +60,6 @@ const WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'sts-local-socket-'));
 const SOCKET = path.join(WORK, 'private', 'api.sock');
 // Left standing, SPIFFE turned off, for `tests/spiffe_pki.js`'s reason.
 const REALM = 'spiffe-local-socket';
-const OWN = typeof process.geteuid === 'function' ? process.geteuid() : -1;
 
 function show(value) {
   log.debug("Entering show().");

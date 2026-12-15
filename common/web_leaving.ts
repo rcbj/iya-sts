@@ -168,7 +168,7 @@ class WebLeaving {
       page = new URL(String(here));
       url = new URL(String(href === null || href === undefined ? '' : href),
                     page.href);
-    } catch (e) {
+    } catch {
       // Not an address a browser would follow: nothing to ask about.
       return { leaves: false, url: '', host: '' };
     }

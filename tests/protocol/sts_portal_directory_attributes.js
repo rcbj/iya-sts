@@ -506,7 +506,7 @@ async function itReadsTheEntryAndNotTheSession(b) {
 // ===========================================================================
 // 3 AND 4. THE TWO KINDS THAT MAY NOT BE RENDERED.
 // ===========================================================================
-async function theRefusalsHold(b) {
+async function theRefusalsHold(_b) {
   log.debug("Entering theRefusalsHold().");
   log.info("=== 3/4. the password, and the binary attributes ===");
 
