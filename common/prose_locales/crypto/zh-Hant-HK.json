@@ -43,10 +43,6 @@
     "en": "24e071b986638635",
     "text": "以 {{alg}} 密封；可在 `oauth2.refreshTokenEncryptionAlg` 中選擇任何 ML-KEM 或 HPKE-8 至 16 的 alg，這不需要金鑰，也不會改變客戶端看到的任何內容。"
   },
-  "crypto.keyEstablishment.tlsPq": {
-    "en": "b68367c2a8d321c1",
-    "text": "混合群組（X25519MLKEM768、SecP256r1MLKEM768、SecP384r1MLKEM1024）在 `tls.groups` 中排在最前（#212），而服務映像中的 node——OpenSSL 3.5——會與任何提供這些群組的客戶端協商使用。"
-  },
   "crypto.keyEstablishment.whatWouldClose": {
     "en": "2e910ae86a243be3",
     "text": "XML Encryption 與 JWE 演算法將在其草案成為標準時成為標準；在此之前，一方藉由持有 ML-KEM 憑證（XML）選擇使用，管理員允許某個領域發布 JWE 金鑰，用戶端藉由註冊一把金鑰選擇使用。"
@@ -410,18 +406,6 @@
   "crypto.signatures.other.3.label": {
     "en": "fe859f25e5d2fbae",
     "text": "X.509 證書簽章"
-  },
-  "crypto.pq.signatures.0.how": {
-    "en": "529fa3a0343d70ce",
-    "text": "客戶端註冊 `id_token_signed_response_alg`，而公告的清單「就是」共用的 JWS 表——因此每一種 ML-DSA、SLH-DSA 與複合演算法都可選用。"
-  },
-  "crypto.pq.signatures.2.how": {
-    "en": "6278d02404536b1e",
-    "text": "每把後量子金鑰都以 `AKP` JWK 發布，並有自己的 `kid`，讓客戶端能真正「驗證」它，而不只是被提供而已。它們在「首次使用」時產生，這也是領域上第一次擷取 JWKS 會很慢的原因。"
-  },
-  "crypto.pq.signatures.6.surface": {
-    "en": "fa5f732d88799b31",
-    "text": "X.509 證書與 SPIFFE SVID"
   },
   "crypto.codes.atRest": {
     "en": "c12e485fcef80c57",

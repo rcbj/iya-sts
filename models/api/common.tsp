@@ -820,6 +820,7 @@ namespace IyaSts.Api.Common;
 @hoisted model WithTypeNameCount {`type`?: string; `name`?: string; `count`?: integer}
 
 @hoisted model WithSurfaceStateHow {`surface`?: string; `state`?: string; `how`?: string}
+@hoisted model WithKeySurfaceStateEtc7 { `key`?: string; `surface`?: string; @js(#{`description`:"Read from the realm's signature policy and the choices in force (#2755): in-force (the realm signs with a post-quantum or composite algorithm on this surface now), available (one is available or accepted, but nothing in force uses it, or the other party chooses) or classical (none)."}) `state`?: "in-force" | "available" | "classical"; @js(#{`description`:"What the realm signs with on this surface now; empty where the other party chooses."}) `inForce`?: (string)[]; @js(#{`description`:"The post-quantum and composite algorithms the surface signs with or accepts now."}) `postQuantum`?: (string)[]; @js(#{`description`:"The settings that decide it."}) `settings`?: (string)[]; `how`?: string }
 
 @hoisted model WithMlKemHpkeHybrid {`mlKem`?: string; `hpke`?: string; `hybrid`?: string}
 
@@ -2258,7 +2259,7 @@ model XacmlPepListenerTuningFields {
 
 @hoisted model WithPasswordMfaRequiredKeysEtc5 { `password`?: boolean; `mfaRequired`?: boolean; `keys`?: (WithCredentialIdGroupNameEtc21)[]; `enrol`?: WithEnabledCountAtCapEtc7; `signals`?: (WithLaneRpIdUserIdEtc6)[] }
 
-@hoisted model WithAlgorithmsSignaturesKeyEstablishmentEtc4 { `algorithms`?: WithMlDsaSlhDsaCompositeEtc6; `signatures`?: (WithSurfaceStateHow)[]; `keyEstablishment`?: WithStateSurfacesMechanismsEtc8; `symmetric`?: WithStateStrongestWhat }
+@hoisted model WithAlgorithmsSignaturesKeyEstablishmentEtc4 { `algorithms`?: WithMlDsaSlhDsaCompositeEtc6; `signatures`?: (WithKeySurfaceStateEtc7)[]; `keyEstablishment`?: WithStateSurfacesMechanismsEtc8; `symmetric`?: WithStateStrongestWhat }
 
 @hoisted model WithUserEntryFoundSignInEnabledEtc6 { `user`?: string; `entryFound`?: boolean; `signInEnabled`?: boolean; `maxPerPerson`?: numeric; `subjectSyntaxTypes`?: (string)[]; `subjects`?: (WithSubjectLabelEnrolledAtEtc10)[] }
 

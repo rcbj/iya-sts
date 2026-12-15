@@ -204,8 +204,8 @@
     "text": "TLS——主端口、LDAPS 和调试器监听器"
   },
   "crypto.keyEstablishment.tlsPq": {
-    "en": "b68367c2a8d321c1",
-    "text": "混合组（X25519MLKEM768、SecP256r1MLKEM768、SecP384r1MLKEM1024）在 `tls.groups` 中排在最前（#212），服务镜像中的 node——OpenSSL 3.5——会与任何提供这些组的客户端协商使用它们。"
+    "en": "536f18db989b0560",
+    "text": "混合组 {{groups}} 在 `tls.groups` 中（#212），服务镜像中的 node——OpenSSL 3.5——会与任何提供这些组的客户端协商使用它们。"
   },
   "crypto.keyEstablishment.tlsNone": {
     "en": "b032759b3e0d7e2f",
@@ -218,6 +218,18 @@
   "crypto.keyEstablishment.xmlHow": {
     "en": "6aee13ed12fbe927",
     "text": "RSA-OAEP 密钥传输或 ECDH-ES 密钥协商，以及针对证书持有 ML-KEM 密钥的接收方使用 ML-KEM 密钥封装并以 HKDF 派生内容密钥（#2601）—— SAML 服务提供方的加密证书、WS-Trust 响应接收方、应用的 WS-Trust 解密密钥。XML Encryption 1.1 未定义任何 KEM：ML-KEM 方法来自 draft-eastlake-rfc9231bis-xmlsec-uris，这是一份个人（INDIVIDUAL）草案。"
+  },
+  "crypto.keyEstablishment.xmlCompositeSurface": {
+    "en": "fccfa81c4c4dae7a",
+    "text": "使用组合 ML-KEM 的 XML Encryption——WS-Trust、SAML 2.0、SAML 1.1、WS-Federation"
+  },
+  "crypto.keyEstablishment.xmlCompositeOn": {
+    "en": "e0bab17015e38f3e",
+    "text": "已在 {{surfaces}} 上启用：{{kems}}（`<surface>.xmlComposites`），用于证书持有该组合密钥的接收方，使用本服务自己的临时标识符。"
+  },
+  "crypto.keyEstablishment.xmlCompositeOff": {
+    "en": "5fe1912adc06f25d",
+    "text": "未启用：没有任何 XML 面在 `<surface>.xmlComposites` 中列出组合 ML-KEM。这些标识符是本服务自己的、临时的，因此每个面各自选择是否启用。"
   },
   "crypto.keyEstablishment.draftMlKem": {
     "en": "f6d7c744b504a044",
@@ -232,8 +244,8 @@
     "text": "draft-reddy-cose-jose-pqc-hybrid-hpke-11（HPKE-8 至 HPKE-16），一份已于 2026-08-20 过期的个人草案，也是唯一命名混合 JWE 算法的文档"
   },
   "crypto.keyEstablishment.what": {
-    "en": "b84af2bfe888da27",
-    "text": "这是最快会产生影响的一半：签名在出示时被检查，因此一个在 2035 年被攻破的签名算法是 2035 年的问题，而今天截获的密文可以被保存下来，等那台机器出现时再打开。此处的 JWE 具备后量子和 PQ/T 混合密钥建立——ML-KEM，以及基于 ML-KEM 或混合方案的 HPKE（X-Wing 即 HPKE-10）——TLS 则将混合组排在最前。仍然保持经典算法的部分在下方列出并附有原因，而这里的每一个 JWE 算法都来自 Internet-Draft。"
+    "en": "ad437393cc34dc8d",
+    "text": "这是最快会产生影响的一半：签名在出示时被检查，因此一个在 2035 年被攻破的签名算法是 2035 年的问题，而今天截获的密文可以被保存下来，等那台机器出现时再打开。此处的 JWE 具备后量子和 PQ/T 混合密钥建立——ML-KEM，以及基于 ML-KEM 或混合方案的 HPKE（X-Wing 即 HPKE-10）——XML Encryption 对持有此类密钥的接收方提供 ML-KEM，TLS 则有 ML-KEM 混合组。下面每一行都说明它在本领域是否已启用，而这里的每一个 JWE 和 XML 算法都来自 Internet-Draft。"
   },
   "crypto.keyEstablishment.whatWouldClose": {
     "en": "2e910ae86a243be3",
@@ -1928,84 +1940,124 @@
     "text": "X.509 证书签名"
   },
   "crypto.pq.algorithms.what": {
-    "en": "86c7af6a76fda4b9",
-    "text": "ML-DSA 是 FIPS 204，SLH-DSA 是 FIPS 205——一个格签名，一个基于哈希的签名，两者押注不同，正因如此才都在这里。六种组合算法是 draft-ietf-jose-pq-composite-sigs：对同一消息做一个 ML-DSA 签名和一个传统签名，两者都必须验证通过，因此这一对不弱于其中较强的一半。每个都在组合消息和 ML-DSA 上下文字符串中携带一个域分隔符，正是它阻止了为某一组合算法做出的签名被当作另一种重放。"
+    "en": "eac341869bcee98b",
+    "text": "ML-DSA 是 FIPS 204，SLH-DSA 是 FIPS 205——一个格签名，一个基于哈希的签名，两者押注不同，正因如此才都在这里。这 {{count}} 种组合算法来自 draft-ietf-jose-pq-composite-sigs：对同一消息做一个 ML-DSA 签名和一个传统签名，两者都必须验证通过，因此这一对不弱于其中较强的一半。每个都在组合消息和 ML-DSA 上下文字符串中携带一个域分隔符，正是它阻止了为某一组合算法做出的签名被当作另一种重放。"
   },
   "crypto.pq.algorithms.independence": {
     "en": "3cdf2b7a57681a4e",
     "text": "格原语来自 node 的 OpenSSL 3.5（#363），而调试器使用 @noble/post-quantum，因此 ML-DSA 本身在两个实现之间交叉检验。它周围的一切都是在这里依据规范编写的，每个组合算法的传统一半运行在 node 的 OpenSSL 上，而不是对端所用的曲线库上。交叉检验的价值正在于此：对封装方式的共同误解会完美地自洽，却无法与任何东西互通。"
   },
-  "crypto.pq.signatures.0.surface": {
-    "en": "43b13a17ca0ec49f",
+  "crypto.pq.signatures.idToken.surface": {
+    "en": "5750bb2ea63b8d94",
     "text": "ID 令牌"
   },
-  "crypto.pq.signatures.0.how": {
-    "en": "529fa3a0343d70ce",
-    "text": "客户端注册 `id_token_signed_response_alg`，而公布的列表就是共享的 JWS 表——因此每种 ML-DSA、SLH-DSA 和组合算法都可选。"
+  "crypto.pq.signatures.idToken.how": {
+    "en": "c74aab897215dfb4",
+    "text": "由客户端选择，通过注册 `id_token_signed_response_alg`；未指定的客户端会得到 RS256 签名，这是 OpenID Connect Discovery 所要求的。本领域可用来签名的每一种后量子和组合算法都会被公布并可被注册。"
   },
-  "crypto.pq.signatures.1.surface": {
-    "en": "fe8507eede42f0e1",
-    "text": "签名的 UserInfo 响应"
+  "crypto.pq.signatures.userInfo.surface": {
+    "en": "017a33a45be87785",
+    "text": "已签名的 UserInfo 响应"
   },
-  "crypto.pq.signatures.1.how": {
-    "en": "c088631501cab27c",
-    "text": "后量子条目通过过滤器从共享表中取出，而不是逐一列出，因此此列表不会落后于共享表。"
+  "crypto.pq.signatures.userInfo.how": {
+    "en": "c9476ef7a226698e",
+    "text": "由客户端选择，通过注册 `userinfo_signed_response_alg`，从本领域公布的列表中选取。"
   },
-  "crypto.pq.signatures.2.surface": {
+  "crypto.pq.signatures.jwks.surface": {
     "en": "cf12c2348883a409",
     "text": "JWKS 发布"
   },
-  "crypto.pq.signatures.2.how": {
-    "en": "6278d02404536b1e",
-    "text": "每个后量子密钥都以带有自己 `kid` 的 `AKP` JWK 发布，因此客户端能够真正验证它，而不只是被提供它。它们在首次使用时生成，这正是某个领域上首次获取 JWKS 较慢的原因。"
+  "crypto.pq.signatures.jwks.how": {
+    "en": "a60ef868860c20ce",
+    "text": "每个后量子和组合密钥都作为 `AKP` JWK（RFC 9964）发布，并带有自己的 `kid`，使客户端能够验证所提供的内容。它们在首次使用时生成，这就是新领域第一次获取 JWKS 较慢的原因；关闭 `keys.postQuantumSigning` 会撤回它们。"
   },
-  "crypto.pq.signatures.3.surface": {
+  "crypto.pq.signatures.accessTokens.surface": {
     "en": "627636b4e140b9ec",
     "text": "访问令牌和刷新令牌"
   },
-  "crypto.pq.signatures.3.how": {
-    "en": "b1af7e79ec3085c8",
-    "text": "始终为 RS256。`signJwt()` 是在控制台计数器中记录令牌的唯一路径，它使用领域的 RSA 密钥签名。"
+  "crypto.pq.signatures.accessTokens.how": {
+    "en": "6aaa8bb4cebcf09e",
+    "text": "由本领域选择：`oauth2.accessTokenSigningAlg`，以及用于刷新令牌内 JWS 的 `oauth2.refreshTokenSigningAlg`。签名策略拒绝的选择，或 FAPI 1.0 Advanced 不允许的选择，会改用默认算法签名。"
   },
-  "crypto.pq.signatures.4.surface": {
+  "crypto.pq.signatures.dpop.surface": {
     "en": "9199abebcef8fe6e",
     "text": "DPoP 证明"
   },
-  "crypto.pq.signatures.4.how": {
-    "en": "0b0a7888ad6cfa27",
-    "text": "这是有意为之，也是这里最有意思的排除项。DPoP 证明通过 `cnf.jkt`，即 RFC 7638 JWK 指纹进行绑定——而 RFC 7638 只定义了 RSA、EC、OKP 和 oct 的必需成员。ML-DSA 密钥是 `kty: \"AKP\"`，没有为其注册指纹，因此用它签名的证明会完美地通过验证，却绑定不到任何东西。缺口在绑定上，而不在签名上。"
+  "crypto.pq.signatures.dpop.how": {
+    "en": "413d8f197dac7d6f",
+    "text": "由客户端签名，本领域验证。`AKP` 密钥与 EC 密钥一样通过 `cnf.jkt` 绑定：RFC 9964 定义了它的指纹成员，且密钥自身的 `alg` 必须与证明的一致。SLH-DSA 和组合算法使用草案名称签名，后续修订可能更改这些名称。"
   },
-  "crypto.pq.signatures.5.surface": {
-    "en": "85f00831d63f0dfa",
-    "text": "所有 XML 签名——SAML 2.0、SAML 1.1、WS-Federation、WS-Trust、联合"
+  "crypto.pq.signatures.httpSignatures.surface": {
+    "en": "a0879f02d897a5cb",
+    "text": "HTTP 消息签名（RFC 9421）"
   },
-  "crypto.pq.signatures.5.how": {
-    "en": "2835531d7d7db342",
-    "text": "RSA-SHA256。XMLDSIG 没有已注册的后量子 SignatureMethod，因此没有可选项：这是规范体系的缺口，而不是本服务的缺口。"
+  "crypto.pq.signatures.httpSignatures.how": {
+    "en": "1c0d64da3607e3ee",
+    "text": "本领域使用 `oauth2.httpSignatureResponseAlg` 对响应签名，并接受 `oauth2.httpSignatureAcceptedAlgorithms` 中的请求签名。"
   },
-  "crypto.pq.signatures.6.surface": {
-    "en": "fa5f732d88799b31",
-    "text": "X.509 证书和 SPIFFE SVID"
+  "crypto.pq.signatures.otherJws.surface": {
+    "en": "ffe5eb9495e1155a",
+    "text": "本领域签名的其他 JWS——Shared Signals SET、OpenID Federation 实体声明、WS-Trust JWT、OpenID4VP 请求对象、已签名的元数据"
   },
-  "crypto.pq.signatures.6.how": {
-    "en": "eb2d0cae1421130c",
-    "text": "RSA 2048 或椭圆曲线。SPIFFE 颁发机构密钥类型为 EC P-256/384/521、RSA 2048/4096 和 Ed25519——全都可被 Shor 算法攻破。"
+  "crypto.pq.signatures.otherJws.how": {
+    "en": "0c2d82376df4a9af",
+    "text": "每一种都由各自的设置选择，在该设置提供的算法之中。签名策略拒绝的选择会改用本领域的默认算法签名。"
   },
-  "crypto.pq.signatures.7.surface": {
-    "en": "3ed217bd349c451a",
-    "text": "可验证凭据"
+  "crypto.pq.signatures.xml.surface": {
+    "en": "2182463ca8fbb63e",
+    "text": "XML 签名——{{surface}}"
   },
-  "crypto.pq.signatures.7.how": {
-    "en": "197a934d4f2a9aa9",
-    "text": "SD-JWT VC 使用 RS256，`ldp_vc` 使用 `bbs-2023`——一种基于配对的签名，要说的话，它比普通 ECDSA 暴露得更多。"
+  "crypto.pq.signatures.xml.how": {
+    "en": "177aa064fc7b6993",
+    "text": "按面选择：`<surface>.signatureAlgorithm`，为空时使用 `saml.signatureAlgorithm`。ML-DSA 和 SLH-DSA 仅在 `keys.signerModel` = hybrid-groups 下签名，使用其经认证的 XML 密钥和 xmldsig-more 草案标识符；组合算法仅在 `<surface>.xmlComposites` 列出时使用，采用本服务的临时标识符。没有该密钥时，本领域使用 rsa-sha256 签名，并提示一次。"
   },
-  "crypto.pq.signatures.8.surface": {
-    "en": "03f7f9d91f479718",
-    "text": "WebAuthn 断言"
+  "crypto.pq.signatures.x509.surface": {
+    "en": "66e8644632cd0872",
+    "text": "X.509 证书——本领域的证书颁发机构"
   },
-  "crypto.pq.signatures.8.how": {
-    "en": "d2274d309abdae8b",
-    "text": "ES256、RS256 或 EdDSA，而且这并非本服务的选择：签名的是认证器，而 COSE 没有注册任何平台认证器会生成的后量子算法。"
+  "crypto.pq.signatures.x509.how": {
+    "en": "c3758f80d005b82c",
+    "text": "已启用的内容读取自层级结构，而非设置：`pki.keyAlgorithm` 和 `pki.alternativeKeyAlgorithm` 是 /admin/pki 上下一次构建的默认值。ML-DSA 或 SLH-DSA 可以是密钥本身，也可以是与经典密钥并存的 ITU-T X.509 第 9.8 条备用密钥——即混合证书。组合 id 不用于 CA：OpenSSL 无法在 TLS 监听器的证书链中读取它。"
+  },
+  "crypto.pq.signatures.spiffe.surface": {
+    "en": "01d8da272dcbfcd9",
+    "text": "SPIFFE SVID"
+  },
+  "crypto.pq.signatures.spiffe.how": {
+    "en": "fe57bd5e85a016bc",
+    "text": "由 `spiffe.x509KeyType` 和 `spiffe.jwtKeyType` 选择，取自 SPIFFE 颁发机构自己的密钥类型，与本领域证书颁发机构所用的无关。"
+  },
+  "crypto.pq.signatures.credentials.surface": {
+    "en": "3937c4de31bf3372",
+    "text": "可验证凭证——SD-JWT VC 和 JWT VC"
+  },
+  "crypto.pq.signatures.credentials.how": {
+    "en": "978545337fe3c81d",
+    "text": "由 `oid4vci.credentialSigningAlgorithm` 选择。当 `oid4vc.walletCompatibility` 开启或 `keys.postQuantumSigning` 关闭时，不提供任何后量子或组合算法，已配置的此类算法也不会签名任何内容。"
+  },
+  "crypto.pq.signatures.mdoc.surface": {
+    "en": "ef8244db7d4bec85",
+    "text": "mdoc 凭证（COSE）"
+  },
+  "crypto.pq.signatures.mdoc.how": {
+    "en": "5da17d666b645d6d",
+    "text": "由 `oid4vci.mdocSigningAlgorithm` 选择。后量子算法排在首位，其后是 -7 和 -9，以便普通的 ISO/IEC 18013-5 钱包仍能获得它可验证的 mdoc；同样的两个开关会将其关闭。"
+  },
+  "crypto.pq.signatures.dataIntegrity.surface": {
+    "en": "7a0e2588f3f3c441",
+    "text": "Data Integrity 证明——`ldp_vc` 凭证和 GNAP ZCAP"
+  },
+  "crypto.pq.signatures.dataIntegrity.how": {
+    "en": "10d8f7fdbe546512",
+    "text": "ZCAP 使用 `gnap.zcapCryptosuite` 签名，范围在 `vc.cryptosuites` 之内。`ldp_vc` 凭证使用 `bbs-2023` 签名，这是一种基于配对的签名，会被 Shor 算法攻破。"
+  },
+  "crypto.pq.signatures.webauthn.surface": {
+    "en": "465ec15970a59883",
+    "text": "WebAuthn 通行密钥"
+  },
+  "crypto.pq.signatures.webauthn.how": {
+    "en": "eded1542d2f0b913",
+    "text": "由认证器签名，它会采用 `webauthn.algorithms` 中自己支持的第一个算法——因此 ML-DSA 排在首位的列表，会在认证器能够之处生成 ML-DSA 凭据。组合算法使用临时 COSE 标识符，仅在管理员勾选时才会被请求。"
   },
   "crypto.pq.symmetric.what": {
     "en": "657d0ce4c2df4646",

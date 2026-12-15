@@ -290,6 +290,12 @@ import ssfAuth = require('../ssf/ssf_auth');
 // required here (#2647). It registers no route, so this require can move
 // nothing and close nothing.
 import pki = require('../common/pki');
+// THE WALLET COMPATIBILITY MODE'S ONE PREDICATE (#657), for the post-quantum
+// section's credential rows (#2755): while it is on, no post-quantum or
+// composite credential algorithm is offered. TypeScript, so it registers no
+// route, and it requires only `helpers`, `crypto`, `config` and
+// `error_codes`, all loaded long before 20a.
+import VcAlgorithms = require('../oid4vc/vc_algorithms');
 // **AND `stsKeystore` FOR THIS SERVICE'S OWN, WHICH IS A THIRD NAME IN THE
 // SAME NEIGHBOURHOOD ON PURPOSE.** `keyMaterial()` reports on the keys,
 // `keystore` above EXPORTS them, and this one decides whether they persist and
@@ -855,8 +861,9 @@ const KEY_ESTABLISHMENT: Readonly<Record<string, string>> = Object.freeze({
                     '`oauth2.refreshTokenEncryptionAlg`, ' +
                     'which needs no key and changes nothing a client sees.',
   tlsSurface: 'TLS — the main port, LDAPS and the debugger\'s listener',
-  tlsPq: 'The hybrid groups (X25519MLKEM768, SecP256r1MLKEM768, ' +
-         'SecP384r1MLKEM1024) come first in `tls.groups` (#212), and ' +
+  // The groups are READ from `tls.groups` (#2755): this sentence said the
+  // default's three "come first" whatever the setting held.
+  tlsPq: 'The hybrid groups {{groups}} are in `tls.groups` (#212), and ' +
          'the node in the service image — OpenSSL 3.5 — negotiates ' +
          'them with any client that offers one.',
   tlsNone: '`tls.groups` names no ML-KEM hybrid group.',
@@ -868,6 +875,18 @@ const KEY_ESTABLISHMENT: Readonly<Record<string, string>> = Object.freeze({
           'response recipient, an application\'s WS-Trust decryption ' +
           'key. XML Encryption 1.1 defines no KEM: the ML-KEM methods are ' +
           'draft-eastlake-rfc9231bis-xmlsec-uris\', an INDIVIDUAL draft.',
+  // THE COMPOSITE ML-KEMs, PER XML SURFACE (#2696; reported since #2755),
+  // read from each surface's `<surface>.xmlComposites`.
+  xmlCompositeSurface: 'XML Encryption with a composite ML-KEM — WS-Trust, ' +
+                       'SAML 2.0, SAML 1.1, WS-Federation',
+  xmlCompositeOn: 'Enabled on {{surfaces}}: {{kems}} ' +
+                  '(`<surface>.xmlComposites`), for a recipient whose ' +
+                  'certificate holds that composite key, under this ' +
+                  'service\'s own provisional identifiers.',
+  xmlCompositeOff: 'Off: no XML surface lists a composite ML-KEM in ' +
+                   '`<surface>.xmlComposites`. The identifiers are this ' +
+                   'service\'s own and provisional, so each surface opts ' +
+                   'in on its own.',
   draftMlKem: 'draft-ietf-jose-pqc-kem-05 — the last revision with JOSE ' +
               'text; -06 (2026-07-06) is COSE-only. The AKP `priv` is the ' +
               '64-octet d||z seed -06 corrected -05\'s 32 octets to.',
@@ -881,15 +900,134 @@ const KEY_ESTABLISHMENT: Readonly<Record<string, string>> = Object.freeze({
         '2035 is a problem in 2035, while ciphertext captured today can ' +
         'be kept and opened when the machine arrives. JWE here has ' +
         'post-quantum and PQ/T hybrid key establishment — ML-KEM, and ' +
-        'HPKE over ML-KEM or a hybrid (X-Wing is HPKE-10) — and TLS ' +
-        'puts the hybrid groups first. What stays classical is listed ' +
-        'below with its reason, and every one of these JWE algorithms ' +
-        'is from an Internet-Draft.',
+        'HPKE over ML-KEM or a hybrid (X-Wing is HPKE-10) — XML ' +
+        'Encryption has ML-KEM for a recipient that holds such a key, ' +
+        'and TLS has the ML-KEM hybrid groups. Each row below says ' +
+        'whether it is in force in this realm, and every one of these ' +
+        'JWE and XML algorithms is from an Internet-Draft.',
   whatWouldClose: 'The XML Encryption and JWE algorithms become ' +
                   'standard when their drafts do; until then a party ' +
                   'opts in by holding an ML-KEM certificate (XML), and ' +
                   'an administrator opts a realm in to publishing a JWE ' +
                   'key and a client opts in by registering one.'
+});
+
+// ---------------------------------------------------------------------------
+// THE SIGNATURE SURFACES' SENTENCES (#2755). Until #2755 the post-quantum
+// section carried a HAND-WRITTEN state for each signature surface, and it
+// fell behind the code: it called access tokens "RS256, always", DPoP,
+// every XML signature, X.509, verifiable credentials and WebAuthn classical,
+// long after #1368's signature policy let each of them sign or accept
+// ML-DSA, SLH-DSA and the composites. So the STATE is no longer written
+// anywhere: `signatureSurfaces()` reads it, surface by surface, from the
+// policy `signaturePolicy.describe()` answers (the same answer *Algorithms,
+// by surface* draws) and from the module that makes each choice. What is
+// left here is only what no table can hold — what a surface is, and WHY it
+// behaves as it does — and none of it may say whether a surface is
+// post-quantum, because that is the part that went stale.
+//
+// One element per surface, keyed for the catalogs by its `key`; `xml` is a
+// template, one row per XML surface (`signaturePolicy.xmlSurfaces()`).
+// ---------------------------------------------------------------------------
+const PQ_SIGNATURES: ReadonlyArray<Readonly<{ key: string; surface: string;
+                                               how: string }>> =
+  Object.freeze([
+    { key: 'idToken', surface: 'ID Tokens',
+      how: 'The client chooses, by registering ' +
+           '`id_token_signed_response_alg`; one that names nothing is ' +
+           'signed RS256, which OpenID Connect Discovery requires. Every ' +
+           'post-quantum and composite algorithm this realm may sign with ' +
+           'is advertised and may be registered.' },
+    { key: 'userInfo', surface: 'Signed UserInfo responses',
+      how: 'The client chooses, by registering ' +
+           '`userinfo_signed_response_alg`, from the list this realm ' +
+           'advertises.' },
+    { key: 'jwks', surface: 'JWKS publication',
+      how: 'Each post-quantum and composite key is published as an `AKP` ' +
+           'JWK (RFC 9964) with a `kid` of its own, so a client can verify ' +
+           'what it is offered. They are made on FIRST USE, which is what ' +
+           'makes the first JWKS fetch on a new realm slow, and ' +
+           '`keys.postQuantumSigning` off withdraws them.' },
+    { key: 'accessTokens', surface: 'Access tokens and refresh tokens',
+      how: 'This realm chooses: `oauth2.accessTokenSigningAlg`, and ' +
+           '`oauth2.refreshTokenSigningAlg` for the JWS inside a refresh ' +
+           'token. A choice the signature policy refuses, or one FAPI 1.0 ' +
+           'Advanced does not allow, signs with the default instead.' },
+    { key: 'dpop', surface: 'DPoP proofs',
+      how: 'The client signs and this realm verifies. An `AKP` key binds ' +
+           'through `cnf.jkt` as an EC key does: RFC 9964 defines its ' +
+           'thumbprint members, and the key\'s own `alg` must be the ' +
+           'proof\'s. SLH-DSA and the composites are signed under draft ' +
+           'names a later revision may change.' },
+    { key: 'httpSignatures', surface: 'HTTP message signatures (RFC 9421)',
+      how: 'This realm signs a response with ' +
+           '`oauth2.httpSignatureResponseAlg`, and accepts a request ' +
+           'signature in `oauth2.httpSignatureAcceptedAlgorithms`.' },
+    { key: 'otherJws', surface: 'Other JWS this realm signs — Shared ' +
+        'Signals SETs, OpenID Federation entity statements, WS-Trust JWTs, ' +
+        'OpenID4VP request objects, signed metadata',
+      how: 'Each is chosen by a setting of its own, among the algorithms ' +
+           'that setting offers. A choice the signature policy refuses ' +
+           'signs with the realm\'s default instead.' },
+    { key: 'xml', surface: 'XML signatures — {{surface}}',
+      how: 'Chosen per surface: `<surface>.signatureAlgorithm`, or ' +
+           '`saml.signatureAlgorithm` where that is empty. ML-DSA and ' +
+           'SLH-DSA sign only under `keys.signerModel` = hybrid-groups, ' +
+           'with its certified XML key and the draft xmldsig-more ' +
+           'identifiers; a composite only where `<surface>.xmlComposites` ' +
+           'lists it, under this service\'s provisional identifiers. ' +
+           'Without the key the realm signs rsa-sha256 and says so once.' },
+    { key: 'x509', surface: 'X.509 certificates — this realm\'s ' +
+        'certificate authority',
+      how: 'What is in force is read from the hierarchy, not the settings: ' +
+           '`pki.keyAlgorithm` and `pki.alternativeKeyAlgorithm` are ' +
+           'defaults for the NEXT build on /admin/pki. ML-DSA or SLH-DSA ' +
+           'may be the key itself, or an ITU-T X.509 clause 9.8 ' +
+           'alternative key beside a classical one — a hybrid ' +
+           'certificate. A composite id is not used for a CA: OpenSSL ' +
+           'cannot read one on a TLS listener\'s chain.' },
+    { key: 'spiffe', surface: 'SPIFFE SVIDs',
+      how: 'Chosen by `spiffe.x509KeyType` and `spiffe.jwtKeyType`, among ' +
+           'the SPIFFE authority\'s own key types, whatever the realm\'s ' +
+           'certificate authority uses.' },
+    { key: 'credentials', surface: 'Verifiable credentials — SD-JWT VC ' +
+        'and JWT VC',
+      how: 'Chosen by `oid4vci.credentialSigningAlgorithm`. While ' +
+           '`oid4vc.walletCompatibility` is on, or ' +
+           '`keys.postQuantumSigning` is off, no post-quantum or composite ' +
+           'algorithm is offered, and a configured one signs nothing.' },
+    { key: 'mdoc', surface: 'mdoc credentials (COSE)',
+      how: 'Chosen by `oid4vci.mdocSigningAlgorithm`. A post-quantum one ' +
+           'is listed first, with -7 and -9 after it so that a stock ' +
+           'ISO/IEC 18013-5 wallet can still be given an mdoc it verifies; ' +
+           'the same two switches turn it off.' },
+    { key: 'dataIntegrity', surface: 'Data Integrity proofs — `ldp_vc` ' +
+        'credentials and GNAP ZCAPs',
+      how: 'A ZCAP is signed with `gnap.zcapCryptosuite`, within ' +
+           '`vc.cryptosuites`. An `ldp_vc` credential is signed ' +
+           '`bbs-2023`, a pairing-based signature which Shor\'s algorithm ' +
+           'breaks.' },
+    { key: 'webauthn', surface: 'WebAuthn passkeys',
+      how: 'The AUTHENTICATOR signs, and takes the first algorithm in ' +
+           '`webauthn.algorithms` it supports — so a list with ML-DSA ' +
+           'first makes an ML-DSA credential wherever the authenticator ' +
+           'can. The composites carry provisional COSE identifiers and are ' +
+           'requested only where an administrator ticks them.' }
+  ]);
+
+// The rest of the section's sentences that are this file's (#2755). The
+// composite count is a PARAMETER: "the six COMPOSITES" was written when
+// there were six, and stayed when there were seven.
+const PQ_PROSE: Readonly<Record<string, string>> = Object.freeze({
+  algorithmsWhat: 'ML-DSA is FIPS 204 and SLH-DSA is FIPS 205 — a lattice ' +
+    'signature and a hash-based one, which are different bets and are ' +
+    'both here for that reason. The {{count}} COMPOSITES are ' +
+    'draft-ietf-jose-pq-composite-sigs\': one ML-DSA signature and one ' +
+    'traditional signature over the same message, both of which must ' +
+    'verify, so the pair is no weaker than its stronger half. Each ' +
+    'carries a DOMAIN SEPARATOR into both the composite message and the ' +
+    'ML-DSA context string, which is what stops a signature made for one ' +
+    'composite being replayed as another.'
 });
 
 // The routes whose answers carry the crypto namespace's prose (#543): the
@@ -1138,12 +1276,15 @@ class CryptoMetadata {
       harvest('crypto.signatures.other', signatures.other.map(function (row) {
         return { what: row.what, label: isProse(row.name) ? row.name : '' };
       }), ['what', 'label']),
+      // The composites' sentence is a TEMPLATE (its count is read), so it
+      // is harvested from `PQ_PROSE` rather than off the report.
       harvest('crypto.pq.algorithms', {
-        what: pq.algorithms.what, independence: pq.algorithms.independence
+        what: PQ_PROSE.algorithmsWhat,
+        independence: pq.algorithms.independence
       }, ['what', 'independence']),
-      harvest('crypto.pq.signatures', pq.signatures.map(function (row) {
-        return { surface: row.surface, how: row.how };
-      }), ['surface', 'how']),
+      // The signature surfaces' sentences are `PQ_SIGNATURES`' (#2755); the
+      // XML row's `surface` is a template filled per XML surface.
+      harvest('crypto.pq.signatures', PQ_SIGNATURES, ['surface', 'how']),
       harvest('crypto.pq.symmetric', pq.symmetric, ['what', 'strongest']),
       // The recovery-code and TOTP sentences their own modules write, static
       // where they are written; `comparison` and `encoding` reach the
@@ -4030,10 +4171,14 @@ class CryptoMetadata {
   // POST-QUANTUM READINESS, SURFACE BY SURFACE.
   //
   // THE HEADLINE IS TWO HALVES THAT MUST NOT BE MERGED: this service's
-  // SIGNATURES are partly post-quantum, and its KEY ESTABLISHMENT is
-  // post-quantum only where it is in force — TLS's hybrid groups by default,
-  // JWE and XML Encryption only for a party opted in (#82, #2601, below) —
-  // and classical elsewhere. (Until #82 it read "entirely classical".) Those
+  // SIGNATURES are post-quantum where the realm's signature policy and its
+  // settings put a post-quantum algorithm in force — read surface by surface
+  // since #2755, because the hand-kept list it replaced said "classical"
+  // about surfaces that had long since gained ML-DSA — and its KEY
+  // ESTABLISHMENT is post-quantum only where it is in force — TLS's hybrid
+  // groups by default, JWE and XML Encryption only for a party opted in
+  // (#82, #2601, below) — and classical elsewhere. (Until #82 it read
+  // "entirely classical".) Those
   // two halves are in very different positions, and a page that reported "we
   // support ML-DSA" without separating them would be the kind of claim this
   // repository exists not to make.
@@ -4063,12 +4208,10 @@ class CryptoMetadata {
   // the one family with no public-key cryptography in it — is the family least
   // affected, which is exactly the opposite of what its reputation suggests.
   //
-  // `state` is one of:
-  //   `pq`         a post-quantum algorithm can be selected on this surface
-  //                today
-  //   `classical`  it cannot, and the algorithm is one Shor's algorithm breaks
-  //   `symmetric`  no public-key cryptography is involved; Grover applies and
-  //                the margin is what the key length says
+  // A signature surface's `state` is `in-force`, `available` or `classical`
+  // (`signatureSurfaces()` says which is which); the symmetric category's is
+  // `symmetric` — no public-key cryptography is involved; Grover applies and
+  // the margin is what the key length says.
   // ---------------------------------------------------------------------------
   // -------------------------------------------------------------------------
   // KEY ESTABLISHMENT, SURFACE BY SURFACE (#82) — read from what is in force
@@ -4099,7 +4242,34 @@ class CryptoMetadata {
     const refreshAlg = String(
       config.value('oauth2.refreshTokenEncryptionAlg') || '');
     const groups = String(config.value('tls.groups') || '');
-    const tlsPq = /MLKEM/i.test(groups);
+    // The ML-KEM hybrids the setting names, in its order: OpenSSL's tuple
+    // syntax separates with "/" as well as ":" (`tls.groups`).
+    const tlsHybrids = groups.split(/[:/]/).map(function (one: string) {
+      return one.trim();
+    }).filter(function (one: string) {
+      return /MLKEM/i.test(one);
+    });
+    const tlsPq = tlsHybrids.length > 0;
+    // The composite ML-KEMs each XML surface lists (#2696): a KEM is the
+    // composite whose name the XML signature table does not know.
+    const xmlSurfaces = stsCrypto.signaturePolicy.xmlSurfaces();
+    const xmlSigNames = this.xmlSignatureNames();
+    const xmlKems: Record<string, string[]> = {};
+    Object.keys(xmlSurfaces).forEach(function (id: string) {
+      const kems = stsCrypto.signaturePolicy.xmlComposites(id)
+        .filter(function (name: string) {
+          return xmlSigNames.indexOf(name.toLowerCase()) < 0;
+        });
+      if (kems.length) {
+        xmlKems[id] = kems;
+      }
+    });
+    const kemSurfaces = Object.keys(xmlKems);
+    const kemNames = kemSurfaces.reduce(function (all: string[], id: string) {
+      return all.concat(xmlKems[id].filter(function (name: string) {
+        return all.indexOf(name) < 0;
+      }));
+    }, []);
     const K = KEY_ESTABLISHMENT;
     const fill = serverProse.fill;
     const offersKem = config.value('keys.offerKemEncryption') === true;
@@ -4141,11 +4311,21 @@ class CryptoMetadata {
                   { alg: refreshAlg }) },
       { surface: K.tlsSurface,
         state: tlsPq ? 'pq' : 'classical',
-        how: tlsPq ? K.tlsPq : K.tlsNone },
+        how: tlsPq ? fill(K.tlsPq, { groups: tlsHybrids.join(', ') })
+                   : K.tlsNone },
       // Optional (#2601): ML-KEM where the recipient's certificate is.
       { surface: K.xmlSurface,
         state: 'optional',
-        how: K.xmlHow }
+        how: K.xmlHow },
+      { surface: K.xmlCompositeSurface,
+        state: kemSurfaces.length ? 'pq' : 'optional',
+        how: kemSurfaces.length
+          ? fill(K.xmlCompositeOn, {
+            surfaces: kemSurfaces.map(function (id: string) {
+              return xmlSurfaces[id];
+            }).join(', '),
+            kems: kemNames.join(', ') })
+          : K.xmlCompositeOff }
     ];
     const out = {
       state: 'pq',
@@ -4173,9 +4353,315 @@ class CryptoMetadata {
     return out;
   }
 
+  // -------------------------------------------------------------------------
+  // THE SIGNATURE SURFACES, READ (#2755). Each row's `state` is DERIVED, and
+  // from two sources only: the signature policy's own answer
+  // (`signaturePolicy.describe()`, which *Algorithms, by surface* draws, so
+  // the two tabs cannot disagree about what a surface may sign with or
+  // accept) and, for what is IN FORCE, the module that makes the choice —
+  // `oauth2.accessTokenAlg()`, the realm's certificate hierarchy, the
+  // WebAuthn request, each setting read the way its signer reads it. A row
+  // is:
+  //
+  //   `in-force`   the realm signs with a post-quantum or composite
+  //                algorithm on this surface NOW
+  //   `available`  one is available — the realm may sign with it, or
+  //                accepts it — but nothing in force uses it, or the peer
+  //                chooses (a client's registration, a DPoP proof, an
+  //                authenticator)
+  //   `classical`  the surface has none to offer
+  //
+  // `inForce` lists what the realm uses now (empty where the peer chooses),
+  // `postQuantum` the post-quantum and composite algorithms the surface
+  // takes now, and `settings` the settings that decide it. The prose is
+  // `PQ_SIGNATURES`', which says nothing about the state.
+  //
+  // A READ-ONLY REPORT: nothing here is cached, so two requests in two
+  // realms each read their own realm's answer.
+  // -------------------------------------------------------------------------
   /**
-   * Classifies each surface as `pq`, `classical` or `symmetric`: whether a
-   * post-quantum algorithm can be selected on it today.
+   * Lowercased names of the XML signature methods the registry knows: each
+   * SignatureMethod URI's fragment. What tells a composite signature from a
+   * composite ML-KEM in `<surface>.xmlComposites`.
+   *
+   * @returns the names
+   */
+  private xmlSignatureNames(): string[] {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering CryptoMetadata.xmlSignatureNames().");
+    const rows = stsCrypto.signaturePolicy.describe().surfaces.xml.rows;
+    const out = rows.map(function (row: any) {
+      return String(String(row.spelling).split('#')[1] || '').toLowerCase();
+    });
+    log.debug("Leaving CryptoMetadata.xmlSignatureNames(). " + out.length);
+    return out;
+  }
+
+  /**
+   * Each signature surface's post-quantum state, read from the realm's
+   * signature policy and the choices in force (#2755).
+   *
+   * @returns one row per surface, in `PQ_SIGNATURES`' order
+   */
+  signatureSurfaces() {
+    const { log, stsCrypto, config, oauth2, dpop, pki, realms, spiffeCa,
+            webauthnPolicy } = this.deps;
+    log.debug("Entering CryptoMetadata.signatureSurfaces().");
+    const policy = stsCrypto.signaturePolicy;
+    const described = policy.describe().surfaces;
+    // The policy's row for a name on a surface: by its spelling, its id, or
+    // (XML) the fragment of its URI, which is how a setting names it.
+    const rowOf = function (surface: string, name: string): any {
+      log.debug("Entering rowOf().");
+      const wanted = String(name || '').toLowerCase();
+      const found = ((described[surface] || {}).rows || [])
+        .filter(function (row: any) {
+          const spelled = String(row.spelling);
+          return spelled.toLowerCase() === wanted ||
+            String(row.id).toLowerCase() === wanted ||
+            String(spelled.split('#')[1] || '').toLowerCase() === wanted;
+        })[0] || null;
+      log.debug("Leaving rowOf().");
+      return found;
+    };
+    const isPq = function (surface: string, name: string): boolean {
+      log.debug("Entering isPq().");
+      const row = rowOf(surface, name);
+      log.debug("Leaving isPq().");
+      return !!(row && row.pqc);
+    };
+    // The post-quantum and composite names a surface signs with now, or
+    // accepts now, in the policy's preference order.
+    const pqWhere = function (surface: string, member: string): string[] {
+      log.debug("Entering pqWhere().");
+      const out = ((described[surface] || {}).rows || [])
+        .filter(function (row: any) {
+          return row.pqc && row[member];
+        }).map(function (row: any) {
+          return String(row.spelling);
+        });
+      log.debug("Leaving pqWhere(). " + out.length);
+      return out;
+    };
+    const within = function (list: string[], allowed: string[]): string[] {
+      log.debug("Entering within().");
+      log.debug("Leaving within().");
+      return list.filter(function (one: string) {
+        return allowed.indexOf(one) >= 0;
+      });
+    };
+    const unique = function (list: string[]): string[] {
+      log.debug("Entering unique().");
+      log.debug("Leaving unique().");
+      return list.filter(function (one: string, i: number) {
+        return one && list.indexOf(one) === i;
+      });
+    };
+    // A setting's offered values, as its row declares them.
+    const offered = function (key: string): string[] {
+      log.debug("Entering offered(). " + key);
+      const row = (config.SETTINGS as any[]).filter(function (one: any) {
+        return one && one.key === key;
+      })[0];
+      log.debug("Leaving offered().");
+      return [].concat((row && (row.enumValues || row.csvValues)) || [])
+        .map(String);
+    };
+    // A JOSE algorithm a setting names, as its signer resolves it: refused by
+    // the policy, the realm's default signs instead (`usableSigningAlg()`,
+    // asked here without its once-only warning).
+    const joseChoice = function (key: string): string {
+      log.debug("Entering joseChoice(). " + key);
+      const named = String(config.value(key) || '');
+      const out = !named || policy.signCause('jose', named) === null
+        ? named : policy.defaultJoseAlg();
+      log.debug("Leaving joseChoice(). " + out);
+      return out;
+    };
+    const joseSigns = pqWhere('jose', 'signs');
+    const joseAccepts = pqWhere('jose', 'accepts');
+    const vcOff = VcAlgorithms.walletCompatibility() ||
+      !stsCrypto.postQuantumSigningOn();
+    const rows: any[] = [];
+    const add = function (key: string, surface: string, settings: string[],
+                          inForce: string[], pqSurface: string,
+                          postQuantum: string[]): void {
+      log.debug("Entering add(). " + key);
+      const prose = PQ_SIGNATURES.filter(function (one) {
+        return one.key === key;
+      })[0];
+      const used = unique(inForce);
+      const pqNow = used.some(function (alg: string) {
+        return isPq(pqSurface, alg);
+      });
+      const pq = unique(postQuantum);
+      rows.push({
+        key: key, surface: surface,
+        state: pqNow ? 'in-force' : pq.length ? 'available' : 'classical',
+        settings: settings.slice(0), inForce: used, postQuantum: pq,
+        how: prose.how
+      });
+      log.debug("Leaving add().");
+    };
+    const label = function (key: string): string {
+      log.debug("Entering label().");
+      log.debug("Leaving label().");
+      return PQ_SIGNATURES.filter(function (one) {
+        return one.key === key;
+      })[0].surface;
+    };
+    const joseSwitches = ['keys.postQuantumSigning', 'keys.signingAlgorithms',
+                          'keys.pqcOnly'];
+
+    add('idToken', label('idToken'), joseSwitches, [], 'jose',
+        within(joseSigns, oauth2.ID_TOKEN_SIGNING_ALGS));
+    add('userInfo', label('userInfo'), joseSwitches, [], 'jose',
+        within(joseSigns, oauth2.USERINFO_SIGNING_ALGS));
+    // `helpers.js`'s `pqKeysFor()` makes a key for every post-quantum JOSE
+    // algorithm, and `withoutPqSigningKeys()` withdraws them all while
+    // `keys.postQuantumSigning` is off: nothing else narrows the JWKS.
+    const published = stsCrypto.postQuantumSigningOn()
+      ? stsCrypto.PQ_JOSE_ALGS.slice(0) : [];
+    add('jwks', label('jwks'), ['keys.postQuantumSigning'], published,
+        'jose', published);
+    add('accessTokens', label('accessTokens'),
+        ['oauth2.accessTokenSigningAlg', 'oauth2.refreshTokenSigningAlg'],
+        [oauth2.accessTokenAlg(), oauth2.refreshTokenAlg()], 'jose',
+        within(joseSigns, offered('oauth2.accessTokenSigningAlg')));
+    add('dpop', label('dpop'),
+        ['keys.postQuantumSigning', 'keys.acceptedSigningAlgorithms'], [],
+        'jose', within(joseAccepts, dpop.SIGNING_ALGS));
+    add('httpSignatures', label('httpSignatures'),
+        ['oauth2.httpSignatureResponseAlg',
+         'oauth2.httpSignatureAcceptedAlgorithms'],
+        [joseChoice('oauth2.httpSignatureResponseAlg')], 'jose',
+        within(joseSigns, offered('oauth2.httpSignatureResponseAlg'))
+          .concat(pqWhere('httpsig', 'accepts')));
+    const otherJws = ['ssf.signingAlgorithm', 'oidfed.signingAlg',
+                      'wstrust.jwtAlgorithm',
+                      'oid4vp.requestObjectSigningAlgorithm',
+                      'oauth2.signedMetadataAlgorithm',
+                      'oid4vp.x509SigningAlgorithm'];
+    add('otherJws', label('otherJws'), otherJws, otherJws.map(joseChoice),
+        'jose', otherJws.reduce(function (all: string[], key: string) {
+          return all.concat(within(joseSigns, offered(key)));
+        }, []));
+    // ONE ROW PER XML SURFACE (#2696), as `helpers.js`'s
+    // `xmlSignatureChoice()` decides, short of the key: its own algorithm, a
+    // composite only where it lists it, else `saml.signatureAlgorithm`
+    // within the policy's list; anything but RSA needs the hybrid-groups
+    // signer model, or the realm signs rsa-sha256.
+    const xmlSurfaces = policy.xmlSurfaces();
+    const xmlSigns = pqWhere('xml', 'signs').map(function (uri: string) {
+      return String(uri.split('#')[1] || uri);
+    });
+    Object.keys(xmlSurfaces).forEach(function (id: string) {
+      const listed = policy.xmlComposites(id).filter(function (name: string) {
+        return !!rowOf('xml', name);
+      });
+      const own = String(mode.valueInForce(id + '.signatureAlgorithm') || '');
+      const ownRow = own ? policy.xmlRowNamed(own) : null;
+      let chosen: string;
+      if (ownRow && ownRow.pqc === 'composite' &&
+          listed.map(function (n: string) {
+            return n.toLowerCase();
+          }).indexOf(own.toLowerCase()) >= 0) {
+        chosen = own;
+      } else {
+        const asked = String(
+          (own && !(ownRow && ownRow.pqc === 'composite') ? own : '') ||
+          mode.valueInForce('saml.signatureAlgorithm') || 'rsa-sha256');
+        const askedRow = policy.xmlRowNamed(asked);
+        const first = policy.effective('xml', 'sign')[0];
+        chosen = askedRow && policy.signCause('xml', askedRow.xml) && first
+          ? String(String(first).split('#')[1] || asked) : asked;
+        if (!signerGroups.isRsaXmlAlgorithm(chosen) &&
+            !signerGroups.hybridGroupsOn()) {
+          chosen = 'rsa-sha256';
+        }
+      }
+      // A non-composite post-quantum method needs the hybrid-groups model,
+      // so without it only the composites the surface lists are available.
+      const available = (signerGroups.hybridGroupsOn()
+        ? xmlSigns.filter(function (name: string) {
+          return (rowOf('xml', name) || {}).pqc === 'pq';
+        }) : []).concat(listed);
+      add('xml', serverProse.fill(label('xml'),
+                                  { surface: xmlSurfaces[id] }),
+          [id + '.signatureAlgorithm', 'saml.signatureAlgorithm',
+           id + '.xmlComposites', 'keys.signerModel'],
+          [chosen], 'xml', available.filter(function (name: string) {
+            return isPq('xml', name);
+          }));
+    });
+    // THE HIERARCHY IN FORCE, not the next build's defaults: the key and
+    // the alternative key its tiers were built with.
+    const chain: any = pki.describe(realms.currentId());
+    const caAlgs: string[] = chain ? [String(chain.keyAlg || '')]
+      .concat(chain.altKeyAlg ? [String(chain.altKeyAlg)] : []) : [];
+    add('x509', label('x509'),
+        ['pki.keyAlgorithm', 'pki.alternativeKeyAlgorithm'], caAlgs, 'x509',
+        offered('pki.keyAlgorithm')
+          .concat(offered('pki.alternativeKeyAlgorithm'))
+          .filter(function (name: string) {
+            return isPq('x509', name);
+          }));
+    const spiffeTypes = spiffeCa.KEY_TYPES.map(function (one: any) {
+      return String(one.id);
+    }).concat(offered('spiffe.jwtKeyType'));
+    add('spiffe', label('spiffe'),
+        ['spiffe.x509KeyType', 'spiffe.jwtKeyType'],
+        [String(config.value('spiffe.x509KeyType') || ''),
+         String(config.value('spiffe.jwtKeyType') || '')], 'x509',
+        spiffeTypes.filter(function (name: string) {
+          return isPq('x509', name);
+        }));
+    // As `oid4vc/vc_did.ts` resolves it; a post-quantum choice the wallet
+    // compatibility mode or the family switch turns off signs nothing.
+    const credentialAlg = policy.underPqcOnly(String(
+      config.value('oid4vci.credentialSigningAlgorithm') || 'RS256'));
+    add('credentials', label('credentials'),
+        ['oid4vci.credentialSigningAlgorithm', 'oid4vc.walletCompatibility',
+         'keys.postQuantumSigning'],
+        vcOff && isPq('jose', credentialAlg) ? [] : [credentialAlg], 'jose',
+        vcOff ? [] : within(joseSigns,
+                            offered('oid4vci.credentialSigningAlgorithm')));
+    const mdocAlg = String(config.value('oid4vci.mdocSigningAlgorithm') ||
+                           'ES256');
+    const coseSigns = ((described.cose || {}).rows || [])
+      .filter(function (row: any) {
+        return row.pqc && row.signs;
+      }).map(function (row: any) {
+        return String(row.id);
+      });
+    add('mdoc', label('mdoc'),
+        ['oid4vci.mdocSigningAlgorithm', 'oid4vc.walletCompatibility',
+         'keys.postQuantumSigning'],
+        vcOff && isPq('cose', mdocAlg) ? [] : [mdocAlg], 'cose',
+        vcOff ? [] : within(coseSigns,
+                            offered('oid4vci.mdocSigningAlgorithm')));
+    add('dataIntegrity', label('dataIntegrity'),
+        ['gnap.zcapCryptosuite', 'vc.cryptosuites'],
+        [String(config.value('gnap.zcapCryptosuite') || '')], 'di',
+        pqWhere('di', 'signs'));
+    // The request, in order: the authenticator takes the first it supports.
+    const requested = webauthnPolicy.algorithmsOffered().map(String);
+    add('webauthn', label('webauthn'),
+        ['webauthn.algorithms', 'webauthn.pqcOnly'], [], 'jose',
+        requested.filter(function (name: string) {
+          return webauthnPolicy.PQC_ALGS.indexOf(name) >= 0;
+        }));
+    log.debug("Leaving CryptoMetadata.signatureSurfaces(). " + rows.length +
+              " surface(s), " + rows.filter(function (row: any) {
+                return row.state === 'in-force';
+              }).length + " in force.");
+    return rows;
+  }
+
+  /**
+   * The post-quantum section: the algorithms held, each signature surface's
+   * state as `signatureSurfaces()` reads it, key establishment, and the
+   * symmetric category.
    *
    * @returns the post-quantum section of the report
    */
@@ -4198,15 +4684,9 @@ class CryptoMetadata {
                    prehash: spec.ph, domainSeparator: spec.label };
         }),
         keyType: 'AKP (RFC 9964)',
-        what: 'ML-DSA is FIPS 204 and SLH-DSA is FIPS 205 — a lattice ' +
-              'signature and a hash-based one, which are different bets and ' +
-              'are both here for that reason. The six COMPOSITES are ' +
-              'draft-ietf-jose-pq-composite-sigs: one ML-DSA signature and ' +
-              'one traditional signature over the same message, both of ' +
-              'which must verify, so the pair is no weaker than its stronger ' +
-              'half. Each carries a DOMAIN SEPARATOR into both the composite ' +
-              'message and the ML-DSA context string, which is what stops a ' +
-              'signature made for one composite being replayed as another.',
+        // The count is READ (#2755): it said "six" when there were seven.
+        what: serverProse.fill(PQ_PROSE.algorithmsWhat,
+                               { count: String(composites.length) }),
         independence: 'The lattice PRIMITIVE is node\'s OpenSSL 3.5 ' +
                       '(#363), where the debugger uses @noble/post-quantum, ' +
                       'so ML-DSA itself is cross-checked between two ' +
@@ -4219,50 +4699,7 @@ class CryptoMetadata {
                       'about the framing would agree with itself perfectly ' +
                       'and interoperate with nothing.'
       },
-      signatures: [
-        { surface: 'ID Token', state: 'pq',
-          how: 'A client registers `id_token_signed_response_alg`, and the ' +
-               'advertised list IS the shared JWS table — so every ML-DSA, ' +
-               'SLH-DSA and composite algorithm is selectable.' },
-        { surface: 'Signed UserInfo response', state: 'pq',
-          how: 'The post-quantum entries are taken from the shared table by ' +
-               'a filter rather than listed, so this list cannot fall behind ' +
-               'it.' },
-        { surface: 'JWKS publication', state: 'pq',
-          how: 'Every post-quantum key is published as an `AKP` JWK with a ' +
-               '`kid` of its own, so a client can actually VERIFY one rather ' +
-               'than merely be offered it. They are made on FIRST USE, which ' +
-               'is what makes the first JWKS fetch on a realm slow.' },
-        { surface: 'Access tokens and refresh tokens', state: 'classical',
-          how: 'RS256, always. `signJwt()` is the one path that records a ' +
-               'token in the console\'s counters and it signs with the ' +
-               'realm\'s RSA key.' },
-        { surface: 'DPoP proofs', state: 'classical',
-          how: 'DELIBERATELY, and it is the most interesting exclusion here. ' +
-               'A DPoP proof is bound through `cnf.jkt`, the RFC 7638 JWK ' +
-               'Thumbprint — and RFC 7638 defines the required members for ' +
-               'RSA, EC, OKP and oct only. An ML-DSA key is `kty: "AKP"`, ' +
-               'for which no thumbprint is registered, so a proof signed ' +
-               'with one would verify perfectly and bind to NOTHING. The gap ' +
-               'is in the binding, not in the signature.' },
-        { surface: 'Every XML signature — SAML 2.0, SAML 1.1, WS-Federation, ' +
-                   'WS-Trust, federation', state: 'classical',
-          how: 'RSA-SHA256. XMLDSIG has no registered post-quantum ' +
-               'SignatureMethod, so there is nothing to select: this is a ' +
-               'gap in the specification stack rather than in this service.' },
-        { surface: 'X.509 certificates and SPIFFE SVIDs', state: 'classical',
-          how: 'RSA 2048 or an elliptic curve. The SPIFFE authority key ' +
-               'types are EC P-256/384/521, RSA 2048/4096 and Ed25519 — all ' +
-               'broken by Shor.' },
-        { surface: 'Verifiable credentials', state: 'classical',
-          how: 'RS256 for an SD-JWT VC, and `bbs-2023` for an `ldp_vc` — a ' +
-               'pairing-based signature, which is if anything MORE exposed ' +
-               'than plain ECDSA.' },
-        { surface: 'WebAuthn assertions', state: 'classical',
-          how: 'ES256, RS256 or EdDSA, and it is not this service\'s choice: ' +
-               'the AUTHENTICATOR signs, and COSE registers no post-quantum ' +
-               'algorithm that a platform authenticator produces.' }
-      ],
+      signatures: this.signatureSurfaces(),
       keyEstablishment: this.keyEstablishment(),
       symmetric: {
         state: 'symmetric',

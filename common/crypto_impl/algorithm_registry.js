@@ -118,8 +118,9 @@
 // list reading the JOSE names gained them without being touched.
 //
 // **`kty: 'AKP'`** is RFC 9964's key type. RFC 9964 defined the AKP thumbprint
-// members on 2026-09-13; since #150 DPoP takes the three JOSE-registered ML-DSA
-// algorithms and refuses the rest by name (`oauth-oidc/dpop.ts`).
+// members on 2026-09-13; DPoP takes every post-quantum JOSE row, SLH-DSA and
+// the composites under their draft names (`oauth-oidc/dpop.ts`, which #150
+// first limited to the three JOSE-registered ML-DSA algorithms).
 //
 // **`engine.jose`'s `padding` IS NODE'S CONSTANT'S NAME**, resolved by
 // `joseTable()`, so that this leaf needs no `crypto`: `tests/
