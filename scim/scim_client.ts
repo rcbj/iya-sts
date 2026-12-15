@@ -173,6 +173,7 @@ const USER_EXTENSIONS = [ENTERPRISE_SCHEMA, CUSTOM_SCHEMA];
 const PATCH_OP = 'urn:ietf:params:scim:api:messages:2.0:PatchOp';
 const MEDIA_TYPE = 'application/scim+json';
 const UUID_SHAPED = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+import writeScope = require('../persistence/write_scope');
 // A response larger than this is not a SCIM answer this client reads.
 import ScimProperties = require('./properties');
 const MAX_RESPONSE_BYTES = ScimProperties.MAX_RESPONSE_BYTES;
@@ -4784,9 +4785,16 @@ class ScimClients {
   private deliverSoon(): void {
     const { log } = this.deps;
     log.debug("Entering ScimClients.deliverSoon().");
-    this.delivery.sweep().catch(function (e: Json) {
-      log.debug("Caught in ScimClients.deliverSoon(): " +
-                ((e && e.message) || e));
+    const self = this;
+    // AFTER THE OPERATION THAT QUEUED IT COMMITS (#1590 P6): a change to a
+    // person queues its push in the person's operation, and a sweep started
+    // inside it would send what a rollback then withdraws. Outside a unit
+    // `afterCommit()` runs it now.
+    writeScope.afterCommit(function () {
+      self.delivery.sweep().catch(function (e: Json) {
+        log.debug("Caught in ScimClients.deliverSoon(): " +
+                  ((e && e.message) || e));
+      });
     });
     log.debug("Leaving ScimClients.deliverSoon().");
   }

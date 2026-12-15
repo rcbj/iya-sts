@@ -2610,6 +2610,11 @@ const CODES = [
       'flush failed. It is written with the next write of the same key ' +
       '(#1590).',
     spec: 'none — an error in the log' },
+  { code: 'STS-STORE-0201',
+    summary: 'An operation that had written was rolled back, and its ' +
+      'writes were undone. Recorded on the persistence.unit-rolled-back ' +
+      'audit row when the rollback carried no code of its own (#1590).',
+    spec: 'none — recorded on an audit row, never sent' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +

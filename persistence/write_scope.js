@@ -239,6 +239,9 @@ const independentAttrs = new Map();
 // a savepoint that committed -> the unit it merged into, while that unit
 // is open, so a key a savepoint wrote is still held for its parent.
 const renoters = new Map();
+// Who is told a top-level unit that had written was rolled back (#1590
+// P6): the audit log, which this module may not require.
+const rollbackListeners = [];
 const mergedInto = new Map();
 // How long an open unit's rows are held out of the store before they are
 // written anyway: a unit that never hands its answer over must not keep
@@ -1446,6 +1449,15 @@ function abortUnit(u, why) {
   });
   // WHAT NO IMAGE CAN PUT BACK (#1590 P3): the compensations the unit and
   // every dependant registered, newest first, once their frames are undone.
+  // Whether each top-level one had written anything, read before close.
+  const told = others.concat([u]).filter(function (one) {
+    return !one.parent && (one.ids.size > 0 || one.overflow);
+  }).map(function (one) {
+    return { name: one.name, why: one === u ? why
+      : 'it wrote on top of ' + u.name + ', which was rolled back',
+             writes: one.overflow ? -1 : one.ids.size,
+             code: (one.doom && one.doom.code) || '' };
+  });
   const owed = [];
   others.concat([u]).forEach(function (one) {
     Array.prototype.push.apply(owed, (one.compensations || []).splice(0));
@@ -1453,7 +1465,40 @@ function abortUnit(u, why) {
   close(u, 'rolledBack');
   unitCounts.rolledBack += 1;
   runCompensations(owed.reverse(), u.name);
+  tellRolledBack(told);
   log.debug("Leaving abortUnit(). " + others.length + " dependant(s).");
+}
+
+// The rollback listeners, outside every unit, each failure its own.
+function tellRolledBack(told) {
+  log.debug("Entering tellRolledBack(). " + told.length);
+  told.forEach(function (one) {
+    rollbackListeners.forEach(function (fn) {
+      try {
+        scope.exit(function () {
+          return fn(one);
+        });
+      } catch (e) {
+        log.debug("Caught in tellRolledBack(): " + ((e && e.message) || e));
+        // The row of a rollback is a record, not the rollback: what was
+        // undone stays undone, and the log line above says so.
+      }
+    });
+  });
+  log.debug("Leaving tellRolledBack().");
+}
+
+/**
+ * Registers who is told, outside every unit, that a top-level unit which
+ * had written was rolled back (#1590 P6): `{ name, why, writes, code }`.
+ * @param fn - the listener
+ */
+function onRolledBack(fn) {
+  log.debug("Entering onRolledBack().");
+  if (typeof fn === 'function') {
+    rollbackListeners.push(fn);
+  }
+  log.debug("Leaving onRolledBack().");
 }
 
 // Each compensation outside every unit, each failure its own and said: a
@@ -2052,6 +2097,7 @@ module.exports = {
   afterCommit: afterCommit,
   independent: independent,
   compensate: compensate,
+  onRolledBack: onRolledBack,
   heldBack: heldBack,
   handOver: handOver,
   setRenoter: setRenoter,

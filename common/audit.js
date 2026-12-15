@@ -1547,6 +1547,9 @@ const ACTIONS = [
   // THE DATABASE CLIENT CERTIFICATE READ AGAIN (#2254), changed or refused.
   { action: 'persistence.database-certificate-changed', category: 'service',
     label: 'The database client certificate was read again and changed' },
+  // #1590 P6: an operation that had written was rolled back.
+  { action: 'persistence.unit-rolled-back', category: 'service',
+    label: 'An operation was rolled back and its writes undone' },
   // ---------------------------------------------------------------------
   // ACTIONS RECORDED AND NEVER LISTED (2026-09-26). Each was written by its
   // module and had no row here, so the audit filter could not name it — and
@@ -2875,6 +2878,31 @@ function trimToCap() {
 // an attempt is a fact whether or not the operation that made it stands,
 // and the row's number and the chain's head are counters a rollback would
 // reuse. Written outside the caller's unit of work.
+// A ROLLED-BACK OPERATION IS RECORDED ONCE (ASVS 5.0.0 2.3.3, #1590 P6).
+// The rows its steps wrote stand, because each attempt is a fact, so a
+// reader who finds a `created` row must also be able to find that the
+// operation it belonged to was undone. One row per top-level unit that
+// had written, naming the operation and the reason.
+writeScope.onRolledBack(function auditRolledBack(info) {
+  log.debug("Entering auditRolledBack().");
+  record({
+    action: 'persistence.unit-rolled-back',
+    category: 'service',
+    outcome: 'error',
+    errorCode: info.code || 'STS-STORE-0201',
+    protocol: 'persistence',
+    channel: 'internal',
+    target: String(info.name || 'an operation'),
+    detail: 'The operation ' + String(info.name || '') + ' was rolled back ' +
+      'because ' + String(info.why || 'it failed') + '; ' +
+      (info.writes < 0 ? 'more writes than are counted'
+        : String(info.writes) + ' write(s)') + ' of it were undone, and ' +
+      'any row this log holds of its steps records an attempt that does ' +
+      'not stand. #1590.'
+  });
+  log.debug("Leaving auditRolledBack().");
+});
+
 function record(event) {
   log.debug("Entering record().");
   const row = writeScope.independent(function () {
