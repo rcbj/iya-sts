@@ -1897,6 +1897,7 @@ function applyLocally(store, realmId, key, value, remove) {
       if (typeof store.remove === 'function') {
         store.remove(realmId, key);
       }
+      endInImages(store, realmId, key);
       log.debug("Leaving applyLocally().");
       return true;
     }
@@ -1910,6 +1911,27 @@ function applyLocally(store, realmId, key, value, remove) {
   } finally {
     restoring = was;
   }
+}
+
+// WHAT ANOTHER PROCESS ENDED IS NOT PUT BACK BY A ROLLBACK (#1590). An
+// operation still open here when a sign-out arrived had taken its undo image
+// while the session was live, and undone, it put the session back: this
+// process honoured it again until its next save was refused
+// (STS-STORE-0054), which is milliseconds over a healthy database and as
+// long as saves are held up over a slow one. A key that leaves a tombstone
+// never comes back, so its image is absent from now on. A store that keeps
+// none is left as it was: its key may be written again.
+function endInImages(store, realmId, key) {
+  log.debug("Entering endInImages().");
+  if (store && store.tombstone === true) {
+    writeScope.rebase('m', demandId(store.handle, realmId, key),
+                      function (image) {
+      return image && image.present
+        ? Object.assign({}, image, { present: false, value: undefined })
+        : image;
+    });
+  }
+  log.debug("Leaving endInImages().");
 }
 
 // ---------------------------------------------------------------------------

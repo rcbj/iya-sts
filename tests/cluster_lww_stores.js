@@ -315,7 +315,8 @@ function fakeDatabase() {
       });
       return rows([]);
     }
-    if (/^SELECT body FROM sts_minted/.test(text)) {
+    if (/^SELECT ([a-z_]+, )*body\b.* FROM sts_minted WHERE handle = /
+        .test(text)) {
       const one = db.minted.get(eid(p[0], eid(p[1], p[2])));
       return rows(one ? [{ body: one.body }] : []);
     }
@@ -968,6 +969,80 @@ async function sectionE(t, db, dir) {
                                          nowMs: Date.now() });
   t.check(!rows.some(function (row) { return row.body === TOMBSTONE; }),
           'and no reader ever sees one: a restore skips it');
+
+  // ENDED AT NODE A WHILE AN OPERATION HERE IS OPEN, WHICH IS THEN ROLLED
+  // BACK (#1590). `arrives()` is the change-log page that says so.
+  const writeScope = require('../persistence/write_scope');
+  const endedAtA = function (handle, name) {
+    db.minted.get(at(handle, name)).body = TOMBSTONE;
+    return minted.applyChange({ realm: 'default', origin: 'node-a',
+      kind: 'minted', key: Buffer.from(handle).toString('base64url') + '.' +
+        Buffer.from(name).toString('base64url') });
+  };
+  const touched = function (name) {
+    const held = Object.assign({}, store.get(name));
+    held.lastSeenAt = Date.now();
+    store.set(name, held);
+  };
+  store.set('signed-out', Object.assign({}, signedIn, { id: 'signed-out' }));
+  codes.set('code-2', { client: 'app1' });
+  await minted.flush();
+  const failing = writeScope.begin('an operation that fails', null);
+  writeScope.run(failing, function () {
+    touched('signed-out');
+    codes.set('code-2', { client: 'app1', touched: true });
+  });
+  const held = store.has('signed-out') && codes.has('code-2');
+  await endedAtA('test.lww.sessions', 'signed-out');
+  await endedAtA('test.lww.codes', 'code-2');
+  t.equal(writeScope.end(failing, 'abort', 'the test').state, 'rolledBack',
+          'an operation another node ended its session during is rolled back');
+  t.check(held && !store.has('signed-out') && !codes.has('code-2'),
+          'A ROLLBACK DOES NOT BRING BACK A SESSION SIGNED OUT, OR A CODE ' +
+          'SPENT, AT ANOTHER NODE MEANWHILE — before any save of this node');
+  await minted.flush();
+  t.check(db.minted.get(at('test.lww.sessions', 'signed-out')).body ===
+            TOMBSTONE && !store.has('signed-out'), 'nor does its next save');
+
+  // CONCURRENCY: twenty such operations at once, every other session signed
+  // out at node A while they are open; a savepoint in each, and half of them
+  // commit.
+  const names = Array.from({ length: 20 }, function (_none, i) {
+    return 'at-once-' + i;
+  });
+  names.forEach(function (name) {
+    store.set(name, Object.assign({}, signedIn, { id: name,
+                                                  lastSeenAt: 1 }));
+  });
+  await minted.flush();
+  await Promise.all(names.map(async function (name, i) {
+    const unit = writeScope.begin(name, null);
+    await tick(i % 4);
+    writeScope.run(unit, function () {
+      touched(name);
+    });
+    const inner = writeScope.begin(name + ', a savepoint', unit);
+    writeScope.run(inner, function () {
+      touched(name);
+    });
+    if (i % 2) {
+      await endedAtA('test.lww.sessions', name);
+    }
+    await tick(i % 3);
+    writeScope.end(inner, 'commit');
+    writeScope.end(unit, i % 4 < 2 ? 'abort' : 'commit', 'the test');
+  }));
+  const wrong = function () {
+    return names.filter(function (name, i) {
+      const now = store.get(name);
+      return i % 2 ? !!now : !now || (now.lastSeenAt === 1) !== (i % 4 < 2);
+    });
+  };
+  const atOnce = wrong();
+  await minted.flush();
+  t.equal(JSON.stringify([atOnce, wrong()]), '[[],[]]',
+          'of twenty at once, the ten signed out stay so and the other ten ' +
+          'are kept, undone where their operation was');
   log.debug("Leaving sectionE().");
 }
 
