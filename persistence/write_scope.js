@@ -2153,6 +2153,39 @@ function independent(fn) {
 }
 
 /**
+ * Runs a write that only records that a row was USED — a session's
+ * `lastSeenAt`, a call counted — outside the caller's unit (#1590). Every
+ * request of one caller writes that row, so inside the unit each would wait
+ * for the others and be rolled back with one that failed. NOT when an open
+ * operation has written the row: it may be creating it or raising it, which
+ * this use rests on, and a write over it as no unit's would keep it through
+ * that operation's rollback. Then `fn` runs in the caller's unit, as any
+ * write does.
+ * @param kind - the kind of key
+ * @param id - the key's id
+ * @param fn - the write, run once, now
+ * @returns true when it ran outside the unit
+ */
+function touch(kind, id, fn) {
+  log.debug("Entering touch().");
+  let by = owners.get(kind + '\u0000' + id) || 0;
+  let held = live.get(by);
+  for (let hops = 0; by && !held && mergedInto.has(by) && hops < 64;
+       hops += 1) {
+    by = mergedInto.get(by);
+    held = live.get(by);
+  }
+  if (held && isOpen(held)) {
+    fn();
+    log.debug("Leaving touch(). An open operation wrote it.");
+    return false;
+  }
+  independent(fn);
+  log.debug("Leaving touch(). Apart.");
+  return true;
+}
+
+/**
  * What the units of this thread did, for a test and a later status.
  * @returns the counts and the number open now
  */
@@ -2281,6 +2314,7 @@ module.exports = {
   setOwed: setOwed,
   rebase: rebase,
   independent: independent,
+  touch: touch,
   compensate: compensate,
   onRolledBack: onRolledBack,
   heldBack: heldBack,

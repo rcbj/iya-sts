@@ -424,7 +424,12 @@ const ROLE_IDS = ROLES.map(function (one) { return one.role; });
 // unchanged and every one of them is now realm-correct. In the default realm,
 // and in a service with no realms defined, there is exactly one partition and
 // this behaves as the plain array it replaced. See common/realms.js.
-const acts = realms.arr({ persist: 'delegation.acts', merge: 'own' });
+// `independent` (#1590): the one ring every delegation of the realm is
+// recorded in, so inside the request's unit one that failed rolled back the
+// others. It records what was done, as the audit log does.
+const acts = realms.arr({ persist: 'delegation.acts', merge: 'own',
+                          independent: 'a delegation recorded was made, ' +
+                            'whatever became of the request' });
 
 let seq = 0;
 

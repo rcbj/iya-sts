@@ -1789,6 +1789,34 @@ have nothing to do with each other all write has to be.**
 `tests/unit_shared_counters.js` drives the whole stack and fails on a key
 two of one client's requests both write.
 
+**THE REST OF THE SHARED ROWS, THE SAME DAY**, found by recording which keys
+two units of one test both wrote, over every protocol family's tests:
+
+* **declared `independent`**: `admin_stats.nums`, `.accountCounts` and
+  `.artifacts`, `audit.nums`, `delegation.acts`, `passkey_report.changes`,
+  `federation.unmapped` and `vc_issuer.lastCredentialRequest`. Each is a
+  count, or a record of what was done whatever became of the request;
+* **the AuthZEN index of pending access requests** is written through
+  `writeScope.independent()`: a reader takes each id's task and skips one
+  that is not there, and the sweep rebuilds the list from the tasks;
+* **A ROW THAT IS ONLY USED IS TOUCHED** — `writeScope.touch(kind, id, fn)`.
+  A SCIM client's session, a GNAP client instance and an application's
+  sign-in counts on its directory entry (an `observation`, #878) are
+  written by every request that uses them, while creating or raising one
+  belongs to its operation. So the write runs outside the unit UNLESS an
+  open operation has written the row, when it goes into the caller's unit
+  and falls with that operation;
+* **a certificate issued or revoked on a realm's `pki:` row** is touched too
+  (`pki.recordOnRow()`): `undoPkiRow()` keeps both through a rollback, so
+  the unit held them for nothing, and one enrollment that failed after the
+  signature rolled back every other of the realm. An issuance under a
+  hierarchy an open operation is changing still depends on it.
+
+**What two requests may still share** is what one person, one session or one
+record owns: an authorization request's pages, one stream's queue, one
+person's consents. `tests/unit_shared_counters.js` holds ten families to it
+for two people at one application.
+
 **Independent BY CONSTRUCTION, and so not declared**: a claim
 (`cluster_claims.js`) and a counter (`cluster_counters.js`) — a TOTP step,
 an HOTP counter, a WebAuthn signature counter and challenge, a recovery
@@ -1998,6 +2026,15 @@ image, and nothing is put back. `noteRefreshRotated()` did, so a refresh
 that was rolled back left its token marked as redeemed, and the retry was a
 detected replay. Set a new object. The other stores that still edit in
 place are listed on #1590.
+
+**TWO LIMITS, STATED (the review of 2026-12-16).** An UNGUARDED write that
+replaced another node's change this node had not heard of, rolled back
+during its save or after it, ends at the value before both: the store kept
+ours over theirs, last writer wins, and nothing then says theirs had been
+there. A write that must not lose another node's is guarded. And a COMMIT
+whose reply is lost though the database kept it, with the unit rolled back
+in that window: the store can hold the rolled-back value while memory holds
+the old one, and the retry finds nothing to send.
 
 `tests/unit_held_directory.js` and `unit_held_rows.js` cover all of it, each
 part with a race.
