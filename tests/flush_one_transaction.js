@@ -20,8 +20,8 @@
 //      their own transaction, and every part commits
 //   E  the driver: `saveTogether()` without directory rows is one
 //      transaction of realms and settings; the cells driver does not offer
-//      it (it would put global rows in the cell); MariaDB's statements do
-//      not either
+//      it (it would put global rows in the cell). MariaDB's does, and
+//      `flush_one_transaction_mariadb.js` is this file on MariaDB
 //   G  `persistence.atomicUnits` off: the separate steps, as before
 //   F  CONCURRENCY: ten flushes asked at once while realms, settings and
 //      entries keep changing: every transaction that touched more than
@@ -268,11 +268,6 @@ async function childMain() {
       'persistence', 'persistence_tiered.js'), 'utf8');
     check(/delete driver\.saveTogether;/.test(tiered),
           'E. the cells driver does not offer it');
-    const pgSource = fs.readFileSync(path.join(__dirname, '..',
-      'persistence', 'persistence_postgres.js'), 'utf8');
-    check(/saveTogether: \(small \|\| directoryStore\) \? undefined/
-      .test(pgSource),
-          'E. nor do the portable (MariaDB) statements, until P4b');
 
     // F.
     mark = db.trace.length;
