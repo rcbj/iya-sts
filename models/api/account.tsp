@@ -7578,7 +7578,7 @@ model SelfServiceRedirect {
 
 model SelfServiceExport {
   `ok`: boolean;
-  `attributes`: Record<unknown>;
+  `attributes`: Record<string[]>;
   `status`: string;
   `provenance`: {
     `provisionedBy`: string;
@@ -7624,11 +7624,19 @@ model SelfServiceSessions {
     },
     `security`: #[#{`portal`: #["account:manage"]}],
     `x-access`: "person",
-    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null}}}
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`attributes`: #{`givenName`: "Ada"}}}}}
   })
 op `postSelfServiceProfile`(
   `requestBody/content/application~1json/schema`: {
-    `attributes`: Record<unknown>;
+    @js(#{
+      `additionalProperties`: #{
+        `anyOf`: #[
+          #{`type`: "string"},
+          #{`type`: "array", `items`: #{`type`: "string"}}
+        ]
+      }
+    })
+    `attributes`: {};
   },
   `responses/200/content/application~1json/schema`: SelfServiceMessage,
   `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -7687,7 +7695,7 @@ op `getSelfServiceMechanisms`(
     },
     `security`: #[#{`portal`: #["account:manage"]}],
     `x-access`: "person",
-    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null}}}
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`kind`: "password"}}}}
   })
 op `postSelfServiceMechanismsRemove`(
   `requestBody/content/application~1json/schema`: {
@@ -7726,7 +7734,7 @@ op `postSelfServiceMechanismsRemove`(
     },
     `security`: #[#{`portal`: #["account:manage"]}],
     `x-access`: "person",
-    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null}}}
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`relationship`: "no-such"}}}}
   })
 op `postSelfServiceLinksUnlink`(
   `requestBody/content/application~1json/schema`: {
@@ -7764,7 +7772,7 @@ op `postSelfServiceLinksUnlink`(
     },
     `security`: #[#{`portal`: #["account:manage"]}],
     `x-access`: "person",
-    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null}}}
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`relationship`: "no-such"}}}}
   })
 op `postSelfServiceLinksStart`(
   `requestBody/content/application~1json/schema`: {
@@ -7802,7 +7810,7 @@ op `postSelfServiceLinksStart`(
     },
     `security`: #[#{`portal`: #["account:manage"]}],
     `x-access`: "person",
-    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null}}}
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`confirm`: true}}}}
   })
 op `postSelfServiceDeletion`(
   `requestBody/content/application~1json/schema`: {
@@ -7839,7 +7847,7 @@ op `postSelfServiceDeletion`(
     },
     `security`: #[#{`portal`: #["account:manage"]}],
     `x-access`: "person",
-    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null}}}
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`version`: "2026-01"}}}}
   })
 op `postSelfServiceMarketingWithdraw`(
   `requestBody/content/application~1json/schema`: {
@@ -7925,7 +7933,7 @@ op `getSelfServiceSessions`(
     },
     `security`: #[#{`portal`: #["account:manage"]}],
     `x-access`: "person",
-    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null}}}
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`id`: "no-such-session"}}}}
   })
 op `postSelfServiceSessionsEnd`(
   `requestBody/content/application~1json/schema`: {

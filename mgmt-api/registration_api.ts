@@ -30,6 +30,7 @@ import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import HttpStatus = require('../common/http_status');
+import DomainMap = require('../common/domain_map');
 
 type Json = any;
 
@@ -150,9 +151,8 @@ class RegistrationApi {
   static classify(entry: Json): string {
     helpers.log.debug("Entering RegistrationApi.classify().");
     const attrs = (entry && entry.attributes) || {};
-    const raw = attrs.stsprovisionedby;
-    const stamp = String(Array.isArray(raw) ? (raw[0] || '') :
-      (raw || ''));
+    const stamp = String(DomainMap.fieldOf('PersonRecord',
+      'provisionedBy', attrs) || '');
     let kind = 'other';
     if (stamp.indexOf('self-registration') === 0) {
       kind = 'self-registration';
@@ -168,22 +168,6 @@ class RegistrationApi {
     }
     helpers.log.debug("Leaving RegistrationApi.classify().");
     return kind;
-  }
-
-  /**
-   * The first stored value of an attribute, or ''.
-   *
-   * @param attrs - the entry's attributes
-   * @param name - the lower-case name
-   * @returns the first value
-   */
-  static first(attrs: Json, name: string): string {
-    helpers.log.debug("Entering RegistrationApi.first().");
-    const raw = attrs && attrs[name];
-    const value = Array.isArray(raw) ? String(raw[0] || '') :
-      (raw == null ? '' : String(raw));
-    helpers.log.debug("Leaving RegistrationApi.first().");
-    return value;
   }
 
   /**
@@ -239,6 +223,35 @@ class RegistrationApi {
         ((e && e.message) || e));
     }
     log.debug("Leaving RegistrationApi.note().");
+  }
+
+  /**
+   * Whether this caller may read. No caller is development, and is
+   * allowed. A caller without admin:read is refused.
+   *
+   * @param res - the response
+   * @returns whether the handler may continue
+   */
+  private reader(res: Json): boolean {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering RegistrationApi.reader().");
+    const caller = res.locals && res.locals.apiCaller;
+    if (!caller) {
+      log.debug("Leaving RegistrationApi.reader(). Development.");
+      return true;
+    }
+    const scopes = caller.scopes || [];
+    if (scopes.indexOf('admin:read') >= 0) {
+      log.debug("Leaving RegistrationApi.reader(). Allowed.");
+      return true;
+    }
+    codes.mark(res, 'STS-API-0005');
+    this.sendJson(res, HttpStatus.FORBIDDEN, {
+      ok: false, error: 'forbidden',
+      errors: ['This operation needs admin:read.']
+    });
+    log.debug("Leaving RegistrationApi.reader(). Refused.");
+    return false;
   }
 
   /**
@@ -369,7 +382,8 @@ class RegistrationApi {
         const id = String(row.id || '');
         const entry = this.personOf(id);
         const attrs = (entry && entry.attributes) || {};
-        let mail = RegistrationApi.first(attrs, 'mail');
+        let mail = String(DomainMap.fieldOf('User', 'email', attrs) ||
+          '');
         if (!mail) {
           mail = String(row.mail || '');
         }
@@ -426,7 +440,8 @@ class RegistrationApi {
           const attrs = (stored && stored.attributes) || {};
           return {
             id: String(ldap.usernameOfEntry(stored) || ''),
-            values: (attrs.federationlink || []).slice()
+            values: (DomainMap.fieldOf('PersonRecord', 'federationLink',
+              attrs) || []).slice()
           };
         },
         accept: function (one: Json): boolean {
@@ -488,8 +503,10 @@ class RegistrationApi {
       return;
     }
     const attrs = entry.attributes || {};
-    const status = RegistrationApi.first(attrs, 'stsregistrationstatus');
-    const mail = RegistrationApi.first(attrs, 'stsmailverified').trim();
+    const status = String(DomainMap.fieldOf('PersonRecord',
+      'registrationStatus', attrs) || '');
+    const mail = String(DomainMap.fieldOf('PersonRecord', 'mailVerified',
+      attrs) || '').trim();
     let next = '';
     if (status === 'pending') {
       next = mail ? 'active' : 'pending-verification';
@@ -541,8 +558,8 @@ class RegistrationApi {
       log.debug("Leaving RegistrationApi.reject(). Missing.");
       return;
     }
-    const status = RegistrationApi.first(entry.attributes || {},
-      'stsregistrationstatus');
+    const status = String(DomainMap.fieldOf('PersonRecord',
+      'registrationStatus', entry.attributes || {}) || '');
     if (LISTED[status] !== true) {
       this.refused(res, HttpStatus.CONFLICT, 'STS-SREG-0028',
         NOT_WAITING, 'registration.reject', username,
@@ -669,13 +686,13 @@ class RegistrationApi {
       });
       log.debug("Leaving failed().");
     };
-    const rows: Json[] = [
+    const ROUTES: IyaApi.AdminRow[] = [
       { method: 'GET', path: BASE + '/pending',
         tag: 'Directory', operationId: 'getRegistrationPending',
         mirrors: 'GET /admin/registration',
-        handler: function (req: Json, res: Json): void {
+        handler: function (req, res): void {
           void req;
-          if (!self.writer(res)) {
+          if (!self.reader(res)) {
             return;
           }
           self.pending().then(function (view: Json): void {
@@ -687,7 +704,7 @@ class RegistrationApi {
       { method: 'POST', path: BASE + '/approve',
         tag: 'Directory', operationId: 'postRegistrationApprove',
         mirrors: 'POST /admin/registration',
-        handler: function (req: Json, res: Json): void {
+        handler: function (req, res): void {
           if (!self.writer(res)) {
             return;
           }
@@ -696,7 +713,7 @@ class RegistrationApi {
       { method: 'POST', path: BASE + '/reject',
         tag: 'Directory', operationId: 'postRegistrationReject',
         mirrors: 'POST /admin/registration',
-        handler: function (req: Json, res: Json): void {
+        handler: function (req, res): void {
           if (!self.writer(res)) {
             return;
           }
@@ -705,9 +722,9 @@ class RegistrationApi {
       { method: 'GET', path: BASE + '/links',
         tag: 'Directory', operationId: 'getRegistrationLinks',
         mirrors: 'GET /admin/registration',
-        handler: function (req: Json, res: Json): void {
+        handler: function (req, res): void {
           void req;
-          if (!self.writer(res)) {
+          if (!self.reader(res)) {
             return;
           }
           self.links().then(function (view: Json): void {
@@ -719,7 +736,7 @@ class RegistrationApi {
       { method: 'POST', path: BASE + '/links/revoke',
         tag: 'Directory', operationId: 'postRegistrationLinksRevoke',
         mirrors: 'POST /admin/registration',
-        handler: function (req: Json, res: Json): void {
+        handler: function (req, res): void {
           if (!self.writer(res)) {
             return;
           }
@@ -727,7 +744,7 @@ class RegistrationApi {
         } }
     ];
     log.debug("Leaving RegistrationApi.buildRoutes().");
-    return rows;
+    return ROUTES;
   }
 }
 

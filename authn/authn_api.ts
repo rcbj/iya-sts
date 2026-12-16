@@ -829,23 +829,42 @@ class AuthnApi {
     } catch (e) {
       log.debug("Caught in AuthnApi.index(): " + ((e && e.message) || e));
     }
+    // The four register POSTs live on Registration, which registers after
+    // this module. Listing them here does not register a second route.
+    const registered = [
+      { method: 'POST', path: '/authn-api/register/native',
+        operationId: 'postAuthnRegisterNative', access: 'public' },
+      { method: 'POST', path: '/authn-api/register/social/start',
+        operationId: 'postAuthnRegisterSocialStart', access: 'public' },
+      { method: 'POST', path: '/authn-api/register/social/finish',
+        operationId: 'postAuthnRegisterSocialFinish', access: 'public' },
+      { method: 'POST', path: '/authn/register/verify',
+        operationId: 'postAuthnRegisterVerify', access: 'public' }
+    ];
+    const listed = function (op: {
+      method: string; path: string; operationId: string; access: string;
+      mirrors?: string | null; action?: string | null;
+      summary?: string | null;
+    }): Json {
+      let transaction: Json = null;
+      if (tx) {
+        const decl = tx.declaration('authn', String(op.operationId));
+        const kind = decl && decl.type;
+        if (kind === 'api' || kind === 'navigation') {
+          transaction = { type: kind };
+        }
+      }
+      return { method: op.method,
+               path: String(op.path).replace(/:([A-Za-z]+)/g, '{$1}'),
+               operationId: op.operationId, access: op.access,
+               // Absent optionals stay absent. `null` fails the index
+               // model where the schema's type is string and not null.
+               mirrors: op.mirrors, action: op.action || null,
+               summary: op.summary, transaction: transaction };
+    };
     authn.answerJson(res, 200, { api: 'IYA STS sign-in',
       openapi: API + '/openapi.json',
-      operations: OPERATIONS.map(function (op) {
-        let transaction: Json = null;
-        if (tx) {
-          const decl = tx.declaration('authn', String(op.operationId));
-          const kind = decl && decl.type;
-          if (kind === 'api' || kind === 'navigation') {
-            transaction = { type: kind };
-          }
-        }
-        return { method: op.method,
-                 path: op.path.replace(/:([A-Za-z]+)/g, '{$1}'),
-                 operationId: op.operationId, access: op.access,
-                 mirrors: op.mirrors, action: op.action || null,
-                 summary: op.summary, transaction: transaction };
-      }) });
+      operations: OPERATIONS.map(listed).concat(registered.map(listed)) });
     log.debug("Leaving AuthnApi.index().");
   }
 

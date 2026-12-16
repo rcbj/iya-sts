@@ -38,6 +38,7 @@ import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import ModelZod = require('../common/model_zod');
 import RegistrationPolicy = require('../common/registration_policy');
+import DomainMap = require('../common/domain_map');
 import RedirectNotice = require('../common/redirect_notice');
 import HttpStatus = require('../common/http_status');
 
@@ -909,8 +910,8 @@ class PortalRegistration {
         [String(values)];
     });
     const parser = this.deps.links();
-    const raw = attrs.federationlink || attrs.federationLink || [];
-    const list = Array.isArray(raw) ? raw : [raw];
+    const list = DomainMap.fieldOf('PersonRecord', 'federationLink',
+      attrs) || [];
     const links = list.map(function (value: Json): Json {
       return parser.parse(value);
     }).filter(function (one: Json): boolean {
@@ -919,9 +920,12 @@ class PortalRegistration {
       return { relationship: String(one.relationship || ''),
                subject: String(one.subject || '') };
     });
-    const status = (attrs.stsregistrationstatus || [])[0] || '';
-    const stamp = (attrs.stsprovisionedby || [])[0] || '';
-    const consent = (attrs.stsregistrationconsent || []).map(String);
+    const status = DomainMap.fieldOf('PersonRecord', 'registrationStatus',
+      attrs) || '';
+    const stamp = DomainMap.fieldOf('PersonRecord', 'provisionedBy',
+      attrs) || '';
+    const consent = DomainMap.fieldOf('PersonRecord', 'registrationConsent',
+      attrs) || [];
     this.note('registration.export', '', 'success', who,
       'The account was exported.', {});
     ctx.json(res, HttpStatus.OK, { ok: true, attributes: attributes,

@@ -208,6 +208,9 @@ import clusterClaims = require('./../cluster/cluster_claims');
 // told one algorithm. See saml/document_settings.ts.
 import documentSettings = require('./../saml/document_settings');
 import helpers = require('./../common/helpers');
+// One federation-link read, by the domain field, so the stored spelling
+// is not a second reader (#1395).
+import DomainMap = require('./../common/domain_map');
 import InstanceSlot = require('./../common/instance_slot');
 // THE LANGUAGE A PAGE IS DRAWN IN (#539): a library and a leaf, so it moves
 // no route and closes no cycle. Only the pages a PERSON passes through use it
@@ -3610,8 +3613,8 @@ class FederationSp {
       log.debug("Leaving FederationSp.providerLinkLimit(). No entry.");
       return { blocked: false, limit: limit };
     }
-    const values = (entry.attributes &&
-      entry.attributes.federationlink) || [];
+    const values = DomainMap.fieldOf('PersonRecord', 'federationLink',
+      (entry.attributes || {})) || [];
     const wanted = String(subject || '');
     const others: { [key: string]: boolean } = {};
     let same = false;

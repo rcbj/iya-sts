@@ -58,6 +58,7 @@ import audit = require('../common/audit');
 import HttpStatus = require('../common/http_status');
 import Sentence = require('../common/sentence');
 import RegistrationPolicy = require('../common/registration_policy');
+import DomainMap = require('../common/domain_map');
 import authn = require('./authn');
 import authnApi = require('./authn_api');
 import authnTransactions = require('./authn_transactions');
@@ -288,6 +289,7 @@ class Registration {
     }
     const shaped = this.shapeNative(ready);
     if (!shaped.ok) {
+      // error-code: none — refuse() marks the code it is handed
       this.refuse(res, shaped.status, shaped.code, shaped.error,
         shaped.errors, 'registerNative');
       log.debug("Leaving Registration.postNative(). Shape.");
@@ -352,6 +354,7 @@ class Registration {
     }
     const shaped = this.shapeNative(ready, true);
     if (!shaped.ok) {
+      // error-code: none — refuse() marks the code it is handed
       this.refuse(res, shaped.status, shaped.code, shaped.error,
         shaped.errors, 'registerSocialStart');
       log.debug("Leaving Registration.postSocialStart(). Shape.");
@@ -426,6 +429,7 @@ class Registration {
     }
     const shaped = this.shapeNative(ready, true);
     if (!shaped.ok) {
+      // error-code: none — refuse() marks the code it is handed
       this.refuse(res, shaped.status, shaped.code, shaped.error,
         shaped.errors, 'registerSocialFinish');
       log.debug("Leaving Registration.postSocialFinish(). Shape.");
@@ -433,6 +437,7 @@ class Registration {
     }
     const mailOk = this.mailShape(shaped.mail);
     if (!mailOk.ok) {
+      // error-code: none — refuse() marks the code it is handed
       this.refuse(res, mailOk.status, mailOk.code, mailOk.error,
         mailOk.errors, 'registerSocialFinish');
       log.debug("Leaving Registration.postSocialFinish(). Mail.");
@@ -634,6 +639,7 @@ class Registration {
     }
     const profile = this.profileShape(attributes);
     if (!profile.ok) {
+      // error-code: none — refuse() marks the code it is handed
       this.refuse(res, profile.status, profile.code, FAILED,
         profile.errors, 'registerSocialFinish', 'redirect');
       log.debug("Leaving Registration.finishFromProvider(). Shape.");
@@ -641,6 +647,7 @@ class Registration {
     }
     const mailOk = this.mailShape(mail);
     if (!mailOk.ok) {
+      // error-code: none — refuse() marks the code it is handed
       this.refuse(res, mailOk.status, mailOk.code, FAILED,
         mailOk.errors, 'registerSocialFinish', 'redirect');
       log.debug("Leaving Registration.finishFromProvider(). Mail.");
@@ -925,9 +932,12 @@ class Registration {
         'The field "' + unknown + '" is not accepted.');
     }
     const attributes = this.attributeBag(body, names);
-    const sn = this.one(attributes, 'sn');
-    const cn = this.one(attributes, 'cn');
-    const given = this.one(attributes, 'givenName');
+    const sn = String(DomainMap.fieldOf('User', 'familyName',
+      attributes) || '').trim();
+    const cnValues = DomainMap.fieldOf('User', 'cn', attributes);
+    const cn = cnValues ? String(cnValues[0] || '').trim() : '';
+    const given = String(DomainMap.fieldOf('User', 'givenName',
+      attributes) || '').trim();
     if (!sn) {
       log.debug("Leaving Registration.shapeNative(). No sn.");
       return this.shapeRefusal('STS-SREG-0005', HttpStatus.BAD_REQUEST,
@@ -1340,6 +1350,7 @@ class Registration {
     }
     const profile = this.profileShape(attributes);
     if (!profile.ok) {
+      // error-code: none — refuse() marks the code it is handed
       this.refuse(res, profile.status, profile.code, FAILED,
         profile.errors, op, how);
       log.debug("Leaving Registration.createSocial(). Shape.");
@@ -1347,6 +1358,7 @@ class Registration {
     }
     const mailOk = this.mailShape(mail);
     if (!mailOk.ok) {
+      // error-code: none — refuse() marks the code it is handed
       this.refuse(res, mailOk.status, mailOk.code, FAILED,
         mailOk.errors, op, how);
       log.debug("Leaving Registration.createSocial(). Mail.");
@@ -2101,9 +2113,12 @@ class Registration {
    */
   private profileShape(attributes: Json): Json {
     log.debug("Entering Registration.profileShape().");
-    const sn = this.one(attributes, 'sn');
-    const cn = this.one(attributes, 'cn');
-    const given = this.one(attributes, 'givenName');
+    const sn = String(DomainMap.fieldOf('User', 'familyName',
+      attributes) || '').trim();
+    const cnValues = DomainMap.fieldOf('User', 'cn', attributes);
+    const cn = cnValues ? String(cnValues[0] || '').trim() : '';
+    const given = String(DomainMap.fieldOf('User', 'givenName',
+      attributes) || '').trim();
     if (!sn) {
       log.debug("Leaving Registration.profileShape(). No sn.");
       return this.shapeRefusal('STS-SREG-0005', HttpStatus.BAD_REQUEST,
@@ -2377,6 +2392,7 @@ class Registration {
    * @param operation - the policy operation, for the audit
    * @returns nothing
    */
+  // error-code: none — this marks the code argument before writing
   private refuse(res: Json, status: number, code: string, error: string,
                  errors: string[], operation: string, how?: string): void {
     log.debug("Entering Registration.refuse().");

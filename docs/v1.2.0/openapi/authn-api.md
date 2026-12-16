@@ -10150,7 +10150,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
-| `X-CSRF-Token` | header |  |  | The csrf bound to the browser's sts_session cookie. |
+| `X-CSRF-Token` | header | string |  | The csrf bound to the browser's sts_session cookie. |
 | `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required when transactions.enforce is on, the default in product. Development defaults to warn, and a store upgraded from 1.1.x stays at warn until an administrator changes it: under warn a call without it runs and the audit log records transaction.missing. Under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 | `X-Step-Id` | header | string |  | A sign-in step's id (#1454), kept out of every address: a page sends `-` in place of the id in a `/mfa/`, `/pending/`, `/password-change/` or `/consent/` path and the id here. Read only on those paths. |
@@ -10346,7 +10346,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
-| `X-CSRF-Token` | header |  |  | The csrf bound to the browser's sts_session cookie. |
+| `X-CSRF-Token` | header | string |  | The csrf bound to the browser's sts_session cookie. |
 | `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required when transactions.enforce is on, the default in product. Development defaults to warn, and a store upgraded from 1.1.x stays at warn until an administrator changes it: under warn a call without it runs and the audit log records transaction.missing. Under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 | `X-Step-Id` | header | string |  | A sign-in step's id (#1454), kept out of every address: a page sends `-` in place of the id in a `/mfa/`, `/pending/`, `/password-change/` or `/consent/` path and the id here. Read only on those paths. |
@@ -10542,7 +10542,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
-| `X-CSRF-Token` | header |  |  | The csrf bound to the browser's sts_session cookie. |
+| `X-CSRF-Token` | header | string |  | The csrf bound to the browser's sts_session cookie. |
 | `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required when transactions.enforce is on, the default in product. Development defaults to warn, and a store upgraded from 1.1.x stays at warn until an administrator changes it: under warn a call without it runs and the audit log records transaction.missing. Under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 | `X-Step-Id` | header | string |  | A sign-in step's id (#1454), kept out of every address: a page sends `-` in place of the id in a `/mfa/`, `/pending/`, `/password-change/` or `/consent/` path and the id here. Read only on those paths. |
@@ -14771,7 +14771,7 @@ Sent with `Content-Type: application/json`, an `Origin` of this service and `X-C
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
-| `X-CSRF-Token` | header |  |  | The csrf bound to the browser's sts_session cookie. |
+| `X-CSRF-Token` | header | string |  | The csrf bound to the browser's sts_session cookie. |
 | `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required when transactions.enforce is on, the default in product. Development defaults to warn, and a store upgraded from 1.1.x stays at warn until an administrator changes it: under warn a call without it runs and the audit log records transaction.missing. Under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 | `X-Step-Id` | header | string |  | A sign-in step's id (#1454), kept out of every address: a page sends `-` in place of the id in a `/mfa/`, `/pending/`, `/password-change/` or `/consent/` path and the id here. Read only on those paths. |

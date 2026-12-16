@@ -573,7 +573,7 @@ const SUBSYSTEMS = [
     where: 'common/registration_policy.ts, common/registration_gate.ts, ' +
            'common/registration_jobs.ts, authn/registration.ts, ' +
            'portal/portal_registration.ts, ' +
-           'admin-ui/registration_admin.ts, mgmt-api/registration_api.ts',
+           'admin-ui/web_registration.ts, mgmt-api/registration_api.ts',
     what: 'A realm\'s self-registration, social registration, linking, ' +
           'consent, deletion and the approval of a pending person (#1395).' }
 ];

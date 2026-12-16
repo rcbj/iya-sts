@@ -4001,7 +4001,7 @@ Up to 200 federation links recorded on people, each as the relationship, the sub
 
 **Mirrors** `GET /admin/registration` on the admin console.
 
-Scope: `admin:write`.
+Scope: `admin:read`.
 
 **Parameters**
 
@@ -4021,7 +4021,7 @@ Scope: `admin:write`.
 | `rows[].username` | string | yes |  |
 | `rows[].value` | string | yes |  |
 
-**403**: The caller does not hold admin:write.
+**403**: The caller does not hold admin:read.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -4129,7 +4129,7 @@ People whose registration status is pending, pending-verification, pending-appro
 
 **Mirrors** `GET /admin/registration` on the admin console.
 
-Scope: `admin:write`.
+Scope: `admin:read`.
 
 **Parameters**
 
@@ -4153,10 +4153,9 @@ Scope: `admin:write`.
 | `people[].origin` | string | yes |  |
 | `people[].status` | string | yes |  |
 | `people[].username` | string | yes |  |
-| `settings` | map |  |  |
-| `settings.{key}` | any JSON |  |  |
+| `settings` | any JSON |  | The console settings block for this page, as configSettingsJson draws it: groups and counts the page edits, not a second copy of the settings model. |
 
-**403**: The caller does not hold admin:write.
+**403**: The caller does not hold admin:read.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|

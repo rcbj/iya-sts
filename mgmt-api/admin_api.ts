@@ -13854,6 +13854,7 @@ class AdminApi {
           }
           res.set('WWW-Authenticate',
                   'Bearer error="invalid_token", scope="' + scopesWanted + '"');
+          // STS-SREG-0014 or STS-API-0122, marked above.
           return self.sendJson(res, 401, { error: 'invalid_token', errors: [
             'That access token has been revoked, or the account it was ' +
             'issued to is disabled.'] });

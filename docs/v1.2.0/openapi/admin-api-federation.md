@@ -247,6 +247,7 @@ Scope: `admin:read`.
 | `fields.fedResponseType` | string |  |  |
 | `fields.fedRole` | string |  |  |
 | `fields.fedScope` | string |  |  |
+| `fields.fedSelfRegistration` | string |  |  |
 | `fields.fedSignRequest` | string |  |  |
 | `fields.fedSignalEmailMatch` | string |  |  |
 | `fields.fedSignalsBearer` | string |  |  |

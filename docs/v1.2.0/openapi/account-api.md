@@ -11804,7 +11804,8 @@ Scope: `account:manage`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `attributes` | map | yes |  |
-| `attributes.{key}` | any JSON |  |  |
+| `attributes.{key}` | list |  |  |
+| `attributes.{key}[]` | string |  |  |
 | `consent` | list | yes |  |
 | `consent[]` | string |  |  |
 | `links` | list | yes |  |
@@ -12465,8 +12466,7 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `attributes` | map | yes |  |
-| `attributes.{key}` | any JSON |  |  |
+| `attributes` | object | yes |  |
 
 **200**: The profile was updated.
 

@@ -4770,10 +4770,19 @@ op getAuthnRegisterStatus(
     `security`: #[],
     `requestBody`: #{
       `required`: true,
-      `content`: #{`application/json`: #{`schema`: null}}
+      `content`: #{`application/json`: #{
+        `schema`: null,
+        `example`: #{
+          `username`: "ada",
+          `password`: "not-a-password",
+          `sn`: "Lovelace",
+          `cn`: "Ada Lovelace"
+        }
+      }}
     }
   })
 op postAuthnRegisterNative(
+  `parameters/0/schema`: string,
   `requestBody/content/application~1json/schema`: RegistrationBody,
   `responses/201/content/application~1json/schema`: RegistrationCreated,
   `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -4850,10 +4859,14 @@ op postAuthnRegisterNative(
     `security`: #[],
     `requestBody`: #{
       `required`: true,
-      `content`: #{`application/json`: #{`schema`: null}}
+      `content`: #{`application/json`: #{
+        `schema`: null,
+        `example`: #{`provider`: "no-such-provider"}
+      }}
     }
   })
 op postAuthnRegisterSocialStart(
+  `parameters/0/schema`: string,
   `requestBody/content/application~1json/schema`: RegistrationBody,
   `responses/200/content/application~1json/schema`: RegistrationRedirect,
   `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -4930,10 +4943,14 @@ op postAuthnRegisterSocialStart(
     `security`: #[],
     `requestBody`: #{
       `required`: true,
-      `content`: #{`application/json`: #{`schema`: null}}
+      `content`: #{`application/json`: #{
+        `schema`: null,
+        `example`: #{`id`: "no-such-id", `binding`: "no-such-binding"}
+      }}
     }
   })
 op postAuthnRegisterSocialFinish(
+  `parameters/0/schema`: string,
   `requestBody/content/application~1json/schema`: RegistrationBody,
   `responses/201/content/application~1json/schema`: RegistrationCreated,
   `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -5010,10 +5027,14 @@ op postAuthnRegisterSocialFinish(
     `security`: #[],
     `requestBody`: #{
       `required`: true,
-      `content`: #{`application/json`: #{`schema`: null}}
+      `content`: #{`application/json`: #{
+        `schema`: null,
+        `example`: #{`token`: "no-such-token"}
+      }}
     }
   })
 op postAuthnRegisterVerify(
+  `parameters/0/schema`: string,
   `requestBody/content/application~1json/schema`: RegistrationBody,
   `responses/200/content/application~1json/schema`: RegistrationStatusBody,
   `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,

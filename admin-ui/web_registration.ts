@@ -3,7 +3,7 @@
 
 'use strict';
 //
-// File: registration_admin.ts
+// File: web_registration.ts
 //
 // ---------------------------------------------------------------------------
 // DIRECTORY → REGISTRATION (#1395), DRAWN FROM ITS VIEW ALONE.

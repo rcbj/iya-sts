@@ -556,6 +556,11 @@ function checkNothingRequiresItEarly(t) {
                    // scheduler job's run, long after 18 and 19, so the
                    // require is a cache hit and moves no route.
                    'common/account_review.ts',
+                   // The registration expiry and retention deletes (#1395),
+                   // which delete through the same `usersAction()`:
+                   // required LAZILY inside the job, after the console, so
+                   // the require is a cache hit and moves no route.
+                   'common/registration_jobs.ts',
                    // The composition root (#50, R2), which builds every
                    // converted module's instance — these two layers
                    // included — after the require step that loaded them,
