@@ -1242,6 +1242,14 @@ class Consent {
     const list = (Array.isArray(scopes) ? scopes : self.scopesOf(scopes))
       .filter(Boolean);
     if (!key || !who || !list.length) {
+      // AN ANSWER WITH NO SCOPE IN IT IS STILL AN ANSWER (#2767): Allow on
+      // an RFC 9396 request whose scopes were agreed to before names only
+      // its details, which are never written on the entry. The screen wrote
+      // its row whatever was stored until #2744 moved the row here, behind
+      // this return, and such an Allow left none.
+      if (key && who && via && via.names && via.names.length) {
+        self.auditGrant(key, who, list, { ok: true }, actor, via);
+      }
       log.debug("Leaving Consent.record(). Nothing to record.");
       return { ok: true, stored: false, scopes: [] };
     }

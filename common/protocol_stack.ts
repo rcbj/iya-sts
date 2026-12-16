@@ -31,7 +31,8 @@
 // middleware in one and after it in the other.
 //
 // So there is one copy, and it is this. Every constraint on the order is
-// argued where the module lives; the table in the root CLAUDE.md is the index.
+// argued where the module lives; the table in common/CLAUDE.md (*The require
+// order, row by row*) is the index.
 //
 // ---------------------------------------------------------------------------
 // WHAT THIS FILE DOES NOT DO IS BIND ANYTHING.

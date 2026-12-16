@@ -29,7 +29,7 @@
 //     have been. Code handed to `driver.executeScript` is still exempt.
 //   * **It is served under a RELAXED Content-Security-Policy** — `script-src
 //     'self'` on this page, where the service default is `script-src 'none'`
-//     and only the root CLAUDE.md's scripted pages relax it, each naming one
+//     and only common/CLAUDE.md 3cl's scripted pages relax it, each naming one
 //     resource. That is why this is a separate resource and not an
 //     inline block: `'self'` is enough for a file and `'unsafe-inline'` would
 //     have been required for a block, and `'unsafe-inline'` is the clause that

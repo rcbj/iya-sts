@@ -24,7 +24,7 @@
 //
 // THE ONE THING THIS PAGE COSTS. app.js sets `script-src 'none'` for the whole
 // service, and this page has a script — so it relaxes that header, as each of
-// the root CLAUDE.md's seven scripted pages does, on exactly two routes (the
+// common/CLAUDE.md 3cl's scripted pages does, on exactly two routes (the
 // page and its script). The script is a SEPARATE RESOURCE rather than an
 // inline block precisely so that `'self'` suffices: `'unsafe-inline'` would be
 // the clause that mattered, and this page never needs it. Everything else in
