@@ -166,7 +166,6 @@ const SCHEMA_PATH = REQUESTS_PATH + '/schema';
 const FORM_PATH = '/portal/access-request';
 // The most of a person's own requests the page lists.
 import AuthzenProperties = require('./properties');
-import writeScope = require('../persistence/write_scope');
 const MAX_MINE = AuthzenProperties.MAX_MINE;
 // THE CATALOG COMPANION (#1204): a denial's Catalogs Document, and the one
 // catalog under it, the entitlements the policy's advice lists.

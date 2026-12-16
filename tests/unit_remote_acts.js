@@ -424,6 +424,23 @@ async function signalStreams(t) {
   await act('signals-create-stream', 'rs-one');
   const status = tx.status = 'enabled';
   await act('signals-set-status', 'rs-one', { status: 'enabled' });
+  // The intent of that creation, found again after the pause replaced
+  // `lastChange`: a process stopped before the row's removal was stored.
+  const inUse = held('rs-one');
+  const ref = (/\(([^()]+)\)$/.exec(String((tx.streams.get(inUse) || {})
+    .description)) || [])[1];
+  const late = [];
+  for (const data of [{ streamId: inUse }, {}]) {
+    late.push(await transmitters.recoverStream({ id: ref, target: 'rs-one',
+      kind: 'ssf.create-stream',
+      data: Object.assign({ endpoint: TX + '/stream' }, data) }, ''));
+  }
+  t.check(ref && late.every(function (one) {
+    return !!one.done;
+  }) && tx.streams.has(inUse) && held('rs-one') === inUse,
+          'B. a late recovery of a recorded creation leaves the stream in ' +
+          'use alone', JSON.stringify([ref, late,
+                                       Array.from(tx.streams.keys())]));
   tx.breaks = true;
   const unpaused = await act('signals-set-status', 'rs-one',
                              { status: 'paused' });

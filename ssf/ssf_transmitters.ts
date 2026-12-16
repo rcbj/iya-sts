@@ -862,7 +862,7 @@ class SsfTransmitters {
                         'and with it the credential to ask the partner with' };
     }
     const out = row.kind === CREATE_INTENT
-      ? await this.undoCreate(record, row.id, data)
+      ? await this.undoCreate(record, row.id, data, String(state.streamId || ''))
       : state.streamId !== data.streamId
         ? { done: 'stream ' + data.streamId + ' is no longer held here' }
         : row.kind === DELETE_INTENT
@@ -875,11 +875,17 @@ class SsfTransmitters {
   // A stream made and never recorded: deleted, found by its reference when
   // the partner's answer never arrived (section 8.1.1.2, a read with no
   // stream_id lists the receiver's streams).
-  private async undoCreate(record: Json, ref: string,
-                           data: Json): Promise<Json> {
+  // Never the stream this realm holds: a later change replaces `lastChange`,
+  // so a creation that was recorded is known by its stream then.
+  private async undoCreate(record: Json, ref: string, data: Json,
+                           held: string): Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering SsfTransmitters.undoCreate().");
     let ids = data.streamId ? [String(data.streamId)] : [];
+    if (held && ids[0] === held) {
+      log.debug("Leaving SsfTransmitters.undoCreate(). It is in use.");
+      return { done: 'stream ' + held + ' is in use here' };
+    }
     if (!ids.length) {
       const listed = await this.call(record, 'GET', data.endpoint);
       if (!listed.ok) {
@@ -892,6 +898,8 @@ class SsfTransmitters {
           .indexOf('(' + ref + ')') >= 0;
       }).map(function (one: Json) {
         return String(one.stream_id);
+      }).filter(function (id: string) {
+        return id !== held;
       });
     }
     for (const id of ids) {
