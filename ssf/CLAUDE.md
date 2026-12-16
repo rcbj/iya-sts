@@ -3308,10 +3308,23 @@ the log, how its pushes fare). The two are written by different people, so:
   that operation's pause into the store, and in the caller's unit it would
   make a sign-in wait for an operator. The operation's own write carries it.
 * **Two nodes' copies merge** (`ssf_stream_rows.ts`, the store's `mergeRow`).
-  The configuration is taken whole from the later `rev`, **so every change
-  of it goes through `revised()`**; counts, the log and push health merge by
-  member. A push recorded on a node behind a pause wrote the stream back as
-  enabled.
+  **Every change of the configuration MARKS what it changed** (`revised()`):
+  the status, the delivery, the event types, the format, the description, and
+  each subject by itself. Each is taken from the copy with the later mark;
+  counts, the log and push health merge by member. One counter for the whole
+  configuration did not do: a pause answered 200 at one node was dropped when
+  another changed the description or added a subject at the same moment. And
+  `askForAnnouncements()` raised none, so an older copy took the event type
+  away again. A NEW PLACE THAT EDITS THE CONFIGURATION CALLS `revised()`;
+  `tests/ssf_stream_rows.js` D makes every change there is.
+* **A mark is the time, or one more than the mark it replaces**, so a change
+  made knowing of another is the later whatever the two clocks say. Two
+  changes of the SAME thing made at once end as the later of them, and both
+  were answered 200: what two requests in a row would have done.
+* **A removed subject is remembered for an hour** (`removedSubjects`, its key
+  and its mark, at most a thousand), or a copy that still names it would put
+  it back. A record stored before there were marks counts as changed at its
+  `updatedAt`, and one never changed since it was made gives way.
 * **A deleted stream stays deleted**: its key leaves a tombstone, so an older
   copy cannot bring it back. Not for `ssf-internal-…`, this service's own
   receivers, which are made again under the id they had. One of those deleted

@@ -1012,7 +1012,7 @@ before BEGIN and put back after on MariaDB. `isBoundTimeout()` (55P03,
 57014, 1205, 1969) is how the acquire tells "not yet" from a failure.
 `cluster/CLAUDE.md`, *Leases and the fence*, argues it. **And MariaDB's
 bound puts back the SESSION's limits** (`mariadbWithBound()`): it read
-`GLOBAL` and wrote those into the session, which is the same number only
+`@@GLOBAL` and wrote those into the session, which is the same number only
 while nothing set the session's own.
 
 **Key-row writes never hold the whole pool (#1590, 2026-11-10).**

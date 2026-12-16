@@ -1467,14 +1467,30 @@ class SsfStreams {
     return out;
   }
 
-  // Marks a change of a stream's configuration, which is what decides
-  // between two nodes' copies (`ssf_stream_rows.ts`).
-  private revised(record) {
+  /**
+   * Marks a change of a stream's configuration, which is what decides
+   * between two nodes' copies (`ssf_stream_rows.ts`). A change that is not
+   * marked can be undone by another node's push.
+   *
+   * @param record - the stream
+   * @param names - what changed: `status`, `delivery`, `events`, `format`,
+   * `description`
+   */
+  revised(record, names) {
     const { log, iso } = this.deps;
     log.debug("Entering SsfStreams.revised().");
-    record.rev = (Number(record.rev) || 0) + 1;
+    SsfStreamRows.mark(record, names, Date.now());
     record.updatedAt = iso();
-    log.debug("Leaving SsfStreams.revised(). " + record.rev);
+    log.debug("Leaving SsfStreams.revised().");
+  }
+
+  // The same, of one subject: `entry` is null where it is removed.
+  private revisedSubject(record, key, entry) {
+    const { log, iso } = this.deps;
+    log.debug("Entering SsfStreams.revisedSubject().");
+    SsfStreamRows.markSubject(record, key, entry, Date.now());
+    record.updatedAt = iso();
+    log.debug("Leaving SsfStreams.revisedSubject().");
   }
 
   // ---------------------------------------------------------------------------
@@ -1667,7 +1683,10 @@ class SsfStreams {
     Object.keys(next).forEach((name) => {
       record[name] = next[name];
     });
-    this.revised(record);
+    this.revised(record, ['delivery', 'format', 'description']
+      .filter(function (name) {
+        return next[name] !== undefined;
+      }).concat(next.events_requested ? ['events'] : []));
     this.note(record, 'updated', (replace ? 'Replaced' : 'Merged') +
          ' — now delivering ' + record.events_delivered.length +
          ' event type(s) over ' + this.deliveryName(record.delivery.method) +
@@ -1714,7 +1733,7 @@ class SsfStreams {
     const before = record.status;
     record.status = status;
     record.statusReason = String(reason || '');
-    this.revised(record);
+    this.revised(record, ['status']);
     const waiting = this.queueOf(record).filter((one) => {
       return !this.isStreamUpdated(one);
     }).length;
@@ -1798,8 +1817,8 @@ class SsfStreams {
     })[0];
     if (existing) {
       existing.verified = verified !== false;
+      this.revisedSubject(record, key, existing);
       existing.updatedAt = iso();
-      this.revised(record);
       this.touch(record);
       log.debug("Leaving SsfStreams.addSubject(). Already present.");
       return { ok: true, errors: [], added: false, subject: existing };
@@ -1821,8 +1840,8 @@ class SsfStreams {
       addedAt: iso(),
       updatedAt: iso()
     };
+    this.revisedSubject(record, key, entry);
     record.subjects.push(entry);
-    this.revised(record);
     this.note(record, 'subject', 'Added ' + subjects.describeSubject(subject) +
          (entry.verified ? '' : ' (unverified)'));
     this.touch(record);
@@ -1853,10 +1872,10 @@ class SsfStreams {
     }
     const key = subjects.subjectKey(subject);
     const before = record.subjects.length;
+    this.revisedSubject(record, key, null);
     record.subjects = record.subjects.filter((one) => {
       return one.key !== key;
     });
-    this.revised(record);
     const removed = before !== record.subjects.length;
     this.note(record, 'subject', (removed ? 'Removed ' : 'Asked to remove ') +
          subjects.describeSubject(subject) +
@@ -3353,6 +3372,7 @@ export = {
   halfOpen: slot.forward('halfOpen'),
   touch: slot.forward('touch'),
   touchAside: slot.forward('touchAside'),
+  revised: slot.forward('revised'),
   liveRecord: slot.forward('liveRecord'),
   countEvent: slot.forward('countEvent'),
   poll: slot.forward('poll'),

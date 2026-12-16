@@ -991,7 +991,7 @@ async function sectionE(t, db, dir) {
   // NODE A pauses it: what its own setStatus() stores.
   const paused = JSON.parse(JSON.stringify(stream));
   paused.status = 'paused';
-  paused.rev = (paused.rev || 0) + 1;
+  ssfStreams.revised(paused, ['status']);
   paused.counters.acknowledged = 7;
   streamRow(stream.stream_id).body =
     keystore.seal(JSON.stringify(paused), 'minted-rows');
@@ -1025,7 +1025,7 @@ async function sectionE(t, db, dir) {
           'ARRIVING, here and in the store');
   const changedThere = openRow(stream.stream_id);
   changedThere.description = 'changed at node A';
-  changedThere.rev += 1;
+  ssfStreams.revised(changedThere, ['description']);
   streamRow(stream.stream_id).body =
     keystore.seal(JSON.stringify(changedThere), 'minted-rows');
   const unit = writeScope.begin('a pause that fails', null);
