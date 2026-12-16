@@ -32,6 +32,25 @@ and the management API's client secret delivered by `ADMIN_API_CLIENT_SECRET`
 are how the container was run, not realm settings, and they are not repeated
 below.
 
+## Tools used
+
+The tools these videos were made with:
+
+| Step | Tool |
+|---|---|
+| Service recorded | iya-sts 1.2.0 in a Docker container, in product mode |
+| Browser control and screen capture | Google Chrome, driven by Node.js scripts over the Chrome DevTools Protocol (the `ws` package). The administrator's and analyst's pages are its own screencast (`Page.startScreencast`) |
+| Passkeys | A real YubiKey that can make ML-DSA passkeys, its PIN typed and the key touched by a person. Chrome's virtual authenticator made the other people's passkeys, off camera |
+| YubiKey shots | FFmpeg's screen grab (`x11grab`) of a visible Chrome window, because the browser's security key prompts are not part of the page |
+| Narration | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 text-to-speech, voice `af_heart`, run locally through `kokoro-onnx`. The voice is synthetic. |
+| Captions, title cards and frames | Python with Pillow, in the DejaVu fonts |
+| Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
+| Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
+
+No video editor was used.
+
+[How the demonstration videos were made](pqc-passkey-demos-production.md) has the voice settings and the editing rules.
+
 ---
 
 ## 1. A post-quantum YubiKey registered, and the passkey labelled
