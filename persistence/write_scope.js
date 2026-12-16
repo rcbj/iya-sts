@@ -2153,6 +2153,26 @@ function independent(fn) {
 }
 
 /**
+ * Says whether an operation still open has written a key.
+ * @param kind - the kind of key
+ * @param id - the key's id
+ * @returns true when one has
+ */
+function writtenByOpen(kind, id) {
+  log.debug("Entering writtenByOpen().");
+  let by = owners.get(kind + '\u0000' + id) || 0;
+  let held = live.get(by);
+  for (let hops = 0; by && !held && mergedInto.has(by) && hops < 64;
+       hops += 1) {
+    by = mergedInto.get(by);
+    held = live.get(by);
+  }
+  const out = !!(held && isOpen(held));
+  log.debug("Leaving writtenByOpen(). " + out);
+  return out;
+}
+
+/**
  * Runs a write that only records that a row was USED — a session's
  * `lastSeenAt`, a call counted — outside the caller's unit (#1590). Every
  * request of one caller writes that row, so inside the unit each would wait
@@ -2168,14 +2188,7 @@ function independent(fn) {
  */
 function touch(kind, id, fn) {
   log.debug("Entering touch().");
-  let by = owners.get(kind + '\u0000' + id) || 0;
-  let held = live.get(by);
-  for (let hops = 0; by && !held && mergedInto.has(by) && hops < 64;
-       hops += 1) {
-    by = mergedInto.get(by);
-    held = live.get(by);
-  }
-  if (held && isOpen(held)) {
+  if (writtenByOpen(kind, id)) {
     fn();
     log.debug("Leaving touch(). An open operation wrote it.");
     return false;
@@ -2315,6 +2328,7 @@ module.exports = {
   rebase: rebase,
   independent: independent,
   touch: touch,
+  writtenByOpen: writtenByOpen,
   compensate: compensate,
   onRolledBack: onRolledBack,
   heldBack: heldBack,

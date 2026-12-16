@@ -968,6 +968,61 @@ async function sectionE(t, db, dir) {
                                          nowMs: Date.now() });
   t.check(!rows.some(function (row) { return row.body === TOMBSTONE; }),
           'and no reader ever sees one: a restore skips it');
+
+  // A SHARED SIGNALS STREAM (#1590): the store as ssf_streams.ts declares it.
+  const ssfStreams = require('../ssf/ssf_streams');
+  const SSF = 'ssf_streams.streams';
+  const streamRow = function (id) {
+    return db.minted.get(at(SSF, id));
+  };
+  const openRow = function (id) {
+    return JSON.parse(keystore.open(streamRow(id).body, 'minted-rows'));
+  };
+  const makeStream = async function (context) {
+    const made = ssfStreams.createStream(
+      { delivery: { method: 'urn:ietf:rfc:8936' } },
+      Object.assign({ issuer: 'https://sts.test', principal: 'lww-receiver',
+                      audience: 'https://receiver.test/lww' }, context));
+    await minted.flush();
+    return made.stream;
+  };
+  const stream = await makeStream({});
+  // NODE A pauses it: what its own setStatus() stores.
+  const paused = JSON.parse(JSON.stringify(stream));
+  paused.status = 'paused';
+  paused.rev = (paused.rev || 0) + 1;
+  paused.counters.acknowledged = 7;
+  streamRow(stream.stream_id).body =
+    keystore.seal(JSON.stringify(paused), 'minted-rows');
+  // This node, a moment behind, records what became of a push.
+  stream.counters.delivered = 3;
+  ssfStreams.note(stream, 'push', 'Delivered one');
+  await minted.flush();
+  const after = openRow(stream.stream_id);
+  t.equal([after.status, after.counters.delivered,
+           after.counters.acknowledged].join(' '), 'paused 3 7',
+          'A PUSH RECORDED BY A NODE THAT HAD NOT HEARD OF A PAUSE LEAVES ' +
+          'THE STREAM PAUSED, with both nodes\' counts');
+  t.equal(ssfStreams.getStream(stream.stream_id).status, 'paused',
+          'and this node now holds it paused');
+  // NODE A deletes it.
+  const ended = ssfStreams.getStream(stream.stream_id);
+  streamRow(stream.stream_id).body = TOMBSTONE;
+  ssfStreams.note(ended, 'push', 'Delivered another');
+  await minted.flush();
+  t.check(streamRow(stream.stream_id).body === TOMBSTONE &&
+          !ssfStreams.getStream(stream.stream_id),
+          'nor does one bring back a stream another node deleted');
+  const OWN = { internalSurface: 'lww', streamId: 'ssf-internal-lww' };
+  await makeStream(OWN);
+  ssfStreams.removeStream(OWN.streamId);
+  await minted.flush();
+  await makeStream(OWN);
+  t.check(streamRow(OWN.streamId) &&
+          streamRow(OWN.streamId).body !== TOMBSTONE &&
+          ssfStreams.getStream(OWN.streamId),
+          'and this service\'s own receiver stream is made again under the ' +
+          'id it had');
   log.debug("Leaving sectionE().");
 }
 

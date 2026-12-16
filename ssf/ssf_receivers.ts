@@ -797,6 +797,7 @@ class SsfReceivers {
       return false;
     }
     record.delivery = { method: streams.DELIVERY_POLL };
+    record.rev = (Number(record.rev) || 0) + 1;
     // A PAUSE FOR HEALTH WAS ABOUT PUSHES, and a poll stream is never pushed
     // to (#771's follow-up): on 8081 the console's stream had been paused
     // over 404s from a receive path #446 removed, with 356,000 SETs queued,
@@ -809,6 +810,7 @@ class SsfReceivers {
       record.nextProbeAtMs = 0;
       record.deadReason = '';
       record.failingSinceMs = 0;
+      record.healthAtMs = Date.now();
       record.pausedForHealth = false;
       if (forHealth && record.status === 'paused') {
         record.status = 'enabled';

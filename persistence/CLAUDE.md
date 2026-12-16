@@ -2727,7 +2727,8 @@ declares two things at `realms.map()` (`common/realms.js`):
   dropped from this process too (`STS-STORE-0054`). ONLY for random-handle keys
   that are never legitimately written again: `authn.sessions`,
   `oauth2.authzCodes`, `oauth2_bcp.refreshTokens`. A counter, a per-origin row
-  or anything keyed by a name must not.
+  or anything keyed by a name must not. A store where only SOME keys are
+  random gives a function of the key (`ssf_streams.streams`, #1590).
 * `mergeRow(mine, theirs)` — the driver reads the row `FOR UPDATE`, hands it to
   a closure `persistence_minted.js` builds (open, merge, seal: the driver never
   holds a key), writes the answer and reports it, and this process takes it

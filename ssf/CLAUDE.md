@@ -3293,6 +3293,33 @@ application and rotates its secret over the wire.
 
 **HTTP Basic needs Admin Write in product (#1473, ASVS 5.0.0 8.2.1)**: it grants both scopes and a password carries neither. `STS-SSF-0157`.
 
+## A stream's record: configuration and bookkeeping (#1590, 2026-12-16)
+
+One row holds both what a receiver or an operator ASKED FOR (status,
+delivery, event types, subjects) and what HAPPENED on the stream (counts,
+the log, how its pushes fare). The two are written by different people, so:
+
+* **A change is the operation's, and a rollback puts it back.** The record is
+  edited in place, so until this date a rolled-back pause stayed in force
+  though its answer said it had failed. The store is `editedInPlace`
+  (`common/realms.js`).
+* **Bookkeeping is no operation's** (`touchAside()`), and is not written at
+  all while an open operation has written the record: apart, it would carry
+  that operation's pause into the store, and in the caller's unit it would
+  make a sign-in wait for an operator. The operation's own write carries it.
+* **Two nodes' copies merge** (`ssf_stream_rows.ts`, the store's `mergeRow`).
+  The configuration is taken whole from the later `rev`, **so every change
+  of it goes through `revised()`**; counts, the log and push health merge by
+  member. A push recorded on a node behind a pause wrote the stream back as
+  enabled.
+* **A deleted stream stays deleted**: its key leaves a tombstone, so an older
+  copy cannot bring it back. Not for `ssf-internal-…`, this service's own
+  receivers, which are made again under the id they had. One of those deleted
+  on one node can still be brought back by another.
+
+`tests/ssf_stream_rows.js` and `tests/cluster_lww_stores.js` E hold it, over
+a database double.
+
 ## properties.ts: the fixed bounds (2026-12-13)
 
 The numeric bounds this directory spells in source live on

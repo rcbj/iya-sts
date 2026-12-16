@@ -2399,7 +2399,7 @@ function rowsFrom(entries) {
                      own: row.merge === 'own',
                      // An ENDED key leaves a tombstone. See
                      // ENDED ROWS below.
-                     tombstone: row.tombstone === true,
+                     tombstone: endsForGood(row, key),
                      // An on-demand store's index rows go with it (#820),
                      // its sort row among them (2026-10-22).
                      indexed: isIndexed(row) });
@@ -2483,7 +2483,7 @@ function rowsFrom(entries) {
                    // applied before it can answer. See the driver's
                    // recordChanges() and replication's syncNow().
                    own: row.merge === 'own',
-                   tombstone: row.tombstone === true,
+                   tombstone: endsForGood(row, key),
                    merge: undefined });
     if (row.mergeRow) {
       upsert.merge = mergerFor(row, handle, key, present.value, upsert,
@@ -3667,6 +3667,15 @@ function failing() {
 // back — through the scheduler job `persistence.tombstone-purge`. 0 keeps
 // them with everything else.
 // ---------------------------------------------------------------------------
+// Whether a deleted key of a store leaves a tombstone: `tombstone` is true, or
+// a function of the key (a Shared Signals stream's, whose own receivers are
+// made again under the id they had).
+// Hot path: every row of every save. No Entering/Leaving pair.
+function endsForGood(row, key) {
+  return typeof row.tombstone === 'function' ? row.tombstone(key) === true
+    : row.tombstone === true;
+}
+
 // THE TIER A ROW IS SEALED FOR (#98). A handle `tiers.js` has not classified
 // is sealed as CELL — the tier that keeps it where it was made — and the
 // refusal that makes an unclassified store an error is `tests/cell_tiers.js`,
