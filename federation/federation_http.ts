@@ -183,6 +183,7 @@ import OutboundLimits = require('./../common/outbound_limits');
 // The cloud metadata names and addresses (#2480). A leaf.
 import CloudMetadata = require('./../common/cloud_metadata');
 import HttpStatus = require('../common/http_status');
+import writeScope = require('../persistence/write_scope');
 
 const { URL } = url;
 
@@ -1598,6 +1599,33 @@ class FederationHttp {
   }
 
   // -------------------------------------------------------------------------
+  // NO WRITE AT ANOTHER PARTY WHILE A UNIT IS OPEN (#1590; rcbj,
+  // 2026-12-16). A request whose method is not GET or HEAD is a write unless
+  // its caller says what it is instead: `exchange` is a sentence for a POST
+  // that ASKS — a token, a claim, a decision — and leaves nothing at the
+  // partner this service would have to take back if it rolled back. A read
+  // inside a request's unit is allowed: the unit is in memory and holds no
+  // store transaction while it is open (`persistence/CLAUDE.md`).
+  // `tests/outbound_calls.js` lists every caller and its reason.
+  // -------------------------------------------------------------------------
+  private static writeInsideUnit(raw: string, options: any): string {
+    const log = helpers.log;
+    const method = String(options.method || 'GET').toUpperCase();
+    log.debug("Entering FederationHttp.writeInsideUnit(). " + method);
+    const reads = method === 'GET' || method === 'HEAD' || !!options.exchange;
+    let host = '';
+    try {
+      host = new URL(String(raw)).host;
+    } catch (e) {
+      log.debug("Caught in FederationHttp.writeInsideUnit(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving FederationHttp.writeInsideUnit().");
+    return reads ? '' : writeScope.insideUnit('a ' + method + ' to ' +
+                                              (host || 'a partner'));
+  }
+
+  // -------------------------------------------------------------------------
   // SEND A FORM TO AN ADDRESS SOMEBODY REGISTERED TO BE SENT IT AT
   // (2026-09-17, #36). See the header for why this is a function of its own.
   //
@@ -1690,6 +1718,12 @@ class FederationHttp {
       log.debug("Leaving FederationHttp.deliver(). Not sendable.");
       return refused('attribute', 'this service will not send to a URL ' +
                      'from "' + attribute + '"');
+    }
+    const open = writeScope.insideUnit('a delivery to the ' + attribute +
+                                       ' of ' + id);
+    if (open) {
+      log.debug("Leaving FederationHttp.deliver(). Inside a unit.");
+      return refused('in-unit', open);
     }
     if (!this.outboundAllowed()) {
       log.debug("Leaving FederationHttp.deliver(). Outbound is off.");
@@ -1909,6 +1943,12 @@ class FederationHttp {
       log.debug("Leaving FederationHttp.streamEvents(). Not sendable.");
       return refused('attribute', 'this service will not send to a URL ' +
                      'from "' + attribute + '"');
+    }
+    const open = writeScope.insideUnit('a command to the ' + attribute +
+                                       ' of ' + id);
+    if (open) {
+      log.debug("Leaving FederationHttp.streamEvents(). Inside a unit.");
+      return refused('in-unit', open);
     }
     if (!this.outboundAllowed()) {
       log.debug("Leaving FederationHttp.streamEvents(). Outbound is off.");
@@ -2197,7 +2237,8 @@ class FederationHttp {
    *
    * @param raw - the URL
    * @param options - `accept`, `timeoutMs`, `maxBytes`, for a request with
-   *   a body `method`, `headers`, `body` and `contentType`, and for one of
+   *   a body `method`, `headers`, `body` and `contentType`, `exchange`
+   *   (`writeInsideUnit()`), and for one of
    *   the three risk downloads only `ownDownload`, its URL setting
    *   (`vetHost()`, #2619)
    * @returns a promise of `{ ok, status, body, contentType, kind, why, url }`
@@ -2209,6 +2250,7 @@ class FederationHttp {
                                           headers?: Record<string, string>;
                                           body?: string;
                                           contentType?: string;
+                                          exchange?: string;
                                           ownDownload?: string }):
       Promise<{ ok: boolean; status: number; body: Buffer;
                 contentType: string; kind: string; why: string;
@@ -2225,6 +2267,11 @@ class FederationHttp {
                                contentType: '', kind: kind, why: why,
                                url: String(raw || '') });
     };
+    const open = FederationHttp.writeInsideUnit(raw, opts);
+    if (open) {
+      log.debug("Leaving FederationHttp.fetchPublished(). Inside a unit.");
+      return refused('in-unit', open);
+    }
     if (!this.outboundAllowed()) {
       log.debug("Leaving FederationHttp.fetchPublished(). Outbound is off.");
       return refused('outbound-off', 'federation.outbound is off, so this ' +
@@ -2538,20 +2585,27 @@ class FederationHttp {
    *   against instead of the default roots), `timeoutMs`, `signedArtifact`
    *   (plain http for a document whose own signature the caller verifies),
    *   `cert` and `key` (a client certificate), `chainOnly`, `skipVerify`
-   *   (development only) and `loopbackPlainHttp`
+   *   (development only), `loopbackPlainHttp` and `exchange`
+   *   (`writeInsideUnit()`)
    * @returns a promise of `{ ok, status, body, headers, kind, why, url }`
    */
   requestConfigured(raw: string, options?: {
     method?: string; headers?: Record<string, string>; body?: Buffer | string;
     ca?: string; timeoutMs?: number; signedArtifact?: boolean;
     cert?: string; key?: string; chainOnly?: boolean; skipVerify?: boolean;
-    loopbackPlainHttp?: boolean }):
+    loopbackPlainHttp?: boolean; exchange?: string }):
       Promise<{ ok: boolean; status: number; body: Buffer; headers: any;
                 kind: string; why: string; url: string }> {
     const { log } = this.deps;
     const opts = options || {};
     log.debug("Entering FederationHttp.requestConfigured().");
     const empty = Buffer.alloc(0);
+    const open = FederationHttp.writeInsideUnit(raw, opts);
+    if (open) {
+      log.debug("Leaving FederationHttp.requestConfigured(). Inside a unit.");
+      return Promise.resolve({ ok: false, status: 0, body: empty,
+        headers: {}, kind: 'in-unit', url: String(raw || ''), why: open });
+    }
     if (!this.outboundAllowed()) {
       log.debug("Leaving FederationHttp.requestConfigured(). Outbound off.");
       return Promise.resolve({ ok: false, status: 0, body: empty,

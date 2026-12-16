@@ -95,6 +95,8 @@ import fedBlocks = require('../federation/federation_blocks');
 // (#1579): a leaf.
 import SsfModel = require('./ssf_model');
 import HttpStatus = require('../common/http_status');
+import writeScope = require('../persistence/write_scope');
+import remoteIntents = require('../persistence/remote_intents');
 
 type Json = any;
 type Req = import('express').Request;
@@ -131,6 +133,31 @@ const ACTIONS = ['signals-discover', 'signals-create-stream',
 const streams = realms.map({ persist: 'ssf.relationshipStreams' });
 const inbox = realms.map({ persist: 'ssf.relationshipInbox' });
 const locks = realms.map({ persist: 'ssf.relationshipLocks' });
+
+// ---------------------------------------------------------------------------
+// THE STREAM AT THE PARTNER IS CHANGED BETWEEN TWO UNITS (#1590; rcbj,
+// 2026-12-16). No rollback here takes back a stream made, replaced, paused or
+// deleted there, so each of those acts commits an intent first, is sent with
+// no unit open, and is settled in a unit of its own
+// (`persistence/remote_intents.js`). A result that could not be recorded is
+// put right by `recoverStream()`, at once or by the
+// `persistence.remote-compensate` job: a stream made is deleted, a change is
+// put back to what this realm still holds, and a deletion, which nothing can
+// put back, is finished. The three share a LANE, so one relationship's
+// stream is changed by one act at a time, across nodes.
+//
+// Adding or removing a SUBJECT and asking for a VERIFICATION are sent with no
+// unit open and no intent: this realm records neither, so there is nothing
+// the two sides could disagree about, and each may be asked for again. A POLL
+// is the same, round by round: what a round received is committed before the
+// next one acknowledges it, so no event is acknowledged and then lost.
+// ---------------------------------------------------------------------------
+const STREAM_LANE = 'ssf.stream';
+const CREATE_INTENT = 'ssf.create-stream';
+const CHANGE_INTENT = 'ssf.change-stream';
+const DELETE_INTENT = 'ssf.delete-stream';
+// The acts sent with no unit open and nothing to undo.
+const PLAIN_WRITES = ['add-subject', 'remove-subject', 'verify'];
 
 // Access tokens, per process and short-lived: `<realm>|<id>|<client>` →
 // { token, until }. A process that has none asks again; nothing is lost.
@@ -395,7 +422,7 @@ class SsfTransmitters {
     log.debug("Entering SsfTransmitters.call(). " + method + " " + url);
     if (!url) {
       log.debug("Leaving SsfTransmitters.call(). No endpoint.");
-      return { ok: false, status: 0, json: null,
+      return { ok: false, status: 0, json: null, kind: 'url',
                why: 'the partner\'s configuration names no such endpoint' };
     }
     const headers: Json = {};
@@ -403,7 +430,8 @@ class SsfTransmitters {
       const token = await this.accessToken(record);
       if (!token.ok) {
         log.debug("Leaving SsfTransmitters.call(). No token.");
-        return { ok: false, status: 0, json: null, why: token.why };
+        return { ok: false, status: 0, json: null, kind: 'build',
+                 why: token.why };
       }
       headers.Authorization = 'Bearer ' + token.token;
     }
@@ -447,6 +475,7 @@ class SsfTransmitters {
     }
     log.debug("Leaving SsfTransmitters.call(). " + answer.status);
     return { ok: !!answer.ok, status: Number(answer.status) || 0, json: json,
+             kind: String(answer.kind || ''),
              why: answer.ok ? '' : String(answer.why || 'it answered ' +
                answer.status) + (json && (json.description || json.error)
                ? ' (' + String(json.description || json.error_description ||
@@ -484,6 +513,7 @@ class SsfTransmitters {
       String(credential.tokenEndpoint), {
         method: 'POST', accept: 'application/json', body: form,
         contentType: 'application/x-www-form-urlencoded',
+        exchange: 'an access token asked for (RFC 6749 section 4.4)',
         timeoutMs: this.setting('ssf.foreignTimeoutMs') });
     let json: Json = null;
     try {
@@ -688,33 +718,274 @@ class SsfTransmitters {
       log.debug("Leaving SsfTransmitters.createStream(). No base.");
       return supplied;
     }
-    const secret = supplied.secret;
-    const answer = await this.call(record, 'POST',
-                                   state.config.configuration_endpoint,
-                                   this.heldTo('stream-configuration',
-                                     supplied.asked, { partial: true,
-                                       supplier: 'receiver' }, 'sent'));
-    if (!answer.ok || !answer.json || !answer.json.stream_id) {
-      state.lastError = 'create stream: ' + answer.why;
-      this.save(state);
+    const endpoint = String(state.config.configuration_endpoint);
+    const made = await this.changeStream(record, {
+      kind: CREATE_INTENT, data: { endpoint: endpoint },
+      call: async (id: string) => {
+        if (this.stateOf(record.fedId).streamId) {
+          return { ok: false, status: 0, kind: 'build', json: null,
+                   why: 'the relationship already has a stream' };
+        }
+        // THE REFERENCE a stream is found again by, when the partner's
+        // answer never arrived: free text, which section 8.1.1 gives the
+        // receiver for itself.
+        supplied.asked.description += ' (' + id + ')';
+        const answer = await this.call(record, 'POST', endpoint,
+          this.heldTo('stream-configuration', supplied.asked,
+                      { partial: true, supplier: 'receiver' }, 'sent'));
+        if (answer.ok && !(answer.json && answer.json.stream_id)) {
+          answer.ok = false;
+          answer.why = answer.why || 'it answered no stream_id';
+        }
+        return Object.assign(answer, { data: { streamId:
+          String((answer.json && answer.json.stream_id) || '') } });
+      },
+      settle: (now: Json, answer: Json) => {
+        if (!answer.ok) {
+          now.lastError = 'create stream: ' + answer.why;
+          return;
+        }
+        now.delivery = delivery;
+        this.adoptStream(now, answer.json);
+        if (supplied.secret) {
+          now.pushSecretDigest = SsfTransmitters.digest('Bearer ' +
+                                                        supplied.secret);
+        }
+        now.state = 'streaming';
+        now.lastError = '';
+      }
+    });
+    if (!made.ok) {
       log.debug("Leaving SsfTransmitters.createStream(). Refused.");
-      return this.refusal('STS-SSF-0115', 'The partner did not create the ' +
-        'stream: ' + answer.why + '.');
+      return made.refused || this.refusal('STS-SSF-0115', 'The partner did ' +
+        'not create the stream: ' + made.answer.why + '.');
     }
-    state.delivery = delivery;
-    this.adoptStream(state, answer.json);
-    if (secret) {
-      state.pushSecretDigest = SsfTransmitters.digest('Bearer ' + secret);
-    }
-    state.state = 'streaming';
-    state.lastError = '';
-    this.save(state);
+    const held = this.stateOf(record.fedId);
     this.audited('ssf.signals.stream', ctx, record, 'stream ' +
-                 state.streamId + ' created (' + delivery + ')');
+                 held.streamId + ' created (' + delivery + ')');
     log.debug("Leaving SsfTransmitters.createStream().");
     return { ok: true, signals: this.view(record),
-             message: 'Stream ' + state.streamId + ' created at ' +
-                      state.config.issuer + '.' };
+             message: 'Stream ' + held.streamId + ' created at ' +
+                      held.config.issuer + '.' };
+  }
+
+  // One change to the stream at the partner, between two units (above).
+  // `call(id)` answers `call()`'s answer, with `data` for what undoes it;
+  // `settle(state, answer)` changes the state this saves. `{ ok, answer }`,
+  // or `{ ok: false, refused }` when nothing was sent or the result could
+  // not be recorded.
+  private async changeStream(record: Json, act: Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering SsfTransmitters.changeStream(). " + act.kind);
+    let answer: Json = null;
+    let ref = '';
+    let done: Json;
+    try {
+      done = await remoteIntents.perform({
+        kind: act.kind, target: String(record.fedId), data: act.data,
+        secret: act.secret,
+        call: async (id: string) => {
+          ref = id;
+          answer = await act.call(id);
+          return { outcome: answer.ok ? 'done'
+                     : remoteIntents.outcomeOf(answer),
+                   why: answer.why, data: answer.data };
+        },
+        settle: (outcome: Json) => {
+          const now = this.stateOf(record.fedId);
+          act.settle(now, answer || { ok: false, why: outcome.why });
+          if (outcome.outcome === 'done') {
+            // WHAT RECOVERY ASKS FIRST: this change is recorded.
+            now.lastChange = ref;
+          }
+          this.save(now);
+        }
+      });
+    } catch (e) {
+      log.debug("Caught in SsfTransmitters.changeStream(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving SsfTransmitters.changeStream(). Not recorded.");
+      return { ok: false, refused: this.refusal(
+        String((e && e.errorCode) || 'STS-SSF-0167'),
+        'The change to the stream could not be recorded here, and is undone ' +
+        'at the partner: ' + ((e && e.message) || e)) };
+    }
+    if (!done.ok || !answer) {
+      log.debug("Leaving SsfTransmitters.changeStream(). Not made.");
+      return { ok: false, refused: this.refusal('STS-SSF-0167',
+        'Another change to this relationship\'s stream at the partner is ' +
+        'being made or undone' + (done.ok || done.busy ? ''
+          : ', or could not be ruled out (' + done.why + ')') +
+        '. Try again shortly.') };
+    }
+    log.debug("Leaving SsfTransmitters.changeStream(). " + answer.ok);
+    return { ok: !!answer.ok, answer: answer };
+  }
+
+  // The state a deleted stream leaves.
+  private clearStream(state: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering SsfTransmitters.clearStream().");
+    state.streamId = '';
+    state.stream = null;
+    state.streamAud = [];
+    state.pollEndpoint = '';
+    state.pushSecretDigest = '';
+    state.delivery = '';
+    state.streamStatus = '';
+    state.state = 'discovered';
+    log.debug("Leaving SsfTransmitters.clearStream().");
+  }
+
+  /**
+   * Puts right a change to a stream at the partner that was never recorded
+   * here (#1590): `persistence/remote_intents.js` calls it, at once or from
+   * its job, with no unit open.
+   *
+   * @param row - the intent: `kind`, `target` (the relationship) and `data`
+   * @param secret - a replaced push stream's new authorization value
+   * @returns a promise of `{ done }`, `{ retry }` or `{ abandon }`
+   */
+  async recoverStream(row: Json, secret: string): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering SsfTransmitters.recoverStream(). " + row.kind);
+    const data = row.data || {};
+    const record = this.deps.federation().get(row.target);
+    const state = this.stateOf(row.target);
+    if (state.lastChange === row.id) {
+      log.debug("Leaving SsfTransmitters.recoverStream(). It stands.");
+      return { done: 'it is recorded here' };
+    }
+    if (!record || !state.config) {
+      log.debug("Leaving SsfTransmitters.recoverStream(). Nothing to ask.");
+      return { abandon: 'the relationship or its configuration is gone, ' +
+                        'and with it the credential to ask the partner with' };
+    }
+    const out = row.kind === CREATE_INTENT
+      ? await this.undoCreate(record, row.id, data)
+      : state.streamId !== data.streamId
+        ? { done: 'stream ' + data.streamId + ' is no longer held here' }
+        : row.kind === DELETE_INTENT
+          ? await this.finishDelete(record, state)
+          : await this.undoChange(record, state, data, secret);
+    log.debug("Leaving SsfTransmitters.recoverStream().");
+    return out;
+  }
+
+  // A stream made and never recorded: deleted, found by its reference when
+  // the partner's answer never arrived (section 8.1.1.2, a read with no
+  // stream_id lists the receiver's streams).
+  private async undoCreate(record: Json, ref: string,
+                           data: Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering SsfTransmitters.undoCreate().");
+    let ids = data.streamId ? [String(data.streamId)] : [];
+    if (!ids.length) {
+      const listed = await this.call(record, 'GET', data.endpoint);
+      if (!listed.ok) {
+        log.debug("Leaving SsfTransmitters.undoCreate(). Not listed.");
+        return { retry: 'whether the partner made a stream could not be ' +
+                        'read: ' + listed.why };
+      }
+      ids = [].concat(listed.json || []).filter(function (one: Json) {
+        return one && one.stream_id && String(one.description || '')
+          .indexOf('(' + ref + ')') >= 0;
+      }).map(function (one: Json) {
+        return String(one.stream_id);
+      });
+    }
+    for (const id of ids) {
+      const url = new URL(data.endpoint);
+      url.searchParams.set('stream_id', id);
+      const gone = await this.call(record, 'DELETE', url.toString());
+      if (!gone.ok && gone.status !== HttpStatus.NOT_FOUND) {
+        log.debug("Leaving SsfTransmitters.undoCreate(). Not deleted.");
+        return { retry: 'stream ' + id + ', which nothing here uses, could ' +
+                        'not be deleted: ' + gone.why };
+      }
+    }
+    log.debug("Leaving SsfTransmitters.undoCreate(). " + ids.length);
+    return { done: ids.length ? 'stream ' + ids.join(', ') +
+      ' was deleted at the partner' : 'the partner made no stream' };
+  }
+
+  // A deletion whose result was never recorded: asked again, and recorded.
+  private async finishDelete(record: Json, state: Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering SsfTransmitters.finishDelete().");
+    const id = state.streamId;
+    const gone = await this.call(record, 'DELETE', this.streamUrl(state));
+    if (!gone.ok && gone.status !== HttpStatus.NOT_FOUND) {
+      log.debug("Leaving SsfTransmitters.finishDelete(). Not deleted.");
+      return { retry: 'stream ' + id + ' could not be deleted: ' + gone.why };
+    }
+    const now = this.stateOf(record.fedId);
+    this.clearStream(now);
+    this.save(now);
+    log.debug("Leaving SsfTransmitters.finishDelete().");
+    return { done: 'stream ' + id + ' is deleted at the partner and here' };
+  }
+
+  // A change whose result was never recorded: the partner's side is put back
+  // to what this realm still holds. A replaced push stream takes the
+  // replacement's authorization value, which is the one value both sides can
+  // be made to agree on: this realm keeps only the digest of the one before.
+  private async undoChange(record: Json, state: Json, data: Json,
+                           secret: string): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering SsfTransmitters.undoChange(). " + data.act);
+    const held = state.stream || {};
+    let answer: Json;
+    if (data.act === 'set-status') {
+      if (!state.streamStatus) {
+        // Never read here, so there is nothing to put back: what it is now
+        // is recorded.
+        const url = new URL(state.config.status_endpoint);
+        url.searchParams.set('stream_id', state.streamId);
+        answer = await this.call(record, 'GET', url.toString());
+      } else {
+        answer = await this.call(record, 'POST', state.config.status_endpoint,
+          { stream_id: state.streamId, status: state.streamStatus,
+            reason: 'a change that was not recorded is undone' });
+      }
+    } else {
+      const asked: Json = Object.assign({ stream_id: state.streamId },
+                                        data.asked || {});
+      delete asked.events_requested;
+      if (held.events_requested) {
+        asked.events_requested = held.events_requested;
+      }
+      if (secret && asked.delivery) {
+        asked.delivery = Object.assign({}, asked.delivery,
+          { authorization_header: 'Bearer ' + secret });
+      }
+      answer = data.act === 'replace-stream' || held.events_requested
+        ? await this.call(record,
+            data.act === 'replace-stream' ? 'PUT' : 'PATCH',
+            state.config.configuration_endpoint, asked)
+        : await this.call(record, 'GET', this.streamUrl(state));
+    }
+    if (!answer.ok) {
+      log.debug("Leaving SsfTransmitters.undoChange(). Refused.");
+      return { retry: data.act + ' of stream ' + state.streamId +
+                      ' could not be undone: ' + answer.why };
+    }
+    const now = this.stateOf(record.fedId);
+    if (data.act === 'set-status') {
+      now.streamStatus = String((answer.json && answer.json.status) ||
+                                now.streamStatus);
+    } else {
+      if (answer.json) {
+        this.adoptStream(now, answer.json);
+      }
+      if (secret) {
+        now.pushSecretDigest = SsfTransmitters.digest('Bearer ' + secret);
+      }
+    }
+    this.save(now);
+    log.debug("Leaving SsfTransmitters.undoChange().");
+    return { done: data.act + ' of stream ' + state.streamId +
+                   ' was undone at the partner' };
   }
 
   // EVERY RECEIVER-SUPPLIED PROPERTY (SSF 1.0 section 8.1.1): `delivery`,
@@ -806,6 +1077,26 @@ class SsfTransmitters {
     const b = body || {};
     let answer: Json = null;
     let what = '';
+    // Whether the act's own unit has recorded its result already.
+    let settled = false;
+    const change = async (kind: string, data: Json, secret: string,
+                          send: () => Promise<Json>,
+                          apply: (now: Json, got: Json) => void):
+        Promise<Json> => {
+      log.debug("Entering change().");
+      const done = await this.changeStream(record, {
+        kind: kind, secret: secret,
+        data: Object.assign({ act: action, streamId: state.streamId }, data),
+        call: send,
+        settle: (now: Json, got: Json) => {
+          apply(now, got);
+          now.lastError = got.ok ? '' : action + ': ' + got.why;
+        } });
+      settled = true;
+      log.debug("Leaving change().");
+      return done;
+    };
+    let changed: Json = null;
     switch (action) {
       case 'read-stream':
         answer = await this.call(record, 'GET', this.streamUrl(state));
@@ -816,14 +1107,17 @@ class SsfTransmitters {
         break;
       case 'update-stream': {
         const events = [].concat(record.fedSignalsEvents || []).map(String);
-        answer = await this.call(record, 'PATCH',
-          state.config.configuration_endpoint,
-          this.heldTo('stream-configuration',
-            { stream_id: state.streamId, events_requested: events },
-            { partial: true, supplier: 'receiver' }, 'sent'));
-        if (answer.ok && answer.json) {
-          this.adoptStream(state, answer.json);
-        }
+        changed = await change(CHANGE_INTENT, {}, '', () => {
+          return this.call(record, 'PATCH',
+            state.config.configuration_endpoint,
+            this.heldTo('stream-configuration',
+              { stream_id: state.streamId, events_requested: events },
+              { partial: true, supplier: 'receiver' }, 'sent'));
+        }, (now, got) => {
+          if (got.ok && got.json) {
+            this.adoptStream(now, got.json);
+          }
+        });
         what = 'events_requested set to fedSignalsEvents';
         break;
       }
@@ -839,18 +1133,27 @@ class SsfTransmitters {
           log.debug("Leaving SsfTransmitters.streamAct(). No base.");
           return supplied;
         }
-        answer = await this.call(record, 'PUT',
-          state.config.configuration_endpoint,
-          this.heldTo('stream-configuration',
-            Object.assign({ stream_id: state.streamId }, supplied.asked),
-            { partial: true, supplier: 'receiver' }, 'sent'));
-        if (answer.ok && answer.json) {
-          this.adoptStream(state, answer.json);
-        }
-        if (answer.ok && supplied.secret) {
-          state.pushSecretDigest = SsfTransmitters.digest('Bearer ' +
+        // What the intent keeps of it: never the header, which is sealed
+        // beside it.
+        const kept = Object.assign({}, supplied.asked, { delivery:
+          Object.assign({}, supplied.asked.delivery) });
+        delete kept.delivery.authorization_header;
+        changed = await change(CHANGE_INTENT, { asked: kept },
+                               supplied.secret, () => {
+          return this.call(record, 'PUT',
+            state.config.configuration_endpoint,
+            this.heldTo('stream-configuration',
+              Object.assign({ stream_id: state.streamId }, supplied.asked),
+              { partial: true, supplier: 'receiver' }, 'sent'));
+        }, (now, got) => {
+          if (got.ok && got.json) {
+            this.adoptStream(now, got.json);
+          }
+          if (got.ok && supplied.secret) {
+            now.pushSecretDigest = SsfTransmitters.digest('Bearer ' +
                                                           supplied.secret);
-        }
+          }
+        });
         what = 'stream replaced (' + delivery + ', events_requested ' +
                'fedSignalsEvents)';
         break;
@@ -871,17 +1174,23 @@ class SsfTransmitters {
         break;
       }
       case 'delete-stream':
-        answer = await this.call(record, 'DELETE', this.streamUrl(state));
-        if (answer.ok || answer.status === HttpStatus.NOT_FOUND) {
-          answer.ok = true;
-          state.streamId = '';
-          state.stream = null;
-          state.streamAud = [];
-          state.pollEndpoint = '';
-          state.pushSecretDigest = '';
-          state.delivery = '';
-          state.streamStatus = '';
-          state.state = 'discovered';
+        changed = await change(DELETE_INTENT, {}, '', async () => {
+          const got = await this.call(record, 'DELETE',
+                                      this.streamUrl(state));
+          if (got.status === HttpStatus.NOT_FOUND) {
+            got.ok = true;
+          }
+          return got;
+        }, (now, got) => {
+          if (!now.streamId) {
+            // Recovery finished it, after an answer that never came.
+            got.ok = true;
+          } else if (got.ok) {
+            this.clearStream(now);
+          }
+        });
+        if (changed.answer) {
+          changed.ok = changed.answer.ok;
         }
         what = 'stream deleted';
         break;
@@ -895,16 +1204,18 @@ class SsfTransmitters {
             statuses.slice(0, -1).join(', ') + ' or ' +
             statuses[statuses.length - 1] + '.');
         }
-        answer = await this.call(record, 'POST',
-          state.config.status_endpoint,
-          this.heldTo('stream-status', { stream_id: state.streamId,
-            status: status,
-            reason: String(b.reason || 'set by an administrator') }, {},
-            'sent'));
-        if (answer.ok) {
-          state.streamStatus = String((answer.json && answer.json.status) ||
+        changed = await change(CHANGE_INTENT, {}, '', () => {
+          return this.call(record, 'POST', state.config.status_endpoint,
+            this.heldTo('stream-status', { stream_id: state.streamId,
+              status: status,
+              reason: String(b.reason || 'set by an administrator') }, {},
+              'sent'));
+        }, (now, got) => {
+          if (got.ok) {
+            now.streamStatus = String((got.json && got.json.status) ||
                                       status);
-        }
+          }
+        });
         what = 'status set to ' + status;
         break;
       }
@@ -926,33 +1237,51 @@ class SsfTransmitters {
                                               'subject identifier with a ' +
                                               'format.');
         }
-        answer = await this.call(record, 'POST', action === 'add-subject'
-          ? state.config.add_subject_endpoint
-          : state.config.remove_subject_endpoint,
-          this.heldTo('subject-request',
-            Object.assign({ stream_id: state.streamId, subject: subject },
-                          action === 'add-subject' ? { verified: true } : {}),
-            {}, 'sent'));
+        answer = await writeScope.outside('ssf.' + action, () => {
+          return this.call(record, 'POST', action === 'add-subject'
+            ? state.config.add_subject_endpoint
+            : state.config.remove_subject_endpoint,
+            this.heldTo('subject-request',
+              Object.assign({ stream_id: state.streamId, subject: subject },
+                action === 'add-subject' ? { verified: true } : {}),
+              {}, 'sent'));
+        });
         what = (action === 'add-subject' ? 'subject added'
                                          : 'subject removed');
         break;
       }
       case 'verify':
         state.verifyState = stsCrypto.randomBytes(16).toString('base64url');
-        answer = await this.call(record, 'POST',
-          state.config.verification_endpoint,
-          this.heldTo('verification-request',
-            { stream_id: state.streamId, state: state.verifyState }, {},
-            'sent'));
+        // SAVED BEFORE IT IS ASKED FOR: the event may arrive, at another
+        // process, before the partner has answered this request.
+        this.save(state);
+        answer = await writeScope.outside('ssf.verify', () => {
+          return this.call(record, 'POST',
+            state.config.verification_endpoint,
+            this.heldTo('verification-request',
+              { stream_id: state.streamId, state: state.verifyState }, {},
+              'sent'));
+        });
         what = 'verification asked';
         break;
     }
+    if (changed && changed.refused) {
+      log.debug("Leaving SsfTransmitters.streamAct(). Not changed.");
+      return changed.refused;
+    }
+    answer = changed ? changed.answer : answer;
     if (!answer) {
       log.debug("Leaving SsfTransmitters.streamAct(). Unknown.");
       return this.refusal('STS-SSF-0113', 'Unknown stream act.');
     }
-    state.lastError = answer.ok ? '' : action + ': ' + answer.why;
-    this.save(state);
+    if (!settled) {
+      // Read again where a request went out with no unit open: what else
+      // changed meanwhile (an event received, a verification) is kept.
+      const now = PLAIN_WRITES.indexOf(action) >= 0
+        ? this.stateOf(record.fedId) : state;
+      now.lastError = answer.ok ? '' : action + ': ' + answer.why;
+      this.save(now);
+    }
     if (!answer.ok) {
       log.debug("Leaving SsfTransmitters.streamAct(). Refused.");
       return this.refusal('STS-SSF-0115', 'The partner refused ' + action +
@@ -1102,9 +1431,12 @@ class SsfTransmitters {
         if (Object.keys(setErrs).length) {
           asked.setErrs = setErrs;
         }
-        const answer = await this.call(record, 'POST', state.pollEndpoint,
-                                       this.heldTo('poll-request', asked, {},
-                                                   'sent'));
+        // Between units: what the round before received is committed before
+        // this one acknowledges it.
+        const answer = await writeScope.outside('ssf.poll', () => {
+          return this.call(record, 'POST', state.pollEndpoint,
+                           this.heldTo('poll-request', asked, {}, 'sent'));
+        });
         out.rounds++;
         if (!answer.ok || !answer.json) {
           out.why = answer.why;
@@ -2089,6 +2421,9 @@ class SsfTransmitters {
       }
     }
     streams.delete(record.fedId);
+    // The credential goes with the relationship, so nothing more can be
+    // asked of the partner about it.
+    remoteIntents.forget(STREAM_LANE, String(record.fedId));
     const arrivals: string[] = [];
     inbox.forEach(function (row: Json, key: string): void {
       if (row && row.relationship === record.fedId) {
@@ -2167,6 +2502,27 @@ class SsfTransmitters {
         '\'s Shared Signals are off: turn fedSignalsEnabled on first.');
     }
     let result: Json;
+    try {
+      result = await this.acted(action, b, record, ctx);
+    } catch (e) {
+      log.debug("Caught in SsfTransmitters.act(): " + ((e && e.message) || e));
+      if (!e || !e.unitRefused) {
+        throw e;
+      }
+      // What was written could not be committed before the partner was
+      // asked, so it was not: the barrier answers the request 503.
+      result = this.refusal(String(e.code), String(e.message));
+    }
+    log.debug("Leaving SsfTransmitters.act(). " + action + " " + result.ok);
+    return result;
+  }
+
+  // The act itself, once `act()` has found the relationship.
+  private async acted(action: string, b: Json, record: Json,
+                      ctx: Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering SsfTransmitters.acted(). " + action);
+    let result: Json;
     switch (action) {
       case 'signals-discover':
         result = await this.discover(record, ctx);
@@ -2189,7 +2545,7 @@ class SsfTransmitters {
           action.replace(/^signals-/, ''), b, ctx);
         break;
     }
-    log.debug("Leaving SsfTransmitters.act(). " + action + " " + result.ok);
+    log.debug("Leaving SsfTransmitters.acted(). " + result.ok);
     return result;
   }
 
@@ -2372,6 +2728,25 @@ const slot = new InstanceSlot<SsfTransmitters>(
   },
   helpers.log);
 
+// WHAT RECOVERS A CHANGE AT A PARTNER NOBODY RECORDED (#1590), through the
+// slot so it is whichever instance this process runs. The secret is a
+// replaced push stream's authorization value, sealed as a partner's token is.
+[[CREATE_INTENT, 'A Shared Signals stream created at a federation partner'],
+ [CHANGE_INTENT, 'A Shared Signals stream changed at a federation partner'],
+ [DELETE_INTENT, 'A Shared Signals stream deleted at a federation partner']]
+  .forEach(function (row) {
+    remoteIntents.define(row[0], {
+      lane: STREAM_LANE, title: row[1],
+      recover: slot.forward('recoverStream'),
+      seal: function (text: string): Json {
+        return require('../federation/federation').sealPartnerToken(text);
+      },
+      open: function (text: string): string {
+        return require('../federation/federation').openPartnerToken(text);
+      }
+    });
+  });
+
 slot.buildNowUnlessDeferred();
 
 /**
@@ -2400,6 +2775,7 @@ export = {
   discover: slot.forward('discover'),
   createStream: slot.forward('createStream'),
   streamAct: slot.forward('streamAct'),
+  recoverStream: slot.forward('recoverStream'),
   pollOnce: slot.forward('pollOnce'),
   pollAll: slot.forward('pollAll'),
   receive: slot.forward('receive'),

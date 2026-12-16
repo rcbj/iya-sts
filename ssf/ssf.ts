@@ -1289,8 +1289,16 @@ class SharedSignals {
     log.debug('Leaving SharedSignals.pushEntry().');
     // Through the retrying door, which with `ssf.pushRetries` at its default
     // of 0 is exactly one push — see ssf_http.ts.
-    return transport.pushSetWithRetries(record.delivery.endpoint_url, token,
-      this.pushOptionsFor(record)).then((result: Json): TransmitReport => {
+    // WITH NO UNIT OPEN (#1590; rcbj, 2026-12-16): an operator's own send,
+    // and a held queue pushed on re-enabling, are sent while the request is
+    // being answered, because the answer reports the delivery and SSF 1.0
+    // section 8.1.5 orders the event against the status change. What was
+    // written before the push is committed first, the queued event included,
+    // so one that cannot be committed is not sent.
+    return writeScope.outside('ssf.push', () => {
+      return transport.pushSetWithRetries(record.delivery.endpoint_url, token,
+                                          this.pushOptionsFor(record));
+    }).then((result: Json): TransmitReport => {
       // The push was a network round trip, so the same reason as above.
       record = streams.liveRecord(record);
       record.lastPushAt = iso();
