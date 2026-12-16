@@ -135,9 +135,11 @@ function setPushes(t) {
           'C. transmitNow() pushes a SET after the commit when it is ' +
           'raised inside a unit, before its own push');
   const nows = (src.match(/now: true/g) || []).length;
-  t.equal(nows, 3, 'C. and exactly the three operator sends (verification, ' +
-          'a status change\'s announcement, the console\'s transmit) push ' +
-          'at once');
+  t.equal(nows, 5, 'C. and exactly the five operator sends (verification, ' +
+          'a status change\'s announcement, the console\'s transmit, a CAEP ' +
+          'event by hand, an announcement) push at once');
+  t.equal((src.match(/now: !raised/g) || []).length, 1, 'C. and a RISC ' +
+          'event by hand, unless another operation raised it');
   log.debug("Leaving setPushes().");
 }
 
