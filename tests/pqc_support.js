@@ -40,6 +40,13 @@ const path = require('path');
 const CHILD_FLAG = 'STS_PQC_SUPPORT_CHILD';
 const REALM = 'pqcbadge-a';
 
+// What `pki.alternativeKeyAlgorithm` read before this file turned hybrid
+// on. `run()` puts it back, so a later file does not build a hybrid
+// authority because this one left the override on. `hybridArmed` is false
+// until the override is actually in force.
+let hybridBefore = 'none';
+let hybridArmed = false;
+
 const log = require('bunyan').createLogger({ name: 'pqc_support',
   level: process.env.LOG_LEVEL || 'info' });
 
@@ -111,13 +118,37 @@ async function inProcess(t) {
   t.log.info('=== B. a certificate is classified by its key ===');
   // -------------------------------------------------------------------------
   // HYBRID IS OFF BY DEFAULT since 2026-09-26 (rcbj, e8cadc24), so this
-  // child turns it on before anything builds the Root it asserts about.
-  const hybridOn = require('../common/config')
-    .setOverride('pki.alternativeKeyAlgorithm', 'ml-dsa-87');
-  t.check(hybridOn && hybridOn.ok !== false,
-          'pki.alternativeKeyAlgorithm is set to ml-dsa-87 in this child',
-          JSON.stringify(hybridOn));
+  // file turns it on before anything builds the Root it asserts about.
+  //
+  // THE ROOT ASSERTED ABOUT IS ONE THIS FILE BUILT. `run.js` runs every
+  // file in one process, in name order, and `ensureRoot()` never replaces
+  // a Root that is already there. `pq_key_certification.js` sorts first and
+  // starts the authority with the setting off, so the Root this assertion
+  // read was classical and the mark was null (#1375). The set-aside is
+  // `tests/pki.js`'s, for the same reason, and it waits first: a realm an
+  // earlier file created may still be building a Root in the background,
+  // and one that lands after the set-aside is the Root `start()` then
+  // reuses. The Root is not put back: a later file meets whatever Root the
+  // last builder left, which is what it already did. The setting is put
+  // back, in `run()`, so a later build is not hybrid because this file
+  // left the override on.
   await keystore.start();
+  await pki.buildsSettled();
+  if (keystore.pkiFor(pki.SERVICE_SCOPE)) {
+    log.info('pqc_support: a service Root was left by an earlier file; ' +
+             'set aside so the Root asserted below is one this file ' +
+             'built.');
+    keystore.attachPki(pki.SERVICE_SCOPE, null);
+  }
+  const config = require('../common/config');
+  hybridBefore = String(config.value('pki.alternativeKeyAlgorithm') ||
+                        'none');
+  const hybridOn = config.setOverride('pki.alternativeKeyAlgorithm',
+                                      'ml-dsa-87');
+  hybridArmed = !!(hybridOn && hybridOn.ok !== false);
+  t.check(hybridOn && hybridOn.ok !== false,
+          'pki.alternativeKeyAlgorithm is set to ml-dsa-87 in this file',
+          JSON.stringify(hybridOn));
   if (!realms.get(REALM)) {
     realms.create({ id: REALM, name: REALM });
   }
@@ -295,9 +326,20 @@ function theMark(t, got) {
 
 async function run(t) {
   log.debug("Entering run().");
+  const config = require('../common/config');
   try {
     await inProcess(t);
   } finally {
+    // Put the alternative-key setting back to what it was. Hybrid is off
+    // by default, and a value an earlier file set is that file's.
+    if (hybridArmed) {
+      if (hybridBefore === 'none') {
+        config.clearOverride('pki.alternativeKeyAlgorithm');
+      } else {
+        config.setOverride('pki.alternativeKeyAlgorithm', hybridBefore);
+      }
+      hybridArmed = false;
+    }
     // `realm_isolation.js` asserts only the default realm is left.
     const realms = require('../common/realms');
     if (realms.get(REALM)) {

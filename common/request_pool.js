@@ -7840,7 +7840,6 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
     log.debug('Leaving proxy(). The client had gone.');
     return;
   }
-  const wrote = mayWrite(req.method);
   entry.inFlight++;
   // For the pool's response time (#327); see noteAnswered().
   const dispatchedAt = Date.now();

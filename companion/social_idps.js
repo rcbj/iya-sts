@@ -38,7 +38,11 @@
 const crypto = require("crypto");
 const zlib = require("zlib");
 const util = require("./companion_util.js");
-const HttpStatus = require('../common/http_status');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, FOUND: 302, BAD_REQUEST: 400, UNAUTHORIZED: 401 };
 
 const log = util.logger("iya-sts-companion-social");
 

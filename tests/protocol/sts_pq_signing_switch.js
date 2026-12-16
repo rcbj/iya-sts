@@ -34,7 +34,6 @@
 // ---------------------------------------------------------------------------
 
 const assert = require("assert");
-const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const HttpStatus = require('../../common/http_status');
 
@@ -68,14 +67,6 @@ function check(what, fn) {
   checks += 1;
   log.info("  [ok] " + what);
   log.debug("Leaving check().");
-}
-
-function sleep(ms) {
-  log.debug("Entering sleep().");
-  log.debug("Leaving sleep().");
-  return new Promise(function (resolve) {
-    setTimeout(resolve, ms);
-  });
 }
 
 async function send(url, options) {
@@ -126,48 +117,6 @@ function headerOf(token) {
     .toString("utf8"));
   log.debug("Leaving headerOf().");
   return h;
-}
-
-function pemsIn(text) {
-  log.debug("Entering pemsIn().");
-  const found = String(text).match(
-    /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) || [];
-  log.debug("Leaving pemsIn().");
-  return found;
-}
-
-function b64Of(pem) {
-  log.debug("Entering b64Of().");
-  log.debug("Leaving b64Of().");
-  return String(pem).replace(/-----[^-]+-----|\s/g, "");
-}
-
-function pemOfB64(b64) {
-  log.debug("Entering pemOfB64().");
-  log.debug("Leaving pemOfB64().");
-  return "-----BEGIN CERTIFICATE-----\n" +
-         String(b64).match(/.{1,64}/g).join("\n") +
-         "\n-----END CERTIFICATE-----\n";
-}
-
-// The JWS signature verified with node's crypto against a public key, for
-// RS256 and ES256 (the two this job asks for).
-function jwsVerifies(token, publicKey) {
-  log.debug("Entering jwsVerifies().");
-  const parts = String(token).split(".");
-  const alg = headerOf(token).alg;
-  const input = Buffer.from(parts[0] + "." + parts[1]);
-  const sig = Buffer.from(parts[2], "base64url");
-  let good = false;
-  if (alg === "RS256") {
-    good = nodeCrypto.verify("sha256", input, publicKey, sig);
-  } else if (alg === "ES256") {
-    good = nodeCrypto.verify("sha256", input,
-                             { key: publicKey, dsaEncoding: "ieee-p1363" },
-                             sig);
-  }
-  log.debug("Leaving jwsVerifies(). " + good);
-  return good;
 }
 
 async function configRow(realm, key) {

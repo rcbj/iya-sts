@@ -1196,20 +1196,6 @@ class PasskeyPolicy {
     return { value: text };
   }
 
-  // Every value of an attribute, as strings (#535's selectors are lists).
-  private allValues(attributes: Record<string, unknown>,
-                    name: string): string[] {
-    const { log } = this.deps;
-    log.debug("Entering PasskeyPolicy.allValues().");
-    const found = attributes[name] !== undefined ? attributes[name]
-      : attributes[name.toLowerCase()];
-    log.debug("Leaving PasskeyPolicy.allValues().");
-    return (Array.isArray(found) ? found : (found === undefined ||
-                                            found === null || found === ''
-                                              ? [] : [found]))
-      .map(String).filter(Boolean);
-  }
-
   // -------------------------------------------------------------------------
   // WHICH PROFILE APPLIES (#535).
   // -------------------------------------------------------------------------

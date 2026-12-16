@@ -52,7 +52,7 @@
 // consult it.
 // ---------------------------------------------------------------------------
 
-const { log, setJwtRecorder, userFor, nameForSubject, subjectForName,
+const { log, setJwtRecorder, nameForSubject, subjectForName,
         namesForSubjects, namesForSubjectsAsync, subjectsForNamesAsync,
         namesFellBack,
         LEGACY_SUBJECT_PREFIX } = require('./helpers');
@@ -715,9 +715,10 @@ function detailsDigestOf(value) {
   }
   try {
     return stsCrypto.digest('sha256', JSON.stringify(value), 'base64url');
-  } catch (e) {
+  } catch {
     // A value that will not serialise has no digest; the record says the
     // details are unknown, and nothing reads a digest to grant anything.
+    // No logger line on this hot path.
     return '';
   }
 }
@@ -752,7 +753,7 @@ function detailsKept(value) {
   let text = '';
   try {
     text = JSON.stringify(value);
-  } catch (e) {
+  } catch {
     // A value that will not serialise cannot be kept, and is said so by
     // `detailsUnknown` on the record; no logger line on this hot path.
     text = '';
@@ -1383,6 +1384,8 @@ setJwtRecorder(recordJwt);
 // business then, as the refresh tokens' cap is (`onDemandLive()`).
 const revokedJtis = realms.map({
   persist: 'admin_stats.revokedJtis',
+  // #1590 P2: a revocation stands whatever else the operation did.
+  independent: 'a revoked token stays revoked',
   onDemand: { maxEntries: 20000, keysResident: true },
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   expiresAt: function (value) {
@@ -1771,7 +1774,10 @@ const ARTIFACT_TAG = process.pid.toString(36) +
 // accumulator, so the later write winning is exactly right.
 // ---------------------------------------------------------------------------
 const revokedArtifacts =
-    realms.map({ persist: 'admin_stats.revokedArtifacts' });
+    realms.map({ persist: 'admin_stats.revokedArtifacts',
+                 // #1590 P2: a revocation stands, whatever else the
+                 // operation did.
+                 independent: 'a revoked artifact stays revoked' });
 
 // The mark on one artifact, wherever it was made. `null` when nothing has
 // revoked it.
@@ -5269,7 +5275,7 @@ function expandValue(value, context) {
 function typedValue(text) {
   log.debug("Entering typedValue().");
   const trimmed = String(text == null ? '' : text).trim();
-  if (!/^[{\[]|^(true|false|null)$|^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(
+  if (!/^[{[]|^(true|false|null)$|^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(
       trimmed)) {
     log.debug("Leaving typedValue().");
     return text;
@@ -5287,7 +5293,6 @@ function typedValue(text) {
     log.debug("Leaving typedValue().");
     return text;
   }
-  log.debug("Leaving typedValue().");
 }
 
 // ---------------------------------------------------------------------------

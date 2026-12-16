@@ -1719,7 +1719,7 @@ class Pkcs11Token {
   // A session that no longer exists in the module (an earlier epoch's)
   // leaves the count without C_CloseSession: its handle may since have been
   // given to another session.
-  forgetSession(session) {
+  forgetSession(_session) {
     log.debug('Entering Pkcs11Token.forgetSession().');
     this.open = Math.max(0, this.open - 1);
     if (this.open === 0) {
@@ -1792,14 +1792,14 @@ class Pkcs11Token {
     return this.open - (this.blocking ? 1 : 0);
   }
 
-  lend(session) {
+  lend(_session) {
     log.debug('Entering Pkcs11Token.lend().');
     this.lent++;
     inflightMoved(this.entry, 1);
     log.debug('Leaving Pkcs11Token.lend().');
   }
 
-  unlend(session) {
+  unlend(_session) {
     log.debug('Entering Pkcs11Token.unlend().');
     this.lent = Math.max(0, this.lent - 1);
     inflightMoved(this.entry, -1);

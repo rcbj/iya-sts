@@ -301,14 +301,7 @@ class GnapPage {
    */
   static monitorBody(ctx, json) {
     const t = ctx.t;
-    const self = this;
     const esc = kit.esc;
-    const list = function (values) {
-      return self.list(values, t);
-    };
-    const when = function (seconds) {
-      return self.when(seconds);
-    };
     // `totals`, not `t`, since #539: `t` is the page's translator, always.
     const totals = json.totals;
     const tiles = '<div class="tiles">' +

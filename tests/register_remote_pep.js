@@ -87,7 +87,7 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(raw);
-          } catch (e) {
+          } catch {
             // Not JSON; the finding reports the text.
             json = null;
           }
@@ -298,7 +298,7 @@ function childMain() {
     try {
       serial = new (require('crypto').X509Certificate)(
         fsc.readFileSync(crtFile, 'utf8')).serialNumber;
-    } catch (e) {
+    } catch {
       // No certificate in --out: R3 reports the empty serial.
       serial = '';
     }
@@ -350,7 +350,7 @@ function childMain() {
     let plan = {};
     try {
       plan = JSON.parse(fsc.readFileSync(planFile, 'utf8'));
-    } catch (e) {
+    } catch {
       // R6b reports the empty plan.
       plan = {};
     }
@@ -445,7 +445,7 @@ function childMain() {
     try {
       names = new (require('crypto').X509Certificate)(
         fsc.readFileSync(serverCrt, 'utf8')).subjectAltName;
-    } catch (e) {
+    } catch {
       // No pair in --out: K3 reports the empty names.
       names = '';
     }
@@ -476,7 +476,7 @@ function childMain() {
     let plan2 = {};
     try {
       plan2 = JSON.parse(fsc.readFileSync(planFile, 'utf8'));
-    } catch (e) {
+    } catch {
       // C1 reports the empty plan.
       plan2 = {};
     }

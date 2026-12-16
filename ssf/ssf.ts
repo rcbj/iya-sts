@@ -220,6 +220,7 @@ import errorCodes = require('../common/error_codes');
 // The description page's shell and script (#584).
 import DescriptionPages = require('../common/description_pages');
 import HttpStatus = require('../common/http_status');
+import writeScope = require('../persistence/write_scope');
 
 // A loose JSON-shaped object: the reports, stream records and results this
 // file builds and passes on. Their shapes are the libraries' own, and those
@@ -858,7 +859,7 @@ class SharedSignals {
   }
 
   private transmitNow(record: Json, options?: Json): Promise<TransmitReport> {
-    const { log, audit, events, streams, subjects, transport,
+    const { log, audit, events, streams, subjects,
             errorCodes } = this.deps;
     const { iso } = this.deps.helpers;
     log.debug('Entering SharedSignals.transmitNow(). ' + record.stream_id);
@@ -1108,6 +1109,32 @@ class SharedSignals {
           why: 'Held. This push stream is ' + record.status + ', so the ' +
                'event is kept and pushed when the stream is enabled ' +
                'again.' };
+      }
+      // ---------------------------------------------------------------
+      // A SET A BUSINESS OPERATION RAISED IS PUSHED ONCE THAT OPERATION
+      // COMMITS (ASVS 5.0.0 2.3.3, #1590 P6). Its queue entry is the
+      // operation's write and goes with it if it is rolled back; a push
+      // already under way would tell the receiver something that did not
+      // happen. So inside a unit the push waits for `afterCommit()`, and
+      // the answer says it is queued. An operator's own send (`now`) is
+      // the operation, and goes at once.
+      // ---------------------------------------------------------------
+      if (!(options && options.now) && writeScope.current()) {
+        writeScope.afterCommit(() => {
+          log.debug('Entering transmitNow()\'s push after the commit.');
+          const live: Json = streams.liveRecord(record) || record;
+          this.pushEntry(live, entry).catch(function (e) {
+            log.debug('Caught in transmitNow()\'s push after the commit: ' +
+                      ((e && e.message) || e));
+          });
+          log.debug('Leaving transmitNow()\'s push after the commit.');
+        });
+        log.debug('Leaving SharedSignals.transmitNow(). Pushed after the ' +
+                  'commit.');
+        return { ok: true, delivered: false, deferred: true,
+          jti: claims.jti, token: token, claims: claims,
+          why: 'Queued, and pushed once the operation that raised it has ' +
+               'committed.' };
       }
       return this.pushEntry(record, entry);
     }).catch((e): TransmitReport => {
@@ -1387,8 +1414,10 @@ class SharedSignals {
     record.lastTransmitterVerificationAt = Math.floor(Date.now() / 1000);
     streams.touch(record);
     log.debug('Leaving SharedSignals.transmitterVerification().');
+    // An operator's send: the send is the operation, so it goes now and
+    // its answer says whether it arrived (#1590 P6).
     return this.transmit(record, { uri: events.SSF_PREFIX + 'verification',
-                                   payload: {} });
+                                   payload: {}, now: true });
   }
 
   // -------------------------------------------------------------------------
@@ -1446,7 +1475,9 @@ class SharedSignals {
       return this.transmit(stream, {
         uri: events.SSF_PREFIX + 'stream-updated',
         payload: { status: status,
-          reason: reason || 'set at ' + this.deps.helpers.iso() } });
+          reason: reason || 'set at ' + this.deps.helpers.iso() },
+        // Its answer reports the delivery; see transmitterVerification().
+        now: true });
     };
     const apply = (): Json => {
       log.debug('Entering apply().');
@@ -1866,7 +1897,7 @@ class SharedSignals {
    * @returns a promise of what was done
    */
   maintainStreams(nowSecOverride?: number): Promise<Json> {
-    const { log, config, streams } = this.deps;
+    const { log, streams } = this.deps;
     log.debug('Entering SharedSignals.maintainStreams().');
     const now = typeof nowSecOverride === 'number' ? nowSecOverride
       : Math.floor(Date.now() / 1000);
@@ -2353,7 +2384,7 @@ class SharedSignals {
   registerRoutes(app: typeof import('../common/app')): void {
     const { log, config, audit, applications, events, streams, subjects,
             transport, ssfCluster, errorCodes } = this.deps;
-    const { iso, nowSec, xmlEscape } = this.deps.helpers;
+    const { nowSec } = this.deps.helpers;
     const WELL_KNOWN = SharedSignals.WELL_KNOWN;
     log.debug('Entering SharedSignals.registerRoutes().');
 
@@ -3401,11 +3432,11 @@ class SharedSignals {
    *
    * @param name - the action
    * @param body - its fields; most take a `stream_id`
-   * @param req - the request
+   * @param _req - the request
    * @returns a promise of `{ ok, errors, ... }`
    */
-  consoleAction(name: string, body?: Json, req?: Req): Promise<Json> {
-    const { log, audit, events, streams } = this.deps;
+  consoleAction(name: string, body?: Json, _req?: Req): Promise<Json> {
+    const { log, audit, streams } = this.deps;
     const { numberWord } = this.deps.helpers;
     log.debug('Entering SharedSignals.consoleAction(). ' + name);
     const asked = body || {};
@@ -3525,7 +3556,7 @@ class SharedSignals {
       log.debug("Leaving SharedSignals.consoleAction().");
       return this.transmit(record, { uri: String(asked.type || ''),
         payload: payload || {}, subject: subject || null,
-        txn: String(asked.txn || '') }).then((report) => {
+        txn: String(asked.txn || ''), now: true }).then((report) => {
         log.debug('Leaving SharedSignals.consoleAction(). Transmitted.');
         return { ok: report.ok, errors: report.ok ? [] : [report.why],
           message: report.ok
@@ -4607,7 +4638,7 @@ class SharedSignals {
    * @returns the report
    */
   caepReport(req?: Req): Json {
-    const { log, subjects, events, caep, streams } = this.deps;
+    const { log, events, caep, streams } = this.deps;
     log.debug('Entering SharedSignals.caepReport().');
     const report: Json = caep.report();
     report.issuer = this.issuerFor(req);
@@ -5936,7 +5967,7 @@ class SharedSignals {
    * @returns the report
    */
   riscReport(req?: Req): Json {
-    const { log, subjects, events, risc, streams } = this.deps;
+    const { log, events, risc, streams } = this.deps;
     log.debug('Entering SharedSignals.riscReport().');
     const report: Json = risc.report();
     report.issuer = this.issuerFor(req);
@@ -5982,7 +6013,7 @@ class SharedSignals {
   // seen.
   // ---------------------------------------------------------------------------
   private riscEmit(asked: Json): Promise<Json> {
-    const { log, audit, subjects, events, caep, risc, streams } = this.deps;
+    const { log, audit, subjects, events, risc, streams } = this.deps;
     log.debug('Entering SharedSignals.riscEmit().');
     const uri = String(asked.type || '').indexOf(events.RISC_PREFIX) === 0
       ? String(asked.type)

@@ -48,7 +48,6 @@
 // file must not inherit a CONFIG_FILE from whatever launched the run.
 delete process.env.CONFIG_FILE;
 
-const nodeCrypto = require('crypto');
 const authoring = require('../common/pki_authoring');
 const pki = require('../common/pki');
 const x509 = require('../common/crypto_impl/x509');

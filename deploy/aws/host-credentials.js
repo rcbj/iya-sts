@@ -42,7 +42,11 @@ const http = require('http');
 const fs = require('fs');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
-const HttpStatus = require('../../common/http_status');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, FORBIDDEN: 403, INTERNAL_SERVER_ERROR: 500 };
 
 // A console-backed logger of bunyan's shape: this runs on the HOST, beside a
 // checkout whose node_modules is not built there (the service runs from an

@@ -180,7 +180,7 @@ class WebI18n {
         return null;
       }
       return await res.json();
-    } catch (e) {
+    } catch {
       // Unreachable or not JSON: the caller falls back along the chain, and
       // English is always in the bundle's own words at worst.
       return null;
@@ -314,7 +314,7 @@ class WebI18n {
       ok = !!res && (res.type === 'opaqueredirect' ||
                      (res.status >= HttpStatus.OK && res
                        .status < HttpStatus.BAD_REQUEST));
-    } catch (e) {
+    } catch {
       // Not sent: the page stays in the language it is in.
       ok = false;
     }

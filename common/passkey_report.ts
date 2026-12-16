@@ -718,6 +718,8 @@ class PasskeyReport {
                   Date.now() || ((rank[target] || 0) >
                     (rank[evidence.hashAlgorithm || 'sha256'] || 1)));
               } catch (e) {
+                log.debug("Caught in PasskeyReport.recountAsync(): " +
+                          ((e && e.message) || e));
                 return false;
               }
             })) {

@@ -247,6 +247,11 @@ async function run(t) {
     return Promise.reject(new Error('the database went away'));
   };
   await replication.pull();
+  // The read was really tried (#2744): a pull that skipped the store would
+  // also apply nothing, and the check below would prove nothing about a
+  // failure.
+  t.check(attempts >= 1, 'the pull asked the store for its changes',
+          'changesSince() was called ' + attempts + ' time(s)');
   t.equal(got.length, 0, 'a pull that could not read applied nothing');
   t.check(replication.status().lastError.indexOf('went away') >= 0,
           'and the failure is REPORTED rather than swallowed — a process ' +
@@ -345,7 +350,7 @@ async function run(t) {
       appliedEarly.push(change.realm + '/' + change.key);
       log.debug("Leaving directory().");
     },
-    realms: function (change) {
+    realms: function (_change) {
       log.debug("Entering realms().");
       if (!realms.get('early-realm')) {
         realms.create({ id: 'early-realm', name: 'Early realm' });

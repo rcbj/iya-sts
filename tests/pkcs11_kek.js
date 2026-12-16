@@ -431,13 +431,15 @@ function childMain() {
       childProcess.execFileSync('softhsm2-util', ['--version'],
                                 { stdio: 'ignore' });
       haveUtil = true;
-    } catch (e) {
+    } catch {
+      // The tool is absent: the checks that need it are skipped.
       haveUtil = false;
     }
     let realBinding = null;
     try {
       realBinding = require(pkcs11jsAt);
-    } catch (e) {
+    } catch {
+      // Not installed: the checks that need it are skipped.
       realBinding = null;
     }
     if (!haveUtil || !fs.existsSync(softModule) || !realBinding) {

@@ -1177,10 +1177,8 @@ const LIBRARIES = {
       'risk/risk_install.ts',
       'saml/sp_metadata.ts',
       'scim/scim_client.ts',
-      'server.js',
       'spiffe/workload_agent.ts',
       'ssf/ssf_http.ts',
-      'tls/tls_server.js',
       'utilities/config-dump.js',
       'utilities/register-remote-pep.js',
       'xacml/xacml_pep_http.ts'

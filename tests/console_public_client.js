@@ -76,7 +76,7 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(raw);
-          } catch (e) {
+          } catch {
             // Not JSON; the finding reports the text.
             json = null;
           }
@@ -136,7 +136,7 @@ function childMain() {
       try {
         return JSON.parse(Buffer.from(String(jwt).split('.')[1], 'base64url')
           .toString('utf8'));
-      } catch (e) {
+      } catch {
         // Not a JWT; the finding that reads it reports that.
         return {};
       }

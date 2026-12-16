@@ -52,7 +52,6 @@ function childMain() {
     const realms = require(ROOT + '/common/realms');
     const scope = require(ROOT + '/admin-ui/admin_scope');
     const riskAdmin = require(ROOT + '/admin-ui/risk_admin');
-    const admin = require(ROOT + '/admin-ui/admin');
 
     const REALM = 'rra-acme';
     realms.create({ id: REALM, name: 'Risk realm administrator' });

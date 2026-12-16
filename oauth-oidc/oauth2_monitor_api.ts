@@ -47,8 +47,6 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 interface OAuth2MonitorApiDeps {
@@ -140,14 +138,6 @@ class OAuth2MonitorApi {
     log.debug("Entering OAuth2MonitorApi.consoleModel().");
     log.debug("Leaving OAuth2MonitorApi.consoleModel().");
     return loadConsoleModel();
-  }
-
-  private object(description: string): Json {
-    const { log } = this.deps;
-    log.debug("Entering OAuth2MonitorApi.object().");
-    log.debug("Leaving OAuth2MonitorApi.object().");
-    return { type: 'object', additionalProperties: true,
-             description: description };
   }
 
   /**

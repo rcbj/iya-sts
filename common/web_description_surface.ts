@@ -98,7 +98,7 @@ class DescriptionSurface extends WebSurface {
       const state = JSON.parse(text);
       return state && typeof state === 'object' && state.view &&
         typeof state.view === 'object' ? state : null;
-    } catch (e) {
+    } catch {
       // Not JSON: the page says it could not be drawn.
       return null;
     }

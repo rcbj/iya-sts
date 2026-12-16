@@ -22,8 +22,6 @@
 
 import kit = require('./web_kit');
 
-type Json = any;
-
 // The links both pages end with. A function of the translator since #539,
 // where it was a constant.
 const asLinks = function (t) {

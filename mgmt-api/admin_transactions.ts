@@ -53,9 +53,10 @@ interface AdminTransactionsDeps {
  */
 class AdminTransactions {
   /**
-   * @param deps - the log
+   * @param deps - the log. Not kept: every method is static and reads the
+   *   API's own deps (#2744).
    */
-  constructor(private readonly deps: AdminTransactionsDeps) {
+  constructor(deps: AdminTransactionsDeps) {
     deps.log.debug("Entering AdminTransactions.constructor().");
     deps.log.debug("Leaving AdminTransactions.constructor().");
   }
@@ -85,13 +86,25 @@ class AdminTransactions {
     const claims = (res && res.locals && res.locals.apiTokenClaims) || {};
     const scopes = Array.isArray(caller.scopes) ? caller.scopes.slice()
                                                  : [];
+    // WHETHER THE CALLER IS A PROGRAM (#2761): an application's
+    // client-credentials token, or a service account's. Its token has no
+    // sign-on session, so the registry binds its identifier to the token
+    // itself. `AdminApi.callerIsProgram()` is the one definition; the API
+    // is required here, at the request, because it requires this module
+    // at load and is fully built by the time a request arrives.
+    let program = false;
+    if (res && res.locals && res.locals.apiCaller) {
+      const api: Json = require('./admin_api');
+      program = api.AdminApi.callerIsProgram(caller) === true;
+    }
     helpers.log.debug("Leaving AdminTransactions.callerOf().");
     return {
       sub: String(caller.sub || ''),
       realm: String(caller.realm || ''),
       clientId: String(caller.clientId || ''),
       scopes: scopes,
-      jti: String(claims.jti || '')
+      jti: String(claims.jti || ''),
+      program: program
     };
   }
 

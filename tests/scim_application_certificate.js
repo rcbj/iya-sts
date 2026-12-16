@@ -122,7 +122,8 @@ function childMain() {
             let parsed = null;
             try {
               parsed = JSON.parse(text);
-            } catch (e) {
+            } catch {
+              // Not JSON: the fallback below is what is read.
               parsed = { raw: text.slice(0, 300) };
             }
             resolve({ status: res.statusCode, json: parsed, text: text });

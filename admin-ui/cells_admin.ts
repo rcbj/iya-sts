@@ -44,11 +44,7 @@ import InstanceSlot = require('../common/instance_slot');
 import cells = require('../common/cells');
 import realms = require('../common/realms');
 import errorCodes = require('../common/error_codes');
-// The page's renderer (#446): a `web_` module, loadable in a browser.
-import CellsPage = require('./web_cells');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 /**
@@ -530,26 +526,14 @@ class CellsAdmin {
     return Object.assign({}, both[0], both[1] ? { people: both[1] } : {});
   }
 
-  // DRAWN BY `web_cells.ts` (#446): this page is converted for the static
-  // console, and its renderer is a module a browser can load. Until the
-  // cutover this process still draws it, handing the renderer the view passed
-  // THROUGH JSON, so it is held to what the API's caller receives.
-  private html(json: Json): string {
-    const { log } = this.deps;
-    log.debug("Entering CellsAdmin.html().");
-    const drawn = CellsPage.render(JSON.parse(JSON.stringify(json)));
-    log.debug("Leaving CellsAdmin.html().");
-    return drawn;
-  }
-
   /**
    * Registers `GET /admin/cells` and the two operations this page answers
    * for other cells.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function; post: Function }): void {
-    const { log, admin } = this.deps;
+  registerRoutes(_app: { get: Function; post: Function }): void {
+    const { log } = this.deps;
     const self = this;
     log.debug("Entering CellsAdmin.registerRoutes().");
     const channel = require('../common/cell_channel');

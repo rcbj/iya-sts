@@ -417,7 +417,8 @@ function childMain() {
     let echoed = {};
     try {
       echoed = JSON.parse(proxied.text);
-    } catch (e) {
+    } catch {
+      // Not JSON: the fallback below is what is read.
       echoed = { unreadable: proxied.text.slice(0, 300) };
     }
     const names = Object.keys(echoed.headers || {});

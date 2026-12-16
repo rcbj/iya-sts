@@ -222,6 +222,36 @@ class ScimClientsPage {
 
   // A client's page in a service deployed as cells (#553): a row per cell
   // with its acts, and each other cell's queues where they are released.
+  // The discovery table's row for the realm's custom attributes (#2732):
+  // those sent, and those not sent with why, so an operator sees why an
+  // attribute does not arrive. Nothing where the view carries no such
+  // member (an older node's answer).
+  static customRow(t: Json, custom: Json): string {
+    if (!custom) {
+      return '';
+    }
+    const sent: string[] = custom.sent || [];
+    const notDefined: string[] = custom.notDefined || [];
+    let cell = '';
+    if (!custom.offered) {
+      cell = t.html('consoleScimClients.detail.customNotOffered');
+    } else {
+      cell = (sent.length
+        ? sent.map(function (name) {
+          return '<code>' + esc(name) + '</code>';
+        }).join(', ')
+        : t.html('consoleScimClients.detail.customNone')) +
+        (custom.why ? ' — ' + esc(custom.why) : '') +
+        (notDefined.length
+          ? '<br><span class="sub">' +
+            t.html('consoleScimClients.detail.customNotDefined',
+                   { names: notDefined.join(', ') }) + '</span>'
+          : '');
+    }
+    return '<tr><th>' + t.html('consoleScimClients.detail.customAttributes') +
+      '</th><td>' + cell + '</td></tr>';
+  }
+
   static cellsSection(t: Json, c: Json, ctx: Json): string {
     const list: Json[] = c.byCell || [];
     if (!list.length) {
@@ -390,6 +420,33 @@ class ScimClientsPage {
       }).join('') + '</tbody></table>';
   }
 
+  // What a client keeps out (#2733): each administrator and role group its
+  // scope would otherwise push, with why, drawn in the reader's language.
+  static keptOut(t: Json, rows: Json[]): string {
+    if (!rows || !rows.length) {
+      return '<p class="sub">' + t.html('consoleScimClients.detail.empty') +
+             '</p>';
+    }
+    return '<table><thead><tr><th>' +
+      t.html('consoleScimClients.detail.thResource') + '</th><th>' +
+      t.html('consoleScimClients.detail.thReason') + '</th><th>' +
+      t.html('consoleScimClients.detail.thSince') + '</th></tr></thead>' +
+      '<tbody>' + rows.map((r: Json) => {
+        const roles = { roles: (r.roles || []).join(', ') };
+        const why = r.reason === 'bootstrap-administrator'
+          ? t.html('consoleScimClients.keptOut.bootstrap')
+          : r.reason === 'console-role'
+          ? t.html('consoleScimClients.keptOut.consoleRole', roles)
+          : r.reason === 'role-group'
+          ? t.html('consoleScimClients.keptOut.roleGroup', roles)
+          : t.html('consoleScimClients.keptOut.notKnown');
+        return '<tr><td><code>' + esc(r.type) + '</code> ' +
+          esc(r.name || r.uuid) + '<br><span class="sub">' + esc(r.uuid) +
+          '</span></td><td>' + why + '</td><td>' + esc(r.since || '') +
+          '</td></tr>';
+      }).join('') + '</tbody></table>';
+  }
+
   /**
    * Draws one client's page from `scimClients` of the SCIM view with
    * `?client=`.
@@ -453,6 +510,7 @@ class ScimClientsPage {
            esc((d.endpoints || {}).User) + '</code></td></tr>' +
            '<tr><th>/Groups</th><td><code>' +
            esc((d.endpoints || {}).Group) + '</code></td></tr>' +
+           this.customRow(t, d.customAttributes) +
            '<tr><th>' + t.html('consoleScimClients.detail.read') +
            '</th><td>' + esc(d.at) + (d.ok ? '' : ' — ' + esc(d.why)) +
            '</td></tr></table>'
@@ -475,6 +533,10 @@ class ScimClientsPage {
           this.act('purge-dead', c.identifier,
                    t.text('consoleScimClients.acts.purgeDead'), true) + '</p>'
         : '') +
+      '<h3 id="scim-client-kept-out">' +
+      t.html('consoleScimClients.detail.keptOut') + '</h3>' +
+      kit.note(t.html('consoleScimClients.detail.keptOutNote')) +
+      this.keptOut(t, c.keptOut || []) +
       (ctx.write
         ? '<h3 id="scim-client-edit">' +
           t.html('consoleScimClients.detail.edit') + '</h3>' +

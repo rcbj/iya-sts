@@ -73,7 +73,6 @@
 const urls = require("./url_match.js");
 const assert = require("assert");
 const path = require("path");
-const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_saml_signatures");
 const S = require("./saml_wire_kit.js").samlKit(K);
 const xmldom = require("@xmldom/xmldom");

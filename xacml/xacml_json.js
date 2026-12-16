@@ -243,7 +243,7 @@ function readAttribute(source, numbers, counter) {
 // `xacml_xml.js`'s header for why values are carried lexically and parsed at
 // evaluation. A JSON boolean is `true`/`false` rather than `True`, and a JSON
 // number is its own decimal text.
-function lexicalOf(raw, type) {
+function lexicalOf(raw, _type) {
   log.debug("Entering lexicalOf().");
   if (raw === null || raw === undefined) {
     log.debug("Leaving lexicalOf().");

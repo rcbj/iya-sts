@@ -1339,7 +1339,10 @@ of RFC 5280 rules (since #201):
 * NAME CONSTRAINTS are evaluated — DNS names, e-mail addresses, URIs, IP
   addresses and directory names — including a leaf's host-like common name when
   it has no subjectAltName, and a wildcard is refused where it reaches into an
-  excluded subtree;
+  excluded subtree. A constraint whose own base is malformed (a dNSName with a
+  leading period or a wildcard, an rfc822Name that is not a mailbox, host or
+  domain, an iPAddress whose mask is not contiguous) refuses the path as
+  `malformed`, because what it limits cannot be known;
 * CERTIFICATE POLICIES are processed as RFC 5280 section 6.1 defines them —
   policy mappings, requireExplicitPolicy, inhibitPolicyMapping and
   inhibitAnyPolicy — and a path whose certificates require an explicit policy

@@ -78,7 +78,8 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(text);
-          } catch (e) {
+          } catch {
+            // Not JSON: the fallback below is what is read.
             json = null;
           }
           resolve({ status: res.statusCode, json: json });
@@ -190,12 +191,13 @@ function childMain() {
                                                : undefined)) {
         return true;
       }
-    } catch (e) {
+    } catch {
       // The other order, below.
     }
     try {
       return !!scheme.verify(pub, msg, sig, context);
-    } catch (e) {
+    } catch {
+      // A signature that does not verify is the answer, not an error.
       return false;
     }
   }
@@ -216,7 +218,8 @@ function childMain() {
       try {
         byNode = nodeCrypto.verify(null, input, nodeMlPublic(jwk.alg, pub),
                                    sig);
-      } catch (e) {
+      } catch {
+        // A signature that does not verify is the answer, not an error.
         byNode = false;
       }
       return [mlVerifies(ML[jwk.alg].scheme, pub, input, sig), byNode];
@@ -251,7 +254,8 @@ function childMain() {
           kty: 'OKP', crv: row[1], x: tradPub.toString('base64url') } });
         tradOk = nodeCrypto.verify(null, mPrime, ed, tradSig);
       }
-    } catch (e) {
+    } catch {
+      // A signature that does not verify is the answer, not an error.
       tradOk = false;
     }
     return [mlOk, tradOk];
@@ -544,6 +548,42 @@ function childMain() {
          'and the keys kept are the other generations\', untouched',
          JSON.stringify({ asked: asked, errors: refusedRace.errors }));
 
+    // A private half the store refuses (#2737): the act refuses, and the
+    // public keys are as they were — replace's removals put back, the new
+    // public half taken off — so nothing is published that cannot sign.
+    const publicsOf = function (id) {
+      return [].concat(applications.get(id).fields.didPublicKeyJwk || [])
+        .map(String).sort();
+    };
+    const publicBefore = publicsOf(race);
+    const privateBefore = String(applications.get(race).fields
+      .didPrivateKeys || '');
+    const realUpdate = applications.updateApplication;
+    applications.updateApplication = function (id, change) {
+      if (change && change.attribute === 'didPrivateKeys') {
+        return { ok: false, errors: ['refused, for the test'] };
+      }
+      return realUpdate.apply(this, arguments);
+    };
+    let refusedKeep = null;
+    try {
+      refusedKeep = await act({ action: 'generate-did-key',
+                                application: race, algorithm: 'ES256',
+                                replace: 'yes' });
+    } finally {
+      applications.updateApplication = realUpdate;
+    }
+    note(refusedKeep.ok === false &&
+         errorCodes.codeOf(refusedKeep) === 'STS-ADMIN-0837' &&
+         JSON.stringify(publicsOf(race)) === JSON.stringify(publicBefore) &&
+         String(applications.get(race).fields.didPrivateKeys || '') ===
+           privateBefore,
+         'F4. a private half the store refuses is refused (STS-ADMIN-0837) ' +
+         'and the public keys are as they were, replace\'s included',
+         JSON.stringify({ errors: refusedKeep.errors,
+                          publics: publicsOf(race).length,
+                          before: publicBefore.length }));
+
     // --- E. The classical default ------------------------------------
     const plain = 'adpq-default';
     declare(plain);
@@ -559,7 +599,8 @@ function childMain() {
         { key: nodeCrypto.createPublicKey({ key: vm.publicKeyJwk,
                                             format: 'jwk' }),
           dsaEncoding: 'ieee-p1363' }, Buffer.from(parts[2], 'base64url'));
-    } catch (e) {
+    } catch {
+      // A signature that does not verify is the answer, not an error.
       verified = false;
     }
     note(g.ok && g.algorithm === 'ES256' && vm.publicKeyJwk &&

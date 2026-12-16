@@ -1584,6 +1584,23 @@ function create(given) {
     restored: !!(spec && spec.restored),
     fields: fieldsHeld(realm)
   });
+  // A REALM CREATED BY AN OPERATION THAT IS THEN ROLLED BACK IS REMOVED
+  // AGAIN (ASVS 5.0.0 2.3.3, #1590 P3). Its existence has no before-image:
+  // what puts it back is `remove()`, with every purge, run once the unit's
+  // frames are undone. Not for a realm restored or replicated, which no
+  // operation here made, and not for one defined again since.
+  if (!(spec && (spec.restored || spec.replicated))) {
+    writeScope.compensate(function () {
+      log.debug("Entering create()'s compensation. id=" + id);
+      if (realms.get(id) === realm) {
+        const undone = remove(id);
+        log.info('realms: "' + id + '" was removed again: the operation ' +
+                 'that defined it was rolled back' +
+                 (undone && undone.ok ? '.' : ', and the removal failed.'));
+      }
+      log.debug("Leaving create()'s compensation.");
+    });
+  }
   log.debug("Leaving create().");
   return { ok: true, errors: [], realm: realm };
 }
@@ -3134,6 +3151,20 @@ function retainOf(options, handle) {
   return asked;
 }
 
+// The reason a declaration gave for its writes surviving an abort, or
+// null; see `independent` in declareHandle() (#1590 P2).
+function independentOf(options, handle) {
+  log.debug("Entering independentOf().");
+  if (options.independent === undefined) {
+    log.debug("Leaving independentOf(). Undone with its operation.");
+    return null;
+  }
+  const declared = writeScope.declareIndependent('m', handle,
+    options.independent);
+  log.debug("Leaving independentOf().");
+  return declared ? String(options.independent).trim() : null;
+}
+
 function declareHandle(options, shape, accessors) {
   log.debug("Entering declareHandle().");
   if (!options || !options.persist) {
@@ -3267,6 +3298,16 @@ function declareHandle(options, shape, accessors) {
     // failure of a retention policy is to keep data, not to lose it.
     // ---------------------------------------------------------------------
     retain: retainOf(options, handle),
+    // ---------------------------------------------------------------------
+    // `independent: '<why>'` (2026-12-14, #1590 P2): what this store holds
+    // is SPENT by the operation that writes it — a nonce, a `jti`, a replay
+    // cache, a rate-limit count, a revocation — and must stay spent when
+    // that operation fails and is rolled back. Every write of it is writer
+    // 0's (`persistence/write_scope.js`, *What survives an abort*). The
+    // value is the sentence saying what was spent; a bare `true` is
+    // refused, so an undo cannot be switched off by analogy.
+    // ---------------------------------------------------------------------
+    independent: independentOf(options, handle),
     // ---------------------------------------------------------------------
     // WHEN ONE ROW STOPS BEING WORTH ANYTHING (2026-09-28, #333).
     //
@@ -3680,9 +3721,9 @@ class IndexedMap extends Map {
     let keys = [];
     try {
       keys = value === undefined ? [] : (this.indexBy(value, key) || []);
-    } catch (e) {
+    } catch {
       // A record the owner cannot index is filed under nothing; it is still
-      // in the Map, so a walk finds it.
+      // in the Map, so a walk finds it. A hot path (above): no logger line.
       keys = [];
     }
     return keys;
@@ -4806,7 +4847,7 @@ function arr(options) {
   });
   log.debug("Leaving arr().");
   return new Proxy([], {
-    get: function (target, prop, receiver) {
+    get: function (target, prop, _receiver) {
       log.debug("Entering get().");
       const real = per();
       const v = Reflect.get(real, prop, real);

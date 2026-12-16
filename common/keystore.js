@@ -129,6 +129,8 @@ const cacheRegistry = require('./cache_registry');
 // THE THREE-WAY MERGE OF A CERTIFICATE AUTHORITY ROW (#46). A LEAF that
 // requires config and bunyan and nothing here, so it cannot close a cycle.
 const pkiMerge = require('./pki_merge');
+// A leaf: the unit of work a hierarchy's change belongs to (#1590 P3).
+const writeScope = require('../persistence/write_scope');
 // The table of what active-active mode depends on, for the one row this file
 // provides (at the bottom). A LEAF requiring config and bunyan.
 const capabilities = require('../cluster/cluster_capabilities');
@@ -5696,7 +5698,7 @@ function reservationOutageOf() {
     keys: reservationOutage.keys.size, why: reservationOutage.why } : null;
 }
 
-function failAsks(asks, why) {
+function failAsks(asks, _why) {
   log.debug("Entering failAsks().");
   asks.forEach(function (a) {
     a.rec.asking = false;
@@ -5894,7 +5896,6 @@ let previousKek = null;
 // re-wrapped under `cellKek`, exactly as `previousKek` does for the service
 // scope. Null everywhere else.
 let previousCellKek = null;
-let rewrapped = 0;
 
 // ---------------------------------------------------------------------------
 // A KEY-ENCRYPTION KEY IN A KEY MANAGEMENT SERVICE (#391 P3). `secrets.js`
@@ -6105,7 +6106,6 @@ function rewrapRotated() {
              'in its key management service and are being re-wrapped under ' +
              'the current version.');
   }
-  rewrapped += count;
   log.debug("Leaving rewrapRotated(). " + count + " re-wrapped.");
   return count;
 }
@@ -8796,18 +8796,100 @@ function pkiFor(realmId) {
  */
 function attachPki(realmId, chain) {
   log.debug('Entering attachPki(). realm=' + realmId);
-  holdAndWritePki(String(realmId || ''), chain);
+  holdAndWritePki(String(realmId || ''), chain, true);
   log.debug('Leaving attachPki().');
 }
 
+// ===========================================================================
+// A HIERARCHY'S CHANGE IS ITS OPERATION'S (ASVS 5.0.0 2.3.3, #1590 P3).
+//
+// A save made inside a unit of work (`persistence/write_scope.js`) keeps
+// the row the scope held at its PREVIOUS save as the unit's before-image,
+// under kind `p`, and `pki.js`'s applier puts it back if the operation is
+// rolled back. Not the row held at this save: callers edit the held row in
+// place before they save it (`fresh.issuing[uc.id] = made` on
+// `rawRowFor()`'s answer), so by the time `attachPki()` runs the held row
+// already IS the change.
+//
+// **THE IMAGE IS A STRUCTURAL COPY, NOT A SERIALISATION.** Each member is
+// copied one level — a map of slots, a list of serials — and a TIER (the
+// Root, an Intermediate, an Issuing CA) is shared by reference: a tier is
+// always replaced, never edited, and its private key is held non-enumerable
+// (ASVS 11.7.2), which JSON would lose and a plain copy would duplicate.
+// One copy per save, of pointers; the hierarchy's bytes stay where they
+// are.
+//
+// **WHAT IS NOT PUT BACK** is `pki.js`'s applier's business, through
+// `pki_merge.merge(current, image, current)`: the image's tiers and slots
+// come back, but a revocation and an issued serial are unions and stay,
+// the CRL number never goes down, and a tier that comes back is not left
+// on its own CRL.
+// ===========================================================================
+// scope id -> { held: the row object that save left held, image }
+const pkiAfter = new Map();
+
+// The structural copy described above. Hot path, once per save: no
+// Entering/Leaving pair.
+function pkiImageOf(row) {
+  if (!row || typeof row !== 'object') {
+    return null;
+  }
+  const out = {};
+  Object.keys(row).forEach(function (member) {
+    const value = row[member];
+    if (Array.isArray(value)) {
+      out[member] = value.slice();
+    } else if (value && typeof value === 'object' && !heldTiers.has(value)) {
+      out[member] = Object.assign({}, value);
+    } else {
+      out[member] = value;
+    }
+  });
+  return out;
+}
+
+/**
+ * Puts a scope's hierarchy back to `row` after its operation was rolled
+ * back (#1590 P3): held, shared with this container's other processes and
+ * written to the store as any save is, and NOT noted as a write of any
+ * unit. `pki.js`'s applier is the one caller.
+ *
+ * @param realmId - the scope
+ * @param row - the hierarchy to hold, or null to remove it
+ */
+function restorePki(realmId, row) {
+  log.debug('Entering restorePki(). realm=' + realmId);
+  writeScope.independent(function () {
+    holdAndWritePki(String(realmId || ''), row || null, false);
+  });
+  log.debug('Leaving restorePki().');
+}
+
 // A LOCAL save is never refused as stale: it was made from what this process
-// holds, which is what adoptPki() compares against.
-function holdAndWritePki(id, chain) {
+// holds, which is what adoptPki() compares against. `noted` is false for a
+// restore (#1590 P3), which is no operation's write.
+function holdAndWritePki(id, chain, noted) {
   log.debug('Entering holdAndWritePki(). realm=' + id);
+  if (noted && writeScope.active()) {
+    const after = pkiAfter.get(id);
+    const now = pkiHeld.get(id) || null;
+    const image = after && after.held === now ? after.image
+      : pkiImageOf(now);
+    writeScope.remember('p', id, { present: !!now, row: image });
+  }
   if (chain) {
     pkiHeld.set(id, chain);
   } else {
     pkiHeld.delete(id);
+  }
+  const heldNow = pkiHeld.get(id) || null;
+  if (heldNow) {
+    pkiAfter.set(id, { held: heldNow, image: pkiImageOf(heldNow) });
+  } else {
+    pkiAfter.delete(id);
+  }
+  if (noted) {
+    writeScope.wrote('p', id);
   }
   // The plain copy (#2361): a held tier's keys are not enumerable, and a
   // message carries only what is — as bytes, zeroed once sent.
@@ -10264,6 +10346,7 @@ module.exports = {
   pemOnRead: pemOnRead,
   onPkiChange: onPkiChange,
   attachPki: attachPki,
+  restorePki: restorePki,
   // THE STORE AS THE ARBITER BETWEEN NODES (#46). See the block above
   // `arbitrates()`.
   arbitrates: arbitrates,

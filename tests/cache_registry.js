@@ -48,7 +48,7 @@
 delete process.env.CONFIG_FILE;
 
 const registry = require('../common/cache_registry');
-const errorCodes = require('../common/error_codes');
+require('../common/error_codes');
 // The page's module, loaded for the caches it registers; its page is drawn
 // from `GET /admin-api/caches` since #446 (see `consolePage` below).
 const cachesAdmin = require('../admin-ui/caches_admin');

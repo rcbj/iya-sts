@@ -79,7 +79,6 @@ const GREEN = PALETTE.green;
 const RED = PALETTE.red;
 const GREY = PALETTE.grey;
 const QUIET = PALETTE.quiet;
-const LINE = PALETTE.line;
 const PANEL = PALETTE.panel;
 const PAPER = PALETTE.paper;
 const WASH = PALETTE.wash;

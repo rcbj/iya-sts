@@ -43,7 +43,11 @@ const serviceTrust = require('./service_trust');
 
 const log = require('bunyan').createLogger({ name: 'cluster-restart',
   level: process.env.LOG_LEVEL || 'info' });
-const HttpStatus = require('../../common/http_status');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200 };
 
 /**
  * Resolves after `ms`. A pause between polls of a file and of the cluster,

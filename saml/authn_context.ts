@@ -190,13 +190,15 @@ class AuthnContext {
   // re-asserted over a 1.1 profile. Only the classes with a 1.1 method that
   // means the same thing are listed; anything else becomes `unspecified`,
   // which overstates nothing.
-  // The equivalents are the model's (`@term`'s `equivalent`).
-  private static readonly SAML2_TO_SAML11: Readonly<Record<string, string>> =
+  // The equivalents are the model's (`@term`'s `equivalent`). This and the
+  // three below are not private: the readings reach them through the
+  // `C = AuthnContext` alias, which the linter does not follow.
+  static readonly SAML2_TO_SAML11: Readonly<Record<string, string>> =
     SamlModel.equivalents('saml2.authnContext', 'saml11.authnMethod');
 
   // And the other way, for a partner that spoke SAML 1.1 or
   // WS-Federation-1.1.
-  private static readonly SAML11_TO_SAML2: Readonly<Record<string, string>> =
+  static readonly SAML11_TO_SAML2: Readonly<Record<string, string>> =
     SamlModel.equivalents('saml11.authnMethod', 'saml2.authnContext');
 
   /**
@@ -223,13 +225,13 @@ class AuthnContext {
 
   // Called several times per reading, so no Entering/Leaving pair — the
   // hot-path exception, stated as it requires.
-  private static has(list: string[], value: string): boolean {
+  static has(list: string[], value: string): boolean {
     return list.indexOf(value) >= 0;
   }
 
-  private static result(kind: string, saml2: string, saml11: string,
-                        multiFactor: boolean,
-                        hardwareKey: boolean): AuthnReading {
+  static result(kind: string, saml2: string, saml11: string,
+                multiFactor: boolean,
+                hardwareKey: boolean): AuthnReading {
     return { kind: kind, saml2: saml2, saml11: saml11,
              multiFactor: !!multiFactor, hardwareKey: !!hardwareKey };
   }

@@ -102,8 +102,6 @@ const MARK = 'WSTRUST-MATRIX-CHILD ';
 const WST = 'http://docs.oasis-open.org/ws-sx/ws-trust/200512';
 const WSA = 'http://www.w3.org/2005/08/addressing';
 const WSP = 'http://schemas.xmlsoap.org/ws/2004/09/policy';
-const WSU = 'http://docs.oasis-open.org/wss/2004/01/' +
-  'oasis-200401-wss-wssecurity-utility-1.0.xsd';
 const SOAP = {
   '1.2': { ns: 'http://www.w3.org/2003/05/soap-envelope', prefix: 'soap12',
            type: 'application/soap+xml' },

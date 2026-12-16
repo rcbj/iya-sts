@@ -78,12 +78,16 @@
 //     person (see existingUserEntry()), and a directory that let an `ldapadd`
 //     undo that in one operation would be keeping the rule nowhere.
 //
-// And one that is NOT enforced, stated here rather than discovered: deleting a
-// user does not remove it from the groups that list it as a `member`.
-// Referential integrity is a feature of some directories and not of the
-// protocol; OpenLDAP needs an overlay for it and Active Directory does it in
-// the DSA. Leaving the dangling member is the honest default and is what a
-// `member`-based group search will then show.
+// And REFERENTIAL INTEGRITY ON GROUP MEMBERSHIP, in both directions since
+// 2026-11-10 (#1612, rcbj): deleting an entry takes its DN out of every group
+// that lists it (forgetGroupMemberships()), and a write may not add a member
+// that names nothing (membersNamingNothing()). Until then neither was
+// enforced — it is a feature of some directories and not of the protocol;
+// OpenLDAP needs an overlay for it and Active Directory does it in the DSA —
+// and a group could list a DN nobody was at. A DN-valued attribute of a
+// person (`manager`, `seeAlso`, `secretary`) is still checked for its shape
+// only. `GET /admin/ldap/service` publishes it as `referentialIntegrity`
+// (#1671: it said `false` for a month after it stopped being true).
 //
 // ---------------------------------------------------------------------------
 // AN LDAP OBJECT FOR EVERY USER WHO AUTHENTICATES.
@@ -142,13 +146,13 @@ const ModelTables = require('../common/model_tables');
 const DirectorySecrets = require('./directory_secrets');
 const stsCrypto = require('../common/crypto');
 const ldap = require('ldapjs');
-const app = require('../common/app');
+require('../common/app');
 // Rule 2 of the barrier for an operation (#351): its result is sent once its
 // writes commit, and `unavailable` when they do not. A library that
 // registers nothing and requires config, the error codes and the capability
 // table; `common/app.js` has already loaded it.
 const clusterBarrier = require('../cluster/cluster_barrier');
-const { log, xmlEscape, dnRfc4514 } = require('../common/helpers');
+const { log, dnRfc4514 } = require('../common/helpers');
 // The subject resolver slot this module fills (2026-09-14). Named apart from
 // the destructure above because it is a FILLING, not a use.
 const helpers = require('../common/helpers');
@@ -1414,6 +1418,47 @@ function storedFromRow(realmId, row) {
 // level, the same copy freezeEntry() made on the write. The bytes of a
 // value stay shared. A failed save puts the DN back, not the request's
 // turn, so the log lines stay.
+// The attributes `keep` names take the live entry's value in the image
+// being restored (#1590 P2); one the live entry lacks leaves the image.
+// Names are matched without case, as LDAP's are. Answers whether the image
+// changed.
+function keepIndependentAttributes(row, live, keep) {
+  log.debug("Entering keepIndependentAttributes().");
+  const into = row.attributes && typeof row.attributes === 'object'
+    ? row.attributes : (row.attributes = {});
+  const from = live.attributes || {};
+  let changed = false;
+  const fromNames = Object.keys(from);
+  Object.keys(into).concat(fromNames).forEach(function (name) {
+    const lower = name.toLowerCase();
+    if (!keep.has(lower)) {
+      return;
+    }
+    const liveName = fromNames.find(function (n) {
+      return n.toLowerCase() === lower;
+    });
+    const imageNames = Object.keys(into).filter(function (n) {
+      return n.toLowerCase() === lower;
+    });
+    const want = liveName === undefined ? undefined
+      : (Array.isArray(from[liveName]) ? from[liveName].slice()
+        : from[liveName]);
+    const had = imageNames.length ? into[imageNames[0]] : undefined;
+    if (JSON.stringify(had) === JSON.stringify(want)) {
+      return;
+    }
+    imageNames.forEach(function (n) {
+      delete into[n];
+    });
+    if (want !== undefined) {
+      into[liveName] = want;
+    }
+    changed = true;
+  });
+  log.debug("Leaving keepIndependentAttributes(). " + changed);
+  return changed;
+}
+
 function detachDirectoryImage(entry) {
   log.debug("Entering detachDirectoryImage().");
   const copy = {};
@@ -6338,9 +6383,17 @@ const directoryHooks = {
   // (`persistence.js`'s `applyDirectoryUndo()`) holds its journal off
   // around this call, as the change-log applier does, so the undo is not
   // journalled as a new write.
-  restoreLocal: function (realmId, key, json) {
+  //
+  // `keep` (#1590 P2) is the set of lower-cased attribute names whose
+  // writes survive an abort (`write_scope.independentAttributes()`): a
+  // failure count kept on the person. Where both the image and the live
+  // entry exist, those attributes keep the value the live entry holds and
+  // the rest go back. Answers whether keeping one made the restored entry
+  // differ from the image, so the caller can owe it to the store.
+  restoreLocal: function (realmId, key, json, keep) {
     log.debug('Entering restoreLocal(). realmId=' + realmId +
               ', key=' + key);
+    let kept = false;
     let row = null;
     if (typeof json === 'string') {
       try {
@@ -6361,6 +6414,9 @@ const directoryHooks = {
     const previous = directoryWindow
       ? directoryWindow.peekIn(realmId, key)
       : (store.get(key) || null);
+    if (row && previous && keep && keep.size) {
+      kept = keepIndependentAttributes(row, previous, keep);
+    }
     const current = indexesCurrent();
     const usernameWasCurrent = usernameIndexIsCurrent();
     realms.run(realms.get(realmId) || realms.DEFAULT_REALM, function () {
@@ -6396,6 +6452,7 @@ const directoryHooks = {
       reapplyTlsTruststoresQuietly();
     }
     log.debug('Leaving restoreLocal().');
+    return kept;
   },
 
   // THE WINDOW ITSELF (#349), for the flush and the change log; null in every
@@ -24847,7 +24904,14 @@ function description(req) {
       : SERVICE_PROSE.bindPolicy,
     refusedPassword: REFUSED_PASSWORD,
     schema: SERVICE_PROSE.schema,
-    referentialIntegrity: false,
+    // TRUE SINCE #1612 (2026-11-10) AND PUBLISHED SO SINCE #1671: a group's
+    // members are kept to entries that exist, on delete and on add (the
+    // header of this file). It said `false` for a month after that stopped
+    // being true, and a client reading it expected a deleted member to stay
+    // listed. It is about group membership; a person's `manager`, `seeAlso`
+    // and `secretary` are DNs checked for their shape only, and the console's
+    // note beside it says so.
+    referentialIntegrity: true,
     // ---------------------------------------------------------------------
     // WHETHER THIS DIRECTORY SURVIVES A RESTART, AND IT DID NOT UNTIL
     // 2026-08-27.
@@ -30270,7 +30334,7 @@ function remotePepGroupKey() {
     .toLowerCase();
 }
 
-function designateJoinedRemotePeps(groupDn, before, after, options) {
+function designateJoinedRemotePeps(groupDn, before, after, _options) {
   log.debug('Entering designateJoinedRemotePeps(). ' + groupDn);
   const wanted = remotePepGroupKey();
   const named = function (attributes) {
@@ -32653,9 +32717,9 @@ function createGroup(displayName, options) {
     detail: { reason: note,
               members: members.join(', '),
               memberCount: members.length,
-              // ON THE ROW BECAUSE NOTHING ELSE RECORDS THE MOMENT. This
-              // directory does no referential integrity, so a member that names
-              // nothing is a state /admin/groups reports and cannot date.
+              // ON THE ROW BECAUSE NOTHING ELSE RECORDS THE MOMENT. Until
+              // 2026-11-10 a member could name nothing, a state /admin/groups
+              // reports and cannot date; an older store may still hold one.
               entriesNow: totalEntries() }
   });
   log.debug('Leaving createGroup(). ' + written.dn + ' was created.');
@@ -32883,16 +32947,9 @@ function addGroupMember(group, member, options) {
            present: target.present, attribute: key,
            memberCount: (attributes[key] || []).length,
            entry: written.entry,
-           message: target.dn + ' is now a member of ' + existing.dn + '.' +
-                    (target.present ? ''
-                                    : ' NOTHING IS AT THAT DN — they have ' +
-                                      'not authenticated here and nobody has ' +
-                                      'created them, so the membership ' +
-                                      'DANGLES until one of those happens. ' +
-                                      'It is written rather than refused ' +
-                                      'because this directory does no ' +
-                                      'referential integrity in either ' +
-                                      'direction.') };
+           // A member that names nothing was refused above (STS-LDAP-0212),
+           // so the old sentence for one that DANGLES is gone with it (#1671).
+           message: target.dn + ' is now a member of ' + existing.dn + '.' };
 }
 
 // ---------------------------------------------------------------------------
@@ -33418,10 +33475,6 @@ function ldapSpiffeView(req) {
                     entriesPage: req.query.entriesPage || '',
                     agentsPage: req.query.agentsPage || '',
                     per: perOf(req, pagedEntries.paging) };
-  const entriesNav = admin.pageNavPair('/admin/ldap/spiffe', carried,
-                                       pagedEntries.paging);
-  const agentsNav = admin.pageNavPair('/admin/ldap/spiffe', carried,
-                                      pagedAgents.paging);
 
   const payload = {
     baseDn: baseDn(),
@@ -33504,9 +33557,6 @@ function ldapApplicationsView(req) {
   });
   const paged = directoryPaging(req, filtered, 'applications');
   const paging = paged.paging;
-  const filterParams = { q: wantedText || '', per: perOf(req, paging) };
-  const nav = admin.pageNavPair('/admin/ldap/applications', filterParams,
-                                paging);
 
   const payload = {
     baseDn: baseDn(),
@@ -33561,9 +33611,6 @@ function ldapFederationsView(req) {
   });
   const paged = directoryPaging(req, filtered, 'relationships');
   const paging = paged.paging;
-  const filterParams = { q: wantedText || '', per: perOf(req, paging) };
-  const nav = admin.pageNavPair('/admin/ldap/federations', filterParams,
-                                paging);
 
   const payload = {
     baseDn: baseDn(),
@@ -33782,8 +33829,6 @@ function ldapDevicesView(req) {
   });
   const paged = directoryPaging(req, filtered, 'devices');
   const paging = paged.paging;
-  const filterParams = { q: wantedText || '', per: perOf(req, paging) };
-  const nav = admin.pageNavPair('/admin/ldap/devices', filterParams, paging);
   const shownAttributes = function (entry) {
     const out = {};
     Object.keys(entry.attributes).sort().forEach(function (name) {
@@ -33874,8 +33919,6 @@ function ldapRolesView(req) {
   });
   const paged = directoryPaging(req, filtered, 'roles');
   const paging = paged.paging;
-  const filterParams = { q: wantedText || '', per: perOf(req, paging) };
-  const nav = admin.pageNavPair('/admin/ldap/roles', filterParams, paging);
 
   const payload = {
     baseDn: baseDn(),
@@ -33950,8 +33993,6 @@ function ldapPoliciesView(req) {
   });
   const paged = directoryPaging(req, filtered, 'policies');
   const paging = paged.paging;
-  const filterParams = { q: wantedText || '', per: perOf(req, paging) };
-  const nav = admin.pageNavPair('/admin/ldap/policies', filterParams, paging);
 
   const first = function (row, name) {
     log.debug("Entering first().");
@@ -34101,8 +34142,6 @@ function ldapPepsView(req) {
   });
   const paged = directoryPaging(req, filtered, 'peps');
   const paging = paged.paging;
-  const filterParams = { q: wantedText || '', per: perOf(req, paging) };
-  const nav = admin.pageNavPair('/admin/ldap/peps', filterParams, paging);
 
   const first = function (row, name) {
     log.debug("Entering first().");
