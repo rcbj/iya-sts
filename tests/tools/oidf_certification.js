@@ -56,7 +56,11 @@ const fs = require("fs");
 const nodeCrypto = require("crypto");
 const path = require("path");
 const { Command, Option } = require("commander");
-const HttpStatus = require('../../common/http_status');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, CREATED: 201 };
 
 const program = new Command()
   .description("Run the OpenID Provider certification plans on the " +

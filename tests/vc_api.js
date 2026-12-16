@@ -69,18 +69,6 @@ function fakeRes() {
   return res;
 }
 
-function jsonOf(res) {
-  log.debug("Entering jsonOf().");
-  try {
-    log.debug("Leaving jsonOf().");
-    return JSON.parse(res.body);
-  } catch (e) {
-    log.debug("Caught in jsonOf(): " + ((e && e.message) || e));
-    log.debug("Leaving jsonOf(). Not JSON.");
-    return null;
-  }
-}
-
 async function run(t) {
   log.debug("Entering run().");
   const vcApi = require('../oid4vc/vc_api');
@@ -98,7 +86,7 @@ async function run(t) {
   const token = function token(claims, verified) {
     log.debug("Entering token().");
     log.debug("Leaving token().");
-    return function (req, res) {
+    return function (_req, _res) {
       return { verified: verified !== false, claims: claims,
                scheme: 'bearer' };
     };

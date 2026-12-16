@@ -154,9 +154,6 @@ import cryptoMetadata = require('./admin-ui/crypto_metadata');
 // well as in the console's footer — and a test that asserts an endpoint list is
 // a test that wants to say which build produced it. See common/version.js.
 import version = require('./common/version');
-// The page's renderer (#446): a `web_` module, so it requires nothing
-// here and closes no cycle.
-import StsMetadataPage = require('./admin-ui/web_sts_metadata');
 import InstanceSlot = require('./common/instance_slot');
 // Whether the document calls this service a test double is a question of the
 // mode (`describesItselfAsTestDouble()`). A LEAF library `helpers.js` loads
@@ -5265,9 +5262,9 @@ const ENDPOINTS: EndpointEntry[] = [
           'schacDateOfBirth, authnMethod and every x509 attribute the moment ' +
           'a client updated a phone number, and those are facts SCIM never ' +
           'knew about and cannot restore. PATCH is section 3.5.2 in full, ' +
-          'value-filter paths included. DELETE leaves the member behind in ' +
-          'every group that lists it, because this directory does no ' +
-          'referential integrity on purpose.' },
+          'value-filter paths included. DELETE takes the member out of ' +
+          'every group that lists it, because the directory keeps group ' +
+          'membership to entries that exist.' },
   { path: '/scim/v2/Groups', group: 'SCIM', name: 'Groups: list and create',
     specs: ['rfc7644', 'rfc7643', 'rfc4519'],
     effect: 'POST creates an entry under ou=groups',
@@ -6732,11 +6729,11 @@ const ENDPOINTS: EndpointEntry[] = [
           'existing group and is IDEMPOTENT — somebody already listed ' +
           'answers ok with changed:false rather than an error — and it does ' +
           'not create the group as a side effect, because a typo in a name ' +
-          'would then be a new group. A MEMBER THAT NAMES NOTHING IS WRITTEN ' +
-          'AND NOT REFUSED: this directory does no referential integrity in ' +
-          'either direction, and refusing here would make the dangling state ' +
-          '/admin/groups exists to report impossible to produce from this ' +
-          'door. Nothing is written onto the PERSON: memberOf is maintained ' +
+          'would then be a new group. A MEMBER THAT NAMES NOTHING IS ' +
+          'REFUSED: the directory keeps group membership to entries that ' +
+          'exist, in both directions, so a delete takes a DN out of every ' +
+          'group and a write may not add one that names nothing. Nothing is ' +
+          'written onto the PERSON: memberOf is maintained ' +
           'by nothing here and a value written there is one no other door ' +
           'can take away. REMOVING a member is not here — it is an ' +
           'ldapmodify, a SCIM PATCH, or POST /admin-api/rbac for the two ' +
@@ -12413,12 +12410,6 @@ class StsMetadata {
              unclaimedGroups: protocols.unclaimedGroups };
   }
 
-  // Called for every cell of every table on the page, so no entering/leaving
-  // pair — the hot-path exception `groupAnchor()` states.
-  private esc(v) {
-    return this.deps.xmlEscape(v == null ? '' : String(v));
-  }
-
   // -------------------------------------------------------------------------
   // Whether a path can be turned into a link a reader can actually follow.
   //
@@ -12466,7 +12457,7 @@ class StsMetadata {
   }
 
   private metadataJson(base, report) {
-    const { log, config, port, mode } = this.deps;
+    const { log, port, mode } = this.deps;
     const self = this;
     const APP_VERSION = this.appVersion;
     log.debug("Entering StsMetadata.metadataJson().");
@@ -12579,9 +12570,9 @@ class StsMetadata {
    * data `GET /admin-api/sts-metadata` (`pageJson()`); kept for the
    * composition root's last `register()` call.
    *
-   * @param app - the express app
+   * @param _app - the express app
    */
-  registerRoutes(app: { get: Function }): void {
+  registerRoutes(_app: { get: Function }): void {
     const { log } = this.deps;
     log.debug("Entering StsMetadata.registerRoutes().");
     log.debug("Leaving StsMetadata.registerRoutes().");

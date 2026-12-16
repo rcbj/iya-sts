@@ -105,6 +105,8 @@ const clients = realms.map({
 
 const nonces = realms.map({
   persist: 'yubiotp.nonces',
+  // #1590 P2: a verification request's nonce is spent when it arrives.
+  independent: 'a YK-VAL nonce is spent when it is presented',
   onDemand: { maxEntries: NONCE_CAP }
 });
 

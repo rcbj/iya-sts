@@ -13005,12 +13005,14 @@ const SETTINGS = [
                  'so they are clients that can be exercised rather than rows ' +
                  'on a page. The console and the portal SIGN IN THROUGH ' +
                  'their entries (/admin/callback and /portal/callback), so ' +
-                 'turning this off, or deleting one, leaves that surface ' +
-                 'unable to sign anybody in until an entry exists again. ' +
-                 'This container is the registry — an ldapmodify of it is a ' +
-                 'configuration change. ON by default. Seeded only where the ' +
-                 'identifier is free, so an operator who deleted one has it ' +
-                 'stay deleted until the next restart.' },
+                 'turning this off leaves that surface unable to sign ' +
+                 'anybody in until an entry exists again. Deleting one is ' +
+                 'refused: the entry stays, and its redirect URIs, secret, ' +
+                 'scopes and other attributes can still be changed. This ' +
+                 'container is the registry — an ldapmodify of an attribute ' +
+                 'is a configuration change. ON by default. Seeded only ' +
+                 'where the identifier is free, so an edit of an existing ' +
+                 'entry survives a restart.' },
 
   // --- Federation ----------------------------------------------------------
   //
@@ -18295,6 +18297,34 @@ const SETTINGS = [
                  'provisioning client checking its own round trip — and ' +
                  'the SCIM conformance harnesses (#206) — expects. Product ' +
                  'mode invents nothing whatever this says.' },
+
+  // #2733 (rcbj, 2026-12-14): a SCIM write is not a way to make, unmake or
+  // change an administrator. The outbound client keeps administrators out
+  // ALWAYS, with no setting; this is the service provider's half, on by
+  // default and per realm, and off restores 8a's SCIM door
+  // (`admin-ui/CLAUDE.md`), #645's rule still standing.
+  { key: 'scim.protectAdministrators', group: 'SCIM',
+    label: 'Refuse SCIM writes of administrators',
+    env: 'SCIM_PROTECT_ADMINISTRATORS', type: 'bool', dflt: true,
+    runtime: true,
+    description: 'ON by default: /scim/v2 refuses, from every caller — a ' +
+                 'Security Administrator included — any write of a group ' +
+                 'that confers one of this service\'s own roles in this ' +
+                 'realm (the console\'s admin.readGroup, admin.writeGroup ' +
+                 'and admin.securityGroup, the groups named by ' +
+                 'roles.remotePepGroup, roles.xacmlUserGroup, ' +
+                 'roles.authzenPepGroup and roles.pivKeyRecoveryGroup, and ' +
+                 'the groups the SSF and report roles list: a create, a ' +
+                 'create or rename naming one of them, a PUT, a PATCH, a ' +
+                 'delete, inside a Bulk too) and any change or delete of ' +
+                 'the User of a person who holds a console role here or is ' +
+                 'the realm\'s bootstrap administrator, 403 with a SCIM ' +
+                 'Error. Reads are unchanged. So a SCIM client, however it ' +
+                 'is scoped, cannot make anybody an administrator of this ' +
+                 'realm or change one. OFF, those writes are allowed as ' +
+                 'they were before 1.2.0, and the Security Administrator\'s ' +
+                 'group and its holders still need a caller holding ' +
+                 'SECURITY_ADMIN.' },
 
   { key: 'scim.authRealm', group: 'SCIM', label: 'Authentication realm',
     env: 'SCIM_AUTH_REALM', type: 'string', dflt: 'SCIM', runtime: true,
@@ -28985,7 +29015,6 @@ const audit = auditAppconfig();
 const DISTINCTIVE = SETTINGS.filter(function (s) {
   return !s.derived && (s.path || s.key) !== 'logLevel';
 });
-const settable = SETTINGS.filter(function (s) { return !s.derived; }).length;
 const distinctiveMissing = DISTINCTIVE.filter(function (s) {
   return audit.missing.indexOf(s.key) >= 0;
 }).length;

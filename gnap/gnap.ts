@@ -89,7 +89,6 @@
 // `GnapRoutesDeps`. The module still exports `gnapError`.
 // ---------------------------------------------------------------------------
 
-import app = require('../common/app');
 import config = require('../common/config');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');

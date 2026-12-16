@@ -302,6 +302,7 @@ async function post(url, opts) {
   try {
     parsed = JSON.parse(text);
   } catch (e) {
+    log.debug("Caught in post(): " + ((e && e.message) || e));
     // Not JSON. That is itself information for a caller checking an error
     // shape, so it is reported rather than thrown.
     parsed = null;

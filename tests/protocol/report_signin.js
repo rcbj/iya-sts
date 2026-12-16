@@ -36,7 +36,12 @@ const fixtures = require("./oauth_fixtures");
 
 const log = require("bunyan").createLogger({ name: "report_signin",
   level: process.env.STS_LOG_LEVEL || "info" });
-const HttpStatus = require('../../common/http_status');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, CREATED: 201, FOUND: 302, SEE_OTHER: 303,
+  BAD_REQUEST: 400 };
 
 // A desktop browser's User-Agent, as portal_signin.js sends: product mode's
 // risk scoring refuses a first sign-in from an agent that reads as a bot.

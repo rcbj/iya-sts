@@ -30,10 +30,22 @@
 //      /scim/v2 holds a User whose externalId is the source entry's UUID
 //      (the person's `sub` is urn:uuid:<that>) and a Group naming that
 //      User's id as a member;
-//   3. a change (`title`) propagates;
+//   3. a change (`title`) propagates; and the realm's CUSTOM ATTRIBUTE
+//      (#2732): both realms define `costCenter` (an integer) before the
+//      client exists, so the target's /ResourceTypes lists the
+//      CustomAttributes extension and its /Schemas defines the member at
+//      whichever node reads the discovery; a value set in the source
+//      arrives at the target as a number, and a changed value replaces it;
 //   4. a disable propagates as `active: false` (#552: a disabled account is
 //      always active false there, whatever deprovisioning says);
-//   5. the client's queue drains: nothing queued or retrying, no dead letter.
+//   5. the client's queue drains: nothing queued or retrying, no dead letter;
+//   6. ADMINISTRATORS ARE KEPT OUT (#2733): a person granted Admin Write in
+//      the source realm, in the client's scope with the Admin Write group
+//      among the groups it would push, is never pushed, nor is that group;
+//      both are listed on the client's page; and a SCIM PATCH of the
+//      target's own Admin Write group, with the very token the client
+//      pushes with (scim:write), is refused 403 by the target
+//      (scim.protectAdministrators, on by default).
 //
 // THE CLIENT REQUIRES TLS WITH THE SERVER IDENTITY CHECKED (RFC 7644 section
 // 7.2) in both modes, and it does not take this service's own certificate on
@@ -107,7 +119,13 @@ const targetApi = targetBase + "/admin-api";
 const TARGET_SCIM = targetBase + "/scim/v2";
 const PERSON = names.usernameFor("scimc-pat");
 const GROUP = "scimc-group-" + TAG;
+const ADMIN = names.usernameFor("scimc-adm");
 const CLIENT = "scimc-push-" + TAG;
+// The custom attribute both realms define (#2732).
+const CUSTOM = "urn:ietf:params:scim:schemas:extension:iya-sts:2.0:" +
+  "CustomAttributes";
+const COST_CENTER = { name: "costCenter", label: "Cost center",
+                      syntax: "integer" };
 // How long one propagation may take: the act sends at once (deliver-now),
 // and the scim-client.deliver sweep (scimClient.sweepS, 15 s) is the net.
 const WAIT_MS = 120000;
@@ -196,6 +214,10 @@ async function setUpTarget() {
   await ok(targetApi + "/config/set",
            { key: "scim.inventOnCreate", value: false },
            "a SCIM create in " + TARGET + " invents nothing");
+  // THE TARGET MUST DEFINE THE ATTRIBUTE TO ACCEPT IT (#2732): its
+  // /ResourceTypes lists the extension only where one is defined.
+  await ok(targetApi + "/policies/define-person-attribute", COST_CENTER,
+           "defined the custom attribute costCenter in " + TARGET);
   const reg = await call("POST", targetBase + "/oauth2/register", { json: {
     grant_types: ["client_credentials"],
     token_endpoint_auth_method: "client_secret_basic",
@@ -292,6 +314,8 @@ async function test() {
   await ok(root + "/admin-api/realms/create", { id: SOURCE,
     domain: SOURCE + ".example.net", name: "SCIM client source " + SOURCE },
     "created the source realm " + SOURCE);
+  await ok(sourceApi + "/policies/define-person-attribute", COST_CENTER,
+           "defined the custom attribute costCenter in " + SOURCE);
   await ok(sourceApi + "/users/create", { username: PERSON, invent: false,
     attributes: { cn: "Pat " + PERSON, givenName: "Pat", sn: PERSON,
                   mail: PERSON + "@scim-client.test" } },
@@ -414,6 +438,39 @@ async function test() {
         function () {
     assert.strictEqual(changed.id, user.id, JSON.stringify(changed));
   });
+  // Discovery is kept per process, so in `cluster` the node answering the
+  // page may not have read it; where it has, it says what goes.
+  const view = await clientView();
+  check("the client's view says costCenter is sent, and nothing is left " +
+        "out (where the answering node holds the discovery)", function () {
+    if (!view || !view.discovery) {
+      log.info("  (this node has not read the discovery; not asserted)");
+      return;
+    }
+    const custom = view.discovery.customAttributes;
+    assert.ok(custom && custom.offered === true &&
+              custom.sent.indexOf("costCenter") >= 0 &&
+              custom.notDefined.length === 0,
+              JSON.stringify(view && view.discovery));
+  });
+  for (const value of [4711, 815]) {
+    await ok(sourceApi + "/users/set-attribute", { user: PERSON,
+      attribute: "costCenter", value: String(value) },
+      "set " + PERSON + "'s costCenter to " + value);
+    await ok(sourceApi + "/scim/clients/deliver-now", { id: CLIENT },
+             "asked for delivery now");
+    const carried = await waitFor("costCenter " + value + " at the target",
+                                  async function () {
+      const one = await theUser(token, uuid);
+      return one && one[CUSTOM] && one[CUSTOM].costCenter === value
+        ? one : null;
+    });
+    check("the custom attribute costCenter " + value + " is at the " +
+          "target, as a number, on the same resource", function () {
+      assert.strictEqual(carried.id, user.id, JSON.stringify(carried));
+      assert.strictEqual(carried.title, title, JSON.stringify(carried));
+    });
+  }
 
   log.info("=== 4. a disable propagates as active false ===");
   await ok(sourceApi + "/users/disable", { user: PERSON },
@@ -445,6 +502,87 @@ async function test() {
               JSON.stringify(drained.queues.counts));
     assert.ok(!drained.pausedUntil, "paused until " + drained.pausedUntil);
   });
+  log.info("=== 6. administrators are kept out, at both ends ===");
+  const writeGroup = String(await cellsKit.settingAt(sourceBase,
+                                                     "admin.writeGroup") ||
+                            "admin-write");
+  await ok(sourceApi + "/users/create", { username: ADMIN, invent: false,
+    attributes: { cn: "Ada " + ADMIN, givenName: "Ada", sn: ADMIN,
+                  mail: ADMIN + "@scim-client.test" } },
+    "created " + ADMIN + " in the source realm");
+  await ok(sourceApi + "/rbac/grant", { username: ADMIN, role: "write" },
+           "granted " + ADMIN + " Admin Write in the source realm");
+  const adminWho = await call("GET", sourceApi + "/users?user=" +
+                              encodeURIComponent(ADMIN));
+  const adminUuid = String((adminWho.json && adminWho.json.subject) || "")
+    .slice("urn:uuid:".length);
+  await ok(sourceApi + "/scim/clients/update-client", { id: CLIENT,
+    scopeMode: "filter", scopeFilter: "(|(uid=" + PERSON + ")(uid=" + ADMIN +
+                                      "))",
+    groupMode: "member-groups" },
+    "widened the client's scope to " + ADMIN + " and every group of theirs");
+  await ok(sourceApi + "/scim/clients/reconcile", { id: CLIENT },
+           "reconciled " + CLIENT + " again");
+  const kept = await waitFor("the administrator and the Admin Write group " +
+                             "listed as kept out", async function () {
+    const view = await clientView();
+    const rows = (view && view.keptOut) || [];
+    const user = rows.some(function (r) {
+      return r.type === "User" && r.uuid === adminUuid &&
+             r.reason === "console-role";
+    });
+    const roleGroup = rows.some(function (r) {
+      return r.type === "Group" && r.name === writeGroup &&
+             r.reason === "role-group";
+    });
+    // In cells the page lists this cell's records only, and the person
+    // may be homed in the other cell: the role group is kept out in both.
+    return (user || cells) && roleGroup ? view : null;
+  });
+  check("the client's page lists both as kept out, with why", function () {
+    assert.ok(kept.keptOut.length >= (cells ? 1 : 2),
+              JSON.stringify(kept.keptOut));
+  });
+  await waitFor("the client's queue to drain again", async function () {
+    const view = await clientView();
+    const counts = view && view.queues && view.queues.counts;
+    return counts && counts.queued === 0 && counts.retrying === 0;
+  });
+  const pushedAdmin = await theUser(token, adminUuid);
+  check("the administrator was never pushed to the target", function () {
+    assert.strictEqual(pushedAdmin, null, JSON.stringify(pushedAdmin));
+  });
+  const targetGroups = await targetList(token, "Groups", "displayName eq " +
+                                        JSON.stringify(writeGroup));
+  check("the target's own Admin Write group names nobody the client " +
+        "pushed", function () {
+    (targetGroups[0] ? targetGroups[0].members || [] : [])
+      .forEach(function (m) {
+        assert.notStrictEqual(m.value, user.id, JSON.stringify(m));
+      });
+  });
+  if (targetGroups[0]) {
+    const r = await fetch(TARGET_SCIM + "/Groups/" +
+                          encodeURIComponent(targetGroups[0].id), {
+      method: "PATCH",
+      headers: { Authorization: "Bearer " + token,
+                 "Content-Type": "application/scim+json",
+                 Accept: "application/scim+json" },
+      body: JSON.stringify({
+        schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+        Operations: [{ op: "add", path: "members",
+                       value: [{ value: user.id }] }] }) });
+    const text = await r.text();
+    check("a SCIM PATCH of the target's Admin Write group with the " +
+          "client's scim:write token is refused 403", function () {
+      assert.strictEqual(r.status, HttpStatus.FORBIDDEN, text.slice(0, 600));
+      assert.ok(/scim\.protectAdministrators/.test(text), text.slice(0, 600));
+    });
+  } else {
+    log.info("  the target realm has no " + writeGroup + " group to patch; " +
+             "the refusal is held by tests/scim_protect_administrators.js");
+  }
+
   await ok(sourceApi + "/scim/clients/remove-client", { id: CLIENT },
            "removed " + CLIENT);
 

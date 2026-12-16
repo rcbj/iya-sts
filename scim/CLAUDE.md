@@ -387,6 +387,10 @@ into the LDAP directory, entry for entry, with **no store of its own**.
 
 ## THE SECURITY ADMINISTRATOR'S GROUP AND HOLDERS (#645, 2026-11-02)
 
+(Since #2733 every caller is refused these writes first while
+`scim.protectAdministrators` is on — the next section; this is the rule
+when it is off.)
+
 A SCIM write of the role's group (create, PATCH, PUT, delete of
 `admin.securityGroup`'s cn) or of the User of a person who holds the role
 (update or delete) needs a caller holding SECURITY_ADMIN — a person on the
@@ -395,6 +399,57 @@ realm's roster, an application that is a member of the role — or is refused
 (development's permissive SCIM) is asked nothing, as everywhere here. Not
 knowing whether an entry holds the role treats it as holding it.
 `admin-ui/CLAUDE.md` 8a-ii.
+
+## ADMINISTRATORS ARE NOT REPLICATED, EITHER WAY (#2733, rcbj 2026-12-14)
+
+The demo that found it: realm `acme`'s client, `groupMode: all`, pushed its
+realm administrator and its `admin-write` group to realm `partner`'s
+`/scim/v2`, and `partner` made them a console administrator; `all` also
+pushed every seeded role group (`remote-peps`, `xacml-users`,
+`authzen-peps`, `ssf-*`, `report-*`), each a grant. Two halves now, one
+definition:
+
+* **WHO IS AN ADMINISTRATOR** is `admin_rbac.ts`'s `administers()`: a console
+  role BY MEMBERSHIP (never the open window, which would make everybody
+  one) or the realm's SEEDED bootstrap administrator. **WHICH GROUP IS A
+  ROLE GROUP** is `common/roles.js`'s `roleGroupOf()`: the console's three
+  from their settings, the group each group-held built-in names (`groupOf`
+  on its row — REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS, PIV_KEY_RECOVERY), and
+  the groups each other NATIVE role lists, stored or seeded. One source: a
+  row added to those tables is covered with nothing else to edit. An
+  operator's `role@app` groups are NOT covered — provisioning those is what
+  SCIM is for. A person in a non-console role group is still pushed; the
+  group is not.
+* **THE SERVICE PROVIDER** (`scim.ts`, `administratorRefusal()`): while
+  `scim.protectAdministrators` is on (default, per realm), every write of a
+  role group — by its cn or DN now, and by the displayName a create or
+  rename would give it — and every PUT, PATCH or DELETE of an
+  administrator's User is 403 `STS-SCIM-0091` from EVERY caller, before
+  #645's check. A POST of a new User under an administrator's userName is
+  left to the 409 uniqueness it already got; the client's adoption PUT that
+  follows is refused. Inside a Bulk each operation reaches the same
+  handlers. Not knowing treats as holding. Off, #645's rule alone.
+* **THE CLIENT** (`scim_client.ts`, *ADMINISTRATORS AND ROLE GROUPS ARE KEPT
+  OUT*): ALWAYS, no setting — the provider may have no such protection.
+  `pushable()` and `groupInScope()` / `groupDefined()` leave them out, so a
+  pushed group leaves its administrator members out too. A resource the
+  scope WOULD push is KEPT OUT: `sendInRealm()` decides it before discovery
+  (`keptOutOf()`), records it in the cell-tier `scimClient.keptOut` store
+  and audits `scim-client.kept-out` / `STS-SCIMC-0037` only when the
+  decision CHANGES (`noteKeptOut()`), and sends nothing unless it was
+  pushed before, in which case `syncUser()` / `syncGroup()` deprovision it
+  as `deprovision` says. The record is written only by the delivery of that
+  resource's own row, which the queue claims one attempt at a time, so one
+  key never has two writers across nodes. A membership change already
+  queues the person's row (the account observer), so becoming or ceasing
+  to be an administrator re-decides; a change of `admin.writeGroup` itself
+  is seen at the next reconciliation, which queues every kept-out resource
+  too so the page lists them. The page and `GET /admin-api/scim/clients?
+  client=` carry `keptOut` (this cell's records only, in cells).
+
+**What has no test yet**: the bootstrap administrator over HTTP (held only
+by `administers()` reading the seeded flag); a role group renamed through
+the console while a client has it linked; two cells.
 
 ## What it deliberately does not do
 
@@ -1074,6 +1129,47 @@ that answers with something that is not SCIM is assumed to support
 client authenticates as configured and never sends a Bulk — and the user
 documentation says so.
 
+**THE REALM'S CUSTOM ATTRIBUTES ARE SENT, ON THE PROVIDER'S TERMS (#2732,
+rcbj 2026-12-14).** Until then `outboundUser()` dropped every extension but
+the enterprise one. Now the `CustomAttributes` extension (#699's, *THE
+REALM'S SCHEMAS* below) goes too, and four decisions shape it:
+* **ONLY WHERE `/ResourceTypes` LISTS IT FOR User** (RFC 7643 section 6,
+  required or not), and only the members `/Schemas` DEFINES for it — read
+  as `/Schemas/{urn}`, falling back to the `/Schemas` list, in the same
+  discovery and so kept and forgotten with it (`customMembers()`). A member
+  that is `readOnly` or `complex` there is not a member this client can
+  write. Names match in any case (RFC 7643 section 2.1) and go out in the
+  provider's spelling. A provider without the extension gets exactly the
+  User it got before — the guarantee that keeps every third-party provider
+  unaffected. **A provider that does not ANSWER /Schemas fails the
+  discovery** (the delivery waits), as for the other documents; one that
+  answers without the schema is logged under `STS-SCIMC-0019` and gets no
+  custom attribute.
+* **VALUES ARE #699's FORM, THEN THE PROVIDER'S DECLARED TYPE**
+  (`customValue()`): the converter is `scim_realm_schema.ts`'s own
+  `toScim()` — the same form this realm's `/scim/v2` answers — and then an
+  integer, decimal, boolean, dateTime (a date as midnight UTC) or string as
+  the provider declares. A value that would have to change to fit is left
+  out, and an attribute multi-valued here and single-valued there is NOT
+  SENT AT ALL rather than truncated to its first value. The converter holds
+  nothing of a realm: its `definitions()` reads the AMBIENT realm's register
+  at every call (it caches only inside `inRequest()`, which the client never
+  enters), so two realms' sends interleaving on one process cannot see each
+  other's definitions; discovery is keyed by realm already.
+* **REPLACE CLEARS THEM THROUGH `owned`**, keyed `<urn>:<name>` like the
+  enterprise members (`USER_EXTENSIONS`), but only while the provider still
+  defines the member (`clearable()`): a member it dropped would be refused,
+  and is no longer this client's to clear. Note what this means against
+  this service's own provider: a PUT that names the extension replaces
+  EVERY custom value there, so the source realm owns them all once it sends
+  one.
+* **THE PAGE SAYS WHAT DOES NOT GO**: the view's
+  `discovery.customAttributes` (`offered`, `sent`, `notDefined`, `why`),
+  computed at view time from the realm's register and the discovery, so a
+  definition added after discovery shows at once. A required
+  `CustomAttributes` extension whose schema was read is sent empty if need
+  be, like the enterprise one, and the provider judges it.
+
 **THE AUDIT AGAINST #552's OWN CHECKLIST (2026-10-13)** found eight places
 the code fell short of what the ticket lists, and each is now held by a
 section of `tests/scim_client.js`:
@@ -1107,12 +1203,15 @@ section of `tests/scim_client.js`:
   by the link and never reaches the search (`tests/scim_client.js` M3);
 * a REQUIRED extension from `/ResourceTypes` is honoured: the enterprise one is
   added, empty if need be (RFC 7643 section 4.3 requires none of its
-  attributes), and any other is a dead letter naming it (`STS-SCIMC-0029`) —
-  this client has no values for an extension it does not know;
+  attributes) — and since #2732 the custom-attribute one too, once its
+  schema has been read — and any other is a dead letter naming it
+  (`STS-SCIMC-0029`) — this client has no values for an extension it does
+  not know;
 * `userName` / `displayName` missing is refused before a write
   (`STS-SCIMC-0030`), and a REPLACE CLEARS what the client sent before and
   the entry lost: the link keeps `owned` (each attribute sent, single or
-  multi-valued, the enterprise ones as `<urn>:<name>`) and the next PUT sends
+  multi-valued, the enterprise and custom-attribute ones as
+  `<urn>:<name>`) and the next PUT sends
   `null` or `[]` for each one gone (section 3.5.1 leaves an attribute merely
   omitted to the provider's discretion);
 * the Error body's `status` is read as a string or a number and its
@@ -1162,7 +1261,10 @@ yet run when written);
 console's older pages); the deliveries store across a restart and across two
 nodes (the generation and tombstone fixes above are asserted in one process
 only); `scimClient.skipTlsVerification` and `scimClient.caFile`; the 24-hour
-cap on a `Retry-After`; and the summary log line (`STS-SCIMC-0013`).
+cap on a `Retry-After`; the summary log line (`STS-SCIMC-0013`); and, of
+the custom attributes (#2732, `tests/scim_client.js` U and the over-HTTP
+job's step 3), the `decimal` and `boolean` conversions, a required
+`CustomAttributes` extension, and `/Schemas` failing transiently.
 
 ## THE OUTBOUND SCIM CLIENT ACROSS CELLS (#553, 2026-10-13)
 

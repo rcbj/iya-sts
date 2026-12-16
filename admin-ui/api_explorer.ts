@@ -111,7 +111,6 @@
 // `mgmt-api/admin_api_explorer.js`; this file only hands it on.
 // ---------------------------------------------------------------------------
 
-import app = require('../common/app');
 import helpers = require('../common/helpers');
 // The error codes (common/error_codes.js), a leaf: requiring it moves nothing.
 import errorCodes = require('../common/error_codes');
@@ -130,7 +129,6 @@ import version = require('../common/version');
 import InstanceSlot = require('../common/instance_slot');
 
 type Req = any;
-type Res = any;
 type Json = any;
 
 // What the console's gate says about the reader, as far as this page reads it.
@@ -244,59 +242,6 @@ class ApiExplorer {
     }) + adminApi.BASE;
   }
 
-  // A token for the person reading this page, or '' if one cannot be made.
-  // ASYNCHRONOUS since #432: an access token reserves its index in the
-  // realm's access-token status list before it is signed, and that is a
-  // cluster claim (`oauth2.accessTokenAsync()`).
-  private async tokenFor(req: Req, gate: GateState): Promise<string> {
-    const { log, realms, baseUrlOf, oauth2, errorCodes } = this.deps;
-    const self = this;
-    log.debug("Entering ApiExplorer.tokenFor().");
-    const scope = self.scopesFor(gate);
-    if (!scope) {
-      // NOT AN ERROR AND NOT A REFUSAL. Somebody can be through the console's
-      // gate holding neither role only in states the gate itself allows — the
-      // empty roster with `admin.openWhenEmpty` off is drawn a refusal page,
-      // and a build with no directory can hold no role at all — and there is
-      // then no honest scope to put in a token. The page draws and says Try
-      // it will be refused, which is true. (This read `admin.authRequired`
-      // until that setting was removed on 2026-09-06; the gate is
-      // unconditional now.)
-      log.debug("Leaving ApiExplorer.tokenFor(). No role, so no scope.");
-      return '';
-    }
-    try {
-      // IN THE DEFAULT REALM, for the reason in this file's header: the gate
-      // verifies with that realm's key wherever it is reached.
-      const token = await realms.run(realms.get(realms.DEFAULT_ID),
-                                     function () {
-        return oauth2.accessTokenAsync(baseUrlOf(req), {
-          audience: self.audienceFor(req),
-          client_id: 'sts-admin-console',
-          scope: scope,
-          username: gate.username || 'admin-console',
-          sub: gate.username || 'admin-console'
-        });
-      });
-      log.debug("Leaving ApiExplorer.tokenFor(). Minted a token with scope " +
-                scope + ".");
-      return token;
-    } catch (e) {
-      // SWALLOWED WITH A REASON: the explorer is useful without a token —
-      // every operation is still described and the curl line is still shown
-      // — and a console page that 500s because a credential could not be
-      // minted would be a worse answer than one that renders and says so.
-      log.debug("Caught in ApiExplorer.tokenFor(): " +
-                ((e && e.message) || e));
-      log.error(errorCodes.tag('STS-ADMIN-0597') +
-                'api-explorer: an access token could not be minted for ' +
-                (gate.username || 'this session') + ': ' + e.message +
-                '. The page will draw and Try it will be refused.');
-      log.debug("Leaving ApiExplorer.tokenFor(). It failed.");
-      return '';
-    }
-  }
-
   // What `?format=json` and the mirroring operation answer. NOT the whole
   // OpenAPI document: that is what the route below serves, and repeating it
   // here would be a second copy of a large thing in a reply whose subject is
@@ -363,9 +308,7 @@ class ApiExplorer {
    * @param app - the shared express app
    */
   registerRoutes(app: Json): void {
-    const { log, realms, admin, adminViews, adminApi, spec,
-            docs } = this.deps;
-    const self = this;
+    const { log, docs } = this.deps;
     log.debug("Entering ApiExplorer.registerRoutes().");
 
 

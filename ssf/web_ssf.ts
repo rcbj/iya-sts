@@ -22,8 +22,6 @@
 import kit = require('../admin-ui/web_kit');
 import SettingsForms = require('../admin-ui/web_settings');
 
-type Json = any;
-
 /**
  * Draws Shared Signals from the answer of `GET /admin-api/ssf`: the
  * transmitter's streams, each with its status and the forms that change it,

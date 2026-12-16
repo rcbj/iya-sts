@@ -257,7 +257,8 @@ function childMain() {
     let opened = '';
     try {
       opened = rtCrypto.open(oldToken);
-    } catch (e) {
+    } catch {
+      // An unopenable token is the finding; the note below reports it.
       opened = '';
     }
     note(opened.split('.').length === 3,
@@ -382,7 +383,8 @@ function childMain() {
     let sealedOpened = true;
     try {
       rtCrypto.open(sealed);
-    } catch (e) {
+    } catch {
+      // Refusing to open it is the behaviour under test.
       sealedOpened = false;
     }
     note(!sealedOpened,

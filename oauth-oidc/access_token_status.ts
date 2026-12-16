@@ -368,6 +368,8 @@ function noteInvalidChange(realmId: string): void {
 
 const invalid = realms.map({
   persist: 'access_token_status.invalid',
+  // #1590 P2: a revocation stands whatever else the operation did.
+  independent: 'a revoked access token stays revoked',
   expiresAt: realms.expiryField('expiresAt', 1),
   // THE TWO ACCESSORS A STORED ROW COMES IN THROUGH (a start's restore and
   // another process's apply). A local `set` does not come here;
@@ -1278,7 +1280,7 @@ class AccessTokenStatus {
 
   private async leaseBlockNow(realmId: string,
                               expiresAt: number): Promise<StatusLease> {
-    const { log, clusterClaims, errorCodes, config, now } = this.deps;
+    const { log, clusterClaims, config, now } = this.deps;
     log.debug("Entering AccessTokenStatus.leaseBlockNow().");
     const t = now();
     // The longest a token handed out from it may live: this one, and the

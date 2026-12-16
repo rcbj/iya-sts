@@ -61,7 +61,12 @@
 
 const QRCode = require("qrcode");
 const util = require("./companion_util.js");
-const HttpStatus = require('../common/http_status');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, BAD_REQUEST: 400, NOT_FOUND: 404,
+  INTERNAL_SERVER_ERROR: 500 };
 
 const log = util.logger("demo_oid4vc");
 const esc = util.esc;
@@ -165,9 +170,9 @@ class Oid4vcDemo {
    * `GET /issuer`.
    *
    * @param {object} res - the response
-   * @param {object} ctx - the request's context
+   * @param {object} _ctx - the request's context
    */
-  async issuerPage(res, ctx) {
+  async issuerPage(res, _ctx) {
     log.debug("Entering Oid4vcDemo.issuerPage().");
     const meta = await this.sts.issuerMetadata();
     const supported = meta.credential_configurations_supported || {};

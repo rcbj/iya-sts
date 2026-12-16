@@ -18,12 +18,17 @@
 // behind, and they never pass the person set-passwords.js has reached.
 "use strict";
 
-const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { DatabaseSync } = require("node:sqlite");
 const c = require("./common");
-const HttpStatus = require('../../common/http_status');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, FOUND: 302, BAD_REQUEST: 400, UNAUTHORIZED: 401,
+  TOO_MANY_REQUESTS: 429, BAD_GATEWAY: 502, SERVICE_UNAVAILABLE: 503,
+  GATEWAY_TIMEOUT: 504 };
 
 const env = process.env;
 const COUNT = c.cfg.COUNT;
@@ -781,6 +786,6 @@ async function main() {
 
 main().catch((e) => {
   c.log("sessions FAILED: " + (e && e.stack || e));
-  try { commit(); } catch (x) { /* closing */ }
+  try { commit(); } catch { /* closing */ }
   process.exit(1);
 });

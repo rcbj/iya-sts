@@ -15213,11 +15213,31 @@ function discardSigningCertificate(identifier, options) {
 // not be in the registry at all — a client_id somebody typed wrong, a realm
 // from a test that is over. It is the one operation here that LOSES a fact, so
 // it says so in the message rather than reporting a tidy success.
+//
+// A SEEDED APPLICATION OF THIS SERVICE IS THE EXCEPTION (#1393). Forgetting
+// sts-admin-console takes the console offline until a restart could reseed
+// it, and the same is true of every identifier internalApplications() names.
+// The refusal is recorded as STS-REG-0380 and the entry stays. What remains
+// allowed is a change of its attributes — redirect URIs, the secret and its
+// rotation, scopes, grant types, response types, session bounds,
+// certificates, protocols, delegated permissions, consent, the description —
+// and withdrawing its dynamic registration (forgetRegistration()), which
+// leaves the entry and its redirect URIs. `undo: true` does not bypass this:
+// an undone create of one of these identifiers is the same removal. An
+// identifier that is not in the directory is still STS-REG-0021, asked
+// first, so a name that was never seeded says there is nothing to delete.
+// applications.seedInternal off does not make the names deletable.
+// sts-debugger-api is not one of these; retireDebuggerApiApplication() still
+// removes a seeded copy of that retired name. Inbound SCIM declares User and
+// Group only, so it never reaches an application entry; the outbound SCIM
+// client's removal calls this function and meets the same refusal.
 /**
  * Deletes an application's entry entirely; audited.
  *
+ * A seeded application of this service is refused (STS-REG-0380, #1393).
+ *
  * @param identifier - the application's identifier
- * @param options - `actor`
+ * @param options - `actor`; `undo` does not bypass a seeded application
  * @returns `ok` and a message, or `ok: false` with `errors`
  */
 function deleteApplication(identifier, options) {
@@ -15241,6 +15261,27 @@ function deleteApplication(identifier, options) {
                                                  '"' + identifier + '" ' +
         'here.'] },
                            'STS-REG-0021');
+  }
+  // After the unknown check, so a name that is not here is still
+  // STS-REG-0021. The directory slot refuses the same identifiers unless
+  // absentForReseed() asks it to stand in for an entry a restored store
+  // never held; this door never passes that flag, undo included.
+  if (isInternalIdentifier(identifier)) {
+    // Recorded here, not only by the HTTP funnel: the outbound SCIM client,
+    // an OpenID Federation undo and a metadata refresh call this directly.
+    const sentence = protectedApplicationSentence(identifier);
+    audit.failure('STS-REG-0380', {
+      action: 'application.delete', actor: opts.actor || '',
+      protocol: 'console', channel: 'internal',
+      target: String(identifier), summary: sentence
+    });
+    log.warn(errorCodes.tag('STS-REG-0380') + 'applications: "' +
+      identifier + '" is one of this service\'s own applications ' +
+      'and was not deleted.');
+    log.debug("Leaving deleteApplication(). A seeded application.");
+    log.debug("Leaving deleteApplication().");
+    return errorCodes.mark({ ok: false, errors: [sentence] },
+                           'STS-REG-0380');
   }
   // Read BEFORE the entry goes: the retirement below needs the reference.
   const fgaPolicy = String(valuesOf(loaded.record.fields.appFgaPolicy)[0] ||
@@ -17587,8 +17628,21 @@ function setOwnerProtected(identifier, flag) {
 // access-control policy's owner rule closes to their owners: the console's,
 // the portal's, the management API's and the debugger's clients. Read off
 // `internalApplications()` once — its rows mint secrets, so it is not asked
-// per decision — because the identifiers are fixed by this file.
+// per decision — because the identifiers are fixed by this file. The same
+// list is what a removal is refused against (#1393): one list, not a second
+// copy that could drift.
 let internalIdentifierList = null;
+
+function ensureInternalIdentifiers() {
+  log.debug("Entering ensureInternalIdentifiers().");
+  if (!internalIdentifierList) {
+    internalIdentifierList = internalApplications().map(function (one) {
+      return String(one.identifier);
+    });
+  }
+  log.debug("Leaving ensureInternalIdentifiers().");
+  return internalIdentifierList;
+}
 
 /**
  * Tells whether an identifier is one of this service's own seeded
@@ -17599,13 +17653,78 @@ let internalIdentifierList = null;
  */
 function isInternalIdentifier(identifier) {
   log.debug("Entering isInternalIdentifier().");
-  if (!internalIdentifierList) {
-    internalIdentifierList = internalApplications().map(function (one) {
-      return String(one.identifier);
-    });
-  }
+  const list = ensureInternalIdentifiers();
   log.debug("Leaving isInternalIdentifier().");
-  return internalIdentifierList.indexOf(String(identifier || '')) >= 0;
+  return list.indexOf(String(identifier || '')) >= 0;
+}
+
+/**
+ * The seeded applications' identifiers, a copy of the cached list.
+ *
+ * The directory compares a renamed or stripped entry's DN against each
+ * one (#1393). Asking `internalApplications()` again would mint another
+ * set of secrets.
+ *
+ * @returns the identifiers
+ */
+function internalIdentifiers() {
+  log.debug("Entering internalIdentifiers().");
+  const list = ensureInternalIdentifiers().slice(0);
+  log.debug("Leaving internalIdentifiers().");
+  return list;
+}
+
+/**
+ * The sentence every door says when a seeded application is refused
+ * removal (#1393). One sentence, so the console, the management API and
+ * an LDAP client say the same thing.
+ *
+ * @param name - the identifier, or the DN when the identifier is gone
+ * @returns the refusal sentence
+ */
+function protectedApplicationSentence(name) {
+  log.debug("Entering protectedApplicationSentence().");
+  log.debug("Leaving protectedApplicationSentence().");
+  return '"' + name + '" is one of this service\'s own applications, ' +
+    'seeded in this realm, and it cannot be removed. Removing it, or ' +
+    'renaming it, or taking its identifier off the entry, takes the ' +
+    'surface it names offline. Its redirect URIs, secret, scopes and ' +
+    'other attributes can still be changed, and withdrawing its dynamic ' +
+    'registration leaves the entry.';
+}
+
+// THE STAND-IN FOR "THIS ENTRY WAS NOT IN A RESTORED DIRECTORY" (#1393).
+// Production reseed never deletes: seedInternalApplications writes an entry
+// only where the identifier is free. The debugger seed tests manufacture the
+// absence a restored store would have, and they cannot go through
+// deleteApplication, which refuses these identifiers. This calls the
+// directory slot with absentFromStore so the slot's own refusal — the one
+// that stops it being a second operator door — lets this one caller
+// through. It is not wired to HTTP, LDAP or the console, it writes no
+// application.delete audit, and it refuses an identifier that is not one
+// of these.
+/**
+ * Removes a seeded application's entry so a test can reseed it, as a
+ * restored directory that never held the entry would.
+ *
+ * @param identifier - a seeded application's identifier
+ * @returns whether the entry was removed
+ */
+function absentForReseed(identifier) {
+  log.debug("Entering absentForReseed(). identifier=" + identifier);
+  const name = String(identifier || '');
+  if (!isInternalIdentifier(name)) {
+    log.debug("Leaving absentForReseed(). Not a seeded application.");
+    return false;
+  }
+  const backing = store();
+  if (!backing || !backing.deleteApplication) {
+    log.debug("Leaving absentForReseed(). There is no directory.");
+    return false;
+  }
+  const gone = backing.deleteApplication(name, { absentFromStore: true });
+  log.debug("Leaving absentForReseed(). " + (gone ? "Gone." : "Not here."));
+  return !!gone;
 }
 
 /**
@@ -18560,27 +18679,34 @@ function forServicePrincipal(spn) {
     log.debug("Leaving forServicePrincipal(). Nothing was asked for.");
     return null;
   }
+  // ONE ANSWER FOR EVERY KERBEROS READER (#2737). A service principal is
+  // resolved by `kerberosServiceOf()` (#2668), the KDC's and the delegation
+  // policy's resolution: either spelling, an `SPN@REALM` entry of its own
+  // winning, and an SPN two applications list naming NONE of them
+  // (STS-REG-0379). This answered the first exact lister, so the PAC's
+  // application claims and the dynamic-role eligibility read an application
+  // the KDC did not serve — the outcome #2668 refuses.
+  if (wanted.indexOf('/') >= 0) {
+    const resolved = kerberosServiceOf(wanted);
+    log.debug("Leaving forServicePrincipal(). " + (resolved.application
+      ? resolved.identifier + " (" + resolved.via + ")" : "None, " +
+        resolved.conflicting.length + " conflicting") + ".");
+    return resolved.application;
+  }
   const found = lookedUp('byServicePrincipal', wanted);
   if (!found.length) {
-    // THE OTHER SPELLING (#2668): `SPN@REALM` asked and the bare SPN
-    // listed, or the other way round, for the KDC's own realm — the one
-    // resolution every Kerberos reader shares.
-    const resolved = kerberosServiceOf(wanted);
-    if (resolved.via === 'listed') {
-      log.debug("Leaving forServicePrincipal(). " + resolved.identifier +
-                ", by the other spelling.");
-      return resolved.application;
-    }
     log.debug("Leaving forServicePrincipal(). None has registered it.");
     return null;
   }
   if (found.length > 1) {
     log.warn(errorCodes.tag('STS-REG-0026') +
              'applications: ' + found.length + ' applications have ' +
-             'registered the SPN "' + wanted + '" (' +
+             'registered the name "' + wanted + '" (' +
              found.map(function (row) { return row.identifier; }).join(', ') +
-             '). The first is the one a service ticket is issued against. ' +
-             'An SPN names one service; remove it from the others.');
+             '). None of them is answered for it; a name names one ' +
+             'service, so remove it from all but one.');
+    log.debug("Leaving forServicePrincipal(). Claimed twice.");
+    return null;
   }
   log.debug("Leaving forServicePrincipal(). " + found[0].identifier + ".");
   return found[0];
@@ -18918,12 +19044,15 @@ function maxApplications() {
 // registration is a CLIENT rather than a row on a page.
 //
 // It is ON THE ENTRY rather than in a comment because this container IS the
-// registry: an `ldapmodify`, a form on /admin/applications or a PUT to
-// /oauth2/register/{id} changes it, and the change is what the checks then
-// read. **That now has teeth: deleting one of these entries takes the surface
-// it names offline until a restart**, which is the behaviour the seeding rule
-// two paragraphs down ("an operator who deleted one of these meant it") always
-// promised and could not previously demonstrate. The two scopes on the API's
+// registry: an `ldapmodify` of an attribute, a form on /admin/applications or
+// a PUT to /oauth2/register/{id} changes it, and the change is what the checks
+// then read. **Removing the entry is refused (#1393, STS-REG-0380).**
+// Forgetting one through the console or POST /admin-api/applications/forget,
+// an LDAP delete or rename, or deleting or replacing appIdentifier, would
+// take the surface it names offline, so those are refused and the entry
+// stays. Redirect URIs, the secret, scopes and the other attributes can
+// still be changed, and withdrawing its dynamic registration leaves the
+// entry. The two scopes on the API's
 // registration (`admin:read`, `admin:write`) said here that they GRANT
 // NOTHING, because nothing under /admin-api was gated; since 2026-09-09 they
 // are what `/admin-api`'s access token is checked for (`mgmt-api/CLAUDE.md`).
@@ -18934,23 +19063,27 @@ function maxApplications() {
 // `oauthClientSecret` argues in its schema row, made once more here and for
 // the same reason; neither is ever written to the audit log.
 //
-// SEEDED ONLY WHERE THE IDENTIFIER IS FREE, which is `spiffe_registry.js`'s
-// seeding rule and is here for its reason: an operator who deleted one of these
-// meant it, and re-creating it would make the delete button appear not to work.
+// SEEDED ONLY WHERE THE IDENTIFIER IS FREE, so an entry that is already there
+// is left as it is: an edit of its redirect URIs, secret or scopes survives
+// the next start, and re-writing it would throw that edit away. The entry
+// cannot be deleted. An entry whose DN and identifier were both already
+// changed before this refusal cannot be recognised, and a restart seeds a
+// new one beside that orphan; nothing here tries to heal that.
 //
-// **WHAT A RESTART DOES WITH THAT DEPENDS ON persistence.mode SINCE 2026-08-27,
-// AND BOTH ANSWERS ARE THE RIGHT ONE.** In the default `memory` mode nothing is
-// written down, so the next start seeds them again — a delete lasts for the
-// life of the process, which is what it always did. With a store on, the
-// seeding still runs (it happens as `ldap_server.js` fills the directory slot,
-// at require time) and is then REPLACED: `persistence.start()` runs after every
-// require and swaps each realm's directory for what was written down, so an
-// entry deleted in the last run stays deleted. That is the seeding rule getting
-// what it always wanted rather than a change to it — "an operator who deleted
-// one of these meant it" is more true when it survives a restart, not less.
+// **WHAT A RESTART DOES WITH AN EDIT DEPENDS ON persistence.mode SINCE
+// 2026-08-27, AND BOTH ANSWERS ARE THE RIGHT ONE.** In the default `memory`
+// mode nothing is written down, so the next start seeds any identifier that
+// is free again — an edit lasted for the life of the process. With a store
+// on, the seeding still runs (it happens as `ldap_server.js` fills the
+// directory slot, at require time) and is then REPLACED:
+// `persistence.start()` runs after every require and swaps each realm's
+// directory for what was written down, so an edit of an existing entry
+// survives the restart. A missing entry — seeding was off, or the store
+// predates it — is seeded then.
 //
-// `applications.seedInternal` turns the whole of this off. It is restart-only
-// because it runs once, as `ldap_server.js` fills the directory slot above.
+// `applications.seedInternal` turns the whole of this off. It does not make
+// the names deletable. It is restart-only because it runs once, as
+// `ldap_server.js` fills the directory slot above.
 // ---------------------------------------------------------------------------
 
 // Where this service answers, as a URL, at a moment when THERE IS NO REQUEST to
@@ -20327,8 +20460,8 @@ function seedInternalApplications(options) {
   log.info('applications: ' + made + ' of this service\'s own ' + rows.length +
            ' application(s) were seeded' +
            (wanted === 'default' ? '' : ' into this realm') +
-           '. They are ORDINARY entries — edit one, or delete it, and it ' +
-           'stays that way until a restart. ' + filled +
+           '. An existing entry is left as it is, so an edit survives a ' +
+           'restart, and none of these can be deleted. ' + filled +
            ' hosted session bound(s) were filled where absent.');
   log.debug("Leaving seedInternalApplications(). " + made + " created.");
   return made;
@@ -20892,6 +21025,9 @@ module.exports = {
   ownerProtected: ownerProtected,
   setOwnerProtected: setOwnerProtected,
   isInternalIdentifier: isInternalIdentifier,
+  // The same list, for the directory's DN comparison (#1393).
+  internalIdentifiers: internalIdentifiers,
+  protectedApplicationSentence: protectedApplicationSentence,
   FIELD_GROUPS: FIELD_GROUPS,
   FAMILY_CHOICES: FAMILY_CHOICES,
   CHOICE_IDS: CHOICE_IDS,
@@ -20925,6 +21061,9 @@ module.exports = {
   // One row by its spec; for tests/debugger_access.js, which seeds the
   // pre-#1717 debugger rows to retire them.
   seedInternalApplication: seedInternalApplication,
+  // Removes a seeded entry so those tests can stand in for a store that
+  // never held it (#1393). Not an operator door.
+  absentForReseed: absentForReseed,
   retireDebuggerApiApplication: retireDebuggerApiApplication,
   roleGatingFor: roleGatingFor,
   updateApplication: updateApplication,

@@ -53,7 +53,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const model = require('../xacml/xacml_model');
+require('../xacml/xacml_model');
 const xml = require('../xacml/xacml_xml');
 const pdp = require('../xacml/xacml_pdp');
 const MANIFEST = require('../xacml/conformance/MANIFEST');

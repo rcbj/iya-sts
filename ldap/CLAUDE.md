@@ -690,6 +690,8 @@ ldif or multi-cell service is unchanged.
   `tests/change_rows_per_add.js` counts the rows.
 * **The hooks** use `adopt()` (a row the store holds, not a write) in
   `applyEntry()` and `replaceRealm()`, `forget()` in `removeEntry()`;
+  `undo()` in `restoreLocal()`, which replaces a change waiting for the
+  flush where `adopt()` keeps it (#1590, `persistence/CLAUDE.md`);
   `realmEntries()` and `entryAt()` answer the RESIDENT half only, so the write
   shadow never holds a windowed key; `storedFromRow()` is the one construction
   of a stored entry from a row.
@@ -4518,8 +4520,9 @@ Three things here are this directory's.
   One value or several is each RFC's `SINGLE-VALUE`. `cn` and `sn` are never
   emptied (RFC 4519 3.12's MUST). A country, a date, a language range, an
   http(s) `labeledURI` and a DN are checked for their shape. A DN's shape
-  only: a manager elsewhere is ordinary, and this directory keeps no
-  referential integrity.
+  only: a manager elsewhere is ordinary, and the directory's referential
+  integrity covers group membership, not a person's DN-valued attributes
+  (#1671).
 * **THE WRITE IS `writePersonAttribute()`, IN PLACE, AND NOT `writePerson()`.**
   `writePerson()` REPLACES the entry through `putEntry()`, which runs every
   value through `valuesOf()` and so turns it into a string. An edit of a

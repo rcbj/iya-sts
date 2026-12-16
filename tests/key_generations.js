@@ -69,7 +69,8 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(text);
-          } catch (e) {
+          } catch {
+            // Not JSON: the fallback below is what is read.
             json = null;
           }
           resolve({ status: res.statusCode, headers: res.headers,
@@ -134,7 +135,8 @@ function childMain() {
     let tokenOk = false;
     try {
       tokenOk = !!helpers.verifyOwnJws(token);
-    } catch (e) {
+    } catch {
+      // A signature that does not verify is the answer, not an error.
       tokenOk = false;
     }
     note(tokenOk, 'A4. a JWS signed with the current JOSE key verifies ' +
@@ -241,7 +243,8 @@ function childMain() {
     let signedClaims = null;
     try {
       signedClaims = helpers.verifyOwnJws(jwt.text);
-    } catch (e) {
+    } catch {
+      // A signature that does not verify is the answer, not an error.
       signedClaims = null;
     }
     note(jwt.status === HttpStatus.OK && signedClaims && signedClaims.units &&
@@ -325,7 +328,8 @@ function childMain() {
     let oldTokenOk = false;
     try {
       oldTokenOk = !!helpers.verifyOwnJws(token);
-    } catch (e) {
+    } catch {
+      // A signature that does not verify is the answer, not an error.
       oldTokenOk = false;
     }
     note(oldTokenOk, 'D6. a token signed BEFORE the promotion still verifies');
@@ -357,7 +361,8 @@ function childMain() {
     let droppedTokenOk = false;
     try {
       droppedTokenOk = !!helpers.verifyOwnJws(token);
-    } catch (e) {
+    } catch {
+      // A signature that does not verify is the answer, not an error.
       droppedTokenOk = false;
     }
     note(!droppedTokenOk,

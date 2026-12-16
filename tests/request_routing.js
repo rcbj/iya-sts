@@ -55,7 +55,7 @@
 const fs = require('fs');
 const path = require('path');
 const pool = require('../common/request_pool');
-const config = require('../common/config');
+require('../common/config');
 
 // This file's own logger, for the Entering/Leaving lines and the handled
 // exceptions the code style asks for. Its level is LOG_LEVEL, which is also

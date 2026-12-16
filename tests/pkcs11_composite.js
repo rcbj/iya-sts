@@ -137,7 +137,8 @@ function childMain() {
     try {
       ecOk = nodeCrypto.verify('sha384', mp,
         { key: ecKey, dsaEncoding: 'der' }, sig.subarray(c.sig));
-    } catch (e) {
+    } catch {
+      // A signature that does not verify is the answer, not an error.
       ecOk = false;
     }
     return mlOk && ecOk;

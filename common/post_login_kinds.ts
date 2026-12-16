@@ -99,40 +99,6 @@ interface KindRow {
 }
 
 /**
- * What a post-login activity answers, for `post_login.ts` to ask it at a
- * sign-in. The module a row names exports one, as `kind`; `post_login.ts`
- * declares the same shape for what it asks, since this module exports its
- * class alone.
- */
-interface PostLoginKind {
-  id: string;
-  exposure: Exposure;
-  /**
-   * Whether the selected profile's rows turn this activity on.
-   */
-  enabledIn(profile: Record<string, any>): boolean;
-  /**
-   * The profile's rows with this activity turned on: what a running
-   * started activity asks under (it overrides only the switch).
-   */
-  turnedOn(profile: Record<string, any>): Record<string, any>;
-  /**
-   * Skip's length and the allotted time, from this activity's rows.
-   */
-  timing(rules: Record<string, any>): { snoozeDays: number;
-                                        graceDays: number };
-  /**
-   * Why this person is due it under these rules, or null where they are
-   * not — computed from their credentials, never from the progress row,
-   * and null where the realm cannot make what it asks for.
-   */
-  due(username: string, rules: Record<string, any>,
-      application: string): { reason: string; enforceable: boolean;
-                              method: string; fallback: string;
-                              [fact: string]: any } | null;
-}
-
-/**
  * The passkey migration's id (#1096).
  */
 const PQC_PASSKEY_MIGRATION = 'pqc-passkey-migration';

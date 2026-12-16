@@ -40,11 +40,13 @@
 //      no Destination still answered.
 //   B. `saml_interop_findings.js` B, back-channel logout: a LogoutRequest
 //      with no cookie naming the session's SessionIndex and another NameID
-//      ends nothing, UnknownPrincipal (STS-SAML-0090); with the NameID the
+//      ends nothing, UnknownPrincipal (STS-SAML-0090), and so does its
+//      NameID under another Format (#2744); with the NameID and Format the
 //      session gave the service provider it ends that session, Success.
 //   E. its E, the attribute authority: not an AttributeQuery (STS-SAML-0095),
 //      a subject no live session gave the service provider (UnknownPrincipal,
-//      STS-SAML-0094), the one it did (Success, the NameID's qualifiers
+//      STS-SAML-0094), its NameID under another Format (the same, #2744),
+//      the one it did (Success, the NameID's qualifiers
 //      echoed, no AuthnStatement or SubjectConfirmation), and a query
 //      naming an attribute narrowed to it.
 //   M. its F and `saml_listener_key.js` B, the metadata: the attribute
@@ -320,11 +322,17 @@ async function backChannel() {
   const xml = f.response ? f.response.xml : "";
   const index = (/SessionIndex="([^"]+)"/.exec(xml) || [])[1] || "";
   const nameId = nameIdOf(xml);
-  const lr = function (who) {
+  // The Format the sign-in gave, and one it did not (#2744).
+  const given = (/<saml:NameID[^>]*Format="([^"]+)"/.exec(xml) || [])[1] ||
+    "";
+  const other = "urn:oasis:names:tc:SAML:2.0:nameid-format:" +
+    (/persistent$/.test(given) ? "entity" : "persistent");
+  const lr = function (who, format) {
     return '<samlp:LogoutRequest xmlns:samlp="' + S.NS_SAMLP + '" ' +
       'xmlns:saml="' + S.NS_SAML + '" ID="_lr' + K.rand(8) + '" ' +
       'Version="2.0" IssueInstant="' + new Date().toISOString() + '">' +
-      "<saml:Issuer>" + SP + "</saml:Issuer><saml:NameID>" + who +
+      "<saml:Issuer>" + SP + "</saml:Issuer><saml:NameID" +
+      (format ? ' Format="' + format + '"' : "") + ">" + who +
       "</saml:NameID><samlp:SessionIndex>" + index +
       "</samlp:SessionIndex></samlp:LogoutRequest>";
   };
@@ -353,7 +361,23 @@ async function backChannel() {
     assert.ok(wrong.rose >= 1);
     assert.ok(stillLive >= 1, "the session ended");
   });
-  const right = await post(lr(nameId));
+  // A NameID is its value AND its Format (saml-core-2.0-os section 2.2.2;
+  // #2744): the right value under a Format the session did not give it is
+  // another principal, and ends nothing.
+  const reformatted = await codeRose("STS-SAML-0090", function () {
+    return post(lr(nameId, other));
+  });
+  const liveAfterFormat = await live();
+  K.check("B1b. the right NameID under ANOTHER Format ends nothing: " +
+          "UnknownPrincipal, STS-SAML-0090", function () {
+    const said = S.messageOf(reformatted.answer.text, "SAMLResponse") ||
+                 reformatted.answer.text;
+    assert.ok(given, "the sign-in response carried a NameID Format");
+    assert.ok(/UnknownPrincipal/.test(said), said.slice(0, 400));
+    assert.ok(reformatted.rose >= 1);
+    assert.ok(liveAfterFormat >= 1, "the session ended");
+  });
+  const right = await post(lr(nameId, given));
   const after = await live();
   K.check("B2. the NameID the session gave it: Success, and the session " +
           "it names is ended", function () {
@@ -369,14 +393,21 @@ async function attributeAuthority() {
   log.info("=== E. the SAML 2.0 attribute authority ===");
   const b = K.browser();
   const f = await S.drive(D, b, sso().url, { username: "fa-hal" });
-  const nameId = nameIdOf(f.response ? f.response.xml : "");
-  const query = function (who, attrs) {
+  const signedIn = f.response ? f.response.xml : "";
+  const nameId = nameIdOf(signedIn);
+  // The Format the sign-in gave, and one it did not (#2744).
+  const given = (/<saml:NameID[^>]*Format="([^"]+)"/.exec(signedIn) ||
+                 [])[1] || "";
+  const other = "urn:oasis:names:tc:SAML:2.0:nameid-format:" +
+    (/persistent$/.test(given) ? "entity" : "persistent");
+  const query = function (who, attrs, format) {
     return soap('<samlp:AttributeQuery xmlns:samlp="' + S.NS_SAMLP + '" ' +
       'xmlns:saml="' + S.NS_SAML + '" ID="_aq' + K.rand(8) + '" ' +
       'Version="2.0" IssueInstant="' + new Date().toISOString() + '">' +
       "<saml:Issuer>" + SP + "</saml:Issuer><saml:Subject>" +
       '<saml:NameID NameQualifier="urn:qual:idp" SPNameQualifier="' + SP +
-      '">' + who + "</saml:NameID></saml:Subject>" + (attrs || "") +
+      '"' + (format ? ' Format="' + format + '"' : "") + ">" + who +
+      "</saml:NameID></saml:Subject>" + (attrs || "") +
       "</samlp:AttributeQuery>");
   };
   const ask = function (body) {
@@ -400,7 +431,17 @@ async function attributeAuthority() {
     assert.ok(/UnknownPrincipal/.test(unknown.answer.text));
     assert.ok(unknown.rose >= 1);
   });
-  const known = await ask(query(nameId));
+  const reformatted = await codeRose("STS-SAML-0094", function () {
+    return ask(query(nameId, "", other));
+  });
+  K.check("E2b. the subject's NameID under ANOTHER Format: " +
+          "UnknownPrincipal, STS-SAML-0094 (#2744)", function () {
+    assert.ok(given, "the sign-in response carried a NameID Format");
+    assert.ok(/UnknownPrincipal/.test(reformatted.answer.text),
+              reformatted.answer.text.slice(0, 400));
+    assert.ok(reformatted.rose >= 1);
+  });
+  const known = await ask(query(nameId, "", given));
   K.check("E3. the subject a live session gave it: Success, the NameID's " +
           "qualifiers echoed, no AuthnStatement, no SubjectConfirmation",
           function () {

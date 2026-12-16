@@ -30,7 +30,11 @@
 // ===========================================================================
 
 const bunyan = require("bunyan");
-const HttpStatus = require('../common/http_status');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { SEE_OTHER: 303 };
 
 // One logger per module, at COMPANION_LOG_LEVEL (LOG_LEVEL as the suite's
 // tools read it, then info).

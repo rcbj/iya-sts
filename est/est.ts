@@ -1281,7 +1281,7 @@ class Est {
    * @returns a promise that settles when it has answered
    */
   async simplereenroll(req, res, ctx) {
-    const { log, mtls, config, core, errorCodes } = this.deps;
+    const { log, mtls, core, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering Est.simplereenroll().");
     const csr = await this.enrollmentRequest(req, res, ctx);

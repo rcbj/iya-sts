@@ -133,7 +133,8 @@ function childMain() {
     try {
       JSON.parse(body.toString('utf8'));
       return true;
-    } catch (e) {
+    } catch {
+      // Not JSON: the fallback below is what is read.
       return false;
     }
   }
@@ -234,7 +235,8 @@ function childMain() {
     let brPlain = null;
     try {
       brPlain = zlib.brotliDecompressSync(br.body);
-    } catch (e) {
+    } catch {
+      // Not compressed as claimed: the check below fails on null.
       brPlain = null;
     }
     note(br.status === HttpStatus.OK && br
@@ -251,7 +253,8 @@ function childMain() {
     let gzPlain = null;
     try {
       gzPlain = zlib.gunzipSync(gz.body);
-    } catch (e) {
+    } catch {
+      // Not compressed as claimed: the check below fails on null.
       gzPlain = null;
     }
     note(gz.status === HttpStatus.OK && gz
@@ -272,7 +275,8 @@ function childMain() {
     let ownPlain = null;
     try {
       ownPlain = zlib.gunzipSync(ownDoc.body);
-    } catch (e) {
+    } catch {
+      // Not compressed as claimed: the check below fails on null.
       ownPlain = null;
     }
     note(ownDoc.status === HttpStatus.OK &&

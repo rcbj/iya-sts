@@ -60,9 +60,9 @@ import Classes = require('../common/domain_classes');
 import InstanceSlot = require('../common/instance_slot');
 import config = require('../common/config');
 import pki = require('../common/pki');
+import stsCrypto = require('../common/crypto');
 import personAssertions = require('../common/person_assertions');
 import tlsClient = require('../common/tls_client_certificates');
-import validation = require('../common/validation');
 import ModelZod = require('../common/model_zod');
 
 type Json = any;
@@ -71,9 +71,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
-
-const vz = validation.z;
-const vt = validation.types;
 
 // THE TWO PROFILES. Their names on the page are the page's own (the
 // `portal.signingKey.*` catalog); the grant type is what the one-time card
@@ -215,6 +212,14 @@ class AccountSigningKey {
   keyAlgChoicesFor(purpose: string): Json[] {
     const { log, pki } = this.deps;
     log.debug("Entering AccountSigningKey.keyAlgChoicesFor(). " + purpose);
+    // AN RFC 7523 KEY IS A JOSE KEY, so while `keys.postQuantumSigning` is
+    // off its post-quantum and composite choices are not offered (nor, since
+    // the act holds `key_alg` to this list, issued): every assertion such a
+    // key signed would be refused at the JOSE door (STS-KEYS-0157), a
+    // certificate issued to be useless. The DID key (#2714) refuses the
+    // same case; `pki.signingKeyAlgorithms()` is the console's leaf list,
+    // which is not only for JOSE, and is left as it is.
+    const pqOn = stsCrypto.postQuantumSigningOn();
     let out: Json[] = [];
     try {
       out = (pki.signingKeyAlgorithms(undefined, purpose) || [])
@@ -225,7 +230,8 @@ class AccountSigningKey {
                    family: pki.signingKeyFamily(String(one.id)) };
         })
         .filter(function (one: Json): boolean {
-          return !!one.family;
+          return !!one.family &&
+            (purpose !== 'jwt' || one.family === 'classical' || pqOn);
         });
     } catch (e) {
       log.debug("Caught in AccountSigningKey.keyAlgChoicesFor(): " +

@@ -164,6 +164,8 @@ function maxReplayEntries() {
 // prune keeps it for replayWindowSeconds().
 const replayCache = realms.map({
   persist: 'krb5.replayCache',
+  // #1590 P2: an authenticator is seen by the exchange that carried it.
+  independent: 'an authenticator is spent when it is presented',
   retain: 'age',
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   expiresAt: function (seenMs) {

@@ -1727,9 +1727,8 @@ node is the store's business, as before.
   refusal (`clusterBarrier.noteRefusal()`) and commits as a 4xx does.
   **The barrier runs once per request**: a handler that calls it again
   (the certificate sign-in) stays in the request's unit, where a second
-  unit waited on the first for ever. The rest of the inventory
-  (replay sets, DPoP `jti`s, lockouts) is #1590 P2's; until it lands, a
-  failed request's consumed one-time value is put back with the rest.
+  unit waited on the first for ever. The rest of the inventory is the
+  next section's (#1590 P2).
 * **WHAT THE FAULT INJECTOR FOUND, AND WHAT CHANGED FOR IT.** A SCIM write
   handler's exception was answered 404 by scimmy (a 4xx commits), and is a
   500 now (`scim/CLAUDE.md`); SCIM's compensation for a failed create told
@@ -1756,9 +1755,176 @@ an earlier save already committed converges at the next flush: the store
 is not yet in the unit (P4). **In memory mode the directory has no
 before-image** (`directoryChanged()` keeps none without a store), so a
 directory write is not put back there; ldif and the databases are. A
-realm's creation and `pki/build` enter the unit with P3.
+realm's creation and `pki/build` entered the unit with P3, and the store
+holds an open unit's rows out since P4a (both below).
 `tests/unit_atomicity.js` holds the concurrency cases and the fault
 injector.
+
+### WHAT AN OPERATION SPENT STAYS SPENT (ASVS 5.0.0 2.3.3; #1590 P2)
+
+**A value an operation SPENT is not put back when the operation is rolled
+back**: a DPoP `jti`, a nonce, a replay-cache entry, a rate-limit count, a
+revocation. Putting one back hands a replayed credential a second go for
+the price of making its first attempt fail with a 5xx. **The store says so
+ONCE, at its declaration** — `realms.map({ persist, independent: '<what
+was spent>' })` — and every write of it is writer 0's in whatever unit it
+is made: no before-image, no owner, no stamp, no dependency, and a dropped
+row refuses nobody. A call site never has to remember to wrap it; a bare
+`independent: true` is refused (STS-STORE-0198), so the undo is not turned
+off by analogy. **A count on a person's entry is a declared ATTRIBUTE**
+(`writeScope.declareIndependent('d', name, why)`, today only
+`stsMailFactorFailures`): `applyDirectoryUndo()` hands the set to the
+directory's `restoreLocal()`, which keeps those attributes at their live
+value and puts the rest of the entry back, and re-journals the entry when
+that made it differ from the image.
+
+**Independent BY CONSTRUCTION, and so not declared**: a claim
+(`cluster_claims.js`) and a counter (`cluster_counters.js`) — a TOTP step,
+an HOTP counter, a WebAuthn signature counter and challenge, a recovery
+code — `used_assertions.js` and `transactions.ts` are statements on the
+store or a plain map, never a write the scope sees.
+
+**NOT independent, deliberately**: an authorization code's removal and its
+courtesy record `oauth2.redeemedCodes` (a code's single use is its removal,
+so a redemption answered 503 can be retried with the same code and one set
+of tokens is ever issued: rcbj's Q2), `gnap.spend` (a failed operation
+spent nothing of a budget), and `oauth2.authorizationRevocations` (the
+consequence of an administrator's change, undone with it). A new store is
+argued in `tests/unit_independent_writes.js`, which holds the inventory
+both ways round and the forty-unit race on one jti.
+
+### A CERTIFICATE AUTHORITY'S CHANGE, AND A REALM'S CREATION, ARE THEIR OPERATION'S (#1590 P3)
+
+**A `pki:<scope>` row is a unit's write, of kind `p`.**
+`keystore.holdAndWritePki()` keeps the row as the scope held it at its
+PREVIOUS save as the before-image, because callers edit the held row in
+place before they save it. The image is a structural copy, and a tier is
+shared with it by reference, since its private key is held non-enumerable
+(ASVS 11.7.2). `pki.js`'s applier puts the row back through
+`pki_merge.merge(current, image, current)`. Tiers, slots and registers come
+back. Every revocation and every issued serial stays, because both are
+unions: an OCSP responder must never answer `unknown` about a certificate
+that exists. The CRL number never goes down. **A tier that another row has
+revoked does not come back.** A rebuild that failed after superseding the
+Intermediate it replaced keeps the replacement, which is forward recovery:
+`adoptPki()` would refuse to bring back a superseded tier anywhere else.
+`keystore.restorePki()` writes the restored row as no unit's write.
+**`ensureRoot()` and `ensureScope()` run as writer 0**: other requests
+read and issue under a hierarchy built because something needed it from
+the moment it exists, so it belongs to no operation. **Key sets are not
+journalled, deliberately**: other requests sign with a new key without
+writing, and a rotation is one synchronous replace that never stops half
+way.
+
+**What no image can put back is COMPENSATED**:
+`writeScope.compensate(fn)` registers the step that undoes it. It runs
+outside every unit, after the frames are undone, newest first. A
+savepoint's commit hands it to the parent, and a commit drops it. A failure
+is STS-STORE-0199. `realms.create()` registers its own `remove()`, with
+every purge, so a realm created by an operation that is then rolled back is
+removed again. A realm that was restored or replicated is not, because no
+operation here made it. `tests/unit_pki_atomicity.js` covers each case,
+plus a cascaded issuer answered 503.
+
+### AN OPEN OPERATION'S ROWS ARE HELD OUT OF THE STORE (#1590 P4a)
+
+**No row of an operation that can still be rolled back reaches the
+store.** A minted key or a directory entry whose writer is an open unit
+stays on the journal and out of the take
+(`writeScope.heldBack(writer)`): `takeDisjoint()` keeps the key, and
+`withoutHeldRows()` takes the entry out of the diff and puts its DN back,
+without making the directory dirty. **It does not hold anybody else's
+wait.** A take that kept only held keys still COVERS its generation, so a
+request that wrote something else is answered. **The unit's own wait is
+the one that has to cover them**, so `writeScope.handOver(unit)` runs
+BEFORE the generation that wait targets is read. It is called at the
+barrier's three store waits (`answerHeld()`, the LDAP `answer()`,
+`commitAnswered()`) and at `persistence.flush()`, `flushMinted()` and
+`commitThrough()` when they are called from inside a unit. Each held key is
+noted again at a fresh generation, with its writer stamp kept, so a
+dropped row still refuses its unit. A unit that commits without handing
+over notes its keys again when it closes. A unit that is rolled back has
+its keys put back by its appliers, as no unit's write, and the store never
+held anything else.
+
+**Two bounds, and what they leave.** A unit held for longer than
+`MAX_HOLD_MS` (two minutes) without handing over is degraded
+(STS-STORE-0187), and its rows are then written as P1 wrote them. Realm
+fields, settings and `pki:` rows are not held: the first two are written
+whole and the third by the keystore's own queue. For those, an abort's
+restore is written back over what the store took, which is P1's
+convergence. A failure to note a held key again is STS-STORE-0200.
+`tests/unit_held_rows.js` covers the six cases and a twenty-unit race.
+
+**THREE WAYS ROUND IT WERE FOUND ON 2026-12-16 (#2767) AND CLOSED.** The
+test above covers minted stores only, so nothing held the directory to the
+rule.
+
+* **The window's rows were sent unfiltered.** On postgres every person and
+  device is `directory_window.ts`'s, and only the resident diff was asked
+  `heldBack()`. `collect()` takes the question now: a held key stays dirty
+  and pinned, and its DN goes back on the journal. **Its undo image was
+  wrong too**: `directory.entryAt()` answers null for a windowed key, on
+  purpose, so the image said every windowed entry was absent. It is read
+  through `liveEntryAt()`, or from the base the window kept (`baseAt()`),
+  and put back by `undo()`. `adopt()` cannot do that: it KEEPS a change
+  waiting for the flush, which is exactly the value being undone. An image
+  goes when its write commits or is found equal to the store's; kept, it
+  put back a value another node had since replaced.
+* **A create's claim went before its entry** (#628 again): a flush that did
+  not carry the held entry still covered its generation. The release now
+  waits for the unit's rows through `writeScope.whenReleased(fn)`, which
+  runs `fn` at the hand-over or at the unit's end, whichever is first. So
+  it must not be AWAITED inside the unit, and no door awaits it.
+  `cluster_claims.js` may not reach the write scope
+  (`tests/unit_independent_writes.js`), so a claim given back after a flush
+  asks `persistence.flushWhenReleased()` for it.
+* **A guarded write (#2503) was "held" with the store never asked.** Its
+  doors DO await the verdict inside the unit, so `guardDirectoryWrite()`
+  hands the unit over. From there the unit's rows are written before it
+  ends, and a rollback is written back over them, P1's convergence. A
+  guard on a key that another open unit has since written waits for that
+  unit, because no flush carries the key until then.
+
+**What is still open is on #1590**: a write whose key a LATER open unit also
+wrote is held with that unit, though the first one's wait is answered; and
+a resident entry's image is not rebased when another node changes the entry
+while the unit is open. `tests/unit_held_directory.js` covers the resident
+and the windowed halves, the claims and the guards, each with a race.
+
+### WHAT AN OPERATION SENDS LEAVES ONCE IT COMMITS, AND A ROLLBACK IS RECORDED (#1590 P6)
+
+**An outside party hears of an operation only once the operation stands.**
+Every outbound path that a request queues starts its first attempt through
+`writeScope.afterCommit()`. A rolled-back operation's queued row goes with
+it, and its attempt never runs. Outside a unit, which covers a sweep, a
+retry timer and a job, the attempt starts at once.
+
+* **Mail**: `Mail.dispatch()` (P1).
+* **Back-channel Logout Tokens, CIBA notifications and provider
+  commands**: `OutboundDelivery.dispatch()`, the queue all three share.
+* **Outbound SCIM**: `ScimClients.deliverSoon()`'s sweep.
+* **SET pushes**: `SharedSignals.transmitNow()`. The answer says the SET is
+  queued (`deferred: true`).
+
+**An operator's own SSF send pushes at once** (`now: true`). These are the
+verification event, a status change's `stream-updated` and the console's
+transmit. The send is the whole operation, and its answer reports whether
+it arrived. `tests/unit_outbox.js` holds exactly those three sites, so a
+new one has to be argued there.
+
+**A rolled-back operation is recorded once.** The audit rows of its steps
+stand, because an attempt is a fact. So `abortUnit()` tells
+`onRolledBack()`'s listener about each top-level unit that had written.
+`audit.js` writes ONE `persistence.unit-rolled-back` row naming the
+operation and the reason, with the doom's code or STS-STORE-0201. A unit
+that wrote nothing writes no row.
+
+**Not yet here**: `checkpoint()` and its named sites, the replication
+applier's `txn` grouping (it needs P5's column), and the protocol job.
+Until then, an outside call a unit must make mid-operation (a federation
+token call, a provider command whose answer is reported) is made inside
+the unit. If a later step fails, the call's effect at the partner stands.
 
 ### A REALM OR SETTINGS VALUE THE COLUMN CAN NEVER HOLD (#1463, 2026-11-09)
 

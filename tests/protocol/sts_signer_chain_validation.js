@@ -132,36 +132,6 @@ function setting(realm, key, value) {
     value: String(value) }, "set " + key + " on " + realm);
 }
 
-function headerOf(token) {
-  log.debug("Entering headerOf().");
-  const h = JSON.parse(Buffer.from(String(token).split(".")[0], "base64url")
-    .toString("utf8"));
-  log.debug("Leaving headerOf().");
-  return h;
-}
-
-function pemsIn(text) {
-  log.debug("Entering pemsIn().");
-  const found = String(text).match(
-    /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) || [];
-  log.debug("Leaving pemsIn().");
-  return found;
-}
-
-function b64Of(pem) {
-  log.debug("Entering b64Of().");
-  log.debug("Leaving b64Of().");
-  return String(pem).replace(/-----[^-]+-----|\s/g, "");
-}
-
-function pemOfB64(b64) {
-  log.debug("Entering pemOfB64().");
-  log.debug("Leaving pemOfB64().");
-  return "-----BEGIN CERTIFICATE-----\n" +
-         String(b64).match(/.{1,64}/g).join("\n") +
-         "\n-----END CERTIFICATE-----\n";
-}
-
 const forge = require("node-forge");
 
 const REALM = "scv-" + STAMP;

@@ -61,6 +61,7 @@
 - section: Key management
   items:
     - { title: Post-quantum cryptography support, url: /post-quantum.html }
+    - { title: "Video: post-quantum and hybrid cryptography, an overview", url: /pqc-hybrid-overview-video.html }
     - { title: Supported algorithms, url: /supported-algorithms.html }
     - { title: Key management, url: /key-management.html }
     - { title: Cryptographic inventory, url: /crypto-inventory.html }
@@ -207,6 +208,7 @@
     - { title: User-Managed Access, url: /uma.html }
     - { title: Remote PEP, url: /remote-pep.html }
     - { title: Delegation and impersonation, url: /delegation.html }
+    - { title: "Videos: delegation and impersonation, token by token", url: /delegation-videos.html }
     - { title: "Roles", url: "/configuration.html#roles" }
     - { title: "Requiring a role for an application", url: "/configure-xacml.html#require-a-role-to-use-an-application" }
     - { title: "Scopes a client may be issued", url: "/oauth-oidc.html#scopes-a-client-may-be-issued" }

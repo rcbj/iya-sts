@@ -116,11 +116,10 @@ const GEN_3072 = {
   claim: 'global-3072', peopleClaim: 'people-3072', jwks: true
 };
 const FLOOR_BITS = GEN_2048.floor;
-// The row that says the first store was recorded, and that scan's cursor. A
-// digest is 64 hex characters, so no key can be either. The second
-// generation's names are reserved the same way.
+// The row that says the first store was recorded (and its scan's cursor,
+// `GEN_2048.cursor`). A digest is 64 hex characters, so no key can be either.
+// The second generation's names are reserved the same way.
 const MARK = GEN_2048.mark;
-const CURSOR = GEN_2048.cursor;
 
 function isMarkKey(key) {
   log.debug("Entering isMarkKey().");

@@ -902,6 +902,16 @@ function directoryThrough(target) {
 //   — and are given back by one statement of their own, at once.
 // * Claims that a running transaction did not take wait for the next flush,
 //   which the call asks for.
+// * **AN OPEN UNIT'S CREATE IS NOT IN THE STORE YET (#1590 P4a)**: its entry
+//   is held out of every flush until the unit hands its answer over, and a
+//   release made before that was covered by a flush that did not carry the
+//   entry. The claim went alone and the name was free with nothing stored
+//   under it, which is #628 again. So the release waits for the unit's rows
+//   to be released (`writeScope.whenReleased()`), and its generation is read
+//   then, when the entry has been noted again. A unit that is rolled back
+//   releases too: nothing was created. THE ANSWER THEREFORE MUST NOT BE
+//   AWAITED INSIDE THE UNIT, and no door does: each settles its claim and
+//   answers.
 //
 // `{ rows, through, resolve }`, oldest first.
 // ---------------------------------------------------------------------------
@@ -911,6 +921,8 @@ let claimReleases = [];
  * Gives a create's claims back in the flush transaction that commits this
  * process's directory writes made so far, or at once when they have all
  * committed. A transaction that fails leaves them held until they expire.
+ * Inside an open unit it waits for the unit to hand over or end, so the
+ * answer must not be awaited there.
  *
  * @param rows - `[{ scope, realm, key, reservation }]`, as
  *   `cluster/cluster_claims.js` holds them
@@ -927,15 +939,37 @@ function releaseClaimsAtCommit(rows) {
                              error: list.length ? 'no claims store' : '' });
   }
   const answer = new Promise(function (resolve) {
-    claimReleases.push({ rows: list, through: dirGeneration,
-                         resolve: resolve });
-  });
-  flush().catch(function (e) {
-    log.debug("Caught in releaseClaimsAtCommit(): " +
-              ((e && e.message) || e));
+    writeScope.whenReleased(function () {
+      claimReleases.push({ rows: list, through: dirGeneration,
+                           resolve: resolve });
+      flush().catch(function (e) {
+        log.debug("Caught in releaseClaimsAtCommit(): " +
+                  ((e && e.message) || e));
+      });
+    });
   });
   log.debug("Leaving releaseClaimsAtCommit().");
   return answer;
+}
+
+/**
+ * A flush that carries the caller's directory writes: inside an open unit it
+ * runs when the unit hands over or ends (#1590 P4a), because no flush before
+ * that does. For a claim given back after a flush; `releaseClaimsAtCommit()`
+ * is the one that rides in it. Not to be awaited inside the unit.
+ *
+ * @returns a promise of `flush()`'s answer
+ */
+function flushWhenReleased() {
+  log.debug("Entering flushWhenReleased().");
+  log.debug("Leaving flushWhenReleased().");
+  return new Promise(function (resolve) {
+    writeScope.whenReleased(function () {
+      resolve(null);
+    });
+  }).then(function () {
+    return flush();
+  });
 }
 
 // The waiting releases whose writes are covered by generation `takenAt`,
@@ -1037,6 +1071,19 @@ function releaseClaimsAlone(list) {
 // request workers and no cluster — the in-process compare was the whole
 // truth, and the answer is `held: true` at once.
 //
+// **ASKING FOR THE VERDICT HANDS THE CALLER'S UNIT OVER (#1590 P4a).** An
+// open unit's rows are held out of the flush, and a guard settled by a flush
+// that did not carry its row answered "held" with the store never asked;
+// the row then went out later with no guard and overwrote the other writer.
+// The verdict is awaited INSIDE the unit by the doors that retry on it, so
+// it cannot wait for the unit's own hand-over. A guarded write therefore
+// puts the unit's rows in the store before the unit has ended: should it be
+// rolled back after that, what it wrote is written back over, P1's
+// convergence, and not withheld. That is the price of a compare the store
+// decides. **A key ANOTHER open unit has since written is still held**, so
+// the guard waits with it (`takeGuards()`): that unit hands over or ends
+// without waiting for this one.
+//
 // **A WRITE WITHOUT A GUARD IS WHAT IT WAS**: last-writer-wins through the
 // merge, as in 1.1.
 //
@@ -1097,6 +1144,8 @@ function guardDirectoryWrite(key, compared, written) {
     return Promise.resolve({ held: false, conflicts: [],
                              error: 'too many guarded writes waiting' });
   }
+  // Before the generation is read: the rows are noted again at a fresh one.
+  writeScope.handOver(writeScope.current());
   // WHAT THIS WRITE LEFT in each attribute it names, so a flush can tell an
   // attribute a later write of this process changed again (it keeps that
   // later value when this guard fails: `guardOf()`).
@@ -1161,6 +1210,11 @@ function takeGuards(takenAt) {
     return taken;
   }
   pendingGuards.forEach(function (list, id) {
+    if (writeScope.heldBack(directoryWriterOf(id))) {
+      // No flush carries this key while another unit holds it, so none can
+      // decide its guards (#1590).
+      return;
+    }
     const mine = list.filter(function (one) {
       return one.through <= takenAt;
     });
@@ -1293,6 +1347,10 @@ function settleGuards(taken, outcomes, skipped) {
 // which is what the store holds (#2454). The shadow's value is the JSON
 // string the flush already made. A snapshot taken here is the frozen
 // entry, not another string: see freezeEntry().
+//
+// A WINDOWED KEY (#349) is not the shadow's: what the store holds of it is
+// the base the window kept. `json` undefined says the window knows nothing
+// of the key, which is not the null of an entry that was absent.
 function directoryBefore(key) {
   log.debug("Entering directoryBefore().");
   if (directoryAfter.has(key)) {
@@ -1300,10 +1358,41 @@ function directoryBefore(key) {
     return directoryAfter.get(key);
   }
   const realmId = realms.currentId();
+  const win = windowHolding(realmId, key);
+  if (win) {
+    log.debug("Leaving directoryBefore(). From the window.");
+    return { realm: realmId, json: win.baseAt(realmId, key) };
+  }
   const held = shadow.get(realmId);
   const json = held && held.has(key) ? held.get(key) : null;
   log.debug("Leaving directoryBefore().");
   return { realm: realmId, json: json };
+}
+
+// The window when it is what holds a key, or null. Hot path, beside
+// directoryBefore(): no Entering/Leaving pair.
+function windowHolding(realmId, key) {
+  const win = directory && directory.window;
+  return win && typeof win.baseAt === 'function' &&
+    win.isWindowed(realmId, key) ? win : null;
+}
+
+// The live entry at a key for an undo image, the window's included: the
+// directory's own `entryAt()` answers null for a windowed key, so that the
+// resident diff leaves it alone, and an image taken from that said every
+// windowed entry was absent (#1590). Hot path: no Entering/Leaving pair.
+function liveEntryAt(realmId, key) {
+  const win = windowHolding(realmId, key);
+  return win ? win.peekIn(realmId, key) : directory.entryAt(realmId, key);
+}
+
+// The unit that last wrote a directory key, or 0: the stamp
+// `directoryChanged()` left, or the write scope's own owner for an entry
+// edited in place and reported to nobody. Hot path, once per candidate of a
+// flush: no Entering/Leaving pair.
+function directoryWriterOf(key) {
+  return directoryWriters.get(String(key)) ||
+    writeScope.owner('d', String(key)) || 0;
 }
 
 // The entry as a later undo must see it, without JSON.stringify. An LDAP
@@ -1347,7 +1436,7 @@ function noteDirectoryAfter(key) {
   }
   try {
     const realmId = realms.currentId();
-    const entry = directory.entryAt(realmId, key);
+    const entry = liveEntryAt(realmId, key);
     directoryAfter.set(key, {
       realm: realmId,
       json: entry ? freezeEntry(entry) : null
@@ -1441,8 +1530,13 @@ function applyDirectoryUndo(key, image, nextOwner, journal) {
   // undo is not a new write of this process.
   const was = restoring;
   restoring = true;
+  // What a failure count on the entry keeps (#1590 P2): those attributes
+  // stay as they are now, and the entry restored is then not the image, so
+  // it is owed to the store again whatever else holds.
+  let kept = false;
   try {
-    directory.restoreLocal(image.realm, key, image.json);
+    kept = directory.restoreLocal(image.realm, key, image.json,
+      writeScope.independentAttributes()) === true;
   } catch (e) {
     // Memory may be half-restored. The flush has already decided the
     // store did not keep the row; saying so is the rest of the job.
@@ -1451,18 +1545,30 @@ function applyDirectoryUndo(key, image, nextOwner, journal) {
   } finally {
     restoring = was;
   }
-  directoryAfter.set(key, {
-    realm: image.realm, json: image.json
-  });
+  if (kept && typeof directory.entryAt === 'function') {
+    // The entry as restored, in the image's realm (not the ambient one).
+    const now = liveEntryAt(image.realm, key);
+    directoryAfter.set(key, {
+      realm: image.realm, json: now ? freezeEntry(now) : null
+    });
+  } else if (image.json === undefined) {
+    // A windowed key nothing was known of: forgotten, so the next write
+    // asks the window again.
+    directoryAfter.delete(String(key));
+  } else {
+    directoryAfter.set(key, {
+      realm: image.realm, json: image.json
+    });
+  }
   if (nextOwner) {
     directoryWriters.set(key, nextOwner);
   } else {
     directoryWriters.delete(String(key));
   }
-  if (nextOwner || (journal && enabled())) {
+  if (nextOwner || ((journal || kept) && enabled())) {
     dirtyDns.add(key);
     directoryDirty = true;
-    if (journal) {
+    if (journal || kept) {
       // A restore the store does not hold yet: a commit through now waits
       // for it.
       dirGeneration += 1;
@@ -1473,6 +1579,55 @@ function applyDirectoryUndo(key, image, nextOwner, journal) {
 }
 
 writeScope.setApplier('d', applyDirectoryUndo);
+
+// ---------------------------------------------------------------------------
+// AN OPEN OPERATION'S ENTRIES ARE HELD OUT OF THE STORE (#1590 P4a). A row
+// whose writer is a unit that has not handed its answer over is taken out
+// of the flush and its DN put back on the journal, where it waits — not
+// dirty, so it starts no flush — until the unit's hand-over notes it again
+// (`renoteDirectory()`), or until its abort puts the entry back. So a
+// rolled-back operation's entry never reaches the store, and never needs
+// writing back over. The shadow is not advanced for it.
+// ---------------------------------------------------------------------------
+function withoutHeldRows(changes) {
+  log.debug("Entering withoutHeldRows().");
+  if (!changes) {
+    log.debug("Leaving withoutHeldRows(). Nothing.");
+    return changes;
+  }
+  let held = 0;
+  const keep = function (row) {
+    if (row.writer && writeScope.heldBack(row.writer)) {
+      dirtyDns.add(String(row.key));
+      held += 1;
+      return false;
+    }
+    return true;
+  };
+  changes.upserts = changes.upserts.filter(keep);
+  changes.deletes = changes.deletes.filter(keep);
+  log.debug("Leaving withoutHeldRows(). " + held + " held.");
+  return changes;
+}
+
+// A held DN, noted again once its unit hands its answer over: dirty at a
+// fresh generation, its writer stamp kept, and a flush asked for.
+function renoteDirectory(key) {
+  log.debug("Entering renoteDirectory().");
+  if (!enabled() || restoring) {
+    log.debug("Leaving renoteDirectory(). Not persisting.");
+    return;
+  }
+  directoryDirty = true;
+  dirGeneration += 1;
+  if (!dirtyEverything) {
+    dirtyDns.add(String(key));
+  }
+  schedule();
+  log.debug("Leaving renoteDirectory().");
+}
+
+writeScope.setRenoter('d', renoteDirectory);
 writeScope.setBusy('d', function directoryBusy() {
   log.debug("Entering directoryBusy().");
   log.debug("Leaving directoryBusy().");
@@ -3026,7 +3181,16 @@ function flush() {
   // ---------------------------------------------------------------------
   const win = directory && directory.window ? directory.window : null;
   const windowed = win && activeMode === 'postgres'
-    ? win.collect(dirtyEverything ? null : dirtyDns) : null;
+    ? win.collect(dirtyEverything ? null : dirtyDns, function (key) {
+      return writeScope.heldBack(directoryWriterOf(key));
+    }) : null;
+  if (windowed && directoryAfter.size) {
+    // An entry written and found equal to the store's is in no transaction,
+    // so nothing else would drop the image kept of it.
+    windowed.unchanged.forEach(function (key) {
+      directoryAfter.delete(key);
+    });
+  }
   const windowWrites = !!windowed &&
     (windowed.upserts.length > 0 || windowed.deletes.length > 0);
   if (windowWrites && !directoryDirty) {
@@ -3097,6 +3261,13 @@ function flush() {
     dirtyDns = new Set();
     dirtyEverything = false;
   }
+  if (windowed) {
+    // THE WINDOW'S HELD KEYS STAY ON THE JOURNAL, not dirty, as
+    // `withoutHeldRows()` leaves a resident one (#1590 P4a).
+    windowed.held.forEach(function (key) {
+      dirtyDns.add(key);
+    });
+  }
   // THE SNAPSHOT IS ONLY BUILT WHEN THERE IS NOTHING BETTER, and `wanted` is
   // that better thing: a journal naming exactly the keys that moved. Walking
   // every entry in every realm to find them is what made a create cost more
@@ -3107,7 +3278,8 @@ function flush() {
   // THE REMOVALS MADE HERE, taken now and forgotten only once written — see
   // `removedHere` above.
   const removals = Array.from(removedHere);
-  const changes = wantDirectory ? diff(live, wanted, removals) : null;
+  const changes = wantDirectory
+    ? withoutHeldRows(diff(live, wanted, removals)) : null;
   // THE REGISTRY AND THE SETTINGS AS DELTAS, computed now for `changes`'
   // reason: what is sent is what the shadows are advanced by.
   const realmChanges = wantRealms ? realmsDelta(removals) : null;
@@ -3547,6 +3719,17 @@ function flush() {
         }
         releaseDirectoryKey(row.key, writeTaken);
       });
+      if (windowWrites) {
+        // And a windowed DN's, for the same reason (#1590): kept, its image
+        // outlived the write, and a later rollback put back a value another
+        // process had since replaced.
+        windowed.upserts.concat(windowed.deletes).forEach(function (row) {
+          if (!(skipped && skipped.has(String(row.realm || '') + '\n' +
+                                       String(row.key)))) {
+            releaseDirectoryKey(row.key, writeTaken);
+          }
+        });
+      }
       advanceShadow(changes, changes.removedRealms, skipped || null);
       if (windowWrites) {
         win.committed(windowed, result && result.outcomes, skipped || null);
@@ -8951,10 +9134,18 @@ module.exports = {
   // A drain's wait on this process's own flush (#1934's follow-up).
   ownFlushInFlight: ownFlushInFlight,
   settleOwnFlush: settleOwnFlush,
-  flush: flush,
+  // From inside an open unit, released first (#1590 P4a); the flush the
+  // write timer starts runs outside every unit.
+  flush: function () {
+    log.debug("Entering the exported flush().");
+    writeScope.handOver(writeScope.current());
+    log.debug("Leaving the exported flush().");
+    return flush();
+  },
   // A create's claims, given back in the transaction that commits it (#628);
   // see the note above `releaseClaimsAtCommit()`.
   releaseClaimsAtCommit: releaseClaimsAtCommit,
+  flushWhenReleased: flushWhenReleased,
   // A directory write's compare, decided by the store (#2503); see the note
   // above `guardDirectoryWrite()`.
   guardDirectoryWrite: guardDirectoryWrite,
@@ -8984,6 +9175,8 @@ module.exports = {
    */
   flushMinted: function () {
     log.debug("Entering flushMinted().");
+    // From inside an open unit: released first, as commitThrough() says.
+    writeScope.handOver(writeScope.current());
     log.debug("Leaving flushMinted().");
     // AND THE KEYSTORE'S QUEUED ROWS (2026-09-14, #46). A signing key set or
     // a certificate authority written by a request is a write another node
@@ -9065,8 +9258,16 @@ module.exports = {
    */
   commitThrough: function (target, since, writes) {
     log.debug("Entering commitThrough().");
-    const wanted = target || { directory: dirGeneration,
-                               minted: minted.generation() };
+    // A WAIT FROM INSIDE AN OPEN UNIT HANDS IT OVER (#1590 P4a): the
+    // caller wants its writes in the store, and the flush holds them until
+    // it is. Its rows are noted again at a fresh generation, so a target
+    // read before that is raised to cover them.
+    const released = writeScope.handOver(writeScope.current());
+    const wanted = target && !released ? target
+      : { directory: Math.max(dirGeneration,
+                              Number(target && target.directory) || 0),
+          minted: Math.max(minted.generation(),
+                           Number(target && target.minted) || 0) };
     // Each part's wait, for the `COMMIT through` timer (2026-10-22, #820):
     // a response's commit hold measured three times the minted flush, and
     // nothing said which of these it was waiting on.
@@ -9210,11 +9411,11 @@ module.exports = {
    *
    * Answers with `available: false` and a reason when the mode has no
    * database, no store is open, or the driver has no metrics.
-   * @param options - unused
+   * @param _options - unused
    * @returns a promise of the driver's metrics report, with the declared schema
    * version and objects added
    */
-  databaseMetrics: function (options) {
+  databaseMetrics: function (_options) {
     log.debug('Entering databaseMetrics().');
     const configured = mode();
     if (!storeModes.isDatabase(configured)) {

@@ -1535,6 +1535,10 @@
     "en": "4295a073b7d58b79",
     "text": "Databasens klientcertifikat lästes om och ändrades"
   },
+  "audit.actions.persistence.unit-rolled-back.label": {
+    "en": "3cc2f73656b24225",
+    "text": "En åtgärd rullades tillbaka och dess skrivningar ångrades"
+  },
   "audit.actions.admin.aud-sub.set.label": {
     "en": "67489d67e805ecfd",
     "text": "En persons aud_sub-inställning ändrades av en administratör"
@@ -2066,6 +2070,10 @@
   "audit.actions.scim-client.queue.label": {
     "en": "91401140d4bddd06",
     "text": "En dead letter för en utgående SCIM-klient prövades igen eller rensades"
+  },
+  "audit.actions.scim-client.kept-out.label": {
+    "en": "83411133640b37bb",
+    "text": "En utgående SCIM-klient höll en administratör eller en rollgrupp utanför, eller slutade hålla den utanför"
   },
   "audit.actions.secret-destination.push.label": {
     "en": "184a296748506865",

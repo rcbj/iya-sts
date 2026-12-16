@@ -116,7 +116,6 @@ function childMain() {
     ldap.createUser(ALICE, { invent: false,
       attributes: { cn: 'Alice ' + TOKEN, sn: 'A', givenName: 'Alice' } });
     credentials.setPassword(ALICE, PASSWORD);
-    const aliceDn = entryOf(ALICE).dn;
 
     // ===== A. THE STAMP ====================================================
     const FED = 'fedrel~' + TOKEN + '-fed';

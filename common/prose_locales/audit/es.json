@@ -1535,6 +1535,10 @@
     "en": "4295a073b7d58b79",
     "text": "Se volvió a leer el certificado de cliente de la base de datos y cambió"
   },
+  "audit.actions.persistence.unit-rolled-back.label": {
+    "en": "3cc2f73656b24225",
+    "text": "Se revirtió una operación y se deshicieron sus escrituras"
+  },
   "audit.actions.admin.aud-sub.set.label": {
     "en": "67489d67e805ecfd",
     "text": "Un administrador modificó la configuración aud_sub de una persona"
@@ -2066,6 +2070,10 @@
   "audit.actions.scim-client.queue.label": {
     "en": "91401140d4bddd06",
     "text": "Se reintentó o purgó un mensaje no entregable de un cliente SCIM saliente"
+  },
+  "audit.actions.scim-client.kept-out.label": {
+    "en": "83411133640b37bb",
+    "text": "Un cliente SCIM saliente dejó fuera a un administrador o un grupo de rol, o dejó de excluirlo"
   },
   "audit.actions.secret-destination.push.label": {
     "en": "184a296748506865",

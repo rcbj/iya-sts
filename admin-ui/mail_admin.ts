@@ -41,7 +41,6 @@ import mail = require('../common/mail');
 import mailUses = require('../common/mail_uses');
 
 type Req = import('express').Request;
-type Res = import('express').Response;
 type Json = any;
 
 /**
@@ -118,22 +117,6 @@ class MailAdmin {
       mailUses: mailUses,
       parseBody: helpers.parseBody
     };
-  }
-
-  // Who is acting: the console session's person, or '' for an API caller.
-  private actorOf(req: Req): string {
-    const { log, adminViews } = this.deps;
-    log.debug("Entering MailAdmin.actorOf().");
-    let who = '';
-    try {
-      const state: Json = adminViews.gateStateFor(req);
-      who = String((state && state.username) || '');
-    } catch (e) {
-      log.debug("Caught in MailAdmin.actorOf(): " + ((e && e.message) || e));
-      who = '';
-    }
-    log.debug("Leaving MailAdmin.actorOf().");
-    return who;
   }
 
   private refuse(code: string, why: string): Json {
@@ -331,9 +314,8 @@ class MailAdmin {
     return mail.retry(id, actor || 'the management API');
   }
 
-  registerRoutes(app: { get: Function; post: Function }): void {
-    const { log, admin, errorCodes, parseBody } = this.deps;
-    const self = this;
+  registerRoutes(_app: { get: Function; post: Function }): void {
+    const { log } = this.deps;
     log.debug("Entering MailAdmin.registerRoutes().");
     log.debug("Leaving MailAdmin.registerRoutes().");
   }

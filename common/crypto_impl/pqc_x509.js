@@ -119,7 +119,8 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).logLevel || "info";
-    } catch (e) {
+    } catch {
+      // No logger yet: this is its level. No CONFIG_FILE is info.
       return "info";
     }
   })()
@@ -216,8 +217,6 @@ var TRAD_EC = {
                        fieldLen: 48 }
 };
 
-var ED25519_OID = '1.3.101.112';
-var ED448_OID = '1.3.101.113';
 var RSA_OID = '1.2.840.113549.1.1.1';
 
 var HASHES = {

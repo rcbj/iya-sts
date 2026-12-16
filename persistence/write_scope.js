@@ -114,8 +114,36 @@
 //   it aborts, and at once with no unit. Nothing is deferred through it yet
 //   (#1590 P6 moves mail, Shared Signals and the outbound deliveries).
 // * **`independent(fn)`** runs `fn` as writer 0, outside every unit, for a
-//   write that must survive the operation's abort (the audit log here;
-//   #1590 P2 wraps the rest of the inventory).
+//   write that must survive the operation's abort (the audit log, a
+//   revocation, a failure count).
+//
+// ===========================================================================
+// WHAT SURVIVES AN ABORT, DECLARED AT THE STORE (#1590 P2).
+//
+// A value an operation SPENT stays spent when the operation fails: a DPoP
+// `jti`, a nonce, a replay-cache entry, a rate-limit count, a revocation.
+// Putting one back would hand a replayed credential a second go for the
+// price of making the first attempt fail with a 5xx. So the store says so
+// ONCE, where it is declared (`realms.map({ persist, independent })`,
+// `declareIndependent('m', handle, why)`), and every write of it is writer
+// 0's whatever unit it is made in: no before-image, no owner, no stamp, no
+// dependency, and a dropped row refuses nobody (#1347's row bisect). No
+// call site has to remember to wrap it, which is the point: a new write of
+// a replay set is independent without anybody noticing it was needed.
+//
+// A directory ATTRIBUTE can be independent too (`declareIndependent('d',
+// name, why)`), for a count kept on the person's entry: a unit's rollback
+// of that entry puts back every other attribute and leaves these at the
+// value they hold now (`independentAttributes()`, read by the directory's
+// applier).
+//
+// What is NOT declared here because it never enters a unit: a claim
+// (`cluster/cluster_claims.js`) and a counter (`cluster/cluster_counters.js`)
+// — a TOTP step, a WebAuthn signature counter and challenge, a recovery
+// code, `common/used_assertions.js`, `common/transactions.ts` — are each a
+// statement on the store or this process's plain map, and nothing in them
+// calls this module. `tests/unit_independent_writes.js` holds the list,
+// both halves.
 //
 // `persistence.atomicUnits` off (rcbj's Q9) restores #2454 exactly: the
 // barrier makes a record only where it holds the answer, and `unit()` runs
@@ -200,7 +228,26 @@ const live = new Map();
 // What the units did, for `unitStats()`.
 const unitCounts = { begun: 0, committed: 0, rolledBack: 0, cascaded: 0,
                      cycles: 0, timedOut: 0, pinned: 0, writesAfterEnd: 0,
-                     afterCommitFailed: 0, independent: 0 };
+                     afterCommitFailed: 0, independent: 0,
+                     independentWrites: 0, compensated: 0,
+                     compensationsFailed: 0, handedOver: 0 };
+// The stores and attributes whose writes survive an abort (#1590 P2):
+// minted handle -> why, and lower-cased attribute name -> why.
+const independentStores = new Map();
+const independentAttrs = new Map();
+// THE HOLD (#1590 P4a): kind -> what notes a key again for the flush, and
+// a savepoint that committed -> the unit it merged into, while that unit
+// is open, so a key a savepoint wrote is still held for its parent.
+const renoters = new Map();
+// Who is told a top-level unit that had written was rolled back (#1590
+// P6): the audit log, which this module may not require.
+const rollbackListeners = [];
+const mergedInto = new Map();
+// How long an open unit's rows are held out of the store before they are
+// written anyway: a unit that never hands its answer over must not keep
+// its writes in memory for ever. Past it the unit is degraded
+// (STS-STORE-0187), and what it wrote is written as P1 wrote it.
+const MAX_HOLD_MS = 120000;
 // Call sites already logged for a write after their unit ended, at most
 // MAX_SITES of them: one line per site, never one per write.
 const loggedSites = new Set();
@@ -228,9 +275,12 @@ const DOOMS = {
  *   ids: Map<string, number>, overflow: boolean, degraded: boolean,
  *   state: string, name?: string, parent?: any, deps?: Set<number>,
  *   dependants?: Set<number>, children?: Set<number>, saved?: Set<string>,
- *   after?: Function[], waiters?: Function[], doom?: any,
+ *   after?: Function[], compensations?: Function[],
+ *   waiters?: Function[], doom?: any,
  *   pinned?: number, spared?: Set<number>,
- *   depKinds?: Map<number, string> }} WriteRecord
+ *   depKinds?: Map<number, string>, handedOver?: boolean,
+ *   merged?: number[], released?: Function[],
+ *   openedAt?: number }} WriteRecord
  */
 
 /**
@@ -267,8 +317,13 @@ function begin(name, parent) {
   u.children = new Set();
   u.saved = new Set();
   u.after = [];
+  u.compensations = [];
   u.waiters = [];
   u.doom = null;
+  u.handedOver = false;
+  u.released = [];
+  u.merged = [];
+  u.openedAt = Date.now();
   u.pinned = 0;
   if (u.parent) {
     u.parent.children.add(u.id);
@@ -337,6 +392,11 @@ function wrote(kind, id) {
   const key = kind + '\u0000' + id;
   const rec = scope.getStore();
   if (!rec) {
+    stealOrForget(key);
+    return;
+  }
+  if (independentStores.size && isIndependent(kind, id)) {
+    unitCounts.independentWrites += 1;
     stealOrForget(key);
     return;
   }
@@ -609,6 +669,9 @@ function remember(kind, id, image) {
   if (!rec || rec.degraded || hasEnded(rec)) {
     return;
   }
+  if (independentStores.size && isIndependent(kind, id)) {
+    return;
+  }
   const key = kind + '\u0000' + id;
   if (rec.state === 'open') {
     noteDependency(rec, key);
@@ -697,6 +760,91 @@ function active() {
 function currentId() {
   const rec = scope.getStore();
   return rec && rec.id && !rec.degraded && !hasEnded(rec) ? rec.id : 0;
+}
+
+// Hot path: the stamp a journalled row of this key carries — 0 for a
+// store whose writes survive an abort (#1590 P2), so its rows take the
+// row bisect and never refuse the operation. No Entering/Leaving pair.
+function writerFor(kind, id) {
+  if (independentStores.size && isIndependent(kind, id)) {
+    return 0;
+  }
+  return currentId();
+}
+
+// Hot path, from wrote(), remember() and writerFor(). No Entering/Leaving
+// pair. A minted key is `handle NUL realm NUL key`, so the handle is what
+// comes before the first NUL.
+function isIndependent(kind, id) {
+  if (kind !== 'm') {
+    return false;
+  }
+  const text = String(id);
+  const cut = text.indexOf('\u0000');
+  return independentStores.has(cut < 0 ? text : text.slice(0, cut));
+}
+
+/**
+ * Declares a store, or a directory attribute, whose writes survive the
+ * abort of the operation that made them (#1590 P2).
+ *
+ * `why` is required and is what `independentDeclared()` reports: a store
+ * is independent because what it holds was SPENT, and the sentence says
+ * what. A declaration without one is refused, so an undo cannot be turned
+ * off by analogy.
+ * @param kind - 'm' for a minted store's handle, 'd' for an attribute
+ * @param name - the handle, or the attribute's name (case is ignored)
+ * @param why - the reason, a sentence
+ * @returns true when declared
+ */
+function declareIndependent(kind, name, why) {
+  log.debug("Entering declareIndependent(). " + kind + ' ' + name);
+  const reason = typeof why === 'string' ? why.trim() : '';
+  const named = typeof name === 'string' ? name.trim() : '';
+  if ((kind !== 'm' && kind !== 'd') || !named || !reason) {
+    log.error(errorCodes.tag('STS-STORE-0198') + 'persistence: "' +
+              String(name) + '" (' + String(kind) + ') was declared to ' +
+              'survive an aborted operation without a kind, a name and a ' +
+              'reason. It is NOT independent: its writes are undone with ' +
+              'the operation that made them.');
+    log.debug("Leaving declareIndependent(). Refused.");
+    return false;
+  }
+  if (kind === 'm') {
+    independentStores.set(named, reason);
+  } else {
+    independentAttrs.set(named.toLowerCase(), reason);
+  }
+  log.debug("Leaving declareIndependent().");
+  return true;
+}
+
+/**
+ * The directory attributes a unit's rollback leaves as they are now.
+ * @returns a set of lower-cased attribute names
+ */
+function independentAttributes() {
+  log.debug("Entering independentAttributes().");
+  const out = new Set(independentAttrs.keys());
+  log.debug("Leaving independentAttributes().");
+  return out;
+}
+
+/**
+ * Every declaration, for a test and the persistence status.
+ * @returns `{ stores: {handle: why}, attributes: {name: why} }`
+ */
+function independentDeclared() {
+  log.debug("Entering independentDeclared().");
+  const out = { stores: {}, attributes: {} };
+  independentStores.forEach(function (why, handle) {
+    out.stores[handle] = why;
+  });
+  independentAttrs.forEach(function (why, name) {
+    out.attributes[name] = why;
+  });
+  log.debug("Leaving independentDeclared().");
+  return out;
 }
 
 // Hot path: a stamp read back at a take. No Entering/Leaving pair. A stamp
@@ -1230,8 +1378,19 @@ function forgetOwned(u) {
 // told. Not exported: `end()` is the door.
 function close(u, state) {
   log.debug("Entering close(). " + state);
+  // A TOP-LEVEL UNIT THAT COMMITS WITHOUT HANDING ITS ANSWER OVER (#1590
+  // P4a) — a door with no store wait — has its held rows noted again, so
+  // the next flush writes them. A rolled-back unit's keys were put back
+  // by its appliers, which noted them as no unit's write.
+  const release = !u.parent && state === 'committed' && !u.handedOver;
+  const ids = release ? heldIdsOf(u) : null;
   u.state = state;
   live.delete(u.id);
+  if (!u.parent) {
+    (u.merged || []).forEach(function (id) {
+      mergedInto.delete(id);
+    });
+  }
   if (u.parent) {
     u.parent.children.delete(u.id);
   }
@@ -1242,6 +1401,12 @@ function close(u, state) {
     }
   });
   wake(u);
+  if (ids) {
+    renote(ids);
+  }
+  if (!u.parent) {
+    runReleased(u);
+  }
   log.debug("Leaving close().");
 }
 
@@ -1287,9 +1452,87 @@ function abortUnit(u, why) {
   others.forEach(function (one) {
     one.after.length = 0;
   });
+  // WHAT NO IMAGE CAN PUT BACK (#1590 P3): the compensations the unit and
+  // every dependant registered, newest first, once their frames are undone.
+  // Whether each top-level one had written anything, read before close.
+  const told = others.concat([u]).filter(function (one) {
+    return !one.parent && (one.ids.size > 0 || one.overflow);
+  }).map(function (one) {
+    return { name: one.name, why: one === u ? why
+      : 'it wrote on top of ' + u.name + ', which was rolled back',
+             writes: one.overflow ? -1 : one.ids.size,
+             code: (one.doom && one.doom.code) || '' };
+  });
+  const owed = [];
+  others.concat([u]).forEach(function (one) {
+    Array.prototype.push.apply(owed, (one.compensations || []).splice(0));
+  });
   close(u, 'rolledBack');
   unitCounts.rolledBack += 1;
+  runCompensations(owed.reverse(), u.name);
+  tellRolledBack(told);
   log.debug("Leaving abortUnit(). " + others.length + " dependant(s).");
+}
+
+// The rollback listeners, outside every unit, each failure its own.
+function tellRolledBack(told) {
+  log.debug("Entering tellRolledBack(). " + told.length);
+  told.forEach(function (one) {
+    rollbackListeners.forEach(function (fn) {
+      try {
+        scope.exit(function () {
+          return fn(one);
+        });
+      } catch (e) {
+        log.debug("Caught in tellRolledBack(): " + ((e && e.message) || e));
+        // The row of a rollback is a record, not the rollback: what was
+        // undone stays undone, and the log line above says so.
+      }
+    });
+  });
+  log.debug("Leaving tellRolledBack().");
+}
+
+/**
+ * Registers who is told, outside every unit, that a top-level unit which
+ * had written was rolled back (#1590 P6): `{ name, why, writes, code }`.
+ * @param fn - the listener
+ */
+function onRolledBack(fn) {
+  log.debug("Entering onRolledBack().");
+  if (typeof fn === 'function') {
+    rollbackListeners.push(fn);
+  }
+  log.debug("Leaving onRolledBack().");
+}
+
+// Each compensation outside every unit, each failure its own and said: a
+// compensation that fails leaves the operation half applied, which is the
+// one outcome a unit exists to prevent, so it is an error with a code
+// (STS-STORE-0199), never a debug line. One that answers a promise is
+// awaited by nobody: the abort does not yield.
+function runCompensations(fns, name) {
+  log.debug("Entering runCompensations(). " + fns.length);
+  const failed = function (e) {
+    unitCounts.compensationsFailed += 1;
+    log.error(errorCodes.tag('STS-STORE-0199') + 'persistence: "' +
+              String(name || 'an operation') + '" was rolled back and a ' +
+              'compensation for what it did failed: ' +
+              ((e && e.message) || e) + '. What that compensation was to ' +
+              'undo still stands.');
+  };
+  fns.forEach(function (fn) {
+    try {
+      const out = scope.exit(fn);
+      unitCounts.compensated += 1;
+      if (out && typeof out.then === 'function') {
+        out.then(null, failed);
+      }
+    } catch (e) {
+      failed(e);
+    }
+  });
+  log.debug("Leaving runCompensations().");
 }
 
 // A savepoint's commit: its frames, owners, keys, dependencies and queue
@@ -1353,6 +1596,12 @@ function mergeIntoParent(u) {
   u.dependants.clear();
   u.deps.clear();
   Array.prototype.push.apply(parent.after, u.after.splice(0));
+  Array.prototype.push.apply(parent.compensations,
+                             u.compensations.splice(0));
+  // Its rows are held for the parent now (#1590 P4a).
+  mergedInto.set(u.id, parent.id);
+  parent.merged.push(u.id);
+  Array.prototype.push.apply(parent.merged, u.merged.splice(0));
   if (u.degraded && !parent.degraded) {
     degrade(parent, 'a savepoint');
   }
@@ -1461,6 +1710,7 @@ function end(u, outcome, why) {
   }
   settleCommitted(u);
   const queued = u.after.splice(0);
+  u.compensations.length = 0;
   close(u, 'committed');
   unitCounts.committed += 1;
   runAfterCommit(queued);
@@ -1493,20 +1743,34 @@ function unit(name, fn) {
   const failed = function (e) {
     end(u, 'abort', (e && e.message) || String(e));
   };
+  const refusedBy = function (doomed) {
+    const err = new Error(u.name + ' was rolled back: ' + doomed.why + '.');
+    Object.assign(err, { code: doomed.code,
+                         status: HttpStatus.SERVICE_UNAVAILABLE,
+                         retryAfter: 5, unitRefused: true });
+    return err;
+  };
   const finish = function (value) {
     if (nested) {
-      end(u, 'commit');
+      // A SAVEPOINT THE STORE ROLLED BACK FAILS (#2737). A cycle its write
+      // closed, or a unit it wrote on top of rolled back, dooms the
+      // savepoint and not its operation (`noteDependency()`,
+      // `abortUnit()`'s dependants): answered as success here, its writes
+      // were undone and the operation around it committed the rest — the
+      // partial commit #1590 exists to prevent. It throws as the top level
+      // refuses, so the operation fails unless it chose to handle it. A
+      // savepoint that aborted itself (`abort()`) is the operation's
+      // choice and still answers.
+      const ended = end(u, 'commit');
+      if (ended.state === 'rolledBack' && ended.doom && ended.doom.refuse) {
+        throw refusedBy(ended.doom);
+      }
       return value;
     }
     return ready(u).then(function (doomed) {
       const ended = end(u, 'commit');
       if (doomed && doomed.refuse) {
-        const err = new Error(u.name + ' was rolled back: ' + doomed.why +
-                              '.');
-        Object.assign(err, { code: doomed.code,
-                             status: HttpStatus.SERVICE_UNAVAILABLE,
-                             retryAfter: 5, unitRefused: true });
-        throw err;
+        throw refusedBy(doomed);
       }
       log.debug("unit(): " + u.name + " ended " + ended.state + ".");
       return value;
@@ -1568,6 +1832,180 @@ function afterCommit(fn) {
   }
   u.after.push(fn);
   log.debug("Leaving afterCommit(). Deferred.");
+  return true;
+}
+
+// Hot path: whether a key this writer wrote is HELD out of the store
+// (#1590 P4a) — its unit, or the unit a committed savepoint of it merged
+// into, is open and has not handed its answer over. A unit held past
+// MAX_HOLD_MS is degraded and holds nothing. No Entering/Leaving pair.
+function heldBack(writer) {
+  let id = typeof writer === 'number' ? writer : 0;
+  if (!id || degraded.has(id)) {
+    return false;
+  }
+  let u = live.get(id);
+  for (let hops = 0; !u && mergedInto.has(id) && hops < 64; hops += 1) {
+    id = mergedInto.get(id);
+    u = live.get(id);
+  }
+  if (!u || u.state !== 'open' || u.degraded) {
+    return false;
+  }
+  const top = topOf(u);
+  if (top.handedOver || top.degraded) {
+    return false;
+  }
+  if (Date.now() - top.openedAt > MAX_HOLD_MS) {
+    degrade(top, 'its rows were held for ' + Math.round(MAX_HOLD_MS /
+                                                        1000) +
+            ' seconds without its answer being handed over');
+    return false;
+  }
+  return true;
+}
+
+// The kind-qualified keys a unit wrote, for its renote: its own ids, which
+// a savepoint's commit relabelled onto it, or every key it owns where its
+// list overflowed.
+function heldIdsOf(u) {
+  log.debug("Entering heldIdsOf().");
+  const out = [];
+  if (u.overflow) {
+    const family = new Set([u.id].concat(u.merged || []));
+    owners.forEach(function (owner, key) {
+      if (family.has(owner)) {
+        out.push(key);
+      }
+    });
+  } else {
+    u.ids.forEach(function (writeAt, key) {
+      out.push(key);
+    });
+  }
+  log.debug("Leaving heldIdsOf(). " + out.length);
+  return out;
+}
+
+// Each key noted again by its kind's renoter. Never throws: a renoter that
+// fails leaves its key for the next note of it, and says so.
+function renote(ids) {
+  log.debug("Entering renote(). " + ids.length);
+  ids.forEach(function (key) {
+    const at = key.indexOf('\u0000');
+    const fn = at > 0 ? renoters.get(key.slice(0, at)) : null;
+    if (!fn) {
+      return;
+    }
+    try {
+      fn(key.slice(at + 1));
+    } catch (e) {
+      log.error(errorCodes.tag('STS-STORE-0200') + 'persistence: a ' +
+                'held row could not be noted for the flush: ' +
+                ((e && e.message) || e) + '. It is written with the next ' +
+                'write of the same key.');
+    }
+  });
+  log.debug("Leaving renote().");
+}
+
+/**
+ * Registers what notes a key of one kind again for the flush, so a held
+ * row is written once its unit hands its answer over (#1590 P4a).
+ * @param kind - 'm', 'd', 'r', 's' or 'p'
+ * @param fn - called with the key
+ */
+function setRenoter(kind, fn) {
+  log.debug("Entering setRenoter(). " + kind);
+  renoters.set(String(kind), fn);
+  log.debug("Leaving setRenoter().");
+}
+
+/**
+ * The unit's answer is handed over to wait for the store (#1590 P4a): from
+ * here its rows are no longer held, and each is noted again at a fresh
+ * generation, so the wait that follows covers them. Called BEFORE the
+ * store's generation is read for that wait. Once per top-level unit; a
+ * record that is not an open unit is left alone.
+ * @param rec - the request's record or unit
+ * @returns true when its rows were released now
+ */
+function handOver(rec) {
+  log.debug("Entering handOver().");
+  if (!rec || !rec.deps || !isOpen(rec)) {
+    log.debug("Leaving handOver(). Not an open unit.");
+    return false;
+  }
+  const top = topOf(rec);
+  if (top.handedOver) {
+    log.debug("Leaving handOver(). Already.");
+    return false;
+  }
+  top.handedOver = true;
+  unitCounts.handedOver += 1;
+  renote(heldIdsOf(top));
+  runReleased(top);
+  log.debug("Leaving handOver().");
+  return true;
+}
+
+// What waited for a top-level unit's rows to be released, outside every
+// unit, each failure its own, and once only.
+function runReleased(top) {
+  log.debug("Entering runReleased(). " + top.released.length);
+  top.released.splice(0).forEach(function (fn) {
+    try {
+      scope.exit(fn);
+    } catch (e) {
+      log.debug("Caught in runReleased(): " + ((e && e.message) || e));
+    }
+  });
+  log.debug("Leaving runReleased().");
+}
+
+/**
+ * Runs `fn` once the rows of the unit the caller runs in are no longer held
+ * out of the store (#1590): when the unit hands its answer over, or at its
+ * end, committed or rolled back, whichever is first. Its keys have been
+ * noted again, or put back, by then, so a directory generation read in `fn`
+ * covers them. With no unit, or one whose rows are not held, it runs now.
+ * NOT for a caller that waits for `fn` inside the unit: the unit cannot hand
+ * over until that caller has answered (`handOver()` is for it).
+ * @param fn - the work, run outside every unit
+ * @returns true when it was deferred, false when it ran now
+ */
+function whenReleased(fn) {
+  log.debug("Entering whenReleased().");
+  const u = current();
+  const top = u ? topOf(u) : null;
+  if (!top || top.handedOver || top.degraded) {
+    scope.exit(fn);
+    log.debug("Leaving whenReleased(). Not held; run now.");
+    return false;
+  }
+  top.released.push(fn);
+  log.debug("Leaving whenReleased(). Deferred.");
+  return true;
+}
+
+/**
+ * Registers what undoes a step no before-image can put back, run if the
+ * unit the caller runs in is rolled back, after its frames are undone, and
+ * dropped when it commits (#1590 P3): a realm's creation, or (P6) a step a
+ * checkpoint committed. With no open unit nothing can roll back, and
+ * nothing is registered.
+ * @param fn - the compensation; run outside every unit
+ * @returns true when registered
+ */
+function compensate(fn) {
+  log.debug("Entering compensate().");
+  const u = current();
+  if (!u || typeof fn !== 'function') {
+    log.debug("Leaving compensate(). No unit.");
+    return false;
+  }
+  u.compensations.push(fn);
+  log.debug("Leaving compensate(). Registered.");
   return true;
 }
 
@@ -1703,6 +2141,15 @@ module.exports = {
   abort: abort,
   afterCommit: afterCommit,
   independent: independent,
+  compensate: compensate,
+  onRolledBack: onRolledBack,
+  heldBack: heldBack,
+  handOver: handOver,
+  setRenoter: setRenoter,
+  declareIndependent: declareIndependent,
+  independentAttributes: independentAttributes,
+  independentDeclared: independentDeclared,
+  writerFor: writerFor,
   current: current,
   atomicUnits: atomicUnits,
   dependencyWaitMs: dependencyWaitMs,
@@ -1716,6 +2163,7 @@ module.exports = {
   owner: owner,
   releaseKey: releaseKey,
   releaseKind: releaseKind,
+  whenReleased: whenReleased,
   writerOf: writerOf,
   setApplier: setApplier,
   setBusy: setBusy,

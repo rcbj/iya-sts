@@ -109,13 +109,6 @@ interface FederationGraphDeps {
   federation: typeof federation;
 }
 
-// What `graph()` is narrowed by: the list page's own three filters.
-interface GraphFilter {
-  role?: string;
-  protocol?: string;
-  q?: string;
-}
-
 // ---------------------------------------------------------------------------
 // THE NODE KINDS. Four, and each is drawn differently — see
 // `admin-ui/federation_diagram.ts`, which reads this vocabulary and knows

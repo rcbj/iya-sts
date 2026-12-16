@@ -71,7 +71,11 @@ const tls = require('tls');
 
 const log = require('bunyan').createLogger({ name: 'service_trust',
   level: process.env.LOG_LEVEL || 'info' });
-const HttpStatus = require('../../common/http_status');
+// The Build container workflow loads this through trust.js on the runner,
+// against the checkout, before TypeScript is compiled.
+// common/http_status.ts is not a module node can load there. OK is 200,
+// the value that class gives.
+const HttpStatus = { OK: 200 };
 
 // The path tools/trust.js serves the bundle at, beside the listener.
 const CERTIFICATE_PATH = '/tls/server-certificate';

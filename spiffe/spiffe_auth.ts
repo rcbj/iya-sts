@@ -132,7 +132,6 @@ const { log, nowSec } = helpers;
 import config = require('../common/config');
 // The mode. A LEAF (rule 3): registers nothing, requires only `config`.
 import mode = require('../common/mode');
-import audit = require('../common/audit');
 // THE ERROR CODES. A LEAF. Every refusal descriptor below carries the condition
 // as `errorCode`, and `spiffe_grpc.ts` puts it on the one audit row the refusal
 // gets; the descriptor itself never reaches a client.

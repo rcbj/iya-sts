@@ -26,7 +26,11 @@ const c = require("./common");
 
 const ldapjs = require(c.cfg.LDAPJS);
 const CA = require("fs").readFileSync(c.cfg.CA_FILE, "utf8");
-const HttpStatus = require('../../common/http_status');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200 };
 
 const STATE = process.env.PW_STATE || path.join(c.HERE, "set-passwords.state.json");
 const CONCURRENCY = Math.max(1, Number(process.env.CONCURRENCY || 2));
@@ -204,7 +208,7 @@ async function main() {
                    err.message));
   }
 
-  async function worker(id) {
+  async function worker(_id) {
     let client = null;
     while (!stopping) {
       const n = take();
@@ -217,8 +221,8 @@ async function main() {
         err = await setPassword(client, c.dnOf(n), password);
         if (!err) break;
         if (lostConnection(err)) {
-          try { client.unbind(); } catch (e) { /* gone */ }
-          try { client.destroy(); } catch (e) { /* gone */ }
+          try { client.unbind(); } catch { /* gone */ }
+          try { client.destroy(); } catch { /* gone */ }
           client = null;
           await new Promise((r) => setTimeout(r, 1000));
           continue;
@@ -252,7 +256,7 @@ async function main() {
       }
       complete(n);
     }
-    if (client) { try { client.unbind(); } catch (e) { /* gone */ } }
+    if (client) { try { client.unbind(); } catch { /* gone */ } }
   }
 
   // Once a minute (STATUS_EVERY_S): how many people have a password now.

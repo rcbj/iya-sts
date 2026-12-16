@@ -92,7 +92,6 @@ const CLEAR_EVIDENCE = "Protocol job: identity checked against the " +
 // Suffixed per run, because the directory is append-only in practice and two
 // runs against one long-lived mock must not see each other's people.
 var OWNER = usernameFor("backup-owner");
-var INTRUDER = usernameFor("backup-intruder");
 
 var checks = 0;
 function check(what, fn) {
@@ -659,7 +658,7 @@ async function generateThenConfirm(state) {
   const shell = await b.go("GET", "/portal/mfa");
   check("the portal's shell allows script-src 'self' and keeps " +
         "frame-ancestors", function () {
-    assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(shell.csp), shell.csp);
+    assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+/.test(shell.csp), shell.csp);
     assert.ok(/frame-ancestors/.test(shell.csp), shell.csp);
   });
 

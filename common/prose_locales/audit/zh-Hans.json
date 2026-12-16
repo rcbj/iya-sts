@@ -1535,6 +1535,10 @@
     "en": "4295a073b7d58b79",
     "text": "已重新读取数据库客户端证书，且证书已更改"
   },
+  "audit.actions.persistence.unit-rolled-back.label": {
+    "en": "3cc2f73656b24225",
+    "text": "一项操作已回滚，其写入已撤销"
+  },
   "audit.actions.admin.aud-sub.set.label": {
     "en": "67489d67e805ecfd",
     "text": "管理员更改了某人的 aud_sub 设置"
@@ -2066,6 +2070,10 @@
   "audit.actions.scim-client.queue.label": {
     "en": "91401140d4bddd06",
     "text": "出站 SCIM 客户端的死信被重试或清除"
+  },
+  "audit.actions.scim-client.kept-out.label": {
+    "en": "83411133640b37bb",
+    "text": "出站 SCIM 客户端将一名管理员或一个角色组排除在外，或不再将其排除"
   },
   "audit.actions.secret-destination.push.label": {
     "en": "184a296748506865",
