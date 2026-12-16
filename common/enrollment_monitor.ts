@@ -118,8 +118,11 @@ const MAX_KEYS = 200;
 
 const stores = {};
 FAMILIES.forEach(function (family) {
+  // `independent` (#1590 P2): `oauth2_monitor.ts`'s reason.
   stores[family] = realms.map({ persist: 'enrollment_monitor.' + family,
-                                merge: 'own' });
+                                merge: 'own',
+                                independent: 'a count is of what was ' +
+                                  'asked, whatever became of the request' });
 });
 
 const startedAt = new Date().toISOString();
