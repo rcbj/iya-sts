@@ -1623,6 +1623,10 @@ The next key is minted when the set is made, in every mode:
   have signed, whichever is later;
 * after that the retired key is dropped, its certificate superseded.
 
+A unit whose signer is a pinned key is not given a generated next key, and
+one minted before the pin is dropped (by the pin, and again by
+`signing.rotate`).
+
 Each generation has a certificate of its own from the unit's Issuing CA.
 
 `GET /crypto/metadata` (per realm: `/realm/<id>/crypto/metadata`) lists every

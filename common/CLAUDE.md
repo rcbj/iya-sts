@@ -11992,9 +11992,11 @@ already off the signer and is not rotated again.
 The next key of every unit a set holds is minted when the set is made, in
 every mode, including development, where the hourly `signing.rotate` stays
 off. A unit added lazily (post-quantum, BBS, a signer group) is given its
-next key when it is made. `common/signing_rotation.ts` and `common/helpers.js`
-hold it. The act is `admin-ui/pki_admin.ts`'s `revoke-certificate`, after
-the CRL write, and only when that write is new.
+next key when it is made. A unit whose signer is a pinned key is not given
+a generated next key, and one minted before the pin is dropped, by the pin
+and again by `signing.rotate`. `common/signing_rotation.ts` and
+`common/helpers.js` hold it. The act is `admin-ui/pki_admin.ts`'s
+`revoke-certificate`, after the CRL write, and only when that write is new.
 
 ## `signing_history.ts`: THE RECORD THAT OUTLIVES THE KEY (2026-09-22)
 

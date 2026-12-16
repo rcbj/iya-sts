@@ -141,6 +141,24 @@ function pqCertificatesIn(pki, pqJose, realmId) {
   });
 }
 
+// The certificates over the CURRENT post-quantum keys. A next generation
+// has a certificate of its own, in its own slot, and is not one of these
+// (#1392).
+function currentPqCerts(pki, pqJose, realmId, keys) {
+  log.debug("Entering currentPqCerts().");
+  const kids = {};
+  ((keys && keys.pqKeys) || []).forEach(function (one) {
+    if (one.publicJwk && one.publicJwk.kid) {
+      kids[one.publicJwk.kid] = true;
+    }
+  });
+  const out = pqCertificatesIn(pki, pqJose, realmId).filter(function (one) {
+    return !!kids[one.kid];
+  });
+  log.debug("Leaving currentPqCerts(). " + out.length + ".");
+  return out;
+}
+
 async function inProcess(t) {
   log.debug("Entering inProcess().");
   const pki = require('../common/pki');
@@ -225,11 +243,14 @@ async function inProcess(t) {
           'an id nobody created would hand back the DEFAULT realm\'s, which ' +
           'is the trap tests/pki_hierarchy.js records');
   await helpers.warmPqKeys(REALM_A);
+  await helpers.ensureNextGenerations(REALM_A);
   const arrived = await waitFor(function () {
-    return pqCertificatesIn(pki, pqJose, REALM_A).length ===
+    const live = helpers.stsKeysFor.of(REALM_A);
+    return currentPqCerts(pki, pqJose, REALM_A, live).length ===
            pqJose.PQ_ALGS.length;
   }, 30000);
-  const underA = pqCertificatesIn(pki, pqJose, REALM_A);
+  const liveKeys = helpers.stsKeysFor.of(REALM_A);
+  const underA = currentPqCerts(pki, pqJose, REALM_A, liveKeys);
   t.check(arrived, 'ALL ELEVEN post-quantum keys are certified under ' +
           REALM_A + '\'s JOSE Issuing CA once they are made, with nobody ' +
           'asking', underA.length + ' of ' + pqJose.PQ_ALGS.length);
@@ -238,7 +259,7 @@ async function inProcess(t) {
           'goes to the realm the keys are for');
 
   const jwkByAlg = {};
-  (keys.pqKeys || []).forEach(function (one) {
+  (liveKeys.pqKeys || []).forEach(function (one) {
     jwkByAlg[one.alg] = one;
   });
   let chained = 0;
@@ -400,7 +421,7 @@ async function inProcess(t) {
   t.log.info('=== E. public halves only, idempotent, superseded, renewable ' +
              '===');
   // -------------------------------------------------------------------------
-  const publicOnly = (keys.pqKeys || []).map(function (one) {
+  const publicOnly = (liveKeys.pqKeys || []).map(function (one) {
     const entry = { alg: one.alg, publicJwk: one.publicJwk };
     Object.defineProperty(entry, 'privateKey', {
       get: function () {
@@ -409,9 +430,10 @@ async function inProcess(t) {
     });
     return entry;
   });
-  const serialsBefore = underA.map(function (one) {
-    return one.slot + '=' + one.serialHex;
-  }).sort().join(',');
+  const serialsBefore = pqCertificatesIn(pki, pqJose, REALM_A).map(
+    function (one) {
+      return one.kid + '=' + one.serialHex;
+    }).sort().join(',');
   const again = await pki.certifyPqKeys(REALM_A, publicOnly);
   t.check(again.ok, 'certifying reads the PUBLIC half alone — every private ' +
           'key getter here throws, and nothing threw',
@@ -423,7 +445,7 @@ async function inProcess(t) {
           JSON.stringify({ unchanged: again.unchanged,
                            certified: again.certified }));
   t.equal(pqCertificatesIn(pki, pqJose, REALM_A).map(function (one) {
-    return one.slot + '=' + one.serialHex;
+    return one.kid + '=' + one.serialHex;
   }).sort().join(','), serialsBefore,
           'every serial is the one issued before');
 
@@ -460,14 +482,14 @@ async function inProcess(t) {
   const afterRenewal = pqCertificatesIn(pki, pqJose, REALM_A);
   const sameKeyNewCert = afterRenewal.filter(function (one) {
     const was = beforeRenewal.filter(function (b) {
-      return b.slot === one.slot;
+      return b.kid && b.kid === one.kid;
     })[0];
     return was && was.serialHex !== one.serialHex &&
            was.subjectKeyFingerprint === one.subjectKeyFingerprint;
   });
-  t.equal(sameKeyNewCert.length, pqJose.PQ_ALGS.length,
-          'each with a NEW certificate over the SAME key — a renewal, so ' +
-          'nothing verifying against the JWKS stops verifying');
+  t.equal(sameKeyNewCert.length, beforeRenewal.length,
+          'each post-quantum certificate, the current key and its next ' +
+          'generation, is a NEW certificate over the SAME key');
 
   const refused = await pki.certifyPqKeys(REALM_A, [{
     alg: 'ML-DSA-44-ES256',

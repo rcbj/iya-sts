@@ -1849,10 +1849,39 @@ const certifying = new Map();   // realm id -> promise of the certification
 // One mint of a realm's next keys at a time (#1392). Two callers that both
 // see "no next" would each append one, and the second write would keep both.
 // The chain lives on the call every caller makes, so a test's own mint and
-// the one `certifyLater()` starts cannot pass each other. The body never
-// calls back into the chain: `replaceGeneration()` certifies with
-// `mintNext: false`, which is what keeps a mint from waiting on itself.
+// the one `certifyLater()` starts cannot pass each other. A drop of a pinned
+// unit's next key and a rotation of the request-decryption keys take the
+// same chain: each replaces the generation, and the one that copied the set
+// first would be refused as not newer. The body never calls back into the
+// chain: `replaceGeneration()` certifies with `mintNext: false`, which is
+// what keeps a mint from waiting on itself.
 const nextMinting = new Map();  // realm id -> promise of the latest mint
+
+// Runs `fn` after every mint, drop and encryption-key rotation already
+// queued for this realm, and holds the queue until `fn` settles. A previous
+// failure still runs `fn`: the chain is a queue, not a fuse. The map entry
+// is removed when this run settles, and only while nothing newer has
+// chained behind it.
+function afterNextMint(realmId, fn) {
+  log.debug("Entering afterNextMint().");
+  const id = String(realmId || '');
+  const prev = nextMinting.get(id) || Promise.resolve();
+  const run = prev.then(function () {
+    return fn();
+  }, function (e) {
+    log.debug("Caught in afterNextMint(): " +
+              ((e && e.message) || e));
+    return fn();
+  });
+  nextMinting.set(id, run);
+  run.finally(function () {
+    if (nextMinting.get(id) === run) {
+      nextMinting.delete(id);
+    }
+  });
+  log.debug("Leaving afterNextMint().");
+  return run;
+}
 
 function certifyLater(realmId, keys, options) {
   log.debug("Entering certifyLater().");
@@ -7091,6 +7120,13 @@ async function mintStandbyKey(unitRow, role, realmId) {
         return makeRsaSigningKeyAsync(unitRow.useCase, pair.privateKey);
       })
       : makeRsaSigningKey(unitRow.useCase, pair.privateKey);
+    if (hsm) {
+      // The reference is a string until it is resolved. Doing that here,
+      // off the event loop, fills the cache `privateKeyFrom` reads.
+      // Resolving on this thread would be C_FindObjects and
+      // C_GetAttributeValue on the event loop (#1955 P8).
+      await stsCrypto.resolveHsmKeysAsync([made.privateKeyPem]);
+    }
     const kid = kidOf(made.certB64);
     log.debug("Leaving mintStandbyKey(). RSA " + kid);
     return Object.assign(base, {
@@ -7398,37 +7434,65 @@ function unitsWanted(keys, units) {
 async function ensureNextGenerations(realmId, options) {
   log.debug("Entering ensureNextGenerations(). realm=" + realmId);
   const id = String(realmId || '');
-  const prev = nextMinting.get(id) || Promise.resolve();
-  const run = prev.then(function () {
-    return ensureNextGenerationsNow(id, options);
-  }, function (e) {
-    // A previous mint failed. This one still runs: the chain is a queue,
-    // not a fuse, or one failure would leave every later unit without a
-    // next key.
-    log.debug("Caught in ensureNextGenerations(): " +
-              ((e && e.message) || e));
-    return ensureNextGenerationsNow(id, options);
-  });
-  nextMinting.set(id, run);
   try {
-    const answer = await run;
+    const answer = await afterNextMint(id, function () {
+      return ensureNextGenerationsNow(id, options);
+    });
     log.debug("Leaving ensureNextGenerations().");
     return answer;
-  } finally {
-    if (nextMinting.get(id) === run) {
-      nextMinting.delete(id);
-    }
+  } catch (e) {
+    log.debug("Caught in ensureNextGenerations(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving ensureNextGenerations(). Failed.");
+    throw e;
   }
 }
 
 // The mint itself. Never calls `ensureNextGenerations()`: that call would
 // queue behind this one and wait for it.
+// Units whose signer is a pin that is still pending or active. A generated
+// next key of one of these is not published: the pin is the signer, and a
+// promotion under it would announce a rotation of a key the realm is not
+// signing with (#263, #1392). Empty when the setting is off, and empty when
+// the certificate authority cannot be read — the mint then proceeds, and
+// `signing.rotate` drops the next key once the pins can be read.
+function pinnedSigningUnits(realmId) {
+  log.debug("Entering pinnedSigningUnits().");
+  const pki = pkiForPins();
+  if (!pki || !pki.pinnedSignersOn(realmId)) {
+    log.debug("Leaving pinnedSigningUnits(). Off.");
+    return [];
+  }
+  let rows = [];
+  try {
+    rows = pki.pinnedSignersFor(realmId) || [];
+  } catch (e) {
+    log.debug("Caught in pinnedSigningUnits(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving pinnedSigningUnits(). Unreadable.");
+    return [];
+  }
+  const out = rows.filter(function (one) {
+    return one && one.role !== 'retired' && one.unit;
+  }).map(function (one) {
+    return one.unit;
+  });
+  log.debug("Leaving pinnedSigningUnits(). " + out.length + ".");
+  return out;
+}
+
 async function ensureNextGenerationsNow(realmId, options) {
   log.debug("Entering ensureNextGenerationsNow(). realm=" + realmId);
   const o = options || {};
   const id = String(realmId || '');
   const keys = stsKeysFor.of(id);
+  const pinned = pinnedSigningUnits(id);
   const lacking = unitsWanted(keys, o.units).filter(function (row) {
+    // A pinned unit keeps no generated next key (#1392). One minted
+    // before the pin is dropped by the pin and again by signing.rotate.
+    if (pinned.indexOf(row.unit) >= 0) {
+      return false;
+    }
     return !standbyOf(keys, row.unit).some(function (one) {
       return one.role === 'next';
     });
@@ -7544,6 +7608,75 @@ async function replaceNextGenerations(realmId, options) {
   return { ok: !!again.ok, replaced: replaced,
            minted: again.minted || [],
            generation: again.generation || generation, why: again.why };
+}
+
+// ---------------------------------------------------------------------------
+// DROP A PINNED UNIT'S GENERATED `next` KEY (#1392). The pin is the signer.
+// The generated next key was minted with the set, before anybody pinned, and
+// publishing it would offer a key the rotation will not promote. It leaves
+// at once — it has signed nothing. No new next is minted while the pin
+// stands. On the same queue as the mint, so a mint that had already passed
+// the pin check still writes first, and this drop removes what it wrote.
+// ---------------------------------------------------------------------------
+/**
+ * Drops the named units' `next` keys and does not mint a replacement.
+ *
+ * @param realmId - the realm
+ * @param options - `units`, the units to drop; every unit when absent
+ * @returns `{ ok, dropped, generation }`
+ */
+async function dropNextGenerations(realmId, options) {
+  log.debug("Entering dropNextGenerations(). realm=" + realmId);
+  const id = String(realmId || '');
+  try {
+    const answer = await afterNextMint(id, function () {
+      return dropNextGenerationsNow(id, options);
+    });
+    log.debug("Leaving dropNextGenerations().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in dropNextGenerations(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving dropNextGenerations(). Failed.");
+    throw e;
+  }
+}
+
+async function dropNextGenerationsNow(realmId, options) {
+  log.debug("Entering dropNextGenerationsNow(). realm=" + realmId);
+  const o = options || {};
+  const id = String(realmId || '');
+  const keys = stsKeysFor.of(id);
+  const wanted = {};
+  unitsWanted(keys, o.units).forEach(function (row) {
+    wanted[row.unit] = true;
+  });
+  const copy = plainCopyOf(keys);
+  const dropped = [];
+  copy.generations.standby = copy.generations.standby.filter(function (one) {
+    if (one.role === 'next' && wanted[one.unit]) {
+      if (dropped.indexOf(one.unit) < 0) {
+        dropped.push(one.unit);
+      }
+      return false;
+    }
+    return true;
+  });
+  if (!dropped.length) {
+    log.debug("Leaving dropNextGenerationsNow(). Nothing to drop.");
+    return { ok: true, dropped: [],
+             generation: Number(keys.generations &&
+                                keys.generations.generation) || 0 };
+  }
+  const answer = replaceGeneration(id, copy,
+    'a pinned unit\'s next key dropped: ' + dropped.join(', '));
+  if (answer.certification) {
+    await answer.certification;
+  }
+  log.debug("Leaving dropNextGenerationsNow(). " + dropped.length +
+            " dropped.");
+  return { ok: answer.ok, dropped: dropped, generation: answer.generation,
+           why: answer.reason };
 }
 
 // ---------------------------------------------------------------------------
@@ -8029,6 +8162,27 @@ async function rotateEncryptionKeys(realmId, kinds, overlapMs, why) {
   log.debug("Entering rotateEncryptionKeys(). realm=" + realmId + " " +
             (kinds || []).join(','));
   const id = String(realmId || '');
+  // On the mint's queue, and the set is read inside it. A next-key mint
+  // and this rotation both replace the generation; the one that copied
+  // the set first is refused as not newer (#1392).
+  let answer;
+  try {
+    answer = await afterNextMint(id, async function () {
+      return rotateEncryptionKeysNow(id, kinds, overlapMs, why);
+    });
+  } catch (e) {
+    log.debug("Caught in rotateEncryptionKeys(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving rotateEncryptionKeys(). Failed.");
+    throw e;
+  }
+  log.debug("Leaving rotateEncryptionKeys(). " + JSON.stringify(answer));
+  return answer;
+}
+
+async function rotateEncryptionKeysNow(realmId, kinds, overlapMs, why) {
+  log.debug("Entering rotateEncryptionKeysNow(). realm=" + realmId);
+  const id = String(realmId || '');
   const realm = realms.get(id) || realms.get(realms.DEFAULT_ID);
   const wanted = (kinds || []).filter(function (one) {
     return ENCRYPTION_KEY_KINDS.indexOf(one) >= 0;
@@ -8038,7 +8192,7 @@ async function rotateEncryptionKeys(realmId, kinds, overlapMs, why) {
     return wanted.indexOf(one.kind) >= 0;
   });
   if (!held.length) {
-    log.debug("Leaving rotateEncryptionKeys(). Nothing held to replace.");
+    log.debug("Leaving rotateEncryptionKeysNow(). Nothing held to replace.");
     return { ok: true, rotated: [], generation: 0, why: 'none held' };
   }
   const bits = realms.run(realm, function () {
@@ -8106,7 +8260,7 @@ async function rotateEncryptionKeys(realmId, kinds, overlapMs, why) {
   });
   const answer = replaceGeneration(id, copy, why ||
                                    'a rotation of the request-decryption keys');
-  log.debug("Leaving rotateEncryptionKeys(). " + JSON.stringify(answer));
+  log.debug("Leaving rotateEncryptionKeysNow(). " + JSON.stringify(answer));
   return { ok: answer.ok, why: answer.reason, generation: answer.generation,
            rotated: answer.ok ? rotated : [] };
 }
@@ -11396,6 +11550,7 @@ module.exports = {
   xmlKeyFor: xmlKeyFor,
   ensureNextGenerations: ensureNextGenerations,
   replaceNextGenerations: replaceNextGenerations,
+  dropNextGenerations: dropNextGenerations,
   // A realm's signing keys in the HSM (#1955 P8): which are, and which not.
   hsmKeyReport: hsmKeyReport,
   promoteGenerations: promoteGenerations,

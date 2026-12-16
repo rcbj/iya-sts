@@ -520,7 +520,8 @@ class SigningRotation {
   /**
    * Runs the scheduled rotation of one realm: a next key for every unit
    * lacking one, and every unit whose next key has been published for a whole
-   * interval promoted. A pinned unit is left alone.
+   * interval promoted. A pinned unit is not promoted, and a generated next
+   * key it was minted with is dropped: the pin is the signer.
    *
    * @param realmId - the realm id
    * @param ctx - optional scheduler context: `nowMs`, `stillOwner`, `trigger`
@@ -542,11 +543,20 @@ class SigningRotation {
     const due: string[] = [];
     const self = this;
     // A UNIT AN OPERATOR PINNED (#263) is exempt while the pin signs or is
-    // about to: its lifecycle is theirs, and a promotion under it would
-    // announce a rotation of a key the realm is not signing with.
+    // about to. Its generated next key is dropped rather than promoted:
+    // the pin is the signer, and a promotion would announce a rotation of
+    // a key the realm is not signing with (#1392).
     const pinned = this.pinnedUnits(String(keys.realm || realmId));
+    const pinnedNext: string[] = [];
     helpers.signingUnitsOf(keys).forEach(function (u: Json): void {
       if (pinned.indexOf(u.unit) >= 0) {
+        const hasNext = helpers.standbyOf(keys, u.unit)
+          .some(function (one: Json): boolean {
+            return one.role === 'next';
+          });
+        if (hasNext) {
+          pinnedNext.push(String(u.unit));
+        }
         return;
       }
       const next = helpers.standbyOf(keys, u.unit)
@@ -560,6 +570,11 @@ class SigningRotation {
         due.push(u.unit);
       }
     });
+    if (pinnedNext.length) {
+      // Behind any mint already in flight. A next key written after this
+      // list was read is still removed (#1392).
+      await helpers.dropNextGenerations(realmId, { units: pinnedNext });
+    }
     let minted: Json = { minted: [] };
     if (lacking.length) {
       minted = await helpers.ensureNextGenerations(realmId,
