@@ -143,6 +143,13 @@ function uuidOf(entry) {
   return value ? String(value).toLowerCase() : '';
 }
 
+// Whether a delete is of one entry only and the row now at its DN is another:
+// the undo of a create names the entry it made (`onlyUuid`, #1590), and an
+// entry another node made there since is not its to remove.
+function deleteMisses(row, theirs) {
+  return !!(row.onlyUuid && theirs && uuidOf(theirs) !== row.onlyUuid);
+}
+
 function countOf(values) {
   return Array.isArray(values) ? values.length : (values === undefined ? 0 : 1);
 }
@@ -560,6 +567,8 @@ module.exports = {
   mergeEntry: mergeEntry,
   mergeValues: mergeValues,
   byValue: byValue,
+  uuidOf: uuidOf,
+  deleteMisses: deleteMisses,
   canonicalJson: canonicalJson,
   clausesOf: clausesOf,
   namesOf: namesOf,

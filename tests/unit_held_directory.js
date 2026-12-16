@@ -48,6 +48,18 @@
 //      the old hash does not come back
 //   K  CONCURRENCY: twenty such units at once, the other node writing
 //      between their flush and their rollback
+//   M  a rolled-back create removes the entry it made, and not another one
+//      another node made at that DN since: known here, and not yet known,
+//      and twenty at once
+//   N  A BEATEN GUARD, AND THEN A ROLLBACK (the #2766 review's no. 1): the
+//      store refused the unit's write, so another node's value stands
+//      through the rollback. A resident entry, the real upgrade of a
+//      password's hash, and the real rotation of a service key; rolled back
+//      once the verdict is known, while its save is at the database, and
+//      before it was sent
+//   L  an entry a committed unit wrote is stored by the next flush though a
+//      later unit, still open, wrote over it: the first unit's value, and
+//      nothing of the second's (the #2767 review's no. 5)
 // ===========================================================================
 
 const childProcess = require('child_process');
@@ -63,6 +75,8 @@ const OUT = 'UNIT_HELD_DIRECTORY_OUT';
 const REALM = 'uhd';
 const N = 20;
 const CHILD_TIMEOUT_MS = 120000;
+// How long a child works before it reports where it stopped.
+const CHILD_DEADLINE_MS = 100000;
 // How long a promise that must NOT have settled is watched.
 const STILL_MS = 60;
 
@@ -93,6 +107,11 @@ function storeUnderTest() {
   db.events = [];
   db.query = function (sql, params) {
     const text = String(sql).replace(/\s+/g, ' ').trim();
+    if (text === 'COMMIT' && db.atCommit) {
+      const at = db.atCommit;
+      db.atCommit = null;
+      at();
+    }
     if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(text)) {
       db.events.push(text);
     } else if (/DELETE FROM sts_cluster_claims/.test(text)) {
@@ -138,7 +157,51 @@ async function elsewhere(db, realmId, key, attributes, known) {
   log.debug("Leaving elsewhere().");
 }
 
-// --- A to D, I to K: a directory held whole --------------------------------
+// Another node's delete of an entry and its creation of another at the same
+// DN.
+async function replacedElsewhere(db, realmId, key, known) {
+  log.debug("Entering replacedElsewhere().");
+  const row = structuredClone(db.entries.get(realmId + '\n' + key));
+  row.attrs.entryuuid = ['another-' + key];
+  row.attrs.title = ['another'];
+  db.entries.set(realmId + '\n' + key, row);
+  await elsewhere(db, realmId, key, {}, known);
+  log.debug("Leaving replacedElsewhere().");
+}
+
+const WHEN = ['once the verdict is known', 'while its save is at the store',
+              'before it was sent'];
+
+// N: `act` makes a guarded write in a unit and answers its promise. `beat`
+// changes the same value in the store, unknown here. The unit then rolls
+// back at `when`.
+async function beatenThenRolledBack(db, when, act, beat, flush) {
+  log.debug("Entering beatenThenRolledBack(). " + when);
+  const writeScope = require('../persistence/write_scope');
+  const unit = writeScope.begin('N ' + when, null);
+  const back = function () {
+    writeScope.end(unit, 'abort', 'the test');
+  };
+  await beat();
+  const deciding = Promise.resolve(writeScope.run(unit, act));
+  if (when === WHEN[1]) {
+    db.atCommit = back;
+  } else if (when === WHEN[2]) {
+    back();
+  }
+  await flush();
+  const verdict = await soon(deciding);
+  if (when === WHEN[0]) {
+    back();
+  }
+  await flush();
+  await require('../persistence/persistence').syncNow();
+  await flush();
+  log.debug("Leaving beatenThenRolledBack().");
+  return verdict;
+}
+
+// --- A to D, I to L: a directory held whole --------------------------------
 
 async function resident(t) {
   log.debug("Entering resident().");
@@ -332,16 +395,87 @@ async function resident(t) {
     rowsOf(REALM).get(key).attributes.l = ['second'];
   });
   await flush();
-  t.equal(await soon(waiting), 'waiting', 'C. a guard on a key a second ' +
-          'open unit has written waits: no flush carries the key');
-  writeScope.handOver(second);
   verdict = await soon(waiting);
-  t.check(verdict && verdict.held === false && stored(key) === 'other-again',
-          'C. and the store decides it when that unit hands over',
-          JSON.stringify(verdict) + ' ' + stored(key));
+  const under = db.entries.get(REALM + '\n' + key).attrs;
+  t.check(verdict && verdict.held === false && stored(key) === 'other-again'
+            && !under.l, 'C. a guard on a key a second open unit has ' +
+          'written is decided without that unit, and nothing of it is sent',
+          JSON.stringify(verdict) + ' ' + JSON.stringify(under));
   writeScope.end(first, 'commit');
+  writeScope.handOver(second);
   writeScope.end(second, 'commit');
   await flush();
+  t.check(stored(key) === 'other-again' && String(db.entries.get(
+    REALM + '\n' + key).attrs.l) === 'second', 'C. and what the second unit ' +
+          'changed is stored when it commits', stored(key));
+
+  // N.
+  for (const when of WHEN) {
+    const at = 'cn=n' + WHEN.indexOf(when) + ',dc=uhd';
+    write(at, 'old');
+    await flush();
+    verdict = await beatenThenRolledBack(db, when, function () {
+      write(at, 'mine');
+      return here(function () {
+        return persistence.guardDirectoryWrite(at, ['title']);
+      });
+    }, function () {
+      return elsewhere(db, REALM, at, { title: ['winner'] }, false);
+    }, flush);
+    t.check((when !== WHEN[0] || (verdict && verdict.held === false)) &&
+            stored(at) === 'winner' && live(at) === 'winner',
+            'N. a guarded write the store refused, rolled back ' + when +
+            ', leaves the other node\'s value', JSON.stringify(verdict) +
+            ' ' + stored(at) + ' / ' + live(at));
+  }
+
+  // N. CONCURRENCY: twenty at once in one save, every other one rolled back
+  // while it is at the store and the rest after it, each with an attribute
+  // of its own that nobody else changed.
+  const many = Array.from({ length: 20 }, function (_none, i) {
+    return 'cn=nn' + i + ',dc=uhd';
+  });
+  many.forEach(function (at) {
+    write(at, 'old');
+  });
+  await flush();
+  for (const at of many) {
+    await elsewhere(db, REALM, at, { title: ['winner'] }, false);
+  }
+  const beaten = many.map(function (at) {
+    const unit = writeScope.begin('N ' + at, null);
+    writeScope.run(unit, function () {
+      write(at, 'mine');
+      rowsOf(REALM).get(at).attributes.l = ['mine'];
+      return here(function () {
+        return persistence.guardDirectoryWrite(at, ['title']);
+      });
+    });
+    return unit;
+  });
+  const endOf = function (which) {
+    beaten.forEach(function (unit, i) {
+      if (i % 2 === which) {
+        writeScope.end(unit, 'abort', 'the test');
+      }
+    });
+  };
+  db.atCommit = function () {
+    endOf(0);
+  };
+  await flush();
+  endOf(1);
+  await flush();
+  await persistence.syncNow();
+  await flush();
+  const astray = many.filter(function (at) {
+    return stored(at) !== 'winner' || live(at) !== 'winner' ||
+      db.entries.get(REALM + '\n' + at).attrs.l ||
+      rowsOf(REALM).get(at).attributes.l;
+  });
+  t.check(!astray.length, 'N. of twenty beaten at once and rolled back, ' +
+          'every winner stands and nothing of the twenty is left',
+          JSON.stringify(astray));
 
   // D.
   const keyOf = function (i) {
@@ -481,10 +615,70 @@ async function resident(t) {
   });
   t.check(!lost.length, 'K. of twenty at once, every reset stands, and the ' +
           'ten rolled back left nothing of their own', JSON.stringify(lost));
+
+  // L.
+  for (const outcome of ['abort', 'commit']) {
+    key = 'cn=l-' + outcome + ',dc=uhd';
+    write(key, 'before');
+    await flush();
+    const one = writeScope.begin('L, the first', null);
+    writeScope.run(one, function () {
+      write(key, 'first');
+    });
+    const two = writeScope.begin('L, over it', null);
+    writeScope.run(two, function () {
+      write(key, 'second');
+    });
+    writeScope.end(one, 'commit');
+    await flush();
+    t.check(stored(key) === 'first' && live(key) === 'second', 'L. a ' +
+            'committed unit\'s entry is stored though a later open unit ' +
+            'wrote over it, without that unit\'s value (' + outcome + ')',
+            stored(key) + ' / ' + live(key));
+    if (outcome === 'commit') {
+      writeScope.handOver(two);
+    }
+    writeScope.end(two, outcome, 'the test');
+    await flush();
+    const wanted = outcome === 'commit' ? 'second' : 'first';
+    t.check(stored(key) === wanted && live(key) === wanted, 'L. and then ' +
+            'what the later unit came to (' + outcome + ')',
+            stored(key) + ' / ' + live(key));
+  }
+
+  // M.
+  const made = Array.from({ length: N }, function (_none, i) {
+    return 'cn=m' + i + ',dc=uhd';
+  });
+  await Promise.all(made.map(async function (at, i) {
+    const unit = writeScope.begin('M ' + i, null);
+    writeScope.run(unit, function () {
+      write(at, 'made');
+    });
+    writeScope.handOver(unit);
+    await flush();
+    await tick(i % 5);
+    if (i % 2) {
+      await replacedElsewhere(db, REALM, at, i % 4 === 1);
+    }
+    writeScope.end(unit, 'abort', 'the test');
+  }));
+  await flush();
+  await persistence.syncNow();
+  await flush();
+  const misplaced = made.filter(function (at, i) {
+    const wanted = i % 2 ? 'another' : 'ABSENT';
+    return stored(at) !== wanted || live(at) !== wanted;
+  }).map(function (at) {
+    return at + ' ' + stored(at) + ' / ' + live(at);
+  });
+  t.check(!misplaced.length, 'M. twenty creates rolled back remove their ' +
+          'own entry, and not the one another node made at the DN since',
+          misplaced.join(' | '));
   log.debug("Leaving resident().");
 }
 
-// --- E to J: a window, as a request worker on postgres holds it ------------
+// --- E to J, and L: a window, as a request worker on postgres holds it ----
 
 async function windowed(t) {
   log.debug("Entering windowed().");
@@ -717,6 +911,116 @@ async function windowed(t) {
             ')', [attributeOf(who, 'userpassword'), passwords.readPassword(who),
                   attributeOf(who, 'l'), stored(who), live(who)].join(' / '));
   }
+
+  // N.
+  for (const when of WHEN) {
+    const who = 'ned' + WHEN.indexOf(when);
+    create(who);
+    passwords.writePassword(who, 'old-hash');
+    await flush();
+    const upgraded = await beatenThenRolledBack(db, when, function () {
+      return credentials.Credentials.prototype.rehashWrite.call(signIn, who,
+        'a password', 'old-hash', 'upgraded-hash');
+    }, function () {
+      return elsewhere(db, 'default', keyOf(who),
+                       { userpassword: ['reset-hash'] }, false);
+    }, flush);
+    t.check((when !== WHEN[0] || upgraded === false) &&
+            attributeOf(who, 'userpassword') === 'reset-hash' &&
+            passwords.readPassword(who) === 'reset-hash',
+            'N. an upgraded hash beaten by a reset, rolled back ' + when +
+            ', leaves the reset password', [upgraded,
+              attributeOf(who, 'userpassword'),
+              passwords.readPassword(who)].join(' / '));
+  }
+  const serviceKeys = require('../kerberos/krb5_person_keys');
+  for (const when of WHEN) {
+    const spn = 'HTTP/n' + WHEN.indexOf(when) + '.example.com';
+    const making = Promise.resolve(serviceKeys.createServicePrincipal(spn,
+      { actor: 'tester', via: 'test' }));
+    await flush();
+    const made = await soon(making);
+    const row = Array.from(db.entries.values()).find(function (one) {
+      return JSON.stringify(one.attrs).indexOf(spn) >= 0;
+    });
+    const at = row && Array.from(db.entries.keys()).find(function (one) {
+      return db.entries.get(one) === row;
+    }).split('\n')[1];
+    const name = row && Object.keys(row.attrs).find(function (one) {
+      return /krb.*keys?$/i.test(one);
+    });
+    if (!t.check(made && made.ok && name, 'N. a service key is stored',
+                 JSON.stringify([made && made.ok,
+                                 row && Object.keys(row.attrs)]))) {
+      continue;
+    }
+    const keyNow = function () {
+      return String(db.entries.get('default\n' + at).attrs[name][0]);
+    };
+    const was = keyNow();
+    const rotated = await beatenThenRolledBack(db, when, function () {
+      return serviceKeys.rotateServicePrincipal(spn,
+        { actor: '', via: 'scheduler' });
+    }, function () {
+      const change = {};
+      change[name] = ['the other node\'s key'];
+      return elsewhere(db, 'default', at, change, false);
+    }, flush);
+    t.check((when !== WHEN[0] || (rotated && rotated.ok === false)) &&
+            keyNow() === 'the other node\'s key',
+            'N. a service key another node rotated first, rolled back ' +
+            when + ', stays the other node\'s',
+            JSON.stringify([rotated && rotated.ok, keyNow() === was,
+                            keyNow().slice(0, 40)]));
+  }
+
+  // M.
+  for (const known of [true, false, null]) {
+    const who = 'mia' + String(known);
+    const unit = writeScope.begin('M ' + who, null);
+    writeScope.run(unit, function () {
+      create(who);
+    });
+    writeScope.handOver(unit);
+    await flush();
+    const early = stored(who);
+    if (known !== null) {
+      await replacedElsewhere(db, 'default', keyOf(who), known);
+    }
+    writeScope.end(unit, 'abort', 'the test');
+    await flush();
+    await persistence.syncNow();
+    await flush();
+    const wanted = known === null ? 'ABSENT' : 'another';
+    t.check(early === 'before' && stored(who) === wanted &&
+            live(who) === wanted, 'M. a rolled-back create of a person ' +
+            (known === null ? 'removes them' : 'leaves the person another ' +
+             'node made there since (' + (known ? 'known here' :
+                                          'not yet known here') + ')'),
+            [early, stored(who), live(who)].join(' / '));
+  }
+
+  // L.
+  create('lee');
+  await flush();
+  const under = writeScope.begin('L, the first', null);
+  writeScope.run(under, function () {
+    setTitle('lee', 'first');
+  });
+  const over = writeScope.begin('L, over it', null);
+  writeScope.run(over, function () {
+    setTitle('lee', 'second');
+  });
+  writeScope.end(under, 'commit');
+  await flush();
+  t.check(stored('lee') === 'first' && live('lee') === 'second', 'L. a ' +
+          'committed unit\'s person is stored though a later open unit ' +
+          'wrote over it', stored('lee') + ' / ' + live('lee'));
+  writeScope.end(over, 'abort', 'the test');
+  await flush();
+  t.check(stored('lee') === 'first' && live('lee') === 'first', 'L. and ' +
+          'stands when that unit is rolled back',
+          stored('lee') + ' / ' + live('lee'));
   log.debug("Leaving windowed().");
 }
 
@@ -728,12 +1032,32 @@ async function childMain() {
   const t = {
     check: function (ok, what, detail) {
       seen.push({ ok: !!ok, what: what, detail: detail || '' });
+      return !!ok;
     },
     equal: function (got, wanted, what, detail) {
       t.check(got === wanted, what, 'expected ' + JSON.stringify(wanted) +
               ', got ' + JSON.stringify(got) + (detail ? ' — ' + detail : ''));
     }
   };
+  const report = function (threw) {
+    log.debug("Entering report().");
+    fs.writeFileSync(process.env[OUT],
+                     JSON.stringify({ seen: seen, threw: threw }));
+    log.debug("Leaving report().");
+    process.exit(0);
+  };
+  // WHAT KEEPS THIS PROCESS ALIVE, AND SAYS WHERE IT STOPPED. A save waits on
+  // a timer that does not hold the process open (`persistence.js`'s
+  // `schedule()`), which a service's listeners do and a child over a database
+  // double has nothing to: it ended with status 0 in the middle of an await
+  // and reported nothing (run of #2782, job 153760093979; 16 runs of 60 under
+  // load). So this timer is never unref'd, and an await that really never
+  // settles is a failure naming the check before it.
+  setTimeout(function () {
+    const last = seen.length ? seen[seen.length - 1].what : 'nothing';
+    report('stopped waiting after ' + CHILD_DEADLINE_MS + ' ms; the last ' +
+           'check reached was: ' + last);
+  }, CHILD_DEADLINE_MS);
   let threw = '';
   try {
     await (process.env[PART] === 'windowed' ? windowed(t) : resident(t));
@@ -741,10 +1065,8 @@ async function childMain() {
     log.debug("Caught in childMain(): " + ((e && e.message) || e));
     threw = (e && e.stack) || String(e);
   }
-  fs.writeFileSync(process.env[OUT],
-                   JSON.stringify({ seen: seen, threw: threw }));
   log.debug("Leaving childMain().");
-  process.exit(0);
+  report(threw);
 }
 
 function inChild(t, part, minimum) {
@@ -792,8 +1114,8 @@ function inChild(t, part, minimum) {
 
 function run(t) {
   log.debug("Entering run().");
-  inChild(t, 'resident', 22);
-  inChild(t, 'windowed', 16);
+  inChild(t, 'resident', 31);
+  inChild(t, 'windowed', 30);
   log.debug("Leaving run().");
 }
 

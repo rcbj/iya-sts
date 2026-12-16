@@ -1894,8 +1894,8 @@ rule.
   doors DO await the verdict inside the unit, so `guardDirectoryWrite()`
   hands the unit over. From there the unit's rows are written before it
   ends, and a rollback is written back over them, P1's convergence. A
-  guard on a key that another open unit has since written waits for that
-  unit, because no flush carries the key until then.
+  guard on a key that another open unit has since written is decided with
+  the value under that unit's write (below).
 
 **A HAND-OVER RELEASES THE WHOLE UNIT, NOT ONE KEY.** `handOver()` is per
 top-level unit: from a guarded write on, everything the unit has written
@@ -1922,17 +1922,54 @@ hash came back. Now:
   undo's write carries a guard for each single value it puts back
   (`guardUndo()`), so a value replaced elsewhere is kept. A list is merged
   by value and needs none;
+* **a rollback WHILE THE SAVE IS AT THE STORE** puts the entry back before
+  the store's answer is here, and that answer is merged with the live entry,
+  in which a difference reads as a newer change made here. So what was put
+  back is kept (`undoneSinceSent`) and brought up to the answer first
+  (`rebaseUndone()`). Until then a guarded write another node had beaten,
+  rolled back in that window, put the value from before BOTH over the
+  winner's: the old password hash, or the old service key;
 * a windowed entry is let go once it is stored, so its image remembers what
   the unit stored (`left`) and is merged with the row as it is now.
 
 An entry the unit CREATED is still deleted by its rollback, with whatever
-another node added to it: a delete wins, as it does everywhere else.
+another node added to it: a delete wins, as it does everywhere else. But
+only THAT entry: its undo's delete names the entryUUID (`onlyUuid`,
+`noteUndoDelete()`), and where another node has deleted it and made another
+entry at the same DN, the driver leaves the row and answers it as the
+outcome. An ordinary delete names none.
 
-**What is still open is on #1590**: a write whose key a LATER open unit also
-wrote is held with that unit, though the first one's wait is answered.
-`tests/unit_held_directory.js` covers the resident and the windowed halves,
-the claims, the guards and the rollback after another node's commit, each
-with a race.
+**AN EARLIER WRITE IS NEVER HELD FOR A LATER UNIT'S SAKE (no. 5 of the same
+review).** A key a committed operation wrote, and a later unit still open
+wrote again, was held with that later unit, though the first operation's
+wait was answered as stored: a 200, and a crash would have lost it. The
+first cannot wait for the second, because `ready()` already has the second
+wait for the first to end. So the flush sends what the key held BEFORE the
+open unit's first write of it, which is that unit's undo image:
+`writeScope.underHeld()`, sent by `withoutHeldRows()` (resident),
+`collect()` (windowed) and `takeDisjoint()` (minted). The key stays
+journalled for the unit's own value.
+
+* A directory row is sent where that value differs from the store's. A
+  minted store has no shadow, so the frame records whether the value was
+  still owed when the unit wrote over it (`setOwed()`), and it is sent once.
+* A guard on such a write goes with the row, rather than waiting for the
+  later unit.
+* The ldif driver, which writes a realm whole, is given each held entry as
+  it was. Until this, an uncommitted value could be written to the file.
+* **A ring (`realms.arr()`) has no image and is as it was**: held with the
+  later unit.
+
+**AN IMAGE IS ONLY AS GOOD AS THE OBJECT IT KEEPS.** A map write replaces
+the value, so the object the map held is the image, uncopied. A caller that
+edits the object it read and then `set()`s it has changed its own undo
+image, and nothing is put back. `noteRefreshRotated()` did, so a refresh
+that was rolled back left its token marked as redeemed, and the retry was a
+detected replay. Set a new object. The other stores that still edit in
+place are listed on #1590.
+
+`tests/unit_held_directory.js` and `unit_held_rows.js` cover all of it, each
+part with a race.
 
 ### WHAT AN OPERATION SENDS LEAVES ONCE IT COMMITS, AND A ROLLBACK IS RECORDED (#1590 P6)
 
@@ -1941,6 +1978,17 @@ Every outbound path that a request queues starts its first attempt through
 `writeScope.afterCommit()`. A rolled-back operation's queued row goes with
 it, and its attempt never runs. Outside a unit, which covers a sweep, a
 retry timer and a job, the attempt starts at once.
+
+**Work that goes on after its operation's end follows the operation** (the
+#2767 review, no. 6). A signature can finish after the rollback. An
+`afterCommit()` asked for then is dropped, and after a commit it runs at
+once; a savepoint's answer is that of the unit around it.
+`writeScope.rolledBack()` is for a caller that does more than send. Past
+`MAX_HOLD_MS` an ended unit is nobody's, because a connection or a timer
+first opened in a request inherits its context for good.
+
+**An effect, a compensation and a release each run in the trust realm they
+were asked in** (no. 7), not in the one the unit happens to end in.
 
 * **Mail**: `Mail.dispatch()` (P1).
 * **Back-channel Logout Tokens, CIBA notifications and provider
