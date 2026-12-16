@@ -14,9 +14,9 @@
 //      credential_request_denied (STS-KEYS-0166); the metadata and the list
 //      a portal offer chooses from name no unlisted algorithm; the Status
 //      List Token is not served and the DID Configuration answers 404, each
-//      recorded under the same code; the DID document is still served, with
-//      no key of that algorithm; and an ldp_vc credential, which is
-//      bbs-2023, is still issued;
+//      recorded under the same code; the DID document still publishes the
+//      key the credential of 1 is verified with; and an ldp_vc credential,
+//      which is bbs-2023, is still issued;
 //   3. an offer's own choice is asked too, and so is the configured
 //      algorithm behind a listed choice, which signs the status list;
 //   4. with a listed algorithm configured, everything is signed with it.
@@ -65,6 +65,7 @@ function childMain() {
   async function sections(w, note, m) {
     const configs = require(ROOT + '/oid4vc/vc_configs');
     const issuer = require(ROOT + '/oid4vc/vc_issuer');
+    const nodeCrypto = require('crypto');
     const CODE = 'STS-KEYS-0166';
     const WHO = 'csl-holder';
     const holder = w.holderKey();
@@ -121,14 +122,19 @@ function childMain() {
          linkage.json && linkage.json.error === 'not_found',
          '2d. the DID Configuration answers 404', brief(linkage));
     const did = await w.request('GET', '/.well-known/did.json');
-    const algs = ((did.json && did.json.verificationMethod) || [])
-      .map(function (one) {
-        return (one.publicKeyJwk || {}).alg || '';
+    const signed = String(before.credential).split('~')[0].split('.');
+    const verifies = ((did.json && did.json.verificationMethod) || [])
+      .some(function (one) {
+        const jwk = one.publicKeyJwk || {};
+        return jwk.crv === 'P-384' && nodeCrypto.verify('sha384',
+          Buffer.from(signed[0] + '.' + signed[1], 'ascii'),
+          { key: nodeCrypto.createPublicKey({ key: jwk, format: 'jwk' }),
+            dsaEncoding: 'ieee-p1363' },
+          Buffer.from(signed[2], 'base64url'));
       });
-    note(did.status === HttpStatus.OK && algs.indexOf('RS256') >= 0 &&
-         algs.indexOf('ES384') < 0,
-         '2e. the DID document is served, with no key of that algorithm',
-         brief(did) + ' ' + algs.join(','));
+    note(did.status === HttpStatus.OK && verifies,
+         '2e. the DID document still publishes the key that verifies a ' +
+         'credential issued before the list', brief(did));
     const ldp = await w.issue(WHO, holder, { format: 'ldp_vc' });
     note(!!ldp.credential,
          '2f. an ldp_vc credential, which is bbs-2023, is still issued',

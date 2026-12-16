@@ -1616,8 +1616,9 @@ second catalogue. What is more than a number, and what
   offer chose a listed one, because it signs the status list. A write of the
   LIST is not refused for leaving it out: a realm that issues no credential
   narrows its tokens without touching this setting, and #2533 says a rule
-  judges the field written. The DID document drops the key and is still
-  served; the DID Configuration is 404. An `ldp_vc` is bbs-2023 and is not
+  judges the field written. The DID document KEEPS the key, which
+  credentials already issued are verified with; the DID Configuration is
+  404. An `ldp_vc` is bbs-2023 and is not
   asked. `tests/credential_signing_list.js`.
   **A PORTAL OFFER MAY CHOOSE ANOTHER** (rcbj, 2026-10-16): `/portal/wallet`'s
   `signingAlg`, one of `vc_configs.ts`'s `vciSigningAlgsFor(configId)` — every

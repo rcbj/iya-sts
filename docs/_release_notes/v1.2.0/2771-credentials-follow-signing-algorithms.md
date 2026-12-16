@@ -13,8 +13,7 @@ algorithm, and `/oauth2/jwks` did not publish the key. Now nothing is signed:
   (`STS-KEYS-0166`);
 - the status lists signed with that algorithm are not served, so a verifier
   cannot check credentials already issued;
-- `/.well-known/did-configuration.json` answers 404, and the DID document no
-  longer lists the key;
+- `/.well-known/did-configuration.json` answers 404;
 - `/portal/wallet` offers only listed algorithms.
 
 **Who is affected:** a realm that issues these credentials, sets

@@ -681,13 +681,14 @@ class VcDid {
     // NOT A POST-QUANTUM ONE while `keys.postQuantumSigning` is off
     // (2026-10-23): the realm then signs nothing with it — didSignerAsync()
     // would be refused (STS-KEYS-0158) — and publishes it nowhere, so the
-    // document is the RSA key's and the rest below. NOR ONE
-    // `keys.signingAlgorithms` LEAVES OUT (#2771), for the same reason.
+    // document is the RSA key's and the rest below. One that
+    // `keys.signingAlgorithms` leaves out STAYS (#2771): nothing new is
+    // signed with it, and a credential issued before the list was narrowed
+    // is verified against it here.
     const credentialAlg = VcAlgorithms.credentialAlg();
-    const signsNothing = !!VcAlgorithms.unlistedCause(credentialAlg) ||
-      (stsCrypto.isPqJwsAlg(credentialAlg) &&
-       !stsCrypto.postQuantumSigningOn());
-    const signer = signsNothing
+    const pqOff = stsCrypto.isPqJwsAlg(credentialAlg) &&
+      !stsCrypto.postQuantumSigningOn();
+    const signer = pqOff
       ? { alg: 'RS256', key: STS.privateKey, kid: STS.kid }
       : await this.didSignerAsync();
     if (signer.alg !== 'RS256' && signer.kid !== STS.kid) {
