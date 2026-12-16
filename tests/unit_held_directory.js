@@ -1,0 +1,628 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: unit_held_directory.js
+//
+// ===========================================================================
+// AN OPEN OPERATION'S DIRECTORY ENTRIES ARE HELD OUT OF THE STORE (ASVS
+// 5.0.0 2.3.3, #1590 P4a).
+//
+// `unit_held_rows.js` holds the minted stores to this and nothing held the
+// directory to it. A review found three ways round it (#2767): the
+// directory window's rows were sent unfiltered, a create's claim was given
+// back before its entry was stored, and a guarded write was answered "held"
+// with the store never asked.
+//
+// Each half runs in a CHILD over the `pg` double, since a process has one
+// persistence and one directory.
+//
+//   A  a RESIDENT entry: never in the store while its unit is open, gone
+//      after a rollback, stored after a hand-over
+//   B  a CREATE'S CLAIM: still held while the unit is open, given back in
+//      the transaction that writes the entry; given back with nothing
+//      stored when the unit is rolled back; at once outside a unit
+//   C  a GUARDED WRITE inside a unit: the store decides it. Another node's
+//      write is found, and stands; with none the write holds and is stored;
+//      one whose key a second open unit has written waits for that unit
+//   D  CONCURRENCY: twenty units creating with a claim each, every other
+//      one rolled back, flushes between them
+//   E  a WINDOWED person (the real `ldap_server.js`, as a request worker on
+//      postgres holds it): a create, an edit and a delete, each rolled back
+//      after a flush; the same three handed over and committed
+//   F  a second operation rolled back over a first one's change that had
+//      not been flushed: the first one's change stands
+//   G  the image of a committed write is not kept: a later rollback puts
+//      back what ANOTHER node wrote since, not what this one did
+//   H  CONCURRENCY: twenty units on twenty windowed people, every other one
+//      rolled back, flushes between them
+// ===========================================================================
+
+const childProcess = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const log = require('bunyan').createLogger({ name: 'unit_held_directory',
+  level: process.env.LOG_LEVEL || 'info' });
+
+const PART = 'UNIT_HELD_DIRECTORY_PART';
+const OUT = 'UNIT_HELD_DIRECTORY_OUT';
+const REALM = 'uhd';
+const N = 20;
+const CHILD_TIMEOUT_MS = 120000;
+// How long a promise that must NOT have settled is watched.
+const STILL_MS = 60;
+
+function tick(ms) {
+  log.debug("Entering tick().");
+  log.debug("Leaving tick().");
+  return new Promise(function (resolve) {
+    setTimeout(resolve, ms);
+  });
+}
+
+// 'waiting' when `promise` has not settled after STILL_MS, else its answer.
+function soon(promise) {
+  log.debug("Entering soon().");
+  log.debug("Leaving soon().");
+  return Promise.race([promise, tick(STILL_MS).then(function () {
+    return 'waiting';
+  })]);
+}
+
+// The `pg` double with each claim DELETE's reservations and each entry
+// written noted in order, between the transaction's own statements.
+function storeUnderTest() {
+  log.debug("Entering storeUnderTest().");
+  const doubles = require('./cluster_lww_stores');
+  const db = doubles.fakeDatabase();
+  const query = db.query;
+  db.events = [];
+  db.query = function (sql, params) {
+    const text = String(sql).replace(/\s+/g, ' ').trim();
+    if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(text)) {
+      db.events.push(text);
+    } else if (/DELETE FROM sts_cluster_claims/.test(text)) {
+      [].concat((params || [])[3] || []).forEach(function (one) {
+        db.events.push('claim ' + one);
+      });
+    } else if (/^(INSERT INTO|UPDATE) sts_ldap_entries/.test(text)) {
+      [].concat((params || [])[1] || []).forEach(function (key) {
+        db.events.push('entry ' + key);
+      });
+    }
+    return query.call(db, sql, params);
+  };
+  require('./tools/store_double').install(doubles.fakePg(db));
+  log.debug("Leaving storeUnderTest().");
+  return db;
+}
+
+// Whether a claim was given back in the transaction that wrote `key`.
+function together(events, claim, key) {
+  log.debug("Entering together().");
+  const at = events.indexOf('claim ' + claim);
+  const entryAt = events.indexOf('entry ' + key);
+  const from = Math.min(at, entryAt);
+  const to = Math.max(at, entryAt);
+  log.debug("Leaving together().");
+  return from >= 0 && !events.slice(from, to).some(function (one) {
+    return /^(BEGIN|COMMIT|ROLLBACK)$/.test(one);
+  });
+}
+
+// --- A to D: a directory held whole ---------------------------------------
+
+async function resident(t) {
+  log.debug("Entering resident().");
+  const db = storeUnderTest();
+  const writeScope = require('../persistence/write_scope');
+  const persistence = require('../persistence/persistence');
+  const realms = require('../common/realms');
+  const dirs = new Map();
+  const rowsOf = function (realmId) {
+    if (!dirs.has(realmId)) {
+      dirs.set(realmId, new Map());
+    }
+    return dirs.get(realmId);
+  };
+  persistence.setDirectory({
+    realmEntries: function (realmId) {
+      return Array.from(rowsOf(realmId)).map(function (pair) {
+        return { key: pair[0], entry: pair[1] };
+      });
+    },
+    replaceRealm: function (realmId, list) {
+      dirs.set(realmId, new Map(list.map(function (one) {
+        return [one.dn.toLowerCase(), one];
+      })));
+    },
+    entryAt: function (realmId, key) {
+      return rowsOf(realmId).get(key) || null;
+    },
+    applyEntry: function (realmId, key, row) {
+      rowsOf(realmId).set(key, row);
+    },
+    removeEntry: function (realmId, key) {
+      rowsOf(realmId).delete(key);
+    },
+    restoreLocal: function (realmId, key, json) {
+      const row = typeof json === 'string' ? JSON.parse(json)
+        : json && structuredClone(json);
+      if (row) {
+        rowsOf(realmId).set(key, row);
+      } else {
+        rowsOf(realmId).delete(key);
+      }
+    }
+  });
+  await persistence.start();
+  t.equal(persistence.activeMode(), 'postgres',
+          'the store opened over the double', persistence.status().lastError);
+  await persistence.coordinate();
+  realms.create({ id: REALM, name: REALM });
+  await persistence.flush();
+  dirs.set(REALM, new Map());
+
+  const here = function (fn) {
+    return realms.run(realms.get(REALM), fn);
+  };
+  const write = function (key, value) {
+    here(function () {
+      rowsOf(REALM).set(key, { dn: key, createdAt: '20261216000000Z',
+        modifiedAt: '20261216000000Z',
+        attributes: { entryuuid: [key], title: [value] } });
+      persistence.directoryChanged(key);
+    });
+  };
+  const live = function (key) {
+    const row = rowsOf(REALM).get(key);
+    return row ? row.attributes.title[0] : 'ABSENT';
+  };
+  const stored = function (key) {
+    const row = db.entries.get(REALM + '\n' + key);
+    return row ? row.attrs.title[0] : 'ABSENT';
+  };
+  const release = function (name) {
+    return persistence.releaseClaimsAtCommit([{ scope: 'directory.dn',
+      realm: REALM, key: name, reservation: name }]);
+  };
+  // The flush the write timer runs: in no unit.
+  const flush = function () {
+    return writeScope.independent(function () {
+      return persistence.flush();
+    });
+  };
+  const claimGone = function (name) {
+    return db.events.indexOf('claim ' + name) >= 0;
+  };
+
+  // A.
+  let key = 'cn=a1,dc=uhd';
+  write(key, 'before');
+  await flush();
+  let u = writeScope.begin('A, rolled back', null);
+  writeScope.run(u, function () {
+    write(key, 'uncommitted');
+  });
+  await flush();
+  t.equal(stored(key), 'before', 'A. a resident entry an open unit wrote ' +
+          'is not in the store after a flush');
+  writeScope.end(u, 'abort', 'the test');
+  await flush();
+  t.check(stored(key) === 'before' && live(key) === 'before',
+          'A. nor after its rollback, and memory has what it had',
+          stored(key) + ' / ' + live(key));
+  u = writeScope.begin('A, handed over', null);
+  writeScope.run(u, function () {
+    write(key, 'after');
+  });
+  writeScope.handOver(u);
+  await flush();
+  t.equal(stored(key), 'after', 'A. a unit that hands its answer over is ' +
+          'stored then');
+  writeScope.end(u, 'commit');
+
+  // B.
+  key = 'cn=b1,dc=uhd';
+  u = writeScope.begin('B, a create', null);
+  let released = writeScope.run(u, function () {
+    write(key, 'made');
+    return release('b1');
+  });
+  await flush();
+  t.check(!claimGone('b1') && await soon(released) === 'waiting',
+          'B. a create\'s claim is still held while its entry is held out ' +
+          'of the store', JSON.stringify(db.events.slice(-6)));
+  writeScope.handOver(u);
+  t.equal((await released).released, true, 'B. it is given back once the ' +
+          'unit hands over');
+  t.check(stored(key) === 'made' && together(db.events, 'b1', key),
+          'B. in the transaction that writes the entry',
+          JSON.stringify(db.events.slice(-8)));
+  writeScope.end(u, 'commit');
+  key = 'cn=b2,dc=uhd';
+  u = writeScope.begin('B, a create rolled back', null);
+  released = writeScope.run(u, function () {
+    write(key, 'made');
+    return release('b2');
+  });
+  await flush();
+  writeScope.end(u, 'abort', 'the test');
+  t.check((await released).released === true && claimGone('b2') &&
+          stored(key) === 'ABSENT' && live(key) === 'ABSENT',
+          'B. a create rolled back gives its claim back, and stores nothing',
+          stored(key));
+  key = 'cn=b3,dc=uhd';
+  write(key, 'made');
+  released = release('b3');
+  t.check((await released).released === true && together(db.events, 'b3',
+                                                         key),
+          'B. outside a unit it goes with the entry, as it did');
+
+  // C.
+  key = 'cn=c1,dc=uhd';
+  const guard = function () {
+    return here(function () {
+      return persistence.guardDirectoryWrite(key, ['title']);
+    });
+  };
+  write(key, 'seed');
+  await flush();
+  db.entries.get(REALM + '\n' + key).attrs.title = ['other-node'];
+  u = writeScope.begin('C, beaten', null);
+  let verdict = await writeScope.run(u, async function () {
+    write(key, 'mine');
+    return soon(guard());
+  });
+  t.check(verdict && verdict.held === false,
+          'C. a guarded write in a unit is decided by the store: another ' +
+          'node\'s write is found', JSON.stringify(verdict));
+  writeScope.end(u, 'commit');
+  await flush();
+  t.check(stored(key) === 'other-node' && live(key) === 'other-node',
+          'C. and that write stands, there and here',
+          stored(key) + ' / ' + live(key));
+  u = writeScope.begin('C, alone', null);
+  verdict = await writeScope.run(u, async function () {
+    write(key, 'mine');
+    return soon(guard());
+  });
+  t.check(verdict && verdict.held === true && stored(key) === 'mine',
+          'C. with no other writer it holds, and "held" means stored',
+          JSON.stringify(verdict) + ' ' + stored(key));
+  writeScope.end(u, 'commit');
+  await flush();
+  db.entries.get(REALM + '\n' + key).attrs.title = ['other-again'];
+  const first = writeScope.begin('C, guarded', null);
+  const second = writeScope.begin('C, writes on top', null);
+  const waiting = writeScope.run(first, function () {
+    write(key, 'guarded');
+    return guard();
+  });
+  writeScope.run(second, function () {
+    write(key, 'guarded');
+    rowsOf(REALM).get(key).attributes.l = ['second'];
+  });
+  await flush();
+  t.equal(await soon(waiting), 'waiting', 'C. a guard on a key a second ' +
+          'open unit has written waits: no flush carries the key');
+  writeScope.handOver(second);
+  verdict = await soon(waiting);
+  t.check(verdict && verdict.held === false && stored(key) === 'other-again',
+          'C. and the store decides it when that unit hands over',
+          JSON.stringify(verdict) + ' ' + stored(key));
+  writeScope.end(first, 'commit');
+  writeScope.end(second, 'commit');
+  await flush();
+
+  // D.
+  const keyOf = function (i) {
+    return 'cn=d' + i + ',dc=uhd';
+  };
+  const answers = [];
+  await Promise.all(Array.from({ length: N }, async function (_none, i) {
+    const unit = writeScope.begin('D ' + i, null);
+    await tick(i % 5);
+    answers.push(writeScope.run(unit, function () {
+      write(keyOf(i), 'made');
+      return release('d' + i);
+    }));
+    await tick(i % 3);
+    await flush();
+    if (i % 2) {
+      writeScope.end(unit, 'abort', 'the test');
+      return;
+    }
+    writeScope.handOver(unit);
+    await flush();
+    writeScope.end(unit, 'commit');
+  }));
+  const settled = await Promise.all(answers);
+  await flush();
+  const wrong = [];
+  for (let i = 0; i < N; i += 1) {
+    const wanted = i % 2 ? 'ABSENT' : 'made';
+    const written = db.events.indexOf('entry ' + keyOf(i)) >= 0;
+    if (stored(keyOf(i)) !== wanted || live(keyOf(i)) !== wanted ||
+        written !== !(i % 2) || !claimGone('d' + i) ||
+        (!(i % 2) && !together(db.events, 'd' + i, keyOf(i)))) {
+      wrong.push(i);
+    }
+  }
+  t.check(!wrong.length && settled.every(function (one) {
+    return one.released === true;
+  }), 'D. of twenty creates at once, the ten committed are stored each ' +
+          'with the end of its claim, and no row of the other ten was ever ' +
+          'sent', JSON.stringify(wrong));
+  log.debug("Leaving resident().");
+}
+
+// --- E to H: a window, as a request worker on postgres holds it ------------
+
+async function windowed(t) {
+  log.debug("Entering windowed().");
+  const db = storeUnderTest();
+  const writeScope = require('../persistence/write_scope');
+  const persistence = require('../persistence/persistence');
+  const ldap = require('../ldap/ldap_server');
+  const personEditor = require('../ldap/person_editor');
+  const fakeBridge = require('./directory_window').fakeBridge;
+  await persistence.start();
+  const win = ldap.directoryWindow;
+  t.check(!!win, 'the directory is held as a window');
+  win.attach(fakeBridge(db.entries));
+  await persistence.coordinate();
+  const users = ldap.usersDn().toLowerCase();
+  const keyOf = function (who) {
+    return 'uid=' + who + ',' + users;
+  };
+  const stored = function (who) {
+    const row = db.entries.get('default\n' + keyOf(who));
+    return row ? String((row.attrs.title || [])[0]) : 'ABSENT';
+  };
+  const live = function (who) {
+    const found = ldap.existingUserEntry(who);
+    return found ? String((found.attributes.title || [])[0]) : 'ABSENT';
+  };
+  const create = function (who) {
+    const made = ldap.createUser(who, { invent: false, attributes: {
+      cn: who, sn: who, title: 'before', mail: who + '@example.com' } });
+    if (!made || made.ok === false) {
+      throw new Error('createUser refused: ' + JSON.stringify(made));
+    }
+  };
+  const setTitle = function (who, value) {
+    const set = personEditor.update(who, { attribute: 'title', mode: 'set',
+      value: value }, { actor: 'tester', via: 'test' });
+    if (!set.ok) {
+      throw new Error('update refused: ' + JSON.stringify(set));
+    }
+  };
+  const remove = function (who) {
+    const gone = ldap.deletePerson(ldap.existingUserEntry(who).dn, {});
+    if (!gone.ok) {
+      throw new Error('deletePerson refused: ' + JSON.stringify(gone));
+    }
+  };
+  const flush = async function () {
+    for (let i = 0; i < 2; i += 1) {
+      await writeScope.independent(function () {
+        return persistence.flush();
+      });
+      await tick(1);
+    }
+  };
+  // `fn` in a unit, a flush while it is open, then its end. What the store
+  // held during that flush is answered.
+  const inUnit = async function (who, outcome, fn) {
+    const u = writeScope.begin(outcome + ' ' + who, null);
+    writeScope.run(u, fn);
+    await flush();
+    const during = stored(who);
+    if (outcome === 'commit') {
+      writeScope.handOver(u);
+      await flush();
+    }
+    writeScope.end(u, outcome, 'the test');
+    await flush();
+    return during;
+  };
+
+  // E.
+  let during = await inUnit('made', 'abort', function () {
+    create('made');
+  });
+  t.check(during === 'ABSENT' && stored('made') === 'ABSENT' &&
+          live('made') === 'ABSENT',
+          'E. a person a rolled-back operation created is never in the ' +
+          'store, and is gone here',
+          [during, stored('made'), live('made')].join(' / '));
+  during = await inUnit('made', 'commit', function () {
+    create('made');
+  });
+  t.check(during === 'ABSENT' && stored('made') === 'before' &&
+          live('made') === 'before', 'E. the same create committed is ' +
+          'stored once its unit hands over',
+          [during, stored('made'), live('made')].join(' / '));
+  during = await inUnit('made', 'abort', function () {
+    setTitle('made', 'uncommitted');
+    setTitle('made', 'uncommitted twice');
+  });
+  t.check(during === 'before' && stored('made') === 'before' &&
+          live('made') === 'before', 'E. an edit rolled back leaves the ' +
+          'person as they were, in the store and here',
+          [during, stored('made'), live('made')].join(' / '));
+  during = await inUnit('made', 'abort', function () {
+    remove('made');
+  });
+  t.check(during === 'before' && stored('made') === 'before' &&
+          live('made') === 'before', 'E. and so does a delete',
+          [during, stored('made'), live('made')].join(' / '));
+  during = await inUnit('made', 'commit', function () {
+    setTitle('made', 'after');
+  });
+  t.check(during === 'before' && stored('made') === 'after',
+          'E. an edit committed is stored', during + ' / ' + stored('made'));
+
+  // F.
+  create('two');
+  await flush();
+  const first = writeScope.begin('F, the first', null);
+  writeScope.run(first, function () {
+    setTitle('two', 'first');
+  });
+  writeScope.end(first, 'commit');
+  const second = writeScope.begin('F, the second', null);
+  writeScope.run(second, function () {
+    setTitle('two', 'second');
+  });
+  writeScope.end(second, 'abort', 'the test');
+  t.equal(live('two'), 'first', 'F. a rollback over a committed change not ' +
+          'yet flushed puts that change back, not the store\'s value');
+  await flush();
+  t.equal(stored('two'), 'first', 'F. and that change is what is stored');
+
+  // G.
+  setTitle('two', 'ours');
+  await flush();
+  db.entries.get('default\n' + keyOf('two')).attrs.title = ['theirs'];
+  db.log.push({ seq: db.log.length + 1, origin: 'node-b',
+                kind: 'directory', realm: 'default', key: keyOf('two') });
+  await persistence.syncNow();
+  await flush();
+  t.equal(live('two'), 'theirs', 'G. another node\'s change is read here');
+  during = await inUnit('two', 'abort', function () {
+    setTitle('two', 'uncommitted');
+  });
+  t.check(stored('two') === 'theirs' && live('two') === 'theirs',
+          'G. and a rollback after it puts back that change',
+          stored('two') + ' / ' + live('two'));
+
+  // H.
+  const people = Array.from({ length: N }, function (_none, i) {
+    return 'h' + i;
+  });
+  people.forEach(create);
+  await flush();
+  const seen = await Promise.all(people.map(async function (who, i) {
+    const u = writeScope.begin('H ' + who, null);
+    await tick(i % 5);
+    writeScope.run(u, function () {
+      setTitle(who, 'changed');
+    });
+    await flush();
+    const early = stored(who);
+    await tick(i % 3);
+    if (i % 2) {
+      writeScope.end(u, 'abort', 'the test');
+    } else {
+      writeScope.handOver(u);
+      writeScope.end(u, 'commit');
+    }
+    return early;
+  }));
+  await flush();
+  const wrong = people.filter(function (who, i) {
+    const wanted = i % 2 ? 'before' : 'changed';
+    return seen[i] !== 'before' || stored(who) !== wanted ||
+      live(who) !== wanted;
+  });
+  t.check(!wrong.length, 'H. of twenty people changed at once, the ten ' +
+          'committed are stored and the ten rolled back never were',
+          JSON.stringify(wrong));
+  t.equal(win.stats().dirty, 0, 'H. and the window holds nothing unwritten',
+          JSON.stringify(win.stats()));
+  log.debug("Leaving windowed().");
+}
+
+// --- the children ----------------------------------------------------------
+
+async function childMain() {
+  log.debug("Entering childMain().");
+  const seen = [];
+  const t = {
+    check: function (ok, what, detail) {
+      seen.push({ ok: !!ok, what: what, detail: detail || '' });
+    },
+    equal: function (got, wanted, what, detail) {
+      t.check(got === wanted, what, 'expected ' + JSON.stringify(wanted) +
+              ', got ' + JSON.stringify(got) + (detail ? ' — ' + detail : ''));
+    }
+  };
+  let threw = '';
+  try {
+    await (process.env[PART] === 'windowed' ? windowed(t) : resident(t));
+  } catch (e) {
+    log.debug("Caught in childMain(): " + ((e && e.message) || e));
+    threw = (e && e.stack) || String(e);
+  }
+  fs.writeFileSync(process.env[OUT],
+                   JSON.stringify({ seen: seen, threw: threw }));
+  log.debug("Leaving childMain().");
+  process.exit(0);
+}
+
+function inChild(t, part, minimum) {
+  log.debug("Entering inChild(). " + part);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sts-held-dir-'));
+  const out = path.join(dir, 'out.json');
+  const env = Object.assign({}, process.env, { LOG_LEVEL: 'fatal',
+    STS_PERSISTENCE_MODE: 'postgres', STS_PERSISTENCE_COORDINATE: 'true' });
+  env[PART] = part;
+  env[OUT] = out;
+  ['CONFIG_FILE', 'LDAP_WORKER_DIRECTORY', 'STS_REQUEST_WORKER',
+   'STS_REQUEST_WORKER_SLOT'].forEach(function (name) {
+    delete env[name];
+  });
+  if (part === 'windowed') {
+    // A request worker with no slot: the double answers no origin claim.
+    env.STS_REQUEST_WORKER = '1';
+    env.LDAP_WORKER_DIRECTORY = 'postgres-lru';
+  }
+  const child = childProcess.spawnSync(process.execPath, [__filename],
+    { cwd: path.join(__dirname, '..'), env: env, encoding: 'utf8',
+      timeout: CHILD_TIMEOUT_MS });
+  let result = null;
+  try {
+    result = JSON.parse(fs.readFileSync(out, 'utf8'));
+  } catch (e) {
+    log.debug("Caught in inChild(): " + ((e && e.message) || e));
+    t.bad('the ' + part + ' child reported nothing', 'status ' +
+          child.status + ': ' + String(child.stderr || '').slice(-2000));
+    log.debug("Leaving inChild(). Nothing.");
+    return;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  result.seen.forEach(function (one) {
+    t.check(one.ok, one.what, one.detail);
+  });
+  if (result.threw) {
+    t.bad('the ' + part + ' child threw', result.threw);
+  }
+  t.check(result.seen.length >= minimum, 'every assertion of the ' + part +
+          ' child ran', String(result.seen.length));
+  log.debug("Leaving inChild().");
+}
+
+function run(t) {
+  log.debug("Entering run().");
+  inChild(t, 'resident', 15);
+  inChild(t, 'windowed', 12);
+  log.debug("Leaving run().");
+}
+
+if (require.main === module && process.env[PART]) {
+  childMain();
+}
+
+module.exports = {
+  name: 'unit_held_directory',
+  describe: 'an open operation\'s directory entries, resident and ' +
+            'windowed, are held out of the store, a create\'s claim with ' +
+            'them, and a guarded write is decided by the store (#1590 P4a)',
+  run: run
+};
