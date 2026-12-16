@@ -1285,6 +1285,24 @@ federation and XACML — its header argues the placement):
   that cannot be read refuses the push (`STS-CORE-0104`) and is recorded on the
   grant's history like any failed push.
 
+## The push finish is sent once the decision has committed (#1590, 2026-12-16)
+
+`gnap_grants.ts`'s `sendFinish()` is an `afterCommit()` effect, and
+`pushFinish()` refuses to send with a unit open. Before, the push left while
+the approval's unit was open, and a client could be told of an approval that
+was then rolled back, or ask for its tokens before the approval existed in
+the store. RFC 9635 section 4.2.2 asks for the push once interaction is
+complete, and nothing in it wants the push before the page, so the wire is
+unchanged.
+
+**The person's page no longer says whether the client was told**: it is
+drawn before the push is sent. It says the decision was recorded and to
+return to the client, and `done.told` and `done.notTold` left the catalogs.
+The result is on the monitor, and a failure in the audit log, as before. **A
+process that stops between the commit and the push sends none**, and the
+client polls, which is what section 4.2.2 leaves it when a push never
+arrives. `tests/unit_remote_acts.js` section C holds it.
+
 ## The push finish is dialled under the outbound address rules (#1614, 2026-11-24)
 
 **The finish URI arrives on the grant request, so it is the caller's kind of

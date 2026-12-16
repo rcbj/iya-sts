@@ -1089,7 +1089,7 @@ why, url }`.
 
 **Moved here verbatim from the root `CLAUDE.md`'s *Things this service
 deliberately does not do* on 2026-10-13**, where it was one row of an index
-that had grown eighteen exceptions (nineteen since #693, twenty since #1180, twenty-one since #641, twenty-two since #930, twenty-three since #719, twenty-four since #746, twenty-five and twenty-six since #1358 — the dials of #147 and #552, each one older than its row and found undocumented by the #1299 fuzz gate, twenty-seven since #1200, twenty-eight since #1614); the row is one
+that had grown eighteen exceptions (nineteen since #693, twenty since #1180, twenty-one since #641, twenty-two since #930, twenty-three since #719, twenty-four since #746, twenty-five and twenty-six since #1358 — the dials of #147 and #552, each one older than its row and found undocumented by the #1299 fuzz gate, twenty-seven since #1200, twenty-eight since #1614, twenty-nine since #1590); the row is one
 line now and points here.
 The rule is the row's: this service does not dial a URL a CALLER supplied to
 fetch something FROM (`wreqptr`, above) — the URLs it does dial are
@@ -1123,6 +1123,7 @@ argued in its own file — `common/CLAUDE.md` (3cf), `common/CLAUDE.md` (3ce), `
 * **The twenty-fifth is an OpenID CONNECT CLAIMS PROVIDER (#147, 2026-09-24; named here #1358)** — OpenID Connect Claims Aggregation (`oauth-oidc/CLAUDE.md` 3bh). When an administrator registers or updates a provider on `/admin/claim-providers` (`POST /admin-api/claim-providers/add-provider`, `update-provider`), and when a claim is later aggregated, `oauth-oidc/claims_providers.ts` dials the PROVIDER'S own addresses — its `.well-known/openid-configuration`, `jwksUri`, `tokenEndpoint` and `claimsEndpoint`, all configured by the administrator, none named by a request — through `federation_http.requestConfigured()` (the outbound kill switch, https only in product, the outbound TLS policy). On the no-egress fuzz stack the dial fails closed at the network, so the refusal carries a `getaddrinfo`/`ENOTFOUND` the `no_outbound_fetch` check now allows for this route alone.
 * **The twenty-sixth is an OUTBOUND SCIM SERVICE (#552, 2026-10; named here #1358)** — `scim/scim_client.ts`, this service PROVISIONING INTO somebody else's directory. A reconcile (`POST /admin-api/scim/clients/reconcile`, and the `scim-client.reconcile` job), a connection test (`POST /admin-api/scim/clients/test-connection`, #1405) and every queued change dial the SCIM endpoint an administrator configured on the client's entry (its base and `/Users`, `/Groups`, `/ResourceTypes`), SENT to with the client's own bearer, never a request-named URL, through `common/outbound_tls.ts` and `oauth-oidc/outbound_delivery.ts`. `scim/CLAUDE.md` argues it. As above, the no-egress refusal carries a DNS marker the check allows for the reconcile and the connection test, and for no other action on this route.
 * **The twenty-eighth is a GNAP PUSH FINISH URI (#171; named here #1614, 2026-11-24)** — RFC 9635 section 4.2.2, where the client asks to be told by POST that interaction has finished, so the caller's kind of URL, and SENT to, never fetched from. Registered on the client's entry in product (`gnapFinishUri`), held to GNAP's own transport policy, and since ASVS 5.0.0 1.3.6 dialled under this module's address rules too: `federation.outbound` off sends nothing, `security.outboundAllowedHosts` applies, and product dials a private address and pins the connection at the push when `security.outboundAllowedHosts` admits it, and refuses an unlisted public IP or domain name, or a cloud metadata address, at the grant request and again at the push (`STS-GNAP-0606`, `gnap/CLAUDE.md`).
+* **The twenty-ninth is a PARTNER'S `registration_client_uri` (#1590, 2026-12-16)** — RFC 7592's client configuration endpoint, named by the registration answer of the partner an administrator configured, so the partner's kind of URL and never a request's. Dialled once at most per attempt, with DELETE, only to remove a client this service registered and could not record, with the registration token kept sealed until then, through `fetchPublished()` and every rule it applies.
 * **The twenty-seventh is an EXTERNAL AUTHZEN PDP (#1200)** — `authzen.externalPdpUrl`, the `POST /access/v1/evaluations` an administrator configured, never a request. This authorization server dials it through `federation_http.requestConfigured` before it issues an OAuth access token for an RFC 8693 exchange, and only while `authzen.externalPdp` is on. Mutual TLS, absolute https only (plain http is refused even when `federation.outboundAllowHttp` is on), no userinfo, query or fragment. No answer means no token. `authzen/CLAUDE.md` argues it.
 
 ---
@@ -2944,6 +2945,19 @@ an OpenID Connect relationship, **off by default**, and each needs
   secret is sealed as any `set` seals it. A failure refuses the sign-in
   (`STS-FED-0212`, `0213`). No RFC 7592 management: to register again,
   clear `fedClientId` or press register-partner.
+  **THE POST IS MADE BETWEEN TWO UNITS (#1590)**, through
+  `persistence/remote_intents.js`: an intent is committed, the partner is
+  called with no unit open, and `settleRegistration()` writes the client in
+  a unit of its own, every field or none. A settle that fails, or a
+  process that stops before it, has `recoverRegistration()` DELETE the
+  client at the partner (RFC 7592 section 2.3) with the registration token,
+  which is sealed in the intent's row (`sealPartnerToken()`) and kept no
+  longer than that row. A partner that answers no configuration endpoint
+  leaves a client nobody can delete from here, and the audit row names it
+  (STS-STORE-0213). Two registrations of one relationship are one:
+  register-partner beside a sign-in waits for the other's client.
+  **Registering again still leaves the replaced client at the partner**, as
+  it always has.
   **AND AGAIN WHEN WHAT THE CLIENT SIGNS WITH CHANGES (#2737)**: until then
   a changed `fedFapiSigningAlg` or `fedRequestObjectSigningAlg` (or the
   key under it, or `keys.postQuantumSigning` flipping a post-quantum
