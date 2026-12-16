@@ -418,19 +418,13 @@ class KeyRenewal {
       }
       let done = null;
       try {
+        // NOT AN ITEM (#1590 P7, the #2766 review): the new signer goes
+        // into the realm's key set through `keystore.remember()`, which no
+        // unit can put back. A refusal leaves it in place; #2781.
         done = await this.inRealm(realmId, function (): Json {
-          return writeScope.item('the ' + due[i].familySlot +
-                                 ' credential signer rotation',
-                                 function (): Json {
-            return credentialSigner().rotateFamilyAsync(set,
-              due[i].familySlot, keys().CURVE_KEY_SPECS);
-          });
+          return credentialSigner().rotateFamilyAsync(set,
+            due[i].familySlot, keys().CURVE_KEY_SPECS);
         });
-        if (done && done.ok === false) {
-          // The store rolled the rotation back: a failure like any other.
-          throw errorCodes.mark(new Error((done.errors || []).join(' ')),
-                                done.code || 'STS-PKI-0312');
-        }
       } catch (e) {
         log.error(errorCodes.tag(errorCodes.codeOf(e) || 'STS-PKI-0312') +
                   'key renewal: the "' + (realmId || 'default') + '" ' +
@@ -570,14 +564,12 @@ class KeyRenewal {
       return { summary: 'not rotated: this node no longer owns the run',
                rotated: [] };
     }
-    const overlapMs = this.encryptionOverlapMs();
-    // ONE UNIT (#1590 P7): the kinds rotate together or not at all.
-    const done = await writeScope.item('the request-decryption key ' +
-                                       'rotation', function (): Json {
-      return keys().rotateEncryptionKeys(realmId, kinds, overlapMs,
-        'a scheduled rotation of the request-decryption keys (' +
-        kinds.join(', ') + ')');
-    });
+    // NOT AN ITEM (#1590 P7, the #2766 review): the kinds are replaced
+    // together by `keystore.replaceKeySet()`, which no unit can put back;
+    // #2781 stages the set and replaces it once.
+    const done = await keys().rotateEncryptionKeys(realmId, kinds,
+      this.encryptionOverlapMs(), 'a scheduled rotation of the ' +
+      'request-decryption keys (' + kinds.join(', ') + ')');
     if (!done || !done.ok) {
       const why = String((done && done.why) || 'refused');
       log.error(errorCodes.tag('STS-KEYS-0217') + 'key renewal: the "' +
