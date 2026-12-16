@@ -1637,12 +1637,18 @@ access token stayed active. With this, none of 40.
 
 * **`grant_merge.ts` is the grants' `mergeRow`**, also on arrival
   (`mergeOnApply`). An ended grant stays ended, a revocation over any other
-  end; of two live copies the one changed more often (`rev`) is kept, and of
-  two changes at once the one holding the owner's decision. A poll changes
-  nothing but its continuation token, so it saves through `saveContinued()`,
-  which does not raise `rev`, and the token has a count of its own
+  end; of two live copies the one changed more often (`rev`) is kept. A
+  poll changes nothing but its continuation token, and a rotation under the
+  same key nothing but the tokens, so both save through `saveContinued()`,
+  which does not raise `rev`; the continuation token has a count of its own
   (`continuationSeq`). **A new save of a grant is `saveGrant()`** unless it
   changed nothing else.
+* **The owner's decision has a count too** (`decisionSeq`), and what was
+  decided goes with it. The answer is given once, so a decision lost to any
+  number of changes at another node would leave the grant waiting until it
+  expired. **A decision is set or cleared by `GnapStore.decide()` and nowhere
+  else**; a client's modification clears it, which counts, so a later one
+  does ask again.
 * **A handler holds the grant across awaits.** `saveGrant()` merges what it is
   given with what the store holds, so an older object cannot reopen it, and
   `endedMeanwhile()` is asked after each await that matters: past the
@@ -1653,9 +1659,13 @@ access token stayed active. With this, none of 40.
   every use asked of this service, since a token's grant is asked at each
   (`GnapRs.liveProblem()`), and it is not rotated. For a resource server that
   reads a JWT's status list by itself, `gnap.grant-expiry` revokes the live
-  tokens of every ended grant, within five minutes.
+  tokens of every ended grant: up to five minutes, and the minute such a list
+  may be cached by default.
 * **What the client sees.** The continuation that raced the revocation may be
   answered 200; its next is `invalid_continuation` (`STS-GNAP-0131`).
+
+* **It holds once every node runs it.** A node of an older build saves whole
+  grants as before.
 
 `tests/gnap_grant_ends.js`.
 

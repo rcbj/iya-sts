@@ -473,9 +473,25 @@ class GnapStore {
   }
 
   /**
-   * Saves a grant a continuation changed nothing about but its continuation
-   * token: a poll, or one refused. It gives way to any other change made at
-   * another node at the same time (`grant_merge.ts`).
+   * Sets, or clears, the resource owner's decision on a grant: the only way
+   * to. Counted, so that of two copies the one decided last is known
+   * (`grant_merge.ts`). The caller saves the grant.
+   *
+   * @param grant - the grant
+   * @param decision - the decision, or null for one still to be made
+   */
+  decide(grant: any, decision: any): void {
+    const { log } = this.deps;
+    log.debug("Entering GnapStore.decide().");
+    grant.decision = decision;
+    grant.decisionSeq = (Number(grant.decisionSeq) || 0) + 1;
+    log.debug("Leaving GnapStore.decide().");
+  }
+
+  /**
+   * Saves a grant a request changed nothing about but its continuation token
+   * (a poll, or one refused) or its tokens (a rotation). It gives way to any
+   * other change made at another node at the same time (`grant_merge.ts`).
    *
    * @param grant - the grant
    * @param note - the transition to record
@@ -494,7 +510,14 @@ class GnapStore {
     }
     const held = grants.get(grant.id);
     if (held && held !== grant) {
-      Object.assign(grant, GrantMerge.merge(grant, held));
+      const merged = GrantMerge.merge(grant, held);
+      // What only the copy that gave way had goes with it.
+      Object.keys(grant).forEach(function (name) {
+        if (!(name in merged)) {
+          delete grant[name];
+        }
+      });
+      Object.assign(grant, merged);
     }
     if (GrantMerge.ended(grant)) {
       grant.state = STATE.FINALIZED;
@@ -1731,6 +1754,7 @@ export = {
   getGrant: slot.forward('getGrant'),
   saveGrant: slot.forward('saveGrant'),
   saveContinued: slot.forward('saveContinued'),
+  decide: slot.forward('decide'),
   endedSince: slot.forward('endedSince'),
   listGrants: slot.forward('listGrants'),
   grantsApprovedTo: slot.forward('grantsApprovedTo'),

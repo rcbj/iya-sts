@@ -80,11 +80,15 @@ function sectionA(t) {
       const ab = merge(a, b);
       const kept = copies[Math.min(i, j)];
       const latest = Math.max(i, j);
+      const other = copies[latest];
+      // A decision one of two live copies lacks is kept, with its state.
+      const by = !kept.finalization && !kept.decision && other.decision
+        ? other : kept;
       if (!same(ab, merge(b, a)) || !same(ab, merge(ab, a)) ||
-          !same(ab, merge(b, ab)) || ab.state !== kept.state ||
+          !same(ab, merge(b, ab)) || ab.state !== by.state ||
           JSON.stringify(ab.finalization) !==
             JSON.stringify(kept.finalization) ||
-          JSON.stringify(ab.decision) !== JSON.stringify(kept.decision) ||
+          JSON.stringify(ab.decision) !== JSON.stringify(by.decision) ||
           ab.continuationHash !== (kept.finalization ? null
                                                      : 'h' + latest) ||
           [i, j].some(function (n) {
@@ -178,6 +182,7 @@ async function body(t, dir) {
     config.setOverride(pair[0], pair[1]);
   });
   const store = require('../gnap/gnap_store');
+  const merge = require('../gnap/grant_merge').merge;
   const rs = require('../gnap/gnap_rs');
   const box = { minting: null };
   const engine = engineOver(box);
@@ -294,6 +299,52 @@ async function body(t, dir) {
   t.equal(JSON.stringify(stored(three.id).decision),
           '{"approved":false,"error":"user_denied"}',
           'D. an owner\'s decision at node A is not undone by a poll here');
+
+  const answered = make('pending');
+  await minted.flush();
+  atA(answered.id, { rev: answered.rev + 1, decisionSeq: 1,
+                     decision: { approved: false, error: 'user_denied' },
+                     approval: 'theirs' });
+  store.saveGrant(answered, 'one change here');
+  store.saveGrant(answered, 'and another');
+  await minted.flush();
+  const asked = make('pending', null);
+  store.decide(asked, { approved: true, tokens: [] });
+  store.saveGrant(asked, 'approved');
+  await minted.flush();
+  const earlier = structuredClone(asked);
+  store.decide(asked, null);
+  store.saveGrant(asked, 'the client asked for more');
+  const asksMore = merge(asked, earlier);
+  t.equal([stored(answered.id).decision.error, stored(answered.id).approval,
+           asksMore.decision].join(' '), 'user_denied theirs ',
+          'D. nor by any number of changes here, and a client\'s later ' +
+          'change still asks for a new one');
+  const losing = make('pending');
+  losing.approval = 'mine';
+  await minted.flush();
+  atA(losing.id, Object.assign(revokedAtA(), { approval: undefined }));
+  const behind = structuredClone(losing);
+  await arrives(losing.id);
+  store.saveGrant(behind, 'saved by a handler that read it before');
+  t.check(!('approval' in behind) &&
+          !('approval' in store.getGrant(losing.id)),
+          'D. what only the copy that gave way held is not saved with the ' +
+          'other');
+  const turned = make('approved');
+  const rev = turned.rev;
+  const old = store.putToken({ jti: store.handle(16), format: 'macaroon',
+    grantId: turned.id, instanceId: 'app', flags: ['bearer'], key: key,
+    access: [], iat: 1, exp: Math.floor(Date.now() / 1000) + 600,
+    revoked: false }, 'another-token');
+  const handle = store.issueManagement(old);
+  store.saveToken(old);
+  const turnedTo = await engine.manageToken(Object.assign({ token: handle },
+                                                          req),
+                                            old.manageHandle);
+  t.equal(said(turnedTo) + ' ' + (turned.rev - rev) + ' ' +
+          turned.tokens.length, 'ok 0 1', 'D. and a token rotated under its ' +
+          'own key is no change to the grant');
 
   // E.
   const live = make('pending', approval());
@@ -438,7 +489,7 @@ function run(t) {
   if (result.threw) {
     t.bad('the child threw', result.threw);
   }
-  t.check(result.seen.length === 13, 'every assertion of the child ran',
+  t.check(result.seen.length === 16, 'every assertion of the child ran',
           String(result.seen.length));
   log.debug("Leaving run().");
 }

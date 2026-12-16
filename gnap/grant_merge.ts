@@ -18,9 +18,13 @@
 //   * AN ENDED GRANT STAYS ENDED, whatever the other copy says. Of two ends,
 //     a revocation stands over any other reason, and then the earlier one.
 //   * Of two live copies the one changed more often is kept (`rev`, raised by
-//     every save but a plain continuation's); between two changes made at
-//     once, the one holding the resource owner's decision, a refusal before
-//     an approval: the person has been told it was taken.
+//     every save but a plain continuation's or a rotation's).
+//   * THE RESOURCE OWNER'S DECISION, and what was decided on, come from the
+//     copy decided last (`decisionSeq`, raised where a decision is made and
+//     where the client's own change asks for a new one), however often the
+//     other was changed: the person has been told it was taken, and cannot
+//     answer twice. A decision and such a change made at once: the decision
+//     stands, for what it was given for, and the client asks again.
 //   * The continuation token is kept apart from that, by its own count
 //     (`continuationSeq`): a poll replaces it and changes nothing else.
 //   * The tokens issued are those of both copies, so that ending the grant
@@ -35,6 +39,11 @@ import GnapProperties = require('./properties');
 type Json = any;
 
 const FINALIZED = 'finalized';
+
+// What a decision settles, and what it was made on.
+const DECIDED = ['decision', 'decisionSeq', 'state', 'request', 'approval',
+                 'ro', 'subjectAuthorizedBy', 'interaction', 'ownerApproval',
+                 'lastDenial', 'expiresAt'];
 
 /**
  * The merge of two copies of a GNAP grant.
@@ -53,6 +62,12 @@ class GrantMerge {
     return !!grant && (grant.state === FINALIZED || !!grant.finalization);
   }
 
+  // A refusal before an approval before none.
+  // Hot path, with order(): no Entering/Leaving pair.
+  private static decided(grant: Json): number {
+    return !grant.decision ? 2 : (grant.decision.approved ? 1 : 0);
+  }
+
   // Below zero when `a` is the copy to keep.
   private static order(a: Json, b: Json): number {
     const { log } = helpers;
@@ -62,9 +77,6 @@ class GrantMerge {
       return !GrantMerge.ended(grant) ? [2, 0]
         : [how.reason === 'revoked' ? 0 : 1, Number(how.at) || 0];
     };
-    const decided = function (grant: Json): number {
-      return !grant.decision ? 2 : (grant.decision.approved ? 1 : 0);
-    };
     const one = ends(a);
     const two = ends(b);
     const x = JSON.stringify(a);
@@ -72,7 +84,7 @@ class GrantMerge {
     log.debug("Leaving GrantMerge.order().");
     return one[0] - two[0] || one[1] - two[1] ||
       (Number(b.rev) || 0) - (Number(a.rev) || 0) ||
-      decided(a) - decided(b) ||
+      GrantMerge.decided(a) - GrantMerge.decided(b) ||
       (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0) ||
       (x < y ? -1 : x > y ? 1 : 0);
   }
@@ -110,6 +122,18 @@ class GrantMerge {
         (Number(kept.continuationSeq) || 0)) {
       merged.continuationHash = other.continuationHash;
       merged.continueNotBefore = other.continueNotBefore;
+    }
+    const later = (Number(other.decisionSeq) || 0) -
+      (Number(kept.decisionSeq) || 0) ||
+      GrantMerge.decided(kept) - GrantMerge.decided(other);
+    if (later > 0 && !GrantMerge.ended(merged)) {
+      DECIDED.forEach(function (name) {
+        if (name in other) {
+          merged[name] = other[name];
+        } else {
+          delete merged[name];
+        }
+      });
     }
     if (GrantMerge.ended(merged)) {
       merged.state = FINALIZED;

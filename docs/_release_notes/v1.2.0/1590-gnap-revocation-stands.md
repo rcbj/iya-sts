@@ -13,5 +13,8 @@ node, the same could happen while an access token was being issued.
 An ended grant now stays ended on every node. A continuation in progress as
 the grant is revoked may still be answered, and the client's next request is
 refused as `invalid_continuation`. A token issued in that moment is refused by
-introspection at once, and is marked revoked in the token status list within
-five minutes.
+introspection at once. A resource server that reads the token status list
+itself sees it revoked within about six minutes: five for the list to be
+changed, and the minute it may be cached by default.
+
+This holds once every node of the cluster runs this release.

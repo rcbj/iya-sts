@@ -2528,8 +2528,8 @@ class GnapGrants {
       grant.approval = 'skipped';
       // A client acting as itself is nobody's delegate and is told nothing
       // about anybody: no subject without a person.
-      grant.decision = { approved: true, tokens: asked.tokens,
-                         subject: forPerson && !!asked.subject };
+      store.decide(grant, { approved: true, tokens: asked.tokens,
+                            subject: forPerson && !!asked.subject });
       // SUBJECT INFORMATION WITHOUT AN INTERACTION IS A DELEGATION (#432
       // phase 7). The only way here with subject information asked for is a
       // trusted client presenting a VERIFIED assertion about a person — an
@@ -2888,8 +2888,8 @@ class GnapGrants {
     grant.actorChain = chain.act;
     grant.approval = 'derived';
     grant.narrowed = derivedJudged.narrowed;
-    grant.decision = { approved: true, tokens: derivedJudged.tokens,
-                       subject: false };
+    store.decide(grant, { approved: true, tokens: derivedJudged.tokens,
+                          subject: false });
     const before = (grant.tokens || []).length;
     const body = await this.release(req, grant);
     delegation.record(actQuestion, decided.decided, 'issued',
@@ -2965,10 +2965,10 @@ class GnapGrants {
       // the page never asks a different person — `forwardToOwner()` puts
       // the grant on the named owner's portal first — and where it is off
       // the answer is this one.
-      grant.decision = { approved: false, error: 'unknown_user' };
+      store.decide(grant, { approved: false, error: 'unknown_user' });
     } else if (selection.approve) {
-      grant.decision = { approved: true, tokens: selection.tokens,
-                         subject: !!selection.subject };
+      store.decide(grant, { approved: true, tokens: selection.tokens,
+                            subject: !!selection.subject });
       // How (#432 phase 3): a decision the approval page drew, or one a
       // remembered approval made without drawing it (`gnap_interact.ts`).
       grant.approval = selection.remembered ? 'remembered' : 'interaction';
@@ -2988,7 +2988,7 @@ class GnapGrants {
       }
       signals.noteApprover(grant.client.identifier, username);
     } else {
-      grant.decision = { approved: false, error: 'user_denied' };
+      store.decide(grant, { approved: false, error: 'user_denied' });
       grant.ro = this.resourceOwnerOf(username, session);
     }
     monitor.record(grant.client.identifier,
@@ -3103,9 +3103,9 @@ class GnapGrants {
     if (!queued.ok) {
       // Recorded as the decision, so the client hears it at its next
       // continuation, and the finish method is still enacted.
-      grant.decision = { approved: false, error: queued.gnapError,
-                         code: this.deps.errorCodes.codeOf(queued) || '',
-                         why: queued.why };
+      store.decide(grant, { approved: false, error: queued.gnapError,
+                            code: this.deps.errorCodes.codeOf(queued) || '',
+                            why: queued.why });
     }
     audit.audit({ action: 'gnap.grant.forward', category: 'protocol',
                   protocol: PROTOCOL, channel: 'http',
@@ -3148,17 +3148,17 @@ class GnapGrants {
     const recorded = code || 'STS-GNAP-0899';
     const interactAcr = recorded === 'STS-GNAP-0905';
     grant.interaction.decided = true;
-    grant.decision = { approved: false, error: 'request_denied',
-                       code: recorded,
-                       why: interactAcr
-                         ? 'interact.acr asked for ' +
-                           (missing || []).join(' ') +
-                           ', which the resource owner\'s one sign-in ' +
-                           'did not meet.'
-                         : 'the approval needed authentication level ' +
-                           (missing || []).join(' ') + ', which the ' +
-                           'resource owner\'s sign-in did not meet (RFC ' +
-                           '9470).' };
+    store.decide(grant, { approved: false, error: 'request_denied',
+                          code: recorded,
+                          why: interactAcr
+                            ? 'interact.acr asked for ' +
+                              (missing || []).join(' ') +
+                              ', which the resource owner\'s one sign-in ' +
+                              'did not meet.'
+                            : 'the approval needed authentication level ' +
+                              (missing || []).join(' ') + ', which the ' +
+                              'resource owner\'s sign-in did not meet (RFC ' +
+                              '9470).' });
     const username = subject.normaliseName(session.user.username);
     grant.ro = this.resourceOwnerOf(username, session);
     monitor.record(grant.client.identifier, 'grant.denied',
@@ -3198,13 +3198,13 @@ class GnapGrants {
     grant.subjectAuthorizedBy = null;
     grant.ro = this.resourceOwnerOf(username, session);
     if (selection.approve) {
-      grant.decision = { approved: true, tokens: selection.tokens,
-                         subject: !!selection.subject };
+      store.decide(grant, { approved: true, tokens: selection.tokens,
+                            subject: !!selection.subject });
       grant.approval = 'owner';
       grant.subjectAuthorizedBy = selection.subject ? 'interaction' : null;
       signals.noteApprover(grant.client.identifier, username);
     } else {
-      grant.decision = { approved: false, error: 'user_denied' };
+      store.decide(grant, { approved: false, error: 'user_denied' });
     }
     // The wait was stretched for the owner; the client may now collect.
     grant.continueNotBefore = 0;
@@ -3664,7 +3664,7 @@ class GnapGrants {
       // Remembered so that a grant left to run out after a no is finalized
       // as `rejected` rather than `expired` (expiryReason()).
       grant.lastDenial = code;
-      grant.decision = null;
+      store.decide(grant, null);
       grant.interaction = null;
       const keepGoing = { continue: this.continueMember(req, grant) };
       store.saveGrant(grant, 'told the client: ' + code);
@@ -3752,8 +3752,8 @@ class GnapGrants {
           config.value('gnap.durableTokens') !== true) {
         this.revokeTokens(grant, 'grant modified');
       }
-      grant.decision = { approved: true, tokens: grant.request.tokens,
-                         subject: false };
+      store.decide(grant, { approved: true, tokens: grant.request.tokens,
+                            subject: false });
       const body = await this.release(req, grant);
       if (body.refused) {
         log.debug("Leaving GnapGrants.modifyGrant(). Ended meanwhile.");
@@ -3788,7 +3788,7 @@ class GnapGrants {
       log.debug("Leaving GnapGrants.modifyGrant(). Ended meanwhile.");
       return overSince;
     }
-    grant.decision = null;
+    store.decide(grant, null);
     grant.request.interact = asked.interact;
     const started = this.startInteraction(req, grant, app, asked.interact);
     if (!started.ok) {
@@ -4236,8 +4236,13 @@ class GnapGrants {
           newDescriptor.proof.method === 'mtls'
           ? this.deps.mtls.presentedKeyThumbprint(req) : '';
       }
-      store.saveGrant(grant,
-                      newDescriptor ? 'token key rotated' : 'token rotated');
+      // Only a new key changes the grant; the tokens of both copies are kept
+      // whatever happens (`grant_merge.ts`).
+      if (newDescriptor) {
+        store.saveGrant(grant, 'token key rotated');
+      } else {
+        store.saveContinued(grant, 'token rotated');
+      }
     }
     monitor.record(record.instanceId,
                    newDescriptor ? 'token.key_rotated' : 'token.rotated',
