@@ -571,7 +571,7 @@ async function nodeChild() {
     clusterStore: function () {
       return store;
     },
-    flush: function () {
+    flushWhenReleased: function () {
       const writing = pending;
       pending = [];
       return ask('write', [writing]).then(function () {
@@ -591,7 +591,8 @@ async function nodeChild() {
   // What cluster_claims.js reaches: the store, and the flush its
   // after-the-flush release waits for.
   persistence.clusterStore = fakePersistence.clusterStore;
-  persistence.flush = fakePersistence.flush;
+  persistence.flushWhenReleased =
+    fakePersistence.flushWhenReleased;
   persistence.syncNow = fakePersistence.syncNow;
   const DCC = require('../ldap/directory_create_claims').DirectoryCreateClaims;
   const claimer = new DCC(Object.assign(DCC.defaultDeps(), {
@@ -895,7 +896,9 @@ async function frontChild() {
   const DCC = require('../ldap/directory_create_claims').DirectoryCreateClaims;
   const fakePersistence = {
     clusterStore: function () { return {}; },
-    flush: function () { return Promise.resolve({ written: false }); },
+    flushWhenReleased: function () {
+      return Promise.resolve({ written: false });
+    },
     syncNow: function () { return Promise.resolve(); }
   };
   const front = new DCC(Object.assign(DCC.defaultDeps(), {
@@ -925,7 +928,7 @@ async function frontChild() {
     loadPersistence: function () {
       return {
         clusterStore: function () { return {}; },
-        flush: function () {
+        flushWhenReleased: function () {
           return Promise.resolve({ written: false,
                                    error: 'the flush failed on purpose' });
         },
@@ -999,7 +1002,9 @@ async function frontChild() {
     loadArbiter: function () { return gated; },
     loadPersistence: function () {
       return { clusterStore: function () { return {}; },
-               flush: function () { return Promise.resolve({}); },
+               flushWhenReleased: function () {
+                 return Promise.resolve({});
+               },
                syncNow: function () { return pulling; } };
     }
   }));
@@ -1076,7 +1081,7 @@ function workerMain() {
       return { claimMany: counting, claimOnce: counting,
                releaseClaims: counting, releaseClaim: counting };
     },
-    flush: function () {
+    flushWhenReleased: function () {
       const writing = pending;
       pending = [];
       return ask({ store: 'write', names: writing }).then(function () {

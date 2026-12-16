@@ -690,6 +690,8 @@ ldif or multi-cell service is unchanged.
   `tests/change_rows_per_add.js` counts the rows.
 * **The hooks** use `adopt()` (a row the store holds, not a write) in
   `applyEntry()` and `replaceRealm()`, `forget()` in `removeEntry()`;
+  `undo()` in `restoreLocal()`, which replaces a change waiting for the
+  flush where `adopt()` keeps it (#1590, `persistence/CLAUDE.md`);
   `realmEntries()` and `entryAt()` answer the RESIDENT half only, so the write
   shadow never holds a windowed key; `storedFromRow()` is the one construction
   of a stored entry from a row.

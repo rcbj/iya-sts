@@ -6425,7 +6425,10 @@ const directoryHooks = {
         const hadNames = previous ? usernameKeysOf(previous) : [];
         const replaced = !!previous;
         if (directoryWindow) {
-          directoryWindow.adopt(realmId, key, stored);
+          // `undo()`, not `adopt()`: the image is not what the store holds,
+          // and the operation's own value, still waiting for the flush, is
+          // what it replaces (#1590).
+          directoryWindow.undo(realmId, key, stored);
         } else {
           store.set(key, stored);
         }
@@ -6433,8 +6436,11 @@ const directoryHooks = {
         noteUsernameIndexPut(stored, hadNames, usernameWasCurrent);
         noteUuidIndexPut(stored, current.uuid && !replaced);
       } else {
-        const gone = directoryWindow
-          ? directoryWindow.forget(realmId, key) : store.delete(key);
+        // No image at all (`undefined`) is a windowed key nothing was held
+        // about: forgotten, and read again from the store.
+        const gone = !directoryWindow ? store.delete(key)
+          : json === undefined ? directoryWindow.forget(realmId, key)
+            : directoryWindow.undo(realmId, key, null);
         if (directoryWindow) {
           directoryWindow.dropCountsAbove(realmId, key);
         }
