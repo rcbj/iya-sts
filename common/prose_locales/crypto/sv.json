@@ -1968,8 +1968,8 @@
     "text": "JWKS-publicering"
   },
   "crypto.pq.signatures.jwks.how": {
-    "en": "a60ef868860c20ce",
-    "text": "Varje postkvant- och sammansatt nyckel publiceras som en `AKP`-JWK (RFC 9964) med ett eget `kid`, så att en klient kan verifiera det den erbjuds. De skapas vid FÖRSTA ANVÄNDNINGEN, vilket gör den första JWKS-hämtningen i en ny sfär långsam, och `keys.postQuantumSigning` av drar tillbaka dem."
+    "en": "b3e8815c6674125d",
+    "text": "Varje postkvant- och sammansatt nyckel publiceras som en `AKP`-JWK (RFC 9964) med ett eget `kid`, så att en klient kan verifiera det den erbjuds. De skapas vid FÖRSTA ANVÄNDNINGEN, vilket gör den första JWKS-hämtningen i en ny sfär långsam. `keys.postQuantumSigning` av drar tillbaka alla, och en lista i `keys.signingAlgorithms` drar tillbaka dem den utelämnar."
   },
   "crypto.pq.signatures.accessTokens.surface": {
     "en": "627636b4e140b9ec",
@@ -2000,16 +2000,16 @@
     "text": "Andra JWS som sfären signerar — Shared Signals-SET, OpenID Federation-entitetsutsagor, WS-Trust-JWT, OpenID4VP-begäransobjekt, signerade metadata"
   },
   "crypto.pq.signatures.otherJws.how": {
-    "en": "0c2d82376df4a9af",
-    "text": "Var och en väljs med en egen inställning, bland de algoritmer den inställningen erbjuder. Ett val som signaturpolicyn avvisar signerar med sfärens standardvärde i stället."
+    "en": "de225ff3b6b3af17",
+    "text": "Var och en väljs med en egen inställning, bland de algoritmer den inställningen erbjuder. Ett val som signaturpolicyn avvisar signerar med sfärens standardvärde i stället, utom för ett OpenID4VP-begäransobjekt: `oid4vc.walletCompatibility` och policyn avvisar dess algoritm, och inget signeras i dess ställe."
   },
   "crypto.pq.signatures.xml.surface": {
     "en": "2182463ca8fbb63e",
     "text": "XML-signaturer — {{surface}}"
   },
   "crypto.pq.signatures.xml.how": {
-    "en": "177aa064fc7b6993",
-    "text": "Väljs per yta: `<surface>.signatureAlgorithm`, eller `saml.signatureAlgorithm` där den är tom. ML-DSA och SLH-DSA signerar bara under `keys.signerModel` = hybrid-groups, med dess certifierade XML-nyckel och xmldsig-more-draftens identifierare; en sammansatt bara där `<surface>.xmlComposites` listar den, under tjänstens provisoriska identifierare. Utan nyckeln signerar sfären rsa-sha256 och säger det en gång."
+    "en": "7057e66ab9bd38f3",
+    "text": "Väljs per yta: `<surface>.signatureAlgorithm`, eller `saml.signatureAlgorithm` där den är tom. ML-DSA och SLH-DSA signerar bara under `keys.signerModel` = hybrid-groups, med dess certifierade XML-nyckel och xmldsig-more-draftens identifierare; en sammansatt bara där `<surface>.xmlComposites` listar den, under tjänstens provisoriska identifierare. Utan nyckeln signerar sfären rsa-sha256 och säger det en gång. Det ytan accepterar kräver ingen egen nyckel: `saml.acceptedSignatureAlgorithms` avgör det."
   },
   "crypto.pq.signatures.x509.surface": {
     "en": "66e8644632cd0872",
@@ -2024,8 +2024,8 @@
     "text": "SPIFFE-SVID:er"
   },
   "crypto.pq.signatures.spiffe.how": {
-    "en": "fe57bd5e85a016bc",
-    "text": "Väljs med `spiffe.x509KeyType` och `spiffe.jwtKeyType`, bland SPIFFE-utfärdarens egna nyckeltyper, vad sfärens certifikatutfärdare än använder."
+    "en": "f89cb952290f4138",
+    "text": "Ett X509-SVID signeras av sfärens SPIFFE Issuing CA, med nyckeln den byggdes med och, i en hybrid hierarki, även med dess alternativa nyckel. `spiffe.x509KeyType` väljer SVID:ets egen nyckel, och utfärdarens bara i en sfär utan certifikathierarki. Ett JWT-SVID signeras med JWT-utfärdarens nyckel, som `spiffe.jwtKeyType` väljer när den skapas."
   },
   "crypto.pq.signatures.credentials.surface": {
     "en": "3937c4de31bf3372",
@@ -2058,6 +2058,10 @@
   "crypto.pq.signatures.webauthn.how": {
     "en": "eded1542d2f0b913",
     "text": "AUTENTISERAREN signerar, och tar den första algoritmen i `webauthn.algorithms` som den stöder — så en lista med ML-DSA först skapar en ML-DSA-autentiseringsuppgift varhelst autentiseraren kan. De sammansatta har provisoriska COSE-identifierare och begärs bara där en administratör kryssar i dem."
+  },
+  "crypto.pq.xmlUncertified": {
+    "en": "269400bafdc72c92",
+    "text": "Ytan är inställd på att signera med {{wanted}}, och sfären har ingen certifierad nyckel för det, så den signerar med {{signed}} tills den har det. Certifikatet begärs när ytan signerar, inte när sidan läses. `<surface>.signatureAlgorithm` väljer, eller `saml.signatureAlgorithm` där den är tom; en sammansatt algoritm måste också finnas i `<surface>.xmlComposites`."
   },
   "crypto.pq.symmetric.what": {
     "en": "657d0ce4c2df4646",

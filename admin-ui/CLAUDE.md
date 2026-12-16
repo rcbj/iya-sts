@@ -1933,6 +1933,20 @@ composite count is a template parameter. `tests/pq_signature_surfaces.js`
 fails when a row's state disagrees with the policy, in a realm with the
 defaults and in one that turns post-quantum signing off.
 
+**A ROW ASKS WHAT ITS SIGNER ASKS, AND ASKING CHANGES NOTHING (#2767).** The
+first version wrote second copies of the signers' rules, and they disagreed
+outside the defaults: a refused OpenID4VP or mdoc choice was in force, an HTTP
+message signature was narrowed by a JOSE list that does not apply to it, an
+XML algorithm with no certified key was in force, and SPIFFE showed the SVID's
+own key rather than its issuer's. So the JWKS row runs the two filters the
+route runs (over stand-ins, since the real keys are made on first use); XML is
+`helpers.xmlSignatureChoice({ read: true })`, the signer's own decision with
+no key made, no certificate asked for and nothing logged; SPIFFE is
+`pki.describeIssuer(realm, 'spiffe')`, both its keys; a federation statement
+is the CURRENT Entity Key's algorithm. What is only accepted is never
+`inForce`. **The credentials row does not read `keys.signingAlgorithms`,
+because the credential signer does not**: if that changes, the row must.
+
 ### FOUR SMALLER DECISIONS
 
 * **IT PUBLISHES NO PRIVATE KEY AND NO SECRET.** Key types, key identifiers,

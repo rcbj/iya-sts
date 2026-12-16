@@ -30,6 +30,16 @@
 //      classical WebAuthn list is classical; an XML surface signs ML-DSA
 //      only under the hybrid-groups model.
 //   E. Key establishment's TLS row names the groups `tls.groups` holds.
+//   F. A row says what its SIGNER would do, in the states the defaults do
+//      not show (#2767): a `keys.signingAlgorithms` list narrows the JWKS; an
+//      OpenID4VP request object refused is not in force, and neither is an
+//      mdoc the COSE list refuses; an HTTP message signature and a
+//      credential follow their own setting, which no JOSE list narrows; an
+//      XML surface whose key is not certified reports what signs instead
+//      and asks for no certificate; a federation statement is the current
+//      key's; an SVID is the SPIFFE Issuing CA's, with its alternative key;
+//      and an XML surface's accepted algorithms are available, never in
+//      force.
 //
 // Settings are CLEARED rather than written back, this suite's rule.
 // ===========================================================================
@@ -40,6 +50,8 @@ const config = require('../common/config');
 const stsCrypto = require('../common/crypto');
 const oauth2 = require('../oauth-oidc/oauth2');
 const dpop = require('../oauth-oidc/dpop');
+const helpers = require('../common/helpers');
+const pki = require('../common/pki');
 const webauthnPolicy = require('../authn/webauthn_policy');
 const cryptoMetadata = require('../admin-ui/crypto_metadata');
 
@@ -120,7 +132,9 @@ function rowsByKey() {
 }
 
 /**
- * Sets a setting for the length of `fn`, then clears it.
+ * Sets a setting for the length of `fn`, then clears it. They are set in the
+ * order given, because a write rule judges a choice against the lists as they
+ * stand; a refused write throws, or the case would assert the default.
  *
  * @param settings - key → value
  * @param fn - what to run meanwhile
@@ -128,10 +142,13 @@ function rowsByKey() {
  */
 function withSettings(settings, fn) {
   log.debug("Entering withSettings().");
-  Object.keys(settings).forEach(function (key) {
-    config.setOverride(key, settings[key]);
-  });
   try {
+    Object.keys(settings).forEach(function (key) {
+      const set = config.setOverride(key, settings[key]);
+      if (set && set.ok === false) {
+        throw new Error(key + ' was refused: ' + (set.errors || []).join(' '));
+      }
+    });
     const out = fn();
     log.debug("Leaving withSettings().");
     return out;
@@ -169,6 +186,231 @@ function stateProblem(row, pq) {
     : row.surface + ' says ' + row.state + ', its lists make it ' + expected;
 }
 
+/**
+ * The rows of a report built over stand-ins for some of its modules.
+ *
+ * @param over - the dependencies to replace
+ * @returns key → row
+ */
+function rowsOver(over) {
+  log.debug("Entering rowsOver().");
+  const Report = cryptoMetadata.CryptoMetadata;
+  const out = {};
+  new Report(Object.assign({}, Report.defaultDeps(), over))
+    .signatureSurfaces().forEach(function (row) {
+      out[row.key === 'xml' ? row.surface : row.key] = row;
+    });
+  log.debug("Leaving rowsOver().");
+  return out;
+}
+
+/**
+ * Runs `fn` with the certificate authority answering `held` for every
+ * published certificate, counting the XML certificates asked for.
+ *
+ * @param held - the certificate, or null for none
+ * @param fn - what to run meanwhile
+ * @returns `{ out, asked }`
+ */
+function withXmlCertificate(held, fn) {
+  log.debug("Entering withXmlCertificate().");
+  const published = pki.publishedCertificateFor;
+  const certify = pki.certifyXmlComposite;
+  let asked = 0;
+  pki.publishedCertificateFor = function () {
+    log.debug("Entering publishedCertificateFor().");
+    log.debug("Leaving publishedCertificateFor().");
+    return held;
+  };
+  pki.certifyXmlComposite = function () {
+    log.debug("Entering certifyXmlComposite().");
+    asked++;
+    log.debug("Leaving certifyXmlComposite().");
+    return Promise.resolve({ ok: false, errors: ['not in this test'] });
+  };
+  try {
+    const out = fn();
+    log.debug("Leaving withXmlCertificate().");
+    return { out: out, asked: asked };
+  } finally {
+    pki.publishedCertificateFor = published;
+    pki.certifyXmlComposite = certify;
+  }
+}
+
+/**
+ * F. What each signer would do, in the states the defaults do not show.
+ *
+ * @param t - the test
+ */
+function signersAnswer(t) {
+  log.debug("Entering signersAnswer().");
+  const policy = stsCrypto.signaturePolicy;
+  const row = function (key, settings) {
+    log.debug("Entering row(). " + key);
+    log.debug("Leaving row().");
+    return withSettings(settings, function () {
+      return rowsByKey()[key];
+    });
+  };
+  const is = function (what, one, state, inForce) {
+    log.debug("Entering is().");
+    t.check(!!one && one.state === state &&
+            one.inForce.join() === inForce.join(), what, JSON.stringify(one));
+    log.debug("Leaving is().");
+  };
+
+  // The JWKS.
+  is('F. JWKS: a keys.signingAlgorithms list withdraws every post-quantum ' +
+     'key it leaves out', row('jwks', { 'keys.signingAlgorithms': 'RS256' }),
+     'classical', []);
+  is('F. JWKS: and publishes the one it lists',
+     row('jwks', { 'keys.signingAlgorithms': 'RS256,ML-DSA-65' }),
+     'in-force', ['ML-DSA-65']);
+
+  // OpenID4VP request objects.
+  const vp = { 'oid4vp.requestObjectSigningAlgorithm': 'ML-DSA-87',
+               'oid4vp.x509SigningAlgorithm': 'ML-DSA-44' };
+  const signed = row('otherJws', vp);
+  t.check(signed.inForce.indexOf('ML-DSA-87') >= 0 &&
+          signed.inForce.indexOf('ML-DSA-44') >= 0,
+          'F. an OpenID4VP request object\'s ML-DSA choice is in force',
+          JSON.stringify(signed));
+  [{ 'oid4vc.walletCompatibility': true },
+   { 'keys.signingAlgorithms': 'RS256' },
+   { 'keys.postQuantumSigning': false }].forEach(function (refusing) {
+    const refused = row('otherJws', Object.assign({}, vp, refusing));
+    t.check(refused.state !== 'in-force' &&
+            !refused.inForce.some(function (alg) {
+              return /^ML-DSA/.test(alg);
+            }), 'F. and not while ' + Object.keys(refusing)[0] + ' refuses it',
+            JSON.stringify(refused));
+  });
+
+  // HTTP message signatures.
+  const http = 'oauth2.httpSignatureResponseAlg';
+  is('F. HTTP signatures: keys.pqcOnly does not replace the ES256 a ' +
+     'response is signed with', row('httpSignatures', { 'keys.pqcOnly': true }),
+     'available', ['ES256']);
+  is('F. HTTP signatures: no JOSE list replaces an ML-DSA one',
+     row('httpSignatures', { [http]: 'ML-DSA-65',
+                             'keys.signingAlgorithms': 'RS256' }),
+     'in-force', ['ML-DSA-65']);
+  is('F. HTTP signatures: post-quantum signing off leaves the response ' +
+     'unsigned', row('httpSignatures', { [http]: 'ML-DSA-65',
+                                         'keys.postQuantumSigning': false }),
+     'classical', []);
+
+  // Credentials and mdocs.
+  is('F. credentials: the signer does not ask keys.signingAlgorithms, so ' +
+     'ML-DSA still signs',
+     row('credentials', { 'oid4vci.credentialSigningAlgorithm': 'ML-DSA-65',
+                          'keys.signingAlgorithms': 'RS256' }),
+     'in-force', ['ML-DSA-65']);
+  const mdoc = 'oid4vci.mdocSigningAlgorithm';
+  const composite = 'ML-DSA-65-ES384';
+  is('F. mdoc: a composite the setting chose is in force with an empty ' +
+     'cose.algorithms', row('mdoc', { [mdoc]: composite }), 'in-force',
+     [composite]);
+  const refusedMdoc = row('mdoc', { [mdoc]: 'ML-DSA-65',
+                                    'cose.algorithms': 'ES256' });
+  is('F. mdoc: one cose.algorithms refuses is not', refusedMdoc, 'classical',
+     []);
+  t.check(row('mdoc', {}).postQuantum.indexOf(composite) >= 0,
+          'F. mdoc: the composites the setting may choose are available');
+
+  // XML, before and after the key is certified.
+  const label = 'XML signatures — SAML 2.0';
+  const xml = { 'saml2.xmlComposites': composite,
+                'saml2.signatureAlgorithm': composite.toLowerCase() };
+  const before = withXmlCertificate(null, function () {
+    return row(label, xml);
+  });
+  t.check(before.out.state === 'available' &&
+          before.out.inForce.join() === 'rsa-sha256' &&
+          before.out.how.indexOf(composite.toLowerCase()) >= 0 &&
+          before.out.how.indexOf('{{') < 0 && before.asked === 0,
+          'F. XML: an uncertified composite is not in force, the row says ' +
+          'what signs meanwhile, and reading it asks for no certificate',
+          JSON.stringify(before));
+  const after = withXmlCertificate({ certificatePem: 'AAAA', chainPem: [] },
+                                   function () {
+                                     return row(label, xml);
+                                   });
+  t.check(after.out.state === 'in-force' &&
+          after.out.inForce.join() === composite.toLowerCase() &&
+          after.out.postQuantum.filter(function (name) {
+            return name.toLowerCase() === composite.toLowerCase();
+          }).length === 1,
+          'F. XML: certified, it is in force, and listed once',
+          JSON.stringify(after));
+  const plain = row(label, {});
+  const unlisted = row(label, { 'saml2.signatureAlgorithm':
+                                  composite.toLowerCase() });
+  t.check(unlisted.how === plain.how && before.out.how !== plain.how &&
+          unlisted.inForce.join() === 'rsa-sha256',
+          'F. XML: a composite the surface does not list is refused, not ' +
+          'waited for', JSON.stringify(unlisted));
+
+  // XML, what is accepted.
+  const accepted = policy.describe().surfaces.xml.rows.filter(function (one) {
+    return one.pqc === 'pq' && one.accepts;
+  }).map(function (one) {
+    return String(one.spelling).split('#')[1];
+  });
+  t.check(accepted.length > 0 && plain.state === 'available' &&
+          plain.postQuantum.join() === accepted.join() &&
+          plain.inForce.join() === 'rsa-sha256',
+          'F. XML: the post-quantum methods a surface accepts are available, ' +
+          'and none is in force', JSON.stringify(plain));
+  is('F. XML: and an accept list without them is classical',
+     row(label, { 'saml.acceptedSignatureAlgorithms': 'RS256' }),
+     'classical', ['rsa-sha256']);
+
+  // OpenID Federation and SPIFFE, over stand-ins: a current key, and a
+  // hybrid, a post-quantum and no hierarchy.
+  const statement = rowsOver({ loadFederationKeys: function () {
+    log.debug("Entering loadFederationKeys().");
+    log.debug("Leaving loadFederationKeys().");
+    return { view: function () {
+      log.debug("Entering view().");
+      log.debug("Leaving view().");
+      return [{ state: 'next', alg: 'ES512' },
+              { state: 'current', alg: 'ML-DSA-65' }];
+    } };
+  } }).otherJws;
+  t.check(statement.state === 'in-force' &&
+          statement.inForce.indexOf('ML-DSA-65') >= 0 &&
+          statement.inForce.indexOf('ES512') < 0,
+          'F. a federation statement is signed with the CURRENT key, ' +
+          'whatever oidfed.signingAlg says of the next',
+          JSON.stringify(statement));
+  const svid = function (issuer) {
+    log.debug("Entering svid().");
+    log.debug("Leaving svid().");
+    return rowsOver({ pki: Object.assign({}, pki, {
+      describeIssuer: function () {
+        log.debug("Entering describeIssuer().");
+        log.debug("Leaving describeIssuer().");
+        return issuer;
+      } }) }).spiffe;
+  };
+  const hybrid = svid({ keyAlg: 'ec-p256', altKeyAlg: 'ml-dsa-87' });
+  t.check(hybrid.state === 'in-force' &&
+          hybrid.inForce.slice(0, 2).join() === 'ec-p256,ml-dsa-87',
+          'F. SPIFFE: a hybrid Issuing CA signs an SVID with both keys',
+          JSON.stringify(hybrid));
+  const classical = svid({ keyAlg: 'ec-p384', altKeyAlg: null });
+  t.check(classical.state === 'available' &&
+          classical.inForce[0] === 'ec-p384' &&
+          classical.postQuantum.every(function (id) {
+            return !pki.listenerUnreadableKeyAlg(id);
+          }), 'F. SPIFFE: a classical one leaves what a hierarchy can be ' +
+              'built with available, and no composite',
+          JSON.stringify(classical));
+  log.debug("Leaving signersAnswer().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   const pq = pqNames();
@@ -199,9 +441,9 @@ async function run(t) {
           'B. UserInfo: the same, within its own list');
   t.equal(JSON.stringify(by.jwks.postQuantum),
           JSON.stringify(stsCrypto.postQuantumSigningOn()
-            ? stsCrypto.PQ_JOSE_ALGS : []),
-          'B. JWKS: a key for every post-quantum JOSE algorithm while ' +
-          'post-quantum signing is on');
+            ? stsCrypto.PQ_JOSE_ALGS.filter(helpers.signingAlgListed) : []),
+          'B. JWKS: a key for every post-quantum JOSE algorithm the realm ' +
+          'lists, while post-quantum signing is on');
   const tokenAlgs = [oauth2.accessTokenAlg(), oauth2.refreshTokenAlg()]
     .filter(function (one, i, all) {
       return all.indexOf(one) === i;
@@ -269,18 +511,24 @@ async function run(t) {
                                     function () {
                                       return rowsByKey()[xmlLabel];
                                     });
-  const groups = withSettings({ 'saml2.signatureAlgorithm': 'ml-dsa-65',
-                                'keys.signerModel': 'hybrid-groups' },
-                              function () {
-                                return rowsByKey()[xmlLabel];
-                              });
+  // Under the groups model, with no certified XML group key here: what signs
+  // is still rsa-sha256, and the row says what it waits for (#2767).
+  const groups = withXmlCertificate(null, function () {
+    return withSettings({ 'saml2.signatureAlgorithm': 'ml-dsa-65',
+                          'keys.signerModel': 'hybrid-groups' },
+                        function () {
+                          return rowsByKey()[xmlLabel];
+                        });
+  }).out;
   t.check(!!perAlgorithm && !!groups &&
           perAlgorithm.inForce.join() === 'rsa-sha256' &&
           perAlgorithm.state !== 'in-force' &&
-          groups.inForce.join() === 'ml-dsa-65' &&
-          groups.state === 'in-force',
+          groups.inForce.join() === 'rsa-sha256' &&
+          groups.state === 'available' &&
+          groups.how !== perAlgorithm.how &&
+          groups.how.indexOf('ml-dsa-65') >= 0,
           'D. an XML surface signs ML-DSA only under the hybrid-groups ' +
-          'model, and says so',
+          'model and with a certified key, and says which is missing',
           JSON.stringify({ perAlgorithm: perAlgorithm, groups: groups }));
 
   // E. The TLS row names what `tls.groups` holds.
@@ -299,6 +547,9 @@ async function run(t) {
     : tls.state === 'classical'),
           'E. the TLS row names the hybrid groups tls.groups holds',
           tls && tls.how);
+
+  // F. The signers' own answers.
+  signersAnswer(t);
   log.debug("Leaving run().");
 }
 

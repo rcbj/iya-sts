@@ -1968,8 +1968,8 @@
     "text": "JWKS 发布"
   },
   "crypto.pq.signatures.jwks.how": {
-    "en": "a60ef868860c20ce",
-    "text": "每个后量子和组合密钥都作为 `AKP` JWK（RFC 9964）发布，并带有自己的 `kid`，使客户端能够验证所提供的内容。它们在首次使用时生成，这就是新领域第一次获取 JWKS 较慢的原因；关闭 `keys.postQuantumSigning` 会撤回它们。"
+    "en": "b3e8815c6674125d",
+    "text": "每个后量子密钥和组合密钥都以带有自己 `kid` 的 `AKP` JWK（RFC 9964）发布，使客户端能够验证提供给它的内容。它们在首次使用时生成，因此新领域的首次 JWKS 获取较慢。关闭 `keys.postQuantumSigning` 会将其全部撤下，`keys.signingAlgorithms` 列表会撤下其未列出的密钥。"
   },
   "crypto.pq.signatures.accessTokens.surface": {
     "en": "627636b4e140b9ec",
@@ -2000,16 +2000,16 @@
     "text": "本领域签名的其他 JWS——Shared Signals SET、OpenID Federation 实体声明、WS-Trust JWT、OpenID4VP 请求对象、已签名的元数据"
   },
   "crypto.pq.signatures.otherJws.how": {
-    "en": "0c2d82376df4a9af",
-    "text": "每一种都由各自的设置选择，在该设置提供的算法之中。签名策略拒绝的选择会改用本领域的默认算法签名。"
+    "en": "de225ff3b6b3af17",
+    "text": "每一种都由各自的设置选择，在该设置提供的算法之中。签名策略拒绝的选择会改用本领域的默认算法签名，但 OpenID4VP 请求对象除外：`oid4vc.walletCompatibility` 和该策略会拒绝其算法，并且不会改用其他算法签名。"
   },
   "crypto.pq.signatures.xml.surface": {
     "en": "2182463ca8fbb63e",
     "text": "XML 签名——{{surface}}"
   },
   "crypto.pq.signatures.xml.how": {
-    "en": "177aa064fc7b6993",
-    "text": "按面选择：`<surface>.signatureAlgorithm`，为空时使用 `saml.signatureAlgorithm`。ML-DSA 和 SLH-DSA 仅在 `keys.signerModel` = hybrid-groups 下签名，使用其经认证的 XML 密钥和 xmldsig-more 草案标识符；组合算法仅在 `<surface>.xmlComposites` 列出时使用，采用本服务的临时标识符。没有该密钥时，本领域使用 rsa-sha256 签名，并提示一次。"
+    "en": "7057e66ab9bd38f3",
+    "text": "按面选择：`<surface>.signatureAlgorithm`，为空时使用 `saml.signatureAlgorithm`。ML-DSA 和 SLH-DSA 仅在 `keys.signerModel` = hybrid-groups 下签名，使用其经认证的 XML 密钥和 xmldsig-more 草案标识符；组合算法仅在 `<surface>.xmlComposites` 列出时使用，采用本服务的临时标识符。没有该密钥时，本领域使用 rsa-sha256 签名，并提示一次。该面所接受的内容不需要自己的密钥：由 `saml.acceptedSignatureAlgorithms` 决定。"
   },
   "crypto.pq.signatures.x509.surface": {
     "en": "66e8644632cd0872",
@@ -2024,8 +2024,8 @@
     "text": "SPIFFE SVID"
   },
   "crypto.pq.signatures.spiffe.how": {
-    "en": "fe57bd5e85a016bc",
-    "text": "由 `spiffe.x509KeyType` 和 `spiffe.jwtKeyType` 选择，取自 SPIFFE 颁发机构自己的密钥类型，与本领域证书颁发机构所用的无关。"
+    "en": "f89cb952290f4138",
+    "text": "X509-SVID 由本领域的 SPIFFE Issuing CA 签名，使用构建它时的密钥；在混合层级结构中还使用其备用密钥。`spiffe.x509KeyType` 选择 SVID 自己的密钥，仅在没有证书层级结构的领域中才选择颁发机构的密钥。JWT-SVID 使用 JWT 颁发机构的密钥签名，该密钥在创建时由 `spiffe.jwtKeyType` 选择。"
   },
   "crypto.pq.signatures.credentials.surface": {
     "en": "3937c4de31bf3372",
@@ -2058,6 +2058,10 @@
   "crypto.pq.signatures.webauthn.how": {
     "en": "eded1542d2f0b913",
     "text": "由认证器签名，它会采用 `webauthn.algorithms` 中自己支持的第一个算法——因此 ML-DSA 排在首位的列表，会在认证器能够之处生成 ML-DSA 凭据。组合算法使用临时 COSE 标识符，仅在管理员勾选时才会被请求。"
+  },
+  "crypto.pq.xmlUncertified": {
+    "en": "269400bafdc72c92",
+    "text": "此面设置为使用 {{wanted}} 签名，而本领域没有与之对应的经认证密钥，因此在此之前使用 {{signed}} 签名。证书在该面签名时申请，而不是在读取本页时。由 `<surface>.signatureAlgorithm` 选择，为空时由 `saml.signatureAlgorithm` 选择；组合算法还必须列在 `<surface>.xmlComposites` 中。"
   },
   "crypto.pq.symmetric.what": {
     "en": "657d0ce4c2df4646",
