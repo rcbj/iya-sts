@@ -33,9 +33,9 @@
 //   F. A row says what its SIGNER would do, in the states the defaults do
 //      not show (#2767): a `keys.signingAlgorithms` list narrows the JWKS; an
 //      OpenID4VP request object refused is not in force, and neither is an
-//      mdoc the COSE list refuses; an HTTP message signature and a
-//      credential follow their own setting, which no JOSE list narrows; an
-//      XML surface whose key is not certified reports what signs instead
+//      mdoc the COSE list refuses, or a credential the JOSE list does
+//      (#2771); an HTTP message signature follows its own setting, which no
+//      JOSE list narrows; an XML surface whose key is not certified reports what signs instead
 //      and asks for no certificate; a federation statement is the current
 //      key's; an SVID is the SPIFFE Issuing CA's, with its alternative key;
 //      and an XML surface's accepted algorithms are available, never in
@@ -302,11 +302,14 @@ function signersAnswer(t) {
      'classical', []);
 
   // Credentials and mdocs.
-  is('F. credentials: the signer does not ask keys.signingAlgorithms, so ' +
-     'ML-DSA still signs',
+  is('F. credentials: ML-DSA signs where keys.signingAlgorithms lists it',
+     row('credentials', { 'oid4vci.credentialSigningAlgorithm': 'ML-DSA-65',
+                          'keys.signingAlgorithms': 'RS256,ML-DSA-65' }),
+     'in-force', ['ML-DSA-65']);
+  is('F. credentials: and nothing does where it does not (#2771)',
      row('credentials', { 'oid4vci.credentialSigningAlgorithm': 'ML-DSA-65',
                           'keys.signingAlgorithms': 'RS256' }),
-     'in-force', ['ML-DSA-65']);
+     'classical', []);
   const mdoc = 'oid4vci.mdocSigningAlgorithm';
   const composite = 'ML-DSA-65-ES384';
   is('F. mdoc: a composite the setting chose is in force with an empty ' +

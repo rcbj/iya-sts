@@ -2108,8 +2108,8 @@
     "text": "此領域使用的簽章演算法"
   },
   "keys.signingAlgorithms|description": {
-    "en": "6ca0d3f207d8dcd4",
-    "text": "此領域用於簽章並為其發布金鑰的 JWS 演算法。**預設值為空，保留領域原有的所有演算法。** 清單必須包含 RS256：OpenID Connect Discovery 要求它出現在 `id_token_signing_alg_values_supported` 中，它也是 ID 權杖和存取權杖的預設演算法。設定清單後：`/oauth2/jwks` 中不含未列出演算法的簽章金鑰（包括備用金鑰、固定金鑰和簽署者群組金鑰；一個 RSA 金鑰可用於所有 RS 和 PS 演算法，因此會保留）；未列出的演算法不會出現在探索文件的 ID 權杖、UserInfo、內省或 JARM 簽章清單中；用戶端不能為這些回應註冊或被指派該演算法；仍要求使用該演算法的簽章會被拒絕，而不是用無人能取得的金鑰簽章；未列出的 `oauth2.accessTokenSigningAlg` 改用 RS256 簽章。使用 FAPI 1.0 Advanced 時還需列出 PS256。`keys.postQuantumSigning` 和 `keys.eddsaSigning` 仍然有效：列出某個演算法不會開啟其演算法系列。**不變的內容：**此領域從用戶端接受的內容（用戶端判斷提示、DPoP 證明、請求物件、錢包證明）；純 JSON 的 UserInfo 回應；加密金鑰；COSE、XML 簽章、DKIM 和 TLS；以及 `oauth2.httpSignatureResponseAlg`、`oidfed.signingAlg` 和 OpenID4VCI 憑證演算法所設定的演算法，因此請在這些設定中指定已列出的演算法。"
+    "en": "9c46d146b9b3c413",
+    "text": "此領域用於簽章並為其發布金鑰的 JWS 演算法。**預設值為空，保留領域原有的所有演算法。** 清單必須包含 RS256：OpenID Connect Discovery 要求它出現在 `id_token_signing_alg_values_supported` 中，它也是 ID 權杖和存取權杖的預設演算法。設定清單後：`/oauth2/jwks` 中不含未列出演算法的簽章金鑰（包括備用金鑰、固定金鑰和簽署者群組金鑰；一個 RSA 金鑰可用於所有 RS 和 PS 演算法，因此會保留）；未列出的演算法不會出現在探索文件的 ID 權杖、UserInfo、內省或 JARM 簽章清單中；用戶端不能為這些回應註冊或被指派該演算法；仍要求使用該演算法的簽章會被拒絕，而不是用無人能取得的金鑰簽章；未列出的 `oauth2.accessTokenSigningAlg` 改用 RS256 簽章。使用 FAPI 1.0 Advanced 時還需列出 PS256。`keys.postQuantumSigning` 和 `keys.eddsaSigning` 仍然有效：列出某個演算法不會開啟其演算法系列。**不變的內容：**此領域從用戶端接受的內容（用戶端判斷提示、DPoP 證明、請求物件、錢包證明）；純 JSON 的 UserInfo 回應；加密金鑰；COSE、XML 簽章、DKIM 和 TLS；以及 `oauth2.httpSignatureResponseAlg` 和 `oidfed.signingAlg` 所設定的演算法，因此請在這些設定中指定已列出的演算法。**憑證會被拒絕簽發**：只要 `oid4vci.credentialSigningAlgorithm` 指定的是未列出的演算法（包括其預設值 ES384），因此在簽發憑證的領域中也請變更該設定。"
   },
   "keys.pqcOnly|label": {
     "en": "d27c2ce62f5e2d05",
@@ -7756,8 +7756,8 @@
     "text": "簽署認證所用的演算法"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "9e3df7dd005ae7aa",
-    "text": "簽署 dc+sd-jwt 與 jwt_vc_json 認證所用的 JWS 演算法——包括後量子演算法——也是此領域狀態清單的簽署演算法，以及 DID Configuration 的 Domain Linkage Credential 所使用的演算法。中繼資料的 credential_signing_alg_values_supported 會指出它，/oauth2/jwks 與 /.well-known/did.json 會發佈其金鑰，本服務的 Verifier 也據此檢查。ldp_vc 使用 bbs-2023，不受影響。已簽發的認證保留其簽署時所用的演算法。oid4vc.walletCompatibility 會在此拒絕後量子或複合演算法。mso_mdoc 以 oid4vci.mdocSigningAlgorithm 簽署，而非此演算法。預設為 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 將 ECDSA P-384 定為傳統簽章演算法；從 1.1 升級的安裝保留 RS256，由升級指令碼寫入。"
+    "en": "6e87decb7240a565",
+    "text": "簽署 dc+sd-jwt 與 jwt_vc_json 認證所用的 JWS 演算法——包括後量子演算法——也是此領域狀態清單的簽署演算法，以及 DID Configuration 的 Domain Linkage Credential 所使用的演算法。中繼資料的 credential_signing_alg_values_supported 會指出它，/oauth2/jwks 與 /.well-known/did.json 會發佈其金鑰，本服務的 Verifier 也據此檢查。ldp_vc 使用 bbs-2023，不受影響。已簽發的認證保留其簽署時所用的演算法。oid4vc.walletCompatibility 會在此拒絕後量子或複合演算法。keys.signingAlgorithms 未列出的演算法不會用於簽署任何認證、狀態清單或 Domain Linkage Credential。mso_mdoc 以 oid4vci.mdocSigningAlgorithm 簽署，而非此演算法。預設為 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 將 ECDSA P-384 定為傳統簽章演算法；從 1.1 升級的安裝保留 RS256，由升級指令碼寫入。"
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
