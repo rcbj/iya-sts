@@ -414,15 +414,17 @@ function childMain() {
       return '/saml2/sso?SAMLRequest=' + encodeURIComponent(
         zlib.deflateRawSync(Buffer.from(xml)).toString('base64'));
     };
-    const slo = function (nameId, sessionIndex) {
+    const slo = function (nameId, sessionIndex, format) {
       const xml = '<samlp:LogoutRequest ' +
         'xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ' +
         'xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ' +
         'ID="_mals' + crypto.randomBytes(8).toString('hex') + '" ' +
         'Version="2.0" IssueInstant="' + new Date().toISOString() + '">' +
-        '<saml:Issuer>' + SP + '</saml:Issuer><saml:NameID>' + nameId +
-        '</saml:NameID><samlp:SessionIndex>' + sessionIndex +
-        '</samlp:SessionIndex></samlp:LogoutRequest>';
+        '<saml:Issuer>' + SP + '</saml:Issuer><saml:NameID' +
+        (format ? ' Format="' + format + '"' : '') + '>' + nameId +
+        '</saml:NameID>' + (sessionIndex
+          ? '<samlp:SessionIndex>' + sessionIndex + '</samlp:SessionIndex>'
+          : '') + '</samlp:LogoutRequest>';
       return '/saml2/slo?SAMLRequest=' + encodeURIComponent(
         zlib.deflateRawSync(Buffer.from(xml)).toString('base64'));
     };
@@ -435,6 +437,21 @@ function childMain() {
          '7a. bob then alice signed in to one service provider; alice the ' +
          'default', JSON.stringify({ alice: spAlice, bob: spBob,
                                      dflt: defaultOf(saml) }));
+    // The right value under a Format the session did not give it names
+    // nobody, and must not fall back to the default, alice's (#2767).
+    const wrongFormat = 'urn:oasis:names:tc:SAML:2.0:nameid-format:kerberos';
+    for (const index of [spBob, '']) {
+      r = await get(saml, slo(name('sp-bob'), index, wrongFormat));
+      note(liveFor(name('sp-bob')).length === 1 &&
+           liveFor(name('sp-alice')).length === 1 &&
+           defaultOf(saml) === spAlice,
+           '7a-ii. bob\'s NameID under another Format ' +
+           (index ? 'with' : 'without') + ' his SessionIndex ends nobody\'s ' +
+           'session, the default\'s included',
+           JSON.stringify({ status: r.status, bob: liveFor(name('sp-bob')),
+                            alice: liveFor(name('sp-alice')),
+                            dflt: defaultOf(saml) }));
+    }
     r = await get(saml, slo(name('sp-bob'), spBob));
     note(liveFor(name('sp-bob')).length === 0 &&
          liveFor(name('sp-alice')).length === 1 &&

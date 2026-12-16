@@ -2184,6 +2184,14 @@ class AdminApi {
   // Whether the caller is a program rather than a person, for the write
   // budget above: a `client_credentials` token, or a service account's.
   // An entry that cannot be read is a person, the stricter budget.
+  //
+  // ASKED IN THE REALM THAT ISSUED THE TOKEN (#2767), as the gate resolved
+  // the subject, and never in the realm the request administers: the same
+  // username in another realm is somebody else. Until then a default-realm
+  // administrator calling `/realm/{id}/admin-api` took the answer of that
+  // realm's service account of their name, and so was never asked for a
+  // recent sign-in, while a default-realm service account was not found
+  // there and was asked for one. A token whose realm is gone is a person's.
   /**
    * Says whether an API caller is a program (#2247).
    *
@@ -2198,7 +2206,10 @@ class AdminApi {
     }
     let service = false;
     try {
-      service = serviceAccounts.isServiceAccountName(caller.name) === true;
+      const issuedIn = realms.get(String(caller.realm || ''));
+      service = !!issuedIn && realms.run(issuedIn, function () {
+        return serviceAccounts.isServiceAccountName(caller.name) === true;
+      });
     } catch (e) {
       log.debug("Caught in AdminApi.callerIsProgram(): " +
                 ((e && e.message) || e));

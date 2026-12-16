@@ -684,14 +684,15 @@ function hiddenFields(markup) {
   return fields;
 }
 
-function samlSlo(nameId, sessionIndex) {
+function samlSlo(nameId, sessionIndex, format) {
   log.debug("Entering samlSlo().");
   const xml = "<samlp:LogoutRequest " +
     'xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ' +
     'xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ' +
     'ID="_mals' + nodeCrypto.randomBytes(8).toString("hex") + '" ' +
     'Version="2.0" IssueInstant="' + new Date().toISOString() + '">' +
-    "<saml:Issuer>" + APP + "</saml:Issuer><saml:NameID>" + nameId +
+    "<saml:Issuer>" + APP + "</saml:Issuer><saml:NameID" +
+    (format ? ' Format="' + format + '"' : "") + ">" + nameId +
     "</saml:NameID><samlp:SessionIndex>" + sessionIndex +
     "</samlp:SessionIndex></samlp:LogoutRequest>";
   log.debug("Leaving samlSlo().");
@@ -914,6 +915,18 @@ async function partSaml() {
   check("7a. bob then alice signed in to one service provider; alice the " +
         "default", function () {
     assert.ok(spAlice && spBob, JSON.stringify({ a: spAlice, b: spBob }));
+    assert.strictEqual(defaultOf(b), spAlice);
+  });
+  // Bob's NameID under a Format he was not given names nobody, and must not
+  // fall back to the browser's default session, alice's (#2767).
+  await b.go("GET", samlSlo(bob, spBob,
+    "urn:oasis:names:tc:SAML:2.0:nameid-format:kerberos"));
+  const bobKept = await liveFor(bob);
+  const aliceKept = await liveFor(alice);
+  check("7a-ii. bob's NameID under another Format ends nobody's session",
+        function () {
+    assert.strictEqual(bobKept.length, 1);
+    assert.strictEqual(aliceKept.length, 1);
     assert.strictEqual(defaultOf(b), spAlice);
   });
   await b.go("GET", samlSlo(bob, spBob));
