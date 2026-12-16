@@ -335,11 +335,10 @@ from `listen()`* is the rule this is an instance of.
    `writeGroupEntry()`. They agree about the store because they are the same
    three calls, not because anybody remembered to keep them in step.
 
-   **THREE THINGS `addGroupMember()` DELIBERATELY DOES NOT DO**, and each is a
-   rule stated elsewhere in this service that doing it would contradict. It
-   does not refuse a member that names nothing — the SCIM ingress gives that
-   argument in full and it is the same one: refusing would make the dangling
-   state `/admin/groups` exists to report impossible to produce from this door.
+   **TWO THINGS `addGroupMember()` DELIBERATELY DOES NOT DO**, and each is a
+   rule stated elsewhere in this service that doing it would contradict. (A
+   third, not refusing a member that names nothing, ended on 2026-11-10: see
+   `membersNamingNothing()` below.)
    It does not write `memberOf` onto the person — nothing here maintains that
    attribute and `admin_rbac.js` refuses a revoke of a membership held that
    way, so this would be the one door creating a fact no other door can undo.
@@ -2593,7 +2592,12 @@ mode.
   person's `memberUid` follows their username, and `roles.renameMember()` moves the
   username or group name on every role. So no group or role can be left naming
   something that is not there. Until then a rename left the old DN in the groups
-  that listed it.
+  that listed it. **Two deletes were missed until #2767 (2026-12-16)**:
+  `deleteDeviceEntry()` and `spiffeDelete()` left the DN of a device or of a
+  SPIFFE registration or agent in the groups that listed it, and a
+  registration made again under its id (which a caller may choose) was in them.
+  Both call `forgetGroupMemberships()` now; the deletes of this service's own
+  bookkeeping entries (policies, roles, truststores) still do not.
 
   **AND NO OWNER LIST OR CONFERRING CLIENT EITHER (2026-11-13, the review of
   #1613).** Two kinds of reference were left behind by the first pass.
