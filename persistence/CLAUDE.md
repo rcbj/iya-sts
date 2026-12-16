@@ -1856,6 +1856,42 @@ restore is written back over what the store took, which is P1's
 convergence. A failure to note a held key again is STS-STORE-0200.
 `tests/unit_held_rows.js` covers the six cases and a twenty-unit race.
 
+**THREE WAYS ROUND IT WERE FOUND ON 2026-12-16 (#2767) AND CLOSED.** The
+test above covers minted stores only, so nothing held the directory to the
+rule.
+
+* **The window's rows were sent unfiltered.** On postgres every person and
+  device is `directory_window.ts`'s, and only the resident diff was asked
+  `heldBack()`. `collect()` takes the question now: a held key stays dirty
+  and pinned, and its DN goes back on the journal. **Its undo image was
+  wrong too**: `directory.entryAt()` answers null for a windowed key, on
+  purpose, so the image said every windowed entry was absent. It is read
+  through `liveEntryAt()`, or from the base the window kept (`baseAt()`),
+  and put back by `undo()`. `adopt()` cannot do that: it KEEPS a change
+  waiting for the flush, which is exactly the value being undone. An image
+  goes when its write commits or is found equal to the store's; kept, it
+  put back a value another node had since replaced.
+* **A create's claim went before its entry** (#628 again): a flush that did
+  not carry the held entry still covered its generation. The release now
+  waits for the unit's rows through `writeScope.whenReleased(fn)`, which
+  runs `fn` at the hand-over or at the unit's end, whichever is first. So
+  it must not be AWAITED inside the unit, and no door awaits it.
+  `cluster_claims.js` may not reach the write scope
+  (`tests/unit_independent_writes.js`), so a claim given back after a flush
+  asks `persistence.flushWhenReleased()` for it.
+* **A guarded write (#2503) was "held" with the store never asked.** Its
+  doors DO await the verdict inside the unit, so `guardDirectoryWrite()`
+  hands the unit over. From there the unit's rows are written before it
+  ends, and a rollback is written back over them, P1's convergence. A
+  guard on a key that another open unit has since written waits for that
+  unit, because no flush carries the key until then.
+
+**What is still open is on #1590**: a write whose key a LATER open unit also
+wrote is held with that unit, though the first one's wait is answered; and
+a resident entry's image is not rebased when another node changes the entry
+while the unit is open. `tests/unit_held_directory.js` covers the resident
+and the windowed halves, the claims and the guards, each with a race.
+
 ### WHAT AN OPERATION SENDS LEAVES ONCE IT COMMITS, AND A ROLLBACK IS RECORDED (#1590 P6)
 
 **An outside party hears of an operation only once the operation stands.**

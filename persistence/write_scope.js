@@ -279,7 +279,8 @@ const DOOMS = {
  *   waiters?: Function[], doom?: any,
  *   pinned?: number, spared?: Set<number>,
  *   depKinds?: Map<number, string>, handedOver?: boolean,
- *   merged?: number[], openedAt?: number }} WriteRecord
+ *   merged?: number[], released?: Function[],
+ *   openedAt?: number }} WriteRecord
  */
 
 /**
@@ -320,6 +321,7 @@ function begin(name, parent) {
   u.waiters = [];
   u.doom = null;
   u.handedOver = false;
+  u.released = [];
   u.merged = [];
   u.openedAt = Date.now();
   u.pinned = 0;
@@ -1402,6 +1404,9 @@ function close(u, state) {
   if (ids) {
     renote(ids);
   }
+  if (!u.parent) {
+    runReleased(u);
+  }
   log.debug("Leaving close().");
 }
 
@@ -1939,7 +1944,47 @@ function handOver(rec) {
   top.handedOver = true;
   unitCounts.handedOver += 1;
   renote(heldIdsOf(top));
+  runReleased(top);
   log.debug("Leaving handOver().");
+  return true;
+}
+
+// What waited for a top-level unit's rows to be released, outside every
+// unit, each failure its own, and once only.
+function runReleased(top) {
+  log.debug("Entering runReleased(). " + top.released.length);
+  top.released.splice(0).forEach(function (fn) {
+    try {
+      scope.exit(fn);
+    } catch (e) {
+      log.debug("Caught in runReleased(): " + ((e && e.message) || e));
+    }
+  });
+  log.debug("Leaving runReleased().");
+}
+
+/**
+ * Runs `fn` once the rows of the unit the caller runs in are no longer held
+ * out of the store (#1590): when the unit hands its answer over, or at its
+ * end, committed or rolled back, whichever is first. Its keys have been
+ * noted again, or put back, by then, so a directory generation read in `fn`
+ * covers them. With no unit, or one whose rows are not held, it runs now.
+ * NOT for a caller that waits for `fn` inside the unit: the unit cannot hand
+ * over until that caller has answered (`handOver()` is for it).
+ * @param fn - the work, run outside every unit
+ * @returns true when it was deferred, false when it ran now
+ */
+function whenReleased(fn) {
+  log.debug("Entering whenReleased().");
+  const u = current();
+  const top = u ? topOf(u) : null;
+  if (!top || top.handedOver || top.degraded) {
+    scope.exit(fn);
+    log.debug("Leaving whenReleased(). Not held; run now.");
+    return false;
+  }
+  top.released.push(fn);
+  log.debug("Leaving whenReleased(). Deferred.");
   return true;
 }
 
@@ -2118,6 +2163,7 @@ module.exports = {
   owner: owner,
   releaseKey: releaseKey,
   releaseKind: releaseKind,
+  whenReleased: whenReleased,
   writerOf: writerOf,
   setApplier: setApplier,
   setBusy: setBusy,

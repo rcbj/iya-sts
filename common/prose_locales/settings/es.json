@@ -6156,7 +6156,7 @@
     "text": "Sembrar la consola y esta API como aplicaciones"
   },
   "applications.seedInternal|description": {
-    "en": "0dcb321977df8ef6",
+    "en": "a6c2ec36f4359f6b",
     "text": "Crear entradas de aplicación para las superficies propias de este servicio al arrancar, bajo ou=applications junto con todo lo demás: la CONSOLA DE ADMINISTRACIÓN en /admin, el PORTAL DE USUARIO en /portal, la aplicación de INFORMES en /report, la API DE INFORMES en /report-api, la API DE GESTIÓN en /admin-api y — mientras esté integrado — los dos clientes del depurador de protocolos. Se siembran como registros COMPLETOS de RFC 7591 y no como simples etiquetas: la consola y el portal como partes que confían de OpenID Connect confidenciales con el grant de código de autorización, esta API como cliente OAuth confidencial con client_credentials, cada uno con un secreto — de modo que son clientes con los que se puede trabajar y no filas en una página. La consola y el portal INICIAN SESIÓN A TRAVÉS de sus entradas (/admin/callback y /portal/callback), así que desactivar esto, o eliminar una, deja a esa superficie sin poder iniciar sesión a nadie hasta que vuelva a existir una entrada. Este contenedor es el registro — un ldapmodify sobre él es un cambio de configuración. ACTIVADO de forma predeterminada. Se siembra solo donde el identificador está libre, de modo que si un operador eliminó una, sigue eliminada hasta el siguiente reinicio."
   },
   "applications.seedInternal|restartReason": {

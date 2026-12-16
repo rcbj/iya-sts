@@ -686,9 +686,7 @@ function releaseAtCommit(handles) {
     return persistence.releaseClaimsAtCommit(list);
   }
   log.debug("Leaving releaseAtCommit(). After a flush.");
-  return Promise.resolve().then(function () {
-    return persistence.flush();
-  }).then(function (result) {
+  return persistence.flushWhenReleased().then(function (result) {
     if (result && result.error) {
       return { released: false, error: result.error };
     }

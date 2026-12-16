@@ -33917,6 +33917,22 @@ const CODES = [
       'none of them: the KDC holds no key for it and the delegation ' +
       'policy knows no such service (#2668). Said once per process.',
     spec: '' },
+  // #1393: a seeded application of this service cannot be removed.
+  { code: 'STS-REG-0380',
+    summary: 'A seeded application of this service was refused removal. ' +
+      'Forgetting it through the console or POST ' +
+      '/admin-api/applications/forget, deleting or renaming its directory ' +
+      'entry, or deleting or replacing its appIdentifier, takes the ' +
+      'surface it names offline. Redirect URIs, the secret, scopes and ' +
+      'other attributes can still be changed, and withdrawing its ' +
+      'dynamic registration leaves the entry. sts-debugger-api is not ' +
+      'one of these and a start still removes a seeded copy (#1717). An ' +
+      'identifier that is not in the directory is still STS-REG-0021. ' +
+      'applications.seedInternal off does not make the names deletable ' +
+      '(#1393).',
+    spec: 'LDAP result code 53, unwillingToPerform; /admin-api and the ' +
+      'console HTTP 400 {ok:false, errors}. The code is recorded, not ' +
+      'sent' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',
