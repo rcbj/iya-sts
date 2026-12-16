@@ -48,6 +48,12 @@
 //      the old hash does not come back
 //   K  CONCURRENCY: twenty such units at once, the other node writing
 //      between their flush and their rollback
+//   M  a rolled-back create removes the entry it made, and not another one
+//      another node made at that DN since: known here, and not yet known,
+//      and twenty at once
+//   L  an entry a committed unit wrote is stored by the next flush though a
+//      later unit, still open, wrote over it: the first unit's value, and
+//      nothing of the second's (the #2767 review's no. 5)
 // ===========================================================================
 
 const childProcess = require('child_process');
@@ -138,7 +144,19 @@ async function elsewhere(db, realmId, key, attributes, known) {
   log.debug("Leaving elsewhere().");
 }
 
-// --- A to D, I to K: a directory held whole --------------------------------
+// Another node's delete of an entry and its creation of another at the same
+// DN.
+async function replacedElsewhere(db, realmId, key, known) {
+  log.debug("Entering replacedElsewhere().");
+  const row = structuredClone(db.entries.get(realmId + '\n' + key));
+  row.attrs.entryuuid = ['another-' + key];
+  row.attrs.title = ['another'];
+  db.entries.set(realmId + '\n' + key, row);
+  await elsewhere(db, realmId, key, {}, known);
+  log.debug("Leaving replacedElsewhere().");
+}
+
+// --- A to D, I to L: a directory held whole --------------------------------
 
 async function resident(t) {
   log.debug("Entering resident().");
@@ -332,16 +350,19 @@ async function resident(t) {
     rowsOf(REALM).get(key).attributes.l = ['second'];
   });
   await flush();
-  t.equal(await soon(waiting), 'waiting', 'C. a guard on a key a second ' +
-          'open unit has written waits: no flush carries the key');
-  writeScope.handOver(second);
   verdict = await soon(waiting);
-  t.check(verdict && verdict.held === false && stored(key) === 'other-again',
-          'C. and the store decides it when that unit hands over',
-          JSON.stringify(verdict) + ' ' + stored(key));
+  const under = db.entries.get(REALM + '\n' + key).attrs;
+  t.check(verdict && verdict.held === false && stored(key) === 'other-again'
+            && !under.l, 'C. a guard on a key a second open unit has ' +
+          'written is decided without that unit, and nothing of it is sent',
+          JSON.stringify(verdict) + ' ' + JSON.stringify(under));
   writeScope.end(first, 'commit');
+  writeScope.handOver(second);
   writeScope.end(second, 'commit');
   await flush();
+  t.check(stored(key) === 'other-again' && String(db.entries.get(
+    REALM + '\n' + key).attrs.l) === 'second', 'C. and what the second unit ' +
+          'changed is stored when it commits', stored(key));
 
   // D.
   const keyOf = function (i) {
@@ -481,10 +502,70 @@ async function resident(t) {
   });
   t.check(!lost.length, 'K. of twenty at once, every reset stands, and the ' +
           'ten rolled back left nothing of their own', JSON.stringify(lost));
+
+  // L.
+  for (const outcome of ['abort', 'commit']) {
+    key = 'cn=l-' + outcome + ',dc=uhd';
+    write(key, 'before');
+    await flush();
+    const one = writeScope.begin('L, the first', null);
+    writeScope.run(one, function () {
+      write(key, 'first');
+    });
+    const two = writeScope.begin('L, over it', null);
+    writeScope.run(two, function () {
+      write(key, 'second');
+    });
+    writeScope.end(one, 'commit');
+    await flush();
+    t.check(stored(key) === 'first' && live(key) === 'second', 'L. a ' +
+            'committed unit\'s entry is stored though a later open unit ' +
+            'wrote over it, without that unit\'s value (' + outcome + ')',
+            stored(key) + ' / ' + live(key));
+    if (outcome === 'commit') {
+      writeScope.handOver(two);
+    }
+    writeScope.end(two, outcome, 'the test');
+    await flush();
+    const wanted = outcome === 'commit' ? 'second' : 'first';
+    t.check(stored(key) === wanted && live(key) === wanted, 'L. and then ' +
+            'what the later unit came to (' + outcome + ')',
+            stored(key) + ' / ' + live(key));
+  }
+
+  // M.
+  const made = Array.from({ length: N }, function (_none, i) {
+    return 'cn=m' + i + ',dc=uhd';
+  });
+  await Promise.all(made.map(async function (at, i) {
+    const unit = writeScope.begin('M ' + i, null);
+    writeScope.run(unit, function () {
+      write(at, 'made');
+    });
+    writeScope.handOver(unit);
+    await flush();
+    await tick(i % 5);
+    if (i % 2) {
+      await replacedElsewhere(db, REALM, at, i % 4 === 1);
+    }
+    writeScope.end(unit, 'abort', 'the test');
+  }));
+  await flush();
+  await persistence.syncNow();
+  await flush();
+  const misplaced = made.filter(function (at, i) {
+    const wanted = i % 2 ? 'another' : 'ABSENT';
+    return stored(at) !== wanted || live(at) !== wanted;
+  }).map(function (at) {
+    return at + ' ' + stored(at) + ' / ' + live(at);
+  });
+  t.check(!misplaced.length, 'M. twenty creates rolled back remove their ' +
+          'own entry, and not the one another node made at the DN since',
+          misplaced.join(' | '));
   log.debug("Leaving resident().");
 }
 
-// --- E to J: a window, as a request worker on postgres holds it ------------
+// --- E to J, and L: a window, as a request worker on postgres holds it ----
 
 async function windowed(t) {
   log.debug("Entering windowed().");
@@ -717,6 +798,54 @@ async function windowed(t) {
             ')', [attributeOf(who, 'userpassword'), passwords.readPassword(who),
                   attributeOf(who, 'l'), stored(who), live(who)].join(' / '));
   }
+
+  // M.
+  for (const known of [true, false, null]) {
+    const who = 'mia' + String(known);
+    const unit = writeScope.begin('M ' + who, null);
+    writeScope.run(unit, function () {
+      create(who);
+    });
+    writeScope.handOver(unit);
+    await flush();
+    const early = stored(who);
+    if (known !== null) {
+      await replacedElsewhere(db, 'default', keyOf(who), known);
+    }
+    writeScope.end(unit, 'abort', 'the test');
+    await flush();
+    await persistence.syncNow();
+    await flush();
+    const wanted = known === null ? 'ABSENT' : 'another';
+    t.check(early === 'before' && stored(who) === wanted &&
+            live(who) === wanted, 'M. a rolled-back create of a person ' +
+            (known === null ? 'removes them' : 'leaves the person another ' +
+             'node made there since (' + (known ? 'known here' :
+                                          'not yet known here') + ')'),
+            [early, stored(who), live(who)].join(' / '));
+  }
+
+  // L.
+  create('lee');
+  await flush();
+  const under = writeScope.begin('L, the first', null);
+  writeScope.run(under, function () {
+    setTitle('lee', 'first');
+  });
+  const over = writeScope.begin('L, over it', null);
+  writeScope.run(over, function () {
+    setTitle('lee', 'second');
+  });
+  writeScope.end(under, 'commit');
+  await flush();
+  t.check(stored('lee') === 'first' && live('lee') === 'second', 'L. a ' +
+          'committed unit\'s person is stored though a later open unit ' +
+          'wrote over it', stored('lee') + ' / ' + live('lee'));
+  writeScope.end(over, 'abort', 'the test');
+  await flush();
+  t.check(stored('lee') === 'first' && live('lee') === 'first', 'L. and ' +
+          'stands when that unit is rolled back',
+          stored('lee') + ' / ' + live('lee'));
   log.debug("Leaving windowed().");
 }
 
@@ -792,8 +921,8 @@ function inChild(t, part, minimum) {
 
 function run(t) {
   log.debug("Entering run().");
-  inChild(t, 'resident', 22);
-  inChild(t, 'windowed', 16);
+  inChild(t, 'resident', 27);
+  inChild(t, 'windowed', 21);
   log.debug("Leaving run().");
 }
 

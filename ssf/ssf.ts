@@ -1024,6 +1024,17 @@ class SharedSignals {
     return events.signSet(claims, this.signingOptionsFor(record))
       .then((token): TransmitReport |
                                            Promise<TransmitReport> => {
+      // THE OPERATION THAT RAISED IT WAS ROLLED BACK WHILE IT WAS SIGNED
+      // (the #2767 review): what it would say did not happen, so it is not
+      // counted, queued or pushed. The rest is synchronous, up to the push.
+      if (writeScope.rolledBack()) {
+        log.debug('Leaving SharedSignals.transmitNow(). Its operation was ' +
+                  'rolled back.');
+        // error-code: none — the rollback was recorded under its own code
+        // (STS-STORE-0201); nothing failed here.
+        return { ok: false, delivered: false, jti: claims.jti,
+          why: 'Not sent: the operation that raised it was rolled back.' };
+      }
       // THE RECORD HELD NOW, AND NOT THE ONE READ BEFORE THE SIGNATURE. Signing
       // may go to libuv's thread pool and take seconds, and in a service whose
       // request workers share the stream store another process's write can

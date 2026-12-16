@@ -1210,9 +1210,10 @@ function takeGuards(takenAt) {
     return taken;
   }
   pendingGuards.forEach(function (list, id) {
-    if (writeScope.heldBack(directoryWriterOf(id))) {
-      // No flush carries this key while another unit holds it, so none can
-      // decide its guards (#1590).
+    if (writeScope.heldBack(directoryWriterOf(id)) && !heldRow(id)) {
+      // Another unit holds this key and nothing says what is under its
+      // write, so no flush carries the guarded one (#1590). Otherwise the
+      // guarded value is sent in its place, and its guard with it.
       return;
     }
     const mine = list.filter(function (one) {
@@ -1465,6 +1466,9 @@ function directoryChanged(dn, how) {
     writeScope.remember('d', key, directoryBefore(key));
   }
   if (named) {
+    if (undoDeletes.size) {
+      undoDeletes.delete(realms.currentId() + '\n' + key);
+    }
     writeScope.wrote('d', key);
     // A stamp only for a request; no entry is the absence of one (#2483).
     const writer = writeScope.currentId();
@@ -1579,7 +1583,14 @@ function rebasedImage(image, realmId, known, theirs) {
     out.json = entry ? JSON.stringify(entry) : null;
   }
   // Otherwise the unit created the entry: rolled back, there is none, and a
-  // delete made here wins over a change made there.
+  // delete made here wins over a change made there. Over a change: ANOTHER
+  // ENTRY at that DN, made there once this one was deleted, is not the
+  // unit's to remove, and stays.
+  if (before === null && base !== null && theirs &&
+      directoryMerge.uuidOf(JSON.parse(base)) !==
+        directoryMerge.uuidOf(theirs)) {
+    out.json = stored;
+  }
   log.debug("Leaving rebasedImage().");
   return out;
 }
@@ -1630,6 +1641,37 @@ function rebaseWindowedImages(realmId, key, theirs) {
     rebaseDirectoryImages(realmId, key, win.baseAt(realmId, key), theirs);
   }
   log.debug("Leaving rebaseWindowedImages().");
+}
+
+// The entry an undo's delete is for, by `realm\nkey`: its entryUUID. The
+// store's row may by then be another node's entry at the same DN, and the
+// driver deletes it only when it is this one. Until the delete commits, or
+// this process writes the DN again.
+const undoDeletes = new Map();
+
+function noteUndoDelete(image, key, left) {
+  log.debug("Entering noteUndoDelete().");
+  const stored = typeof image.left === 'string' ? JSON.parse(image.left)
+    : null;
+  const uuid = directoryMerge.uuidOf(stored || left);
+  if (uuid) {
+    undoDeletes.set(image.realm + '\n' + key, uuid);
+  }
+  log.debug("Leaving noteUndoDelete().");
+}
+
+// The deletes of a flush, each undo's naming its entry.
+function nameUndoDeletes(rows) {
+  log.debug("Entering nameUndoDeletes().");
+  if (undoDeletes.size) {
+    rows.forEach(function (row) {
+      const uuid = undoDeletes.get(row.realm + '\n' + row.key);
+      if (uuid) {
+        row.onlyUuid = uuid;
+      }
+    });
+  }
+  log.debug("Leaving nameUndoDeletes().");
 }
 
 // One guard for each value an undo put back, decided by the flush that
@@ -1731,6 +1773,9 @@ function applyDirectoryUndo(key, taken, nextOwner, journal) {
     }
     if (journal && enabled()) {
       guardUndo(key, left, liveEntryAt(image.realm, key));
+      if (image.json === null) {
+        noteUndoDelete(image, String(key), left);
+      }
     }
     schedule();
   }
@@ -1748,25 +1793,79 @@ writeScope.setApplier('d', applyDirectoryUndo);
 // rolled-back operation's entry never reaches the store, and never needs
 // writing back over. The shadow is not advanced for it.
 // ---------------------------------------------------------------------------
-function withoutHeldRows(changes) {
+//
+// **WHAT A COMMITTED OPERATION LEFT UNDER A HELD ENTRY IS SENT IN ITS PLACE**
+// (the #2767 review). Its answer waits for this flush, which counted as
+// covering its write while the row went nowhere: a 200, and a crash would
+// have lost it. `heldRow()` has the value, the undo image of the first unit
+// that is held. `changes.held` names each held entry and that value, for the
+// ldif driver, which writes a realm whole.
+function withoutHeldRows(changes, wanted) {
   log.debug("Entering withoutHeldRows().");
   if (!changes) {
     log.debug("Leaving withoutHeldRows(). Nothing.");
     return changes;
   }
-  let held = 0;
+  const held = new Set();
   const keep = function (row) {
     if (row.writer && writeScope.heldBack(row.writer)) {
-      dirtyDns.add(String(row.key));
-      held += 1;
+      held.add(String(row.key));
       return false;
     }
     return true;
   };
   changes.upserts = changes.upserts.filter(keep);
   changes.deletes = changes.deletes.filter(keep);
-  log.debug("Leaving withoutHeldRows(). " + held + " held.");
+  // A held entry whose live value is the store's made no row above, and may
+  // still stand on one that is not.
+  (wanted || []).forEach(function (key) {
+    const writer = directoryWriters.get(String(key));
+    if (writer && writeScope.heldBack(writer)) {
+      held.add(String(key));
+    }
+  });
+  changes.held = [];
+  held.forEach(function (key) {
+    dirtyDns.add(key);
+    const row = heldRow(key);
+    if (!row || windowHolding(row.realm, key)) {
+      return;
+    }
+    changes.held.push(row);
+    const was = shadow.get(row.realm);
+    const base = was && was.has(key) ? was.get(key) : null;
+    if (row.json === base) {
+      return;
+    }
+    if (row.json === null) {
+      changes.deletes.push({ realm: row.realm, key: key, writer: row.writer,
+                             takenAt: row.takenAt });
+    } else {
+      changes.upserts.push(Object.assign({ base: base }, row));
+    }
+    if (changes.touched.indexOf(row.realm) < 0) {
+      changes.touched.push(row.realm);
+    }
+  });
+  log.debug("Leaving withoutHeldRows(). " + held.size + " held.");
   return changes;
+}
+
+// The entry at a held key as the operations under the hold left it, as a
+// row of a flush; null when nothing says. `json` null is an absent entry.
+function heldRow(key) {
+  log.debug("Entering heldRow().");
+  const under = writeScope.underHeld('d', String(key));
+  const image = under ? under.image : null;
+  if (!image || image.json === undefined) {
+    log.debug("Leaving heldRow(). Nothing says.");
+    return null;
+  }
+  const json = imageJson(image);
+  log.debug("Leaving heldRow().");
+  return { realm: image.realm, key: String(key), json: json,
+           entry: json === null ? null : JSON.parse(json),
+           writer: under.writer, takenAt: under.at };
 }
 
 // A held DN, noted again once its unit hands its answer over: dirty at a
@@ -3141,7 +3240,11 @@ function applyDirectoryOutcomes(changes, outcomes, windowRows) {
         rows.delete(one.key);
         return;
       }
-      if (one.outcome === 'theirs') {
+      if (one.outcome === 'theirs' && sent === undefined) {
+        log.info('persistence: the creation of ' + one.key + ' in the "' +
+                 one.realm + '" realm was rolled back here, and another ' +
+                 'node had made another entry there since, which is kept.');
+      } else if (one.outcome === 'theirs') {
         log.warn(errorCodes.tag('STS-STORE-0052') + 'persistence: ' +
                  one.key + ' in the "' + one.realm + '" realm was added ' +
                  'here while another node added a different entry at the ' +
@@ -3345,8 +3448,12 @@ function flush() {
   const win = directory && directory.window ? directory.window : null;
   const windowed = win && activeMode === 'postgres'
     ? win.collect(dirtyEverything ? null : dirtyDns, function (key) {
-      return writeScope.heldBack(directoryWriterOf(key));
+      return writeScope.heldBack(directoryWriterOf(key))
+        ? heldRow(key) || true : false;
     }) : null;
+  if (windowed) {
+    nameUndoDeletes(windowed.deletes);
+  }
   if (windowed && directoryAfter.size) {
     // An entry written and found equal to the store's is in no transaction,
     // so nothing else would drop the image kept of it.
@@ -3442,7 +3549,10 @@ function flush() {
   // `removedHere` above.
   const removals = Array.from(removedHere);
   const changes = wantDirectory
-    ? withoutHeldRows(diff(live, wanted, removals)) : null;
+    ? withoutHeldRows(diff(live, wanted, removals), wanted) : null;
+  if (changes) {
+    nameUndoDeletes(changes.deletes);
+  }
   // THE REGISTRY AND THE SETTINGS AS DELTAS, computed now for `changes`'
   // reason: what is sent is what the shadows are advanced by.
   const realmChanges = wantRealms ? realmsDelta(removals) : null;
@@ -3611,6 +3721,18 @@ function flush() {
         live.set(realmId, rows);
       });
     }
+    if (live) {
+      // A DRIVER THAT WRITES A REALM WHOLE is given the held entries as they
+      // were before the operation holding them (the #2767 review).
+      changes.held.forEach(function (row) {
+        const rows = live.get(row.realm);
+        if (rows && row.entry) {
+          rows.set(row.key, row.entry);
+        } else if (rows) {
+          rows.delete(row.key);
+        }
+      });
+    }
     changes.upserts.forEach(function (row) {
       inFlightDirectory.set(row.realm + '\n' + row.key, row.json);
     });
@@ -3628,7 +3750,10 @@ function flush() {
     const sentUpserts = withGuards(unguarded, carriedGuards);
     const sentDeletes = windowWrites
       ? changes.deletes.concat(windowed.deletes.map(function (row) {
-        return { realm: row.realm, key: row.key };
+        return row.onlyUuid || row.takenAt
+          ? { realm: row.realm, key: row.key, onlyUuid: row.onlyUuid,
+              takenAt: row.takenAt }
+          : { realm: row.realm, key: row.key };
       })) : changes.deletes;
     const sentTouched = windowWrites
       ? Array.from(new Set(changes.touched.concat(
@@ -3717,7 +3842,8 @@ function flush() {
           if (row) {
             writeScope.dropped('d', String(row.key),
                                'a directory entry of the realm "' +
-                               String(row.realm || '') + '"', writeTaken);
+                               String(row.realm || '') + '"',
+                               row.takenAt || writeTaken);
           }
           const where = row
             ? (row.realm + ' ' + String(row.key)
@@ -3807,7 +3933,7 @@ function flush() {
             if (!plain) {
               return;
             }
-            releaseDirectoryKey(plain.key, writeTaken);
+            releaseDirectoryKey(plain.key, plain.takenAt || writeTaken);
           });
           log.debug('Leaving commitOwned(). Committed.');
           return { done: true };
@@ -3824,7 +3950,8 @@ function flush() {
             dropped.push(plain);
             writeScope.dropped('d', String(plain.key),
                                'a directory entry of the realm "' +
-                               String(plain.realm || '') + '"', writeTaken);
+                               String(plain.realm || '') + '"',
+                               plain.takenAt || writeTaken);
           });
           const own = new Set();
           group.rows.forEach(function (row) {
@@ -3880,8 +4007,14 @@ function flush() {
         if (skipped && skipped.has(id)) {
           return;
         }
-        releaseDirectoryKey(row.key, writeTaken);
+        releaseDirectoryKey(row.key, row.takenAt || writeTaken);
       });
+      changes.deletes.concat(windowWrites ? windowed.deletes : [])
+        .forEach(function (row) {
+          if (row.onlyUuid) {
+            undoDeletes.delete(row.realm + '\n' + row.key);
+          }
+        });
       if (windowWrites) {
         // And a windowed DN's, for the same reason (#1590): kept, its image
         // outlived the write, and a later rollback put back a value another
@@ -3889,7 +4022,7 @@ function flush() {
         windowed.upserts.concat(windowed.deletes).forEach(function (row) {
           if (!(skipped && skipped.has(String(row.realm || '') + '\n' +
                                        String(row.key)))) {
-            releaseDirectoryKey(row.key, writeTaken);
+            releaseDirectoryKey(row.key, row.takenAt || writeTaken);
             noteStoredImages(row);
           }
         });

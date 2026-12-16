@@ -917,6 +917,27 @@ async function contracts(t, a, b, pool) {
           'C21. a modify, a move and a delete: the lookups follow');
   await verify(t, pool, 'C21b');
 
+  // A DELETE OF ONE ENTRY AND NO OTHER (#1590): the undo of a create names
+  // the entry it made, and another at the same DN since is kept, with its
+  // lookups, and answered as the outcome.
+  const again = 'uid=again,' + USERS;
+  await save(a, { upserts: [put('default', again, entry(again, {
+    uid: ['again'], objectClass: ['inetOrgPerson'],
+    entryuuid: ['u-theirs'] }))] });
+  const kept = await save(a, { deletes: [{ realm: 'default', key: again,
+                                           onlyUuid: 'u-ours' }] });
+  t.check(kept.outcomes.length === 1 && kept.outcomes[0].outcome === 'theirs'
+            && kept.outcomes[0].entry.attributes.uid[0] === 'again' &&
+          keysOf(await ask(a, 'byUuid', ['default', 'u-theirs'])) === again,
+          'C21c. a delete that names another entry\'s entryUUID removes ' +
+          'nothing', JSON.stringify(kept.outcomes));
+  const gone = await save(a, { deletes: [{ realm: 'default', key: again,
+                                           onlyUuid: 'u-theirs' }] });
+  t.check(gone.outcomes.length === 0 &&
+          keysOf(await ask(a, 'byUuid', ['default', 'u-theirs'])) === '',
+          'C21d. and one that names its own does');
+  await verify(t, pool, 'C21e');
+
   // TWO NODES WRITE ONE ENTRY FROM THE SAME BASE, AT ONCE.
   const base = JSON.parse(JSON.stringify(alice));
   const mine = JSON.parse(JSON.stringify(base));
