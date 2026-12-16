@@ -4553,8 +4553,8 @@ class CryptoMetadata {
       });
       // What signs now is one of the surface's, whatever else narrows the
       // list: a setting some signers use as it is (`keys.signingAlgorithms`
-      // does not narrow an HTTP message signature or a credential). An XML
-      // setting spells a composite in lowercase and the list does not.
+      // does not narrow an HTTP message signature). An XML setting spells a
+      // composite in lowercase and the list does not.
       const listed = postQuantum.map(function (alg: string) {
         return alg.toLowerCase();
       });
@@ -4707,14 +4707,15 @@ class CryptoMetadata {
         'x509', caOffered);
     // As `oid4vc/vc_status.ts`'s `signerAsync()` resolves it; a post-quantum
     // choice the wallet compatibility mode or the family switch turns off
-    // signs nothing. NOT `keys.signingAlgorithms`: the credential signer
-    // does not ask that list, so a choice it leaves out still signs.
-    const credentialAlg = policy.underPqcOnly(String(
-      config.value('oid4vci.credentialSigningAlgorithm') || 'RS256'));
+    // signs nothing, and neither does one `keys.signingAlgorithms` leaves
+    // out (#2771).
+    const credentialAlg = VcAlgorithms.credentialAlg();
     add('credentials', label('credentials'),
         ['oid4vci.credentialSigningAlgorithm', 'oid4vc.walletCompatibility',
-         'keys.postQuantumSigning'],
-        vcOff && isPq('jose', credentialAlg) ? [] : [credentialAlg], 'jose',
+         'keys.postQuantumSigning', 'keys.signingAlgorithms'],
+        (vcOff && isPq('jose', credentialAlg)) ||
+        VcAlgorithms.unlistedCause(credentialAlg) ? [] : [credentialAlg],
+        'jose',
         vcOff ? [] : within(joseSigns,
                             offered('oid4vci.credentialSigningAlgorithm')));
     const mdocAlg = String(config.value('oid4vci.mdocSigningAlgorithm') ||
