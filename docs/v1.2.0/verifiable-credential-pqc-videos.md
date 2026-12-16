@@ -58,6 +58,25 @@ curl -s -X POST "$STS/admin-api/config/set-many" -H "Authorization: Bearer $TOKE
 
 The application is the one in the [classical videos](verifiable-credential-videos.md#the-one-application), plus **ID Token signed with ML-DSA-65** in its advanced view.
 
+## Tools used
+
+The tools these videos were made with:
+
+| Step | Tool |
+|---|---|
+| Service recorded | iya-sts 1.2.0 in a Docker container, in product mode |
+| Client recorded | The hosted [idptools.com](https://idptools.com) protocol debugger |
+| Browser control and screen capture | Google Chrome (headless for the console, a visible window for the client), driven by Node.js scripts over the Chrome DevTools Protocol (the `ws` package), and captured with its own screencast (`Page.startScreencast`) |
+| Second factor | `oathtool`, for the authenticator app's codes |
+| Narration | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 text-to-speech, voice `af_heart`, run locally through `kokoro-onnx`. The voice is synthetic. |
+| Captions, title cards and frames | Python with Pillow, in the DejaVu fonts |
+| Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
+| Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
+
+No screen recorder application or video editor was used.
+
+The licences of the recording tools are on [how the flow videos were made](oidc-saml-flow-demos-production.md#licences).
+
 ## 1. Issuance over OpenID4VCI
 
 * **Video:** [vc-pqc-issuance-openid4vci.mp4](videos/vc-pqc-issuance-openid4vci.mp4) (9 min 23 s)
@@ -79,7 +98,7 @@ The application is the one in the [classical videos](verifiable-credential-video
 
 ## How they were made
 
-Recorded against iya-sts 1.2.0 in product mode on one fresh container, the way the [classical videos](verifiable-credential-videos.md#how-they-were-made) were; the tools, the voice and their licences are on [how the flow videos were made](oidc-saml-flow-demos-production.md#licences). Making them found and fixed, in iya-sts: `signed_metadata` stayed RS256 under `keys.pqcOnly` and offered no post-quantum algorithm; JWT linkage ignored `noTimestamp` for ML-DSA and EdDSA; and the console's algorithm pickers could not save a section with two pickers, nor an empty list a setting allows. In idptools.com: DPoP, holder keys and request and response encryption gained the post-quantum algorithms, and the presentation banner no longer says a request's signature was checked when no key was available to check it.
+Recorded against iya-sts 1.2.0 in product mode on one fresh container, the way the [classical videos](verifiable-credential-videos.md#how-they-were-made) were; the tools are listed under [Tools used](#tools-used). Making them found and fixed, in iya-sts: `signed_metadata` stayed RS256 under `keys.pqcOnly` and offered no post-quantum algorithm; JWT linkage ignored `noTimestamp` for ML-DSA and EdDSA; and the console's algorithm pickers could not save a section with two pickers, nor an empty list a setting allows. In idptools.com: DPoP, holder keys and request and response encryption gained the post-quantum algorithms, and the presentation banner no longer says a request's signature was checked when no key was available to check it.
 
 ## Narration: issuance
 

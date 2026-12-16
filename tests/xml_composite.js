@@ -283,6 +283,25 @@ async function childBody() {
   // -------------------------------------------------------------------------
   // C. SIGNATURES, PER SURFACE AND PER COMPOSITE
   // -------------------------------------------------------------------------
+  // A REPORT ASKS FOR NO CERTIFICATE (#2767): the same decision, and the key
+  // is still uncertified after it.
+  const pending = SURFACES.map(function (s) {
+    enable(s, [SIGS[0]], SIGS[0].toLowerCase());
+    const read = on(s, function () {
+      return helpers.xmlSignatureChoice({ read: true });
+    });
+    enable(s, null, null);
+    return read;
+  });
+  const unasked = helpers.xmlCompositeKeyFor(helpers.stsKeysFor(), SIGS[0]);
+  t.check(pending.every(function (one) {
+    return one.wanted === SIGS[0].toLowerCase() && one.name !== one.wanted &&
+      one.view === null;
+  }) && !pki.publishedCertificateFor(realms.currentId(), 'xml',
+    'xml/' + SIGS[0], unasked.publicJwk.kid),
+          'C0. a report of an uncertified composite names what signs instead ' +
+          'and what it waits for, and asks for no certificate',
+          JSON.stringify(pending));
   const certified = {};
   for (const alg of SIGS) {
     const done = await helpers.certifyXmlCompositeKey(undefined, alg);
@@ -309,6 +328,11 @@ async function childBody() {
       enable(s, [alg], alg.toLowerCase());
       const signed = on(s, function () {
         const choice = helpers.xmlSignatureChoice();
+        const read = helpers.xmlSignatureChoice({ read: true });
+        t.check(read.name === choice.name && read.wanted === '' &&
+                read.view === null,
+                'C2a. ' + s + ' ' + alg + ': a report names the algorithm ' +
+                'the signer uses, and carries no key', read.name);
         const how = documentSettings.signatureOptions();
         const view = helpers.STS.xmlSigner;
         return { name: choice.name, sigAlg: how.sigAlg,

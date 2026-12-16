@@ -2066,10 +2066,22 @@ were asked in** (no. 7), not in the one the unit happens to end in.
   queued (`deferred: true`).
 
 **An operator's own SSF send pushes at once** (`now: true`). These are the
-verification event, a status change's `stream-updated` and the console's
-transmit. The send is the whole operation, and its answer reports whether
-it arrived. `tests/unit_outbox.js` holds exactly those three sites, so a
-new one has to be argued there.
+verification event, a status change's `stream-updated`, the console's
+transmit, a CAEP or RISC event emitted by hand and an announcement. The send
+is the whole operation, and its answer reports whether it arrived. The last
+three were missed at first, and `caep/emit` to a push stream answered 500:
+`deferred` is no member of that answer's model (STS-API-0139), so the
+operation was rolled back and nothing was sent. `tests/unit_outbox.js` holds
+exactly those sites, so a new one has to be argued there, and
+`tests/ssf_operator_emit.js` sends them over HTTP. **A RISC event ANOTHER
+operation raises through the same door waits for it**: an emergency key
+rotation passes `riscAction()` `{ raised: true }`.
+
+**What became of a push is no operation's**: the stream's `push`, `held`,
+`failing` and `dead` lines and its run of failures are written by
+`touchAside()`. A push made inside an operation wrote the stream's row again
+afterwards, so of twenty emits at once to one stream some were answered 503
+for an event that had been delivered.
 
 **A rolled-back operation is recorded once.** The audit rows of its steps
 stand, because an attempt is a fact. So `abortUnit()` tells

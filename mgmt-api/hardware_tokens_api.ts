@@ -153,16 +153,14 @@ class HardwareTokensApi {
    */
   static signInIsStale(caller: Json): boolean {
     helpers.log.debug("Entering HardwareTokensApi.signInIsStale().");
-    const limit = Number(require('../common/config')
-      .value('account.recentAuthMinutes')) * 60;
-    if (!limit || !caller || caller.kind !== 'person') {
-      helpers.log.debug("Leaving HardwareTokensApi.signInIsStale(). Not " +
-                        "asked.");
-      return false;
-    }
-    const at = Number(caller.authTime || 0);
-    helpers.log.debug("Leaving HardwareTokensApi.signInIsStale().");
-    return !(at > 0 && Date.now() / 1000 - at <= limit);
+    // THE MANAGEMENT API'S OWN RULE, NOT A COPY OF IT (#2767): the copy
+    // that stood here missed #2762, so a service account was asked to sign
+    // in again. Required at the request, because that module requires this
+    // one at load.
+    const api: Json = require('./admin_api');
+    const stale = api.AdminApi.signInIsStale(caller) === true;
+    helpers.log.debug("Leaving HardwareTokensApi.signInIsStale(). " + stale);
+    return stale;
   }
 
   // RFC 9470's answer, as the management API's `refuseStaleSignIn()` sends

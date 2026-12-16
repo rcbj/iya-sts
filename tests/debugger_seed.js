@@ -18,8 +18,10 @@
 // entry, and the client carries a redirect URI. Since #1717 the UI and its api
 // are that one client, and no `sts-debugger-api` is seeded.
 //
-// It removes the entry, seeds, and puts back nothing else: the entry it
-// re-creates is the one that was there, as a start would write it.
+// It removes the entry the way a restored directory that never held it
+// would (absentForReseed — an operator delete of this client is refused,
+// #1393), seeds, and puts back nothing else: the entry it re-creates is
+// the one that was there, as a start would write it.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -55,7 +57,7 @@ async function run(t) {
     inDefault(function () {
       log.debug("Entering run() default-realm seed.");
       DEBUGGER_ENTRIES.forEach(function (id) {
-        applications.deleteApplication(id);
+        applications.absentForReseed(id);
       });
       t.check(DEBUGGER_ENTRIES.every(function (id) {
         return !applications.get(id);
@@ -81,7 +83,7 @@ async function run(t) {
     inDefault(function () {
       log.debug("Entering run() reseed after restore.");
       DEBUGGER_ENTRIES.forEach(function (id) {
-        applications.deleteApplication(id);
+        applications.absentForReseed(id);
       });
       const consoleBefore = JSON.stringify(
         applications.get('sts-admin-console'));

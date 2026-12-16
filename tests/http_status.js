@@ -11,7 +11,7 @@
 //
 // `common/http_status.ts` is the table. `tests/tools/http_status_rules.js`
 // is where a bare number still counts as a status, so this test and a
-// rewrite cannot disagree. Two claims:
+// rewrite cannot disagree. Three claims:
 //
 //   A. every static field is one code in that reader, every code in the
 //      reader is one field, and no two fields share a value. When the
@@ -22,6 +22,10 @@
 //      `statusCode`, an object property of those names, an assertion of
 //      one, and the argument of a parameter named `status`. A range edge
 //      (`status < 100`, `status <= 599`) is not one of those positions.
+//   C. the API explorer's script holds no `require`. It is the one script
+//      served to a browser as it is written, so requiring HttpStatus there
+//      threw when an answer was shown (2026-12-16), and only a browser run
+//      found it.
 // ---------------------------------------------------------------------------
 
 const fs = require('fs');
@@ -173,11 +177,28 @@ function checkTree(t) {
   log.debug("Leaving checkTree().");
 }
 
+function checkExplorer(t) {
+  log.debug("Entering checkExplorer().");
+  t.log.info('=== C. the API explorer has no module system to reach ===');
+  const text = fs.readFileSync(
+    path.join(ROOT, 'mgmt-api', 'admin_api_explorer.js'), 'utf8');
+  // Comments may say `require`; a call in the code may not be there.
+  const calls = rules.tokenize(text).filter(function (token, i, all) {
+    return token.text === 'require' && all[i + 1] &&
+      all[i + 1].text === '(';
+  });
+  t.check(calls.length === 0 && text.length > 2000,
+          'mgmt-api/admin_api_explorer.js calls no require()',
+          calls.length + ' call(s)');
+  log.debug("Leaving checkExplorer().");
+}
+
 function run(t) {
   log.debug("Entering run().");
   checkTable(t);
   checkRuntime(t);
   checkTree(t);
+  checkExplorer(t);
   log.debug("Leaving run().");
 }
 

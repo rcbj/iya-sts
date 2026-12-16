@@ -29,7 +29,7 @@
 //     have been. Code handed to `driver.executeScript` is still exempt.
 //   * **It is served under a RELAXED Content-Security-Policy** — `script-src
 //     'self'` on this page, where the service default is `script-src 'none'`
-//     and only the root CLAUDE.md's scripted pages relax it, each naming one
+//     and only common/CLAUDE.md 3cl's scripted pages relax it, each naming one
 //     resource. That is why this is a separate resource and not an
 //     inline block: `'self'` is enough for a file and `'unsafe-inline'` would
 //     have been required for a block, and `'unsafe-inline'` is the clause that
@@ -71,6 +71,13 @@
       console.error.apply(console, arguments);
     }
   };
+
+  // The 2xx range, spelled here. `common/http_status.ts` names every status
+  // elsewhere, but this file is sent to the browser as it is written, where a
+  // `require` throws: no answer could be shown, and a second visit in the
+  // same document could not load the script at all (2026-12-16).
+  var SUCCESS_FROM = 200;
+  var SUCCESS_BELOW = 300;
 
   var root = document.getElementById('app');
   var SPEC_URL = root.getAttribute('data-spec');
@@ -300,8 +307,7 @@
     log.debug("Entering renderResult().");
     into.textContent = '';
     var head = add(into, el('div', 'resulthead'));
-    var cls = status >= HttpStatus.OK && status < HttpStatus.MULTIPLE_CHOICES ?
-      'ok'
+    var cls = status >= SUCCESS_FROM && status < SUCCESS_BELOW ? 'ok'
             : (status === 0 ? 'err' : 'bad');
     add(head, el('span', 'status ' + cls, status === 0 ? 'failed' : status));
     add(head, el('span', 'ms', ms + ' ms'));
@@ -642,4 +648,3 @@
       add(root, el('pre', 'body', SPEC_URL + '\n\n' + String(error)));
     });
 }());
-const HttpStatus = require('../common/http_status');

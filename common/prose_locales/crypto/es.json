@@ -1968,8 +1968,8 @@
     "text": "Publicación del JWKS"
   },
   "crypto.pq.signatures.jwks.how": {
-    "en": "a60ef868860c20ce",
-    "text": "Cada clave poscuántica y compuesta se publica como un JWK `AKP` (RFC 9964) con un `kid` propio, para que un cliente pueda verificar lo que se le ofrece. Se crean en el PRIMER USO, que es lo que hace lenta la primera lectura del JWKS en un dominio nuevo, y `keys.postQuantumSigning` desactivado las retira."
+    "en": "b3e8815c6674125d",
+    "text": "Cada clave poscuántica y compuesta se publica como un JWK `AKP` (RFC 9964) con un `kid` propio, para que un cliente pueda verificar lo que se le ofrece. Se crean en el PRIMER USO, por lo que la primera consulta del JWKS en un dominio nuevo es lenta. `keys.postQuantumSigning` desactivado las retira todas, y una lista en `keys.signingAlgorithms` retira las que deja fuera."
   },
   "crypto.pq.signatures.accessTokens.surface": {
     "en": "627636b4e140b9ec",
@@ -2000,16 +2000,16 @@
     "text": "Otras JWS que firma este dominio — SET de Shared Signals, declaraciones de entidad de OpenID Federation, JWT de WS-Trust, objetos de solicitud de OpenID4VP, metadatos firmados"
   },
   "crypto.pq.signatures.otherJws.how": {
-    "en": "0c2d82376df4a9af",
-    "text": "Cada una se elige con un ajuste propio, entre los algoritmos que ese ajuste ofrece. Una elección que la política de firma rechaza firma con el predeterminado del dominio en su lugar."
+    "en": "de225ff3b6b3af17",
+    "text": "Cada una se elige con un ajuste propio, entre los algoritmos que ese ajuste ofrece. Una elección que la política de firma rechaza firma con el predeterminado del dominio en su lugar, salvo en un objeto de solicitud de OpenID4VP: `oid4vc.walletCompatibility` y la política rechazan su algoritmo, y no se firma nada en su lugar."
   },
   "crypto.pq.signatures.xml.surface": {
     "en": "2182463ca8fbb63e",
     "text": "Firmas XML — {{surface}}"
   },
   "crypto.pq.signatures.xml.how": {
-    "en": "177aa064fc7b6993",
-    "text": "Se elige por superficie: `<surface>.signatureAlgorithm`, o `saml.signatureAlgorithm` donde aquel está vacío. ML-DSA y SLH-DSA firman solo con `keys.signerModel` = hybrid-groups, con su clave XML certificada y los identificadores del borrador xmldsig-more; un compuesto solo donde `<surface>.xmlComposites` lo incluye, con los identificadores provisionales de este servicio. Sin la clave, el dominio firma con rsa-sha256 y lo dice una vez."
+    "en": "7057e66ab9bd38f3",
+    "text": "Se elige por superficie: `<surface>.signatureAlgorithm`, o `saml.signatureAlgorithm` donde aquel está vacío. ML-DSA y SLH-DSA firman solo con `keys.signerModel` = hybrid-groups, con su clave XML certificada y los identificadores del borrador xmldsig-more; un compuesto solo donde `<surface>.xmlComposites` lo incluye, con los identificadores provisionales de este servicio. Sin la clave, el dominio firma con rsa-sha256 y lo dice una vez. Lo que la superficie acepta no necesita una clave propia: lo decide `saml.acceptedSignatureAlgorithms`."
   },
   "crypto.pq.signatures.x509.surface": {
     "en": "66e8644632cd0872",
@@ -2024,8 +2024,8 @@
     "text": "SVID de SPIFFE"
   },
   "crypto.pq.signatures.spiffe.how": {
-    "en": "fe57bd5e85a016bc",
-    "text": "Se elige con `spiffe.x509KeyType` y `spiffe.jwtKeyType`, entre los tipos de clave propios de la autoridad SPIFFE, use lo que use la autoridad de certificación del dominio."
+    "en": "f89cb952290f4138",
+    "text": "Un X509-SVID lo firma la CA emisora de SPIFFE de este dominio, con la clave con la que se construyó y, en una jerarquía híbrida, también con su clave alternativa. `spiffe.x509KeyType` elige la clave propia del SVID, y la de la autoridad solo en un dominio sin jerarquía de certificados. Un JWT-SVID se firma con la clave de la autoridad JWT, que `spiffe.jwtKeyType` elige al crearla."
   },
   "crypto.pq.signatures.credentials.surface": {
     "en": "3937c4de31bf3372",
@@ -2058,6 +2058,10 @@
   "crypto.pq.signatures.webauthn.how": {
     "en": "eded1542d2f0b913",
     "text": "Firma el AUTENTICADOR, y toma el primer algoritmo de `webauthn.algorithms` que admite — así que una lista con ML-DSA primero crea una credencial ML-DSA dondequiera que el autenticador pueda. Los compuestos llevan identificadores COSE provisionales y solo se solicitan donde un administrador los marca."
+  },
+  "crypto.pq.xmlUncertified": {
+    "en": "269400bafdc72c92",
+    "text": "Esta superficie está configurada para firmar con {{wanted}}, y este dominio no tiene una clave certificada para ello, así que firma con {{signed}} hasta que la tenga. El certificado se pide cuando la superficie firma, no cuando se lee esta página. Elige `<surface>.signatureAlgorithm`, o `saml.signatureAlgorithm` donde aquel está vacío; un compuesto también debe figurar en `<surface>.xmlComposites`."
   },
   "crypto.pq.symmetric.what": {
     "en": "657d0ce4c2df4646",

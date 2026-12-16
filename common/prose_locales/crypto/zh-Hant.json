@@ -1968,8 +1968,8 @@
     "text": "JWKS 發布"
   },
   "crypto.pq.signatures.jwks.how": {
-    "en": "a60ef868860c20ce",
-    "text": "每個後量子與複合金鑰都以 `AKP` JWK（RFC 9964）發布，並帶有自己的 `kid`，使用戶端能夠驗證所提供的內容。它們在首次使用時產生，這就是新領域第一次取得 JWKS 較慢的原因；關閉 `keys.postQuantumSigning` 會撤回它們。"
+    "en": "b3e8815c6674125d",
+    "text": "每個後量子金鑰與複合金鑰都以帶有自己 `kid` 的 `AKP` JWK（RFC 9964）發布，讓用戶端能夠驗證提供給它的內容。它們在首次使用時產生，因此新領域的首次 JWKS 擷取較慢。關閉 `keys.postQuantumSigning` 會將其全部撤下，`keys.signingAlgorithms` 清單會撤下其未列出的金鑰。"
   },
   "crypto.pq.signatures.accessTokens.surface": {
     "en": "627636b4e140b9ec",
@@ -2000,16 +2000,16 @@
     "text": "本領域簽署的其他 JWS——Shared Signals SET、OpenID Federation 實體陳述、WS-Trust JWT、OpenID4VP 要求物件、已簽署的中繼資料"
   },
   "crypto.pq.signatures.otherJws.how": {
-    "en": "0c2d82376df4a9af",
-    "text": "每一種都由各自的設定選擇，在該設定提供的演算法之中。簽章原則拒絕的選擇會改用本領域的預設演算法簽署。"
+    "en": "de225ff3b6b3af17",
+    "text": "每一種都由各自的設定選擇，在該設定提供的演算法之中。簽章原則拒絕的選擇會改用本領域的預設演算法簽署，但 OpenID4VP 要求物件除外：`oid4vc.walletCompatibility` 與該原則會拒絕其演算法，且不會改用其他演算法簽署。"
   },
   "crypto.pq.signatures.xml.surface": {
     "en": "2182463ca8fbb63e",
     "text": "XML 簽章——{{surface}}"
   },
   "crypto.pq.signatures.xml.how": {
-    "en": "177aa064fc7b6993",
-    "text": "依面選擇：`<surface>.signatureAlgorithm`，為空時使用 `saml.signatureAlgorithm`。ML-DSA 與 SLH-DSA 僅在 `keys.signerModel` = hybrid-groups 下簽署，使用其經認證的 XML 金鑰與 xmldsig-more 草案識別碼；複合演算法僅在 `<surface>.xmlComposites` 列出時使用，採用本服務的暫定識別碼。沒有該金鑰時，本領域使用 rsa-sha256 簽署，並提示一次。"
+    "en": "7057e66ab9bd38f3",
+    "text": "依面選擇：`<surface>.signatureAlgorithm`，為空時使用 `saml.signatureAlgorithm`。ML-DSA 與 SLH-DSA 僅在 `keys.signerModel` = hybrid-groups 下簽署，使用其經認證的 XML 金鑰與 xmldsig-more 草案識別碼；複合演算法僅在 `<surface>.xmlComposites` 列出時使用，採用本服務的暫定識別碼。沒有該金鑰時，本領域使用 rsa-sha256 簽署，並提示一次。該面所接受的內容不需要自己的金鑰：由 `saml.acceptedSignatureAlgorithms` 決定。"
   },
   "crypto.pq.signatures.x509.surface": {
     "en": "66e8644632cd0872",
@@ -2024,8 +2024,8 @@
     "text": "SPIFFE SVID"
   },
   "crypto.pq.signatures.spiffe.how": {
-    "en": "fe57bd5e85a016bc",
-    "text": "由 `spiffe.x509KeyType` 與 `spiffe.jwtKeyType` 選擇，取自 SPIFFE 授權單位自己的金鑰類型，與本領域憑證授權單位所用的無關。"
+    "en": "f89cb952290f4138",
+    "text": "X509-SVID 由本領域的 SPIFFE Issuing CA 簽署，使用建置它時的金鑰；在混合階層結構中還使用其替代金鑰。`spiffe.x509KeyType` 選擇 SVID 自己的金鑰，僅在沒有憑證階層結構的領域中才選擇授權單位的金鑰。JWT-SVID 使用 JWT 授權單位的金鑰簽署，該金鑰在建立時由 `spiffe.jwtKeyType` 選擇。"
   },
   "crypto.pq.signatures.credentials.surface": {
     "en": "3937c4de31bf3372",
@@ -2058,6 +2058,10 @@
   "crypto.pq.signatures.webauthn.how": {
     "en": "eded1542d2f0b913",
     "text": "由驗證器簽署，它會採用 `webauthn.algorithms` 中自己支援的第一個演算法——因此 ML-DSA 排在首位的清單，會在驗證器能夠之處產生 ML-DSA 憑證。複合演算法使用暫定 COSE 識別碼，僅在管理員勾選時才會被要求。"
+  },
+  "crypto.pq.xmlUncertified": {
+    "en": "269400bafdc72c92",
+    "text": "此面設定為使用 {{wanted}} 簽署，而本領域沒有與之對應的經認證金鑰，因此在此之前使用 {{signed}} 簽署。憑證在該面簽署時申請，而不是在讀取本頁時。由 `<surface>.signatureAlgorithm` 選擇，為空時由 `saml.signatureAlgorithm` 選擇；複合演算法還必須列在 `<surface>.xmlComposites` 中。"
   },
   "crypto.pq.symmetric.what": {
     "en": "657d0ce4c2df4646",

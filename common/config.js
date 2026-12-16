@@ -5372,9 +5372,12 @@ const SETTINGS = [
                  '(client assertions, DPoP proofs, request objects, wallet ' +
                  'proofs); a plain JSON UserInfo response; encryption keys; ' +
                  'COSE, XML signatures, DKIM and TLS; and the algorithms ' +
-                 '`oauth2.httpSignatureResponseAlg`, `oidfed.signingAlg` ' +
-                 'and OpenID4VCI\'s credential algorithm configure, so name ' +
-                 'a listed one there.' },
+                 '`oauth2.httpSignatureResponseAlg` and ' +
+                 '`oidfed.signingAlg` configure, so name a listed one ' +
+                 'there. **A credential is refused** while ' +
+                 '`oid4vci.credentialSigningAlgorithm` names an unlisted ' +
+                 'algorithm, its ES384 default included, so change that ' +
+                 'setting too in a realm that issues credentials.' },
   // WHICH SIGNATURE ALGORITHMS, IN WHICH ORDER, ON WHICH SURFACE (#1368). Each is
   // empty by default, and empty is today: `common/signature_policy.ts` argues it
   // and holds what a write may say. `keys.signingAlgorithms` is the JOSE sign
@@ -13005,12 +13008,14 @@ const SETTINGS = [
                  'so they are clients that can be exercised rather than rows ' +
                  'on a page. The console and the portal SIGN IN THROUGH ' +
                  'their entries (/admin/callback and /portal/callback), so ' +
-                 'turning this off, or deleting one, leaves that surface ' +
-                 'unable to sign anybody in until an entry exists again. ' +
-                 'This container is the registry — an ldapmodify of it is a ' +
-                 'configuration change. ON by default. Seeded only where the ' +
-                 'identifier is free, so an operator who deleted one has it ' +
-                 'stay deleted until the next restart.' },
+                 'turning this off leaves that surface unable to sign ' +
+                 'anybody in until an entry exists again. Deleting one is ' +
+                 'refused: the entry stays, and its redirect URIs, secret, ' +
+                 'scopes and other attributes can still be changed. This ' +
+                 'container is the registry — an ldapmodify of an attribute ' +
+                 'is a configuration change. ON by default. Seeded only ' +
+                 'where the identifier is free, so an edit of an existing ' +
+                 'entry survives a restart.' },
 
   // --- Federation ----------------------------------------------------------
   //
@@ -15768,7 +15773,10 @@ const SETTINGS = [
                  'bbs-2023 and is not affected. A credential already issued ' +
                  'keeps the algorithm it was signed with. ' +
                  'oid4vc.walletCompatibility refuses a post-quantum or ' +
-                 'composite one here. An mso_mdoc is signed with ' +
+                 'composite one here, and an algorithm ' +
+                 'keys.signingAlgorithms leaves out signs no credential, ' +
+                 'status list or Domain Linkage Credential. ' +
+                 'An mso_mdoc is signed with ' +
                  'oid4vci.mdocSigningAlgorithm, not with this algorithm. ' +
                  'ES384 by default (2026-12-08, #2529): NSA\'s CNSA 1.0 names ECDSA P-384 as the classical signature; an install upgraded from 1.1 keeps RS256, written by the upgrade script.' },
 

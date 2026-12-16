@@ -118,7 +118,7 @@ async function run(t) {
   // -------------------------------------------------------------------------
   t.log.info('=== B. an install seeded before #1717 ===');
   inDefault(function () {
-    applications.deleteApplication(access.UI_CLIENT_ID, { actor: 'test' });
+    applications.absentForReseed(access.UI_CLIENT_ID);
     // THE TWO ROWS AS THEY WERE SEEDED, by the seed's own writer.
     applications.seedInternalApplication({
       identifier: access.RETIRED_API_IDENTIFIER,
@@ -176,8 +176,10 @@ async function run(t) {
             'and the retirement leaves it alone');
     applications.deleteApplication(access.RETIRED_API_IDENTIFIER,
                                    { actor: 'test' });
-    // Back to what this install seeds now.
-    applications.deleteApplication(access.UI_CLIENT_ID, { actor: 'test' });
+    // Back to what this install seeds now. The retired api stays a name an
+    // operator can delete; the UI client is one of this service's own and
+    // an operator delete is refused (#1393).
+    applications.absentForReseed(access.UI_CLIENT_ID);
     applications.seedInternalApplications({ scope: 'default' });
     t.check(!!applications.get(access.UI_CLIENT_ID),
             'the current seed is restored');

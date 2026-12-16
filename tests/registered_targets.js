@@ -58,8 +58,9 @@
 //       (STS-OAUTH-0986) a token whose audience no application object holds
 //       — an unknown resource, in development too — and plans the default
 //       audience, a client's own client_id and an own API; once
-//       `sts-report-api` and `sts-resource` are deleted, /report-api and
-//       the default audience are refused.
+//       `sts-report-api` and `sts-resource` are absent, the way a restored
+//       directory that never held them is, /report-api and the default
+//       audience are refused. An operator cannot delete them (#1393).
 //
 // IN PROCESS, in a throwaway realm, because the cases are product's and
 // development's both and a job over HTTP runs in one mode.
@@ -536,13 +537,17 @@ function plan(t, f, base, server) {
   }), 'T7b. the default audience, a client\'s own client_id, a registered ' +
           'application\'s audience and an own API are planned',
           JSON.stringify(planned));
+  // An operator's delete is refused (#1393). The absence this plan is
+  // specified to refuse is a restored directory that never held the entry,
+  // and absentForReseed is that stand-in. It is not an operator door.
   const gone = ['sts-report-api', 'sts-resource'].map(function (id) {
-    return applications.deleteApplication(id, { actor: 'test' });
+    return applications.absentForReseed(id);
   });
   t.check(gone.every(function (one) {
-    return one && one.ok;
-  }), 'precondition: the reports API\'s and the default resource\'s objects ' +
-          'were deleted in the throwaway realm', JSON.stringify(gone));
+    return one === true;
+  }), 'precondition: the reports API\'s and the default resource\'s ' +
+          'entries are absent, as a restored directory that never held ' +
+          'them would', JSON.stringify(gone));
   const after = [ask('development', [base + '/report-api']),
                  ask('development', [])];
   t.check(after.every(function (r) {
