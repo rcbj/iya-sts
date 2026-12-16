@@ -1953,6 +1953,13 @@ hash came back. Now:
   undo's write carries a guard for each single value it puts back
   (`guardUndo()`), so a value replaced elsewhere is kept. A list is merged
   by value and needs none;
+* **a rollback WHILE THE SAVE IS AT THE STORE** puts the entry back before
+  the store's answer is here, and that answer is merged with the live entry,
+  in which a difference reads as a newer change made here. So what was put
+  back is kept (`undoneSinceSent`) and brought up to the answer first
+  (`rebaseUndone()`). Until then a guarded write another node had beaten,
+  rolled back in that window, put the value from before BOTH over the
+  winner's: the old password hash, or the old service key;
 * a windowed entry is let go once it is stored, so its image remembers what
   the unit stored (`left`) and is merged with the row as it is now.
 
