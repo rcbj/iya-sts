@@ -31,6 +31,24 @@ What the video shows:
 
   <video controls preload="metadata" width="100%" src="videos/https-listeners-tls.mp4"></video>
 
+## Tools used
+
+The tools this video was made with:
+
+| Step | Tool |
+|---|---|
+| Service recorded | iya-sts 1.2.0 in a Docker container, in product mode |
+| Client recorded | OpenSSL 3.5 `s_client`, in an Alpine Linux container; its real output is drawn as the terminal |
+| Browser control and screen capture | Headless Google Chrome, driven by Node.js scripts over the Chrome DevTools Protocol (the `ws` package), and captured with its own screencast (`Page.startScreencast`) |
+| Narration | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 text-to-speech, voice `af_heart`, run locally through `kokoro-onnx`. The voice is synthetic. |
+| Captions, title cards and frames | Python with Pillow, in the DejaVu fonts |
+| Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
+| Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
+
+No screen recorder application or video editor was used.
+
+The licences of the recording tools are on [how the flow videos were made](oidc-saml-flow-demos-production.md#licences).
+
 ## The setup
 
 **The service.** A product-mode instance with its main port on 8443 and two

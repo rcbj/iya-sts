@@ -279,6 +279,14 @@ nowhere: no sidebar row, no link from another page, no release note.
 `noindex, nofollow`, and the script leaves it out of the search index.
 Listing it later is removing the flag and adding the links.
 
+**A page with a video carries a `## Tools used` section** (rcbj, 2026-12-16),
+beside the video and before the setup or the first of several videos: a table
+naming what was recorded, the browser control and capture, the narration (and
+that the voice is synthetic), the composition, the encoding and the scripting.
+It is written out on every page rather than linked, because a link to another
+page's licences is where a reader looked and did not find it. Name only what
+that video used.
+
 `search.md` stays at this root, outside every version folder, so a frozen
 version's pages are not edited to add a results page. The box on a frozen
 version still searches that version: the script indexes every folder

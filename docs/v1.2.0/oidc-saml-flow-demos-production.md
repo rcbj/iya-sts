@@ -14,6 +14,7 @@ This page goes with [OpenID Connect and SAML, with idptools.com: demonstration v
 * **Alice's phone (video 7):** the Android emulator (a Pixel image, Android API 37 with Google APIs) running its own Chrome, which trusts the instance through the iya-sts Root CA installed as a user CA. Taps are real touches (`adb shell input`, with Android's touch indicator on) and typing goes through the on-screen keyboard; DevTools is used only to find where each element is. The screen is recorded with Android's `screenrecord`.
 * **Alice's second factor:** an authenticator app enrolled off camera at her first sign-in; each code typed in a video was generated at that moment by `oathtool --totp` from the same secret.
 * **Setup off camera:** the bootstrap administrator's first sign-in, and Alice made through `POST /admin-api/users/create`. Everything each video configures, it configures on camera in the console.
+* **The scripts:** written and run by Claude Code, Anthropic's coding agent.
 * **Composition and encoding:** Pillow draws each 1280×1040 frame (a band naming whose screen it is, the recording, a caption band) and the cards; FFmpeg encodes H.264 and AAC at 30 frames a second with `+faststart`.
 
 ## The voice
