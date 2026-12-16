@@ -22,8 +22,6 @@
 
 import kit = require('../admin-ui/web_kit');
 
-type Json = any;
-
 // ---------------------------------------------------------------------------
 // MONITORING -> SHARED SIGNALS -> DEAD LETTERS (2026-09-14).
 //

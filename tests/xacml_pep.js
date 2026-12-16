@@ -53,7 +53,7 @@ const PEP_DIR = path.join(ROOT, 'xacml-pep');
 const registry = require('../xacml/xacml_pep_registry');
 const pepHttp = require('../xacml/xacml_pep_http');
 const store = require('../xacml/xacml_store');
-const model = require('../xacml/xacml_model');
+require('../xacml/xacml_model');
 
 // ---------------------------------------------------------------------------
 // A THROWAWAY ou=policies AND ou=peps, held here.

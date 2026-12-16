@@ -9215,6 +9215,14 @@
     "en": "1ddb11b4d91d1c74",
     "text": "PARA SA DEVELOPMENT MODE LANG, at NAKA-ON doon bilang default: ang taong ginawa ng SCIM client ay binibigyan ng mga inimbentong persona value (cn, sn, givenName, displayName at mail) at ng mga credential-claim attribute na pinipili ng /admin/vc, saanman walang ipinadala ang client — para ma-issue-han ng credential ang na-provision na tao gaya ng isang nag-sign in. Kapag NAKA-OFF, isinusulat ng SCIM create ang eksaktong ipinadala ng client, at ang pagbasa pabalik sa resource ay iyon lang ang ibinabalik, na siyang inaasahan ng provisioning client na nagche-check ng sarili nitong round trip — at ng mga SCIM conformance harness (#206). Walang iniimbento ang product mode anuman ang sinasabi nito."
   },
+  "scim.protectAdministrators|label": {
+    "en": "eb8201c35b8c5e5f",
+    "text": "Tanggihan ang mga pagsulat ng SCIM sa mga administrator"
+  },
+  "scim.protectAdministrators|description": {
+    "en": "4eb32f124b42b255",
+    "text": "NAKABUKAS bilang default: tinatanggihan ng /scim/v2, mula sa bawat tumatawag — kasama ang isang Security Administrator — ang anumang pagsulat ng isang grupong nagbibigay ng isa sa sariling mga tungkulin ng serbisyong ito sa realm na ito (ang mga grupo ng console na admin.readGroup, admin.writeGroup at admin.securityGroup, ang mga grupong pinangalanan ng roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup at roles.pivKeyRecoveryGroup, at ang mga grupong nakalista sa mga tungkulin ng SSF at ng ulat: isang paglikha, isang paglikha o pagpapalit ng pangalan na tumutukoy sa isa sa mga ito, isang PUT, isang PATCH, isang pagbura, pati sa loob ng isang Bulk) at anumang pagbabago o pagbura ng User ng isang taong may hawak na tungkulin sa console dito o siyang bootstrap administrator ng realm, na may 403 at isang SCIM Error. Hindi nagbabago ang mga pagbasa. Kaya ang isang SCIM client, paano man ito saklawin, ay hindi makagagawa ng sinuman na administrator ng realm na ito o makapagbabago ng isa. NAKASARA, pinapayagan ang mga pagsulat na iyon gaya ng bago ang 1.2.0, at ang grupo ng Security Administrator at ang mga may hawak nito ay nangangailangan pa rin ng tumatawag na may SECURITY_ADMIN."
+  },
   "scim.authRealm|label": {
     "en": "0661730984d82204",
     "text": "Authentication realm"

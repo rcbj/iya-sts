@@ -104,7 +104,8 @@ function childMain() {
           if (/json/.test(type) && text) {
             try {
               parsed = JSON.parse(text);
-            } catch (e) {
+            } catch {
+              // Not JSON: the fallback below is what is read.
               parsed = { unparsed: text };
             }
           } else {
@@ -1109,8 +1110,8 @@ function normalise(record) {
     // A PAGE'S SCRIPTS BY HASH AND NONCE (#2402): the nonce differs per
     // response and the hash per build; tests/script_integrity.js checks
     // both, so here each is a placeholder.
-    ['scripts', /'nonce-[A-Za-z0-9_-]+'( 'sha384-[A-Za-z0-9+\/=]+')+/g],
-    ['sri', /integrity=\\"sha384-[A-Za-z0-9+\/=]+\\" nonce=\\"[A-Za-z0-9_-]+\\"/g],
+    ['scripts', /'nonce-[A-Za-z0-9_-]+'( 'sha384-[A-Za-z0-9+/=]+')+/g],
+    ['sri', /integrity=\\"sha384-[A-Za-z0-9+/=]+\\" nonce=\\"[A-Za-z0-9_-]+\\"/g],
     // THE PAGE FOOTER (2026-11-14), on every shell and error page: its
     // version and build line differ per build, and what it holds is
     // `tests/page_footer.js`'s to check, so here it is one placeholder.

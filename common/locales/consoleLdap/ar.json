@@ -226,7 +226,7 @@
   "service.noStartTls": "لا يوجد StartTLS: إنها عملية موسّعة (RFC 4511 &sect;4.14) وldapjs لا ينفّذ أيًا منها، وهذه الخدمة لا ترقّع تلك الوحدة الفرعية. LDAPS هو أحد الاثنين الذي لا يعرّفه أي RFC &mdash; فقد قنّن RFC 4513 الـ StartTLS وترك <code>ldaps://</code> مخططًا فعليًا يتحدثه كل عميل على أي حال.",
   "service.schemaHeading": "ليس له مخطط",
   "service.enforceHeading": "ما يفرضه رغم ذلك",
-  "service.referentialNote": "وشيء واحد <em>لا</em> يفعله: حذف مستخدم يترك DN الخاص به في كل مجموعة تسرده بصفة <code>member</code>. سلامة المراجع ميزة في الدليل، لا قاعدة بروتوكول.",
+  "service.referentialNote": "وسلامة المراجع في عضوية المجموعات: حذف إدخال يزيل DN الخاص به من كل مجموعة تسرده، ويُرفض العضو الذي لا يشير إلى شيء. أما <code>manager</code> و<code>seeAlso</code> و<code>secretary</code> لدى الشخص فهي DN يُتحقق من شكلها فقط.",
   "service.containersHeading": "الحاويات",
   "service.containersNote": "للشجرة ثلاث حاويات. يحتفظ <code>ou=users</code> بالأشخاص، واحد لكل هوية صادقت هنا عبر أي بروتوكول. يحتفظ <code>ou=groups</code> بالمجموعات، وهي لا تمنح شيئًا. يحتفظ <code>ou=applications</code> بالجانب الآخر من تلك المصادقات &mdash; كل عميل OAuth، وطرف معتمد، ومزوّد خدمة، وخدمة Kerberos سُئلت هذه الخدمة عنها &mdash; ويختلف عن الاثنين الآخرين من وجه يستحق المعرفة: <strong>إنه سجل لا مجرد قيد لما حدث</strong>. تعيش تسجيلات العملاء وفق RFC 7591 هناك ولا شيء يخزّنها مؤقتًا، لذا فإن <code>ldapmodify</code> لمُدخل تطبيق يغيّر ما تفعله نقاط نهاية البروتوكول.",
   "service.containersLink": "ما فيه، والمخطط الذي يستخدمه",

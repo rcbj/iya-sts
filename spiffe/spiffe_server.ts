@@ -79,7 +79,6 @@ import audit = require('../common/audit');
 // A LEAF. The bundle endpoint's refusals are marked on the response for the
 // call log; a listener that could not come up is tagged on its log line.
 import errorCodes = require('../common/error_codes');
-import spiffeId = require('./spiffe_id');
 import ca = require('./spiffe_ca');
 import registry = require('./spiffe_registry');
 import rpc = require('./spiffe_grpc');

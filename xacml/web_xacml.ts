@@ -369,7 +369,6 @@ class XacmlPage {
    */
   static overviewBody(ctx, json) {
     const t = ctx.t;
-    const self = this;
     const tiles = '<div class="tiles">' +
       kit.tile(json.policies, t.text('consoleXacml.tile.policies')) +
       kit.tile(json.enabledPolicies, t.text('consoleXacml.tile.enabled')) +

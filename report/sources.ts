@@ -404,27 +404,6 @@ function reportDetail(job: any): any {
   };
 }
 
-function reportAttr(entry: any, name: string): string {
-  log.debug("Entering reportAttr().");
-  const attrs = (entry && entry.attributes) || {};
-  const lower = name.toLowerCase();
-  const keys = Object.keys(attrs);
-  let found: any = null;
-  for (let i = 0; i < keys.length; i++) {
-    if (keys[i].toLowerCase() === lower) {
-      found = attrs[keys[i]];
-    }
-  }
-  let text = '';
-  if (Array.isArray(found)) {
-    text = found.length ? String(found[0]) : '';
-  } else if (found != null) {
-    text = String(found);
-  }
-  log.debug("Leaving reportAttr().");
-  return text;
-}
-
 function reportAttrList(entry: any, name: string): string[] {
   log.debug("Entering reportAttrList().");
   const attrs = (entry && entry.attributes) || {};
@@ -1228,7 +1207,7 @@ function reportUnboundedFilter(catalog: any, sourceId?: string): any {
   };
 }
 
-function reportTooManyCandidates(catalog: any): any {
+function reportTooManyCandidates(_catalog: any): any {
   log.debug("Entering reportTooManyCandidates().");
   log.warn(errorCodes.tag('STS-REPORT-0041') +
     'report: an indexed filter matched more people than one read may take ' +

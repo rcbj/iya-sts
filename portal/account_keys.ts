@@ -60,7 +60,6 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import credentials = require('../common/credentials');
-import validation = require('../common/validation');
 import passkeyPolicy = require('../common/passkey_policy');
 import webauthnPolicy = require('../authn/webauthn_policy');
 import authn = require('../authn/authn');
@@ -73,9 +72,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
-
-const vz = validation.z;
-const vt = validation.types;
 
 // `/portal/keys`' query: nothing since 2026-10-28 (rcbj). #470's `named`,
 // the passkey just registered whose nickname form the page opened, went
@@ -736,7 +732,7 @@ class AccountKeys {
         access: 'person',
         query: KEYS_QUERY,
         handler: function (req, res, caller: AccountCaller,
-                           input): unknown {
+                           _input): unknown {
           return ctx.json(res, 200, self.view(caller, ctx.baseUrlOf(req)));
         } },
       { method: 'POST', path: ctx.BASE + '/keys', operationId: 'enrolKey',

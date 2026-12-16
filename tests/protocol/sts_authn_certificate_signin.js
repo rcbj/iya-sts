@@ -162,73 +162,12 @@ async function codesSettle(rb, code, atLeast) {
   return n;
 }
 
-// RFC 6238 with HMAC-SHA-1, six digits, thirty seconds.
-function totp(secret, offset) {
-  log.debug("Entering totp().");
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  const clean = String(secret).replace(/[\s=]/g, "").toUpperCase();
-  let bits = "";
-  for (const ch of clean) {
-    bits += alphabet.indexOf(ch).toString(2).padStart(5, "0");
-  }
-  const bytes = [];
-  for (let i = 0; i + 8 <= bits.length; i += 8) {
-    bytes.push(parseInt(bits.slice(i, i + 8), 2));
-  }
-  const counter = Math.floor(Date.now() / 30000) + (offset || 0);
-  const message = Buffer.alloc(8);
-  message.writeBigUInt64BE(BigInt(counter));
-  const mac = crypto.createHmac("sha1", Buffer.from(bytes)).update(message)
-    .digest();
-  const at = mac[mac.length - 1] & 0xf;
-  const value = ((mac[at] & 0x7f) << 24) | (mac[at + 1] << 16) |
-    (mac[at + 2] << 8) | mac[at + 3];
-  log.debug("Leaving totp().");
-  return String(value % 1000000).padStart(6, "0");
-}
-
 function sessionCookieIn(setCookies) {
   log.debug("Entering sessionCookieIn().");
   log.debug("Leaving sessionCookieIn().");
   return (setCookies || []).some(function (one) {
     return /^(__Host-)?sts_session=[^;]+/.test(String(one));
   });
-}
-
-// A public OAuth client of the realm, with PKCE, whose redirect URI is never
-// dialled: the job reads the authorization endpoint's Location instead.
-async function oauthClient(rb, id, extra) {
-  log.debug("Entering oauthClient(). " + id);
-  await ok(rb + "/admin-api/applications/create", { identifier: id,
-    name: id, protocols: ["oauth2", "oidc"],
-    fields: Object.assign({ oauthClientId: [id],
-      oauthRedirectUri: ["https://rp.example/" + id + "/cb"],
-      oauthTokenEndpointAuthMethod: "none",
-      oauthGrantType: ["authorization_code", "refresh_token"],
-      oauthAllowedScope: ["openid", "profile"] }, extra || {}) },
-    "registered the client " + id);
-  log.debug("Leaving oauthClient().");
-}
-
-// An authorization request; answers `{ status, location, verifier }` with
-// the location absolute.
-async function authorize(rb, clientId, cookie, extra) {
-  log.debug("Entering authorize(). " + clientId);
-  const verifier = crypto.randomBytes(32).toString("base64url");
-  const r = await fetch(rb + "/oauth2/authorize?" + new URLSearchParams(
-    Object.assign({ response_type: "code", client_id: clientId,
-      redirect_uri: "https://rp.example/" + clientId + "/cb",
-      scope: "openid", state: "s" + STAMP,
-      nonce: "n" + crypto.randomBytes(4).toString("hex"),
-      code_challenge: crypto.createHash("sha256").update(verifier)
-        .digest("base64url"),
-      code_challenge_method: "S256" }, extra || {})).toString(),
-    { redirect: "manual", headers: cookie ? { cookie: cookie } : {} });
-  await r.text();
-  const where = r.headers.get("location") || "";
-  log.debug("Leaving authorize(). " + r.status);
-  return { status: r.status, verifier: verifier,
-           location: where ? new URL(where, rb).toString() : "" };
 }
 
 // REMOVAL IS OPT-IN: with STS_TEST_REMOVE_REALMS=1 (a private probe that

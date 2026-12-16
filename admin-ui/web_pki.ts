@@ -34,7 +34,9 @@ const KEY_PAIR_LIST_PARAMS = ['per', 'issuedPage', 'personsPage', 'issuedq',
                               'personsq'];
 
 // The longest search a link carries. A term longer than any field it could
-// match is dropped rather than echoed into every link on the page.
+// match is dropped rather than echoed into every link on the page. HERE and
+// not on `AdminUiProperties`, which held an unread copy until #2744: a
+// browser bundle requires nothing but other `web_*.ts`.
 const SEARCH_MAX_LENGTH = 200;
 
 const REVOCATION_LIST_PARAM =
@@ -773,7 +775,6 @@ class PkiPage {
   // `action`.
   // ---------------------------------------------------------------------------
   static storeTable(json: Json, draft: Json, t: Json) {
-    const self = this;
     const wb = json.workbench;
     if (!wb.objects.length) {
       // **THE SELECTION IS A FIELD AND IT HAS TO SURVIVE AN EMPTY STORE.** The
@@ -1141,8 +1142,6 @@ class PkiPage {
 
   static scopeControls(json: Json, scope: Json, t: Json) {
     const self = this;
-    const label = scope.kind === 'process' ? 'the process'
-                                           : 'the ' + scope.label + ' realm';
     let html = '<h4>' + esc(scope.kind === 'process'
                               ? t.text('consolePki.processHeading')
                               : t.text('consolePki.realmHeading',

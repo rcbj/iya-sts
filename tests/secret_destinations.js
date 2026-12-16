@@ -316,7 +316,7 @@ async function act(body) {
   return out;
 }
 
-async function registerAndHide(t, base) {
+async function registerAndHide(t, _base) {
   log.debug('Entering registerAndHide().');
   t.log.info('=== A. a destination is an application entry ===');
   const missing = await act({ action: 'add-destination',

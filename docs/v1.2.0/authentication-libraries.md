@@ -63,6 +63,9 @@ for ID Tokens.
 `iya-pep` is not one of these libraries. This section does not describe
 what it signs.
 
+The [post-quantum and hybrid overview video](pqc-hybrid-overview-video.md)
+shows this section and one library's own algorithms page.
+
 Each library's own page lists every algorithm it verifies, every one it
 signs, and, where it decrypts, every one it decrypts. The page is
 `algorithms.html` on that library's documentation site, for example

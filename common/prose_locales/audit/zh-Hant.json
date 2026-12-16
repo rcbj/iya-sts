@@ -1583,6 +1583,10 @@
     "en": "4295a073b7d58b79",
     "text": "已重新讀取資料庫用戶端憑證，且憑證已變更"
   },
+  "audit.actions.persistence.unit-rolled-back.label": {
+    "en": "3cc2f73656b24225",
+    "text": "一項操作已回復，其寫入已撤銷"
+  },
   "audit.actions.admin.aud-sub.set.label": {
     "en": "67489d67e805ecfd",
     "text": "管理員變更了某人的 aud_sub 設定"
@@ -2114,6 +2118,10 @@
   "audit.actions.scim-client.queue.label": {
     "en": "91401140d4bddd06",
     "text": "外送 SCIM 用戶端的無法投遞信件被重試或清除"
+  },
+  "audit.actions.scim-client.kept-out.label": {
+    "en": "83411133640b37bb",
+    "text": "出站 SCIM 用戶端將一名管理員或一個角色群組排除在外，或不再將其排除"
   },
   "audit.actions.secret-destination.push.label": {
     "en": "184a296748506865",

@@ -9215,6 +9215,14 @@
     "en": "1ddb11b4d91d1c74",
     "text": "NUR IM ENTWICKLUNGSMODUS, und dort standardmäßig EIN: Eine Person, die ein SCIM-Client anlegt, erhält die erfundenen Persona-Werte (ein cn, sn, givenName, displayName und mail) und die Credential-Claim-Attribute, die /admin/vc auswählt, überall dort, wo der Client keine gesendet hat — damit der bereitgestellten Person ein Credential ausgestellt werden kann wie einer Person, die sich angemeldet hat. AUS schreibt ein SCIM-Create genau das, was der Client gesendet hat, und das Zurücklesen der Ressource liefert nur das, was ein bereitstellender Client bei der Prüfung seines eigenen Roundtrips — und die SCIM-Konformitätsprüfungen (#206) — erwarten. Der Produktmodus erfindet nichts, ganz gleich, was hier steht."
   },
+  "scim.protectAdministrators|label": {
+    "en": "eb8201c35b8c5e5f",
+    "text": "SCIM-Schreibvorgänge an Administratoren ablehnen"
+  },
+  "scim.protectAdministrators|description": {
+    "en": "4eb32f124b42b255",
+    "text": "Standardmäßig AN: /scim/v2 lehnt von jedem Aufrufer — auch von einem Security Administrator — jeden Schreibvorgang an einer Gruppe ab, die in diesem Realm eine der eigenen Rollen dieses Dienstes verleiht (die Konsolengruppen admin.readGroup, admin.writeGroup und admin.securityGroup, die von roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup und roles.pivKeyRecoveryGroup benannten Gruppen sowie die Gruppen, die die SSF- und Berichtsrollen auflisten: ein Anlegen, ein Anlegen oder Umbenennen, das eine von ihnen benennt, ein PUT, ein PATCH, ein Löschen, auch innerhalb eines Bulk), und jede Änderung oder Löschung des Users einer Person, die hier eine Konsolenrolle innehat oder der Bootstrap-Administrator des Realms ist, mit 403 und einem SCIM-Error. Lesezugriffe bleiben unverändert. So kann ein SCIM-Client, wie auch immer er eingegrenzt ist, niemanden zum Administrator dieses Realms machen oder einen ändern. AUS sind diese Schreibvorgänge wie vor 1.2.0 erlaubt, und die Gruppe des Security Administrators und ihre Inhaber erfordern weiterhin einen Aufrufer mit SECURITY_ADMIN."
+  },
   "scim.authRealm|label": {
     "en": "0661730984d82204",
     "text": "Authentifizierungs-Realm"

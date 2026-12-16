@@ -55,7 +55,7 @@ class WebClipboard {
       area.select();
       ok = typeof doc.execCommand === 'function' &&
         doc.execCommand('copy') === true;
-    } catch (e) {
+    } catch {
       // A browser that has dropped execCommand: the copy failed.
       ok = false;
     }

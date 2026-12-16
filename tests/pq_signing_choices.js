@@ -299,7 +299,7 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(text);
-          } catch (e) {
+          } catch {
             // Not JSON (a status list is a JWT); the text is kept.
             json = null;
           }

@@ -9215,6 +9215,14 @@
     "en": "1ddb11b4d91d1c74",
     "text": "SOLO PARA MODO DESARROLLO, y ACTIVADO allí por defecto: a una persona que crea un cliente SCIM se le dan los valores de persona inventados (un cn, sn, givenName, displayName y mail) y los atributos de claims de credencial que selecciona /admin/vc, donde el cliente no envió ninguno — para que a la persona aprovisionada se le pueda emitir una credencial como a una que inició sesión. DESACTIVADO, una creación SCIM escribe exactamente lo que envió el cliente, y al volver a leer el recurso solo se devuelve eso, que es lo que espera un cliente de aprovisionamiento que comprueba su propio viaje de ida y vuelta — y los arneses de conformidad SCIM (#206). El modo producto no inventa nada diga lo que diga esto."
   },
+  "scim.protectAdministrators|label": {
+    "en": "eb8201c35b8c5e5f",
+    "text": "Rechazar escrituras SCIM de administradores"
+  },
+  "scim.protectAdministrators|description": {
+    "en": "4eb32f124b42b255",
+    "text": "ACTIVADO de forma predeterminada: /scim/v2 rechaza, de cualquier llamante — incluido un Security Administrator — cualquier escritura de un grupo que confiera uno de los roles propios de este servicio en este dominio (los grupos de la consola admin.readGroup, admin.writeGroup y admin.securityGroup, los grupos nombrados por roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup y roles.pivKeyRecoveryGroup, y los grupos que enumeran los roles de SSF y de informes: una creación, una creación o un cambio de nombre que nombre uno de ellos, un PUT, un PATCH, una eliminación, también dentro de un Bulk) y cualquier cambio o eliminación del User de una persona que tenga aquí un rol de consola o sea el administrador de arranque del dominio, con 403 y un Error de SCIM. Las lecturas no cambian. Así, un cliente SCIM, sea cual sea su alcance, no puede convertir a nadie en administrador de este dominio ni cambiar a uno. DESACTIVADO, esas escrituras se permiten como antes de 1.2.0, y el grupo del Security Administrator y sus titulares siguen necesitando un llamante que tenga SECURITY_ADMIN."
+  },
   "scim.authRealm|label": {
     "en": "0661730984d82204",
     "text": "Dominio de autenticación"

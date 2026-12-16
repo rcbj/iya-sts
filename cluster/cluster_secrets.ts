@@ -835,8 +835,9 @@ class ClusterSecrets {
     return { steps: steps };
   }
 
-  // Why the two jobs have nothing to do in this process, or ''.
-  private jobsOff(): string {
+  // Why the two jobs have nothing to do in this process, or ''. Not
+  // private: the two jobs' `off` reach it through the instance slot.
+  jobsOff(): string {
     const { log } = this.deps;
     log.debug("Entering ClusterSecrets.jobsOff().");
     const theStore = this.deps.clusterStore();

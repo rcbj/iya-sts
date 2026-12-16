@@ -655,17 +655,31 @@ class CryptoMetadataPage {
       t.html('consoleCryptoMetadata.pqAvailable') + '</strong>';
     const classicalOnly = '<span class="why">' +
       t.html('consoleCryptoMetadata.classicalOnly') + '</span>';
+    // THE STATE IS THE REPORT'S, READ FROM THE SIGNATURE POLICY (#2755):
+    // `in-force`, `available` or `classical`, with what is in force, the
+    // post-quantum algorithms the surface takes and the settings that
+    // decide it drawn as chips beside it.
+    const pqInForce = '<strong>' +
+      t.html('consoleCryptoMetadata.pqInForce') + '</strong>';
     html += kit.frame('<h3>' +
       t.html('consoleCryptoMetadata.sigSurfaces') + '</h3>' +
+      kit.note(t.html('consoleCryptoMetadata.sigSurfacesNote')) +
       '<table><thead><tr><th class="n">' +
       t.html('consoleCryptoMetadata.thSurface') + '</th><th>' +
       t.html('consoleCryptoMetadata.thState') + '</th><th>' +
+      t.html('consoleCryptoMetadata.thInForce') + '</th><th>' +
+      t.html('consoleCryptoMetadata.thPqHere') + '</th><th>' +
+      t.html('consoleCryptoMetadata.thSettings') + '</th><th>' +
       t.html('consoleCryptoMetadata.thHow') + '</th>' +
       '</tr></thead><tbody>' +
       pq.signatures.map(function (row) {
-        return '<tr><td class="n">' + esc(row.surface) + '</td><td>' +
-          (row.state === 'pq' ? pqAvailable : classicalOnly) +
-          '</td><td>' + self.prose(row.how) + '</td></tr>';
+        return '<tr><td class="n">' + self.prose(row.surface) + '</td><td>' +
+          (row.state === 'in-force' ? pqInForce
+            : row.state === 'available' ? pqAvailable : classicalOnly) +
+          '</td><td>' + self.chips(row.inForce) + '</td><td>' +
+          self.chips(row.postQuantum) + '</td><td>' +
+          self.chips(row.settings) + '</td><td>' + self.prose(row.how) +
+          '</td></tr>';
       }).join('') + '</tbody></table>');
 
     html += kit.frame('<h3>' +

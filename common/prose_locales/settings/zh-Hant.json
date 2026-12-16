@@ -9215,6 +9215,14 @@
     "en": "1ddb11b4d91d1c74",
     "text": "「僅限開發模式」，且在該模式下預設開啟：SCIM 用戶端建立的人員，凡用戶端未傳送之處，都會被給予虛構的角色值（cn、sn、givenName、displayName 與 mail）以及 /admin/vc 所選的憑證宣告屬性——使佈建的人員能像已登入者一樣獲簽發憑證。關閉時，SCIM 建立只寫入用戶端傳送的內容，讀回資源也只傳回這些，這正是檢查自身往返的佈建用戶端——以及 SCIM 一致性測試工具（#206）——所預期的。不論此處為何，產品模式都不會虛構任何內容。"
   },
+  "scim.protectAdministrators|label": {
+    "en": "eb8201c35b8c5e5f",
+    "text": "拒絕針對管理員的 SCIM 寫入"
+  },
+  "scim.protectAdministrators|description": {
+    "en": "4eb32f124b42b255",
+    "text": "預設開啟：/scim/v2 拒絕任何呼叫方——包括 Security Administrator——對在本領域中授予本服務自有角色之一的群組的任何寫入（主控台的 admin.readGroup、admin.writeGroup 和 admin.securityGroup，由 roles.remotePepGroup、roles.xacmlUserGroup、roles.authzenPepGroup 和 roles.pivKeyRecoveryGroup 指定的群組，以及 SSF 和報表角色所列的群組：建立、指向其中之一的建立或重新命名、PUT、PATCH、刪除，Bulk 中亦然），以及對在此持有主控台角色或身為該領域啟動管理員之人的 User 的任何變更或刪除，傳回 403 和 SCIM Error。讀取不變。因此，無論 SCIM 用戶端的範圍如何，都無法讓任何人成為本領域的管理員或變更管理員。關閉時，這些寫入按 1.2.0 之前的方式允許，而 Security Administrator 的群組及其持有者仍需要持有 SECURITY_ADMIN 的呼叫方。"
+  },
   "scim.authRealm|label": {
     "en": "0661730984d82204",
     "text": "驗證領域"

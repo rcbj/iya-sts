@@ -264,10 +264,6 @@ const BASE58_ALPHABET =
 const DATE_TIME = new RegExp('^-?\\d{4,}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:' +
   '\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?$');
 
-// The DER prefix of an Ed25519 SubjectPublicKeyInfo (RFC 8410), before the
-// 32 raw bytes.
-const ED25519_SPKI_PREFIX = '302a300506032b6570032100';
-
 /**
  * W3C Verifiable Credential Data Integrity 1.0 proofs: the holder's proof on a
  * presentation (OpenID4VP Appendix B.1.3.2.5), `did:jwk` and `did:key`,

@@ -2152,7 +2152,7 @@ class WebPages {
         let plain = name;
         try {
           plain = decodeURIComponent(name);
-        } catch (e) {
+        } catch {
           return part;
         }
         return own(plain) === plain ? part

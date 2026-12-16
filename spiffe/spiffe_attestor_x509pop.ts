@@ -74,8 +74,6 @@ import SpiffeProperties = require('./properties');
 const NONCE_LENGTH = SpiffeProperties.NONCE_LENGTH;
 const DEFAULT_TEMPLATE_CN = '/{{ .PluginName }}/{{ .Fingerprint }}';
 const DEFAULT_TEMPLATE_SVID = '/{{ .PluginName }}/{{ .SVIDPathTrimmed }}';
-// ECDSA's r and s are each this many bytes on the curves SPIRE's agents use.
-const CURVE_BYTES = { 'prime256v1': 32, 'secp384r1': 48, 'secp521r1': 66 };
 
 interface X509popDeps {
   log: typeof log;

@@ -1583,6 +1583,10 @@
     "en": "4295a073b7d58b79",
     "text": "Das Client-Zertifikat für die Datenbank wurde erneut gelesen und geändert"
   },
+  "audit.actions.persistence.unit-rolled-back.label": {
+    "en": "3cc2f73656b24225",
+    "text": "Ein Vorgang wurde zurückgesetzt und seine Schreibvorgänge rückgängig gemacht"
+  },
   "audit.actions.admin.aud-sub.set.label": {
     "en": "67489d67e805ecfd",
     "text": "Die aud_sub-Einstellung einer Person wurde von einem Administrator geändert"
@@ -2114,6 +2118,10 @@
   "audit.actions.scim-client.queue.label": {
     "en": "91401140d4bddd06",
     "text": "Ein Dead Letter eines ausgehenden SCIM-Clients wurde erneut versucht oder bereinigt"
+  },
+  "audit.actions.scim-client.kept-out.label": {
+    "en": "83411133640b37bb",
+    "text": "Ein ausgehender SCIM-Client hat einen Administrator oder eine Rollengruppe ausgeschlossen oder schließt sie nicht mehr aus"
   },
   "audit.actions.secret-destination.push.label": {
     "en": "184a296748506865",

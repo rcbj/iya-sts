@@ -204,8 +204,8 @@
     "text": "TLS — मुख्य पोर्ट, LDAPS और debugger का श्रोता"
   },
   "crypto.keyEstablishment.tlsPq": {
-    "en": "b68367c2a8d321c1",
-    "text": "हाइब्रिड समूह (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024) `tls.groups` (#212) में पहले आते हैं, और सेवा छवि का node — OpenSSL 3.5 — किसी भी ऐसे क्लाइंट के साथ उन पर बातचीत करता है जो एक प्रस्तुत करे।"
+    "en": "536f18db989b0560",
+    "text": "हाइब्रिड समूह {{groups}} `tls.groups` में हैं (#212), और सेवा इमेज का node — OpenSSL 3.5 — इन्हें किसी भी ऐसे क्लाइंट के साथ तय करता है जो इनमें से एक पेश करे।"
   },
   "crypto.keyEstablishment.tlsNone": {
     "en": "b032759b3e0d7e2f",
@@ -218,6 +218,18 @@
   "crypto.keyEstablishment.xmlHow": {
     "en": "6aee13ed12fbe927",
     "text": "RSA-OAEP कुंजी परिवहन या ECDH-ES कुंजी समझौता, और ऐसे प्राप्तकर्ता के लिए HKDF से व्युत्पन्न सामग्री कुंजी के साथ ML-KEM कुंजी एनकैप्सुलेशन जिसके प्रमाणपत्र में ML-KEM कुंजी है (#2601) — किसी SAML सेवा प्रदाता का एन्क्रिप्शन प्रमाणपत्र, कोई WS-Trust प्रतिक्रिया प्राप्तकर्ता, किसी एप्लिकेशन की WS-Trust डिक्रिप्शन कुंजी। XML Encryption 1.1 कोई KEM परिभाषित नहीं करता: ML-KEM विधियाँ draft-eastlake-rfc9231bis-xmlsec-uris की हैं, जो एक व्यक्तिगत (INDIVIDUAL) ड्राफ़्ट है।"
+  },
+  "crypto.keyEstablishment.xmlCompositeSurface": {
+    "en": "fccfa81c4c4dae7a",
+    "text": "कम्पोज़िट ML-KEM के साथ XML Encryption — WS-Trust, SAML 2.0, SAML 1.1, WS-Federation"
+  },
+  "crypto.keyEstablishment.xmlCompositeOn": {
+    "en": "e0bab17015e38f3e",
+    "text": "{{surfaces}} पर सक्षम: {{kems}} (`<surface>.xmlComposites`), ऐसे प्राप्तकर्ता के लिए जिसके प्रमाणपत्र में वह कम्पोज़िट कुंजी है, इस सेवा के अपने अस्थायी पहचानकर्ताओं के अंतर्गत।"
+  },
+  "crypto.keyEstablishment.xmlCompositeOff": {
+    "en": "5fe1912adc06f25d",
+    "text": "बंद: कोई भी XML सतह `<surface>.xmlComposites` में कम्पोज़िट ML-KEM सूचीबद्ध नहीं करती। पहचानकर्ता इस सेवा के अपने और अस्थायी हैं, इसलिए हर सतह अपने लिए चुनती है।"
   },
   "crypto.keyEstablishment.draftMlKem": {
     "en": "f6d7c744b504a044",
@@ -232,8 +244,8 @@
     "text": "draft-reddy-cose-jose-pqc-hybrid-hpke-11 (HPKE-8 से HPKE-16), एक व्यक्तिगत मसौदा जो 2026-08-20 को समाप्त हो गया और एकमात्र दस्तावेज़ जो हाइब्रिड JWE alg का नाम लेता है"
   },
   "crypto.keyEstablishment.what": {
-    "en": "b84af2bfe888da27",
-    "text": "यही वह आधा भाग है जो सबसे पहले मायने रखता है: हस्ताक्षर तब जाँचा जाता है जब वह प्रस्तुत किया जाता है, अतः 2035 में गिरने वाला हस्ताक्षर एल्गोरिदम 2035 की समस्या है, जबकि आज कैप्चर किया सिफ़रटेक्स्ट रखा जा सकता है और मशीन के आने पर खोला जा सकता है। यहाँ JWE में पोस्ट-क्वांटम तथा PQ/T हाइब्रिड कुंजी-स्थापना है — ML-KEM, और ML-KEM या किसी हाइब्रिड पर HPKE (X-Wing HPKE-10 है) — और TLS हाइब्रिड समूहों को पहले रखता है। जो शास्त्रीय रहता है वह नीचे अपने कारण सहित सूचीबद्ध है, और इनमें से प्रत्येक JWE एल्गोरिदम किसी Internet-Draft से है।"
+    "en": "ad437393cc34dc8d",
+    "text": "यही वह आधा हिस्सा है जो सबसे पहले मायने रखता है: हस्ताक्षर प्रस्तुत होते ही जाँचा जाता है, इसलिए 2035 में गिरने वाला हस्ताक्षर एल्गोरिदम 2035 की समस्या है, जबकि आज कैप्चर किया गया सिफरटेक्स्ट रखा जा सकता है और मशीन के आने पर खोला जा सकता है। यहाँ JWE के पास पोस्ट-क्वांटम और PQ/T हाइब्रिड कुंजी स्थापना है — ML-KEM, और ML-KEM या किसी हाइब्रिड पर HPKE (X-Wing, HPKE-10 है) —, XML Encryption के पास ऐसी कुंजी रखने वाले प्राप्तकर्ता के लिए ML-KEM है, और TLS के पास ML-KEM हाइब्रिड समूह हैं। नीचे की हर पंक्ति बताती है कि यह इस रीयल्म में लागू है या नहीं, और इनमें से हर JWE और XML एल्गोरिदम किसी Internet-Draft से है।"
   },
   "crypto.keyEstablishment.whatWouldClose": {
     "en": "2e910ae86a243be3",
@@ -356,8 +368,8 @@
     "text": "partial: सेवा के लिए एक Root, प्रत्येक विश्वास क्षेत्र के लिए एक Intermediate (और प्रक्रिया के लिए एक) तथा प्रत्येक उपयोग-मामले के लिए एक Issuing CA, अतः लीफ़ पथ चार प्रमाणपत्र लंबा होता है और SPIFFE डाउनस्ट्रीम CA के अधीन एक SVID पाँच प्रमाणपत्र लंबा। RFC 5280 CRL और RFC 6960 OCSP प्रत्येक CA के लिए प्रकाशित होते हैं, और प्रस्तुत प्रमाणपत्र pki.revocationCheck के अधीन उनके विरुद्ध जाँचा जाता है। केवल PRODUCT मोड में रखा जाता है, जहाँ कीस्टोर स्थायी रहता है; DEVELOPMENT मोड में पदानुक्रम प्रत्येक प्रारंभ पर फिर से बनता है। पदानुक्रम के बिना (pki.autoBuild बंद) कुंजी उस स्व-हस्ताक्षरित प्रमाणपत्र को रखती है जिसके साथ वह जन्मी थी, और क्षेत्र का SPIFFE प्राधिकारी स्व-हस्ताक्षरित प्राधिकारी पर वापस चला जाता है।"
   },
   "crypto.standards.x509.what": {
-    "en": "0bd1dc7400215c5a",
-    "text": "CA कुंजी पदानुक्रम की है, /admin/pki पर चुनी गई (`pki.keyAlgorithm`, डिफ़ॉल्ट रूप से RSA 2048; SPIFFE Issuing CA EC P-256 पसंद करता है); हस्ताक्षर कुंजी RSA 2048 है, और TLS प्रमाणपत्र वह है जो `tls.certificateAlgorithms` माँगता है। `spiffe.x509KeyType` प्रत्येक SVID की कुंजी तय करता है। TLS प्रमाणपत्र पर नाम केवल SUBJECTALTNAME में हैं — RFC 6125 ने 2011 से कहा है कि CN की अनदेखी होती है।"
+    "en": "387a05799e086b17",
+    "text": "CA कुंजी पदानुक्रम की है, /admin/pki पर चुनी गई (`pki.keyAlgorithm`, डिफ़ॉल्ट रूप से EC P-384; SPIFFE Issuing CA EC P-256 पसंद करता है); RSA हस्ताक्षर कुंजियाँ डेवलपमेंट मोड में 2048 बिट और प्रोडक्ट में 3072 बिट की होती हैं, और TLS प्रमाणपत्र वह है जो `tls.certificateAlgorithms` माँगता है। `spiffe.x509KeyType` प्रत्येक SVID की कुंजी तय करता है। TLS प्रमाणपत्र पर नाम केवल SUBJECTALTNAME में हैं — RFC 6125 ने 2011 से कहा है कि CN की अनदेखी होती है।"
   },
   "crypto.standards.tls.coverage": {
     "en": "33822c9691deb784",
@@ -1928,84 +1940,124 @@
     "text": "X.509 प्रमाणपत्र हस्ताक्षर"
   },
   "crypto.pq.algorithms.what": {
-    "en": "86c7af6a76fda4b9",
-    "text": "ML-DSA, FIPS 204 है और SLH-DSA, FIPS 205 है — एक लैटिस हस्ताक्षर और एक हैश-आधारित, जो अलग दाँव हैं और दोनों इसी कारण यहाँ हैं। छह COMPOSITE, draft-ietf-jose-pq-composite-sigs हैं: एक ही संदेश पर एक ML-DSA हस्ताक्षर और एक पारंपरिक हस्ताक्षर, दोनों का सत्यापन अनिवार्य है, इसलिए जोड़ी अपने मज़बूत आधे से कमज़ोर नहीं होती। प्रत्येक DOMAIN SEPARATOR को कंपोज़िट संदेश और ML-DSA संदर्भ स्ट्रिंग दोनों में ले जाता है, और यही एक कंपोज़िट के लिए बने हस्ताक्षर को दूसरे के रूप में दोहराए जाने से रोकता है।"
+    "en": "eac341869bcee98b",
+    "text": "ML-DSA, FIPS 204 है और SLH-DSA, FIPS 205 — एक लैटिस हस्ताक्षर और एक हैश-आधारित, दो अलग दाँव, और इसी कारण दोनों यहाँ हैं। {{count}} कम्पोज़िट draft-ietf-jose-pq-composite-sigs से हैं: एक ही संदेश पर एक ML-DSA हस्ताक्षर और एक पारंपरिक हस्ताक्षर, जिनका दोनों का सत्यापित होना ज़रूरी है, इसलिए यह जोड़ी अपने मज़बूत आधे से कमज़ोर नहीं है। हर एक कम्पोज़िट संदेश और ML-DSA संदर्भ स्ट्रिंग दोनों में एक डोमेन सेपरेटर ले जाता है, जो एक कम्पोज़िट के लिए बने हस्ताक्षर को दूसरे के रूप में दोबारा चलाए जाने से रोकता है।"
   },
   "crypto.pq.algorithms.independence": {
     "en": "3cdf2b7a57681a4e",
     "text": "लैटिस PRIMITIVE, node का OpenSSL 3.5 है (#363), जहाँ डीबगर @noble/post-quantum का उपयोग करता है, इसलिए ML-DSA स्वयं दो कार्यान्वयनों के बीच क्रॉस-चेक होता है। इसके आस-पास सब कुछ यहाँ विनिर्देशों से लिखा गया है, और प्रत्येक कंपोज़िट का पारंपरिक आधा node के OpenSSL पर चलता है, न कि उस वक्र लाइब्रेरी पर जिसका दूसरा छोर उपयोग करता है। क्रॉस-चेक का मूल्य यहीं है: फ़्रेमिंग की साझा ग़लतफ़हमी स्वयं से पूरी तरह मेल खाती और किसी के साथ इंटरऑपरेट नहीं करती।"
   },
-  "crypto.pq.signatures.0.surface": {
-    "en": "43b13a17ca0ec49f",
-    "text": "ID Token"
+  "crypto.pq.signatures.idToken.surface": {
+    "en": "5750bb2ea63b8d94",
+    "text": "ID टोकन"
   },
-  "crypto.pq.signatures.0.how": {
-    "en": "529fa3a0343d70ce",
-    "text": "क्लाइंट `id_token_signed_response_alg` पंजीकृत करता है, और विज्ञापित सूची ही साझा JWS तालिका है — इसलिए प्रत्येक ML-DSA, SLH-DSA और कंपोज़िट एल्गोरिथ्म चुना जा सकता है।"
+  "crypto.pq.signatures.idToken.how": {
+    "en": "c74aab897215dfb4",
+    "text": "क्लाइंट चुनता है, `id_token_signed_response_alg` पंजीकृत करके; जो कुछ नहीं बताता उसे RS256 हस्ताक्षर मिलता है, जिसकी OpenID Connect Discovery माँग करता है। हर पोस्ट-क्वांटम और कम्पोज़िट एल्गोरिदम जिससे यह रीयल्म हस्ताक्षर कर सकता है, घोषित है और पंजीकृत किया जा सकता है।"
   },
-  "crypto.pq.signatures.1.surface": {
-    "en": "fe8507eede42f0e1",
-    "text": "हस्ताक्षरित UserInfo उत्तर"
+  "crypto.pq.signatures.userInfo.surface": {
+    "en": "017a33a45be87785",
+    "text": "हस्ताक्षरित UserInfo प्रतिक्रियाएँ"
   },
-  "crypto.pq.signatures.1.how": {
-    "en": "c088631501cab27c",
-    "text": "पोस्ट-क्वांटम प्रविष्टियाँ सूचीबद्ध करने के बजाय फ़िल्टर से साझा तालिका से ली जाती हैं, इसलिए यह सूची उससे पीछे नहीं रह सकती।"
+  "crypto.pq.signatures.userInfo.how": {
+    "en": "c9476ef7a226698e",
+    "text": "क्लाइंट चुनता है, `userinfo_signed_response_alg` पंजीकृत करके, उस सूची से जिसे यह रीयल्म घोषित करता है।"
   },
-  "crypto.pq.signatures.2.surface": {
+  "crypto.pq.signatures.jwks.surface": {
     "en": "cf12c2348883a409",
     "text": "JWKS प्रकाशन"
   },
-  "crypto.pq.signatures.2.how": {
-    "en": "6278d02404536b1e",
-    "text": "प्रत्येक पोस्ट-क्वांटम कुंजी अपने `kid` के साथ `AKP` JWK के रूप में प्रकाशित होती है, ताकि क्लाइंट वास्तव में एक का सत्यापन कर सके, केवल प्रस्ताव पाकर न रह जाए। वे प्रथम उपयोग पर बनती हैं, और यही किसी विश्वास क्षेत्र पर पहली JWKS प्राप्ति को धीमा करता है।"
+  "crypto.pq.signatures.jwks.how": {
+    "en": "a60ef868860c20ce",
+    "text": "हर पोस्ट-क्वांटम और कम्पोज़िट कुंजी अपने `kid` के साथ `AKP` JWK (RFC 9964) के रूप में प्रकाशित होती है, ताकि क्लाइंट जो उसे दिया जाए उसे सत्यापित कर सके। ये पहले उपयोग पर बनती हैं, इसी से नए रीयल्म में पहला JWKS अनुरोध धीमा होता है, और `keys.postQuantumSigning` बंद करने पर ये हटा ली जाती हैं।"
   },
-  "crypto.pq.signatures.3.surface": {
+  "crypto.pq.signatures.accessTokens.surface": {
     "en": "627636b4e140b9ec",
     "text": "एक्सेस टोकन और रिफ़्रेश टोकन"
   },
-  "crypto.pq.signatures.3.how": {
-    "en": "b1af7e79ec3085c8",
-    "text": "सदैव RS256। `signJwt()` वह एक पथ है जो कंसोल के काउंटरों में टोकन दर्ज करता है और विश्वास क्षेत्र की RSA कुंजी से हस्ताक्षर करता है।"
+  "crypto.pq.signatures.accessTokens.how": {
+    "en": "6aaa8bb4cebcf09e",
+    "text": "यह रीयल्म चुनता है: `oauth2.accessTokenSigningAlg`, और रिफ़्रेश टोकन के भीतर के JWS के लिए `oauth2.refreshTokenSigningAlg`। जिस चुनाव को हस्ताक्षर नीति अस्वीकार करे, या FAPI 1.0 Advanced अनुमति न दे, उसकी जगह डिफ़ॉल्ट से हस्ताक्षर होता है।"
   },
-  "crypto.pq.signatures.4.surface": {
+  "crypto.pq.signatures.dpop.surface": {
     "en": "9199abebcef8fe6e",
     "text": "DPoP प्रमाण"
   },
-  "crypto.pq.signatures.4.how": {
-    "en": "0b0a7888ad6cfa27",
-    "text": "जानबूझकर, और यह यहाँ का सबसे दिलचस्प अपवर्जन है। DPoP प्रमाण `cnf.jkt` से बंधा होता है, RFC 7638 JWK Thumbprint — और RFC 7638 आवश्यक सदस्य केवल RSA, EC, OKP और oct के लिए परिभाषित करता है। ML-DSA कुंजी `kty: \"AKP\"` होती है, जिसके लिए कोई थंबप्रिंट पंजीकृत नहीं, इसलिए उससे हस्ताक्षरित प्रमाण पूरी तरह सत्यापित होता और किसी चीज़ से नहीं बंधता। कमी बंधन में है, हस्ताक्षर में नहीं।"
+  "crypto.pq.signatures.dpop.how": {
+    "en": "413d8f197dac7d6f",
+    "text": "क्लाइंट हस्ताक्षर करता है और यह रीयल्म सत्यापित करता है। `AKP` कुंजी `cnf.jkt` के ज़रिए वैसे ही बंधती है जैसे EC कुंजी: RFC 9964 इसके थंबप्रिंट सदस्य परिभाषित करता है, और कुंजी का अपना `alg` प्रमाण का होना चाहिए। SLH-DSA और कम्पोज़िट ड्राफ़्ट नामों से हस्ताक्षरित होते हैं जिन्हें बाद का संशोधन बदल सकता है।"
   },
-  "crypto.pq.signatures.5.surface": {
-    "en": "85f00831d63f0dfa",
-    "text": "प्रत्येक XML हस्ताक्षर — SAML 2.0, SAML 1.1, WS-Federation, WS-Trust, फेडरेशन"
+  "crypto.pq.signatures.httpSignatures.surface": {
+    "en": "a0879f02d897a5cb",
+    "text": "HTTP संदेश हस्ताक्षर (RFC 9421)"
   },
-  "crypto.pq.signatures.5.how": {
-    "en": "2835531d7d7db342",
-    "text": "RSA-SHA256। XMLDSIG में कोई पंजीकृत पोस्ट-क्वांटम SignatureMethod नहीं, इसलिए चुनने को कुछ नहीं: यह इस सेवा में नहीं, विनिर्देश स्टैक में एक कमी है।"
+  "crypto.pq.signatures.httpSignatures.how": {
+    "en": "1c0d64da3607e3ee",
+    "text": "यह रीयल्म प्रतिक्रिया पर `oauth2.httpSignatureResponseAlg` से हस्ताक्षर करता है, और `oauth2.httpSignatureAcceptedAlgorithms` में अनुरोध हस्ताक्षर स्वीकार करता है।"
   },
-  "crypto.pq.signatures.6.surface": {
-    "en": "fa5f732d88799b31",
-    "text": "X.509 प्रमाणपत्र और SPIFFE SVID"
+  "crypto.pq.signatures.otherJws.surface": {
+    "en": "ffe5eb9495e1155a",
+    "text": "इस रीयल्म द्वारा हस्ताक्षरित अन्य JWS — Shared Signals SET, OpenID Federation इकाई कथन, WS-Trust JWT, OpenID4VP अनुरोध ऑब्जेक्ट, हस्ताक्षरित मेटाडेटा"
   },
-  "crypto.pq.signatures.6.how": {
-    "en": "eb2d0cae1421130c",
-    "text": "RSA 2048 या एक दीर्घवृत्तीय वक्र। SPIFFE प्राधिकरण कुंजी प्रकार हैं EC P-256/384/521, RSA 2048/4096 और Ed25519 — सभी Shor से भंग।"
+  "crypto.pq.signatures.otherJws.how": {
+    "en": "0c2d82376df4a9af",
+    "text": "हर एक अपनी सेटिंग से चुना जाता है, उन एल्गोरिदम में से जो वह सेटिंग देती है। जिस चुनाव को हस्ताक्षर नीति अस्वीकार करे, उसकी जगह रीयल्म के डिफ़ॉल्ट से हस्ताक्षर होता है।"
   },
-  "crypto.pq.signatures.7.surface": {
-    "en": "3ed217bd349c451a",
-    "text": "सत्यापन योग्य क्रेडेंशियल"
+  "crypto.pq.signatures.xml.surface": {
+    "en": "2182463ca8fbb63e",
+    "text": "XML हस्ताक्षर — {{surface}}"
   },
-  "crypto.pq.signatures.7.how": {
-    "en": "197a934d4f2a9aa9",
-    "text": "SD-JWT VC के लिए RS256, और `ldp_vc` के लिए `bbs-2023` — एक पेयरिंग-आधारित हस्ताक्षर, जो सादे ECDSA से कहीं अधिक उजागर है।"
+  "crypto.pq.signatures.xml.how": {
+    "en": "177aa064fc7b6993",
+    "text": "हर सतह के लिए चुना जाता है: `<surface>.signatureAlgorithm`, या जहाँ वह खाली हो वहाँ `saml.signatureAlgorithm`। ML-DSA और SLH-DSA केवल `keys.signerModel` = hybrid-groups के अंतर्गत हस्ताक्षर करते हैं, उसकी प्रमाणित XML कुंजी और xmldsig-more ड्राफ़्ट पहचानकर्ताओं के साथ; कम्पोज़िट केवल वहाँ जहाँ `<surface>.xmlComposites` उसे सूचीबद्ध करे, इस सेवा के अस्थायी पहचानकर्ताओं के अंतर्गत। कुंजी के बिना रीयल्म rsa-sha256 से हस्ताक्षर करता है और यह एक बार बताता है।"
   },
-  "crypto.pq.signatures.8.surface": {
-    "en": "03f7f9d91f479718",
-    "text": "WebAuthn अभिकथन"
+  "crypto.pq.signatures.x509.surface": {
+    "en": "66e8644632cd0872",
+    "text": "X.509 प्रमाणपत्र — इस रीयल्म का प्रमाणपत्र प्राधिकरण"
   },
-  "crypto.pq.signatures.8.how": {
-    "en": "d2274d309abdae8b",
-    "text": "ES256, RS256 या EdDSA, और यह इस सेवा की पसंद नहीं: AUTHENTICATOR हस्ताक्षर करता है, और COSE ऐसा कोई पोस्ट-क्वांटम एल्गोरिथ्म पंजीकृत नहीं करता जिसे प्लेटफ़ॉर्म प्रमाणक उत्पन्न करे।"
+  "crypto.pq.signatures.x509.how": {
+    "en": "c3758f80d005b82c",
+    "text": "जो लागू है वह पदानुक्रम से पढ़ा जाता है, सेटिंग्स से नहीं: `pki.keyAlgorithm` और `pki.alternativeKeyAlgorithm` /admin/pki पर अगले निर्माण के डिफ़ॉल्ट हैं। ML-DSA या SLH-DSA स्वयं कुंजी हो सकती है, या किसी क्लासिकल कुंजी के साथ ITU-T X.509 खंड 9.8 की वैकल्पिक कुंजी — एक हाइब्रिड प्रमाणपत्र। कम्पोज़िट id किसी CA के लिए उपयोग नहीं होती: OpenSSL उसे TLS लिसनर की श्रृंखला में नहीं पढ़ सकता।"
+  },
+  "crypto.pq.signatures.spiffe.surface": {
+    "en": "01d8da272dcbfcd9",
+    "text": "SPIFFE SVID"
+  },
+  "crypto.pq.signatures.spiffe.how": {
+    "en": "fe57bd5e85a016bc",
+    "text": "`spiffe.x509KeyType` और `spiffe.jwtKeyType` से चुना जाता है, SPIFFE प्राधिकरण के अपने कुंजी प्रकारों में से, चाहे रीयल्म का प्रमाणपत्र प्राधिकरण कुछ भी उपयोग करे।"
+  },
+  "crypto.pq.signatures.credentials.surface": {
+    "en": "3937c4de31bf3372",
+    "text": "सत्यापन योग्य क्रेडेंशियल — SD-JWT VC और JWT VC"
+  },
+  "crypto.pq.signatures.credentials.how": {
+    "en": "978545337fe3c81d",
+    "text": "`oid4vci.credentialSigningAlgorithm` से चुना जाता है। जब तक `oid4vc.walletCompatibility` चालू है, या `keys.postQuantumSigning` बंद है, कोई पोस्ट-क्वांटम या कम्पोज़िट एल्गोरिदम पेश नहीं किया जाता, और कॉन्फ़िगर किया गया एल्गोरिदम कुछ भी हस्ताक्षरित नहीं करता।"
+  },
+  "crypto.pq.signatures.mdoc.surface": {
+    "en": "ef8244db7d4bec85",
+    "text": "mdoc क्रेडेंशियल (COSE)"
+  },
+  "crypto.pq.signatures.mdoc.how": {
+    "en": "5da17d666b645d6d",
+    "text": "`oid4vci.mdocSigningAlgorithm` से चुना जाता है। पोस्ट-क्वांटम एल्गोरिदम पहले सूचीबद्ध होता है, उसके बाद -7 और -9, ताकि एक सामान्य ISO/IEC 18013-5 वॉलेट को अब भी ऐसा mdoc मिल सके जिसे वह सत्यापित करे; वही दोनों स्विच इसे बंद करते हैं।"
+  },
+  "crypto.pq.signatures.dataIntegrity.surface": {
+    "en": "7a0e2588f3f3c441",
+    "text": "Data Integrity प्रमाण — `ldp_vc` क्रेडेंशियल और GNAP ZCAP"
+  },
+  "crypto.pq.signatures.dataIntegrity.how": {
+    "en": "10d8f7fdbe546512",
+    "text": "ZCAP पर `gnap.zcapCryptosuite` से हस्ताक्षर होता है, `vc.cryptosuites` के भीतर। `ldp_vc` क्रेडेंशियल पर `bbs-2023` से हस्ताक्षर होता है, जो एक पेयरिंग-आधारित हस्ताक्षर है जिसे शोर का एल्गोरिदम तोड़ देता है।"
+  },
+  "crypto.pq.signatures.webauthn.surface": {
+    "en": "465ec15970a59883",
+    "text": "WebAuthn पासकी"
+  },
+  "crypto.pq.signatures.webauthn.how": {
+    "en": "eded1542d2f0b913",
+    "text": "ऑथेंटिकेटर हस्ताक्षर करता है, और `webauthn.algorithms` में से पहला एल्गोरिदम लेता है जिसे वह समर्थित करता है — इसलिए ML-DSA से शुरू होने वाली सूची जहाँ भी ऑथेंटिकेटर सक्षम हो वहाँ ML-DSA क्रेडेंशियल बनाती है। कम्पोज़िट अस्थायी COSE पहचानकर्ता रखते हैं और केवल वहाँ माँगे जाते हैं जहाँ कोई व्यवस्थापक उन्हें चुनता है।"
   },
   "crypto.pq.symmetric.what": {
     "en": "657d0ce4c2df4646",

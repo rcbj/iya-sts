@@ -30,7 +30,7 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).LOG_LEVEL || "info";
-    } catch (e) {
+    } catch {
       return "info";
     }
   })()
@@ -137,6 +137,7 @@ function mockStsSearchDirs(root) {
   try {
     entries = fs.readdirSync(root, { withFileTypes: true });
   } catch (e) {
+    log.debug("Caught in mockStsSearchDirs(): " + ((e && e.message) || e));
     // An uninitialised submodule is an EMPTY DIRECTORY rather than a missing
     // one, and a path that is neither is simply not a candidate. Either way
     // there is nothing to search and the caller's next candidate is tried.

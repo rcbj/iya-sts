@@ -89,7 +89,6 @@
 const bunyan = require('bunyan');
 const config = require('./config');
 const realms = require('./realms');
-const errorCodes = require('./error_codes');
 const applications = require('./hosted_applications');
 
 const log = bunyan.createLogger({ name: 'sts-listener-map' });

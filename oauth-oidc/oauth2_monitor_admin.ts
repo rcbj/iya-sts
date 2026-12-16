@@ -59,18 +59,11 @@
 // nothing else: it is required for its routes.
 // ---------------------------------------------------------------------------
 
-import app = require('../common/app');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import admin = require('../admin-ui/admin');
 import consoleModel = require('./oauth2_monitor_console');
-import HttpStatus = require('../common/http_status');
-
-type Req = any;
-type Res = any;
-type Next = any;
-type Json = any;
 
 interface OAuth2MonitorAdminDeps {
   log: typeof helpers.log;
@@ -81,8 +74,6 @@ interface OAuth2MonitorAdminDeps {
   esc: typeof admin.esc;
   consoleModel: typeof consoleModel;
 }
-
-const PAGE = consoleModel.PAGE_PATH;
 
 // The list parameters a Withdraw carries back — `BACK_PARAMS` — went to
 // `web_oauth2_monitor.ts` with `listViewOf()`, which is what reads them
@@ -124,32 +115,14 @@ class OAuth2MonitorAdmin {
     };
   }
 
-  private queryRefused(req: Req, res: Res) {
-    const { log, errorCodes, consoleModel } = this.deps;
-    log.debug("Entering OAuth2MonitorAdmin.queryRefused().");
-    const query = consoleModel.checkQuery(req);
-    if (!query.ok) {
-      errorCodes.mark(res, 'STS-ADMIN-0700');
-      res.status(HttpStatus.BAD_REQUEST)
-         .type('text/plain')
-         .set('Cache-Control', 'no-store')
-         .send(query.detail);
-      log.debug("Leaving OAuth2MonitorAdmin.queryRefused(). Refused.");
-      return true;
-    }
-    log.debug("Leaving OAuth2MonitorAdmin.queryRefused().");
-    return false;
-  }
-
   /**
    * Registers `GET` and `POST /admin/oauth2/monitor`: the page, and its
    * Withdraw control.
    *
-   * @param app - the express app
+   * @param _app - the express app
    */
-  registerRoutes(app: { get: Function; post: Function }): void {
-    const { log, parseBody, errorCodes, admin, consoleModel } = this.deps;
-    const self = this;
+  registerRoutes(_app: { get: Function; post: Function }): void {
+    const { log } = this.deps;
     log.debug("Entering OAuth2MonitorAdmin.registerRoutes().");
 
 

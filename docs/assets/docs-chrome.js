@@ -16,7 +16,7 @@
   function remember(theme) {
     try {
       localStorage.setItem(THEME_KEY, theme);
-    } catch (e) {
+    } catch {
       // Storage can be blocked. The choice lasts for this page only.
     }
   }
@@ -75,7 +75,7 @@
     var ok = false;
     try {
       ok = document.execCommand("copy");
-    } catch (e) {
+    } catch {
       // The selection API can throw when the document is not focused.
       ok = false;
     }

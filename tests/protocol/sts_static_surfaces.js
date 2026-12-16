@@ -211,7 +211,7 @@ function scriptPolicy(r) {
   const csp = header(r, "content-security-policy");
   log.debug("Leaving scriptPolicy().");
   return /frame-ancestors 'none'/.test(csp) &&
-    /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+(;|$)/.test(csp) && !/unsafe-inline/.test(csp);
+    /script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+(;|$)/.test(csp) && !/unsafe-inline/.test(csp);
 }
 
 async function sectionHome() {

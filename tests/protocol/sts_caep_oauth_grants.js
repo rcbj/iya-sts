@@ -168,15 +168,6 @@ function keepCookies(b, answer) {
   log.debug("Leaving keepCookies().");
 }
 
-// A browser's jar as one Cookie header (#571).
-function jarHeader(b) {
-  log.debug("Entering jarHeader().");
-  log.debug("Leaving jarHeader().");
-  return Object.keys(b.jar).map(function (k) {
-    return k + "=" + b.jar[k];
-  }).join("; ");
-}
-
 // One browser, with a cookie jar.
 function browser() {
   log.debug("Entering browser().");

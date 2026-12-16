@@ -2601,6 +2601,29 @@ const CODES = [
       'which read the operation\'s value, and the operation\'s other keys ' +
       'were put back. A job cannot be rolled back (#1590).',
     spec: 'none — a warning in the log' },
+  { code: 'STS-STORE-0198',
+    summary: 'A store or a directory attribute was declared to survive an ' +
+      'aborted operation without a kind, a name or a reason. The ' +
+      'declaration is refused, and its writes are undone with the ' +
+      'operation that made them, as every other write is (#1590 P2).',
+    spec: 'none — a programming error in the log' },
+  { code: 'STS-STORE-0199',
+    summary: 'An operation was rolled back, and a compensation registered ' +
+      'for a step no before-image could put back (a realm\'s creation, a ' +
+      'step a checkpoint committed) failed. What it was to undo still ' +
+      'stands; the line names the operation (#1590).',
+    spec: 'none — an error in the log' },
+  { code: 'STS-STORE-0200',
+    summary: 'A row an open operation wrote was held out of the store ' +
+      'until its answer was handed over, and noting it again for the ' +
+      'flush failed. It is written with the next write of the same key ' +
+      '(#1590).',
+    spec: 'none — an error in the log' },
+  { code: 'STS-STORE-0201',
+    summary: 'An operation that had written was rolled back, and its ' +
+      'writes were undone. Recorded on the persistence.unit-rolled-back ' +
+      'audit row when the rollback carried no code of its own (#1590).',
+    spec: 'none — recorded on an audit row, never sent' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
@@ -18938,6 +18961,19 @@ const CODES = [
       'security.outboundAllowedHosts, or, in product mode, it is a cloud ' +
       'metadata address or could not be resolved (#2481).',
     spec: 'none — nothing is sent' },
+  // #2733 (2026-12-14): administrators are never pushed.
+  { code: 'STS-SCIMC-0037',
+    summary: 'An outbound SCIM client kept a resource out of its service ' +
+      'provider because it is an administrator of the realm: a person who ' +
+      'holds a console role (Admin Read, Admin Write, Security ' +
+      'Administrator) or is the realm\'s bootstrap administrator, or a ' +
+      'group that confers one of this service\'s own roles (the console\'s ' +
+      'three, remote-peps, xacml-users, authzen-peps, the SSF and report ' +
+      'groups, as configured). It is not a dead letter: it is never ' +
+      'sent, and one pushed before is deprovisioned as the client\'s ' +
+      'deprovision setting says. Recorded once per change of the decision, ' +
+      'and listed on the client\'s page.',
+    spec: 'none — nothing is sent; audit row scim-client.kept-out' },
   { code: 'STS-SCIM-0001',
     summary: 'A SCIM endpoint (or HOBA key registration) was called while ' +
       'SCIM is turned off (scim.enabled).',
@@ -19292,6 +19328,18 @@ const CODES = [
     summary: 'A SCIM create that was refused after its entry was written ' +
       'could not delete that entry again (ASVS 5.0.0 2.3.3).',
     spec: '' },
+  // #2733 (2026-12-14): administrators are not written over SCIM.
+  { code: 'STS-SCIM-0091',
+    summary: 'A SCIM write of an administrator was refused, whoever asked: ' +
+      'a create, PUT, PATCH or delete of a group that confers one of this ' +
+      'service\'s own roles in the realm (the console\'s three, the ' +
+      'groups of REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS and ' +
+      'PIV_KEY_RECOVERY, and the groups the SSF and report roles list; by ' +
+      'cn or DN, or a displayName naming one), or a PUT, PATCH or delete ' +
+      'of the User of a person who holds a console role in the realm or ' +
+      'is its bootstrap administrator, while scim.protectAdministrators is ' +
+      'on (the default). Inside a Bulk the operation is refused alone.',
+    spec: 'HTTP 403 (SCIM Error)' },
   { code: 'STS-SPIFFE-0001',
     summary: 'A SPIFFE gRPC handler failed with something that was not a ' +
       'gRPC status, which is a defect in this service (or the request ' +
@@ -30388,7 +30436,7 @@ const CODES = [
   { code: 'STS-ADMIN-0597',
     summary: 'The API explorer could not mint an access token for the ' +
       'reader; the page draws and Try it will be refused.',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-ADMIN-0598',
     summary: 'The /admin/database page threw while being drawn.',
     spec: 'HTTP 200 page saying it could not be drawn', retired: true },
@@ -30500,7 +30548,7 @@ const CODES = [
     summary: 'The query string of /admin/oauth2/monitor did not match the ' +
       'shape the page accepts (state, client_id, page, per, clientsPage, ' +
       'offset, limit, format) and was refused before anything was read.',
-    spec: 'HTTP 400 text/plain' },
+    spec: 'HTTP 400 text/plain', retired: true },
   { code: 'STS-ADMIN-0701',
     summary: 'An OAuth 2.0 monitoring action named an action the page does ' +
       'not have; the refusal names the one it does.',

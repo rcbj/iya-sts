@@ -1583,6 +1583,10 @@
     "en": "4295a073b7d58b79",
     "text": "أُعيدت قراءة شهادة العميل لقاعدة البيانات وتغيّرت"
   },
+  "audit.actions.persistence.unit-rolled-back.label": {
+    "en": "3cc2f73656b24225",
+    "text": "تم التراجع عن عملية وإلغاء ما كتبته"
+  },
   "audit.actions.admin.aud-sub.set.label": {
     "en": "67489d67e805ecfd",
     "text": "غيّر المسؤول إعداد aud_sub لشخص"
@@ -2114,6 +2118,10 @@
   "audit.actions.scim-client.queue.label": {
     "en": "91401140d4bddd06",
     "text": "أُعيدت محاولة رسالة متعذّر تسليمها لعميل SCIM صادر أو مُحيت"
+  },
+  "audit.actions.scim-client.kept-out.label": {
+    "en": "83411133640b37bb",
+    "text": "أبقى عميل SCIM صادر مسؤولًا أو مجموعة أدوار خارجًا، أو توقف عن إبقائه خارجًا"
   },
   "audit.actions.secret-destination.push.label": {
     "en": "184a296748506865",

@@ -720,7 +720,6 @@ function parseBuffer(type, bytes) {
       log.debug("Leaving parseBuffer().");
       return null;
   }
-  log.debug("Leaving parseBuffer().");
 }
 
 // PAC_SIGNATURE_DATA, [MS-PAC] section 2.8.

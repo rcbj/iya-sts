@@ -214,13 +214,6 @@ function reportClientIdOf(subject: string): string {
   return id;
 }
 
-function reportGroupDn(cn: string): string {
-  log.debug("Entering reportGroupDn().");
-  const ldap = require('../ldap/ldap_server');
-  log.debug("Leaving reportGroupDn().");
-  return 'cn=' + cn + ',' + ldap.groupsDn();
-}
-
 /**
  * Whether the group is a real group in this realm. A DN outside
  * `ou=groups`, or one the directory does not have, is not.

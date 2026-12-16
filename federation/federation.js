@@ -172,7 +172,7 @@ const ModelTables = require('../common/model_tables');
 const FACTS = ModelTables.facts('federationRelationship');
 const LISTS = FACTS.lists;
 const config = require('./../common/config');
-const { log, nowSec, randomId } = require('./../common/helpers');
+const { log } = require('./../common/helpers');
 // The release index below is per trust realm. A LEAF requiring only `config`,
 // so rule 3o's "requires nothing heavier" stays true.
 const realms = require('./../common/realms');

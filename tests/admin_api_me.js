@@ -101,7 +101,7 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(raw);
-          } catch (e) {
+          } catch {
             // Not JSON; the finding reports the text.
             json = null;
           }
@@ -115,10 +115,6 @@ function childMain() {
       req.end();
     });
   }
-  function settle() {
-    // The HTTP row is written when the response has finished.
-    return new Promise(function (res) { setTimeout(res, 40); });
-  }
 
   (async function () {
     require(ROOT_DIR + '/common/protocol_stack');
@@ -128,7 +124,6 @@ function childMain() {
     const rbac = require(ROOT_DIR + '/admin-ui/admin_rbac');
     const oauth2 = require(ROOT_DIR + '/oauth-oidc/oauth2');
     const ldap = require(ROOT_DIR + '/ldap/ldap_server');
-    const audit = require(ROOT_DIR + '/common/audit');
 
     const stamp = String(process.pid);
     const WRITER = 'am-writer-' + stamp;

@@ -590,7 +590,7 @@ class EntityCollection {
    * @returns the reason, or '' when it can run
    */
   jobOff(): string {
-    const { log, config } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering EntityCollection.jobOff().");
     // A realm whose OpenID Federation endpoints are advertised on a custom
     // listener (#99, #472) has an Entity Identifier without one.

@@ -512,6 +512,10 @@ Raised from: persistence/.
 | `STS-STORE-0195` | An operation was rolled back because its write would have closed a cycle of write dependencies with another running operation (each had changed a key the other then changed); the operation begun later is the one rolled back, so neither waits for ever and the first to arrive is never starved (#1590). | RFC 9110 section 15.6.4 (503 with Retry-After); LDAP unavailable (52); KDC_ERR_SVC_UNAVAILABLE |
 | `STS-STORE-0196` | An operation was rolled back because an operation it had written on top of did not finish within persistence.unitDependencyWaitMs, so it could not be committed without risking that operation's failure (#1590). | RFC 9110 section 15.6.4 (503 with Retry-After); LDAP unavailable (52); KDC_ERR_SVC_UNAVAILABLE |
 | `STS-STORE-0197` | An operation that was rolled back had keys a scheduler job or a background sweep had written since; those keep the job's write, which read the operation's value, and the operation's other keys were put back. A job cannot be rolled back (#1590). | none — a warning in the log |
+| `STS-STORE-0198` | A store or a directory attribute was declared to survive an aborted operation without a kind, a name or a reason. The declaration is refused, and its writes are undone with the operation that made them, as every other write is (#1590 P2). | none — a programming error in the log |
+| `STS-STORE-0199` | An operation was rolled back, and a compensation registered for a step no before-image could put back (a realm's creation, a step a checkpoint committed) failed. What it was to undo still stands; the line names the operation (#1590). | none — an error in the log |
+| `STS-STORE-0200` | A row an open operation wrote was held out of the store until its answer was handed over, and noting it again for the flush failed. It is written with the next write of the same key (#1590). | none — an error in the log |
+| `STS-STORE-0201` | An operation that had written was rolled back, and its writes were undone. Recorded on the persistence.unit-rolled-back audit row when the rollback carried no code of its own (#1590). | none — recorded on an audit row, never sent |
 
 ## STS-CLUSTER
 
@@ -3960,6 +3964,7 @@ Raised from: scim/scim_client.ts, scim/scim_client_rules.ts, mgmt-api/scim_clien
 | `STS-SCIMC-0034` | In a service deployed as cells, another cell did not answer scim-client-summary or scim-client-act (#553): the console draws that cell as unreachable, never leaves it off, and an act sent to it was not done there (an act sent to every cell reports that cell's result as unreachable). | HTTP 400 (/admin-api) when the act named that cell; none otherwise |
 | `STS-SCIMC-0035` | A create answered 409 uniqueness (RFC 7644 section 3.3) and the resource found by userName or displayName carries the externalId of another entry — a deleted person's User that deprovisioning left there, or another client's — so it was not adopted (a person made again under a deleted person's name inherits nothing, #1612); dead-lettered for an operator. | none |
 | `STS-SCIMC-0036` | An outbound SCIM client's base URI or token endpoint was not dialled under the outbound policy: its host is not in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). | none — nothing is sent |
+| `STS-SCIMC-0037` | An outbound SCIM client kept a resource out of its service provider because it is an administrator of the realm: a person who holds a console role (Admin Read, Admin Write, Security Administrator) or is the realm's bootstrap administrator, or a group that confers one of this service's own roles (the console's three, remote-peps, xacml-users, authzen-peps, the SSF and report groups, as configured). It is not a dead letter: it is never sent, and one pushed before is deprovisioned as the client's deprovision setting says. Recorded once per change of the decision, and listed on the client's page. | none — nothing is sent; audit row scim-client.kept-out |
 
 ## STS-SCIM
 
@@ -4054,6 +4059,7 @@ Raised from: scim/.
 | `STS-SCIM-0088` | The identity gate threw on a verified client certificate, so it was not taken as a SCIM credential (#1360). | the caller's 401: another scheme, or none |
 | `STS-SCIM-0089` | An HTTP Basic credential was refused without being checked: too many recent failures (#1448). | HTTP 401 |
 | `STS-SCIM-0090` | A SCIM create that was refused after its entry was written could not delete that entry again (ASVS 5.0.0 2.3.3). | — |
+| `STS-SCIM-0091` | A SCIM write of an administrator was refused, whoever asked: a create, PUT, PATCH or delete of a group that confers one of this service's own roles in the realm (the console's three, the groups of REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS and PIV_KEY_RECOVERY, and the groups the SSF and report roles list; by cn or DN, or a displayName naming one), or a PUT, PATCH or delete of the User of a person who holds a console role in the realm or is its bootstrap administrator, while scim.protectAdministrators is on (the default). Inside a Bulk the operation is refused alone. | HTTP 403 (SCIM Error) |
 
 ## STS-SPIFFE
 
@@ -6388,7 +6394,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0594` *(retired)* | A key pair export threw unexpectedly. | HTTP 400 (JSON) or a 303 with error= |
 | `STS-ADMIN-0595` | The crypto report was handed a malformed protocol family list and ignored it; its drift check does not run. | — |
 | `STS-ADMIN-0596` | This build of the admin console offers no crypto reporter slot, so the management API cannot mirror the crypto and key pages. | — |
-| `STS-ADMIN-0597` | The API explorer could not mint an access token for the reader; the page draws and Try it will be refused. | — |
+| `STS-ADMIN-0597` *(retired)* | The API explorer could not mint an access token for the reader; the page draws and Try it will be refused. | — |
 | `STS-ADMIN-0598` *(retired)* | The /admin/database page threw while being drawn. | HTTP 200 page saying it could not be drawn |
 | `STS-ADMIN-0599` *(retired)* | The /admin/secrets page threw while being drawn. | HTTP 200 page saying it could not be drawn |
 | `STS-ADMIN-0600` | The delegation map picture could not be laid out; the page drew without it. | — |
@@ -6415,7 +6421,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0648` | The client metadata given for a software statement to issue names a JWT claim or a member only registration assigns. | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-ADMIN-0649` | A software statement for an application could not be signed or written onto its entry. | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-ADMIN-0650` | A software statement could not be issued because there was no issuer to name: no request address reached the action and oauth2.issuer is not set. | the caller's refusal (errors on a console or /admin-api reply) |
-| `STS-ADMIN-0700` | The query string of /admin/oauth2/monitor did not match the shape the page accepts (state, client_id, page, per, clientsPage, offset, limit, format) and was refused before anything was read. | HTTP 400 text/plain |
+| `STS-ADMIN-0700` *(retired)* | The query string of /admin/oauth2/monitor did not match the shape the page accepts (state, client_id, page, per, clientsPage, offset, limit, format) and was refused before anything was read. | HTTP 400 text/plain |
 | `STS-ADMIN-0701` | An OAuth 2.0 monitoring action named an action the page does not have; the refusal names the one it does. | the caller's refusal (a 303 with error= on the console, HTTP 400 { ok: false, errors } on /admin-api) |
 | `STS-ADMIN-0702` | A withdrawal of a pushed authorization request carried no request_uri_digest (the handle it is listed by), or one longer than a handle could ever be. | the caller's refusal (a 303 with error= on the console, HTTP 400 { ok: false, errors } on /admin-api) |
 | `STS-ADMIN-0703` | A withdrawal of a pushed authorization request named a value that is not a handle: the base64url SHA-256 of a request_uri, 43 characters, which is all the store keeps of one (#614). | the caller's refusal (a 303 with error= on the console, HTTP 400 { ok: false, errors } on /admin-api) |

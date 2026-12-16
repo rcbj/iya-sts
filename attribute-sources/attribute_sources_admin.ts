@@ -30,7 +30,6 @@ import AttributeSourcesPage = require('./web_attribute_sources');
 
 type Json = any;
 
-const esc = admin.esc;
 /**
  * The page's path.
  */
@@ -144,11 +143,10 @@ class AttributeSourcesAdmin {
    * Registers `GET` and `POST /admin/attribute-sources`: the page, and its
    * acts.
    *
-   * @param app - the express app
+   * @param _app - the express app
    */
-  registerRoutes(app: Json): void {
-    const { log, parseBody, admin, sources, errorCodes } = this.deps;
-    const self = this;
+  registerRoutes(_app: Json): void {
+    const { log } = this.deps;
     log.debug("Entering AttributeSourcesAdmin.registerRoutes().");
     log.debug("Leaving AttributeSourcesAdmin.registerRoutes().");
   }

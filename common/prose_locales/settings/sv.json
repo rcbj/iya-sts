@@ -9215,6 +9215,14 @@
     "en": "1ddb11b4d91d1c74",
     "text": "ENDAST I UTVECKLINGSLÄGE, och PÅ där som standard: en person som en SCIM-klient skapar får de påhittade personavärdena (en cn, sn, givenName, displayName och mail) och de intygsanspråksattribut som /admin/vc väljer, där klienten inte skickade några — så att den provisionerade personen kan få ett intyg utfärdat som en som loggat in. AV: en SCIM-skapelse skriver exakt det klienten skickade, och att läsa tillbaka resursen returnerar bara det, vilket är vad en provisioneringsklient som kontrollerar sin egen tur och retur — och SCIM-konformitetstesterna (#206) — förväntar sig. Produktläge hittar inte på något oavsett vad detta säger."
   },
+  "scim.protectAdministrators|label": {
+    "en": "eb8201c35b8c5e5f",
+    "text": "Neka SCIM-skrivningar av administratörer"
+  },
+  "scim.protectAdministrators|description": {
+    "en": "4eb32f124b42b255",
+    "text": "PÅ som standard: /scim/v2 nekar, från varje anropare — även en Security Administrator — varje skrivning av en grupp som ger en av den här tjänstens egna roller i den här sfären (konsolens admin.readGroup, admin.writeGroup och admin.securityGroup, grupperna som namnges av roles.remotePepGroup, roles.xacmlUserGroup, roles.authzenPepGroup och roles.pivKeyRecoveryGroup, och grupperna som SSF- och rapportrollerna listar: ett skapande, ett skapande eller namnbyte som namnger en av dem, en PUT, en PATCH, en borttagning, även inuti en Bulk) och varje ändring eller borttagning av User för en person som har en konsolroll här eller är sfärens bootstrap-administratör, med 403 och ett SCIM-Error. Läsningar är oförändrade. Så kan en SCIM-klient, hur den än är avgränsad, inte göra någon till administratör för den här sfären eller ändra en. AV tillåts de skrivningarna som före 1.2.0, och Security Administrator-gruppen och dess innehavare kräver fortfarande en anropare som har SECURITY_ADMIN."
+  },
   "scim.authRealm|label": {
     "en": "0661730984d82204",
     "text": "Autentiseringsrealm"

@@ -84,7 +84,7 @@ function childMain() {
   function policyOk(r) {
     const csp = String(r.headers['content-security-policy'] || '');
     return /frame-ancestors 'none'/.test(csp) &&
-      /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+(;|$)/.test(csp) && !/unsafe-inline/.test(csp);
+      /script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+(;|$)/.test(csp) && !/unsafe-inline/.test(csp);
   }
 
   function headersOk(r) {
@@ -142,7 +142,8 @@ function childMain() {
     const json = function (r) {
       try {
         return JSON.parse(r.text);
-      } catch (e) {
+      } catch {
+        // Not JSON: the fallback below is what is read.
         return null;
       }
     };

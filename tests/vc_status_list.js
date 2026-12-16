@@ -81,9 +81,13 @@ function childMain() {
       w.provision();
       m.ldap.createUser('st-alice', { invent: false });
     });
-    // The Client Identifier a sign-in signs under, the audience a holder
-    // proves for: x509_hash's since 2026-10-12 (`w.signInAudience()`).
-    const aud = await w.signInAudience();
+    // The Client Identifier the bar door's requests name, the audience a
+    // holder proves for there: the realm's `oid4vp.clientId`. (Nothing in
+    // this file signs in, so the sign-in audience, `w.signInAudience()`,
+    // which this read from 2026-10-12 and never compared, is not it.)
+    const aud = await w.inRealm(function () {
+      return m.config.value('oid4vp.clientId');
+    });
 
     // ==================================================================
     // 1. THE LISTS
@@ -118,7 +122,8 @@ function childMain() {
     let cwtRead = null;
     try {
       cwtRead = m.codec.cborDecode(cwt.buffer);
-    } catch (e) {
+    } catch {
+      // Not CBOR: the note below reports the null.
       cwtRead = null;
     }
     note(cwt.status === HttpStatus.OK &&
@@ -150,7 +155,8 @@ function childMain() {
     let bits = null;
     try {
       bits = m.codec.decodeEncodedList(subject.encodedList);
-    } catch (e) {
+    } catch {
+      // Not a valid encoded list: the note below reports the null.
       bits = null;
     }
     note(bitstring.status === HttpStatus.OK &&
@@ -274,6 +280,14 @@ function childMain() {
       tx.requested = [];
       m.verifier.saveTransaction(tx);
     });
+    // THE AUDIENCE IS THE REALM'S (#2744): the request object a holder
+    // proves for names this realm's verifier Client Identifier. Read and
+    // never compared until the linter found it.
+    note(!!barRo && !!aud && barRo.client_id === aud,
+         '4. the verification request names the realm\'s verifier Client ' +
+         'Identifier, the audience every presentation below proves for',
+         JSON.stringify({ requested: barRo && barRo.client_id,
+                          realm: aud }));
     const barAnswer = await w.request('POST', '/oid4vp/response', {
       form: { state: barRo.state,
               vp_token: w.vpToken('dc+sd-jwt',

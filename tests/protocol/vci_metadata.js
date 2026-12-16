@@ -33,7 +33,7 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).logLevel || "info";
-    } catch (e) {
+    } catch {
       return "info";
     }
   })()
@@ -167,6 +167,7 @@ function writeToLocalStorage() {
     try {
       localStorage.setItem(idFor(m.name), fieldValue(idFor(m.name)));
     } catch (e) {
+      log.debug("Caught in writeToLocalStorage(): " + ((e && e.message) || e));
       // No storage available in this context.
     }
   });
@@ -180,6 +181,7 @@ function loadFromLocalStorage() {
     try {
       v = localStorage.getItem(idFor(m.name));
     } catch (e) {
+      log.debug("Caught in loadFromLocalStorage(): " + ((e && e.message) || e));
       // No storage available in this context.
     }
     setFieldValue(idFor(m.name), (v === null || v === undefined) ? m.dflt : v);
@@ -206,6 +208,7 @@ function clearStorage() {
     try {
       localStorage.setItem(idFor(m.name), "");
     } catch (e) {
+      log.debug("Caught in clearStorage(): " + ((e && e.message) || e));
       // No storage available in this context.
     }
   });
@@ -231,6 +234,7 @@ function populateFromMetadata(info, configId) {
     try {
       localStorage.setItem(idFor(m.name), v);
     } catch (e) {
+      log.debug("Caught in populateFromMetadata(): " + ((e && e.message) || e));
       // No storage available in this context.
     }
   });
@@ -256,6 +260,7 @@ function populateFromMetadata(info, configId) {
     try {
       localStorage.setItem(idFor(m.name), v);
     } catch (e) {
+      log.debug("Caught in populateFromMetadata(): " + ((e && e.message) || e));
       // No storage available in this context.
     }
   });

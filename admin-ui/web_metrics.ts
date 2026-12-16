@@ -20,8 +20,6 @@
 
 import kit = require('./web_kit');
 
-type Json = any;
-
 
 // How many subjects the metrics page names in one "Who" cell before it says how
 // many more there are. A separate cap from MAX_ROWS because it bounds a cell

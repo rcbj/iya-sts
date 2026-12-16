@@ -204,8 +204,8 @@
     "text": "TLS — المنفذ الرئيسي وLDAPS ومستمع المصحّح"
   },
   "crypto.keyEstablishment.tlsPq": {
-    "en": "b68367c2a8d321c1",
-    "text": "تأتي المجموعات الهجينة (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024) أولًا في `tls.groups` (#212)، ويتفاوض node في صورة الخدمة — OpenSSL 3.5 — عليها مع أي عميل يعرض واحدة."
+    "en": "536f18db989b0560",
+    "text": "المجموعات الهجينة {{groups}} موجودة في `tls.groups` (#212)، وnode في صورة الخدمة — OpenSSL 3.5 — يتفاوض عليها مع أي عميل يعرض إحداها."
   },
   "crypto.keyEstablishment.tlsNone": {
     "en": "b032759b3e0d7e2f",
@@ -218,6 +218,18 @@
   "crypto.keyEstablishment.xmlHow": {
     "en": "6aee13ed12fbe927",
     "text": "نقل المفتاح RSA-OAEP أو اتفاق المفتاح ECDH-ES، وتغليف المفتاح ML-KEM مع مفتاح محتوى مشتق بـ HKDF لمستلم تحمل شهادته مفتاح ML-KEM (#2601) — شهادة التشفير لمزود خدمة SAML، أو مستلم استجابة WS-Trust، أو مفتاح فك تشفير WS-Trust لتطبيق. لا يعرّف XML Encryption 1.1 أي KEM: طرق ML-KEM مأخوذة من draft-eastlake-rfc9231bis-xmlsec-uris، وهو مسودة فردية (INDIVIDUAL)."
+  },
+  "crypto.keyEstablishment.xmlCompositeSurface": {
+    "en": "fccfa81c4c4dae7a",
+    "text": "XML Encryption مع ML-KEM مركّب — WS-Trust وSAML 2.0 وSAML 1.1 وWS-Federation"
+  },
+  "crypto.keyEstablishment.xmlCompositeOn": {
+    "en": "e0bab17015e38f3e",
+    "text": "مُفعَّل على {{surfaces}}: {{kems}} (`<surface>.xmlComposites`)، لمستلم تحمل شهادته ذلك المفتاح المركّب، تحت المعرّفات المؤقتة الخاصة بهذه الخدمة."
+  },
+  "crypto.keyEstablishment.xmlCompositeOff": {
+    "en": "5fe1912adc06f25d",
+    "text": "معطَّل: لا يُدرج أي سطح XML آلية ML-KEM مركّبة في `<surface>.xmlComposites`. المعرّفات خاصة بهذه الخدمة ومؤقتة، لذا يختار كل سطح لنفسه."
   },
   "crypto.keyEstablishment.draftMlKem": {
     "en": "f6d7c744b504a044",
@@ -232,8 +244,8 @@
     "text": "draft-reddy-cose-jose-pqc-hybrid-hpke-11 (من HPKE-8 إلى HPKE-16)، مسودة فردية انتهت في 2026-08-20 والمستند الوحيد الذي يسمّي خوارزمية JWE هجينة"
   },
   "crypto.keyEstablishment.what": {
-    "en": "b84af2bfe888da27",
-    "text": "هذا هو النصف الذي يهم في أقرب وقت: يُتحقق من التوقيع عند تقديمه، فخوارزمية توقيع تسقط في 2035 مشكلة في 2035، بينما يمكن الاحتفاظ بنص مشفّر التُقط اليوم وفتحه حين تصل الآلة. لدى JWE هنا إنشاء مفاتيح ما بعد كمّي وهجين PQ/T — ML-KEM، وHPKE فوق ML-KEM أو هجين (X-Wing هو HPKE-10) — ويضع TLS المجموعات الهجينة أولًا. ما يبقى كلاسيكيًا مذكور أدناه مع سببه، وكل واحدة من خوارزميات JWE هذه من Internet-Draft."
+    "en": "ad437393cc34dc8d",
+    "text": "هذا هو النصف الأهم أولًا: يُفحص التوقيع حين يُقدَّم، فخوارزمية توقيع تسقط في 2035 مشكلة في 2035، بينما يمكن الاحتفاظ بنص مشفّر يُلتقط اليوم وفتحه حين يصل الجهاز. لدى JWE هنا تأسيس مفاتيح ما بعد الكم وهجين PQ/T — ML-KEM، وHPKE فوق ML-KEM أو فوق هجين (X-Wing هو HPKE-10) —، ولدى XML Encryption آلية ML-KEM لمستلم يحمل مفتاحًا كهذا، ولدى TLS مجموعات ML-KEM الهجينة. كل صف أدناه يقول هل هو مُفعَّل في هذا النطاق، وكل واحدة من خوارزميات JWE وXML هذه مأخوذة من مسودة إنترنت."
   },
   "crypto.keyEstablishment.whatWouldClose": {
     "en": "2e910ae86a243be3",
@@ -356,8 +368,8 @@
     "text": "partial: جذر واحد للخدمة، ووسيط لكل نطاق ثقة (وواحد للعملية) وجهة إصدار لكل حالة استخدام، فيكون مسار الورقة بطول أربع شهادات وSVID تحت جهة CA تالية لـ SPIFFE بطول خمس. تُنشر قوائم CRL وفق RFC 5280 وOCSP وفق RFC 6960 لكل CA، وتُفحص الشهادة المقدَّمة مقابلها تحت pki.revocationCheck. يُحتفظ بها في وضع PRODUCT فقط، حيث يستمر مخزن المفاتيح؛ وفي وضع DEVELOPMENT يُعاد بناء التسلسل الهرمي عند كل بدء. ومن دون تسلسل هرمي (pki.autoBuild متوقف) يحتفظ المفتاح بالشهادة الموقَّعة ذاتيًا التي وُلد بها، وترتد جهة SPIFFE للنطاق إلى جهة موقَّعة ذاتيًا."
   },
   "crypto.standards.x509.what": {
-    "en": "0bd1dc7400215c5a",
-    "text": "مفتاح CA هو مفتاح التسلسل، يُختار في /admin/pki (`pki.keyAlgorithm`، RSA 2048 افتراضيًا؛ وتفضّل جهة إصدار SPIFFE منحنى EC P-256)؛ ومفتاح التوقيع RSA 2048، وشهادة TLS هي ما يطلبه `tls.certificateAlgorithms`. يقرر `spiffe.x509KeyType` المفتاح في كل SVID. SUBJECTALTNAME هو الموضع الوحيد للأسماء على شهادة TLS — قال RFC 6125 إن CN يُتجاهل منذ 2011."
+    "en": "387a05799e086b17",
+    "text": "مفتاح CA هو مفتاح التسلسل، يُختار في /admin/pki (`pki.keyAlgorithm`، EC P-384 افتراضيًا؛ وتفضّل جهة إصدار SPIFFE منحنى EC P-256)؛ ومفاتيح التوقيع RSA بطول 2048 بت في وضع التطوير و3072 في وضع الإنتاج، وشهادة TLS هي ما يطلبه `tls.certificateAlgorithms`. يقرر `spiffe.x509KeyType` المفتاح في كل SVID. SUBJECTALTNAME هو الموضع الوحيد للأسماء على شهادة TLS — قال RFC 6125 إن CN يُتجاهل منذ 2011."
   },
   "crypto.standards.tls.coverage": {
     "en": "33822c9691deb784",
@@ -1928,84 +1940,124 @@
     "text": "توقيعات شهادات X.509"
   },
   "crypto.pq.algorithms.what": {
-    "en": "86c7af6a76fda4b9",
-    "text": "ML-DSA هي FIPS 204 وSLH-DSA هي FIPS 205 — توقيع شبكي وآخر قائم على التجزئة، وهما رهانان مختلفان وكلاهما هنا لهذا السبب. المركّبات الستة هي draft-ietf-jose-pq-composite-sigs: توقيع ML-DSA واحد وتوقيع تقليدي واحد على الرسالة نفسها، ويجب أن يتحقق كلاهما، لذلك لا يكون الزوج أضعف من نصفه الأقوى. يحمل كل منها فاصل نطاق في الرسالة المركّبة وفي سلسلة سياق ML-DSA، وهو ما يمنع إعادة تشغيل توقيع صُنع لمركّب واحد بوصفه توقيعًا لآخر."
+    "en": "eac341869bcee98b",
+    "text": "ML-DSA هي FIPS 204 وSLH-DSA هي FIPS 205 — توقيع شبكي وآخر قائم على التجزئة، رهانان مختلفان، ولهذا السبب كلاهما هنا. الخوارزميات المركّبة الـ {{count}} مأخوذة من draft-ietf-jose-pq-composite-sigs: توقيع ML-DSA وتوقيع تقليدي على الرسالة نفسها، ويجب أن يتحقق كلاهما، فلا يكون الزوج أضعف من نصفه الأقوى. يحمل كل منها فاصل نطاق في الرسالة المركّبة وفي سلسلة سياق ML-DSA معًا، وهو ما يمنع إعادة استعمال توقيع صُنع لخوارزمية مركّبة على أنه لأخرى."
   },
   "crypto.pq.algorithms.independence": {
     "en": "3cdf2b7a57681a4e",
     "text": "الأولية الشبكية هي OpenSSL 3.5 الخاص بـ node (#363)، حيث يستخدم المصحّح @noble/post-quantum، لذلك يُراجَع ML-DSA نفسه بين تنفيذين. كل ما حوله مكتوب هنا من المواصفات، والنصف التقليدي من كل مركّب يعمل على OpenSSL الخاص بـ node لا على مكتبة المنحنى التي يستخدمها الطرف البعيد. هناك تكون للمراجعة المتبادلة قيمتها: فسوء فهم مشترك للإطار يتفق مع نفسه اتفاقًا تامًا ولا يتبادل التشغيل مع أي شيء."
   },
-  "crypto.pq.signatures.0.surface": {
-    "en": "43b13a17ca0ec49f",
-    "text": "ID Token"
+  "crypto.pq.signatures.idToken.surface": {
+    "en": "5750bb2ea63b8d94",
+    "text": "رموز الهوية (ID Tokens)"
   },
-  "crypto.pq.signatures.0.how": {
-    "en": "529fa3a0343d70ce",
-    "text": "يسجّل العميل `id_token_signed_response_alg`، والقائمة المعلَنة هي جدول JWS المشترك — لذلك يمكن اختيار كل خوارزمية من ML-DSA وSLH-DSA والمركّبات."
+  "crypto.pq.signatures.idToken.how": {
+    "en": "c74aab897215dfb4",
+    "text": "يختار العميل، بتسجيل `id_token_signed_response_alg`؛ ومن لا يسمّي شيئًا يُوقَّع له بـ RS256، الذي يتطلبه OpenID Connect Discovery. كل خوارزمية ما بعد الكم ومركّبة يجوز لهذا النطاق التوقيع بها مُعلنة ويمكن تسجيلها."
   },
-  "crypto.pq.signatures.1.surface": {
-    "en": "fe8507eede42f0e1",
-    "text": "استجابة UserInfo الموقّعة"
+  "crypto.pq.signatures.userInfo.surface": {
+    "en": "017a33a45be87785",
+    "text": "استجابات UserInfo الموقّعة"
   },
-  "crypto.pq.signatures.1.how": {
-    "en": "c088631501cab27c",
-    "text": "تُؤخذ إدخالات ما بعد الكم من الجدول المشترك بمرشّح لا بسردها، لذلك لا يمكن أن تتأخر هذه القائمة عنه."
+  "crypto.pq.signatures.userInfo.how": {
+    "en": "c9476ef7a226698e",
+    "text": "يختار العميل، بتسجيل `userinfo_signed_response_alg`، من القائمة التي يعلنها هذا النطاق."
   },
-  "crypto.pq.signatures.2.surface": {
+  "crypto.pq.signatures.jwks.surface": {
     "en": "cf12c2348883a409",
     "text": "نشر JWKS"
   },
-  "crypto.pq.signatures.2.how": {
-    "en": "6278d02404536b1e",
-    "text": "يُنشر كل مفتاح ما بعد كم بوصفه JWK من النوع `AKP` وله `kid` خاص به، حتى يستطيع العميل التحقق من واحد فعليًا بدل أن يُعرَض عليه فحسب. تُصنع عند أول استخدام، وهذا ما يجعل أول جلب لـ JWKS على نطاق ثقة بطيئًا."
+  "crypto.pq.signatures.jwks.how": {
+    "en": "a60ef868860c20ce",
+    "text": "يُنشر كل مفتاح ما بعد الكم ومركّب على هيئة JWK من نوع `AKP` (RFC 9964) بـ `kid` خاص به، ليتمكن العميل من التحقق مما يُعرض عليه. تُنشأ عند أول استعمال، وهذا ما يجعل أول جلب لـ JWKS في نطاق جديد بطيئًا، وإيقاف `keys.postQuantumSigning` يسحبها."
   },
-  "crypto.pq.signatures.3.surface": {
+  "crypto.pq.signatures.accessTokens.surface": {
     "en": "627636b4e140b9ec",
     "text": "رموز الوصول ورموز التحديث"
   },
-  "crypto.pq.signatures.3.how": {
-    "en": "b1af7e79ec3085c8",
-    "text": "RS256، دائمًا. `signJwt()` هو المسار الوحيد الذي يسجّل رمزًا في عدّادات وحدة التحكم، وهو يوقّع بمفتاح RSA الخاص بنطاق الثقة."
+  "crypto.pq.signatures.accessTokens.how": {
+    "en": "6aaa8bb4cebcf09e",
+    "text": "يختار هذا النطاق: `oauth2.accessTokenSigningAlg`، و`oauth2.refreshTokenSigningAlg` لـ JWS داخل رمز التحديث. والاختيار الذي ترفضه سياسة التوقيع، أو لا يسمح به FAPI 1.0 Advanced، يُوقَّع بالافتراضي بدلًا منه."
   },
-  "crypto.pq.signatures.4.surface": {
+  "crypto.pq.signatures.dpop.surface": {
     "en": "9199abebcef8fe6e",
     "text": "إثباتات DPoP"
   },
-  "crypto.pq.signatures.4.how": {
-    "en": "0b0a7888ad6cfa27",
-    "text": "عمدًا، وهو الاستبعاد الأجدر بالاهتمام هنا. يُربَط إثبات DPoP عبر `cnf.jkt`، وهي بصمة JWK في RFC 7638 — ولا يعرّف RFC 7638 الأعضاء المطلوبة إلا لـ RSA وEC وOKP وoct فقط. مفتاح ML-DSA هو `kty: \"AKP\"`، ولم تُسجَّل له أي بصمة، لذلك فإن إثباتًا موقَّعًا بواحد منه يتحقق تمامًا ولا يرتبط بأي شيء. الفجوة في الربط لا في التوقيع."
+  "crypto.pq.signatures.dpop.how": {
+    "en": "413d8f197dac7d6f",
+    "text": "يوقّع العميل ويتحقق هذا النطاق. يرتبط مفتاح `AKP` عبر `cnf.jkt` كما يرتبط مفتاح EC: يعرّف RFC 9964 أعضاء بصمته، ويجب أن يطابق `alg` الخاص بالمفتاح خوارزمية الإثبات. تُوقَّع SLH-DSA والخوارزميات المركّبة بأسماء مسودات قد تغيّرها مراجعة لاحقة."
   },
-  "crypto.pq.signatures.5.surface": {
-    "en": "85f00831d63f0dfa",
-    "text": "كل توقيع XML — SAML 2.0 وSAML 1.1 وWS-Federation وWS-Trust والاتحاد"
+  "crypto.pq.signatures.httpSignatures.surface": {
+    "en": "a0879f02d897a5cb",
+    "text": "توقيعات رسائل HTTP (RFC 9421)"
   },
-  "crypto.pq.signatures.5.how": {
-    "en": "2835531d7d7db342",
-    "text": "RSA-SHA256. ليس في XMLDSIG أي SignatureMethod مسجَّل لما بعد الكم، لذلك لا يوجد ما يُختار: هذه فجوة في مكدس المواصفات لا في هذه الخدمة."
+  "crypto.pq.signatures.httpSignatures.how": {
+    "en": "1c0d64da3607e3ee",
+    "text": "يوقّع هذا النطاق الاستجابة بـ `oauth2.httpSignatureResponseAlg`، ويقبل توقيع الطلب ضمن `oauth2.httpSignatureAcceptedAlgorithms`."
   },
-  "crypto.pq.signatures.6.surface": {
-    "en": "fa5f732d88799b31",
-    "text": "شهادات X.509 وSPIFFE SVID"
+  "crypto.pq.signatures.otherJws.surface": {
+    "en": "ffe5eb9495e1155a",
+    "text": "JWS أخرى يوقّعها هذا النطاق — SET الخاصة بـ Shared Signals، وبيانات كيانات OpenID Federation، وJWT الخاصة بـ WS-Trust، وكائنات طلب OpenID4VP، والبيانات الوصفية الموقّعة"
   },
-  "crypto.pq.signatures.6.how": {
-    "en": "eb2d0cae1421130c",
-    "text": "RSA 2048 أو منحنى إهليلجي. أنواع مفاتيح سلطة SPIFFE هي EC P-256/384/521 وRSA 2048/4096 وEd25519 — وكلها مكسورة بخوارزمية Shor."
+  "crypto.pq.signatures.otherJws.how": {
+    "en": "0c2d82376df4a9af",
+    "text": "يُختار كل منها بإعداد خاص به، من بين الخوارزميات التي يعرضها ذلك الإعداد. والاختيار الذي ترفضه سياسة التوقيع يُوقَّع بافتراضي النطاق بدلًا منه."
   },
-  "crypto.pq.signatures.7.surface": {
-    "en": "3ed217bd349c451a",
-    "text": "بيانات الاعتماد القابلة للتحقق"
+  "crypto.pq.signatures.xml.surface": {
+    "en": "2182463ca8fbb63e",
+    "text": "توقيعات XML — {{surface}}"
   },
-  "crypto.pq.signatures.7.how": {
-    "en": "197a934d4f2a9aa9",
-    "text": "RS256 لـ SD-JWT VC، و`bbs-2023` لـ `ldp_vc` — توقيع قائم على الاقتران، وهو أكثر تعرضًا من ECDSA العادي إن كان هناك فرق."
+  "crypto.pq.signatures.xml.how": {
+    "en": "177aa064fc7b6993",
+    "text": "يُختار لكل سطح: `<surface>.signatureAlgorithm`، أو `saml.signatureAlgorithm` حيث يكون الأول فارغًا. لا توقّع ML-DSA وSLH-DSA إلا تحت `keys.signerModel` = hybrid-groups، بمفتاح XML المعتمد الخاص به ومعرّفات مسودة xmldsig-more؛ والمركّبة فقط حيث يُدرجها `<surface>.xmlComposites`، تحت المعرّفات المؤقتة لهذه الخدمة. ومن دون المفتاح يوقّع النطاق بـ rsa-sha256 ويقول ذلك مرة واحدة."
   },
-  "crypto.pq.signatures.8.surface": {
-    "en": "03f7f9d91f479718",
-    "text": "تأكيدات WebAuthn"
+  "crypto.pq.signatures.x509.surface": {
+    "en": "66e8644632cd0872",
+    "text": "شهادات X.509 — سلطة الشهادات في هذا النطاق"
   },
-  "crypto.pq.signatures.8.how": {
-    "en": "d2274d309abdae8b",
-    "text": "ES256 أو RS256 أو EdDSA، وليس هذا اختيار هذه الخدمة: فالمصادِق هو الذي يوقّع، ولا تسجّل COSE أي خوارزمية ما بعد كم تنتجها أداة مصادقة المنصة."
+  "crypto.pq.signatures.x509.how": {
+    "en": "c3758f80d005b82c",
+    "text": "ما هو مُفعَّل يُقرأ من التسلسل الهرمي لا من الإعدادات: `pki.keyAlgorithm` و`pki.alternativeKeyAlgorithm` قيمتان افتراضيتان للبناء التالي في /admin/pki. يمكن أن تكون ML-DSA أو SLH-DSA هي المفتاح نفسه، أو مفتاحًا بديلًا وفق البند 9.8 من ITU-T X.509 بجانب مفتاح كلاسيكي — شهادة هجينة. لا يُستعمل معرّف مركّب لسلطة شهادات: لا يستطيع OpenSSL قراءته في سلسلة مستمع TLS."
+  },
+  "crypto.pq.signatures.spiffe.surface": {
+    "en": "01d8da272dcbfcd9",
+    "text": "SVID الخاصة بـ SPIFFE"
+  },
+  "crypto.pq.signatures.spiffe.how": {
+    "en": "fe57bd5e85a016bc",
+    "text": "يُختار بـ `spiffe.x509KeyType` و`spiffe.jwtKeyType`، من بين أنواع مفاتيح سلطة SPIFFE نفسها، أيًّا كان ما تستعمله سلطة الشهادات في النطاق."
+  },
+  "crypto.pq.signatures.credentials.surface": {
+    "en": "3937c4de31bf3372",
+    "text": "بيانات الاعتماد القابلة للتحقق — SD-JWT VC وJWT VC"
+  },
+  "crypto.pq.signatures.credentials.how": {
+    "en": "978545337fe3c81d",
+    "text": "يُختار بـ `oid4vci.credentialSigningAlgorithm`. وما دام `oid4vc.walletCompatibility` مُفعَّلًا، أو `keys.postQuantumSigning` معطَّلًا، لا تُعرض أي خوارزمية ما بعد الكم أو مركّبة، ولا توقّع الخوارزمية المهيّأة شيئًا."
+  },
+  "crypto.pq.signatures.mdoc.surface": {
+    "en": "ef8244db7d4bec85",
+    "text": "بيانات اعتماد mdoc (COSE)"
+  },
+  "crypto.pq.signatures.mdoc.how": {
+    "en": "5da17d666b645d6d",
+    "text": "يُختار بـ `oid4vci.mdocSigningAlgorithm`. تُدرج خوارزمية ما بعد الكم أولًا، تليها -7 و-9، لكي تظل محفظة ISO/IEC 18013-5 عادية قادرة على تلقي mdoc تتحقق منه؛ والمفتاحان نفسهما يعطّلانها."
+  },
+  "crypto.pq.signatures.dataIntegrity.surface": {
+    "en": "7a0e2588f3f3c441",
+    "text": "إثباتات Data Integrity — بيانات اعتماد `ldp_vc` وZCAP الخاصة بـ GNAP"
+  },
+  "crypto.pq.signatures.dataIntegrity.how": {
+    "en": "10d8f7fdbe546512",
+    "text": "تُوقَّع ZCAP بـ `gnap.zcapCryptosuite`، ضمن `vc.cryptosuites`. وتُوقَّع بيانات اعتماد `ldp_vc` بـ `bbs-2023`، وهو توقيع قائم على الاقترانات تكسره خوارزمية شور."
+  },
+  "crypto.pq.signatures.webauthn.surface": {
+    "en": "465ec15970a59883",
+    "text": "مفاتيح مرور WebAuthn"
+  },
+  "crypto.pq.signatures.webauthn.how": {
+    "en": "eded1542d2f0b913",
+    "text": "المُصادِق هو من يوقّع، ويأخذ أول خوارزمية في `webauthn.algorithms` يدعمها — فقائمة تبدأ بـ ML-DSA تُنشئ بيانات اعتماد ML-DSA حيثما استطاع المُصادِق. تحمل الخوارزميات المركّبة معرّفات COSE مؤقتة ولا تُطلب إلا حيث يحددها مسؤول."
   },
   "crypto.pq.symmetric.what": {
     "en": "657d0ce4c2df4646",

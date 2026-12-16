@@ -584,10 +584,14 @@ function childMain() {
             out['m:' + row.handle] = 'unreadable: ' + (e && e.message);
           }
         });
-        const entries = typeof ldap.realmEntries === 'function'
-          ? ldap.realmEntries('default') : [];
-        out.directory = JSON.stringify((entries || []).map(function (one) {
-          return [one.key, one.entry];
+        // Every entry of the realm (#1590 P2: this read a function the
+        // directory never had, and compared an empty list).
+        const entries = [];
+        ldap.entries.realmMap('default').forEach(function (entry, key) {
+          entries.push([key, entry]);
+        });
+        out.directory = JSON.stringify(entries.map(function (one) {
+          return JSON.stringify(one);
         }).sort());
         const realm = realms.get('default');
         out.realm = JSON.stringify(realm && realm.overrides);
@@ -609,7 +613,7 @@ function childMain() {
     let count = 0;
     let failAt = 0;
     const wrote = writeScope.wrote;
-    writeScope.wrote = function (kind, id) {
+    writeScope.wrote = function (_kind, _id) {
       const out = wrote.apply(writeScope, arguments);
       if (armed && writeScope.current()) {
         count += 1;

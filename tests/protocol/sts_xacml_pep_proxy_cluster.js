@@ -1749,7 +1749,6 @@ async function theClusterBehindABalancer() {
 const net = require("net");
 const tls = require("tls");
 const http2 = require("http2");
-const dns = require("dns");
 
 const CUSTOM = { id: "proxy-custom", protocol: "https", purpose: "proxy",
                  address: "0.0.0.0", port: 9643, keyAlg: "ec-p256" };

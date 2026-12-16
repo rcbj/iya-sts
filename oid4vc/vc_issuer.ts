@@ -270,6 +270,9 @@ interface VcIssuerDeps {
  * seen used, per trust realm, each to its expiry; each is single-use.
  */
 const vciNonces = realms.map({ persist: 'vc_issuer.vciNonces', retain: 'age',
+                               // #1590 P2: issued and spent, never undone.
+                               independent: 'a c_nonce stands once issued ' +
+                                 'and is spent when a proof quotes it',
                                // #333: the value IS the expiry, ms.
                                expiresAt: realms.expiryField(null, 1) });
 
@@ -1314,7 +1317,7 @@ class VcIssuer {
   }
 
   private attesterKeys(): any[] {
-    const { log, config, errorCodes } = this.deps;
+    const { log, errorCodes } = this.deps;
     log.debug("Entering VcIssuer.attesterKeys().");
     const text = truststores.configuredPems('vc-key-attestation')
       .join('\n');
@@ -3076,7 +3079,7 @@ class VcIssuer {
   }
 
   private requestedClaimPaths(accessToken, configId) {
-    const { log, STS, stsCrypto } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering VcIssuer.requestedClaimPaths(). configId=" +
               (configId || '(none)'));
     let claims;
@@ -3217,7 +3220,7 @@ class VcIssuer {
   // award itself an identifier by editing anything.
   // ---------------------------------------------------------------------------
   private grantedIdentifiers(accessToken) {
-    const { log, STS, stsCrypto } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering VcIssuer.grantedIdentifiers().");
     let claims;
     try {

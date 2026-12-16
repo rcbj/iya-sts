@@ -403,6 +403,25 @@ async function run(t, double, crls) {
           nc.code === 'STS-PKI-0194',
           'F. a name-constraint violation, under its code',
           nc.code + ' ' + nc.why);
+  // A constraint whose own base is malformed refuses the path (#2744): a
+  // dNSName of ".bad.example" is URI syntax, not a host name, so what it was
+  // meant to exclude cannot be known. Until #2744 it excluded nothing and a
+  // leaf under it with any name passed.
+  const broken = await kit.mint({ cn: 'broken constraint root', ca: true,
+                                  excludedDns: ['.bad.example'] });
+  const underBroken = await kit.mint({ cn: 'under broken', issuer: broken,
+                                       san: ['DNS:good.example'] });
+  const brokenNc = await trust.assess('client-attestation',
+    { leaf: underBroken.pem },
+    { anchors: [broken.pem], anchorSources: ['caller'] });
+  t.check(!brokenNc.ok && brokenNc.checks.path === 'failed' &&
+          brokenNc.pathCheck === 'malformed' &&
+          brokenNc.code === 'STS-PKI-0196' &&
+          /\.bad\.example/.test(String(brokenNc.why)),
+          'F. a malformed constraint base refuses the path as malformed, ' +
+          'naming the base, under STS-PKI-0196',
+          brokenNc.code + ' ' + JSON.stringify(brokenNc.checks) + ' ' +
+          brokenNc.why);
   const criticalLeaf = await kit.mint({ cn: 'critical', issuer: root,
                                         critical: '1.3.6.1.4.1.55555.7.2' });
   const crit = await trust.assess('client-attestation',

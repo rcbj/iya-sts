@@ -4803,7 +4803,12 @@ class AdminActions {
     try {
       posted = typeof body.credential === 'string'
         ? JSON.parse(body.credential || 'null') : body.credential;
-    } catch (e) { posted = null; }
+    } catch (e) {
+      // A credential that is not JSON is carried on as none at all.
+      this.deps.log.debug("Caught in AdminActions.passkeyUpgradeAction(): " +
+        ((e && e.message) || e));
+      posted = null;
+    }
     const upgradeId = String(body.upgradeId || '');
     if (action === 'prove-passkey-upgrade') {
       const checked = passkeyPolicy.withSelection(who, '', function () {
@@ -4956,7 +4961,7 @@ class AdminActions {
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
   // including every Leaving line, now naming this method.
-  private personSigningCertificateAction(action, body, context, ctx) {
+  private personSigningCertificateAction(action, body, _context, _ctx) {
     const { log } = this.deps;
     log.debug("Entering AdminActions.personSigningCertificateAction().");
     const who = String(body.user || body.username || '').trim();
@@ -4987,7 +4992,7 @@ class AdminActions {
   // Split out of usersAction() so that function reads as a
   // dispatch. The lines below are the arm as it stood there,
   // including every Leaving line, now naming this method.
-  private personTlsCertificateAction(action, body, context, ctx) {
+  private personTlsCertificateAction(action, body, _context, _ctx) {
     const { log } = this.deps;
     log.debug("Entering AdminActions.personTlsCertificateAction().");
     const who = String(body.user || body.username || '').trim();
@@ -6626,8 +6631,7 @@ class AdminActions {
    *   sentence naming every action
    */
   usersAction(body: IyaApi.AdminActionBody<'/admin-api/users'>, context?) {
-    const { log, numberWord, credentials, auditLog,
-            accountSignals } = this.deps;
+    const { log, numberWord } = this.deps;
     log.debug("Entering AdminActions.usersAction(). action=" + (body.action ||
                                                                 '(none)'));
     const action = String(body.action || '');
@@ -6855,7 +6859,7 @@ class AdminActions {
   //
   // **IT DECIDES NOTHING.** Every rule about what a group may be called, the
   // refusal of one that is already there, what a membership value points at and
-  // the choice to write a dangling one rather than refuse it, are in
+  // the refusal of one that names nothing (since #1612), are in
   // ldap_server.js's createGroup() and addGroupMember() — reached through the
   // slot above. This function reads the form and phrases the answer, which is
   // the same split usersAction() keeps with createUser() and the reason POST
