@@ -2120,9 +2120,9 @@ operation that told its caller it had failed.
   transaction id is needed, which is why MariaDB takes the same column.
 * **Only a failure with no rollback SQLSTATE is asked about**
   (`commitOutcomeUnknown()`). That covers no SQLSTATE at all (the socket
-  failed), class 08, 57P01–57P03, 57014 and MariaDB's `fatal`. A serialization
-  failure or a deferred constraint at COMMIT is the server saying it rolled
-  back, and goes on as before.
+  failed), class 08, 57P01–57P03, 57014, MariaDB's 70100 and its `fatal`. A
+  serialization failure or a deferred constraint at COMMIT is the server
+  saying it rolled back, and goes on as before.
 * **`commitOutcome()` reads it back** on another connection. It asks for
   the transaction's change row and for whether the server process that ran
   it (`pg_stat_activity`, `information_schema.PROCESSLIST`) is still there:
@@ -2188,8 +2188,8 @@ again with it.
 * **The realm and settings rows are written in id and key order**, because
   they stay locked for the whole directory write, and two nodes taking
   them in opposite orders could deadlock.
-* **Not offered by the portable statements (MariaDB) until P4b, nor by the
-  cells driver.** The cells driver deletes the copy it would forward to the
+* **MariaDB has it since P4b** (next section). **The cells driver does not
+  offer it.** The cells driver deletes the copy it would forward to the
   cell, which would put global rows into the cell database. Cross-tier
   atomicity is rcbj's Q5, a compensating rollback.
 * **Choice (b) is not done yet.** The minted rows and the key rows are still
@@ -2201,6 +2201,54 @@ again with it.
   and ten flushes raced. Against the old flush, A, C and D fail. Its
   database double ignores BEGIN and ROLLBACK, so C proves what the flush
   settles and sends again, not what a server would roll back.
+
+### THE SAME ONE TRANSACTION ON MARIADB (#1590 P4b)
+
+**Until P4b a MariaDB flush was up to three transactions**: `saveTogether`
+was `undefined` wherever the portable statements run, so `sendTogether()`
+found nothing to call. The same was true of PostgreSQL under
+`persistence.sqlDialect=portable`. Both use it now, and nothing is copied:
+`saveTogether()`, `withTransaction()`, the fence, the change rows' number
+and `commitOutcome()` are the one driver's. `store_portable.js` offers
+`realmsOn(client, …)` and `overridesOn(client, …)`, which its `saveRealms()`
+and `saveOverrides()` also run, and `saveDirectory()` runs `before(client)`
+ahead of `directory_portable.js`'s `flushBody()`.
+
+* **The session is READ COMMITTED** (`knex_store.js`, `MARIADB_SESSION`), not
+  InnoDB's REPEATABLE READ, so the locking reads take no gap locks for an
+  ordinary search. A unique-key check still takes them.
+* **A deadlock (1213) or a lock wait timeout (1205) runs the whole body
+  again**, four tries in all, as the directory's flush always did. 1213 has
+  already rolled the transaction back on the server; 1205 has undone only its
+  statement, and the driver's ROLLBACK takes the rest. **No statement in the
+  body may catch either and go on**: after a 1213 its next statement would
+  commit on its own. Nothing outside the body changes before the COMMIT:
+  the claims are released in it, and `flush()` settles after it.
+* **THE REALMS ARE WRITTEN IN ID ORDER AND THE SETTINGS IN KEY ORDER, ON BOTH
+  ENGINES** (`realmUpserts()`, `overridesOn()`). A process's own order is its
+  registry's, so two nodes locked the same rows in opposite orders. In short
+  transactions that was rare. Held through the directory's writes, four
+  writers met 120 deadlocks in 320 flushes, and five flushes ran out of
+  tries. In one order the same load met none.
+* **A DN too long for MariaDB's key (STS-STORE-0140) falls back to the
+  steps** too. The driver refuses it before sending, on every try, so the
+  realms and settings beside it would never have been stored.
+* **SQLSTATE 70100** (a statement or connection killed) at COMMIT leaves the
+  outcome unknown, like PostgreSQL's 57014 and 57P01, and is asked about.
+
+**Measured on MariaDB 11.8 (2026-12-16)**: two, four and eight writers in
+processes of their own, three runs of 80 flushes a writer in each of four
+patterns, beside other work on one laptop. All 13,440 flushes of each kind
+committed. The one transaction met 19 deadlocks and the steps 105, with no
+1205, and no flush in one transaction needed more than two tries. Writers
+with realms of their own are faster than the steps (median p50 14, 16 and
+20 ms against 20, 22 and 27): one COMMIT, not three. **Writers on the SAME
+three realms are slower** (33, 53 and 82 ms against 28, 38 and 65), because
+the first realm's row is held through the directory's writes and the flushes
+queue behind it. That is the price of the one transaction.
+
+`tests/flush_one_transaction_mariadb.js` holds it over
+`tests/tools/mariadb_double.js`, which holds rows, locks and rollbacks.
 
 ### WHAT AN OPERATION SENDS LEAVES ONCE IT COMMITS, AND A ROLLBACK IS RECORDED (#1590 P6)
 

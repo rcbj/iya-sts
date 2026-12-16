@@ -432,14 +432,21 @@ function create(deps) {
   function realmsOn(client, upserts, removed) {
     log.debug("Entering realmsOn(). " + upserts.length + " upsert(s).");
     log.debug("Leaving realmsOn().");
+    // IN ID ORDER (#1590): in `saveTogether()` these rows stay locked for
+    // the whole directory write, so two nodes taking them in opposite
+    // orders could deadlock.
     let chain = Promise.resolve();
-    removed.forEach(function (id) {
+    removed.slice().map(String).sort().forEach(function (id) {
       chain = chain.then(function () {
         return run(client, 'saveRealms.remove',
-          kx('sts_realms').where({ id: String(id) }).del());
+          kx('sts_realms').where({ id: id }).del());
       });
     });
-    upserts.forEach(function (one) {
+    upserts.slice().sort(function (a, b) {
+      const x = String((a.row && a.row.id) || '');
+      const y = String((b.row && b.row.id) || '');
+      return x < y ? -1 : (x > y ? 1 : 0);
+    }).forEach(function (one) {
       chain = chain.then(function () {
         return writeRealm(client, one);
       });
