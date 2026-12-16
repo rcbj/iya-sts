@@ -835,7 +835,7 @@ class OutboundDelivery {
     // With no unit (the sweep, a retry timer, a test) it starts at once.
     // The promise of an operation rolled back never settles; nothing in
     // the service waits on it.
-    if (writeScope.current()) {
+    if (writeScope.current() || writeScope.rolledBack()) {
       log.debug("Leaving OutboundDelivery.dispatch(). " + pending.length +
                 " to send after the commit.");
       return new Promise(function (resolve) {

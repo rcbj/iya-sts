@@ -6444,6 +6444,12 @@ function create(options) {
       const mergingIds = new Set(merging.map(function (row) {
         return idOf(row.realm, row.key);
       }));
+      // A delete of one entry and no other is decided by the row (#1590).
+      change.deletes.forEach(function (row) {
+        if (row.onlyUuid) {
+          mergingIds.add(idOf(row.realm, row.key));
+        }
+      });
       log.debug("Leaving saveDirectory().");
       // Lost merged inserts, merged after this flush's transaction commits
       // (#447). Cleared at the start of the body as well as here: a deadlock
@@ -6698,14 +6704,27 @@ function create(options) {
           const chunk = change.deletes.slice(at,
                                              at + CHANGE_ROWS_PER_STATEMENT);
           chain = chain.then(function () {
-            chunk.forEach(function (row) {
+            const going = chunk.filter(function (row) {
+              const theirs = row.onlyUuid
+                ? stored.get(idOf(row.realm, row.key)) : null;
+              if (!directoryMerge.deleteMisses(row, theirs)) {
+                return true;
+              }
+              outcomes.push({ realm: row.realm, key: row.key,
+                              outcome: 'theirs', entry: theirs });
+              return false;
+            });
+            going.forEach(function (row) {
               moved.push({ realm: row.realm, dn: row.key, op: 'delete' });
             });
+            if (!going.length) {
+              return null;
+            }
             return client.query(
               'DELETE FROM sts_ldap_entries WHERE (realm, dn_key) IN ' +
               '(SELECT r, k FROM unnest($1::text[], $2::text[]) AS u(r, k))',
-              [chunk.map(function (row) { return String(row.realm); }),
-               chunk.map(function (row) { return String(row.key); })]);
+              [going.map(function (row) { return String(row.realm); }),
+               going.map(function (row) { return String(row.key); })]);
           });
         }
 
