@@ -139,6 +139,9 @@ const QUEUED_KEEP_MS = SsfProperties.QUEUED_KEEP_MS;
 // How long a stream's record waits to be written after the first of a burst
 // of events (`touchSoon()`), and the writes due, per realm and stream.
 const STREAM_TOUCH_MS = SsfProperties.STREAM_TOUCH_MS;
+
+// The lines of a stream's log that say what became of a push (`note()`).
+const PUSH_LINES = ['push', 'held', 'failing', 'dead'];
 const touchesDue = new Map<string, any>();
 const queued = realms.map({
   persist: 'ssf_streams.queued',
@@ -1415,7 +1418,7 @@ class SsfStreams {
   // ---------------------------------------------------------------------------
   /**
    * `touch()`, outside the caller's unit of work: for the stream's counts,
-   * activity and queued-lines only.
+   * activity, queued-lines and what became of a push.
    *
    * @param record - the stream
    * @returns what `touch()` returns
@@ -2813,7 +2816,7 @@ class SsfStreams {
     }
     if (this.isDead(record) || !timeout ||
         now - record.failingSinceMs < timeout) {
-      this.touch(record);
+      this.touchAside(record);
       log.debug("Leaving SsfStreams.notePushFailure(). Not declared dead.");
       return { declaredDead: false, moved: 0 };
     }
@@ -2850,7 +2853,7 @@ class SsfStreams {
     record.failingSinceMs = 0;
     if (!wasDead) {
       if (wasFailing) {
-        this.touch(record);
+        this.touchAside(record);
       }
       log.debug("Leaving SsfStreams.notePushSuccess(). It was alive.");
       return false;
@@ -3095,9 +3098,15 @@ class SsfStreams {
     if (record.log.length > max) {
       record.log.splice(0, record.log.length - max);
     }
-    // A line per SET queued is a burst (#820): written with the burst.
+    // A line per SET queued is a burst (#820): written with the burst. What
+    // became of a push is a fact about the receiver, so it is no operation's
+    // (`touchAside()`): an operator's emit pushes inside its unit, and two at
+    // once to one stream each wrote this row again after the push, so one
+    // was answered 503 for an event that had been delivered (#1590).
     if (kind === 'queued') {
       this.touchSoon(record);
+    } else if (PUSH_LINES.indexOf(kind) >= 0) {
+      this.touchAside(record);
     } else {
       this.touch(record);
     }

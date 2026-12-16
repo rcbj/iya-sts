@@ -558,8 +558,17 @@ class VcStatus {
     const { log, config, STS, signingKeyForAsync, publishedKidFor,
             credentialSignerForAsync } = this.deps;
     log.debug("Entering VcStatus.signerAsync().");
-    const alg = stsCrypto.signaturePolicy.underPqcOnly(String(chosen ||
-      config.value('oid4vci.credentialSigningAlgorithm') || 'RS256'));
+    const alg = chosen
+      ? stsCrypto.signaturePolicy.underPqcOnly(String(chosen))
+      : VcAlgorithms.credentialAlg();
+    // NOT ONE `keys.signingAlgorithms` LEAVES OUT (#2771): asked here, where
+    // every credential and every list signed with it gets its key.
+    const refused = VcAlgorithms.credentialRefusal(alg, chosen
+      ? 'the offer\'s signingAlg' : 'oid4vci.credentialSigningAlgorithm');
+    if (refused) {
+      log.debug("Leaving VcStatus.signerAsync(). Not a listed algorithm.");
+      throw refused;
+    }
     // THE DEDICATED CREDENTIAL SIGNER (#1880), unless the realm asked for
     // 1.0.0's `realm-key`: a key of its own whose certificate names the
     // issuer, for the credentials and the lists alike.
@@ -1852,10 +1861,13 @@ class VcStatus {
       log.debug("Leaving VcStatus.failed(). Not served.");
       return;
     }
-    log.error(errorCodes.tag('STS-VC-0076') + 'vc_status: a status list ' +
+    // The realm does not sign with the credentials' algorithm (#2771): the
+    // same answer, recorded under the refusal's own code.
+    const code = e && e.code === 'STS-KEYS-0166' ? e.code : 'STS-VC-0076';
+    log.error(errorCodes.tag(code) + 'vc_status: a status list ' +
               'could not be served: ' + ((e && (e.stack || e.message)) || e));
     if (!res.headersSent) {
-      errorCodes.mark(res, 'STS-VC-0076');
+      errorCodes.mark(res, code);
       res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('text/plain')
         .send('The status list could not ' +
                                               'be built.\n');

@@ -152,8 +152,12 @@ const EVENTS: Record<string, [string, string, string]> = {
 import OauthOidcProperties = require('./properties');
 const MAX_KEYS = OauthOidcProperties.MAX_KEYS;
 
+// `independent` (#1590 P2): a client's requests all write its one row, so
+// counted in the request's unit one that failed rolled back the others.
 const counters = realms.map({ persist: 'oauth2_monitor.counters',
-                              merge: 'own' });
+                              merge: 'own',
+                              independent: 'a count is of what was asked, ' +
+                                'whatever became of the request' });
 
 const startedAt = new Date().toISOString();
 

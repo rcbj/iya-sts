@@ -1778,6 +1778,17 @@ directory's `restoreLocal()`, which keeps those attributes at their live
 value and puts the rest of the entry back, and re-journals the entry when
 that made it differ from the image.
 
+**A MONITOR'S COUNTER IS ONE TOO (2026-12-16), AND FOR A SECOND REASON.**
+Every token issued wrote its realm's one `xacml_monitor.counters` row, and
+every request of an OAuth client that client's one row. Inside the unit that
+made each request depend on every other in flight: its answer waited for
+them, and one that failed with a 5xx rolled the others back, answered 503.
+The counters behind the OAuth, GNAP, XACML and enrollment monitors and the
+certificate doors' are declared independent. **A row that requests which
+have nothing to do with each other all write has to be.**
+`tests/unit_shared_counters.js` drives the whole stack and fails on a key
+two of one client's requests both write.
+
 **Independent BY CONSTRUCTION, and so not declared**: a claim
 (`cluster_claims.js`) and a counter (`cluster_counters.js`) — a TOTP step,
 an HOTP counter, a WebAuthn signature counter and challenge, a recovery
@@ -1942,6 +1953,13 @@ hash came back. Now:
   undo's write carries a guard for each single value it puts back
   (`guardUndo()`), so a value replaced elsewhere is kept. A list is merged
   by value and needs none;
+* **a rollback WHILE THE SAVE IS AT THE STORE** puts the entry back before
+  the store's answer is here, and that answer is merged with the live entry,
+  in which a difference reads as a newer change made here. So what was put
+  back is kept (`undoneSinceSent`) and brought up to the answer first
+  (`rebaseUndone()`). Until then a guarded write another node had beaten,
+  rolled back in that window, put the value from before BOTH over the
+  winner's: the old password hash, or the old service key;
 * a windowed entry is let go once it is stored, so its image remembers what
   the unit stored (`left`) and is merged with the row as it is now.
 
@@ -2011,10 +2029,22 @@ were asked in** (no. 7), not in the one the unit happens to end in.
   queued (`deferred: true`).
 
 **An operator's own SSF send pushes at once** (`now: true`). These are the
-verification event, a status change's `stream-updated` and the console's
-transmit. The send is the whole operation, and its answer reports whether
-it arrived. `tests/unit_outbox.js` holds exactly those three sites, so a
-new one has to be argued there.
+verification event, a status change's `stream-updated`, the console's
+transmit, a CAEP or RISC event emitted by hand and an announcement. The send
+is the whole operation, and its answer reports whether it arrived. The last
+three were missed at first, and `caep/emit` to a push stream answered 500:
+`deferred` is no member of that answer's model (STS-API-0139), so the
+operation was rolled back and nothing was sent. `tests/unit_outbox.js` holds
+exactly those sites, so a new one has to be argued there, and
+`tests/ssf_operator_emit.js` sends them over HTTP. **A RISC event ANOTHER
+operation raises through the same door waits for it**: an emergency key
+rotation passes `riscAction()` `{ raised: true }`.
+
+**What became of a push is no operation's**: the stream's `push`, `held`,
+`failing` and `dead` lines and its run of failures are written by
+`touchAside()`. A push made inside an operation wrote the stream's row again
+afterwards, so of twenty emits at once to one stream some were answered 503
+for an event that had been delivered.
 
 **A rolled-back operation is recorded once.** The audit rows of its steps
 stand, because an attempt is a fact. So `abortUnit()` tells

@@ -775,7 +775,8 @@ class SigningRotation {
       try {
         Promise.resolve(realms.run(realm, function (): Json {
           return ssf().riscAction('emit', { type: 'sessions-revoked',
-                                            account_id: username });
+                                            account_id: username },
+                                  { raised: true });
         })).catch(function (e: Json): void {
           log.debug("Caught in a callback in SigningRotation.endSessions(): " +
                     ((e && e.message) || e));

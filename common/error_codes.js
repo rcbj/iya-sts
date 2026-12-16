@@ -4173,9 +4173,14 @@ const CODES = [
       'Provider Commands token) was asked of a realm whose ' +
       'keys.signingAlgorithms does not list its algorithm — a client ' +
       'registered for it before the list was set, or a setting naming it — ' +
-      'and was refused (#1348).',
+      'and was refused (#1348). Or a verifiable credential, its status list ' +
+      'or the Domain Linkage Credential was, because ' +
+      'oid4vci.credentialSigningAlgorithm or a portal offer names an ' +
+      'unlisted algorithm (#2771).',
     spec: 'the caller\'s: the response that needed the signature fails as ' +
-      'it does for an algorithm this realm holds no key for' },
+      'it does for an algorithm this realm holds no key for. OID4VCI: ' +
+      'HTTP 400 {error: credential_request_denied}; a status list: HTTP ' +
+      '500; the DID Configuration: HTTP 404' },
   { code: 'STS-KEYS-0167',
     summary: 'keys.signingAlgorithms was not changed: a list that is not ' +
       'empty must include RS256, which OpenID Connect Discovery requires ' +
@@ -18965,6 +18970,14 @@ const CODES = [
       'deprovision setting says. Recorded once per change of the decision, ' +
       'and listed on the client\'s page.',
     spec: 'none — nothing is sent; audit row scim-client.kept-out' },
+  // #2767 (2026-12-16): not knowing is not a decision.
+  { code: 'STS-SCIMC-0038',
+    summary: 'An outbound SCIM client could not read whether a person ' +
+      'administers the realm, or whether a group confers one of this ' +
+      'service\'s own roles. Nothing is sent and nothing is deprovisioned: ' +
+      'the delivery is retried, the service provider is not paused, and a ' +
+      'cell asked for its share of such a group refuses to answer.',
+    spec: 'none — nothing is sent' },
   { code: 'STS-SCIM-0001',
     summary: 'A SCIM endpoint (or HOBA key registration) was called while ' +
       'SCIM is turned off (scim.enabled).',
@@ -33908,6 +33921,22 @@ const CODES = [
       'none of them: the KDC holds no key for it and the delegation ' +
       'policy knows no such service (#2668). Said once per process.',
     spec: '' },
+  // #1393: a seeded application of this service cannot be removed.
+  { code: 'STS-REG-0380',
+    summary: 'A seeded application of this service was refused removal. ' +
+      'Forgetting it through the console or POST ' +
+      '/admin-api/applications/forget, deleting or renaming its directory ' +
+      'entry, or deleting or replacing its appIdentifier, takes the ' +
+      'surface it names offline. Redirect URIs, the secret, scopes and ' +
+      'other attributes can still be changed, and withdrawing its ' +
+      'dynamic registration leaves the entry. sts-debugger-api is not ' +
+      'one of these and a start still removes a seeded copy (#1717). An ' +
+      'identifier that is not in the directory is still STS-REG-0021. ' +
+      'applications.seedInternal off does not make the names deletable ' +
+      '(#1393).',
+    spec: 'LDAP result code 53, unwillingToPerform; /admin-api and the ' +
+      'console HTTP 400 {ok:false, errors}. The code is recorded, not ' +
+      'sent' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

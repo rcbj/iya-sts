@@ -1706,6 +1706,47 @@ function guardUndo(key, was, now) {
   log.debug("Leaving guardUndo(). " + list.length);
 }
 
+// **AND WHAT A ROLLBACK PUT BACK WHILE A SAVE WAS OUT** (the #2766 review).
+// The save's answer is merged with the live entry, and a live entry that
+// moved since is read as a newer change made here. A rollback's is not one:
+// where the store refused the unit's value because another node had replaced
+// it, the value from before BOTH was taken for this process's and written
+// over the winner's. So each entry put back since the last save was sent is
+// kept, as JSON, and brought up to the store's answer as an open unit's
+// image is, before that merge. `realm NL key` -> JSON.
+const undoneSinceSent = new Map();
+
+function rebaseUndone(one, sentAs) {
+  log.debug("Entering rebaseUndone().");
+  const id = one.realm + '\n' + one.key;
+  const put = undoneSinceSent.get(id);
+  const live = put === undefined ? null : liveEntryAt(one.realm, one.key);
+  if (!live) {
+    log.debug("Leaving rebaseUndone(). Not put back.");
+    return;
+  }
+  undoneSinceSent.delete(id);
+  const image = rebasedImage({ realm: one.realm, json: put }, one.realm,
+                             sentAs, one.entry || null);
+  if (image.json === null || image.json === put) {
+    log.debug("Leaving rebaseUndone(). Nothing of another node's.");
+    return;
+  }
+  // A change made here since the rollback is kept, on top.
+  const entry = JSON.stringify(live) === put ? null
+    : directoryMerge.mergeEntry(JSON.parse(put), live,
+                                JSON.parse(image.json), null).entry;
+  const was = restoring;
+  restoring = true;
+  try {
+    directory.restoreLocal(one.realm, one.key,
+                           entry ? JSON.stringify(entry) : image.json, null);
+  } finally {
+    restoring = was;
+  }
+  log.debug("Leaving rebaseUndone().");
+}
+
 function applyDirectoryUndo(key, taken, nextOwner, journal) {
   log.debug("Entering applyDirectoryUndo().");
   if (!taken || !directory ||
@@ -1772,7 +1813,11 @@ function applyDirectoryUndo(key, taken, nextOwner, journal) {
       dirGeneration += 1;
     }
     if (journal && enabled()) {
-      guardUndo(key, left, liveEntryAt(image.realm, key));
+      const back = liveEntryAt(image.realm, key);
+      guardUndo(key, left, back);
+      if (back) {
+        undoneSinceSent.set(image.realm + '\n' + key, JSON.stringify(back));
+      }
       if (image.json === null) {
         noteUndoDelete(image, String(key), left);
       }
@@ -3212,6 +3257,7 @@ function applyDirectoryOutcomes(changes, outcomes, windowRows) {
     const sentAs = sentJson.get(one.realm + '\n' + one.key);
     if (sentAs !== undefined) {
       rebaseDirectoryImages(one.realm, one.key, sentAs, one.entry || null);
+      rebaseUndone(one, sentAs);
     }
     // A GUARD THAT DID NOT HOLD (#2503) breaks every later guard of this
     // process on the same attributes, not yet sent: each compared against
@@ -3745,6 +3791,7 @@ function flush() {
     // AND EACH ROW A GUARDED WRITE TOUCHED CARRIES ITS GUARD (#2503): the
     // driver decides the compare against the row it locks.
     carriedGuards = takeGuards(takenAt);
+    undoneSinceSent.clear();
     const unguarded = windowWrites
       ? changes.upserts.concat(windowed.upserts) : changes.upserts;
     const sentUpserts = withGuards(unguarded, carriedGuards);

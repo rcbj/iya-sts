@@ -1474,9 +1474,15 @@ as well.
 
 What the realm **accepts** from clients is unaffected (client assertions, DPoP
 proofs, request objects, wallet proofs), and a UserInfo response can still be
-plain JSON. `oauth2.httpSignatureResponseAlg`, `oidfed.signingAlg` and
-`oid4vci.credentialSigningAlgorithm` still sign with what they name, so name a
-listed algorithm there.
+plain JSON. `oauth2.httpSignatureResponseAlg` and `oidfed.signingAlg` still
+sign with what they name, so name a listed algorithm there.
+
+**Verifiable credentials follow the list.** While
+`oid4vci.credentialSigningAlgorithm` names an unlisted algorithm, the realm
+signs no `dc+sd-jwt` or `jwt_vc_json` credential, no status list and no Domain
+Linkage Credential (`STS-KEYS-0166`). That setting defaults to `ES384`, so a
+realm that issues credentials needs `ES384` in the list or a listed algorithm
+in that setting. See [OpenID4VCI](configure-oid4vci.md).
 
 #### Naming a published key's certificates by URL
 

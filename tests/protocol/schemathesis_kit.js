@@ -381,13 +381,14 @@ const SERVICE_CELL = Object.freeze({
 // console client the proxy signs in as; with it gone every later token failed
 // to verify (STS-API-0123 -> 0003 -> STS-API-0002, 29,079 times) and the proxy
 // re-signed 402 times, 370 failing — 365 of 661 operations saw only 401/403.
-// The service was RIGHT to let an administrator delete a client; the RUN cannot
-// survive deleting its own feet. So auth_proxy.js refuses to FORWARD (a
-// synthetic 4xx, counted and logged, never a finding — a 4xx trips no invariant
-// check) any admin-api request (the per-realm cells AND the service cell) whose
-// JSON body or query names, as an exact value, one of these identities or the
-// fuzz person (added at the proxy from STS_SCHEMA_USER, since its name is
-// random per run and so cannot be a constant here). The four clients are
+// The service now refuses to remove one of these (#1393, STS-REG-0380). The
+// proxy still refuses to FORWARD any admin-api request (the per-realm cells
+// AND the service cell) whose JSON body or query names, as an exact value,
+// one of these identities or the fuzz person, so a cell never spends the
+// request. The refusal is a synthetic 4xx, counted and logged, never a
+// finding — a 4xx trips no invariant check. The fuzz person is added at the
+// proxy from STS_SCHEMA_USER, since its name is random per run and so cannot
+// be a constant here. The four clients are
 // iya-sts-60's; the four resource/surface identities are the other names the
 // admin-api document reaches that a cell needs — sts-management-api is the
 // audience the cell's OWN /admin-api token is bound to, so forgetting it breaks

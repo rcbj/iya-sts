@@ -15413,6 +15413,9 @@ function deleteDeviceEntry(id) {
   }
   entries.delete(normalizeDn(stored.dn));
   touchDirectory();
+  // Any entry may be a group's member, a device included, so its DN goes
+  // too (#2767): left there, /admin/groups reports a member naming nothing.
+  forgetGroupMemberships(stored.dn, 'a device delete');
   log.debug('Leaving deleteDeviceEntry().');
   return true;
 }
@@ -23337,6 +23340,15 @@ server.del('', function (req, res, next) {
       'administrator, which cannot be deleted',
       new ldap.UnwillingToPerformError(dn), dn));
   }
+  // A seeded application of this service (#1393). Recognised by its
+  // appIdentifier and, if that was already taken off, by the DN the
+  // registry files it under — a rename is the same removal, and so is a
+  // delete of an entry whose identifier attribute is gone. The container
+  // itself is not an application.
+  if (isProtectedApplicationEntry(stored)) {
+    log.debug('Leaving the LDAP delete handler. A seeded application.');
+    return next(refuseProtectedApplication(req, dn, stored));
+  }
   if (hasChildren(dn)) {
     log.debug('Leaving the LDAP delete handler. It is not a leaf.');
     return next(ldapRefusal(req, 'STS-LDAP-0014', 'a delete of ' + dn +
@@ -23461,6 +23473,16 @@ function ldapModifyNow(req, res, next) {
     return next(ldapRefusal(req, 'STS-LDAP-0015', 'a modify of ' + dn +
       ' carried no changes',
       new ldap.ProtocolError('a modify must carry at least one change'), dn));
+  }
+  // Deleting or replacing appIdentifier on a seeded application is how a
+  // later delete would stop recognising it (#1393). An add of another
+  // value leaves the identity on the entry and is not this refusal. A
+  // modify of cn does not move the entry. Asked before any change is
+  // applied, so a mixed modify changes nothing.
+  if (protectedApplicationIdentifierChange(stored, req.changes)) {
+    log.debug('Leaving the LDAP modify handler. The identifier of a ' +
+              'seeded application.');
+    return next(refuseProtectedApplication(req, dn, stored));
   }
   // RFC 4511 section 4.6: the changes are applied in order and the whole
   // operation is atomic — either all of them or none. So they are applied to a
@@ -23827,6 +23849,12 @@ server.modifyDN('', function (req, res, next) {
       'administrator, and a rename would delete that account under another ' +
       'name',
       new ldap.UnwillingToPerformError(dn), dn));
+  }
+  // A rename of a seeded application is a delete under another name, and
+  // it can also move the entry out of ou=applications (#1393).
+  if (isProtectedApplicationEntry(stored)) {
+    log.debug('Leaving the LDAP modifyDN handler. A seeded application.');
+    return next(refuseProtectedApplication(req, dn, stored));
   }
   if (hasChildren(dn)) {
     // Moving a subtree means rewriting every DN below it, which this mock does
@@ -25749,8 +25777,22 @@ function writeApplication(identifier, attributes, options) {
 // does not touch anything else in the tree: an application entry has no
 // children and nothing in this directory references one, so there is no
 // dangling member to leave behind the way deleting a user does.
-function deleteApplicationEntry(identifier) {
+function deleteApplicationEntry(identifier, options) {
   log.debug('Entering deleteApplicationEntry(). identifier=' + identifier);
+  const opts = options || {};
+  // The registry refuses these before it calls here. This is the slot
+  // itself, so a caller that reaches it directly meets the same rule
+  // (#1393). absentForReseed() is the one caller that may pass, and it
+  // stands in for an entry a restored directory never had. A refusal
+  // returns false and does not note the application removed.
+  if (applications.isInternalIdentifier(identifier) &&
+      !opts.absentFromStore) {
+    log.warn(errorCodes.tag('STS-REG-0380') + 'ldap: "' + identifier +
+      '" is one of this service\'s own applications and was not ' +
+      'deleted.');
+    log.debug('Leaving deleteApplicationEntry(). A seeded application.');
+    return false;
+  }
   const stored = applicationEntry(identifier);
   if (!stored) {
     log.debug('Leaving deleteApplicationEntry(). It was not here.');
@@ -28667,6 +28709,10 @@ function spiffeDelete(containerDn, attributeName, identifier) {
   entries.delete(normalizeDn(stored.dn));
   touchDirectory();
   spiffeAuditDirectory('entry.delete', stored.dn, stored.attributes, false);
+  // A REGISTRATION DELETED AND MADE AGAIN UNDER ITS ID INHERITS NO GROUP
+  // (#2767, #1612's rule): its id is the last RDN of its DN, and a caller may
+  // choose it.
+  forgetGroupMemberships(stored.dn, 'a SPIFFE registry delete');
   log.debug('Leaving spiffeDelete(). ' + entries.size + ' entry/entries left.');
   return true;
 }
@@ -31230,6 +31276,91 @@ function writePerson(dn, attributes, options) {
 // process, so comparing with `admin.bootstrapUsername` alone left the seeded
 // account unprotected. Both names are recognised: the generated one is the
 // account seeded now, the configured one an account seeded before #1447.
+// A seeded application of this service (#1393). The identifier on the
+// entry is the name deleteApplication refuses. The DN is the other key:
+// applicationDn() files these short identifiers as cn=<identifier>, so an
+// entry whose appIdentifier was already stripped is still that application
+// and a delete of it is still the removal. The container ou=applications
+// is not one. An entry that is neither — both the DN and the identifier
+// were already changed — cannot be recognised; a restart seeds a new one
+// beside that orphan, and nothing here tries to heal it.
+function applicationIdentifierOf(stored) {
+  log.debug('Entering applicationIdentifierOf().');
+  const values = stored && stored.attributes
+    ? stored.attributes.appidentifier : null;
+  const identifier = values && values.length ? String(values[0]) : '';
+  log.debug('Leaving applicationIdentifierOf().');
+  return identifier;
+}
+
+function protectedApplicationName(stored) {
+  log.debug('Entering protectedApplicationName().');
+  const identifier = applicationIdentifierOf(stored);
+  if (identifier) {
+    log.debug('Leaving protectedApplicationName().');
+    return identifier;
+  }
+  log.debug('Leaving protectedApplicationName(). The DN.');
+  return stored.dn;
+}
+
+function isProtectedApplicationEntry(stored) {
+  log.debug('Entering isProtectedApplicationEntry().');
+  if (!stored || !stored.dn || !isUnder(stored.dn, applicationsDn()) ||
+      normalizeDn(stored.dn) === normalizeDn(applicationsDn())) {
+    log.debug('Leaving isProtectedApplicationEntry(). Not an application.');
+    return false;
+  }
+  const identifier = applicationIdentifierOf(stored);
+  if (identifier && applications.isInternalIdentifier(identifier)) {
+    log.debug('Leaving isProtectedApplicationEntry(). By its identifier.');
+    return true;
+  }
+  const dn = normalizeDn(stored.dn);
+  const ids = applications.internalIdentifiers();
+  for (let i = 0; i < ids.length; i++) {
+    if (normalizeDn(applicationDn(ids[i])) === dn) {
+      log.debug('Leaving isProtectedApplicationEntry(). By its DN.');
+      return true;
+    }
+  }
+  log.debug('Leaving isProtectedApplicationEntry().');
+  return false;
+}
+
+// A delete or a replace of appIdentifier, including a replace with the
+// same value. An add of another value leaves the identity on the entry.
+function protectedApplicationIdentifierChange(stored, changes) {
+  log.debug('Entering protectedApplicationIdentifierChange().');
+  if (!isProtectedApplicationEntry(stored)) {
+    log.debug('Leaving protectedApplicationIdentifierChange(). Not one.');
+    return false;
+  }
+  const list = changes || [];
+  for (let i = 0; i < list.length; i++) {
+    const change = list[i] || {};
+    const operation = String(change.operation || '').toLowerCase();
+    const modification = change.modification || {};
+    const type = String(modification.type || '').toLowerCase();
+    if (type === 'appidentifier' &&
+        (operation === 'delete' || operation === 'replace')) {
+      log.debug('Leaving protectedApplicationIdentifierChange(). Refused.');
+      return true;
+    }
+  }
+  log.debug('Leaving protectedApplicationIdentifierChange().');
+  return false;
+}
+
+function refuseProtectedApplication(req, dn, stored) {
+  log.debug('Entering refuseProtectedApplication().');
+  const sentence = applications.protectedApplicationSentence(
+    protectedApplicationName(stored));
+  log.debug('Leaving refuseProtectedApplication().');
+  return ldapRefusal(req, 'STS-REG-0380', sentence,
+    new ldap.UnwillingToPerformError(sentence), dn);
+}
+
 function isBootstrapAdministratorEntry(stored) {
   log.debug('Entering isBootstrapAdministratorEntry().');
   const wanted = [String(config.value('admin.bootstrapUsername') || ''),
@@ -31532,8 +31663,12 @@ function batchForgetEntry(batch, key, before) {
 // group holds. So a delete takes the DN out of each group that lists it, by
 // `member`, `uniqueMember` or (for a person) `memberUid`. This REVERSES the
 // decision that stood here until today (a dangling member left for
-// /admin/groups to report); a member ADDED that names nothing is still
-// accepted, so that state can still be produced and is still reported.
+// /admin/groups to report). A member ADDED that names nothing is refused
+// since the same day (membersNamingNothing(), STS-LDAP-0212), so a delete
+// that does not call this is what is left that can make one: a device's and
+// a SPIFFE registration's or agent's did until #2767. The deletes of this
+// service's own bookkeeping entries (a policy, a role, a truststore) still
+// do not call it.
 //
 // Through the group index (`byMember`), not a walk of the directory: the
 // groups that list a DN are a lookup, and only those are rewritten, each
@@ -35092,6 +35227,10 @@ module.exports = {
   // deletes: the management API's person delete asks it before its own
   // refusals (2026-11-16), so the account meets STS-LDAP-0077 first.
   isBootstrapAdministratorEntry: isBootstrapAdministratorEntry,
+  // Whether an entry is a seeded application of this service, which no
+  // door removes (#1393). The test hands it an entry whose identifier
+  // attribute is already gone, so the DN comparison is what answers.
+  isProtectedApplicationEntry: isProtectedApplicationEntry,
   inPersonBatch: inPersonBatch,
   personBatchStep: personBatchStep,
   groupDnFor: groupDnFor,
