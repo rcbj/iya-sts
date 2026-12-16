@@ -199,6 +199,9 @@ const resources = realms.map({ persist: 'gnap.resources' });
 // cache is: across request workers a proof refused by one and accepted by
 // another is the replay the cache exists to stop.
 const replay = realms.map({ persist: 'gnap.replay', retain: 'age',
+                            // #1590 P2: a seen signature stays seen.
+                            independent: 'a signed request is seen ' +
+                              'when it arrives',
                             // #333: its `until`, epoch seconds.
                             expiresAt: realms.expiryField('until', 1000) });
 
@@ -212,6 +215,8 @@ const replay = realms.map({ persist: 'gnap.replay', retain: 'age',
 // until the token's own `exp`, after which every verifier refuses it anyway.
 const biscuitRevocations = realms.map({
   persist: 'gnap.biscuitRevocations',
+  // #1590 P2: a revocation stands whatever else the operation did.
+  independent: 'a revoked biscuit stays revoked',
   expiresAt: realms.expiryField('exp', 1000) });
 
 const biscuitRevocationCount = cacheRegistry.register({

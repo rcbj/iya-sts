@@ -276,18 +276,6 @@ const slot = new InstanceSlot<AcmeApi>(
   AcmeApi.wire,
   helpers.log);
 
-const KIND = { type: 'string', enum: ['person', 'application'],
-               description: 'Whether the entry is a person (ou=users) or an ' +
-                            'application (ou=applications).' };
-const IDENTIFIER = { type: 'string', minLength: 1, maxLength: 256,
-                     description: 'The username of a person, or the ' +
-                                  'identifier of an application, in this ' +
-                                  'realm.' };
-const OBJECT = function (description) {
-  return { type: 'object', additionalProperties: true,
-           description: description };
-};
-
 // Standalone, build the default now, as loading this module always did.
 slot.buildNowUnlessDeferred();
 

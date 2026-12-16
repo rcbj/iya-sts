@@ -294,14 +294,6 @@ const slot = new InstanceSlot<ScepApi>(
   ScepApi.wire,
   helpers.log);
 
-const ENTRY_PROPERTIES = {
-  kind: { type: 'string', enum: ['person', 'application'],
-          description: 'Whether the entry is a person or an application.' },
-  identifier: { type: 'string', maxLength: 256,
-                description: 'The username or the application identifier, ' +
-                             'in this realm.' }
-};
-
 // Standalone, build the default now, as loading this module always did.
 slot.buildNowUnlessDeferred();
 

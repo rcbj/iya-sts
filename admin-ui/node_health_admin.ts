@@ -171,8 +171,6 @@ import serverProse = require('../common/server_prose');
 import NodeHealthPage = require('./web_node_health');
 import HttpStatus = require('../common/http_status');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 /**
@@ -1875,21 +1873,10 @@ class NodeHealthAdmin {
     };
   }
 
-  // DRAWN BY `web_node_health.ts` (#446): this page is converted for the
-  // static console, and its renderer is a module a browser can load. Until the
-  // cutover this process still draws it, handing the renderer the view passed
-  // THROUGH JSON, so it is held to what the API's caller receives.
-  private clusterHtml(json: Json): string {
-    const { log } = this.deps;
-    log.debug("Entering NodeHealthAdmin.clusterHtml().");
-    const drawn = NodeHealthPage.render(JSON.parse(JSON.stringify(json)));
-    log.debug("Leaving NodeHealthAdmin.clusterHtml().");
-    return drawn;
-  }
-
-  // ONE NODE'S SECTIONS, by the same renderer and through the same round
-  // trip. Kept because `tests/node_health_page.js` draws a single node's view
-  // with it; the page itself goes through `clusterHtml()` above.
+  // ONE NODE'S SECTIONS, by `web_node_health.ts`'s renderer, handed the view
+  // passed THROUGH JSON. Kept because `tests/node_health_page.js` draws a
+  // single node's view with it.
+  // oxlint-disable-next-line no-unused-private-class-members -- a test calls it
   private html(json: Json): string {
     const { log } = this.deps;
     log.debug("Entering NodeHealthAdmin.html().");
@@ -1901,10 +1888,10 @@ class NodeHealthAdmin {
   /**
    * Registers `GET /admin/node-health`.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function }): void {
-    const { log, admin, errorCodes } = this.deps;
+  registerRoutes(_app: { get: Function }): void {
+    const { log } = this.deps;
     const self = this;
     log.debug("Entering NodeHealthAdmin.registerRoutes().");
     // THIS NODE'S VIEW FOR THE OTHER NODES (#332): the job that writes it

@@ -198,7 +198,8 @@ function childMain() {
           if (/json/.test(String(res.headers['content-type'] || '')) && raw) {
             try {
               parsed = JSON.parse(raw);
-            } catch (e) {
+            } catch {
+              // Not JSON: the fallback below is what is read.
               parsed = { unparsed: raw };
             }
           }

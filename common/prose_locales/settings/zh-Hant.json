@@ -6156,7 +6156,7 @@
     "text": "將主控台與此 API 預先建立為應用程式"
   },
   "applications.seedInternal|description": {
-    "en": "0dcb321977df8ef6",
+    "en": "a6c2ec36f4359f6b",
     "text": "服務啟動時，為本服務自己的介面建立應用程式項目，與其他所有內容一同放在 ou=applications 之下：位於 /admin 的管理主控台、位於 /portal 的使用者入口網站、位於 /report 的報表應用程式、位於 /report-api 的報表 API、位於 /admin-api 的管理 API，以及——在內嵌期間——協定偵錯工具的兩個用戶端。它們以完整的 RFC 7591 註冊方式植入，而不是標籤：主控台與入口網站是使用授權碼授與的機密 OpenID Connect 依賴方，此 API 是使用 client_credentials 的機密 OAuth 用戶端，每個都有一組秘密——因此它們是可以實際操作的用戶端，而不是頁面上的列。主控台與入口網站透過其項目登入（/admin/callback 與 /portal/callback），所以關閉此項或刪除其中一個，會讓該介面在項目重新存在之前無法讓任何人登入。此容器就是登錄庫——對它執行 ldapmodify 就是一項組態變更。預設為開啟。只在識別碼可用時才植入，因此已刪除其中一個的操作員，在下次重新啟動之前它會維持已刪除。"
   },
   "applications.seedInternal|restartReason": {

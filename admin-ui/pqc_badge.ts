@@ -66,8 +66,6 @@ import pqcSupport = require('../common/pqc_support');
 import InstanceSlot = require('../common/instance_slot');
 import PqcBadgeView = require('./web_pqc_badge');
 
-type PqcKind = 'pq' | 'composite' | 'kem' | 'hybrid';
-
 // What `badge()` reads of a classification: `pqc_support.of()`'s answer, or
 // a hand-built one for the legend.
 interface PqcInfo {

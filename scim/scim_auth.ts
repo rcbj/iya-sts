@@ -298,6 +298,8 @@ void mtls;
 // `expiresAt` (#333): a nonce lives `scim.digestNonceSeconds` from `at`.
 const digestNonces = realms.map({
   persist: 'scim.digestNonces',
+  // #1590 P2: a nonce handed out stands, whatever the answer.
+  independent: 'a Digest nonce stands once it has been handed out',
   retain: 'age',
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   expiresAt: function (row: any): number | null {
@@ -326,7 +328,10 @@ const digestNonces = realms.map({
 // it is written back whole through the store on every accepted count, which
 // is what journals it.
 const digestCounts = realms.map({ persist: 'scim.digestCounts',
-                                  retain: 'age' });
+                                  retain: 'age',
+                                  // #1590 P2: a count accepted is spent.
+                                  independent: 'a Digest nonce count is ' +
+                                    'spent when it is accepted' });
 import ScimProperties = require('./properties');
 const MAX_COUNTS_PER_NONCE = ScimProperties.MAX_COUNTS_PER_NONCE;
 
@@ -374,7 +379,10 @@ const hobaChallenges = realms.map({
     return at > 0 && ttlS > 0 ? at + ttlS * 1000 : null;
   }
 });
-const hobaSeen = realms.map({ persist: 'scim.hobaSeen', retain: 'age' });
+const hobaSeen = realms.map({ persist: 'scim.hobaSeen', retain: 'age',
+                              // #1590 P2: a seen signature stays seen.
+                              independent: 'a HOBA signature is spent ' +
+                                'when it is presented' });
 
 // ---------------------------------------------------------------------------
 // THE FOUR STORES ABOVE, DESCRIBED TO `/admin/caches` (#74, rule 3ap). Every
@@ -1277,7 +1285,7 @@ class ScimAuth {
     return 'Basic realm="' + this.realm() + '", charset="UTF-8"';
   }
 
-  private hobaChallenge(req) {
+  private hobaChallenge(_req) {
     const { log } = this.deps;
     log.debug("Entering ScimAuth.hobaChallenge().");
     log.debug("Leaving ScimAuth.hobaChallenge().");
@@ -1423,7 +1431,7 @@ class ScimAuth {
   // them would leave a conforming client unable to proceed with no error to
   // point at.
   // ---------------------------------------------------------------------------
-  private attemptBearer(req, ctx?) {
+  private attemptBearer(req, _ctx?) {
     const { log, capturingResponse, capturedDescription, dpop, stats,
             errorCodes } = this.deps;
     log.debug("Entering ScimAuth.attemptBearer().");
@@ -1544,7 +1552,7 @@ class ScimAuth {
   // ServiceProviderConfig rather than leaving a reader to assume a check
   // happened. In product mode the password is verified (see the call below).
   // ---------------------------------------------------------------------------
-  private attemptBasic(req, ctx?) {
+  private attemptBasic(req, _ctx?) {
     const { log, credentials, mode, errorCodes } = this.deps;
     log.debug("Entering ScimAuth.attemptBasic().");
     if (this.authorizationScheme(req) !== 'basic') {
@@ -1863,8 +1871,8 @@ class ScimAuth {
     return stsCrypto.httpDigestHash(row.hash, text);
   }
 
-  private attemptDigest(req, ctx?) {
-    const { log, stsCrypto, mode, config, digestNonces } = this.deps;
+  private attemptDigest(req, _ctx?) {
+    const { log, stsCrypto, mode, digestNonces } = this.deps;
     log.debug("Entering ScimAuth.attemptDigest().");
     if (this.authorizationScheme(req) !== 'digest') {
       log.debug("Leaving ScimAuth.attemptDigest(). Not a Digest credential.");
@@ -2308,7 +2316,7 @@ class ScimAuth {
     return found;
   }
 
-  private attemptHoba(req, ctx?) {
+  private attemptHoba(req, _ctx?) {
     const { log, stsCrypto, errorCodes, hobaChallenges, hobaSeen } =
       this.deps;
     log.debug("Entering ScimAuth.attemptHoba().");
@@ -2520,7 +2528,7 @@ class ScimAuth {
   // that credential, and quietly falling back to a cookie when it fails would
   // mean a client testing its bearer token error path getting a 200.
   // ---------------------------------------------------------------------------
-  private attemptCookie(req, ctx?) {
+  private attemptCookie(req, _ctx?) {
     const { log, authn } = this.deps;
     log.debug("Entering ScimAuth.attemptCookie().");
     if (this.authorizationScheme(req)) {
@@ -2576,7 +2584,7 @@ class ScimAuth {
   // tls_server.js records and the directory files a certificate under, through
   // the same function, because two spellings of one DN is two people.
   // ---------------------------------------------------------------------------
-  private attemptClientCertificate(req, ctx?) {
+  private attemptClientCertificate(req, _ctx?) {
     const { log, tlsServer, errorCodes, audit,
             loadTlsClientCertificates } = this.deps;
     log.debug("Entering ScimAuth.attemptClientCertificate().");
@@ -3785,10 +3793,10 @@ class ScimAuth {
    * Describes the authentication of this surface as data, read by `GET /scim`,
    * `/admin/scim` and `GET /admin-api/scim`.
    *
-   * @param req - the request
+   * @param _req - the request
    * @returns the description
    */
-  describe(req?) {
+  describe(_req?) {
     const { log } = this.deps;
     log.debug("Entering ScimAuth.describe() for SCIM authentication.");
     const out = {

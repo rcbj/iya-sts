@@ -512,6 +512,10 @@ Raised from: persistence/.
 | `STS-STORE-0195` | An operation was rolled back because its write would have closed a cycle of write dependencies with another running operation (each had changed a key the other then changed); the operation begun later is the one rolled back, so neither waits for ever and the first to arrive is never starved (#1590). | RFC 9110 section 15.6.4 (503 with Retry-After); LDAP unavailable (52); KDC_ERR_SVC_UNAVAILABLE |
 | `STS-STORE-0196` | An operation was rolled back because an operation it had written on top of did not finish within persistence.unitDependencyWaitMs, so it could not be committed without risking that operation's failure (#1590). | RFC 9110 section 15.6.4 (503 with Retry-After); LDAP unavailable (52); KDC_ERR_SVC_UNAVAILABLE |
 | `STS-STORE-0197` | An operation that was rolled back had keys a scheduler job or a background sweep had written since; those keep the job's write, which read the operation's value, and the operation's other keys were put back. A job cannot be rolled back (#1590). | none — a warning in the log |
+| `STS-STORE-0198` | A store or a directory attribute was declared to survive an aborted operation without a kind, a name or a reason. The declaration is refused, and its writes are undone with the operation that made them, as every other write is (#1590 P2). | none — a programming error in the log |
+| `STS-STORE-0199` | An operation was rolled back, and a compensation registered for a step no before-image could put back (a realm's creation, a step a checkpoint committed) failed. What it was to undo still stands; the line names the operation (#1590). | none — an error in the log |
+| `STS-STORE-0200` | A row an open operation wrote was held out of the store until its answer was handed over, and noting it again for the flush failed. It is written with the next write of the same key (#1590). | none — an error in the log |
+| `STS-STORE-0201` | An operation that had written was rolled back, and its writes were undone. Recorded on the persistence.unit-rolled-back audit row when the rollback carried no code of its own (#1590). | none — recorded on an audit row, never sent |
 
 ## STS-CLUSTER
 
@@ -6390,7 +6394,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0594` *(retired)* | A key pair export threw unexpectedly. | HTTP 400 (JSON) or a 303 with error= |
 | `STS-ADMIN-0595` | The crypto report was handed a malformed protocol family list and ignored it; its drift check does not run. | — |
 | `STS-ADMIN-0596` | This build of the admin console offers no crypto reporter slot, so the management API cannot mirror the crypto and key pages. | — |
-| `STS-ADMIN-0597` | The API explorer could not mint an access token for the reader; the page draws and Try it will be refused. | — |
+| `STS-ADMIN-0597` *(retired)* | The API explorer could not mint an access token for the reader; the page draws and Try it will be refused. | — |
 | `STS-ADMIN-0598` *(retired)* | The /admin/database page threw while being drawn. | HTTP 200 page saying it could not be drawn |
 | `STS-ADMIN-0599` *(retired)* | The /admin/secrets page threw while being drawn. | HTTP 200 page saying it could not be drawn |
 | `STS-ADMIN-0600` | The delegation map picture could not be laid out; the page drew without it. | — |
@@ -6417,7 +6421,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0648` | The client metadata given for a software statement to issue names a JWT claim or a member only registration assigns. | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-ADMIN-0649` | A software statement for an application could not be signed or written onto its entry. | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-ADMIN-0650` | A software statement could not be issued because there was no issuer to name: no request address reached the action and oauth2.issuer is not set. | the caller's refusal (errors on a console or /admin-api reply) |
-| `STS-ADMIN-0700` | The query string of /admin/oauth2/monitor did not match the shape the page accepts (state, client_id, page, per, clientsPage, offset, limit, format) and was refused before anything was read. | HTTP 400 text/plain |
+| `STS-ADMIN-0700` *(retired)* | The query string of /admin/oauth2/monitor did not match the shape the page accepts (state, client_id, page, per, clientsPage, offset, limit, format) and was refused before anything was read. | HTTP 400 text/plain |
 | `STS-ADMIN-0701` | An OAuth 2.0 monitoring action named an action the page does not have; the refusal names the one it does. | the caller's refusal (a 303 with error= on the console, HTTP 400 { ok: false, errors } on /admin-api) |
 | `STS-ADMIN-0702` | A withdrawal of a pushed authorization request carried no request_uri_digest (the handle it is listed by), or one longer than a handle could ever be. | the caller's refusal (a 303 with error= on the console, HTTP 400 { ok: false, errors } on /admin-api) |
 | `STS-ADMIN-0703` | A withdrawal of a pushed authorization request named a value that is not a handle: the base64url SHA-256 of a request_uri, 43 characters, which is all the store keeps of one (#614). | the caller's refusal (a 303 with error= on the console, HTTP 400 { ok: false, errors } on /admin-api) |
@@ -7137,6 +7141,7 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0377` | Language-tagged client metadata was refused: a bad language tag, an empty client_name or one longer than 256 characters, a logo, policy or terms URI that is not one https URL, a repeated member in one language, a value that does not match "member tag value", or an operator error code in a client_name. Registration, an RFC 7592 update, a create and an attribute write all refuse it (#1329). | HTTP 400 {error: invalid_client_metadata} at registration; a console or management API refusal otherwise. The sentence does not quote the value |
 | `STS-REG-0378` | A Kerberos SPN has an entry of its own (SPN@REALM) and an application also lists it on krb5ServicePrincipalName; the entry of its own is the service and the application is not (#2668). Said once per process. | — |
 | `STS-REG-0379` | Two or more applications list one Kerberos SPN on krb5ServicePrincipalName and none is named after it, so the SPN is none of them: the KDC holds no key for it and the delegation policy knows no such service (#2668). Said once per process. | — |
+| `STS-REG-0380` | A seeded application of this service was refused removal. Forgetting it through the console or POST /admin-api/applications/forget, deleting or renaming its directory entry, or deleting or replacing its appIdentifier, takes the surface it names offline. Redirect URIs, the secret, scopes and other attributes can still be changed, and withdrawing its dynamic registration leaves the entry. sts-debugger-api is not one of these and a start still removes a seeded copy (#1717). An identifier that is not in the directory is still STS-REG-0021. applications.seedInternal off does not make the names deletable (#1393). | LDAP result code 53, unwillingToPerform; /admin-api and the console HTTP 400 {ok:false, errors}. The code is recorded, not sent |
 
 ## STS-DBG
 

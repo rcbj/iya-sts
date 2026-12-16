@@ -297,9 +297,10 @@ interface OidcRelyingPartyDeps {
 // `clientId` is the identifier of the entry `applications.js` seeds under
 // `ou=applications` — this file does not create it and must not: that
 // container IS the registry, and a client this module invented would be a
-// second answer to what a client is. If the entry is gone, the flow REFUSES
-// and says so, which is what makes "an operator who deleted one of these meant
-// it" a sentence with an observable consequence.
+// second answer to what a client is. If the entry is gone — seeding was
+// off, or a directory restored from before the entry was seeded — the flow
+// REFUSES and says so. Removing the entry is refused (#1393), so that
+// absence is not something an operator's delete produces.
 //
 // `cookie` is the surface's own session cookie and is never `authn.js`'s. One
 // cookie per surface: signing in to the portal does not sign anybody in to

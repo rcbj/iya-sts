@@ -1839,10 +1839,10 @@ class OAuth2Server {
    * Answers the function that turns an endpoint into its mTLS alias on a
    * second listener, or null where there is none.
    *
-   * @param req - the request the metadata is built for
+   * @param _req - the request the metadata is built for
    * @returns `(url) => alias`, or null
    */
-  mtlsAliasOf(req: Req): ((url: string) => string) | null {
+  mtlsAliasOf(_req: Req): ((url: string) => string) | null {
     const { log, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.mtlsAliasOf().");
@@ -4140,7 +4140,7 @@ class OAuth2Server {
   }
 
   private clientFrom(req: Req, body: Json): Json {
-    const { log, STS, clientAuth, samlAssertionGrant, errorCodes } = this.deps;
+    const { log, clientAuth, samlAssertionGrant, errorCodes } = this.deps;
     log.debug("Entering OAuth2Server.clientFrom().");
     const auth = req.headers['authorization'] || '';
     if (/^Basic\s+/i.test(auth)) {
@@ -4518,7 +4518,7 @@ class OAuth2Server {
    * @returns `{ payload, context, sign }`
    */
   private accessTokenUnsigned(base: Json, opts: Json): Json {
-    const { log, nowSec, randomId, signJwt, userFor, mtls, stats,
+    const { log, nowSec, randomId, userFor, mtls, stats,
             jwtAccessToken, accessTokenStatus, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.accessTokenUnsigned().");
@@ -4969,23 +4969,12 @@ class OAuth2Server {
              grantedByPermission: grantedByPermission };
   }
 
-  private refreshToken(base: Json, opts: Json): Json {
-    const { log, signJwt, refreshTokenCrypto } = this.deps;
-    log.debug("Entering OAuth2Server.refreshToken().");
-    const plan = this.refreshTokenPlan(base, opts);
-    // SIGNED, THEN ENCRYPTED (2026-09-12): see refreshTokenPlan() and
-    // `refresh_token_crypto.ts`.
-    const token = refreshTokenCrypto.seal(signJwt(plan.payload, plan.context,
-                                                  plan.sign), undefined,
-                                          plan.seal);
-    this.refreshTokenNoted(plan, opts);
-    log.debug("Leaving OAuth2Server.refreshToken().");
-    return token;
-  }
-
-  // `refreshToken()` with the signature made on libuv's thread pool
-  // (2026-10-21, #820): the same claims, encryption and bookkeeping, in the
-  // same order, for a caller that can wait.
+  // The refresh token, its signature made on libuv's thread pool
+  // (2026-10-21, #820): SIGNED, THEN ENCRYPTED (2026-09-12; see
+  // refreshTokenPlan() and `refresh_token_crypto.ts`). The synchronous
+  // `refreshToken()` beside it, which the comments elsewhere still name as
+  // the one place a refresh token is minted, had no caller left and was
+  // deleted (#2744); this is that place now.
   private async refreshTokenAsync(base: Json, opts: Json): Promise<Json> {
     const { log, signJwtAsync, refreshTokenCrypto } = this.deps;
     log.debug("Entering OAuth2Server.refreshTokenAsync().");
@@ -4999,8 +4988,7 @@ class OAuth2Server {
   }
 
   private refreshTokenPlan(base: Json, opts: Json): Json {
-    const { log, nowSec, randomId, signJwt, userFor, mtls, bcp,
-            refreshTokenCrypto } = this.deps;
+    const { log, nowSec, randomId, userFor, mtls, bcp } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.refreshTokenPlan().");
     const iat = nowSec();
@@ -5491,7 +5479,7 @@ class OAuth2Server {
    * @returns a promise of the ID Token
    */
   async idToken(base: Json, opts: Json): Promise<Json> {
-    const { log, nowSec, randomId, signJwt, signJwtAsAsync, userFor, stats,
+    const { log, nowSec, randomId, signJwtAsAsync, userFor, stats,
             config, frontchannel, backchannel, applications,
             idTokenEncryption, mode } = this.deps;
     const self = this;
@@ -8168,7 +8156,7 @@ class OAuth2Server {
    * @returns `{ scope, audiences, matched, permissions, ... }`
    */
   audienceScopes(scope: Json, clientId: Json): Json {
-    const { log, logArtifact, applications, delegation } = this.deps;
+    const { log, logArtifact, applications } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.audienceScopes(). " +
               "scope=" + (scope || '(none)'));
@@ -11487,8 +11475,7 @@ class OAuth2Server {
   }
 
   private authorizeEndpoint(req: Req, res: Res): Json {
-    const { log, STS, config, applications, errorCodes, requestObject
-} = this.deps;
+    const { log, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.authorizeEndpoint().");
     // -----------------------------------------------------------------------
@@ -11578,7 +11565,7 @@ class OAuth2Server {
   // The authorization endpoint once the client is whatever it is going to be
   // — registered by hand, through RFC 7591, or through the federation above.
   private authorizeWithClient(req: Req, res: Res, outer: Json): Json {
-    const { log, STS, config, applications, errorCodes, requestObject
+    const { log, STS, applications, errorCodes, requestObject
 } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.authorizeWithClient().");
@@ -11699,7 +11686,7 @@ class OAuth2Server {
   // RFC 9101 section 11.1: the consent screen "SHOULD indicate that the request
   // has been vetted". Nothing for a plain request.
   private requestObjectDetail(req: Req): Json {
-    const { log, par } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering OAuth2Server.requestObjectDetail().");
     const jar = req.stsJar;
     if (!jar) {
@@ -11822,7 +11809,7 @@ class OAuth2Server {
   // ok: false, redirect: true, error, description, code, q, redirectUri }`.
   // ---------------------------------------------------------------------------
   private vetAuthorizationRequest(req: Req, options?: Json): Json {
-    const { log, STS, mode, bcp, oauth21, fapi, applications, validation,
+    const { log, mode, bcp, oauth21, fapi, applications, validation,
             stepUp, hasScope } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.vetAuthorizationRequest().");
@@ -12626,7 +12613,7 @@ class OAuth2Server {
   // before the requirement was switched on is refused rather than honoured.
   // ---------------------------------------------------------------------------
   private pushedRequestPolicyRefusal(req: Req): Json {
-    const { log, STS, config, applications, errorCodes, requestObject, par,
+    const { log, config, applications, errorCodes, requestObject,
             oauthMonitor } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.pushedRequestPolicyRefusal().");
@@ -12708,7 +12695,7 @@ class OAuth2Server {
   // push on the strength of a VERIFIED credential, and the setting still says
   // so.
   private pushedRedirectRelaxed(req: Req): Json {
-    const { log, config, par } = this.deps;
+    const { log, config } = this.deps;
     log.debug("Entering OAuth2Server.pushedRedirectRelaxed().");
     const jar = req.stsJar || null;
     const pushed = jar && jar.source === 'par' ? (jar.pushed || {}) : null;
@@ -12919,7 +12906,7 @@ class OAuth2Server {
   }
 
   private authorizeRequest(req: Req, res: Res): Json {
-    const { log, STS, hasScope, issuerStates, authn, bcp, applications,
+    const { log, hasScope, issuerStates, authn, bcp, applications,
             errorCodes, stepUp, richAuthorization, consent, consentScreen,
             sessionOf, nameForSubject } = this.deps;
     const self = this;
@@ -14025,7 +14012,7 @@ class OAuth2Server {
   // signed-out pages are drawn in it, and since #1326 a refusal too.
   // ---------------------------------------------------------------------------
   private logoutEndpoint(req: Req, res: Res): Json {
-    const { log, validation, errorCodes, xmlEscape } = this.deps;
+    const { log, validation, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering the logout endpoint.");
     if (req.method === 'POST') {
@@ -14740,7 +14727,7 @@ class OAuth2Server {
   // distinction between them is the whole diagnosis, so it is not collapsed
   // into "invalid".
   private tokenFailure(token: Json): Json {
-    const { stsCrypto, log, STS } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering OAuth2Server.tokenFailure().");
     try {
       helpers.verifyOwnJws(token);
@@ -15051,7 +15038,7 @@ class OAuth2Server {
   }
 
   private userinfoResponse(req: Req, res: Res): Json {
-    const { log, logArtifact, STS, baseUrlOf, userFor, hasScope, nameForSubject,
+    const { log, logArtifact, baseUrlOf, userFor, hasScope, nameForSubject,
             dpop, stats, applications, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.userinfoResponse(). method=" + req.method);
@@ -15627,8 +15614,7 @@ class OAuth2Server {
   // by; the code itself is not needed past its presentation.
   private replayOrRefuseRedemption(res: Res, code: string, fingerprint: Json,
                                    respond: Json): Json {
-    const { log, STS, mode, stats, bcp, errorCodes,
-            refreshTokenCrypto } = this.deps;
+    const { log, stats, bcp, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.replayOrRefuseRedemption().");
     self.forgetStaleRedemptions();
@@ -15836,7 +15822,7 @@ class OAuth2Server {
   private async refuseConcurrentRedemption(res: Res, code: string,
                                            fingerprint: Json, respond: Json,
                                            answer: Json): Promise<Json> {
-    const { log, STS, errorCodes } = this.deps;
+    const { log, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.refuseConcurrentRedemption(). reason=" +
               answer.reason);
@@ -16013,7 +15999,7 @@ class OAuth2Server {
   }
 
   private async tokenEndpoint(req: Req, res: Res): Promise<Json> {
-    const { log, STS, errorCodes } = this.deps;
+    const { log, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering the token endpoint's refusal wrapper.");
     try {
@@ -16337,7 +16323,7 @@ class OAuth2Server {
   }
 
   private async tokenGrant(req: Req, res: Res): Promise<Json> {
-    const { stsCrypto, log, logArtifact, STS, b64u, jsonFromB64u,
+    const { stsCrypto, log, logArtifact, b64u, jsonFromB64u,
             parseBody, bodyValues, userFor, dpop, mtls, assertionGrant,
             samlAssertionGrant, mode, authorizationServers, stats, VCI_SCOPE,
             deferredAccessTokens, preAuthorizedCodes, checkTxCode,
@@ -24292,25 +24278,8 @@ class OAuth2Server {
    */
   registerRoutes(app: any): void {
     const self = this;
-    const { realms, stsCrypto, log, logArtifact, STS,
-            baseUrlOf, b64u, jsonFromB64u, nowSec, randomId, xmlEscape,
-            parseBody, bodyValues, plainOauthError, signJwt, signJwtAs,
-            allSigningKeys, allSigningKeysAsync, signJwtAsAsync, userFor,
-            hasScope, signingKeyFor, certificateHeaderFor, publishedKidFor,
-            nameForSubject, hasSubjectResolver, LEGACY_SUBJECT_PREFIX,
-            requestObjectKeysFor, dpop, httpSignatures, joseKid, mtls,
-            clientAuth,
-            assertionGrant, softwareStatement, samlAssertionGrant, mode,
-            authorizationServers, stats, VCI_CONFIGS, VCI_CONFIG_ID, VCI_SCOPE,
-            vciFormatOf, vcClaims, deferredAccessTokens, issuerStates,
-            preAuthorizedCodes, checkTxCode, spendPreAuthorizedCode, config,
-            authn, sessionOf, endSession, bcp, oauth21, senderConstraints,
-            frontchannel, applications, validation, errorCodes,
-            refreshTokenCrypto, jwtAccessToken, introspectionJwt, stepUp,
-            requestObject, richAuthorization, par, oauthMonitor, delegation,
-            consent, consentScreen, claimAttributes, gate,
-            credentials, websecurity, clusterClaims, clusterBarrier,
-            capabilities } = this.deps;
+    const { stsCrypto, log, baseUrlOf, dpop, httpSignatures, authn, bcp,
+            oauth21, applications, errorCodes } = this.deps;
     log.debug("Entering OAuth2Server.registerRoutes().");
     // -------------------------------------------------------------------------
     // A DPoP PROOF'S `jti`, RESERVED ACROSS THE CLUSTER ON ARRIVAL (2026-09-14,
@@ -24913,6 +24882,11 @@ export = {
   USERINFO_SIGNING_ALGS: USERINFO_SIGNING_ALGS,
   accessToken: slot.forward('accessToken'),
   accessTokenAsync: slot.forward('accessTokenAsync'),
+  // The algorithms an access token and a refresh token are signed with now,
+  // for the crypto report's post-quantum section (#2755): the one decision
+  // the token endpoint makes, read rather than restated.
+  accessTokenAlg: slot.forward('accessTokenAlg'),
+  refreshTokenAlg: slot.forward('refreshTokenAlg'),
   tokenSet: slot.forward('tokenSet'),
   // THE TWO SCOPE POLICIES (#110), for `tests/scope_policy.js`: which scopes
   // a client may be issued, and whether it holds a delegated permission.

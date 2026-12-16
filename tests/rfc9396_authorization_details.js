@@ -398,7 +398,6 @@ function childMain() {
     const app = require(ROOT + '/common/app');
     const screen = require(ROOT + '/tests/tools/authn_screen');
     const applications = require(ROOT + '/common/applications');
-    const config = require(ROOT + '/common/config');
     const realms = require(ROOT + '/common/realms');
     const servers = require(ROOT + '/oauth-oidc/authorization_servers');
     const prm = require(ROOT + '/oauth-oidc/protected_resource_metadata');

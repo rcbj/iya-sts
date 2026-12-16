@@ -2597,6 +2597,29 @@ const CODES = [
       'which read the operation\'s value, and the operation\'s other keys ' +
       'were put back. A job cannot be rolled back (#1590).',
     spec: 'none — a warning in the log' },
+  { code: 'STS-STORE-0198',
+    summary: 'A store or a directory attribute was declared to survive an ' +
+      'aborted operation without a kind, a name or a reason. The ' +
+      'declaration is refused, and its writes are undone with the ' +
+      'operation that made them, as every other write is (#1590 P2).',
+    spec: 'none — a programming error in the log' },
+  { code: 'STS-STORE-0199',
+    summary: 'An operation was rolled back, and a compensation registered ' +
+      'for a step no before-image could put back (a realm\'s creation, a ' +
+      'step a checkpoint committed) failed. What it was to undo still ' +
+      'stands; the line names the operation (#1590).',
+    spec: 'none — an error in the log' },
+  { code: 'STS-STORE-0200',
+    summary: 'A row an open operation wrote was held out of the store ' +
+      'until its answer was handed over, and noting it again for the ' +
+      'flush failed. It is written with the next write of the same key ' +
+      '(#1590).',
+    spec: 'none — an error in the log' },
+  { code: 'STS-STORE-0201',
+    summary: 'An operation that had written was rolled back, and its ' +
+      'writes were undone. Recorded on the persistence.unit-rolled-back ' +
+      'audit row when the rollback carried no code of its own (#1590).',
+    spec: 'none — recorded on an audit row, never sent' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
@@ -30409,7 +30432,7 @@ const CODES = [
   { code: 'STS-ADMIN-0597',
     summary: 'The API explorer could not mint an access token for the ' +
       'reader; the page draws and Try it will be refused.',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-ADMIN-0598',
     summary: 'The /admin/database page threw while being drawn.',
     spec: 'HTTP 200 page saying it could not be drawn', retired: true },
@@ -30521,7 +30544,7 @@ const CODES = [
     summary: 'The query string of /admin/oauth2/monitor did not match the ' +
       'shape the page accepts (state, client_id, page, per, clientsPage, ' +
       'offset, limit, format) and was refused before anything was read.',
-    spec: 'HTTP 400 text/plain' },
+    spec: 'HTTP 400 text/plain', retired: true },
   { code: 'STS-ADMIN-0701',
     summary: 'An OAuth 2.0 monitoring action named an action the page does ' +
       'not have; the refusal names the one it does.',
@@ -33890,6 +33913,22 @@ const CODES = [
       'none of them: the KDC holds no key for it and the delegation ' +
       'policy knows no such service (#2668). Said once per process.',
     spec: '' },
+  // #1393: a seeded application of this service cannot be removed.
+  { code: 'STS-REG-0380',
+    summary: 'A seeded application of this service was refused removal. ' +
+      'Forgetting it through the console or POST ' +
+      '/admin-api/applications/forget, deleting or renaming its directory ' +
+      'entry, or deleting or replacing its appIdentifier, takes the ' +
+      'surface it names offline. Redirect URIs, the secret, scopes and ' +
+      'other attributes can still be changed, and withdrawing its ' +
+      'dynamic registration leaves the entry. sts-debugger-api is not ' +
+      'one of these and a start still removes a seeded copy (#1717). An ' +
+      'identifier that is not in the directory is still STS-REG-0021. ' +
+      'applications.seedInternal off does not make the names deletable ' +
+      '(#1393).',
+    spec: 'LDAP result code 53, unwillingToPerform; /admin-api and the ' +
+      'console HTTP 400 {ok:false, errors}. The code is recorded, not ' +
+      'sent' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

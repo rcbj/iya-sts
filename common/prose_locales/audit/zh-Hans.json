@@ -1551,6 +1551,10 @@
     "en": "4295a073b7d58b79",
     "text": "已重新读取数据库客户端证书，且证书已更改"
   },
+  "audit.actions.persistence.unit-rolled-back.label": {
+    "en": "3cc2f73656b24225",
+    "text": "一项操作已回滚，其写入已撤销"
+  },
   "audit.actions.admin.aud-sub.set.label": {
     "en": "67489d67e805ecfd",
     "text": "管理员更改了某人的 aud_sub 设置"

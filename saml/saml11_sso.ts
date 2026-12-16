@@ -318,10 +318,6 @@ const NS_SAML = SamlModel.term('saml11.namespace', 'assertion');
 
 const NS_SAMLP = SamlModel.term('saml11.namespace', 'protocol');
 
-const NS_MD = SamlModel.term('saml2.namespace', 'metadata');
-
-const NS_DS = SamlModel.term('saml2.namespace', 'xmlSignature');
-
 const NS_SOAP = SamlModel.term('saml2.namespace', 'soap');
 
 // The two browser profiles, by the URIs metadata names them with. Both carry
@@ -381,15 +377,6 @@ const STATUS_SUCCESS = SamlModel.term('saml11.status', 'Success');
 const STATUS_REQUESTER = SamlModel.term('saml11.status', 'Requester');
 
 const STATUS_RESPONDER = SamlModel.term('saml11.status', 'Responder');
-
-const SIG_RSA_SHA256 = 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256';
-
-const DIGEST_SHA256 = 'http://www.w3.org/2001/04/xmlenc#sha256';
-
-const C14N_EXCLUSIVE = 'http://www.w3.org/2001/10/xml-exc-c14n#';
-
-const TRANSFORM_ENVELOPED =
-    'http://www.w3.org/2000/09/xmldsig#enveloped-signature';
 
 // The NameIdentifier formats this identity provider ADVERTISES. Shorter than
 // the 2.0 list and deliberately so: the three 2.0-only formats (persistent,
@@ -2862,10 +2849,9 @@ class Saml11Sso {
   }
 
   private respond(req, res) {
-    const { baseUrlOf, clusterClaims, errorCodes, firstByLocal, log,
+    const { clusterClaims, errorCodes, firstByLocal, log,
             logArtifact, mode } = this.deps;
     log.debug("Entering Saml11Sso.respond().");
-    const base = baseUrlOf(req);
     const scoped = this.relyingPartyFromSegment(req.params.rp);
     if (this.refusedUnregistered(res, scoped, RESPONDER_PATH + '/{rp}')) {
       log.debug("Leaving Saml11Sso.respond(). Not registered.");
@@ -3487,7 +3473,7 @@ class Saml11Sso {
   }
 
   private async serveMetadata(req, res) {
-    const { baseUrlOf, errorCodes, log } = this.deps;
+    const { baseUrlOf, log } = this.deps;
     log.debug("Entering the SAML 1.1 metadata endpoint.");
     const base = baseUrlOf(req);
     const scoped = this.relyingPartyFromSegment(req.params.rp);

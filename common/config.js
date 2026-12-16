@@ -13005,12 +13005,14 @@ const SETTINGS = [
                  'so they are clients that can be exercised rather than rows ' +
                  'on a page. The console and the portal SIGN IN THROUGH ' +
                  'their entries (/admin/callback and /portal/callback), so ' +
-                 'turning this off, or deleting one, leaves that surface ' +
-                 'unable to sign anybody in until an entry exists again. ' +
-                 'This container is the registry — an ldapmodify of it is a ' +
-                 'configuration change. ON by default. Seeded only where the ' +
-                 'identifier is free, so an operator who deleted one has it ' +
-                 'stay deleted until the next restart.' },
+                 'turning this off leaves that surface unable to sign ' +
+                 'anybody in until an entry exists again. Deleting one is ' +
+                 'refused: the entry stays, and its redirect URIs, secret, ' +
+                 'scopes and other attributes can still be changed. This ' +
+                 'container is the registry — an ldapmodify of an attribute ' +
+                 'is a configuration change. ON by default. Seeded only ' +
+                 'where the identifier is free, so an edit of an existing ' +
+                 'entry survives a restart.' },
 
   // --- Federation ----------------------------------------------------------
   //
@@ -29030,7 +29032,6 @@ const audit = auditAppconfig();
 const DISTINCTIVE = SETTINGS.filter(function (s) {
   return !s.derived && (s.path || s.key) !== 'logLevel';
 });
-const settable = SETTINGS.filter(function (s) { return !s.derived; }).length;
 const distinctiveMissing = DISTINCTIVE.filter(function (s) {
   return audit.missing.indexOf(s.key) >= 0;
 }).length;

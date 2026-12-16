@@ -186,7 +186,8 @@ function childMain() {
             let parsed = null;
             try {
               parsed = JSON.parse(text);
-            } catch (e) {
+            } catch {
+              // Not JSON: the fallback below is what is read.
               parsed = { raw: text.slice(0, 300) };
             }
             resolve({ status: res.statusCode, json: parsed, text: text });
@@ -454,7 +455,8 @@ function childMain() {
       const attrs = Object.assign({}, held.attributes);
       attrs.oauthTlsClientAuthSanEmail = ['Ops@example.com'];
       wroteTwo = !!store.writeApplication('g-ext-two', attrs);
-    } catch (e) {
+    } catch {
+      // A write that throws is a setup failure the note reports.
       wroteTwo = false;
     }
     note(wroteTwo, 'setup: a second subject parameter written past the ' +

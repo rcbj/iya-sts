@@ -6156,7 +6156,7 @@
     "text": "I-seed ang console at ang API na ito bilang mga application"
   },
   "applications.seedInternal|description": {
-    "en": "0dcb321977df8ef6",
+    "en": "a6c2ec36f4359f6b",
     "text": "Gumawa ng mga application entry para sa sariling mga surface ng serbisyong ito kapag nagsimula ito, sa ilalim ng ou=applications kasama ng lahat ng iba pa: ang ADMIN CONSOLE sa /admin, ang USER PORTAL sa /portal, ang REPORTS application sa /report, ang REPORT API sa /report-api, ang MANAGEMENT API sa /admin-api, at — habang naka-embed — ang dalawang client ng protocol debugger. Sine-seed ang mga ito bilang BUONG RFC 7591 registration sa halip na mga label: ang console at ang portal bilang confidential OpenID Connect relying party sa authorization code grant, ang API na ito bilang confidential OAuth client sa client_credentials, bawat isa ay may secret — kaya mga client sila na maaaring subukan sa halip na mga row sa isang pahina. Ang console at ang portal ay NAGSA-SIGN IN SA PAMAMAGITAN ng mga entry nila (/admin/callback at /portal/callback), kaya ang pag-off nito, o pagbura sa isa, ay nag-iiwan sa surface na iyon na hindi makapag-sign in ng sinuman hanggang may entry muli. Ang container na ito ang registry — ang ldapmodify nito ay pagbabago ng configuration. NAKA-ON bilang default. Sine-seed lamang kung libre ang identifier, kaya ang operator na nagbura ng isa ay mananatili itong binura hanggang sa susunod na restart."
   },
   "applications.seedInternal|restartReason": {

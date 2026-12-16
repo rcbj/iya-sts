@@ -92,7 +92,6 @@ function childMain() {
   (async function () {
     require(ROOT + '/common/protocol_stack');
     const app = require(ROOT + '/common/app');
-    const config = require(ROOT + '/common/config');
     const realms = require(ROOT + '/common/realms');
     const errorCodes = require(ROOT + '/common/error_codes');
     const server = require(ROOT + '/spiffe/spiffe_server');
@@ -197,7 +196,8 @@ function childMain() {
           res.on('end', function () {
             try {
               resolve(html ? { html: text } : JSON.parse(text));
-            } catch (e) {
+            } catch {
+              // Not JSON: the fallback below is what is read.
               resolve({ unparsed: text.slice(0, 400) });
             }
           });

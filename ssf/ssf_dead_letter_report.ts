@@ -460,6 +460,7 @@ class DeadLetterReport {
     }
     // A top-level assignment, which is what journals the row (see the
     // declaration): every edit above was to a nested field.
+    // oxlint-disable-next-line no-self-assign -- the assignment IS the write.
     notes.recent = notes.recent;
     log.debug("Leaving DeadLetterReport.noteSweep(). " + notes.since.sweeps +
               ' sweep(s).');

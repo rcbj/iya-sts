@@ -318,7 +318,8 @@ function childMain() {
           let parsed = null;
           try {
             parsed = JSON.parse(text);
-          } catch (e) {
+          } catch {
+            // Not JSON: the fallback below is what is read.
             parsed = null;
           }
           resolve({ status: res.statusCode, headers: res.headers, text: text,

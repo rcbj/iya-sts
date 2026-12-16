@@ -111,7 +111,7 @@ class WebLocalized {
       let parts: { language: string; script: string; explicitRegion: string };
       try {
         parts = WebLocale.partsOf(tag);
-      } catch (e) {
+      } catch {
         // Not a tag Intl.Locale takes: it cannot match a page.
         return;
       }
@@ -135,7 +135,7 @@ class WebLocalized {
       const parts = WebLocale.partsOf(pageTag);
       page = { language: parts.language, script: parts.script || '',
                explicitRegion: parts.explicitRegion || '' };
-    } catch (e) {
+    } catch {
       // The page's own tag is not one Intl.Locale takes.
       return '';
     }
@@ -147,7 +147,7 @@ class WebLocalized {
             (parts.script || '') === page.script) {
           languageInChain = true;
         }
-      } catch (e) {
+      } catch {
         // A candidate that is not a tag cannot carry the language.
       }
     });

@@ -42,9 +42,8 @@
 
 // An address compared by parsing it, not searched for as text
 // (`url_match.js`).
-const urls = require("./url_match.js");
+require("./url_match.js");
 const assert = require("assert");
-const nodeCrypto = require("crypto");
 const path = require("path");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");

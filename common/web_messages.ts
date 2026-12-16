@@ -301,7 +301,7 @@ class WebMessages {
         let category = 'other';
         try {
           category = new Intl.PluralRules(locale).select(n);
-        } catch (e) {
+        } catch {
           // A locale Intl does not know pluralises as `other`.
           category = 'other';
         }
@@ -316,7 +316,7 @@ class WebMessages {
   private static numberText(locale: string, n: number | undefined): string {
     try {
       return new Intl.NumberFormat(locale).format(Number(n));
-    } catch (e) {
+    } catch {
       // A locale Intl does not know: the plain number.
       return String(n);
     }
@@ -563,7 +563,7 @@ class WebTranslator {
       const asked: Intl.DateTimeFormatOptions =
         Object.assign({ timeZone: 'UTC' }, options || fallback);
       return new Intl.DateTimeFormat(this.locale, asked).format(value);
-    } catch (e) {
+    } catch {
       // An instant Intl cannot draw: the ISO form, or what was given.
       return isNaN(value.getTime()) ? String(when) : value.toISOString();
     }
@@ -579,7 +579,7 @@ class WebTranslator {
   number(value: number, options?: Intl.NumberFormatOptions): string {
     try {
       return new Intl.NumberFormat(this.locale, options).format(value);
-    } catch (e) {
+    } catch {
       // A locale Intl does not know: the plain number.
       return String(value);
     }

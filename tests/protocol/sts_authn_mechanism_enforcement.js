@@ -135,12 +135,6 @@ async function ok(url, payload, what) {
   return r.body;
 }
 
-function codeFree(text) {
-  log.debug("Entering codeFree().");
-  log.debug("Leaving codeFree().");
-  return !/STS-[A-Z0-9]+-\d{4}/.test(String(text || ""));
-}
-
 async function makeRealm(id, mode) {
   log.debug("Entering makeRealm(). " + id);
   await ok(base + "/admin-api/realms/create", { id: id,
@@ -210,42 +204,6 @@ function sessionCookieIn(setCookies) {
   return (setCookies || []).some(function (one) {
     return /^(__Host-)?sts_session=[^;]+/.test(String(one));
   });
-}
-
-// A public OAuth client of the realm, with PKCE, whose redirect URI is never
-// dialled: the job reads the authorization endpoint's Location instead.
-async function oauthClient(rb, id, extra) {
-  log.debug("Entering oauthClient(). " + id);
-  await ok(rb + "/admin-api/applications/create", { identifier: id,
-    name: id, protocols: ["oauth2", "oidc"],
-    fields: Object.assign({ oauthClientId: [id],
-      oauthRedirectUri: ["https://rp.example/" + id + "/cb"],
-      oauthTokenEndpointAuthMethod: "none",
-      oauthGrantType: ["authorization_code", "refresh_token"],
-      oauthAllowedScope: ["openid", "profile"] }, extra || {}) },
-    "registered the client " + id);
-  log.debug("Leaving oauthClient().");
-}
-
-// An authorization request; answers `{ status, location, verifier }` with
-// the location absolute.
-async function authorize(rb, clientId, cookie, extra) {
-  log.debug("Entering authorize(). " + clientId);
-  const verifier = crypto.randomBytes(32).toString("base64url");
-  const r = await fetch(rb + "/oauth2/authorize?" + new URLSearchParams(
-    Object.assign({ response_type: "code", client_id: clientId,
-      redirect_uri: "https://rp.example/" + clientId + "/cb",
-      scope: "openid", state: "s" + STAMP,
-      nonce: "n" + crypto.randomBytes(4).toString("hex"),
-      code_challenge: crypto.createHash("sha256").update(verifier)
-        .digest("base64url"),
-      code_challenge_method: "S256" }, extra || {})).toString(),
-    { redirect: "manual", headers: cookie ? { cookie: cookie } : {} });
-  await r.text();
-  const where = r.headers.get("location") || "";
-  log.debug("Leaving authorize(). " + r.status);
-  return { status: r.status, verifier: verifier,
-           location: where ? new URL(where, rb).toString() : "" };
 }
 
 // REMOVAL IS OPT-IN: with STS_TEST_REMOVE_REALMS=1 (a private probe that

@@ -34,8 +34,6 @@ import ScimClientsPage = require('./web_scim_clients');
 // page is the server's.
 const CLIENT_GROUP = 'SCIM client';
 
-type Json = any;
-
 /**
  * Draws SCIM from the answer of `GET /admin-api/scim` and SCIM activity from
  * that of `GET /admin-api/scim/monitor`.

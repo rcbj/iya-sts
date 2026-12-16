@@ -522,7 +522,7 @@ What this service does with cryptography, for every identity service it advertis
 
 EVERY ALGORITHM LIST IN THE REPLY IS READ FROM THE MODULE THAT PERFORMS THE ALGORITHM, the way GET /admin/sts-metadata reads its endpoint list off the live express router — so it cannot claim something this service does not do, and it reports drift against that page's own family list in both directions.
 
-The `postQuantum` member is the one to read before quoting this reply: the signatures are partly post-quantum, and the key establishment is post-quantum only where it is in force — TLS's ML-KEM hybrid groups, first in tls.groups by default; JWE's ML-KEM and HPKE algs, under keys.offerKemEncryption and keys.encryptionKemAlgs; XML Encryption's ML-KEM, for a recipient whose certificate holds an ML-KEM key — and classical elsewhere (`keyEstablishment.surfaces` says which, surface by surface). Those are reported separately because a signature is checked when it is presented while captured ciphertext can be kept and opened later.
+The `postQuantum` member is the one to read before quoting this reply: the signatures are post-quantum where the realm's signature policy and its settings put a post-quantum algorithm in force (`signatures` says which, surface by surface: `in-force`, `available` or `classical`, read from the policy), and the key establishment is post-quantum only where it is in force — TLS's ML-KEM hybrid groups, first in tls.groups by default; JWE's ML-KEM and HPKE algs, under keys.offerKemEncryption and keys.encryptionKemAlgs; XML Encryption's ML-KEM, for a recipient whose certificate holds an ML-KEM key — and classical elsewhere (`keyEstablishment.surfaces` says which, surface by surface). Those are reported separately because a signature is checked when it is presented while captured ciphertext can be kept and opened later.
 
 NOTHING HERE IS A SECRET: key types, key identifiers, curve names, certificate fingerprints and validity dates only, all of them already readable from /oauth2/jwks, /tls/server-certificate and the SPIFFE bundle endpoint. Nothing changes anything.
 
@@ -730,7 +730,14 @@ Scope: `admin:read`.
 | `postQuantum.keyEstablishment.whatWouldClose` | string |  |  |
 | `postQuantum.signatures` | list |  |  |
 | `postQuantum.signatures[].how` | string |  |  |
-| `postQuantum.signatures[].state` | string |  |  |
+| `postQuantum.signatures[].inForce` | list |  | What the realm signs with on this surface now; empty where the other party chooses. |
+| `postQuantum.signatures[].inForce[]` | string |  |  |
+| `postQuantum.signatures[].key` | string |  |  |
+| `postQuantum.signatures[].postQuantum` | list |  | The post-quantum and composite algorithms the surface signs with or accepts now. |
+| `postQuantum.signatures[].postQuantum[]` | string |  |  |
+| `postQuantum.signatures[].settings` | list |  | The settings that decide it. |
+| `postQuantum.signatures[].settings[]` | string |  |  |
+| `postQuantum.signatures[].state` | one of `in-force`, `available`, `classical` |  | Read from the realm's signature policy and the choices in force (#2755): in-force (the realm signs with a post-quantum or composite algorithm on this surface now), available (one is available or accepted, but nothing in force uses it, or the other party chooses) or classical (none). |
 | `postQuantum.signatures[].surface` | string |  |  |
 | `postQuantum.symmetric` | object |  |  |
 | `postQuantum.symmetric.state` | string |  |  |

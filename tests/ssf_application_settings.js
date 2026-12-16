@@ -174,7 +174,7 @@ function child() {
       try {
         config.value(one.setting);
         known = true;
-      } catch (e) {
+      } catch {
         // An unknown key throws; it is reported below as the row failing.
         known = false;
       }

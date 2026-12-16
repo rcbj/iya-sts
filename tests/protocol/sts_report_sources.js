@@ -185,25 +185,6 @@ function brief(r) {
   return r.status + " " + String(r.text || r.raw || "").slice(0, 300);
 }
 
-async function codeCount(code) {
-  log.debug("Entering codeCount(). " + code);
-  const r = await send(RB + "/admin-api/audit?per=500&code=" +
-                       encodeURIComponent(code));
-  log.debug("Leaving codeCount().");
-  return Number((r.body && r.body.matched) || 0);
-}
-
-async function codesSettle(code, atLeast) {
-  log.debug("Entering codesSettle(). " + code);
-  let n = await codeCount(code);
-  for (let i = 0; i < 20 && n < atLeast; i += 1) {
-    await sleep(150);
-    n = await codeCount(code);
-  }
-  log.debug("Leaving codesSettle(). " + n);
-  return n;
-}
-
 // A person with a password, in the groups given.
 async function person(name, groups, cn) {
   log.debug("Entering person(). " + name);

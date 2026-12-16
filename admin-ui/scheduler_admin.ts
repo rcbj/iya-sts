@@ -63,7 +63,6 @@ import SchedulerPage = require('./web_scheduler');
 import serverProse = require('../common/server_prose');
 
 type Req = any;
-type Res = any;
 type Json = any;
 
 /**
@@ -393,11 +392,10 @@ class SchedulerAdmin {
   /**
    * Registers `GET /admin/scheduler` and its actions.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function; post: Function }): void {
-    const { log, admin, errorCodes, parseBody } = this.deps;
-    const self = this;
+  registerRoutes(_app: { get: Function; post: Function }): void {
+    const { log } = this.deps;
     log.debug("Entering SchedulerAdmin.registerRoutes().");
     log.debug("Leaving SchedulerAdmin.registerRoutes().");
   }

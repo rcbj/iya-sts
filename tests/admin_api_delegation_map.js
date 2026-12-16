@@ -84,7 +84,7 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(raw);
-          } catch (e) {
+          } catch {
             // Not JSON; the finding reports the text.
             json = null;
           }
@@ -95,10 +95,6 @@ function childMain() {
       req.on('error', reject);
       req.end(body);
     });
-  }
-  function settle() {
-    // The HTTP row is written when the response has finished.
-    return new Promise(function (res) { setTimeout(res, 40); });
   }
 
   (async function () {

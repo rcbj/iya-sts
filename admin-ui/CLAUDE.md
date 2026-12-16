@@ -1885,7 +1885,8 @@ blank cell and an unwritten cell look identical.
 ### THE POST-QUANTUM SECTION, AND WHY IT IS IN THREE PARTS
 
 Asked for on the day the page was written, and the headline is deliberately not
-the flattering one: **the signatures are partly post-quantum, and the key
+the flattering one: **the signatures are post-quantum where the realm's
+signature policy puts a post-quantum algorithm in force, and the key
 establishment is post-quantum only where it is in force** — TLS's ML-KEM hybrid
 groups (first in `tls.groups` by default, #212), JWE's ML-KEM and HPKE algs
 (`keys.offerKemEncryption`, `keys.encryptionKemAlgs`, #82) and XML Encryption's
@@ -1912,11 +1913,25 @@ computers. **Kerberos is therefore the family here least affected by any of it**
 opposite of what its reputation suggests, and is the sentence most likely to be
 "corrected" by somebody skimming.
 
-**The most instructive row is DPoP.** Its list excludes the post-quantum
-algorithms deliberately: a proof is bound through `cnf.jkt`, the RFC 7638
-thumbprint, which is defined for RSA, EC, OKP and oct and not for `AKP` — so a
-proof signed with ML-DSA would verify perfectly and bind to NOTHING. The gap is
-in the BINDING, not in the signature, and the page says which.
+**THE SIGNATURE ROWS ARE READ, NOT WRITTEN (#2755).** Until then
+`postQuantum.signatures` was a hand-kept list, and it fell behind the code by
+a whole release: it called access tokens "RS256, always", DPoP "classical,
+deliberately" (no RFC 7638 thumbprint for `AKP` — RFC 9964 has defined one
+since #150), every XML signature, X.509, verifiable credentials and WebAuthn
+classical, and counted "six" composites when there were seven — while
+*Algorithms, by surface*, read from the policy, was right on the same page.
+So `signatureSurfaces()` reads each row's `state` (`in-force`, `available`,
+`classical`), `inForce`, `postQuantum` and `settings` from
+`signaturePolicy.describe()` — the answer *Algorithms, by surface* draws —
+and, for what is in force, from the module that makes the choice
+(`oauth2.accessTokenAlg()`, the realm's hierarchy through `pki.describe()`,
+`webauthnPolicy.algorithmsOffered()`, each setting resolved as its signer
+resolves it). `PQ_SIGNATURES` keeps only the prose no table can hold — what a
+surface is and why it behaves as it does — and **none of it may say whether a
+surface is post-quantum**, because that is the part that went stale. The
+composite count is a template parameter. `tests/pq_signature_surfaces.js`
+fails when a row's state disagrees with the policy, in a realm with the
+defaults and in one that turns post-quantum signing off.
 
 ### FOUR SMALLER DECISIONS
 

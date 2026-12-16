@@ -6156,7 +6156,7 @@
     "text": "Konsole und diese API als Anwendungen anlegen"
   },
   "applications.seedInternal|description": {
-    "en": "0dcb321977df8ef6",
+    "en": "a6c2ec36f4359f6b",
     "text": "Anwendungseinträge für die eigenen Oberflächen dieses Dienstes anlegen, wenn er startet, unter ou=applications zusammen mit allem anderen: die ADMINISTRATORKONSOLE unter /admin, das BENUTZERPORTAL unter /portal, die BERICHTS-Anwendung unter /report, die BERICHTS-API unter /report-api, die VERWALTUNGS-API unter /admin-api und — solange er eingebettet ist — die beiden Clients des Protokoll-Debuggers. Sie werden als VOLLSTÄNDIGE Registrierungen nach RFC 7591 angelegt, nicht als Beschriftungen: die Konsole und das Portal als vertrauliche Relying Parties von OpenID Connect mit dem Authorization-Code-Grant, diese API als vertraulicher OAuth-Client mit client_credentials, jeweils mit einem Geheimnis — damit sie Clients sind, mit denen man üben kann, und nicht bloß Zeilen auf einer Seite. Die Konsole und das Portal MELDEN SICH ÜBER ihre Einträge AN (/admin/callback und /portal/callback), daher lässt das Ausschalten oder das Löschen eines Eintrags diese Oberfläche niemanden anmelden, bis wieder ein Eintrag existiert. Dieser Container ist das Register — ein ldapmodify daran ist eine Konfigurationsänderung. EIN als Vorgabe. Nur angelegt, wo der Bezeichner frei ist, damit einer, den ein Betreiber gelöscht hat, bis zum nächsten Neustart gelöscht bleibt."
   },
   "applications.seedInternal|restartReason": {

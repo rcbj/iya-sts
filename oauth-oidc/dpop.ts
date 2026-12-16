@@ -236,6 +236,8 @@ const IAT_SKEW_SECONDS = OauthOidcProperties.IAT_SKEW_SECONDS;
 // is not a positive number, which is what iatSkewSeconds() answers).
 const seenJtis = realms.map({
   persist: 'dpop.seenJtis',
+  // #1590 P2: a proof's jti is spent by the request that presented it.
+  independent: 'a DPoP proof\'s jti is spent when it is presented',
   retain: 'age',
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   expiresAt: function (seenS: unknown): number | null {
@@ -342,6 +344,8 @@ const PROOF_CLAIM = Symbol('sts.dpopProofClaim');
 // could carry.
 const issuedNonces = realms.map({
   persist: 'dpop.issuedNonces',
+  // #1590 P2: a nonce handed out stays the server's, whatever the answer.
+  independent: 'a DPoP nonce stands once it has been handed out',
   retain: 'age',
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   expiresAt: function (issuedS: unknown): number | null {
@@ -1303,8 +1307,8 @@ class Dpop {
    */
   presentedAccessToken(req: Req, res: Res, where?: string,
                        options?: Json): Json | null {
-    const { log, errorCodes, vciError, stsCrypto, STS, jsonFromB64u,
-            jwtAccessToken, baseUrlOf, mtls, senderConstraints,
+    const { log, errorCodes, vciError, jsonFromB64u, jwtAccessToken,
+            baseUrlOf, mtls, senderConstraints,
             bcp } = this.deps;
     log.debug("Entering Dpop.presentedAccessToken(). where=" + where);
     const opts = options || {};

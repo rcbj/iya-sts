@@ -62,7 +62,7 @@
 
 // An address compared by parsing it, not searched for as text
 // (`url_match.js`).
-const urls = require("./url_match.js");
+require("./url_match.js");
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
 const ownPassword = require("./own_password");
@@ -1115,7 +1115,7 @@ async function publication(world) {
 // ---------------------------------------------------------------------------
 // 2. SAML 2.0, THE IdP REALM ENCRYPTING
 // ---------------------------------------------------------------------------
-async function samlFromPartner(world) {
+async function samlFromPartner(_world) {
   log.debug("Entering samlFromPartner().");
   log.info("=== 2. SAML 2.0: the IdP realm's encrypted assertion ===");
   const cookies = jar();

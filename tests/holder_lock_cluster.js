@@ -193,7 +193,7 @@ async function run(t) {
   const most = 3;
   const race = async function (withLock) {
     const shared = { count: 0 };
-    const issue = async function (lock) {
+    const issue = async function (_lock) {
       const seen = shared.count;
       await new Promise(function (resolve) {
         setImmediate(resolve);
