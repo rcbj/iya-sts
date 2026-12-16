@@ -6,29 +6,37 @@
 // File: ca_evaluate.ts
 //
 // ---------------------------------------------------------------------------
-// DENY-OVERRIDES ACROSS POLICIES (#1396).
+// THE PDP DECIDES (#1396).
 //
-// Each document is one XACML policy, evaluated by the real PDP. The
-// combination is here, because a combining algorithm returns obligations
-// only from the rule that decided, and a step-up beside a restriction
-// would otherwise lose one of them. An enforcing Deny wins over every
-// Permit. Report-only and audit-only are recorded and do not change the
-// decision. A step-up is a challenge unless a hard deny also matched, and
-// it is an explicit failure when the issuance cannot ask the person again.
+// Enforcing documents are one deny-overrides PolicySet. The first Deny
+// in priority order, then id, is the decision, and its obligation says
+// whether that denial is a hard deny, a revoke or a step-up. A Permit
+// carries the restrictions. deny-overrides keeps obligations only from
+// children whose decision is the combined one, and it stops at the
+// first Deny, so a step-up or a hard deny drops a later permit's
+// restrictions. That is the same rule the fold used. The PEP still
+// takes the minimum lifetime and the intersection of the scope lists:
+// the combining algorithm does not.
 //
-// The fold of the per-atom answers is the decision. The full policy is
-// evaluated only when every atom is known, and only to record whether the
-// PDP agrees. When an atom is UNKNOWN the PDP's own and/or would throw
-// that unknown away, so the fold is the boolean the specification describes
-// and the full policy is not asked.
+// Report-only and audit-only are a second set. A would-deny there is
+// compiled as a Permit with advice, so the set can record every one of
+// them and cannot change `allowed`. Each document is also evaluated on
+// its own, the same policy object the set holds, because the finding
+// lists every matched policy and a set returns only the obligations of
+// the decision.
+//
+// An atom's TRUE, FALSE or UNKNOWN is a separate one-policy question
+// for the explanation. It does not override the set. `pdpAgrees` is
+// null when any atom is UNKNOWN, including when a definite false made
+// the document a miss: the field is the boolean cross-check, and an
+// unknown atom means that check was not made. The code on a fail-closed
+// unknown still comes from a rule in the document's policy.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
 import pdp = require('../xacml/xacml_pdp');
 import P = require('./properties');
-import CaTime = require('./ca_time');
 import CaCompile = require('./ca_compile');
-import CaContext = require('./ca_context');
 
 const log = helpers.log;
 
@@ -51,57 +59,38 @@ class CaEvaluate {
    */
   static assess(prepared: Json, docs: Json[]): Json {
     log.debug('Entering CaEvaluate.assess().');
-    const facts = prepared.facts;
     const request = prepared.request;
+    const now = prepared.facts.now;
     const rows: Json[] = [];
-    let hard: Json = null;
-    let step: Json = null;
-    const restrictions = CaEvaluate.emptyRestrictions();
-    let enforceMatched = false;
-    let reportWould = false;
-    let auditWould = false;
+    const enforcing: Json[] = [];
+    const reporting: Json[] = [];
     CaEvaluate.ordered(docs).forEach(function (doc) {
-      if (!doc.enabled || !CaEvaluate.inForce(doc, facts.now)) {
+      if (doc.enabled === false) {
         return;
       }
-      const one = CaEvaluate.one(doc, facts, request);
-      rows.push(one.row);
-      if (!one.counted) {
-        return;
-      }
-      if (doc.mode === 'report-only') {
-        if (one.wouldDeny) {
-          reportWould = true;
+      const compiled = CaCompile.prepare(doc);
+      const answer = CaEvaluate.ask(compiled.policy, request, now);
+      const atoms = (compiled.atoms || []).map(function (atom: Json) {
+        return CaEvaluate.atomState(atom, request, now);
+      });
+      rows.push(CaEvaluate.row(doc, answer, atoms));
+      if (doc.mode === 'report-only' || doc.mode === 'audit-only') {
+        if (compiled.report) {
+          reporting.push(compiled.report);
         }
         return;
       }
-      if (doc.mode === 'audit-only') {
-        if (one.wouldDeny) {
-          auditWould = true;
-        }
-        return;
-      }
-      enforceMatched = true;
-      if (one.outcome === 'hard-deny' || one.outcome === 'revoke' ||
-          one.outcome === 'indeterminate-deny') {
-        if (!hard) {
-          hard = one;
-        }
-        return;
-      }
-      if (one.outcome === 'step-up') {
-        if (!step) {
-          step = one;
-        }
-        return;
-      }
-      CaEvaluate.mergeRestrictions(restrictions, one.restrictions);
+      enforcing.push(compiled.policy);
     });
-    const out = CaEvaluate.combine({
-      rows: rows, hard: hard, step: step, restrictions: restrictions,
-      enforceMatched: enforceMatched, reportWould: reportWould,
-      auditWould: auditWould, canStepUp: facts.canStepUp === true
-    });
+    const enforced = enforcing.length ?
+      CaEvaluate.ask(CaCompile.policySet('enforce', enforcing),
+                     request, now) :
+      CaEvaluate.none();
+    const reported = reporting.length ?
+      CaEvaluate.ask(CaCompile.policySet('report', reporting),
+                     request, now) :
+      CaEvaluate.none();
+    const out = CaEvaluate.assemble(rows, enforced, reported);
     log.debug('Leaving CaEvaluate.assess(). ' + out.decision);
     return out;
   }
@@ -125,122 +114,95 @@ class CaEvaluate {
     return list;
   }
 
-  private static inForce(doc: Json, now: Date): boolean {
-    log.debug('Entering CaEvaluate.inForce().');
-    const today = CaTime.utcDate(now);
-    if (!today) {
-      log.debug('Leaving CaEvaluate.inForce(). No date.');
-      return false;
+  private static row(doc: Json, answer: Json, atoms: Json[]): Json {
+    log.debug('Entering CaEvaluate.row().');
+    const decision = answer && answer.decision;
+    let named = 'not-applicable';
+    let matched = false;
+    if (decision === 'Permit') {
+      named = 'permit';
+      matched = true;
+    } else if (decision === 'Deny' || decision === 'Indeterminate') {
+      named = 'deny';
+      matched = true;
     }
-    if (doc.notBefore && today < doc.notBefore) {
-      log.debug('Leaving CaEvaluate.inForce(). Not yet.');
-      return false;
-    }
-    if (doc.notAfter && today > doc.notAfter) {
-      log.debug('Leaving CaEvaluate.inForce(). Ended.');
-      return false;
-    }
-    log.debug('Leaving CaEvaluate.inForce().');
-    return true;
-  }
-
-  private static one(doc: Json, facts: Json, request: Json): Json {
-    log.debug('Entering CaEvaluate.one(). ' + doc.id);
-    const condAtoms = CaEvaluate.resolve(
-      doc.conditions || [], facts, request);
-    const assignAtoms = CaEvaluate.resolve(
-      CaEvaluate.side(doc.assignments, false), facts, request);
-    const exclAtoms = CaEvaluate.resolve(
-      CaEvaluate.side(doc.exclusions, true), facts, request);
-    const allNa = condAtoms.length > 0 &&
-      condAtoms.every(function (atom) {
-        return atom.state === 'na';
-      });
-    const noSides = assignAtoms.length === 0 && exclAtoms.length === 0;
-    let state = 'na';
-    if (!(allNa && noSides)) {
-      const condFold = condAtoms.length ?
-        CaEvaluate.fold(condAtoms, doc.combine) : 'true';
-      const sides = CaEvaluate.andTri(
-        CaEvaluate.fold(assignAtoms, 'all'),
-        CaEvaluate.fold(exclAtoms, 'all'));
-      state = allNa ? sides : CaEvaluate.andTri(condFold, sides);
-    }
-    const atoms = condAtoms.concat(assignAtoms).concat(exclAtoms);
-    const agrees = CaEvaluate.agrees(doc, state, condAtoms, assignAtoms,
-                                     exclAtoms, request, facts.now);
-    const classified = CaEvaluate.classify(doc, state, atoms, facts);
-    const row = {
+    log.debug('Leaving CaEvaluate.row(). ' + named);
+    return {
       id: doc.id,
       name: doc.name,
       mode: doc.mode,
       effect: doc.effect,
-      matched: classified.counted && classified.outcome !== 'miss',
-      decision: classified.decision,
-      pdpAgrees: agrees,
+      matched: matched,
+      decision: named,
+      pdpAgrees: CaEvaluate.agrees(answer, atoms),
       conditions: atoms.map(function (atom) {
         return {
           type: atom.type,
-          state: CaEvaluate.word(atom.state),
+          state: atom.state,
           label: atom.label,
           synthetic: atom.synthetic === true
         };
       })
     };
-    log.debug('Leaving CaEvaluate.one(). ' + classified.outcome);
-    return {
-      counted: classified.counted,
-      outcome: classified.outcome,
-      wouldDeny: classified.wouldDeny,
-      code: classified.code,
-      factor: classified.factor,
-      acr: classified.acr,
-      restrictions: classified.restrictions,
-      row: row
-    };
   }
 
-  private static side(block: Json, negate: boolean): Json[] {
-    log.debug('Entering CaEvaluate.side().');
-    const source = block || {};
-    const out: Json[] = [];
-    const add = function (type: string, values: string[]) {
-      if (!values || !values.length) {
-        return;
-      }
-      out.push({
-        type: type, op: 'in', values: values, negate: negate,
-        onMissing: 'unknown', window: null, synthetic: true
-      });
-    };
-    add('identity.subject', source.subjects || []);
-    add('identity.group', source.groups || []);
-    add('identity.role', source.roles || []);
-    add('application.id', source.applications || []);
-    add('resource.id', source.resources || []);
-    log.debug('Leaving CaEvaluate.side(). ' + out.length);
-    return out;
-  }
-
-  private static resolve(conditions: Json[], facts: Json,
-                         request: Json): Json[] {
-    log.debug('Entering CaEvaluate.resolve().');
-    const out = conditions.map(function (cond) {
-      const built = CaCompile.condition(
-        cond, CaContext.availability(facts, cond));
-      built.synthetic = cond.synthetic === true;
-      if (built.state !== 'expr') {
-        return built;
-      }
-      const answer = CaEvaluate.ask(
-        CaCompile.atomPolicy(built.expression), request, facts.now);
-      built.state = CaEvaluate.tri(answer);
-      built.missing = built.state === 'unknown' && CaEvaluate.missing(answer);
-      built.expression = built.expression;
-      return built;
+  private static agrees(answer: Json, atoms: Json[]): boolean | null {
+    log.debug('Entering CaEvaluate.agrees().');
+    const decision = answer && answer.decision;
+    const known = decision === 'Permit' || decision === 'Deny' ||
+      decision === 'NotApplicable';
+    const unknown = (atoms || []).some(function (atom) {
+      return atom.state === 'UNKNOWN';
     });
-    log.debug('Leaving CaEvaluate.resolve(). ' + out.length);
-    return out;
+    if (!known || unknown) {
+      // An unknown atom is not a boolean the two readings can share,
+      // even when a false sibling made the document a miss. The code
+      // is still the PDP's; this field is only the cross-check.
+      log.debug('Leaving CaEvaluate.agrees(). Not checked.');
+      return null;
+    }
+    const definite = (atoms || []).some(function (atom) {
+      return atom.state === 'TRUE' || atom.state === 'FALSE';
+    });
+    if (!atoms.length || definite) {
+      log.debug('Leaving CaEvaluate.agrees(). Yes.');
+      return true;
+    }
+    // Every atom was not applicable. That is not a boolean.
+    log.debug('Leaving CaEvaluate.agrees(). Not a boolean.');
+    return null;
+  }
+
+  private static atomState(atom: Json, request: Json, now: Date): Json {
+    log.debug('Entering CaEvaluate.atomState().');
+    let state = 'FALSE';
+    if (atom.omit) {
+      state = 'NOT_APPLICABLE';
+    } else {
+      const answer = CaEvaluate.ask(atom.policy, request, now);
+      if (answer.decision === 'Permit') {
+        state = CaEvaluate.markedNa(answer) ? 'NOT_APPLICABLE' : 'TRUE';
+      } else if (answer.decision === 'Deny' ||
+                 answer.decision === 'Indeterminate') {
+        state = 'UNKNOWN';
+      }
+    }
+    log.debug('Leaving CaEvaluate.atomState(). ' + state);
+    return {
+      type: atom.type, state: state, label: atom.label,
+      synthetic: atom.synthetic === true
+    };
+  }
+
+  private static markedNa(answer: Json): boolean {
+    log.debug('Entering CaEvaluate.markedNa().');
+    const found = (answer.advice || []).some(function (item: Json) {
+      return (item.assignments || []).some(function (one: Json) {
+        return one.attributeId === P.ATTR_OUTCOME && one.lexical === 'na';
+      });
+    });
+    log.debug('Leaving CaEvaluate.markedNa().');
+    return found;
   }
 
   private static ask(policy: Json, request: Json, now: Date): Json {
@@ -260,354 +222,81 @@ class CaEvaluate {
     }
   }
 
-  private static tri(answer: Json): string {
-    log.debug('Entering CaEvaluate.tri().');
-    const decision = answer && answer.decision;
-    if (decision === 'Permit') {
-      log.debug('Leaving CaEvaluate.tri(). TRUE.');
-      return 'true';
-    }
-    if (decision === 'NotApplicable') {
-      log.debug('Leaving CaEvaluate.tri(). FALSE.');
-      return 'false';
-    }
-    log.debug('Leaving CaEvaluate.tri(). UNKNOWN.');
-    return 'unknown';
-  }
-
-  private static missing(answer: Json): boolean {
-    log.debug('Entering CaEvaluate.missing().');
-    const code = answer && answer.status && answer.status.code;
-    log.debug('Leaving CaEvaluate.missing().');
-    return code === P.MISSING_ATTRIBUTE;
-  }
-
-  private static fold(atoms: Json[], combine: string): string {
-    log.debug('Entering CaEvaluate.fold().');
-    const live = atoms.filter(function (atom) {
-      return atom.state !== 'na';
-    });
-    if (!live.length) {
-      log.debug('Leaving CaEvaluate.fold(). Empty.');
-      return combine === 'any' ? 'false' : 'true';
-    }
-    if (combine === 'any') {
-      if (live.some(function (atom) {
-        return atom.state === 'true';
-      })) {
-        log.debug('Leaving CaEvaluate.fold(). Any true.');
-        return 'true';
-      }
-      if (live.some(function (atom) {
-        return atom.state === 'unknown';
-      })) {
-        log.debug('Leaving CaEvaluate.fold(). Any unknown.');
-        return 'unknown';
-      }
-      log.debug('Leaving CaEvaluate.fold(). Any false.');
-      return 'false';
-    }
-    if (live.some(function (atom) {
-      return atom.state === 'false';
-    })) {
-      log.debug('Leaving CaEvaluate.fold(). All, a false.');
-      return 'false';
-    }
-    if (live.some(function (atom) {
-      return atom.state === 'unknown';
-    })) {
-      log.debug('Leaving CaEvaluate.fold(). All, an unknown.');
-      return 'unknown';
-    }
-    log.debug('Leaving CaEvaluate.fold(). All true.');
-    return 'true';
-  }
-
-  private static andTri(left: string, right: string): string {
-    log.debug('Entering CaEvaluate.andTri().');
-    if (left === 'false' || right === 'false') {
-      log.debug('Leaving CaEvaluate.andTri(). False.');
-      return 'false';
-    }
-    if (left === 'unknown' || right === 'unknown') {
-      log.debug('Leaving CaEvaluate.andTri(). Unknown.');
-      return 'unknown';
-    }
-    log.debug('Leaving CaEvaluate.andTri(). True.');
-    return 'true';
-  }
-
-  private static agrees(doc: Json, state: string, condAtoms: Json[],
-                        assignAtoms: Json[], exclAtoms: Json[],
-                        request: Json, now: Date): boolean | null {
-    log.debug('Entering CaEvaluate.agrees().');
-    if (state !== 'true' && state !== 'false') {
-      log.debug('Leaving CaEvaluate.agrees(). Not checked.');
-      return null;
-    }
-    const parts: Json[] = [];
-    const cond = CaEvaluate.expression(condAtoms, doc.combine);
-    const assigned = CaEvaluate.expression(assignAtoms, 'all');
-    const excluded = CaEvaluate.expression(exclAtoms, 'all');
-    if (cond === null || assigned === null || excluded === null) {
-      log.debug('Leaving CaEvaluate.agrees(). An atom is unknown.');
-      return null;
-    }
-    if (condAtoms.length) {
-      parts.push(cond);
-    }
-    if (assignAtoms.length) {
-      parts.push(assigned);
-    }
-    if (exclAtoms.length) {
-      parts.push(excluded);
-    }
-    const expression = parts.length ? CaCompile.and(parts) :
-      CaCompile.constant(true);
-    const answer = CaEvaluate.ask(
-      CaCompile.policy(doc.id, CaCompile.effect(doc.effect), expression),
-      request, now);
-    const expect = state === 'false' ? 'NotApplicable' :
-      (doc.effect === 'permit' ? 'Permit' : 'Deny');
-    const same = answer.decision === expect;
-    log.debug('Leaving CaEvaluate.agrees(). ' + same);
-    return same;
-  }
-
-  private static expression(atoms: Json[], combine: string): Json {
-    log.debug('Entering CaEvaluate.expression().');
-    if (atoms.some(function (atom) {
-      return atom.state === 'unknown';
-    })) {
-      log.debug('Leaving CaEvaluate.expression(). Unknown.');
-      return null;
-    }
-    const parts = atoms.filter(function (atom) {
-      return atom.state !== 'na';
-    }).map(function (atom) {
-      return atom.expression || CaCompile.constant(atom.state === 'true');
-    });
-    if (!parts.length) {
-      log.debug('Leaving CaEvaluate.expression(). Empty.');
-      return CaCompile.constant(combine !== 'any');
-    }
-    const out = combine === 'any' ? CaCompile.or(parts) : CaCompile.and(parts);
-    log.debug('Leaving CaEvaluate.expression().');
-    return out;
-  }
-
-  private static classify(doc: Json, state: string, atoms: Json[],
-                          facts: Json): Json {
-    log.debug('Entering CaEvaluate.classify().');
-    if (state === 'na' || state === 'false') {
-      log.debug('Leaving CaEvaluate.classify(). No match.');
-      return CaEvaluate.miss();
-    }
-    if (state === 'unknown') {
-      const outcome = CaEvaluate.unknown(doc, atoms, facts);
-      log.debug('Leaving CaEvaluate.classify(). ' + outcome.outcome);
-      return outcome;
-    }
-    const actions = doc.actions || [];
-    const restrictions = CaEvaluate.restrictionsOf(actions);
-    const step = actions.filter(function (action) {
-      return action.type === 'step-up';
-    })[0] || null;
-    const revoke = actions.some(function (action) {
-      return action.type === 'revoke-session';
-    });
-    const hard = actions.length === 0 || actions.some(function (action) {
-      return action.type === 'deny' || action.type === 'revoke-session';
-    });
-    if (doc.effect === 'permit') {
-      if (step) {
-        log.debug('Leaving CaEvaluate.classify(). A permit that steps up.');
-        return CaEvaluate.hit('step-up', true, null, step.factor, step.acr,
-                              restrictions);
-      }
-      log.debug('Leaving CaEvaluate.classify(). Permit.');
-      return CaEvaluate.hit('permit', false, null, null, null, restrictions);
-    }
-    if (hard) {
-      log.debug('Leaving CaEvaluate.classify(). Deny.');
-      return CaEvaluate.hit(revoke ? 'revoke' : 'hard-deny', true,
-                            'STS-CA-0003', null, null, null);
-    }
-    if (step) {
-      log.debug('Leaving CaEvaluate.classify(). Step-up.');
-      return CaEvaluate.hit('step-up', true, null, step.factor, step.acr,
-                            restrictions);
-    }
-    log.debug('Leaving CaEvaluate.classify(). Restrictions.');
-    return CaEvaluate.hit('restrict', false, null, null, null, restrictions);
-  }
-
-  private static unknown(doc: Json, atoms: Json[], facts: Json): Json {
-    log.debug('Entering CaEvaluate.unknown().');
-    if (doc.onIndeterminate === 'continue') {
-      log.debug('Leaving CaEvaluate.unknown(). Skipped.');
-      return CaEvaluate.miss();
-    }
-    if (doc.onIndeterminate === 'permit') {
-      log.debug('Leaving CaEvaluate.unknown(). Not a deny.');
-      return CaEvaluate.hit('permit', false, null, null, null, null);
-    }
-    const unavailable = facts.signalState === 'unavailable' &&
-      atoms.some(function (atom) {
-        return atom.type === 'signal.type' && atom.state === 'unknown';
-      });
-    const missing = atoms.some(function (atom) {
-      return atom.state === 'unknown' && atom.missing !== false;
-    });
-    const code = unavailable ? 'STS-CA-0014' :
-      (missing ? 'STS-CA-0007' : 'STS-CA-0011');
-    log.debug('Leaving CaEvaluate.unknown(). Fail closed.');
-    return CaEvaluate.hit('indeterminate-deny', true, code, null, null, null);
-  }
-
-  private static miss(): Json {
-    log.debug('Entering CaEvaluate.miss().');
-    log.debug('Leaving CaEvaluate.miss().');
+  private static none(): Json {
+    log.debug('Entering CaEvaluate.none().');
+    log.debug('Leaving CaEvaluate.none().');
     return {
-      counted: false, outcome: 'miss', wouldDeny: false, code: null,
-      factor: null, acr: null, restrictions: null,
-      decision: 'not-applicable'
+      decision: 'NotApplicable', status: {}, obligations: [], advice: []
     };
   }
 
-  private static hit(outcome: string, wouldDeny: boolean, code: string | null,
-                     factor: string | null, acr: string | null,
-                     restrictions: Json): Json {
-    log.debug('Entering CaEvaluate.hit().');
-    const decision = outcome === 'permit' || outcome === 'restrict' ?
-      'permit' : 'deny';
-    log.debug('Leaving CaEvaluate.hit(). ' + outcome);
-    return {
-      counted: true, outcome: outcome, wouldDeny: wouldDeny, code: code,
-      factor: factor || null, acr: acr || null,
-      restrictions: restrictions, decision: decision
-    };
-  }
-
-  private static restrictionsOf(actions: Json[]): Json {
-    log.debug('Entering CaEvaluate.restrictionsOf().');
-    const out = CaEvaluate.emptyRestrictions();
-    actions.forEach(function (action) {
-      if (action.type === 'restrict-session' && action.maxAgeSeconds) {
-        out.maxAgeSeconds = out.maxAgeSeconds === null ?
-          action.maxAgeSeconds :
-          Math.min(out.maxAgeSeconds, action.maxAgeSeconds);
-      }
-      if (action.type !== 'restrict-token') {
-        return;
-      }
-      if (action.maxLifetimeSeconds) {
-        out.maxLifetimeSeconds = out.maxLifetimeSeconds === null ?
-          action.maxLifetimeSeconds :
-          Math.min(out.maxLifetimeSeconds, action.maxLifetimeSeconds);
-      }
-      if (Array.isArray(action.scopes)) {
-        out.scopes = out.scopes === null ? action.scopes.slice() :
-          out.scopes.filter(function (scope: string) {
-            return action.scopes.indexOf(scope) >= 0;
-          });
-      }
-    });
-    const empty = out.maxAgeSeconds === null &&
-      out.maxLifetimeSeconds === null && out.scopes === null;
-    log.debug('Leaving CaEvaluate.restrictionsOf().');
-    return empty ? null : out;
-  }
-
-  private static emptyRestrictions(): Json {
-    log.debug('Entering CaEvaluate.emptyRestrictions().');
-    log.debug('Leaving CaEvaluate.emptyRestrictions().');
-    return { maxLifetimeSeconds: null, scopes: null, maxAgeSeconds: null };
-  }
-
-  private static mergeRestrictions(into: Json, from: Json): void {
-    log.debug('Entering CaEvaluate.mergeRestrictions().');
-    if (!from) {
-      log.debug('Leaving CaEvaluate.mergeRestrictions(). None.');
-      return;
-    }
-    if (from.maxLifetimeSeconds) {
-      into.maxLifetimeSeconds = into.maxLifetimeSeconds === null ?
-        from.maxLifetimeSeconds :
-        Math.min(into.maxLifetimeSeconds, from.maxLifetimeSeconds);
-    }
-    if (from.maxAgeSeconds) {
-      into.maxAgeSeconds = into.maxAgeSeconds === null ? from.maxAgeSeconds :
-        Math.min(into.maxAgeSeconds, from.maxAgeSeconds);
-    }
-    if (Array.isArray(from.scopes)) {
-      into.scopes = into.scopes === null ? from.scopes.slice() :
-        into.scopes.filter(function (scope: string) {
-          return from.scopes.indexOf(scope) >= 0;
-        });
-    }
-    log.debug('Leaving CaEvaluate.mergeRestrictions().');
-  }
-
-  private static combine(found: Json): Json {
-    log.debug('Entering CaEvaluate.combine().');
+  private static assemble(rows: Json[], enforced: Json,
+                          reported: Json): Json {
+    log.debug('Entering CaEvaluate.assemble().');
+    const flags = CaEvaluate.flags(reported);
     const base = {
-      policies: found.rows,
-      conditions: CaEvaluate.flat(found.rows),
+      policies: rows,
+      conditions: CaEvaluate.flat(rows),
       factor: null,
       acr: null,
       restrictions: null,
-      reportOnly: found.reportWould === true,
-      auditOnly: found.auditWould === true
+      reportOnly: flags.report,
+      auditOnly: flags.audit
     };
-    if (found.hard) {
-      const action = found.hard.outcome === 'revoke' ? 'revoke' : 'deny';
-      log.debug('Leaving CaEvaluate.combine(). Deny.');
+    if (enforced.decision === 'Indeterminate') {
+      rows.forEach(function (row) {
+        if (row.mode !== 'report-only' && row.mode !== 'audit-only') {
+          row.pdpAgrees = null;
+        }
+      });
+      const missing = enforced.status &&
+        enforced.status.code === P.MISSING_ATTRIBUTE;
+      log.debug('Leaving CaEvaluate.assemble(). Indeterminate.');
       return CaEvaluate.finish(base, {
-        matched: true, allowed: false, enforced: true, action: action,
+        matched: true, allowed: false, enforced: true, action: 'deny',
         decision: 'deny',
-        code: found.hard.code || 'STS-CA-0003',
+        code: missing ? 'STS-CA-0007' : 'STS-CA-0011',
         factor: null, acr: null, restrictions: null
       });
     }
-    if (found.step) {
-      const supported = found.canStepUp === true;
-      log.debug('Leaving CaEvaluate.combine(). Step-up.');
+    if (enforced.decision === 'Deny') {
+      const verdict = CaEvaluate.verdict(enforced.obligations);
+      const step = verdict.action === 'step-up' ||
+        verdict.action === 'unsupported-step-up';
+      log.debug('Leaving CaEvaluate.assemble(). Deny.');
       return CaEvaluate.finish(base, {
         matched: true, allowed: false, enforced: true,
-        action: supported ? 'step-up' : 'unsupported-step-up',
-        decision: 'deny',
-        code: supported ? 'STS-CA-0004' : 'STS-CA-0005',
-        factor: found.step.factor || 'mfa',
-        acr: found.step.acr || null,
+        action: verdict.action, decision: 'deny', code: verdict.code,
+        factor: step ? (verdict.factor || 'mfa') : null,
+        acr: step ? (verdict.acr || null) : null,
         restrictions: null
       });
     }
-    if (found.enforceMatched) {
-      log.debug('Leaving CaEvaluate.combine(). Permit.');
+    if (enforced.decision === 'Permit') {
+      log.debug('Leaving CaEvaluate.assemble(). Permit.');
       return CaEvaluate.finish(base, {
         matched: true, allowed: true, enforced: true, action: 'permit',
         decision: 'permit', code: null, factor: null, acr: null,
-        restrictions: CaEvaluate.present(found.restrictions)
+        restrictions: CaEvaluate.restrictionsFrom(enforced.obligations)
       });
     }
-    if (found.reportWould) {
-      log.debug('Leaving CaEvaluate.combine(). Report only.');
+    if (flags.report) {
+      log.debug('Leaving CaEvaluate.assemble(). Report only.');
       return CaEvaluate.finish(base, {
         matched: true, allowed: true, enforced: false, action: 'report',
         decision: 'report', code: 'STS-CA-0006',
         factor: null, acr: null, restrictions: null
       });
     }
-    if (found.auditWould) {
-      log.debug('Leaving CaEvaluate.combine(). Audit only.');
+    if (flags.audit) {
+      log.debug('Leaving CaEvaluate.assemble(). Audit only.');
       return CaEvaluate.finish(base, {
         matched: true, allowed: true, enforced: false, action: 'report',
         decision: 'report', code: 'STS-CA-0016',
         factor: null, acr: null, restrictions: null
       });
     }
-    log.debug('Leaving CaEvaluate.combine(). No match.');
+    log.debug('Leaving CaEvaluate.assemble(). No match.');
     return CaEvaluate.finish(base, {
       matched: false, allowed: true, enforced: false,
       action: 'not-applicable', decision: 'not-applicable', code: null,
@@ -615,16 +304,126 @@ class CaEvaluate {
     });
   }
 
-  private static present(restrictions: Json): Json {
-    log.debug('Entering CaEvaluate.present().');
-    if (!restrictions) {
-      log.debug('Leaving CaEvaluate.present(). None.');
-      return null;
+  private static flags(reported: Json): Json {
+    log.debug('Entering CaEvaluate.flags().');
+    let report = false;
+    let audit = false;
+    (reported.advice || []).forEach(function (item: Json) {
+      const mode = CaEvaluate.text(item, P.ATTR_MODE);
+      if (mode === 'report-only') {
+        report = true;
+      }
+      if (mode === 'audit-only') {
+        audit = true;
+      }
+    });
+    log.debug('Leaving CaEvaluate.flags().');
+    return { report: report, audit: audit };
+  }
+
+  private static verdict(obligations: Json[]): Json {
+    log.debug('Entering CaEvaluate.verdict().');
+    let action: string | null = null;
+    let code: string | null = null;
+    let factor: string | null = null;
+    let acr: string | null = null;
+    (obligations || []).forEach(function (item) {
+      if (action) {
+        return;
+      }
+      const named = CaEvaluate.text(item, P.ATTR_OUTCOME);
+      if (!named) {
+        return;
+      }
+      action = named;
+      code = CaEvaluate.text(item, P.ATTR_CODE);
+      factor = CaEvaluate.text(item, P.ATTR_FACTOR);
+      acr = CaEvaluate.text(item, P.ATTR_OUTCOME_ACR);
+    });
+    if (!action) {
+      action = 'deny';
     }
-    const empty = restrictions.maxLifetimeSeconds === null &&
-      restrictions.maxAgeSeconds === null && restrictions.scopes === null;
-    log.debug('Leaving CaEvaluate.present().');
-    return empty ? null : restrictions;
+    if (!code && action !== 'permit') {
+      if (action === 'step-up') {
+        code = 'STS-CA-0004';
+      } else if (action === 'unsupported-step-up') {
+        code = 'STS-CA-0005';
+      } else {
+        code = 'STS-CA-0003';
+      }
+    }
+    log.debug('Leaving CaEvaluate.verdict(). ' + action);
+    return { action: action, code: code, factor: factor, acr: acr };
+  }
+
+  private static restrictionsFrom(obligations: Json[]): Json {
+    log.debug('Entering CaEvaluate.restrictionsFrom().');
+    const into = {
+      maxLifetimeSeconds: null as number | null,
+      scopes: null as string[] | null,
+      maxAgeSeconds: null as number | null
+    };
+    (obligations || []).forEach(function (item) {
+      const life = CaEvaluate.number(item, P.ATTR_MAX_LIFE);
+      if (life) {
+        into.maxLifetimeSeconds = into.maxLifetimeSeconds === null ?
+          life : Math.min(into.maxLifetimeSeconds, life);
+      }
+      const age = CaEvaluate.number(item, P.ATTR_MAX_AGE);
+      if (age) {
+        into.maxAgeSeconds = into.maxAgeSeconds === null ? age :
+          Math.min(into.maxAgeSeconds, age);
+      }
+      if (CaEvaluate.flag(item, P.ATTR_SCOPES_PRESENT)) {
+        const scopes = CaEvaluate.texts(item, P.ATTR_SCOPES);
+        into.scopes = into.scopes === null ? scopes :
+          into.scopes.filter(function (scope: string) {
+            return scopes.indexOf(scope) >= 0;
+          });
+      }
+    });
+    const empty = into.maxLifetimeSeconds === null &&
+      into.maxAgeSeconds === null && into.scopes === null;
+    log.debug('Leaving CaEvaluate.restrictionsFrom().');
+    return empty ? null : into;
+  }
+
+  private static text(item: Json, id: string): string | null {
+    log.debug('Entering CaEvaluate.text().');
+    const found = ((item && item.assignments) || []).filter(
+      function (one: Json) {
+        return one.attributeId === id && one.lexical != null &&
+          one.lexical !== '';
+      })[0];
+    log.debug('Leaving CaEvaluate.text().');
+    return found ? String(found.lexical) : null;
+  }
+
+  private static texts(item: Json, id: string): string[] {
+    log.debug('Entering CaEvaluate.texts().');
+    const out: string[] = [];
+    ((item && item.assignments) || []).forEach(function (one: Json) {
+      if (one.attributeId === id && one.lexical) {
+        out.push(String(one.lexical));
+      }
+    });
+    log.debug('Leaving CaEvaluate.texts(). ' + out.length);
+    return out;
+  }
+
+  private static number(item: Json, id: string): number | null {
+    log.debug('Entering CaEvaluate.number().');
+    const lexical = CaEvaluate.text(item, id);
+    const value = lexical == null ? NaN : Number(lexical);
+    log.debug('Leaving CaEvaluate.number().');
+    return isFinite(value) && value > 0 ? value : null;
+  }
+
+  private static flag(item: Json, id: string): boolean {
+    log.debug('Entering CaEvaluate.flag().');
+    const lexical = CaEvaluate.text(item, id);
+    log.debug('Leaving CaEvaluate.flag().');
+    return lexical === 'true';
   }
 
   private static flat(rows: Json[]): Json[] {
@@ -679,24 +478,6 @@ class CaEvaluate {
     }).join('. ');
     log.debug('Leaving CaEvaluate.explain().');
     return 'Conditional access ' + action + '. ' + text;
-  }
-
-  private static word(state: string): string {
-    log.debug('Entering CaEvaluate.word().');
-    if (state === 'true') {
-      log.debug('Leaving CaEvaluate.word().');
-      return 'TRUE';
-    }
-    if (state === 'false') {
-      log.debug('Leaving CaEvaluate.word().');
-      return 'FALSE';
-    }
-    if (state === 'na') {
-      log.debug('Leaving CaEvaluate.word().');
-      return 'NOT_APPLICABLE';
-    }
-    log.debug('Leaving CaEvaluate.word().');
-    return 'UNKNOWN';
   }
 }
 

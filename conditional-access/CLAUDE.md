@@ -32,26 +32,35 @@ that code. A policy that should be recorded and not applied is
 
 ## Why this is a second PEP
 
-Each administrator policy is one XACML Policy, evaluated through the real
-PDP, then combined here. It is not one PolicySet. A deny-overrides
-PolicySet returns obligations only from the rule that decided, and a
-step-up or a restriction on a policy that did not decide would disappear.
-Every enabled policy is evaluated. The first enforcing deny, in priority
-order then id, is the one that wins. A Permit never overrides a Deny.
-Step-up and restrictions accumulate. Report-only and audit-only are
-recorded and do not change `allowed`.
+Enforcing documents are one deny-overrides PolicySet, children in
+priority order then id. The first Deny is the decision. Its obligation
+names a hard deny, a revoke or a step-up. A Permit carries the
+restrictions, and the PEP takes the minimum lifetime and the
+intersection of the scope lists, which a combining algorithm does not.
+deny-overrides stops at that first Deny and keeps obligations only from
+children that decided the same way, so a step-up or a hard deny drops a
+later permit's restrictions.
 
-The PDP's `and` and `or` are lazy: the first Indeterminate throws rather
-than becoming a boolean. Each condition is therefore its own one-rule
-Permit policy. Permit is true, NotApplicable is false, Indeterminate is
-unknown. The fold is this directory's. When no atom is unknown, the full
-compiled policy is evaluated as well and `pdpAgrees` records whether the
-two answers are the same. When any atom is unknown, the fold decides.
+Report-only and audit-only are a second PolicySet. A document that
+would deny is a Permit plus advice in that set, so every such document
+is recorded and none of them changes `allowed`. Each document is also
+evaluated on its own — the same policy object the set holds — because
+the finding lists every matched policy and the set returns only the
+winning obligations.
 
-A condition whose bag may be empty is not wrapped in `one-and-only`. An
-empty bag with `mustBePresent` false is empty, and `one-and-only` of an
-empty bag is a missing attribute. Membership of a list uses
-`integer-greater-than` of `integer-bag-size`, or `string-is-in`.
+The PDP's `and` and `or` throw on the first Indeterminate. They are
+shared with every other policy, so they are unchanged. Each signal has
+an availability attribute that is always on the request, and the
+comparison is guarded so a missing value is a boolean rather than a
+throw. `can-step-up` and the signal-store state are request attributes
+too. A policy date is a `current-date` comparison; the PDP's value is
+zoned, so the document's date is compiled with `Z`.
+
+`pdpAgrees` is null when any atom is unknown, including when a definite
+false made the document a miss. The field is that cross-check. The
+fail-closed code is still a rule of the document's policy. A bag is not
+wrapped in `one-and-only`: an empty bag with `mustBePresent` false is a
+miss, and `one-and-only` of an empty bag is a missing attribute.
 
 ## What a document may say
 
@@ -72,8 +81,10 @@ default `onMissing` of `unknown` then fails closed (`STS-CA-0007`) when
 A window names its own IANA zone. A missing or unknown zone is refused
 at save, and is unknown at evaluation rather than the host zone. A
 policy's own zone defaults to UTC and is not a fallback for a window.
-`notBefore` and `notAfter` on the policy are UTC dates, applied before
-the PDP. Outside that range the policy is skipped.
+`notBefore` and `notAfter` on the policy are UTC dates, compared inside
+the policy to the PDP's `current-date` (the lexical form has `Z`
+appended, because that clock is zoned). Outside that range the policy
+is NotApplicable. A disabled policy is not in the set.
 
 Network membership is IPv4, computed in `ca_network.ts` before the
 request is built. The PDP sees the matched names. An address that does

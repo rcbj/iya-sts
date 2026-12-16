@@ -96,8 +96,22 @@ class ConditionalAccessProperties {
     'urn:oasis:names:tc:xacml:1.0:rule-combining-algorithm:' +
     'first-applicable';
 
+  // The set of enforcing documents. deny-overrides stops at the first
+  // Deny, which is the priority order the documents are already in.
+  static readonly DENY_OVERRIDES =
+    'urn:oasis:names:tc:xacml:3.0:policy-combining-algorithm:' +
+    'deny-overrides';
+
   static readonly MISSING_ATTRIBUTE =
     'urn:oasis:names:tc:xacml:1.0:status:missing-attribute';
+
+  // The PDP's own clock. A policy date is compared to this, and the
+  // lexical form the PDP supplies carries a timezone.
+  static readonly CURRENT_DATE =
+    'urn:oasis:names:tc:xacml:1.0:environment:current-date';
+
+  static readonly TYPE_DATE =
+    'http://www.w3.org/2001/XMLSchema#date';
 
   // The attribute vocabulary. A zone's clock is three attributes whose
   // id ends in the zone with `/` written as `_`, so the compiler and
@@ -182,6 +196,45 @@ class ConditionalAccessProperties {
   static readonly ATTR_TIME_DOW = 'urn:sts:ca:time:dow:';
 
   static readonly ATTR_TIME_DATE = 'urn:sts:ca:time:date:';
+
+  // Present for every condition type, including a missing one. The
+  // value attribute is omitted when the signal is missing; this one
+  // is how the policy tells missing from false without a throw.
+  static readonly ATTR_AVAILABILITY = 'urn:sts:ca:availability:';
+
+  static readonly ATTR_TIME_AVAILABLE = 'urn:sts:ca:time:available:';
+
+  static readonly ATTR_CAN_STEP_UP = 'urn:sts:ca:can-step-up';
+
+  static readonly ATTR_SIGNAL_STORE = 'urn:sts:ca:signal:store';
+
+  static readonly OBLIGATION = 'urn:sts:ca:obligation';
+
+  static readonly ADVICE = 'urn:sts:ca:advice';
+
+  static readonly ATTR_OUTCOME = 'urn:sts:ca:outcome:action';
+
+  static readonly ATTR_CODE = 'urn:sts:ca:outcome:code';
+
+  static readonly ATTR_FACTOR = 'urn:sts:ca:outcome:factor';
+
+  // Not ATTR_ACR. That one is the request's authentication context.
+  // An obligation that reused it would be read back as the request.
+  static readonly ATTR_OUTCOME_ACR = 'urn:sts:ca:outcome:acr';
+
+  static readonly ATTR_MAX_LIFE =
+    'urn:sts:ca:outcome:max-lifetime-seconds';
+
+  static readonly ATTR_MAX_AGE = 'urn:sts:ca:outcome:max-age-seconds';
+
+  static readonly ATTR_SCOPES = 'urn:sts:ca:outcome:scope';
+
+  // An empty scope list is a real cap. No assignment would look the
+  // same, so a matched restriction says the list was present.
+  static readonly ATTR_SCOPES_PRESENT =
+    'urn:sts:ca:outcome:scopes-present';
+
+  static readonly ATTR_MODE = 'urn:sts:ca:outcome:mode';
 }
 
 export = ConditionalAccessProperties;

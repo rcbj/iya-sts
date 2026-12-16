@@ -16,6 +16,13 @@
 // named, so "this policy applies to these applications" is false for an
 // issuance that names none — an unscoped policy stays the one that matches.
 //
+// Every condition type also gets an availability attribute
+// (`present`, `empty`, `missing` or `na`), and the request always
+// carries whether a step-up can be asked and whether the signal store
+// could be read. Those three are how a policy decides without this
+// file folding the answer: a missing signal is a value the PDP can
+// compare, not an attribute whose absence throws.
+//
 // Not-applicable is reserved for a signal that cannot exist: an identity
 // provider when the sign-in was not federated, a delegation actor when
 // nothing was delegated, an MFA origin when MFA was not performed, a
@@ -77,7 +84,8 @@ class CaContext {
     const slots = CaContext.slots(asked, now, docs, signals, {
       name: name, kind: kind, issuance: issuance
     });
-    const request = CaContext.request(slots);
+    const canStepUp = CaContext.canStepUp(asked, issuance);
+    const request = CaContext.request(slots, canStepUp);
     log.debug('Leaving CaContext.prepare().');
     return {
       facts: {
@@ -85,7 +93,7 @@ class CaContext {
         subjectName: name,
         subjectKind: kind,
         issuance: issuance,
-        canStepUp: CaContext.canStepUp(asked, issuance),
+        canStepUp: canStepUp,
         hypothetical: asked.hypothetical === true,
         signalState: slots.signalState,
         slots: slots.byType,
@@ -191,9 +199,13 @@ class CaContext {
     CaContext.delegation(put, asked.delegation);
     CaContext.session(put, asked.session, now);
     const signalState = CaContext.signals(put, asked, signals);
+    const timing = CaContext.clocks(now, docs);
     log.debug('Leaving CaContext.slots().');
-    return { byType: byType, clocks: CaContext.clocks(now, docs),
-             signalState: signalState };
+    return {
+      byType: byType, clocks: timing.clocks,
+      zoneAvailability: timing.zoneAvailability,
+      signalState: signalState
+    };
   }
 
   private static putBag(put: (type: string, state: string,
@@ -681,18 +693,26 @@ class CaContext {
         }
       });
     });
-    const out: Json = {};
+    const clocks: Json = {};
+    const zoneAvailability: { [key: string]: string } = {};
     Object.keys(zones).forEach(function (zone) {
+      const key = CaTime.zoneKey(zone);
       const clock = CaTime.clock(now, zone);
+      // An invalid zone has no clock. The attribute is still written,
+      // as missing, so a policy that reads it does not throw. The
+      // compiler treats that zone as unknown on its own.
       if (clock) {
-        out[CaTime.zoneKey(zone)] = clock;
+        clocks[key] = clock;
+        zoneAvailability[key] = 'present';
+      } else {
+        zoneAvailability[key] = 'missing';
       }
     });
     log.debug('Leaving CaContext.clocks().');
-    return out;
+    return { clocks: clocks, zoneAvailability: zoneAvailability };
   }
 
-  private static request(slots: Json): Json {
+  private static request(slots: Json, canStepUp: boolean): Json {
     log.debug('Entering CaContext.request().');
     const categories: { [key: string]: Json[] } = {};
     const add = function (category: string, attributeId: string,
@@ -711,6 +731,11 @@ class CaContext {
     };
     Object.keys(slots.byType).forEach(function (type) {
       const slot = slots.byType[type];
+      // Availability is written for a missing signal too. The value
+      // is not: an empty string would compare equal to nothing and
+      // look like a miss rather than an unknown.
+      add(P.ENVIRONMENT_CATEGORY, P.ATTR_AVAILABILITY + type,
+          P.TYPE_STRING, [slot.state]);
       if (slot.state !== 'present' && slot.state !== 'empty') {
         return;
       }
@@ -719,6 +744,11 @@ class CaContext {
         return;
       }
       add(place.category, place.id, place.dataType, slot.values);
+    });
+    const zones = slots.zoneAvailability || {};
+    Object.keys(zones).forEach(function (key) {
+      add(P.ENVIRONMENT_CATEGORY, P.ATTR_TIME_AVAILABLE + key,
+          P.TYPE_STRING, [zones[key]]);
     });
     Object.keys(slots.clocks).forEach(function (key) {
       const clock = slots.clocks[key];
@@ -729,6 +759,10 @@ class CaContext {
       add(P.ENVIRONMENT_CATEGORY, P.ATTR_TIME_DATE + key, P.TYPE_STRING,
           [clock.date]);
     });
+    add(P.ENVIRONMENT_CATEGORY, P.ATTR_CAN_STEP_UP, P.TYPE_BOOLEAN,
+        [canStepUp ? 'true' : 'false']);
+    add(P.ENVIRONMENT_CATEGORY, P.ATTR_SIGNAL_STORE, P.TYPE_STRING,
+        [slots.signalState || 'empty']);
     const list = Object.keys(categories).map(function (category) {
       return {
         category: category, id: null, content: null,
