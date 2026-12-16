@@ -37,6 +37,17 @@
 //      back what ANOTHER node wrote since, not what this one did
 //   H  CONCURRENCY: twenty units on twenty windowed people, every other one
 //      rolled back, flushes between them
+//   I  A ROLLBACK AFTER THE HAND-OVER NEVER TAKES BACK WHAT ANOTHER NODE
+//      COMMITTED SINCE (the #2767 review's no. 4), in both children, with
+//      the other node's change known here and not yet known: its values
+//      stand, in attributes the unit wrote and in those it did not, a list
+//      keeps the member it added, and only what the unit left is undone
+//   J  the security case: a sign-in upgrades a password's hash, which is
+//      guarded and so stored before the sign-in ends; an administrator
+//      resets the password at another node; the sign-in is rolled back; and
+//      the old hash does not come back
+//   K  CONCURRENCY: twenty such units at once, the other node writing
+//      between their flush and their rollback
 // ===========================================================================
 
 const childProcess = require('child_process');
@@ -113,7 +124,21 @@ function together(events, claim, key) {
   });
 }
 
-// --- A to D: a directory held whole ---------------------------------------
+// Another node's commit to a stored entry: its attributes changed in the
+// database, with the change row it records. `known` has this process apply
+// it, which a real node does within a second.
+async function elsewhere(db, realmId, key, attributes, known) {
+  log.debug("Entering elsewhere().");
+  Object.assign(db.entries.get(realmId + '\n' + key).attrs, attributes);
+  db.log.push({ seq: db.log.length + 1, origin: 'node-b',
+                kind: 'directory', realm: realmId, key: key });
+  if (known) {
+    await require('../persistence/persistence').syncNow();
+  }
+  log.debug("Leaving elsewhere().");
+}
+
+// --- A to D, I to K: a directory held whole --------------------------------
 
 async function resident(t) {
   log.debug("Entering resident().");
@@ -357,16 +382,123 @@ async function resident(t) {
   }), 'D. of twenty creates at once, the ten committed are stored each ' +
           'with the end of its claim, and no row of the other ten was ever ' +
           'sent', JSON.stringify(wrong));
+
+  // I.
+  const attrsOf = function (row) {
+    return row ? [].concat(row.title, row.l, row.member.slice().sort(),
+                           row.userPassword).join(' ') : 'ABSENT';
+  };
+  const seed = function (at) {
+    here(function () {
+      rowsOf(REALM).set(at, { dn: at, createdAt: '20261216000000Z',
+        modifiedAt: '20261216000000Z',
+        attributes: { entryuuid: [at], title: ['t0'], l: ['l0'],
+                      member: ['a', 'b'], userPassword: ['h0'] } });
+      persistence.directoryChanged(at);
+    });
+  };
+  const change = function (at, attributes) {
+    here(function () {
+      const row = structuredClone(rowsOf(REALM).get(at));
+      Object.assign(row.attributes, attributes);
+      rowsOf(REALM).set(at, row);
+      persistence.directoryChanged(at);
+    });
+  };
+  const bothAre = function (at, wanted, what) {
+    const there = attrsOf(db.entries.get(REALM + '\n' + at).attrs);
+    const mine = attrsOf(rowsOf(REALM).get(at).attributes);
+    t.check(there === wanted && mine === wanted, what,
+            'stored ' + there + ', here ' + mine + ', wanted ' + wanted);
+  };
+  for (const known of [true, false]) {
+    const how = known ? 'known here' : 'not yet known here';
+    key = 'cn=i' + (known ? 1 : 2) + ',dc=uhd';
+    seed(key);
+    await flush();
+    u = writeScope.begin('I, ' + how, null);
+    writeScope.run(u, function () {
+      change(key, { title: ['t1'], member: ['a', 'b', 'unit'] });
+    });
+    writeScope.handOver(u);
+    await flush();
+    await elsewhere(db, REALM, key, { l: ['l2'],
+      member: ['a', 'b', 'unit', 'other'] }, known);
+    writeScope.end(u, 'abort', 'the test');
+    await flush();
+    await persistence.syncNow();
+    await flush();
+    bothAre(key, 't0 l2 a b other h0', 'I. a rollback after the hand-over ' +
+            'undoes what its unit wrote and nothing another node did (' +
+            how + ')');
+    key = 'cn=j' + (known ? 1 : 2) + ',dc=uhd';
+    seed(key);
+    await flush();
+    u = writeScope.begin('J, ' + how, null);
+    verdict = await writeScope.run(u, async function () {
+      change(key, { userPassword: ['h1'], title: ['t1'] });
+      return here(function () {
+        return persistence.guardDirectoryWrite(key, ['userPassword']);
+      });
+    });
+    await elsewhere(db, REALM, key, { userPassword: ['reset'] }, known);
+    writeScope.end(u, 'abort', 'the test');
+    await flush();
+    await persistence.syncNow();
+    await flush();
+    t.equal(verdict.held, true, 'J. the hash upgrade held, so it is stored');
+    bothAre(key, 't0 l0 a b reset', 'J. a password reset at another node ' +
+            'stands when the operation that had upgraded the old hash is ' +
+            'rolled back (' + how + ')');
+  }
+
+  // K.
+  const raced = Array.from({ length: N }, function (_none, i) {
+    return 'cn=k' + i + ',dc=uhd';
+  });
+  raced.forEach(seed);
+  await flush();
+  await Promise.all(raced.map(async function (at, i) {
+    const unit = writeScope.begin('K ' + i, null);
+    await tick(i % 5);
+    writeScope.run(unit, function () {
+      change(at, { title: ['t1'], userPassword: ['h1'] });
+    });
+    writeScope.handOver(unit);
+    await flush();
+    await elsewhere(db, REALM, at, { userPassword: ['reset'], l: ['l2'] },
+                    i % 3 === 0);
+    await tick(i % 3);
+    writeScope.end(unit, i % 2 ? 'abort' : 'commit', 'the test');
+  }));
+  await flush();
+  await persistence.syncNow();
+  await flush();
+  const lost = raced.filter(function (at, i) {
+    const wanted = (i % 2 ? 't0' : 't1') + ' l2 a b reset';
+    return attrsOf(db.entries.get(REALM + '\n' + at).attrs) !== wanted ||
+      attrsOf(rowsOf(REALM).get(at).attributes) !== wanted;
+  });
+  t.check(!lost.length, 'K. of twenty at once, every reset stands, and the ' +
+          'ten rolled back left nothing of their own', JSON.stringify(lost));
   log.debug("Leaving resident().");
 }
 
-// --- E to H: a window, as a request worker on postgres holds it ------------
+// --- E to J: a window, as a request worker on postgres holds it ------------
 
 async function windowed(t) {
   log.debug("Entering windowed().");
   const db = storeUnderTest();
   const writeScope = require('../persistence/write_scope');
   const persistence = require('../persistence/persistence');
+  // The password store the directory hands to `credentials.ts`.
+  const credentials = require('../common/credentials');
+  const install = credentials.setDirectory;
+  let passwords = null;
+  credentials.setDirectory = function (hooks) {
+    passwords = hooks;
+    return install(hooks);
+  };
   const ldap = require('../ldap/ldap_server');
   const personEditor = require('../ldap/person_editor');
   const fakeBridge = require('./directory_window').fakeBridge;
@@ -535,6 +667,56 @@ async function windowed(t) {
           JSON.stringify(wrong));
   t.equal(win.stats().dirty, 0, 'H. and the window holds nothing unwritten',
           JSON.stringify(win.stats()));
+
+  // I and J, with the person let go by the window once stored.
+  // The real write of an upgraded hash, over that store.
+  const signIn = {
+    deps: { log: log, crypto: require('../common/crypto'),
+            errorCodes: require('../common/error_codes') },
+    directory: passwords,
+    notifyPassword: function () {
+      log.debug("The password observers are not under test.");
+    }
+  };
+  const attributeOf = function (who, name) {
+    const row = db.entries.get('default\n' + keyOf(who));
+    return String((row.attrs[name] || [])[0]);
+  };
+  for (const known of [true, false]) {
+    const how = known ? 'known here' : 'not yet known here';
+    const who = known ? 'ida' : 'jon';
+    create(who);
+    passwords.writePassword(who, 'old-hash');
+    await flush();
+    const unit = writeScope.begin('J ' + how, null);
+    const deciding = writeScope.run(unit, function () {
+      setTitle(who, 'uncommitted');
+      return credentials.Credentials.prototype.rehashWrite.call(signIn, who,
+        'a password', 'old-hash', 'upgraded-hash');
+    });
+    // The flush the write timer would run.
+    await flush();
+    const held = await deciding;
+    t.check(held === true &&
+            attributeOf(who, 'userpassword') === 'upgraded-hash',
+            'J. a sign-in\'s upgraded hash is stored before the sign-in ' +
+            'ends', attributeOf(who, 'userpassword'));
+    await elsewhere(db, 'default', keyOf(who),
+                    { userpassword: ['reset-hash'], l: ['elsewhere'] },
+                    known);
+    writeScope.end(unit, 'abort', 'the test');
+    await flush();
+    await persistence.syncNow();
+    await flush();
+    t.check(attributeOf(who, 'userpassword') === 'reset-hash' &&
+            passwords.readPassword(who) === 'reset-hash' &&
+            attributeOf(who, 'l') === 'elsewhere' &&
+            stored(who) === 'before' && live(who) === 'before',
+            'J. and rolled back after an administrator\'s reset at another ' +
+            'node, it leaves the reset password, not the old one (' + how +
+            ')', [attributeOf(who, 'userpassword'), passwords.readPassword(who),
+                  attributeOf(who, 'l'), stored(who), live(who)].join(' / '));
+  }
   log.debug("Leaving windowed().");
 }
 
@@ -610,8 +792,8 @@ function inChild(t, part, minimum) {
 
 function run(t) {
   log.debug("Entering run().");
-  inChild(t, 'resident', 15);
-  inChild(t, 'windowed', 12);
+  inChild(t, 'resident', 22);
+  inChild(t, 'windowed', 16);
   log.debug("Leaving run().");
 }
 

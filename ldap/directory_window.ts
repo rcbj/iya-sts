@@ -668,6 +668,21 @@ class DirectoryWindow {
   }
 
   /**
+   * What the store holds at a windowed key, read from it when nothing is
+   * held here: what an undo is compared with (the #2767 review).
+   *
+   * @param realmId - the realm id
+   * @param key - the normalised DN
+   * @returns the JSON, null for no entry, or undefined with no store to ask
+   */
+  storedAt(realmId: string, key: string): string | null | undefined {
+    log.debug("Entering DirectoryWindow.storedAt().");
+    const slot = this.slotFor(realmId, key);
+    log.debug("Leaving DirectoryWindow.storedAt().");
+    return slot ? slot.base : undefined;
+  }
+
+  /**
    * Puts a key back to what it held before an operation that was rolled
    * back (#1590). Not `adopt()`: the value is not the store's, so the base
    * stays what it was, and a change waiting for the flush is REPLACED,
@@ -693,13 +708,12 @@ class DirectoryWindow {
       return had;
     }
     const ck = slotKey(realmId, key);
-    const before = this.lru.peek(ck) || this.touched.get(ck) ||
-      this.liveGhost(ck);
+    // Not held here, it was written by a flush and let go: the store has the
+    // operation's value, and is read so that it is written back over.
+    const before = this.slotFor(realmId, key);
     if (!before) {
-      // Nothing is held, so there is nothing to undo here: read again from
-      // the store, which never took the operation's value.
-      log.debug("Leaving DirectoryWindow.undo(). Not held.");
-      return this.forget(realmId, key);
+      log.debug("Leaving DirectoryWindow.undo(). No store to ask.");
+      return false;
     }
     const existed = !!before.entry;
     this.moved(ck);

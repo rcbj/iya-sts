@@ -1518,9 +1518,155 @@ function directoryChanged(dn, how) {
 // `journal` (#1590 P1): a unit's abort, which may undo a write an earlier
 // save already committed, so the restored entry is owed to the store
 // again, as no request's write.
-function applyDirectoryUndo(key, image, nextOwner, journal) {
+// An undo image's entry as JSON: kept as the shadow's string, or as the
+// frozen copy `noteDirectoryAfter()` takes.
+function imageJson(image) {
+  log.debug("Entering imageJson().");
+  log.debug("Leaving imageJson().");
+  return image.json === null || typeof image.json === 'string' ? image.json
+    : JSON.stringify(image.json);
+}
+
+// ---------------------------------------------------------------------------
+// A ROLLBACK NEVER TAKES BACK WHAT ANOTHER NODE COMMITTED (the #2767 review).
+//
+// An open unit's rows can be in the store before it ends: its answer was
+// handed over, or one of its writes was guarded. Another node can then
+// change the same entry, and a rollback put the entry back as it was before
+// BOTH: the other node's values were overwritten, in attributes the unit
+// never wrote as well. With `userPassword` that is a password an
+// administrator had just reset, undone by the failure of a sign-in that was
+// only upgrading the old password's hash.
+//
+// Two halves, because the other node's commit may be known here or not:
+//
+//   * KNOWN: it goes into every undo image of the entry as it goes into the
+//     live one (`rebaseDirectoryImages()`), by the same three-way merge with
+//     the sides exchanged, so that where both changed a value THE COMMITTED
+//     ONE STANDS. `base` is what this process last knew the store to hold.
+//   * NOT KNOWN YET: the undo's own write carries a GUARD for each value it
+//     puts back (`guardUndo()`, #2503's), so the store decides: a value that
+//     is no longer what the unit left there is kept.
+//
+// A list (`member`) needs no guard: it is merged by value, and the undo
+// takes out only what the unit put in.
+//
+// A WINDOWED ENTRY IS LET GO ONCE IT IS STORED, so nothing here would say
+// later what the unit had left in the store. Its image carries that as
+// `left` (`noteStoredImages()`), and the undo merges the image with the
+// entry as the store has it by then.
+// ---------------------------------------------------------------------------
+function rebasedImage(image, realmId, known, theirs) {
+  log.debug("Entering rebasedImage().");
+  const base = image && image.left !== undefined ? image.left : known;
+  if (!image || image.realm !== realmId || image.json === undefined ||
+      base === undefined) {
+    log.debug("Leaving rebasedImage(). As it is.");
+    return image;
+  }
+  const stored = theirs ? directoryMerge.canonicalJson(theirs) : null;
+  const before = imageJson(image);
+  const out = { realm: realmId, json: before };
+  if (image.left !== undefined) {
+    out.left = stored;
+  }
+  if (before === base) {
+    out.json = stored;
+  } else if (before !== null) {
+    const entry = directoryMerge.mergeEntry(base ? JSON.parse(base) : null,
+                                            theirs || null,
+                                            JSON.parse(before), null).entry;
+    out.json = entry ? JSON.stringify(entry) : null;
+  }
+  // Otherwise the unit created the entry: rolled back, there is none, and a
+  // delete made here wins over a change made there.
+  log.debug("Leaving rebasedImage().");
+  return out;
+}
+
+// What a flush stored of a windowed entry, on every undo image of it.
+function noteStoredImages(row) {
+  log.debug("Entering noteStoredImages().");
+  writeScope.rebase('d', String(row.key), function (image) {
+    return image && image.realm === row.realm
+      ? { realm: image.realm, json: image.json, left: row.json || null }
+      : image;
+  });
+  log.debug("Leaving noteStoredImages().");
+}
+
+// The image an undo puts back: for a windowed entry its unit had stored,
+// merged with the entry as the store has it now.
+function currentImage(image, key) {
+  log.debug("Entering currentImage().");
+  const win = image.left === undefined ? null
+    : windowHolding(image.realm, key);
+  const now = win && typeof win.storedAt === 'function'
+    ? win.storedAt(image.realm, key) : undefined;
+  log.debug("Leaving currentImage().");
+  return now === undefined || now === image.left ? image
+    : rebasedImage(image, image.realm, image.left,
+                   now === null ? null : JSON.parse(now));
+}
+
+function rebaseDirectoryImages(realmId, key, base, theirs) {
+  log.debug("Entering rebaseDirectoryImages().");
+  const moved = function (image) {
+    return rebasedImage(image, realmId, base, theirs);
+  };
+  writeScope.rebase('d', String(key), moved);
+  if (directoryAfter.has(String(key))) {
+    directoryAfter.set(String(key), moved(directoryAfter.get(String(key))));
+  }
+  log.debug("Leaving rebaseDirectoryImages().");
+}
+
+// The same for a WINDOWED key: what the store was last known to hold is the
+// base the window kept, asked before the window lets the entry go.
+function rebaseWindowedImages(realmId, key, theirs) {
+  log.debug("Entering rebaseWindowedImages().");
+  const win = windowHolding(realmId, key);
+  if (win) {
+    rebaseDirectoryImages(realmId, key, win.baseAt(realmId, key), theirs);
+  }
+  log.debug("Leaving rebaseWindowedImages().");
+}
+
+// One guard for each value an undo put back, decided by the flush that
+// writes it. `was` is the entry as the unit left it and `now` as restored.
+// Nobody waits for the verdict: a value that did not hold is the stored one,
+// here too. Separate guards, so one value replaced elsewhere does not keep
+// the others from being put back.
+function guardUndo(key, was, now) {
+  log.debug("Entering guardUndo().");
+  if (!was || !now || !storeModes.isDatabase(activeMode)) {
+    log.debug("Leaving guardUndo(). Nothing to guard.");
+    return;
+  }
+  const b = was.attributes || {};
+  const m = now.attributes || {};
+  const list = pendingGuards.get(String(key)) || [];
+  Object.keys(Object.assign({}, b, m)).forEach(function (name) {
+    if (JSON.stringify(b[name]) === JSON.stringify(m[name]) ||
+        directoryMerge.byValue(name, b[name], m[name], undefined)) {
+      return;
+    }
+    list.push({ compared: [name], written: [], through: dirGeneration,
+                left: valuesOf(now, [name]), broken: null,
+                resolve: function () {
+                  // No Entering/Leaving pair: nobody waits for it.
+                } });
+    pendingGuardCount += 1;
+  });
+  if (list.length) {
+    pendingGuards.set(String(key), list);
+  }
+  log.debug("Leaving guardUndo(). " + list.length);
+}
+
+function applyDirectoryUndo(key, taken, nextOwner, journal) {
   log.debug("Entering applyDirectoryUndo().");
-  if (!image || !directory ||
+  if (!taken || !directory ||
       typeof directory.restoreLocal !== 'function') {
     log.debug("Leaving applyDirectoryUndo(). Nothing to restore.");
     return;
@@ -1528,6 +1674,16 @@ function applyDirectoryUndo(key, image, nextOwner, journal) {
   // The journal is held off, as for a replicated row: restoreLocal()
   // calls touchDirectory() so the derived indexes follow (#2483), and the
   // undo is not a new write of this process.
+  let image = taken;
+  try {
+    image = currentImage(taken, key);
+  } catch (e) {
+    // The store could not be asked: the image as it was taken, and the
+    // guards below decide each value of it.
+    log.debug("Caught in applyDirectoryUndo(): " +
+              ((e && e.message) || e));
+  }
+  const left = journal ? freezeEntry(liveEntryAt(image.realm, key)) : null;
   const was = restoring;
   restoring = true;
   // What a failure count on the entry keeps (#1590 P2): those attributes
@@ -1572,6 +1728,9 @@ function applyDirectoryUndo(key, image, nextOwner, journal) {
       // A restore the store does not hold yet: a commit through now waits
       // for it.
       dirGeneration += 1;
+    }
+    if (journal && enabled()) {
+      guardUndo(key, left, liveEntryAt(image.realm, key));
     }
     schedule();
   }
@@ -2939,7 +3098,7 @@ function advanceAppconfigShadow(delta) {
 // journalled again, so the newer local change is written by the next flush
 // against the right base.
 // ---------------------------------------------------------------------------
-function applyDirectoryOutcomes(changes, outcomes) {
+function applyDirectoryOutcomes(changes, outcomes, windowRows) {
   log.debug("Entering applyDirectoryOutcomes().");
   if (!outcomes || !outcomes.length || !directory ||
       typeof directory.applyEntry !== 'function') {
@@ -2947,10 +3106,14 @@ function applyDirectoryOutcomes(changes, outcomes) {
     return;
   }
   const sentJson = new Map();
-  changes.upserts.forEach(function (row) {
+  changes.upserts.concat(windowRows || []).forEach(function (row) {
     sentJson.set(row.realm + '\n' + row.key, row.json);
   });
   outcomes.forEach(function (one) {
+    const sentAs = sentJson.get(one.realm + '\n' + one.key);
+    if (sentAs !== undefined) {
+      rebaseDirectoryImages(one.realm, one.key, sentAs, one.entry || null);
+    }
     // A GUARD THAT DID NOT HOLD (#2503) breaks every later guard of this
     // process on the same attributes, not yet sent: each compared against
     // the value that was just refused, which the store never held.
@@ -3727,6 +3890,7 @@ function flush() {
           if (!(skipped && skipped.has(String(row.realm || '') + '\n' +
                                        String(row.key)))) {
             releaseDirectoryKey(row.key, writeTaken);
+            noteStoredImages(row);
           }
         });
       }
@@ -3734,7 +3898,8 @@ function flush() {
       if (windowWrites) {
         win.committed(windowed, result && result.outcomes, skipped || null);
       }
-      applyDirectoryOutcomes(changes, result && result.outcomes);
+      applyDirectoryOutcomes(changes, result && result.outcomes,
+                             windowWrites ? windowed.upserts : []);
       // After the outcomes, so a door that hears "did not hold" finds the
       // stored values in memory already.
       settleGuards(carriedGuards, result && result.outcomes, skipped || null);
@@ -7374,6 +7539,7 @@ function applyDirectoryChange(change) {
     log.debug("Leaving applyDirectoryChange(). A windowed key.");
     return driver.readEntry(change.realm, change.key).then(function (row) {
       const busy = directory.window.busy(change.realm, change.key);
+      rebaseWindowedImages(change.realm, change.key, row ? row.entry : null);
       if (busy) {
         // Dropped once this process's own flush has let it go.
         directory.window.markStale(change.realm, change.key);
@@ -7471,6 +7637,7 @@ function applyDirectoryChange(change) {
         keep = 'deleted';
       }
     }
+    rebaseDirectoryImages(change.realm, key, base, row ? row.entry : null);
     const was = restoring;
     restoring = true;
     try {
@@ -7677,6 +7844,7 @@ function applyStaleKeys(keys, reader) {
         const row = found.get(key) || null;
         // applyDirectoryChange()'s windowed branch, key for key.
         const busy = window.busy(realmId, key);
+        rebaseWindowedImages(realmId, key, row ? row.entry : null);
         if (busy) {
           window.markStale(realmId, key);
         }

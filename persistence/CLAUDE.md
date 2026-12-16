@@ -1897,11 +1897,42 @@ rule.
   guard on a key that another open unit has since written waits for that
   unit, because no flush carries the key until then.
 
+**A HAND-OVER RELEASES THE WHOLE UNIT, NOT ONE KEY.** `handOver()` is per
+top-level unit: from a guarded write on, everything the unit has written
+goes to the store with the next flush, and so does everything it writes
+AFTER that, to any key, before the unit has ended. Nothing is held for it
+again. So a unit that asks for a guard's verdict early has, for the rest of
+its life, P1's convergence and not P4a's hold: other nodes may read its
+values, and a process that stops before its end leaves them stored.
+
+**WHAT A ROLLBACK DOES AFTER ANOTHER NODE'S COMMIT (no. 4 of the #2767
+review).** It undoes only what the unit left, and never what another node
+committed since. Until 2026-12-16 the undo image was the entry as it was
+before BOTH, so the other node's values were written away, in attributes
+the unit never wrote as well. The worst case was a sign-in upgrading a
+password's hash, which is guarded and so stored early: an administrator
+resets the password at another node, the sign-in is rolled back, and the OLD
+hash came back. Now:
+
+* a change applied here goes into every undo image of its entry
+  (`rebaseDirectoryImages()`), merged as the live entry is but with the
+  sides exchanged: where both changed a single value, the COMMITTED one
+  stands;
+* a commit this node has not heard of yet is decided by the store: the
+  undo's write carries a guard for each single value it puts back
+  (`guardUndo()`), so a value replaced elsewhere is kept. A list is merged
+  by value and needs none;
+* a windowed entry is let go once it is stored, so its image remembers what
+  the unit stored (`left`) and is merged with the row as it is now.
+
+An entry the unit CREATED is still deleted by its rollback, with whatever
+another node added to it: a delete wins, as it does everywhere else.
+
 **What is still open is on #1590**: a write whose key a LATER open unit also
-wrote is held with that unit, though the first one's wait is answered; and
-a resident entry's image is not rebased when another node changes the entry
-while the unit is open. `tests/unit_held_directory.js` covers the resident
-and the windowed halves, the claims and the guards, each with a race.
+wrote is held with that unit, though the first one's wait is answered.
+`tests/unit_held_directory.js` covers the resident and the windowed halves,
+the claims, the guards and the rollback after another node's commit, each
+with a race.
 
 ### WHAT AN OPERATION SENDS LEAVES ONCE IT COMMITS, AND A ROLLBACK IS RECORDED (#1590 P6)
 
