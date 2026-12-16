@@ -14675,7 +14675,7 @@ The file's header is the argument; what a maintainer needs beside it:
   `STS-OPENPGP-0028` and does not fall back to RSA or ECDH.
 * **Proof of possession, never a key on somebody's word.** A challenge per
   person (keyed by entryUUID, `openpgp.challenges`, per realm, minted,
-  expiring), signed with `gpg --clearsign`; the key's valid user id must carry
+  expiring, and with no tombstone, since the key is used again: #2787), signed with `gpg --clearsign`; the key's valid user id must carry
   the entry's `mail`; the nonce is spent by a cluster claim before anything is
   written. An administrator's registration takes the PERSON'S signature too.
 * **Nothing is recorded as hardware-bound**, and no `openpgp` credential is put
@@ -15779,6 +15779,13 @@ module's header argues the design; what a maintainer needs beside it:
   the hourly job (`mail.credential-expiry`) makes at most 31 equality
   lookups a run whatever the realm holds, and a row told at its step moves
   on. It expires with its certificate.
+- **A certificate taken off leaves a mark, not a tombstone (#2787).** The
+  key is the person and the certificate, and a certificate put back uses it
+  again: with `tombstone: true` the save refused the new row, and the person
+  was never reminded. The mark is `{ gone, since, notAfter }`, filed under no
+  index, and `mergeDue()` keeps the later of a filing and a removal, so a job
+  on another node holding the old row does not bring it back.
+  `tests/tombstone_keys.js`.
 - **It is kept by the entries' writes, through `entry_observer.ts`'s
   `watch()`**, a second kind of registration beside `register()`: a
   watcher owns nothing, may share an attribute, and is told the whole

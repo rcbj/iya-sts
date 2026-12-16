@@ -2668,7 +2668,11 @@ declares two things at `realms.map()` (`common/realms.js`):
   dropped from this process too (`STS-STORE-0054`). ONLY for random-handle keys
   that are never legitimately written again: `authn.sessions`,
   `oauth2.authzCodes`, `oauth2_bcp.refreshTokens`. A counter, a per-origin row
-  or anything keyed by a name must not.
+  or anything keyed by a name must not. **Two stores did until #2787**
+  (`openpgp.challenges`, `credential_expiry.due`), and the second write of a
+  key was dropped at the save with nothing failing. `tests/tombstone_keys.js`
+  now fails on a store with a tombstone until its `KEYS` says why its key
+  never comes back.
 * `mergeRow(mine, theirs)` — the driver reads the row `FOR UPDATE`, hands it to
   a closure `persistence_minted.js` builds (open, merge, seal: the driver never
   holds a key), writes the answer and reports it, and this process takes it
