@@ -1944,8 +1944,8 @@ route runs (over stand-ins, since the real keys are made on first use); XML is
 no key made, no certificate asked for and nothing logged; SPIFFE is
 `pki.describeIssuer(realm, 'spiffe')`, both its keys; a federation statement
 is the CURRENT Entity Key's algorithm. What is only accepted is never
-`inForce`. **The credentials row does not read `keys.signingAlgorithms`,
-because the credential signer does not**: if that changes, the row must.
+`inForce`. The credentials row reads `keys.signingAlgorithms`
+since #2771, when the credential signer began to.
 
 ### FOUR SMALLER DECISIONS
 
