@@ -4939,6 +4939,15 @@ both modes, with an `/admin-api` test control that product closes.
   (`authReqId`) until the notification that must carry it is queued. `pending` →
   `approved` / `denied` → `redeemed`, and `expired`. Only the hinted person
   sees or answers it, and once.
+* **A POLL DOES NOT UNDO AN ANSWER (#1590, 2026-12-16)**, here or for a
+  device code. A poll writes when it happened on the same row, and until
+  then neither store declared a merge: one that had read the request waiting
+  was saved over the answer given at another node, which had been answered
+  200. Two nodes over PostgreSQL, one client polling without pause at the
+  other node, lost 20 of 20 denials and 6 of 20 approvals.
+  `polled_request.ts` is both stores' `mergeRow`, with `mergeOnApply`: the
+  copy further along stands, a denial over an approval, and a poll moves
+  only its clocks. `tests/polled_request_answers.js`.
 * **Poll** (section 10.1, the grant): `authorization_pending` (0656), and
   `slow_down` sooner than the interval, which then grows by five seconds
   (0657); `expired_token`, `access_denied`, a spent request `invalid_grant`
