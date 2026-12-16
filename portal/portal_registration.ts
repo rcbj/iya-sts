@@ -53,8 +53,6 @@ const FIELD = 'That field cannot be set.';
 const NOT_YOURS = 'That session is not one of yours.';
 const DELETED = 'Deletion was requested. This account is disabled, and ' +
   'removal waits for the retention period.';
-const LIMIT_FALLBACK = 'This account may link at most 1 identity from ' +
-  'one provider.';
 
 const PROFILE_BODY = ModelZod.body('account', 'postSelfServiceProfile');
 const REMOVE_BODY = ModelZod.body('account',
