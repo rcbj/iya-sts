@@ -1865,6 +1865,22 @@ function heldBack(writer) {
   return true;
 }
 
+/**
+ * Passes every undo image of a key through `fn`: another process changed
+ * the key, and what a rollback puts back must keep that change (the #2767
+ * review).
+ * @param kind - the kind
+ * @param id - the key
+ * @param fn - `(image) => image`
+ */
+function rebase(kind, id, fn) {
+  log.debug("Entering rebase(). " + kind);
+  (frames.get(kind + '\u0000' + id) || []).forEach(function (frame) {
+    frame.image = fn(frame.image);
+  });
+  log.debug("Leaving rebase().");
+}
+
 // The kind-qualified keys a unit wrote, for its renote: its own ids, which
 // a savepoint's commit relabelled onto it, or every key it owns where its
 // list overflowed.
@@ -2140,6 +2156,7 @@ module.exports = {
   refusal: refusal,
   abort: abort,
   afterCommit: afterCommit,
+  rebase: rebase,
   independent: independent,
   compensate: compensate,
   onRolledBack: onRolledBack,
