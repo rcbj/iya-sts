@@ -55,6 +55,7 @@ const log = helpers.log;
 const HOLDER_OP = 'saml-session-holder';
 // The length of an artifact's handle, in both profiles.
 import SamlProperties = require('./properties');
+import SamlModel = require('./saml_model');
 const HANDLE_BYTES = SamlProperties.HANDLE_BYTES;
 
 /**
@@ -72,7 +73,7 @@ interface HolderQuestion {
 }
 
 // The Format that names no format (saml-core-2.0-os section 8.3.1).
-const UNSPECIFIED = 'urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified';
+const UNSPECIFIED = SamlModel.term('saml2.nameIdFormat', 'unspecified');
 
 /**
  * Where a SAML back-channel request is answered in a service deployed as
