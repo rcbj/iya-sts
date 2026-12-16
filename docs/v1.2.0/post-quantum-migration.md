@@ -75,7 +75,10 @@ hybrids, not instead of them.
 * The same page's **Post-quantum** tab has **Signatures, surface by
   surface**: whether each signature surface has a post-quantum or composite
   algorithm in force, only available, or none, read from the same policy,
-  with what the realm signs with now and the settings that decide it. It
+  with what the realm signs with now and the settings that decide it. An
+  algorithm the realm refuses or replaces is never shown as in force: an XML
+  surface whose key has no certificate yet names the algorithm it signs with
+  until then. Algorithms a surface only accepts count as available. It
   also counts the TLS handshakes on this
   node by the key exchange they negotiated, and how many were ML-KEM
   (`GET /admin-api/tls/key-exchange`): whether clients are ready for

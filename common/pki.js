@@ -10335,6 +10335,9 @@ function describeIssuer(scopeId, useCaseId) {
     // means — not `ca.signatureAlg`, which is what its parent signed IT with.
     signatureAlg: signatureForIssuer(ca, ca.signatureAlg, ca.keyAlg),
     signedWith: ca.signatureAlg,
+    // ITS SECOND KEY (#68), where the hierarchy is hybrid: `issueSigned()`
+    // makes the alternative signature of every certificate it issues with it.
+    altKeyAlg: ca.altKeyAlg || null,
     notBefore: ca.notBefore,
     notAfter: ca.notAfter,
     thumbprint: ca.thumbprint,
