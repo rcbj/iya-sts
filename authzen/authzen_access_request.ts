@@ -135,6 +135,7 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import realms = require('../common/realms');
+import writeScope = require('../persistence/write_scope');
 import stsCrypto = require('../common/crypto');
 // The lexical spaces of an advice's values (`termsOf()`). A leaf the
 // mapping already loads.
@@ -1211,6 +1212,11 @@ class AccessRequests {
   // lose one another's id; the sweep job walks every task already and puts
   // a missing one back, so a list is at most a minute behind the store.
   // -------------------------------------------------------------------------
+  // WRITTEN OUTSIDE THE REQUEST'S UNIT (#1590): the pending list is one row
+  // every access request of the realm writes, so inside it one that failed
+  // rolled back the others. A reader takes each id's task and skips one that
+  // is not there, and the sweep rewrites the list from the tasks, so an id
+  // left or lost by a request that was rolled back is put right there.
   // Adds a task id to an index row, kept until at least `until`.
   private noteUnder(key: string, id: string, until: number): void {
     const { log, index } = this.deps;
@@ -1227,7 +1233,9 @@ class AccessRequests {
     if (ids.indexOf(id) < 0) {
       ids.push(id);
     }
-    index.set(key, { tasks: ids, until: keep });
+    writeScope.independent(function () {
+      index.set(key, { tasks: ids, until: keep });
+    });
     log.debug("Leaving AccessRequests.noteUnder().");
   }
 
@@ -1243,11 +1251,13 @@ class AccessRequests {
     const ids = row.tasks.filter(function (one: string) {
       return one !== id;
     });
-    if (!ids.length) {
-      index.delete(key);
-    } else {
-      index.set(key, { tasks: ids, until: row.until });
-    }
+    writeScope.independent(function () {
+      if (!ids.length) {
+        index.delete(key);
+      } else {
+        index.set(key, { tasks: ids, until: row.until });
+      }
+    });
     log.debug("Leaving AccessRequests.unnoteUnder().");
   }
 

@@ -1778,6 +1778,45 @@ directory's `restoreLocal()`, which keeps those attributes at their live
 value and puts the rest of the entry back, and re-journals the entry when
 that made it differ from the image.
 
+**A MONITOR'S COUNTER IS ONE TOO (2026-12-16), AND FOR A SECOND REASON.**
+Every token issued wrote its realm's one `xacml_monitor.counters` row, and
+every request of an OAuth client that client's one row. Inside the unit that
+made each request depend on every other in flight: its answer waited for
+them, and one that failed with a 5xx rolled the others back, answered 503.
+The counters behind the OAuth, GNAP, XACML and enrollment monitors and the
+certificate doors' are declared independent. **A row that requests which
+have nothing to do with each other all write has to be.**
+`tests/unit_shared_counters.js` drives the whole stack and fails on a key
+two of one client's requests both write.
+
+**THE REST OF THE SHARED ROWS, THE SAME DAY**, found by recording which keys
+two units of one test both wrote, over every protocol family's tests:
+
+* **declared `independent`**: `admin_stats.nums`, `.accountCounts` and
+  `.artifacts`, `audit.nums`, `delegation.acts`, `passkey_report.changes`,
+  `federation.unmapped` and `vc_issuer.lastCredentialRequest`. Each is a
+  count, or a record of what was done whatever became of the request;
+* **the AuthZEN index of pending access requests** is written through
+  `writeScope.independent()`: a reader takes each id's task and skips one
+  that is not there, and the sweep rebuilds the list from the tasks;
+* **A ROW THAT IS ONLY USED IS TOUCHED** — `writeScope.touch(kind, id, fn)`.
+  A SCIM client's session, a GNAP client instance and an application's
+  sign-in counts on its directory entry (an `observation`, #878) are
+  written by every request that uses them, while creating or raising one
+  belongs to its operation. So the write runs outside the unit UNLESS an
+  open operation has written the row, when it goes into the caller's unit
+  and falls with that operation;
+* **a certificate issued or revoked on a realm's `pki:` row** is touched too
+  (`pki.recordOnRow()`): `undoPkiRow()` keeps both through a rollback, so
+  the unit held them for nothing, and one enrollment that failed after the
+  signature rolled back every other of the realm. An issuance under a
+  hierarchy an open operation is changing still depends on it.
+
+**What two requests may still share** is what one person, one session or one
+record owns: an authorization request's pages, one stream's queue, one
+person's consents. `tests/unit_shared_counters.js` holds ten families to it
+for two people at one application.
+
 **Independent BY CONSTRUCTION, and so not declared**: a claim
 (`cluster_claims.js`) and a counter (`cluster_counters.js`) — a TOTP step,
 an HOTP counter, a WebAuthn signature counter and challenge, a recovery
@@ -1825,6 +1864,37 @@ every purge, so a realm created by an operation that is then rolled back is
 removed again. A realm that was restored or replicated is not, because no
 operation here made it. `tests/unit_pki_atomicity.js` covers each case,
 plus a cascaded issuer answered 503.
+
+### A ROW EDITED IN PLACE, AND A ROW NOT HELD HERE (#1590, 2026-12-16)
+
+**The image of a minted row is the object the map held, uncopied.** Two
+things broke it, and the store declares each at its `realms.map()`:
+
+* **`editedInPlace: true`** for a store whose callers edit the held object
+  and then `set()` it: `authn.sessions`, `authn.pendingMfa`,
+  `authn.pendingPasswordChange`, `authorization_servers.profiles`. They had
+  edited the image, so a rolled-back step-up kept its `acr`, `authTime` and
+  handle, and a rolled-back change of the signing algorithm stayed in force.
+  Such a store keeps each row's JSON as it was last set, restored or merged
+  (`noteClean()`), and the image is read from that. So an uncommitted edit is
+  no longer sent in place of the earlier operation's row either. **An edit
+  that is never `set()` is in no image** and is lost by a rollback.
+* **A key this process does not hold is not an absent key.** An on-demand
+  store's row may be in the store only, and so may a session with the
+  session window on (`beside()`, which answers from the window first). The
+  image said absent, so undoing the write journalled a DELETE: any request
+  that failed with a 5xx after touching a session read from the store ended
+  that session. Such an image is `unknown`, and its undo forgets the key
+  here and in the journal and lets the next read ask the store. Only a unit
+  that had handed its rows over still deletes it, since the row may be its
+  own.
+
+**What limits a guess or a reuse is not undone**, so it must not live in a
+row that is: a wrong emailed code is counted on the second-factor step, and
+`email_factor.ts` writes that count, and the end of a step that has used up
+its guesses, through `writeScope.independent()`. Before adding
+`editedInPlace` to a store, trace every field its callers edit for such a
+count. `tests/unit_undo_images.js`.
 
 ### AN OPEN OPERATION'S ROWS ARE HELD OUT OF THE STORE (#1590 P4a)
 
@@ -1883,14 +1953,91 @@ rule.
   doors DO await the verdict inside the unit, so `guardDirectoryWrite()`
   hands the unit over. From there the unit's rows are written before it
   ends, and a rollback is written back over them, P1's convergence. A
-  guard on a key that another open unit has since written waits for that
-  unit, because no flush carries the key until then.
+  guard on a key that another open unit has since written is decided with
+  the value under that unit's write (below).
 
-**What is still open is on #1590**: a write whose key a LATER open unit also
-wrote is held with that unit, though the first one's wait is answered; and
-a resident entry's image is not rebased when another node changes the entry
-while the unit is open. `tests/unit_held_directory.js` covers the resident
-and the windowed halves, the claims and the guards, each with a race.
+**A HAND-OVER RELEASES THE WHOLE UNIT, NOT ONE KEY.** `handOver()` is per
+top-level unit: from a guarded write on, everything the unit has written
+goes to the store with the next flush, and so does everything it writes
+AFTER that, to any key, before the unit has ended. Nothing is held for it
+again. So a unit that asks for a guard's verdict early has, for the rest of
+its life, P1's convergence and not P4a's hold: other nodes may read its
+values, and a process that stops before its end leaves them stored.
+
+**WHAT A ROLLBACK DOES AFTER ANOTHER NODE'S COMMIT (no. 4 of the #2767
+review).** It undoes only what the unit left, and never what another node
+committed since. Until 2026-12-16 the undo image was the entry as it was
+before BOTH, so the other node's values were written away, in attributes
+the unit never wrote as well. The worst case was a sign-in upgrading a
+password's hash, which is guarded and so stored early: an administrator
+resets the password at another node, the sign-in is rolled back, and the OLD
+hash came back. Now:
+
+* a change applied here goes into every undo image of its entry
+  (`rebaseDirectoryImages()`), merged as the live entry is but with the
+  sides exchanged: where both changed a single value, the COMMITTED one
+  stands;
+* a commit this node has not heard of yet is decided by the store: the
+  undo's write carries a guard for each single value it puts back
+  (`guardUndo()`), so a value replaced elsewhere is kept. A list is merged
+  by value and needs none;
+* **a rollback WHILE THE SAVE IS AT THE STORE** puts the entry back before
+  the store's answer is here, and that answer is merged with the live entry,
+  in which a difference reads as a newer change made here. So what was put
+  back is kept (`undoneSinceSent`) and brought up to the answer first
+  (`rebaseUndone()`). Until then a guarded write another node had beaten,
+  rolled back in that window, put the value from before BOTH over the
+  winner's: the old password hash, or the old service key;
+* a windowed entry is let go once it is stored, so its image remembers what
+  the unit stored (`left`) and is merged with the row as it is now.
+
+An entry the unit CREATED is still deleted by its rollback, with whatever
+another node added to it: a delete wins, as it does everywhere else. But
+only THAT entry: its undo's delete names the entryUUID (`onlyUuid`,
+`noteUndoDelete()`), and where another node has deleted it and made another
+entry at the same DN, the driver leaves the row and answers it as the
+outcome. An ordinary delete names none.
+
+**AN EARLIER WRITE IS NEVER HELD FOR A LATER UNIT'S SAKE (no. 5 of the same
+review).** A key a committed operation wrote, and a later unit still open
+wrote again, was held with that later unit, though the first operation's
+wait was answered as stored: a 200, and a crash would have lost it. The
+first cannot wait for the second, because `ready()` already has the second
+wait for the first to end. So the flush sends what the key held BEFORE the
+open unit's first write of it, which is that unit's undo image:
+`writeScope.underHeld()`, sent by `withoutHeldRows()` (resident),
+`collect()` (windowed) and `takeDisjoint()` (minted). The key stays
+journalled for the unit's own value.
+
+* A directory row is sent where that value differs from the store's. A
+  minted store has no shadow, so the frame records whether the value was
+  still owed when the unit wrote over it (`setOwed()`), and it is sent once.
+* A guard on such a write goes with the row, rather than waiting for the
+  later unit.
+* The ldif driver, which writes a realm whole, is given each held entry as
+  it was. Until this, an uncommitted value could be written to the file.
+* **A ring (`realms.arr()`) has no image and is as it was**: held with the
+  later unit.
+
+**AN IMAGE IS ONLY AS GOOD AS THE OBJECT IT KEEPS.** A map write replaces
+the value, so the object the map held is the image, uncopied. A caller that
+edits the object it read and then `set()`s it has changed its own undo
+image, and nothing is put back. `noteRefreshRotated()` did, so a refresh
+that was rolled back left its token marked as redeemed, and the retry was a
+detected replay. Set a new object. The other stores that still edit in
+place are listed on #1590.
+
+**TWO LIMITS, STATED (the review of 2026-12-16).** An UNGUARDED write that
+replaced another node's change this node had not heard of, rolled back
+during its save or after it, ends at the value before both: the store kept
+ours over theirs, last writer wins, and nothing then says theirs had been
+there. A write that must not lose another node's is guarded. And a COMMIT
+whose reply is lost though the database kept it, with the unit rolled back
+in that window: the store can hold the rolled-back value while memory holds
+the old one, and the retry finds nothing to send.
+
+`tests/unit_held_directory.js` and `unit_held_rows.js` cover all of it, each
+part with a race.
 
 ### WHAT AN OPERATION SENDS LEAVES ONCE IT COMMITS, AND A ROLLBACK IS RECORDED (#1590 P6)
 
@@ -1899,6 +2046,17 @@ Every outbound path that a request queues starts its first attempt through
 `writeScope.afterCommit()`. A rolled-back operation's queued row goes with
 it, and its attempt never runs. Outside a unit, which covers a sweep, a
 retry timer and a job, the attempt starts at once.
+
+**Work that goes on after its operation's end follows the operation** (the
+#2767 review, no. 6). A signature can finish after the rollback. An
+`afterCommit()` asked for then is dropped, and after a commit it runs at
+once; a savepoint's answer is that of the unit around it.
+`writeScope.rolledBack()` is for a caller that does more than send. Past
+`MAX_HOLD_MS` an ended unit is nobody's, because a connection or a timer
+first opened in a request inherits its context for good.
+
+**An effect, a compensation and a release each run in the trust realm they
+were asked in** (no. 7), not in the one the unit happens to end in.
 
 * **Mail**: `Mail.dispatch()` (P1).
 * **Back-channel Logout Tokens, CIBA notifications and provider

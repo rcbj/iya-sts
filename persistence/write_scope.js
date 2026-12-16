@@ -154,7 +154,7 @@
 // each have their own module.
 // ===========================================================================
 
-const { AsyncLocalStorage } = require('async_hooks');
+const { AsyncLocalStorage, AsyncResource } = require('async_hooks');
 const bunyan = require('bunyan');
 const errorCodes = require('../common/error_codes');
 const HttpStatus = require('../common/http_status');
@@ -225,10 +225,12 @@ let overflowLoggedCount = 0;
 // The open units of this thread, by id (#1590 P1). A record made by
 // `record()` is never here: it keeps #2454's life, ended by its saves.
 const live = new Map();
+// Each kind's answer to whether a key is still to be stored (`setOwed()`).
+const owedAsks = new Map();
 // What the units did, for `unitStats()`.
 const unitCounts = { begun: 0, committed: 0, rolledBack: 0, cascaded: 0,
                      cycles: 0, timedOut: 0, pinned: 0, writesAfterEnd: 0,
-                     afterCommitFailed: 0, independent: 0,
+                     effectsDropped: 0, afterCommitFailed: 0, independent: 0,
                      independentWrites: 0, compensated: 0,
                      compensationsFailed: 0, handedOver: 0 };
 // The stores and attributes whose writes survive an abort (#1590 P2):
@@ -698,7 +700,12 @@ function remember(kind, id, image) {
       return;
     }
   }
-  stack.push({ recId: rec.id, image: image, at: clock });
+  // Whether the value under this write is still to be stored, asked before
+  // the write is noted (`underHeld()`): `true` while it waits for a flush,
+  // `'out'` while one is carrying it.
+  const ask = owedAsks.get(kind);
+  stack.push({ recId: rec.id, image: image, at: clock,
+               owed: ask ? ask(id) : false });
   setOwner(key, rec.id);
 }
 
@@ -894,6 +901,10 @@ function releaseKey(kind, id, takenAt) {
     for (let i = 0; i < stack.length; i += 1) {
       const frame = stack[i];
       const covered = !positioned || frame.at < takenAt;
+      if (frame.owed === 'out') {
+        // The save that was carrying the value under it has committed.
+        frame.owed = false;
+      }
       if (covered && live.has(frame.recId)) {
         if (carried) {
           frame.saved = true;
@@ -1121,7 +1132,8 @@ function rollback(id, options) {
       const apply = appliers.get(kind);
       if (apply) {
         try {
-          apply(keyId, frame.image, nextOwner, journal);
+          apply(keyId, frame.image, nextOwner, journal,
+                opts.handedOver === true);
         } catch (e) {
           log.debug("Caught in rollback(): " + ((e && e.message) || e));
         }
@@ -1393,6 +1405,7 @@ function close(u, state) {
   const release = !u.parent && state === 'committed' && !u.handedOver;
   const ids = release ? heldIdsOf(u) : null;
   u.state = state;
+  u.endedAt = Date.now();
   live.delete(u.id);
   if (!u.parent) {
     (u.merged || []).forEach(function (id) {
@@ -1433,7 +1446,7 @@ function abortUnit(u, why) {
     if (topOf(one) !== topOf(u)) {
       unitCounts.cascaded += 1;
     }
-    rollback(one.id, { journal: true });
+    rollback(one.id, { journal: true, handedOver: topOf(one).handedOver });
     forgetOwned(one);
   });
   if (u.degraded) {
@@ -1448,7 +1461,8 @@ function abortUnit(u, why) {
     // a few times: a restore that keeps writing is a defect, and what it
     // wrote last stands.
     for (let pass = 0; pass < MAX_UNDO_PASSES; pass += 1) {
-      const left = rollback(u.id, { journal: true });
+      const left = rollback(u.id, { journal: true,
+                                    handedOver: topOf(u).handedOver });
       u.pinned += left.pinned;
       if (!holdsFrames(u.id)) {
         break;
@@ -1464,8 +1478,11 @@ function abortUnit(u, why) {
   // every dependant registered, newest first, once their frames are undone.
   // Whether each top-level one had written anything, read before close.
   const told = others.concat([u]).filter(function (one) {
-    return !one.parent && (one.ids.size > 0 || one.overflow);
+    // ONCE AN OPERATION (the #2767 review): a dependant still running is
+    // rolled back here and again at its own end.
+    return !one.parent && !one.told && (one.ids.size > 0 || one.overflow);
   }).map(function (one) {
+    one.told = true;
     return { name: one.name, why: one === u ? why
       : 'it wrote on top of ' + u.name + ', which was rolled back',
              writes: one.overflow ? -1 : one.ids.size,
@@ -1823,22 +1840,65 @@ function abort(reason) {
   return true;
 }
 
+// The unit that decides the caller's operation: the open one it runs in;
+// for a savepoint that has ended, what the unit it merged into came to;
+// null for no unit.
+//
+// A CONTINUATION THAT OUTLIVES ITS OPERATION BY LONG IS NOT IT. The scope
+// is inherited by everything a request starts, so a connection or a timer
+// first opened inside a request that was later rolled back would carry that
+// unit for the life of the process. Past MAX_HOLD_MS an ended unit is
+// nobody's.
+function operation() {
+  log.debug("Entering operation().");
+  let u = scope.getStore();
+  while (u && u.deps && u.state === 'committed' && u.parent) {
+    u = u.parent;
+  }
+  const out = u && u.deps && (isOpen(u) ||
+    Date.now() - (u.endedAt || 0) <= MAX_HOLD_MS) ? u : null;
+  log.debug("Leaving operation(). " + (out ? out.state : 'None.'));
+  return out;
+}
+
+/**
+ * Whether the operation the caller belongs to has been rolled back: asked
+ * by work that goes on after its operation answered (a signature, a timer)
+ * before it does something that cannot be taken back.
+ * @returns true when it has
+ */
+function rolledBack() {
+  log.debug("Entering rolledBack().");
+  const u = operation();
+  log.debug("Leaving rolledBack().");
+  return !!u && u.state === 'rolledBack';
+}
+
 /**
  * Runs `fn` once the unit the caller runs in has committed, and never if
- * it is rolled back (#1590 P1). With no open unit it runs now. Outside
- * every unit either way, so what it writes is nobody's operation.
+ * it is rolled back (#1590 P1), a continuation that asks after the rollback
+ * included. With no unit, or one that has committed, it runs now. Outside
+ * every unit either way, so what it writes is nobody's operation, and in
+ * the caller's own context otherwise: the trust realm it was asked in, not
+ * the one the unit happens to end in.
  * @param fn - the effect
- * @returns true when deferred, false when run now
+ * @returns true when deferred or dropped, false when run now
  */
 function afterCommit(fn) {
   log.debug("Entering afterCommit().");
-  const u = current();
-  if (!u) {
+  const u = operation();
+  if (u && u.state === 'rolledBack') {
+    unitCounts.effectsDropped += 1;
+    log.debug("Leaving afterCommit(). Dropped: " + u.name + " was rolled " +
+              "back.");
+    return true;
+  }
+  if (!u || !isOpen(u)) {
     runAfterCommit([fn]);
     log.debug("Leaving afterCommit(). Run now.");
     return false;
   }
-  u.after.push(fn);
+  u.after.push(AsyncResource.bind(fn));
   log.debug("Leaving afterCommit(). Deferred.");
   return true;
 }
@@ -1871,6 +1931,75 @@ function heldBack(writer) {
     return false;
   }
   return true;
+}
+
+/**
+ * Passes every undo image of a key through `fn`: another process changed
+ * the key, and what a rollback puts back must keep that change (the #2767
+ * review).
+ * @param kind - the kind
+ * @param id - the key
+ * @param fn - `(image) => image`
+ */
+function rebase(kind, id, fn) {
+  log.debug("Entering rebase(). " + kind);
+  (frames.get(kind + '\u0000' + id) || []).forEach(function (frame) {
+    frame.image = fn(frame.image);
+  });
+  log.debug("Leaving rebase().");
+}
+
+// Hot path, once per held key of a flush: what a key was before the first
+// open unit whose writes of it are held back, which is the value whatever
+// wrote it before left (the #2767 review), an operation or not. `{ image,
+// at, writer, owed }`: the image, the clock it was taken at, who wrote it (0
+// for no unit), and whether it is still to be stored. Null when no frame
+// says, as for a ring. No Entering/Leaving pair.
+//
+// A COMMITTED OPERATION'S ROW IS NOT HELD FOR A LATER ONE'S SAKE. The later
+// one cannot be waited for: it waits for the earlier to end before it hands
+// its own rows over. So a flush sends this in place of the live value.
+function underHeld(kind, id) {
+  const stack = frames.get(kind + '\u0000' + id);
+  for (let i = 0; stack && i < stack.length; i += 1) {
+    if (heldBack(stack[i].recId)) {
+      const below = i > 0 ? stack[i - 1] : null;
+      return { image: stack[i].image, at: stack[i].at,
+               writer: below ? writerOf(below.recId) : 0,
+               owed: !!stack[i].owed };
+    }
+  }
+  return null;
+}
+
+/**
+ * Says that the value under the first held write of a key has been stored:
+ * `underHeld()`'s value, taken at `at`.
+ * @param kind - the kind
+ * @param id - the key
+ * @param at - the clock that value was taken at
+ */
+function underSaved(kind, id, at) {
+  log.debug("Entering underSaved(). " + kind);
+  (frames.get(kind + '\u0000' + id) || []).forEach(function (frame) {
+    if (frame.at === at) {
+      frame.owed = false;
+    }
+  });
+  log.debug("Leaving underSaved().");
+}
+
+/**
+ * Installs a kind's answer to "is this key's value still to be stored":
+ * `true`, `'out'` while a save is carrying it, or false. Asked at the first
+ * write of a key in a unit, so it is a lookup.
+ * @param kind - the kind
+ * @param ask - `(id) => boolean | 'out'`
+ */
+function setOwed(kind, ask) {
+  log.debug("Entering setOwed(). " + kind);
+  owedAsks.set(kind, ask);
+  log.debug("Leaving setOwed().");
 }
 
 // The kind-qualified keys a unit wrote, for its renote: its own ids, which
@@ -1991,7 +2120,7 @@ function whenReleased(fn) {
     log.debug("Leaving whenReleased(). Not held; run now.");
     return false;
   }
-  top.released.push(fn);
+  top.released.push(AsyncResource.bind(fn));
   log.debug("Leaving whenReleased(). Deferred.");
   return true;
 }
@@ -2012,7 +2141,7 @@ function compensate(fn) {
     log.debug("Leaving compensate(). No unit.");
     return false;
   }
-  u.compensations.push(fn);
+  u.compensations.push(AsyncResource.bind(fn));
   log.debug("Leaving compensate(). Registered.");
   return true;
 }
@@ -2301,6 +2430,39 @@ function independent(fn) {
 }
 
 /**
+ * Runs a write that only records that a row was USED — a session's
+ * `lastSeenAt`, a call counted — outside the caller's unit (#1590). Every
+ * request of one caller writes that row, so inside the unit each would wait
+ * for the others and be rolled back with one that failed. NOT when an open
+ * operation has written the row: it may be creating it or raising it, which
+ * this use rests on, and a write over it as no unit's would keep it through
+ * that operation's rollback. Then `fn` runs in the caller's unit, as any
+ * write does.
+ * @param kind - the kind of key
+ * @param id - the key's id
+ * @param fn - the write, run once, now
+ * @returns true when it ran outside the unit
+ */
+function touch(kind, id, fn) {
+  log.debug("Entering touch().");
+  let by = owners.get(kind + '\u0000' + id) || 0;
+  let held = live.get(by);
+  for (let hops = 0; by && !held && mergedInto.has(by) && hops < 64;
+       hops += 1) {
+    by = mergedInto.get(by);
+    held = live.get(by);
+  }
+  if (held && isOpen(held)) {
+    fn();
+    log.debug("Leaving touch(). An open operation wrote it.");
+    return false;
+  }
+  independent(fn);
+  log.debug("Leaving touch(). Apart.");
+  return true;
+}
+
+/**
  * What the units of this thread did, for a test and a later status.
  * @returns the counts and the number open now
  */
@@ -2370,6 +2532,12 @@ function dropped(kind, id, what, takenAt) {
   const taken = typeof takenAt === 'number' ? takenAt : clock;
   drops.delete(key);
   drops.set(key, { at: now, taken: taken, what: String(what) });
+  // Not to be sent again from under a held write: the store refused it.
+  (frames.get(key) || []).forEach(function (frame) {
+    if (frame.at === taken || frame.owed === 'out') {
+      frame.owed = false;
+    }
+  });
   prune(now);
   log.debug("Leaving dropped().");
 }
@@ -2417,7 +2585,13 @@ module.exports = {
   refusal: refusal,
   abort: abort,
   afterCommit: afterCommit,
+  rolledBack: rolledBack,
+  underHeld: underHeld,
+  underSaved: underSaved,
+  setOwed: setOwed,
+  rebase: rebase,
   independent: independent,
+  touch: touch,
   compensate: compensate,
   setCommitter: setCommitter,
   answered: answered,

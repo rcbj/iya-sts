@@ -221,7 +221,13 @@ const nums = realms.obj(function () {
            // else — not in `callTotal`, not in the call table. See
            // recordCall().
            healthProbes: 0 };
-}, { persist: 'admin_stats.nums', merge: 'own' });
+// `independent`, as the calls, the artifact ring and the account counts below
+// are (#1590): one row every request of a realm writes, so counted in the
+// request's unit one that failed rolled back the others in flight. What is
+// counted or listed here happened, whatever became of the request.
+}, { persist: 'admin_stats.nums', merge: 'own',
+     independent: 'a count is of what was done, whatever became of the ' +
+                  'request' });
 
 
 
@@ -1730,8 +1736,11 @@ function revokedCount() {
 // unchanged and every one of them is now realm-correct. In the default realm,
 // and in a service with no realms defined, there is exactly one partition and
 // this behaves as the plain array it replaced. See common/realms.js.
+// `independent` (#1590): see `nums`. A ring has no undo image in any case.
 const artifacts = realms.arr({ persist: 'admin_stats.artifacts',
-                               merge: 'own' });
+                               merge: 'own',
+                               independent: 'an artifact listed was made, ' +
+                                 'whatever became of the request' });
 
 // ---------------------------------------------------------------------------
 // THE ARTIFACT KEY CARRIES THE PROCESS THAT MINTED IT (2026-09-08).
@@ -2769,7 +2778,9 @@ const accountCounts = realms.obj(function () {
     out[kind] = 0;
   });
   return out;
-}, { persist: 'admin_stats.accountCounts', merge: 'own' });
+}, { persist: 'admin_stats.accountCounts', merge: 'own',
+     independent: 'a count is of what was done, whatever became of the ' +
+                  'request' });
 
 /**
  * Counts one thing a browser's account set did (#561). Never throws.

@@ -143,6 +143,13 @@ function uuidOf(entry) {
   return value ? String(value).toLowerCase() : '';
 }
 
+// Whether a delete is of one entry only and the row now at its DN is another:
+// the undo of a create names the entry it made (`onlyUuid`, #1590), and an
+// entry another node made there since is not its to remove.
+function deleteMisses(row, theirs) {
+  return !!(row.onlyUuid && theirs && uuidOf(theirs) !== row.onlyUuid);
+}
+
 function countOf(values) {
   return Array.isArray(values) ? values.length : (values === undefined ? 0 : 1);
 }
@@ -186,6 +193,14 @@ function mergeValues(base, mine, theirs) {
   return out.length ? out : undefined;
 }
 
+// Whether an attribute is merged by VALUE, which of its three sides the rule
+// in the header reads included. Hot path, as the rest of this file.
+function byValue(name, b, m, t) {
+  return SINGLE.indexOf(name) < 0 &&
+    (MULTI.indexOf(name) >= 0 || countOf(b) > 1 || countOf(m) > 1 ||
+     countOf(t) > 1);
+}
+
 function mergeAttributes(base, mine, theirs) {
   const b = (base && base.attributes) || {};
   const m = (mine && mine.attributes) || {};
@@ -211,10 +226,7 @@ function mergeAttributes(base, mine, theirs) {
               String(listOf(t[name])[0] || '') ? m[name] : t[name];
     } else if (name === 'createtimestamp' || name === 'entryuuid') {
       value = t[name] !== undefined ? t[name] : m[name];
-    } else if (SINGLE.indexOf(name) >= 0) {
-      value = m[name];
-    } else if (MULTI.indexOf(name) >= 0 || countOf(b[name]) > 1 ||
-               countOf(m[name]) > 1 || countOf(t[name]) > 1) {
+    } else if (byValue(name, b[name], m[name], t[name])) {
       value = mergeValues(b[name], m[name], t[name]);
     } else {
       value = m[name];
@@ -554,6 +566,9 @@ module.exports = {
   MULTI: MULTI,
   mergeEntry: mergeEntry,
   mergeValues: mergeValues,
+  byValue: byValue,
+  uuidOf: uuidOf,
+  deleteMisses: deleteMisses,
   canonicalJson: canonicalJson,
   clausesOf: clausesOf,
   namesOf: namesOf,

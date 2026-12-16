@@ -234,6 +234,7 @@ import cells = require('../common/cells');
 import cellRouting = require('../common/cell_routing');
 import cellPlacement = require('../common/cell_placement');
 import sessionWindow = require('./session_window');
+import writeScope = require('../persistence/write_scope');
 // A BROWSER'S ACCOUNT SET (#561): the list of sign-on sessions one browser
 // holds while `authn.multipleAccounts` is on, and the selection tickets. A
 // LIBRARY that requires only `common/` leaves and nothing of this file, so
@@ -586,6 +587,14 @@ function sessionIndexOf(value: any) {
  * Handed out rather than copied because the console reports on the live store.
  */
 const sessions = realms.map({ persist: 'authn.sessions', tombstone: true,
+                              // Every door edits the held row and then
+                              // notes it (`noteSessionChanged()`), and the
+                              // window holds rows the map does not: what a
+                              // rolled-back request puts back (#1590).
+                              editedInPlace: true,
+                              beside: function (realmId, sid) {
+                                return sessionWindow.beside(realmId, sid);
+                              },
                               // Not expiresAt: that column stays NULL so the
                               // generic purge cannot end a session (#350).
                               indexOf: sessionIndexOf,
@@ -766,7 +775,16 @@ import totp = require('../common/totp');
 // unchanged and every one of them is now realm-correct. In the default realm,
 // and in a service with no realms defined, there is exactly one partition and
 // this behaves as the plain Map it replaced. See common/realms.js.
+// `editedInPlace` (#1590): the handlers edit the step they read and set it.
+// What they write is where the sign-in has got to: the factor, the lane, the
+// page's options, what a post-login activity has made, and all of that goes
+// back with a request that fails. THE ONE THING ON A STEP THAT LIMITS A
+// GUESS is `emailState.attempts`, and `email_factor.ts` writes it outside
+// the request's unit. The other limits are not here: attempts are
+// `security.rateLimitBuckets`, and a ceremony's challenge and a code's
+// single use are cluster claims.
 const pendingMfa = realms.map({ persist: 'authn.pendingMfa', retain: 'age',
+                                editedInPlace: true,
                                 // #333: the step's `expires`, ms.
                                 expiresAt: realms.expiryField('expires', 1) });
 // THE DECOY PASSKEYS (ASVS 5.0.0 6.3.8, `decoyPasskeys()`): the credential id
@@ -792,6 +810,7 @@ let decoyRecoveryHash = '';
 // person has presented one factor and is being asked to replace it.
 const pendingPasswordChange = realms.map({
   persist: 'authn.pendingPasswordChange', retain: 'age',
+  editedInPlace: true,
   // #333: the step's `expires`, ms.
   expiresAt: realms.expiryField('expires', 1) });
 // How long a second-factor step waits. `authn.mfaStepTtlS` since 2026-09-12;
@@ -1543,7 +1562,7 @@ class Authn {
   // from being a write to a persisted store. Written back through the store at
   // most once a second, because `sessionOf()` is called several times per
   // request and the store's journal sees `set()` rather than a stamped field.
-  private noteSessionUsed(store, id, session) {
+  private noteSessionUsed(store, id, session, realmId?) {
     const { log } = this.deps;
     log.debug("Entering Authn.noteSessionUsed().");
     if (!session || !this.sessionIdleTimeoutMs()) {
@@ -1556,8 +1575,21 @@ class Authn {
       return;
     }
     session.lastSeenAt = now;
-    store.set(id, session);
+    this.touchStored(id, function () {
+      store.set(id, session);
+    }, realmId);
     log.debug("Leaving Authn.noteSessionUsed().");
+  }
+
+  // A session written because it was USED, and for nothing else (#1590): every
+  // request of one browser, SCIM client or agent writes that row, so it is no
+  // request's change. Starting, raising and ending a session are, and do not
+  // come here. `writeScope.touch()` says when it is the request's after all.
+  // Hot path: every honoured session. No Entering/Leaving pair.
+  private touchStored(id, write, realmId?): boolean {
+    return writeScope.touch('m', ['authn.sessions',
+                                  realmId || this.deps.realms.currentId(), id]
+      .join('\u0000'), write);
   }
 
   // ---------------------------------------------------------------------------
@@ -3785,7 +3817,9 @@ class Authn {
       log.debug("Leaving Authn.touchArrivalSession().");
       return;
     }
-    sessions.set(id, session);
+    this.touchStored(id, function () {
+      sessions.set(id, session);
+    });
     log.debug("Leaving Authn.touchArrivalSession().");
   }
 
@@ -4135,7 +4169,8 @@ class Authn {
     // session too. Inert with no idle timeout, which is the default.
     this.noteSessionUsed(store, id, session);
     if (session.derivedFrom && parent) {
-      this.noteSessionUsed(parentStore, session.derivedFrom, parent);
+      this.noteSessionUsed(parentStore, session.derivedFrom, parent,
+                           parentRealm);
     }
     log.debug("Leaving Authn.relyingPartySessionOf(). Signed in as " +
               session.user.username + ".");
@@ -9409,15 +9444,27 @@ class Authn {
         // SCIM client or SPIRE agent was actively using.
         // `touchArrivalSession()` records the same lesson one function up.
         // While the window is on, touches inside one second stay pinned.
+        let apart = true;
         if (!(this.windowOn() && sessionWindow.holdTouch(
             this.deps.realms.currentId(), found.id, found))) {
-          sessions.set(found.id, found);
+          apart = this.touchStored(found.id, function () {
+            sessions.set(found.id, found);
+          });
         }
         // The name may sharpen between calls — a scheme that authenticated
         // anonymously first and by name later — and the creation instant
         // deliberately does not move.
-        this.notifySession('presented', found, { via: via || found.via,
-                                                 req: null });
+        // The CAEP register's row is this session's too, so it is written as
+        // the touch was.
+        const tell = function () {
+          self.notifySession('presented', found, { via: via || found.via,
+                                                   req: null });
+        };
+        if (apart) {
+          writeScope.independent(tell);
+        } else {
+          tell();
+        }
         log.debug("Leaving Authn.startSessionHere(). The credential was " +
                   "presented " +
                   "again; session " + found.id +
