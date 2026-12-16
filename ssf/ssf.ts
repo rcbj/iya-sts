@@ -4003,7 +4003,9 @@ class SharedSignals {
               const reports = await Promise.all(candidates.map(
                 (record: Json) => {
                   return this.transmit(record, { txn: txn, uri: uri,
-                    payload: payload, toe: payload.event_timestamp });
+                    payload: payload, toe: payload.event_timestamp,
+                    // The operator's own send, and `sent` is its answer.
+                    now: true });
                 }));
               here.sent = reports.filter(function (one: Json) {
                 return one && one.ok;
@@ -4670,7 +4672,9 @@ class SharedSignals {
   // one of the eight is also emitted automatically now — the last two by
   // risk scoring (#62) and the device register (#164) — so this form exists
   // for what an automatic emission cannot give a receiver under test: any
-  // type, any payload, on demand, about a session it chose.
+  // type, any payload, on demand, about a session it chose. The emission IS
+  // the operation, and its answer says which receivers took it, so it is
+  // pushed at once (`now`) rather than after the commit (#1590).
   private caepEmit(asked: Json): Promise<Json> {
     const { log, audit, subjects, events, caep, streams } = this.deps;
     log.debug('Entering SharedSignals.caepEmit().');
@@ -4765,7 +4769,7 @@ class SharedSignals {
     return Promise.all(candidates.map((record) => {
       return this.transmit(record, { txn: txn, uri: uri, payload: payload,
         subject: subject,
-        toe: payload.event_timestamp });
+        toe: payload.event_timestamp, now: true });
     })).then((reports) => {
       const sent = reports.filter((one) => {
         return one.ok;
@@ -6012,7 +6016,7 @@ class SharedSignals {
   // providers and the account it warns you about is usually one you have never
   // seen.
   // ---------------------------------------------------------------------------
-  private riscEmit(asked: Json): Promise<Json> {
+  private riscEmit(asked: Json, raised?: boolean): Promise<Json> {
     const { log, audit, subjects, events, risc, streams } = this.deps;
     log.debug('Entering SharedSignals.riscEmit().');
     const uri = String(asked.type || '').indexOf(events.RISC_PREFIX) === 0
@@ -6144,7 +6148,7 @@ class SharedSignals {
     return Promise.all(candidates.map((record) => {
       return this.transmit(record, { txn: txn, uri: uri, payload: payload,
         subject: subject,
-        toe: payload.event_timestamp });
+        toe: payload.event_timestamp, now: !raised });
     })).then((reports) => {
       const sent = reports.filter((one) => {
         return one.ok;
@@ -6168,16 +6172,19 @@ class SharedSignals {
    *
    * @param name - `emit`, `reset-account` or `clear`
    * @param body - its fields
+   * @param options - `raised: true` when another operation raises the event,
+   *   as an emergency key rotation does: a push then waits for that
+   *   operation's commit. By hand, it is pushed at once and reported
    * @returns a promise of the outcome
    */
-  riscAction(name: string, body?: Json): Promise<Json> {
+  riscAction(name: string, body?: Json, options?: Json): Promise<Json> {
     const { log, risc } = this.deps;
     const { numberWord } = this.deps.helpers;
     log.debug('Entering SharedSignals.riscAction(). ' + name);
     const asked = body || {};
     if (name === 'emit') {
       log.debug("Leaving SharedSignals.riscAction().");
-      return this.riscEmit(asked);
+      return this.riscEmit(asked, !!(options && options.raised));
     }
     if (name === 'reset-account') {
       const row: Json = risc.reset(String(asked.account_id || ''));
