@@ -588,10 +588,16 @@ class VcDid {
   // DID document publishes, and the Domain Linkage Credential is the same DID
   // signing. RS256 is the RSA key exactly as before.
   private didSigner(): { alg: string; key: any; kid: string } {
-    const { log, config, STS, signingKeyFor } = this.deps;
+    const { log, STS, signingKeyFor } = this.deps;
     log.debug("Entering VcDid.didSigner().");
-    const alg = stsCrypto.signaturePolicy.underPqcOnly(String(
-      config.value('oid4vci.credentialSigningAlgorithm') || 'RS256'));
+    const alg = VcAlgorithms.credentialAlg();
+    // As the credentials' own signer refuses it (#2771).
+    const refused = VcAlgorithms.credentialRefusal(alg,
+      'oid4vci.credentialSigningAlgorithm');
+    if (refused) {
+      log.debug("Leaving VcDid.didSigner(). Not a listed algorithm.");
+      throw refused;
+    }
     if (alg === 'RS256') {
       log.debug("Leaving VcDid.didSigner(). RS256.");
       return { alg: 'RS256', key: STS.privateKey, kid: STS.kid };
@@ -606,10 +612,9 @@ class VcDid {
   // signed with ML-DSA, and the DID document must publish that key).
   private async didSignerAsync(): Promise<{ alg: string; key: any;
                                             kid: string }> {
-    const { log, config, STS, signingKeyForAsync } = this.deps;
+    const { log, STS, signingKeyForAsync } = this.deps;
     log.debug("Entering VcDid.didSignerAsync().");
-    const alg = stsCrypto.signaturePolicy.underPqcOnly(String(
-      config.value('oid4vci.credentialSigningAlgorithm') || 'RS256'));
+    const alg = VcAlgorithms.credentialAlg();
     if (alg === 'RS256') {
       log.debug("Leaving VcDid.didSignerAsync(). RS256.");
       return { alg: 'RS256', key: STS.privateKey, kid: STS.kid };
@@ -676,12 +681,14 @@ class VcDid {
     // NOT A POST-QUANTUM ONE while `keys.postQuantumSigning` is off
     // (2026-10-23): the realm then signs nothing with it — didSignerAsync()
     // would be refused (STS-KEYS-0158) — and publishes it nowhere, so the
-    // document is the RSA key's and the rest below.
-    const credentialAlg = stsCrypto.signaturePolicy.underPqcOnly(String(
-      this.deps.config.value('oid4vci.credentialSigningAlgorithm') || 'RS256'));
-    const pqOff = stsCrypto.isPqJwsAlg(credentialAlg) &&
-      !stsCrypto.postQuantumSigningOn();
-    const signer = pqOff ? { alg: 'RS256', key: STS.privateKey, kid: STS.kid }
+    // document is the RSA key's and the rest below. NOR ONE
+    // `keys.signingAlgorithms` LEAVES OUT (#2771), for the same reason.
+    const credentialAlg = VcAlgorithms.credentialAlg();
+    const signsNothing = !!VcAlgorithms.unlistedCause(credentialAlg) ||
+      (stsCrypto.isPqJwsAlg(credentialAlg) &&
+       !stsCrypto.postQuantumSigningOn());
+    const signer = signsNothing
+      ? { alg: 'RS256', key: STS.privateKey, kid: STS.kid }
       : await this.didSignerAsync();
     if (signer.alg !== 'RS256' && signer.kid !== STS.kid) {
       const held = stsKeysFor();
@@ -1024,9 +1031,29 @@ class VcDid {
     app.get('/.well-known/did-configuration.json',
             async function (req, res) {
       log.debug("Entering the DID Configuration endpoint.");
+      let linkage: string;
+      try {
+        linkage = await self.domainLinkageCredential(req);
+      } catch (e) {
+        log.debug("Caught in the DID Configuration endpoint: " +
+                  ((e && e.message) || e));
+        if (!e || e.code !== 'STS-KEYS-0166') {
+          throw e;
+        }
+        // THE REALM DOES NOT SIGN WITH THE CREDENTIALS' ALGORITHM (#2771),
+        // so it has no linkage to publish: 404, which is what a verifier
+        // reads as "not linked", under the refusal's own code.
+        errorCodes.mark(res, 'STS-KEYS-0166');
+        res.set('Cache-Control', 'no-store');
+        res.status(HttpStatus.NOT_FOUND).type('application/json')
+           .send(JSON.stringify({ error: 'not_found', error_description:
+             'This issuer publishes no DID Configuration.' }, null, 2));
+        log.debug("Leaving the DID Configuration endpoint. Not signed.");
+        return;
+      }
       const doc = {
         '@context': DID_CONFIGURATION_CONTEXT,
-        linked_dids: [await self.domainLinkageCredential(req)]
+        linked_dids: [linkage]
       };
       logArtifact('DID Configuration', 'as served', doc);
       // no-store for the same reason as the DID document: the key that signed

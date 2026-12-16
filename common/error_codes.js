@@ -4173,9 +4173,14 @@ const CODES = [
       'Provider Commands token) was asked of a realm whose ' +
       'keys.signingAlgorithms does not list its algorithm — a client ' +
       'registered for it before the list was set, or a setting naming it — ' +
-      'and was refused (#1348).',
+      'and was refused (#1348). Or a verifiable credential, its status list ' +
+      'or the Domain Linkage Credential was, because ' +
+      'oid4vci.credentialSigningAlgorithm or a portal offer names an ' +
+      'unlisted algorithm (#2771).',
     spec: 'the caller\'s: the response that needed the signature fails as ' +
-      'it does for an algorithm this realm holds no key for' },
+      'it does for an algorithm this realm holds no key for. OID4VCI: ' +
+      'HTTP 400 {error: credential_request_denied}; a status list: HTTP ' +
+      '500; the DID Configuration: HTTP 404' },
   { code: 'STS-KEYS-0167',
     summary: 'keys.signingAlgorithms was not changed: a list that is not ' +
       'empty must include RS256, which OpenID Connect Discovery requires ' +
