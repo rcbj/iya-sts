@@ -1968,8 +1968,8 @@
     "text": "JWKS-Veröffentlichung"
   },
   "crypto.pq.signatures.jwks.how": {
-    "en": "a60ef868860c20ce",
-    "text": "Jeder Post-Quanten- und Verbundschlüssel wird als `AKP`-JWK (RFC 9964) mit einer eigenen `kid` veröffentlicht, sodass ein Client prüfen kann, was ihm angeboten wird. Sie werden bei der ERSTEN VERWENDUNG erzeugt, weshalb der erste JWKS-Abruf in einem neuen Realm langsam ist, und `keys.postQuantumSigning` aus zieht sie zurück."
+    "en": "b3e8815c6674125d",
+    "text": "Jeder Post-Quanten- und Verbundschlüssel wird als `AKP`-JWK (RFC 9964) mit einer eigenen `kid` veröffentlicht, sodass ein Client prüfen kann, was ihm angeboten wird. Sie entstehen bei der ERSTEN VERWENDUNG, weshalb der erste JWKS-Abruf in einem neuen Realm langsam ist. `keys.postQuantumSigning` aus zieht sie alle zurück, und eine Liste in `keys.signingAlgorithms` zieht die zurück, die sie auslässt."
   },
   "crypto.pq.signatures.accessTokens.surface": {
     "en": "627636b4e140b9ec",
@@ -2000,16 +2000,16 @@
     "text": "Andere JWS, die dieser Realm signiert — Shared-Signals-SETs, OpenID-Federation-Entity-Statements, WS-Trust-JWTs, OpenID4VP-Request-Objects, signierte Metadaten"
   },
   "crypto.pq.signatures.otherJws.how": {
-    "en": "0c2d82376df4a9af",
-    "text": "Jede wird mit einer eigenen Einstellung gewählt, unter den Algorithmen, die diese Einstellung anbietet. Eine Wahl, die die Signaturrichtlinie ablehnt, signiert stattdessen mit dem Standard des Realms."
+    "en": "de225ff3b6b3af17",
+    "text": "Jede wird mit einer eigenen Einstellung gewählt, unter den Algorithmen, die diese Einstellung anbietet. Eine Wahl, die die Signaturrichtlinie ablehnt, signiert stattdessen mit dem Standard des Realms, außer bei einem OpenID4VP-Request-Object: `oid4vc.walletCompatibility` und die Richtlinie lehnen dessen Algorithmus ab, und an seiner Stelle wird nichts signiert."
   },
   "crypto.pq.signatures.xml.surface": {
     "en": "2182463ca8fbb63e",
     "text": "XML-Signaturen — {{surface}}"
   },
   "crypto.pq.signatures.xml.how": {
-    "en": "177aa064fc7b6993",
-    "text": "Pro Oberfläche gewählt: `<surface>.signatureAlgorithm`, oder `saml.signatureAlgorithm`, wo diese leer ist. ML-DSA und SLH-DSA signieren nur unter `keys.signerModel` = hybrid-groups, mit dessen zertifiziertem XML-Schlüssel und den xmldsig-more-Draft-Bezeichnern; ein Verbundalgorithmus nur dort, wo `<surface>.xmlComposites` ihn nennt, unter den vorläufigen Bezeichnern dieses Dienstes. Ohne den Schlüssel signiert der Realm rsa-sha256 und sagt es einmal."
+    "en": "7057e66ab9bd38f3",
+    "text": "Pro Oberfläche gewählt: `<surface>.signatureAlgorithm`, oder `saml.signatureAlgorithm`, wo diese leer ist. ML-DSA und SLH-DSA signieren nur unter `keys.signerModel` = hybrid-groups, mit dessen zertifiziertem XML-Schlüssel und den xmldsig-more-Draft-Bezeichnern; ein Verbundalgorithmus nur dort, wo `<surface>.xmlComposites` ihn nennt, unter den vorläufigen Bezeichnern dieses Dienstes. Ohne den Schlüssel signiert der Realm rsa-sha256 und sagt es einmal. Was die Oberfläche akzeptiert, braucht keinen eigenen Schlüssel: `saml.acceptedSignatureAlgorithms` entscheidet darüber."
   },
   "crypto.pq.signatures.x509.surface": {
     "en": "66e8644632cd0872",
@@ -2024,8 +2024,8 @@
     "text": "SPIFFE-SVIDs"
   },
   "crypto.pq.signatures.spiffe.how": {
-    "en": "fe57bd5e85a016bc",
-    "text": "Gewählt mit `spiffe.x509KeyType` und `spiffe.jwtKeyType`, unter den eigenen Schlüsseltypen der SPIFFE-Autorität, gleich was die Zertifizierungsstelle des Realms verwendet."
+    "en": "f89cb952290f4138",
+    "text": "Ein X509-SVID wird von der SPIFFE Issuing CA dieses Realms signiert, mit dem Schlüssel, mit dem sie gebaut wurde, und in einer hybriden Hierarchie auch mit ihrem alternativen Schlüssel. `spiffe.x509KeyType` wählt den eigenen Schlüssel des SVID und den der Autorität nur in einem Realm ohne Zertifikatshierarchie. Ein JWT-SVID wird mit dem Schlüssel der JWT-Autorität signiert, den `spiffe.jwtKeyType` bei ihrer Erstellung wählt."
   },
   "crypto.pq.signatures.credentials.surface": {
     "en": "3937c4de31bf3372",
@@ -2058,6 +2058,10 @@
   "crypto.pq.signatures.webauthn.how": {
     "en": "eded1542d2f0b913",
     "text": "Der AUTHENTIFIKATOR signiert und nimmt den ersten Algorithmus in `webauthn.algorithms`, den er unterstützt — eine Liste mit ML-DSA vorn erzeugt also eine ML-DSA-Anmeldeinformation, wo immer der Authentifikator es kann. Die Verbundalgorithmen tragen vorläufige COSE-Bezeichner und werden nur angefragt, wo ein Administrator sie ankreuzt."
+  },
+  "crypto.pq.xmlUncertified": {
+    "en": "269400bafdc72c92",
+    "text": "Diese Oberfläche soll mit {{wanted}} signieren, und dieser Realm hält dafür keinen zertifizierten Schlüssel, daher signiert sie bis dahin mit {{signed}}. Das Zertifikat wird angefordert, wenn die Oberfläche signiert, nicht wenn diese Seite gelesen wird. `<surface>.signatureAlgorithm` wählt, oder `saml.signatureAlgorithm`, wo diese leer ist; ein Verbundalgorithmus muss außerdem in `<surface>.xmlComposites` stehen."
   },
   "crypto.pq.symmetric.what": {
     "en": "657d0ce4c2df4646",

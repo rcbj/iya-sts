@@ -683,6 +683,21 @@ class SpiffeCa {
   }
 
   /**
+   * The key type of the JWT authority a realm signs with now, and nothing
+   * else of it: a row of `jwtList()` carries the private key (#2767).
+   *
+   * @param realmId - the realm's id, or the ambient realm's
+   * @returns the key type, or '' where the realm holds no JWT authority yet
+   */
+  activeJwtKeyType(realmId?): string {
+    const { log } = this.deps;
+    log.debug("Entering SpiffeCa.activeJwtKeyType().");
+    const held = this.jwtList(this.realmIdOf(realmId))[0];
+    log.debug("Leaving SpiffeCa.activeJwtKeyType().");
+    return String((held && held.keyType) || '');
+  }
+
+  /**
    * Stores a realm's JWT authorities.
    *
    * @param realmId - the realm's id
@@ -4062,6 +4077,8 @@ export = {
   // The realm's active X.509 authority, for a caller that needs to say what
   // signed an SVID without drawing the whole of `state()`.
   activeX509Authority: slot.forward('activeX509Authority'),
+  // For `admin-ui/crypto_metadata.ts`'s readiness row.
+  activeJwtKeyType: slot.forward('activeJwtKeyType'),
   trustAnchors: slot.forward('trustAnchorsIn'),
   /**
    * Returns a realm's bundle sequence number, or the ambient realm's.
