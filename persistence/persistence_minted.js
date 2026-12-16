@@ -1897,13 +1897,20 @@ function applyLocally(store, realmId, key, value, remove) {
       if (typeof store.remove === 'function') {
         store.remove(realmId, key);
       }
+      noteEnded(store, realmId, key);
       log.debug("Leaving applyLocally().");
+      return true;
+    }
+    if (decision === 'restore' && endedHere(store, realmId, key)) {
+      mergeIntoImages(store, realmId, key, value);
+      log.debug("Leaving applyLocally(). Its key was ended here.");
       return true;
     }
     if (decision === 'restore') {
       store.restore(realmId, key,
                     windowDecided ? value
                                   : mergedWithHeld(store, realmId, key, value));
+      mergeIntoImages(store, realmId, key, value);
     }
     log.debug("Leaving applyLocally().");
     return true;
@@ -1962,6 +1969,74 @@ function mergedWithHeld(store, realmId, key, value) {
              'it replaces it.');
     return value;
   }
+}
+
+// ---------------------------------------------------------------------------
+// A KEY ENDED HERE IS NOT PUT BACK BY A ROW READ BEFORE IT (#1590, a Shared
+// Signals stream deleted on a two-node PostgreSQL cluster). A tombstone
+// refuses the key IN THE STORE, and says nothing to this process's memory:
+// another node's older row, read before the delete committed and applied
+// after it, was restored, and this node alone went on serving what it had
+// deleted. So the keys this process ended are remembered, the latest
+// ENDED_KEYS_MAX of them: what matters is a page already read, and such a
+// key is never written again. A delete no save has taken yet is in the
+// journal, with nothing held under its key; a rollback that puts the row back
+// takes the key off (`undoMinted()`).
+// Hot paths, once per row: no Entering/Leaving pairs.
+// ---------------------------------------------------------------------------
+const endedKeys = new Set();
+
+function noteEnded(store, realmId, key) {
+  if (!store || !endsForGood(store, key)) {
+    return;
+  }
+  if (endedKeys.size >= PersistenceProperties.ENDED_KEYS_MAX) {
+    endedKeys.delete(endedKeys.values().next().value);
+  }
+  endedKeys.add(demandId(store.handle, realmId, key));
+}
+
+function endedHere(store, realmId, key) {
+  if (!store || !endsForGood(store, key) ||
+      typeof store.read !== 'function') {
+    return false;
+  }
+  const held = store.read(realmId, key);
+  if (held && held.present) {
+    return false;
+  }
+  if (endedKeys.has(demandId(store.handle, realmId, key))) {
+    return true;
+  }
+  const byRealm = journal.get(store.handle);
+  const keys = byRealm && byRealm.get(String(realmId));
+  return !!keys && keys.has(String(key));
+}
+
+// The same merge into what a rollback would put back (#1590): an operation
+// still open when the row arrived took its image before it, and undone whole
+// it took another process's change out of this one's copy with its own. Hot
+// path (every row applied): no Entering/Leaving pair.
+function mergeIntoImages(store, realmId, key, value) {
+  if (!store || !store.mergeOnApply || typeof store.mergeRow !== 'function' ||
+      !value || typeof value !== 'object') {
+    return;
+  }
+  writeScope.rebase('m', demandId(store.handle, realmId, key),
+                    function (image) {
+    if (!image || !image.present || image.unknown || !image.value ||
+        typeof image.value !== 'object') {
+      return image;
+    }
+    try {
+      return Object.assign({}, image,
+                           { value: store.mergeRow(image.value, value) });
+    } catch (e) {
+      log.debug("Caught in mergeIntoImages(): " + ((e && e.message) || e));
+      // mergedWithHeld() has said it, under STS-STORE-0175.
+      return image;
+    }
+  });
 }
 
 // Hot path: note() runs inside every sessions.set. No Entering/Leaving
@@ -2389,6 +2464,7 @@ function rowsFrom(entries) {
         requeueRefused(handle, realmId, key);
         return;
       }
+      noteEnded(row, realmId, key);
       deletes.push({ handle: handle, realm: realmId,
                      key: gone.key, keySealed: gone.keySealed,
                      takenAt: readAt, writer: writer,
@@ -3980,6 +4056,9 @@ function undoMinted(demand, image, nextOwner, journal, handedOver) {
   }
   if (typeof row.residentAdd === 'function') {
     residentIn(row, realmId, key, !!image.present);
+  }
+  if (image.present) {
+    endedKeys.delete(text);
   }
   if (!nextOwner) {
     writers.delete(text);
@@ -6238,6 +6317,7 @@ function reset() {
   inFlightDemand.clear();
   forgetWholeJournal();
   journal.clear();
+  endedKeys.clear();
   writers.clear();
   scheduler = null;
   flushAsked = false;

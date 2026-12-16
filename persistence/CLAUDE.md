@@ -1012,7 +1012,7 @@ before BEGIN and put back after on MariaDB. `isBoundTimeout()` (55P03,
 57014, 1205, 1969) is how the acquire tells "not yet" from a failure.
 `cluster/CLAUDE.md`, *Leases and the fence*, argues it. **And MariaDB's
 bound puts back the SESSION's limits** (`mariadbWithBound()`): it read
-`@@GLOBAL` and wrote those into the session, which is the same number only
+`GLOBAL` and wrote those into the session, which is the same number only
 while nothing set the session's own.
 
 **Key-row writes never hold the whole pool (#1590, 2026-11-10).**
@@ -2735,6 +2735,13 @@ declares two things at `realms.map()` (`common/realms.js`):
   unless a newer local write is already journalled. `authn/CLAUDE.md` carries
   the session rule; `oauth2_bcp.refreshTokens` keeps `rotated` moving forward
   only. A merge that cannot open the row writes this copy (`STS-STORE-0056`).
+* **A key ended here is not put back by a row read before it** (2026-12-16,
+  #1590). A tombstone refuses a key in the STORE and says nothing to memory:
+  another process's older row, read before a delete committed and applied
+  after it, was restored, and the process that had deleted the key alone went
+  on serving it. `endedHere()` skips such a row: the key is one of the last
+  20,000 ended here, or its delete is still in the journal. Every store with
+  a `tombstone` has it. Found by `sts_ssf_cluster_streams.js` on two nodes.
 * `mergeOnApply: true` (2026-11-17), beside `mergeRow` — another process's
   row is MERGED into the copy this process holds when it is applied
   (`applyLocally()`'s `mergedWithHeld()`), not put over it. **Until then
@@ -2749,11 +2756,14 @@ declares two things at `realms.map()` (`common/realms.js`):
   over a sign-in and an account set lose the session that had just joined
   it — the selection ticket then names a session not live here
   (STS-AUTHN-0346). Found while chasing `sts_jar_admin_client` in the cells
-  mode, whose cells are one process each. Declared by `authn.sessions` and
-  `authn.accountSets`,
+  mode, whose cells are one process each. Declared by `authn.sessions`,
+  `authn.accountSets` and `ssf_streams.streams`,
   whose merges never keep an older state over a newer one (a state that only
   moves forward, removals as tombstones). With the window on, the window's
-  own decision stands for sessions. A merge that throws takes the arriving
+  own decision stands for sessions. The row is merged into an
+  open operation's undo image as well (#1590, `mergeIntoImages()`): put back
+  whole, a rollback took the other process's change out of this copy with its
+  own. A merge that throws takes the arriving
   row (`STS-STORE-0175`). **The other `mergeRow` stores still take the
   arriving row whole** — `oauth2_bcp.refreshTokens`, `admin_stats.tokenHolders`,
   `oauth2.opaqueAccessTokens`, `oauth2.cibaRequests`, the delivery queues

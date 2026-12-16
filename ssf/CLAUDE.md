@@ -3315,10 +3315,17 @@ the log, how its pushes fare). The two are written by different people, so:
 * **A deleted stream stays deleted**: its key leaves a tombstone, so an older
   copy cannot bring it back. Not for `ssf-internal-…`, this service's own
   receivers, which are made again under the id they had. One of those deleted
-  on one node can still be brought back by another.
+  on one node can still be brought back by another: A KNOWN LIMIT.
+* **A row that ARRIVES is merged too** (`mergeOnApply`). The first run on two
+  real nodes (2026-12-16) answered an enable 200 and then went back to paused:
+  the other node's older row replaced the copy in memory before the change was
+  saved, and was saved in its place. And a stream deleted at a node came back
+  at that node, from a row read before the delete: `persistence/CLAUDE.md`,
+  *A key ended here*.
 
-`tests/ssf_stream_rows.js` and `tests/cluster_lww_stores.js` E hold it, over
-a database double.
+`tests/ssf_stream_rows.js` and `tests/cluster_lww_stores.js` E hold it over a
+database double, and `tests/protocol/sts_ssf_cluster_streams.js` over real
+nodes in the `cluster` mode.
 
 ## properties.ts: the fixed bounds (2026-12-13)
 

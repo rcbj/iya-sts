@@ -93,7 +93,9 @@ import SsfStreamRows = require('./ssf_stream_rows');
 // so without it a rolled-back pause or PATCH stayed in force although its
 // answer said it had failed. `mergeRow`: two nodes write one row, and a push
 // recorded on one must not undo a pause made on the other
-// (`ssf_stream_rows.ts`). `tombstone`: nor bring back a stream deleted there
+// (`ssf_stream_rows.ts`). `mergeOnApply`: nor may the other's older row,
+// arriving here before the pause is saved, replace it in memory and be saved
+// in its place. `tombstone`: nor bring back a stream deleted there
 // — except this service's own receivers, which are made again under the id
 // they had (`ssf_receivers.ts`'s `internalStreamId()`).
 const STREAMS = 'ssf_streams.streams';
@@ -106,7 +108,8 @@ const streams = realms.map({
   },
   mergeRow: function (mine: any, theirs: any): any {
     return SsfStreamRows.merge(mine, theirs);
-  }
+  },
+  mergeOnApply: true
 });
 
 // ---------------------------------------------------------------------------

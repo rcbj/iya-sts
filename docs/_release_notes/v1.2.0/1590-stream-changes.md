@@ -11,3 +11,9 @@ In a cluster, a node that recorded the outcome of a push before it had heard
 of a change made at another node could undo that change: a paused stream was
 enabled again, or a deleted one came back. The newer configuration is now
 kept, with both nodes' counts, and a deleted stream stays deleted.
+
+A change could also be lost at the node that made it: another node's older
+copy of the stream, arriving before the change was saved, was saved instead of
+it. And any record whose deletion is final, such as a stream or an
+authorization, could reappear at the node that had deleted it until that node
+was restarted. Neither happens now.
