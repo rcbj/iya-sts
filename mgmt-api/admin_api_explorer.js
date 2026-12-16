@@ -74,7 +74,8 @@
 
   // The 2xx range, spelled here. `common/http_status.ts` names every status
   // elsewhere, but this file is sent to the browser as it is written, where a
-  // `require` throws at load and leaves the page empty (2026-12-16).
+  // `require` throws: no answer could be shown, and a second visit in the
+  // same document could not load the script at all (2026-12-16).
   var SUCCESS_FROM = 200;
   var SUCCESS_BELOW = 300;
 

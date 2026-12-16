@@ -23,8 +23,9 @@
 //      one, and the argument of a parameter named `status`. A range edge
 //      (`status < 100`, `status <= 599`) is not one of those positions.
 //   C. the API explorer's script holds no `require`. It is the one script
-//      served to a browser as it is written, so naming HttpStatus there
-//      emptied the page (2026-12-16), which only a browser run showed.
+//      served to a browser as it is written, so requiring HttpStatus there
+//      threw when an answer was shown (2026-12-16), and only a browser run
+//      found it.
 // ---------------------------------------------------------------------------
 
 const fs = require('fs');

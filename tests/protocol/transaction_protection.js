@@ -29,11 +29,12 @@
 //      refused without one under on, runs once with one, refuses a replay,
 //      and of eight concurrent submits of one identifier exactly one runs.
 //   7. The same doors on /admin-api (#2447), as a Writer signed in to the
-//      realm's console (the run's own client-credentials token has no
-//      sign-on session, and is refused at create): create, the bare
-//      probe refused, the other probe
+//      realm's console: create, the bare probe refused, the other probe
 //      transaction_type, the redeem and its replay, status COMPLETED,
-//      and revoke then redeem. sts_admin_api_operations.js's walk drives
+//      and revoke then redeem. Before it, the run's own
+//      client-credentials token, which has no sign-on session: it creates
+//      an identifier bound to itself (#2761), redeems it once, and is
+//      refused the replay. sts_admin_api_operations.js's walk drives
 //      a POST only from its example, and these carry none, so its
 //      NOT_DRIVEN_HERE names this section.
 //
