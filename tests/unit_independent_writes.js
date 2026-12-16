@@ -72,6 +72,14 @@ const INDEPENDENT_STORES = {
   'scim.hobaSeen': 'replay set',
   'oauth2_bcp.transactions': 'replay set',
   'security.rateLimitBuckets': 'attempt count',
+  // One row many requests write at once (`tests/unit_shared_counters.js`).
+  'xacml_monitor.counters': 'attempt count',
+  'oauth2_monitor.counters': 'attempt count',
+  'gnap_monitor.counters': 'attempt count',
+  'enrollment_monitor.acme': 'attempt count',
+  'enrollment_monitor.est': 'attempt count',
+  'enrollment_monitor.scep': 'attempt count',
+  'pki.door.counts': 'attempt count',
   'admin_stats.revokedJtis': 'revocation',
   'admin_stats.revokedArtifacts': 'revocation',
   'access_token_status.invalid': 'revocation'

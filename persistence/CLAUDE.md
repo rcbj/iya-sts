@@ -1778,6 +1778,17 @@ directory's `restoreLocal()`, which keeps those attributes at their live
 value and puts the rest of the entry back, and re-journals the entry when
 that made it differ from the image.
 
+**A MONITOR'S COUNTER IS ONE TOO (2026-12-16), AND FOR A SECOND REASON.**
+Every token issued wrote its realm's one `xacml_monitor.counters` row, and
+every request of an OAuth client that client's one row. Inside the unit that
+made each request depend on every other in flight: its answer waited for
+them, and one that failed with a 5xx rolled the others back, answered 503.
+The counters behind the OAuth, GNAP, XACML and enrollment monitors and the
+certificate doors' are declared independent. **A row that requests which
+have nothing to do with each other all write has to be.**
+`tests/unit_shared_counters.js` drives the whole stack and fails on a key
+two of one client's requests both write.
+
 **Independent BY CONSTRUCTION, and so not declared**: a claim
 (`cluster_claims.js`) and a counter (`cluster_counters.js`) — a TOTP step,
 an HOTP counter, a WebAuthn signature counter and challenge, a recovery

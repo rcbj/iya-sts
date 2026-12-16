@@ -564,7 +564,12 @@ const announced = new Set<string>();
 // Per realm, per purpose: `{ assessed, refused, lastRefusal }`. Each process
 // keeps its own rows and a reader adds up the rest (`merge: 'own'`, the monitors'
 // shape): a refusal lands on one node and the page is drawn by another.
-const counts = realms.map({ persist: 'pki.door.counts', merge: 'own' });
+// `independent` (#1590 P2): every certificate presented at a door writes that
+// door's one row, and a refusal counted happened whatever became of the
+// request.
+const counts = realms.map({ persist: 'pki.door.counts', merge: 'own',
+                            independent: 'a certificate assessed at a door ' +
+                              'was assessed' });
 // Each owner's list of what it pins, registered at build.
 const pinSources = new Map<string,
   (realmId: string) => Promise<PinnedSource[]> | PinnedSource[]>();
