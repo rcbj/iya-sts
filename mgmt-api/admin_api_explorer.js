@@ -72,6 +72,12 @@
     }
   };
 
+  // The 2xx range, spelled here. `common/http_status.ts` names every status
+  // elsewhere, but this file is sent to the browser as it is written, where a
+  // `require` throws at load and leaves the page empty (2026-12-16).
+  var SUCCESS_FROM = 200;
+  var SUCCESS_BELOW = 300;
+
   var root = document.getElementById('app');
   var SPEC_URL = root.getAttribute('data-spec');
   // The trust realm this page is being read in, as a path prefix — empty in the
@@ -300,8 +306,7 @@
     log.debug("Entering renderResult().");
     into.textContent = '';
     var head = add(into, el('div', 'resulthead'));
-    var cls = status >= HttpStatus.OK && status < HttpStatus.MULTIPLE_CHOICES ?
-      'ok'
+    var cls = status >= SUCCESS_FROM && status < SUCCESS_BELOW ? 'ok'
             : (status === 0 ? 'err' : 'bad');
     add(head, el('span', 'status ' + cls, status === 0 ? 'failed' : status));
     add(head, el('span', 'ms', ms + ' ms'));
@@ -642,4 +647,3 @@
       add(root, el('pre', 'body', SPEC_URL + '\n\n' + String(error)));
     });
 }());
-const HttpStatus = require('../common/http_status');
