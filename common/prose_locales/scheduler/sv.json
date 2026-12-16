@@ -511,6 +511,14 @@
     "en": "a07e8b16ce91dc76",
     "text": "I en tjänst som driftsätts som celler tar den bort samma tre slag av skapade rader från den globala nivåns databas, i samma omgångar; dess körning tas i anspråk i den globala nivån, så att en enda cell kör varje tidsfack. Avstängd i en tjänst med en enda databas, där den andra rensningen täcker den."
   },
+  "sched.jobs.persistence.remote-compensate.title": {
+    "en": "c6c60486b3c16f23",
+    "text": "Oregistrerade ändringar hos andra parter"
+  },
+  "sched.jobs.persistence.remote-compensate.describe": {
+    "en": "1a32182edc1cfc09",
+    "text": "Hittar det som den här tjänsten skulle ändra hos en partner (en klientregistrering, en Shared Signals-ström) men aldrig registrerade resultatet av, eftersom en process stannade eller en commit misslyckades, och ångrar det där."
+  },
   "sched.jobs.persistence.tombstone-purge.title": {
     "en": "1eba3997d260e28f",
     "text": "Rensning av utgångna gravstenar"

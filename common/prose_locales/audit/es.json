@@ -1535,6 +1535,10 @@
     "en": "3cc2f73656b24225",
     "text": "Se revirtió una operación y se deshicieron sus escrituras"
   },
+  "audit.actions.persistence.remote-compensation.label": {
+    "en": "74e4d0256804800d",
+    "text": "Un cambio no registrado en otra parte se deshizo o se abandonó"
+  },
   "audit.actions.admin.aud-sub.set.label": {
     "en": "67489d67e805ecfd",
     "text": "Un administrador modificó la configuración aud_sub de una persona"

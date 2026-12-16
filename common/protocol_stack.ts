@@ -2191,6 +2191,10 @@ class ProtocolStack {
     // beside the krbtgt rotation for a reader; the store, the scheduler and
     // the keystore are reached lazily, so the order is for a reader too.
     require('../persistence/granting_index_backfill').install();
+    // 23b-iii-b2. WHAT A STOPPED PROCESS LEFT AT A PARTNER (#1590): a
+    // library with one scheduler job and no route. The kinds it recovers
+    // are declared by the modules that make the calls.
+    require('../persistence/remote_intents').install();
     // 23b-iii-c. THE XML RSA FLOOR'S UPGRADE STEP (#2404): a library FIRST
     // LOADED at 18-core by `admin-core/admin_views.ts`, whose load fills
     // `common/crypto.js`'s grandfathered-key slot (rule 3e) and marks a

@@ -2615,6 +2615,39 @@ const CODES = [
       'writes were undone. Recorded on the persistence.unit-rolled-back ' +
       'audit row when the rollback carried no code of its own (#1590).',
     spec: 'none — recorded on an audit row, never sent' },
+  { code: 'STS-STORE-0210',
+    summary: 'What an operation had written could not be committed before ' +
+      'a call to another party, so the call was not made and the operation ' +
+      'was rolled back (#1590).',
+    spec: 'RFC 9110 section 15.6.4 (503 with Retry-After)' },
+  { code: 'STS-STORE-0211',
+    summary: 'A call to another party was asked for inside a savepoint, ' +
+      'which cannot be committed before it. The call was not made. A ' +
+      'defect in this service (#1590).',
+    spec: 'none — an error in the log' },
+  { code: 'STS-STORE-0212',
+    summary: 'A request that changes something at another party was about ' +
+      'to be sent while the operation that asked for it was open, so a ' +
+      'rollback could not have taken it back. It was not sent. A defect in ' +
+      'this service; the line names the call and the operation (#1590).',
+    spec: 'none — an error in the log' },
+  { code: 'STS-STORE-0213',
+    summary: 'A change made at another party and never recorded here (a ' +
+      'process stopped, or a commit failed) could not be undone there, and ' +
+      'is given up. What it left — a registered client, a stream — is the ' +
+      'operator\'s to remove at the partner. On a ' +
+      'persistence.remote-compensation audit row naming it (#1590).',
+    spec: 'none — recorded on an audit row, never sent' },
+  { code: 'STS-STORE-0214',
+    summary: 'Undoing a change made at another party and never recorded ' +
+      'here failed, and the persistence.remote-compensate job tries it ' +
+      'again later (#1590).',
+    spec: 'none — a warning in the log' },
+  { code: 'STS-STORE-0215',
+    summary: 'Another party answered so late that this process\'s claim ' +
+      'on the change was about to end. The result was not recorded, and ' +
+      'the change is undone there (#1590).',
+    spec: 'none — carried on the refusal' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
@@ -22379,6 +22412,12 @@ const CODES = [
       'the event is a hint, the policy change it follows has happened, and ' +
       'the PEP converges on its fallback poll.',
     spec: 'none (a log line)' },
+  { code: 'STS-SSF-0167',
+    summary: 'A change to a federation partner\'s Shared Signals stream ' +
+      'was not made, because another change to it is being made or undone, ' +
+      'or was made and could not be recorded here, and is undone at the ' +
+      'partner (#1590).',
+    spec: 'none (an administrator\'s act)' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +

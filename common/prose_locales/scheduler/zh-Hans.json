@@ -511,6 +511,14 @@
     "en": "a07e8b16ce91dc76",
     "text": "在以单元方式部署的服务中，以相同的批次从全局层的数据库中删除同样三类铸造行；其运行在全局层中认领，因此每个时段只有一个单元运行。在只有一个数据库的服务中关闭，由另一项清除涵盖。"
   },
+  "sched.jobs.persistence.remote-compensate.title": {
+    "en": "c6c60486b3c16f23",
+    "text": "其他方处未记录的更改"
+  },
+  "sched.jobs.persistence.remote-compensate.describe": {
+    "en": "1a32182edc1cfc09",
+    "text": "查找此服务打算在合作伙伴处进行的更改（客户端注册、Shared Signals 流），其结果因进程停止或提交失败而从未记录，并在对方处将其撤销。"
+  },
   "sched.jobs.persistence.tombstone-purge.title": {
     "en": "1eba3997d260e28f",
     "text": "过期墓碑清理"

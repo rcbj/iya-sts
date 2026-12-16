@@ -1550,6 +1550,10 @@ const ACTIONS = [
   // #1590 P6: an operation that had written was rolled back.
   { action: 'persistence.unit-rolled-back', category: 'service',
     label: 'An operation was rolled back and its writes undone' },
+  // #1590: what a partner did for this service and this service never
+  // recorded, undone there or given up.
+  { action: 'persistence.remote-compensation', category: 'service',
+    label: 'An unrecorded change at another party was undone or given up' },
   // ---------------------------------------------------------------------
   // ACTIONS RECORDED AND NEVER LISTED (2026-09-26). Each was written by its
   // module and had no row here, so the audit filter could not name it — and

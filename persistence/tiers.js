@@ -567,6 +567,10 @@ const CELL_MINTED = [
   // record names the administrator who started it, and its run row holds a
   // key cursor that is a person's DN — and it walks this cell's people.
   'post_login.activityRuns', 'post_login.activities',
+  // What this cell set out to change at a partner and has not recorded the
+  // result of (#1590): its own job recovers it, beside the process that
+  // made the call.
+  'persistence.remoteIntents',
   // The reports application's definitions, jobs and reporter stamp (#956).
   // A report reads this cell's people and its artifact holds them, so the
   // job and its definition are this cell's; the stamp names a node, and a

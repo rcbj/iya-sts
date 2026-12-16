@@ -511,6 +511,14 @@
     "en": "a07e8b16ce91dc76",
     "text": "Löscht bei einem als Zellen bereitgestellten Dienst aus der Datenbank der globalen Stufe dieselben drei Arten geprägter Zeilen, in denselben Stapeln; sein Lauf wird in der globalen Stufe beansprucht, sodass eine Zelle jeden Slot ausführt. Aus bei einem Dienst mit einer Datenbank, wo die andere Löschung das abdeckt."
   },
+  "sched.jobs.persistence.remote-compensate.title": {
+    "en": "c6c60486b3c16f23",
+    "text": "Nicht erfasste Änderungen bei anderen Parteien"
+  },
+  "sched.jobs.persistence.remote-compensate.describe": {
+    "en": "1a32182edc1cfc09",
+    "text": "Findet, was dieser Dienst bei einem Partner ändern wollte (eine Client-Registrierung, ein Shared-Signals-Stream) und dessen Ergebnis er nie erfasst hat, weil ein Prozess angehalten wurde oder ein Commit fehlschlug, und macht es dort rückgängig."
+  },
   "sched.jobs.persistence.tombstone-purge.title": {
     "en": "1eba3997d260e28f",
     "text": "Bereinigung abgelaufener Tombstones"

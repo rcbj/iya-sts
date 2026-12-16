@@ -511,6 +511,14 @@
     "en": "a07e8b16ce91dc76",
     "text": "Dans un service déployé en cellules, supprime de la base de données du niveau global les trois mêmes types de ligne créée, par les mêmes lots ; son exécution est réclamée dans le niveau global, de sorte qu’une seule cellule exécute chaque créneau. Désactivée dans un service à une seule base de données, où l’autre purge la couvre."
   },
+  "sched.jobs.persistence.remote-compensate.title": {
+    "en": "c6c60486b3c16f23",
+    "text": "Modifications non enregistrées chez d'autres parties"
+  },
+  "sched.jobs.persistence.remote-compensate.describe": {
+    "en": "1a32182edc1cfc09",
+    "text": "Trouve ce que ce service a entrepris de modifier chez un partenaire (un enregistrement de client, un flux Shared Signals) sans jamais en enregistrer le résultat, parce qu'un processus s'est arrêté ou qu'une validation a échoué, et l'annule là-bas."
+  },
   "sched.jobs.persistence.tombstone-purge.title": {
     "en": "1eba3997d260e28f",
     "text": "Balayage des pierres tombales expirées"

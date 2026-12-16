@@ -144,6 +144,18 @@ class PersistenceProperties {
   static SESSION_INDEX_BATCH = 500;
   // persistence/persistence_minted.js
   static SESSION_SKIP_LINES = 10;
+  // persistence/remote_intents.js (#1590)
+  static REMOTE_INTENT_LEASE_MS = 5 * 60 * 1000;
+  // persistence/remote_intents.js
+  static REMOTE_INTENT_MARGIN_MS = 60 * 1000;
+  // persistence/remote_intents.js
+  static REMOTE_INTENT_EVERY_MS = 60 * 1000;
+  // persistence/remote_intents.js
+  static REMOTE_INTENT_ATTEMPTS = 8;
+  // persistence/remote_intents.js
+  static REMOTE_INTENT_BACKOFF_MS = 60 * 1000;
+  // persistence/remote_intents.js
+  static REMOTE_INTENT_BACKOFF_MAX_MS = 60 * 60 * 1000;
   // persistence/persistence_postgres.js
   static POOL_FLOOR = 4;
   // persistence/persistence_postgres.js and others

@@ -515,6 +515,12 @@ Raised from: persistence/.
 | `STS-STORE-0199` | An operation was rolled back, and a compensation registered for a step no before-image could put back (a realm's creation, a step a checkpoint committed) failed. What it was to undo still stands; the line names the operation (#1590). | none — an error in the log |
 | `STS-STORE-0200` | A row an open operation wrote was held out of the store until its answer was handed over, and noting it again for the flush failed. It is written with the next write of the same key (#1590). | none — an error in the log |
 | `STS-STORE-0201` | An operation that had written was rolled back, and its writes were undone. Recorded on the persistence.unit-rolled-back audit row when the rollback carried no code of its own (#1590). | none — recorded on an audit row, never sent |
+| `STS-STORE-0210` | What an operation had written could not be committed before a call to another party, so the call was not made and the operation was rolled back (#1590). | RFC 9110 section 15.6.4 (503 with Retry-After) |
+| `STS-STORE-0211` | A call to another party was asked for inside a savepoint, which cannot be committed before it. The call was not made. A defect in this service (#1590). | none — an error in the log |
+| `STS-STORE-0212` | A request that changes something at another party was about to be sent while the operation that asked for it was open, so a rollback could not have taken it back. It was not sent. A defect in this service; the line names the call and the operation (#1590). | none — an error in the log |
+| `STS-STORE-0213` | A change made at another party and never recorded here (a process stopped, or a commit failed) could not be undone there, and is given up. What it left — a registered client, a stream — is the operator's to remove at the partner. On a persistence.remote-compensation audit row naming it (#1590). | none — recorded on an audit row, never sent |
+| `STS-STORE-0214` | Undoing a change made at another party and never recorded here failed, and the persistence.remote-compensate job tries it again later (#1590). | none — a warning in the log |
+| `STS-STORE-0215` | Another party answered so late that this process's claim on the change was about to end. The result was not recorded, and the change is undone there (#1590). | none — carried on the refusal |
 
 ## STS-CLUSTER
 
@@ -4679,6 +4685,7 @@ Raised from: ssf/.
 | `STS-SSF-0164` | An Add Subject request on a stream an APPLICATION owns named a person who has no active session on that application, and ssf.applicationStreamScope is active-sessions (#2234): no live sign-on session the application is a relying party of, and no live GNAP grant the person approved to it. The stream would carry nothing about them, so the add is refused rather than ignored (SSF 1.0 section 8.1.3.2). | HTTP 403 access_denied |
 | `STS-SSF-0165` | Whether a person has an active session on an application could not be decided, because the sessions or the GNAP grants could not be read (#2234). The event is withheld from that application's stream, and an Add Subject is refused, rather than sent to a receiver that may not be entitled to it (SSF 1.0 section 10.1). | none (logged); the event is not delivered to that stream |
 | `STS-SSF-0166` | pep-policies-changed could not be built or sent for a remote PEP embedded in an application (#2028). Logged and nothing else: the event is a hint, the policy change it follows has happened, and the PEP converges on its fallback poll. | none (a log line) |
+| `STS-SSF-0167` | A change to a federation partner's Shared Signals stream was not made, because another change to it is being made or undone, or was made and could not be recorded here, and is undone at the partner (#1590). | none (an administrator's act) |
 
 ## STS-RISK
 

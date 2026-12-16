@@ -511,6 +511,14 @@
     "en": "a07e8b16ce91dc76",
     "text": "Sa isang serbisyong naka-deploy bilang mga cell, binubura mula sa database ng global tier ang parehong tatlong uri ng minted row, sa parehong mga batch; kine-claim ang run nito sa global tier, kaya iisang cell lang ang nagpapatakbo ng bawat slot. Naka-off sa serbisyong may iisang database, kung saan sakop ito ng isa pang purge."
   },
+  "sched.jobs.persistence.remote-compensate.title": {
+    "en": "c6c60486b3c16f23",
+    "text": "Mga hindi naitalang pagbabago sa ibang partido"
+  },
+  "sched.jobs.persistence.remote-compensate.describe": {
+    "en": "1a32182edc1cfc09",
+    "text": "Hinahanap ang binalak baguhin ng serbisyong ito sa isang partner (isang pagpaparehistro ng client, isang stream ng Shared Signals) na hindi kailanman naitala ang resulta, dahil huminto ang isang proseso o nabigo ang isang commit, at binabawi ito roon."
+  },
   "sched.jobs.persistence.tombstone-purge.title": {
     "en": "1eba3997d260e28f",
     "text": "Pagwalis ng mga expired na tombstone"
