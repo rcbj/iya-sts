@@ -14,7 +14,8 @@ The fingerprint is now recorded only after the sign-in succeeds. A refusal
 leaves it unseen, so a retry is still `new-tls-stack`. The assessment still
 scores and logs the change. A rise that is that signal alone, with the
 score without it still below MEDIUM, is not stepped up. A companion signal
-still asks for a security key, and HIGH is unchanged.
+still asks for a security key, and HIGH is unchanged. The risk
+page's assessment row carries `tlsOnly` when that is so.
 
 The sign-in screen says the credential was accepted and the sign-in was
 refused by policy, without naming the level or a signal. A program — the
