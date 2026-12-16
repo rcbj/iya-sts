@@ -1291,6 +1291,7 @@ function commitBeforeSending() {
  * Reads the store's write position for `commitAnswered()`, or null where
  * rule 2 does not hold or the persistence module has no positions.
  *
+ * @param name - what the work is, for the log; a KDC exchange by default
  * @returns the position, or null
  */
 //
@@ -1298,20 +1299,21 @@ function commitBeforeSending() {
 // rule 2 does not hold the answer carries only `{ writes, unheld: true }`,
 // and `commitAnswered()` ends the unit without a commit. `settleAnswered()`
 // decides it first, and `abandon()` rolls it back when the work threw.
-function writePosition() {
+function writePosition(name) {
   log.debug("Entering writePosition().");
+  const what = name || 'a KDC exchange';
   const units = writeScope.atomicUnits();
   const store = persistence();
   if (!holds() || typeof store.writeGeneration !== 'function' ||
       typeof store.commitThrough !== 'function') {
     log.debug("Leaving writePosition(). Rule 2 does not hold here.");
-    return units ? { writes: writeScope.begin('a KDC exchange', null),
+    return units ? { writes: writeScope.begin(what, null),
                      unheld: true } : null;
   }
   log.debug("Leaving writePosition().");
   // With the record the work's writes are noted in (`tracked()`).
   return Object.assign({}, store.writeGeneration(), {
-    writes: units ? writeScope.begin('a KDC exchange', null)
+    writes: units ? writeScope.begin(what, null)
       : writeScope.record()
   });
 }

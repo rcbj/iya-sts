@@ -186,6 +186,7 @@ class JoinTokenAttestor {
     }
     const handle = claimed.handle;
     let settled = false;
+    let spent = false;
     log.debug("Leaving JoinTokenAttestor.attest(). Verified.");
     return {
       agentId: this.agentIdFor(context.trustDomain, presented),
@@ -207,6 +208,7 @@ class JoinTokenAttestor {
           return;
         }
         settled = true;
+        spent = true;
         if (tokens.has(key)) {
           tokens.delete(key);
           log.info('spiffe: the join token ending ' + presented.slice(-6) +
@@ -216,11 +218,15 @@ class JoinTokenAttestor {
       },
       release: function () {
         log.debug("Entering release().");
-        if (settled) {
+        // SPENT, AND THEN ROLLED BACK with the attestation (#1590): the token
+        // is held again, so its claim is given back with it.
+        const back = spent && tokens.has(key);
+        if (settled && !back) {
           log.debug("Leaving release(). Already settled.");
           return;
         }
         settled = true;
+        spent = false;
         claims.release(handle);
         log.debug("Leaving release().");
       }
