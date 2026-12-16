@@ -2507,6 +2507,15 @@ class ScimClients {
                 extra?: Json): Promise<Json> {
     const { log, applications } = this.deps;
     log.debug("Entering ScimClients.request(). " + method);
+    // A provisioning write is the queue's, sent by its job and never inside
+    // the operation that raised it (#1590); a read is a lookup.
+    const open = method === 'GET' ? ''
+      : writeScope.insideUnit('a SCIM ' + method);
+    if (open) {
+      log.debug("Leaving ScimClients.request(). Inside a unit.");
+      return { ok: false, kind: 'network', status: 0, code: 'STS-STORE-0212',
+               why: open };
+    }
     let tls: Json;
     try {
       tls = this.tlsOptions(c);

@@ -88,6 +88,7 @@ const PAGE = '/admin/csp-reports';
 const MAX_BODY_BYTES = 16 * 1024;
 /** Reports one address may send in a window. */
 import CommonProperties = require('./properties');
+import writeScope = require('../persistence/write_scope');
 const PER_ADDRESS_PER_WINDOW = CommonProperties.PER_ADDRESS_PER_WINDOW;
 /** The window, in milliseconds. */
 const WINDOW_MS = CommonProperties.WINDOW_MS;
@@ -479,7 +480,11 @@ class CspReports {
              JSON.stringify(one.documentPath) + ' blocked=' +
              JSON.stringify(one.blocked) + ' disposition=' + one.disposition);
     this.count(one);
-    this.forward(one);
+    // Once the request that carried the report has committed (#1590): the
+    // forward is a write at another service.
+    writeScope.afterCommit(() => {
+      this.forward(one);
+    });
     log.debug("Leaving CspReports.record().");
   }
 

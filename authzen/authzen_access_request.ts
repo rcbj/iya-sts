@@ -165,6 +165,7 @@ const SCHEMA_PATH = REQUESTS_PATH + '/schema';
 const FORM_PATH = '/portal/access-request';
 // The most of a person's own requests the page lists.
 import AuthzenProperties = require('./properties');
+import writeScope = require('../persistence/write_scope');
 const MAX_MINE = AuthzenProperties.MAX_MINE;
 // THE CATALOG COMPANION (#1204): a denial's Catalogs Document, and the one
 // catalog under it, the entitlements the policy's advice lists.
@@ -1611,7 +1612,14 @@ class AccessRequests {
         ' (application "' + task.application + '") is ' + status +
         ((why && why.why) ? ': ' + String(why.why) : '') + '.'
     });
-    self.notify(task);
+    // THE CALLBACK GOES ONCE THE DECISION IS IN THE STORE (#1590; rcbj,
+    // 2026-12-16), and never if the operation that made it is rolled back.
+    // The profile asks for no order between the two. A process that stops
+    // in between leaves a finished task with no delivery row, which the
+    // delivery job takes for outstanding (`deliveryOutstanding()`).
+    writeScope.afterCommit(function () {
+      return self.notify(task);
+    });
     log.debug("Leaving AccessRequests.finish().");
     return true;
   }

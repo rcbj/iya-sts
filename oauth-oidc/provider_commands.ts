@@ -90,6 +90,7 @@ import clusterClaims = require('../cluster/cluster_claims');
 import outbound = require('./outbound_delivery');
 import Classes = require('../common/domain_classes');
 import HttpStatus = require('../common/http_status');
+import writeScope = require('../persistence/write_scope');
 
 type Json = any;
 type Req = import('express').Request;
@@ -1086,16 +1087,20 @@ class ProviderCommands {
     }
     runs.set(run.id, run);
     const realm = realms.current();
-    this.afterMintedCommit(function () {
-      realms.run(realm, function () {
-        return self.executeRun(run.id).catch(function (e) {
-          log.debug("Caught in ProviderCommands.startTenant(): " +
-                    ((e && e.message) || e));
+    // Once the act that started it has committed (#1590), then once the row
+    // is in the store; never for one that is rolled back.
+    writeScope.afterCommit(function () {
+      return self.afterMintedCommit(function () {
+        realms.run(realm, function () {
+          return self.executeRun(run.id).catch(function (e) {
+            log.debug("Caught in ProviderCommands.startTenant(): " +
+                      ((e && e.message) || e));
+          });
         });
+      }).catch(function (e) {
+        log.debug("Caught in ProviderCommands.startTenant(): " +
+                  ((e && e.message) || e));
       });
-    }).catch(function (e) {
-      log.debug("Caught in ProviderCommands.startTenant(): " +
-                ((e && e.message) || e));
     });
     audit.audit({
       action: 'oauth2.command.tenant', actor: run.actor,

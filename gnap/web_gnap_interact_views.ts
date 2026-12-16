@@ -271,11 +271,8 @@ class WebGnapInteractViews {
     const name = String(view.name || '');
     return '<h1>' + (view.approved ? t.html('gnap.done.approved')
                                    : t.html('gnap.done.denied')) +
-      '</h1><p class="sub">' + (view.pushed === true
-        ? t.html('gnap.done.told', { name: name })
-        : (view.pushed === false
-          ? t.html('gnap.done.notTold', { name: name })
-          : t.html('gnap.done.returnTo', { name: name }))) + '</p>';
+      '</h1><p class="sub">' + t.html('gnap.done.returnTo', { name: name }) +
+      '</p>';
   }
 
   /**
