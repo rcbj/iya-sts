@@ -673,7 +673,8 @@ a person who leaves the scope or is deleted:
 
 **A disabled account is always `active: false`**, whatever `deprovision` says:
 a disabled person is still in scope, and is replaced with `active` false. A
-group that leaves the scope is deleted there.
+group that leaves the scope is deleted there, except a group that confers one
+of this service's own roles (below).
 
 **Administrators are never pushed, by any client, whatever the scope says**
 (#2733). There is no setting for it:
@@ -689,15 +690,41 @@ group that leaves the scope is deleted there.
 These are **kept out**, not dead letters. Each one the scope would otherwise
 push is listed under **Kept out** on the client's page, and in `keptOut` of
 `GET /admin-api/scim/clients?client=`, with why (`console-role`,
-`bootstrap-administrator`, `role-group`, or `not-known` when the roster
-could not be read, which is treated as an administrator). Each decision is
+`bootstrap-administrator` or `role-group`). Each decision is
 audited once, when it changes (`scim-client.kept-out`, `STS-SCIMC-0037`), not
-on every reconciliation. **A person who becomes an administrator after being
-pushed is deprovisioned** as `deprovision` says, like a person who left the
-scope, and pushed again once they hold no console role. The service provider
+on every reconciliation. After the scope or `groupMode` is narrowed, the next
+reconciliation takes off the list whatever the client would no longer push.
+**A person who becomes an administrator after being pushed is deprovisioned**
+as `deprovision` says, like a person who left the scope, and pushed again
+once they hold no console role. The service provider
 can refuse the same writes itself: this service's own `/scim/v2` does by
 default ([Administrators are not written over
-SCIM](#administrators-are-not-written-over-scim)).
+SCIM](#administrators-are-not-written-over-scim)). Its answer is then a
+`403`, and the delivery is a **dead letter**: the administrator stays active
+there until somebody removes them by hand, or allows the write and retries
+the delivery.
+
+**A role group is never deleted at the service provider**, whatever
+`deprovision` says and whether it was kept out or `groupMode` stopped wanting
+it. The group there may be the provider's own, which an earlier release
+adopted by its name. The client takes out, by `PATCH`, only the members it
+linked itself, and forgets the group. A provider with no `PATCH`, or one that
+answers `403`, `404`, `405` or `501`, is sent nothing more. A role group the
+client never linked is left alone.
+
+**When it cannot be read who is an administrator, nothing is sent.** The
+person is neither pushed nor deprovisioned, no member is taken out of a
+group, and the delivery is retried (`STS-SCIMC-0038`).
+
+**Upgrading does not remove administrators an earlier release made.** Earlier
+releases pushed administrators and role groups. A User this client linked, or
+one a reconciliation finds there by its `externalId`, is deprovisioned, and
+members this client linked leave a role group. Nothing else is undone: an
+administrator created there by somebody with that access, a provider that
+refuses the change, or a provider with no `PATCH`, stays as it is. After the
+upgrade, check the administrators of each service provider by hand; in a
+target realm of this service they are on the **Admin roles** page
+(`/admin/rbac`).
 
 ### What the client sends (RFC 7643 and RFC 7644)
 
@@ -756,8 +783,9 @@ SCIM](#administrators-are-not-written-over-scim)).
   attribute the client sent before and the entry no longer has is sent as
   `null`, or `[]` for a multi-valued one, so the service provider clears it
   (RFC 7644 section 3.5.1). That includes the custom attributes, while the
-  service provider still defines them. A `404` there creates the resource
-  again.
+  service provider still defines them; one it stopped defining is cleared by
+  the first replace after it defines it again. A `404` there creates the
+  resource again.
 * **Groups** are changed by `PATCH` where the service provider supports it:
   `replace` of `displayName`, `add` of the new members, and one `remove` per
   departed member by `members[value eq "<id>"]`. Otherwise they are replaced by
@@ -1055,6 +1083,7 @@ rows, and at the front of a log line. The most common:
 | `STS-SCIMC-0032` | in a service deployed as cells, another cell could not be asked for its share of a group; the group is not deleted or replaced, and the delivery is retried |
 | `STS-SCIMC-0033`, `0034` | an act named a cell it cannot go to; another cell did not answer the console's question or an act |
 | `STS-SCIMC-0037` | an administrator or a role group was kept out; nothing is sent, and one pushed before is deprovisioned |
+| `STS-SCIMC-0038` | whether somebody is an administrator, or a group a role group, could not be read; nothing is sent, and the delivery is retried |
 
 [Error codes](error-codes.md) lists all of them.
 
