@@ -27,6 +27,26 @@ Every token in these ten is signed with RS256, the default. [Post-quantum JWT si
 | 9 | [SAML 2.0, HTTP-POST to HTTP-POST](#9-saml-20-http-post-to-http-post) | 3 min 19 s |
 | 10 | [SAML 1.1, Browser/POST profile](#10-saml-11-browserpost-profile) | 2 min 46 s |
 
+## Tools used
+
+The tools these videos were made with:
+
+| Step | Tool |
+|---|---|
+| Service recorded | iya-sts 1.2.0 in a Docker container, in product mode |
+| Client recorded | The hosted [idptools.com](https://idptools.com) protocol debugger |
+| Browser control and screen capture | Google Chrome (headless for the console, a visible window for the client), driven by Node.js scripts over the Chrome DevTools Protocol (the `ws` package), and captured with its own screencast (`Page.startScreencast`) |
+| Second factor | `oathtool`, for the authenticator app's codes |
+| Phone (video 7) | The Android emulator, driven with `adb` and recorded with Android's `screenrecord` |
+| Narration | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 text-to-speech, voice `af_heart`, run locally through `kokoro-onnx`. The voice is synthetic. |
+| Captions, title cards and frames | Python with Pillow, in the DejaVu fonts |
+| Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
+| Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
+
+No screen recorder application or video editor was used.
+
+The licences of the recording tools are on [how the flow videos were made](oidc-saml-flow-demos-production.md#licences).
+
 ---
 
 ## 1. Authorization code with PKCE
@@ -320,4 +340,4 @@ Every token in these ten is signed with RS256, the default. [Post-quantum JWT si
 
 ## How these videos were made
 
-Google Chrome driven over the Chrome DevTools Protocol, recorded with its own screencast, composed with Pillow, encoded with FFmpeg, and narrated by Kokoro's `af_heart` voice. [How these videos were made](oidc-saml-flow-demos-production.md) has the details, the pronunciations, and every line of each video's narration.
+The tools are listed under [Tools used](#tools-used). [How these videos were made](oidc-saml-flow-demos-production.md) has the details, the pronunciations, and every line of each video's narration.
