@@ -3925,7 +3925,16 @@ function residentIn(declared, realmId, key, present) {
 // owner is re-noted so its value is still owed to the store (#2454), and so
 // is a unit's abort (`journal`, #1590 P1), which may undo a row an earlier
 // save already wrote: noted as no request's.
-function undoMinted(demand, image, nextOwner, journal) {
+//
+// A KEY THIS PROCESS NEVER HELD (`image.unknown`, #1590): a row of an
+// on-demand store, or a session outside the window, that another process may
+// have stored. Putting back "absent" journalled a DELETE, so a rolled-back
+// request ended a session it had only touched. The unit's rows are held out
+// of the store until it hands over, so before that there is nothing there of
+// it to take back: the key is forgotten here and in the journal, and the
+// next read asks the store. Once handed over the row may be the unit's own,
+// and is deleted as before.
+function undoMinted(demand, image, nextOwner, journal, handedOver) {
   log.debug("Entering undoMinted().");
   const text = String(demand);
   const first = text.indexOf('\u0000');
@@ -3940,6 +3949,11 @@ function undoMinted(demand, image, nextOwner, journal) {
   const row = realms.handleFor(handle);
   if (!row) {
     log.debug("Leaving undoMinted(). No store.");
+    return;
+  }
+  if (image.unknown && !handedOver) {
+    forgetUnheld(row, handle, realmId, key, image);
+    log.debug("Leaving undoMinted(). Forgotten, not deleted.");
     return;
   }
   if (row.shape === 'obj') {
@@ -3973,6 +3987,36 @@ function undoMinted(demand, image, nextOwner, journal) {
     }
   }
   log.debug("Leaving undoMinted().");
+}
+
+// The undo of a write of a key this process did not hold: see above.
+function forgetUnheld(row, handle, realmId, key, image) {
+  log.debug("Entering forgetUnheld().");
+  row.remove(realmId, key);
+  const byRealm = journal.get(handle);
+  const keys = byRealm && byRealm.get(realmId);
+  if (keys) {
+    keys.delete(key);
+    if (!keys.size) {
+      byRealm.delete(realmId);
+    }
+    if (!byRealm.size) {
+      journal.delete(handle);
+    }
+  }
+  writers.delete(demandId(handle, realmId, key));
+  if (typeof row.residentAdd === 'function') {
+    residentIn(row, realmId, key, image.resident);
+  }
+  if (typeof row.forgetAbsent === 'function') {
+    row.forgetAbsent(realmId, key);
+  }
+  const sessionWindow = handle === 'authn.sessions' ? sessionWindowIfOn()
+    : null;
+  if (sessionWindow) {
+    sessionWindow.forget(realmId, key);
+  }
+  log.debug("Leaving forgetUnheld().");
 }
 
 writeScope.setApplier('m', undoMinted);

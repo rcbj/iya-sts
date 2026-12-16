@@ -1826,6 +1826,37 @@ removed again. A realm that was restored or replicated is not, because no
 operation here made it. `tests/unit_pki_atomicity.js` covers each case,
 plus a cascaded issuer answered 503.
 
+### A ROW EDITED IN PLACE, AND A ROW NOT HELD HERE (#1590, 2026-12-16)
+
+**The image of a minted row is the object the map held, uncopied.** Two
+things broke it, and the store declares each at its `realms.map()`:
+
+* **`editedInPlace: true`** for a store whose callers edit the held object
+  and then `set()` it: `authn.sessions`, `authn.pendingMfa`,
+  `authn.pendingPasswordChange`, `authorization_servers.profiles`. They had
+  edited the image, so a rolled-back step-up kept its `acr`, `authTime` and
+  handle, and a rolled-back change of the signing algorithm stayed in force.
+  Such a store keeps each row's JSON as it was last set, restored or merged
+  (`noteClean()`), and the image is read from that. So an uncommitted edit is
+  no longer sent in place of the earlier operation's row either. **An edit
+  that is never `set()` is in no image** and is lost by a rollback.
+* **A key this process does not hold is not an absent key.** An on-demand
+  store's row may be in the store only, and so may a session with the
+  session window on (`beside()`, which answers from the window first). The
+  image said absent, so undoing the write journalled a DELETE: any request
+  that failed with a 5xx after touching a session read from the store ended
+  that session. Such an image is `unknown`, and its undo forgets the key
+  here and in the journal and lets the next read ask the store. Only a unit
+  that had handed its rows over still deletes it, since the row may be its
+  own.
+
+**What limits a guess or a reuse is not undone**, so it must not live in a
+row that is: a wrong emailed code is counted on the second-factor step, and
+`email_factor.ts` writes that count, and the end of a step that has used up
+its guesses, through `writeScope.independent()`. Before adding
+`editedInPlace` to a store, trace every field its callers edit for such a
+count. `tests/unit_undo_images.js`.
+
 ### AN OPEN OPERATION'S ROWS ARE HELD OUT OF THE STORE (#1590 P4a)
 
 **No row of an operation that can still be rolled back reaches the

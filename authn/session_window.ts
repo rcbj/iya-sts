@@ -638,6 +638,54 @@ class SessionWindow {
   }
 
   /**
+   * The session this process holds for an id, in the window or the map, and
+   * never a read of the store: what a write is about to replace (#1590).
+   *
+   * @param realmId - the realm
+   * @param sid - the session id
+   * @returns `partial` true while the window is on, and the session held
+   */
+  beside(realmId: string, sid: string): { partial: boolean; present: boolean;
+                                          value: any } {
+    log.debug("Entering SessionWindow.beside().");
+    if (!this.active()) {
+      log.debug("Leaving SessionWindow.beside(). The map is the store.");
+      return { partial: false, present: false, value: null };
+    }
+    const slot = this.lru.peek(this.cacheKey(String(realmId || ''),
+                                             String(sid || '')));
+    log.debug("Leaving SessionWindow.beside().");
+    return { partial: true, present: !!(slot && slot.session),
+             value: slot ? slot.session : null };
+  }
+
+  /**
+   * Forgets what is held of a session whose write was undone, so the next
+   * read asks the store. It is not an absence (#1590).
+   *
+   * @param realmId - the realm
+   * @param sid - the session id
+   */
+  forget(realmId: string, sid: string): void {
+    log.debug("Entering SessionWindow.forget().");
+    const key = this.cacheKey(String(realmId || ''), String(sid || ''));
+    this.noteTouched(key);
+    this.lru.delete(key);
+    this.negative.delete(key);
+    this.forgetDigest(String(realmId || ''), String(sid || ''));
+    log.debug("Leaving SessionWindow.forget().");
+  }
+
+  // The text a later undo reads, for a session that came from the store.
+  // Hot path: every miss. No Entering/Leaving pair.
+  private noteClean(session: any): void {
+    const store = realms.handleFor(HANDLE);
+    if (store && typeof store.noteClean === 'function') {
+      store.noteClean(session);
+    }
+  }
+
+  /**
    * Releases the pin on each upsert that committed and is not journalled
    * again. A coalesced touch is written first and stays pinned.
    *
@@ -789,6 +837,7 @@ class SessionWindow {
           }
         });
         Object.assign(mine, merged);
+        this.noteClean(mine);
       });
     } catch (e) {
       log.debug("Caught in SessionWindow.mergeIntoHeld(): " +
@@ -1300,6 +1349,9 @@ class SessionWindow {
     }
     this.negative.delete(key);
     this.rememberDigest(realmId, sid, slot.session);
+    if (!fromMap) {
+      this.noteClean(session);
+    }
     this.lru.set(key, slot);
   }
 
