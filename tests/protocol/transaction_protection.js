@@ -29,11 +29,12 @@
 //      refused without one under on, runs once with one, refuses a replay,
 //      and of eight concurrent submits of one identifier exactly one runs.
 //   7. The same doors on /admin-api (#2447), as a Writer signed in to the
-//      realm's console (the run's own client-credentials token has no
-//      sign-on session, and is refused at create): create, the bare
-//      probe refused, the other probe
+//      realm's console: create, the bare probe refused, the other probe
 //      transaction_type, the redeem and its replay, status COMPLETED,
-//      and revoke then redeem. sts_admin_api_operations.js's walk drives
+//      and revoke then redeem. Before it, the run's own
+//      client-credentials token, which has no sign-on session: it creates
+//      an identifier bound to itself (#2761), redeems it once, and is
+//      refused the replay. sts_admin_api_operations.js's walk drives
 //      a POST only from its example, and these carry none, so its
 //      NOT_DRIVEN_HERE names this section.
 //
@@ -491,23 +492,39 @@ async function checkTheMarkedOperation(rb, realm, session, password) {
 
 // 7. THE MANAGEMENT API'S DOORS (#2447), as a PERSON at the realm's
 // console. An identifier is bound to the sign-on session of the token that
-// asked for it (#2491), and the run's own management token is a
-// client-credentials token with no session, so it is refused at create —
-// the first check below. A Writer is signed in to this realm's console the
-// way sts_admin_api_gate.js signs its writers in, BEFORE `on` is set: that
-// sign-in grants a console role and sets a password through the run's
-// token, which are marked acts that token cannot create an identifier for.
+// asked for it (#2491). The run's own management token is a
+// client-credentials token with no session; since #2761 a PROGRAM's
+// identifier is bound to its token instead, and redeems once, for its own
+// operation — the first checks below. A Writer is signed in to this realm's
+// console the way sts_admin_api_gate.js signs its writers in, BEFORE `on` is
+// set: that sign-in grants a console role and sets a password through the
+// run's token, which are marked acts and would each need an identifier.
 async function checkTheManagementApi(rb, realm) {
   log.debug("Entering checkTheManagementApi().");
-  const unbound = await postJson(rb + "/admin-api/transactions",
+  const program = await postJson(rb + "/admin-api/transactions",
     { operation: "postAdminTransactionsProbe", type: "api" });
-  check("7a0. a token with no sign-on session cannot create", function () {
-    assert.strictEqual(unbound.status, HttpStatus.FORBIDDEN, String(unbound.raw)
-      .slice(0, 300));
-    assert.strictEqual(unbound.body && unbound.body.error,
-      "transaction_forbidden");
-    assert.ok(codeFree(unbound.raw));
-  });
+  check("7a0. a program's token, with no sign-on session, can create",
+    function () {
+      assert.strictEqual(program.status, HttpStatus.OK, String(program.raw)
+        .slice(0, 300));
+      assert.ok(/^[A-Za-z0-9_-]{43}$/.test(program.body.transactionId),
+        String(program.raw).slice(0, 300));
+    });
+  const programId = { "Iya-Transaction-ID": program.body.transactionId };
+  const programWon = await postJson(rb + "/admin-api/transactions/probe", {},
+                                    programId);
+  const programAgain = await postJson(rb + "/admin-api/transactions/probe",
+                                      {}, programId);
+  check("7a1. that token redeems it once, and again is transaction_replay",
+    function () {
+      assert.strictEqual(programWon.status, HttpStatus.OK,
+        String(programWon.raw).slice(0, 300));
+      assert.strictEqual(programAgain.status, HttpStatus.CONFLICT,
+        String(programAgain.raw).slice(0, 300));
+      assert.strictEqual(programAgain.body && programAgain.body.error,
+        "transaction_replay");
+      assert.ok(codeFree(programAgain.raw));
+    });
   const writer = await consoleSignIn.signInToTheConsole(rb,
     names.usernameFor("txnadmin"), log, { grant: "write" });
   await realmSet(realm, "transactions.enforce", "on");
