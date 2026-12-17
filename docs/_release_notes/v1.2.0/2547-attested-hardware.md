@@ -2,6 +2,7 @@
 title: "Product mode can ask for a phishing-resistant hardware factor"
 kind: security
 issue: 2547
+backport: "none — the feature is new in 1.2.0"
 ---
 With `authn.allowOptionalAttestedHardware` off, a browser sign-in in
 product mode needs a passkey, a security key or a smart card the person

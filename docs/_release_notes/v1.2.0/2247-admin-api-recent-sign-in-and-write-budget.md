@@ -2,6 +2,7 @@
 title: "More administrator changes need a recent sign-in, and administrators have a write budget"
 kind: security
 issue: 2247
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 
 Two changes to `/admin-api` and the admin console, from the ASVS 5.0.0

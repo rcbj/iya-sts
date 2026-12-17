@@ -2,6 +2,7 @@
 title: "Identity-verification evidence expires, and dormant and disabled accounts are flagged"
 kind: security
 issue: 2321
+backport: "none — the feature is new in 1.2.0"
 ---
 ASVS 5.0.0 14.2.7: each class of data is kept only as long as its retention.
 

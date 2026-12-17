@@ -2,6 +2,7 @@
 title: "Keys in memory: OpenSSL's secure heap, no core dumps, idle data keys dropped"
 kind: security
 issue: 2321
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 The service now starts with OpenSSL's secure heap (`--secure-heap`), so the
 private keys OpenSSL parses are held in a guard-paged arena that is left out

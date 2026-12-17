@@ -2,6 +2,7 @@
 title: "the debug request log writes no credential found in a URL"
 kind: security
 issue: 2403
+backport: "1.1.x"
 ---
 At `debug` level in product mode, the request log now replaces the value of
 every URL parameter that carries a credential (`code`, `access_token`,

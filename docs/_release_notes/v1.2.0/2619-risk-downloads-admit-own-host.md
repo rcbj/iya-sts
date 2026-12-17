@@ -2,6 +2,7 @@
 title: "each risk download's URL admits its own host, for that download only"
 kind: security
 issue: 2619
+backport: "none — the fault was in earlier 1.2.0 builds only"
 ---
 
 `devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl` each admit

@@ -2,6 +2,7 @@
 title: "GNAP macaroons are computed by node's OpenSSL"
 kind: security
 issue: 2414
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 The HMAC-SHA256 chain of a GNAP `macaroon` access token is now computed by
 node's OpenSSL, not by the `macaroon` npm package's JavaScript

@@ -2,6 +2,7 @@
 title: "in product mode, the TurboSHAKE HPKE key derivations are refused"
 kind: security
 issue: 2617
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 
 In product mode, iya-sts now refuses the HPKE key derivation functions

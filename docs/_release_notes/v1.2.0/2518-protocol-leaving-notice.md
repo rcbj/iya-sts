@@ -2,6 +2,7 @@
 title: "A protocol redirect that leaves this service asks first"
 kind: security
 issue: 2518
+backport: "none — the feature is new in 1.2.0"
 ---
 In product mode, a browser navigation to a registered relying party or a
 federation partner stops on a page that shows the address, with Continue

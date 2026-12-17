@@ -2,6 +2,7 @@
 title: "a credential inside a relayed value is not sent"
 kind: security
 issue: 2670
+backport: "none — a new defensive check; no answer of 1.1.0 is known to leak"
 ---
 
 The management, account, sign-in and report APIs hold every answer to its
