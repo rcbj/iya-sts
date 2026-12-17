@@ -130,18 +130,66 @@ The file `VERSION` on each branch holds the release that branch builds, and
 `package.json` holds the same number. Every surface reports it with a build
 number after it.
 
-* **From `main`.** Merging `develop` into `main` publishes the images and the
-  GitHub release, and creates the tag (`v1.2.0`).
+* **From `main`.** Merging `develop` into `main` builds the next release,
+  creates its tag (`v1.2.0`) and a draft GitHub release, and publishes its
+  images, once the release is approved (below).
 * **From a maintenance branch.** When every fix for the patch is in, set
   `VERSION` to the patch (`1.1.1`), run
   `node common/version.js --sync-manifests`, and run the whole test suite on
-  the branch. Then tag that commit `v1.1.1`. A tag never moves once it names a
-  published release.
+  the branch. You may tag that commit `v1.1.1` yourself; a tag never moves
+  once it names a published release. Then start the **Build container**
+  workflow on the branch with `release` ticked and a build number:
 
-Pushing to a maintenance branch publishes no images. The **Build container**
-workflow makes a full release from `main` only. Started by hand on another
-branch with `candidate` ticked, it publishes that branch as a release
-candidate, such as `1.1.1-candidate`.
+  ```bash
+  gh workflow run build-container.yml --ref 1.1.x \
+    -f release=true -f build_number=0
+  ```
+
+  It publishes the release that `VERSION` names, with the same images,
+  registries and tags as a release from `main`. It refuses to start when
+  `VERSION` is not a release of the branch's line, when the line is not
+  older than the one `main` is on, when `v1.1.1` is on another commit, or
+  when `docs/v1.1.0/release-notes.md` on the branch has no `## 1.1.1`
+  section. That section becomes the GitHub release's notes.
+
+Pushing to a maintenance branch, or starting the workflow there without
+`release`, builds and checks the images and publishes nothing. Started by
+hand on another branch with `candidate` ticked, the workflow publishes that
+branch as a release candidate, such as `1.1.1-candidate`.
+
+### The approval gate
+
+A release cannot be taken back once it is in the registries, so every
+release waits for a person. The repository's `release` environment has one
+required reviewer, **rcbjLevvel**, who may not be the person who started the
+run, and it admits only `main` and the maintenance branches. The workflow
+builds and checks the images first, without waiting. The job that pushes
+them, tags the release in git and creates the draft GitHub release then
+waits in the Actions tab for **Review deployments**, and publishes exactly
+the images that were checked. Develop builds and release candidates never
+wait.
+
+### Image tags with several release lines
+
+Every release, from `main` or from a maintenance branch, publishes both
+images (`iya-sts` and `iya-sts-xacml-pep`, on `ghcr.io/rcbj` and
+`docker.io/iyasec`) as `M.N.O.<build>` and `M.N.O`. Two tags float:
+
+* **`M.N`** (`1.1`, `1.2`) is the newest published release of that line.
+* **`latest`** is the newest published release of all.
+
+Both move when a release's draft is **published** on the Releases page, not
+when it is built, and that move waits for the same approval. Neither ever
+moves to a lower version than the one it names. While `latest` names a
+1.2.0 candidate, publishing 1.1.1 moves `1.1` and leaves `latest` alone;
+publishing 1.2.0 then moves both. A later 1.1.2 moves only `1.1`.
+
+If the move does not start on its own when the release is published, start
+it from the line's branch:
+
+```bash
+gh workflow run release-published.yml --ref 1.1.x -f tag=v1.1.1
+```
 
 ## Related
 
