@@ -13136,134 +13136,129 @@ held M.N and the third component was the build instant or `BUILD_NUMBER`.
                       stamped   whether the record came off version.json
 ```
 
-**How to build a release**: `docker build --build-arg STS_RELEASE=true
---build-arg BUILD_NUMBER=0 .` (and the same two arguments to
+**How to build a release by hand** (outside CI): `docker build --build-arg
+STS_RELEASE=true --build-arg BUILD_NUMBER=0 .` (and the same two arguments to
 `-f xacml-pep/Dockerfile`, so the PEP is the same release build);
 `STS_RELEASE=true BUILD_NUMBER=0 docker compose build` passes both through
-`docker-compose.yml`; and `.github/workflows/build-container.yml`'s manual
-run takes `release` and `build_number`. Every build of main publishes
-`:<M.N.O.build>` and `:<M.N.O>`, the release being the patch worked out
-below, once the release is approved (*The approval gate*, below).
-`:latest` and the line's `:<M.N>` are not moved by a build at all since
-#2806 (*Several release lines*, below).
+`docker-compose.yml`. **CI no longer does (#2806, 2026-12-17)**:
+`.github/workflows/build-container.yml` has no `release` or `build_number`
+input, and every image it builds, a release's included, is numbered by its
+UTC build instant with `release: false` in its stamp — as every release of
+main since 2026-11-11 already was.
+
+**A RELEASE IS PREPARED, MERGED AND APPROVED ONCE (#2806, rcbj 2026-12-17:
+the only human act per release is approving the environment `release`).**
+`tests/CLAUDE.md`, *THE RELEASE APPROVAL GATE*, is the end-to-end recipe and
+the failure table; `docs/v1.2.0/branching.md` the contributor's. In short:
+
+* **`tests/tools/prepare-release.sh LINE`** (`main` or `M.N.x`) opens a pull
+  request into LINE that sets `VERSION` (a maintenance line's next patch;
+  `main`: develop's `VERSION`, develop merged in), runs `--sync-manifests`,
+  moves `tests/version.js`'s pin and writes the `## M.N.O` section of
+  `docs/vM.N.0/release-notes.md` (`tests/tools/release-prepare-notes.js`).
+  It publishes nothing; `--dry-run` pushes nothing.
+* **Merging it starts the release**: `build-container.yml`'s `starts` job
+  (`tests/tools/release-start.js`, alone) starts one on a push to `main` or
+  `M.N.x` whose diff changes `VERSION` to a version with no `v` tag, or on a
+  dispatch there with no input (the fallback), and refuses on `main` a
+  `VERSION` below the newest release line any tag names (main never races
+  a maintenance branch for an older line). Every other push builds and
+  checks only. *Work out the release* then requires the release to be
+  `VERSION` as written (`release-number.js` must agree: no taken tag above
+  it, and on main `--main`, its rule 5, the same floor), a maintenance
+  line's M.N to be its branch's and below main's, and the `## M.N.O`
+  section to be text with entries. **Nothing works a release
+  number out any more**: "every build of main is the next patch" (below) is
+  history, and `STS_VERSION_RELEASE` is passed by no workflow.
+* **One job in the environment publishes all of it**, in order: the images
+  in both registries, Artifact Hub's metadata, the git tags `v<M.N.O>.<build>`
+  and `v<M.N.O>` (once), the GitHub release PUBLISHED with the `## M.N.O`
+  notes (`--latest=false`), `:<M.N>` and `:latest` (never lower, re-read
+  before each copy), and the GitHub release marked the latest when `:latest`
+  moved to it. `release-published.yml` is its dispatch-only repair path;
+  `point-latest.yml` the approved override of `:latest`.
+* **Release builds are one at a time per line**: only a run `starts` calls
+  a release has `build` in `release-<branch>`, never cancelled in progress;
+  every other run's group is its own, so an ordinary push neither waits
+  behind a release nor cancels one (GitHub keeps one pending run per
+  group). Two lines run at once.
 
 **A RELEASE CANDIDATE (rcbj, 2026-11-19)**, the parent project's arrangement
 (its `dockerimage.yml`, ad5d2f03): `gh workflow run build-container.yml --ref
 develop -f candidate=true` publishes that branch's two images, to both
 registries (below), as `:<M.N.O.build>` and `:<M.N.O>-candidate`, so the live-site
 suites have an image before the release exists. It never publishes the bare
-`:<M.N.O>` or `:latest`. Its release is `VERSION` as written, as on any
-develop build, and the suffix is only in the tag: the image reports
-`M.N.O.<build>`, because no pre-release suffix reaches the version (below).
-It tags git `v<M.N.O>.<build>` and `v<M.N.O>-candidate`, moving the second
-to each new candidate. **Neither is counted by `release-number.js`**, which
-counts `vM.N.P` exactly, so the real release later finds no `v<M.N.O>` and
-makes it as usual. No GitHub release is made, because a release is
-permanent; the notes it would carry, GitHub's generated list since the
-previous `vM.N.P` included, go to the run's summary. The input is ignored on
-`main`. **Ticked with `release` elsewhere the run is refused (#2806)**: the
-pair stamps a release build, and the candidate would push `:<M.N.O>.0` and
-tag `v<M.N.O>.0`, the release's own names. **Docker Hub only when the job
-can read its secrets**: they may live in the `release` environment, which a
-candidate never enters, and then it publishes to ghcr.io alone and says so
-(`publish-images.sh docker-hub-login optional`); a release fails without
-them.
+`:<M.N.O>` or `:latest`. Its release is `VERSION` as written, and the suffix
+is only in the tag: the image reports `M.N.O.<build>`, because no
+pre-release suffix reaches the version (below). It tags git
+`v<M.N.O>.<build>` and `v<M.N.O>-candidate`, moving the second to each new
+candidate. **Neither is counted by `release-number.js`**, which counts
+`vM.N.P` exactly, so the real release later finds no `v<M.N.O>`. No GitHub
+release is made, because a release is permanent; the notes it would carry,
+GitHub's generated list since the previous `vM.N.P` included, go to the
+run's summary. **Candidates are ghcr.io-only by decision** (rcbj,
+2026-12-17, relayed by the merger): never Docker Hub, and there will never
+be a repository-wide Docker Hub token for them. The job references no
+`DOCKERHUB_*` secret and pushes through `publish-images.sh push-candidate`,
+which names ghcr.io alone; `tests/release_gate.js` holds it (rule 4b). A
+release goes to both registries and fails without the Docker Hub secrets.
 
-**THE GITHUB RELEASE OF A BUILD OF `main` IS A DRAFT (rcbj, 2026-11-20):** "for
-each new release I want to review exactly what gets printed in the change
-log." The images and the git tags are published as before, and the release
-page is created as a draft, with the image table, the commit and GitHub's
-generated notes since the previous `vM.N.P`, rewritten by
-`tests/tools/release-changelog.js` (each entry starting with its pull request as a
-linked `#NNNN`, naming one ticket). rcbj edits it on the Releases
-page and publishes it with `gh release edit v<M.N.O> --draft=false
---latest=false`; publishing it is what moves `:<M.N>` and `:latest`
-(#2806, below), and that run's summary says whether to mark the release the
-latest (`gh release edit v<M.N.O> --latest`): only when it moved `:latest`.
-Nobody else publishes a release draft. The candidate's run summary shows
-the same notes before the release is built.
+**THE GITHUB RELEASE WAS A DRAFT (rcbj, 2026-11-20 until #2806):** "for each
+new release I want to review exactly what gets printed in the change log."
+That review moved earlier: the notes are the `## M.N.O` section the prepare
+pull request wrote, reviewed in that pull request and shown again in the
+run's summary the approver reads, so the release is published directly.
+`tests/tools/release-changelog.js` still rewrites GitHub's generated notes
+for a candidate's summary.
 
 **THE APPROVAL GATE (#2806, rcbj 2026-12-17: "since we can't undo a release
 on several platforms, let's have control gates").** The repository
 environment `release` has one required reviewer, **rcbjLevvel**, with
-`prevent_self_review` on (the person who started the run cannot approve
-it), and admits the branches `main` and `*.x` only. `build-container.yml`
-is three jobs: `build` builds, smoke-tests and saves the two images as an
-artifact, pushing and tagging nothing; `release` (main's release and a
-maintenance release) runs in that environment, loads the saved images by
-the image IDs `build` checked, and only then pushes `:<M.N.O.build>` and
-`:<M.N.O>`, makes `v<M.N.O>.<build>` and `v<M.N.O>` and the draft release;
-`candidate` has no environment and never waits. `release-published.yml`,
-which moves the floating tags, runs in the same environment. A develop
-build never reaches a publishing job. `tests/release_gate.js` reads every
-workflow as YAML and fails if a job outside `environment: release`
-publishes anything its allow-list does not name (the candidate's: its two
-image tags and two git tags), or if a job that could publish runs text it
-cannot judge (`tests/CLAUDE.md`, *THE RELEASE APPROVAL GATE*) — a
-regression guard; the boundary is the environment and the tag rulesets.
+`prevent_self_review` on (the person who started the run, i.e. who merged,
+cannot approve it), and admits the branches `main` and `*.x` only.
+`build-container.yml` is three jobs: `build` builds, smoke-tests and saves
+the two images as an artifact, pushing and tagging nothing; `release` runs
+in that environment and loads the saved images by the image IDs `build`
+checked before it pushes; `candidate` has no environment and never waits.
+`tests/release_gate.js` fails if a job outside `environment: release`
+publishes anything its allow-list does not name, if a job that could
+publish runs text it cannot judge or checks out another ref, or if the one
+approval's shape changes (`tests/CLAUDE.md`, *THE RELEASE APPROVAL GATE*) —
+a regression guard; the boundary is the environment and the tag rulesets.
 Before its first push `release` checks that `v<M.N.O>` and `v<M.N.O.build>`
 name no other commit and that neither registry holds another IMAGE under
 `:<M.N.O>` or `:<M.N.O.build>`, compared by config digest with the IDs
-`build` checked, so both are made once (#2806, second and third reviews: a
-release build's full re-run stamps the same version on another image).
-Every registry read that decides a push fails closed.
+`build` checked, so both are made once. Every registry read that decides a
+push fails closed.
 
 **SEVERAL RELEASE LINES (#2806, rcbj 2026-12-17).** An older line is patched
-on a maintenance branch `M.N.x`. A run there started with `release` (and a
-build number) publishes the release its `VERSION` names, as written: the
-same images, registries and tags as main's, the git tag `v<M.N.O>` (used when
-it was pushed by hand on the built commit, refused when it names another),
-and a draft release whose notes are the `## M.N.O` section of the branch's
-`docs/vM.N.0/release-notes.md`. It is refused before the build when
-`VERSION`'s M.N is not the branch's or is not below the line of main's
-`VERSION`. A push there builds and checks only. **The floating tags move
-when a release is PUBLISHED** (`release-published.yml`, on `release:
-released` or dispatched with `tag`), one run at a time, each run deciding
-EVERY line from its newest published release (so a run GitHub cancels
-while it waits loses nothing) and copying by the digest it checked: `:<M.N>` is the line's newest published release and `:latest` the
-newest of all, and NEITHER EVER MOVES TO A LOWER M.N.O THAN THE IMAGE IT
-NAMES NOW, released or not, a build number ignored
-(`tests/tools/release-floats.js`, `tests/release_floats.js`). So with
-`:latest` on the 1.2.0 candidate, publishing 1.1.1 moves `:1.1` only, and
-publishing 1.2.0 then moves `:1.2` and `:latest`.
+on a maintenance branch `M.N.x` and released from it exactly as `main` is.
+`:<M.N>` is the line's newest published release and `:latest` the newest of
+all, and NEITHER EVER MOVES TO A LOWER M.N.O THAN THE IMAGE IT NAMES NOW,
+released or not, a build number ignored (`tests/tools/release-floats.js`,
+`tests/release_floats.js`); each move decides EVERY line from its newest
+published release. So with `:latest` on the 1.2.0 candidate, releasing
+1.1.1 moves `:1.1` only, and releasing 1.2.0 then moves `:1.2` and
+`:latest`.
 
-**EVERY BUILD OF `main` IS THE NEXT PATCH (rcbj, 2026-11-11).** 1.0.0 is
-followed by 1.0.1, 1.0.2 and so on, one per merge, worked out WHEN THE IMAGES
-ARE BUILT from the repository's git tags, and **nothing is committed back**:
-`VERSION` goes on saying what a person wrote in it, and the patch a build of
-main carries is in its image, its Docker tags and its git tags.
+**EVERY BUILD OF `main` WAS THE NEXT PATCH (rcbj, 2026-11-11, until #2806).**
+1.0.0 was followed by 1.0.1, 1.0.2 and so on, one per merge, worked out when
+the images were built from the repository's git tags. Since #2806 a release
+is `VERSION` as written and a push that does not change `VERSION` releases
+nothing. What remains of it:
 
 * **The rule** (`tests/tools/release-number.js`, held by
   `tests/release_number.js`), with `VERSION`'s content `M.N.O`: only release
-  tags count, `vM.N.P` with exactly three numeric components (a build's own
-  `vM.N.O.<build>` and any other line's tags are ignored). If the commit being
-  built already carries one, that release is reused (a re-run). Otherwise, if
-  no `vM.N.*` tag exists, or `VERSION`'s `O` is above the highest `P`,
-  `VERSION` is used as written; otherwise it is `M.N.(highest P + 1)`.
-* **The override is editing `VERSION`**, and it is the only one (no labels,
-  no inputs): a change that sets it to `1.1.0` or `2.0.0` makes the first
-  build of it exactly that, and the builds after it `1.1.1`, `1.1.2`.
-* **`STS_VERSION_RELEASE`** carries it into the stamp. `--stamp` (here and
-  in `sts-core::version`, for the PEP) records it in place of `VERSION`'s
-  release, as `major`, `minor` and `patch` and in `version`; it must be
-  `M.N.O` exactly or the stamp is refused (`STS-CORE-0175`) and writes
-  nothing. **Unset or empty it changes nothing** — the release is `VERSION`'s,
-  exactly as before — and only `--stamp` reads it. It composes with a release
-  build: `STS_VERSION_RELEASE=1.0.1 STS_RELEASE=true BUILD_NUMBER=0` is
-  `1.0.1.0`.
-* **`.github/workflows/build-container.yml`** works the number out in *Work
-  out the release* before either image is built — from `git ls-remote`,
-  because its checkout is shallow and has no tags — and passes it to both
-  builds on `main` only (a run started by hand from `main` included); a
-  develop build passes nothing and stamps `VERSION`. Builds of `main` run one
-  at a time (its `concurrency` group), *Decide what to publish* works the
-  number out again and stops before any push if another build took it, and
-  *Tag the release in git* makes `v<M.N.P>` on the commit — never moving it,
-  since it is what the next build counts from — keeping it on a re-run of the
-  same commit and refusing one that names another, as for the full
-  `v<M.N.P>.<build>`. The published `:<M.N.P>` image tag therefore names one
-  merge. (From #1639 and #1647 until this, every build of main was `VERSION`'s
-  release, and `v1.0.0` and `:1.0.0` moved to the newest.)
+  tags count, `vM.N.P` with exactly three numeric components. If the commit
+  being built already carries one, that release is reused. Otherwise, if no
+  `vM.N.*` tag exists, or `VERSION`'s `O` is above the highest `P`, `VERSION`
+  is used as written; otherwise it is `M.N.(highest P + 1)`. *Work out the
+  release* and `prepare-release.sh` both require it to answer `VERSION`.
+* **`STS_VERSION_RELEASE`** still carries an override into the stamp for a
+  build by hand. `--stamp` (here and in `sts-core::version`, for the PEP)
+  records it in place of `VERSION`'s release; it must be `M.N.O` exactly or
+  the stamp is refused (`STS-CORE-0175`). **Unset or empty it changes
+  nothing**, and only `--stamp` reads it.
 
 The `VERSION` file must be exactly three non-negative integers with no leading zero; a
 `v1.0.0`, a `-rc.1`, the old two-component `0.1` or a fourth component is

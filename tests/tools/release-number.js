@@ -12,7 +12,7 @@
 //
 //   git ls-remote --tags origin 'refs/tags/v*' |
 //     node tests/tools/release-number.js --commit <sha> \
-//       [--version-file VERSION]
+//       [--version-file VERSION] [--main]
 //
 // prints one release, M.N.P, and nothing else on stdout. Every merge into
 // `main` is the next patch — 1.0.0, 1.0.1, 1.0.2 — worked out HERE, at build,
@@ -36,6 +36,12 @@
 //      or a major release is made**: the change being merged edits VERSION to
 //      1.1.0 or 2.0.0, and the first build of it is exactly that.
 //   4. Otherwise it is M.N.(highest P + 1).
+//
+//   5. With `--main` (a release of `main`, #2806 review): VERSION's M.N must
+//      not be BELOW the newest release line any tag names. main releases
+//      the newest line or a newer one; an older line is its maintenance
+//      branch's, and main lowering VERSION to an untagged 1.1.9 (or 0.9.0)
+//      would race `1.1.x` for line 1.1. Refused, whatever the patch.
 //
 // So the override is editing VERSION, and there is no other (no labels, no
 // inputs). A tag on another M.N line never counts: 2.0.0 is not "after" 1.4.7
@@ -117,10 +123,64 @@ function parseLsRemote(text) {
 }
 
 /**
+ * The newest release line any release tag names, as [major, minor], or
+ * null when there is none.
+ * @param {{ name: string, sha: string }[]} tags - every tag
+ * @returns {number[] | null}
+ */
+function newestLine(tags) {
+  log.debug('Entering newestLine().');
+  /** @type {number[] | null} */
+  let best = null;
+  (tags || []).forEach(function (tag) {
+    const m = String(tag.name).match(RELEASE_TAG);
+    if (!m) {
+      return;
+    }
+    const line = [Number(m[2]), Number(m[3])];
+    if (best === null || line[0] > best[0] ||
+        (line[0] === best[0] && line[1] > best[1])) {
+      best = line;
+    }
+  });
+  log.debug('Leaving newestLine().');
+  return best;
+}
+
+/**
+ * Rule 5: the problem with releasing VERSION from main, or '' when there is
+ * none (its line is the newest any release tag names, or newer).
+ * @param {string} written - VERSION's content, M.N.O
+ * @param {{ name: string, sha: string }[]} tags - every tag
+ * @returns {string}
+ */
+function belowNewestLine(written, tags) {
+  log.debug('Entering belowNewestLine().');
+  const v = String(written || '').trim().match(RELEASE);
+  const best = newestLine(tags);
+  if (!v || best === null) {
+    log.debug('Leaving belowNewestLine(). Nothing to compare.');
+    return '';
+  }
+  const major = Number(v[1]);
+  const minor = Number(v[2]);
+  if (major < best[0] || (major === best[0] && minor < best[1])) {
+    log.debug('Leaving belowNewestLine(). Below.');
+    return 'VERSION is ' + String(written).trim() + ', of line ' + major +
+      '.' + minor + ', below the newest release line ' + best.join('.') +
+      ': main releases the newest line or a newer one, and an older line ' +
+      'is released from its maintenance branch';
+  }
+  log.debug('Leaving belowNewestLine(). Not below.');
+  return '';
+}
+
+/**
  * Works out the release a build of main carries, by the rule in this file's
  * header.
  * @param {{ version: string, tags: { name: string, sha: string }[],
- *   commit: string }} input - VERSION's content, every tag with the commit it
+ *   commit: string, main?: boolean }} input - VERSION's content, every
+ *   tag with the commit it
  *   names, and the commit being built
  * @returns {{ ok: true, release: string, why: string } |
  *   { ok: false, problem: string }}
@@ -137,6 +197,13 @@ function releaseNumber(input) {
   const major = Number(v[1]);
   const minor = Number(v[2]);
   const patch = Number(v[3]);
+  if (input.main) {
+    const below = belowNewestLine(written, input.tags || []);
+    if (below) {
+      log.debug('Leaving releaseNumber(). Below the newest line.');
+      return { ok: false, problem: below };
+    }
+  }
   const commit = String(input.commit || '').trim().toLowerCase();
   const line = [];
   const mine = [];
@@ -185,12 +252,15 @@ function releaseNumber(input) {
 function main(args, stdin) {
   log.debug('Entering main().');
   let commit = '';
+  let onMain = false;
   let versionFile = path.join(__dirname, '..', '..', 'VERSION');
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--commit') {
       commit = args[++i] || '';
     } else if (args[i] === '--version-file') {
       versionFile = args[++i] || '';
+    } else if (args[i] === '--main') {
+      onMain = true;
     }
   }
   if (!/^[0-9a-f]{40,64}$/i.test(commit)) {
@@ -209,7 +279,7 @@ function main(args, stdin) {
     return 2;
   }
   const decided = releaseNumber({ version: version,
-    tags: parseLsRemote(stdin), commit: commit });
+    tags: parseLsRemote(stdin), commit: commit, main: onMain });
   if (!decided.ok) {
     log.info(decided.problem);
     log.debug('Leaving main(). Refused.');
@@ -221,7 +291,8 @@ function main(args, stdin) {
   return 0;
 }
 
-module.exports = { parseLsRemote, releaseNumber, main };
+module.exports = { parseLsRemote, releaseNumber, newestLine,
+  belowNewestLine, main };
 
 if (require.main === module) {
   let stdin = '';
