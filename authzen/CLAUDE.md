@@ -1107,8 +1107,11 @@ overturned into access. Three parts close it.
   decided under the claim (`finish()` marks it `decidedOnce`), then the one
   that grants nothing, then the earlier, then a fixed order of statuses.
   What the merge carries is kept whichever copy stands: every approval's
-  earliest revocation (`revokedAt` on the standing one, the others in
-  `revokedApprovals`), and the callback delivery per status it was made for
+  earliest revocation before the subject's deletion (`revokedAt` on the
+  standing one, the others in `revokedApprovals`), every approval's signed
+  `state`, which `approvalStateLater()` writes after the approval when the
+  realm's keys are in the HSM (on the standing one, the others in
+  `approvalStates`), and the callback delivery per status it was made for
   (`forStatus`; the standing status's in `callbackDelivery`, the others in
   `otherDeliveries`), so an expiry's delivered callback is never taken for
   an approval's.
