@@ -29,6 +29,11 @@
 //   I  a revocation that arrives while an operation here is open, which is
 //      then rolled back
 //   H  CONCURRENCY: twenty grants refreshed here while each is revoked
+//   J  a token of a revoked grant is not restored, by the console or by
+//      `restore()` itself, and stays on the list every other cell reads;
+//      nor in a cell that cannot see the grant, alone or in a set, by what
+//      the revocation itself recorded, which two nodes' revocations of one
+//      token, written at once, keep in either order
 //
 // The same over HTTP at two nodes needs a database.
 // ===========================================================================
@@ -40,7 +45,7 @@ const log = require('bunyan').createLogger({ name: 'grant_revocation_nodes',
 
 const HANDLE = 'oauth2.grants';
 const ISSUED = 'oauth2.grantIssued';
-const ASSERTIONS = 17;
+const ASSERTIONS = 21;
 const DAY_S = 86400;
 
 function text(row) {
@@ -294,6 +299,98 @@ async function body(t, node) {
   t.check(grants.current(six.id) === null && stats.isRevoked(six.first),
           'I. a revocation that arrived stands when a refresh here is rolled ' +
           'back, before any save');
+
+  // J.
+  const actions = require('../admin-core/admin_actions');
+  const errorCodes = require('../common/error_codes');
+  const seven = await grant();
+  stats.revoke(seven.first, 'the test');
+  grants.revoke(seven.id, 'ann', 'client');
+  await node.minted.flush();
+  const listed = stats.revokedCount();
+  // `/admin/logout`'s restore-token asks the same as this one, and needs the
+  // logout module this child does not load; `restore()` itself refuses too.
+  const asked = [actions.tokenAction({ action: 'restore',
+                                      target: seven.first })];
+  t.check(asked.every(function (a) {
+    return a.ok === false && errorCodes.codeOf(a) === 'STS-ADMIN-1132';
+  }) && !stats.restore(seven.first) && stats.isRevoked(seven.first) &&
+          stats.revokedCount() === listed,
+          'J. a token of a revoked grant is not restored, and stays on the ' +
+          'list another cell reads', JSON.stringify(asked));
+  // ANOTHER CELL: grants are the cell's and the list is global, so there
+  // the grant's mark is not to be found. What the revocation recorded is.
+  stats.setEndedGrantCheck(function () { return null; });
+  stats.revoke(seven.first, 'the test, again');
+  const elsewhere = actions.tokenAction({ action: 'restore',
+                                          target: seven.first });
+  const realIssuedSet = stats.issuedSetByKey;
+  stats.issuedSetByKey = function () {
+    return { kinds: ['access_token'], members: [
+      { revocable: true, revocationReach: 'jti', jti: seven.first }] };
+  };
+  let wholeSet;
+  try {
+    wholeSet = actions.tokenAction({ action: 'restore-set', set: 'seven' },
+                                   true);
+  } finally {
+    stats.issuedSetByKey = realIssuedSet;
+  }
+  const restoredThere = stats.restore(seven.first);
+  stats.setEndedGrantCheck(grants.GrantManagement.endedGrantOf);
+  t.check(elsewhere.ok === false &&
+          errorCodes.codeOf(elsewhere) === 'STS-ADMIN-1132' &&
+          wholeSet.ok === false &&
+          errorCodes.codeOf(wholeSet) === 'STS-ADMIN-1132' &&
+          !restoredThere && stats.onRevokedList(seven.first),
+          'J. in a cell that cannot see the grant it is not restored either, ' +
+          'alone or in a set, by what the revocation recorded, which a later ' +
+          'revocation of it keeps', JSON.stringify([elsewhere, wholeSet]));
+  // TWO REVOCATIONS OF ONE TOKEN AT ONCE: a grant's (flagged) and an
+  // administrator's (plain), each written before its node heard of the
+  // other, in either order.
+  const REVOKED = 'admin_stats.revokedJtis';
+  const forms = [true, { exp: 0 }, { exp: 70 }, { exp: 90 },
+                 { exp: 70, byGrant: true }, { exp: 90, byGrant: true }];
+  const unsettled = [];
+  forms.forEach(function (a, i) {
+    forms.forEach(function (b, j) {
+      const ab = stats.mergeRevocations(a, b);
+      const text = JSON.stringify;
+      if (text(ab) !== text(stats.mergeRevocations(b, a)) ||
+          text(stats.mergeRevocations(ab, a)) !== text(ab) ||
+          !!ab.byGrant !== !!((a && a.byGrant) || (b && b.byGrant))) {
+        unsettled.push(i + '/' + j);
+      }
+    });
+  });
+  const firstThere = issue('elsewhere', 'access_token');
+  stats.revoke(firstThere, 'the test');
+  await node.minted.flush();
+  node.write(REVOKED, firstThere, { exp: nowS() + 3600, byGrant: true });
+  stats.revoke(firstThere, 'an administrator');
+  await node.minted.flush();
+  const firstHere = issue('elsewhere', 'access_token');
+  stats.revoke(firstHere, 'the grant', null, nowS() + 3600, true);
+  await node.minted.flush();
+  node.write(REVOKED, firstHere, { exp: nowS() + 3600 });
+  await node.arrives(REVOKED, firstHere);
+  stats.setEndedGrantCheck(function () { return null; });
+  const keptThere = node.stored(REVOKED, firstThere).byGrant === true;
+  const keptHere = stats.revokedByGrant(firstHere);
+  stats.setEndedGrantCheck(grants.GrantManagement.endedGrantOf);
+  t.check(!unsettled.length && keptThere && keptHere,
+          'J. a grant\'s revocation and an administrator\'s of one token at ' +
+          'two nodes keep the grant\'s mark in either order: in the store ' +
+          'after this node\'s flush, and here after the other\'s row ' +
+          'arrives', unsettled.join(' ') + ' ' + keptThere + ' ' + keptHere);
+  const kept = await grant();
+  stats.revoke(kept.first, 'the test');
+  const control = actions.tokenAction({ action: 'restore',
+                                        target: kept.first });
+  t.check(control.ok === true && !stats.isRevoked(kept.first),
+          'J. control: a token of a live grant is restored',
+          JSON.stringify(control));
 
   // H.
   const many = [];
