@@ -25,6 +25,9 @@
 //   F  a token issued at node A as the grant ended here: refused at once by
 //      its grant, and revoked by the expiry job
 //   G  CONCURRENCY: twenty grants at once, half of them revoked
+//   H  an operation that is rolled back undoes its change of a grant, not a
+//      revocation, and not what another node saved meanwhile
+//   I  an authorization to release the subject, once spent, stays spent
 //
 // IN A CHILD PROCESS over `cluster_lww_stores.js`'s database double: a
 // process has one persistence.
@@ -425,6 +428,60 @@ async function body(t, dir) {
   });
   t.equal(wrong.length, 0, 'G. of twenty continued at once, the ten node A ' +
           'revoked are ended and the other ten go on');
+
+  // H.
+  const scope = require('../persistence/write_scope');
+  const fails = function (fn) {
+    const unit = scope.begin('a request that fails', null);
+    scope.run(unit, fn);
+    scope.end(unit, 'abort', 'the test');
+  };
+  const eight = make('pending');
+  const revBefore = eight.rev;
+  await minted.flush();
+  fails(function () {
+    const held = store.getGrant(eight.id);
+    store.decide(held, approval());
+    store.saveGrant(held, 'approved');
+  });
+  const undone = store.getGrant(eight.id);
+  t.equal(String(undone.decision) + ' ' + undone.rev, 'null ' + revBefore,
+          'H. an approval made by an operation that is rolled back is undone');
+  fails(function () {
+    const held = store.getGrant(eight.id);
+    store.issueContinuation(held);
+    store.saveContinued(held, 'polled');
+    engine.revokeGrantBy(held, { by: 'client', actor: 'app' });
+  });
+  await minted.flush();
+  t.equal(store.getGrant(eight.id).state + ' ' + stored(eight.id).state,
+          'finalized finalized', 'H. a revocation stands, here and in the ' +
+          'store, although its operation was rolled back');
+  const nine = make('approved');
+  await minted.flush();
+  const open = scope.begin('a request that fails later', null);
+  scope.run(open, function () {
+    store.saveContinued(store.getGrant(nine.id), 'polled');
+  });
+  atA(nine.id, { rev: 50, marker: 'theirs' });
+  await arrives(nine.id);
+  store.getGrant(nine.id).marker = 'edited since';
+  scope.end(open, 'abort', 'the test');
+  t.equal(store.getGrant(nine.id).marker, 'theirs', 'H. what another node ' +
+          'saved is put back as it arrived, whatever was edited here since');
+
+  // I.
+  const ten = make('pending', Object.assign(approval(), { subject: true }));
+  ten.subjectAuthorizedBy = 'interaction';
+  store.decide(ten, ten.decision);
+  store.saveGrant(ten, 'approved');
+  const unreleased = structuredClone(ten);
+  await proceed(ten);
+  const spent = merge(Object.assign(unreleased, { rev: 99 }), ten);
+  t.equal(String(spent.subjectAuthorizedBy) + ' ' +
+          (ten.decisionSeq > unreleased.decisionSeq), 'null true',
+          'I. an authorization to release the subject, spent here, is not ' +
+          'brought back by a copy changed more often elsewhere');
   log.debug("Leaving body().");
 }
 
@@ -489,7 +546,7 @@ function run(t) {
   if (result.threw) {
     t.bad('the child threw', result.threw);
   }
-  t.check(result.seen.length === 16, 'every assertion of the child ran',
+  t.check(result.seen.length === 20, 'every assertion of the child ran',
           String(result.seen.length));
   log.debug("Leaving run().");
 }

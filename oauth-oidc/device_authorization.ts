@@ -82,6 +82,8 @@ const codes = realms.map({
   // An answer is not undone by a poll at another node (polled_request.ts).
   mergeRow: PolledRequest.merge,
   mergeOnApply: true,
+  // An answer, a poll and a redemption edit the held row (#1590).
+  editedInPlace: true,
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   expiresAt: function (row: Json): number | null {
     if (!row || typeof row !== 'object' || row.state === 'pending') {

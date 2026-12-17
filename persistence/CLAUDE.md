@@ -1888,7 +1888,8 @@ things broke it, and the store declares each at its `realms.map()`:
 
 * **`editedInPlace: true`** for a store whose callers edit the held object
   and then `set()` it: `authn.sessions`, `authn.pendingMfa`,
-  `authn.pendingPasswordChange`, `authorization_servers.profiles`. They had
+  `authn.pendingPasswordChange`, `authorization_servers.profiles`,
+  `gnap.grants`, `oauth2.cibaRequests`, `oauth2.deviceCodes`. They had
   edited the image, so a rolled-back step-up kept its `acr`, `authTime` and
   handle, and a rolled-back change of the signing algorithm stayed in force.
   Such a store keeps each row's JSON as it was last set, restored or merged

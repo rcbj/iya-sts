@@ -1661,6 +1661,18 @@ access token stayed active. With this, none of 40.
   reads a JWT's status list by itself, `gnap.grant-expiry` revokes the live
   tokens of every ended grant: up to five minutes, and the minute such a list
   may be cached by default.
+* **A request that is rolled back undoes its change of the grant, and not a
+  revocation.** The store is `editedInPlace`, so an approval or a poll
+  answered 500 is as if it had not been made and the client's retry with the
+  same continuation token works. A revocation is saved outside the operation
+  (`saveContinued()`): whoever asked is told it failed, and may ask again,
+  while the grant has ended. Ending one too early is the safe side of the
+  two, and its tokens are revoked whatever becomes of the request
+  (`admin_stats.revokedJtis`).
+* **A release counts as part of the decision it was made under**
+  (`release()` calls `decide()` with the same decision), because it spends
+  `subjectAuthorizedBy`: a copy changed more often elsewhere must not bring
+  the spent authorization back.
 * **What the client sees.** The continuation that raced the revocation may be
   answered 200; its next is `invalid_continuation` (`STS-GNAP-0131`).
 

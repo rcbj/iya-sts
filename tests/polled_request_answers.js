@@ -21,6 +21,9 @@
 //      wrote arrives: the answer stands here and is what is stored
 //   D  CONCURRENCY: twenty requests at once, polled here while node A answers
 //      every one
+//   E  twenty at once, polled or answered here in operations that are rolled
+//      back, half of them answered at node A meanwhile
+//   F  what a rollback puts back is a copy, whatever the store's merge returns
 //
 // IN A CHILD PROCESS over `cluster_lww_stores.js`'s database double: a
 // process has one persistence.
@@ -145,6 +148,12 @@ async function body(t, dir) {
     config.setOverride(pair[0], pair[1]);
   });
   const all = kinds();
+  const scope = require('../persistence/write_scope');
+  const handsBack = require('../common/realms').map({
+    persist: 'test.polled.merge', mergeOnApply: true,
+    mergeRow: function (mine, theirs) {
+      return theirs.n > mine.n ? theirs : mine;
+    } });
   minted.reset();
   const driver = require('../persistence/persistence_postgres').create({
     url: 'postgres://sts_app@localhost:5432/sts',
@@ -229,7 +238,60 @@ async function body(t, dir) {
     t.check(!lost.length, 'D. of twenty at once, polled here while node A ' +
             'answers, no answer to ' + kind.name + ' is lost',
             lost.length + ' lost');
+    // E.
+    const held = Array.from({ length: 20 }, kind.make);
+    await minted.flush();
+    await Promise.all(held.map(async function (one, i) {
+      const pause = function (ms) {
+        return new Promise(function (resolve) { setTimeout(resolve, ms); });
+      };
+      const unit = scope.begin('an operation that fails', null);
+      await pause(i % 4);
+      scope.run(unit, function () {
+        if (i % 4 < 2) {
+          kind.poll(one);
+        } else {
+          kind.answer(one, true);
+        }
+      });
+      if (i % 2) {
+        atA(kind.handle, one.key, { state: 'denied', finishedAt: 5 });
+        await arrives(kind.handle, one.key);
+      }
+      await pause(i % 3);
+      scope.end(unit, 'abort', 'the test');
+    }));
+    const wrong = function (read) {
+      return held.filter(function (one, i) {
+        return read(one) !== (i % 2 ? 'denied' : 'pending');
+      }).length;
+    };
+    const atOnce = wrong(kind.poll);
+    await minted.flush();
+    const inStore = wrong(function (one) {
+      return stored(kind.handle, one.key).state;
+    });
+    t.equal(atOnce + ' ' + inStore, '0 0', 'E. of twenty polled or ' +
+            'approved at once in operations that fail, the ten denied at ' +
+            'node A meanwhile stay denied and the rest wait again, for ' +
+            kind.name);
   }
+  // F.
+  const unit = scope.begin('an operation that fails', null);
+  handsBack.set('k', { n: 1 });
+  await minted.flush();
+  scope.run(unit, function () {
+    handsBack.set('k', { n: 2 });
+  });
+  atA('test.polled.merge', 'k', { n: 3 });
+  await arrives('test.polled.merge', 'k');
+  const live = handsBack.get('k');
+  live.n = 4;
+  scope.end(unit, 'abort', 'the test');
+  t.check(handsBack.get('k') !== live && handsBack.get('k').n === 3,
+          'F. what a rollback puts back is never the object a caller could ' +
+          'edit, though the store\'s merge hands back the row it was given',
+          JSON.stringify(handsBack.get('k')));
   log.debug("Leaving body().");
 }
 
@@ -294,7 +356,7 @@ function run(t) {
   if (result.threw) {
     t.bad('the child threw', result.threw);
   }
-  t.check(result.seen.length === 12, 'every assertion of the child ran',
+  t.check(result.seen.length === 15, 'every assertion of the child ran',
           String(result.seen.length));
   log.debug("Leaving run().");
 }

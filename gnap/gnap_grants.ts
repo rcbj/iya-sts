@@ -2678,6 +2678,10 @@ class GnapGrants {
     if (continuable) {
       out.continue = this.continueMember(req, grant);
     }
+    // WHAT WAS RELEASED UNDER A DECISION IS PART OF IT (#1590): the next one
+    // needs a new authorization, so another node's copy made before this
+    // release does not bring the spent one back.
+    store.decide(grant, grant.decision);
     store.saveGrant(grant, 'approved and released');
     if (!continuable) {
       // Section 1.5's Approved -> Finalized: the tokens are out and nothing
