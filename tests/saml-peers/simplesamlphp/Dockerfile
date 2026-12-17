@@ -24,7 +24,8 @@
 # default is the `-apt` stage below, so a plain build installs in-line; a
 # test-stack launcher that has seen its published result passes the named
 # context instead and the build talks to no apt mirror (tests/tools/
-# apt-images.sh, .github/apt-images.txt; tests/CLAUDE.md, *THE apt STAGES*).
+# dependency-images.sh, .github/apt-images.txt; tests/CLAUDE.md, *THE apt
+# STAGES*).
 ARG STS_APT_SAML_SIMPLESAMLPHP=peer-apt
 
 # Retried: five tries per file inside apt, four whole attempts outside it.

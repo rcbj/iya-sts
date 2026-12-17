@@ -160,8 +160,9 @@ ARG STS_MAVEN_DEPS=maven-deps-none
 # stage's result published as ghcr.io/rcbj/iya-sts/mirror/apt/tests-<name>:
 # <hash> passes `apt-tests-<name>`, a named context naming that image, and
 # the build reaches no apt mirror — CI's builds kept dying on "Mirror sync
-# in progress?". tests/tools/apt-images.sh computes the hash and decides
-# (`build-flags`, `compose-env`), .github/apt-images.txt lists the stages,
+# in progress?". tests/tools/dependency-images.sh computes the hash and
+# decides (`build-flags`, `compose-env`), .github/apt-images.txt lists the
+# stages,
 # tests/CLAUDE.md, *THE apt STAGES*, argues it. Each install is retried:
 # five tries per file inside apt (Acquire::Retries), four whole attempts a
 # minute apart outside it.
@@ -171,6 +172,21 @@ ARG STS_APT_TESTS_ENROLL_C=enroll-c-apt
 ARG STS_APT_TESTS_SAMBA_KRB5=samba-krb5-apt
 ARG STS_APT_TESTS_HEIMDAL=heimdal-apt
 ARG STS_APT_TESTS_RUNNER=runner-apt
+# ---------------------------------------------------------------------------
+# AND THE npm STAGES, THE SAME WAY (#2854, 2026-12-17). Every `npm ci` and
+# `npm install` this file runs against the registry is in a stage called
+# `<name>-npm`, and what needs its result takes it from the stage one of
+# these ARGs selects: the `-npm` stage itself by default (the registry,
+# in-line, retried four times a minute apart), or
+# ghcr.io/rcbj/iya-sts/mirror/npm/tests-<name>:<hash> when a launcher has
+# seen it, under the `npm-tests-<name>` context. .github/npm-images.txt
+# lists them; the hash covers each stage's lockfiles (or its pinned script
+# and checksums) and its base, so a test edit moves none of them.
+# ---------------------------------------------------------------------------
+ARG STS_NPM_TESTS_RUNNER=runner-npm
+ARG STS_NPM_TESTS_PKCS11JS=pkcs11js-npm
+ARG STS_NPM_TESTS_VC_SUITES=vc-suites-npm
+ARG STS_NPM_TESTS_BISCUIT_SAMPLES=biscuit-samples-npm
 ARG STS_CORPORA_IMAGE=ghcr.io/rcbj/iya-sts-test-corpora@sha256:36f60adcffd341180f7a9185712b90e6cc2ac3eb9321e68ca79278db9a8f7d36
 FROM ${STS_CORPORA_IMAGE} AS corpora
 
@@ -374,18 +390,37 @@ RUN --mount=type=bind,from=maven-m2,target=/maven-deps,rw \
 # /opt/vc-suites. Several carry test PRIVATE keys, which is why they are
 # fetched here and never committed. tests/CLAUDE.md, *The W3C VC and DID
 # suites*, is the provenance.
-FROM node:24.22.1-bookworm AS vc-suites
+#
+# Retried whole, four times a minute apart (#2854): the script fetches with
+# curl's own retries, but its seven `npm ci` had none, and it starts each
+# suite afresh, so a second try over the first one's remains is clean.
+FROM node:24.22.1-bookworm AS vc-suites-npm
 COPY tests/vc-suites/fetch-suites.sh /usr/src/fetch-suites.sh
-RUN /usr/src/fetch-suites.sh /opt/vc-suites
+RUN for i in 1 2 3 4; do \
+      rm -rf /opt/vc-suites; \
+      /usr/src/fetch-suites.sh /opt/vc-suites && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done
+FROM ${STS_NPM_TESTS_VC_SUITES} AS vc-suites
 
 # THE BISCUIT CONFORMANCE SAMPLES (#2413), biscuit-auth/biscuit's
 # samples/current/ at a pinned commit, each file checked against
 # tests/tools/biscuit-samples.sha256. Never committed: samples.json carries
 # the samples' root private key. tests/biscuit_native_*.js read them.
-FROM node:24.22.1-bookworm AS biscuit-samples
+# No npm in it: a download stage on the node image, taken with the npm
+# stages because it is one more fetch every build of this file made (#2854),
+# and retried whole like them.
+FROM node:24.22.1-bookworm AS biscuit-samples-npm
 COPY tests/tools/fetch-biscuit-samples.sh tests/tools/biscuit-samples.sha256 /usr/src/
-RUN /usr/src/fetch-biscuit-samples.sh /usr/src/biscuit-samples.sha256 \
-      /opt/biscuit-samples
+RUN for i in 1 2 3 4; do \
+      rm -rf /opt/biscuit-samples; \
+      /usr/src/fetch-biscuit-samples.sh /usr/src/biscuit-samples.sha256 \
+        /opt/biscuit-samples && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done
+FROM ${STS_NPM_TESTS_BISCUIT_SAMPLES} AS biscuit-samples
 
 FROM golang:1.26 AS scim2-test-suite
 COPY tests/scim-conformance/build-test-suite.sh /usr/src/build-test-suite.sh
@@ -465,8 +500,69 @@ RUN /usr/src/build-heimdal.sh /opt/heimdal
 # peer, loaded lazily, and so does the test — from /opt/pkcs11js, where the
 # service's own require cannot reach it by accident.
 # ---------------------------------------------------------------------------
-FROM node:24.22.1-bookworm AS pkcs11js
-RUN mkdir -p /opt/pkcs11js && cd /opt/pkcs11js  && npm init -y >/dev/null  && npm install --omit=dev pkcs11js@2.1.7  && npm cache clean --force
+#
+# Its stage is `pkcs11js-npm` and its image npm/tests-pkcs11js (#2854), on
+# that same node image: there is no lockfile, so its tag is the stage's
+# text (the pinned version) and the image's digest.
+FROM node:24.22.1-bookworm AS pkcs11js-npm
+RUN mkdir -p /opt/pkcs11js && cd /opt/pkcs11js \
+ && npm init -y >/dev/null \
+ && for i in 1 2 3 4; do \
+      npm install --omit=dev pkcs11js@2.1.7 && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && npm cache clean --force
+FROM ${STS_NPM_TESTS_PKCS11JS} AS pkcs11js
+
+# ---------------------------------------------------------------------------
+# THE RUNNER'S TWO node_modules TREES, FROM THEIR LOCKFILES (#2854,
+# 2026-12-17). The final stage below argues why there are two, and copies
+# them from `runner-modules`: this stage in-line, or its image
+# (npm/tests-runner) when a launcher has seen one. It copies only what the
+# installs read — the two package.json and package-lock.json, .npmrc, and
+# node-ldapjs whole, since the lockfile links ldapjs and five @ldapjs
+# packages to its directories — so editing a test moves no tag.
+#
+# **ON THE SLIM NODE IMAGE, NOT ON THE RUNNER'S UBUNTU**, the same node
+# (24.22.1) and npm as the runner's nvm install, because NOTHING IN EITHER
+# INSTALL IS COMPILED: of the install scripts these two installs run,
+# dtrace-provider's `node-gyp rebuild` has never built here (the runner has
+# no `make`; this image has no Python), falling into its own suppressor as
+# its README intends, protobufjs's prints a warning, esbuild's checks the
+# binary its platform package brought, and @scarf/scarf's reports a
+# download. So the files are the runner's own install's, less the Makefiles
+# node-gyp left in dtrace-provider/build before it failed, and less the
+# node headers it downloaded to do so. tests/npm_images.js holds each
+# lockfile's install scripts to that list: a package that compiles must be
+# built on the runner's base, and adding one fails there first.
+# ---------------------------------------------------------------------------
+FROM node:24.22.1-bookworm-slim AS runner-npm
+WORKDIR /usr/src/sts
+COPY package.json package-lock.json .npmrc ./
+COPY node-ldapjs ./node-ldapjs
+RUN if [ ! -f node-ldapjs/package.json ]; then \
+      echo "node-ldapjs/ is EMPTY in the build context. It is a git submodule," >&2; \
+      echo "and this repository is itself one, so it needs:" >&2; \
+      echo "    git submodule update --init --recursive" >&2; \
+      echo "Without it npm installs a package with no main and the jobs that" >&2; \
+      echo "load the directory die with Cannot find module 'ldapjs'." >&2; \
+      exit 1; \
+    fi
+RUN for i in 1 2 3 4; do \
+      npm ci --omit=dev && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && npm cache clean --force
+COPY tests/package.json tests/package-lock.json ./tests/
+RUN for i in 1 2 3 4; do \
+      npm ci --prefix ./tests && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && npm cache clean --force
+FROM ${STS_NPM_TESTS_RUNNER} AS runner-modules
 
 # ---------------------------------------------------------------------------
 # THE RUNNER'S PACKAGES, EVERY ONE, IN ONE STAGE BELOW ITS BASE (2026-12-09).
@@ -733,13 +829,14 @@ RUN wget -q -O chrome-linux64.zip https://storage.googleapis.com/chrome-for-test
 # against) therefore live in tests/package.json, one directory down, where
 # `omit=dev` does not reach them.
 #
-# Both installs happen BEFORE the source copy so that editing a test does not
-# reinstall either tree. node-ldapjs is copied first for the same reason and
-# because `"ldapjs": "file:node-ldapjs"` cannot resolve without it: an
-# uninitialised submodule is an EMPTY DIRECTORY, npm installs a package with no
-# `main`, and the failure arrives much later as `Cannot find module 'ldapjs'` —
-# a message naming a package rather than a checkout. The guard after the copy
-# is what turns that into a sentence.
+# Both installs happen in `runner-npm` (above, #2854), whose result is copied
+# in BEFORE the source copy so that editing a test does not reinstall either
+# tree. node-ldapjs is copied there first for the same reason and because
+# `"ldapjs": "file:node-ldapjs"` cannot resolve without it: an uninitialised
+# submodule is an EMPTY DIRECTORY, npm installs a package with no `main`, and
+# the failure arrives much later as `Cannot find module 'ldapjs'` — a message
+# naming a package rather than a checkout. The guard after that copy is what
+# turns that into a sentence.
 # The C compiler for build-native.sh (#40) and MIT Kerberos (#59, #179) are
 # installed in `runner-apt`, above.
 # THE CERTIFICATE ENROLLMENT CLIENTS (#207-#211), from the two stages at the
@@ -826,20 +923,7 @@ COPY tests/tlsfuzzer/build-tlsfuzzer.sh tests/tlsfuzzer/requirements.txt \
 RUN /usr/src/tlsfuzzer-build/build-tlsfuzzer.sh /opt/tlsfuzzer \
       /usr/src/tlsfuzzer-build/requirements.txt
 ENV STS_TLSFUZZER_DIR=/opt/tlsfuzzer
-COPY package*.json ./
-COPY .npmrc ./
-COPY node-ldapjs ./node-ldapjs
-RUN if [ ! -f node-ldapjs/package.json ]; then \
-      echo "node-ldapjs/ is EMPTY in the build context. It is a git submodule," >&2; \
-      echo "and this repository is itself one, so it needs:" >&2; \
-      echo "    git submodule update --init --recursive" >&2; \
-      echo "Without it npm installs a package with no main and the jobs that" >&2; \
-      echo "load the directory die with Cannot find module 'ldapjs'." >&2; \
-      exit 1; \
-    fi
-RUN npm ci --omit=dev && npm cache clean --force
-COPY tests/package*.json ./tests/
-RUN npm ci --prefix ./tests && npm cache clean --force
+COPY --from=runner-modules /usr/src/sts/ ./
 
 # ---------------------------------------------------------------------------
 # C2SP x509-LIMBO FOR tests/x509_limbo.js (#201), FETCHED HERE AND NEVER
