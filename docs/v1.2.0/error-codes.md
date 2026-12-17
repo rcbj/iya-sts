@@ -1436,6 +1436,7 @@ Raised from: acme/.
 | `STS-ACME-0100` | An ACME answer or problem document carried a member its model in models/enrollment/acme.tsp does not name, one of a type or a value the model does not allow, or lacked a required one (#1579). The answer is sent as it was built: the model describes the wire and does not reshape it, so this is a model gap to close. | none (recorded only; the answer is unchanged) |
 | `STS-ACME-0101` | An ACME problem document carried an error type models/enrollment/acme.tsp does not declare (#1579). The problem is sent as it was built; the type is to be declared, with the document that defines it. | none (recorded only; the problem is unchanged) |
 | `STS-ACME-0102` | An ACME JWS was signed with a key the realm does not accept: an RSA key under keys.peerRsaMinBits (3072 by default in product), or one under the RFC 7518 floor, or a key of the wrong kind for the algorithm (#2542). Told apart from a signature that does not verify (STS-ACME-0024), because RFC 8555 section 6.7 names this case. | HTTP 400, ACME badPublicKey problem |
+| `STS-ACME-0103` | An ACME newAccount was refused because its External Account Binding key, or its account key, opened an account that has another key now or was deactivated. | HTTP 403, ACME unauthorized problem |
 
 ## STS-EST
 
