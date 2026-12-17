@@ -371,6 +371,10 @@
     "en": "bfd1076470982a0d",
     "text": "PROVISIONNEMENT DYNAMIQUE : créer une entrée d’annuaire la première fois que ce partenaire connecte quelqu’un. Écrit TRUE lorsqu’une relation est créée en développement et FALSE en mode produit (mode.defaultsFederatedAutocreate()) ; une relation qui ne stocke ni l’un ni l’autre se lit de la même façon. DÉSACTIVÉ signifie que la personne doit DÉJÀ avoir une entrée ici — provisionnée à l’avance, par SCIM ou manuellement — et une connexion pour quelqu’un qui n’en a pas est refusée, car une session a besoin d’une entrée dont elle soit le sujet. (Jusqu’au 2026-09-14, DÉSACTIVÉ donnait une session sans entrée ; un sujet stable a rendu cet état impossible.)"
   },
+  "fed.schema.attributes.fedSelfRegistration.what": {
+    "en": "4f5eda5fc7a89b15",
+    "text": "SELF-REGISTRATION (#1395). Not the sign-in autocreate above. Empty means yes for a consumer relationship and no for any other, including enterprise. yes opts a relationship in. no opts a consumer out. The value is the word yes, no, or empty — not the TRUE/FALSE a sign-in switch stores. SAML and WS-Federation are not registration providers in this phase even when this says yes. An existing fedAutocreateUsers sign-in is unchanged."
+  },
   "fed.schema.attributes.fedUpdateUserAttributes.what": {
     "en": "4d516236bce43ce4",
     "text": "Mettre à jour les attributs d’annuaire de la personne à CHAQUE connexion à partir de la dernière assertion ou du dernier jeton. ACTIVÉ par défaut, ce que ce service a toujours fait. DÉSACTIVÉ n’écrit les attributs du partenaire que lorsque cette connexion a CRÉÉ l’entrée ; une personne provisionnée à l’avance — ou que quelqu’un a modifiée depuis — conserve donc ce que dit l’annuaire. La relation et l’émetteur par lesquels est arrivée une personne sont enregistrés dans tous les cas."

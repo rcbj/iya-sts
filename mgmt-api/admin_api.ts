@@ -342,6 +342,7 @@ import vcIssuer = require('../oid4vc/vc_issuer');
 // nothing; `xacml_model` is the XACML family's table and loads here earlier
 // than the family does (23c), which moves no route because it has none.
 import audit = require('../common/audit');
+import RegistrationGate = require('../common/registration_gate');
 import delegation = require('../common/delegation');
 import usedAssertions = require('../common/used_assertions');
 import issuanceGate = require('../common/issuance_gate');
@@ -624,6 +625,8 @@ interface AdminApiDeps {
   // Directory → Post-login activities' operations (#1111).
   loadPostLoginActivitiesApi(): typeof import('./post_login_activities_api');
   loadHardwareTokensApi(): typeof import('./hardware_tokens_api');
+  // Directory → Registration's operations (#1395).
+  loadRegistrationApi(): typeof import('./registration_api');
   // Directory → OpenPGP keys' operations (#1955 P6).
   loadOpenPgpApi(): typeof import('./openpgp_api');
   // Monitoring → Audit export's operations (#641).
@@ -817,7 +820,9 @@ const RECENT_SIGN_IN_ROUTES = ['/keys/:action', '/encryption/:action',
   '/openpgp/:action', '/kerberos/trusts/:action',
   '/kerberos/claims/:action',
   '/claim-providers/:action', '/ssf/:action', '/listeners/:action',
-  '/audit-export/:action'];
+  '/audit-export/:action',
+  // #1395: deciding who joins a realm is an administrator's act on a person
+  '/registration/approve', '/registration/reject'];
 const RECENT_SIGN_IN_ACTIONS = {
   '/kerberos/principals/:action': ['rotate-krbtgt', 'rotate-krbtgt-invalidate',
     'reset-person-keytab'],
@@ -948,6 +953,9 @@ class AdminApi {
       },
       loadHardwareTokensApi: function () {
         return require('./hardware_tokens_api');
+      },
+      loadRegistrationApi: function () {
+        return require('./registration_api');
       },
       loadOpenPgpApi: function () {
         return require('./openpgp_api');
@@ -3332,7 +3340,8 @@ class AdminApi {
             loadAttributeSourcesApi, loadSecretDestinationsApi, loadAuthzenApi,
             loadUmaApi,
             loadPasskeyReportApi, loadPostLoginActivitiesApi,
-            loadHardwareTokensApi, loadOpenPgpApi,
+            loadHardwareTokensApi, loadRegistrationApi,
+            loadOpenPgpApi,
             loadAuditExportApi, loadBrandingApi,
             loadConditionalAccessApi,
             loadScimClientsApi,
@@ -11745,6 +11754,10 @@ class AdminApi {
       // DIRECTORY → HARDWARE TOKENS (#1955 P1): the register and its
       // lost-key act (`mgmt-api/hardware_tokens_api.ts`).
       ...loadHardwareTokensApi().ROUTES,
+      // DIRECTORY → REGISTRATION (#1395): pending people, approve and
+      // reject, and the links an administrator revokes
+      // (`mgmt-api/registration_api.ts`).
+      ...loadRegistrationApi().ROUTES,
       // DIRECTORY → OpenPGP KEYS (#1955 P6): one person's key, publication
       // and mail encryption, and the portal's seven acts for them
       // (`mgmt-api/openpgp_api.ts`).
@@ -13517,12 +13530,34 @@ class AdminApi {
         // `invalid_token` for both: RFC 6750 section 3.1's "revoked".
         const { accountState } = self.deps;
         const person = String(claims.sub || '');
-        if ((claims.jti && self.deps.stats.isRevoked(String(claims.jti))) ||
-            (person && person !== String(claims.client_id || '') &&
-             accountState.isDisabled(person))) {
-          errorCodes.mark(res, 'STS-API-0122');
+        const revoked = !!(claims.jti &&
+          self.deps.stats.isRevoked(String(claims.jti)));
+        const account = !!(person &&
+          person !== String(claims.client_id || ''));
+        const disabled = !!(account && accountState.isDisabled(person));
+        // Beside the disability test (#1395). The JSON sentence stays the
+        // one this gate already sends. The registration case is not
+        // collapsed into STS-API-0122.
+        const registrationBlocked = !!(account &&
+          RegistrationGate.blocks(person));
+        if (revoked || disabled || registrationBlocked) {
+          const code = !revoked && registrationBlocked
+            ? 'STS-SREG-0014' : 'STS-API-0122';
+          errorCodes.mark(res, code);
+          if (code === 'STS-SREG-0014') {
+            audit.audit({
+              action: 'authentication.refused', actor: person,
+              errorCode: 'STS-SREG-0014', protocol: 'Management API',
+              channel: 'http', target: person,
+              summary: 'a management API token was refused: the account ' +
+                       'it was issued to has a registration status that ' +
+                       'blocks authentication',
+              detail: { door: 'admin-api' }
+            });
+          }
           res.set('WWW-Authenticate',
                   'Bearer error="invalid_token", scope="' + scopesWanted + '"');
+          // STS-SREG-0014 or STS-API-0122, marked above.
           return self.sendJson(res, 401, { error: 'invalid_token', errors: [
             'That access token has been revoked, or the account it was ' +
             'issued to is disabled.'] });

@@ -556,6 +556,14 @@ model FederationRelationship {
     kind: "single",
     role: "service-provider",
     from: "this register",
+    what: "SELF-REGISTRATION (#1395). Not the sign-in autocreate above. Empty means yes for a consumer relationship and no for any other, including enterprise. yes opts a relationship in. no opts a consumer out. The value is the word yes, no, or empty — not the TRUE/FALSE a sign-in switch stores. SAML and WS-Federation are not registration providers in this phase even when this says yes. An existing fedAutocreateUsers sign-in is unchanged."
+  })
+  fedSelfRegistration?: string;
+  @attr(#{
+    editable: "set",
+    kind: "single",
+    role: "service-provider",
+    from: "this register",
     what: "Update the person's directory attributes on EVERY sign-in from the latest assertion or token. ON by default, which is what this service always did. OFF writes the partner's attributes only when this sign-in CREATED the entry, so a pre-provisioned person — or one somebody has since edited — keeps what the directory says. Which relationship and issuer a person came through is recorded either way."
   })
   fedUpdateUserAttributes?: string;

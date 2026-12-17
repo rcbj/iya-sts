@@ -136,6 +136,9 @@
 // sign-in, which is what `startSession()`'s sixth argument exists to prevent.
 // That argument is unchanged by #50's R1: `ldap_server.js` is still
 // JavaScript, and still registers its routes when it is required.
+// `providerLinkLimit` requires it only after identity linking is on, and
+// only once the stack has already loaded the directory, so that require
+// is a cache hit and moves no route.
 // ===========================================================================
 
 // ---------------------------------------------------------------------------
@@ -205,6 +208,9 @@ import clusterClaims = require('./../cluster/cluster_claims');
 // told one algorithm. See saml/document_settings.ts.
 import documentSettings = require('./../saml/document_settings');
 import helpers = require('./../common/helpers');
+// One federation-link read, by the domain field, so the stored spelling
+// is not a second reader (#1395).
+import DomainMap = require('./../common/domain_map');
 import InstanceSlot = require('./../common/instance_slot');
 // THE LANGUAGE A PAGE IS DRAWN IN (#539): a library and a leaf, so it moves
 // no route and closes no cycle. Only the pages a PERSON passes through use it
@@ -856,9 +862,10 @@ class FederationSp {
                  Object.assign({ startedAt: now,
                                  expires: now + this.contextTtlMs() },
                                record));
-    log.debug("Leaving FederationSp.putContext(). handle=" + handle + ', ' +
-              contexts.size + ' ' +
-              'in flight.');
+    // The handle is a one-time value: it is not written to the log, as it
+    // is not stored (#614; the owner's rule restated on #2754).
+    log.debug("Leaving FederationSp.putContext(). " + contexts.size +
+              ' in flight.');
     return handle;
   }
 
@@ -934,8 +941,8 @@ class FederationSp {
    */
   takeContext(handle) {
     const { log, stsCrypto } = this.deps;
-    log.debug("Entering FederationSp.takeContext(). handle=" +
-              (handle || '(none)'));
+    log.debug("Entering FederationSp.takeContext(). " +
+              (handle ? 'A handle.' : 'No handle.'));
     const key = stsCrypto.credentialDigest(String(handle || ''));
     const record = contexts.get(key);
     if (!record) {
@@ -2020,6 +2027,13 @@ class FederationSp {
                          'The sign-in was refused',
         'This sign-in had to be a fresh one, and the partner answered with ' +
         'an earlier authentication.');
+    }
+    // A registration connect is not a sign-in and not a portal link.
+    // purpose rides on the connect object fromContext already copies.
+    // finishConnect would refuse it: there is no sign-on session.
+    if (result.connect && result.connect.purpose === 'registration') {
+      log.debug("Leaving FederationSp.completeSignIn(). A registration.");
+      return this.finishRegistration(req, res, record, result);
     }
     // A CONNECT FROM THE PORTAL (#565) is not a sign-in: the partner's
     // verified subject is linked to the person who asked, and nothing else
@@ -3333,6 +3347,160 @@ class FederationSp {
   // console, `/admin-api`, SCIM), and this is the person's door.
   // Answers `{ ok, location, binding }` or `{ ok: false, code, why }`.
   // ---------------------------------------------------------------------------
+  // A registration provider (#1395). Not connectDraft: that method
+  // refuses every relationship that is not already a consumer, so an
+  // enterprise relationship with fedSelfRegistration=yes could never
+  // start. SAML and WS-Federation are refused here even when the
+  // attribute says yes. Empty means yes only for a consumer.
+  registrationProviderOk(record) {
+    const { federation, log } = this.deps;
+    log.debug("Entering FederationSp.registrationProviderOk().");
+    const protocol = record && record.fedProtocol;
+    const anchor = String(record && record.fedTrustAnchor || '').trim();
+    if (!record || record.fedRole !== 'service-provider' ||
+        !federation.signsIn(record) || !federation.isUsable(record) ||
+        (protocol !== 'oidc' && protocol !== 'oauth2') ||
+        consumerProviders.adapts(record, 'atproto-oauth') ||
+        anchor || FapiClient.profileOf(record) ||
+        !this.selfRegistrationFlag(record)) {
+      log.debug("Leaving FederationSp.registrationProviderOk(). No.");
+      return false;
+    }
+    log.debug("Leaving FederationSp.registrationProviderOk(). Yes.");
+    return true;
+  }
+
+  selfRegistrationFlag(record) {
+    const { federation, log } = this.deps;
+    log.debug("Entering FederationSp.selfRegistrationFlag().");
+    const flag = String(record && record.fedSelfRegistration || '')
+      .trim().toLowerCase();
+    let allowed = false;
+    if (flag === 'no' || flag === 'false') {
+      allowed = false;
+    } else if (flag === 'yes' || flag === 'true') {
+      allowed = true;
+    } else {
+      allowed = federation.categoryOf(record) === 'consumer';
+    }
+    log.debug("Leaving FederationSp.selfRegistrationFlag().");
+    return allowed;
+  }
+
+  registrationProviders() {
+    const { federation, log } = this.deps;
+    log.debug("Entering FederationSp.registrationProviders().");
+    let list = [];
+    try {
+      list = typeof federation.list === 'function' ? federation.list() : [];
+    } catch (e) {
+      // A register that cannot be listed advertises nobody.
+      log.debug("Caught in FederationSp.registrationProviders(): " +
+        ((e && e.message) || e));
+      list = [];
+    }
+    const rows = [];
+    (Array.isArray(list) ? list : []).forEach((record) => {
+      if (this.registrationProviderOk(record)) {
+        rows.push({
+          id: String(record.fedId || ''),
+          name: String(record.fedName || record.fedId || ''),
+          protocol: String(record.fedProtocol || '')
+        });
+      }
+    });
+    log.debug("Leaving FederationSp.registrationProviders().");
+    return rows;
+  }
+
+  /**
+   * Starts a social registration. purpose and the submitted username
+   * are fields of the connect object. session is empty. This does not
+   * call connectDraft, finishConnect or autoCreateUser.
+   *
+   * @param req - the request
+   * @param spec - provider (or relationship), username, and the profile
+   * @returns `{ ok, location, binding, cookie }` or `{ ok: false, code, why }`
+   */
+  beginRegistration(req, spec) {
+    const { federation, randomId, baseUrlOf, log } = this.deps;
+    log.debug("Entering FederationSp.beginRegistration().");
+    const given = spec || {};
+    const id = String(given.provider || given.relationship || '');
+    const record = federation.get(id);
+    if (!this.registrationProviderOk(record)) {
+      log.debug("Leaving FederationSp.beginRegistration(). Not a provider.");
+      return { ok: false, code: 'STS-SREG-0016',
+               why: 'Registration is not available.' };
+    }
+    const binding = randomId(24);
+    const pkce = this.pkcePair();
+    const handle = this.putContext({
+      id: record.fedId, protocol: record.fedProtocol, returnTo: '',
+      authnPending: '', application: '',
+      nonce: 'n-' + randomId(16),
+      pkceVerifier: pkce.verifier, pkceChallenge: pkce.challenge,
+      connect: {
+        username: String(given.username || ''),
+        at: Date.now(),
+        session: '',
+        bindingHash: this.bindingHashOf(binding),
+        back: '/authn/register',
+        purpose: 'registration',
+        mail: String(given.mail || ''),
+        consent: Array.isArray(given.consent) ? given.consent : [],
+        attributes: given.attributes || {}
+      }
+    });
+    const location = this.authorizationRequestUrl(baseUrlOf(req),
+      record, this.heldContext(handle));
+    const answer = this.connectAnswer(record, binding, location);
+    log.debug("Leaving FederationSp.beginRegistration().");
+    return answer;
+  }
+
+  // The browser came back from a registration provider. The binding
+  // cookie is the same one a portal connect uses. The create is the
+  // registration module's, and it does not start a session.
+  finishRegistration(req, res, record, result) {
+    const { authn, errorCodes, log } = this.deps;
+    log.debug("Entering FederationSp.finishRegistration().");
+    const c = (result && result.connect) || {};
+    const presented = String((authn.cookiesOf(req) || {})[LINK_COOKIE] ||
+      '');
+    res.append('Set-Cookie', LINK_COOKIE + '=; Path=/; HttpOnly; ' +
+               'SameSite=Lax; Max-Age=0');
+    if (!presented || !this.sameBinding(this.bindingHashOf(presented),
+                                        String(c.bindingHash || ''))) {
+      errorCodes.mark(res, 'STS-FED-0111');
+      log.debug("Leaving FederationSp.finishRegistration(). " +
+                "Another browser.");
+      res.status(HttpStatus.SEE_OTHER).set('Cache-Control', 'no-store')
+        .set('Location', '/authn/register').end();
+      return undefined;
+    }
+    let registration = null;
+    try {
+      registration = require('../authn/registration');
+    } catch (e) {
+      // The registration module is the only create path. Without it
+      // this callback must not fall through into a sign-in.
+      log.debug("Caught in FederationSp.finishRegistration(): " +
+        ((e && e.message) || e));
+      registration = null;
+    }
+    if (!registration ||
+        typeof registration.finishFromProvider !== 'function') {
+      errorCodes.mark(res, 'STS-SREG-0016');
+      log.debug("Leaving FederationSp.finishRegistration(). No door.");
+      res.status(HttpStatus.SEE_OTHER).set('Cache-Control', 'no-store')
+        .set('Location', '/authn/register').end();
+      return undefined;
+    }
+    log.debug("Leaving FederationSp.finishRegistration().");
+    return registration.finishFromProvider(req, res, record, result);
+  }
+
   beginConnect(req, spec) {
     const { baseUrlOf, log } = this.deps;
     log.debug("Entering FederationSp.beginConnect(). " + spec.relationship);
@@ -3392,6 +3560,19 @@ class FederationSp {
     }
     const binding = randomId(24);
     const pkce = this.pkcePair();
+    // purpose rides ON the connect object. fromContext copies connect and
+    // drops a sibling field, so a self-service link would otherwise finish
+    // as an ordinary portal connect with no way to tell them apart later.
+    // Only that one purpose is stored. Registration builds its own object.
+    const connect: any = {
+      username: String(spec.username), at: Date.now(),
+      session: String(spec.sessionId || ''),
+      bindingHash: this.bindingHashOf(binding),
+      back: String(spec.back || '')
+    };
+    if (spec.purpose === 'self-service-link') {
+      connect.purpose = 'self-service-link';
+    }
     const handle = this.putContext({
       id: record.fedId, protocol: record.fedProtocol, returnTo: '',
       authnPending: '', application: '',
@@ -3402,10 +3583,7 @@ class FederationSp {
       // could not be.
       nonce: NONCE_DIGEST_ONLY,
       pkceVerifier: pkce.verifier, pkceChallenge: pkce.challenge,
-      connect: { username: String(spec.username), at: Date.now(),
-                 session: String(spec.sessionId || ''),
-                 bindingHash: this.bindingHashOf(binding),
-                 back: String(spec.back || '') }
+      connect: connect
     });
     log.debug("Leaving FederationSp.connectDraft().");
     return { ok: true, record: record, binding: binding, handle: handle };
@@ -3451,6 +3629,104 @@ class FederationSp {
   // browser goes back to the portal page. Nothing else is written: the
   // partner's attributes are not, because the person did not ask for that.
   // ---------------------------------------------------------------------------
+  // One subject per relationship per person (#1395), unless the realm
+  // raised selfService.identitiesPerProvider. The modules are required
+  // here, not at load: ldap_server registers its routes when it is first
+  // required, and this file must not pull them forward (rule 1). By the
+  // time a connect finishes, the stack has already required it, so this
+  // is a cache hit. A throw fails closed. While identity linking is off
+  // the method returns before that require, and finishConnect is unchanged.
+  private providerLinkLimit(username, fedId, subject) {
+    const { log } = this.deps;
+    log.debug("Entering FederationSp.providerLinkLimit().");
+    let policy = null;
+    try {
+      policy = require('../common/registration_policy');
+    } catch (e) {
+      // No policy means the limit cannot be read. A new subject is not
+      // stored.
+      log.debug("Caught in FederationSp.providerLinkLimit(): " +
+        ((e && e.message) || e));
+      log.debug("Leaving FederationSp.providerLinkLimit(). No policy.");
+      return { blocked: true, limit: 1 };
+    }
+    let on = false;
+    try {
+      on = policy.allowed(policy.switches(), 'linkFinish') === true;
+    } catch (e) {
+      log.debug("Caught in FederationSp.providerLinkLimit(): " +
+        ((e && e.message) || e));
+      log.debug("Leaving FederationSp.providerLinkLimit(). Unreadable.");
+      return { blocked: true, limit: 1 };
+    }
+    if (!on) {
+      log.debug("Leaving FederationSp.providerLinkLimit(). Not applied.");
+      return { blocked: false, limit: 0 };
+    }
+    let limit = 1;
+    try {
+      limit = policy.integer('selfService.identitiesPerProvider');
+    } catch (e) {
+      log.debug("Caught in FederationSp.providerLinkLimit(): " +
+        ((e && e.message) || e));
+      limit = 0;
+    }
+    if (!(limit >= 1)) {
+      limit = 1;
+    }
+    if (limit > 10) {
+      limit = 10;
+    }
+    let ldap = null;
+    let linkLib = null;
+    try {
+      ldap = require('../ldap/ldap_server');
+      linkLib = require('./federation_links');
+    } catch (e) {
+      // The limit applies and the directory cannot be asked. Fail closed.
+      log.debug("Caught in FederationSp.providerLinkLimit(): " +
+        ((e && e.message) || e));
+      log.debug("Leaving FederationSp.providerLinkLimit(). No directory.");
+      return { blocked: true, limit: limit };
+    }
+    let entry = null;
+    try {
+      entry = ldap.existingUserEntry(username);
+    } catch (e) {
+      log.debug("Caught in FederationSp.providerLinkLimit(): " +
+        ((e && e.message) || e));
+      log.debug("Leaving FederationSp.providerLinkLimit(). Unread.");
+      return { blocked: true, limit: limit };
+    }
+    if (!entry) {
+      log.debug("Leaving FederationSp.providerLinkLimit(). No entry.");
+      return { blocked: false, limit: limit };
+    }
+    const values = DomainMap.fieldOf('PersonRecord', 'federationLink',
+      (entry.attributes || {})) || [];
+    const wanted = String(subject || '');
+    const others: { [key: string]: boolean } = {};
+    let same = false;
+    for (let i = 0; i < values.length; i += 1) {
+      const parsed = linkLib.parse(values[i]);
+      if (!parsed || parsed.relationship !== fedId) {
+        continue;
+      }
+      if (String(parsed.subject || '') === wanted) {
+        same = true;
+      } else if (parsed.subject) {
+        others[String(parsed.subject)] = true;
+      }
+    }
+    if (same) {
+      log.debug("Leaving FederationSp.providerLinkLimit(). Same subject.");
+      return { blocked: false, limit: limit };
+    }
+    const blocked = Object.keys(others).length >= limit;
+    log.debug("Leaving FederationSp.providerLinkLimit(). " + blocked);
+    return { blocked: blocked, limit: limit };
+  }
+
   private finishConnect(req, res, record, result) {
     const { authn, federation, links, audit, errorCodes, log } = this.deps;
     log.debug("Entering FederationSp.finishConnect(). " + record.fedId);
@@ -3511,6 +3787,31 @@ class FederationSp {
                   'account is disabled at its end.');
     }
     const stable = links.stableSubjectOf(record, result);
+    // The limit applies only once a stable subject exists. A partner that
+    // sent nothing stable keeps today's refusal from the write below.
+    if (stable.ok && String(stable.subject || '').trim()) {
+      const limit = this.providerLinkLimit(String(c.username),
+        String(record.fedId), String(stable.subject));
+      if (limit.blocked) {
+        const noun = limit.limit === 1 ? 'identity' : 'identities';
+        const sentence = 'This account may link at most ' + limit.limit +
+          ' ' + noun + ' from one provider.';
+        errorCodes.mark(res, 'STS-SREG-0019');
+        audit.audit({
+          action: 'registration.link',
+          actor: String(c.username),
+          errorCode: 'STS-SREG-0019',
+          outcome: 'refused',
+          protocol: 'Registration',
+          channel: 'https',
+          target: record.fedId,
+          summary: sentence,
+          detail: { relationship: record.fedId, limit: limit.limit }
+        });
+        log.debug("Leaving FederationSp.finishConnect(). Over the limit.");
+        return back(sentence);
+      }
+    }
     const value = links.linkValue(record.fedId, stable.issuer,
                                   stable.subject);
     const written = federation.writeFederationLink(String(c.username), value,
@@ -11445,6 +11746,18 @@ export = {
   // at request time.
   beginConnect: slot.forward('beginConnect'),
   beginConnectAsync: slot.forward('beginConnectAsync'),
+  // Social registration (#1395). The registration module calls these
+  // at request time. purpose stays inside the connect object.
+  beginRegistration: slot.forward('beginRegistration'),
+  registrationProviders: slot.forward('registrationProviders'),
+  // TEST-ONLY, AND NEVER A ROUTE (#1395's review, rounds two and three).
+  // finishRegistration() takes `result` as already VERIFIED: each protocol
+  // branch calls it only after the provider's response was checked. This
+  // export hands it whatever result the caller made, so wiring it to a
+  // route would let anybody register under any provider subject. It exists
+  // for tests/registration_review.js, which has no provider to answer in
+  // process; nothing in the service may call it.
+  testOnlyFinishRegistration: slot.forward('finishRegistration'),
   // A peer cell's part of a provider's notification (#727): the inter-cell
   // operation's handler, and a test's way to call it.
   notificationForPeer: slot.forward('notificationForPeer'),
