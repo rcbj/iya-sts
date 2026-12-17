@@ -486,6 +486,20 @@ const EXCEPTIONS = [
              hasPrefix(t, ['rfc5280::san::underscore-dns',
                            'rfc5280::san::ip-in-dns']);
     } },
+  { id: 'dnsname-constraint-leading-period',
+    drivers: RULE_DRIVERS,
+    reason: 'A dNSName name constraint written with one leading period ' +
+      '(".example.com"). RFC 5280 section 4.2.1.10 gives that spelling to ' +
+      'URI and rfc822Name constraints only, and limbo expects the path ' +
+      'refused; 1.1.1 reads it as OpenSSL\'s nc_dns() does — the names ' +
+      'strictly below the domain — because name-constrained CA recipes ' +
+      'use it and 1.1.0 accepted such CAs (the maintainer\'s decision on ' +
+      'the 1.1.x port of #2744). A wildcard or two periods is still ' +
+      'refused as malformed (STS-PKI-0196).',
+    applies: function (t, v) {
+      return v.ok && t.expected_result === 'FAILURE' &&
+             hasPrefix(t, ['rfc5280::nc::invalid-dnsname-leading-period']);
+    } },
   { id: 'web-pki-only',
     drivers: RULE_DRIVERS,
     reason: 'A CA/Browser Forum Baseline Requirements rule, not RFC 5280: ' +

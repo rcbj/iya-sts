@@ -997,7 +997,18 @@ of RFC 5280 rules (since #201):
 * NAME CONSTRAINTS are evaluated — DNS names, e-mail addresses, URIs, IP
   addresses and directory names — including a leaf's host-like common name when
   it has no subjectAltName, and a wildcard is refused where it reaches into an
-  excluded subtree;
+  excluded subtree. A constraint whose own base is malformed (a dNSName with a
+  wildcard or two leading periods, an rfc822Name that is not a mailbox, host or
+  domain, an iPAddress whose mask is not contiguous) refuses the path as
+  `malformed`, because what it limits cannot be known. A dNSName with one
+  leading period (`.corp.example`) is read as OpenSSL reads it: every name
+  below `corp.example`, not `corp.example` itself. Until 1.1.1 such a base
+  matched no name at all, so this changes answers in both directions: a CA
+  that EXCLUDES `.corp.example` now refuses `a.corp.example` and every other
+  name below it (`STS-PKI-0194`), so a certificate that passed on 1.1.0 can now
+  be refused; and a CA that PERMITS `.corp.example` now admits
+  `a.corp.example`, which 1.1.0 refused. An empty DNS, e-mail or URI
+  constraint is well formed and means every name of that form;
 * CERTIFICATE POLICIES are processed as RFC 5280 section 6.1 defines them —
   policy mappings, requireExplicitPolicy, inhibitPolicyMapping and
   inhibitAnyPolicy — and a path whose certificates require an explicit policy
