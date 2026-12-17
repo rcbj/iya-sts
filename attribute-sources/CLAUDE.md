@@ -127,7 +127,10 @@ assertion is minted on the next request:
   any node writes whole after a failure, so a request's copy from before the
   job's last page put the cursor back. A row an older build left still
   answers until the job writes the run row; the view lays the run row over
-  the status row. `tests/attribute_sources.js` E2.
+  the status row. `tests/attribute_sources.js` E2. **A page with failures
+  writes no status after them**: each failure wrote its own error, and a
+  final write of the held row would carry this node's copy over a later
+  error another node wrote; a clean page still clears (E3).
 * **A page is ONE store question since #615** — the directory's
   `peoplePage()`: a `page()` after the last entry KEY of the previous page
   (the normalised DN, opaque here; `cursorKind: 'key'`). It used to be
