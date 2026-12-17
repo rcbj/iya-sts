@@ -89,7 +89,7 @@ A relying party checking `at_hash` on an ML-DSA ID token has to make the same ch
   * The administrator creates the application, with the code flow's settings and, in the advanced view, ML-DSA-65 as its ID token signing algorithm.
   * Alice runs the authorization code flow with PKCE from idptools.com, signs in with her password and an authenticator code, and the debugger exchanges the code for an access token and an ID token.
   * On idptools.com's **token details** page, each token's header names `ML-DSA-65`; **Verify Signature** against the realm's JWKS URL says it is verified; **Claims Validation**, with the signature checked as part of it, passes every check, scrolled through to the summary line.
-* **Recorded against** iya-sts 1.2.0 in product mode, on a fresh container, the way the [OpenID Connect and SAML videos](oidc-saml-flow-demos.md) were; the tools are listed under [Tools used](#tools-used).
+* **Recorded against** iya-sts 1.2.0 in product mode, on a fresh container, the way the [OpenID Connect and SAML videos](oidc-saml-flow-demos.md) were; the tools, and how the recording, the narration and the captions were put together, are on [How the videos are made](how-the-videos-are-made.md#post-quantum-jwt-signatures).
 
 ### Verifying a token on idptools.com yourself
 
@@ -98,25 +98,6 @@ A relying party checking `at_hash` on an ML-DSA ID token has to make the same ch
 3. Under **Claims Validation**, choose the JWT purpose (*OAuth2 Access Token (RFC 9068)* or *OIDC ID Token*), give the expected issuer and audience, tick **Verify the signature as part of this check**, and **Validate Claims**.
 
 The key set must be readable from the browser: the application's CORS origin (`appCorsOrigin`) is what lets idptools.com read it.
-
-## Tools used
-
-The tools this video was made with:
-
-| Step | Tool |
-|---|---|
-| Service recorded | iya-sts 1.2.0 in a Docker container, in product mode |
-| Client recorded | The hosted [idptools.com](https://idptools.com) protocol debugger |
-| Browser control and screen capture | Google Chrome (headless for the console, a visible window for the client), driven by Node.js scripts over the Chrome DevTools Protocol (the `ws` package), and captured with its own screencast (`Page.startScreencast`) |
-| Second factor | `oathtool`, for the authenticator app's codes |
-| Narration | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 text-to-speech, voice `af_heart`, run locally through `kokoro-onnx`. The voice is synthetic. |
-| Captions, title cards and frames | Python with Pillow, in the DejaVu fonts |
-| Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
-| Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
-
-No screen recorder application or video editor was used.
-
-The licences of the recording tools are on [how the flow videos were made](oidc-saml-flow-demos-production.md#licences).
 
 ## Narration
 
