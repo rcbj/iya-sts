@@ -14480,6 +14480,9 @@ function deleteDeviceEntry(id) {
   }
   entries.delete(normalizeDn(stored.dn));
   touchDirectory();
+  // Any entry may be a group's member, a device included, so its DN goes
+  // too (#2767): left there, /admin/groups reports a member naming nothing.
+  forgetGroupMemberships(stored.dn, 'a device delete');
   log.debug('Leaving deleteDeviceEntry().');
   return true;
 }
@@ -26525,6 +26528,10 @@ function spiffeDelete(containerDn, attributeName, identifier) {
   entries.delete(normalizeDn(stored.dn));
   touchDirectory();
   spiffeAuditDirectory('entry.delete', stored.dn, stored.attributes, false);
+  // A REGISTRATION DELETED AND MADE AGAIN UNDER ITS ID INHERITS NO GROUP
+  // (#2767, #1612's rule): its id is the last RDN of its DN, and a caller may
+  // choose it.
+  forgetGroupMemberships(stored.dn, 'a SPIFFE registry delete');
   log.debug('Leaving spiffeDelete(). ' + entries.size + ' entry/entries left.');
   return true;
 }
@@ -28784,8 +28791,12 @@ function batchForgetEntry(batch, key, before) {
 // group holds. So a delete takes the DN out of each group that lists it, by
 // `member`, `uniqueMember` or (for a person) `memberUid`. This REVERSES the
 // decision that stood here until today (a dangling member left for
-// /admin/groups to report); a member ADDED that names nothing is still
-// accepted, so that state can still be produced and is still reported.
+// /admin/groups to report). A member ADDED that names nothing is refused
+// since the same day (membersNamingNothing(), STS-LDAP-0212), so a delete
+// that does not call this is what is left that can make one: a device's and
+// a SPIFFE registration's or agent's did until #2767. The deletes of this
+// service's own bookkeeping entries (a policy, a role, a truststore) still
+// do not call it.
 //
 // Through the group index (`byMember`), not a walk of the directory: the
 // groups that list a DN are a lookup, and only those are rewritten, each

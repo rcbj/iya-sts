@@ -279,6 +279,14 @@
     "en": "f3b55c35762b6af1",
     "text": "Tar bort tokenposterna som har passerat sin utgång och oauth2.expiredTokenRetentionS, och återkallelserna av token som har gått ut."
   },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management: token för återkallade beviljanden"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "Återkallar varje token som fortfarande står som giltig under ett återkallat OAuth-beviljande, så att statuslistan anger den."
+  },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",
     "text": "Grant Management: utgångna beviljanden"

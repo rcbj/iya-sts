@@ -1489,7 +1489,15 @@ value written through either door verifies through either door. In
 **everything decidable without computing scrypt is decided in the first** — the
 reserved refusal, development mode, a missing name, a missing store, a store
 that threw, nobody by that name, a stored form this service did not write — and
-those are the overwhelming majority of refusals, none of which costs 68ms. An
+those are the overwhelming majority of refusals, none of which NEEDS 68ms. **But
+since #2136 the ones that would name an account by their speed pay for a
+derivation anyway** (ASVS 5.0.0 6.3.8): nobody by that name, an unreadable
+stored form, a disabled account and a service account at a closed door are
+marked `decoy` in product, and both doors verify the presented password against
+`crypto.decoyPasswordHash()` — one hash per spec per process, at the policy's
+current parameters, matching no password — and discard the result, on the
+thread each door uses for a real comparison. The refusal and its code do not
+change. `tests/password_unknown_name_cost.js` counts the calls. An
 async door with its own copy of those seven refusals is exactly the shape that
 file exists to prevent: `verify()` is the one place a presented password is
 checked, and two copies of "when do we say no" would eventually say it in two
@@ -4135,6 +4143,16 @@ with `Cannot find module` naming a file the operator never mentioned.
    the observer's reason — every door that revokes comes through these two
    functions. A throw is logged (STS-OAUTH-0978) and never undoes the
    revocation; introspection still refuses the token.
+
+   **`setEndedGrantCheck()` (#1590, 2026-12-16) IS A FOURTH.** `isRevoked()`
+   asks it whether the grant a jti was minted under was revoked, so every door
+   of the cell that refuses a revoked token refuses every token of a revoked
+   grant. `oauth-oidc/grant_management.ts` fills it when it
+   loads, and requires this file, so a require from here closes a cycle; and
+   the two slots above are told of a revocation, where this one is a question
+   about a token nobody has revoked yet. It answers true only for a grant
+   known to be revoked, never for one that is absent. Unfilled it would fail
+   open, so `protocol_stack.ts` does not start without it.
 
    **ITS ONE OBSERVER SLOT NOW CARRIES THREE KINDS OF EVENT, AND THAT IS NOT A
    SIXTH HOOK.** `setUserObserver()` is still one slot filled by one module at
@@ -16141,3 +16159,22 @@ accepts an id in the path, for a program.
 `scep.allowInProduct`, `oauth2.allowUndeclaredGrants`,
 `admin.allowDefaultUsername`, `crypto.allowLegacyHashes`. So those defaults are held by in-process tests
 (`tests/asvs_product_limits.js`), not by a product run of the protocol half.
+
+## `cloud_metadata.ts`: EVERY CLOUD METADATA ADDRESS, ONCE (#2480, ported to 1.1.x)
+
+**The one list of cloud metadata names and addresses**, each with the
+provider documentation that names it in the module's header, and the one
+test of a host against it, `CloudMetadata.isMetadata()`.
+`federation/federation_http.ts`'s `vetHost()` and `internalAddressProblem()`
+and `audit_export.ts`'s `isMetadata()` all read it; until #2480 audit export
+held its own copy of one address and four names, and `vetHost()` relied on
+the private ranges alone, which miss the Azure WireServer (a public
+address) and Tencent's name. **A new provider's address goes in this
+module's list, with its source, and nowhere else.**
+
+**Every spelling is one address**: brackets, a zone id, a trailing dot, case,
+the IPv4 address inside an IPv6 one (mapped in any spelling, SIIT,
+compatible, NAT64's well-known prefix, 6to4) and the IPv4 shorthands.
+`internalAddressProblem()` judges the IPv4 inside a compatible, SIIT or 6to4
+address against the private ranges too. A leaf and a static utility class:
+`net` and `bunyan`, no state.
