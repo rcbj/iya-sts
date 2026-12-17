@@ -25564,6 +25564,13 @@ const CODES = [
       'xacml.pepAuthentication is certificate, which accepts a remote PEP ' +
       'only by its client certificate (#1827).',
     spec: 'HTTP 401, WWW-Authenticate: DPoP error="invalid_token"' },
+  { code: 'STS-AUTHZEN-0161',
+    summary: 'An access request was not decided or cancelled: the claim ' +
+      'that makes its decision the only one, on every node, could not be ' +
+      'asked for, so nothing was decided (#1590).',
+    spec: 'HTTP 503 { ok: false, errors } on /admin-api and ' +
+      '/account-api; 503 problem+json on a PEP\'s cancellation; the code ' +
+      'is recorded, not sent' },
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
     summary: 'A policy that belongs to an application (it carries ' +

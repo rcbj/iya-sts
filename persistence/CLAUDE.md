@@ -1747,6 +1747,8 @@ declares two things at `realms.map()` (`common/realms.js`):
   (the last two since 2026-12-16, `oauth-oidc/polled_request.ts`),
   `ssf.relationshipStreams` (2026-12-17, each field by its stamp,
   `ssf/ssf_transmitters.ts`),
+  `authzen.accessRequests` (2026-12-17, `AccessRequests.mergeTasks()`, a
+  decision kept by its claim),
   whose merges never keep an older state over a newer one (a state that only
   moves forward, removals as tombstones). With the window on, the window's
   own decision stands for sessions. A merge that throws takes the arriving
