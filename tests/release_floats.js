@@ -22,10 +22,22 @@
 // set of releases and registry states no running service could be asked
 // about. The command line is driven in a child too, with the release tags on
 // its stdin, because that is the form the workflow runs.
+//
+// AND THE COMMANDS AROUND IT FAIL CLOSED (#2806, third review): the merger
+// stubbed `latest` to answer 503, and `publish-images.sh floats` read it as
+// "no such tag", exited 0 and moved `1.1` and `latest` in both registries.
+// The last sections run `publish-images.sh floats` and `check-held` as the
+// workflows do, with `curl`, `docker` and `gh` replaced by stubs that play
+// a registry (STUBS below): a 503, a 401 or a refused token must fail the
+// run and push nothing, and a release's tags must hold THIS build's image
+// config, so a full re-run's different image under the same version is
+// refused.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const cp = require('child_process');
 
@@ -36,6 +48,242 @@ const log = require('bunyan').createLogger({ name: 'release_floats',
 
 // 2026-12-17: `latest` names the 1.2.0 candidate, whose release is a draft.
 const CANDIDATE_120 = '1.2.0.20261214144905';
+
+const SCRIPT = path.join(__dirname, 'tools', 'publish-images.sh');
+
+// The stubs, each a bash script on PATH ahead of the real ones. STATE holds
+// `repo tag answer` lines: an answer is `404`, `401`, `503`, or
+// `version:config` (a 200 whose manifest names that config digest).
+// TOKEN_FAIL makes every token request for a URL containing it fail.
+const STUBS = {
+  curl: [
+    '#!/bin/bash',
+    'out=/dev/null; hdr=/dev/null; url=""; fmt=""',
+    'while [ $# -gt 0 ]; do',
+    '  case "$1" in',
+    '    -o) out="$2"; shift ;;',
+    '    -D) hdr="$2"; shift ;;',
+    '    -w) fmt="$2"; shift ;;',
+    '    -H) shift ;;',
+    '    https://*) url="$1" ;;',
+    '  esac',
+    '  shift',
+    'done',
+    'echo "curl ${url}" >> "${STUB_DIR}/calls"',
+    'case "${url}" in',
+    '  *"/token?"*)',
+    '    if [ -n "${TOKEN_FAIL:-}" ] && [[ "${url}" == *"${TOKEN_FAIL}"* ]]',
+    '    then echo "curl: (22) 503" >&2; exit 22; fi',
+    '    echo \'{"token":"t"}\'; exit 0 ;;',
+    'esac',
+    'rest="${url#https://}"; host="${rest%%/*}"; rest="${rest#*/v2/}"',
+    'path="${rest%/manifests/*}"; tag="${rest##*/manifests/}"',
+    'if [ "${host}" = ghcr.io ]; then repo="ghcr.io/${path}"; ' +
+      'else repo="docker.io/${path}"; fi',
+    'answer="$(awk -v r="${repo}" -v t="${tag}" ' +
+      '\'$1 == r && $2 == t { print $3 }\' "${STUB_DIR}/state")"',
+    'answer="${answer:-404}"',
+    'case "${answer}" in',
+    '  404|401|503) : > "${out}"; : > "${hdr}"; ' +
+      'printf %s "${answer}"; exit 0 ;;',
+    'esac',
+    'version="${answer%%:*}"; config="${answer#*:}"',
+    'digest="sha256:$(printf %s "${repo}:${tag}:${answer}" | sha256sum | ' +
+      'cut -c1-64)"',
+    'echo "${digest} ${version}" >> "${STUB_DIR}/digests"',
+    'printf \'{"config":{"digest":"%s"}}\' "${config}" > "${out}"',
+    'printf \'HTTP/1.1 200 OK\\r\\nDocker-Content-Digest: %s\\r\\n\' ' +
+      '"${digest}" > "${hdr}"',
+    'printf 200'
+  ],
+  docker: [
+    '#!/bin/bash',
+    'echo "docker $*" >> "${STUB_DIR}/calls"',
+    'if [ "$1" = run ]; then',
+    '  image="$5"; digest="${image##*@}"',
+    '  v="$(awk -v d="${digest}" \'$1 == d { print $2 }\' ' +
+      '"${STUB_DIR}/digests" | tail -n 1)"',
+    '  printf \'{"version":"%s"}\' "${v}"',
+    'fi',
+    'exit 0'
+  ],
+  gh: [
+    '#!/bin/bash',
+    'echo "gh $*" >> "${STUB_DIR}/calls"',
+    'case "$*" in',
+    '  *releases/tags/*) printf \'false\\tfalse\\n\' ;;',
+    '  *"releases?per_page"*) printf \'%s\\n\' ${RELEASES} ;;',
+    '  *) exit 1 ;;',
+    'esac'
+  ]
+};
+
+/**
+ * Runs publish-images.sh ARGS against a stub registry in STATE (lines of
+ * `repo tag answer`). Returns { status, calls, stderr }.
+ */
+function stubbed(args, state, env) {
+  log.debug("Entering stubbed().");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'publish-stub-'));
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin);
+  Object.keys(STUBS).forEach(function (name) {
+    fs.writeFileSync(path.join(bin, name), STUBS[name].join('\n') + '\n',
+      { mode: 0o755 });
+  });
+  fs.writeFileSync(path.join(dir, 'state'), state.join('\n') + '\n');
+  fs.writeFileSync(path.join(dir, 'digests'), '');
+  fs.writeFileSync(path.join(dir, 'calls'), '');
+  const r = cp.spawnSync('bash', [SCRIPT].concat(args), {
+    cwd: path.join(__dirname, '..'),
+    encoding: 'utf8',
+    env: Object.assign({}, process.env, {
+      PATH: bin + ':' + path.dirname(process.execPath) + ':' +
+        process.env.PATH,
+      STUB_DIR: dir,
+      GITHUB_REPOSITORY: 'rcbj/iya-sts',
+      GITHUB_STEP_SUMMARY: path.join(dir, 'summary'),
+      GITHUB_ENV: path.join(dir, 'env'),
+      RUNNER_TEMP: dir
+    }, env || {})
+  });
+  const calls = fs.readFileSync(path.join(dir, 'calls'), 'utf8');
+  fs.rmSync(dir, { recursive: true, force: true });
+  log.debug("Leaving stubbed().");
+  return { status: r.status, calls: calls, stderr: r.stderr };
+}
+
+/**
+ * Both images in both registries, each tag given as `tag answer` (the
+ * service's answer; the PEP's is the same with its own config).
+ */
+function registry(tags) {
+  log.debug("Entering registry().");
+  const out = [];
+  ['ghcr.io/rcbj', 'docker.io/iyasec'].forEach(function (reg) {
+    ['iya-sts', 'iya-sts-xacml-pep'].forEach(function (name) {
+      Object.keys(tags).forEach(function (tag) {
+        let answer = tags[tag];
+        if (typeof answer === 'function') {
+          answer = answer(reg, name);
+        }
+        if (answer !== null) {
+          out.push(reg + '/' + name + ' ' + tag + ' ' + answer);
+        }
+      });
+    });
+  });
+  log.debug("Leaving registry().");
+  return out;
+}
+
+function cfg(c) {
+  log.debug("Entering cfg().");
+  log.debug("Leaving cfg().");
+  return 'sha256:' + c.repeat(64);
+}
+
+function imagetoolsCalls(calls) {
+  log.debug("Entering imagetoolsCalls().");
+  log.debug("Leaving imagetoolsCalls().");
+  return calls.split('\n').filter(function (l) {
+    return /imagetools create/.test(l);
+  });
+}
+
+function stubSections(t) {
+  log.debug("Entering stubSections().");
+  t.log.info('=== publish-images.sh floats against a registry that fails ===');
+  const releases = { RELEASES: 'v1.1.0 v1.1.1' };
+  function floatsState(latest) {
+    return registry({
+      '1.1.1': '1.1.1.9:' + cfg('a'),
+      '1.1': '1.1.0.5:' + cfg('b'),
+      'latest': latest
+    });
+  }
+  const base = stubbed(['floats', 'v1.1.1'],
+    floatsState(CANDIDATE_120 + ':' + cfg('c')), releases);
+  const baseMoves = imagetoolsCalls(base.calls);
+  t.check(base.status === 0 && baseMoves.length === 4 &&
+          baseMoves.every(function (l) {
+            return /:1\.1 /.test(l);
+          }),
+  'the stub registry works: 1.1.1 moves `1.1` (four copies) and leaves ' +
+  '`latest` on the 1.2.0 candidate', base.stderr + baseMoves.join('\n'));
+  const absent = stubbed(['floats', 'v1.1.1'], floatsState(null), releases);
+  t.check(absent.status === 0 && imagetoolsCalls(absent.calls).some(
+    function (l) {
+      return /:latest /.test(l);
+    }), 'a `latest` that is ABSENT (404) is moved', absent.stderr);
+  [
+    ['`latest` answering 503 in ghcr.io', { latest: function (reg) {
+      return reg === 'ghcr.io/rcbj' ? '503' : CANDIDATE_120 + ':' + cfg('c');
+    } }, {}],
+    ['`latest` answering 401 in docker.io', { latest: function (reg) {
+      return reg === 'docker.io/iyasec' ? '401' :
+        CANDIDATE_120 + ':' + cfg('c');
+    } }, {}],
+    ['the release\'s own tag answering 503', { '1.1.1': function (reg) {
+      return reg === 'docker.io/iyasec' ? '503' : '1.1.1.9:' + cfg('a');
+    } }, {}],
+    ['the token fetch failing for ghcr.io', {},
+      { TOKEN_FAIL: 'ghcr.io/token' }],
+    ['the token fetch failing for docker.io', {},
+      { TOKEN_FAIL: 'auth.docker.io' }]
+  ].forEach(function (c) {
+    const tags = Object.assign({
+      '1.1.1': '1.1.1.9:' + cfg('a'),
+      '1.1': '1.1.0.5:' + cfg('b'),
+      'latest': CANDIDATE_120 + ':' + cfg('c')
+    }, c[1]);
+    const r = stubbed(['floats', 'v1.1.1'], registry(tags),
+      Object.assign({}, releases, c[2]));
+    t.check(r.status !== 0 && imagetoolsCalls(r.calls).length === 0,
+            c[0] + ': the run fails and moves nothing',
+            'status ' + r.status + '; ' + imagetoolsCalls(r.calls).join('; ') +
+            '; ' + r.stderr.slice(-300));
+  });
+
+  t.log.info('=== publish-images.sh check-held: a release\'s tags are ' +
+             'made once ===');
+  const held = { RELEASE_TAG: '1.1.1', VERSION: '1.1.1.0',
+    PEP_VERSION: '1.1.1.0', STS_ID: cfg('5'), PEP_ID: cfg('6') };
+  function mine(tag) {
+    return function (reg, name) {
+      return tag + ':' + (name === 'iya-sts' ? cfg('5') : cfg('6'));
+    };
+  }
+  [
+    ['nothing published yet', {}, 0],
+    ['every tag already holds this build (a re-run of failed jobs)',
+      { '1.1.1': mine('1.1.1.0'), '1.1.1.0': mine('1.1.1.0') }, 0],
+    ['ghcr.io\'s :1.1.1 holds another build of the same version (a full ' +
+     're-run of a release build)',
+    { '1.1.1': function (reg, name) {
+      return reg === 'ghcr.io/rcbj' && name === 'iya-sts' ?
+        '1.1.1.0:' + cfg('9') : mine('1.1.1.0')(reg, name);
+    }, '1.1.1.0': mine('1.1.1.0') }, 1],
+    ['docker.io\'s PEP :1.1.1.0 holds another image',
+      { '1.1.1.0': function (reg, name) {
+        return reg === 'docker.io/iyasec' && name !== 'iya-sts' ?
+          '1.1.1.0:' + cfg('9') : mine('1.1.1.0')(reg, name);
+      } }, 1],
+    ['a registry answering 503', { '1.1.1': '503' }, 1],
+    ['a registry answering 401', { '1.1.1.0': '401' }, 1]
+  ].forEach(function (c) {
+    const r = stubbed(['check-held'], registry(c[1]), held);
+    t.check(c[2] === 0 ? r.status === 0 : r.status !== 0,
+            'check-held, ' + c[0] + ': ' +
+            (c[2] === 0 ? 'passes' : 'refuses'),
+            'status ' + r.status + '; ' + r.stderr.slice(-300));
+  });
+  const tokenless = stubbed(['check-held'], registry({}),
+    Object.assign({ TOKEN_FAIL: 'auth.docker.io' }, held));
+  t.check(tokenless.status !== 0,
+          'check-held, the token fetch failing: refuses', tokenless.stderr);
+  log.debug("Leaving stubSections().");
+}
 
 function run(t) {
   log.debug("Entering run().");
@@ -233,6 +481,7 @@ function run(t) {
     [cli, '--line', '1.2', '--main-version', '1.2.0'], { encoding: 'utf8' });
   t.check(notBelow.status === 1 && notBelow.stdout === 'below=false\n',
           '--line at main\'s line exits 1', JSON.stringify(notBelow.stdout));
+  stubSections(t);
   log.debug("Leaving run().");
 }
 

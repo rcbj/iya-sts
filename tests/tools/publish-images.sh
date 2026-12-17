@@ -39,6 +39,10 @@
 #                            of the image AT THAT DIGEST; nothing when there
 #                            is no such tag, and a failure when the registry
 #                            answers anything but 200 or 404
+#   check-held               refuse unless each of a release's tags
+#                            (RELEASE_TAG and the full version, both images,
+#                            both registries) is absent or already holds
+#                            THIS build's image config (STS_ID, PEP_ID)
 #   floats vM.N.O            move `M.N` and `latest` (release-published.yml
 #                            argues the rule and when it runs)
 #   tag-commit NAME          print the commit git tag NAME names, peeled
@@ -61,6 +65,9 @@
 # variable.
 # ---------------------------------------------------------------------------
 set -euo pipefail
+# A function inside "$( … )" keeps `set -e` (#2806, third review; see
+# *WHERE A REGISTRY'S ANSWER DECIDES A PUSH*, below).
+shopt -s inherit_errexit
 
 die() {
   echo "::error::$*" >&2
@@ -169,33 +176,61 @@ cmd_artifacthub() {
   done
 }
 
-# The registry's answer for REPO:TAG — 200 there, 404 (MANIFEST_UNKNOWN)
-# not — and, when there, the manifest digest it names. Anything else fails,
-# rather than reading as "not there". Anonymous: both are public.
-manifest_head() {
-  local repo="$1" tag="$2" host path token code digest headers
-  case "${repo}" in
-    ghcr.io/*)
-      host=ghcr.io
-      path="${repo#ghcr.io/}"
-      token="$(curl -fsS \
-        "https://ghcr.io/token?scope=repository:${path}:pull" |
-        jq -r .token)" ;;
-    docker.io/*)
-      host='registry-1.docker.io'
-      path="${repo#docker.io/}"
-      token="$(curl -fsS \
-        "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${path}:pull" |
-        jq -r .token)" ;;
-    *) die "image-version reads ghcr.io/… or docker.io/…, not ${repo}." ;;
+# WHERE A REGISTRY'S ANSWER DECIDES A PUSH, IT FAILS CLOSED (#2806, third
+# review). A function called inside "$( … )" runs with `set -e` OFF unless
+# `inherit_errexit` is set (above), so a 503 answered to a token or a
+# manifest read as "no such tag" and `floats` moved `latest` over an image
+# it could not see. Every "$( … )" below that feeds a decision is therefore
+# also followed by an explicit `|| die`/`|| return 1`: the setting is the
+# net, and the explicit test is what a reader can check line by line.
+# tests/release_floats.js drives these functions against a registry that
+# answers 503, 401 or no token, and requires a failure and no push.
+
+# `HOST PATH` of a public repository REPO (ghcr.io/… or docker.io/…).
+registry_of() {
+  case "$1" in
+    ghcr.io/*)   echo "ghcr.io ${1#ghcr.io/}" ;;
+    docker.io/*) echo "registry-1.docker.io ${1#docker.io/}" ;;
+    *) die "a registry read takes ghcr.io/… or docker.io/…, not $1." ;;
   esac
-  headers="$(mktemp)"
-  code="$(curl -sS -o /dev/null -D "${headers}" -w '%{http_code}' -I \
+}
+
+# An anonymous pull token for REPO; fails when none is given.
+registry_token() {
+  local repo="$1" where host path url answer token
+  where="$(registry_of "${repo}")" || return 1
+  read -r host path <<<"${where}"
+  if [ "${host}" = ghcr.io ]; then
+    url="https://ghcr.io/token?scope=repository:${path}:pull"
+  else
+    url="https://auth.docker.io/token?service=registry.docker.io&scope=repository:${path}:pull"
+  fi
+  answer="$(curl -fsS "${url}")" ||
+    die "no pull token for ${repo}; nothing was decided."
+  token="$(jq -r '.token // empty' <<<"${answer}")" ||
+    die "the pull token answer for ${repo} is not JSON."
+  [ -n "${token}" ] || die "no pull token for ${repo}; nothing was decided."
+  echo "${token}"
+}
+
+# REPO:TAG's manifest: prints its digest and writes its body to FILE; prints
+# nothing for a 404 (MANIFEST_UNKNOWN), and FAILS on any other answer,
+# rather than reading it as "not there".
+manifest_get() {
+  local repo="$1" tag="$2" body="$3" where host path token code digest
+  local headers
+  where="$(registry_of "${repo}")" || return 1
+  read -r host path <<<"${where}"
+  token="$(registry_token "${repo}")" || return 1
+  headers="$(mktemp)" || return 1
+  code="$(curl -sS -o "${body}" -D "${headers}" -w '%{http_code}' \
     -H "Authorization: Bearer ${token}" \
     -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' \
-    "https://${host}/v2/${path}/manifests/${tag}")"
+    "https://${host}/v2/${path}/manifests/${tag}")" ||
+    die "${repo}:${tag} could not be asked; nothing was decided."
   digest="$(tr -d '\r' < "${headers}" |
-    awk -F': ' 'tolower($1) == "docker-content-digest" { print $2 }')"
+    awk -F': ' 'tolower($1) == "docker-content-digest" { print $2 }')" ||
+    die "${repo}:${tag}'s headers could not be read."
   rm -f "${headers}"
   case "${code}" in
     200)
@@ -208,20 +243,80 @@ manifest_head() {
 }
 
 cmd_image_version() {
-  local repo="$1" tag="$2" digest image version
-  digest="$(manifest_head "${repo}" "${tag}")"
+  local repo="$1" tag="$2" digest image version body
+  body="$(mktemp)" || return 1
+  digest="$(manifest_get "${repo}" "${tag}" "${body}")" || return 1
+  rm -f "${body}"
   if [ -z "${digest}" ]; then
     return 0
   fi
   # By DIGEST, so the version is that of the manifest just named, however
   # the tag moves meanwhile; Docker names docker.io images without the host.
   image="${repo#docker.io/}@${digest}"
-  docker pull -q "${image}" >/dev/null
+  docker pull -q "${image}" >/dev/null ||
+    die "${repo}@${digest} could not be pulled."
   version="$(docker run --rm --entrypoint cat "${image}" version.json |
-    jq -r .version)"
+    jq -r .version)" || die "${repo}@${digest} has no readable version.json."
   [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
     die "${repo}@${digest} reports version '${version}'."
   echo "${version} ${digest}"
+}
+
+# The image CONFIG digest REPO:TAG holds — what `docker image inspect
+# --format '{{.Id}}'` names for the same image on the classic image store
+# GitHub's runners use — or nothing when the tag does not exist. An index
+# (several platforms) is refused: this repository pushes single manifests.
+cmd_image_config() {
+  local repo="$1" tag="$2" digest body config
+  body="$(mktemp)" || return 1
+  digest="$(manifest_get "${repo}" "${tag}" "${body}")" || return 1
+  if [ -z "${digest}" ]; then
+    rm -f "${body}"
+    return 0
+  fi
+  config="$(jq -r '.config.digest // empty' "${body}")" ||
+    die "${repo}:${tag}'s manifest is not JSON."
+  rm -f "${body}"
+  [[ "${config}" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+    die "${repo}:${tag} is not a single image manifest; nothing was decided."
+  echo "${config}"
+}
+
+# A RELEASE'S TAGS ARE MADE ONCE (#2806, third review): before the release
+# job's first push, each of :RELEASE_TAG and the image's own :VERSION, in
+# each registry, must be absent or hold THIS build — the image config
+# digest STS_ID or PEP_ID that `build` checked. The same digest is a re-run
+# of failed jobs, and its push changes nothing; another is refused. A
+# version string would not do: a release build's full re-run stamps the
+# same VERSION (1.1.1.0) on a different image.
+cmd_check_held() {
+  local registry name want held tag
+  for registry in ghcr.io/rcbj docker.io/iyasec; do
+    for name in iya-sts iya-sts-xacml-pep; do
+      if [ "${name}" = iya-sts ]; then
+        want="${STS_ID}"
+        tag="${VERSION}"
+      else
+        want="${PEP_ID}"
+        tag="${PEP_VERSION}"
+      fi
+      for tag in "${RELEASE_TAG}" "${tag}"; do
+        held="$(cmd_image_config "${registry}/${name}" "${tag}")" ||
+          die "${registry}/${name}:${tag} could not be read; nothing was" \
+              "published."
+        if [ -z "${held}" ]; then
+          echo "${registry}/${name}:${tag} is not there yet."
+        elif [ "${held}" = "${want}" ]; then
+          echo "${registry}/${name}:${tag} already holds this build."
+        else
+          die "${registry}/${name}:${tag} already holds ${held}, not this" \
+              "run's ${want}: a release's tags are made once. Use" \
+              "\"Re-run failed jobs\" (the approved build), or release the" \
+              "next patch."
+        fi
+      done
+    done
+  done
 }
 
 higher() {
@@ -239,9 +334,9 @@ float_line() {
   local answer version at
   for registry in ghcr.io/rcbj docker.io/iyasec; do
     for name in iya-sts iya-sts-xacml-pep; do
-      # Assigned alone, so a registry that cannot be asked fails here
-      # instead of reading as "no such tag".
-      answer="$(cmd_image_version "${registry}/${name}" "${release}")"
+      answer="$(cmd_image_version "${registry}/${name}" "${release}")" ||
+        die "${registry}/${name}:${release} could not be read; nothing" \
+            "was moved."
       read -r version at <<<"${answer}"
       if [ -z "${version:-}" ]; then
         if [ "${required}" = yes ]; then
@@ -269,17 +364,19 @@ float_line() {
     done
   done
   for registry in ghcr.io/rcbj docker.io/iyasec; do
-    # Assigned alone, so a registry that cannot be asked fails here
-    # instead of reading as "no such tag".
-    v_latest="$(cmd_image_version "${registry}/iya-sts" latest)"
-    v_line="$(cmd_image_version "${registry}/iya-sts" "${line}")"
-    current_latest="$(higher "${current_latest}" "${v_latest%% *}")"
-    current_line="$(higher "${current_line}" "${v_line%% *}")"
+    v_latest="$(cmd_image_version "${registry}/iya-sts" latest)" ||
+      die "${registry}/iya-sts:latest could not be read; nothing was moved."
+    v_line="$(cmd_image_version "${registry}/iya-sts" "${line}")" ||
+      die "${registry}/iya-sts:${line} could not be read; nothing was moved."
+    current_latest="$(higher "${current_latest}" "${v_latest%% *}")" ||
+      return 1
+    current_line="$(higher "${current_line}" "${v_line%% *}")" || return 1
   done
   decided="$(printf '%s\n' "${PUBLISHED_RELEASES}" |
     node tests/tools/release-floats.js --release "${release}" \
       --current-latest "${current_latest}" \
-      --current-line "${current_line}")"
+      --current-line "${current_line}")" ||
+    die "release-floats.js refused ${release}; nothing was moved."
   if grep -qx 'line=true' <<<"${decided}"; then
     moves+=("${line}")
   fi
@@ -322,20 +419,21 @@ cmd_floats() {
   PUBLISHED_RELEASES="$(gh api --paginate \
     "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
     --jq '.[] | select(.draft == false and .prerelease == false)
-          | .tag_name')"
+          | .tag_name')" ||
+    die "the published releases could not be listed; nothing was moved."
   LATEST_MOVED=""
   # EVERY line's newest published release, oldest line first, so a run
   # also does the work of any run GitHub cancelled while it waited, and
   # `latest` is decided last by the newest line.
   lines="$(sed -n 's/^v\([0-9]*\.[0-9]*\)\.[0-9]*$/\1/p' \
-    <<<"${PUBLISHED_RELEASES}" | sort -uV)"
+    <<<"${PUBLISHED_RELEASES}" | sort -uV)" || return 1
   {
     echo "### Floating image tags (run for ${tag})"
     echo ""
   } >> "${GITHUB_STEP_SUMMARY}"
   for line in ${lines}; do
     highest="$(sed -n "s/^v\(${line//./\\.}\.[0-9]*\)$/\1/p" \
-      <<<"${PUBLISHED_RELEASES}" | sort -V | tail -n 1)"
+      <<<"${PUBLISHED_RELEASES}" | sort -V | tail -n 1)" || return 1
     if [ "${line}" = "${release%.*}" ]; then
       float_line "${highest}" yes >> "${GITHUB_STEP_SUMMARY}"
     else
@@ -353,22 +451,34 @@ cmd_floats() {
   } >> "${GITHUB_STEP_SUMMARY}"
 }
 
+# The commit tag NAME names, peeled; nothing when the API answers 404, and a
+# FAILURE on any other error, which must not read as "no such tag".
 cmd_tag_commit() {
-  local ref type sha
-  ref="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/$1" 2>/dev/null)" ||
-    return 0
-  type="$(jq -r .object.type <<<"${ref}")"
-  sha="$(jq -r .object.sha <<<"${ref}")"
+  local ref type sha err
+  err="$(mktemp)" || return 1
+  if ! ref="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/$1" \
+              2>"${err}")"; then
+    if grep -q 'HTTP 404' "${err}"; then
+      rm -f "${err}"
+      return 0
+    fi
+    cat "${err}" >&2
+    rm -f "${err}"
+    die "tag $1 could not be read."
+  fi
+  rm -f "${err}"
+  type="$(jq -r .object.type <<<"${ref}")" || die "tag $1: not JSON."
+  sha="$(jq -r .object.sha <<<"${ref}")" || die "tag $1: not JSON."
   if [ "${type}" = tag ]; then
     sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${sha}" \
-           --jq .object.sha)"
+           --jq .object.sha)" || die "tag $1 could not be peeled."
   fi
   echo "${sha}"
 }
 
 cmd_git_tag() {
   local name="$1" sha="$2" how="$3" at
-  at="$(cmd_tag_commit "${name}")"
+  at="$(cmd_tag_commit "${name}")" || die "${name} could not be read."
   if [ -z "${at}" ]; then
     gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" \
       -f ref="refs/tags/${name}" -f sha="${sha}" >/dev/null
@@ -411,9 +521,10 @@ case "${command}" in
   push)             cmd_push "$@" ;;
   artifacthub)      cmd_artifacthub ;;
   image-version)    cmd_image_version "$@" ;;
+  check-held)       cmd_check_held ;;
   floats)           cmd_floats "$@" ;;
   tag-commit)       cmd_tag_commit "$@" ;;
   git-tag)          cmd_git_tag "$@" ;;
   changelog)        cmd_changelog "$@" ;;
-  *) die "usage: publish-images.sh load|docker-hub-login|push|artifacthub|image-version|floats|tag-commit|git-tag|changelog" ;;
+  *) die "usage: publish-images.sh load|docker-hub-login|push|artifacthub|image-version|check-held|floats|tag-commit|git-tag|changelog" ;;
 esac

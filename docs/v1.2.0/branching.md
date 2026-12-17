@@ -179,8 +179,9 @@ image IDs. Develop builds and release candidates never wait.
 Before it pushes anything, the approved job checks again that the release
 is still its own: neither `v1.1.1` nor the build's own tag
 (`v1.1.1.<build>`) may name another commit, and neither registry may
-already hold another build as `1.1.1`. A release's `M.N.O` image tag is
-made once. If the job fails after the approval, use **Re-run failed jobs**,
+already hold a different image as `1.1.1` or `1.1.1.<build>`. A release's
+image tags are made once. If a registry cannot be asked, the job fails
+rather than guessing, and so does the move of `M.N` and `latest`. If the job fails after the approval, use **Re-run failed jobs**,
 which publishes the same build; re-running every job builds a new one, which
 is refused.
 

@@ -32,7 +32,9 @@
 // It is NOT bash: it does not expand anything, and anything it cannot place
 // (an unclosed quote, a `$(` with no end) is reported as unparsed, so the
 // caller refuses rather than guesses. Every command carries the function it
-// was written in (`fn`), for a script judged function by function.
+// was written in (`fn`), for a script judged function by function, and a
+// command in a branch of a `case` carries the branch's pattern
+// (`pattern`), so a dispatcher's branches can be told apart.
 //
 // No Entering/Leaving pair inside the character loop: it runs once per
 // character of every script and would drown the log; the exported functions
@@ -42,7 +44,7 @@
 /**
  * @typedef {{ raw: string, value: string, literal: boolean }} Word
  * @typedef {{ words: Word[], fn: (string|null), line: number,
- *             opaque?: string }} Command
+ *             opaque?: string, pattern?: string }} Command
  */
 
 var log = {
@@ -185,6 +187,9 @@ function parse(text) {
   // case: 0 none, 1 reading the word after `case`, 2 patterns, 3 commands.
   /** @type {number[]} */
   const caseStack = [];
+  /** @type {string[]} */
+  const casePatterns = [];
+  let patternText = '';
   let skipRestOfCommand = false;
 
   function endWord() {
@@ -200,7 +205,13 @@ function parse(text) {
   function endCommand() {
     endWord();
     if (words.length && !skipRestOfCommand) {
-      commands.push({ words: words, fn: fn, line: commandLine });
+      /** @type {Command} */
+      const cmd = { words: words, fn: fn, line: commandLine };
+      if (caseStack[caseStack.length - 1] === 3) {
+        // The `case` pattern this command is a branch of (`a|b`).
+        cmd.pattern = casePatterns[caseStack.length - 1];
+      }
+      commands.push(cmd);
     }
     words = [];
     skipRestOfCommand = false;
@@ -368,6 +379,8 @@ function parse(text) {
     if (top === 2 && !inWord && words.length === 0) {
       if (c === ')') {
         caseStack[caseStack.length - 1] = 3;
+        casePatterns[caseStack.length - 1] = patternText.trim();
+        patternText = '';
         i++;
         continue;
       }
@@ -388,13 +401,16 @@ function parse(text) {
       }
       if (c === "'" || c === '"') {
         const end = src.indexOf(c, i + 1);
+        patternText += src.slice(i + 1, end < 0 ? src.length : end);
         i = end < 0 ? src.length : end + 1;
         continue;
       }
       if (c === '\\') {
+        patternText += peek(1);
         i += 2;
         continue;
       }
+      patternText += c;
       i++;
       continue;
     }

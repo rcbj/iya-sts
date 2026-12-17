@@ -13166,10 +13166,14 @@ build never reaches a publishing job. `tests/release_gate.js` reads every
 workflow as YAML and fails if a job outside `environment: release`
 publishes anything its allow-list does not name (the candidate's: its two
 image tags and two git tags), or if a job that could publish runs text it
-cannot judge (`tests/CLAUDE.md`, *THE RELEASE APPROVAL GATE*). Before its
-first push `release` checks that `v<M.N.O>` and `v<M.N.O.build>` name no
-other commit and that neither registry holds another build as `:<M.N.O>`,
-which is made once (#2806, second review).
+cannot judge (`tests/CLAUDE.md`, *THE RELEASE APPROVAL GATE*) — a
+regression guard; the boundary is the environment and the tag rulesets.
+Before its first push `release` checks that `v<M.N.O>` and `v<M.N.O.build>`
+name no other commit and that neither registry holds another IMAGE under
+`:<M.N.O>` or `:<M.N.O.build>`, compared by config digest with the IDs
+`build` checked, so both are made once (#2806, second and third reviews: a
+release build's full re-run stamps the same version on another image).
+Every registry read that decides a push fails closed.
 
 **SEVERAL RELEASE LINES (#2806, rcbj 2026-12-17).** An older line is patched
 on a maintenance branch `M.N.x`. A run there started with `release` (and a
