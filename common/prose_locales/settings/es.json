@@ -3939,6 +3939,14 @@
     "en": "3cfca481b7792db4",
     "text": "Indica si se conecta a un punto de distribución de CRL o a una dirección caIssuers ldap: o ldaps:. `ldaps` (el predeterminado) abre solo LDAP sobre TLS, con el certificado del directorio VERIFICADO contra el almacén de CA de node y pki.revocationLdapCaFile; `ldaps-and-ldap` también abre LDAP plano; `off` no conecta con ninguno. Una dirección a la que no se conecta NO es lo mismo que no tener dirección: el emisor publicó una lista y este ajuste es lo que impide leerla, así que con hard-fail un certificado cuya única lista está en una dirección así se RECHAZA (STS-PKI-0188) — no se pudo establecer su estado."
   },
+  "pki.revocationInternalHosts|label": {
+    "en": "77b3b9d84c318e39",
+    "text": "Hosts internos desde los que se puede obtener la revocación"
+  },
+  "pki.revocationInternalHosts|description": {
+    "en": "10a9780035acb6a2",
+    "text": "En modo producto, el host de un punto de distribución de CRL, un respondedor OCSP o un directorio LDAP que nombra un certificado se resuelve una sola vez y la conexión se fija a la dirección comprobada. Un host indicado aquí puede estar en una dirección de bucle invertido, que de otro modo se rechaza. Cualquier otra dirección privada, de enlace local o reservada se contacta en 1.1.1, con una advertencia una vez por host no indicado (STS-PKI-0326); 1.2.0 la rechaza salvo que se indique aquí. Separados por comas, un nombre exacto o un punto inicial para un dominio de al menos dos etiquetas, como .pki.example.internal. Indique sus hosts internos de CRL y OCSP y el controlador de dominio de pki.revocationLdapDirectory. Una dirección de metadatos de la nube se rechaza diga lo que diga este ajuste. Vacío, el valor predeterminado, no indica ninguno. El modo de desarrollo contacta direcciones internas diga lo que diga este ajuste, y security.outboundAllowedHosts sigue aplicándose."
+  },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
     "text": "Certificados de CA para directorios de revocación ldaps"

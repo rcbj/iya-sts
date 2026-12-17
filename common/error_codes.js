@@ -5314,6 +5314,27 @@ const CODES = [
       'GET /oid4vci/mdoc-iaca answers 500.',
     spec: 'the credential endpoint fails as it fails any signing error; ' +
       'the public certificate answers 500' },
+  { code: 'STS-PKI-0326',
+    summary: 'A CRL distribution point, OCSP responder or LDAP directory a ' +
+      'presented certificate names was not dialled, or, in 1.1.1, was ' +
+      'dialled with this warning (#2403, #2480). Not dialled: in product ' +
+      'mode it is or resolves to a cloud metadata address, or to a ' +
+      'loopback address and is not named in pki.revocationInternalHosts, ' +
+      'or its name could not be resolved; its status is then one ' +
+      'this service could not establish, which hard-fail refuses. Dialled ' +
+      'with the warning: in product mode it resolves to another private, ' +
+      'link-local or reserved address and is not named in ' +
+      'pki.revocationInternalHosts. 1.1.1 dials it, pinned to the address ' +
+      'checked; 1.2.0 refuses it. Name the host there before upgrading to ' +
+      '1.2.0. Said once per host and reason.',
+    spec: 'recorded only: a warning log line; the revocation verdict is ' +
+      'the policy\'s answer for a status not established' },
+  { code: 'STS-PKI-0327',
+    summary: 'A write of pki.revocationInternalHosts was refused because an ' +
+      'entry is a leading dot and one label (.com, .internal), which would ' +
+      'exempt every host of a top-level domain from the internal-address ' +
+      'check (#2403). Such an entry set elsewhere is ignored.',
+    spec: 'the setting write\'s refusal' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },

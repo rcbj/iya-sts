@@ -164,6 +164,9 @@ import InstanceSlot = require('./../common/instance_slot');
 import errorCodes = require('./../common/error_codes');
 import version = require('./../common/version');
 import OutboundTls = require('./../common/outbound_tls');
+// The cloud metadata names and addresses, and every spelling of an IPv4
+// address inside an IPv6 one (#2480). A leaf.
+import CloudMetadata = require('./../common/cloud_metadata');
 
 const { URL } = url;
 
@@ -255,7 +258,27 @@ interface VettedHost {
   family: number;
   kind?: string;
   why?: string;
+  // `vetExemptHost()` only, in product: what the addresses the host
+  // resolved to are, for a caller that decides itself (1.1.1's lenient
+  // revocation fetch, #2403). `internal` holds one sentence per loopback,
+  // private, link-local or reserved address; `loopback` says whether one
+  // of them is loopback or "this host".
+  internal?: string[];
+  loopback?: boolean;
 }
+
+// LOOPBACK AND "THIS HOST" (#2403, 1.1.1): `127.0.0.0/8`, `0.0.0.0/8`, `::1`
+// and `::`. A connection to any of them reaches this service's own
+// container, so the lenient revocation fetch refuses them where it lets a
+// private address through.
+const LOOPBACK = (function () {
+  const list = new net.BlockList();
+  list.addSubnet('127.0.0.0', 8, 'ipv4');
+  list.addSubnet('0.0.0.0', 8, 'ipv4');
+  list.addSubnet('::1', 128, 'ipv6');
+  list.addSubnet('::', 128, 'ipv6');
+  return list;
+})();
 
 // What `deliverForm()` answers. It never rejects. `kind` names the failure
 // for a caller that codes it in its own vocabulary: `outbound-off`, `url`,
@@ -712,6 +735,127 @@ class FederationHttp {
       dnsModule.lookup(host, { all: true }, function (error, addresses) {
         if (error) {
           log.debug("Caught in FederationHttp.vetHost(): " +
+                    ((error && error.message) || error));
+          resolve({ ok: false, address: '', family: 0, kind: 'unresolved',
+                    why: '"' + host + '" could not be resolved: ' +
+                         error.message });
+          return;
+        }
+        resolve(judge(addresses || []));
+      });
+    });
+  }
+
+  /**
+   * Tells whether an address is loopback or "this host" (`127.0.0.0/8`,
+   * `0.0.0.0/8`, `::1`, `::`), the IPv4 inside an IPv6 address judged as
+   * `internalAddressProblem()` judges it.
+   *
+   * @param address - the IP address
+   * @returns true for a loopback address
+   */
+  loopbackAddress(address: unknown): boolean {
+    const { log } = this.deps;
+    const netModule = this.deps.net || net;
+    log.debug("Entering FederationHttp.loopbackAddress().");
+    let text = String(address || '').replace(/^\[|\]$/g, '')
+      .replace(/%.*$/, '');
+    const inside = CloudMetadata.ipv4Inside(text, true);
+    if (inside) {
+      text = inside;
+    }
+    const family = netModule.isIP(text);
+    const loop = !!family &&
+      LOOPBACK.check(text, family === 4 ? 'ipv4' : 'ipv6');
+    log.debug("Leaving FederationHttp.loopbackAddress(). " + loop);
+    return loop;
+  }
+
+  // -------------------------------------------------------------------------
+  // A HOST AN OPERATOR EXEMPTED FROM THE ADDRESS RULES, STILL KEPT OFF THE
+  // CLOUD METADATA SERVICE (#2403, #2480; ported to 1.1.x).
+  //
+  // `pki.revocationInternalHosts` names hosts whose revocation addresses are
+  // dialled although they are private. The exemption is from the
+  // PRIVATE-address rule, never from the metadata one, and never from the
+  // pin: in product the host is refused when it is a metadata name or
+  // address, resolved once, refused when any address it resolves to is
+  // one, and otherwise answered PINNED to the first address, which is the
+  // address that was checked — so a name in a listed domain cannot answer
+  // 169.254.170.2 at connect time. Development answers unpinned and checks
+  // nothing, exactly as `vetHost()` does there. Never rejects.
+  // -------------------------------------------------------------------------
+  /**
+   * Vets a host an operator exempted from the private-address rule: refuses
+   * a cloud metadata name or address, by name and by what it resolves to,
+   * and pins the connection to the address checked. In development nothing
+   * is checked or pinned. Never rejects.
+   *
+   * @param hostname - the host name or IP literal
+   * @returns a promise of `{ ok, address, family }`, or `{ ok: false, kind,
+   *   why }` with `kind` `internal` or `unresolved`
+   */
+  vetExemptHost(hostname: unknown): Promise<VettedHost> {
+    const { log } = this.deps;
+    const self = this;
+    const netModule = this.deps.net || net;
+    const dnsModule = this.deps.dns || dns;
+    const modeModule = this.deps.mode || mode;
+    log.debug("Entering FederationHttp.vetExemptHost(). hostname=" +
+              hostname);
+    const host = String(hostname || '').replace(/^\[|\]$/g, '');
+    if (modeModule.dialsInternalAddresses()) {
+      log.debug("Leaving FederationHttp.vetExemptHost(). Not pinned.");
+      return Promise.resolve({ ok: true, address: '', family: 0 });
+    }
+    const metadataWhy = function (resolved: boolean): string {
+      log.debug("Entering metadataWhy().");
+      log.debug("Leaving metadataWhy().");
+      return '"' + host + '" ' + (resolved ? 'resolves to' : 'is') +
+        ' a cloud metadata address. This service is running as a product ' +
+        '(global.mode=product), so an outbound request may not reach it, ' +
+        'whatever list names the host.';
+    };
+    const judge = function (addresses): VettedHost {
+      log.debug("Entering judge().");
+      if (!addresses.length) {
+        log.debug("Leaving judge(). Unresolved.");
+        return { ok: false, address: '', family: 0, kind: 'unresolved',
+                 why: '"' + host + '" resolves to no address.' };
+      }
+      if (addresses.some(function (one) {
+        return CloudMetadata.isMetadata(one.address);
+      })) {
+        log.debug("Leaving judge(). Metadata.");
+        return { ok: false, address: '', family: 0, kind: 'internal',
+                 why: metadataWhy(true) };
+      }
+      const internal = addresses.map(function (one) {
+        return self.internalAddressProblem(one.address);
+      }).filter(function (one) { return !!one; });
+      const loopback = addresses.some(function (one) {
+        return self.loopbackAddress(one.address);
+      });
+      log.debug("Leaving judge(). ok.");
+      return { ok: true, address: addresses[0].address,
+               family: addresses[0].family, internal: internal,
+               loopback: loopback };
+    };
+    if (CloudMetadata.isMetadata(host)) {
+      log.debug("Leaving FederationHttp.vetExemptHost(). Metadata.");
+      return Promise.resolve({ ok: false, address: '', family: 0,
+                               kind: 'internal', why: metadataWhy(false) });
+    }
+    const literal = netModule.isIP(host);
+    if (literal) {
+      log.debug("Leaving FederationHttp.vetExemptHost(). A literal.");
+      return Promise.resolve(judge([{ address: host, family: literal }]));
+    }
+    log.debug("Leaving FederationHttp.vetExemptHost(). Resolving.");
+    return new Promise<VettedHost>(function (resolve) {
+      dnsModule.lookup(host, { all: true }, function (error, addresses) {
+        if (error) {
+          log.debug("Caught in FederationHttp.vetExemptHost(): " +
                     ((error && error.message) || error));
           resolve({ ok: false, address: '', family: 0, kind: 'unresolved',
                     why: '"' + host + '" could not be resolved: ' +
@@ -2265,6 +2409,10 @@ export = {
    * Forwards to `FederationHttp.vetHost()`.
    */
   vetHost: slot.forward('vetHost'),
+  /**
+   * Forwards to `FederationHttp.vetExemptHost()`.
+   */
+  vetExemptHost: slot.forward('vetExemptHost'),
   /**
    * Forwards to `FederationHttp.pinnedLookup()`.
    */

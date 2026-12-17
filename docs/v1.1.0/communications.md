@@ -96,7 +96,12 @@ is refused before its name is resolved, in either mode; in development a listed
 host is still dialled even when it is an internal address. Empty, the default,
 allows any public host. The CRL and OCSP addresses a certificate names obey the
 same list in either mode: an http(s) address whose host is not on it is not
-dialled. See [PKI](pki.md).
+dialled (an LDAP address is not held to it, as in 1.1.0). In product they are resolved once and the
+connection is pinned to the address that was checked; a cloud metadata
+address is refused, and a loopback address unless the host is named in
+`pki.revocationInternalHosts`. Another internal address is still dialled in
+1.1.1, with one warning per host not named there; 1.2.0 refuses it. See
+[PKI](pki.md).
 
 ## What is not reached
 
