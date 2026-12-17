@@ -1,0 +1,337 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: ssf_stream_state.js
+//
+// ===========================================================================
+// A FEDERATION PARTNER'S STREAM STATE, CHANGED AT TWO NODES (#1590).
+//
+// `ssf/ssf_transmitters.ts` wrote a relationship's stream state whole, from
+// a stream act that had awaited the partner and from every push and poll,
+// so a node that had not heard of a rotated push secret or a deleted stream
+// wrote its older copy back, and the old secret was accepted again.
+//
+//   A  the merge (`mergeStreams()`): the same from either side, settled
+//      after one, each field the later stamp, the counts the larger, a newer
+//      relationship's counts over an older's
+//   B  a save applies only what its caller changed: an act that read the
+//      state before a rotation and a delete keeps the rotated secret, and a
+//      delete, while writing its own field
+//   C  a node that has not heard: its copy, merged, loses the rotated
+//      secret and the deletion to the stamps
+//   D  counts are increments: two copies read at once both count
+//   E  a forgotten relationship's marker: a late write merges into it and
+//      no secret comes back, it reads as a fresh state, and the poll job's
+//      purge deletes it a day later
+//   F  no line but `save()` and `purgeMarkers()` writes the store
+//   G  CONCURRENCY: twenty streams rotated at one node while a stale act
+//      saves at the other
+// ===========================================================================
+
+const fs = require('fs');
+const path = require('path');
+
+const log = require('bunyan').createLogger({ name: 'ssf_stream_state',
+  level: process.env.LOG_LEVEL || 'info' });
+
+const module_ = require('../ssf/ssf_transmitters');
+const { SsfTransmitters } = module_;
+const MARKER_KEEP_MS = 24 * 3600 * 1000;
+
+function canon(v) {
+  log.debug("Entering canon().");
+  log.debug("Leaving canon().");
+  return JSON.stringify(v, function (_k, x) {
+    if (x && typeof x === 'object' && !Array.isArray(x)) {
+      const sorted = {};
+      Object.keys(x).sort().forEach(function (k) {
+        sorted[k] = x[k];
+      });
+      return sorted;
+    }
+    return x;
+  });
+}
+
+function instance(clock) {
+  log.debug("Entering instance().");
+  const deps = Object.assign(SsfTransmitters.defaultDeps(), {
+    now: function () {
+      return clock.ms;
+    }
+  });
+  log.debug("Leaving instance().");
+  return new SsfTransmitters(deps);
+}
+
+function sectionA(t) {
+  log.debug("Entering sectionA().");
+  const merge = SsfTransmitters.mergeStreams;
+  const row = function (fields, at) {
+    return Object.assign({ fedId: 'p', state: 'streaming',
+      pushSecretDigest: 'd1', streamId: 's1', streamStatus: 'enabled',
+      counts: { received: 1 }, epoch: 'e1' }, fields,
+    { at: Object.assign({ pushSecretDigest: 10, streamId: 10,
+                          streamStatus: 10, state: 10 }, at || {}) });
+  };
+  const copies = [
+    row({}),
+    row({ pushSecretDigest: 'd2' }, { pushSecretDigest: 20 }),
+    row({ streamStatus: 'paused' }, { streamStatus: 30 }),
+    row({ pushSecretDigest: '', streamId: '', state: 'discovered' },
+        { pushSecretDigest: 25, streamId: 25, state: 25 }),
+    row({ counts: { received: 7 } }),
+    row({ counts: { received: 2 }, epoch: 'e2', deleted: true },
+        { epoch: 40, deleted: 40 }),
+    // A copy an older build wrote: no stamps at all.
+    Object.assign(row({ pushSecretDigest: 'old' }), { at: undefined })];
+  const bad = [];
+  copies.forEach(function (a, i) {
+    copies.forEach(function (b, j) {
+      const ab = merge(a, b);
+      if (canon(merge(b, a)) !== canon(ab) ||
+          canon(merge(ab, a)) !== canon(ab) ||
+          canon(merge(b, ab)) !== canon(ab)) {
+        bad.push(i + '/' + j);
+      }
+    });
+  });
+  t.check(bad.length === 0, 'A1. the merge is the same from either side, ' +
+          'and settled after one', JSON.stringify(bad));
+  const rotatedAndPaused = merge(copies[1], copies[2]);
+  t.check(rotatedAndPaused.pushSecretDigest === 'd2' &&
+          rotatedAndPaused.streamStatus === 'paused',
+          'A2. each field comes from the copy that stamped it later',
+          canon(rotatedAndPaused));
+  t.check(merge(copies[4], copies[2]).counts.received === 7 &&
+          merge(copies[4], copies[5]).counts.received === 2,
+          'A3. the counts are the larger, and a newer relationship\'s ' +
+          'over an older\'s', canon(merge(copies[4], copies[5])));
+  t.check(merge(copies[1], copies[6]).pushSecretDigest === 'd2' &&
+          merge(copies[3], copies[6]).pushSecretDigest === '',
+          'A4. an older build\'s unstamped copy loses every stamped field', '');
+  log.debug("Leaving sectionA().");
+}
+
+function seed(tx, id, clock) {
+  log.debug("Entering seed().");
+  const s = tx.stateOf(id);
+  Object.assign(s, { config: { issuer: 'https://p.test' }, streamId: 's1',
+                     delivery: 'push', pushSecretDigest: 'old',
+                     state: 'streaming' });
+  tx.save(s);
+  clock.ms += 10;
+  log.debug("Leaving seed().");
+}
+
+function sectionB(t) {
+  log.debug("Entering sectionB().");
+  const clock = { ms: Date.now() };
+  const tx = instance(clock);
+  seed(tx, 'b1', clock);
+  const slow = tx.stateOf('b1');
+  const rotate = tx.stateOf('b1');
+  rotate.pushSecretDigest = 'new';
+  tx.save(rotate);
+  clock.ms += 10;
+  slow.streamStatus = 'paused';
+  slow.lastError = '';
+  tx.save(slow);
+  const after = tx.stateOf('b1');
+  seed(tx, 'b2', clock);
+  const slow2 = tx.stateOf('b2');
+  const del = tx.stateOf('b2');
+  Object.assign(del, { streamId: '', pushSecretDigest: '', delivery: '',
+                       state: 'discovered' });
+  tx.save(del);
+  clock.ms += 10;
+  slow2.streamStatus = 'enabled';
+  tx.save(slow2);
+  const after2 = tx.stateOf('b2');
+  t.check(after.pushSecretDigest === 'new' &&
+          after.streamStatus === 'paused' &&
+          after2.pushSecretDigest === '' && after2.streamId === '' &&
+          after2.streamStatus === 'enabled',
+          'B1. an act that read the state before a rotation, or a delete, ' +
+          'keeps it and writes only its own field', canon([after, after2]));
+  log.debug("Leaving sectionB().");
+}
+
+function stored(tx, id) {
+  log.debug("Entering stored().");
+  log.debug("Leaving stored().");
+  return JSON.parse(JSON.stringify(tx.storedRowForTests(id)));
+}
+
+function sectionC(t) {
+  log.debug("Entering sectionC().");
+  const clock = { ms: Date.now() };
+  const tx = instance(clock);
+  seed(tx, 'c1', clock);
+  // The other node's copy: what this one held before it rotated.
+  const before = stored(tx, 'c1');
+  const rotate = tx.stateOf('c1');
+  rotate.pushSecretDigest = 'new';
+  tx.save(rotate);
+  const here = stored(tx, 'c1');
+  // At the other node, later: its act changes the status on the old copy.
+  const there = JSON.parse(JSON.stringify(before));
+  there.streamStatus = 'paused';
+  there.at = Object.assign({}, there.at, { streamStatus: clock.ms + 500 });
+  there.updatedAt = clock.ms + 500;
+  const merged = SsfTransmitters.mergeStreams(here, there);
+  seed(tx, 'c2', clock);
+  const before2 = stored(tx, 'c2');
+  const del = tx.stateOf('c2');
+  Object.assign(del, { streamId: '', pushSecretDigest: '', state:
+                       'discovered' });
+  tx.save(del);
+  const there2 = JSON.parse(JSON.stringify(before2));
+  there2.counts = { received: 5 };
+  there2.updatedAt = clock.ms + 500;
+  const merged2 = SsfTransmitters.mergeStreams(there2, stored(tx, 'c2'));
+  t.check(merged.pushSecretDigest === 'new' &&
+          merged.streamStatus === 'paused' &&
+          merged2.pushSecretDigest === '' && merged2.streamId === '',
+          'C1. a node that had not heard writes its older copy, and the ' +
+          'merge keeps the rotated secret and the deleted stream',
+          canon([merged, merged2]));
+  log.debug("Leaving sectionC().");
+}
+
+function sectionD(t) {
+  log.debug("Entering sectionD().");
+  const clock = { ms: Date.now() };
+  const tx = instance(clock);
+  seed(tx, 'd1', clock);
+  const one = tx.stateOf('d1');
+  const two = tx.stateOf('d1');
+  one.counts.received = (one.counts.received || 0) + 1;
+  two.counts.received = (two.counts.received || 0) + 1;
+  two.counts.refused = (two.counts.refused || 0) + 1;
+  tx.save(one);
+  tx.save(two);
+  const after = tx.stateOf('d1');
+  t.check(after.counts.received === 2 && after.counts.refused === 1,
+          'D1. two copies read at once both count', canon(after.counts));
+  log.debug("Leaving sectionD().");
+}
+
+function sectionE(t) {
+  log.debug("Entering sectionE().");
+  const clock = { ms: Date.now() };
+  const tx = instance(clock);
+  seed(tx, 'e1', clock);
+  const late = tx.stateOf('e1');
+  const lateRow = stored(tx, 'e1');
+  tx.markForgotten('e1');
+  clock.ms += 10;
+  // A push this node received on the old copy, saved after.
+  late.counts.received = (late.counts.received || 0) + 1;
+  late.lastError = '';
+  tx.save(late);
+  const marker = stored(tx, 'e1');
+  // The other node's late write, merged.
+  lateRow.updatedAt = clock.ms + 500;
+  const merged = SsfTransmitters.mergeStreams(marker, lateRow);
+  const fresh = tx.stateOf('e1');
+  t.check(marker.deleted === true && !marker.pushSecretDigest &&
+          !marker.streamId && merged.deleted === true &&
+          !merged.pushSecretDigest && !merged.streamId,
+          'E1. a late write, here or merged from the other node, brings no ' +
+          'secret or stream back to a forgotten relationship',
+          canon([marker, merged]));
+  t.check(fresh.state === 'new' && !fresh.deleted && !fresh.streamId,
+          'E2. the marker reads as a fresh state', canon(fresh));
+  clock.ms += MARKER_KEEP_MS - 1000;
+  const early = tx.purgeMarkers();
+  clock.ms += 2000;
+  const purged = tx.purgeMarkers();
+  t.check(early === 0 && purged === 1 && !tx.storedRowForTests('e1'),
+          'E3. the poll job\'s purge deletes the marker a day later, and ' +
+          'not before', JSON.stringify([early, purged]));
+  log.debug("Leaving sectionE().");
+}
+
+function sectionF(t) {
+  log.debug("Entering sectionF().");
+  const text = fs.readFileSync(path.join(__dirname, '..', 'ssf',
+                                         'ssf_transmitters.ts'), 'utf8');
+  const writers = [];
+  const re = /\bstreams\.(set|delete)\(/g;
+  let m = re.exec(text);
+  while (m) {
+    const before = text.slice(0, m.index);
+    const method = (before.match(/\n {2}(?:private |static |async )*([a-zA-Z]+)\(/g) || [])
+      .pop() || '';
+    writers.push(method.replace(/^\n\s*(?:private |static |async )*/, '')
+      .replace(/\($/, ''));
+    m = re.exec(text);
+  }
+  const allowed = ['save', 'purgeMarkers'];
+  t.check(writers.length > 0 && writers.every(function (w) {
+    return allowed.indexOf(w) >= 0;
+  }), 'F1. no line but save() and purgeMarkers() writes a stream\'s state, ' +
+      'so no act can write a field unstamped', JSON.stringify(writers));
+  log.debug("Leaving sectionF().");
+}
+
+function sectionG(t) {
+  log.debug("Entering sectionG().");
+  const clock = { ms: Date.now() };
+  const tx = instance(clock);
+  const ids = [];
+  for (let i = 0; i < 20; i++) {
+    ids.push('g' + i);
+    seed(tx, 'g' + i, clock);
+  }
+  const olds = ids.map(function (id) {
+    return { slow: tx.stateOf(id), row: stored(tx, id) };
+  });
+  ids.forEach(function (id, i) {
+    const r = tx.stateOf(id);
+    r.pushSecretDigest = 'new-' + i;
+    tx.save(r);
+  });
+  clock.ms += 10;
+  const wrong = [];
+  ids.forEach(function (id, i) {
+    olds[i].slow.streamStatus = 'paused';
+    tx.save(olds[i].slow);
+    const there = olds[i].row;
+    there.streamStatus = 'disabled';
+    there.at = Object.assign({}, there.at, { streamStatus: clock.ms + 100 });
+    const merged = SsfTransmitters.mergeStreams(stored(tx, id), there);
+    if (merged.pushSecretDigest !== 'new-' + i ||
+        tx.stateOf(id).pushSecretDigest !== 'new-' + i) {
+      wrong.push(id);
+    }
+  });
+  t.check(wrong.length === 0, 'G1. twenty streams rotated while a stale act ' +
+          'saves here and another node writes its older copy: every one ' +
+          'keeps its new secret', JSON.stringify(wrong));
+  log.debug("Leaving sectionG().");
+}
+
+async function run(t) {
+  log.debug("Entering run().");
+  sectionA(t);
+  sectionB(t);
+  sectionC(t);
+  sectionD(t);
+  sectionE(t);
+  sectionF(t);
+  sectionG(t);
+  log.debug("Leaving run().");
+}
+
+module.exports = {
+  name: 'ssf_stream_state',
+  describe: 'a federation partner\'s stream state changed at two nodes: a ' +
+            'rotated push secret and a deleted stream are never written ' +
+            'back, the counts all count, and a forgotten relationship\'s ' +
+            'marker is purged a day later (#1590)',
+  run: run
+};
