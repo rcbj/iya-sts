@@ -1562,6 +1562,39 @@ function setStatusMarker(fn) {
             (statusMarker ? "Installed." : "Cleared."));
 }
 
+// ---------------------------------------------------------------------------
+// A TOKEN WHOSE GRANT WAS REVOKED (#1590), a slot (rule 3e) filled by
+// `oauth-oidc/grant_management.ts`, which requires this module. Asked by
+// `isRevoked()`, so every door that refuses a revoked token refuses every
+// token of a revoked grant, recorded as revoked itself or not. Called with
+// the jti, answering true only for a grant known to be revoked. UNFILLED, IT
+// WOULD ACCEPT THEM IN SILENCE, so the composition root does not start
+// without it (`hasEndedGrantCheck()`).
+// ---------------------------------------------------------------------------
+let endedGrantCheck = null;
+
+/**
+ * Installs the question whether a token's grant was revoked.
+ *
+ * @param fn - called with a jti; anything that is not a function clears it
+ */
+function setEndedGrantCheck(fn) {
+  log.debug("Entering setEndedGrantCheck().");
+  endedGrantCheck = typeof fn === 'function' ? fn : null;
+  log.debug("Leaving setEndedGrantCheck().");
+}
+
+/**
+ * Tells whether `setEndedGrantCheck()` has been called with a function.
+ *
+ * @returns true when it has
+ */
+function hasEndedGrantCheck() {
+  log.debug("Entering hasEndedGrantCheck().");
+  log.debug("Leaving hasEndedGrantCheck().");
+  return !!endedGrantCheck;
+}
+
 function tellStatusMarker(jti, revoked, record) {
   log.debug("Entering tellStatusMarker().");
   if (statusMarker) {
@@ -1709,7 +1742,8 @@ function restore(jti) {
 function isRevoked(jti) {
   log.debug("Entering isRevoked().");
   log.debug("Leaving isRevoked().");
-  return !!jti && revokedJtis.has(jti);
+  return !!jti && (revokedJtis.has(jti) ||
+                   !!(endedGrantCheck && endedGrantCheck(String(jti))));
 }
 
 /**
@@ -9365,6 +9399,8 @@ module.exports = {
   issuedById: issuedById,
   snapshot: snapshot,
   setStatusMarker: setStatusMarker,
+  setEndedGrantCheck: setEndedGrantCheck,
+  hasEndedGrantCheck: hasEndedGrantCheck,
   revokeWhereAsync: revokeWhereAsync,
   tokensOnDemand: tokensOnDemand,
   usersOnDemand: usersOnDemand

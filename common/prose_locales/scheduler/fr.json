@@ -423,6 +423,14 @@
     "en": "f3b55c35762b6af1",
     "text": "Supprime les enregistrements de jetons ayant dépassé leur expiration et oauth2.expiredTokenRetentionS, ainsi que les révocations de jetons qui ont expiré."
   },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management : jetons des autorisations révoquées"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "Révoque chaque jeton encore enregistré comme valide sous une autorisation OAuth révoquée, afin que la liste d’état le mentionne."
+  },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",
     "text": "Grant Management : autorisations expirées"
