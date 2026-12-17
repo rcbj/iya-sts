@@ -20165,6 +20165,11 @@ const CODES = [
       'public area lacks one of the object attributes an attestation key ' +
       'carries (sign, restricted, fixedTPM, fixedParent).',
     spec: 'gRPC INVALID_ARGUMENT' },
+  { code: 'STS-SPIFFE-0159',
+    summary: 'A SPIFFE gRPC call changed the store and the commit of that ' +
+      'change failed, so the call was answered UNAVAILABLE and what it ' +
+      'changed was rolled back, for the client to retry (#1590).',
+    spec: 'gRPC UNAVAILABLE' },
   { code: 'STS-TLS-0001',
     summary: 'The service did not start: tls.minVersion, tls.ciphers, ' +
       'tls.groups or tls.signatureAlgorithms cannot build a TLS context.',
