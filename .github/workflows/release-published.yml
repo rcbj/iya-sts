@@ -9,7 +9,8 @@
 # floating tag. `latest` is the newest REAL release — one whose GitHub
 # release is published — and several release lines are patched at once
 # (main and each maintenance branch `M.N.x`), so the floating tags are moved
-# HERE, when rcbj publishes the draft, and nowhere else:
+# HERE, when rcbj publishes the draft, and nowhere else but the operator's
+# explicit, approved override of `latest`, point-latest.yml:
 #
 #   `M.N`     that line's newest real release, moved only by a release of the
 #             line;
