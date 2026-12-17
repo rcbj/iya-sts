@@ -2827,8 +2827,22 @@ class Mail {
     const due: string[] = [];
     const finished: Json[] = [];
     const stale: Message[] = [];
+    // A SIGN-UP LINK OUTLIVED BY ITS MAIL'S BODY (#1395, round eight): the
+    // sign-up record withdraws the body when its link expires in a process
+    // that holds the record, but a database store's expiry purge deletes
+    // persisted records without reading them. The link cannot outlive
+    // mail.verificationTtlMinutes, so a sign-up mail older than that has
+    // its body withdrawn here, through the same `withdrawBody()`.
+    const linkMs = Math.max(1,
+      Number(this.setting('mail.verificationTtlMinutes'))) * 60000;
+    const outlived: string[] = [];
     store.forEach(function (row: Json, id: string) {
       if (!row) {
+        return;
+      }
+      if (row.template === 'registration-signup' &&
+          (row.text || row.html) && at - Number(row.queuedAt) >= linkMs) {
+        outlived.push(id);
         return;
       }
       if (row.state === 'pending') {
@@ -2840,6 +2854,9 @@ class Mail {
         return;
       }
       finished.push(row);
+    });
+    outlived.forEach(function (id: string) {
+      self.withdrawBody(id, realmId);
     });
     let dead = 0;
     stale.forEach(function (row) {

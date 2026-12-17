@@ -42,6 +42,15 @@
 // let one client cancel everybody else's links. The record keeps the
 // client's address as a digest, never the address itself.
 //
+// EVERY STEP 1 TAKES A SLOT (round eight): a record with no address,
+// taken before the answer whatever the address. A free address's slot is
+// given the address (`assign()`) and becomes its link; a held address's,
+// or one whose mail was not queued, stays a slot until it expires. Round
+// seven counted only the links free addresses minted, so nine junk
+// addresses, a candidate and one more told a held candidate (202) from a
+// free one (429) by where the cap began. A slot is never a link:
+// `open()` refuses a record with no address.
+//
 // A LIVE LINK IS NEVER KILLED BY A MAIL THAT WAS NOT SENT (round seven).
 // One address holds up to `REGISTRATION_SIGNUP_LINKS_PER_ADDRESS` live
 // records. A new one is kept only once its mail is QUEUED (`queued()`),
@@ -324,6 +333,10 @@ class RegistrationSignups {
    */
   mint(address: string, client?: string): Json {
     log.debug("Entering RegistrationSignups.mint().");
+    // An empty address is a SLOT (round eight): every step 1 takes one,
+    // held address or free, so the caps count the same whatever the
+    // address. A slot for a free address is given it by `assign()`; any
+    // other stays a slot, a link nobody holds, until it expires.
     const mail = String(address || '').trim();
     if (!this.hasRoom()) {
       signupsCount.refused();
@@ -349,6 +362,27 @@ class RegistrationSignups {
   }
 
   /**
+   * Gives a slot taken by `mint('')` its address: the link is now the
+   * address's, and its mail may be sent.
+   *
+   * @param digest - the slot's key
+   * @param address - the address, as typed
+   * @returns whether the slot was still there
+   */
+  assign(digest: string, address: string): boolean {
+    log.debug("Entering RegistrationSignups.assign().");
+    const row = signups.get(digest);
+    if (!row) {
+      log.debug("Leaving RegistrationSignups.assign(). Gone.");
+      return false;
+    }
+    signups.set(digest, Object.assign({}, row,
+      { mail: String(address || '').trim() }));
+    log.debug("Leaving RegistrationSignups.assign().");
+    return true;
+  }
+
+  /**
    * The mail carrying a new record's link was queued: the record keeps the
    * message's id (for `withdrawMail()`), and the address's oldest live
    * records past `LINKS_PER_ADDRESS` are dropped.
@@ -367,6 +401,10 @@ class RegistrationSignups {
     signups.set(digest, Object.assign({}, row,
       { messageId: String(messageId || '') }));
     const lower = String(row.mail || '').toLowerCase();
+    if (!lower) {
+      log.debug("Leaving RegistrationSignups.queued(). A slot.");
+      return 0;
+    }
     const now = this.deps.now();
     const same: Json[] = [];
     signups.forEach(function (one: Json, key: string) {
@@ -391,15 +429,20 @@ class RegistrationSignups {
   }
 
   /**
-   * The mail carrying a new record's link was NOT queued: the record goes,
-   * and every link already mailed to the address stays as it was.
+   * The mail carrying a new record's link was NOT queued: the record loses
+   * its address and stays a slot until it expires (it still counts, as a
+   * held address's does), and every link already mailed to the address
+   * stays as it was.
    *
    * @param digest - the new record's key
    * @returns nothing
    */
   unsent(digest: string): void {
     log.debug("Entering RegistrationSignups.unsent().");
-    signups.delete(digest);
+    const row = signups.get(digest);
+    if (row) {
+      signups.set(digest, Object.assign({}, row, { mail: '' }));
+    }
     log.debug("Leaving RegistrationSignups.unsent().");
   }
 
@@ -509,7 +552,8 @@ class RegistrationSignups {
     }
     await this.catchUp();
     const row = this.live(digest);
-    if (spent || !row) {
+    // A slot (no address) is no link: nobody was mailed its token.
+    if (spent || !row || !String(row.mail || '')) {
       await this.release(held.handle);
       log.debug("Leaving RegistrationSignups.open(). Spent or gone.");
       return { ok: false, reason: 'invalid', code: 'STS-SREG-0035' };
@@ -550,7 +594,7 @@ class RegistrationSignups {
     const lower = String(row.mail || '').toLowerCase();
     const others: string[] = [];
     signups.forEach(function (one: Json, key: string) {
-      if (one && String(one.mail || '').toLowerCase() === lower) {
+      if (lower && one && String(one.mail || '').toLowerCase() === lower) {
         others.push(key);
       }
     });
@@ -586,6 +630,20 @@ class RegistrationSignups {
     }
     await this.release(opened.hold);
     log.debug("Leaving RegistrationSignups.failed().");
+  }
+
+  /**
+   * A step 2 refused for a reason that is not the person's (the directory
+   * still being indexed, STS-SREG-0041): the hold is given back and the
+   * attempt is not counted.
+   *
+   * @param opened - what `open()` answered
+   * @returns nothing
+   */
+  async notCounted(opened: Opened): Promise<void> {
+    log.debug("Entering RegistrationSignups.notCounted().");
+    await this.release(opened.hold);
+    log.debug("Leaving RegistrationSignups.notCounted().");
   }
 
   /**

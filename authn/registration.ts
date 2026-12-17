@@ -94,6 +94,8 @@ import transactions = require('../common/transactions');
 import websecurity = require('../common/websecurity');
 import registrationSignups = require('./registration_signups');
 import RegistrationLock = require('../common/registration_lock');
+import asyncHooks = require('async_hooks');
+import writeScope = require('../persistence/write_scope');
 
 const { log } = helpers;
 
@@ -120,6 +122,11 @@ const LINK_INVALID = 'This link is not valid: it has expired, was used, ' +
   'or was replaced by a newer one. Start the registration again.';
 const LINK_BUSY = 'This link is being used by another request. Try again ' +
   'in a moment.';
+// The async context the work after an answer runs from: made at load, so
+// it carries none of a request's stores (its realm, its unit of work, the
+// barrier's held response). See `afterAnswer()`.
+const AFTER_ANSWER_ROOT = new asyncHooks.AsyncResource(
+  'sts.registration.afterAnswer');
 const INDEXING = 'The directory is being indexed. Try again in a few ' +
   'minutes.';
 const TOO_MANY_SIGNUPS = 'Too many registrations are waiting to be ' +
@@ -228,27 +235,45 @@ class Registration {
   }
 
   /**
-   * ANSWER FIRST, THEN WORK (#1395, round seven). A door whose answer must
-   * not say which branch it took — step 1, the resend — sends that answer
-   * and then runs the branch, so the time to the answer is the same
-   * whichever it is: a held address's notice, a free one's link, a
-   * pending registration's lock and new link. The work runs in the
-   * request's realm (the ambient context follows the promise), and a
-   * failure is logged under STS-SREG-0040, never answered.
+   * ANSWER FIRST, THEN WORK (#1395, rounds seven and eight). A door whose
+   * answer must not say which branch it took — step 1, the resend — sends
+   * that answer and runs the branch only once the response has FINISHED,
+   * so the time to the answer is the same whichever it is.
    *
+   * ROUND SEVEN RAN THE WORK ON setImmediate, INSIDE THE REQUEST'S ASYNC
+   * CONTEXT, and the answer measured at the client still took 80 ms for a
+   * pending registration against 1.5 ms for an unknown address: the work
+   * ran in the request's unit of work and under the barrier's held
+   * response, so on a store that answers after its commit the answer
+   * waited for the work's writes. The work now starts on `finish` (or
+   * `close`, for a client that left), from AFTER_ANSWER_ROOT — a context
+   * made at load, carrying no request's stores — with the realm entered
+   * explicitly and as writer 0 (`writeScope.independent()`), so nothing it
+   * writes is the request's. A failure is logged under STS-SREG-0040,
+   * never answered.
+   *
+   * @param res - the response the work must not delay
    * @param what - what the work is, for the log
    * @param work - the work
    * @returns nothing
    */
-  private afterAnswer(what: string,
+  private afterAnswer(res: Json, what: string,
                       work: () => Promise<void> | void): void {
     log.debug("Entering Registration.afterAnswer(). " + what);
     const self = this;
-    // setImmediate, not a microtask: the answer's bytes are written to the
-    // socket first. One deferral, not a timer that repeats.
-    const running: Promise<void> = new Promise(function (go): void {
-      setImmediate(go);
-    }).then(work).then(
+    const realmId = String(this.deps.realms.currentId() || '');
+    let release: (() => void) | null = null;
+    const running: Promise<void> = new Promise<void>(function (go): void {
+      release = go;
+    }).then(function (): Promise<void> {
+      return AFTER_ANSWER_ROOT.runInAsyncScope(function (): Promise<void> {
+        return realms.run(realmId, function (): Promise<void> {
+          return writeScope.independent(function (): Promise<void> {
+            return Promise.resolve().then(work);
+          });
+        });
+      });
+    }).then(
       function (): void {
         self.background.delete(running);
       },
@@ -259,6 +284,19 @@ class Registration {
                  ((e && e.message) || e) + '.');
       });
     this.background.add(running);
+    const start = function (): void {
+      if (release) {
+        const go = release;
+        release = null;
+        go();
+      }
+    };
+    if (res.writableFinished || res.destroyed) {
+      start();
+    } else {
+      res.once('finish', start);
+      res.once('close', start);
+    }
     log.debug("Leaving Registration.afterAnswer().");
   }
 
@@ -446,6 +484,18 @@ class Registration {
       log.debug("Leaving Registration.postStart(). Client full.");
       return;
     }
+    // EVERY STEP 1 TAKES A SLOT, HELD ADDRESS OR FREE (round eight): the
+    // caps above count slots, and a slot only a free address took let a
+    // client tell the two apart by where its 429 began. The slot is taken
+    // here, before the answer, so the next request counts it whatever the
+    // address; a free address's slot becomes its link after the answer.
+    const slot = signups.mint('', client);
+    if (!slot.ok) {
+      this.refuse(res, HttpStatus.SERVICE_UNAVAILABLE, 'STS-SREG-0036',
+        FAILED, [TOO_MANY_SIGNUPS], 'registerNative');
+      log.debug("Leaving Registration.postStart(). Full.");
+      return;
+    }
     // THE ANSWER GOES FIRST (round seven): what is done for the address —
     // the lookup, a free address's link, a held one's notice — runs after
     // it, so the answer takes the same time whichever it is. Its code is
@@ -453,21 +503,21 @@ class Registration {
     res.status(HttpStatus.ACCEPTED).set('Cache-Control', 'no-store')
       .json({ ok: true, message: CHECK_MAIL });
     const self = this;
-    this.afterAnswer('step 1', function (): void {
-      self.startFor(address, client);
+    this.afterAnswer(res, 'step 1', function (): void {
+      self.startFor(address, slot);
     });
     log.debug("Leaving Registration.postStart().");
   }
 
   /**
    * Step 1's work for one address, after the answer: the holders told, or
-   * a link minted and mailed.
+   * the slot given the address and its link mailed.
    *
    * @param address - the address
-   * @param client - the client's address
+   * @param slot - the slot the request took (`mint('')`)
    * @returns nothing
    */
-  private startFor(address: string, client: string): void {
+  private startFor(address: string, slot: Json): void {
     log.debug("Entering Registration.startFor().");
     const dir = this.directory();
     const held = dir ? this.mailTaken(dir, address) :
@@ -481,7 +531,7 @@ class Registration {
     } else if (held.taken) {
       this.tellHolders(address, held.holders || []);
     } else {
-      this.mailSignup(address, client);
+      this.mailSignup(address, slot);
     }
     log.debug("Leaving Registration.startFor().");
   }
@@ -541,26 +591,26 @@ class Registration {
   }
 
   /**
-   * A free address at step 1: a sign-up record, and its link mailed to
-   * the address. The record is kept only once the mail is queued, and
-   * only then is the address's oldest link past the limit dropped; a mail
-   * that could not be queued (a ceiling, a transport down) drops THIS
-   * record and leaves every link already mailed working (round seven).
+   * A free address at step 1: the request's slot becomes the address's
+   * link, and the link is mailed. The oldest link past the limit is
+   * dropped only once the mail is queued; a mail that could not be queued
+   * (a ceiling, a transport down) turns THIS record back into a slot and
+   * leaves every link already mailed working (round seven).
    *
    * @param address - the address
-   * @param client - the client's address
+   * @param minted - the slot the request took
    * @returns the code recorded, or empty
    */
-  private mailSignup(address: string, client?: string): string {
+  private mailSignup(address: string, minted: Json): string {
     log.debug("Entering Registration.mailSignup().");
     const signups = registrationSignups.shared();
-    const minted = signups.mint(address, client);
-    if (!minted.ok) {
-      // The realm filled up between hasRoom() and here.
+    if (!signups.assign(String(minted.digest), address)) {
+      // The slot expired, or another node's purge took it, before the
+      // work after the answer ran.
       this.note('registration.refuse', 'STS-SREG-0036', 'refused', '',
-        'Too many sign-ups are waiting; nothing was mailed.',
+        'The sign-up slot was gone; nothing was mailed.',
         { operation: 'registerNative', step: 1 });
-      log.debug("Leaving Registration.mailSignup(). Full.");
+      log.debug("Leaving Registration.mailSignup(). Slot gone.");
       return 'STS-SREG-0036';
     }
     let sent: Json = null;
@@ -584,7 +634,8 @@ class Registration {
       null;
     if (!sent || sent.ok !== true || !queued) {
       // Not queued — refused, or a duplicate of one already waiting — so
-      // nothing carries THIS link: it goes, and the older ones stay.
+      // nothing carries THIS link: it is a slot again, and the older ones
+      // stay.
       signups.unsent(String(minted.digest));
       const code = (sent && sent.refused && sent.refused[0] &&
         sent.refused[0].code) || 'STS-MAIL-0001';
@@ -731,6 +782,10 @@ class Registration {
     } finally {
       if (made) {
         await signups.spend(opened);
+      } else if (errorCodes.codeOf(res) === 'STS-SREG-0041') {
+        // NOT THE PERSON'S FAILURE (round eight): the directory was still
+        // being indexed. Five of these would have spent the link.
+        await signups.notCounted(opened);
       } else {
         await signups.failed(opened);
       }
@@ -955,7 +1010,7 @@ class Registration {
       .json({ ok: true, message: RESENT });
     const self = this;
     const address = String(read.mail);
-    this.afterAnswer('resend', async function (): Promise<void> {
+    this.afterAnswer(res, 'resend', async function (): Promise<void> {
       const sent = await self.resendTo(address);
       self.note('registration.verify', sent ? '' : 'STS-SREG-0030',
         sent ? 'success' : 'refused', '',
@@ -995,13 +1050,17 @@ class Registration {
       const who = String((holders[i] && holders[i].username) || '');
       const self = this;
       const one = await RegistrationLock.withLock(who,
-        function (): Json {
+        async function (): Promise<Json> {
           const status = self.storedStatus(who);
           if (status !== 'pending' && status !== 'pending-verification') {
             return { ok: false };
           }
           try {
-            return mail.startVerification(who, 'registration', who);
+            // OFF THIS THREAD (round eight): the token's scrypt hash took
+            // ~70 ms of the event loop here, which a request answered
+            // meanwhile could time.
+            return await mail.startVerificationAsync(who, 'registration',
+              who);
           } catch (e) {
             log.debug("Caught in Registration.resendTo(): " +
               ((e && e.message) || e));

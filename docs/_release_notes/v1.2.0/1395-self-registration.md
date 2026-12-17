@@ -44,8 +44,9 @@ lock first, verifying an address takes the same lock at every door, and
 enabling such an account by any door, SCIM and LDAP included, cancels its
 deletion. A realm holds at most `selfService.maxPendingSignups` (500 by default)
 unopened sign-up links, and one client at most
-`selfService.maxPendingSignupsPerClient` (10); asking again never
-invalidates a link already mailed. A social registration whose verification link was
+`selfService.maxPendingSignupsPerClient` (10), and every step 1 counts
+against both whatever the address; asking again never invalidates a
+link already mailed. A social registration whose verification link was
 lost can ask for a new one at `POST /authn-api/register/resend`, which
 answers the same 202 for any address. A realm holds at most `selfService.maxPendingRegistrations`
 (200 by default) self-registered accounts nobody has activated; past it a

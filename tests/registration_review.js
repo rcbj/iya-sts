@@ -1181,9 +1181,18 @@ async function child() {
              mailed: signupMails.length, kept: keptAfter >= waiting };
 
   // ===== THE SEVENTH ROUND =====
+  // Live records, all of them (the realm's cap) or those a client took
+  // over HTTP (every request here comes from this listener's loopback).
+  const liveNow = function (byClient) {
+    return signupsMod.testOnlyRows().filter(function (one) {
+      return one.row && Number(one.row.expiresAt) > Date.now() &&
+        (!byClient || !!one.row.client);
+    }).length;
+  };
   // R7-4: one client holds selfService.maxPendingSignupsPerClient unopened
-  // links at most; past it its step 1 is refused before any lookup.
-  set('selfService.maxPendingSignupsPerClient', 3);
+  // links at most; past it its step 1 is refused before any lookup. Room
+  // for three more than it holds now (every step 1 so far took a slot).
+  set('selfService.maxPendingSignupsPerClient', liveNow(true) + 3);
   const r74 = [];
   for (let k = 0; k < 4; k++) {
     const r = await post(start, { mail: 'junk' + k + '@x.example' });
@@ -1256,6 +1265,20 @@ async function child() {
   mailInst.finish(deadRow('dead-other-7', 'address-verification'), 'dead',
     'STS-MAIL-0019', 'test');
   const deadBody = keptOf('dead-signup-7') + '|' + keptOf('dead-other-7');
+  // R8-4: A SIGN-UP MAIL OLDER THAN ITS LINK'S LIFETIME LOSES ITS BODY in
+  // the outbox sweep, whatever removed the link — a database store's
+  // expiry purge deletes the record without reading it. A captured row
+  // queued two lifetimes ago, and a fresh one beside it.
+  const ttlMs = Number(require('../common/config').value(
+    'mail.verificationTtlMinutes')) * 60000;
+  const capturedRow = function (id, queuedAt) {
+    return Object.assign(deadRow(id, 'registration-signup'),
+      { state: 'captured', queuedAt: queuedAt, finishedAt: queuedAt });
+  };
+  mailInst.writeRow(capturedRow('old-signup-8', Date.now() - 2 * ttlMs));
+  mailInst.writeRow(capturedRow('new-signup-8', Date.now()));
+  await mailInst.sweep();
+  const swept = keptOf('old-signup-8') + '|' + keptOf('new-signup-8');
   mailModule.sendToSignupAddress = stubSignupSend;
   const sum = function (xs) {
     return xs.reduce(function (a, b) {
@@ -1267,7 +1290,7 @@ async function child() {
               before: sum(bodiesBefore), after: sum(bodiesAfter),
               states: victimRows.map(function (one) {
                 return one.state;
-              }).join(','), deadBody: deadBody };
+              }).join(','), deadBody: deadBody, swept: swept };
 
   // R7-5: ONE MAILBOX, ONE BUCKET. `bomb+N@` share the per-address limit.
   set('selfService.attemptsPerAddress', 3);
@@ -1305,64 +1328,207 @@ async function child() {
     return null;
   };
   const foldToken = signups.mint('fold8@x.example').token;
-  const unknownFold = await nat(body('foldeight'), null, foldToken);
+  // Six refusals while the fold is not known: none counts against the
+  // link (round eight), which five counted failures would have spent.
+  let unknownFold = null;
+  for (let k = 0; k < 6; k++) {
+    unknownFold = await nat(body('foldeight'), null, foldToken);
+  }
   ldap.personFoldTaken = realFold8;
   const knownFold = await nat(body('foldeight'), null, foldToken);
   out.r78 = { unknown: unknownFold.status + ' ' + say0(unknownFold.json &&
                 unknownFold.json.errors),
               createdWhileUnknown: false, known: knownFold.status };
 
-  // R7-2 and R7-3: THE TIME TO THE ANSWER, step 1 and the resend, 200
-  // samples each, measured from the request's arrival to its res.end.
-  // Medians in milliseconds; the work after the answer is not in them.
-  let tag = '';
-  const answerTimes = {};
-  server.prependListener('request', function (req, res) {
-    if (req.method !== 'POST' ||
-        !/\/authn-api\/register\/(start|resend)$/.test(String(req.url))) {
-      return;
-    }
-    const t0 = process.hrtime.bigint();
-    const mine = tag;
-    const end = res.end;
-    res.end = function () {
-      (answerTimes[mine] = answerTimes[mine] || []).push(
-        Number(process.hrtime.bigint() - t0) / 1e6);
-      return end.apply(this, arguments);
-    };
-  });
+  // R8-1: THE TIME TO THE ANSWER AT THE CLIENT, over HTTP to this
+  // listener: step 1 for a held and a free address, the resend for a
+  // pending registration and an unknown address. Each sample has its own
+  // session opened beforehand, so only the act is timed; the kinds are
+  // interleaved so drift falls on both. Medians in milliseconds, and the
+  // AUC (the chance a sample of the first kind is slower than one of the
+  // second; 0.5 is no difference). Round seven's figures were taken in
+  // the server and missed what held the answer after it was handed over.
   const median = function (xs) {
-    const v = (xs || []).slice().sort(function (a, b) {
-      return a - b;
+    const v = (xs || []).slice().sort(function (x, y) {
+      return x - y;
     });
     return v.length ? v[Math.floor(v.length / 2)] : -1;
   };
+  const auc = function (xs, ys) {
+    let wins = 0;
+    xs.forEach(function (x) {
+      ys.forEach(function (y) {
+        wins += x > y ? 1 : (x === y ? 0.5 : 0);
+      });
+    });
+    return xs.length && ys.length ? wins / (xs.length * ys.length) : -1;
+  };
   set('selfService.maxPendingSignups', 10000);
+  set('selfService.maxPendingSignupsPerClient', 10000);
   mailModule.sendToSignupAddress = realSignupSend;
   ldap.createUser('timedpend', { invent: false, attributes: { sn: 'T',
     cn: 'T', mail: 'timedpend@x.example' } });
   ldap.setRegistrationFacts('timedpend', { status: 'pending-verification' });
-  const SAMPLES = 200;
-  for (let k = 0; k < SAMPLES; k++) {
-    tag = 'free';
-    await post(start, { mail: 'tfree' + k + '@x.example' });
-    tag = 'held';
-    await post(start, { mail: 'held1@x.example' });
-    tag = 'resendPending';
-    await post('/authn-api/register/resend', { mail: 'timedpend@x.example' });
-    tag = 'resendFree';
-    await post('/authn-api/register/resend', { mail: 'tnobody' + k +
-      '@x.example' });
+  // THE CLIENT IS ANOTHER PROCESS. A client in this one shares the
+  // server's event loop, so it charges the work done AFTER the answer —
+  // which is exactly what the answer must not wait for — to the answer's
+  // time; round eight's first measurement here read 74 ms for a pending
+  // resend whose answer the server had finished at 2 ms. The child opens a
+  // session, then times one act, and says how long it took; the next one
+  // is asked for only once the work after the answer here is done.
+  const timingClient = childProcess.spawn(process.execPath, ['-e',
+    "const screen = require('./tools/authn_screen');" +
+    "const rl = require('readline').createInterface(" +
+    "{ input: process.stdin });" +
+    "rl.on('line', async function (line) {" +
+    "  const c = JSON.parse(line);" +
+    "  const jar = {};" +
+    "  await screen.call({ port: c.port, jar: jar, method: 'GET'," +
+    "                      path: '/authn/register' });" +
+    "  const s = await screen.call({ port: c.port, jar: jar," +
+    "    method: 'GET', path: '/authn-api/register/status' });" +
+    "  const t0 = process.hrtime.bigint();" +
+    "  const r = await screen.act({ port: c.port, jar: jar," +
+    "    opened: { csrf: s.json && s.json.csrf, prefix: '' }," +
+    "    path: c.where, body: c.payload });" +
+    "  const ms = Number(process.hrtime.bigint() - t0) / 1e6;" +
+    "  process.stdout.write('@@' + JSON.stringify({ ms: ms," +
+    "    status: r.status || r.apiStatus }) + '\\n');" +
+    "});"],
+    { cwd: __dirname, stdio: ['pipe', 'pipe', 'ignore'],
+      env: Object.assign({}, process.env, { LOG_LEVEL: 'fatal' }) });
+  let clientBuffer = '';
+  const clientWaiting = [];
+  timingClient.stdout.on('data', function (chunk) {
+    clientBuffer += String(chunk);
+    let at = clientBuffer.indexOf('\n');
+    while (at >= 0) {
+      const line = clientBuffer.slice(0, at);
+      clientBuffer = clientBuffer.slice(at + 1);
+      if (line.indexOf('@@') === 0) {
+        const waiter = clientWaiting.shift();
+        if (waiter) {
+          waiter(JSON.parse(line.slice(2)));
+        }
+      }
+      at = clientBuffer.indexOf('\n');
+    }
+  });
+  const timed = async function (where, payload) {
+    const answer = await new Promise(function (resolve) {
+      clientWaiting.push(resolve);
+      timingClient.stdin.write(JSON.stringify({ port: port, where: where,
+        payload: payload }) + '\n');
+    });
     await idle();
+    return answer;
+  };
+  // Each kind asks about ONE address throughout, so what differs is
+  // only what the service knows of it (a fresh address each time costs a
+  // new limiter bucket, which is not the question).
+  const SAMPLES = 120;
+  const measure = async function () {
+    const times = { free: [], held: [], resendPending: [], resendFree: [] };
+    const statuses = {};
+    for (let k = 0; k < SAMPLES; k++) {
+      const order = k % 2 ?
+        ['free', 'held', 'resendPending', 'resendFree'] :
+        ['held', 'free', 'resendFree', 'resendPending'];
+      for (const kind of order) {
+        const one = kind === 'free' ?
+          await timed(start, { mail: 'tfree@x.example' }) :
+          kind === 'held' ? await timed(start, { mail: 'held1@x.example' }) :
+          kind === 'resendPending' ?
+            await timed('/authn-api/register/resend',
+              { mail: 'timedpend@x.example' }) :
+            await timed('/authn-api/register/resend',
+              { mail: 'tnobody@x.example' });
+        times[kind].push(one.ms);
+        statuses[kind + ' ' + one.status] = true;
+      }
+    }
+    return { free: median(times.free), held: median(times.held),
+             resendPending: median(times.resendPending),
+             resendFree: median(times.resendFree),
+             aucStart: auc(times.held, times.free),
+             aucResend: auc(times.resendPending, times.resendFree),
+             n: times.free.length,
+             statuses: Object.keys(statuses).sort().join(',') };
+  };
+  const plainTiming = await measure();
+  // THE SAME, WITH EVERY WRITING ANSWER HELD FOR ITS COMMIT, as a database
+  // store holds it (cluster/cluster_barrier.js rule 2): a persistence
+  // double with no positions whose commit takes a turn of the loop. This
+  // is where round seven's work, run in the request's context, landed in
+  // the answer's time — the reviewer's 80 ms against 1.5 ms.
+  const store = require('../persistence/persistence');
+  const realStore = { answersAfterCommit: store.answersAfterCommit,
+    writeGeneration: store.writeGeneration,
+    pendingWrites: store.pendingWrites, flush: store.flush,
+    flushMinted: store.flushMinted };
+  const aTurn = function () {
+    return new Promise(function (resolve) {
+      setImmediate(resolve);
+    }).then(function () {
+      return {};
+    });
+  };
+  store.answersAfterCommit = function () {
+    return true;
+  };
+  store.writeGeneration = undefined;
+  store.pendingWrites = function () {
+    return true;
+  };
+  store.flush = aTurn;
+  store.flushMinted = aTurn;
+  let heldTiming = null;
+  try {
+    heldTiming = await measure();
+  } finally {
+    Object.assign(store, realStore);
   }
-  tag = '';
+  timingClient.stdin.end();
+  timingClient.kill();
   mailModule.sendToSignupAddress = stubSignupSend;
   set('selfService.maxPendingSignups', 500);
-  out.timing = { free: median(answerTimes.free),
-                 held: median(answerTimes.held),
-                 resendPending: median(answerTimes.resendPending),
-                 resendFree: median(answerTimes.resendFree),
-                 n: (answerTimes.free || []).length };
+  out.timing = { plain: plainTiming, held: heldTiming };
+
+  // R8-2: THE CAPS SAY NOTHING ABOUT AN ADDRESS. With room for exactly
+  // ten, nine junk addresses, the candidate, then one more junk: the
+  // answers are the same whether the candidate is held or free, for the
+  // per-client cap and for the realm's. Round seven counted only the
+  // links a FREE address minted, so the eleventh answered 202 after a
+  // held candidate and 429 (or 503) after a free one.
+  const probe = async function (capKey, candidate, tag) {
+    set(capKey, liveNow(/PerClient$/.test(capKey)) + 10);
+    const got = [];
+    for (let k = 0; k < 9; k++) {
+      got.push((await post(start, { mail: 'probe' + tag + k +
+        '@x.example' })).status);
+      await idle();
+    }
+    got.push((await post(start, { mail: candidate })).status);
+    await idle();
+    got.push((await post(start, { mail: 'probe' + tag + 'z@x.example' }))
+      .status);
+    await idle();
+    return got.join(',');
+  };
+  set('selfService.maxPendingSignupsPerClient', 10000);
+  set('selfService.maxPendingSignups', 10000);
+  const clientHeld = await probe('selfService.maxPendingSignupsPerClient',
+    'held1@x.example', 'ch');
+  const clientFree = await probe('selfService.maxPendingSignupsPerClient',
+    'probefree1@x.example', 'cf');
+  set('selfService.maxPendingSignupsPerClient', 10000);
+  const realmHeld = await probe('selfService.maxPendingSignups',
+    'held1@x.example', 'rh');
+  const realmFree = await probe('selfService.maxPendingSignups',
+    'probefree2@x.example', 'rf');
+  set('selfService.maxPendingSignups', 500);
+  out.r82 = { clientHeld: clientHeld, clientFree: clientFree,
+              realmHeld: realmHeld, realmFree: realmFree };
 
   mailUses.verificationBlocked = realBlockedTop;
   server.close();
@@ -1648,6 +1814,9 @@ async function run(t) {
           'R7-7. the outbox keeps no body for a link that was dropped, and ' +
           'none for any of the address\'s links once one is spent',
           say(got.r71));
+  t.check(got.r71.swept === '0|1', 'R8-4. the outbox sweep withdraws the ' +
+          'body of a sign-up mail older than its link\'s lifetime, and ' +
+          'keeps a fresh one\'s', say(got.r71.swept));
   t.check(got.r71.deadBody === '0|1', 'R7-7. a sign-up mail that dies ' +
           'keeps no body; another template\'s dead letter still does',
           say(got.r71.deadBody));
@@ -1660,16 +1829,30 @@ async function run(t) {
           'registration on in another realm is judged by THAT realm\'s mail',
           say(got.r76));
   t.check(/^503 \["The directory is being indexed/.test(got.r78.unknown) &&
-          got.r78.known === 201, 'R7-8. a name whose fold is not yet known ' +
-          'is refused with a sentence to try again, and the link works ' +
-          'once it is known', say(got.r78));
-  t.check(got.timing.n === 200 &&
-          Math.abs(got.timing.held - got.timing.free) < 0.2,
-          'R7-3. step 1 answers a held and a free address in the same ' +
-          'time (medians of 200, ms)', say(got.timing));
-  t.check(got.timing.resendPending < got.timing.resendFree + 5,
-          'R7-2. the resend answers a pending registration and an unknown ' +
-          'address in the same time (medians of 200, ms)', say(got.timing));
+          got.r78.known === 201, 'R7-8 and R8-3. a name whose fold is not ' +
+          'yet known is refused six times with a sentence to try again, ' +
+          'none counted against the link, which works once it is known',
+          say(got.r78));
+  ['plain', 'held'].forEach(function (mode) {
+    const one = got.timing[mode] || {};
+    t.check(one.n === 120 && Math.abs(one.held - one.free) < 1 &&
+            one.aucStart > 0.38 && one.aucStart < 0.62,
+            'R8-1. at the client (' + mode + ' answers), step 1 answers a ' +
+            'held and a free address in the same time (medians of 120 ms, ' +
+            'and the AUC)', say(one));
+    t.check(Math.abs(one.resendPending - one.resendFree) < 1 &&
+            one.aucResend > 0.38 && one.aucResend < 0.62,
+            'R8-1. at the client (' + mode + ' answers), the resend answers ' +
+            'a pending registration and an unknown address in the same ' +
+            'time (medians, AUC)', say(one));
+  });
+  t.check(got.r82.clientHeld === got.r82.clientFree &&
+          got.r82.realmHeld === got.r82.realmFree &&
+          /,429$/.test(got.r82.clientFree) &&
+          /,503$/.test(got.r82.realmFree),
+          'R8-2. nine junk, the candidate, one junk: the per-client and ' +
+          'the realm cap answer the same for a held and a free candidate',
+          say(got.r82));
   log.debug("Leaving run().");
 }
 

@@ -108,8 +108,8 @@ console's **Configuration** page in the *Self-service* group, and in
 | `selfService.defaultGroups` | empty | Groups a person who registers is put in. An administrative group is refused when the setting is written. |
 | `selfService.registrationExpiration` | `1440` | Minutes an unverified `pending` or `pending-verification` registration is kept. `0` deletes nobody. Each realm's own value is read when the job runs. |
 | `selfService.maxPendingRegistrations` | `200` | How many self-registered accounts nobody has activated (`pending`, `pending-verification`, `pending-approval`, `inactive`) the realm holds at most, 0 to 1000. Past it every registration that would add one is refused with the same answer, whether its address is held or not. An administrator's own create is not counted or refused. `0` is no limit. |
-| `selfService.maxPendingSignups` | `500` | How many native sign-up links the realm holds unopened at most, 1 to 10000. It is the backstop. One address holds three at most. Past it a new step 1 is refused (`503`), whatever the address, before the address is looked at; nothing older is dropped. Expired links are removed by the scheduler and are never accepted after their time. |
-| `selfService.maxPendingSignupsPerClient` | `10` | How many unopened native sign-up links one client address may hold, 1 to 10000. Past it that client's step 1 is refused (`429`) before the address is looked at, so one client cannot fill the realm's cap with junk addresses or mail strangers in bulk. |
+| `selfService.maxPendingSignups` | `500` | How many native sign-up links the realm holds unopened at most, 1 to 10000. Every step 1 counts, held address or free. It is the backstop. One address holds three at most. Past it a new step 1 is refused (`503`), whatever the address, before the address is looked at; nothing older is dropped. Expired links are removed by the scheduler and are never accepted after their time. |
+| `selfService.maxPendingSignupsPerClient` | `10` | How many unopened native sign-up links one client address may hold, 1 to 10000. Every step 1 counts, whether the address is held or free, so where the limit starts says nothing about an address. Past it that client's step 1 is refused (`429`) before the address is looked at, so one client cannot fill the realm's cap with junk addresses or mail strangers in bulk. The client address is the one the rate limits read: with `global.trustProxy` on and `global.trustedProxies` empty, outside product mode, the left-most `X-Forwarded-For` entry is believed from any peer, so a client can name a fresh address on every request. Set `global.trustedProxies` behind a proxy. |
 | `selfService.allowedEmailDomains` | empty | The domains an address may use. Empty accepts any. |
 | `selfService.requiredAttributes` | empty | Attributes a registration must send, besides `sn` and `cn` or `givenName`. Only the attributes a person may assert about themselves (below). |
 | `selfService.identitiesPerProvider` | `1` | How many subjects of one relationship one person may link (1 to 10). |
@@ -189,8 +189,9 @@ directory entry: the digest of its link's token, the address, the realm,
 the expiry and how many submits have failed. The token is in the mail and
 nowhere in the store. The outbox holds the mail's body only while it is
 waiting or captured: it is cleared when the link is spent, dropped or
-expires, and a sign-up mail that cannot be delivered keeps no body (the
-person asks again). The records are per realm and, in a service deployed
+expires (the outbox sweep clears any sign-up mail older than
+`mail.verificationTtlMinutes`, whatever removed the link), and a sign-up
+mail that cannot be delivered keeps no body (the person asks again). The records are per realm and, in a service deployed
 as cells, kept in the cell that mailed the link; step 2 is sent there.
 
 **A name that might be taken is not free.** On a postgres store, until
@@ -198,7 +199,7 @@ the one-time fold-key job (`persistence.username-fold-key-backfill`) has
 finished after an upgrade, a name that would only fold to an existing
 person's cannot be ruled out, and step 2 answers `503` "The directory is
 being indexed. Try again in a few minutes." (`STS-SREG-0041`). The link
-can be tried again.
+can be tried again, and the refusal does not count against it.
 
 **Step 2 is where a name is judged.** A username that is taken, reserved
 or too like an existing one is refused with a sentence that says so, and
@@ -271,10 +272,12 @@ again later is kept by the retention job; the person has to ask again.
 
 * No challenge is mailed to an address that is already held; its holder is
   told instead.
-* Step 1 and the resend answer before they do their work, so the answer's
-  time does not depend on the address; the work itself (the mail queued,
-  a lock taken) is not equalised, and could be observed by someone who
-  can watch the service's load.
+* Step 1 and the resend answer before they do their work, and the work
+  starts only once the answer has been sent, so the answer's time does
+  not depend on the address. The work itself (the mail queued, a lock
+  taken) is not equalised: someone who can watch the service's load, or
+  time a later request that a database store holds for that work's
+  commit, could still observe it.
 * A name is compared with existing people's folds when step 2 runs; an
   administrator creating a name that only FOLDS to the one being registered
   at the same moment is not kept apart (the exact name is).
