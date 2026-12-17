@@ -26,7 +26,9 @@
 //      person leaves every group that listed them, and somebody made again
 //      under the username is in none of them (so holds no role through one);
 //      a deleted group leaves the group it was nested in; a deleted
-//      application leaves a group that listed its entry.
+//      application leaves a group that listed its entry. A device and a
+//      SPIFFE registration leave theirs too (#2767), and a registration
+//      made again under its id is in none.
 //   G. OVER LDAP, A GROUP LISTS ONLY WHAT IS THERE: an add of a group naming
 //      a member nobody stored, and a modify adding one, are refused with
 //      constraintViolation (19) and change nothing.
@@ -45,6 +47,8 @@ const ldap = require('../ldap/ldap_server');
 const roles = require('../common/roles');
 const adminActions = require('../admin-core/admin_actions');
 const errorCodes = require('../common/error_codes');
+const credentials = require('../common/credentials');
+const spiffeRegistry = require('../spiffe/spiffe_registry');
 
 const log = require('bunyan').createLogger({ name: 'role_member_forget',
   level: process.env.LOG_LEVEL || 'info' });
@@ -233,7 +237,54 @@ function groups(t) {
   t.check(goneApp.ok && listedBy(OUTER).length === 0,
           'F4. a deleted application is out of the group that listed it',
           JSON.stringify(listedBy(OUTER)));
+  otherEntries(t);
   log.debug("Leaving groups().");
+}
+
+// The entries the directory keeps for a register of its own (#2767): any
+// entry may be listed in a group, and these two deletes left the DN there.
+function otherEntries(t) {
+  log.debug("Entering otherEntries().");
+  const deviceId = nodeCrypto.randomUUID();
+  const wrote = credentials.deviceStore('writeDeviceEntry', [deviceId, {
+    objectclass: ['device', 'stsDevice'], cn: [deviceId] }]);
+  const deviceDn = String((credentials.deviceStore('listDeviceEntries', [])
+    .filter(function (one) {
+      return one.dn.indexOf(deviceId) >= 0;
+    })[0] || {}).dn || '');
+  const trustDomain = 'rmf.example.test';
+  const register = function () {
+    return spiffeRegistry.createEntry({ id: 'rmf-' + RUN,
+      spiffeId: 'spiffe://' + trustDomain + '/rmf-' + RUN,
+      parentId: 'spiffe://' + trustDomain + '/spire/server',
+      selectors: [{ type: 'unix', value: 'uid:2767' }] }, 'test',
+      trustDomain, 'test');
+  };
+  const made = register();
+  const entryDn = (spiffeRegistry.entryById('rmf-' + RUN) || {}).dn || '';
+  const adds = [ldap.addGroupMember(OUTER, deviceDn),
+                ldap.addGroupMember(OUTER, entryDn)];
+  t.check(wrote === true && !!deviceDn && made.ok && !!entryDn &&
+          adds.every(function (one) {
+            return one.ok;
+          }) && listedBy(OUTER).length === 2,
+          'precondition: the outer group lists a device and a SPIFFE ' +
+          'registration', JSON.stringify([made, adds, listedBy(OUTER)]));
+  const goneDevice = credentials.deviceStore('deleteDeviceEntry',
+                                             [deviceId]);
+  t.check(goneDevice === true && listedBy(OUTER).length === 1 &&
+          listedBy(OUTER).indexOf(deviceDn.toLowerCase()) < 0,
+          'F5. a deleted device is out of the group that listed it',
+          JSON.stringify(listedBy(OUTER)));
+  spiffeRegistry.deleteEntry('rmf-' + RUN, 'test');
+  t.check(listedBy(OUTER).length === 0,
+          'F6. a deleted SPIFFE registration is out of the group that ' +
+          'listed it', JSON.stringify(listedBy(OUTER)));
+  const again = register();
+  t.check(again.ok && listedBy(OUTER).length === 0,
+          'F7. and one made again under its id is in no group',
+          JSON.stringify([again, listedBy(OUTER)]));
+  log.debug("Leaving otherEntries().");
 }
 
 // One LDAP operation as the socket would hand it to the directory.

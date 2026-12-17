@@ -3877,6 +3877,34 @@ class CertEnrollment {
     return result;
   }
 
+  /**
+   * Moves a bound EAB key's binding with its account: to the key the account
+   * has now, or to a name no key has once the account is deactivated. The
+   * directory can outlive the accounts (a store kept only for the process),
+   * and the binding is then all that says what became of one (#1590).
+   *
+   * @param kid - the key id; one that is gone is left gone
+   * @param binding - the account's key's thumbprint now, or the mark
+   */
+  moveEabBinding(kid, binding) {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering CertEnrollment.moveEabBinding().");
+    const entry = kid ? self.entryOfCredentialId('eab', kid) : null;
+    const values = entry ? self.readAttribute(entry, 'eab') : null;
+    const records = values ? self.parseJsonValues(values) : [];
+    const bound = records.filter(function (one) {
+      return one.kid === String(kid);
+    })[0];
+    if (bound) {
+      bound.boundAccount = String(binding);
+      self.writeAttribute(entry, 'eab', records.map(function (one) {
+        return JSON.stringify(one);
+      }));
+    }
+    log.debug("Leaving CertEnrollment.moveEabBinding(). " + !!bound);
+  }
+
   // ---------------------------------------------------------------------------
   // BINDING AN EAB KEY ONCE ACROSS THE CLUSTER (2026-09-14, #46 section 2).
   //
@@ -5192,6 +5220,7 @@ export = {
   findEab: slot.forward('findEab'),
   bindEab: slot.forward('bindEab'),
   bindEabOnce: slot.forward('bindEabOnce'),
+  moveEabBinding: slot.forward('moveEabBinding'),
   deleteEab: slot.forward('deleteEab'),
   eabsOf: slot.forward('eabsOf'),
   createScepChallenge: slot.forward('createScepChallenge'),

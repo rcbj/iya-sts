@@ -197,6 +197,10 @@ type RouteApp = typeof app;
  * `common/cert_enrollment.ts`'s.
  */
 class Acme {
+  /** How long a key change is claimed for: while one node may not yet have
+   * heard of a change made at another, with a wide margin. */
+  static readonly KEY_CHANGE_CLAIM_MS = 600000;
+
   /**
    * Creates the ACME server.
    *
@@ -695,6 +699,33 @@ class Acme {
                             ' (RFC 8555 section 6.3).');
   }
 
+  // THE ACCOUNT AS IT IS HELD NOW, for a request that has waited since it read
+  // it (#1590): ended, or given another key, it authorizes nothing, and the
+  // request is refused as one arriving now would be.
+  private standing(ctx, account) {
+    const { log, store } = this.deps;
+    log.debug("Entering Acme.standing().");
+    const now = store.getAccount(account.id);
+    if (now && now.status === 'valid' && now.thumbprint ===
+        account.thumbprint) {
+      log.debug("Leaving Acme.standing(). It stands.");
+      return now;
+    }
+    if (now && now.status === 'valid') {
+      log.debug("Leaving Acme.standing(). Another key.");
+      this.acmeProblem(ctx, 400, 'malformed',
+                       'STS-ACME-0024', 'The JWS signature does not verify ' +
+                       'with the account key.');
+      return null;
+    }
+    log.debug("Leaving Acme.standing(). Ended.");
+    this.acmeProblem(ctx, 403, 'unauthorized',
+                     'STS-ACME-0023', 'The account is ' +
+                     ((now && now.status) || 'gone') + '; a deactivated ' +
+                     'account authorizes nothing (RFC 8555 section 7.3.6).');
+    return null;
+  }
+
   // ---------------------------------------------------------------------------
   // A SIGNED REQUEST (section 6.2), READ AND AUTHENTICATED.
   //
@@ -868,6 +899,14 @@ class Acme {
     if (!payload.ok) {
       log.debug("Leaving Acme.authenticate(). Payload unreadable.");
       return this.sendRefusal(ctx, payload, 'STS-ACME-0025');
+    }
+    // WHAT THE ACCOUNT IS NOW, not what it was before the waits above.
+    if (account) {
+      account = this.standing(ctx, account);
+      if (!account) {
+        log.debug("Leaving Acme.authenticate(). The account changed.");
+        return null;
+      }
     }
     log.debug("Leaving Acme.authenticate(). Authenticated.");
     return { header: header, parts: parts, payload: payload.value,
@@ -1745,6 +1784,20 @@ class Acme {
                                 'was issued for no longer exists in this ' +
                                 'realm.');
       }
+      // THE BINDING IS THE ACCOUNT'S, not its first key's (#1590): once the
+      // account has another key, the first opens nothing, and nor does that
+      // key with a second binding. A binding whose account nobody holds (the
+      // request was cut off, or a store kept only for the process was started
+      // again) still opens it. Asked before the binding is spent, and again
+      // after the wait.
+      const spent = function (why) {
+        self.acmeProblem(ctx, 403, 'unauthorized', 'STS-ACME-0103', why);
+      };
+      const keySpent = 'This account key has already opened an account.';
+      if (store.accountOpenedBy(thumbprint)) {
+        log.debug("Leaving the ACME new-account. The key opened one before.");
+        return spent(keySpent);
+      }
       // ONCE ACROSS THE CLUSTER (2026-09-14, #46): the key id is claimed before
       // the binding is written, so two accounts at two nodes cannot both bind
       // it.
@@ -1757,6 +1810,21 @@ class Acme {
                                 String((bound.errors || [])[0] ||
                                        'The External Account Binding key ' +
                                        'could not bind this account.'));
+      }
+      // The same request, answered while this one waited.
+      const opened = store.accountByThumbprint(thumbprint);
+      if (opened) {
+        ctx.principal = 'account:' + opened.id;
+        self.record(ctx, { outcome: 'answered', status: 200 });
+        log.debug("Leaving the ACME new-account. Opened meanwhile.");
+        return self.sendJson(ctx, 200, self.accountJson(ctx, opened),
+                             ctx.urls.account(opened.id));
+      }
+      if (store.accountOfEab(eab.kid) || store.accountOpenedBy(thumbprint)) {
+        log.debug("Leaving the ACME new-account. One was opened.");
+        return spent(store.accountOpenedBy(thumbprint) ? keySpent
+          : 'That External Account Binding key has already bound another ' +
+            'account.');
       }
       const account = store.createAccount({
         jwk: signed.accountKey.jwk,
@@ -1796,7 +1864,7 @@ class Acme {
         log.debug("Leaving the ACME account. Refused.");
         return;
       }
-      const account = signed.account;
+      let account = signed.account;
       if (signed.payload !== null) {
         const checked = jws.checkPayload(signed.payload,
                                          jws.schemas.ACCOUNT_UPDATE, 'account');
@@ -1818,11 +1886,12 @@ class Acme {
             log.debug("Leaving the ACME account. Bad contact.");
             return self.sendRefusal(ctx, contacts, 'STS-ACME-0037');
           }
-          account.contact = contacts.contacts;
+          account = store.setContact(account, contacts.contacts);
         }
         if (update.status === 'deactivated') {
-          account.status = 'deactivated';
-          account.deactivatedAt = new Date().toISOString();
+          account = store.deactivateAccount(account);
+          core.moveEabBinding(account.eabKid, 'deactivated:' +
+                              account.thumbprint);
           audit.record({
             category: 'protocol', action: 'enrollment.acme.account.deactivate',
             protocol: 'ACME', outcome: 'success',
@@ -1832,7 +1901,6 @@ class Acme {
             detail: { account: account.id }
           });
         }
-        store.saveAccount(account);
       }
       self.record(ctx, { outcome: 'answered', status: 200 });
       log.debug("Leaving the ACME account.");
@@ -2200,7 +2268,14 @@ class Acme {
                                 'The server could not finalize the order ' +
                                 'just now. Retry.');
       }
-      const account = signed.account;
+      // The last question before the certificate is made: the waits above are
+      // long enough for the account to have been ended.
+      const account = self.standing(ctx, signed.account);
+      if (!account) {
+        claims.release(finalizing.handle);
+        log.debug("Leaving the ACME finalize. The account changed.");
+        return;
+      }
       const entry = account.entry;
       const requested = {
         uris: [core.entryUri(entry)],
@@ -2550,7 +2625,41 @@ class Acme {
                                 'The new key is already the key of another ' +
                                 'account (RFC 8555 section 7.3.5).');
       }
-      store.rekeyAccount(account, newKey.jwk, newKey.thumbprint);
+      // ONE CHANGE PER KEY, ACROSS THE CLUSTER (#1590): a node that has not
+      // heard of a change made at another would accept a second one signed by
+      // the key the first replaced.
+      const changing = await claims.claim({ scope: 'acme.key-change',
+        value: [account.id, Number(account.keyGen) || 0, account.thumbprint]
+          .join('|'), ttlMs: Acme.KEY_CHANGE_CLAIM_MS });
+      if (!changing.ok && changing.reason === 'used') {
+        log.debug("Leaving the ACME key-change. Changed elsewhere.");
+        return self.acmeProblem(ctx, 400, 'malformed', 'STS-ACME-0072',
+                                'The account\'s key is being replaced by ' +
+                                'another request.');
+      }
+      if (!changing.ok) {
+        log.error(errorCodes.tag('STS-ACME-0099') + 'acme: a key change ' +
+                  'could not be claimed (' + changing.why + '); refused.');
+        log.debug("Leaving the ACME key-change. The store.");
+        return self.acmeProblem(ctx, 500, 'serverInternal', 'STS-ACME-0099',
+                                'The server could not change the key just ' +
+                                'now. Retry.');
+      }
+      if (!self.standing(ctx, account)) {
+        claims.release(changing.handle);
+        log.debug("Leaving the ACME key-change. The account changed.");
+        return;
+      }
+      let rekeyed = null;
+      try {
+        rekeyed = store.rekeyAccount(account, newKey.jwk, newKey.thumbprint);
+      } catch (e) {
+        // Nothing was changed, so the owner can try again.
+        log.debug("Caught in the ACME key-change: " + ((e && e.message) || e));
+        claims.release(changing.handle);
+        throw e;
+      }
+      core.moveEabBinding(account.eabKid, newKey.thumbprint);
       audit.record({
         category: 'protocol', action: 'enrollment.acme.account.key-change',
         protocol: 'ACME', outcome: 'success', actor: 'account:' + account.id,
@@ -2560,7 +2669,7 @@ class Acme {
       });
       self.record(ctx, { outcome: 'answered', status: 200 });
       log.debug("Leaving the ACME key-change. Rekeyed.");
-      return self.sendJson(ctx, 200, self.accountJson(ctx, account),
+      return self.sendJson(ctx, 200, self.accountJson(ctx, rekeyed),
                            ctx.urls.account(account.id));
     }));
 

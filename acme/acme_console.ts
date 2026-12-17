@@ -412,7 +412,8 @@ class AcmeConsole {
     // in the realm to show twenty-five.
     const eabRow = function (one) {
       const bound = one.boundAccount
-        ? store.accountByThumbprint(one.boundAccount) : null;
+        ? store.accountByThumbprint(String(one.boundAccount)
+          .replace(/^deactivated:/, '')) : null;
       return { kid: one.kid, entry: one.entry, entryUri: one.entryUri,
                status: one.status, createdAt: one.createdAt,
                expiresAt: one.expiresAt, createdBy: one.createdBy || '',
@@ -625,7 +626,7 @@ class AcmeConsole {
                           ' is deleted. An account it already bound keeps ' +
                           'its binding.' };
     } else if (action === 'deactivate-account') {
-      const account = store.getAccount(value.account);
+      let account = store.getAccount(value.account);
       if (!account) {
         log.debug("Leaving AcmeConsole.acmeAction(). No such account.");
         return this.refused('STS-ACME-0092', 'There is no ACME account "' +
@@ -633,9 +634,9 @@ class AcmeConsole {
       }
       const already = account.status !== 'valid';
       if (!already) {
-        account.status = 'deactivated';
-        account.deactivatedAt = new Date().toISOString();
-        store.saveAccount(account);
+        account = store.deactivateAccount(account);
+        core.moveEabBinding(account.eabKid, 'deactivated:' +
+                            account.thumbprint);
         audit.record({
           category: 'configuration',
           action: 'enrollment.acme.account.deactivate',

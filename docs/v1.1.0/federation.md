@@ -120,7 +120,11 @@ What is checked on the way in, in every mode:
 * the signature, against **the certificate configured on the relationship**
   (`fedSigningCertificate`) — never one the document carries in its own
   `<ds:KeyInfo>` — and over the element being trusted, not the first signature
-  in the document;
+  in the document. An assertion's signature is checked on the very
+  `<Assertion>` that is read (since 1.1.1): a response carrying a genuinely
+  signed assertion beside or inside an unsigned one is refused unless the
+  Response itself is signed, and the unsigned one is never read
+  (`STS-KEYS-0008`);
 * an ID Token or JWT access token against the relationship's keys
   (`fedJwks`, or `fedJwksUri`), with `alg: none` refused by name and the
   algorithm family taken from the key, so HS256 cannot be verified with a
@@ -859,7 +863,7 @@ changes:
 |---|---|---|
 | A person with no directory entry | under `link-at-first-sign-in` and `jit-namespaced`, created on first sign-in as `<relationship>~<subject>`, linked, unless `fedAutocreateUsers` is off. A new relationship is created with the switch on. `any-existing` creates under the confirm-lookup name instead | created when `fedAutocreateUsers` is on, as `<relationship>~<subject>`, linked. A new relationship is created with the switch off, and a sign-in for somebody with no entry is then refused `STS-FED-0090`. A relationship that already stores TRUE keeps creating. `any-existing` cannot be set |
 | `fedSubjectPolicy` `any-existing` | the name match of old | refused, when set and at the sign-in |
-| The browser the answer arrives in | any | the browser that started the sign-in: a cookie set when the person is sent to the partner must come back with the answer, or it is refused (`STS-FED-0237`) |
+| The browser the answer arrives in | any | the browser that started the sign-in: a cookie set when the person is sent to the partner must come back with the answer, or it is refused (`STS-FED-0237`). The answer clears it, and a browser holds at most eight: a ninth start clears the oldest |
 | A SAML 1.1 or WS-Federation assertion with no audience restriction | accepted, with a warning | refused (`STS-FED-0241`) unless `federation.allowAssertionWithoutAudience` is on |
 | An untyped Logout Token from an OpenID Connect partner | accepted when it is typed `jwt` or carries no type | accepted only typed `logout+jwt`, unless `federation.allowUntypedLogoutToken` is on |
 | The password at the linking sign-in | not checked (the reserved `invalid` is refused) | verified, with the second factor |

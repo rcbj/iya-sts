@@ -444,6 +444,196 @@ function childMain() {
          afterDeact.body.type === P + 'unauthorized',
          'a deactivated account authorizes nothing more');
 
+    // --- 7b. what changes while a request waits (#1590) ---------------------
+    // Every request below waits where it waits for the cluster's store, until
+    // the test lets it go on.
+    const claims = require(ROOT_DIR + '/cluster/cluster_claims');
+    const claim = claims.claim;
+    const waiting = [];
+    let held = '';
+    claims.claim = function (spec) {
+      return spec.scope !== held ? claim.call(claims, spec)
+        : new Promise(function (resolve) { waiting.push(resolve); })
+          .then(function () { return claim.call(claims, spec); });
+    };
+    const hold = async function (scope, count, start) {
+      held = scope;
+      const answers = start();
+      for (let i = 0; i < 400 && waiting.length < count; i += 1) {
+        await new Promise(function (resolve) { setTimeout(resolve, 10); });
+      }
+      const reached = waiting.length;
+      held = '';
+      return { reached: reached, finish: function () {
+        waiting.splice(0).forEach(function (go) { go(); });
+        return Promise.all(answers);
+      } };
+    };
+    const open = async function () {
+      const key = C.generateAccountKey('ES256');
+      const eabOf = (await api(A, '/acme/create-eab', { kind: 'person',
+        identifier: ALICE })).body;
+      const made = await client.newAccount(key, { kid: eabOf.kid,
+                                                  hmacKey: eabOf.hmacKey });
+      return { key: key, kid: made.location, eab: eabOf,
+               end: function () {
+                 return api(A, '/acme/deactivate-account',
+                            { account: made.location.split('/').pop() });
+               } };
+    };
+    const names = [{ type: 'permanent-identifier', value: ALICE }];
+
+    const one = await open();
+    const keys = [C.generateAccountKey('ES256'),
+                  C.generateAccountKey('ES256')];
+    const racing = await hold('acme.nonce', 2, function () {
+      return keys.map(function (next) {
+        return client.keyChange(one.key, one.kid, next);
+      });
+    });
+    const changes = await racing.finish();
+    const uses = [];
+    for (const next of keys) {
+      uses.push((await client.postAsGet(one.kid, next, one.kid)).status);
+    }
+    const statuses = changes.map(function (r) { return r.status; });
+    note(racing.reached === 2 && statuses.slice().sort().join() === '200,400' &&
+         uses.join() === statuses.join(),
+         'of two key changes signed by one key at once, one is accepted and ' +
+         'its key is the account\'s', statuses.join() + ' / ' + uses.join());
+    const winner = keys[statuses.indexOf(200)];
+    const other = await open();
+    const apart = await hold('acme.key-change', 1, function () {
+      return [client.keyChange(other.key, other.kid,
+                               C.generateAccountKey('ES256'))];
+    });
+    const first = C.generateAccountKey('ES256');
+    const before = await client.keyChange(other.key, other.kid, first);
+    const behind = (await apart.finish())[0];
+    note(before.status === 200 &&
+         behind.status === 400 &&
+         (await client.postAsGet(other.kid, first, other.kid)).status ===
+           200, 'nor does one that had passed every check replace ' +
+         'the key another set meanwhile', behind.text);
+
+    // A key change that fails leaves the owner able to make it.
+    const store = require(ROOT_DIR + '/acme/acme_store');
+    const failsOnce = async function (what, breakIt, mend) {
+      const own = await open();
+      const next = C.generateAccountKey('ES256');
+      breakIt();
+      const failed = await client.keyChange(own.key, own.kid, next);
+      mend();
+      const still = await client.postAsGet(own.kid, own.key, own.kid);
+      const retry = await client.keyChange(own.key, own.kid, next);
+      const now = await client.postAsGet(own.kid, next, own.kid);
+      note([failed, still, retry, now].map(function (r) {
+        return r.status;
+      }).join() === '500,200,200,200', 'a key change that fails ' + what +
+           ' leaves the old key in place and is made by its retry',
+           [failed, still, retry, now].map(function (r) {
+             return r.status + ' ' + r.text;
+           }).join(' '));
+    };
+    const rekey = store.rekeyAccount;
+    await failsOnce('after its claim', function () {
+      store.rekeyAccount = function () {
+        throw new Error('the failure this test makes');
+      };
+    }, function () { store.rekeyAccount = rekey; });
+
+    const ended = await open();
+    const rolling = await hold('acme.key-change', 1, function () {
+      return [client.keyChange(ended.key, ended.kid,
+                               C.generateAccountKey('ES256'))];
+    });
+    await ended.end();
+    note((await rolling.finish())[0].status === 403,
+         'nor is the key of an account deactivated meanwhile changed');
+
+    const two = await open();
+    const ordering = await hold('acme.nonce', 1, function () {
+      return [client.newOrder(two.key, two.kid, names)];
+    });
+    await two.end();
+    const late = (await ordering.finish())[0];
+    note(ordering.reached === 1 && late.status === 403 &&
+         late.body.type === P + 'unauthorized',
+         'a newOrder that waited while the account was deactivated is refused',
+         late.text);
+
+    const three = await open();
+    const ordered = await client.newOrder(three.key, three.kid, names);
+    const csr = await C.buildCsr({ keyAlg: 'ec-p256', cn: ALICE,
+      sans: [{ kind: 'uri', value: 'urn:sts:person:' + ALICE }] });
+    const issuing = await hold('acme.finalize', 1, function () {
+      return [client.finalize(three.key, three.kid, ordered.body.finalize,
+                              csr.der)];
+    });
+    const issuedBefore = (await api(A, '/acme/monitor')).body.totals.issued;
+    await three.end();
+    const refused = (await issuing.finish())[0];
+    note(issuing.reached === 1 && refused.status === 403 &&
+         refused.body.type === P + 'unauthorized' &&
+         (await api(A, '/acme/monitor')).body.totals.issued === issuedBefore,
+         'and a finalize that did is issued no certificate', refused.text);
+
+    // The binding follows the account.
+    const core = require(ROOT_DIR + '/common/cert_enrollment');
+    const bindingOf = function (who) {
+      return { kid: who.eab.kid, hmacKey: who.eab.hmacKey };
+    };
+    const reopened = await client.newAccount(one.key, bindingOf(one));
+    await one.end();
+    const afterEnd = await client.newAccount(one.key, bindingOf(one));
+    const endedOwn = await client.newAccount(winner, bindingOf(one));
+    note([reopened, afterEnd].every(function (r) {
+      return r.status === 403 &&
+             r.body.type === P + 'unauthorized';
+    }) && endedOwn.location === one.kid &&
+         endedOwn.body.status === 'deactivated',
+         'a replaced key opens no second account with the binding its ' +
+         'account was opened with, before or after the account is deactivated',
+         reopened.text + afterEnd.text + endedOwn.text);
+    const reading = function (who) {
+      return realms.run(realms.get(A), function () {
+        return core.findEab(who.eab.kid).boundAccount;
+      });
+    };
+    note(reading(one) === 'deactivated:' + C.thumbprint(winner.jwk) &&
+         reading(other) === C.thumbprint(first.jwk),
+         'the binding names the key the account has now, and no key once it ' +
+         'is deactivated', reading(one) + ' ' + reading(other));
+    const four = await open();
+    const spare = (await api(A, '/acme/create-eab', { kind: 'person',
+      identifier: ALICE })).body;
+    const spareOf = { kid: spare.kid, hmacKey: spare.hmacKey };
+    const moved = await client.keyChange(four.key, four.kid,
+                                         C.generateAccountKey('ES256'));
+    const second = await client.newAccount(four.key, spareOf);
+    const fresh = await client.newAccount(C.generateAccountKey('ES256'),
+                                          spareOf);
+    note(moved.status === 200 &&
+         second.status === 403 &&
+         fresh.status === 201,
+         'nor does a replaced key with a second binding, which is not spent ' +
+         'by it', second.text + fresh.text);
+    const cut = C.generateAccountKey('ES256');
+    const cutEab = (await api(A, '/acme/create-eab', { kind: 'person',
+      identifier: ALICE })).body;
+    realms.run(realms.get(A), function () {
+      core.bindEab(cutEab.kid, C.thumbprint(cut.jwk));
+    });
+    const binding = { kid: cutEab.kid, hmacKey: cutEab.hmacKey };
+    const pair = await Promise.all([client.newAccount(cut, binding),
+                                    client.newAccount(cut, binding)]);
+    note(pair.map(function (r) { return r.status; }).sort().join() ===
+           '200,201' && pair[0].location === pair[1].location,
+         'a newAccount cut off after it bound the key is opened by its ' +
+         'retry, and two retries at once open one account',
+         pair.map(function (r) { return r.text; }).join(' '));
+    claims.claim = claim;
+
     // --- 8. the monitor, the switch and product mode ------------------------
     const monitor = await api(A, '/acme/monitor');
     note(monitor.body.totals.issued >= 1 && monitor.body.totals.refused >= 10 &&
