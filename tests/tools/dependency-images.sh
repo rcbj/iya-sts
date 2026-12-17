@@ -6,8 +6,8 @@
 #
 # ---------------------------------------------------------------------------
 # THE DEPENDENCY STAGES AS IMAGES ON THE ghcr.io MIRROR: THEIR TAGS, WHETHER
-# THEY EXIST, AND HOW A BUILD TAKES THEM (apt 2026-12-09, npm #2854
-# 2026-12-17).
+# THEY EXIST, AND HOW A BUILD TAKES THEM (apt 2026-12-09, npm and fetch
+# #2854 2026-12-17).
 #
 #   dependency-images.sh KIND list      the names in .github/KIND-images.txt
 #   dependency-images.sh KIND inputs NAME
@@ -33,12 +33,16 @@
 #                                       all, top to bottom) whose tag is not
 #                                       there already
 #
-# KIND is `apt` or `npm`, or `all` (every kind, apt first) for
-# `build-flags` and `compose-env`, which is what a launcher asks.
+# KIND is `apt`, `npm` or `fetch`, or `all` (every kind, in that order) for
+# `build-flags` and `compose-env`, which is what a launcher asks. `fetch`
+# is the GENERIC kind: any download a build makes that is neither an apt
+# install nor an npm one — a tarball held to its sha256, a Go or cargo
+# build from a pinned commit, a hash-pinned pip venv, a pinned browser.
 #
 # CI's builds failed whenever an outside service did: an Ubuntu or Debian
 # mirror mid-sync ("File has unexpected size … Mirror sync in progress?", a
-# 404 for a .deb the index still named), the npm registry timing out. Every
+# 404 for a .deb the index still named), the npm registry timing out, a 504
+# from download.samba.org, the Go proxy dropping a stream. Every
 # such fetch a test-stack Dockerfile runs is therefore in a stage of its own
 # called `<something>-KIND` (.github/KIND-images.txt lists them), and that
 # stage's RESULT is an image on the private mirror. THE ONE PLACE THE TAG IS
@@ -52,10 +56,15 @@
 #   * the stage's own text, comment and blank lines dropped (Docker drops
 #     them too): the package list, the command and its flags, the order;
 #   * the text of every stage it depends on, and every file those copy
-#     (the manifest's last column): an apt stage that installs what another
-#     stage's build found it links (tests-runner), and an npm stage built
-#     on an apt stage, so that a native module is compiled on the base of
-#     the stage that loads it (companion-build);
+#     (the manifest's last column): an npm stage built on an apt stage, so
+#     that a native module is compiled on the base of the stage that loads
+#     it (companion-build);
+#   * the TAG of every image of another row it depends on (`<kind>:<name>`):
+#     a fetch stage built FROM an apt stage's image (the Samba build on its
+#     packages, the Python venvs on the runner's own Python), and the
+#     runner's apt stage, which installs what the Samba and Heimdal builds
+#     found they link. One line carries everything that image's tag does,
+#     so a row never repeats another row's inputs;
 #   * every file or directory the stage itself copies from the build
 #     context, each of which the row must name (`file:`, `dir:`): an npm
 #     stage's package.json and lockfile, so that its tag moves when the
@@ -84,9 +93,10 @@
 # the prefix, as everywhere else.
 #
 # ONE SCRIPT FOR EVERY KIND, NOT ONE PER KIND (#2854): this was
-# apt-images.sh until npm became the second kind, and everything it does —
+# apt-images.sh until npm became the second kind and fetch the third, and
+# everything it does —
 # the hash, the probe, the arg and the named context, the publish of an
-# absent tag — is the same for both. What differs is the manifest, the
+# absent tag — is the same for all three. What differs is the manifest, the
 # stage suffix, the `STS_<KIND>_` prefix and the `<kind>-` context names,
 # and all of them follow from KIND. An apt tag is what it was: the inputs
 # of a row that copies nothing and names no `dir:` or `arg:` are unchanged.
@@ -96,15 +106,21 @@ set -euo pipefail
 # followed by a tag computed without the input that was refused.
 shopt -s inherit_errexit
 
+# This script by its absolute path, for `publish` to run itself on another
+# kind's row: a process of its own, so that its refusals stop it (`set -e`
+# does not hold inside a function called as an `if` condition).
+SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+
 cd "$(dirname "$0")/../.."
 
 IMAGE_MIRROR="${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}"
 LAYOUT=1
 PLATFORM="linux/amd64"
 MIRROR_LIST=".github/image-mirror.txt"
-# Apt first: an npm stage may be built on an apt stage's image, so `publish`
-# and `all` go in this order.
-KINDS="apt npm"
+# Apt first: an npm or fetch stage may be built on an apt stage's image.
+# `publish` does not rely on the order — it publishes a row's `<kind>:<name>`
+# images before the row — but `all` answers in it.
+KINDS="apt npm fetch"
 
 # Base digests looked up once per invocation, in files, because every
 # $(...) is a subshell and a variable set in one is gone in the next.
@@ -344,8 +360,14 @@ inputs()
       arg)
         echo "arg ${value}"
         ;;
+      apt|npm|fetch)
+        # Another row's image, by its tag: everything that decides it.
+        digest="$(KIND="${kind}" tagHash "${value}")"
+        echo "image ${kind} ${value} ${digest}"
+        ;;
       *)
-        fail "${name}: '${dep}' is not stage:, file:, dir: or arg:"
+        fail "${name}: '${dep}' is not stage:, file:, dir:, arg:," \
+             "apt:, npm: or fetch:"
         ;;
     esac
   done
@@ -503,7 +525,7 @@ build()
 
 publish()
 {
-  local names name r failed=""
+  local names name r dep failed=""
   if [ "$#" -gt 0 ];
   then
     names="$*"
@@ -512,6 +534,20 @@ publish()
   fi
   for name in ${names};
   do
+    # The images this one is built on or from, of any kind, first: each is
+    # a no-op when its tag is there, and otherwise this one's build would
+    # run that stage in-line rather than take it.
+    for dep in $(field "$(entry "${name}")" 5 | tr ',' ' ');
+    do
+      case "${dep%%:*}" in
+        apt|npm|fetch)
+          if ! "${SELF}" "${dep%%:*}" publish "${dep#*:}";
+          then
+            failed="${failed} ${dep}"
+          fi
+          ;;
+      esac
+    done
     r="$(ref "${name}")"
     if timeout 60 docker buildx imagetools inspect "${r}" >/dev/null 2>&1;
     then
@@ -534,7 +570,7 @@ publish()
 
 usage()
 {
-  echo "usage: $0 apt|npm list|inputs NAME|hash NAME|ref NAME|present NAME|build-flags DOCKERFILE|compose-env|build NAME [--load|--push]|publish [NAME...]" >&2
+  echo "usage: $0 apt|npm|fetch list|inputs NAME|hash NAME|ref NAME|present NAME|build-flags DOCKERFILE|compose-env|build NAME [--load|--push]|publish [NAME...]" >&2
   echo "       $0 all build-flags DOCKERFILE|compose-env" >&2
   exit 2
 }
@@ -542,15 +578,15 @@ usage()
 KIND="${1:-}"
 COMMAND="${2:-}"
 case "${KIND}" in
-  apt|npm)
+  apt|npm|fetch)
     if [ ! -f "$(manifest)" ];
     then
       fail "$(manifest) is not here"
     fi
     ;;
   all)
-    # Every kind's answer, apt first; a kind whose manifest an older tree
-    # does not have yet answers nothing.
+    # Every kind's answer, in KINDS' order; a kind whose manifest an older
+    # tree does not have yet answers nothing.
     out=""
     for KIND in ${KINDS};
     do

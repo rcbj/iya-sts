@@ -29,8 +29,9 @@
 //     FROM), and some stage is `FROM ${STS_APT_<NAME>}`;
 //  2. each `-apt` stage retries (Acquire::Retries=5 and the four-attempt
 //     loop), copies nothing from the build context, and copies only from a
-//     stage the manifest names; every context file a depended-on stage
-//     copies is named too;
+//     stage the manifest names, or from the selector of another kind's row
+//     it names (`fetch:<name>`, #2854); every context file a depended-on
+//     stage copies is named too;
 //  3. no `apt-get install` (or `apt install`) in ANY Dockerfile of the
 //     tree is outside a listed stage (#2854, phase 4: it was the ones
 //     compose builds, which left the ICAP adapter, the schema-validation
@@ -42,9 +43,9 @@
 //     prefix at its tag variable, and passes each arg with its stage as the
 //     default where compose builds that Dockerfile;
 //  5. `inputs` is the layout, the name, the Dockerfile, the platform, each
-//     stage's base digest and comment-free text, and the depended-on files'
-//     sha256, recomputed here; `hash` is its sha256; `ref` is under
-//     <mirror>/apt/;
+//     stage's base digest and comment-free text, the depended-on files'
+//     sha256 and the tag of each row of another kind it names, recomputed
+//     here; `hash` is its sha256; `ref` is under <mirror>/apt/;
 //  6. in a copy of the tree, a changed package moves the tag, a changed
 //     comment does not, and a `-apt` stage that copies from the context
 //     makes the script refuse;
@@ -152,6 +153,38 @@ function argName(name) {
   log.debug("Entering argName().");
   log.debug("Leaving argName().");
   return 'STS_APT_' + name.toUpperCase().replace(/-/g, '_');
+}
+
+// The kinds a row may name another row of (`<kind>:<name>`), and the ARG
+// that selects that row's stage (#2854).
+const KINDS = ['apt', 'npm', 'fetch'];
+
+function kindArg(kind, name) {
+  log.debug("Entering kindArg().");
+  log.debug("Leaving kindArg().");
+  return 'STS_' + kind.toUpperCase() + '_' +
+    name.toUpperCase().replace(/-/g, '_');
+}
+
+// The stage `FROM ${<that ARG>} AS <stage>` of a parsed Dockerfile: what a
+// stage copies from when it takes another row's result.
+function selectorOf(df, kind, name) {
+  log.debug("Entering selectorOf().");
+  const arg = '${' + kindArg(kind, name) + '}';
+  const s = df.list.filter(function (x) {
+    return x.from === arg;
+  })[0];
+  log.debug("Leaving selectorOf().");
+  return s ? s.name : null;
+}
+
+// The line `inputs` prints for a `<kind>:<name>` dependency.
+function imageLine(kind, name, root) {
+  log.debug("Entering imageLine(). " + kind + ':' + name);
+  const line = 'image ' + kind + ' ' + name + ' ' +
+    scriptOf(kind, ['hash', name], root).trim();
+  log.debug("Leaving imageLine().");
+  return line;
 }
 
 // The manifest: [{ name, dockerfile, context, stage, deps: [{kind,value}] }].
@@ -378,12 +411,18 @@ function checkStages(t, entries, list) {
     }).map(function (d) {
       return d.value;
     });
+    const selectors = e.deps.filter(function (d) {
+      return KINDS.indexOf(d.kind) >= 0;
+    }).map(function (d) {
+      return selectorOf(df, d.kind, d.value);
+    });
     instructions(stage).forEach(function (i) {
       if (!/^(COPY|ADD)\s/i.test(i)) {
         return;
       }
       const m = /--from=(\S+)/.exec(i);
-      if (!m || depStages.indexOf(m[1]) < 0) {
+      if (!m || (depStages.indexOf(m[1]) < 0 &&
+                 selectors.indexOf(m[1]) < 0)) {
         copying.push(e.name + ': ' + i);
       }
     });
@@ -417,7 +456,8 @@ function checkStages(t, entries, list) {
           'off: ' + unretried.join(', '));
   t.check(copying.length === 0,
           'an -apt stage copies nothing from the context, and only from the ' +
-          'stages the manifest names, whose context files it names too',
+          'stages the manifest names (or the selector of a row of another ' +
+          'kind it names), whose context files it names too',
           copying.join('; '));
   log.debug("Leaving checkStages().");
 }
@@ -512,6 +552,10 @@ function checkHashes(t, entries) {
     [{ kind: 'stage', value: e.stage }].concat(e.deps).forEach(function (d) {
       if (d.kind === 'file') {
         expected.push(sha256(read(d.value)) + '  ' + d.value);
+        return;
+      }
+      if (KINDS.indexOf(d.kind) >= 0) {
+        expected.push(imageLine(d.kind, d.value));
         return;
       }
       const s = df.filter(function (x) {
@@ -638,7 +682,7 @@ function checkWiring(t, entries) {
   t.check(unwatched.length === 0 &&
           /branches: \[develop, main\]/.test(on) &&
           /workflow_dispatch:/.test(on) && !/pull_request/.test(on) &&
-          /for kind in apt npm; do/.test(wf) &&
+          /for kind in apt npm fetch; do/.test(wf) &&
           /tests\/tools\/dependency-images\.sh "\$\{kind\}" publish/
             .test(wf),
           'the workflow publishes on a push touching any input, and by ' +
@@ -671,5 +715,7 @@ module.exports = {
              read: read, sha256: sha256, scriptOf: scriptOf,
              manifest: manifest, stages: stages, stageText: stageText,
              instructions: instructions, mirrored: mirrored,
-             composeDockerfiles: composeDockerfiles }
+             composeDockerfiles: composeDockerfiles, KINDS: KINDS,
+             kindArg: kindArg, selectorOf: selectorOf,
+             imageLine: imageLine }
 };

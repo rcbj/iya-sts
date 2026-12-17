@@ -66,7 +66,7 @@ const MIRROR_PREFIX = '${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/';
 const MAVEN_DEPS_CONTEXT = 'maven-deps';
 // The apt and npm stages' images' named contexts (2026-12-09, #2854): built
 // here, not copies, and held by tests/apt_images.js and tests/npm_images.js.
-const DEPENDENCY_CONTEXT = /^(apt|npm)-[a-z0-9-]+$/;
+const DEPENDENCY_CONTEXT = /^(apt|npm|fetch)-[a-z0-9-]+$/;
 // Dockerfiles docker-compose-run-tests.yml builds.
 const COMPOSE_DOCKERFILES = ['Dockerfile', 'tests/Dockerfile',
   'xacml-pep/Dockerfile', 'tests/saml-peers/shibboleth/Dockerfile',
