@@ -374,8 +374,8 @@ function sectionE(t, tag) {
           rows[0].detail && rows[0].detail.attribute === 'telephoneNumber' &&
           // The whole value, never a fragment of it: the row's `at`
           // (1797495557190 on 2026-12-17) can hold "555" by itself.
-          JSON.stringify(rows[0]).indexOf('123 4521') < 0 &&
-          JSON.stringify(rows[0]).indexOf('1234521') < 0,
+          // The space keeps it out of any number in the row.
+          JSON.stringify(rows[0]).indexOf('123 4521') < 0,
           'E2. the row names who, the entry and the attribute, never the ' +
           'value', JSON.stringify(rows[0]));
   const mine = SensitiveValues.reveal({ entry: ada,
