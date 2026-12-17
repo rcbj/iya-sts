@@ -1,0 +1,619 @@
+#!/usr/bin/env node
+// @ts-check
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: release-prepare-notes.js
+//
+// ---------------------------------------------------------------------------
+// THE RELEASE NOTES OF A RELEASE BEING PREPARED (#2806, rcbj 2026-12-17).
+//
+// `tests/tools/prepare-release.sh` calls this to write the `## M.N.O`
+// section of a line's docs/vM.N.0/release-notes.md before the pull request
+// that releases it is opened. The build refuses to publish a release whose
+// section is missing, empty or still a Liquid loop
+// (`.github/workflows/build-container.yml`, *Work out the release*), so this
+// is where the section is made text:
+//
+//   node release-prepare-notes.js fold PAGE RELEASE FRAGMENTS_ROOT
+//
+//     main's release. Replaces the Liquid loop in PAGE's `## RELEASE`
+//     section with the text it renders: every fragment under
+//     FRAGMENTS_ROOT/<folder>/ (the folder the loop's `where_exp` names),
+//     under the heading the loop draws, by kind in the loop's order and by
+//     issue within a kind, each body as written (docs/CLAUDE.md, *Making the
+//     next release's snapshot*). Prints the folder folded, one line.
+//
+//   node release-prepare-notes.js gather PAGE RELEASE LINE PRS_JSON
+//       FRAGMENTS_ROOT [--allow-owed]
+//
+//     A maintenance release. PRS_JSON is `gh pr list --base LINE --state
+//     merged --json number,title,body,url,files` already filtered to the
+//     pull requests merged since the line's last release tag. Appends to
+//     PAGE's `## RELEASE` section (made, above the line's previous section,
+//     when it is not there):
+//       * each pull request's `## RELEASE release note` section from its
+//         body, unless it says `None` or every `###` heading it has is in
+//         the section already (written into the page by the change itself);
+//       * each develop fragment under FRAGMENTS_ROOT whose front matter
+//         `backport` names LINE, when a merged pull request names its issue
+//         (`#N`) and carried no note of its own: neither a body section nor
+//         a change to PAGE.
+//     A fragment naming LINE whose issue NO merged pull request names is a
+//     backport OWED (docs/v1.2.0/branching.md, *Security fixes and older
+//     releases*: matched before a patch is tagged), and refuses (exit 3)
+//     unless --allow-owed. Prints the report for the pull request's body.
+//
+//   node release-prepare-notes.js section PAGE RELEASE
+//
+//     Prints the `## RELEASE` section, and exits 1 when it is missing, empty
+//     or still holds Liquid.
+//
+// A LEAF that requires only node's own modules, because it runs on the
+// workstation that prepares the release, where tests/node_modules may not
+// be installed; its log goes to STDERR. `tests/prepare_release.js` holds it.
+// ---------------------------------------------------------------------------
+
+const fs = require('fs');
+const path = require('path');
+
+var DEBUG = false;
+var LOG_TAG = '[release-prepare-notes]';
+var log = {
+  debug: function (...args) {
+    if (!DEBUG) return;
+    console.error(LOG_TAG, ...args);
+  },
+  info: function (...args) {
+    console.error(LOG_TAG, ...args);
+  }
+};
+
+// The kinds in the order the loop draws them, and each heading's label
+// (docs/CLAUDE.md, *Release notes*; tests/release_notes.js holds both).
+const KINDS = {
+  'behaviour-change': 'Behaviour change',
+  security: 'Security',
+  added: 'New',
+  changed: 'Changed',
+  fixed: 'Fixed'
+};
+
+const RELEASE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const LINE = /^[0-9]+\.[0-9]+\.x$/;
+
+/**
+ * One scalar of a fragment's small YAML front matter, as
+ * tests/release_notes.js reads it.
+ * @param {string} raw - the text after `key:`
+ * @returns {string} the value
+ */
+function scalar(raw) {
+  log.debug('Entering scalar().');
+  const v = raw.trim();
+  if (v.startsWith('"')) {
+    log.debug('Leaving scalar(). Double-quoted.');
+    return JSON.parse(v);
+  }
+  if (v.startsWith("'")) {
+    const m = /^'((?:[^']|'')*)'\s*(?:#.*)?$/.exec(v);
+    if (!m) {
+      log.debug('Leaving scalar(). Unterminated.');
+      throw new Error('unterminated quoted value: ' + v);
+    }
+    log.debug('Leaving scalar(). Single-quoted.');
+    return m[1].replace(/''/g, "'");
+  }
+  log.debug('Leaving scalar().');
+  return v.replace(/\s+#.*$/, '').trim();
+}
+
+/**
+ * A fragment's front matter and body.
+ * @param {string} text - the file
+ * @returns {{ fields: Record<string, string>, body: string }}
+ */
+function parseFragment(text) {
+  log.debug('Entering parseFragment().');
+  const m = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
+  if (!m) {
+    log.debug('Leaving parseFragment(). No front matter.');
+    throw new Error('no front matter block');
+  }
+  /** @type {Record<string, string>} */
+  const fields = {};
+  m[1].split('\n').forEach(function (line) {
+    const kv = /^([A-Za-z_][A-Za-z0-9_-]*):(.*)$/.exec(line);
+    if (kv) {
+      fields[kv[1]] = scalar(kv[2]);
+    }
+  });
+  log.debug('Leaving parseFragment().');
+  return { fields: fields, body: m[2] };
+}
+
+/**
+ * The heading the page's loop draws for a fragment.
+ * @param {Record<string, string>} fields - its front matter
+ * @returns {string} the heading text
+ */
+function headingOf(fields) {
+  log.debug('Entering headingOf().');
+  log.debug('Leaving headingOf().');
+  return fields.heading || ((KINDS[fields.kind] || fields.kind) + ': ' +
+    fields.title);
+}
+
+/**
+ * Every fragment of a folder, in the loop's order: by kind, then by issue,
+ * then by file name (the loop leaves two of one issue in no fixed order).
+ * @param {string} dir - the folder
+ * @returns {{ file: string, fields: Record<string, string>,
+ *   body: string }[]}
+ */
+function fragmentsIn(dir) {
+  log.debug('Entering fragmentsIn().');
+  if (!fs.existsSync(dir)) {
+    log.debug('Leaving fragmentsIn(). No folder.');
+    return [];
+  }
+  const order = Object.keys(KINDS);
+  const all = fs.readdirSync(dir).filter(function (f) {
+    return /\.md$/.test(f);
+  }).map(function (f) {
+    const p = parseFragment(fs.readFileSync(path.join(dir, f), 'utf8'));
+    return { file: f, fields: p.fields, body: p.body };
+  });
+  all.sort(function (a, b) {
+    const k = order.indexOf(a.fields.kind) - order.indexOf(b.fields.kind);
+    if (k !== 0) {
+      return k;
+    }
+    const i = Number(a.fields.issue) - Number(b.fields.issue);
+    if (i !== 0) {
+      return i;
+    }
+    return a.file < b.file ? -1 : (a.file > b.file ? 1 : 0);
+  });
+  log.debug('Leaving fragmentsIn().');
+  return all;
+}
+
+/**
+ * One fragment as the page shows it: its heading and its body as written.
+ * @param {{ fields: Record<string, string>, body: string }} f - a fragment
+ * @returns {string} markdown
+ */
+function render(f) {
+  log.debug('Entering render().');
+  log.debug('Leaving render().');
+  return '### ' + headingOf(f.fields) + '\n\n' + f.body.trim() + '\n';
+}
+
+/**
+ * Where PAGE's `## RELEASE` section is: the heading's line index and the
+ * index of the next `## ` heading (or the end).
+ * @param {string[]} lines - the page
+ * @param {string} release - M.N.O
+ * @returns {{ at: number, end: number }} at is -1 when there is none
+ */
+function sectionOf(lines, release) {
+  log.debug('Entering sectionOf().');
+  const h = '## ' + release;
+  const at = lines.findIndex(function (l) {
+    return l === h || l.indexOf(h + ' ') === 0;
+  });
+  let end = lines.length;
+  if (at >= 0) {
+    for (let k = at + 1; k < lines.length; k++) {
+      if (/^## /.test(lines[k])) {
+        end = k;
+        break;
+      }
+    }
+  }
+  log.debug('Leaving sectionOf().');
+  return { at: at, end: end };
+}
+
+/**
+ * The loop in a section, folded into text (main's release).
+ * @param {string} pageText - the page
+ * @param {string} release - M.N.O
+ * @param {string} fragmentsRoot - docs/_release_notes
+ * @returns {{ ok: true, text: string, folder: string, count: number } |
+ *   { ok: false, problem: string }}
+ */
+function fold(pageText, release, fragmentsRoot) {
+  log.debug('Entering fold().');
+  const lines = pageText.split('\n');
+  const s = sectionOf(lines, release);
+  if (s.at < 0) {
+    log.debug('Leaving fold(). No section.');
+    return { ok: false, problem: 'the page has no `## ' + release +
+      '` section' };
+  }
+  const body = lines.slice(s.at + 1, s.end);
+  const liquid = body.map(function (l, k) {
+    return /\{%/.test(l) ? k : -1;
+  }).filter(function (k) {
+    return k >= 0;
+  });
+  if (!liquid.length) {
+    log.debug('Leaving fold(). Already text.');
+    return { ok: true, text: pageText, folder: '', count: 0 };
+  }
+  const where = /where_exp:[^\n]*'\/([^/']+)\/'/.exec(body.join('\n'));
+  if (!where) {
+    log.debug('Leaving fold(). No folder.');
+    return { ok: false, problem: 'the `## ' + release + '` loop names no ' +
+      'folder (`where_exp: … \'/vM.N.O/\'`)' };
+  }
+  const folder = where[1];
+  const notes = fragmentsIn(path.join(fragmentsRoot, folder));
+  if (!notes.length) {
+    log.debug('Leaving fold(). No fragments.');
+    return { ok: false, problem: 'no fragment under ' +
+      path.join(fragmentsRoot, folder) };
+  }
+  // From the explanatory comment above the loop (when there is one) to the
+  // loop's last line: what the site drew there, and nothing else, is what
+  // replaces it.
+  let first = liquid[0];
+  for (let k = first - 1; k >= 0; k--) {
+    if (/^<!--/.test(body[k].trim())) {
+      first = k;
+      break;
+    }
+    if (body[k].trim() && !/-->$/.test(body[k].trim()) &&
+        !/^\s/.test(body[k])) {
+      break;
+    }
+  }
+  const last = liquid[liquid.length - 1];
+  const drawn = notes.map(render).join('\n');
+  const before = body.slice(0, first);
+  const after = body.slice(last + 1);
+  while (before.length && !before[before.length - 1].trim()) {
+    before.pop();
+  }
+  while (after.length && !after[0].trim()) {
+    after.shift();
+  }
+  const out = lines.slice(0, s.at + 1)
+    .concat(before, [''], drawn.split('\n'),
+      after.length ? after : [], lines.slice(s.end));
+  log.debug('Leaving fold().');
+  return { ok: true, text: out.join('\n'), folder: folder,
+    count: notes.length };
+}
+
+/**
+ * The `## RELEASE release note` section of a pull request's body, or null.
+ * @param {string} body - the pull request's body
+ * @param {string} release - M.N.O
+ * @returns {string | null} the note's text, trimmed
+ */
+function bodyNote(body, release) {
+  log.debug('Entering bodyNote().');
+  const lines = String(body || '').replace(/\r/g, '').split('\n');
+  const head = new RegExp('^#{1,2}\\s+' + release.replace(/\./g, '\\.') +
+    '\\s+release\\s+note\\s*$', 'i');
+  const at = lines.findIndex(function (l) {
+    return head.test(l.trim());
+  });
+  if (at < 0) {
+    log.debug('Leaving bodyNote(). None.');
+    return null;
+  }
+  const out = [];
+  for (let k = at + 1; k < lines.length; k++) {
+    if (/^#{1,2}\s/.test(lines[k]) || /^🤖 Generated with/.test(lines[k])) {
+      break;
+    }
+    out.push(lines[k]);
+  }
+  log.debug('Leaving bodyNote().');
+  return out.join('\n').trim();
+}
+
+/**
+ * A note's `###` headings, as written.
+ * @param {string} text - markdown
+ * @returns {string[]}
+ */
+function headingsOf(text) {
+  log.debug('Entering headingsOf().');
+  log.debug('Leaving headingsOf().');
+  return String(text).split('\n').filter(function (l) {
+    return /^### \S/.test(l);
+  }).map(function (l) {
+    return l.trim();
+  });
+}
+
+/**
+ * A maintenance release's notes gathered into its section.
+ * @param {{ pageText: string, pagePath: string, release: string,
+ *   line: string, prs: any[], fragments: { file: string,
+ *   fields: Record<string, string>, body: string }[],
+ *   allowOwed: boolean }} input - the page (and its path relative to the
+ *   repository, as a pull request's files name it), the release, the line,
+ *   the pull requests merged since the last release tag, and every develop
+ *   fragment
+ * @returns {{ ok: boolean, text: string, report: string, owed: string[],
+ *   added: number, problem?: string }}
+ */
+function gather(input) {
+  log.debug('Entering gather().');
+  const release = input.release;
+  const lines = input.pageText.split('\n');
+  let s = sectionOf(lines, release);
+  if (s.at < 0) {
+    // Above the line's newest section: the first `## ` after the title.
+    let k = lines.findIndex(function (l) {
+      return /^## /.test(l);
+    });
+    if (k < 0) {
+      k = lines.length;
+    }
+    lines.splice(k, 0, '## ' + release, '');
+    s = sectionOf(lines, release);
+  }
+  const section = lines.slice(s.at + 1, s.end).join('\n');
+  const have = new Set(headingsOf(section));
+  /** @type {string[]} */
+  const add = [];
+  /** @type {string[]} */
+  const report = [];
+  /** @type {Record<string, boolean>} */
+  const decided = {};
+  const prs = (input.prs || []).slice().sort(function (a, b) {
+    return a.number - b.number;
+  });
+  prs.forEach(function (pr) {
+    const note = bodyNote(pr.body, release);
+    const touched = (pr.files || []).some(function (f) {
+      return f && f.path === input.pagePath;
+    });
+    decided[pr.number] = note !== null || touched;
+    const ref = '#' + pr.number + ' (' + pr.title + ')';
+    if (note === null) {
+      report.push('* ' + ref + ': ' + (touched ? 'wrote its note into ' +
+        'the page' : 'no `' + release + ' release note` section'));
+      return;
+    }
+    if (!note || /^none\b/i.test(note)) {
+      report.push('* ' + ref + ': no note (`' +
+        (note.split('\n')[0] || 'empty') + '`)');
+      return;
+    }
+    const hs = headingsOf(note);
+    if (hs.length && hs.every(function (h) {
+      return have.has(h);
+    })) {
+      report.push('* ' + ref + ': its note is in the page already');
+      return;
+    }
+    add.push(note + '\n');
+    hs.forEach(function (h) {
+      have.add(h);
+    });
+    report.push('* ' + ref + ': note added' +
+      (hs.length ? ' (' + hs.join('; ').replace(/### /g, '') + ')' : ''));
+  });
+  /** @type {string[]} */
+  const owed = [];
+  (input.fragments || []).forEach(function (f) {
+    const names = String(f.fields.backport || '').split(',').map(
+      function (x) {
+        return x.trim();
+      });
+    if (names.indexOf(input.line) < 0) {
+      return;
+    }
+    const issue = String(f.fields.issue || '');
+    const re = new RegExp('#' + issue + '(?![0-9])');
+    const by = prs.filter(function (pr) {
+      return re.test(String(pr.title || '')) || re.test(String(pr.body || ''));
+    });
+    const what = f.file + ' (#' + issue + ', ' + headingOf(f.fields) + ')';
+    if (!by.length) {
+      owed.push(what);
+      return;
+    }
+    if (by.some(function (pr) {
+      return decided[pr.number];
+    })) {
+      report.push('* develop ' + what + ': ported in ' + by.map(
+        function (pr) {
+          return '#' + pr.number;
+        }).join(', ') + ', whose own note stands');
+      return;
+    }
+    const h = '### ' + headingOf(f.fields);
+    if (have.has(h)) {
+      report.push('* develop ' + what + ': in the page already');
+      return;
+    }
+    add.push(render(f));
+    have.add(h);
+    report.push('* develop ' + what + ': ported in ' + by.map(
+      function (pr) {
+        return '#' + pr.number;
+      }).join(', ') + ' with no note of its own; the develop note added');
+  });
+  if (owed.length) {
+    report.push('');
+    report.push('Backports OWED (a develop note names ' + input.line +
+      ', and no pull request merged into it names the issue):');
+    owed.forEach(function (o) {
+      report.push('* ' + o);
+    });
+  }
+  // The section's existing text, then each new note, one blank line apart.
+  const kept = lines.slice(s.at + 1, s.end);
+  while (kept.length && !kept[kept.length - 1].trim()) {
+    kept.pop();
+  }
+  let merged = kept.slice();
+  if (add.length) {
+    if (merged.length) {
+      merged.push('');
+    }
+    merged = merged.concat(add.join('\n').replace(/\n+$/, '').split('\n'));
+  }
+  merged.push('');
+  while (merged.length && !merged[0].trim()) {
+    merged.shift();
+  }
+  const out = lines.slice(0, s.at + 1).concat([''], merged,
+    lines.slice(s.end));
+  const text = out.join('\n');
+  const now = sectionOf(text.split('\n'), release);
+  const filled = text.split('\n').slice(now.at + 1, now.end)
+    .some(function (l) {
+      return /\S/.test(l);
+    });
+  let problem;
+  if (!filled) {
+    problem = 'the `## ' + release + '` section is empty: no pull request ' +
+      'merged into ' + input.line + ' since the last release carries a note';
+  } else if (owed.length && !input.allowOwed) {
+    problem = owed.length + ' backport(s) owed to ' + input.line +
+      ' (listed); merge them first, or pass --allow-owed';
+  }
+  log.debug('Leaving gather().');
+  return { ok: !problem, text: text, report: report.join('\n'),
+    owed: owed, added: add.length, problem: problem };
+}
+
+/**
+ * The `## RELEASE` section's text, or a problem.
+ * @param {string} pageText - the page
+ * @param {string} release - M.N.O
+ * @returns {{ ok: true, text: string } | { ok: false, problem: string }}
+ */
+function section(pageText, release) {
+  log.debug('Entering section().');
+  const lines = pageText.split('\n');
+  const s = sectionOf(lines, release);
+  if (s.at < 0) {
+    log.debug('Leaving section(). Missing.');
+    return { ok: false, problem: 'no `## ' + release + '` section' };
+  }
+  const text = lines.slice(s.at + 1, s.end).join('\n').trim();
+  if (!text) {
+    log.debug('Leaving section(). Empty.');
+    return { ok: false, problem: 'the `## ' + release + '` section is empty' };
+  }
+  if (/\{%/.test(text)) {
+    log.debug('Leaving section(). Liquid.');
+    return { ok: false, problem: 'the `## ' + release + '` section is ' +
+      'still a Liquid loop' };
+  }
+  log.debug('Leaving section().');
+  return { ok: true, text: text };
+}
+
+/**
+ * Every develop fragment under a root, each folder's in the loop's order.
+ * @param {string} root - docs/_release_notes, or empty
+ * @returns {{ file: string, fields: Record<string, string>,
+ *   body: string }[]}
+ */
+function allFragments(root) {
+  log.debug('Entering allFragments().');
+  if (!root || !fs.existsSync(root)) {
+    log.debug('Leaving allFragments(). None.');
+    return [];
+  }
+  /** @type {{ file: string, fields: Record<string, string>,
+   *   body: string }[]} */
+  let out = [];
+  fs.readdirSync(root).sort().forEach(function (d) {
+    if (fs.statSync(path.join(root, d)).isDirectory()) {
+      out = out.concat(fragmentsIn(path.join(root, d)).map(function (f) {
+        return { file: d + '/' + f.file, fields: f.fields, body: f.body };
+      }));
+    }
+  });
+  log.debug('Leaving allFragments().');
+  return out;
+}
+
+/**
+ * The command line.
+ * @param {string[]} args - the arguments after the script's name
+ * @returns {number} the exit status
+ */
+function main(args) {
+  log.debug('Entering main().');
+  const cmd = args[0];
+  const page = args[1];
+  const release = args[2];
+  if (!page || !RELEASE.test(String(release || ''))) {
+    log.info('usage: fold PAGE M.N.O ROOT | gather PAGE M.N.O LINE ' +
+             'PRS_JSON ROOT [--allow-owed] | section PAGE M.N.O');
+    log.debug('Leaving main(). Usage.');
+    return 2;
+  }
+  const text = fs.readFileSync(page, 'utf8');
+  if (cmd === 'section') {
+    const got = section(text, release);
+    if (!got.ok) {
+      log.info(page + ': ' + got.problem);
+      log.debug('Leaving main(). No section.');
+      return 1;
+    }
+    process.stdout.write(got.text + '\n');
+    log.debug('Leaving main(). Section.');
+    return 0;
+  }
+  if (cmd === 'fold') {
+    const got = fold(text, release, args[3] || '');
+    if (!got.ok) {
+      log.info(page + ': ' + got.problem);
+      log.debug('Leaving main(). Not folded.');
+      return 1;
+    }
+    fs.writeFileSync(page, got.text);
+    process.stdout.write((got.folder || '-') + ' ' + got.count + '\n');
+    log.debug('Leaving main(). Folded.');
+    return 0;
+  }
+  if (cmd === 'gather') {
+    const line = args[3];
+    if (!LINE.test(String(line || ''))) {
+      log.info('the line is "' + line + '", not M.N.x');
+      log.debug('Leaving main(). Line.');
+      return 2;
+    }
+    const prs = JSON.parse(fs.readFileSync(args[4], 'utf8'));
+    const got = gather({ pageText: text, pagePath: args[7] ||
+      path.relative(process.cwd(), page), release: release, line: line,
+      prs: prs, fragments: allFragments(args[5] || ''),
+      allowOwed: args.indexOf('--allow-owed') >= 0 });
+    process.stdout.write(got.report + '\n');
+    if (!got.ok) {
+      log.info(got.problem);
+      log.debug('Leaving main(). Refused.');
+      return got.owed.length && !/empty/.test(String(got.problem)) ? 3 : 1;
+    }
+    fs.writeFileSync(page, got.text);
+    log.debug('Leaving main(). Gathered.');
+    return 0;
+  }
+  log.info('unknown command ' + cmd);
+  log.debug('Leaving main(). Unknown.');
+  return 2;
+}
+
+module.exports = { KINDS, parseFragment, headingOf, fragmentsIn, render,
+  sectionOf, fold, bodyNote, gather, section, allFragments, main };
+
+if (require.main === module) {
+  process.exitCode = main(process.argv.slice(2));
+}
