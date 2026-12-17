@@ -1609,6 +1609,7 @@ Three rules that are not optional here:
 | `subjects_resolved_together.js` | **The subjects of every held token and artifact, resolved together in a windowed process** (2026-10-14): in a child holding the directory as a windowed request worker over a counting stand-in bridge, with 2,001 distinct subjects in the register (people, an alias, and subjects naming nobody), `userKeys()`, `userRows()` and `holdingsOf()` each ask `withUuids` once per 500 subjects and never `byUuid` or `byKeys` — on every call — with the answers one `identityOf()` per subject gives; `entriesByUuids()` ranks a primary value before an alias. It was 2,001 `byUuid` and 300 `byKeys` per call, which made `GET /admin-api/audit` take a second and `sts_admin_closed_sets` outlive its watchdog in the postgres modes. |
 | `devices_android_recheck.js` | **The Android attestation recheck reads its holders** (#615): over 3,000 people with 6 Android holders in the in-memory directory, the old walk asks `persons()` once and reads 3,006 keys; the holder path asks `persons()` never, reads no person one at a time and gets one holder query of 6 rows; the backfill reads only the key holders and writes exactly the 6 markers; the recheck untrusts exactly what the walk and the same lookup say and the marker goes with them; a scheduled run after a complete one reads nothing and says why, and a registration (through `addKey()` too), a run asked for and a new list each read again; `DirectoryWindow.holdersAsync()` asks `withAttribute` through `queryAsync()` and never `byKeys`. NAMED to sort after `attestation_revocation.js` and `device_enrolment.js`: the list it activates stays active for every later file. |
 | `image_mirror_coverage.js` | **EVERY IMAGE THE TEST STACK PULLS OR BUILDS FROM IS ON THE ghcr.io MIRROR** (2026-09-27). Checks: every `image:` in the test compose file and the cluster overlay is the mirror, with a path `.github/image-mirror.txt` lists, or is one of this repository's own images under `IMAGE_REGISTRY`; every `x-mirror-contexts` entry points at a listed path; every `build:` carries the contexts; every external `FROM` in a Dockerfile compose builds has a context, apart from the corpora image, which is already on ghcr.io; the corpora Dockerfile's `FROM`s are listed; `build-container.yml` redirects every `FROM` of the service Dockerfile; and `.github/scripts/stack-images.sh` saves exactly the images `run-tests.sh` names (it was `push-stack-images.sh` pushing them until 2026-11-14). Five mutants, all caught: a build without the contexts, a `FROM` moved to an unlisted tag, an `image:` straight from Docker Hub, `build-container.yml` missing a context, and a built image not pushed |
+| `maven_deps_image.js` | **THE MAVEN DRIVERS' DEPS IMAGE AND EVERY FILE THAT HAS TO AGREE ABOUT IT** (#2264, on 1.1.x 2026-12-17; *The Maven drivers' dependencies*, under the image mirror below). The tag `tests/tools/maven-deps.sh hash` prints is the sha256 of its `inputs`, recomputed here (the layout number, the Maven image of the two Java stages, `maven-resolve.sh`'s plugin version, each driver's pom.xml and jars.sha256, and develop's two WSS4J lines as the script holds them), and is develop's published image's; every pom pins the plugin; each build.sh resolves through `maven-resolve.sh`, calls `mvn` nowhere and downloads nothing; each stage mounts the selected stage at `/maven-deps`; `STS_MAVEN_DEPS` defaults to an EMPTY stage; compose and every launcher (with `oasdiff-gate.sh`) agree; nothing here builds or publishes an image; and in a copy of the tree a changed pom moves the tag and two Maven images make the script refuse |
 | `copyright_notices.js` | **EVERY SOURCE FILE THIS REPOSITORY OWNS CARRIES ITS SPDX LINES** (2026-09-27). Walks the tree (the tests image has no `.git`) and fails on: a source file of a comment-carrying type this repository owns without the SPDX copyright line naming Iya CyberSecurity Solutions, LLC and the SPDX licence line naming BUSL-1.1 in its first eight lines; a header on a file that may not be edited here (the non-`local` `tests/protocol/` jobs from `MANIFEST.js`, `spiffe/protos/`, `xacml/conformance/`, `admin-ui/natural_earth/`); a licence `REUSE.toml` names with no text in `LICENSES/`; and a third-party path in `REUSE.toml` that matches no file. A compiled `x.js` beside an `x.ts` is skipped. `reuse lint` is the whole-repository check, run by hand. Since #1280 `common/crypto_impl/` and the eight Kerberos codec modules are owned and must carry the header. Three mutants (a header removed, one added to a protocol copy, a path and a licence renamed in `REUSE.toml`), all caught |
 | `random_values.js` | **Random values from node's generator, drawn uniformly** (#65): `common/crypto.js` section 13's `randomString()` over GNAP's 31-character alphabet against a chi-square bound, **with the old `byte % 31` computed beside it as the control** — a distribution test that cannot fail the code it replaced asserts nothing; the refusals (under 128 bits, a repeated character); `genId()`'s shape; the service's source read, comments and strings blanked, for `Math.random(`, forge's generator, `pseudoRandomBytes`, forge's envelope and key encryption, a random byte taken modulo anything or scaled by 256, an integer read from a buffer taken modulo anything, a require of a second random-value package, and an RSA encrypt or decrypt handed a forge scheme name; **the tests' own files (the parent's copies excepted) for `Math.random(`**, because CodeQL follows a test's value into the service and reported sixteen alerts on `ldap/ldap_server.js` that way; the detector against twenty-five shapes, found and ignored; **node's `randomBytes` watched while forge draws, signs and encrypts** (the second pass: `forge.random` had left the call sites and not the library); `rsa-oaep-mgf1p` and `rsa-1_5` wrapped through `publicEncrypt()` and unwrapped by forge, an independent RSA; the password generator's distribution with its excluded characters never drawn; and no second random-value package in `package.json`. No allow list. |
 
@@ -5232,6 +5233,38 @@ registry.gitlab.com.
   inside `tests/Dockerfile`, and on 2026-09-27 a cold build died on a 504 from
   download.samba.org. The mirror does not change that; only a warm layer cache
   or a pushed tests image does.
+
+## THE MAVEN DRIVERS' DEPENDENCIES: DEVELOP'S IMAGE ON THE MIRROR, AND `mvn -o` (#2264, on 1.1.x 2026-12-17)
+
+**Ported from develop** (306ed0d6a, with 39ce847c2's offline licence texts
+and `oasdiff-gate.sh` flags) when Maven Central answered GitHub's runners
+429 for twenty minutes and every 1.1.x pull request's `build` and
+`openapi-breaking` jobs failed in the `enroll-java` or `uma-java` stage.
+develop's `tests/CLAUDE.md` is the full argument; what differs here:
+
+* **1.1.x reads DEVELOP'S image and never builds one.**
+  `tests/tools/maven-deps.sh` computes develop's tag
+  (`ghcr.io/rcbj/iya-sts/mirror/maven-deps:e18a0d91…`): its inputs are this
+  tree's two drivers' pom.xml and jars.sha256, the dependency plugin's
+  version and the Maven image's tag, followed by develop's two WSS4J lines
+  held as values (`WSS4J_INPUTS`), since there is no wss4j-driver here.
+  That image holds every jar these two drivers need. There is no `build` or
+  `publish`, no `tests/tools/maven-deps/Dockerfile` and no workflow: an
+  image built here would be filed under a hash claiming WSS4J inputs.
+* **A change here to either driver, the plugin or the Maven tag names no
+  image**: the stages resolve online through `tests/tools/maven-resolve.sh`
+  (the resolver's 429/503 retries, five attempts with backoff), and
+  `maven_deps_image.js` fails its `DEVELOP_TAG` check so that whoever made
+  it knows. The script's header says what an image of 1.1.x's own would
+  take.
+* **The launchers are develop's**: `run-tests.sh` and `run-coverage.sh`
+  through `mavenDepsEnv()` (`tests/tools/compose.sh`), `docker-npm-test.sh`
+  and `tests/tools/oasdiff-gate.sh` through `build-flags`, each only after
+  the script has seen the image. A build without it is slower, never
+  broken.
+* **The licence texts are in the tree** (`tests/tools/*-driver/licenses/`,
+  `REUSE.toml`), still held to their sha256: nothing in the two stages
+  needs the network when the image is mounted.
 
 ## CI: `.github/workflows/tests.yml` (2026-11-14)
 
