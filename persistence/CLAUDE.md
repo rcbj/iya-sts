@@ -1745,6 +1745,8 @@ declares two things at `realms.map()` (`common/realms.js`):
   mode, whose cells are one process each. Declared by `authn.sessions`,
   `authn.accountSets`, `oauth2.cibaRequests` and `oauth2.deviceCodes`
   (the last two since 2026-12-16, `oauth-oidc/polled_request.ts`),
+  `ssf.relationshipStreams` (2026-12-17, each field by its stamp,
+  `ssf/ssf_transmitters.ts`),
   whose merges never keep an older state over a newer one (a state that only
   moves forward, removals as tombstones). With the window on, the window's
   own decision stands for sessions. A merge that throws takes the arriving

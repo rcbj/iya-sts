@@ -957,8 +957,12 @@ function childMain() {
            Object.keys(members).join(','));
     }
     const forgot = await rx.forget(rel(), { actor: 'tester' });
+    // Its stream state is a marker since #1590 (`ssf_stream_state.js` E):
+    // no stream and no secret, and read as `new` wherever it is shown.
+    const left = rx.stateOf('partner');
     note(forgot.blocks === 1 && !fedBlocks.blockOf('partner', 'ft-alice') &&
-         rx.stateOf('partner').state === 'new',
+         left.deleted === true && !left.streamId &&
+         !left.pushSecretDigest && !left.pollEndpoint,
          'J1. forgetting a relationship lifts its blocks and drops its ' +
          'stream state', JSON.stringify(forgot));
 

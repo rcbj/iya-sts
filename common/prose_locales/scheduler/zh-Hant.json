@@ -644,8 +644,8 @@
     "text": "聯盟夥伴的 Shared Signals 輪詢"
   },
   "sched.jobs.ssf.foreign-poll.describe": {
-    "en": "51871a2d4ac5a3aa",
-    "text": "輪詢夥伴的 Shared Signals 串流為輪詢串流（RFC 8936）的每個聯盟關係：其所持有的 Security Event Token 會經過驗證、處理並確認。"
+    "en": "82fb8976a2ca5609",
+    "text": "輪詢夥伴的 Shared Signals 串流為輪詢串流（RFC 8936）的每個聯盟關係：其所持有的 Security Event Token 會經過驗證、處理並確認。它會先刪除一天前已遺忘的聯盟關係的串流標記。"
   },
   "sched.jobs.ssf.internal-poll.title": {
     "en": "61d86947032a491a",
