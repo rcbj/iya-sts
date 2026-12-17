@@ -63,11 +63,17 @@ name: Tests
 
 on:
   # Develop is where all work lands, and main gets it at a release; both are
-  # tested on a push and on a pull request into them.
+  # tested on a push and on a pull request into them. So is a maintenance
+  # branch, `M.N.x` (1.1.x), which holds a release's patches. GitHub reads
+  # this file from the branch pushed to, or from the pull request merged into
+  # its base, and every job checks out that same commit: 1.1.x is tested by
+  # 1.1.x's own jobs, launcher and tests, and openapi-breaking compares with
+  # the pull request's base. So a change to how a release is tested is made
+  # on that release's branch.
   push:
-    branches: [develop, main]
+    branches: [develop, main, '[0-9]+.[0-9]+.x']
   pull_request:
-    branches: [develop, main]
+    branches: [develop, main, '[0-9]+.[0-9]+.x']
   # THE MERGE QUEUE ON DEVELOP (rcbj, 2026-11-23). Two agents merging at once
   # landed pull requests before their reviews and cancelled every develop
   # push run, so develop's ruleset sends every merge through GitHub's merge
