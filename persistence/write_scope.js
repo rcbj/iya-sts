@@ -1124,7 +1124,8 @@ function rollback(id, options) {
       const apply = appliers.get(kind);
       if (apply) {
         try {
-          apply(keyId, frame.image, nextOwner, journal);
+          apply(keyId, frame.image, nextOwner, journal,
+                opts.handedOver === true);
         } catch (e) {
           log.debug("Caught in rollback(): " + ((e && e.message) || e));
         }
@@ -1437,7 +1438,7 @@ function abortUnit(u, why) {
     if (topOf(one) !== topOf(u)) {
       unitCounts.cascaded += 1;
     }
-    rollback(one.id, { journal: true });
+    rollback(one.id, { journal: true, handedOver: topOf(one).handedOver });
     forgetOwned(one);
   });
   if (u.degraded) {
@@ -1452,7 +1453,8 @@ function abortUnit(u, why) {
     // a few times: a restore that keeps writing is a defect, and what it
     // wrote last stands.
     for (let pass = 0; pass < MAX_UNDO_PASSES; pass += 1) {
-      const left = rollback(u.id, { journal: true });
+      const left = rollback(u.id, { journal: true,
+                                    handedOver: topOf(u).handedOver });
       u.pinned += left.pinned;
       if (!holdsFrames(u.id)) {
         break;

@@ -3416,6 +3416,8 @@ function declareHandle(options, shape, accessors) {
     // of a store too large to copy (#820's backfill). Read it, never write.
     partition: accessors.partition,
     forgetAbsent: accessors.forgetAbsent,
+    // The text an undo reads, of a row edited in place (#1590).
+    noteClean: accessors.noteClean,
     residentAdd: accessors.residentAdd,
     residentRemove: accessors.residentRemove,
     residentClear: accessors.residentClear,
@@ -3490,14 +3492,50 @@ function snapValue(value) {
   return value;
 }
 
-function holdMinted(handle, realmId, key, present, value) {
+// ---------------------------------------------------------------------------
+// WHAT A ROW EDITED IN PLACE WAS (ASVS 5.0.0 2.3.3, #1590). The image of a
+// write is the object the map holds, uncopied, which is right while a caller
+// makes a new object. A caller that edits the held object and then `set()`s
+// it has edited the image: a rolled-back step-up kept its `acr`. A store
+// whose callers do that says so once, `editedInPlace: true`, and every row it
+// holds keeps its text as it was last set, restored or merged. The image is
+// read from that text. WHAT IT DOES NOT SEE: an edit made after the last
+// `set()` and never set is in the live row and not in the text, so it is lost
+// by a rollback.
+// ---------------------------------------------------------------------------
+const cleanRows = new WeakMap();
+
+// Hot path: every write of such a store. No Entering/Leaving pair.
+function noteClean(value) {
+  if (!value || typeof value !== 'object') {
+    return;
+  }
+  try {
+    cleanRows.set(value, JSON.stringify(value));
+  } catch (e) {
+    log.debug("Caught in noteClean(): " + ((e && e.message) || e));
+    cleanRows.delete(value);
+  }
+}
+
+// Hot path: every write inside a unit. No Entering/Leaving pair.
+function cleanOf(value) {
+  const text = value && typeof value === 'object'
+    ? cleanRows.get(value) : undefined;
+  return text === undefined ? value : JSON.parse(text);
+}
+
+// `unknown` (#1590): this process does not hold the key and the store may. An
+// undo then FORGETS it here, and never deletes the row it did not read.
+function holdMinted(handle, realmId, key, present, value, unknown,
+                    resident) {
   if (!writeScope.active() || !handle) {
     return;
   }
   const noted = key === null || key === undefined ? '' : String(key);
   const image = present
-    ? { present: true, value: value }
-    : { present: false };
+    ? { present: true, value: cleanOf(value) }
+    : { present: false, unknown: !!unknown, resident: !!resident };
   writeScope.remember('m', String(handle) + '\u0000' +
     String(realmId || '') + '\u0000' + noted, image);
 }
@@ -3830,7 +3868,46 @@ function map(options) {
   // belongs to as a last argument a shared store has no use for.
   const reconcile = (options && options.reconcile) || {};
   const handleName = String((options && options.persist) || '(undeclared)');
+  // `editedInPlace` and `beside` (#1590): see `noteClean()`. `beside(realm,
+  // key)` is for a store whose rows this process may hold outside its Map
+  // (the session window): `{ partial, present, value }`, `partial` false
+  // while the Map is the whole store.
+  const editedInPlace = !!(options && options.editedInPlace);
+  const beside = options && typeof options.beside === 'function'
+    ? options.beside : null;
+  // The value a write is about to replace, as `holdMinted()` takes it. Hot
+  // path: every write. No Entering/Leaving pair.
+  function holdBefore(realmId, target, k) {
+    if (!writeScope.active()) {
+      return;
+    }
+    if (target.has(k)) {
+      holdMinted(handle, realmId, k, true, target.get(k));
+      return;
+    }
+    const near = beside ? beside(realmId, String(k)) : null;
+    if (near && near.present) {
+      holdMinted(handle, realmId, k, true, near.value);
+      return;
+    }
+    // A key with a write not yet committed and not held is a delete, and so
+    // known to be absent.
+    const unknown = (demandOn() || !!(near && near.partial)) &&
+      !(onDemandReader &&
+        onDemandReader.journalled(handleName, realmId, k));
+    // Whether a key-resident store's keys held it, before this write.
+    const digest = unknown && keysResident ? digestOf(realmId, k) : null;
+    holdMinted(handle, realmId, k, false, undefined, unknown,
+               !!digest && residentPer.of(realmId).has(digest));
+  }
   const handle = declareHandle(options, 'map', {
+    noteClean: function (value) {
+      log.debug("Entering noteClean().");
+      if (editedInPlace) {
+        noteClean(value);
+      }
+      log.debug("Leaving noteClean().");
+    },
     // Every key in the realm's own partition. `per.of(id)` rather than `per()`
     // so that a flush does not have to be inside the realm to read it — which
     // it is anyway, but a dump that depends on ambient state is a dump that
@@ -3906,6 +3983,9 @@ function map(options) {
       const target = per.of(partitionId(realmId));
       reconciledRestore(handleName, reconcile, target, k, v,
                         partitionId(realmId));
+      if (editedInPlace) {
+        noteClean(target.get(k));
+      }
       log.debug("Leaving restore().");
     },
     // WHAT A REPLICATED DELETE REACHES. It is a fourth accessor rather than a
@@ -3971,9 +4051,11 @@ function map(options) {
           log.debug("Leaving get().");
           return function (k, v) {
             // Hot path: a realmMap set. No Entering/Leaving pair.
-            holdMinted(handle, realmId, k, t.has(k),
-                       t.has(k) ? t.get(k) : undefined);
+            holdBefore(realmId, t, k);
             t.set(k, v);
+            if (editedInPlace) {
+              noteClean(v);
+            }
             noteWriteIn(handle, realmId, k);
             return view;
           };
@@ -3981,8 +4063,7 @@ function map(options) {
         if (prop === 'delete') {
           log.debug("Leaving get().");
           return function (k) {
-            holdMinted(handle, realmId, k, t.has(k),
-                       t.has(k) ? t.get(k) : undefined);
+            holdBefore(realmId, t, k);
             const gone = t.delete(k);
             // Reported whether or not the key was there, for `delete()`'s
             // reason on the facade above.
@@ -4683,9 +4764,11 @@ function map(options) {
     set: function (k, v) {
       log.debug("Entering set().");
       const target = per();
-      holdMinted(handle, partitionId(currentId()), k, target.has(k),
-                 target.has(k) ? target.get(k) : undefined);
+      holdBefore(partitionId(currentId()), target, k);
       target.set(k, v);
+      if (editedInPlace) {
+        noteClean(v);
+      }
       noteWrite(handle, k);
       if (absentPer) {
         absentPer().delete(k);
@@ -4720,8 +4803,7 @@ function map(options) {
     delete: function (k) {
       log.debug("Entering delete().");
       const target = per();
-      holdMinted(handle, partitionId(currentId()), k, target.has(k),
-                 target.has(k) ? target.get(k) : undefined);
+      holdBefore(partitionId(currentId()), target, k);
       let gone = target.delete(k);
       if (keysResident && demandOn()) {
         const digest = digestOf(partitionId(currentId()), k);

@@ -586,6 +586,14 @@ function sessionIndexOf(value: any) {
  * Handed out rather than copied because the console reports on the live store.
  */
 const sessions = realms.map({ persist: 'authn.sessions', tombstone: true,
+                              // Every door edits the held row and then
+                              // notes it (`noteSessionChanged()`), and the
+                              // window holds rows the map does not: what a
+                              // rolled-back request puts back (#1590).
+                              editedInPlace: true,
+                              beside: function (realmId, sid) {
+                                return sessionWindow.beside(realmId, sid);
+                              },
                               // Not expiresAt: that column stays NULL so the
                               // generic purge cannot end a session (#350).
                               indexOf: sessionIndexOf,
@@ -766,7 +774,16 @@ import totp = require('../common/totp');
 // unchanged and every one of them is now realm-correct. In the default realm,
 // and in a service with no realms defined, there is exactly one partition and
 // this behaves as the plain Map it replaced. See common/realms.js.
+// `editedInPlace` (#1590): the handlers edit the step they read and set it.
+// What they write is where the sign-in has got to: the factor, the lane, the
+// page's options, what a post-login activity has made, and all of that goes
+// back with a request that fails. THE ONE THING ON A STEP THAT LIMITS A
+// GUESS is `emailState.attempts`, and `email_factor.ts` writes it outside
+// the request's unit. The other limits are not here: attempts are
+// `security.rateLimitBuckets`, and a ceremony's challenge and a code's
+// single use are cluster claims.
 const pendingMfa = realms.map({ persist: 'authn.pendingMfa', retain: 'age',
+                                editedInPlace: true,
                                 // #333: the step's `expires`, ms.
                                 expiresAt: realms.expiryField('expires', 1) });
 // THE DECOY PASSKEYS (ASVS 5.0.0 6.3.8, `decoyPasskeys()`): the credential id
@@ -792,6 +809,7 @@ let decoyRecoveryHash = '';
 // person has presented one factor and is being asked to replace it.
 const pendingPasswordChange = realms.map({
   persist: 'authn.pendingPasswordChange', retain: 'age',
+  editedInPlace: true,
   // #333: the step's `expires`, ms.
   expiresAt: realms.expiryField('expires', 1) });
 // How long a second-factor step waits. `authn.mfaStepTtlS` since 2026-09-12;

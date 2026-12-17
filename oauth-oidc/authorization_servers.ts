@@ -587,7 +587,10 @@ const GROUPS: string[] = MEMBERS.reduce(function (out, row) {
 // and in a service with no realms defined, there is exactly one partition and
 // this behaves as the plain Map it replaced. See common/realms.js.
 // id -> { id, label, description, overrides, removed, at }
-const profiles = realms.map({ persist: 'authorization_servers.profiles' });
+// `editedInPlace` (#1590): `setMember()` and its siblings edit the profile
+// and set it, so a rolled-back change of the signing algorithm stayed on.
+const profiles = realms.map({ persist: 'authorization_servers.profiles',
+                              editedInPlace: true });
 
 // An id has to survive being a URL path segment and being typed into a form.
 // Refused by NAME rather than sanitised, because a profile silently renamed
