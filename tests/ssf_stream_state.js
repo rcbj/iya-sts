@@ -47,6 +47,7 @@ const log = require('bunyan').createLogger({ name: 'ssf_stream_state',
 const module_ = require('../ssf/ssf_transmitters');
 const { SsfTransmitters } = module_;
 const SsfProperties = require('../ssf/properties');
+const HttpStatus = require('../common/http_status');
 
 function canon(v) {
   log.debug("Entering canon().");
@@ -564,7 +565,7 @@ async function sectionL(t) {
           found.ok === true && row && !row.deleted && !row.streamId &&
           !row.pushSecretDigest && !row.delivery &&
           row.state === 'discovered' && row.epoch !== marker.epoch &&
-          row.epoch !== atB.epoch && status === 404,
+          row.epoch !== atB.epoch && status === HttpStatus.NOT_FOUND,
           'L1. a relationship made again inherits nothing a node that had ' +
           'not heard of its deletion merged into the marker: no stream, no ' +
           'delivery, and the old push secret refused',
