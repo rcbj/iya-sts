@@ -40,6 +40,19 @@ it was recorded. No extra access is issued. The client gets no token, and the
 request cannot be answered again until it expires, by default after ten
 minutes. Ask the application to start again.
 
+### A revoked OAuth grant stays revoked on every node
+
+In a service of several nodes, a grant revoked through Grant Management, the
+console or a sign-out is revoked on every node, with every access token and
+refresh token issued under it. On 1.1.0 another node could bring a revoked
+grant back. This holds once every node runs 1.1.1.
+
+**After upgrading a service of several nodes**, check that no grant revoked
+earlier is still live: an upgrade does not end one. Compare the audit log's
+`oauth2.grant-revoked` records with the grants the console lists under
+*Grant Management* (`GET /admin-api/grants`), and revoke again any that
+appears in both.
+
 ## 1.1.0
 
 1.1.0 upgrades a deployment that is already running 1.0.0. Keep the

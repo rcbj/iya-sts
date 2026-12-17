@@ -98,6 +98,33 @@ allows any public host. The CRL and OCSP addresses a certificate names obey the
 same list in either mode: an http(s) address whose host is not on it is not
 dialled. See [PKI](pki.md).
 
+**Cloud metadata addresses.** In product these are refused, by name, by
+literal address and by the address a name resolves to, and the connection
+then goes to the address that was checked. Most are link-local or private
+and so refused as internal anyway; the Azure WireServer is a public address
+and Tencent publishes only a name, so they are refused as metadata.
+
+| Address or name | What answers there |
+|---|---|
+| `169.254.169.254` | The instance metadata service of Amazon EC2, Google Compute Engine, Azure, Oracle Cloud Infrastructure, OpenStack, DigitalOcean and others |
+| `169.254.170.2` | Amazon ECS task metadata and task-role credentials |
+| `169.254.170.23`, `fd00:ec2::23` | The Amazon EKS Pod Identity agent |
+| `fd00:ec2::254` | Amazon EC2 instance metadata over IPv6 |
+| `fd20:ce::254` | Google Compute Engine metadata on IPv6-only instances |
+| `100.100.100.200` | Alibaba Cloud ECS instance metadata |
+| `192.0.0.192` | Oracle Cloud Infrastructure Compute Classic metadata |
+| `168.63.129.16` | The Azure WireServer |
+| `metadata.google.internal`, `metadata.azure.com`, `instance-data`, `instance-data.ec2.internal`, `metadata.tencentyun.com`, and any name below them | The providers' metadata names |
+
+Every spelling of an address counts: in brackets, with a zone id or a
+trailing dot, an IPv4 address inside an IPv6 one (`::ffff:169.254.170.2`,
+`::a9fe:aa02`, `::ffff:0:a9fe:a9fe`, `64:ff9b::a9fe:a9fe`,
+`2002:a9fe:a9fe::`), and the IPv4 shorthands a URL accepts (`0xa9feaa02`).
+An internal address spelled inside an IPv6 one in any of those ways is
+refused as internal. The Amazon VPC DNS resolver (`169.254.169.253`) and
+Amazon Time Sync (`169.254.169.123`) are not metadata and are not on the
+list.
+
 ## What is not reached
 
 Nothing dereferences WS-Federation's `wreqptr`. Nothing dials a service

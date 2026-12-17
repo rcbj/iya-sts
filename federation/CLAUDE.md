@@ -345,6 +345,15 @@ spelling from the document, so `verifyXmlSignature()` here takes the ELEMENT to
 check and no id argument at all, and the three call sites that used to thread
 one around no longer compute a partner's SAML version in advance.
 
+**THE ASSERTION VERIFIED IS THE ASSERTION READ (2026-11-30, #2321, ASVS 5.0.0
+1.5.3; ported to 1.1.x for 1.1.1).** The assertion's signature is checked on
+the very `<Assertion>` node `openToken()` hands back
+(`stsCrypto.verifyXmlElementSignature()`), never on "the first signed
+<Assertion> in the Response": with that rule, an unsigned assertion ahead of
+a genuinely signed one was read while the other verified. The shared
+verifier's default is the document's root since the same day
+(`common/crypto.js`); a caller that reads an element verifies that element.
+
 **WHAT DID NOT MOVE IS THE POLICY, AND THAT IS THE PART TO GUARD.** Two rules
 stay in this file because they are facts about a RELATIONSHIP rather than about
 XML: no `fedSigningCertificate` means nothing is accepted, and the certificate
@@ -2212,6 +2221,18 @@ partner. Unchanged with the setting off. Federation's own Single Logout and
   It is `SameSite=None` because a SAML or `form_post` answer arrives as a
   cross-site POST that a Lax cookie would not ride. A context with no binding
   is one the mode did not bind, and passes (`STS-FED-0237`).
+  **Cleared with the answer, and at most eight (#2139).** None was ever
+  cleared, so repeated starts grew the Cookie header to node's 16 KiB and the
+  browser got 431. `consume()` puts the clear on whatever the ACS answers
+  for the flow its parameters name (`releaseFlowCookieAtAnswer()`), once,
+  rather than at each of the protocols' exits — AT THE FLUSH, because a
+  successful sign-in ends in `authn.ts`'s `setCookieHeader()`, which replaces
+  every Set-Cookie before it. A start that finds `MAX_LIVE_FLOW_COOKIES` (8)
+  live clears the oldest (the name carries the start time, base 36); refusing
+  the start instead would lock out a person whose cookies are abandoned
+  flows, which is the very failure. Not cleared: an answer refused before
+  the flow handle is read (federation off, the relationship unusable), which
+  the cookie's own Max-Age ends.
 * **The partner the flow was started for (#1498, every mode).** The state's
   relationship is compared with the one whose endpoint received the answer, and
   RFC 9207's `iss` with the partner's issuers wherever one is sent — it was

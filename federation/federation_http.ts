@@ -164,6 +164,9 @@ import InstanceSlot = require('./../common/instance_slot');
 import errorCodes = require('./../common/error_codes');
 import version = require('./../common/version');
 import OutboundTls = require('./../common/outbound_tls');
+// The cloud metadata names and addresses, and every spelling of an IPv4
+// address inside an IPv6 one (#2480). A leaf.
+import CloudMetadata = require('./../common/cloud_metadata');
 
 const { URL } = url;
 
@@ -583,10 +586,17 @@ class FederationHttp {
   }
 
   // -------------------------------------------------------------------------
-  // WHY AN ADDRESS MAY NOT BE DIALLED IN PRODUCT MODE, or ''. An IPv4-mapped
-  // IPv6 address is judged as the IPv4 address inside it, whichever of its
-  // two spellings arrived, because `::ffff:127.0.0.1` reaches loopback
-  // exactly as `127.0.0.1` does. Moved from the RFC 9728 import, unchanged.
+  // WHY AN ADDRESS MAY NOT BE DIALLED IN PRODUCT MODE, or ''. An IPv6
+  // address that carries an IPv4 one is judged as the IPv4 address inside
+  // it, because `::ffff:127.0.0.1` reaches loopback exactly as `127.0.0.1`
+  // does. Until #2480 that was the two spellings of IPv4-mapped only; it is
+  // now `CloudMetadata.ipv4Inside()`'s list — mapped in any spelling,
+  // IPv4-compatible (`::169.254.169.254`) and SIIT-translated
+  // (`::ffff:0:a9fe:a9fe`) — and the IPv4 inside a 6to4 address
+  // (`2002::/16`, RFC 3056) is judged too. NAT64 (`64:ff9b::/96`) stays
+  // internal as a whole, as it was. A cloud metadata address is refused
+  // whether or not it is in a private range (the Azure WireServer,
+  // 168.63.129.16, is not).
   // -------------------------------------------------------------------------
   /**
    * Says why an IP address may not be dialled in product mode: a loopback,
@@ -601,15 +611,14 @@ class FederationHttp {
     const netModule = this.deps.net || net;
     log.debug("Entering FederationHttp.internalAddressProblem(). address=" +
               address);
-    let text = String(address || '').replace(/^\[|\]$/g, '');
-    const mappedDotted = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(text);
-    const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(text);
-    if (mappedDotted) {
-      text = mappedDotted[1];
-    } else if (mappedHex) {
-      const high = parseInt(mappedHex[1], 16);
-      const low = parseInt(mappedHex[2], 16);
-      text = [high >> 8, high & 255, low >> 8, low & 255].join('.');
+    let text = String(address || '').replace(/^\[|\]$/g, '')
+      .replace(/%.*$/, '');
+    const inside = CloudMetadata.ipv4Inside(text, false);
+    // 6to4 (and NAT64, already internal as a whole) carries an IPv4 address
+    // a gateway reaches: judged as that address as well as by its own range.
+    const translated = inside ? '' : CloudMetadata.ipv4Inside(text, true);
+    if (inside) {
+      text = inside;
     }
     const family = netModule.isIP(text);
     if (!family) {
@@ -617,7 +626,13 @@ class FederationHttp {
                 "address.");
       return '"' + address + '" is not an IP address';
     }
-    const internal = INTERNAL.check(text, family === 4 ? 'ipv4' : 'ipv6');
+    if (CloudMetadata.isMetadata(text)) {
+      log.debug("Leaving FederationHttp.internalAddressProblem(). Cloud " +
+                "metadata.");
+      return text + ' is a cloud metadata address';
+    }
+    const internal = INTERNAL.check(text, family === 4 ? 'ipv4' : 'ipv6') ||
+      (!!translated && INTERNAL.check(translated, 'ipv4'));
     log.debug("Leaving FederationHttp.internalAddressProblem(). internal=" +
               internal);
     return internal
@@ -681,6 +696,18 @@ class FederationHttp {
     if (modeModule.dialsInternalAddresses()) {
       log.debug("Leaving FederationHttp.vetHost(). Development: not pinned.");
       return Promise.resolve({ ok: true, address: '', family: 0 });
+    }
+    // A CLOUD METADATA NAME (#2480): `metadata.tencentyun.com` and the
+    // others in `common/cloud_metadata.ts`, and any name below one, refused
+    // by name before anything is resolved. What a name resolves to is
+    // judged below, address by address.
+    if (CloudMetadata.isMetadata(host)) {
+      log.debug("Leaving FederationHttp.vetHost(). A metadata name.");
+      return Promise.resolve({ ok: false, address: '', family: 0,
+        kind: 'internal',
+        why: '"' + host + '" is a cloud metadata address. This service is ' +
+             'running as a product (global.mode=product), so an outbound ' +
+             'request may not reach it.' });
     }
     const judge = function (addresses): VettedHost {
       log.debug("Entering judge().");
