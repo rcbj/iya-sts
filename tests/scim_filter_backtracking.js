@@ -10,9 +10,10 @@
 // (#2916; 1.1.x #2915).
 //
 // Every text scimmy tokenises as a filter is a door: `filter`, `attributes`
-// and `excludedAttributes` on a query string or in a SearchRequest body,
-// the resource id in the path, a PATCH path, the values of a PATCH
-// `remove`, and the same inside a BulkRequest. `Scim.scimmyTextRefusal()`
+// and `excludedAttributes` on a query string (every copy of a repeated
+// one) or in a SearchRequest body, the resource id in the path, a PATCH
+// path, the values of a PATCH `remove`, and the same inside a
+// BulkRequest. `Scim.scimmyTextRefusal()`
 // refuses a text holding more than `SCIM_FILTER_ESCAPES_MAX` escape
 // characters before scimmy sees it (STS-SCIM-0092, invalidFilter).
 //
@@ -175,6 +176,26 @@ function childMain() {
                       data: { schemas: [PATCH], Operations: [{
                         op: 'remove',
                         path: 'emails[value eq "' + CRAFTED + ']' }] } }] });
+
+      // R. A REPEATED PARAMETER: every copy is asked, in either order
+      const ordinary = { filter: 'userName eq "sb-person"',
+                         attributes: 'userName',
+                         excludedAttributes: 'userName' };
+      const crafted = { filter: 'userName eq "' + CRAFTED,
+                        attributes: '"' + CRAFTED,
+                        excludedAttributes: '"' + CRAFTED };
+      const names = ['filter', 'attributes', 'excludedAttributes'];
+      for (let k = 0; k < names.length; k++) {
+        const name = names[k];
+        await refused('R' + (2 * k + 1) + '. a repeated ?' + name +
+                      '=, the ordinary copy first', 'GET',
+                      '/Users?' + name + '=' + q(ordinary[name]) + '&' +
+                      name + '=' + q(crafted[name]));
+        await refused('R' + (2 * k + 2) + '. a repeated ?' + name +
+                      '=, the ordinary copy second', 'GET',
+                      '/Users?' + name + '=' + q(crafted[name]) + '&' +
+                      name + '=' + q(ordinary[name]));
+      }
 
       // G. ORDINARY FILTERS STILL ANSWER
       r = await scim('GET', '/Users?filter=' + q('userName eq "sb-person"'));

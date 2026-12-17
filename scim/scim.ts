@@ -1653,7 +1653,12 @@ class Scim {
     const query = req.query || {};
     ['filter', 'attributes', 'excludedAttributes'].forEach(function (name) {
       const raw = query[name];
-      add('the ' + name + ' parameter', Array.isArray(raw) ? raw[0] : raw);
+      // EVERY ELEMENT OF A REPEATED PARAMETER, not only the one
+      // queryParams() hands on today (the first): what reaches scimmy
+      // must not depend on which copy a later reader picks.
+      (Array.isArray(raw) ? raw : [raw]).forEach(function (one: unknown) {
+        add('the ' + name + ' parameter', one);
+      });
     });
     if (req.params && req.params.id !== undefined) {
       add('the resource id', req.params.id);
