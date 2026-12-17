@@ -468,7 +468,11 @@ function childMain() {
            String(mfaRow.detail.sessionsEnded) === '3',
            '5g. the audit row counts the sessions ended',
            JSON.stringify(mfaRow && mfaRow.detail));
-      sets = await waitFor('ctl-bob', 4);
+      // Four events for this section beside section 4's one: three CAEP
+      // credential-changes and a RISC recovery-information-changed. They are
+      // pushed after the commit in no fixed order, so waiting for a count
+      // of four could read before the RISC one arrived on a busy runner.
+      sets = await waitFor('ctl-bob', 5);
       note(sets.some(function (c) {
         const p = payloadOf(c, CAEP + 'credential-change');
         return p && p.credential_type === 'app' && p.change_type === 'delete';
