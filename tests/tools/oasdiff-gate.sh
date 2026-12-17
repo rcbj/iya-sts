@@ -24,12 +24,18 @@ curl -fsSL -o "${WORK}/oasdiff.tar.gz" \
 echo "${OASDIFF_SHA256}  ${WORK}/oasdiff.tar.gz" | sha256sum -c -
 tar -xzf "${WORK}/oasdiff.tar.gz" -C "${WORK}" oasdiff
 
-# Writes one tree's generated documents into a directory.
+# Writes one tree's generated documents into a directory. The Maven stages
+# come from the deps image when that tree's own tests/tools/maven-deps.sh
+# finds it (#2264; on 1.1.x since 2026-12-17, when Maven Central answered
+# GitHub's runners 429 and both builds failed in the Java stages). A base
+# older than the script has none, and resolves online.
 documents_of() {
   local tree="$1" out="$2" tag="$3"
   mkdir -p "${out}"
   # shellcheck disable=SC2046
   (cd "${tree}" && docker build -q $(tests/tools/mirror-contexts.sh) \
+    $(if [ -x tests/tools/maven-deps.sh ]; then
+        tests/tools/maven-deps.sh build-flags; fi) \
     -f tests/Dockerfile -t "${tag}" . > /dev/null)
   docker run --rm --label com.docker.compose.project=none \
     -v "${out}:/out" --entrypoint bash "${tag}" -c \

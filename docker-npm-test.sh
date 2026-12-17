@@ -37,8 +37,12 @@ echo "docker-npm-test.sh: building ${TAG} from tests/Dockerfile"
 tests/tools/corpora-preflight.sh
 # Every FROM from the ghcr.io mirror, as docker-compose-run-tests.yml's
 # x-mirror-contexts does for a build compose runs (.github/image-mirror.txt).
+# And the Maven drivers' deps image when ghcr.io has it for these poms
+# (#2264): its build arg and named context, or nothing, and the Maven stages
+# resolve online with backoff.
 # shellcheck disable=SC2046
-docker build $(tests/tools/mirror-contexts.sh) -f tests/Dockerfile \
+docker build $(tests/tools/mirror-contexts.sh) \
+  $(tests/tools/maven-deps.sh build-flags) -f tests/Dockerfile \
   -t "${TAG}" .
 
 echo "docker-npm-test.sh: npm test $*"

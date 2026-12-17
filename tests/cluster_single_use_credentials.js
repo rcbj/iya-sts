@@ -527,5 +527,8 @@ module.exports = {
             'assertion, activation and reset links, an EAB key, a SCEP ' +
             'challenge, an ACME nonce and the bootstrap password are each ' +
             'spent once across nodes, and a counter never goes backwards',
-  run: run
+  run: run,
+  // For `vc_status_nodes.js`, and the claim table double for
+  // `authorization_server_nodes.js`.
+  sharedStore: sharedStore
 };

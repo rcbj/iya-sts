@@ -35,6 +35,18 @@
     "en": "557e937f9ef07afe",
     "text": "无法针对本领域签名密钥通过验证、或已被本领域吊销的令牌，会在签发任何东西之前以 invalid_token（HTTP 401）被拒绝。"
   },
+  "mode.requirements.credential-configuration-authorized.what": {
+    "en": "371d4f6b2a4b0bfd",
+    "text": "凭证端点只签发访问令牌所授权的配置"
+  },
+  "mode.requirements.credential-configuration-authorized.development": {
+    "en": "f362a12b3be903b9",
+    "text": "本签发方提供的 credential_configuration_id 可凭任何访问令牌签发，因为来自其他授权服务器的令牌未经验证即被读取，其 scope 指的是该服务器的 scope。"
+  },
+  "mode.requirements.credential-configuration-authorized.product": {
+    "en": "77cdeaade307027d",
+    "text": "令牌的 scope 必须包含该配置的 scope，或其 authorization_details 包含针对该 credential_configuration_id 的 openid_credential 条目；否则请求以 unknown_credential_configuration 被拒绝（HTTP 400，STS-VC-0188），不签发任何内容（#2583）。"
+  },
   "mode.requirements.unverified-signals.what": {
     "en": "8bba1b51797ebea8",
     "text": "签名无法通过验证的已接收 Security Event Token 会被拒绝"

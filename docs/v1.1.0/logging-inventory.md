@@ -62,8 +62,18 @@ run time.
 > leaves out the `Authorization`, `Cookie`, `Set-Cookie`, `DPoP` and `X-API-Key`
 > headers, withholds bodies, and writes a token or assertion only as its size and
 > the start of its SHA-256 digest (ASVS 5.0.0 16.2.5), enough to match a line to a
-> request and not enough to replay it. The function entry and exit lines remain,
-> so keep `debug` for diagnosing a fault.
+> request and not enough to replay it. Product mode also replaces with
+> `(redacted)` the value of every URL parameter that carries a credential —
+> `code`, `id_token_hint`, `id_token`, `access_token`, `refresh_token`, `token`,
+> `assertion`, `client_assertion`, `client_secret`, `password`, `credential`,
+> `vp_token`, `response`, `SAMLResponse`, `SAMLart`, `wresult`, `otp`, `h`,
+> `pre-authorized_code`, `tx_code`, `subject_token`, `actor_token`,
+> `device_code`, `code_verifier` and `logout_token` — in a
+> request's path and query, and in the query and fragment of the `Location`,
+> `Content-Location` and `Referer` headers, keeping the rest of the URL. In both
+> modes the sign-in capabilities (`authn`, `mfa`, `state`, `response_code`,
+> `change`, `t`, `consent`) are replaced. The function entry and exit lines
+> remain, so keep `debug` for diagnosing a fault.
 
 The generated password of the first administrator is written to the file
 `bootstrap-admin-password` in `persistence.dataDir`, not to the log, unless

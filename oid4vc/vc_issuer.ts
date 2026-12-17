@@ -318,6 +318,10 @@ const IMPLEMENTED_ENC_VALUES = ['A128GCM', 'A256GCM'];
 // How long a spent c_nonce's claim outlives the nonce: see
 // spendProofNonces().
 const CLAIM_SKEW_MS = 60 * 1000;
+// A day, and the time a status entry allows between its allocation and the
+// signing of its credential (#1590).
+const DAY_MS = 24 * 60 * 60 * 1000;
+const STATUS_SIGNING_SKEW_MS = 60 * 1000;
 
 // ---------------------------------------------------------------------------
 // Notification ids (OID4VCI section 11).
@@ -1090,6 +1094,39 @@ class VcIssuer {
                           hour) * hour;
     log.debug("Leaving VcIssuer.unlinkableTimes().");
     return { nbf: nbf, exp: exp };
+  }
+
+  // How long an mdoc is valid (`oid4vci.mdocValidityDays`).
+  private mdocValidityMs(): number {
+    const { log } = this.deps;
+    log.debug("Entering VcIssuer.mdocValidityMs().");
+    const days = Number(config.value('oid4vci.mdocValidityDays'));
+    const span = Number.isFinite(days) && days >= 1 ? Math.floor(days)
+                                                     : 365;
+    log.debug("Leaving VcIssuer.mdocValidityMs().");
+    return span * DAY_MS;
+  }
+
+  // The latest a credential of a format issued now can expire, and a minute
+  // more for the time between this and its signing.
+  /**
+   * Returns how long the status entry of a credential issued now must last.
+   *
+   * @param format - the credential format
+   * @returns the expiry, in milliseconds since the epoch
+   */
+  statusExpiryFor(format: string): number {
+    const { log } = this.deps;
+    log.debug("Entering VcIssuer.statusExpiryFor(). " + format);
+    const nowMs = Date.now();
+    let until = nowMs + this.credentialLifetimeSeconds() * 1000;
+    if (format === 'mso_mdoc') {
+      until = nowMs + this.mdocValidityMs();
+    } else if (format === 'dc+sd-jwt' || format === 'jwt_vc_json') {
+      until = this.unlinkableTimes(Math.floor(nowMs / 1000)).exp * 1000;
+    }
+    log.debug("Leaving VcIssuer.statusExpiryFor().");
+    return until + STATUS_SIGNING_SKEW_MS;
   }
 
   // An Error the credential endpoint answers with `invalid_nonce` rather
@@ -2242,11 +2279,8 @@ class VcIssuer {
     const authority = require('./mdoc_authority');
     const issuer = String(credentialIssuer || '').replace(/\/+$/, '');
     const ensured = await authority.ensure(helpers.stsKeysFor(), issuer);
-    const days = Number(config.value('oid4vci.mdocValidityDays'));
-    const span = Number.isFinite(days) && days >= 1 ? Math.floor(days)
-                                                     : 365;
     const validFromMs = Date.now();
-    const validUntilMs = validFromMs + span * 86400000;
+    const validUntilMs = validFromMs + this.mdocValidityMs();
     const elements = mdocIssue.elementsOf(subjectClaims, validFromMs,
                                           validUntilMs);
     const alg = Number(chosen);
@@ -2401,9 +2435,13 @@ class VcIssuer {
       : chosen;
     // THE STATUS-LIST INDEX FIRST (vc_status.ts), because the reference is
     // signed into the credential.
+    // ITS ENTRY LASTS AS LONG AS THE CREDENTIAL (#1590): an mdoc's validity
+    // is its own setting, and a JWT's `exp` is rounded up to the hour, so an
+    // entry of the plain lifetime ended first, and a revoked credential read
+    // VALID once it had. `attach()` raises it to what was signed.
     const status = await vcStatus.allocate({
       base: credentialIssuer, format: format, configId: configId,
-      expiresAt: Date.now() + this.credentialLifetimeSeconds() * 1000 });
+      expiresAt: this.statusExpiryFor(format) });
     let built;
     if (format === 'mso_mdoc') {
       built = await this.buildMdoc(subjectClaims, holderJwk,
@@ -2441,7 +2479,7 @@ class VcIssuer {
       person: person && person !== subject ? person : '',
       expiresAt: expiresAt
     });
-    vcStatus.attach(status.key, artifact && artifact.key);
+    vcStatus.attach(status.key, artifact && artifact.key, expiresAt);
     built.artifactKey = (artifact && artifact.key) || '';
     built.statusKey = status.key;
     built.expiresAt = expiresAt;
@@ -2783,6 +2821,80 @@ class VcIssuer {
     log.debug("Leaving VcIssuer.presentedIssuerToken(). verified=" +
               presented.verified);
     return presented;
+  }
+
+  // ---------------------------------------------------------------------------
+  // WHETHER THE ACCESS TOKEN AUTHORIZES THE CONFIGURATION IT IS SPENT ON
+  // (#2583, ASVS 5.0.0 10.3.2). OpenID4VCI 1.0 section 8.2: a
+  // `credential_configuration_id` names a configuration whose `scope` the
+  // wallet asked for (section 5.1.2), or one an `openid_credential` entry of
+  // its `authorization_details` named (section 5.1.1). Until #2583 only the
+  // configuration's EXISTENCE was asked, so any token addressed to this
+  // issuer — one a relying party got for `openid profile` — bought any
+  // credential about its subject.
+  //
+  // What each grant puts in the token, and so what this accepts:
+  //   * the authorization code (wallet- or issuer-initiated) and its refresh:
+  //     the scope the wallet asked for, narrowed by its client's declaration
+  //     in product (`common/scope_policy.ts`; a client that declares
+  //     nothing, or names none, may have the default set, which holds every
+  //     credential scope of this realm); or `authorization_details`,
+  //     which grant `credential_identifiers` and so never reach this check
+  //     (section 8.2: the identifier is then the only way to ask);
+  //   * the pre-authorized code: the OFFER's configurations' scopes
+  //     (`OAuth2Server.offerScopesOf()`, #2169) — kept for an anonymous
+  //     wallet and for one whose client declares nothing, narrowed by the
+  //     declaration of a client that declares a list — or the
+  //     `authorization_details` its Token Request sent, bounded by the
+  //     offer (STS-OAUTH-0212).
+  // Both members are read off the token `presentedIssuerToken()` already
+  // accepted, which in product is one this realm signed and has not revoked,
+  // so a wallet cannot widen what it holds by editing anything. `scope` is
+  // RFC 9068's space-separated string; an array is read as the same list.
+  // Development answers "authorized" for everything
+  // (`mode.issuesUnauthorizedCredentialConfigurations()`, whose comment says
+  // why) and says in the log what product would have refused.
+  //
+  // Answers null when the token authorizes it, or the error description.
+  private configurationRefusal(presented: any, configId: string):
+      string | null {
+    const { log, mode, VCI_CONFIGS } = this.deps;
+    log.debug("Entering VcIssuer.configurationRefusal(). configId=" +
+              configId);
+    const claims = (presented && presented.claims) || {};
+    const wanted = String((VCI_CONFIGS[configId] || {}).scope || '');
+    const raw = claims.scope;
+    const scopes: string[] = Array.isArray(raw)
+      ? raw.map(String)
+      : String(raw == null ? '' : raw).split(/\s+/);
+    const byScope = !!wanted && scopes.indexOf(wanted) !== -1;
+    const details = Array.isArray(claims.authorization_details)
+      ? claims.authorization_details : [];
+    const byDetail = details.some(function (d: any): boolean {
+      return !!d && d.type === 'openid_credential' &&
+             d.credential_configuration_id === configId;
+    });
+    if (byScope || byDetail) {
+      log.debug("Leaving VcIssuer.configurationRefusal(). Authorized by " +
+                (byScope ? "the scope " + wanted : "authorization_details") +
+                ".");
+      return null;
+    }
+    const description = 'credential_configuration_id "' + configId +
+      '" is not authorized by this access token: its scope does not ' +
+      'carry "' + wanted + '" and its authorization_details name no ' +
+      'openid_credential entry for it. Ask for that scope, or for that ' +
+      'configuration in authorization_details, when the token is ' +
+      'requested (OpenID4VCI section 8.2).';
+    if (mode.issuesUnauthorizedCredentialConfigurations()) {
+      log.info('oid4vci: issuing "' + configId + '" on a token that does ' +
+               'not authorize it, as development does; product mode ' +
+               'refuses it (STS-VC-0188).');
+      log.debug("Leaving VcIssuer.configurationRefusal(). Development.");
+      return null;
+    }
+    log.debug("Leaving VcIssuer.configurationRefusal(). Not authorized.");
+    return description;
   }
 
   // The claims the credential asserts.
@@ -3776,6 +3888,20 @@ class VcIssuer {
             vciConfigIds().map((id) => {
               return '"' + id + '"';
             }).join(' and ') + '.');
+        }
+        // THE TOKEN MUST AUTHORIZE IT (#2583): its scope, or an
+        // openid_credential detail. OpenID4VCI 1.0 section 8.3.1.2's
+        // name for a configuration this request may not have, the
+        // counterpart of unknown_credential_identifier above.
+        const unauthorized = this.configurationRefusal(presented, configId);
+        if (unauthorized) {
+          log.info(errorCodes.tag('STS-VC-0188') + 'oid4vci: a credential ' +
+                   'request was refused. ' + unauthorized);
+          errorCodes.mark(res, 'STS-VC-0188');
+          log.debug("Leaving the OID4VCI credential endpoint. The token " +
+                    "does not authorize the configuration.");
+          return vciError(res, 400, 'unknown_credential_configuration',
+                          unauthorized);
         }
       } else {
         errorCodes.mark(res, 'STS-VC-0014');

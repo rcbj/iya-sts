@@ -35,6 +35,18 @@
     "en": "557e937f9ef07afe",
     "text": "Un token que no se verifica contra la clave de firma de este dominio, o que este dominio revocó, se rechaza con invalid_token (HTTP 401) antes de emitir nada."
   },
+  "mode.requirements.credential-configuration-authorized.what": {
+    "en": "371d4f6b2a4b0bfd",
+    "text": "El endpoint de credenciales emite solo una configuración que el token de acceso autoriza"
+  },
+  "mode.requirements.credential-configuration-authorized.development": {
+    "en": "f362a12b3be903b9",
+    "text": "Una credential_configuration_id que ofrece este emisor se emite con cualquier token de acceso, porque un token de otro servidor de autorización se lee sin verificar y su scope nombra los scopes de ese servidor."
+  },
+  "mode.requirements.credential-configuration-authorized.product": {
+    "en": "77cdeaade307027d",
+    "text": "El scope del token debe contener el scope de la configuración, o sus authorization_details una entrada openid_credential para esa credential_configuration_id; de lo contrario la solicitud se rechaza con unknown_credential_configuration (HTTP 400, STS-VC-0188) y no se emite nada (#2583)."
+  },
   "mode.requirements.unverified-signals.what": {
     "en": "8bba1b51797ebea8",
     "text": "Se rechaza un Security Event Token recibido cuya firma no se verifica"

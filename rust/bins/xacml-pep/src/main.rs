@@ -27,6 +27,7 @@ mod listener;
 mod listener_pool;
 mod listener_tuning;
 mod listeners;
+mod nudge_auth;
 mod options;
 mod pdp_client;
 mod pip;

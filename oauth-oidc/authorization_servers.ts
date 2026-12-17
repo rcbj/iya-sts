@@ -144,6 +144,7 @@ const ACCESS_TOKEN_ALGS = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384',
                            'PS512', 'ES256', 'ES384', 'ES512', 'ES256K',
                            'EdDSA'];
 import errorCodes = require('../common/error_codes');
+import clusterClaims = require('../cluster/cluster_claims');
 
 // A loose JSON-shaped object: a profile, a document, a result.
 type Json = any;
@@ -151,6 +152,8 @@ type Json = any;
 interface AuthorizationServersDeps {
   config: typeof config;
   log: typeof helpers.log;
+  profiles: Json;
+  loadPersistence: () => { syncNow(): Promise<unknown> };
 }
 
 // A catalogue row.
@@ -511,8 +514,35 @@ const GROUPS: string[] = MEMBERS.reduce(function (out, row) {
 // unchanged and every one of them is now realm-correct. In the default realm,
 // and in a service with no realms defined, there is exactly one partition and
 // this behaves as the plain Map it replaced. See common/realms.js.
-// id -> { id, label, description, overrides, removed, at }
-const profiles = realms.map({ persist: 'authorization_servers.profiles' });
+// id -> { id, label, description, overrides, removed, at, rev, deleted,
+//         askedAt }
+// SEVERAL NODES CHANGE ONE PROFILE (#1590). Each change writes the whole row
+// from the copy this process holds, so of two made at once the second dropped
+// the first, and one made behind a deletion brought the profile back with the
+// defaults. Three parts, and each needs the others:
+//
+//   * `rev` counts the changes an administrator made. `change()` claims the
+//     step from one count to the next, so two nodes never make the same one:
+//     who comes second waits for the first change and makes its own on top.
+//   * `mergeRow`, at the save and at the apply: the copy with more changes
+//     stands. A row a caller's URL made here (`ensure()`) counts none, so it
+//     never replaces one an administrator configured elsewhere.
+//   * A DELETED PROFILE LEAVES A MARKER (`deleted`, no members), or a copy
+//     older than the deletion could not be told from a new profile. Nothing
+//     but `create()` ends it, and every reader leaves it out. A client still
+//     asking for the name keeps its marker (`askedAt`, refreshed at most
+//     once an hour by `ensure()`), and `remove()` drops a marker only when
+//     it is a day old AND nobody has asked for the name for a day — or the
+//     next request would create the name again with the defaults.
+const profiles = realms.map({
+  persist: 'authorization_servers.profiles',
+  mergeRow: function (mine: Json, theirs: Json): Json {
+    return AuthorizationServers.mergeProfiles(mine, theirs);
+  },
+  mergeOnApply: true
+});
+
+const CHANGE_SCOPE = 'oauth2.authorization-server-change';
 
 // An id has to survive being a URL path segment and being typed into a form.
 // Refused by NAME rather than sanitised, because a profile silently renamed
@@ -524,6 +554,33 @@ const ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,63}$/;
 // default and the export below is a getter over the setting. See `ensure()`.
 // ---------------------------------------------------------------------------
 const MAX_PROFILES = 200;
+// One change of a profile is claimed for longer than another node can take
+// to read it, and who comes second waits for it CHANGE_READS times
+// CHANGE_READ_MS. A deleted profile's marker is kept past any copy older
+// than the deletion.
+const CHANGE_CLAIM_MS = 5 * 60 * 1000;
+const CHANGE_READS = 20;
+const CHANGE_READ_MS = 100;
+const MARKER_KEPT_MS = 24 * 60 * 60 * 1000;
+// How often a client asking for a deleted name refreshes its marker.
+const MARKER_ASKED_MS = 60 * 60 * 1000;
+
+// One value's JSON with every object's keys sorted, so that two copies equal
+// in content compare equal whatever order their members were written in.
+// A hot path: no debug pair.
+function canonical(value: unknown): string {
+  return JSON.stringify(value, function (_key: string, v: unknown): unknown {
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const sorted: Record<string, unknown> = {};
+      Object.keys(v as Record<string, unknown>).sort()
+        .forEach(function (name: string): void {
+          sorted[name] = (v as Record<string, unknown>)[name];
+        });
+      return sorted;
+    }
+    return v;
+  });
+}
 
 /**
  * Several authorization servers out of one process: each a profile, selected by
@@ -571,8 +628,142 @@ class AuthorizationServers {
     helpers.log.debug("Leaving AuthorizationServers.defaultDeps().");
     return {
       config: config,
-      log: helpers.log
+      log: helpers.log,
+      profiles: profiles,
+      // Required when asked for: the store requires half the service.
+      loadPersistence: () => require('../persistence/persistence')
     };
+  }
+
+  // Pure, and the same answer whichever side is `mine`. An older build's row
+  // has no count and is ranked by when it was last changed.
+  /**
+   * Merges two nodes' copies of one profile: the one with more changes.
+   *
+   * @param mine - this process's copy
+   * @param theirs - the other copy
+   * @returns the copy that stands
+   */
+  static mergeProfiles(mine: Json, theirs: Json): Json {
+    helpers.log.debug("Entering AuthorizationServers.mergeProfiles().");
+    const rank = function (row: Json): any[] {
+      return [Number(row.rev) || 0, row.deleted ? 1 : 0, Number(row.at) || 0,
+              Number(row.askedAt) || 0, row.autoCreated ? 0 : 1,
+              canonical(row)];
+    };
+    if (!mine || !theirs) {
+      helpers.log.debug("Leaving AuthorizationServers.mergeProfiles().");
+      return mine || theirs;
+    }
+    const a = rank(mine);
+    const b = rank(theirs);
+    for (let i = 0; i < a.length; i += 1) {
+      if (a[i] !== b[i]) {
+        helpers.log.debug("Leaving AuthorizationServers.mergeProfiles().");
+        return a[i] > b[i] ? mine : theirs;
+      }
+    }
+    helpers.log.debug("Leaving AuthorizationServers.mergeProfiles(). Equal.");
+    return mine;
+  }
+
+  // How many changes the row under an id counts, a deletion's marker included.
+  private revOf(id: string): number {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.revOf().");
+    const row = this.deps.profiles.get(id);
+    log.debug("Leaving AuthorizationServers.revOf().");
+    return (row && Number(row.rev)) || 0;
+  }
+
+  // Writes a changed profile back THROUGH THE STORE (2026-09-07). `profiles`
+  // is a `realms.map({persist})` and its proxy sees `set`, not a mutation of
+  // the object `get` handed back — so changing `profile.overrides` in place
+  // left the store unmarked, unjournalled and unreplicated: the process that
+  // took the call had the override and no other did. Same shape as
+  // `admin_stats.js`'s CLAIM_SETS, and the same one-line answer.
+  private save(id: unknown, profile: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.save().");
+    profile.at = Date.now();
+    profile.rev = (Number(profile.rev) || 0) + 1;
+    this.deps.profiles.set(String(id || ''), profile);
+    log.debug("Leaving AuthorizationServers.save(). rev=" + profile.rev);
+  }
+
+  // -------------------------------------------------------------------------
+  // ONE ADMINISTRATOR'S CHANGE, MADE ONCE ACROSS EVERY NODE (#1590).
+  //
+  // `act` is one of the write operations below. It runs holding the claim on
+  // the step it makes, and reads the profile again when it runs — so a change
+  // that waited is made on top of the one it waited for, and one that waited
+  // for a deletion finds no profile and says so.
+  // -------------------------------------------------------------------------
+  /**
+   * Makes one change of a profile while no other node changes it.
+   *
+   * @param id - the profile id
+   * @param act - the write operation to run
+   * @returns what `act` answered, or a refusal with `status` 409 when other
+   *   changes kept coming first, or 503 when the claim store cannot be asked
+   */
+  async change(id: unknown, act: () => Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.change().");
+    const key = String(id || '').trim();
+    for (let i = 0; i < CHANGE_READS; i += 1) {
+      if (i) {
+        await this.catchUp();
+      }
+      const rev = this.revOf(key);
+      const claimed = await clusterClaims.claim({
+        scope: CHANGE_SCOPE, value: key + '|' + rev, ttlMs: CHANGE_CLAIM_MS });
+      if (!claimed.ok && claimed.reason !== 'used') {
+        log.debug("Leaving AuthorizationServers.change(). No claim store.");
+        return errorCodes.mark({ ok: false,
+          status: 503,
+          errors: ['The change could not be recorded, so "' + key + '" is ' +
+                   'as it was. Try again.'] }, 'STS-ADMIN-0990');
+      }
+      if (!claimed.ok) {
+        continue;
+      }
+      if (this.revOf(key) !== rev) {
+        // Another node's change arrived while this one was claiming.
+        await clusterClaims.release(claimed.handle);
+        continue;
+      }
+      const result = act();
+      if (this.revOf(key) === rev) {
+        // Refused, or there was nothing to change.
+        await clusterClaims.release(claimed.handle);
+      }
+      log.debug("Leaving AuthorizationServers.change(). Made or refused.");
+      return result;
+    }
+    log.debug("Leaving AuthorizationServers.change(). Others came first.");
+    const busy = 'STS-ADMIN-0989';
+    return errorCodes.mark({ ok: false, status: 409,
+      errors: ['Somebody else is changing "' + key + '" at this moment, so ' +
+               'your change was not made. Read it again and repeat the ' +
+               'change if you still want it.'] }, busy);
+  }
+
+  // One short wait for another node's change, a step of this one answer.
+  private async catchUp(): Promise<void> {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.catchUp().");
+    await new Promise(function (resolve) {
+      setTimeout(resolve, CHANGE_READ_MS);
+    });
+    try {
+      await this.deps.loadPersistence().syncNow();
+    } catch (e) {
+      // Not caught up: the next claim says whether it mattered.
+      log.debug("Caught in AuthorizationServers.catchUp(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving AuthorizationServers.catchUp().");
   }
 
   // Which document a member belongs to: 'gnap' for the rows marked so, and
@@ -620,7 +811,7 @@ class AuthorizationServers {
     log.debug("Entering AuthorizationServers.blank().");
     log.debug("Leaving AuthorizationServers.blank().");
     return { id: String(id), label: '', description: '',
-             overrides: {}, removed: [], at: 0,
+             overrides: {}, removed: [], at: 0, rev: 0,
              // When this authorization server was first ASKED FOR, and how
              // many times. An auto-created one has been asked for once by
              // definition; the count is what /admin/sts-metadata lists the
@@ -682,9 +873,23 @@ class AuthorizationServers {
       log.debug("Leaving AuthorizationServers.ensure().");
       return null;
     }
-    let profile = profiles.get(key);
+    let profile = this.get(key);
+    if (!profile && this.revOf(key)) {
+      // Deleted: served with the defaults, and not recorded because a client
+      // still asks for it. `create()` makes it again. The asking keeps the
+      // marker (`dropOldMarkers()`), recorded at most once an hour so that a
+      // busy name does not write on every request.
+      const marker = this.deps.profiles.get(key);
+      if (marker && Date.now() - (Number(marker.askedAt) || 0) >=
+          MARKER_ASKED_MS) {
+        this.deps.profiles.set(key, Object.assign({}, marker,
+                                                  { askedAt: Date.now() }));
+      }
+      log.debug("Leaving AuthorizationServers.ensure(). It was deleted.");
+      return null;
+    }
     if (!profile) {
-      if (profiles.size >= this.maxProfiles()) {
+      if (this.count() >= this.maxProfiles()) {
         // Warned rather than thrown: the request that named it is answered
         // with the defaults, which is what an unconfigured name has always
         // produced.
@@ -700,13 +905,13 @@ class AuthorizationServers {
       }
       profile = this.blank(key);
       profile.autoCreated = !!opts.autoCreated;
-      profiles.set(key, profile);
+      this.deps.profiles.set(key, profile);
       log.info('authorization_servers: "' + key + '" ' +
                (opts.autoCreated ? 'was asked for and did not exist, so it ' +
                                    'now does'
                                  : 'created') + ', with the default ' +
                                                 'capabilities. ' +
-               profiles.size + ' authorization server(s).');
+               this.count() + ' authorization server(s).');
     }
     if (opts.seen) {
       profile.seen++;
@@ -721,8 +926,9 @@ class AuthorizationServers {
   private get(id: unknown): Json {
     const { log } = this.deps;
     log.debug("Entering AuthorizationServers.get().");
+    const row = this.deps.profiles.get(String(id || ''));
     log.debug("Leaving AuthorizationServers.get().");
-    return profiles.get(String(id || '')) || null;
+    return row && !row.deleted ? row : null;
   }
 
   /**
@@ -735,7 +941,7 @@ class AuthorizationServers {
     const { log } = this.deps;
     log.debug("Entering AuthorizationServers.has().");
     log.debug("Leaving AuthorizationServers.has().");
-    return profiles.has(String(id || ''));
+    return !!this.get(id);
   }
 
   /**
@@ -746,8 +952,12 @@ class AuthorizationServers {
   count(): number {
     const { log } = this.deps;
     log.debug("Entering AuthorizationServers.count().");
+    let live = 0;
+    this.deps.profiles.forEach(function (row) {
+      live += row.deleted ? 0 : 1;
+    });
     log.debug("Leaving AuthorizationServers.count().");
-    return profiles.size;
+    return live;
   }
 
   // -------------------------------------------------------------------------
@@ -998,8 +1208,7 @@ class AuthorizationServers {
                                    id + '". Change it rather than creating ' +
                                    'it again.'] };
     }
-    const profile = this.ensure(id, {});
-    if (!profile) {
+    if (this.count() >= this.maxProfiles()) {
       log.debug("Leaving AuthorizationServers.create().");
       return { ok: false,
                errors: ['This service is holding its maximum of ' +
@@ -1008,11 +1217,14 @@ class AuthorizationServers {
                         '(oauth2.maxAuthorizationServerProfiles). ' +
                         'Delete one first, or raise the setting.'] };
     }
+    const profile = this.blank(id);
     profile.label = String(info.label || '');
     profile.description = String(info.description || '');
-    profile.at = Date.now();
+    // Past a deletion's marker, so that no older copy stands over this one.
+    profile.rev = this.revOf(id);
+    this.save(id, profile);
     log.info('authorization_servers: profile "' + id + '" created. ' +
-             profiles.size +
+             this.count() +
              ' profile(s). It is served at ' +
              '/.well-known/oauth-authorization-server/' + id +
              ' and /' + id + '/.well-known/openid-configuration.');
@@ -1095,14 +1307,7 @@ class AuthorizationServers {
     profile.removed = profile.removed.filter(function (one) {
       return one !== name;
     });
-    profile.at = Date.now();
-    // **WRITTEN BACK THROUGH THE STORE (2026-09-07).** `profiles` is a
-    // `realms.map({persist})` and its proxy sees `set`, not a mutation of the
-    // object `get` handed back — so changing `profile.overrides` in place left
-    // the store unmarked, unjournalled and unreplicated: the process that took
-    // the call had the override and no other did. Same shape as
-    // `admin_stats.js`'s CLAIM_SETS, and the same one-line answer.
-    profiles.set(String(id || ''), profile);
+    this.save(id, profile);
     log.info('authorization_servers: profile "' + id + '" now publishes ' +
              name + '=' +
              JSON.stringify(value) + '.');
@@ -1142,14 +1347,7 @@ class AuthorizationServers {
     if (profile.removed.indexOf(name) < 0) {
       profile.removed.push(name);
     }
-    profile.at = Date.now();
-    // **WRITTEN BACK THROUGH THE STORE (2026-09-07).** `profiles` is a
-    // `realms.map({persist})` and its proxy sees `set`, not a mutation of the
-    // object `get` handed back — so changing `profile.overrides` in place left
-    // the store unmarked, unjournalled and unreplicated: the process that took
-    // the call had the override and no other did. Same shape as
-    // `admin_stats.js`'s CLAIM_SETS, and the same one-line answer.
-    profiles.set(String(id || ''), profile);
+    this.save(id, profile);
     log.info('authorization_servers: profile "' + id + '" no longer ' +
              'publishes ' + name + '.');
     log.debug("Leaving AuthorizationServers.removeMember(). Removed.");
@@ -1189,9 +1387,7 @@ class AuthorizationServers {
     profile.removed = profile.removed.filter(function (one) {
       return one !== name;
     });
-    profile.at = Date.now();
-    // Written back through the store — see setMember() above for why.
-    profiles.set(String(id || ''), profile);
+    this.save(id, profile);
     log.debug("Leaving AuthorizationServers.resetMember(). " +
               (had ? "Reset." : "It was not overridden."));
     return { ok: true, profile: this.view(id),
@@ -1199,6 +1395,26 @@ class AuthorizationServers {
                ? name + ' is back to what this service publishes for it.'
                : name + ' was not overridden in "' + id +
                  '", so nothing changed.' };
+  }
+
+  // The markers no node can still hold an older copy of the profile for, and
+  // no client has asked for in as long.
+  private dropOldMarkers(): void {
+    const { log } = this.deps;
+    log.debug("Entering AuthorizationServers.dropOldMarkers().");
+    const old: string[] = [];
+    this.deps.profiles.forEach(function (row, id) {
+      const before = Date.now() - MARKER_KEPT_MS;
+      if (row.deleted && row.at < before &&
+          (Number(row.askedAt) || 0) < before) {
+        old.push(id);
+      }
+    });
+    const { profiles } = this.deps;
+    old.forEach(function (id) {
+      profiles.delete(id);
+    });
+    log.debug("Leaving AuthorizationServers.dropOldMarkers(). " + old.length);
   }
 
   /**
@@ -1216,9 +1432,13 @@ class AuthorizationServers {
                                    'profile called "' + id +
                                    '".'] };
     }
-    profiles.delete(String(id));
+    const marker = this.blank(id);
+    marker.deleted = true;
+    marker.rev = this.revOf(String(id));
+    this.save(id, marker);
+    this.dropOldMarkers();
     log.info('authorization_servers: profile "' + id + '" deleted. ' +
-        profiles.size + ' ' +
+        this.count() + ' ' +
         'left.');
     log.debug("Leaving AuthorizationServers.remove(). Deleted.");
     return { ok: true,
@@ -1286,8 +1506,10 @@ class AuthorizationServers {
     const self = this;
     log.debug("Entering AuthorizationServers.list().");
     const rows = [];
-    profiles.forEach(function (profile) {
-      rows.push(self.view(profile.id));
+    this.deps.profiles.forEach(function (profile) {
+      if (!profile.deleted) {
+        rows.push(self.view(profile.id));
+      }
     });
     rows.sort(function (a, b) {
       return a.id.localeCompare(b.id);
@@ -1361,6 +1583,8 @@ export = {
   GROUPS: AuthorizationServers.GROUPS,
   apply: slot.forward('apply'),
   driftOf: slot.forward('driftOf'),
+  change: slot.forward('change'),
+  mergeProfiles: AuthorizationServers.mergeProfiles,
   create: slot.forward('create'),
   setMember: slot.forward('setMember'),
   removeMember: slot.forward('removeMember'),
