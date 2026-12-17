@@ -2,6 +2,7 @@
 title: "GNAP's cell routing reads only a verified assertion"
 kind: security
 issue: 2329
+backport: "none — routing only, in cells: the serving cell verifies the assertion"
 ---
 
 In a service deployed as several [cells](cells.md), a [GNAP](gnap.md) grant

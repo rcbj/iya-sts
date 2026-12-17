@@ -76,6 +76,7 @@
     - { title: Endpoints, url: /endpoints.html }
     - { title: Accepted tokens, url: /accepted-tokens.html }
     - { title: Token samples, url: /token-samples.html }
+    - { title: How the videos are made, url: /how-the-videos-are-made.html }
     - { title: Error codes, url: /error-codes.html }
     - { title: OpenAPI reference, url: /openapi/ }
     - { title: API reference (generated from the source), url: /api/ }
@@ -202,6 +203,7 @@
     - { title: Authorization overview, url: /authorization.html }
     - { title: XACML 3.0 and ALFA, url: /xacml.html }
     - { title: "Configuring XACML and ALFA", url: /configure-xacml.html }
+    - { title: Conditional access, url: /conditional-access.html }
     - { title: Fine-grained authorization, url: /fga.html }
     - { title: Dynamic selectable roles, url: /dynamic-roles.html }
     - { title: AuthZEN, url: /authzen.html }
@@ -230,6 +232,7 @@
 - section: Client libraries
   items:
     - { title: Authentication libraries, url: /authentication-libraries.html }
+    - { title: "Video: the authentication libraries, with the Node.js demos", url: /authentication-libraries-video.html }
     - { title: OpenID Connect and CAEP clients, url: /client-libraries.html }
 
 - section: Certificates and workloads
@@ -291,4 +294,5 @@
 - section: For contributors
   items:
     - { title: Repository layout, url: /layout.html }
+    - { title: Branches and releases, url: /branching.html }
     - { title: Parent project migration, url: /parent-project-migration.html }

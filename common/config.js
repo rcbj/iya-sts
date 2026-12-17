@@ -5372,9 +5372,12 @@ const SETTINGS = [
                  '(client assertions, DPoP proofs, request objects, wallet ' +
                  'proofs); a plain JSON UserInfo response; encryption keys; ' +
                  'COSE, XML signatures, DKIM and TLS; and the algorithms ' +
-                 '`oauth2.httpSignatureResponseAlg`, `oidfed.signingAlg` ' +
-                 'and OpenID4VCI\'s credential algorithm configure, so name ' +
-                 'a listed one there.' },
+                 '`oauth2.httpSignatureResponseAlg` and ' +
+                 '`oidfed.signingAlg` configure, so name a listed one ' +
+                 'there. **A credential is refused** while ' +
+                 '`oid4vci.credentialSigningAlgorithm` names an unlisted ' +
+                 'algorithm, its ES384 default included, so change that ' +
+                 'setting too in a realm that issues credentials.' },
   // WHICH SIGNATURE ALGORITHMS, IN WHICH ORDER, ON WHICH SURFACE (#1368). Each is
   // empty by default, and empty is today: `common/signature_policy.ts` argues it
   // and holds what a write may say. `keys.signingAlgorithms` is the JOSE sign
@@ -13005,12 +13008,14 @@ const SETTINGS = [
                  'so they are clients that can be exercised rather than rows ' +
                  'on a page. The console and the portal SIGN IN THROUGH ' +
                  'their entries (/admin/callback and /portal/callback), so ' +
-                 'turning this off, or deleting one, leaves that surface ' +
-                 'unable to sign anybody in until an entry exists again. ' +
-                 'This container is the registry — an ldapmodify of it is a ' +
-                 'configuration change. ON by default. Seeded only where the ' +
-                 'identifier is free, so an operator who deleted one has it ' +
-                 'stay deleted until the next restart.' },
+                 'turning this off leaves that surface unable to sign ' +
+                 'anybody in until an entry exists again. Deleting one is ' +
+                 'refused: the entry stays, and its redirect URIs, secret, ' +
+                 'scopes and other attributes can still be changed. This ' +
+                 'container is the registry — an ldapmodify of an attribute ' +
+                 'is a configuration change. ON by default. Seeded only ' +
+                 'where the identifier is free, so an edit of an existing ' +
+                 'entry survives a restart.' },
 
   // --- Federation ----------------------------------------------------------
   //
@@ -15768,7 +15773,10 @@ const SETTINGS = [
                  'bbs-2023 and is not affected. A credential already issued ' +
                  'keeps the algorithm it was signed with. ' +
                  'oid4vc.walletCompatibility refuses a post-quantum or ' +
-                 'composite one here. An mso_mdoc is signed with ' +
+                 'composite one here, and an algorithm ' +
+                 'keys.signingAlgorithms leaves out signs no credential, ' +
+                 'status list or Domain Linkage Credential. ' +
+                 'An mso_mdoc is signed with ' +
                  'oid4vci.mdocSigningAlgorithm, not with this algorithm. ' +
                  'ES384 by default (2026-12-08, #2529): NSA\'s CNSA 1.0 names ECDSA P-384 as the classical signature; an install upgraded from 1.1 keeps RS256, written by the upgrade script.' },
 
@@ -18663,6 +18671,45 @@ const SETTINGS = [
                  'URL is not wrong. The policy repository in ou=policies is ' +
                  'untouched either way, so turning this back on decides ' +
                  'against the same policies it did before.' },
+
+  // OFF BY DEFAULT (#1396). On means this realm enforces its conditional
+  // access policies in development and in product. There is no
+  // development-observe switch: a policy's own mode is report-only or
+  // audit-only when the operator wants a decision recorded and not
+  // applied. The switch is a row of this group, so it is drawn on
+  // /admin/xacml with the other XACML settings. It does not add a page.
+  { key: 'conditionalAccess.enabled', group: 'XACML',
+    label: 'Conditional access',
+    env: 'STS_CONDITIONAL_ACCESS_ENABLED', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'OFF BY DEFAULT. When on, this realm enforces its ' +
+                 'conditional access policies in both development and ' +
+                 'product mode. There is no development-observe switch. ' +
+                 'A report-only or audit-only policy still does not ' +
+                 'enforce. Off, an issuance the role policy allowed is ' +
+                 'unchanged.' },
+  { key: 'conditionalAccess.maxPolicies', group: 'XACML',
+    label: 'Conditional access policies a realm may hold',
+    env: 'STS_CONDITIONAL_ACCESS_MAX_POLICIES', type: 'int', dflt: 200,
+    min: 0, max: 10000, runtime: true,
+    description: 'How many conditional access policies one realm may ' +
+                 'hold, as xacml.maxPolicies bounds the XACML repository ' +
+                 'and for its reason: every policy is compiled and asked ' +
+                 'on every issuance, and a caller that can save without ' +
+                 'bound can make every sign-in slow. Reaching it refuses ' +
+                 'the save or the whole import and changes nothing; it ' +
+                 'never evicts.' },
+  { key: 'conditionalAccess.signalTtlMinutes', group: 'XACML',
+    label: 'How long a shared signal counts',
+    env: 'STS_CONDITIONAL_ACCESS_SIGNAL_TTL_MINUTES', type: 'int',
+    dflt: 1440, min: 1, max: 525600, runtime: true,
+    description: 'How long, in minutes, a Shared Signals event recorded ' +
+                 'for a person is a fact a conditional access policy ' +
+                 'reads (signal.type). Checked when a decision reads it, ' +
+                 'so an older signal is never answered; the sweep job ' +
+                 'drops it afterwards. An administrator clears one ' +
+                 'person\'s signals sooner with ' +
+                 'POST /admin-api/conditional-access/clear.' },
 
   { key: 'xacml.maxPolicies', group: 'XACML',
     label: 'Policies the repository may hold',

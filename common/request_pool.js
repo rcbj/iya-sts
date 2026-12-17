@@ -4225,6 +4225,49 @@ function startThread(file, socket, options) {
 // worker in that position had before a restart (2026-09-18, `adoptOrigin()` in
 // persistence/persistence_postgres.js).
 /**
+ * The environment a request worker thread starts with: a copy of this
+ * process's, the secrets delivered as files, this start of the node, and
+ * the worker's own markers.
+ *
+ * AND THIS START OF THE NODE (#1590), clustered or not: `cluster.js`'s
+ * `startId()` is the front's, so a worker answers the same one, and a
+ * record of who is running something reads as alive in every thread of
+ * this start. `gate()` puts the node id into `process.env` only when
+ * clustered, so this is the one place the start id is handed on.
+ *
+ * @param which - the pool
+ * @param slot - the worker's position in its pool
+ * @returns the environment
+ */
+function threadEnvironment(which, slot) {
+  log.debug('Entering threadEnvironment(). ' + which);
+  // THE MARKER THAT STOPS A WORKER PROXYING TO ITSELF. See the constant at
+  // the top of this file for what happens without it. A thread's
+  // `process.env` is a COPY of this one taken here, exactly as a forked
+  // child's was, so these three are the thread's own.
+  //
+  // AND WHICH POOL IT IS IN. One thing in a worker reads it: the OpenID
+  // Connect back channel in `common/oidc_rp.ts`, which names the worker that
+  // should redeem a code and has to know whether that can be itself — see
+  // PROTOCOL_WORKER_HEADER.
+  //
+  // AND THE SECRETS THIS PROCESS WAS DELIVERED AS FILES (#254), which it
+  // holds at config.js's environment layer and never in `process.env`: the
+  // thread's copy is the one place they become variables, inside this
+  // process, where no `/proc/<pid>/environ` shows them.
+  const out = Object.assign({}, process.env,
+    require('./delivered_secrets').workerEnvironment(),
+    require('../cluster/cluster').startEnvironment(), {
+      STS_REQUEST_WORKER: '1',
+      STS_REQUEST_WORKER_POOL: which,
+      STS_REQUEST_WORKER_SLOT: typeof slot === 'number'
+        ? which + '-' + slot : ''
+    });
+  log.debug('Leaving threadEnvironment().');
+  return out;
+}
+
+/**
  * Forks one request worker into a pool and adds it to the worker table.
  *
  * @param pool - the pool name; the protocol pool unless `SURFACE_POOL`
@@ -4245,27 +4288,8 @@ function fork(pool, slot) {
   // connected, exitCode — so everything below that speaks to `entry.child`
   // is unchanged.
   const child = startThread(workerModule, socket, {
-    // THE MARKER THAT STOPS A WORKER PROXYING TO ITSELF. See the constant at
-    // the top of this file for what happens without it. A thread's
-    // `process.env` is a COPY of this one taken here, exactly as a forked
-    // child's was, so these three are the thread's own.
-    //
-    // AND WHICH POOL IT IS IN. One thing in a worker reads it: the OpenID
-    // Connect back channel in `common/oidc_rp.ts`, which names the worker that
-    // should redeem a code and has to know whether that can be itself — see
-    // PROTOCOL_WORKER_HEADER.
-    //
-    // AND THE SECRETS THIS PROCESS WAS DELIVERED AS FILES (#254), which it
-    // holds at config.js's environment layer and never in `process.env`: the
-    // thread's copy is the one place they become variables, inside this
-    // process, where no `/proc/<pid>/environ` shows them.
-    env: Object.assign({}, process.env,
-                       require('./delivered_secrets').workerEnvironment(), {
-      STS_REQUEST_WORKER: '1',
-      STS_REQUEST_WORKER_POOL: which,
-      STS_REQUEST_WORKER_SLOT: typeof slot === 'number'
-        ? which + '-' + slot : ''
-    }),
+    // Its environment, this start of the node included (#1590).
+    env: threadEnvironment(which, slot),
     // -------------------------------------------------------------------
     // ITS HEAP LIMIT (#341, #364): every isolate has an old space of its
     // own, so a thread is given the same share of the node's budget a
@@ -9997,6 +10021,8 @@ function reset() {
  * @namespace
  */
 module.exports = {
+  // The environment a worker thread starts with (#1590's start id).
+  threadEnvironment: threadEnvironment,
   // Where the scheduler's leader runs a cluster job's body (#408).
   schedulerRunner: schedulerRunner,
   size: size,

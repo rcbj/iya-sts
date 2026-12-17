@@ -20,8 +20,8 @@
     "text": "双人审批的过期"
   },
   "sched.jobs.admin.dual-control.describe": {
-    "en": "523fe645f50f570b",
-    "text": "将每项为第二位管理员而暂缓、且已过截止时间的管理员操作（#2166）改为已过期并写入其审计行，在已完成的操作完成一周后将其删除，并修复待决操作列表。读取本身会应用截止时间，因此这是记录与清理，而从不是作出决定的部分。"
+    "en": "09aece75f51ba3f5",
+    "text": "将每项为第二位管理员而暂缓、且已过截止时间的管理员操作（#2166）改为已过期并写入其审计行，将运行期间其节点停止的操作以失败结束，并在已完成的操作完成一周后将其删除。读取本身会应用截止时间，因此已过期的操作在两次运行之间绝不会被执行。"
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
@@ -118,6 +118,14 @@
   "sched.jobs.cluster.secret-rotate.describe": {
     "en": "fb2e7e7289cce894",
     "text": "每隔 cluster.secretRotationDays 轮换属于密钥的每个共享机密（CSRF、ACME nonce、Shared Signals 接收方、OpenID Federation 页面、退出结果和 DBSC 密钥）：发布下一个值，十分钟后使其成为当前值，旧值在 cluster.secretOverlapS 内仍被接受。成对主体机密和引导名称机密是标识符，永不轮换。"
+  },
+  "sched.jobs.conditional-access.sweep.title": {
+    "en": "f9108ac4ac7aa2c1",
+    "text": "条件访问清理"
+  },
+  "sched.jobs.conditional-access.sweep.describe": {
+    "en": "664f89cb1be69a70",
+    "text": "在每个领域中删除超过 conditionalAccess.signalTtlMinutes 的条件访问信号，解除其策略已更改或删除的会话上限，并删除超出保留期或上限的决定记录。"
   },
   "sched.jobs.devices.android-status-recheck.title": {
     "en": "fe97755c55eeb3e2",
@@ -423,6 +431,14 @@
     "en": "f3b55c35762b6af1",
     "text": "删除已过期且超过 oauth2.expiredTokenRetentionS 的令牌记录，以及已过期令牌的吊销记录。"
   },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management：已撤销授予的令牌"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "撤销在已撤销的 OAuth 授予下仍记录为有效的每个令牌，使状态列表列出它。"
+  },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",
     "text": "Grant Management：过期授予"
@@ -644,8 +660,8 @@
     "text": "RISC 退出生效"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "对于持有人在 /portal/signals 上选择退出已至少 risc.optOutDelayHours 且未取消的每个账户，发送 RISC opt-out-effective（RISC 1.0 section 2.8），使该账户进入退出状态。"
+    "en": "ce7e6c2ec269fec6",
+    "text": "对于持有人在 /portal/signals 上选择退出已至少 risc.optOutDelayHours 且未取消的每个账户，发送 RISC opt-out-effective（RISC 1.0 section 2.8），使该账户进入退出状态。它会先删除登记簿中已满一天的标记。"
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",

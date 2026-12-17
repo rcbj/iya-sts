@@ -29,6 +29,7 @@
 //     FROM is that image;
 //  3. every pom pins maven-dependency-plugin at maven-resolve.sh's version;
 //  4. each build.sh resolves through maven-resolve.sh and calls mvn nowhere;
+//     no build.sh downloads anything itself;
 //     each Maven stage copies maven-resolve.sh beside it and mounts the
 //     selected stage at /maven-deps, read-write; the arg defaults to an
 //     EMPTY stage; and the selected stage is the arg;
@@ -217,6 +218,13 @@ function run(t) {
   t.check(direct.length === 0,
           'each build.sh resolves through maven-resolve.sh and calls mvn ' +
           'nowhere', 'off: ' + direct.join(', '));
+  const fetching = DRIVERS.filter(function (d) {
+    return /^[^#\n]*\b(curl|wget)\b/m
+      .test(read('tests/tools/' + d + '/build.sh'));
+  });
+  t.check(fetching.length === 0,
+          'no build.sh downloads anything itself: a licence text its jars ' +
+          'lack is in its licenses/', 'off: ' + fetching.join(', '));
   const unmounted = STAGES.filter(function (s) {
     const body = stageBody(dockerfile, s);
     return body.indexOf('COPY tests/tools/maven-resolve.sh ' +
@@ -254,9 +262,12 @@ function run(t) {
           'docker-compose-run-tests.yml');
   t.check(/^\s+mavenDepsEnv$/m.test(read('run-tests.sh')) &&
           /^\s+mavenDepsEnv$/m.test(read('run-coverage.sh')) &&
-          /maven-deps\.sh build-flags/.test(read('docker-npm-test.sh')),
+          /maven-deps\.sh build-flags/.test(read('docker-npm-test.sh')) &&
+          /^\s+tests\/tools\/maven-deps\.sh build-flags; fi\) \\$/m
+            .test(read('tests/tools/oasdiff-gate.sh')),
           'every launcher that builds the tests image asks the script',
-          'run-tests.sh, run-coverage.sh, docker-npm-test.sh');
+          'run-tests.sh, run-coverage.sh, docker-npm-test.sh, ' +
+          'tests/tools/oasdiff-gate.sh');
 
   // 6. the workflow.
   const wf = read(WORKFLOW);

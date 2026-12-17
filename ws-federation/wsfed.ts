@@ -307,11 +307,15 @@ const INITIATE_PATH = '/wsfed/initiate';
 // `MECHANISM_MARKER` is of a mechanism re-prompt and for the same reason:
 // a browser that sets it itself only turns the step-up into the refusal.
 const RISK_MARKER = 'sts_risk_retry';
+// THE ONE-TRIP MARKER OF A CONDITIONAL-ACCESS STEP-UP (#1396), the same
+// shape as the risk marker and for the same reason: a browser that sets
+// it itself only turns the step-up into the refusal.
+const CA_MARKER = 'sts_ca_retry';
 // What the link reads, and nothing else: wctx goes back to the relying party
 // byte for byte, and tokenType / trust are the two non-spec switches
 // `/wsfed` reads too, with the same meaning. The markers are this service's.
 const INITIATE_PARAMETERS = ['wctx', 'tokenType', 'trust', MECHANISM_MARKER,
-                             RISK_MARKER];
+                             RISK_MARKER, CA_MARKER];
 
 // ONE RELYING PARTY'S OWN METADATA (#494), as `/saml2/metadata/{sp}` is one
 // service provider's: `/wsfed/metadata/{rp}`, the segment the application's
@@ -1878,7 +1882,15 @@ class WsFederation {
       claims: null,
       // The session the assertion rests on, whose risk the issuance policy
       // reads (#62 P3).
-      session: session
+      session: session,
+      // THIS DOOR CAN ANSWER A CONDITIONAL ACCESS STEP-UP (#1396): one trip
+      // to re-authenticate, below, where the relying party allows a step-up
+      // at its link and the trip has not been taken. After it — or with no
+      // person behind the session — a step-up policy is answered
+      // `unsupported-step-up` (STS-CA-0005).
+      caStepUp: !!(entry && entry.riskStepUp) &&
+        session.authenticated !== false &&
+        String(params[CA_MARKER] || '') !== '1'
     });
     // A SESSION ON A SIGN-IN MECHANISM THE RELYING PARTY DOES NOT ALLOW
     // (#457) is sent to sign in again, ONCE — the screen offers only the
@@ -1967,6 +1979,44 @@ class WsFederation {
       return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
                                                            where);
     }
+    // A STEP-UP CONDITIONAL ACCESS ASKED FOR (#1396), the same one trip at
+    // the same identity-provider-initiated link. A factor of `mfa` is a
+    // second factor; `phr` and `acr` are a key. After the trip the refusal
+    // below carries the conditional-access code, not a WS-Federation one.
+    // Absent when the feature is off, so a role denial stays STS-WSFED-0011.
+    const ca = roleAnswer.conditionalAccess || null;
+    const caStepUp = !!(entry && entry.riskStepUp) && !roleAnswer.allowed &&
+      !!ca && ca.enforced && ca.action === 'step-up' &&
+      session.authenticated !== false;
+    const caRetried = String(params[CA_MARKER] || '') === '1';
+    if (caStepUp && !caRetried) {
+      const back = this.requeryString(params, ['wfresh', CA_MARKER]);
+      errorCodes.mark(res, 'STS-CA-0004');
+      log.info('wsfed: conditional access asks for a ' +
+               (ca.factor || 'mfa') + ' for "' +
+               String((session.user || {}).username || '') + '" to "' +
+               realm + '"; sent to re-authenticate.');
+      const caWhere = this.deps.beginAuthentication({
+        returnTo: returnPath + '?' + back + (back ? '&' : '') +
+                  encodeURIComponent(CA_MARKER) + '=1',
+        hint: String((session.user || {}).username || ''),
+        forceMfa: ca.factor === 'mfa' || !ca.factor,
+        forceKey: ca.factor === 'phr' || ca.factor === 'acr' ||
+                  eapSignIn.forceKey,
+        phishingClass: eapSignIn.phishingClass,
+        protocol: 'WS-Federation',
+        application: realm,
+        details: [
+          { label: 'wtrealm', value: realm,
+            note: 'signing in to it asks for a ' + (ca.factor || 'mfa') +
+                  ' this time.' }
+        ]
+      });
+      log.debug("Leaving WsFederation.issueSignInResponse(). A step-up on " +
+                "conditional access.");
+      return res.set('Cache-Control', 'no-store').redirect(
+        HttpStatus.SEE_OTHER, caWhere);
+    }
     if (!roleAnswer.allowed) {
       log.info('wsfed: the issuance policy refused a token for "' +
                String((session.user || {}).username) + '" to "' + realm +
@@ -1978,11 +2028,20 @@ class WsFederation {
       // A sign-in mechanism still not allowed after the one trip (#457) is
       // its own.
       // A step-up on risk still denied after its one trip (#712) is its own.
+      // Conditional access (#1396) names its own code. A step-up that
+      // came back still unmet is 0004, or 0005 when the factor cannot be
+      // asked. A hard denial is the code on the answer. The feature off
+      // leaves `conditionalAccess` absent, and the mark stays 0011.
+      const caCode = ca && ca.enforced && ca.code &&
+        String(ca.code).indexOf('STS-CA-') === 0 ? String(ca.code) : '';
+      const caRetryCode = caStepUp
+        ? (caCode === 'STS-CA-0005' ? 'STS-CA-0005' : 'STS-CA-0004') : '';
       errorCodes.mark(res, roleAnswer.retiring ? 'STS-CORE-0121'
         : (roleAnswer.mechanism
           ? (roleAnswer.mechanism.secondFactor ? 'STS-WSFED-0023'
                                                : 'STS-WSFED-0018')
-          : (riskStepUp ? 'STS-WSFED-0029' : 'STS-WSFED-0011')));
+          : (caRetryCode || (riskStepUp ? 'STS-WSFED-0029'
+            : (caCode || 'STS-WSFED-0011')))));
       log.debug("Leaving WsFederation.issueSignInResponse().");
       return this.wsfedError(res, HttpStatus.FORBIDDEN, 'Refused by policy',
                              roleAnswer.why,

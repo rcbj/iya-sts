@@ -2,6 +2,7 @@
 title: "a realm's audit log is purged only thirty days after a removal the database recorded"
 kind: security
 issue: 2585
+backport: "none — the feature is new in 1.2.0"
 ---
 Whoever held the service's own database credential could erase a live
 realm's audit rows older than thirty days: the function that purges a

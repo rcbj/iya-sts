@@ -1815,6 +1815,43 @@ function unit(name, fn) {
 }
 
 /**
+ * Runs one item of a multi-step job as a unit of its own (#1590 P7, rcbj's
+ * Q6): a rotation, a renewal. A job stays writer 0, so one item's failure
+ * is only that item's, and what the item had written before it failed is
+ * undone with it: when `fn` throws, and when it answers `{ ok: false }`,
+ * the register's way of saying it was refused. A commit the store refuses
+ * (a unit this one wrote on top of rolled back) answers `{ ok: false }`
+ * with the refusal's code, never a rejection: the job goes on to its next
+ * item. With `persistence.atomicUnits` off it runs `fn` as before.
+ * @param name - what the item is, for the log
+ * @param fn - the item's work, synchronous or not
+ * @returns a promise of what `fn` answers
+ */
+function item(name, fn) {
+  log.debug("Entering item(). " + name);
+  if (!atomicUnits()) {
+    log.debug("Leaving item(). Units are off.");
+    return Promise.resolve().then(fn);
+  }
+  const done = Promise.resolve(unit(name, async function () {
+    const result = await fn();
+    if (result && result.ok === false) {
+      abort(name + ' was refused');
+    }
+    return result;
+  }));
+  log.debug("Leaving item().");
+  return done.catch(function (e) {
+    log.debug("Caught in item(): " + ((e && e.message) || e));
+    if (!(e && e.unitRefused)) {
+      throw e;
+    }
+    // Rolled back by the store, not by the item: its refusal, as a result.
+    return { ok: false, code: e.code, errors: [String(e.message)] };
+  });
+}
+
+/**
  * Marks the unit the caller runs in to be rolled back at its end: an
  * operation that decided to undo what it wrote, and answers as it chose.
  * @param reason - for the log
@@ -1994,6 +2031,18 @@ function setOwed(kind, ask) {
   log.debug("Leaving setOwed().");
 }
 
+/**
+ * Whether an open operation holds an undo image of a key, so that a change
+ * of it another process made has to reach `rebase()`.
+ * Hot path, once per change applied: no Entering/Leaving pair.
+ * @param kind - the kind
+ * @param id - the key
+ * @returns true when there is one
+ */
+function hasImage(kind, id) {
+  return frames.has(kind + '\u0000' + id);
+}
+
 // The kind-qualified keys a unit wrote, for its renote: its own ids, which
 // a savepoint's commit relabelled onto it, or every key it owns where its
 // list overflowed.
@@ -2153,6 +2202,26 @@ function independent(fn) {
 }
 
 /**
+ * Says whether an operation still open has written a key.
+ * @param kind - the kind of key
+ * @param id - the key's id
+ * @returns true when one has
+ */
+function writtenByOpen(kind, id) {
+  log.debug("Entering writtenByOpen().");
+  let by = owners.get(kind + '\u0000' + id) || 0;
+  let held = live.get(by);
+  for (let hops = 0; by && !held && mergedInto.has(by) && hops < 64;
+       hops += 1) {
+    by = mergedInto.get(by);
+    held = live.get(by);
+  }
+  const out = !!(held && isOpen(held));
+  log.debug("Leaving writtenByOpen(). " + out);
+  return out;
+}
+
+/**
  * Runs a write that only records that a row was USED — a session's
  * `lastSeenAt`, a call counted — outside the caller's unit (#1590). Every
  * request of one caller writes that row, so inside the unit each would wait
@@ -2168,14 +2237,7 @@ function independent(fn) {
  */
 function touch(kind, id, fn) {
   log.debug("Entering touch().");
-  let by = owners.get(kind + '\u0000' + id) || 0;
-  let held = live.get(by);
-  for (let hops = 0; by && !held && mergedInto.has(by) && hops < 64;
-       hops += 1) {
-    by = mergedInto.get(by);
-    held = live.get(by);
-  }
-  if (held && isOpen(held)) {
+  if (writtenByOpen(kind, id)) {
     fn();
     log.debug("Leaving touch(). An open operation wrote it.");
     return false;
@@ -2303,6 +2365,7 @@ module.exports = {
   begin: begin,
   end: end,
   unit: unit,
+  item: item,
   ready: ready,
   waiting: waiting,
   refusal: refusal,
@@ -2313,8 +2376,10 @@ module.exports = {
   underSaved: underSaved,
   setOwed: setOwed,
   rebase: rebase,
+  hasImage: hasImage,
   independent: independent,
   touch: touch,
+  writtenByOpen: writtenByOpen,
   compensate: compensate,
   onRolledBack: onRolledBack,
   heldBack: heldBack,

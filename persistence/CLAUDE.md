@@ -1739,6 +1739,22 @@ node is the store's business, as before.
 * **AN ABORT RESTORES A KEY A SAVE IN FLIGHT HOLDS**, and re-journals it:
   that save stores the unit's value and the next one the restored value.
   STS-STORE-0188's "left as that save will store it" is #2454's drop only.
+* **AN ABORT DOES NOT PUT BACK WHAT ANOTHER PROCESS ENDED MEANWHILE.** The
+  image of a session was taken while it was live, so a sign-out that arrived
+  from another node during the operation was undone with it: this process
+  honoured the session until its next save was refused (STS-STORE-0054),
+  10 to 13 ms on two nodes over a healthy PostgreSQL, and 5 s with saves to
+  `sts_minted` blocked, when a request was answered with the session live. `applyLocally()` makes the image absent
+  (`endInImages()`), for a store whose keys leave a tombstone; another
+  store's key may be written again, and is left as it was. **Two ways past
+  it, closed after its review:** `applyChange()` reads no on-demand row this
+  process does not hold, and an operation that had deleted one, or whose row
+  the cache evicted, still held its image (`writeScope.hasImage()` asks
+  now); and a revocation kept as a VALUE was undone, so an arriving row is
+  merged into the image by the store's `mergeRow` (`mergeIntoImages()`),
+  which is what the next save would make of the two. A store that declares
+  no merge keeps its image: its rows have no order, and the arriving one may
+  be the older. `tests/cluster_lww_stores.js`, section E.
 * **A MINTED ROW IS A UNIT'S IN EVERY MODE.** With no store holding minted
   rows (memory, ldif) nothing journalled a write, so a unit kept the image
   and never owned the key, and its abort passed over it. `realms.js`'s
@@ -1754,7 +1770,14 @@ back and RE-JOURNALS the restore (the appliers' fourth argument), so a key
 an earlier save already committed converges at the next flush: the store
 is not yet in the unit (P4). **In memory mode the directory has no
 before-image** (`directoryChanged()` keeps none without a store), so a
-directory write is not put back there; ldif and the databases are. A
+directory write is not put back there; ldif and the databases are. **A
+caller that answers as if a savepoint had undone a directory write must
+check**: the field-grid saves (`admin-core/admin_actions.ts`,
+`eachFieldAtomic()` and `updatePersonFields()`) read a refused attribute
+back after the rollback and write back by hand what still differs, which
+with a store is nothing. Until they did, a person's refused save answered
+"Nothing was saved" over a changed title in memory mode
+(`tests/asvs_all_or_nothing.js`). A
 realm's creation and `pki/build` entered the unit with P3, and the store
 holds an open unit's rows out since P4a (both below).
 `tests/unit_atomicity.js` holds the concurrency cases and the fault
@@ -1872,7 +1895,8 @@ things broke it, and the store declares each at its `realms.map()`:
 
 * **`editedInPlace: true`** for a store whose callers edit the held object
   and then `set()` it: `authn.sessions`, `authn.pendingMfa`,
-  `authn.pendingPasswordChange`, `authorization_servers.profiles`. They had
+  `authn.pendingPasswordChange`, `authorization_servers.profiles`,
+  `gnap.grants`, `oauth2.cibaRequests`, `oauth2.deviceCodes`. They had
   edited the image, so a rolled-back step-up kept its `acr`, `authTime` and
   handle, and a rolled-back change of the signing algorithm stayed in force.
   Such a store keeps each row's JSON as it was last set, restored or merged
@@ -2066,10 +2090,22 @@ were asked in** (no. 7), not in the one the unit happens to end in.
   queued (`deferred: true`).
 
 **An operator's own SSF send pushes at once** (`now: true`). These are the
-verification event, a status change's `stream-updated` and the console's
-transmit. The send is the whole operation, and its answer reports whether
-it arrived. `tests/unit_outbox.js` holds exactly those three sites, so a
-new one has to be argued there.
+verification event, a status change's `stream-updated`, the console's
+transmit, a CAEP or RISC event emitted by hand and an announcement. The send
+is the whole operation, and its answer reports whether it arrived. The last
+three were missed at first, and `caep/emit` to a push stream answered 500:
+`deferred` is no member of that answer's model (STS-API-0139), so the
+operation was rolled back and nothing was sent. `tests/unit_outbox.js` holds
+exactly those sites, so a new one has to be argued there, and
+`tests/ssf_operator_emit.js` sends them over HTTP. **A RISC event ANOTHER
+operation raises through the same door waits for it**: an emergency key
+rotation passes `riscAction()` `{ raised: true }`.
+
+**What became of a push is no operation's**: the stream's `push`, `held`,
+`failing` and `dead` lines and its run of failures are written by
+`touchAside()`. A push made inside an operation wrote the stream's row again
+afterwards, so of twenty emits at once to one stream some were answered 503
+for an event that had been delivered.
 
 **A rolled-back operation is recorded once.** The audit rows of its steps
 stand, because an attempt is a fact. So `abortUnit()` tells
@@ -2083,6 +2119,41 @@ applier's `txn` grouping (it needs P5's column), and the protocol job.
 Until then, an outside call a unit must make mid-operation (a federation
 token call, a provider command whose answer is reported) is made inside
 the unit. If a later step fails, the call's effect at the partner stands.
+
+
+### ONE ITEM OF A MULTI-STEP JOB IS A UNIT OF ITS OWN (#1590 P7)
+
+**A scheduler run stays writer 0** (rcbj's Q6). A sweep's rows are
+independent, and *No lost revocations* wants one poison row to lose only
+itself. But an item that takes several steps is `writeScope.item(name,
+fn)`: a unit of its own, undone when `fn` throws or answers `{ ok: false }`.
+A commit the store refuses, because the item wrote on top of a unit that
+was rolled back, answers `{ ok: false }` with the cascade's code and is not
+a rejection, so the job goes on to its next item.
+
+| Job | The item |
+|---|---|
+| krbtgt rotation | `rotateKrbtgt()`: an entry made and then a key it could not store |
+| Kerberos service keys | each `rotateServicePrincipal()` |
+| CA renewal | each `renewCaCertificate()`, tier by tier |
+| credential signers | each family's `rotateFamilyAsync()` |
+| request-decryption keys | `rotateEncryptionKeys()`, the kinds together |
+
+**The service-account rotation is not an item.** It pushes the new password
+to its destination first and commits it second (3cd/3ce). Undoing the
+commit after the push would leave the destination holding a password the
+directory does not, and its own `failed()` records are what must stand.
+**Nor is the signing rotation** (the review of #2766): its promotions go
+through `keystore.replaceKeySet()`, which publishes the new generation as
+confirmed and records nothing a unit can put back, so an item would claim a
+rollback it cannot do. Each move stands once made, and a refusal leaves the
+earlier ones for the next rotation. Making `replaceKeySet()` unit-aware is
+the way to make it one, after #2750's keystore changes.
+`tests/unit_job_items.js` holds the item semantics and these sites.
+
+**Not yet here: cells across tiers** (rcbj's Q5, a compensating rollback of
+the cell half). It needs one transaction per tier's flush, which is P4a's
+second part.
 
 ### A REALM OR SETTINGS VALUE THE COLUMN CAN NEVER HOLD (#1463, 2026-11-09)
 
@@ -2715,13 +2786,25 @@ declares two things at `realms.map()` (`common/realms.js`):
   dropped from this process too (`STS-STORE-0054`). ONLY for random-handle keys
   that are never legitimately written again: `authn.sessions`,
   `oauth2.authzCodes`, `oauth2_bcp.refreshTokens`. A counter, a per-origin row
-  or anything keyed by a name must not.
+  or anything keyed by a name must not. **Two stores did until #2787**
+  (`openpgp.challenges`, `credential_expiry.due`), and the second write of a
+  key was dropped at the save with nothing failing. `tests/tombstone_keys.js`
+  now fails on a store with a tombstone until its `KEYS` says why its key
+  never comes back. A store where only SOME keys are random gives a function
+  of the key (`ssf_streams.streams`, #1590).
 * `mergeRow(mine, theirs)` — the driver reads the row `FOR UPDATE`, hands it to
   a closure `persistence_minted.js` builds (open, merge, seal: the driver never
   holds a key), writes the answer and reports it, and this process takes it
   unless a newer local write is already journalled. `authn/CLAUDE.md` carries
   the session rule; `oauth2_bcp.refreshTokens` keeps `rotated` moving forward
   only. A merge that cannot open the row writes this copy (`STS-STORE-0056`).
+* **A key ended here is not put back by a row read before it** (2026-12-16,
+  #1590). A tombstone refuses a key in the STORE and says nothing to memory:
+  another process's older row, read before a delete committed and applied
+  after it, was restored, and the process that had deleted the key alone went
+  on serving it. `endedHere()` skips such a row: the key is one of the last
+  20,000 ended here, or its delete is still in the journal. Every store with
+  a `tombstone` has it. Found by `sts_ssf_cluster_streams.js` on two nodes.
 * `mergeOnApply: true` (2026-11-17), beside `mergeRow` — another process's
   row is MERGED into the copy this process holds when it is applied
   (`applyLocally()`'s `mergedWithHeld()`), not put over it. **Until then
@@ -2736,14 +2819,20 @@ declares two things at `realms.map()` (`common/realms.js`):
   over a sign-in and an account set lose the session that had just joined
   it — the selection ticket then names a session not live here
   (STS-AUTHN-0346). Found while chasing `sts_jar_admin_client` in the cells
-  mode, whose cells are one process each. Declared by `authn.sessions` and
-  `authn.accountSets`,
+  mode, whose cells are one process each. Declared by `authn.sessions`,
+  `authn.accountSets`, `ssf_streams.streams`, `oauth2.cibaRequests` and
+  `oauth2.deviceCodes` (the last two since 2026-12-16,
+  `oauth-oidc/polled_request.ts`), `authzen.accessRequests` (2026-12-17,
+  `AccessRequests.mergeTasks()`, a decision kept by its claim),
   whose merges never keep an older state over a newer one (a state that only
   moves forward, removals as tombstones). With the window on, the window's
-  own decision stands for sessions. A merge that throws takes the arriving
+  own decision stands for sessions. The row is merged into an
+  open operation's undo image as well (#1590, `mergeIntoImages()`): put back
+  whole, a rollback took the other process's change out of this copy with its
+  own. A merge that throws takes the arriving
   row (`STS-STORE-0175`). **The other `mergeRow` stores still take the
   arriving row whole** — `oauth2_bcp.refreshTokens`, `admin_stats.tokenHolders`,
-  `oauth2.opaqueAccessTokens`, `oauth2.cibaRequests`, the delivery queues
+  `oauth2.opaqueAccessTokens`, the delivery queues
   (`oauth2.cibaDeliveries`, `oauth2.backchannelDeliveries`,
   `oauth2.commandDeliveries`, `scimClient.deliveries`, `cells.deliveries`,
   `mail.outbox`) and `scheduler.runs` — and a store that declares it owes a

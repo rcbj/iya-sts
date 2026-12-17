@@ -20,8 +20,8 @@
     "text": "Caducidad de las aprobaciones de dos personas"
   },
   "sched.jobs.admin.dual-control.describe": {
-    "en": "523fe645f50f570b",
-    "text": "Pasa a caducado cada acto de administración retenido para un segundo administrador (#2166) cuyo plazo ha vencido, escribiendo su fila de auditoría, elimina un acto terminado una semana después de terminar y repara la lista de los pendientes. Una lectura aplica el plazo por sí misma, así que esto es el registro y la limpieza, nunca lo que decide."
+    "en": "09aece75f51ba3f5",
+    "text": "Pasa a caducado cada acto de administración retenido para un segundo administrador (#2166) cuyo plazo ha vencido, escribiendo su fila de auditoría, da por fallido el acto cuyo nodo se detuvo mientras se ejecutaba y elimina un acto terminado una semana después de terminar. Una lectura aplica el plazo por sí misma, así que un acto caducado nunca se ejecuta entre dos ejecuciones."
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
@@ -118,6 +118,14 @@
   "sched.jobs.cluster.secret-rotate.describe": {
     "en": "fb2e7e7289cce894",
     "text": "Rota cada secreto compartido que es una clave (las claves de CSRF, nonce de ACME, receptor de Shared Signals, página de OpenID Federation, resultado de cierre de sesión y DBSC) cada cluster.secretRotationDays: se publica un valor siguiente, se hace vigente diez minutos después, y el antiguo se sigue aceptando durante cluster.secretOverlapS. Los secretos de sujeto pairwise y de nombre de arranque son identificadores y nunca rotan."
+  },
+  "sched.jobs.conditional-access.sweep.title": {
+    "en": "f9108ac4ac7aa2c1",
+    "text": "Limpieza del acceso condicional"
+  },
+  "sched.jobs.conditional-access.sweep.describe": {
+    "en": "664f89cb1be69a70",
+    "text": "Elimina las señales de acceso condicional más antiguas que conditionalAccess.signalTtlMinutes, levanta los límites de sesión cuya directiva se cambió o eliminó, y elimina las filas de decisión que superan su retención o el límite, en cada dominio."
   },
   "sched.jobs.devices.android-status-recheck.title": {
     "en": "fe97755c55eeb3e2",
@@ -423,6 +431,14 @@
     "en": "f3b55c35762b6af1",
     "text": "Elimina los registros de tokens que hayan superado su caducidad y oauth2.expiredTokenRetentionS, y las revocaciones de tokens que hayan caducado."
   },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management: tokens de concesiones revocadas"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "Revoca cada token que aún conste como válido bajo una concesión OAuth revocada, para que la lista de estado lo incluya."
+  },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",
     "text": "Grant Management: concesiones caducadas"
@@ -644,8 +660,8 @@
     "text": "Exclusiones voluntarias de RISC que entran en vigor"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "Envía RISC opt-out-effective para cada cuenta cuyo titular se excluyó en /portal/signals hace al menos risc.optOutDelayHours y no lo canceló (RISC 1.0 sección 2.8), lo que pasa la cuenta al estado de exclusión."
+    "en": "ce7e6c2ec269fec6",
+    "text": "Envía RISC opt-out-effective para cada cuenta cuyo titular se excluyó en /portal/signals hace al menos risc.optOutDelayHours y no lo canceló (RISC 1.0 sección 2.8), lo que pasa la cuenta al estado de exclusión. Antes elimina las marcas del registro con un día de antigüedad."
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",

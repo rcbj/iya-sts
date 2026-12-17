@@ -2,6 +2,7 @@
 title: "LDAP messages have a maximum size, and regular expressions are bounded"
 kind: security
 issue: 2220
+backport: "1.1.x"
 ---
 **An LDAP message is held to a maximum size before any of it is read.** The
 directory reads each message's BER header on 389 and 636 before the LDAP

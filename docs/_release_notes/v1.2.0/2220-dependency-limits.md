@@ -2,6 +2,7 @@
 title: "Limits and timeouts on everything the service connects to"
 kind: security
 issue: 2220
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 Every outbound HTTP call now shares one keep-alive connection pool per
 process, capped per destination (`federation.outboundMaxSockets`, 64) and in

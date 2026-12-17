@@ -82,7 +82,7 @@ them all.
   `client.crt` makes the next start issue a new one, which is how a renewal
   is exercised: the service reads the files again every
   `persistence.databasePasswordRefreshS`. A launcher that turns it on owes
-  the variable, the volume and a `COMPOSE_ENV` row (the root CLAUDE.md).
+  the variable, the volume and a `COMPOSE_ENV` row (`tests/CLAUDE.md`).
   `tests/database_client_certificate.js` F is the job that dials such a
   database, given `STS_TEST_PG_CLIENT_CERT_URL` and the three file
   variables.

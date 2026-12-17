@@ -251,6 +251,30 @@ async function holders(t, cells, samlCells) {
   t.equal(await samlCells.sessionHolder({ stsCellRelay: true }, 'saml2',
                                         'https://sp.test', 'nid-1'), '',
           'a relayed query is not placed again');
+  // A session HERE that gave the value under another Format does not keep
+  // the query from the cell that can answer it (#2767).
+  const authn = require('../authn/authn');
+  const FORMAT = 'urn:oasis:names:tc:SAML:1.1:nameid-format:';
+  const restoreSessions = stub(authn, {
+    sessionsMatching: function (matches) {
+      return [{ saml2ServiceProviders: { 'https://sp.test': {
+        nameId: 'nid-1', nameIdFormat: FORMAT + 'emailAddress' } } }]
+        .filter(matches);
+    },
+    sessionEnded: function () {
+      return false;
+    }
+  });
+  t.equal(await samlCells.sessionHolder({}, 'saml2', 'https://sp.test',
+            'nid-1', 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent'),
+          THERE, 'the same value under another Format here asks the peers');
+  t.equal(await samlCells.sessionHolder({}, 'saml2', 'https://sp.test',
+            'nid-1', FORMAT + 'emailAddress'), '',
+          'and under the Format given here it is answered here');
+  t.equal(await samlCells.sessionHolder({}, 'saml2', 'https://sp.test',
+            'nid-1', FORMAT + 'unspecified'), '',
+          'as it is under unspecified');
+  restoreSessions();
   restoreChannel();
   restoreChannel = stub(channel, {
     call: function () {

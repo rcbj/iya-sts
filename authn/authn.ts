@@ -2202,9 +2202,11 @@ class Authn {
    * @param ignoreBinding - true to hand out a device-bound session without
    *   its bound cookie, which only `device_bound_sessions.ts`'s two endpoints
    *   pass (#725)
+   * @param toEnd - true when the caller is a sign-out, which is handed a
+   *   session whose account's disabled state could not be read (#2865)
    * @returns the session row, or null
    */
-  sessionOf(req, ignoreBinding?) {
+  sessionOf(req, ignoreBinding?, toEnd?) {
     const { log } = this.deps;
     log.debug("Entering Authn.sessionOf().");
     // -----------------------------------------------------------------------
@@ -2237,7 +2239,7 @@ class Authn {
         const chosen = this.honouredSession(req, resolved.sid,
                                             this.accountSessionRead(
                                               resolved.sid).session,
-                                            ignoreBinding);
+                                            ignoreBinding, toEnd);
         log.debug("Leaving Authn.sessionOf(). The account set's choice (" +
                   resolved.how + ").");
         return chosen;
@@ -2250,7 +2252,7 @@ class Authn {
       return null;
     }
     const session = this.honouredSession(req, found.id, found.session,
-                                         ignoreBinding);
+                                         ignoreBinding, toEnd);
     log.debug("Leaving Authn.sessionOf().");
     return session;
   }
@@ -2261,8 +2263,9 @@ class Authn {
   // out for #561 so that the cookie's session and the account set's choice
   // meet exactly the same rules; the body is `sessionOf()`'s as it was —
   // `ignoreBinding` included (#725), which the merge with #561 has to carry
-  // into here, because the binding gate is one of those rules.
-  private honouredSession(req, id, session, ignoreBinding?) {
+  // into here, because the binding gate is one of those rules. `toEnd`
+  // (#2865) is a sign-out's: see the disabled-state branch below.
+  private honouredSession(req, id, session, ignoreBinding?, toEnd?) {
     const { log } = this.deps;
     log.debug("Entering Authn.honouredSession(). sid=" + id);
     if (!session) {
@@ -2323,7 +2326,17 @@ class Authn {
     // written where nothing was listening, another node's copy — and it ends
     // the session through dropSession(), so its consequences (the audit row,
     // CAEP, the back-channel Logout Tokens) are the ones a sign-out has.
-    if (this.sessionAccountDisabled(session)) {
+    const disabledState = this.sessionDisabledState(session);
+    // A SIGN-OUT IS HANDED THE SESSION ANYWAY: refusing to find it would
+    // leave the session alive after the person asked to end it, which is the
+    // opposite of failing closed.
+    if (disabledState === 'unknown' && !toEnd) {
+      log.debug("Leaving Authn.honouredSession(). Whether the account is " +
+                "disabled could not be read; the session is not honoured " +
+                "now and is kept.");
+      return null;
+    }
+    if (disabledState === 'disabled') {
       this.dropSession(id, 'an administrator disabling the account',
                        false, req, 'admin');
       log.debug("Leaving Authn.honouredSession(). The account is " +
@@ -3535,7 +3548,11 @@ class Authn {
   }
 
   // Whether a signed-in session's person is disabled. The anonymous principal
-  // and an unauthenticated session are nobody's account.
+  // and an unauthenticated session are nobody's account. `unknown` (#2865) is
+  // a directory that could not be read: the session is not honoured for this
+  // request and is NOT ended, because ending it is a sign-out with CAEP and
+  // the back-channel Logout Tokens behind it, and a directory that failed for
+  // a second must not sign out everybody it was asked about.
   /**
    * Says whether a signed-in session's person is disabled.
    *
@@ -3543,20 +3560,21 @@ class Authn {
    * account.
    *
    * @param session - the session row
-   * @returns true when the account is disabled
+   * @returns `disabled`, `enabled`, or `unknown` when the directory could
+   *   not be read
    */
-  sessionAccountDisabled(session) {
+  sessionDisabledState(session): 'disabled' | 'enabled' | 'unknown' {
     const { log, accountState } = this.deps;
-    log.debug("Entering Authn.sessionAccountDisabled().");
+    log.debug("Entering Authn.sessionDisabledState().");
     if (!session || !session.user || session.authenticated === false ||
         session.chosen === false || session.credentialKey) {
-      log.debug("Leaving Authn.sessionAccountDisabled(). Not a person's.");
-      return false;
+      log.debug("Leaving Authn.sessionDisabledState(). Not a person's.");
+      return 'enabled';
     }
-    const disabled = accountState.isDisabled(session.user.sub ||
+    const state = accountState.disabledState(session.user.sub ||
                                              session.user.username);
-    log.debug("Leaving Authn.sessionAccountDisabled(). " + disabled);
-    return disabled;
+    log.debug("Leaving Authn.sessionDisabledState(). " + state);
+    return state;
   }
 
   // Whether a signed-in session's person has no directory entry any more
@@ -8540,6 +8558,40 @@ class Authn {
     return null;
   }
 
+  // CONDITIONAL ACCESS REFUSED THE SESSION (#1396). The screen says the
+  // catalog sentence. A step-up a browser door can ask for is named on
+  // `conditionalAccessStepUp`; the code is the finding's, so a missing
+  // signal and an indeterminate decision stay distinct from a plain deny.
+  private refuseOnConditionalAccess(extra, username, via, answer, method) {
+    const { log, audit } = this.deps;
+    log.debug("Entering Authn.refuseOnConditionalAccess().");
+    const ca = answer.conditionalAccess || {};
+    const code = ca.action === 'step-up' ? 'STS-CA-0004'
+      : (ca.action === 'unsupported-step-up' ? 'STS-CA-0005'
+        : (ca.code || 'STS-CA-0003'));
+    log.info('authn: a session for "' + username + '" was REFUSED by ' +
+             'conditional access at the ' + (via || 'sign-in') + ' door (' +
+             (ca.action || 'deny') + ').');
+    audit.audit({
+      action: 'session.refuse', actor: username, errorCode: code,
+      protocol: via || 'OAuth 2.0 / OIDC', channel: 'http', target: '',
+      summary: 'a session for ' + username + ' was refused by conditional ' +
+               'access at the ' + (via || 'sign-in') + ' door',
+      detail: Object.assign(this.attemptFacts(extra.application, method), {
+        action: ca.action || '',
+        factor: ca.factor || '',
+        policy: (ca.policies && ca.policies[0] && ca.policies[0].id) || ''
+      })
+    });
+    extra.refusedWith = code;
+    extra.refusedWhy = answer.said || answer.why;
+    if (ca.action === 'step-up') {
+      extra.conditionalAccessStepUp = ca.factor || 'mfa';
+    }
+    log.debug("Leaving Authn.refuseOnConditionalAccess().");
+    return null;
+  }
+
   private startSessionHere(res, username, amr, acr, via, detail) {
     const { log, randomId, userFor, helpers, stats, gate, audit,
       errorCodes } = this.deps;
@@ -9102,6 +9154,13 @@ class Authn {
         return this.refuseOnMechanism(extra, username, via, mechanismAnswer,
                                       attemptMethod);
       }
+      if (!mechanismAnswer.allowed && mechanismAnswer.conditionalAccess &&
+          mechanismAnswer.conditionalAccess.enforced) {
+        log.debug("Leaving Authn.startSessionHere(). Refused by " +
+                  "conditional access.");
+        return this.refuseOnConditionalAccess(extra, username, via,
+          mechanismAnswer, attemptMethod);
+      }
     }
     if (extra.gated !== true) {
       // THE APPLICATION IS THE CALLER'S TO NAME, and every screen's finisher
@@ -9123,7 +9182,11 @@ class Authn {
               kinds: extra.credential && extra.credential.kind
                 ? [String(extra.credential.kind)] : [] },
         // The authentication as an event (#457), built above.
-        authenticationEvent: mechanismEvent
+        authenticationEvent: mechanismEvent,
+        // WHETHER THIS DOOR CAN ANSWER A CONDITIONAL ACCESS STEP-UP (#1396):
+        // only one that sends the browser back for the factor and asks
+        // again says so. Every other door is answered `unsupported-step-up`.
+        caStepUp: extra.conditionalAccessCanStepUp === true
       }, extra.key
         // A KEYED API CALLER (SCIM, SPIRE, the management API) is asked no
         // device question here (#164 phase 6): its credential is presented
@@ -9148,7 +9211,10 @@ class Authn {
           !sessionAnswer.risk.observed) {
         // REFUSED ON RISK — HIGH, or a step-up this door did not ask for. The
         // caller reads `refusedWith`; one that can ask for the factor reads
-        // `riskStepUp` as well. The screen says "Authentication failed".
+        // `riskStepUp` as well. The screen says the credential was accepted
+        // and the sign-in was then refused by policy (#1389). The level and
+        // the signals stay on the audit row. A protocol client keeps the
+        // generic refusal.
         const code = sessionAnswer.risk.action === 'step-up'
           ? 'STS-RISK-0017' : 'STS-RISK-0016';
         log.info('authn: a session for "' + username + '" was REFUSED on ' +
@@ -9181,6 +9247,18 @@ class Authn {
                   "not allow that mechanism.");
         return this.refuseOnMechanism(extra, username, via, sessionAnswer,
                                       attemptMethod);
+      }
+      // AFTER THE MECHANISM BRANCH (#1396 review): a mechanism the
+      // application does not allow is a sign-in again with one it does, and
+      // must not be reported as a conditional access refusal because a
+      // policy also matched. The finding is `enforced` only when
+      // conditional access itself refused (`issuance_gate.js`).
+      if (!sessionAnswer.allowed && sessionAnswer.conditionalAccess &&
+          sessionAnswer.conditionalAccess.enforced) {
+        log.debug("Leaving Authn.startSessionHere(). Refused by " +
+                  "conditional access.");
+        return this.refuseOnConditionalAccess(extra, username, via,
+          sessionAnswer, attemptMethod);
       }
       if (!sessionAnswer.allowed) {
         log.info('authn: a session for "' + username + '" was REFUSED by the ' +
@@ -13499,7 +13577,21 @@ class Authn {
     const code = said.refusedWith ||
       (accountState.isDisabled(username) ? 'STS-AUTHN-0201'
                                          : 'STS-AUTHN-0010');
-    const message = (code === 'STS-AUTHN-0010' ||
+    // A RISK REFUSAL OF A CREDENTIAL THIS SERVICE ALREADY ACCEPTED (#1389).
+    // The password screen, and a sign-in whose credential kind was never
+    // recorded, says the password was accepted. A wallet or a partner that
+    // reaches this screen says the sign-in was verified. Neither sentence
+    // names the level or a signal. The codes stay on the audit row.
+    const riskRefusal = code === 'STS-RISK-0016' || code === 'STS-RISK-0017' ||
+      code === 'STS-RISK-0018';
+    const credentialKind = said.credential && said.credential.kind
+      ? String(said.credential.kind) : '';
+    const riskSentence = (!credentialKind || credentialKind === 'password')
+      ? 'refusals.authn.policyRefusedPassword'
+      : 'refusals.authn.policyRefused';
+    const message = riskRefusal
+      ? Sentence.say(riskSentence, { username: username })
+      : ((code === 'STS-AUTHN-0010' ||
                      code === 'STS-AUTHN-0298' ||
                      code === 'STS-AUTHN-0305' ||
                      code === 'STS-AUTHN-0313' ||
@@ -13516,7 +13608,7 @@ class Authn {
                      code === 'STS-AUTHN-0473') && said.refusedWhy
       ? (Sentence.is(said.refusedWhy) ? said.refusedWhy
                                         : String(said.refusedWhy))
-      : Sentence.say('refusals.authn.failedFor', { username: username });
+      : Sentence.say('refusals.authn.failedFor', { username: username }));
     log.info('authn: the session for "' + username + '" was refused at the ' +
              'end of the sign-in screen (' + code + '); drawing the screen ' +
              'again.');
@@ -14297,7 +14389,8 @@ class Authn {
           log.debug("Leaving Authn.beginSecondFactorAfterWallet(). Refused " +
                     "on risk.");
           return { handled: false,
-                   refused: Sentence.say('refusals.authn.failed'),
+                   refused: Sentence.say('refusals.authn.policyRefused',
+                                         { username: username }),
                    onRisk: true, errorCode: code };
         }
         riskFactor = riskAnswer.risk.factor;
@@ -14315,7 +14408,9 @@ class Authn {
                               policy: '' });
       log.debug("Leaving Authn.beginSecondFactorAfterWallet(). After a " +
                 "partner, nothing held answers the step-up.");
-      return { handled: false, refused: Sentence.say('refusals.authn.failed'),
+      return { handled: false,
+               refused: Sentence.say('refusals.authn.policyRefused',
+                                     { username: username }),
                onRisk: true, errorCode: 'STS-RISK-0018' };
     }
     const needed = !!riskFactor ||
@@ -17263,8 +17358,9 @@ class Authn {
     //     below, as it asks for a second factor anybody is configured for.
     //     The assessment rides on the step, and the finisher's session is
     //     decided on it again with both factors, which the policy permits.
-    //   * REFUSE: "Authentication failed", and nothing else — the level and
-    //     the signals are for the audit row, never for the screen.
+    //   * REFUSE: the password was accepted and the sign-in was refused by
+    //     policy (#1389). The level and the signals stay on the audit row.
+    //     A protocol client is told the generic refusal.
     // -----------------------------------------------------------------------
     const assessment = await this.assessSignIn(req, username,
       record.protocol, { application: String(record.application || ''),
@@ -17302,7 +17398,8 @@ class Authn {
       errorCodes.mark(res, 'STS-RISK-0016');
       log.debug("Leaving Authn.finishPasswordSignIn(). Refused on risk.");
       return this.screenRefused(res, record,
-        Sentence.say('refusals.authn.failedFor', { username: username }));
+        Sentence.say('refusals.authn.policyRefusedPassword',
+                     { username: username }));
     }
     if (!roleAnswer.allowed && roleAnswer.risk && !roleAnswer.risk.observed) {
       riskFactor = roleAnswer.risk.factor;
@@ -17374,7 +17471,8 @@ class Authn {
     // configured factor: somebody who knows the password — which is what an
     // elevated risk suspects — must not be handed a ceremony that registers
     // their own authenticator. So a person holding nothing that answers the
-    // demand is refused, and told nothing more than any refusal says.
+    // demand is refused. The screen says the password was accepted and the
+    // sign-in was then refused by policy (#1389).
     // -----------------------------------------------------------------------
     // Only an mfa-role key answers (#898): the step minted below offers only
     // those, so a primary passkey counted here handed its holder the
@@ -17392,7 +17490,8 @@ class Authn {
       log.debug("Leaving Authn.finishPasswordSignIn(). No factor to step " +
                 "up with.");
       return this.screenRefused(res, record,
-        Sentence.say('refusals.authn.failedFor', { username: username }));
+        Sentence.say('refusals.authn.policyRefusedPassword',
+                     { username: username }));
     }
     const riskChoice = riskFactor === 'security-key' ? 'webauthn'
       : (riskFactor ? (enrolled.secondFactor ||

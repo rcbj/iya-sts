@@ -20,8 +20,8 @@
     "text": "दो-व्यक्ति अनुमोदनों की समाप्ति"
   },
   "sched.jobs.admin.dual-control.describe": {
-    "en": "523fe645f50f570b",
-    "text": "दूसरे व्यवस्थापक के लिए रोके गए हर व्यवस्थापक कार्य (#2166) को, जिसकी समय-सीमा बीत चुकी है, समाप्त में बदलता है और उसकी ऑडिट पंक्ति लिखता है, पूरा हुआ कार्य पूरा होने के एक सप्ताह बाद हटाता है, और लंबित कार्यों की सूची ठीक करता है। पढ़ना स्वयं समय-सीमा लागू करता है, इसलिए यह अभिलेख और सफ़ाई है, निर्णय करने वाला कभी नहीं।"
+    "en": "09aece75f51ba3f5",
+    "text": "दूसरे व्यवस्थापक के लिए रोके गए हर व्यवस्थापक कार्य (#2166) को, जिसकी समय-सीमा बीत चुकी है, समाप्त में बदलता है और उसकी ऑडिट पंक्ति लिखता है, जिस कार्य का नोड उसके चलते समय रुक गया उसे विफल के रूप में समाप्त करता है, और पूरा हुआ कार्य पूरा होने के एक सप्ताह बाद हटाता है। पढ़ना स्वयं समय-सीमा लागू करता है, इसलिए समाप्त कार्य दो रन के बीच कभी नहीं चलता।"
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
@@ -118,6 +118,14 @@
   "sched.jobs.cluster.secret-rotate.describe": {
     "en": "fb2e7e7289cce894",
     "text": "हर साझा सीक्रेट को, जो एक कुंजी है (CSRF, ACME नॉन्स, Shared Signals रिसीवर, OpenID Federation पेज, साइन-आउट परिणाम और DBSC कुंजियाँ), हर cluster.secretRotationDays पर घुमाता है: अगला मान प्रकाशित होता है, दस मिनट बाद वर्तमान बनता है, और पुराना cluster.secretOverlapS तक स्वीकार रहता है। pairwise सब्जेक्ट और बूटस्ट्रैप नाम सीक्रेट पहचानकर्ता हैं और कभी नहीं घुमाए जाते।"
+  },
+  "sched.jobs.conditional-access.sweep.title": {
+    "en": "f9108ac4ac7aa2c1",
+    "text": "सशर्त पहुँच की सफ़ाई"
+  },
+  "sched.jobs.conditional-access.sweep.describe": {
+    "en": "664f89cb1be69a70",
+    "text": "conditionalAccess.signalTtlMinutes से पुराने सशर्त पहुँच संकेत हटाता है, उन सत्र सीमाओं को हटाता है जिनकी नीति बदली या हटाई गई, और प्रतिधारण या सीमा से आगे की निर्णय पंक्तियाँ हटाता है, हर realm में।"
   },
   "sched.jobs.devices.android-status-recheck.title": {
     "en": "fe97755c55eeb3e2",
@@ -423,6 +431,14 @@
     "en": "f3b55c35762b6af1",
     "text": "उन टोकन अभिलेखों को मिटाता है जो अपनी समाप्ति और oauth2.expiredTokenRetentionS के बाद हैं, तथा समाप्त हो चुके टोकनों के निरसन।"
   },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management: निरस्त अनुदानों के टोकन"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "निरस्त OAuth अनुदान के अंतर्गत अब भी मान्य के रूप में दर्ज प्रत्येक टोकन को निरस्त करता है, ताकि स्थिति सूची में उसका नाम आए।"
+  },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",
     "text": "Grant Management: अवधि-समाप्त अनुदान"
@@ -644,8 +660,8 @@
     "text": "प्रभावी हो रहे RISC ऑप्ट-आउट"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "प्रत्येक खाते के लिए RISC opt-out-effective भेजता है जिसके धारक ने /portal/signals पर कम से कम risc.optOutDelayHours पहले ऑप्ट आउट किया और रद्द नहीं किया (RISC 1.0 section 2.8), जिससे खाता ऑप्ट-आउट स्थिति में जाता है।"
+    "en": "ce7e6c2ec269fec6",
+    "text": "प्रत्येक खाते के लिए RISC opt-out-effective भेजता है जिसके धारक ने /portal/signals पर कम से कम risc.optOutDelayHours पहले ऑप्ट आउट किया और रद्द नहीं किया (RISC 1.0 section 2.8), जिससे खाता ऑप्ट-आउट स्थिति में जाता है। यह पहले रजिस्टर के एक दिन पुराने मार्कर हटाता है।"
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",

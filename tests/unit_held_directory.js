@@ -75,6 +75,8 @@ const OUT = 'UNIT_HELD_DIRECTORY_OUT';
 const REALM = 'uhd';
 const N = 20;
 const CHILD_TIMEOUT_MS = 120000;
+// How long a child works before it reports where it stopped.
+const CHILD_DEADLINE_MS = 100000;
 // How long a promise that must NOT have settled is watched.
 const STILL_MS = 60;
 
@@ -1037,6 +1039,25 @@ async function childMain() {
               ', got ' + JSON.stringify(got) + (detail ? ' — ' + detail : ''));
     }
   };
+  const report = function (threw) {
+    log.debug("Entering report().");
+    fs.writeFileSync(process.env[OUT],
+                     JSON.stringify({ seen: seen, threw: threw }));
+    log.debug("Leaving report().");
+    process.exit(0);
+  };
+  // WHAT KEEPS THIS PROCESS ALIVE, AND SAYS WHERE IT STOPPED. A save waits on
+  // a timer that does not hold the process open (`persistence.js`'s
+  // `schedule()`), which a service's listeners do and a child over a database
+  // double has nothing to: it ended with status 0 in the middle of an await
+  // and reported nothing (run of #2782, job 153760093979; 16 runs of 60 under
+  // load). So this timer is never unref'd, and an await that really never
+  // settles is a failure naming the check before it.
+  setTimeout(function () {
+    const last = seen.length ? seen[seen.length - 1].what : 'nothing';
+    report('stopped waiting after ' + CHILD_DEADLINE_MS + ' ms; the last ' +
+           'check reached was: ' + last);
+  }, CHILD_DEADLINE_MS);
   let threw = '';
   try {
     await (process.env[PART] === 'windowed' ? windowed(t) : resident(t));
@@ -1044,10 +1065,8 @@ async function childMain() {
     log.debug("Caught in childMain(): " + ((e && e.message) || e));
     threw = (e && e.stack) || String(e);
   }
-  fs.writeFileSync(process.env[OUT],
-                   JSON.stringify({ seen: seen, threw: threw }));
   log.debug("Leaving childMain().");
-  process.exit(0);
+  report(threw);
 }
 
 function inChild(t, part, minimum) {

@@ -320,4 +320,4 @@ Every token in these ten is signed with RS256, the default. [Post-quantum JWT si
 
 ## How these videos were made
 
-Google Chrome driven over the Chrome DevTools Protocol, recorded with its own screencast, composed with Pillow, encoded with FFmpeg, and narrated by Kokoro's `af_heart` voice. [How these videos were made](oidc-saml-flow-demos-production.md) has the details, the pronunciations, and every line of each video's narration.
+The tools, and how the recording, the narration and the captions were put together, are on [How the videos are made](how-the-videos-are-made.md#oidc-saml-flow-demos). [How these videos were made](oidc-saml-flow-demos-production.md) has the details, the pronunciations, and every line of each video's narration.

@@ -578,9 +578,12 @@ docker compose up -d --wait
   volumes, and the next `up` comes back with the same directory, signing keys
   and sessions. `docker compose down -v` deletes it all.
 * **Which build.** `IYA_STS_TAG` picks the image tag: `latest` is the newest
-  build of `main`, and each build of `main` is a release of its own, the
-  next patch (`1.0.1`, `1.0.2`, …), so the release's `M.N.O` names one
-  merge into `main`. The full `M.N.O.<build>` (`1.0.1.0`, or
+  published release, and `M.N` (`1.1`, `1.2`) the newest published release
+  of that line, so `1.1` keeps you on 1.1 and its fixes. Each build of
+  `main` is a release of its own, the next patch (`1.0.1`, `1.0.2`, …), so
+  the release's `M.N.O` names one merge into `main`; an older line's
+  patches are released from its maintenance branch
+  ([Branches and releases](branching.md)). The full `M.N.O.<build>` (`1.0.1.0`, or
   `1.0.1.20261112090000`) names exactly one build. The repository's git
   tags follow the same rule: `v1.0.1` is the commit of that release, and
   `v1.0.1.<build>` the commit of exactly one build. Each release also has

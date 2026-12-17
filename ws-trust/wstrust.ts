@@ -4847,7 +4847,12 @@ class WsTrust {
       kind: gate.ISSUANCE.WSTRUST_TOKEN,
       subject: { kind: 'user', name: String(subject || ''),
                  authenticated: subject !== 'anonymous' },
-      claims: null
+      claims: null,
+      // THE REQUESTER OF A VERIFIED OnBehalfOf OR ActAs (#1396):
+      // conditional access's delegation signal. None on a token a party
+      // asked about itself.
+      actor: auth.delegation
+        ? String(auth.delegation.requester || '') || undefined : undefined
     }, doorRisk));
     if (typeof options.onIssuanceAnswer === 'function') {
       options.onIssuanceAnswer(roleAnswer);
@@ -5676,7 +5681,9 @@ class WsTrust {
   // The assessment is RECORDED (it moves the person's history and standing,
   // as every sign-in's does) and the exchange is decided on it, so a person
   // held at MEDIUM by an earlier sign-in is let through the moment this one
-  // scores lower, and refused the moment it scores higher.
+  // scores lower, and refused the moment it scores higher. The TLS stack is
+  // the exception (#1389): it is counted when the exchange succeeds, from
+  // `settle()`, and a refused attempt leaves it unseen.
   //
   // Answers `{ auth, username, assessment, facts }`, `{ auth }` for a
   // credential that did not authenticate a person (handleRst() answers its

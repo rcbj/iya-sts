@@ -20,8 +20,8 @@
     "text": "Expiration des approbations à deux personnes"
   },
   "sched.jobs.admin.dual-control.describe": {
-    "en": "523fe645f50f570b",
-    "text": "Fait passer à expiré chaque acte d'administration retenu pour un second administrateur (#2166) dont l'échéance est dépassée, en écrivant sa ligne d'audit, supprime un acte terminé une semaine après sa fin et répare la liste des actes en attente. Une lecture applique elle-même l'échéance : ceci est l'enregistrement et le nettoyage, jamais ce qui décide."
+    "en": "09aece75f51ba3f5",
+    "text": "Fait passer à expiré chaque acte d'administration retenu pour un second administrateur (#2166) dont l'échéance est dépassée, en écrivant sa ligne d'audit, termine en échec un acte dont le nœud s'est arrêté pendant son exécution et supprime un acte terminé une semaine après sa fin. Une lecture applique elle-même l'échéance : un acte expiré n'est donc jamais exécuté entre deux passages."
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
@@ -118,6 +118,14 @@
   "sched.jobs.cluster.secret-rotate.describe": {
     "en": "fb2e7e7289cce894",
     "text": "Effectue la rotation de chaque secret partagé qui est une clé (les clés CSRF, de nonce ACME, du récepteur Shared Signals, de page OpenID Federation, du résultat de déconnexion et DBSC) tous les cluster.secretRotationDays : une valeur suivante est publiée, devient courante dix minutes plus tard, et l’ancienne reste acceptée pendant cluster.secretOverlapS. Les secrets de sujet pairwise et de nom d’amorçage sont des identifiants et ne changent jamais."
+  },
+  "sched.jobs.conditional-access.sweep.title": {
+    "en": "f9108ac4ac7aa2c1",
+    "text": "Nettoyage de l’accès conditionnel"
+  },
+  "sched.jobs.conditional-access.sweep.describe": {
+    "en": "664f89cb1be69a70",
+    "text": "Supprime les signaux d’accès conditionnel plus anciens que conditionalAccess.signalTtlMinutes, lève les plafonds de session dont la stratégie a été modifiée ou supprimée, et supprime les lignes de décision au-delà de leur conservation ou du plafond, dans chaque domaine."
   },
   "sched.jobs.devices.android-status-recheck.title": {
     "en": "fe97755c55eeb3e2",
@@ -423,6 +431,14 @@
     "en": "f3b55c35762b6af1",
     "text": "Supprime les enregistrements de jetons ayant dépassé leur expiration et oauth2.expiredTokenRetentionS, ainsi que les révocations de jetons qui ont expiré."
   },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management : jetons des autorisations révoquées"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "Révoque chaque jeton encore enregistré comme valide sous une autorisation OAuth révoquée, afin que la liste d’état le mentionne."
+  },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",
     "text": "Grant Management : autorisations expirées"
@@ -644,8 +660,8 @@
     "text": "Prise d’effet des désinscriptions RISC"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "Envoie RISC opt-out-effective pour chaque compte dont le titulaire s’est désinscrit sur /portal/signals il y a au moins risc.optOutDelayHours et n’a pas annulé (RISC 1.0 section 2.8), ce qui fait passer le compte à l’état désinscrit."
+    "en": "ce7e6c2ec269fec6",
+    "text": "Envoie RISC opt-out-effective pour chaque compte dont le titulaire s’est désinscrit sur /portal/signals il y a au moins risc.optOutDelayHours et n’a pas annulé (RISC 1.0 section 2.8), ce qui fait passer le compte à l’état désinscrit. Il supprime d’abord les marqueurs du registre vieux d’un jour."
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",

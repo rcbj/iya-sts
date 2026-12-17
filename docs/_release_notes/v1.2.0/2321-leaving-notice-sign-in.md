@@ -2,6 +2,7 @@
 title: "The sign-in and consent screens ask before an outside link"
 kind: security
 issue: 2321
+backport: "none — the feature is new in 1.2.0"
 ---
 On the sign-in screen, its steps and the consent screen, a client's privacy
 policy and terms of service links, and the realm logo's link, now open the

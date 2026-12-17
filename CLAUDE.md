@@ -98,6 +98,7 @@ directory's `CLAUDE.md` is the documentation of what is in it.
 | `mgmt-api/` | `/admin-api`, every console control reachable by a machine. `mgmt-api/CLAUDE.md`. |
 | `tests/` | **The only test directory.** `tests/CLAUDE.md`. |
 | `xacml/` | XACML 3.0 and ALFA, the embedded PEPs, the PDP. `xacml/CLAUDE.md`. |
+| `conditional-access/` | Realm-scoped conditional access over the XACML PDP (#1396). `conditional-access/CLAUDE.md`. |
 | `authzen/` | AuthZEN Authorization API 1.0, an adapter over the XACML engine (#563). `authzen/CLAUDE.md`. |
 | `gnap/` | GNAP (RFC 9635, RFC 9767). `gnap/CLAUDE.md`. |
 | `attribute-sources/` | Operators' SQL databases a realm reads attributes from. `attribute-sources/CLAUDE.md`. |
@@ -829,6 +830,14 @@ release flag, the patch-per-build of `main` and how to bump a release are in
 `kind`, `issue`), and nobody edits `docs/v1.2.0/release-notes.md` for
 1.2.0**: the page gathers the files when the site is built.
 `docs/CLAUDE.md`, *Release notes*, has the format and the fold at release.
+
+## Maintenance branches: `M.N.x` (rcbj, 2026-12-16)
+
+**A released line that still gets patches has a branch, `1.1.x`, cut from its
+tag**, tested by its own copy of `tests.yml`. A security fix is decided for
+every such branch when it is written: its release note's `backport` names the
+branches, and each one gets its own pull request, one commit, with its entry
+in that branch's release notes. `docs/v1.2.0/branching.md` is the process.
 
 ## Who merges, and how agents share this repository (2026-11-23)
 

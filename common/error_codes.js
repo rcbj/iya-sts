@@ -566,7 +566,12 @@ const SUBSYSTEMS = [
            'account-api/account_transactions.ts',
     what: 'One transaction identifier redeemed once for the installation: ' +
           'creating it, redeeming it, settling its outcome, revoking it, ' +
-          'and the sweeps that expire and tombstone it (#2447).' }
+          'and the sweeps that expire and tombstone it (#2447).' },
+  { id: 'CA', label: 'Conditional access',
+    where: 'conditional-access/, common/issuance_gate.js',
+    what: 'Realm-scoped conditional access over the XACML PDP: a ' +
+          'policy document, a decision at issuance, a step-up, a ' +
+          'restriction, and a reevaluation after a signal (#1396).' }
 ];
 
 // ---------------------------------------------------------------------------
@@ -4173,9 +4178,14 @@ const CODES = [
       'Provider Commands token) was asked of a realm whose ' +
       'keys.signingAlgorithms does not list its algorithm — a client ' +
       'registered for it before the list was set, or a setting naming it — ' +
-      'and was refused (#1348).',
+      'and was refused (#1348). Or a verifiable credential, its status list ' +
+      'or the Domain Linkage Credential was, because ' +
+      'oid4vci.credentialSigningAlgorithm or a portal offer names an ' +
+      'unlisted algorithm (#2771).',
     spec: 'the caller\'s: the response that needed the signature fails as ' +
-      'it does for an algorithm this realm holds no key for' },
+      'it does for an algorithm this realm holds no key for. OID4VCI: ' +
+      'HTTP 400 {error: credential_request_denied}; a status list: HTTP ' +
+      '500; the DID Configuration: HTTP 404' },
   { code: 'STS-KEYS-0167',
     summary: 'keys.signingAlgorithms was not changed: a list that is not ' +
       'empty must include RS256, which OpenID Connect Discovery requires ' +
@@ -7000,6 +7010,11 @@ const CODES = [
       'algorithm (#2542). Told apart from a signature that does not verify ' +
       '(STS-ACME-0024), because RFC 8555 section 6.7 names this case.',
     spec: 'HTTP 400, ACME badPublicKey problem' },
+  { code: 'STS-ACME-0103',
+    summary: 'An ACME newAccount was refused because its External Account ' +
+      'Binding key, or its account key, opened an account that has ' +
+      'another key now or was deactivated.',
+    spec: 'HTTP 403, ACME unauthorized problem' },
   // ===== EST ===============================================================
   { code: 'STS-EST-0001',
     summary: 'An EST request reached a realm whose est.enabled is off.',
@@ -9799,6 +9814,14 @@ const CODES = [
       'policy below 8 is read at the floor of 8 and its ' +
       'problem shown on Directory → Policies until it is saved again.',
     spec: 'action result with the reason' },
+  { code: 'STS-AUTHN-0642',
+    summary: 'Whether an account is disabled (pwdAccountLockedTime) could ' +
+      'not be read, because the directory\'s read threw. The account is ' +
+      'treated as disabled and refused at every door that asks, until the ' +
+      'directory answers (#2865); a session found while it cannot be read ' +
+      'is not honoured for that request and is not ended.',
+    spec: 'none — the door gives its own disabled refusal (STS-AUTHN-0200, ' +
+      'STS-AUTHN-0201)' },
   { code: 'STS-OAUTH-0001',
     summary: 'A JWT client assertion could not be read as a JWT (its header ' +
       'is not base64url JSON).',
@@ -17661,6 +17684,11 @@ const CODES = [
       'keys.postQuantumSigning is off in the realm, which refuses every ' +
       'composite signature in both directions (#2636).',
     spec: 'RFC 4556 section 3.2.2: KDC_ERR_INVALID_SIG (64); RFC 10082' },
+  { code: 'STS-KRB-0272',
+    summary: 'Whether a client principal\'s account is disabled could not ' +
+      'be read from the directory, so the KDC refused it as it refuses a ' +
+      'disabled account, until the directory answers (#2865).',
+    spec: 'RFC 4120 section 7.5.9: KDC_ERR_CLIENT_REVOKED (18)' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',
@@ -18965,6 +18993,14 @@ const CODES = [
       'deprovision setting says. Recorded once per change of the decision, ' +
       'and listed on the client\'s page.',
     spec: 'none — nothing is sent; audit row scim-client.kept-out' },
+  // #2767 (2026-12-16): not knowing is not a decision.
+  { code: 'STS-SCIMC-0038',
+    summary: 'An outbound SCIM client could not read whether a person ' +
+      'administers the realm, or whether a group confers one of this ' +
+      'service\'s own roles. Nothing is sent and nothing is deprovisioned: ' +
+      'the delivery is retried, the service provider is not paused, and a ' +
+      'cell asked for its share of such a group refuses to answer.',
+    spec: 'none — nothing is sent' },
   { code: 'STS-SCIM-0001',
     summary: 'A SCIM endpoint (or HOBA key registration) was called while ' +
       'SCIM is turned off (scim.enabled).',
@@ -21668,6 +21704,22 @@ const CODES = [
       'signer is held for and oid4vci.mdocSigningAlgorithm does not name. ' +
       'Nothing is minted for the request (#2687).',
     spec: 'draft-ietf-oauth-status-list section 8; HTTP 404' },
+  { code: 'STS-VC-0197',
+    summary: 'A credential was not suspended or reinstated because somebody ' +
+      'else changed its status at the same moment; only one of the two ' +
+      'changes is made.',
+    spec: 'HTTP 409 { ok: false, errors }' },
+  { code: 'STS-VC-0198',
+    summary: 'A credential was not suspended or reinstated because the store ' +
+      'that keeps such a change to one could not be asked. A revocation is ' +
+      'made whether it can be asked or not.',
+    spec: 'HTTP 503 { ok: false, errors }' },
+  { code: 'STS-VC-0199',
+    summary: 'One status-list index had been given to two credentials that ' +
+      'both live, and the earlier one was revoked: the index reads INVALID ' +
+      'for both until the revoked one expires. It happens when cells or ' +
+      'builds allocated indexes apart; revoke and issue the other again.',
+    spec: 'none (logged)' },
   { code: 'STS-SSF-0001',
     summary: 'A Shared Signals endpoint was called while the family is ' +
       'turned off (ssf.enabled).',
@@ -24880,6 +24932,12 @@ const CODES = [
       'as it was built; the code is to be declared, with the document that ' +
       'defines it.',
     spec: 'none (recorded only; the response is unchanged)' },
+  { code: 'STS-GNAP-0912',
+    summary: 'A resource owner\'s approval of a GNAP grant was refused ' +
+      'because the grant was no longer what the page had shown them, or the ' +
+      'answer did not say what was shown. Nothing was recorded, and the page ' +
+      'asks again.',
+    spec: 'HTTP 409 on the approval page, 400 on the portal' },
   { code: 'STS-DEVICE-0001',
     summary: 'A device named an owner that is not a person or an application' +
       ' in the realm\'s directory, named no owner, or an owner kind ' +
@@ -29398,6 +29456,13 @@ const CODES = [
     summary: 'A bulk access request carried a callback, which this service ' +
       'does not take on a bulk request (#1204).',
     spec: 'none — 400 problem+json' },
+  { code: 'STS-AUTHZEN-0161',
+    summary: 'An access request was not decided or cancelled: the claim ' +
+      'that makes its decision the only one, on every node, could not be ' +
+      'asked for, so nothing was decided (#1590).',
+    spec: 'HTTP 503 { ok: false, errors } on /admin-api and ' +
+      '/account-api; 503 problem+json on a PEP\'s cancellation, a ' +
+      'bundle\'s included; the code is recorded, not sent' },
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
     summary: 'A policy that belongs to an application (it carries ' +
@@ -31448,6 +31513,48 @@ const CODES = [
       'in a realm; the job reports the run failed and a read still ' +
       'applies each deadline (#2166).',
     spec: 'none (logged; the scheduler\'s run row)' },
+  { code: 'STS-ADMIN-0983',
+    summary: 'A held administrator act was approved, refused or withdrawn ' +
+      'while somebody else was deciding it, and how they decided could not ' +
+      'be read yet; only the first decision is taken (#1590).',
+    spec: 'HTTP 409 { ok: false, errors }' },
+  { code: 'STS-ADMIN-0984',
+    summary: 'A decision on a held administrator act could not be recorded, ' +
+      'because the store that keeps it to one decision could not be asked ' +
+      'or could not save the approval; nothing was decided and nothing was ' +
+      'run (#1590).',
+    spec: 'HTTP 503 { ok: false, errors }' },
+  { code: 'STS-ADMIN-0985',
+    summary: 'Whether an approved administrator act was done is not known: ' +
+      'the service stopped while it ran, or it was still running a day ' +
+      'later, or when its approval could not be saved. The reason says ' +
+      'which; it may still be running unless the service stopped. The ' +
+      'request is ended as failed and can never be approved again (#1590).',
+    spec: 'none (an audit row)' },
+  { code: 'STS-ADMIN-0986',
+    summary: 'An approved administrator act ran and its result could not be ' +
+      'saved, so what it changed in this service was undone. The request ' +
+      'is ended as failed and can never be approved again (#1590).',
+    spec: 'none (an audit row; the approval is answered 503)' },
+  { code: 'STS-ADMIN-0987',
+    summary: 'An approved administrator act had not answered within the ' +
+      'time limit and was still running. Nothing it did is undone; the ' +
+      'request stays approved, and is ended with what the act answers, or ' +
+      'as outcome unknown if the service stops first (#1590).',
+    spec: 'HTTP 202 { ok: false, errors, approval }' },
+  { code: 'STS-ADMIN-0988',
+    summary: 'An approved administrator act failed when it ran (a server ' +
+      'error), and what it changed in this service was undone. The ' +
+      'request is ended as failed and can never be approved again (#1590).',
+    spec: 'the act\'s own answer; an audit row' },
+  { code: 'STS-ADMIN-0989',
+    summary: 'A change of a named authorization server was not made: other ' +
+      'changes of it kept coming first, at this node or another (#1590).',
+    spec: 'HTTP 409 { ok: false, errors }' },
+  { code: 'STS-ADMIN-0990',
+    summary: 'A change of a named authorization server was not made, ' +
+      'because the claim store could not be asked (#1590).',
+    spec: 'HTTP 503 { ok: false, errors }' },
   // ASVS 5.0.0 14.2.6: the console's Show on a masked value
   // (`common/sensitive_values.ts`). Numbered clear of the next free code,
   // because other branches take that in parallel.
@@ -31539,6 +31646,19 @@ const CODES = [
       'oauth2.refreshTokenEncryptionEnc offers, or is a CBC-HMAC one while ' +
       'crypto.allowCbcJwe is off (#2712).',
     spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1132',
+    summary: 'A token, or a set holding one, was not restored: it was ' +
+      'issued under an OAuth grant ' +
+      'that was revoked, and every token of a revoked grant stays refused ' +
+      'while the grant\'s revocation is kept (#1590).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1133',
+    summary: 'A token revoke or restore was given a value that is not a jti ' +
+      'this realm knows, nor a token it can read a jti out of (an opaque ' +
+      'handle it did not issue, an encrypted token that will not open, a ' +
+      'JWT with no jti). Nothing was changed, and the action neither kept ' +
+      'nor logged the value (#2863).',
+    spec: 'HTTP 400 (API) or a 303 with error=' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
@@ -33913,6 +34033,22 @@ const CODES = [
       'none of them: the KDC holds no key for it and the delegation ' +
       'policy knows no such service (#2668). Said once per process.',
     spec: '' },
+  // #1393: a seeded application of this service cannot be removed.
+  { code: 'STS-REG-0380',
+    summary: 'A seeded application of this service was refused removal. ' +
+      'Forgetting it through the console or POST ' +
+      '/admin-api/applications/forget, deleting or renaming its directory ' +
+      'entry, or deleting or replacing its appIdentifier, takes the ' +
+      'surface it names offline. Redirect URIs, the secret, scopes and ' +
+      'other attributes can still be changed, and withdrawing its ' +
+      'dynamic registration leaves the entry. sts-debugger-api is not ' +
+      'one of these and a start still removes a seeded copy (#1717). An ' +
+      'identifier that is not in the directory is still STS-REG-0021. ' +
+      'applications.seedInternal off does not make the names deletable ' +
+      '(#1393).',
+    spec: 'LDAP result code 53, unwillingToPerform; /admin-api and the ' +
+      'console HTTP 400 {ok:false, errors}. The code is recorded, not ' +
+      'sent' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',
@@ -34641,7 +34777,99 @@ const CODES = [
   { code: 'STS-TXN-0028',
     summary: 'A POST under /admin-api/transactions named an action other ' +
       'than status, revoke, probe or probe-navigation.',
-    spec: 'HTTP 400 { ok: false, errors }' }
+    spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-CA-0001',
+    summary: 'A conditional access policy document was refused. Nothing ' +
+      'was stored.',
+    spec: 'HTTP 400 { ok: false, errors }. The sentences do not carry ' +
+      'the code.' },
+  { code: 'STS-CA-0002',
+    summary: 'Conditional access threw while deciding. Development ' +
+      'leaves the role answer and records the fault. Product refuses ' +
+      'the issuance. The client sees the catalog sentence.',
+    spec: 'Audit row and log line. The client sees the catalog ' +
+      'sentence, never the code.' },
+  { code: 'STS-CA-0003',
+    summary: 'An enforcing conditional access policy denied the ' +
+      'issuance, or revoked the session.',
+    spec: 'Audit row. The client sees the catalog sentence, never the ' +
+      'code.' },
+  { code: 'STS-CA-0004',
+    summary: 'Conditional access requires a step-up the sign-in can ' +
+      'still ask for.',
+    spec: 'Audit row. The client sees the catalog sentence, never the ' +
+      'code.' },
+  { code: 'STS-CA-0005',
+    summary: 'Conditional access requires a step-up this issuance ' +
+      'cannot perform, so the issuance is refused.',
+    spec: 'Audit row. The client sees the catalog sentence, never the ' +
+      'code.' },
+  { code: 'STS-CA-0006',
+    summary: 'A report-only conditional access policy would have ' +
+      'denied. The issuance is allowed and the decision is recorded.',
+    spec: 'Audit row on an allow.' },
+  { code: 'STS-CA-0007',
+    summary: 'A conditional access condition was indeterminate because ' +
+      'a signal it needs was missing, and the policy fails closed.',
+    spec: 'Audit row. The client sees the catalog sentence, never the ' +
+      'code.' },
+  { code: 'STS-CA-0008',
+    summary: 'A conditional access simulation was refused. Nothing was ' +
+      'decided, recorded or changed.',
+    spec: 'HTTP 400 { ok: false, errors }. The sentences do not carry ' +
+      'the code.' },
+  { code: 'STS-CA-0009',
+    summary: 'A conditional access import was refused. The realm\'s ' +
+      'policies were not cleared.',
+    spec: 'HTTP 400 { ok: false, errors }. The sentences do not carry ' +
+      'the code.' },
+  { code: 'STS-CA-0010',
+    summary: 'An ongoing conditional access reevaluation ended the ' +
+      'subject\'s sessions.',
+    spec: 'Audit row. No client is waiting on this decision.' },
+  { code: 'STS-CA-0011',
+    summary: 'A conditional access condition was indeterminate for a ' +
+      'reason other than a missing attribute, and the policy fails ' +
+      'closed.',
+    spec: 'Audit row. The client sees the catalog sentence, never the ' +
+      'code.' },
+  { code: 'STS-CA-0012',
+    summary: 'A conditional access policy id is not in this realm.',
+    spec: 'HTTP 400 { ok: false, errors }. The sentences do not carry ' +
+      'the code.' },
+  { code: 'STS-CA-0013',
+    summary: 'POST /admin-api/conditional-access named an action other ' +
+      'than save, remove, import, export, simulate or history.',
+    spec: 'HTTP 400 { ok: false, errors }. The sentences do not carry ' +
+      'the code.' },
+  { code: 'STS-CA-0014',
+    summary: 'The conditional access signal store could not be read, ' +
+      'and a policy that asks about a signal fails closed.',
+    spec: 'Audit row. The client sees the catalog sentence, never the ' +
+      'code.' },
+  { code: 'STS-CA-0015',
+    summary: 'The session is older than the cap conditional access ' +
+      'stored for it, so the issuance is refused.',
+    spec: 'Audit row. The client sees the catalog sentence, never the ' +
+      'code.' },
+  { code: 'STS-CA-0016',
+    summary: 'An audit-only conditional access policy would have ' +
+      'denied. The issuance is allowed and the decision is recorded.',
+    spec: 'Audit row on an allow.' },
+  { code: 'STS-CA-0017',
+    summary: 'A management request to clear conditional access ' +
+      'restrictions and signals named nobody this realm holds.',
+    spec: 'HTTP 400 { ok: false, errors }. The sentences do not carry ' +
+      'the code.' },
+  { code: 'STS-CA-0018',
+    summary: 'Saving or importing conditional access policies would put ' +
+      'the realm past conditionalAccess.maxPolicies, so nothing changed.',
+    spec: 'HTTP 400 { ok: false, errors }. The sentences do not carry ' +
+      'the code.' },
+  { code: 'STS-CA-0019',
+    summary: 'The home cell of the person a shared signal names could ' +
+      'not be found, so the conditional access signal was not recorded.',
+    spec: 'Log line. Nothing is sent to anybody.' }
   // ===== END ===============================================================
 ];
 

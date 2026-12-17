@@ -42,7 +42,11 @@
 //   F. (in C's child) the realm-tls Issuing CA certifies an Ed448, Ed25519,
 //      P-521 and ML-DSA-44 listener key, and pep-tls still refuses EdDSA;
 //   E. the startup refusal: a child with `rsa-2048,rsa-4096` in the
-//      environment logs STS-TLS-0103 and exits 1 without listening.
+//      environment logs STS-TLS-0103 and exits 1 without listening;
+//   G. a request worker on a runtime without ML-DSA (#2737): a child whose
+//      node refuses to generate an ML-DSA key, handed an EC certificate, with
+//      `ml-dsa-65,ec-p256`, holds that one certificate as `ec-p256` — not
+//      labelled `ml-dsa-65` with a second EC one made beside it.
 // ===========================================================================
 
 const fs = require('fs');
@@ -468,6 +472,76 @@ function checkStartupRefusal(t) {
   log.debug("Leaving checkStartupRefusal().");
 }
 
+// In a child: a request worker's module state on a runtime that has no
+// ML-DSA. The runtime is made one by refusing its key generation, which is
+// what `mlDsaAvailable()` probes, BEFORE `common/crypto.js` is loaded; the
+// certificate is handed in through the environment as the worker does it.
+function handedInChild() {
+  log.debug("Entering handedInChild().");
+  const report = {};
+  try {
+    const nodeCrypto = require('crypto');
+    const generate = nodeCrypto.generateKeyPairSync;
+    nodeCrypto.generateKeyPairSync = function (type) {
+      if (/^ml-dsa/.test(String(type))) {
+        throw new Error('no ML-DSA in this runtime (tests)');
+      }
+      return generate.apply(nodeCrypto, arguments);
+    };
+    const stsCrypto = require(path.join(ROOT, 'common/crypto'));
+    report.mlDsa = stsCrypto.mlDsaAvailable();
+    const front = stsCrypto.selfSignedServerCertificate({
+      algorithm: 'ec-p256', commonName: 'localhost',
+      dnsNames: ['localhost'], ipAddresses: ['127.0.0.1'] });
+    process.env.STS_TLS_SERVER_CERT_PEM = front.certPem;
+    process.env.STS_TLS_SERVER_KEY_PEM = front.privateKeyPem;
+    require(path.join(ROOT, 'common/protocol_stack'));
+    const held = require(path.join(ROOT, 'tls/tls_server'))
+      .serverCertificateChains();
+    report.algorithms = held.map(function (one) {
+      return one.algorithm;
+    });
+    report.firstIsHanded = !!held[0] && held[0].certPem === front.certPem;
+  } catch (e) {
+    log.debug("Caught in handedInChild(): " + ((e && e.message) || e));
+    report.error = String((e && e.stack) || e);
+  }
+  fs.writeFileSync(process.env.TCA_OUT, JSON.stringify(report));
+  log.debug("Leaving handedInChild().");
+  process.exit(0);
+}
+
+function checkHandedInWithoutMlDsa(t) {
+  log.debug("Entering checkHandedInWithoutMlDsa().");
+  const out = path.join(os.tmpdir(), 'tca-handed-' + process.pid + '-' +
+                        Date.now() + '.json');
+  const result = childProcess.spawnSync(process.execPath, ['-e',
+    'require(' + JSON.stringify(__filename) + ').handedInChild()'], {
+    env: cleanEnv({ STS_TLS_CERT_ALGS: 'ml-dsa-65,ec-p256', TCA_OUT: out }),
+    encoding: 'utf8', timeout: 120000, cwd: ROOT
+  });
+  let report = null;
+  try {
+    report = JSON.parse(fs.readFileSync(out, 'utf8'));
+    fs.unlinkSync(out);
+  } catch (e) {
+    log.debug("Caught in checkHandedInWithoutMlDsa(): " +
+              ((e && e.message) || e));
+    report = { error: 'no report: exit ' + result.status + ' ' +
+      String(result.stderr || '').slice(-800) };
+  }
+  t.check(!report.error && report.mlDsa === false,
+          'G1. the child ran on a runtime that has no ML-DSA',
+          JSON.stringify(report));
+  t.check(report.firstIsHanded === true,
+          'G2. its first certificate is the one the front handed it',
+          JSON.stringify(report));
+  t.equal(JSON.stringify(report.algorithms), '["ec-p256"]',
+          'G3. named for the first algorithm this runtime can build, and no ' +
+          'second certificate is made beside it');
+  log.debug("Leaving checkHandedInWithoutMlDsa().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   checkTables(t);
@@ -481,6 +555,7 @@ async function run(t) {
   checkSelfSigned(t);
   checkInChild(t);
   checkStartupRefusal(t);
+  checkHandedInWithoutMlDsa(t);
   log.debug("Leaving run().");
 }
 
@@ -491,5 +566,6 @@ module.exports = {
             'per key type, chosen by the client in real s_client handshakes ' +
             '(#2681)',
   run: run,
-  inChild: inChild
+  inChild: inChild,
+  handedInChild: handedInChild
 };

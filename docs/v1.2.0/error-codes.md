@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`, in **61** subsystems.
 
 ## Where a code appears
 
@@ -109,6 +109,7 @@ is an ordinary outcome.
 * [Audit export (`STS-AUDIT`)](#sts-audit)
 * [Data retention (`STS-RETAIN`)](#sts-retain)
 * [Transaction replay protection (`STS-TXN`)](#sts-txn)
+* [Conditional access (`STS-CA`)](#sts-ca)
 
 ## STS-HTTP
 
@@ -858,7 +859,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0163` | A WS-Security signature does not cover the SOAP Body or the wsu:Timestamp of its security header by their wsu:Id (#521). | the caller's: wst:AuthenticationBadElements (STS-WSTRUST-0040) |
 | `STS-KEYS-0164` | A WS-Security signature's KeyInfo names its certificate in no form of the X.509 Token Profile 1.1 this service reads (#521). | the caller's: the signed request is refused (STS-WSTRUST-0040) |
 | `STS-KEYS-0165` | An EdDSA signature through helpers.signJwt() or signJwtAs() (an ID Token, UserInfo, introspection, JARM, Logout Token, SSF, WS-Trust or Provider Commands token) was asked of a realm whose keys.eddsaSigning is off — a client registered for EdDSA while it was on, or a setting naming EdDSA — and was refused rather than made with a key the realm does not publish (#1292). | the caller's: the response that needed the signature fails as it does for an algorithm this realm holds no key for |
-| `STS-KEYS-0166` | A signature through helpers.signJwt() or signJwtAs() (an ID Token, UserInfo, introspection, JARM, Logout Token, SSF, WS-Trust or Provider Commands token) was asked of a realm whose keys.signingAlgorithms does not list its algorithm — a client registered for it before the list was set, or a setting naming it — and was refused (#1348). | the caller's: the response that needed the signature fails as it does for an algorithm this realm holds no key for |
+| `STS-KEYS-0166` | A signature through helpers.signJwt() or signJwtAs() (an ID Token, UserInfo, introspection, JARM, Logout Token, SSF, WS-Trust or Provider Commands token) was asked of a realm whose keys.signingAlgorithms does not list its algorithm — a client registered for it before the list was set, or a setting naming it — and was refused (#1348). Or a verifiable credential, its status list or the Domain Linkage Credential was, because oid4vci.credentialSigningAlgorithm or a portal offer names an unlisted algorithm (#2771). | the caller's: the response that needed the signature fails as it does for an algorithm this realm holds no key for. OID4VCI: HTTP 400 {error: credential_request_denied}; a status list: HTTP 500; the DID Configuration: HTTP 404 |
 | `STS-KEYS-0167` | keys.signingAlgorithms was not changed: a list that is not empty must include RS256, which OpenID Connect Discovery requires and which is the default for ID Tokens and access tokens (#1348). | none: an operator's write, refused with its reason |
 | `STS-KEYS-0168` | A certificate is past its notAfter, under a use case that asks its validity. | none — recorded on the refusal the use case makes (#1360) |
 | `STS-KEYS-0169` | A certificate is before its notBefore, under a use case that asks its validity. | none — recorded on the refusal the use case makes (#1360) |
@@ -1436,6 +1437,7 @@ Raised from: acme/.
 | `STS-ACME-0100` | An ACME answer or problem document carried a member its model in models/enrollment/acme.tsp does not name, one of a type or a value the model does not allow, or lacked a required one (#1579). The answer is sent as it was built: the model describes the wire and does not reshape it, so this is a model gap to close. | none (recorded only; the answer is unchanged) |
 | `STS-ACME-0101` | An ACME problem document carried an error type models/enrollment/acme.tsp does not declare (#1579). The problem is sent as it was built; the type is to be declared, with the document that defines it. | none (recorded only; the problem is unchanged) |
 | `STS-ACME-0102` | An ACME JWS was signed with a key the realm does not accept: an RSA key under keys.peerRsaMinBits (3072 by default in product), or one under the RFC 7518 floor, or a key of the wrong kind for the algorithm (#2542). Told apart from a signature that does not verify (STS-ACME-0024), because RFC 8555 section 6.7 names this case. | HTTP 400, ACME badPublicKey problem |
+| `STS-ACME-0103` | An ACME newAccount was refused because its External Account Binding key, or its account key, opened an account that has another key now or was deactivated. | HTTP 403, ACME unauthorized problem |
 
 ## STS-EST
 
@@ -2008,6 +2010,7 @@ Raised from: authn/, common/credentials.ts, common/totp.ts, common/backup_codes.
 | `STS-AUTHN-0639` | A recovery code was posted at a passwordless (passkey alone) sign-in step for a person who holds a password. There a recovery code signs in only a person with no password, on the code alone; somebody with a password gives the code after it. Refused in the words any refused passkey gets, so the answer does not say who holds a password, and no code is compared or spent. | none (HTTP 400 from /authn-api) |
 | `STS-AUTHN-0640` | A wallet presentation answered a passwordless (passkey alone) sign-in step, a decoy one included (ASVS 5.0.0 6.3.8). A wallet is a second factor only after a first factor somebody gave; after a passkey that stood in for the password it would be the only one, and a decoy step never signs anybody in. Refused in the words any refused passkey gets, before anything else is asked. | none (the wallet surface's refusal, HTTP 403) |
 | `STS-AUTHN-0641` | A password policy save was refused because its minimum length is below 8 characters (ASVS 5.0.0 6.2.1, #2403). A stored policy below 8 is read at the floor of 8 and its problem shown on Directory → Policies until it is saved again. | action result with the reason |
+| `STS-AUTHN-0642` | Whether an account is disabled (pwdAccountLockedTime) could not be read, because the directory's read threw. The account is treated as disabled and refused at every door that asks, until the directory answers (#2865); a session found while it cannot be read is not honoured for that request and is not ended. | none — the door gives its own disabled refusal (STS-AUTHN-0200, STS-AUTHN-0201) |
 
 ## STS-OAUTH
 
@@ -3666,6 +3669,7 @@ Raised from: kerberos/.
 | `STS-KRB-0269` | The grace for old-count Kerberos keys could not be recorded or read in a realm (the krb5.s2k-grace job, or the KDC asking it). Nothing is refused for the old count until it can be; the job runs again (#2618). | none (logged; the key is used) |
 | `STS-KRB-0270` | A Kerberos trust added, changed or rotated with a shared password was refused because krb5.allowPasswordTrustKeys is off, its product default (#2618). Give no key source, or keySource generate, for a generated key; turn the setting on only for a partner that can take nothing but a password. | none (a refused administrative change) |
 | `STS-KRB-0271` | A PKINIT AuthPack was signed with an RFC 10082 composite (ML-DSA-87-ES384, ML-DSA-65-ES384 or ML-DSA-65-ES256) while keys.postQuantumSigning is off in the realm, which refuses every composite signature in both directions (#2636). | RFC 4556 section 3.2.2: KDC_ERR_INVALID_SIG (64); RFC 10082 |
+| `STS-KRB-0272` | Whether a client principal's account is disabled could not be read from the directory, so the KDC refused it as it refuses a disabled account, until the directory answers (#2865). | RFC 4120 section 7.5.9: KDC_ERR_CLIENT_REVOKED (18) |
 
 ## STS-LDAP
 
@@ -3964,6 +3968,7 @@ Raised from: scim/scim_client.ts, scim/scim_client_rules.ts, mgmt-api/scim_clien
 | `STS-SCIMC-0035` | A create answered 409 uniqueness (RFC 7644 section 3.3) and the resource found by userName or displayName carries the externalId of another entry — a deleted person's User that deprovisioning left there, or another client's — so it was not adopted (a person made again under a deleted person's name inherits nothing, #1612); dead-lettered for an operator. | none |
 | `STS-SCIMC-0036` | An outbound SCIM client's base URI or token endpoint was not dialled under the outbound policy: its host is not in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). | none — nothing is sent |
 | `STS-SCIMC-0037` | An outbound SCIM client kept a resource out of its service provider because it is an administrator of the realm: a person who holds a console role (Admin Read, Admin Write, Security Administrator) or is the realm's bootstrap administrator, or a group that confers one of this service's own roles (the console's three, remote-peps, xacml-users, authzen-peps, the SSF and report groups, as configured). It is not a dead letter: it is never sent, and one pushed before is deprovisioned as the client's deprovision setting says. Recorded once per change of the decision, and listed on the client's page. | none — nothing is sent; audit row scim-client.kept-out |
+| `STS-SCIMC-0038` | An outbound SCIM client could not read whether a person administers the realm, or whether a group confers one of this service's own roles. Nothing is sent and nothing is deprovisioned: the delivery is retried, the service provider is not paused, and a cell asked for its share of such a group refuses to answer. | none — nothing is sent |
 
 ## STS-SCIM
 
@@ -4526,6 +4531,9 @@ Raised from: oid4vc/.
 | `STS-VC-0189` | The Token Status List was asked for as a CWT (application/statuslist+cwt) in a realm whose credentials are signed with an algorithm that has no COSE identifier: SLH-DSA, or one of the two draft -03 composites (ML-DSA-65-Ed25519, ML-DSA-87-Ed448). The list is signed with the credentials' key and algorithm, never another one, so it is published as statuslist+jwt only (#2686). | draft-ietf-oauth-status-list section 11.3; HTTP 406 |
 | `STS-VC-0195` | oid4vci.mdocSigningAlgorithm names a post-quantum algorithm (ML-DSA or a COSE composite) for an mdoc's Mobile Security Object, and keys.postQuantumSigning is off: no mdoc is signed with it, and none is signed with ES256 in its place (#2687). Also refuses the mdoc status list asked for in that algorithm. | OID4VCI: HTTP 400 {error: credential_request_denied}; the mdoc status list: HTTP 404 |
 | `STS-VC-0196` | The mdoc Token Status List was asked for in an algorithm (/oid4vci/status-lists/mdoc?alg=) that no mdoc of this realm is signed with: not a post-quantum mdoc algorithm, or one no document signer is held for and oid4vci.mdocSigningAlgorithm does not name. Nothing is minted for the request (#2687). | draft-ietf-oauth-status-list section 8; HTTP 404 |
+| `STS-VC-0197` | A credential was not suspended or reinstated because somebody else changed its status at the same moment; only one of the two changes is made. | HTTP 409 { ok: false, errors } |
+| `STS-VC-0198` | A credential was not suspended or reinstated because the store that keeps such a change to one could not be asked. A revocation is made whether it can be asked or not. | HTTP 503 { ok: false, errors } |
+| `STS-VC-0199` | One status-list index had been given to two credentials that both live, and the earlier one was revoked: the index reads INVALID for both until the revoked one expires. It happens when cells or builds allocated indexes apart; revoke and issue the other again. | none (logged) |
 
 ## STS-SSF
 
@@ -5203,6 +5211,7 @@ Raised from: gnap/.
 | `STS-GNAP-0908` | The custom claims configured for a GNAP access-token JWT could not be read. The token is still minted, without those claims. The protocol claims are unaffected. | RFC 9635 section 3.2.1 (the access token is opaque to the client); the JWT is what a resource server verifies |
 | `STS-GNAP-0910` | A GNAP answer carried a member its model in models/gnap/gnap.tsp does not name, one of a type or value the model does not allow, or lacked one the model requires (#1579). The answer is sent as it was built: the model describes the wire and does not reshape it, so this is a model gap to close. | none (recorded only; the answer is unchanged) |
 | `STS-GNAP-0911` | A GNAP error response carried an error code models/gnap/gnap.tsp does not declare (#1579). The response is sent as it was built; the code is to be declared, with the document that defines it. | none (recorded only; the response is unchanged) |
+| `STS-GNAP-0912` | A resource owner's approval of a GNAP grant was refused because the grant was no longer what the page had shown them, or the answer did not say what was shown. Nothing was recorded, and the page asks again. | HTTP 409 on the approval page, 400 on the portal |
 
 ## STS-DEVICE
 
@@ -6141,6 +6150,7 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0158` | A bulk access request carried a top-level denial, or an item without its own: this service issues no bundle denial (#1204). | the BULK companion's section 3.3; invalid_denial_binding |
 | `STS-AUTHZEN-0159` | A bulk access request's items named denials about different applications (#1204). | none — 400 problem+json |
 | `STS-AUTHZEN-0160` | A bulk access request carried a callback, which this service does not take on a bulk request (#1204). | none — 400 problem+json |
+| `STS-AUTHZEN-0161` | An access request was not decided or cancelled: the claim that makes its decision the only one, on every node, could not be asked for, so nothing was decided (#1590). | HTTP 503 { ok: false, errors } on /admin-api and /account-api; 503 problem+json on a PEP's cancellation, a bundle's included; the code is recorded, not sent |
 
 ## STS-FGA
 
@@ -6595,6 +6605,14 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0980` | A held administrator act was approved and run, and the act itself was refused when it ran against the state as it is now; its own answer is `result` (#2166). | HTTP 409 { ok: false, errors, result } |
 | `STS-ADMIN-0981` | Somebody other than the administrator who asked for a held act tried to withdraw it; they may refuse it instead (#2166). | HTTP 403 { ok: false, errors } |
 | `STS-ADMIN-0982` | The two-person approval expiry job (admin.dual-control) failed in a realm; the job reports the run failed and a read still applies each deadline (#2166). | none (logged; the scheduler's run row) |
+| `STS-ADMIN-0983` | A held administrator act was approved, refused or withdrawn while somebody else was deciding it, and how they decided could not be read yet; only the first decision is taken (#1590). | HTTP 409 { ok: false, errors } |
+| `STS-ADMIN-0984` | A decision on a held administrator act could not be recorded, because the store that keeps it to one decision could not be asked or could not save the approval; nothing was decided and nothing was run (#1590). | HTTP 503 { ok: false, errors } |
+| `STS-ADMIN-0985` | Whether an approved administrator act was done is not known: the service stopped while it ran, or it was still running a day later, or when its approval could not be saved. The reason says which; it may still be running unless the service stopped. The request is ended as failed and can never be approved again (#1590). | none (an audit row) |
+| `STS-ADMIN-0986` | An approved administrator act ran and its result could not be saved, so what it changed in this service was undone. The request is ended as failed and can never be approved again (#1590). | none (an audit row; the approval is answered 503) |
+| `STS-ADMIN-0987` | An approved administrator act had not answered within the time limit and was still running. Nothing it did is undone; the request stays approved, and is ended with what the act answers, or as outcome unknown if the service stops first (#1590). | HTTP 202 { ok: false, errors, approval } |
+| `STS-ADMIN-0988` | An approved administrator act failed when it ran (a server error), and what it changed in this service was undone. The request is ended as failed and can never be approved again (#1590). | the act's own answer; an audit row |
+| `STS-ADMIN-0989` | A change of a named authorization server was not made: other changes of it kept coming first, at this node or another (#1590). | HTTP 409 { ok: false, errors } |
+| `STS-ADMIN-0990` | A change of a named authorization server was not made, because the claim store could not be asked (#1590). | HTTP 503 { ok: false, errors } |
 | `STS-ADMIN-0995` | A request to reveal a masked value named no entry or no attribute; nothing was revealed or recorded. | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-0996` | A request to reveal a masked value named an attribute this realm does not draw masked (it is not in the model's masked list nor a custom attribute marked masked); nothing was recorded. | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-0997` | A request to reveal a masked value named an entry this realm's directory does not hold; nothing was recorded. | HTTP 404 { ok: false, errors } |
@@ -6609,6 +6627,8 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1120` | A named authorization server's refresh_token_signing_alg was refused: it is not an asymmetric JWS algorithm this service signs refresh tokens with (#2694). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ADMIN-1130` | A named authorization server's refresh_token_encryption_alg was refused: it is not a JWE key management algorithm oauth2.refreshTokenEncryptionAlg offers (#2712). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ADMIN-1131` | A named authorization server's refresh_token_encryption_enc was refused: it is not a JWE content encryption oauth2.refreshTokenEncryptionEnc offers, or is a CBC-HMAC one while crypto.allowCbcJwe is off (#2712). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
+| `STS-ADMIN-1132` | A token, or a set holding one, was not restored: it was issued under an OAuth grant that was revoked, and every token of a revoked grant stays refused while the grant's revocation is kept (#1590). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
+| `STS-ADMIN-1133` | A token revoke or restore was given a value that is not a jti this realm knows, nor a token it can read a jti out of (an opaque handle it did not issue, an encrypted token that will not open, a JWT with no jti). Nothing was changed, and the action neither kept nor logged the value (#2863). | HTTP 400 (API) or a 303 with error= |
 
 ## STS-API
 
@@ -7141,6 +7161,7 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0377` | Language-tagged client metadata was refused: a bad language tag, an empty client_name or one longer than 256 characters, a logo, policy or terms URI that is not one https URL, a repeated member in one language, a value that does not match "member tag value", or an operator error code in a client_name. Registration, an RFC 7592 update, a create and an attribute write all refuse it (#1329). | HTTP 400 {error: invalid_client_metadata} at registration; a console or management API refusal otherwise. The sentence does not quote the value |
 | `STS-REG-0378` | A Kerberos SPN has an entry of its own (SPN@REALM) and an application also lists it on krb5ServicePrincipalName; the entry of its own is the service and the application is not (#2668). Said once per process. | — |
 | `STS-REG-0379` | Two or more applications list one Kerberos SPN on krb5ServicePrincipalName and none is named after it, so the SPN is none of them: the KDC holds no key for it and the delegation policy knows no such service (#2668). Said once per process. | — |
+| `STS-REG-0380` | A seeded application of this service was refused removal. Forgetting it through the console or POST /admin-api/applications/forget, deleting or renaming its directory entry, or deleting or replacing its appIdentifier, takes the surface it names offline. Redirect URIs, the secret, scopes and other attributes can still be changed, and withdrawing its dynamic registration leaves the entry. sts-debugger-api is not one of these and a start still removes a seeded copy (#1717). An identifier that is not in the directory is still STS-REG-0021. applications.seedInternal off does not make the names deletable (#1393). | LDAP result code 53, unwillingToPerform; /admin-api and the console HTTP 400 {ok:false, errors}. The code is recorded, not sent |
 
 ## STS-DBG
 
@@ -7335,6 +7356,34 @@ Raised from: common/transactions.ts, persistence/transactions_portable.js, accou
 | `STS-TXN-0026` | A redeemed transaction's connection closed before its response finished, so its outcome is not known: the row was settled UNKNOWN rather than left pending. The identifier stays redeemed; the status handle answers UNKNOWN (#2482). | Audit row |
 | `STS-TXN-0027` | A marked operation ran without a transaction identifier because its realm's transactions.enforce is warn. Nothing was refused; the audit row names the operation so the caller sending no Iya-Transaction-ID can be found before the realm is set to on (#2491). | Audit row |
 | `STS-TXN-0028` | A POST under /admin-api/transactions named an action other than status, revoke, probe or probe-navigation. | HTTP 400 { ok: false, errors } |
+
+## STS-CA
+
+**Conditional access.** Realm-scoped conditional access over the XACML PDP: a policy document, a decision at issuance, a step-up, a restriction, and a reevaluation after a signal (#1396).
+
+Raised from: conditional-access/, common/issuance_gate.js.
+
+| Code | What failed | Client sees |
+|---|---|---|
+| `STS-CA-0001` | A conditional access policy document was refused. Nothing was stored. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0002` | Conditional access threw while deciding. Development leaves the role answer and records the fault. Product refuses the issuance. The client sees the catalog sentence. | Audit row and log line. The client sees the catalog sentence, never the code. |
+| `STS-CA-0003` | An enforcing conditional access policy denied the issuance, or revoked the session. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0004` | Conditional access requires a step-up the sign-in can still ask for. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0005` | Conditional access requires a step-up this issuance cannot perform, so the issuance is refused. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0006` | A report-only conditional access policy would have denied. The issuance is allowed and the decision is recorded. | Audit row on an allow. |
+| `STS-CA-0007` | A conditional access condition was indeterminate because a signal it needs was missing, and the policy fails closed. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0008` | A conditional access simulation was refused. Nothing was decided, recorded or changed. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0009` | A conditional access import was refused. The realm's policies were not cleared. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0010` | An ongoing conditional access reevaluation ended the subject's sessions. | Audit row. No client is waiting on this decision. |
+| `STS-CA-0011` | A conditional access condition was indeterminate for a reason other than a missing attribute, and the policy fails closed. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0012` | A conditional access policy id is not in this realm. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0013` | POST /admin-api/conditional-access named an action other than save, remove, import, export, simulate or history. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0014` | The conditional access signal store could not be read, and a policy that asks about a signal fails closed. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0015` | The session is older than the cap conditional access stored for it, so the issuance is refused. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0016` | An audit-only conditional access policy would have denied. The issuance is allowed and the decision is recorded. | Audit row on an allow. |
+| `STS-CA-0017` | A management request to clear conditional access restrictions and signals named nobody this realm holds. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0018` | Saving or importing conditional access policies would put the realm past conditionalAccess.maxPolicies, so nothing changed. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0019` | The home cell of the person a shared signal names could not be found, so the conditional access signal was not recorded. | Log line. Nothing is sent to anybody. |
 
 ## Adding a code
 

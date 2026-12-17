@@ -2,6 +2,7 @@
 title: "Per-person quotas on uploads, report results, certificates and key pairs"
 kind: security
 issue: 2321
+backport: "none — the feature is new in 1.2.0"
 ---
 What one person may store in total is now bounded, beside the cap each file
 already had (ASVS 5.0.0 5.2.4). Each limit is a runtime setting, per realm,

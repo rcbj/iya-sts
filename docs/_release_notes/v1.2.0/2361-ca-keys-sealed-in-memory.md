@@ -2,6 +2,7 @@
 title: "The certificate authority's keys are sealed in memory between uses"
 kind: security
 issue: 2361
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 The private keys of the certificate authority hierarchy (the Root, each
 Intermediate and Issuing CA, and their post-quantum alternative keys) are

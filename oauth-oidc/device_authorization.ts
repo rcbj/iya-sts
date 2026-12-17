@@ -55,6 +55,7 @@ import config = require('../common/config');
 import realms = require('../common/realms');
 import loopSlices = require('../common/loop_slices');
 import clusterClaims = require('../cluster/cluster_claims');
+import writeScope = require('../persistence/write_scope');
 
 type Json = any;
 
@@ -68,6 +69,7 @@ const GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:device_code';
 const SWEEP_JOB = 'oauth2.device-code-sweep';
 const REDEEM_SCOPE = 'oauth.device';
 import OauthOidcProperties = require('./properties');
+import PolledRequest = require('./polled_request');
 const RETENTION_MS = OauthOidcProperties.RETENTION_MS;
 const USER_CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
 
@@ -78,6 +80,11 @@ const USER_CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
 const codes = realms.map({
   persist: 'oauth2.deviceCodes',
   retain: 'age',
+  // An answer is not undone by a poll at another node (polled_request.ts).
+  mergeRow: PolledRequest.merge,
+  mergeOnApply: true,
+  // An answer, a poll and a redemption edit the held row (#1590).
+  editedInPlace: true,
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   expiresAt: function (row: Json): number | null {
     if (!row || typeof row !== 'object' || row.state === 'pending') {
@@ -356,6 +363,10 @@ class DeviceAuthorization {
       log.debug("Leaving DeviceAuthorization.redeem(). " + claimed.reason);
       return false;
     }
+    // A redemption that is rolled back can be made again (#1590).
+    writeScope.compensate(function () {
+      return claims.release(claimed.handle);
+    });
     record.state = 'redeemed';
     record.redeemedAt = now();
     this.save(record);

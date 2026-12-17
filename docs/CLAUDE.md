@@ -121,6 +121,12 @@ markdown. A link is relative to `docs/v1.2.0/` (`[LDAP](ldap.md#limits)`).
   had another label or none (`New documentation: …`, `HSTS can be
   preloaded`), so their anchors did not move. A new note should not need
   it.
+* **A `security` note carries `backport`** (rcbj, 2026-12-16): the
+  maintenance branches that need the fix too (`"1.1.x"`), each owing a pull
+  request there, or `"none — "` and why none does. It is decided when the
+  fix is written, so a patch release is never assembled by searching
+  develop's history (`v1.2.0/branching.md`, *Security fixes and older
+  releases*).
 * **The body has no `#`, `##` or `###` heading** (it would break the page's
   outline); `####` is fine. Two notes for one issue take two slugs.
 * **The page gathers them at build**: `_config.yml` declares the
@@ -278,6 +284,17 @@ nowhere: no sidebar row, no link from another page, no release note.
 `_includes/head.html` (minima's, with this one line added) gives it a robots
 `noindex, nofollow`, and the script leaves it out of the search index.
 Listing it later is removing the flag and adding the links.
+
+**How a video was made is on ONE page, `how-the-videos-are-made.md`, never on
+the video's page** (rcbj, 2026-12-16). The video page stays clean: one sentence
+linking to its section there, `how-the-videos-are-made.md#<page>`, in the
+page's own *How it was made* section (or one made for it before *Related*).
+The page has the method once and, per video page, a table of the tools that
+page's videos used: what was recorded, the browser control and capture, the
+narration (and that the voice is synthetic), the composition, the encoding and
+the scripting by Claude Code. Name only what that video used. A new video page
+owes its section there. An unlisted video page is not named on it: its own
+unlisted production page carries the tools.
 
 `search.md` stays at this root, outside every version folder, so a frozen
 version's pages are not edited to add a results page. The box on a frozen
