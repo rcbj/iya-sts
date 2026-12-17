@@ -196,36 +196,65 @@ class AccountState {
   // The anonymous principal and an application are never disabled here: an
   // application is refused by the issuance policy, and nobody is the
   // anonymous principal.
+  //
+  // A DIRECTORY THAT CANNOT BE READ ANSWERS DISABLED (#2865): every door
+  // asks this to decide whether to refuse, and one that cannot tell does not
+  // open. `disabledState()` keeps "could not tell" apart for the callers to
+  // whom "disabled" is a reason to act rather than to refuse.
   // -------------------------------------------------------------------------
   /**
    * Says whether an account is disabled; the question every door asks.
    *
-   * Never throws. The anonymous principal and an empty name are never disabled.
+   * Never throws. The anonymous principal and an empty name are never
+   * disabled; a directory that cannot be read answers disabled.
    *
    * @param who - the name a door has in hand: a username, a token `sub` or a
    *   Kerberos principal
-   * @returns true when the person's entry carries the lock
+   * @returns true when the person's entry carries the lock, or it could not
+   *   be read
    */
   isDisabled(who: unknown): boolean {
-    const { log, credentials } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering AccountState.isDisabled().");
+    const state = this.disabledState(who);
+    log.debug("Leaving AccountState.isDisabled(). " + state);
+    return state !== 'enabled';
+  }
+
+  /**
+   * Whether an account is disabled, with "could not tell" kept apart
+   * (#2865).
+   *
+   * @param who - as isDisabled()
+   * @returns `disabled`, `enabled`, or `unknown` when the directory could
+   *   not be read
+   */
+  disabledState(who: unknown): 'disabled' | 'enabled' | 'unknown' {
+    const { log, credentials } = this.deps;
+    log.debug("Entering AccountState.disabledState().");
     const raw = String(who == null ? '' : who).trim();
     if (!raw || raw === 'anonymous') {
-      log.debug("Leaving AccountState.isDisabled(). Nobody.");
-      return false;
+      log.debug("Leaving AccountState.disabledState(). Nobody.");
+      return 'enabled';
     }
-    let disabled = false;
+    let state: 'disabled' | 'enabled' | 'unknown' = 'enabled';
     try {
-      disabled = credentials.accountDisabled(raw) ||
-        (this.keyOf(raw) !== raw && credentials.accountDisabled(
-          this.keyOf(raw)));
+      state = credentials.accountDisabledState(raw);
+      const key = this.keyOf(raw);
+      if (state !== 'disabled' && key !== raw) {
+        const keyed = credentials.accountDisabledState(key);
+        state = keyed === 'disabled' ? 'disabled'
+          : (keyed === 'unknown' ? 'unknown' : state);
+      }
     } catch (e) {
-      log.debug("Caught in AccountState.isDisabled(): " +
+      // `accountDisabledState()` does not throw; a throw here is the
+      // identity key's, and a door that cannot tell does not open.
+      log.debug("Caught in AccountState.disabledState(): " +
                 ((e && e.message) || e));
-      disabled = false;
+      state = 'unknown';
     }
-    log.debug("Leaving AccountState.isDisabled(). " + disabled);
-    return !!disabled;
+    log.debug("Leaving AccountState.disabledState(). " + state);
+    return state;
   }
 
   // -------------------------------------------------------------------------
@@ -371,7 +400,11 @@ class AccountState {
                  'disabled; turn authn.unauthenticatedSessions off ' +
                  'instead.'] }, 'STS-ADMIN-0792');
     }
-    const was = this.isDisabled(name);
+    // "Could not tell" is not "already so" (#2865): a disable while the
+    // directory cannot be read is attempted, and its write says whether it
+    // took.
+    const before = this.disabledState(name);
+    const was = before === 'unknown' ? !disabled : before === 'disabled';
     // `door` names an actor that is not an administrator at either surface
     // — risk scoring (#62 P4) disables where its policy says to.
     const door = o.door ? String(o.door)
@@ -768,6 +801,7 @@ export = {
    */
   instanceOrigin: (): string => slot.origin(),
   isDisabled: slot.forward('isDisabled'),
+  disabledState: slot.forward('disabledState'),
   endEverything: slot.forward('endEverything'),
   heldBy: slot.forward('heldBy'),
   setDisabled: slot.forward('setDisabled'),

@@ -2060,7 +2060,7 @@ class SharedSignals {
                 'holder opted out on /portal/signals at least ' +
                 'risc.optOutDelayHours ago and did not cancel (RISC 1.0 ' +
                 'section 2.8), which moves the account to the opt-out ' +
-                'state.',
+                'state. It first deletes the register\'s day-old markers.',
       owner: 'ssf/ssf.ts',
       kind: 'cluster',
       scope: 'realm',
@@ -2136,6 +2136,8 @@ class SharedSignals {
   makeOptOutsEffective(): Promise<Json> {
     const { log, risc } = this.deps;
     log.debug('Entering SharedSignals.makeOptOutsEffective().');
+    // The register's day-old markers go first (#2841).
+    const purged = risc.purgeMarkers();
     const due = risc.optOutsDue();
     log.debug('Leaving SharedSignals.makeOptOutsEffective(). ' + due.length +
               ' due.');
@@ -2145,7 +2147,8 @@ class SharedSignals {
         reasonAdmin: 'The opt-out ' + username + ' asked for took effect ' +
                      'after risc.optOutDelayHours.' });
     })).then((results) => {
-      return { effective: due.length, results: results };
+      return { effective: due.length, markersPurged: purged,
+               results: results };
     });
   }
 

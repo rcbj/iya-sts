@@ -1770,7 +1770,14 @@ back and RE-JOURNALS the restore (the appliers' fourth argument), so a key
 an earlier save already committed converges at the next flush: the store
 is not yet in the unit (P4). **In memory mode the directory has no
 before-image** (`directoryChanged()` keeps none without a store), so a
-directory write is not put back there; ldif and the databases are. A
+directory write is not put back there; ldif and the databases are. **A
+caller that answers as if a savepoint had undone a directory write must
+check**: the field-grid saves (`admin-core/admin_actions.ts`,
+`eachFieldAtomic()` and `updatePersonFields()`) read a refused attribute
+back after the rollback and write back by hand what still differs, which
+with a store is nothing. Until they did, a person's refused save answered
+"Nothing was saved" over a changed title in memory mode
+(`tests/asvs_all_or_nothing.js`). A
 realm's creation and `pki/build` entered the unit with P3, and the store
 holds an open unit's rows out since P4a (both below).
 `tests/unit_atomicity.js` holds the concurrency cases and the fault
@@ -2112,6 +2119,41 @@ applier's `txn` grouping (it needs P5's column), and the protocol job.
 Until then, an outside call a unit must make mid-operation (a federation
 token call, a provider command whose answer is reported) is made inside
 the unit. If a later step fails, the call's effect at the partner stands.
+
+
+### ONE ITEM OF A MULTI-STEP JOB IS A UNIT OF ITS OWN (#1590 P7)
+
+**A scheduler run stays writer 0** (rcbj's Q6). A sweep's rows are
+independent, and *No lost revocations* wants one poison row to lose only
+itself. But an item that takes several steps is `writeScope.item(name,
+fn)`: a unit of its own, undone when `fn` throws or answers `{ ok: false }`.
+A commit the store refuses, because the item wrote on top of a unit that
+was rolled back, answers `{ ok: false }` with the cascade's code and is not
+a rejection, so the job goes on to its next item.
+
+| Job | The item |
+|---|---|
+| krbtgt rotation | `rotateKrbtgt()`: an entry made and then a key it could not store |
+| Kerberos service keys | each `rotateServicePrincipal()` |
+| CA renewal | each `renewCaCertificate()`, tier by tier |
+| credential signers | each family's `rotateFamilyAsync()` |
+| request-decryption keys | `rotateEncryptionKeys()`, the kinds together |
+
+**The service-account rotation is not an item.** It pushes the new password
+to its destination first and commits it second (3cd/3ce). Undoing the
+commit after the push would leave the destination holding a password the
+directory does not, and its own `failed()` records are what must stand.
+**Nor is the signing rotation** (the review of #2766): its promotions go
+through `keystore.replaceKeySet()`, which publishes the new generation as
+confirmed and records nothing a unit can put back, so an item would claim a
+rollback it cannot do. Each move stands once made, and a refusal leaves the
+earlier ones for the next rotation. Making `replaceKeySet()` unit-aware is
+the way to make it one, after #2750's keystore changes.
+`tests/unit_job_items.js` holds the item semantics and these sites.
+
+**Not yet here: cells across tiers** (rcbj's Q5, a compensating rollback of
+the cell half). It needs one transaction per tier's flush, which is P4a's
+second part.
 
 ### A REALM OR SETTINGS VALUE THE COLUMN CAN NEVER HOLD (#1463, 2026-11-09)
 
@@ -2780,8 +2822,10 @@ declares two things at `realms.map()` (`common/realms.js`):
   mode, whose cells are one process each. Declared by `authn.sessions`,
   `authn.accountSets`, `ssf_streams.streams`, `oauth2.cibaRequests` and
   `oauth2.deviceCodes` (the last two since 2026-12-16,
-  `oauth-oidc/polled_request.ts`), `ssf.relationshipStreams` (2026-12-17,
-  each field by its stamp, `ssf/ssf_transmitters.ts`),
+  `oauth-oidc/polled_request.ts`), `authzen.accessRequests` (2026-12-17,
+  `AccessRequests.mergeTasks()`, a decision kept by its claim),
+  `ssf.relationshipStreams` (2026-12-17, each field by its stamp,
+  `ssf/ssf_transmitters.ts`),
   whose merges never keep an older state over a newer one (a state that only
   moves forward, removals as tombstones). With the window on, the window's
   own decision stands for sessions. The row is merged into an

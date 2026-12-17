@@ -130,18 +130,105 @@ The file `VERSION` on each branch holds the release that branch builds, and
 `package.json` holds the same number. Every surface reports it with a build
 number after it.
 
-* **From `main`.** Merging `develop` into `main` publishes the images and the
-  GitHub release, and creates the tag (`v1.2.0`).
+* **From `main`.** Merging `develop` into `main` builds the next release,
+  creates its tag (`v1.2.0`) and a draft GitHub release, and publishes its
+  images, once the release is approved (below).
 * **From a maintenance branch.** When every fix for the patch is in, set
   `VERSION` to the patch (`1.1.1`), run
-  `node common/version.js --sync-manifests`, and run the whole test suite on
-  the branch. Then tag that commit `v1.1.1`. A tag never moves once it names a
-  published release.
+  `node common/version.js --sync-manifests`, make sure
+  `docs/v1.1.0/release-notes.md` has a `## 1.1.1` section first (above
+  `## 1.1.0`), and run the whole test suite on the branch. You may tag that commit `v1.1.1` yourself; a tag never moves
+  once it names a published release. Then start the **Build container**
+  workflow on the branch with `release` ticked and a build number:
 
-Pushing to a maintenance branch publishes no images. The **Build container**
-workflow makes a full release from `main` only. Started by hand on another
-branch with `candidate` ticked, it publishes that branch as a release
-candidate, such as `1.1.1-candidate`.
+  ```bash
+  gh workflow run build-container.yml --ref 1.1.x \
+    -f release=true -f build_number=0
+  ```
+
+  It publishes the release that `VERSION` names, with the same images,
+  registries and tags as a release from `main`. It refuses to start when
+  `VERSION` is not a release of the branch's line, when the line is not
+  older than the one `main` is on, when `v1.1.1` is on another commit, or
+  when `docs/v1.1.0/release-notes.md` on the branch has no `## 1.1.1`
+  section. That section becomes the GitHub release's notes.
+
+Pushing to a maintenance branch, or starting the workflow there without
+`release`, builds and checks the images and publishes nothing. Started by
+hand on another branch with `candidate` ticked, the workflow publishes that
+branch as a release candidate, such as `1.1.1-candidate`. Ticking both
+`candidate` and `release` is refused: the candidate would take the names
+the release needs. A candidate goes to Docker Hub only when its job can
+read the Docker Hub secrets; otherwise it goes to `ghcr.io` alone and its
+run summary says so. A release always goes to both, and fails without
+them.
+
+### The approval gate
+
+A release cannot be taken back once it is in the registries, so every
+release waits for a person. The repository's `release` environment has one
+required reviewer, **rcbjLevvel**, who may not be the person who started the
+run, and it admits only `main` and the maintenance branches. The workflow
+builds and checks the images first, without waiting. The job that pushes
+them, tags the release in git and creates the draft GitHub release then
+waits in the Actions tab for **Review deployments**, and publishes exactly
+the images that were checked. The build's run summary lists what the
+approval covers: the release, both image versions, the commit and both
+image IDs. Develop builds and release candidates never wait.
+
+Before it pushes anything, the approved job checks again that the release
+is still its own: neither `v1.1.1` nor the build's own tag
+(`v1.1.1.<build>`) may name another commit, and neither registry may
+already hold a different image as `1.1.1` or `1.1.1.<build>`. A release's
+image tags are made once. If a registry cannot be asked, the job fails
+rather than guessing, and so does the move of `M.N` and `latest`. If the job fails after the approval, use **Re-run failed jobs**,
+which publishes the same build; re-running every job builds a new one, which
+is refused.
+
+### Image tags with several release lines
+
+Every release, from `main` or from a maintenance branch, publishes both
+images (`iya-sts` and `iya-sts-xacml-pep`, on `ghcr.io/rcbj` and
+`docker.io/iyasec`) as `M.N.O.<build>` and `M.N.O`. Two tags float:
+
+* **`M.N`** (`1.1`, `1.2`) is the newest published release of that line.
+* **`latest`** is the newest published release of all.
+
+Both move when a release's draft is **published** on the Releases page, not
+when it is built, and that move waits for the same approval. Neither ever
+moves to a lower version than the one it names. While `latest` names a
+1.2.0 candidate, publishing 1.1.1 moves `1.1` and leaves `latest` alone;
+publishing 1.2.0 then moves both. A later 1.1.2 moves only `1.1`.
+
+Each move looks at every release line, not only the one just published,
+so a later run also finishes the work of an earlier one. That matters
+because GitHub keeps only one waiting run: if a third release is published
+while one move runs and another waits, the waiting one is cancelled, and
+the newest run does its work.
+
+The move starts by itself when a draft is published, or when a pre-release
+is changed into a release, but only if the tag's commit has the workflow.
+Otherwise, or after a failed run, start it from the line's branch:
+
+```bash
+gh workflow run release-published.yml --ref 1.1.x -f tag=v1.1.1
+```
+
+### The first release of 1.2.0
+
+The tag `v1.2.0`, with a draft release, was made on a `develop` commit
+before these workflows existed. `main`'s build treats a release tag on
+another commit as taken and would number its release `1.2.1`. So delete
+that tag and its draft before `develop` is merged into `main` for 1.2.0.
+`main`'s build then makes `v1.2.0` on its own commit, which contains these
+workflows.
+
+Publishing the new draft starts the move of `1.2` and `latest` only if the
+tag's commit has `release-published.yml`. If it does not start, run:
+
+```bash
+gh workflow run release-published.yml --ref main -f tag=v1.2.0
+```
 
 ## Related
 

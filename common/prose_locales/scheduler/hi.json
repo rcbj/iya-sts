@@ -119,6 +119,14 @@
     "en": "fb2e7e7289cce894",
     "text": "हर साझा सीक्रेट को, जो एक कुंजी है (CSRF, ACME नॉन्स, Shared Signals रिसीवर, OpenID Federation पेज, साइन-आउट परिणाम और DBSC कुंजियाँ), हर cluster.secretRotationDays पर घुमाता है: अगला मान प्रकाशित होता है, दस मिनट बाद वर्तमान बनता है, और पुराना cluster.secretOverlapS तक स्वीकार रहता है। pairwise सब्जेक्ट और बूटस्ट्रैप नाम सीक्रेट पहचानकर्ता हैं और कभी नहीं घुमाए जाते।"
   },
+  "sched.jobs.conditional-access.sweep.title": {
+    "en": "f9108ac4ac7aa2c1",
+    "text": "सशर्त पहुँच की सफ़ाई"
+  },
+  "sched.jobs.conditional-access.sweep.describe": {
+    "en": "664f89cb1be69a70",
+    "text": "conditionalAccess.signalTtlMinutes से पुराने सशर्त पहुँच संकेत हटाता है, उन सत्र सीमाओं को हटाता है जिनकी नीति बदली या हटाई गई, और प्रतिधारण या सीमा से आगे की निर्णय पंक्तियाँ हटाता है, हर realm में।"
+  },
   "sched.jobs.devices.android-status-recheck.title": {
     "en": "fe97755c55eeb3e2",
     "text": "Android सत्यापन पुनःजाँच"
@@ -652,8 +660,8 @@
     "text": "प्रभावी हो रहे RISC ऑप्ट-आउट"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "प्रत्येक खाते के लिए RISC opt-out-effective भेजता है जिसके धारक ने /portal/signals पर कम से कम risc.optOutDelayHours पहले ऑप्ट आउट किया और रद्द नहीं किया (RISC 1.0 section 2.8), जिससे खाता ऑप्ट-आउट स्थिति में जाता है।"
+    "en": "ce7e6c2ec269fec6",
+    "text": "प्रत्येक खाते के लिए RISC opt-out-effective भेजता है जिसके धारक ने /portal/signals पर कम से कम risc.optOutDelayHours पहले ऑप्ट आउट किया और रद्द नहीं किया (RISC 1.0 section 2.8), जिससे खाता ऑप्ट-आउट स्थिति में जाता है। यह पहले रजिस्टर के एक दिन पुराने मार्कर हटाता है।"
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",
