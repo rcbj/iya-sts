@@ -282,9 +282,11 @@ async function lists(t) {
             'A3. a recent sign-in and a disabled account are not dormant');
     const first = (await job.r.page({ list: 'dormant', per: 50 })).rows[0];
     t.check(first.username === 'p9' && first.basis === 'sign-in' &&
-            first.idleDays === 400 + 9 * 17 && first.disabledAt === null,
+            first.idleDays === 400 + 9 * 17 && first.disabledAt === null &&
+            !('at' in first),
             'A4. a row names the person, when they were last seen, the ' +
-            'basis and the days', JSON.stringify(first));
+            'basis and the days, and carries no merge stamps (#1590)',
+            JSON.stringify(first));
     const bad = await job.r.page({ list: 'everyone' });
     const badCursor = await job.r.page({ list: 'dormant', after: 'x' });
     t.check(!bad.ok && bad.code === 'STS-RETAIN-0008' && !badCursor.ok,

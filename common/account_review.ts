@@ -178,6 +178,62 @@ interface ActivityRow {
   disabledAt: number;
   service: boolean;
   shard: number;
+  // When `username`, `disabledAt` and `service` last changed (#1590).
+  at?: { [field: string]: number };
+}
+
+// The fields an act SETS, ordered by when it set them (#1590).
+const STAMPED = ['username', 'disabledAt', 'service'];
+
+// ---------------------------------------------------------------------------
+// TWO NODES' COPIES OF ONE PERSON'S ROW, MERGED (#1590). A row was written
+// whole by each act that filed it, after an await, so the entry watcher
+// filing a lock at one node with a copy from before a sign-in at another
+// wrote the old `last` back: the person read as dormant early, and with
+// `account.deleteDormantAfterDays` an active person with no live session
+// or token could be deleted. The other order lost the lock, which kept a
+// disabled account off the review list. Now `last` is the later of the two
+// (with its basis), `tracked` the earlier, and each stamped field the one
+// set later (a tie by its text), so the result is the same in any order or
+// grouping. The list's hint rows and the backfill's cursor have no subject
+// and are taken as they arrive, as before.
+// A HOT PATH (every row applied): no Entering/Leaving pair.
+// ---------------------------------------------------------------------------
+function mergeActivity(mine: Json, theirs: Json): Json {
+  if (!mine || !theirs || !mine.subject || !theirs.subject) {
+    return theirs;
+  }
+  const text = function (v: unknown): string {
+    return JSON.stringify(v === undefined ? null : v);
+  };
+  const out: Json = Object.assign({}, mine, theirs);
+  const mineLast = Number(mine.last) || 0;
+  const theirLast = Number(theirs.last) || 0;
+  const lastFrom = mineLast > theirLast ||
+    (mineLast === theirLast && text(mine.basis) > text(theirs.basis))
+    ? mine : theirs;
+  out.last = lastFrom.last;
+  out.basis = lastFrom.basis;
+  const tracked = [Number(mine.tracked) || 0, Number(theirs.tracked) || 0]
+    .filter(function (n: number): boolean {
+      return n > 0;
+    });
+  out.tracked = tracked.length ? Math.min.apply(null, tracked) : 0;
+  const mineAt: Json = mine.at || {};
+  const theirAt: Json = theirs.at || {};
+  const at: Json = {};
+  STAMPED.forEach(function (field: string): void {
+    const a = Number(mineAt[field]) || 0;
+    const b = Number(theirAt[field]) || 0;
+    const from = a > b || (a === b && text(mine[field]) > text(theirs[field]))
+      ? mine : theirs;
+    out[field] = from[field];
+    if (a || b) {
+      at[field] = Math.max(a, b);
+    }
+  });
+  out.at = at;
+  return out;
 }
 
 // The day a row is filed under, for the list it is on.
@@ -202,6 +258,8 @@ function shardText(n: number): string {
 // ---------------------------------------------------------------------------
 const activity = realms.map({
   persist: 'account_review.activity',
+  mergeRow: mergeActivity,
+  mergeOnApply: true,
   onDemand: { maxEntries: HELD },
   indexBy: function (row: Json, key: Json): string[] {
     const k = String(key || '');
@@ -257,6 +315,7 @@ class AccountReview {
   static readonly BACKFILL_JOB = BACKFILL_JOB;
   static readonly LISTS = LISTS;
   static readonly BASES = BASES;
+  static readonly mergeActivity = mergeActivity;
   static readonly INCLUDES = INCLUDES;
   static readonly ATTRIBUTES = ATTRIBUTES;
   static readonly FLOOR_DAY = FLOOR_DAY;
@@ -500,6 +559,7 @@ class AccountReview {
     const row: ActivityRow = held ? Object.assign({}, held) : {
       subject: key, username: '', last: 0, basis: 'created',
       tracked: nowMs, disabledAt: 0, service: false, shard: 0 };
+    const before: Json = Object.assign({}, row);
     row.shard = AccountReview.shardOf(key);
     if (typeof c.username === 'string' && c.username) {
       row.username = c.username;
@@ -525,6 +585,14 @@ class AccountReview {
     if (typeof c.service === 'boolean') {
       row.service = c.service;
     }
+    // Each field this act changed, stamped, so the merge orders it (#1590).
+    const stamps: Json = Object.assign({}, row.at || {});
+    STAMPED.forEach(function (field: string): void {
+      if (!held || (row as Json)[field] !== before[field]) {
+        stamps[field] = Math.max(nowMs, (Number(stamps[field]) || 0) + 1);
+      }
+    });
+    row.at = stamps;
     if (held && JSON.stringify(held) === JSON.stringify(row)) {
       log.debug("Leaving AccountReview.file(). Unchanged.");
       return 'unchanged';
@@ -953,6 +1021,8 @@ class AccountReview {
                   rows: rows.map(function (r: Json): Json {
                     const copy = Object.assign({}, r);
                     delete copy.shard;
+                    // The merge's stamps (#1590) are bookkeeping, no fact.
+                    delete copy.at;
                     return copy;
                   }),
                   next: next, complete: complete, lookups: lookups,

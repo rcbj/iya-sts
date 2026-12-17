@@ -15957,6 +15957,17 @@ headers argue the design; what a maintainer needs beside them:
   repair list and made at the next backfill run. The backfill spreads a
   time nothing states (a lock, a missing `createTimestamp`) over 28 days by
   shard and completes a row left at 0.
+  **Two nodes' copies of a row are MERGED (#1590, `mergeActivity()`,
+  declared `mergeRow` and `mergeOnApply`)**: `last` the later with its
+  basis, `tracked` the earlier, and `username`, `disabledAt` and `service`
+  each from the copy that set it later (`at`, stamped by `file()` when the
+  field changes). A row was written whole after an await, so the watcher
+  filing a lock on a copy from before a sign-in at another node wrote the
+  old `last` back, and the person read as dormant early, which with
+  `account.deleteDormantAfterDays` could delete an active person with no
+  live session or token; the other order lost the lock. The hint rows and
+  the backfill's cursor are taken as they arrive. A listed row's answer
+  carries no `at`. `tests/account_activity_nodes.js`.
   **The delete job counts a row not observed active from the later of its
   `last` and `tracked`**, so the backfill cannot make anybody due on
   upgrade. **IT NEVER DELETES BY THE ROW'S NAME**: it asks the store for the
