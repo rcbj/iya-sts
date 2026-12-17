@@ -159,6 +159,12 @@ function cliSection(t) {
     fs.writeFileSync(path.join(work, 'VERSION'), '1.1.9\n');
     git(work, ['commit', '-q', '-am', 'four']);
     const four = git(work, ['rev-parse', 'HEAD']);
+    // A file that merely ends in VERSION is not VERSION (the re-review).
+    fs.mkdirSync(path.join(work, 'docs'));
+    fs.writeFileSync(path.join(work, 'docs', 'VERSION'), '9.9.9\n');
+    git(work, ['add', 'docs/VERSION']);
+    git(work, ['commit', '-q', '-m', 'five']);
+    const five = git(work, ['rev-parse', 'HEAD']);
     git(work, ['push', '-q', 'origin', 'main', '--tags']);
     function run(sha, before, extra) {
       log.debug("Entering run().");
@@ -200,6 +206,20 @@ function cliSection(t) {
     t.check(gone.status === 1 && /::error::git fetch/.test(gone.stdout),
             'a BEFORE that cannot be fetched fails, rather than reading ' +
             'as "no change"', JSON.stringify(gone));
+    const docs = run(five, four);
+    t.check(docs.status === 0 && docs.out === 'starts=false\n',
+            'a push changing docs/VERSION alone: not VERSION, starts=false',
+            JSON.stringify(docs));
+    // The tags unreadable: a dispatch (no fetch) whose ls-remote fails is
+    // refused, never read as "no tags", which would let it start a
+    // release of a version that is already tagged.
+    git(work, ['remote', 'set-url', 'origin',
+      path.join(dir, 'no-such-origin.git')]);
+    const blind = run(three, '', { EVENT: 'workflow_dispatch' });
+    t.check(blind.status === 1 && blind.out === '' &&
+            /::error::git ls-remote/.test(blind.stdout),
+            'a failed git ls-remote is refused with nothing written, not ' +
+            'read as no tags', JSON.stringify(blind));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

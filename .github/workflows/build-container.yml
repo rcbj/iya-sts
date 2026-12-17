@@ -164,11 +164,13 @@ on:
 # line's group, and GitHub keeps ONE pending run per group: an ordinary
 # push arriving while a VERSION bump waited cancelled the bump's run, and
 # nothing started it again; and every build of main waited behind a
-# release that might wait hours for its approval. The `release` job itself
-# is in no group (it would hold it while it waits): two releases of one
-# line may wait at once, their tags differ, and publish-images.sh re-reads
-# every floating tag immediately before it copies and never moves one
-# lower. tests/release_gate.js holds the `starts` job and the expression.
+# release that might wait hours for its approval. The `release` job is in
+# a group of its own, `publish-<branch>` (the re-review of #2885): it holds
+# it while it waits for approval, which holds back only a second publish
+# of the same branch, never a build; two LINES still publish side by side,
+# and publish-images.sh re-reads every floating tag immediately before it
+# copies and never moves one lower. tests/release_gate.js holds the
+# `starts` job, the expression and the publish group.
 
 # Each job asks for what it needs (#2806): `build` reads, and only the two
 # publishing jobs write.
@@ -870,6 +872,16 @@ jobs:
       needs.build.outputs.kind == 'maintenance' }}
     runs-on: ubuntu-latest
     environment: release
+    # ONE PUBLISH PER BRANCH AT A TIME (the merger's re-review of #2885). A
+    # push and the dispatch fallback for one untagged VERSION, approved at
+    # nearly the same moment, could otherwise both pass check-held and push
+    # two different builds as M.N.O. The second waits for the first and then
+    # finds the tags held by the first's build, and refuses. GitHub keeps one
+    # PENDING job per group: a third cancels the waiting second, which has
+    # pushed nothing. tests/release_gate.js pins this (GATED_CONCURRENCY).
+    concurrency:
+      group: publish-${{ github.ref_name }}
+      cancel-in-progress: false
     permissions:
       # The git tags and the GitHub release.
       contents: write
