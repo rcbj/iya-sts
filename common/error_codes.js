@@ -3843,6 +3843,12 @@ const CODES = [
       'after the realm was removed — and was skipped and deleted rather ' +
       'than refusing the start or kept.',
     spec: '' },
+  { code: 'STS-KEYS-0254',
+    summary: 'A caller asked the shared JWT verifier (`verifyJws()` or ' +
+      '`verifyJwsAsync()`) to verify a token without naming the algorithms ' +
+      'it accepts. Nothing was verified: the list may never come from the ' +
+      'token itself (RFC 8725 section 3.1). A defect in the caller.',
+    spec: 'the verification fails as an invalid token would' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -11913,6 +11919,13 @@ const CODES = [
       'DPoP proof: every token issued to that client is DPoP-bound (RFC ' +
       '9449) to the PEP\'s assertion key (#1827\'s follow-up).',
     spec: 'invalid_dpop_proof (HTTP 400)' },
+  { code: 'STS-OAUTH-1030',
+    summary: 'UserInfo refused an access token whose subject names nobody ' +
+      'now: the person it was issued for was deleted. Its username is not ' +
+      'used instead, because a new person may hold that name (product ' +
+      'mode, `mode.refusesTokenForGoneSubject()`).',
+    spec: '401 invalid_token with a WWW-Authenticate challenge (RFC 6750 ' +
+      'section 3.1)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -16784,6 +16797,11 @@ const CODES = [
       'handling can no longer catch it: the client is answered ' +
       'operationsError (1) rather than left without a result (run #510).',
     spec: 'RFC 4511 section 4.1.9' },
+  { code: 'STS-LDAP-0226',
+    summary: 'An LDAP search was refused before it read any entry: one of ' +
+      'its substring assertions held more components (initial, any, ' +
+      'final) than the limit of 32 (#2137).',
+    spec: 'LDAP adminLimitExceeded (11)' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -17033,6 +17051,30 @@ const CODES = [
   { code: 'STS-SCIMC-0035',
     summary: 'A create answered 409 uniqueness (RFC 7644 section 3.3) and the resource found by userName or displayName carries the externalId of another entry — a deleted person\'s User that deprovisioning left there, or another client\'s — so it was not adopted (a person made again under a deleted person\'s name inherits nothing, #1612); dead-lettered for an operator.',
     spec: 'none' },
+  // #2733 (2026-12-14; 1.1.x port): administrators are never pushed. The
+  // number is develop's, so both lines agree; 0036 is develop's too and is
+  // not in 1.1.x.
+  { code: 'STS-SCIMC-0037',
+    summary: 'An outbound SCIM client kept a resource out of its service ' +
+      'provider because it is an administrator of the realm: a person who ' +
+      'holds a console role (Admin Read, Admin Write, Security ' +
+      'Administrator) or is the realm\'s bootstrap administrator, or a ' +
+      'group that confers one of this service\'s own roles (the console\'s ' +
+      'three, remote-peps, xacml-users, authzen-peps, the SSF and report ' +
+      'groups, as configured). It is not a dead letter: it is never ' +
+      'sent, a person pushed before is deprovisioned as the client\'s ' +
+      'deprovision setting says, and a group pushed before loses the ' +
+      'members this client linked and is never deleted there. Logged at ' +
+      'info each time such a delivery is made.',
+    spec: 'none — nothing is sent' },
+  // #2767 (2026-12-16; 1.1.x port): not knowing is not a decision.
+  { code: 'STS-SCIMC-0038',
+    summary: 'An outbound SCIM client could not read whether a person ' +
+      'administers the realm, or whether a group confers one of this ' +
+      'service\'s own roles. Nothing is sent and nothing is deprovisioned: ' +
+      'the delivery is retried, the service provider is not paused, and a ' +
+      'cell asked for its share of such a group refuses to answer.',
+    spec: 'none — nothing is sent' },
   { code: 'STS-SCIM-0001',
     summary: 'A SCIM endpoint (or HOBA key registration) was called while ' +
       'SCIM is turned off (scim.enabled).',
@@ -17387,6 +17429,19 @@ const CODES = [
     summary: 'A SCIM create that was refused after its entry was written ' +
       'could not delete that entry again (ASVS 5.0.0 2.3.3).',
     spec: '' },
+  // #2733 (2026-12-14; 1.1.x port): administrators are not written over
+  // SCIM, while scim.protectAdministrators is on (the default).
+  { code: 'STS-SCIM-0091',
+    summary: 'A SCIM write of an administrator was refused, whoever asked: ' +
+      'a create, PUT, PATCH or delete of a group that confers one of this ' +
+      'service\'s own roles in the realm (the console\'s three, the ' +
+      'groups of REMOTE_PEPS, XACML_USER and AUTHZEN_PEPS, and the groups ' +
+      'the SSF and report roles list; by cn or DN, or a displayName naming ' +
+      'one), or a PUT, PATCH or delete of the User of a person who holds a ' +
+      'console role in the realm or is its bootstrap administrator, while ' +
+      'scim.protectAdministrators is on (the default). Inside a Bulk the ' +
+      'operation is refused alone.',
+    spec: 'HTTP 403 (SCIM Error)' },
   { code: 'STS-SPIFFE-0001',
     summary: 'A SPIFFE gRPC handler failed with something that was not a ' +
       'gRPC status, which is a defect in this service (or the request ' +
@@ -19391,6 +19446,31 @@ const CODES = [
       'could not sign the Mobile Security Object.',
     spec: 'OpenID4VCI section 8.3: the credential endpoint answers ' +
       'server_error' },
+  { code: 'STS-VC-0188',
+    summary: 'A Credential Request named a credential_configuration_id ' +
+      'the access token does not authorize: the token\'s scope does not ' +
+      'carry the configuration\'s scope, and its authorization_details ' +
+      'have no openid_credential entry for it (#2583, ASVS 5.0.0 10.3.2). ' +
+      'Product mode only; development issues it ' +
+      '(mode.issuesUnauthorizedCredentialConfigurations()).',
+    spec: 'OpenID4VCI section 8.3.1.2: unknown_credential_configuration ' +
+      '(HTTP 400)' },
+  { code: 'STS-VC-0197',
+    summary: 'A credential was not suspended or reinstated because somebody ' +
+      'else changed its status at the same moment; only one of the two ' +
+      'changes is made.',
+    spec: 'HTTP 409 { ok: false, errors }' },
+  { code: 'STS-VC-0198',
+    summary: 'A credential was not suspended or reinstated because the store ' +
+      'that keeps such a change to one could not be asked. A revocation is ' +
+      'made whether it can be asked or not.',
+    spec: 'HTTP 503 { ok: false, errors }' },
+  { code: 'STS-VC-0199',
+    summary: 'One status-list index had been given to two credentials that ' +
+      'both live, and the earlier one was revoked: the index reads INVALID ' +
+      'for both until the revoked one expires. It happens when cells or ' +
+      'builds allocated indexes apart; revoke and issue the other again.',
+    spec: 'none (logged)' },
   { code: 'STS-SSF-0001',
     summary: 'A Shared Signals endpoint was called while the family is ' +
       'turned off (ssf.enabled).',
@@ -24094,6 +24174,14 @@ const CODES = [
       '(#1827, phase 3).',
     spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
+  { code: 'STS-XACML-0353',
+    summary: 'A change nudge to a remote PEP was not sent because the realm ' +
+      'could not sign it (#2397): the nudge is a JWS signed with the ' +
+      'realm\'s signing key in the first JOSE algorithm of the realm\'s ' +
+      'signature policy that the PEP verifies (RS, PS or ES), and the ' +
+      'signer refused. Recorded on the audit log and on the PEP\'s row; the ' +
+      'PEP converges on its next poll.',
+    spec: 'none — an audit row; nothing is dialled' },
   // ===== XPEP ==============================================================
   { code: 'STS-XPEP-0001',
     summary: 'The error-code registry could not be loaded from ./error_codes ' +
@@ -24767,8 +24855,8 @@ const CODES = [
   { code: 'STS-XPEP-0120',
     summary: 'A remote PEP was nudged with `full` within a poll interval of ' +
       'its last full pull, so it pulled as usual: a full pull is honoured ' +
-      'at most once a poll interval, because POST /notify is not ' +
-      'authenticated (2026-11-16).',
+      'at most once a poll interval, because each one has the PDP send ' +
+      'every document (2026-11-16; the nudge itself is signed since #2397).',
     spec: 'none — an info line in the PEP\'s log' },
   { code: 'STS-XPEP-0121',
     summary: 'A job on a remote PEP listener\'s thread pool panicked. Its ' +
@@ -24894,6 +24982,38 @@ const CODES = [
       'admitted everybody. A tuning with a trust source, or without the ' +
       'requirement, serves again.',
     spec: 'none — an error in the PEP\'s log; the listener serves nothing' },
+  { code: 'STS-XPEP-0144',
+    summary: 'A remote PEP refused a nudge with 401 because it carried no ' +
+      'signed `jws` (#2397): the body was not JSON or had no `jws` member — ' +
+      'a service older than #2397, or a caller that is not the PDP. Nothing ' +
+      'was pulled; the PEP converges by polling. Logged at warn once per ' +
+      'process, at debug afterwards.',
+    spec: 'HTTP 401 `invalid_nudge`; the code is logged, never sent' },
+  { code: 'STS-XPEP-0145',
+    summary: 'A remote PEP refused a nudge with 401 because its signature did ' +
+      'not verify (#2397): not a compact JWS, not typed pep-nudge+jwt, an ' +
+      'algorithm the PEP does not verify (RS, PS and ES only; a ' +
+      'post-quantum-only realm\'s nudge lands here), no key in the realm\'s ' +
+      'JWKS fetched from PEP_PDP_URL/oauth2/jwks after one refetch, or a ' +
+      'signature that is wrong. Nothing was pulled. Logged at warn once per ' +
+      'reason, at debug afterwards.',
+    spec: 'HTTP 401 `invalid_nudge`; the code is logged, never sent' },
+  { code: 'STS-XPEP-0146',
+    summary: 'A remote PEP refused a signed nudge with 401 because its claims ' +
+      'did not hold (#2397): `event` not policy-repository-changed, `aud` ' +
+      'not this PEP\'s name (PEP_NAME or its registered name), `iss` not ' +
+      'its PDP\'s realm path (compared with PEP_PDP_URL\'s), `exp` passed ' +
+      'or `iat` in the future beyond 30 seconds of skew, a lifetime over 120 ' +
+      'seconds, or no usable `jti`. Nothing was pulled. Logged at warn once ' +
+      'per reason, at debug afterwards.',
+    spec: 'HTTP 401 `invalid_nudge`; the code is logged, never sent' },
+  { code: 'STS-XPEP-0147',
+    summary: 'A remote PEP refused a signed nudge with 401 because its `jti` ' +
+      'had been accepted before — a replay, or a second copy arriving with ' +
+      'the first — or because the bounded set of seen identifiers (4096, ' +
+      'each kept until its exp) was full (#2397). Nothing was pulled. ' +
+      'Logged at warn once per reason, at debug afterwards.',
+    spec: 'HTTP 401 `invalid_nudge`; the code is logged, never sent' },
   { code: 'STS-AUTHZEN-0001',
     summary: 'An AuthZEN access evaluation request was not a JSON object.',
     spec: 'HTTP 400, an error message' },
@@ -27323,6 +27443,14 @@ const CODES = [
       'was written (#1668).',
     spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
+  { code: 'STS-ADMIN-0989',
+    summary: 'A change of a named authorization server was not made: other ' +
+      'changes of it kept coming first, at this node or another (#1590).',
+    spec: 'HTTP 409 { ok: false, errors }' },
+  { code: 'STS-ADMIN-0990',
+    summary: 'A change of a named authorization server was not made, ' +
+      'because the claim store could not be asked (#1590).',
+    spec: 'HTTP 503 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',

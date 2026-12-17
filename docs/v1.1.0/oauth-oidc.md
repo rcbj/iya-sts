@@ -1216,7 +1216,11 @@ signature was checked. Each check has its own answer, because a bare
 * the `openid` scope — 403 `insufficient_scope` otherwise, which is what a
   `client_credentials` or token-exchange token gets: it has no end-user and so
   no profile. A missing `openid` is the usual reason a working token exchange
-  looks broken.
+  looks broken;
+* in **product mode**, a subject that names nobody now — the person was
+  deleted — 401 `invalid_token` with the RFC 6750 challenge (`STS-OAUTH-1030`,
+  since 1.1.1). The username the token carries is not used instead, because
+  a new person may hold that name; development mode still answers it.
 
 **A scope changes the answer.** `openid` alone returns only `sub`; `profile`,
 `email`, `address` and `phone` ask for their claim sets here (section 5.4).

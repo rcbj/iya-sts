@@ -212,8 +212,14 @@ function headersOf(source) {
   // 16.2.5), so product mode leaves these out at any level.
   const redact = require('./mode').redactsRequestLog();
   Object.keys(source || {}).forEach(function (k) {
-    if (!redact || !/^(?:authorization|cookie|set-cookie|dpop|x-api-key)$/i
-      .test(k)) {
+    if (redact && /^(?:location|content-location|referer)$/i.test(k)) {
+      // A redirect (or the page a request came from) carries a code, a
+      // token or an assertion in its query or fragment (#2403): the URL is
+      // kept, those values are not. Lazily: audit.js requires this module.
+      out[k] = require('./audit').loggedPath(String(source[k] || ''));
+    } else if (!redact ||
+               !/^(?:authorization|cookie|set-cookie|dpop|x-api-key)$/i
+                 .test(k)) {
       out[k] = source[k];
     }
   });
@@ -5570,9 +5576,17 @@ function ownCandidatesFor(alg) {
 function ownVerifyOptions(header, opts) {
   log.debug("Entering ownVerifyOptions().");
   const out = Object.assign({}, opts || {});
-  if (out.algorithms === undefined && header && header.alg &&
-      ownCandidatesFor(String(header.alg)).length) {
-    out.algorithms = [String(header.alg)];
+  // THE LIST COMES FROM THE KEYS THIS REALM HOLDS, never from the token
+  // (RFC 8725 section 3.1): the header's `alg` is named only when this realm
+  // holds a key of that algorithm, which is what decides the candidates. A
+  // token naming any other is tried against the realm's RSA certificates,
+  // under RS256 — the list `verifyJws()` used to supply itself when given
+  // none, and which it now refuses to supply (STS-KEYS-0254).
+  if (out.algorithms === undefined) {
+    out.algorithms = header && header.alg &&
+        ownCandidatesFor(String(header.alg)).length
+      ? [String(header.alg)]
+      : ['RS256'];
   }
   log.debug("Leaving ownVerifyOptions().");
   return out;

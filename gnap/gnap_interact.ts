@@ -1411,7 +1411,7 @@ class GnapInteract {
             return undefined;
           }
           grant.interaction.decided = true;
-          grant.decision = { approved: false, error: 'user_denied' };
+          store.decide(grant, { approved: false, error: 'user_denied' });
           monitor.record(grant.client.identifier, 'grant.denied',
                          { gnapError: 'user_denied' });
           return grants.finishInteraction(req, grant)

@@ -105,6 +105,10 @@ type RouteApp = typeof app;
  * Token Status List of the same length.
  */
 const LIST_SIZE = 131072;
+// A year, an entry's lifetime when none is given.
+const DEFAULT_STATUS_MS = 365 * 86400000;
+// An earlier allocation with no end, in the merge's record of it.
+const NEVER_MS = Number.MAX_SAFE_INTEGER;
 // Two bits: VALID, INVALID and SUSPENDED all fit (draft section 7.1).
 const TSL_BITS = 2;
 /**
@@ -125,6 +129,7 @@ const SUSPENDED = 2;
 const STATUS_NAMES = { 0: 'VALID', 1: 'INVALID', 2: 'SUSPENDED' };
 // A UTC day, the unit the entries are indexed by (`entries`' `indexBy`).
 const DAY_MS = 86400000;
+const HOUR_MS = 60 * 60 * 1000;
 // How many days back the console's count looks for an entry past its expiry
 // and still held: `caches.eject-expired` removes those, so this is a margin
 // for a job that was switched off, not a window anything relies on
@@ -177,8 +182,22 @@ const NEGATIVE_CACHE_MS = 30 * 1000;
 // How many foreign lists one process remembers.
 const MAX_FETCHED = 256;
 
+// ONE CHANGE FROM ONE STATUS (#1590): the scope of the claim a suspension or
+// a reinstatement takes, in the GLOBAL tier as the list is
+// (`persistence/tiers.js`), and how long it is held. Every node has the new
+// count long before that, so the claim is only for two changes at once.
+const CHANGE_SCOPE = 'oid4vci.status-change';
+const CHANGE_CLAIM_MS = 5 * 60 * 1000;
+
 // idx -> { status, format, configId, artifactKey, expiresAt, allocatedAt,
-//          changedAt, via }
+//          changedAt, via, gen }
+// `gen` counts the changes of `status`; a row without one was written before
+// #1590, or was never changed. `earlier` is set only when one index was given
+// to two credentials (`mergeEntries()`): per earlier allocation, whether it
+// was revoked and when it expires; a revoked one that still lives keeps the
+// bit they share INVALID (`revokedUntilOf()`).
+// `expiresAt` IS THE CREDENTIAL'S OWN EXPIRY (#1590), whatever its format:
+// an entry that ended first let the revoked credential read VALID after it.
 // PER TRUST REALM, persisted: every process and node publishes the same list.
 //
 // INDEXED (2026-10-22, #820), so Monitoring → Verifiable Credentials counts
@@ -190,6 +209,12 @@ const MAX_FETCHED = 256;
 // would stay filed under its old values.
 const entries = realms.map({
   persist: 'vc_status.entries',
+  // ONE INDEX IS CHANGED AT SEVERAL NODES (#1590), so their copies are
+  // merged, at the save and at the apply. Hot paths: no debug pair.
+  mergeRow: function (mine: any, theirs: any): any {
+    return VcStatus.mergeEntries(mine, theirs);
+  },
+  mergeOnApply: true,
   indexBy: function (row: any): string[] {
     const out: string[] = [];
     if (!row) {
@@ -250,7 +275,7 @@ const entriesCount = cacheRegistry.register({
   // that, so ejecting it changes nothing a verifier may rely on (#49 P5).
   eject: cacheRegistry.realmMapEjector(realms, entries,
     function (row: any, idx: unknown, now: number): boolean {
-      return !!(row && row.expiresAt && row.expiresAt <= now);
+      return !!(row && VcStatus.liveUntil(row) <= now);
     }),
   entries: function (): unknown[] {
     return cacheRegistry.realmMapRows(realms, entries,
@@ -584,16 +609,24 @@ class VcStatus {
                          expiresAt: number }): Promise<any> {
     const { log, entries, clusterClaims, errorCodes, now } = this.deps;
     log.debug("Entering VcStatus.allocate(). format=" + opts.format);
-    const expiresAt = Number(opts.expiresAt) || (now() + 365 * 86400000);
+    // 0 IS NEVER (#1590): a credential with no end of its own (the VC API's,
+    // with no `validUntil`) holds its index for good, so a revocation can
+    // never lapse into the bit reading 0. It costs one of LIST_SIZE indexes
+    // each, and a list with none free is STS-VC-0075. Absent is a year, as
+    // it always was.
+    const never = opts.expiresAt === 0;
+    const expiresAt = never ? 0
+      : Number(opts.expiresAt) || (now() + DEFAULT_STATUS_MS);
     for (let attempt = 0; attempt < 32; attempt++) {
       const idx = stsCrypto.randomInt(0, LIST_SIZE);
       const held = entries.get(String(idx));
-      if (held && (!held.expiresAt || held.expiresAt > now())) {
+      if (held && VcStatus.liveUntil(held) > now()) {
         continue;
       }
       const claimed = await clusterClaims.claim({
         scope: 'oid4vci.status-index', value: String(idx),
-        ttlMs: Math.max(0, expiresAt - now()) + CLAIM_SKEW_MS });
+        ttlMs: (never ? DEFAULT_STATUS_MS
+          : Math.max(0, expiresAt - now())) + CLAIM_SKEW_MS });
       if (!claimed.ok) {
         if (claimed.reason !== 'used') {
           log.error(errorCodes.tag('STS-VC-0075') + 'vc_status: the claim ' +
@@ -644,14 +677,17 @@ class VcStatus {
    * @param key - the entry's key
    * @param artifactKey - the issued-register row's key
    */
-  attach(key: string, artifactKey: string): void {
+  attach(key: string, artifactKey: string, expiresAt?: number): void {
     const { log, entries } = this.deps;
     log.debug("Entering VcStatus.attach().");
     const row = entries.get(String(key));
     if (row) {
-      // A copy, so the index files it under its artifact (#820).
+      // A copy, so the index files it under its artifact (#820). The entry
+      // lasts at least as long as the credential that was signed.
       entries.set(String(key), Object.assign({}, row, {
-        artifactKey: String(artifactKey || '') }));
+        artifactKey: String(artifactKey || ''),
+        expiresAt: expiresAt === undefined ? row.expiresAt
+          : VcStatus.laterExpiry(row.expiresAt, expiresAt) }));
     }
     log.debug("Leaving VcStatus.attach().");
   }
@@ -675,17 +711,23 @@ class VcStatus {
       return INVALID;
     }
     entriesCount.hit();
-    if (row.expiresAt && row.expiresAt <= now()) {
+    if (VcStatus.liveUntil(row) <= now()) {
       log.debug("Leaving VcStatus.statusOf(). Expired.");
+      return INVALID;
+    }
+    // A revocation, wherever it was made, before a suspension: a verifier
+    // that reads only the revocation bits must find it (#1590).
+    if (row.artifactKey && artifactRevokedByKey(row.artifactKey)) {
+      log.debug("Leaving VcStatus.statusOf(). Revoked in the register.");
+      return INVALID;
+    }
+    if (VcStatus.revokedUntilOf(row) > now()) {
+      log.debug("Leaving VcStatus.statusOf(). Shared with a revoked one.");
       return INVALID;
     }
     if (row.status !== VALID) {
       log.debug("Leaving VcStatus.statusOf(). " + row.status + ".");
       return Number(row.status);
-    }
-    if (row.artifactKey && artifactRevokedByKey(row.artifactKey)) {
-      log.debug("Leaving VcStatus.statusOf(). Revoked in the register.");
-      return INVALID;
     }
     log.debug("Leaving VcStatus.statusOf(). Valid.");
     return VALID;
@@ -715,11 +757,221 @@ class VcStatus {
              via: String(row.via || 'unstated') };
   }
 
+  // Until when an entry's index is not free: the credential's own expiry,
+  // or that of a revoked credential it shares its index with. An entry made
+  // before #1590 holds the plain credential lifetime, which an mdoc and a
+  // JWT outlive, so each format's own is read from it: an mdoc's validity
+  // from its allocation, a JWT's expiry rounded up to the hour as its `exp`
+  // was. A hot path: no debug pair.
+  static liveUntil(row: any): number {
+    if (!row) {
+      return 0;
+    }
+    const own = Number(row.expiresAt);
+    if (!own) {
+      return Infinity;
+    }
+    let until = own;
+    if (row.format === 'mso_mdoc') {
+      const days = Number(config.value('oid4vci.mdocValidityDays'));
+      until = Math.max(until, (Number(row.allocatedAt) || 0) +
+        (Number.isFinite(days) && days >= 1 ? Math.floor(days) : 365) *
+          DAY_MS);
+    } else if (row.format === 'dc+sd-jwt' || row.format === 'jwt_vc_json') {
+      // An entry made before the fix holds the credential's expiry before
+      // `exp` was rounded up to the hour, and `exp` was taken a moment
+      // later: the hour after the rounding covers both.
+      until = Math.max(until, Math.ceil(own / HOUR_MS) * HOUR_MS + HOUR_MS);
+    }
+    return Math.max(until, VcStatus.revokedUntilOf(row));
+  }
+
+  // The later of two expiries of one entry, where 0 is never (a credential
+  // with no end, #1590): never wins. A hot path.
+  static laterExpiry(a: any, b: any): number {
+    const x = Number(a) || 0;
+    const y = Number(b) || 0;
+    return x && y ? Math.max(x, y) : 0;
+  }
+
+  // Until when an earlier, revoked credential holds this index INVALID: the
+  // latest expiry of the revoked ones `earlier` records, or 0. A hot path.
+  static revokedUntilOf(row: any): number {
+    let until = 0;
+    Object.keys((row && row.earlier) || {}).forEach(function (id: string) {
+      const one = row.earlier[id];
+      if (one[0]) {
+        until = Math.max(until, Number(one[1]) || 0);
+      }
+    });
+    return until;
+  }
+
+  // Two records of earlier allocations, id by id. A hot path.
+  static mergeEarlier(a: any, b: any): any {
+    const ids = Object.keys(a || {}).concat(Object.keys(b || {}));
+    if (!ids.length) {
+      return undefined;
+    }
+    const out: any = {};
+    ids.sort().forEach(function (id: string) {
+      const x = (a && a[id]) || [0, 0];
+      const y = (b && b[id]) || [0, 0];
+      out[id] = [Math.max(x[0], y[0]), Math.max(x[1], y[1])];
+    });
+    return out;
+  }
+
+  /**
+   * Merges two nodes' copies of one index (#1590). INVALID wins whoever says
+   * it and whatever the other copy counts; otherwise the copy that counts
+   * more changes does. Pure, and the same whichever copy is given first.
+   *
+   * @param mine - one copy
+   * @param theirs - the other
+   * @returns the entry both nodes end with
+   */
+  // A hot path (every entry a flush or an apply touches): no
+  // Entering/Leaving pair.
+  static mergeEntries(mine: any, theirs: any): any {
+    if (!mine || !theirs) {
+      return mine || theirs;
+    }
+    // NOT THE SAME CREDENTIAL. An index is allocated again only once the
+    // credential that had it has expired, and then the later one is kept.
+    // When the earlier one still lived — two cells, or two builds, each
+    // gave it away — and was revoked, the bit they share stays INVALID
+    // until it expires: a verifier cannot tell them apart, and a revoked
+    // credential must not read VALID. The expiry is not part of the
+    // allocation, because `attach()` raises it.
+    const allocated = [mine, theirs].map(function (one: any): string {
+      return String(Number(one.allocatedAt) || 0).padStart(16, '0') +
+        JSON.stringify([one.format, one.configId]);
+    });
+    if (allocated[0] !== allocated[1]) {
+      const later = allocated[0] > allocated[1] ? mine : theirs;
+      const earlier = later === mine ? theirs : mine;
+      // Each earlier allocation by its id, merged as one copy is with
+      // another: revoked if any copy was, and its latest expiry.
+      const own: any = {};
+      own[allocated[later === mine ? 1 : 0]] =
+        [Number(earlier.status) === INVALID ? 1 : 0,
+         Number(earlier.expiresAt) || NEVER_MS];
+      const known = VcStatus.mergeEarlier(VcStatus.mergeEarlier(
+        later.earlier, earlier.earlier), own);
+      const out = Object.assign({}, later, { earlier: known });
+      const until = VcStatus.revokedUntilOf(out);
+      if (until > Number(later.allocatedAt) &&
+          until > VcStatus.revokedUntilOf(later)) {
+        helpers.log.error(errorCodes.tag('STS-VC-0199') + 'vc_status: ' +
+          'status-list index allocated at ' + earlier.allocatedAt + ' and ' +
+          'at ' + later.allocatedAt + ' to two credentials that both live; ' +
+          'the first was revoked, so the index reads INVALID for both ' +
+          (until >= NEVER_MS ? 'for good'
+            : 'until ' + new Date(until).toISOString()) + '.');
+      }
+      return out;
+    }
+    const revoked = [mine, theirs].filter(function (one: any): boolean {
+      return Number(one.status) === INVALID;
+    });
+    // The first revocation is the one that says when and by what; of two
+    // other changes the later one, by count and never by a clock. A node
+    // that counts no change writes its time, which decides between two of
+    // one count, and a suspension stands where even that is the same.
+    const order = function (one: any): string {
+      return [revoked.length ? 0 : Number(one.gen) || 0,
+              Number(one.changedAt) || 0, Number(one.status) || 0]
+        .map(function (n: number): string {
+          return String(n).padStart(16, '0');
+        }).join('') + String(one.via || '');
+    };
+    const sides = (revoked.length ? revoked : [mine, theirs])
+      .sort(function (a: any, b: any): number {
+        return order(a) < order(b) ? -1 : 1;
+      });
+    const said = revoked.length ? sides[0] : sides[sides.length - 1];
+    const keys = [mine, theirs].map(function (one: any): string {
+      return String(one.artifactKey || '');
+    }).sort();
+    const out = Object.assign({}, said, { artifactKey: keys[1],
+      expiresAt: VcStatus.laterExpiry(mine.expiresAt, theirs.expiresAt) });
+    const known = VcStatus.mergeEarlier(mine.earlier, theirs.earlier);
+    if (known) {
+      out.earlier = known;
+    } else {
+      delete out.earlier;
+    }
+    const gen = Math.max(Number(mine.gen) || 0, Number(theirs.gen) || 0);
+    if (gen) {
+      out.gen = gen;
+    }
+    return out;
+  }
+
+  /**
+   * Changes an entry's explicit status for somebody who is told whether it
+   * was (#1590): of two changes made from one status at the same moment, on
+   * any nodes, one is made and the other is refused. A REVOCATION IS NEVER
+   * REFUSED FOR ANOTHER CHANGE, nor for a claim store that cannot be asked:
+   * it stands whatever else was made (`mergeEntries()`).
+   *
+   * @param key - the entry's key
+   * @param value - the status value
+   * @param via - who set it
+   * @returns `{ ok: true }`, or `{ ok: false, reason }`: `unchanged` (no such
+   *   entry, the status it has, or a revoked one), `raced` (another change
+   *   was first) or `store` (the claim store could not be asked)
+   */
+  async changeStatus(key: unknown, value: number, via: string):
+    Promise<{ ok: boolean; reason?: string }> {
+    const { log, entries, clusterClaims } = this.deps;
+    log.debug("Entering VcStatus.changeStatus(). " + key + " -> " + value);
+    const before = entries.get(String(key));
+    const revoking = Number(value) === INVALID;
+    if (before && revoking && Number(before.status) === INVALID) {
+      log.debug("Leaving VcStatus.changeStatus(). Revoked already.");
+      return { ok: true };
+    }
+    if (before && !revoking && this.statusOf(key) === INVALID) {
+      log.debug("Leaving VcStatus.changeStatus(). Revoked.");
+      return { ok: false, reason: 'revoked' };
+    }
+    if (!before || Number(before.status) === Number(value)) {
+      log.debug("Leaving VcStatus.changeStatus(). Nothing to change.");
+      return { ok: false, reason: 'unchanged' };
+    }
+    const claimed: any = await clusterClaims.claim({ scope: CHANGE_SCOPE,
+      value: [key, before.allocatedAt, Number(before.gen) || 0].join('|'),
+      ttlMs: CHANGE_CLAIM_MS });
+    if (!claimed.ok && !revoking) {
+      log.debug("Leaving VcStatus.changeStatus(). " + claimed.reason + ".");
+      return { ok: false,
+               reason: claimed.reason === 'used' ? 'raced' : 'store' };
+    }
+    // What another node changed can have arrived while the claim was asked.
+    const now = entries.get(String(key));
+    const moved = !now || now.allocatedAt !== before.allocatedAt ||
+      (Number(now.gen) || 0) !== (Number(before.gen) || 0) ||
+      now.status !== before.status;
+    if ((moved && !revoking) || !this.setStatus(key, value, via)) {
+      if (claimed.ok) {
+        await clusterClaims.release(claimed.handle);
+      }
+      log.debug("Leaving VcStatus.changeStatus(). It had changed.");
+      return { ok: false, reason: moved && !revoking ? 'raced'
+                                                     : 'unchanged' };
+    }
+    log.debug("Leaving VcStatus.changeStatus(). Changed.");
+    return { ok: true };
+  }
+
   // Sets an entry's explicit status. INVALID is final (the draft's "revoked,
   // annulled"); VALID and SUSPENDED move freely between each other.
   /**
    * Sets an entry's explicit status. INVALID is final; VALID and SUSPENDED move
-   * freely between each other.
+   * freely between each other. A caller that answers somebody whether a
+   * suspension or a reinstatement was made uses `changeStatus()`.
    *
    * @param key - the entry's key
    * @param value - the status value
@@ -745,7 +997,8 @@ class VcStatus {
     }
     // A copy, so the index files it under its new status (#820).
     const changed = Object.assign({}, row, {
-      status: wanted, changedAt: now(), via: String(via || 'unstated') });
+      status: wanted, changedAt: now(), via: String(via || 'unstated'),
+      gen: (Number(row.gen) || 0) + 1 });
     entries.set(String(key), changed);
     log.info('vc_status: status-list index ' + key + ' is now ' +
              STATUS_NAMES[wanted] + ' (' + changed.via + ').');
@@ -765,7 +1018,7 @@ class VcStatus {
     const out: any[] = [];
     const t = now();
     entries.forEach((row: any, idx: string) => {
-      if (row.expiresAt && row.expiresAt <= t) {
+      if (VcStatus.liveUntil(row) <= t) {
         return;
       }
       const effective = this.statusOf(idx);
@@ -837,7 +1090,7 @@ class VcStatus {
     log.debug("Entering VcStatus.counts().");
     const t = now();
     const live = function (row: any): boolean {
-      return !!row && !(row.expiresAt && row.expiresAt <= t);
+      return !!row && VcStatus.liveUntil(row) > t;
     };
     const today = Math.floor(t / DAY_MS);
     let expiredHeld = 0;
@@ -854,13 +1107,15 @@ class VcStatus {
         return live(entries.get(idx));
       }).length;
     };
-    const suspended = liveWith('s:' + SUSPENDED);
+    let suspended = liveWith('s:' + SUSPENDED);
     let invalid = liveWith('s:' + INVALID);
+    // A revocation in the register comes before a suspension (`statusOf()`).
     (revokedArtifactKeys() || []).forEach(function (key: string) {
       entries.lookup('a:' + key).forEach(function (idx: string) {
         const row = entries.get(idx);
-        if (live(row) && row.status === VALID) {
+        if (live(row) && row.status !== INVALID) {
           invalid++;
+          suspended -= row.status === SUSPENDED ? 1 : 0;
         }
       });
     });
@@ -897,7 +1152,7 @@ class VcStatus {
       const day = entries.lookup('d:' + d).map(function (idx: string) {
         return { idx: idx, row: entries.get(idx) };
       }).filter(function (e: any) {
-        return e.row && !(e.row.expiresAt && e.row.expiresAt <= t);
+        return e.row && VcStatus.liveUntil(e.row) > t;
       });
       if (seen + day.length <= skip) {
         seen += day.length;
@@ -1850,6 +2105,8 @@ export = {
   attach: slot.forward('attach'),
   statusOf: slot.forward('statusOf'),
   setStatus: slot.forward('setStatus'),
+  changeStatus: slot.forward('changeStatus'),
+  mergeEntries: VcStatus.mergeEntries,
   changeOf: slot.forward('changeOf'),
   rows: slot.forward('rows'),
   summary: slot.forward('summary'),

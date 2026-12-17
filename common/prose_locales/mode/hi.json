@@ -35,6 +35,18 @@
     "en": "557e937f9ef07afe",
     "text": "जो टोकन इस क्षेत्र की हस्ताक्षर कुंजी के विरुद्ध सत्यापित नहीं होता, या जिसे इस क्षेत्र ने निरस्त कर दिया है, उसे कुछ भी जारी होने से पहले invalid_token (HTTP 401) के रूप में अस्वीकार किया जाता है।"
   },
+  "mode.requirements.credential-configuration-authorized.what": {
+    "en": "371d4f6b2a4b0bfd",
+    "text": "क्रेडेंशियल एंडपॉइंट केवल वही कॉन्फ़िगरेशन जारी करता है जिसे एक्सेस टोकन अधिकृत करता है"
+  },
+  "mode.requirements.credential-configuration-authorized.development": {
+    "en": "f362a12b3be903b9",
+    "text": "इस जारीकर्ता द्वारा प्रस्तुत credential_configuration_id किसी भी एक्सेस टोकन पर जारी किया जाता है, क्योंकि किसी अन्य ऑथराइज़ेशन सर्वर का टोकन बिना सत्यापन के पढ़ा जाता है और उसका scope उसी सर्वर के scopes का नाम लेता है।"
+  },
+  "mode.requirements.credential-configuration-authorized.product": {
+    "en": "77cdeaade307027d",
+    "text": "टोकन के scope में कॉन्फ़िगरेशन का scope होना चाहिए, या उसके authorization_details में उस credential_configuration_id के लिए एक openid_credential प्रविष्टि; अन्यथा अनुरोध unknown_credential_configuration के साथ अस्वीकार किया जाता है (HTTP 400, STS-VC-0188) और कुछ भी जारी नहीं होता (#2583)।"
+  },
   "mode.requirements.unverified-signals.what": {
     "en": "8bba1b51797ebea8",
     "text": "प्राप्त Security Event Token जिसका हस्ताक्षर सत्यापित नहीं होता, अस्वीकार किया जाता है"

@@ -408,7 +408,9 @@ function child() {
     const countWalks = walks - walksBefore;
     note(countWalks === 0 &&
          JSON.stringify(fromIndex) === JSON.stringify(tally) &&
-         tally.suspended === 2 && tally.invalid === 3,
+         // made[3] is revoked in the register and suspended: the
+         // revocation comes first (#1590).
+         tally.suspended === 1 && tally.invalid === 4,
          'V1. the status counts come from the index and equal a walk',
          JSON.stringify({ index: fromIndex, walk: tally,
                           walks: countWalks }));

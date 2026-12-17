@@ -35,6 +35,18 @@
     "en": "557e937f9ef07afe",
     "text": "En token som inte verifieras mot den här sfärens signeringsnyckel, eller som den här sfären har återkallat, avvisas med invalid_token (HTTP 401) innan något utfärdas."
   },
+  "mode.requirements.credential-configuration-authorized.what": {
+    "en": "371d4f6b2a4b0bfd",
+    "text": "Credential-slutpunkten utfärdar bara en konfiguration som åtkomsttoken auktoriserar"
+  },
+  "mode.requirements.credential-configuration-authorized.development": {
+    "en": "f362a12b3be903b9",
+    "text": "En credential_configuration_id som denna utfärdare erbjuder utfärdas på vilken åtkomsttoken som helst, eftersom en token från en annan auktoriseringsserver läses overifierad och dess scope namnger den serverns scopes."
+  },
+  "mode.requirements.credential-configuration-authorized.product": {
+    "en": "77cdeaade307027d",
+    "text": "Tokens scope måste innehålla konfigurationens scope, eller dess authorization_details en openid_credential-post för den credential_configuration_id; annars avvisas begäran med unknown_credential_configuration (HTTP 400, STS-VC-0188) och ingenting utfärdas (#2583)."
+  },
   "mode.requirements.unverified-signals.what": {
     "en": "8bba1b51797ebea8",
     "text": "En mottagen Security Event Token vars signatur inte verifieras avvisas"
