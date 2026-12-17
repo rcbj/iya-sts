@@ -1009,6 +1009,26 @@ async function test() {
   check("deriving MORE access than the existing token carries is request_denied", function () {
     h.refused(r, "request_denied", "a widening derivation");
   });
+  r = await rsKey.send("POST", h.GRANT, { json: {
+    client: { key: rsKey.keyObject() }, existing_access_token: upstreamValue,
+    access_token: { access: [references["jwt-signed"]],
+                    flags: ["bearer"] } } });
+  check("deriving a bearer token from a key-bound one is request_denied",
+        function () {
+    h.refused(r, "request_denied", "a bearer token from a key-bound one");
+    assert.ok(!r.json.access_token, r.text);
+  });
+  const carried = await h.redirectGrant(client, OWNER, { access_token: {
+    access: [references["jwt-signed"]], flags: ["bearer"] } });
+  r = await rsKey.send("POST", h.GRANT, { json: {
+    client: { key: rsKey.keyObject() },
+    existing_access_token: carried.released.access_token.value,
+    access_token: { access: [references["jwt-signed"]],
+                    flags: ["bearer"] } } });
+  check("and one from a bearer token is issued", function () {
+    assert.deepStrictEqual(r.json.access_token && r.json.access_token.flags,
+                           ["bearer"], r.text);
+  });
   r = await stranger.send("POST", h.GRANT, { json: {
     client: { key: stranger.keyObject() }, existing_access_token: upstreamValue,
     access_token: { access: [references["jwt-signed"]] } } });

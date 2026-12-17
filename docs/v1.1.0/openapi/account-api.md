@@ -2182,11 +2182,13 @@ Scope: `account:manage`.
 | `gnap[].id` | string |  |  |
 | `gnap[].requestedBy` | string |  |  |
 | `gnap[].rights` | list |  |  |
+| `gnap[].rights[].bearer` | boolean |  |  |
 | `gnap[].rights[].field` | string |  |  |
 | `gnap[].rights[].limitsHtml` | string |  |  |
 | `gnap[].rights[].parts` | string |  |  |
 | `gnap[].rights[].reference` | string |  |  |
 | `gnap[].rights[].type` | string |  |  |
+| `gnap[].shown` | string |  |  |
 | `gnap[].subject` | boolean |  |  |
 | `hasCode` | boolean |  |  |
 | `requests` | list |  |  |
@@ -2241,7 +2243,7 @@ Scope: `account:manage`.
 
 **Sets your user code, or answers a request**
 
-A JSON body: `action` — `set-code` (with `code`), `clear-code`, `approve` / `deny` (with the CIBA request's `id`), or `gnap-approve` / `gnap-deny` (with the GNAP request's `id`, the ticked `right` values, `subject: "yes"`, and any `lim_t<k>r<r>_<member>` limit controls lowered). An approval stronger than the sign-on session proved is refused 403 with `stepUp`.
+A JSON body: `action` — `set-code` (with `code`), `clear-code`, `approve` / `deny` (with the CIBA request's `id`), or `gnap-approve` / `gnap-deny` (with the GNAP request's `id`, its `shown` value, the ticked `right` values, `subject: "yes"`, and any `lim_t<k>r<r>_<member>` limit controls lowered). An approval stronger than the sign-on session proved is refused 403 with `stepUp`.
 
 The door of the portal's `POST /portal/ciba`.
 
@@ -2263,6 +2265,7 @@ Scope: `account:manage`.
 | `id` | string |  | The request's id. |
 | `right` | list, or string |  |  |
 | `right[]` | string |  |  |
+| `shown` | string |  | The GNAP request's `shown` value, from the view; `gnap-approve` needs it. |
 | `subject` | empty, or one of `yes` |  | Release your identity (GNAP). |
 
 **200**: The answer.

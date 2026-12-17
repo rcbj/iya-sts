@@ -195,6 +195,7 @@ class PortalCiba {
         (token.access || []).forEach(function (right: Json,
                                                r: number): void {
           rights.push(Object.assign({ field: 't' + k + 'r' + r,
+            bearer: !!token.bearer,
             limitsHtml: LimitsForm.controls(right, k, r, PortalCiba.esc) },
             self.rightOf(right)));
         });
@@ -203,7 +204,8 @@ class PortalCiba {
                declared: !!one.declared,
                requestedBy: String(one.requestedBy || ''),
                acr: (one.acr || []).slice(0), subject: !!one.subject,
-               expiresAt: one.expiresAt, rights: rights };
+               expiresAt: one.expiresAt, rights: rights,
+               shown: String(one.shown || '') };
     });
     log.debug("Leaving PortalCiba.gnapWaiting(). " + out.length);
     return out;
@@ -428,7 +430,7 @@ class PortalCiba {
     const answered = await gnapApproval().answer(who, signOn,
       String(body.id || ''),
       { approve: approve, ticked: ticked, subject: body.subject === 'yes',
-        req: req,
+        shown: String(body.shown || ''), req: req,
         form: {
           value: function (name: string): string | undefined {
             return typeof raw[name] === 'string' ? raw[name] : undefined;

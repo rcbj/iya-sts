@@ -412,8 +412,8 @@ model ApproveQuery {
 /**
  * `POST /gnap-api/approve/{id}` (#578): the approval form's fields as they
  * were, the CSRF field gone into a header — `action`, the ticked rights
- * `t<k>r<r>` (a string where one is ticked, an array where several), and
- * `subject` where "Who you are" stayed ticked. Closed, as `/authn-api`'s
+ * `t<k>r<r>` (a string where one is ticked, an array where several),
+ * `subject` where "Who you are" stayed ticked, and the view's `shown`. Closed, as `/authn-api`'s
  * are: a field nobody reads must not arrive under a name that looks
  * decisive. A right's limit controls (`lim_t<k>r<r>_<member>`, #432 phase
  * 5) are not these: `LimitsForm.strip()` takes them off first, and
@@ -429,6 +429,10 @@ model ApiApproveBody {
 
   @param(#{ kind: "token", cite: "this service's own (#578)" })
   right?: string[];
+
+  /** The view's `shown`: what the page drew. An approval needs it. */
+  @param(#{ kind: "token", empty: true, cite: "this service's own" })
+  shown?: string;
 }
 
 /** `POST /gnap-api/code` (#578): the user code as typed. */

@@ -262,6 +262,7 @@ async function protocolAnswers(person) {
   r = await K.send(at.api, { jar: jar });
   const view = r.json && r.json.view;
   const csrf = r.json && r.json.csrf;
+  const shown = r.json && r.json.view.shown;
   check("4d. the view is facts and no words, with its csrf", function () {
     assert.strictEqual(view.kind, "approve", r.text.slice(0, 400));
     assert.strictEqual(view.username, person);
@@ -310,7 +311,8 @@ async function protocolAnswers(person) {
     assert.ok(codeFree(unknownField.text) && codeFree(limitControl.text));
   });
 
-  r = await act(jar, at.api, { action: "allow", right: "t0r0" },
+  r = await act(jar, at.api, { action: "allow", right: "t0r0",
+                                shown: shown },
                 { csrf: csrf });
   const to = r.json && r.json.location ? new URL(r.json.location) : null;
   check("6a. Allow answers the client's finish URI with the hash and " +
@@ -332,7 +334,8 @@ async function protocolAnswers(person) {
         return x.type;
       }), [TYPE], released.text);
   });
-  r = await act(jar, at.api, { action: "allow", right: "t0r0" },
+  r = await act(jar, at.api, { action: "allow", right: "t0r0",
+                                shown: shown },
                 { csrf: csrf });
   check("6c. a second answer is refused, with a view the page draws",
         function () {

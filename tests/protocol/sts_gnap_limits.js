@@ -125,8 +125,9 @@ function waitingOn(page) {
   const m = new RegExp('name="action" value="gnap-approve"><input ' +
                        'type="hidden" name="id" value="([^"]+)"')
     .exec(page.text);
+  const shown = /name="shown" value="([^"]+)"/.exec(page.text);
   log.debug("Leaving waitingOn().");
-  return { id: m ? m[1] : "" };
+  return { id: m ? m[1] : "", shown: shown ? shown[1] : "" };
 }
 
 async function test() {
@@ -360,7 +361,8 @@ async function test() {
     assert.ok(waiting.id, "the request is listed on " + who + "'s portal: " +
               page.text.slice(0, 600));
     // The form's fields, sent to its /account-api operation as JSON (#568).
-    const fields = { action: "gnap-approve", id: waiting.id, right: "t0r0" };
+    const fields = { action: "gnap-approve", id: waiting.id,
+                     shown: waiting.shown, right: "t0r0" };
     new URLSearchParams(form || "").forEach(function (value, name) {
       fields[name] = value;
     });
