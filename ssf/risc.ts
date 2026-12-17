@@ -158,6 +158,9 @@ interface RiscRow {
   // When the account entered opt-out-initiated (#146), for the job that makes
   // it effective after risc.optOutDelayHours. '' in any other state.
   optOutInitiatedAt?: string;
+  // How many opt moves the account holder made (and the job that makes an
+  // opt-out effective), #1590: what `mergeRows()` reads the opt state by.
+  optGen?: number;
   credentialStanding: string;
   credentialChangeRequired: boolean;
   recoveryActivated: boolean;
@@ -354,7 +357,32 @@ const IDENTIFIER_KINDS = [
 // `ldap_server.js` wraps every socket operation in `realms.run(realmFor(dn))`
 // at registration — the directory's own `entries` are read ambiently, so a
 // write outside its realm would not have found the entry to observe.
-const register = realms.map({ persist: 'risc.register' });
+//
+// SEVERAL NODES WRITE ONE ROW (#1590). Every event about an account rewrites
+// the whole row from the copy a node holds, so an account event at one node
+// and the holder's opt-out at another, a moment apart, kept only one of the
+// two: an opt-out answered 200 came undone. The rows are merged at the save
+// and at the apply (`mergeRows()`): the opt state from the copy with more opt
+// moves, so only the holder's own later move undoes an opt-out, and the rest
+// from the copy changed last.
+const register = realms.map({
+  persist: 'risc.register',
+  mergeRow: function (mine: RiscRow, theirs: RiscRow): RiscRow {
+    return RiscRegister.mergeRows(mine, theirs);
+  },
+  mergeOnApply: true
+});
+
+// Which of two copies' opt states stands: more opt moves, then a pending
+// opt-out the job has already taken (`optOutsDue()`), then the further from
+// opt-in. A hot path: no debug pair.
+function optRank(row: RiscRow): string {
+  return [Number(row.optGen) || 0, row.optOutInitiatedAt ? 0 : 1,
+          Math.max(0, OPT_STATES.indexOf(row.optOut))]
+    .map(function (n: number): string {
+      return String(n).padStart(12, '0');
+    }).join('') + String(row.optOutInitiatedAt || '');
+}
 
 /**
  * The RISC account register: what state RISC holds each account in (its
@@ -375,6 +403,58 @@ const register = realms.map({ persist: 'risc.register' });
 const COMMON_SOURCE: any = Symbol.for('sts.ssf.commonSource');
 
 class RiscRegister {
+  /**
+   * Merges two nodes' copies of one account's row (#1590): the opt state
+   * from the copy with more of the holder's opt moves, everything else from
+   * the copy changed last. The same answer whichever side is `mine`.
+   *
+   * @param mine - this process's copy
+   * @param theirs - the other copy
+   * @returns the row that stands
+   */
+  static mergeRows(mine: RiscRow, theirs: RiscRow): RiscRow {
+    helpers.log.debug("Entering RiscRegister.mergeRows().");
+    if (!mine || !theirs) {
+      helpers.log.debug("Leaving RiscRegister.mergeRows().");
+      return mine || theirs;
+    }
+    // Each half by its own order, and a tie by that half's own content, so
+    // the answer is the same in any order of merging.
+    const later = function (a: RiscRow, b: RiscRow, rank: (r: RiscRow) =>
+      string, half: (r: RiscRow) => string): RiscRow {
+      const x = rank(a) + half(a);
+      const y = rank(b) + half(b);
+      return x >= y ? a : b;
+    };
+    const optHalf = function (r: RiscRow): string {
+      return JSON.stringify([r.optOut, r.optOutInitiatedAt || '',
+                             Number(r.optGen) || 0]);
+    };
+    const restHalf = function (r: RiscRow): string {
+      return JSON.stringify(Object.assign({}, r, { optOut: '',
+        optOutInitiatedAt: '', optGen: 0 }));
+    };
+    const rest = later(mine, theirs, function (r: RiscRow): string {
+      return String(r.updatedAt || '');
+    }, restHalf);
+    const opt = later(mine, theirs, optRank, optHalf);
+    if (rest.optOut === opt.optOut &&
+        (rest.optOutInitiatedAt || '') === (opt.optOutInitiatedAt || '') &&
+        (Number(rest.optGen) || 0) === (Number(opt.optGen) || 0)) {
+      helpers.log.debug("Leaving RiscRegister.mergeRows(). One copy.");
+      return rest;
+    }
+    const out = Object.assign({}, rest, { optOut: opt.optOut,
+      optOutInitiatedAt: opt.optOutInitiatedAt || '' });
+    if (opt.optGen) {
+      out.optGen = opt.optGen;
+    } else {
+      delete out.optGen;
+    }
+    helpers.log.debug("Leaving RiscRegister.mergeRows(). Opt state kept.");
+    return out;
+  }
+
   /**
    * The acts this service can observe, each mapped to the short name of the
    * RISC event type it emits.
@@ -1486,6 +1566,7 @@ class RiscRegister {
     row.optOut = OPT_OUT_EVENTS[short];
     row.optOutInitiatedAt = row.optOut === 'opt-out-initiated'
       ? this.deps.iso() : '';
+    row.optGen = (Number(row.optGen) || 0) + 1;
     log.debug("Leaving RiscRegister.applyOptOut(). " + from + ' -> ' +
               row.optOut);
   }
@@ -2089,6 +2170,7 @@ class RiscRegister {
     } else if (OPT_OUT_ACTS[act.act]) {
       row.optOut = OPT_OUT_ACTS[act.act];
       row.optOutInitiatedAt = row.optOut === 'opt-out-initiated' ? iso() : '';
+      row.optGen = (Number(row.optGen) || 0) + 1;
     } else if (act.act === 'credentialChangeRequired') {
       row.credentialChangeRequired = true;
     } else if (act.act === 'recoveryChanged') {
@@ -2761,6 +2843,7 @@ class RiscRegister {
         }
         fresh.optOut = row.optOut;
         fresh.optOutInitiatedAt = String(row.optOutInitiatedAt || '');
+        fresh.optGen = Number(row.optGen) || 0;
         fresh.notes = ['Cleared from the console; the holder\'s ' +
                        row.optOut + ' choice was kept.'];
         kept.push(fresh);

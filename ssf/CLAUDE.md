@@ -447,6 +447,18 @@ each fall out of that and none of them is a preference:
   credential standing, moving independently: an account can be opted out and
   perfectly healthy, or compromised and still enabled. A CAEP row has one
   `state` because a session is alive or it is not.
+* **The holder's opt-out stands over another node's event (#1590).** Every
+  event rewrites the account's whole row from the copy a node holds, so an
+  account event at one node and an opt-out at another, a moment apart, kept
+  one of the two: the opt-out was answered and came undone. The rows are
+  merged at the save and at the apply (`RiscRegister.mergeRows()`). The opt
+  state comes from the copy with more opt moves (`optGen`), which only the
+  holder's own moves and the job that makes an opt-out effective count, so
+  nothing but the holder's later move undoes it. A pending opt-out the job
+  has taken stays taken. Everything else comes from the copy changed last,
+  as before. A row from before counts no move. An older build's node writes
+  its copy whole, and the next write of the account here puts the opt-out
+  back.
 
 ---
 
