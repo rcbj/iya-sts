@@ -25,3 +25,14 @@ bookworm security update replaces one, the build fails at `apt-get install`
 naming it: move the pin then (the Dockerfile says how). The daily image scan
 (`.github/workflows/dependency-windows.yml`) builds and scans this image and
 the ClamAV image at the tag `docker-compose.yml` names.
+
+**The install is an `-apt` stage, `icap-apt` (#2854, phase 4)**, published as
+`apt/icap-clamav` on the ghcr.io mirror (`.github/apt-images.txt`;
+`tests/CLAUDE.md`, *THE apt STAGES*). The pins are ARGs of that stage, so a
+moved pin is a new tag. **Nothing in CI takes that image yet, on purpose**:
+`docker compose build` passes no `STS_APT_ICAP_CLAMAV` and installs in-line,
+and so does the daily scan, which has to see the packages Debian serves
+TODAY (a prebuilt image holds them as of its base's last refresh, and would
+both show a fixed advisory as open and hide a pin bookworm has replaced).
+A build that wants it passes `dependency-images.sh all build-flags
+icap-clamav/Dockerfile`.
