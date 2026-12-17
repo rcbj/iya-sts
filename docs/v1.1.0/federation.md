@@ -120,7 +120,11 @@ What is checked on the way in, in every mode:
 * the signature, against **the certificate configured on the relationship**
   (`fedSigningCertificate`) — never one the document carries in its own
   `<ds:KeyInfo>` — and over the element being trusted, not the first signature
-  in the document;
+  in the document. An assertion's signature is checked on the very
+  `<Assertion>` that is read (since 1.1.1): a response carrying a genuinely
+  signed assertion beside or inside an unsigned one is refused unless the
+  Response itself is signed, and the unsigned one is never read
+  (`STS-KEYS-0008`);
 * an ID Token or JWT access token against the relationship's keys
   (`fedJwks`, or `fedJwksUri`), with `alg: none` refused by name and the
   algorithm family taken from the key, so HS256 cannot be verified with a
