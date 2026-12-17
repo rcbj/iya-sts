@@ -2,6 +2,7 @@
 title: "The remote PEP acts only on a nudge its PDP signed"
 kind: security
 issue: 2397
+backport: "1.1.x"
 ---
 
 The service's nudge to a remote PEP's `POST /notify` is now signed: the body

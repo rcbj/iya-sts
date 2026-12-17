@@ -71,6 +71,41 @@ Each branch has its own release notes:
 * on `1.1.x`, add the entry to `docs/v1.1.0/release-notes.md`, under the
   patch's own heading (`## 1.1.1`).
 
+## Security fixes and older releases
+
+Every security fix is checked against each release that still gets patches,
+when the fix is made. Nobody searches the history for them when a patch
+release is being put together.
+
+* **The release note says which releases need the fix.** A note of kind
+  `security` carries `backport`: the maintenance branches that have the fault,
+  or `none —` and the reason none does.
+
+  ```markdown
+  ---
+  title: "an approval covers only what was shown"
+  kind: security
+  issue: 2799
+  backport: "1.1.x"
+  ---
+  ```
+
+  ```markdown
+  backport: "none — the code is new in 1.2.0"
+  ```
+
+  The test `tests/release_notes.js` refuses a security note without it.
+* **Each branch it names gets its own pull request**, opened at about the
+  same time as the one into `develop`, with its own entry in that branch's
+  release notes. When the fault is in the old code but the fix cannot be
+  carried over, the reason goes in the issue, and the note says
+  `none —` and that reason.
+* **Before a patch release is tagged**, every security note on `develop`
+  that names the branch is matched to a merged pull request into it.
+* **A fix that is not a security fix** is ported only when it is asked for.
+* **Dependencies:** a security advisory for a package that a maintained
+  release uses is fixed on that release's branch as well.
+
 ## Tests
 
 A push to `develop`, `main` or an `M.N.x` branch starts the **Tests**

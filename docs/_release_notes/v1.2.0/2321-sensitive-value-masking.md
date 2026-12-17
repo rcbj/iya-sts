@@ -2,6 +2,7 @@
 title: "Sensitive values are masked on the console and the portal"
 kind: security
 issue: 2321
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 The admin console and the user portal now draw telephone numbers, a home
 address, a date and place of birth, identity evidence, and any custom

@@ -2,6 +2,7 @@
 title: "a rolled-back operation no longer brings back a token revoked at another node"
 kind: security
 issue: 1590
+backport: "none — the rollback of units of work (#1590) is new in 1.2.0"
 ---
 
 Two more cases of the same kind as a session signed out at another node. A

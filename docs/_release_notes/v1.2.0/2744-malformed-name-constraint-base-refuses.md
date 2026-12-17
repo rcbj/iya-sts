@@ -2,6 +2,7 @@
 title: "a CA's name constraint with a malformed base refuses the certificate path"
 kind: security
 issue: 2744
+backport: "1.1.x"
 ---
 
 A certificate path is now refused when a CA in it carries a name constraint
