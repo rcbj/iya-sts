@@ -16,7 +16,7 @@
 //   C  a COMMIT that fails: the flush fails, nothing is settled, and the
 //      next flush sends all three again, in one transaction
 //   D  a permanent data error in the one transaction falls back to the
-//      steps (STS-STORE-0202): realms, settings and the directory each
+//      steps (STS-STORE-0205): realms, settings and the directory each
 //      their own transaction, and every part commits
 //   E  the driver: `saveTogether()` without directory rows is one
 //      transaction of realms and settings; the cells driver does not offer

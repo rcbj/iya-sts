@@ -185,6 +185,9 @@ import passkeyClients = require('./passkey_clients');
 // ENUMERABLY, so `errorCodes.codeOf(verdict)` reads it and a verdict handed
 // whole to `/admin-api` as JSON carries no trace of it.
 import errorCodes = require('./error_codes');
+// Pending registration is not a disabled account (#1395). Asked beside
+// accountDisabled(), and not folded into it. A leaf over the policy.
+import RegistrationGate = require('./registration_gate');
 // SEVERAL NODES AGAINST ONE STORE (2026-09-14, #46 section 2). Every
 // single-use credential this file holds — a TOTP step, a recovery code, a
 // WebAuthn signature counter and ceremony, an activation or reset link, the
@@ -1529,6 +1532,26 @@ class Credentials {
       // wrong password does, so its timing does not say the name exists.
       return { name: name, decoy: mode.verifiesCredentials(),
                done: this.disabledRefusal(name, via) };
+    }
+
+    // A REGISTRATION STATUS THAT BLOCKS (#1395), beside the disability
+    // test and not inside it. The public failure is the disabled door's:
+    // the screen still says authentication failed. The code on the verdict
+    // is STS-SREG-0014, which the door copies onto its audit row. This
+    // file does not require audit.js (the header above error_codes).
+    if (name && RegistrationGate.blocks(name)) {
+      log.info(errorCodes.tag('STS-SREG-0014') + 'credentials: ' + name +
+               ' has a registration status that blocks authentication ' +
+               'and was refused (via ' + via + ').');
+      log.debug('Leaving Credentials.verifyPrepare(). Registration ' +
+                'status.');
+      return { name: name, decoy: mode.verifiesCredentials(),
+               done: coded('STS-SREG-0014', { ok: false,
+                 reason: 'account-disabled',
+                 detail: 'the account "' + name + '" has a registration ' +
+                         'status that blocks authentication, so it is ' +
+                         'refused at ' + (via || 'every door') +
+                         ' until that status allows it' }) };
     }
 
     // A SERVICE ACCOUNT AT A DOOR ITS POLICY DOES NOT OPEN (#221), in BOTH

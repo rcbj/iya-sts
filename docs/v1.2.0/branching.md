@@ -214,6 +214,30 @@ Otherwise, or after a failed run, start it from the line's branch:
 gh workflow run release-published.yml --ref 1.1.x -f tag=v1.1.1
 ```
 
+### Pointing `latest` at an existing image
+
+Nobody pushes to `ghcr.io` or Docker Hub from a workstation: every push,
+and every tag moved in a registry, goes through a GitHub Actions workflow.
+When `latest` has to be put somewhere the usual rule cannot take it (on
+17 December 2026 the two registries' `latest` named different builds), an
+operator dispatches **Point latest at an existing tag**
+(`point-latest.yml`), naming an image tag that already exists:
+
+```bash
+gh workflow run point-latest.yml --ref 1.1.x -f source=1.2.0-candidate
+```
+
+It is an explicit override of the usual rule, not a release. It waits for
+the same approval as a release (**rcbjLevvel**, in the `release`
+environment, who may not be the person who started it), and runs only from
+`main` or a maintenance branch. Before it moves anything it checks that
+the tag exists in both registries for both images and names the same image
+in both, and it refuses to move `latest` to a lower version than the one
+it names now (equal versions are allowed). It may name an unreleased
+candidate only because the approver agreed to it. It changes no git tag
+and no GitHub release. The next published release moves `latest` again by
+the usual rule.
+
 ### The first release of 1.2.0
 
 The tag `v1.2.0`, with a draft release, was made on a `develop` commit

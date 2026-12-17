@@ -387,6 +387,12 @@ namespace IyaSts.Directory;
   // the pending link's hash, expiry and the address it was sent to.
   "stsMailVerified", "stsMailVerifyToken", "stsMailVerifyExpires",
   "stsMailVerifyAddress",
+  // SELF-REGISTRATION (#1395). The status, the approval time, the consent
+  // lines and the deletion request. Written only by setRegistrationFacts.
+  // Absent status means the person may authenticate. An LDAP client cannot
+  // write these; they are operational, like stsProvisionedBy.
+  "stsRegistrationStatus", "stsRegistrationApprovedAt",
+  "stsRegistrationConsent", "stsDeletionRequestedAt",
   // A LOGIN NAME BESIDE THE UID (#644). The live values are what
   // usernameKeysOf indexes. The pending triple is one address waiting for
   // /portal/verify-pseudonym, and it is not a name until that link is spent.

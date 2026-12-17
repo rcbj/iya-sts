@@ -371,6 +371,10 @@
     "en": "bfd1076470982a0d",
     "text": "DYNAMISK ETABLERING: skapa en katalogpost första gången den här partnern loggar in någon. Skrivs TRUE när en relation skapas i utveckling och FALSE i produktläge (mode.defaultsFederatedAutocreate()); en relation som inte lagrar något av dem läses på samma sätt. AV betyder att personen REDAN måste ha en post här — etablerad i förväg, via SCIM eller för hand — och en inloggning för någon som saknar en avvisas, eftersom en session behöver en post att vara subjekt för. (Fram till 2026-09-14 gav AV en session utan post; ett stabilt subjekt gjorde det tillståndet omöjligt.)"
   },
+  "fed.schema.attributes.fedSelfRegistration.what": {
+    "en": "4f5eda5fc7a89b15",
+    "text": "SELF-REGISTRATION (#1395). Not the sign-in autocreate above. Empty means yes for a consumer relationship and no for any other, including enterprise. yes opts a relationship in. no opts a consumer out. The value is the word yes, no, or empty — not the TRUE/FALSE a sign-in switch stores. SAML and WS-Federation are not registration providers in this phase even when this says yes. An existing fedAutocreateUsers sign-in is unchanged."
+  },
   "fed.schema.attributes.fedUpdateUserAttributes.what": {
     "en": "4d516236bce43ce4",
     "text": "Uppdatera personens katalogattribut vid VARJE inloggning från det senaste intygandet eller den senaste token. PÅ som standard, vilket är vad den här tjänsten alltid gjorde. AV skriver partnerns attribut bara när den här inloggningen SKAPADE posten, så en förhandsetablerad person — eller en som någon har redigerat sedan dess — behåller det som katalogen säger. Vilken relation och utfärdare en person kom genom registreras i båda fallen."
