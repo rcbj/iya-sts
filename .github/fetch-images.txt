@@ -51,6 +51,6 @@ tests-python              tests/Dockerfile  .        python-fetch            apt
 xacml-pep-cargo           xacml-pep/Dockerfile                       .                               cargo-fetch   file:rust/Cargo.toml,file:rust/Cargo.lock,file:rust/crates/sts-core/Cargo.toml,file:rust/crates/sts-xacml/Cargo.toml,file:rust/crates/sts-model-pep/Cargo.toml,file:rust/bins/xacml-pep/Cargo.toml
 xacml-pep-audit           xacml-pep/Dockerfile                       .                               audit-fetch   -
 client-lab-cards          tests/client-lab/Dockerfile                tests/client-lab                cards-fetch   apt:client-lab-cards,file:tests/client-lab/build-cards.sh,dir:tests/client-lab/patches
-saml-shibboleth           tests/saml-peers/shibboleth/Dockerfile     tests/saml-peers/shibboleth     peer-fetch    file:tests/saml-peers/shibboleth/shibboleth.repo
+saml-shibboleth           tests/saml-peers/shibboleth/Dockerfile     tests/saml-peers/shibboleth     peer-fetch    file:tests/saml-peers/shibboleth/shibboleth.repo,file:tests/saml-peers/shibboleth/shibboleth-cantor.repomd.xml.key
 saml-simplesamlphp        tests/saml-peers/simplesamlphp/Dockerfile  tests/saml-peers/simplesamlphp  peer-fetch    apt:saml-simplesamlphp
 saml-pysaml2              tests/saml-peers/pysaml2/Dockerfile        tests/saml-peers/pysaml2        peer-fetch    apt:saml-pysaml2,file:tests/saml-peers/pysaml2/requirements.txt

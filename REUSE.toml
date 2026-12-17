@@ -193,6 +193,17 @@ SPDX-FileCopyrightText = [
 ]
 SPDX-License-Identifier = "MPL-2.0"
 
+# The Shibboleth Consortium's package-signing key, as it publishes it at
+# https://shibboleth.net/downloads/service-provider/RPMS/cantor.repomd.xml.key
+# (fingerprint DCAA 1500 7BED 9DE6 90CD 9523 378B 8454 0227 7962), so the
+# SAML peer's build checks the Consortium's packages against a key pinned
+# here (the merger's review of #2905). A public key, published for use.
+[[annotations]]
+path = "tests/saml-peers/shibboleth/shibboleth-cantor.repomd.xml.key"
+precedence = "override"
+SPDX-FileCopyrightText = "Scott Cantor, The Shibboleth Consortium"
+SPDX-License-Identifier = "LicenseRef-Published-Public-Key"
+
 # Latin subsets of Inter and JetBrains Mono, for the documentation theme
 # (#2312). SIL Open Font License 1.1. The names are the upstream names.
 [[annotations]]

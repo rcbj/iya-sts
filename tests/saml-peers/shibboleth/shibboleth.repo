@@ -8,11 +8,23 @@
 # kept here so that the build asks the generator nothing, and the
 # `peer-fetch` stage's tag moves when it changes. dnf checks every package
 # against the key it names (gpgcheck=1).
+#
+# ONE CHANGE FROM THE GENERATOR'S OUTPUT (the merger's review of #2905):
+# `gpgkey` names the key as the Dockerfile installs it from
+# shibboleth-cantor.repomd.xml.key beside this file, checked there against
+# its pinned fingerprint, instead of the https address the generator gives
+# (https://shibboleth.net/downloads/service-provider/RPMS/
+# cantor.repomd.xml.key, the same bytes on 2026-12-17). No `repo_gpgcheck`:
+# the repository does not sign its metadata (no repodata/repomd.xml.asc on
+# either mirror the list named on 2026-12-17), so asking dnf to check it
+# would refuse the repository; each PACKAGE is signed and checked.
+# tests/fetch_images.js refuses a repo file a fetch stage copies that turns
+# gpgcheck off or names a key or a mirror over plain http.
 [shibboleth]
 name=Shibboleth (rockylinux9)
 # Please report any problems to https://shibboleth.atlassian.net/jira
 type=rpm-md
 mirrorlist=https://shibboleth.net/cgi-bin/mirrorlist.cgi/rockylinux9
 gpgcheck=1
-gpgkey=https://shibboleth.net/downloads/service-provider/RPMS/cantor.repomd.xml.key
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-shibboleth
 enabled=1

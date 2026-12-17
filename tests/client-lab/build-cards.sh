@@ -38,17 +38,6 @@ set -euo pipefail
 OUT="$1"
 mkdir -p "${OUT}"
 
-# One repository at one commit, into a directory of its own. A fetch by
-# commit, so what arrives is that commit or nothing. Every step is chained,
-# because `set -e` does not reach into a function called from an && list.
-fetch() {
-  local repo="$1" commit="$2" dir="$3"
-  git init -q "${dir}" &&
-    git -C "${dir}" remote add origin "https://github.com/${repo}.git" &&
-    git -C "${dir}" fetch -q --depth 1 origin "${commit}" &&
-    git -C "${dir}" checkout -q FETCH_HEAD
-}
-
 # MAVEN CENTRAL ANSWERS 429 WHEN SEVERAL BUILDS ASK AT ONCE (run 49974688016,
 # 2026-12-17: maven-install-plugin's pom, and the whole build failed). So, as
 # tests/tools/maven-resolve.sh does for the drivers, the resolver retries a
@@ -68,16 +57,29 @@ MVN_RETRY="${MVN_RETRY} -Daether.connector.http.retryHandler.interval=10000"
 MVN_RETRY="${MVN_RETRY} -Daether.connector.http.retryHandler.serviceUnavailable=429,503"
 
 # Oracle's Java Card classic API, jcardsim, SmartPGP, PivApplet, and
-# jcardsim's Maven dependencies and plugins.
+# jcardsim's Maven dependencies and plugins. Each repository at one commit,
+# into a directory of its own: a fetch by commit, so what arrives is that
+# commit or nothing. Written out in the loop rather than through a helper,
+# so tests/fetch_images.js can see that each `git fetch` names its pinned
+# commit (an ARG of 40 hex digits) and is retried.
 for try in 1 2 3 4; do
   rm -rf jcsdk jcardsim smartpgp pivapplet
   mkdir -p jcsdk/lib &&
     curl -fsSL -o jcsdk/lib/api_classic.jar \
       "https://github.com/martinpaljak/oracle_javacard_sdks/raw/${JCSDK_COMMIT}/jc305u3_kit/lib/api_classic.jar" &&
     echo "${JCSDK_API_SHA256}  jcsdk/lib/api_classic.jar" | sha256sum -c - &&
-    fetch licel/jcardsim "${JCARDSIM_COMMIT}" jcardsim &&
-    fetch ANSSI-FR/SmartPGP "${SMARTPGP_COMMIT}" smartpgp &&
-    fetch arekinath/PivApplet "${PIVAPPLET_COMMIT}" pivapplet &&
+    git init -q jcardsim &&
+    git -C jcardsim fetch -q --depth 1 \
+      https://github.com/licel/jcardsim.git "${JCARDSIM_COMMIT}" &&
+    git -C jcardsim checkout -q FETCH_HEAD &&
+    git init -q smartpgp &&
+    git -C smartpgp fetch -q --depth 1 \
+      https://github.com/ANSSI-FR/SmartPGP.git "${SMARTPGP_COMMIT}" &&
+    git -C smartpgp checkout -q FETCH_HEAD &&
+    git init -q pivapplet &&
+    git -C pivapplet fetch -q --depth 1 \
+      https://github.com/arekinath/PivApplet.git "${PIVAPPLET_COMMIT}" &&
+    git -C pivapplet checkout -q FETCH_HEAD &&
     # shellcheck disable=SC2086
     (cd jcardsim && JC_CLASSIC_HOME=/build/jcsdk mvn -B -q ${MVN_RETRY} \
        initialize) &&

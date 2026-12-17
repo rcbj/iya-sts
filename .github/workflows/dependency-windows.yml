@@ -102,10 +102,15 @@ jobs:
       # (#2854), where the images for this ref's lock file are there, and
       # in-line otherwise. Unlike the apt stages below, nothing here moves
       # by the day: rust/Cargo.lock pins every crate and its checksum, and
-      # each tool is pinned and installed `--locked`, so the image scanned
-      # and the lock file audited are the ones an in-line build makes. Only
-      # the fetch kind: the PEP's runtime apt stage stays in-line, for
-      # icap-clamav/CLAUDE.md's reason.
+      # each tool is pinned by its crate's sha256 and built `--locked`, so
+      # the image scanned and the lock file audited are the ones an in-line
+      # build makes. Only the fetch kind: the PEP's runtime apt stage stays
+      # in-line, for icap-clamav/CLAUDE.md's reason. THIS RUN MAY TAKE THE
+      # PREBUILT CRATES BECAUSE IT PUBLISHES NOTHING: its jobs hold
+      # `contents: read` and `packages: read`, and the image it builds is
+      # scanned and thrown away. build-container.yml, which publishes,
+      # takes them only on a push to develop and never on a run that can
+      # publish (the merger's review of #2905; tests/release_gate.js).
       - name: The PEP's crates and cargo-audit, from their prebuilt images
         id: pep-fetch
         run: >-

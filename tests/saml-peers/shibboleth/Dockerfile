@@ -33,12 +33,28 @@ FROM rockylinux/rockylinux:9 AS peer-fetch
 
 # THE RELEASE UNDER TEST. The repository file is the Consortium's generator's
 # output for this platform, kept beside this file (shibboleth.repo says
-# why); its packages are signed with the key it names and dnf checks them
-# (gpgcheck=1 in that file). Retried: five tries per file inside dnf, four
-# whole attempts outside it.
+# why); its packages are signed with the Consortium's key, and dnf checks
+# them (gpgcheck=1 in that file). THE KEY IS PINNED HERE (the merger's
+# review of #2905): the published key file is kept beside this file, and
+# the stage refuses it unless it is exactly one key whose fingerprint is
+# SHIBBOLETH_KEY_FINGERPRINT, before dnf reads it. Retried: five tries per
+# file inside dnf, four whole attempts outside it.
 ARG SHIBBOLETH_SP_VERSION=3.6.0-1.el9
+ARG SHIBBOLETH_KEY_FINGERPRINT=DCAA15007BED9DE690CD9523378B845402277962
 
 COPY shibboleth.repo /etc/yum.repos.d/shibboleth.repo
+COPY shibboleth-cantor.repomd.xml.key /etc/pki/rpm-gpg/RPM-GPG-KEY-shibboleth
+RUN set -e; \
+    GNUPGHOME="$(mktemp -d)"; \
+    export GNUPGHOME; \
+    trap 'rm -rf "${GNUPGHOME}"' EXIT; \
+    fprs="$(gpg --batch --show-keys --with-colons \
+      /etc/pki/rpm-gpg/RPM-GPG-KEY-shibboleth \
+      | awk -F: '$1 == "pub" { p = 1; next } p && $1 == "fpr" { print $10; p = 0 }')"; \
+    test "${fprs}" = "${SHIBBOLETH_KEY_FINGERPRINT}" || { \
+      echo "The Shibboleth key is not ${SHIBBOLETH_KEY_FINGERPRINT}: ${fprs}" >&2; \
+      exit 1; \
+    }
 RUN for i in 1 2 3 4; do \
       dnf -y --setopt=retries=5 install \
         "shibboleth-${SHIBBOLETH_SP_VERSION}" httpd python3 procps-ng \

@@ -426,17 +426,30 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # THE PEP'S CRATES FROM THEIR PREBUILT fetch IMAGE (#2854), where the
-      # image for this commit's rust/Cargo.lock is on the private mirror,
-      # and fetched from crates.io in-line otherwise. The image is a cache
-      # of exactly the crates the lock file pins, each held to its checksum
-      # there, built by dependency-images.yml as the in-line stage would
-      # be, so the binary is the same either way; nothing of it but the
-      # binary and its SBOM reaches the published image. The fetch kind
-      # only: the runtime's apt stage stays in-line, so a published image
+      # THE PEP'S CRATES FROM THEIR PREBUILT fetch IMAGE (#2854), ON A PUSH
+      # TO develop ONLY, and from crates.io in-line on every other run. A
+      # run that can PUBLISH (main, a maintenance release, a candidate)
+      # never takes it (the merger's review of #2905): cargo trusts a crate
+      # already in its registry cache without checking it at use, the
+      # prebuilt cargo-cyclonedx writes the shipped SBOM, and a mirror tag
+      # is first-come and never overwritten, so whoever publishes it first
+      # decides what a release compiles. The condition is an allow-list,
+      # so it fails closed: a push, to develop, that the step above worked
+      # out publishes nothing (`kind` none, *Decide what to publish*). A
+      # skipped step has no outputs, and the build below then names no
+      # fetch image and runs the stages in-line. tests/release_gate.js
+      # holds this `if` exactly, and refuses a fetch image named in the
+      # build's args or contexts any other way. The image, where it is
+      # used, is a cache of exactly the crates the lock file pins, built
+      # by dependency-images.yml as the in-line stage would be; the fetch
+      # kind only: the runtime's apt stage stays in-line, so an image
       # carries what Debian serves today (icap-clamav/CLAUDE.md's reason).
       - name: The PEP's crates, from their prebuilt image
         id: pep-fetch
+        if: >-
+          ${{ github.event_name == 'push' &&
+          github.ref == 'refs/heads/develop' &&
+          steps.release.outputs.kind == 'none' }}
         run: >-
           tests/tools/dependency-images.sh fetch action-inputs
           xacml-pep/Dockerfile >> "$GITHUB_OUTPUT"

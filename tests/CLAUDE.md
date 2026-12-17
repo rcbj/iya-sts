@@ -1329,7 +1329,7 @@ Three rules that are not optional here:
 | `upgrade_script_release.js` | **AN UPGRADE SCRIPT IS NEVER A PATCH RELEASE** (rcbj, 2026-11-13): every `postgres/upgrade-X.Y.Z.sql` and `mariadb/upgrade-X.Y.Z.sql` upgrades from X.Y.Z, so VERSION's major.minor must be above X.Y; a VERSION left at the patch line would ship the script as X.Y.(Z+1). Mutant: VERSION back to 1.0.0 fails both scripts' checks |
 | `release_changelog.js` | **THE CHANGELOG A RELEASE PRINTS** (rcbj, 2026-11-20): `tools/release-changelog.js` rewrites GitHub's generated release notes so that each entry starts with its pull request as a linked `#NNNN` and names one ticket: a bracket of ticket numbers in the title, `(#1668)` or `(#1878, #1880)`, is dropped, and a ticket named inside the sentence is linked where it stands. Covered: those cases, a bracket with words kept, a `#` inside a word or an entity left alone, the *Full Changelog* and *New Contributors* lines, another repository's pull request untouched, a malformed `--repo` refused, and the command line rewriting stdin to stdout. |
 | `release_notes.js` | **RELEASE NOTES ARE ONE FILE PER CHANGE** (#2218, rcbj 2026-11-25): every `docs/_release_notes/v1.2.0/<issue>-<slug>.md` has front matter of `title`, a `kind` of `added`, `changed`, `behaviour-change`, `fixed` or `security`, the `issue` its name starts with and nothing else but an optional `heading`; a body with no heading at the page's levels and every relative link naming a page of `docs/v1.2.0/`; no two fragments drawing one heading and no slug used for two issues; the page's Liquid loop over that folder with the same kinds and labels, and no 1.2.0 entry left inline; and `_config.yml`'s collection, never output. It reads files only: the gathering itself is Jekyll's, checked by building the site (`docs/CLAUDE.md`, *Release notes*). |
-| `release_gate.js` | **NOTHING IRREVERSIBLE FOR A RELEASE WITHOUT AN APPROVAL** (#2806, rcbj 2026-12-17: "since we can't undo a release on several platforms, let's have control gates"): EVERY workflow parsed as YAML and every step's `run`, `uses` and `with` read (`tests/tools/shell-commands.js` for the shell). A job outside `environment: release` publishes only its allow-list (`candidate`: `M.N.O.<build>`, `M.N.O-candidate`, `v<M.N.O>.<build>` once, `v<M.N.O>-candidate` moved); a job that could publish runs nothing that cannot be judged; `secrets: inherit` and unjudgeable reusable calls refused; `release`'s, `candidate`'s and `floats`'s `if` and environment exact, their Docker Hub logins required, optional, required; `publish-images.sh` publishes in its own functions only. Forty-two mutants caught, among them the candidate pushing `latest`, moving `v<M.N.O>` or making a release, `build` pushing by `docker image push`, `buildx --push`, `build-push-action` with an expression, github-script, crane or skopeo, a command in a variable, a reusable workflow with `secrets: inherit`, a flow-mapping job, `if: ${{ true }}`. The section *THE RELEASE APPROVAL GATE* below |
+| `release_gate.js` | **NOTHING IRREVERSIBLE FOR A RELEASE WITHOUT AN APPROVAL** (#2806, rcbj 2026-12-17: "since we can't undo a release on several platforms, let's have control gates"): EVERY workflow parsed as YAML and every step's `run`, `uses` and `with` read (`tests/tools/shell-commands.js` for the shell). A job outside `environment: release` publishes only its allow-list (`candidate`: `M.N.O.<build>`, `M.N.O-candidate`, `v<M.N.O>.<build>` once, `v<M.N.O>-candidate` moved); a job that could publish runs nothing that cannot be judged; `secrets: inherit` and unjudgeable reusable calls refused; `release`'s, `candidate`'s and `floats`'s `if` and environment exact, their Docker Hub logins required, optional, required; `publish-images.sh` publishes in its own functions only. Forty-two mutants caught, among them the candidate pushing `latest`, moving `v<M.N.O>` or making a release, `build` pushing by `docker image push`, `buildx --push`, `build-push-action` with an expression, github-script, crane or skopeo, a command in a variable, a reusable workflow with `secrets: inherit`, a flow-mapping job, `if: ${{ true }}`. **Rule 7 (the merger's review of #2905)**: build-container.yml's PEP build names the prebuilt cargo image only through a step whose `if` is exactly a push to develop that publishes nothing, and its args and contexts carry no other expression or fetch name; seven mutants. The section *THE RELEASE APPROVAL GATE* below |
 | `release_floats.js` | **WHICH FLOATING IMAGE TAGS A PUBLISHED RELEASE MAY MOVE** (#2806, rcbj 2026-12-17): `tools/release-floats.js`'s rule for `release-published.yml`, with several release lines patched at once. Only a PUBLISHED GitHub release (`vX.Y.Z`, drafts and pre-releases left out) moves anything; `latest` only when it is at least every published release, `M.N` only when it is at least every published release of its line, and NEITHER to a lower M.N.O than the image it names now, released or not (a build number ignored). Cases: a draft moves nothing; 1.1.1 published while `latest` is the 1.2.0 candidate 1.2.0.20261214144905 moves `1.1` and leaves `latest`; 1.2.0 then published moves both (equal M.N.O); 1.1.2 after 1.2.0 and 1.2.1 after 2.0.0 move their line only; 2.0.0 itself; a re-run equal moves both; a re-run of an OLDER run moves neither back; a `M.N` holding a higher unreleased patch is not taken back; another line's image under `M.N` holds nothing; numbers not text; build, candidate and malformed tags ignored; **1.1.2 and 1.2.1 published at once in either order** ending with `latest` and `1.2` at 1.2.1 and `1.1` at 1.1.2; the registry holding `latest` even when the releases list misses the higher one. And `lineBelowMain()`: 1.1.x beside main 1.2 or 2.0 may release, 1.2.x beside main 1.2 and 3.0.x beside main 2.0 may not. Malformed input refused; the command line prints its outputs alone on stdout |
 | `release_number.js` | **THE NEXT PATCH FOR A BUILD OF main** (rcbj, 2026-11-11): `tools/release-number.js`'s rule over chosen tags — no tags is VERSION as written, the published `v1.0.0` elsewhere is `1.0.1`, the highest patch compared as a number, VERSION ahead (a patch, a minor, a major) as written, a re-run of a tagged commit reusing its (highest) tag, four-component build tags, malformed tags and other M.N lines ignored, a malformed VERSION refused — `ls-remote`'s output read with an annotated tag's `^{}` line winning, and the command line printing the release alone on stdout. `version.js` holds the stamp's half, `STS_VERSION_RELEASE` (accepted M.N.O stamped, anything else `STS-CORE-0175` writing nothing, unset or empty VERSION's). Mutants: build tags counted, no re-run reuse, `>=` for `>`, other lines counted, the peeled line ignored, a noisy stdout, the first re-run tag not the highest — all caught; the no-tags branch and a textual patch are equivalent |
 | `directory_indexes.js` | that the two caches over the directory never cost the property they exist beside: a write is visible to the very next read, however many kept-index writes surround it. The username index across creates, `invent: true`, and the TWO-WRITE shape a SCIM create actually is; the group index across a group create, a membership write and person writes on either side of it; and that the two answer separately, since one shared "is it current" flag is the tidy-looking mistake |
@@ -5826,7 +5826,10 @@ upstream was `apt-get`.
 * **Publishing** is `.github/workflows/dependency-images.yml` (it was
   `apt-images.yml`): on a push to develop or main that touches an input,
   when Mirror Images finishes (its refresh moves the digests), daily, and
-  by hand; never on a pull request. It is `dependency-images.sh apt
+  by hand; never on a pull request, and **only from develop, main or an
+  M.N.x branch** (a dispatch from any other ref fails before it builds;
+  the workflow's header, *ONLY A REVIEWED REF PUBLISHES*, argues it and
+  says what is still owed). It is `dependency-images.sh apt
   publish`, which builds and pushes only an ABSENT tag, top to
   bottom so that `tests-runner` builds its Samba and Heimdal stages on their
   own published `-apt` images. Scheduled and workflow_run runs do develop and
@@ -6046,16 +6049,24 @@ apt STAGES* is the mechanism; what differs is said here.
     rather than a kind of its own: dnf is the one install of its kind here
     and hashes as an apt stage does (text, base digest, the one file). Like
     an apt stage it pins no package version but the Consortium's
-    `shibboleth-<release>`; dnf checks each package's signature;
+    `shibboleth-<release>`; dnf checks each package's signature against
+    the Consortium's key, committed beside the Dockerfile and refused by
+    the stage unless its fingerprint is `SHIBBOLETH_KEY_FINGERPRINT`
+    (`shibboleth.repo` says why there is no `repo_gpgcheck`: the
+    repository signs no metadata);
   * `saml-simplesamlphp` — the release tarball by sha256, on its apt image;
   * `saml-pysaml2` — `pip install --require-hashes` of
     `tests/saml-peers/pysaml2/requirements.txt`, the sixteen files `pip
-    install pysaml2==7.5.5` resolved on the day it was pinned.
+    install pysaml2==7.5.5` resolved on the day it was pinned, the three
+    binary ones with their x86_64 AND aarch64 hashes, so the peer builds
+    on arm64 too.
 
   **WIRED BEYOND THE LAUNCHERS**: build-container.yml's PEP build and
   dependency-windows.yml's take the cargo image (`dependency-images.sh
   fetch action-inputs`, which answers build-push-action's `build-args` and
-  `build-contexts`), the fetch kind only. A crate is pinned by the lock
+  `build-contexts`), the fetch kind only — **build-container.yml on a
+  push to develop alone, never on a run that can publish** (its comment
+  argues it; `release_gate.js`'s rule 7 holds it). A crate is pinned by the lock
   file's checksum, so the binary is the in-line build's; the runtime's apt
   stage stays in-line in both, so a published or scanned image carries what
   Debian serves today (icap-clamav/CLAUDE.md). build-container's smoke step
@@ -6072,6 +6083,15 @@ apt STAGES* is the mechanism; what differs is said here.
   `git fetch`, `dnf`/`yum`/`microdnf install`, `apk add`, `composer`,
   `gem install`, `yarn`/`pnpm`, `pip download`, `go run` and a `cargo
   build` that may reach the network (`--offline` and `--frozen` cannot).
+  **And, since the merger's review of #2905**: a `git fetch` is a download
+  that must name a pinned commit (40 hex, or an ARG whose value is) inside
+  the retry loop, a `mvn` outside the loop must be `-o`, a repo file a
+  fetch stage copies must keep `gpgcheck=1` with https (or `file:///` for
+  a key) for every URL, no command may pass `--nogpgcheck`, set a check
+  off or edit `gpgcheck`, the SAML peers' binary wheels carry an x86_64
+  and an aarch64 hash, and dependency-images.yml's publish job refuses a
+  ref that is not develop, main or M.N.x (its header). Each was a change
+  that passed, and each is a mutant `fetch_images.js` reports.
 * **A new download** goes in a `-fetch` stage: a row in
   `.github/fetch-images.txt` naming every file it copies and the apt image
   it is built on, its ARG before the first FROM, the selector
