@@ -2528,8 +2528,8 @@ class GnapGrants {
       grant.approval = 'skipped';
       // A client acting as itself is nobody's delegate and is told nothing
       // about anybody: no subject without a person.
-      grant.decision = { approved: true, tokens: asked.tokens,
-                         subject: forPerson && !!asked.subject };
+      store.decide(grant, { approved: true, tokens: asked.tokens,
+                            subject: forPerson && !!asked.subject });
       // SUBJECT INFORMATION WITHOUT AN INTERACTION IS A DELEGATION (#432
       // phase 7). The only way here with subject information asked for is a
       // trusted client presenting a VERIFIED assertion about a person — an
@@ -2547,6 +2547,10 @@ class GnapGrants {
       if (actQuestion) {
         this.deps.delegation.record(actQuestion, decided.decided, 'issued',
                                     (grant.tokens || []).slice(before));
+      }
+      if (released.refused) {
+        log.debug("Leaving GnapGrants.createGrant(). Ended meanwhile.");
+        return released.refused;
       }
       Object.assign(response, released);
       monitor.record(identifier, 'grant.immediate', {});
@@ -2654,6 +2658,11 @@ class GnapGrants {
       }
       // SPENT, released or not: the next release needs a new authorization.
       grant.subjectAuthorizedBy = null;
+    }
+    const over = this.endedMeanwhile(grant);
+    if (over) {
+      log.debug("Leaving GnapGrants.release(). Ended meanwhile.");
+      return { refused: over };
     }
     grant.state = STATE.APPROVED;
     grant.delivered = true;
@@ -2879,12 +2888,16 @@ class GnapGrants {
     grant.actorChain = chain.act;
     grant.approval = 'derived';
     grant.narrowed = derivedJudged.narrowed;
-    grant.decision = { approved: true, tokens: derivedJudged.tokens,
-                       subject: false };
+    store.decide(grant, { approved: true, tokens: derivedJudged.tokens,
+                          subject: false });
     const before = (grant.tokens || []).length;
     const body = await this.release(req, grant);
     delegation.record(actQuestion, decided.decided, 'issued',
                       (grant.tokens || []).slice(before));
+    if (body.refused) {
+      log.debug("Leaving GnapGrants.deriveToken(). Ended meanwhile.");
+      return body.refused;
+    }
     monitor.record(app.identifier, 'rs.derivation', {});
     log.debug("Leaving GnapGrants.deriveToken().");
     return { ok: true, status: HttpStatus.OK, body: body, grant: grant };
@@ -2952,10 +2965,10 @@ class GnapGrants {
       // the page never asks a different person — `forwardToOwner()` puts
       // the grant on the named owner's portal first — and where it is off
       // the answer is this one.
-      grant.decision = { approved: false, error: 'unknown_user' };
+      store.decide(grant, { approved: false, error: 'unknown_user' });
     } else if (selection.approve) {
-      grant.decision = { approved: true, tokens: selection.tokens,
-                         subject: !!selection.subject };
+      store.decide(grant, { approved: true, tokens: selection.tokens,
+                            subject: !!selection.subject });
       // How (#432 phase 3): a decision the approval page drew, or one a
       // remembered approval made without drawing it (`gnap_interact.ts`).
       grant.approval = selection.remembered ? 'remembered' : 'interaction';
@@ -2975,7 +2988,7 @@ class GnapGrants {
       }
       signals.noteApprover(grant.client.identifier, username);
     } else {
-      grant.decision = { approved: false, error: 'user_denied' };
+      store.decide(grant, { approved: false, error: 'user_denied' });
       grant.ro = this.resourceOwnerOf(username, session);
     }
     monitor.record(grant.client.identifier,
@@ -3090,9 +3103,9 @@ class GnapGrants {
     if (!queued.ok) {
       // Recorded as the decision, so the client hears it at its next
       // continuation, and the finish method is still enacted.
-      grant.decision = { approved: false, error: queued.gnapError,
-                         code: this.deps.errorCodes.codeOf(queued) || '',
-                         why: queued.why };
+      store.decide(grant, { approved: false, error: queued.gnapError,
+                            code: this.deps.errorCodes.codeOf(queued) || '',
+                            why: queued.why });
     }
     audit.audit({ action: 'gnap.grant.forward', category: 'protocol',
                   protocol: PROTOCOL, channel: 'http',
@@ -3135,17 +3148,17 @@ class GnapGrants {
     const recorded = code || 'STS-GNAP-0899';
     const interactAcr = recorded === 'STS-GNAP-0905';
     grant.interaction.decided = true;
-    grant.decision = { approved: false, error: 'request_denied',
-                       code: recorded,
-                       why: interactAcr
-                         ? 'interact.acr asked for ' +
-                           (missing || []).join(' ') +
-                           ', which the resource owner\'s one sign-in ' +
-                           'did not meet.'
-                         : 'the approval needed authentication level ' +
-                           (missing || []).join(' ') + ', which the ' +
-                           'resource owner\'s sign-in did not meet (RFC ' +
-                           '9470).' };
+    store.decide(grant, { approved: false, error: 'request_denied',
+                          code: recorded,
+                          why: interactAcr
+                            ? 'interact.acr asked for ' +
+                              (missing || []).join(' ') +
+                              ', which the resource owner\'s one sign-in ' +
+                              'did not meet.'
+                            : 'the approval needed authentication level ' +
+                              (missing || []).join(' ') + ', which the ' +
+                              'resource owner\'s sign-in did not meet (RFC ' +
+                              '9470).' });
     const username = subject.normaliseName(session.user.username);
     grant.ro = this.resourceOwnerOf(username, session);
     monitor.record(grant.client.identifier, 'grant.denied',
@@ -3185,13 +3198,13 @@ class GnapGrants {
     grant.subjectAuthorizedBy = null;
     grant.ro = this.resourceOwnerOf(username, session);
     if (selection.approve) {
-      grant.decision = { approved: true, tokens: selection.tokens,
-                         subject: !!selection.subject };
+      store.decide(grant, { approved: true, tokens: selection.tokens,
+                            subject: !!selection.subject });
       grant.approval = 'owner';
       grant.subjectAuthorizedBy = selection.subject ? 'interaction' : null;
       signals.noteApprover(grant.client.identifier, username);
     } else {
-      grant.decision = { approved: false, error: 'user_denied' };
+      store.decide(grant, { approved: false, error: 'user_denied' });
     }
     // The wait was stretched for the owner; the client may now collect.
     grant.continueNotBefore = 0;
@@ -3360,6 +3373,12 @@ class GnapGrants {
     const why = FINALIZATION_REASONS.indexOf(reason) >= 0 ? reason
       : (grant.delivered ? 'issued' : 'rejected');
     grant.state = STATE.FINALIZED;
+    if (grant.finalization && grant.finalization.reason !== 'issued') {
+      // It ended while this waited (#1590), and why it did stands.
+      log.debug("Leaving GnapGrants.finalize(). Already ended.");
+      store.saveContinued(grant, note);
+      return;
+    }
     grant.finalization = { reason: why, at: nowSec(),
                            note: String(note || '').slice(0, 200) };
     store.dropContinuation(grant);
@@ -3458,11 +3477,37 @@ class GnapGrants {
     return result;
   }
 
+  // A GRANT ENDED WHILE A REQUEST ABOUT IT WAITED (#1590) — on a signature,
+  // a claim, a resource server, a token being minted — is answered as one
+  // that had ended before the request: what was issued for it meanwhile is
+  // revoked and not handed over. Null while the grant is live.
+  private endedMeanwhile(grant) {
+    const { log, store } = this.deps;
+    log.debug("Entering GnapGrants.endedMeanwhile().");
+    if (!store.endedSince(grant)) {
+      log.debug("Leaving GnapGrants.endedMeanwhile(). Live.");
+      return null;
+    }
+    this.revokeTokens(grant, 'the grant had ended');
+    store.saveContinued(grant, 'ended while a request about it was answered');
+    log.debug("Leaving GnapGrants.endedMeanwhile(). Ended.");
+    return this.refusal('STS-GNAP-0131', 'this grant request is finalized ' +
+                        'and cannot be continued.', 'invalid_continuation',
+                        HttpStatus.BAD_REQUEST);
+  }
+
   private async continueAccepted(req, caller) {
     const { log, nowSec, config, store, request, monitor } = this.deps;
     log.debug("Entering GnapGrants.continueAccepted(). method=" + req.method);
-    const grant = caller.grant;
+    // As the store holds it NOW: the signature and the token's claim were
+    // awaited since the caller was found.
+    const grant = store.getGrant(caller.grant.id) || caller.grant;
     const identifier = grant.client.identifier;
+    const over = this.endedMeanwhile(grant);
+    if (over) {
+      log.debug("Leaving GnapGrants.continueAccepted(). Ended meanwhile.");
+      return over;
+    }
     if (this.expired(grant)) {
       this.finalize(grant, 'expired', this.expiryReason(grant));
       if (grant.ownerApproval && !grant.ownerApproval.answered) {
@@ -3497,7 +3542,7 @@ class GnapGrants {
       monitor.record(identifier, 'continue.too_fast', { gnapError:
           'too_fast' });
       const keepGoing = { continue: this.continueMember(req, grant) };
-      store.saveGrant(grant, 'continued too fast');
+      store.saveContinued(grant, 'continued too fast');
       log.debug("Leaving GnapGrants.continueAccepted(). Too fast.");
       return Object.assign(this.refusal('STS-GNAP-0133', 'the client ' +
           'continued before the wait period ended (RFC 9635 section 5).',
@@ -3531,7 +3576,7 @@ class GnapGrants {
       if (!interaction.interactRef ||
           interaction.interactRef !== parsed.interactRef) {
         const keepGoing = { continue: this.continueMember(req, grant) };
-        store.saveGrant(grant, 'wrong interaction reference presented');
+        store.saveContinued(grant, 'wrong interaction reference presented');
         log.debug("Leaving GnapGrants.continueAccepted(). Wrong interact_ref.");
         return Object.assign(this.refusal('STS-GNAP-0135', 'the interaction ' +
                              'reference is not the one issued for this grant ' +
@@ -3581,8 +3626,9 @@ class GnapGrants {
       // Section 3.3.5: a client given a finish nonce "MUST NOT continue a grant
       // request before it receives the associated interaction reference".
       const keepGoing = { continue: this.continueMember(req, grant) };
-      store.saveGrant(grant,
-                      'polled before presenting the interaction reference');
+      store.saveContinued(grant,
+                          'polled before presenting the interaction ' +
+                          'reference');
       log.debug("Leaving GnapGrants.continueAccepted(). Poll before the " +
                 "interaction reference.");
       return Object.assign(this.refusal('STS-GNAP-0137', 'this grant request ' +
@@ -3602,13 +3648,13 @@ class GnapGrants {
     log.debug("Entering GnapGrants.settle(). state=" + grant.state);
     if (grant.state === STATE.APPROVED) {
       const body = { continue: this.continueMember(req, grant) };
-      store.saveGrant(grant, 'continued after approval');
+      store.saveContinued(grant, 'continued after approval');
       log.debug("Leaving GnapGrants.settle(). Already approved; nothing new.");
       return { ok: true, status: HttpStatus.OK, body: body };
     }
     if (!grant.decision) {
       const body = { continue: this.continueMember(req, grant) };
-      store.saveGrant(grant, 'polled while pending');
+      store.saveContinued(grant, 'polled while pending');
       log.debug("Leaving GnapGrants.settle(). Still pending.");
       return { ok: true, status: HttpStatus.OK, body: body };
     }
@@ -3618,7 +3664,7 @@ class GnapGrants {
       // Remembered so that a grant left to run out after a no is finalized
       // as `rejected` rather than `expired` (expiryReason()).
       grant.lastDenial = code;
-      grant.decision = null;
+      store.decide(grant, null);
       grant.interaction = null;
       const keepGoing = { continue: this.continueMember(req, grant) };
       store.saveGrant(grant, 'told the client: ' + code);
@@ -3639,6 +3685,10 @@ class GnapGrants {
           extra: keepGoing });
     }
     const body = await this.release(req, grant);
+    if (body.refused) {
+      log.debug("Leaving GnapGrants.settle(). Ended meanwhile.");
+      return body.refused;
+    }
     log.debug("Leaving GnapGrants.settle(). Released.");
     return { ok: true, status: HttpStatus.OK, body: body };
   }
@@ -3671,6 +3721,11 @@ class GnapGrants {
         log.debug("Leaving GnapGrants.modifyGrant(). A right was refused.");
         return judged;
       }
+      const over = this.endedMeanwhile(grant);
+      if (over) {
+        log.debug("Leaving GnapGrants.modifyGrant(). Ended meanwhile.");
+        return over;
+      }
       asked.tokens = judged.tokens;
       grant.narrowed = judged.narrowed;
       grant.request.tokens = asked.tokens;
@@ -3697,9 +3752,13 @@ class GnapGrants {
           config.value('gnap.durableTokens') !== true) {
         this.revokeTokens(grant, 'grant modified');
       }
-      grant.decision = { approved: true, tokens: grant.request.tokens,
-                         subject: false };
+      store.decide(grant, { approved: true, tokens: grant.request.tokens,
+                            subject: false });
       const body = await this.release(req, grant);
+      if (body.refused) {
+        log.debug("Leaving GnapGrants.modifyGrant(). Ended meanwhile.");
+        return body.refused;
+      }
       signals.grantModified(req, grant, requested);
       log.debug("Leaving GnapGrants.modifyGrant(). Within the earlier " +
                 "approval.");
@@ -3724,7 +3783,12 @@ class GnapGrants {
       log.debug("Leaving GnapGrants.modifyGrant(). Push URI not dialable.");
       return unreachable;
     }
-    grant.decision = null;
+    const overSince = this.endedMeanwhile(grant);
+    if (overSince) {
+      log.debug("Leaving GnapGrants.modifyGrant(). Ended meanwhile.");
+      return overSince;
+    }
+    store.decide(grant, null);
     grant.request.interact = asked.interact;
     const started = this.startInteraction(req, grant, app, asked.interact);
     if (!started.ok) {
@@ -4125,6 +4189,14 @@ class GnapGrants {
       return this.refusal('STS-GNAP-0155', 'the token could not be rotated.',
                           'invalid_rotation');
     }
+    // Ended, or this token revoked, while the new one was minted (#1590): the
+    // new one is in no store yet, so nothing knows it.
+    const now: any = store.tokenByJti(record.jti) || record;
+    if (record.revoked || now.revoked || (grant && store.endedSince(grant))) {
+      log.debug("Leaving GnapGrants.manageVerified(). Ended meanwhile.");
+      return this.refusal('STS-GNAP-0153', 'a revoked access token cannot be ' +
+                          'rotated.', 'invalid_rotation');
+    }
     const next = store.putToken(Object.assign({}, record, model, {
       key: newDescriptor ? newDescriptor.value : record.key, proof:
           newDescriptor ? newDescriptor.proof : record.proof, rotatedFrom:
@@ -4164,8 +4236,13 @@ class GnapGrants {
           newDescriptor.proof.method === 'mtls'
           ? this.deps.mtls.presentedKeyThumbprint(req) : '';
       }
-      store.saveGrant(grant,
-                      newDescriptor ? 'token key rotated' : 'token rotated');
+      // Only a new key changes the grant; the tokens of both copies are kept
+      // whatever happens (`grant_merge.ts`).
+      if (newDescriptor) {
+        store.saveGrant(grant, 'token key rotated');
+      } else {
+        store.saveContinued(grant, 'token rotated');
+      }
     }
     monitor.record(record.instanceId,
                    newDescriptor ? 'token.key_rotated' : 'token.rotated',
@@ -4215,8 +4292,17 @@ class GnapGrants {
     const { log, store } = this.deps;
     log.debug("Entering GnapGrants.expireGrants().");
     let ended = 0;
+    let late = 0;
     store.listGrants().forEach((grant) => {
       if (grant.state === STATE.FINALIZED) {
+        // A TOKEN ISSUED AT ONE NODE WHILE THE GRANT WAS ENDED AT ANOTHER
+        // (#1590). Every use of it asked of this service is refused already,
+        // by its grant; revoking it tells a resource server that checks a
+        // JWT's status list by itself.
+        if (store.endedSince(grant)) {
+          late += this.deps.revocation.revokeTokens(grant,
+                                                    'the grant had ended');
+        }
         return;
       }
       if (this.expired(grant)) {
@@ -4235,7 +4321,9 @@ class GnapGrants {
     log.debug("Leaving GnapGrants.expireGrants(). " + ended + ", " + purged +
               " instance record(s).");
     return { summary: ended + ' GNAP grant(s) finalized as expired, ' +
-                      purged + ' unused instance record(s) deleted' };
+                      purged + ' unused instance record(s) deleted' +
+                      (late ? ', ' + late + ' token(s) of ended grants ' +
+                              'revoked' : '') };
   }
 
   /**

@@ -68,6 +68,7 @@ const GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:device_code';
 const SWEEP_JOB = 'oauth2.device-code-sweep';
 const REDEEM_SCOPE = 'oauth.device';
 import OauthOidcProperties = require('./properties');
+import PolledRequest = require('./polled_request');
 const RETENTION_MS = OauthOidcProperties.RETENTION_MS;
 const USER_CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
 
@@ -78,6 +79,9 @@ const USER_CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
 const codes = realms.map({
   persist: 'oauth2.deviceCodes',
   retain: 'age',
+  // An answer is not undone by a poll at another node (polled_request.ts).
+  mergeRow: PolledRequest.merge,
+  mergeOnApply: true,
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   expiresAt: function (row: Json): number | null {
     if (!row || typeof row !== 'object' || row.state === 'pending') {

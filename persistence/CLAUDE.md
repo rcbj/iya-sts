@@ -2736,7 +2736,11 @@ declares two things at `realms.map()` (`common/realms.js`):
   dropped from this process too (`STS-STORE-0054`). ONLY for random-handle keys
   that are never legitimately written again: `authn.sessions`,
   `oauth2.authzCodes`, `oauth2_bcp.refreshTokens`. A counter, a per-origin row
-  or anything keyed by a name must not.
+  or anything keyed by a name must not. **Two stores did until #2787**
+  (`openpgp.challenges`, `credential_expiry.due`), and the second write of a
+  key was dropped at the save with nothing failing. `tests/tombstone_keys.js`
+  now fails on a store with a tombstone until its `KEYS` says why its key
+  never comes back.
 * `mergeRow(mine, theirs)` — the driver reads the row `FOR UPDATE`, hands it to
   a closure `persistence_minted.js` builds (open, merge, seal: the driver never
   holds a key), writes the answer and reports it, and this process takes it
@@ -2757,14 +2761,15 @@ declares two things at `realms.map()` (`common/realms.js`):
   over a sign-in and an account set lose the session that had just joined
   it — the selection ticket then names a session not live here
   (STS-AUTHN-0346). Found while chasing `sts_jar_admin_client` in the cells
-  mode, whose cells are one process each. Declared by `authn.sessions` and
-  `authn.accountSets`,
+  mode, whose cells are one process each. Declared by `authn.sessions`,
+  `authn.accountSets`, `oauth2.cibaRequests` and `oauth2.deviceCodes`
+  (the last two since 2026-12-16, `oauth-oidc/polled_request.ts`),
   whose merges never keep an older state over a newer one (a state that only
   moves forward, removals as tombstones). With the window on, the window's
   own decision stands for sessions. A merge that throws takes the arriving
   row (`STS-STORE-0175`). **The other `mergeRow` stores still take the
   arriving row whole** — `oauth2_bcp.refreshTokens`, `admin_stats.tokenHolders`,
-  `oauth2.opaqueAccessTokens`, `oauth2.cibaRequests`, the delivery queues
+  `oauth2.opaqueAccessTokens`, the delivery queues
   (`oauth2.cibaDeliveries`, `oauth2.backchannelDeliveries`,
   `oauth2.commandDeliveries`, `scimClient.deliveries`, `cells.deliveries`,
   `mail.outbox`) and `scheduler.runs` — and a store that declares it owes a
