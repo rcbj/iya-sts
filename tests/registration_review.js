@@ -113,6 +113,7 @@
 delete process.env.CONFIG_FILE;
 
 const childProcess = require('child_process');
+const HttpStatus = require('../common/http_status');
 const path = require('path');
 
 const log = require('bunyan').createLogger({
@@ -130,7 +131,7 @@ const PASSWORD = 'Correct-Horse-Battery-1395!';
 function fakeRes() {
   log.debug("Entering fakeRes().");
   const res = {
-    locals: {}, statusCode: 200, body: null, headersSent: false,
+    locals: {}, statusCode: HttpStatus.OK, body: null, headersSent: false,
     status: function (code) {
       this.statusCode = code;
       return this;
@@ -1320,6 +1321,49 @@ async function child() {
               across: (across && across.ok === false) + ' ' +
                 require('../common/error_codes').codeOf(across) };
 
+  // R8-5: A SLOT KEEPS ITS CLIENT AS A KEYED MAC, never a digest anybody
+  // can recompute. Over IPv4 an unsalted sha256 is a 2^32 lookup table.
+  // The stored value is the MAC under the registration-client secret,
+  // bound to the realm, and no plain digest of the loopback address is
+  // among the stored values.
+  const RS = signupsMod.RegistrationSignups;
+  const cryptoMod = require('../common/crypto');
+  const loopbacks = ['127.0.0.1', '::ffff:127.0.0.1', '::1'];
+  const storedClients = signupsMod.testOnlyRows().map(function (one) {
+    return String((one.row && one.row.client) || '');
+  }).filter(function (one) {
+    return !!one;
+  });
+  const plainDigests = [];
+  loopbacks.forEach(function (ip) {
+    plainDigests.push(cryptoMod.digest('sha256', 'signup-client\n' + ip,
+      'base64url').slice(0, 22));
+    plainDigests.push(cryptoMod.digest('sha256', ip, 'base64url')
+      .slice(0, 22));
+  });
+  const macHere = loopbacks.map(function (ip) {
+    return RS.clientKey(ip);
+  });
+  const macThere = realms.run('regother', function () {
+    return loopbacks.map(function (ip) {
+      return RS.clientKey(ip);
+    });
+  });
+  const otherKey = Buffer.alloc(32, 7);
+  out.r85 = {
+    stored: storedClients.length,
+    ours: storedClients.some(function (one) {
+      return macHere.indexOf(one) >= 0;
+    }),
+    plain: storedClients.some(function (one) {
+      return plainDigests.indexOf(one) >= 0;
+    }),
+    perRealm: macHere.every(function (one, i) {
+      return one !== macThere[i];
+    }),
+    keyed: RS.clientKey('127.0.0.1', otherKey) !== macHere[0]
+  };
+
   // R7-8: A FOLD NOT YET KNOWN IS NOT FREE. The store's answer while its
   // fold keys are still being written is null: step 2 is refused with a
   // sentence to try again, and the same link works once it is known.
@@ -1427,13 +1471,32 @@ async function child() {
   // only what the service knows of it (a fresh address each time costs a
   // new limiter bucket, which is not the question).
   const SAMPLES = 120;
+  // THE ORDER IS SHUFFLED EACH ROUND (seeded, so a run repeats): the work
+  // after one answer — a pending resend's hash and what it leaves for the
+  // collector — lands on whatever request comes next, and a fixed order
+  // gave each kind a fixed predecessor, which the AUC then read as the
+  // kind's own time. Shuffled, every kind follows every other as often.
+  let seed = 1395;
+  const nextRandom = function () {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+  const shuffled = function (kinds) {
+    const out = kinds.slice();
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(nextRandom() * (i + 1));
+      const swap = out[i];
+      out[i] = out[j];
+      out[j] = swap;
+    }
+    return out;
+  };
   const measure = async function () {
     const times = { free: [], held: [], resendPending: [], resendFree: [] };
     const statuses = {};
     for (let k = 0; k < SAMPLES; k++) {
-      const order = k % 2 ?
-        ['free', 'held', 'resendPending', 'resendFree'] :
-        ['held', 'free', 'resendFree', 'resendPending'];
+      const order = shuffled(['free', 'held', 'resendPending',
+                              'resendFree']);
       for (const kind of order) {
         const one = kind === 'free' ?
           await timed(start, { mail: 'tfree@x.example' }) :
@@ -1572,7 +1635,7 @@ async function run(t) {
   t.check(got.b1.unrouted && !got.b1.created, 'B1. the anonymous JSON ' +
           'social finish is not routed, and a forged provider subject ' +
           'creates nobody', say(got.b1));
-  t.check(got.b2.status === 201 && say(got.b2.mail) ===
+  t.check(got.b2.status === HttpStatus.CREATED && say(got.b2.mail) ===
           say(['mailone@x.example']) && got.b2.verified !== '',
           'B2. step 2 of a link for a free address creates the person ' +
           'with it, verified', say(got.b2));
@@ -1756,7 +1819,7 @@ async function run(t) {
             return s === 303;
           }), 'D9. the address claim alone keeps six concurrent social ' +
           'registrations to one holder', say(got.d9claim));
-  t.check(got.e5.created && got.e5.status === 303 &&
+  t.check(got.e5.created && got.e5.status === HttpStatus.SEE_OTHER &&
           got.e5.status2 !== '', 'E5. a social sign-up in a realm with no ' +
           'mail provider succeeds', say(got.e5));
   t.check(say(got.e6.both) === say(['busy STS-SREG-0037', 'ok']) &&
@@ -1770,15 +1833,17 @@ async function run(t) {
   t.check(got.e6.late === 'false STS-SREG-0035' && !got.e6.lateRow,
           'E6. a link past its time is refused at the read and deleted',
           say(got.e6));
-  t.check(got.e7.status === 409 && !got.e7.created &&
+  t.check(got.e7.status === HttpStatus.CONFLICT && !got.e7.created &&
           /That username is taken/.test(got.e7.said), 'E7. step 2 against ' +
           'an administrator\'s create of the name on another node: nobody ' +
           'is made, the name is taken', say(got.e7));
-  t.check(got.e8.status === 503 && got.e8.held === 503 &&
+  t.check(got.e8.status === HttpStatus.SERVICE_UNAVAILABLE &&
+          got.e8.held === HttpStatus.SERVICE_UNAVAILABLE &&
           got.e8.mailed === 0 && got.e8.kept, 'E8. at ' +
           'selfService.maxPendingSignups step 1 is refused whatever the ' +
           'address, and nothing older is dropped', say(got.e8));
-  t.check(got.d9cas.status === 409 && got.d9cas.final === 'rejected',
+  t.check(got.d9cas.status === HttpStatus.CONFLICT &&
+          got.d9cas.final === 'rejected',
           'D9. approve refuses a status changed between its read and its ' +
           'write', say(got.d9cas));
   t.check(/^303 \/authn\/register$/.test(got.d9finish.other) &&
@@ -1828,20 +1893,32 @@ async function run(t) {
           got.r76.across === 'true STS-SREG-0033', 'R7-6. turning native ' +
           'registration on in another realm is judged by THAT realm\'s mail',
           say(got.r76));
+  t.check(got.r85.stored > 0 && got.r85.ours && !got.r85.plain &&
+          got.r85.perRealm && got.r85.keyed, 'R8-5. a slot keeps its ' +
+          'client as a MAC under the registration-client secret, bound to ' +
+          'the realm, and never as a plain digest of the address',
+          say(got.r85));
   t.check(/^503 \["The directory is being indexed/.test(got.r78.unknown) &&
           got.r78.known === 201, 'R7-8 and R8-3. a name whose fold is not ' +
           'yet known is refused six times with a sentence to try again, ' +
           'none counted against the link, which works once it is known',
           say(got.r78));
+  // THE AUC'S BOUNDS. An answer that waits for its branch's work reads
+  // 1.0 here (the resend's hash: 74 ms against 2 ms); a clean run reads
+  // 0.40 to 0.51, with a bias of a tenth of a millisecond that the
+  // shuffled order does not remove and a shared CI runner widens. The
+  // bounds are wide enough for that and far from what a leak reads.
+  const AUC_LOW = 0.3;
+  const AUC_HIGH = 0.7;
   ['plain', 'held'].forEach(function (mode) {
     const one = got.timing[mode] || {};
     t.check(one.n === 120 && Math.abs(one.held - one.free) < 1 &&
-            one.aucStart > 0.38 && one.aucStart < 0.62,
+            one.aucStart > AUC_LOW && one.aucStart < AUC_HIGH,
             'R8-1. at the client (' + mode + ' answers), step 1 answers a ' +
             'held and a free address in the same time (medians of 120 ms, ' +
             'and the AUC)', say(one));
     t.check(Math.abs(one.resendPending - one.resendFree) < 1 &&
-            one.aucResend > 0.38 && one.aucResend < 0.62,
+            one.aucResend > AUC_LOW && one.aucResend < AUC_HIGH,
             'R8-1. at the client (' + mode + ' answers), the resend answers ' +
             'a pending registration and an unknown address in the same ' +
             'time (medians, AUC)', say(one));

@@ -269,6 +269,11 @@ const DECLARED: Record<string, DeclaredSecret> = {
   'dbsc': { bytes: 32, env: 'STS_DBSC_SECRET',
     what: 'The key a Device Bound Session Credentials challenge and bound ' +
           'cookie are MACed with (authn/device_bound_sessions.ts).' },
+  // #1395: a self-registration slot records its client's address as a MAC
+  // under this, counted by every node (selfService.maxPendingSignupsPerClient).
+  'registration-client': { bytes: 32, env: 'STS_REGISTRATION_CLIENT_SECRET',
+    what: 'The key a native self-registration slot\'s client address is ' +
+          'MACed with (authn/registration_signups.ts).' },
   // #2220: the generated bootstrap administrator's name was derived from
   // the CSRF key, which rotates now. An IDENTIFIER, first offered as the
   // CSRF value this store already holds, so the name does not change. LAST,

@@ -40,7 +40,9 @@
 // (STS-SREG-0036, STS-SREG-0039), so the refusal says nothing about the
 // address; nothing older is evicted to make room, because evicting would
 // let one client cancel everybody else's links. The record keeps the
-// client's address as a digest, never the address itself.
+// client's address as a keyed MAC (the `registration-client` cluster
+// secret, over the realm and the address), never the address itself and
+// never an unsalted digest, which over IPv4 is a lookup table.
 //
 // EVERY STEP 1 TAKES A SLOT (round eight): a record with no address,
 // taken before the answer whatever the address. A free address's slot is
@@ -87,6 +89,7 @@ import realms = require('../common/realms');
 import cacheRegistry = require('../common/cache_registry');
 import cellLocator = require('../common/cell_locator');
 import CommonProperties = require('../common/properties');
+import clusterSecrets = require('../cluster/cluster_secrets');
 
 const { log } = helpers;
 
@@ -99,6 +102,10 @@ const MAX_ATTEMPTS = CommonProperties.REGISTRATION_SIGNUP_ATTEMPTS;
 const SPENT_SLACK_MS = CommonProperties.REGISTRATION_SIGNUP_SPENT_SLACK_MS;
 const LINKS_PER_ADDRESS =
   CommonProperties.REGISTRATION_SIGNUP_LINKS_PER_ADDRESS;
+// The cluster secret a client's address is MACed under, and the label
+// that keeps the MAC to this one use.
+const CLIENT_SECRET = 'registration-client';
+const CLIENT_LABEL = 'sts-registration-client-v1';
 
 /**
  * Clears the outbox body of the mail that carried a record's link. Never
@@ -279,17 +286,49 @@ class RegistrationSignups {
   }
 
   /**
-   * The digest a client's address is kept under.
+   * What a client's address is kept as: a MAC under the
+   * `registration-client` cluster secret, over the realm and the address
+   * (round eight's review). An unsalted digest of an IPv4 address is
+   * reversed by trying all 2^32 of them; a keyed MAC is not, without the
+   * key, and it is the same on every node.
    *
    * @param client - the client's address, as the request saw it
-   * @returns its digest, or empty for none
+   * @param key - the key to MAC with; the secret's current value by default
+   * @returns the MAC, or empty for no address
    */
-  static clientKey(client: string): string {
+  static clientKey(client: string, key?: Buffer): string {
     log.debug("Entering RegistrationSignups.clientKey().");
     const value = String(client || '').trim().toLowerCase();
+    if (!value) {
+      log.debug("Leaving RegistrationSignups.clientKey(). No address.");
+      return '';
+    }
+    const mac = stsCrypto.hmac('sha256',
+      key || clusterSecrets.get(CLIENT_SECRET),
+      CLIENT_LABEL + '\n' + String(realms.currentId() || '') + '\n' + value,
+      'base64url');
     log.debug("Leaving RegistrationSignups.clientKey().");
-    return value ? stsCrypto.digest('sha256', 'signup-client\n' + value,
-      'base64url').slice(0, 22) : '';
+    return String(mac).slice(0, 22);
+  }
+
+  /**
+   * Every value a client's address may have been kept as: one per key the
+   * secret accepts (the current one, a published next one, the previous
+   * one through its overlap), so a rotation does not reset a client's
+   * count while the overlap lasts.
+   *
+   * @param client - the client's address
+   * @returns the MACs, none for no address
+   */
+  static clientKeys(client: string): string[] {
+    log.debug("Entering RegistrationSignups.clientKeys().");
+    const out = clusterSecrets.keys(CLIENT_SECRET).map(function (key) {
+      return RegistrationSignups.clientKey(client, key);
+    }).filter(function (one) {
+      return !!one;
+    });
+    log.debug("Leaving RegistrationSignups.clientKeys().");
+    return out;
   }
 
   /**
@@ -303,15 +342,16 @@ class RegistrationSignups {
     log.debug("Entering RegistrationSignups.clientHasRoom().");
     const max = Number(this.deps.config.value(
       'selfService.maxPendingSignupsPerClient'));
-    const key = RegistrationSignups.clientKey(client);
-    if (!(max > 0) || !key) {
+    const keys = RegistrationSignups.clientKeys(client);
+    if (!(max > 0) || !keys.length) {
       log.debug("Leaving RegistrationSignups.clientHasRoom(). No cap.");
       return true;
     }
     const now = this.deps.now();
     let n = 0;
     signups.forEach(function (row: Json) {
-      if (row && row.client === key && Number(row.expiresAt) > now) {
+      if (row && keys.indexOf(String(row.client || '')) >= 0 &&
+          Number(row.expiresAt) > now) {
         n += 1;
       }
     });
