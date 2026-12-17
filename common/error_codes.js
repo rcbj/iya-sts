@@ -16784,6 +16784,11 @@ const CODES = [
       'handling can no longer catch it: the client is answered ' +
       'operationsError (1) rather than left without a result (run #510).',
     spec: 'RFC 4511 section 4.1.9' },
+  { code: 'STS-LDAP-0226',
+    summary: 'An LDAP search was refused before it read any entry: one of ' +
+      'its substring assertions held more components (initial, any, ' +
+      'final) than the limit of 32 (#2137).',
+    spec: 'LDAP adminLimitExceeded (11)' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
